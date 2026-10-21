@@ -1,0 +1,1238 @@
+{
+ "stages": {
+  "gt8": {
+   "n": 492,
+   "mean_wall_ms": 60.219468537536336,
+   "stages": {
+    "value: afterstate encode": {
+     "mean_ms": 26.134924221087278,
+     "share": 0.43399460101174275
+    },
+    "policy prior: root featurize": {
+     "mean_ms": 10.271781635266251,
+     "share": 0.17057243919154794
+    },
+    "belief: featurize + draw": {
+     "mean_ms": 6.831324931870147,
+     "share": 0.11344047195654021
+    },
+    "value: net forward": {
+     "mean_ms": 4.184617229351184,
+     "share": 0.06948944138792597
+    },
+    "world construction (history-legal draw, memory, checks)": {
+     "mean_ms": 3.592832797638527,
+     "share": 0.059662313283270214
+    },
+    "leaf: trick finish": {
+     "mean_ms": 2.5200772333920485,
+     "share": 0.041848214449471934
+    },
+    "leaf: clone + play": {
+     "mean_ms": 1.9875573584946191,
+     "share": 0.0330052291520262
+    },
+    "belief: S17 net forward": {
+     "mean_ms": 1.0311763385325912,
+     "share": 0.01712363731489647
+    },
+    "policy prior: net forward": {
+     "mean_ms": 0.8250953538752184,
+     "share": 0.01370147186471623
+    },
+    "select: leaf clone + play": {
+     "mean_ms": 0.7149129916679083,
+     "share": 0.011871791781461586
+    },
+    "select: leaf trick finish": {
+     "mean_ms": 0.6777479585896178,
+     "share": 0.011254632016009243
+    },
+    "python overhead (decide/search/value_pass own)": {
+     "mean_ms": 0.6564078413374056,
+     "share": 0.0109002596216579
+    },
+    "admission: heuristic anchor + legal + ballot": {
+     "mean_ms": 0.4771452707548936,
+     "share": 0.007923438753988285
+    },
+    "select / tie-break / doomed-throw (own)": {
+     "mean_ms": 0.30880522482642314,
+     "share": 0.005127996515511208
+    },
+    "exact: python driver (session, keys, roots)": {
+     "mean_ms": 0.0050621508522246915,
+     "share": 8.406169923385031e-05
+    }
+   }
+  },
+  "eq8": {
+   "n": 44,
+   "mean_wall_ms": 64.11103620617227,
+   "stages": {
+    "value: afterstate encode": {
+     "mean_ms": 30.977777374738995,
+     "share": 0.4831894663988697
+    },
+    "policy prior: root featurize": {
+     "mean_ms": 12.811947063627569,
+     "share": 0.19983996238067514
+    },
+    "value: net forward": {
+     "mean_ms": 4.919270984828472,
+     "share": 0.07673048629269964
+    },
+    "belief: featurize + draw": {
+     "mean_ms": 3.237858626314185,
+     "share": 0.05050391972922848
+    },
+    "world construction (history-legal draw, memory, checks)": {
+     "mean_ms": 3.0089786530218343,
+     "share": 0.04693386398162982
+    },
+    "leaf: trick finish": {
+     "mean_ms": 2.4456070228056475,
+     "share": 0.03814642794012737
+    },
+    "leaf: clone + play": {
+     "mean_ms": 2.3026890121400356,
+     "share": 0.03591720159903366
+    },
+    "belief: S17 net forward": {
+     "mean_ms": 1.1156004091555423,
+     "share": 0.01740106657405949
+    },
+    "policy prior: net forward": {
+     "mean_ms": 0.842782033776695,
+     "share": 0.013145662332869243
+    },
+    "python overhead (decide/search/value_pass own)": {
+     "mean_ms": 0.7186728868294846,
+     "share": 0.01120981549133493
+    },
+    "select: leaf trick finish": {
+     "mean_ms": 0.6793246773833578,
+     "share": 0.01059606454025705
+    },
+    "select: leaf clone + play": {
+     "mean_ms": 0.6651265800676562,
+     "share": 0.01037460349149093
+    },
+    "select / tie-break / doomed-throw (own)": {
+     "mean_ms": 0.2530949952250177,
+     "share": 0.0039477601705125934
+    },
+    "admission: heuristic anchor + legal + ballot": {
+     "mean_ms": 0.1276173120872541,
+     "share": 0.001990566985641199
+    },
+    "exact: python driver (session, keys, roots)": {
+     "mean_ms": 0.004688574170524424,
+     "share": 7.313209157073386e-05
+    }
+   }
+  },
+  "le7": {
+   "n": 260,
+   "mean_wall_ms": 66.8140647503046,
+   "stages": {
+    "exact: compiled solver (solve_level)": {
+     "mean_ms": 21.471446458823404,
+     "share": 0.3213611765586455
+    },
+    "value: afterstate encode": {
+     "mean_ms": 15.183221298055006,
+     "share": 0.2272458853505959
+    },
+    "policy prior: root featurize": {
+     "mean_ms": 14.233151744478024,
+     "share": 0.21302628118300704
+    },
+    "world construction (history-legal draw, memory, checks)": {
+     "mean_ms": 2.6438847184181213,
+     "share": 0.039570780917143174
+    },
+    "value: net forward": {
+     "mean_ms": 2.400809103766313,
+     "share": 0.03593269041089688
+    },
+    "belief: featurize + draw": {
+     "mean_ms": 2.150581555011181,
+     "share": 0.03218755756064634
+    },
+    "exact: python driver (session, keys, roots)": {
+     "mean_ms": 1.7873100506571622,
+     "share": 0.026750506159693186
+    },
+    "belief: S17 net forward": {
+     "mean_ms": 1.1820284649729729,
+     "share": 0.017691311992323957
+    },
+    "leaf: trick finish": {
+     "mean_ms": 1.1600558502742877,
+     "share": 0.017362449876528418
+    },
+    "leaf: clone + play": {
+     "mean_ms": 1.1162659583183436,
+     "share": 0.016707050566224603
+    },
+    "policy prior: net forward": {
+     "mean_ms": 0.833356767319716,
+     "share": 0.012472774563770526
+    },
+    "exact: leaf trick finish": {
+     "mean_ms": 0.6764428403515083,
+     "share": 0.010124258161503705
+    },
+    "exact: leaf clone + play": {
+     "mean_ms": 0.6142416109259312,
+     "share": 0.009193298046174194
+    },
+    "python overhead (decide/search/value_pass own)": {
+     "mean_ms": 0.4173474959456004,
+     "share": 0.006246401824305979
+    },
+    "select: leaf trick finish": {
+     "mean_ms": 0.36407746374607086,
+     "share": 0.005449114121505549
+    },
+    "select: leaf clone + play": {
+     "mean_ms": 0.31532526302796143,
+     "share": 0.00471944438953662
+    },
+    "select / tie-break / doomed-throw (own)": {
+     "mean_ms": 0.1917290358016124,
+     "share": 0.0028695909539127144
+    },
+    "admission: heuristic anchor + legal + ballot": {
+     "mean_ms": 0.07278907041137035,
+     "share": 0.0010894273635857264
+    }
+   }
+  }
+ },
+ "wall_timers": {
+  "gt8": {
+   "n": 492,
+   "mean": 0.06021946853753633,
+   "p50": 0.06468112487345934,
+   "p95": 0.09337563160806893,
+   "p99": 0.1958862984739244,
+   "max": 0.23952516727149487
+  },
+  "eq8": {
+   "n": 44,
+   "mean": 0.06411103620617227,
+   "p50": 0.06666329223662615,
+   "p95": 0.07828083066269756,
+   "p99": 0.09151361184194684,
+   "max": 0.09549012593924999
+  },
+  "le7": {
+   "n": 260,
+   "mean": 0.06681406475030459,
+   "p50": 0.042645749635994434,
+   "p95": 0.17955714818090177,
+   "p99": 0.5092377618327755,
+   "max": 0.9050024151802063
+  },
+  "all": {
+   "n": 796,
+   "mean": 0.0625885941565561,
+   "p50": 0.05840650014579296,
+   "p95": 0.10844904370605946,
+   "p99": 0.26905088284984136,
+   "max": 0.9050024151802063
+  }
+ },
+ "wall_plain": {
+  "gt8": {
+   "n": 492,
+   "mean": 0.06065773220763095,
+   "p50": 0.0655414592474699,
+   "p95": 0.0922757364809513,
+   "p99": 0.19537633741274474,
+   "max": 0.23612149991095066
+  },
+  "eq8": {
+   "n": 44,
+   "mean": 0.06457282937216488,
+   "p50": 0.06772568728774786,
+   "p95": 0.07825862802565098,
+   "p99": 0.09170242123305798,
+   "max": 0.09669429250061512
+  },
+  "le7": {
+   "n": 260,
+   "mean": 0.06714899998444777,
+   "p50": 0.04237541742622852,
+   "p95": 0.17892736792564365,
+   "p99": 0.5173977888375534,
+   "max": 0.9061870016157627
+  },
+  "all": {
+   "n": 796,
+   "mean": 0.06299440795789711,
+   "p50": 0.05989489611238241,
+   "p95": 0.1069746264256537,
+   "p99": 0.26786121092736564,
+   "max": 0.9061870016157627
+  }
+ },
+ "value_batches": {
+  "gt8": {
+   "forward_calls_mean": 2.997967479674797,
+   "rows_mean": 365.7886178861789,
+   "batch_size_mean": 122.0122033898305,
+   "batch_size_hist": [
+    [
+     128,
+     1337
+    ],
+    [
+     64,
+     138
+    ]
+   ],
+   "net_us_per_row": 11.439987535788486,
+   "encode_us_per_row": 71.44816143300443,
+   "admitted_mean": 5.715447154471545,
+   "single_candidate_share": 0.11991869918699187
+  },
+  "eq8": {
+   "forward_calls_mean": 3.4318181818181817,
+   "rows_mean": 423.27272727272725,
+   "batch_size_mean": 123.33774834437087,
+   "batch_size_hist": [
+    [
+     128,
+     140
+    ],
+    [
+     64,
+     11
+    ]
+   ],
+   "net_us_per_row": 11.621989010548367,
+   "encode_us_per_row": 73.18632970836103,
+   "admitted_mean": 6.613636363636363,
+   "single_candidate_share": 0.0
+  },
+  "le7": {
+   "forward_calls_mean": 1.7653846153846153,
+   "rows_mean": 202.58461538461538,
+   "batch_size_mean": 114.75381263616558,
+   "batch_size_hist": [
+    [
+     128,
+     364
+    ],
+    [
+     64,
+     95
+    ]
+   ],
+   "net_us_per_row": 11.850895484873204,
+   "encode_us_per_row": 74.9475534913104,
+   "admitted_mean": 3.35,
+   "single_candidate_share": 0.2923076923076923
+  }
+ },
+ "le7_kinds": {
+  "exact lead (complete)": {
+   "n": 55,
+   "mean_ms": 86.50041290304877,
+   "p95_ms": 186.2019328400492,
+   "max_ms": 368.23495849967003,
+   "exact_mean_ms": 26.660534637895495,
+   "exact_max_ms": 296.62141017615795,
+   "exact_share": 0.30821280203340884
+  },
+  "exact follow": {
+   "n": 129,
+   "mean_ms": 83.15936761886574,
+   "p95_ms": 280.729767307639,
+   "max_ms": 905.0024151802063,
+   "exact_mean_ms": 38.11000613856685,
+   "exact_max_ms": 850.4499960690737,
+   "exact_share": 0.45827676700515363
+  },
+  "single candidate": {
+   "n": 76,
+   "mean_ms": 24.82336450760302,
+   "p95_ms": 29.71784397959709,
+   "max_ms": 33.114707097411156,
+   "exact_mean_ms": 0.004400695232968581,
+   "exact_max_ms": 0.006375834345817566,
+   "exact_share": 0.00017728036953333686
+  }
+ },
+ "cprofile": {
+  "gt8": {
+   "total_s": 56.34503962100001,
+   "top": [
+    {
+     "func": "cwv_static_encoding.py:239:_fused_static_tensors",
+     "ncalls": 179968,
+     "tottime_s": 6.9272364710000005,
+     "cumtime_s": 16.436540108000003,
+     "tot_share": 0.12294314668328306
+    },
+    {
+     "func": "~:0:<built-in method numpy.asarray>",
+     "ncalls": 836601,
+     "tottime_s": 2.481260368,
+     "cumtime_s": 2.481260368,
+     "tot_share": 0.044036890996793705
+    },
+    {
+     "func": "memory.py:49:__init__",
+     "ncalls": 65220,
+     "tottime_s": 2.232293814,
+     "cumtime_s": 4.9510297450000005,
+     "tot_share": 0.0396182845733241
+    },
+    {
+     "func": "value_afterstate_v2.py:52:validate",
+     "ncalls": 211456,
+     "tottime_s": 2.063208898,
+     "cumtime_s": 3.91224782,
+     "tot_share": 0.03661740078413281
+    },
+    {
+     "func": "belief_seq.py:578:sample_worlds",
+     "ncalls": 1283,
+     "tottime_s": 2.0185390720000003,
+     "cumtime_s": 2.807900918,
+     "tot_share": 0.03582461003803577
+    },
+    {
+     "func": "value_afterstate.py:128:validate",
+     "ncalls": 211456,
+     "tottime_s": 2.017027521,
+     "cumtime_s": 3.876371466,
+     "tot_share": 0.035797783346455336
+    },
+    {
+     "func": "cwv_numpy.py:289:_trunk",
+     "ncalls": 1967,
+     "tottime_s": 1.817268697,
+     "cumtime_s": 2.2854713770000004,
+     "tot_share": 0.03225250544189336
+    },
+    {
+     "func": "~:0:<method 'reduce' of 'numpy.ufunc' objects>",
+     "ncalls": 3535231,
+     "tottime_s": 1.460811249,
+     "cumtime_s": 1.460811249,
+     "tot_share": 0.02592617307266122
+    },
+    {
+     "func": "cards.py:106:eff_suit",
+     "ncalls": 25836197,
+     "tottime_s": 1.3489025140000002,
+     "cumtime_s": 1.3489025140000002,
+     "tot_share": 0.023940040207146452
+    },
+    {
+     "func": "encode_versions.py:175:_v2_columns_from_unseen",
+     "ncalls": 211948,
+     "tottime_s": 1.330835277,
+     "cumtime_s": 4.74654637,
+     "tot_share": 0.023619386656780213
+    },
+    {
+     "func": "encode_versions.py:221:<genexpr>",
+     "ncalls": 2973042,
+     "tottime_s": 1.258346706,
+     "cumtime_s": 1.795520497,
+     "tot_share": 0.022332874632162106
+    },
+    {
+     "func": "~:0:<method 'extend' of 'list' objects>",
+     "ncalls": 5727163,
+     "tottime_s": 1.1621598770000001,
+     "cumtime_s": 2.79104573,
+     "tot_share": 0.020625770872061976
+    },
+    {
+     "func": "cwv_static_encoding.py:339:<genexpr>",
+     "ncalls": 9898240,
+     "tottime_s": 1.111587555,
+     "cumtime_s": 1.575187327,
+     "tot_share": 0.019728223859225173
+    },
+    {
+     "func": "fromnumeric.py:86:_wrapreduction_any_all",
+     "ncalls": 2553147,
+     "tottime_s": 1.0582332730000001,
+     "cumtime_s": 2.015216209,
+     "tot_share": 0.01878130320110011
+    },
+    {
+     "func": "__init__.py:679:update",
+     "ncalls": 4907788,
+     "tottime_s": 0.9155845760000001,
+     "cumtime_s": 3.255686718,
+     "tot_share": 0.016249603907612806
+    },
+    {
+     "func": "~:0:<built-in method _collections._count_elements>",
+     "ncalls": 4191110,
+     "tottime_s": 0.8800269810000001,
+     "cumtime_s": 0.882569618,
+     "tot_share": 0.015618535134936894
+    },
+    {
+     "func": "~:0:<built-in method builtins.isinstance>",
+     "ncalls": 8265514,
+     "tottime_s": 0.847220802,
+     "cumtime_s": 1.680187694,
+     "tot_share": 0.015036297919013933
+    },
+    {
+     "func": "cwv_static_encoding.py:374:_v2_static_columns",
+     "ncalls": 179968,
+     "tottime_s": 0.8154062700000001,
+     "cumtime_s": 5.0716077770000005,
+     "tot_share": 0.01447166024702013
+    },
+    {
+     "func": "~:0:<built-in method builtins.sum>",
+     "ncalls": 2028248,
+     "tottime_s": 0.7838434110000001,
+     "cumtime_s": 3.129420393,
+     "tot_share": 0.013911489214888379
+    },
+    {
+     "func": "__init__.py:801:<genexpr>",
+     "ncalls": 11236359,
+     "tottime_s": 0.7189368540000001,
+     "cumtime_s": 0.720049738,
+     "tot_share": 0.012759541191839885
+    },
+    {
+     "func": "legal.py:54:validate_lead",
+     "ncalls": 124114,
+     "tottime_s": 0.7072758370000001,
+     "cumtime_s": 1.360163417,
+     "tot_share": 0.012552583896602597
+    },
+    {
+     "func": "fromnumeric.py:2586:all",
+     "ncalls": 2548720,
+     "tottime_s": 0.682084331,
+     "cumtime_s": 2.6916862590000004,
+     "tot_share": 0.012105490307363003
+    },
+    {
+     "func": "public_history.py:20:encode_public_history",
+     "ncalls": 31488,
+     "tottime_s": 0.65242813,
+     "cumtime_s": 1.1246031950000002,
+     "tot_share": 0.01157915824336092
+    },
+    {
+     "func": "round.py:212:play",
+     "ncalls": 377984,
+     "tottime_s": 0.6306907970000001,
+     "cumtime_s": 2.599560459,
+     "tot_share": 0.011193368595395206
+    },
+    {
+     "func": "cwv_static_encoding.py:408:tensors_from_round_static",
+     "ncalls": 179968,
+     "tottime_s": 0.611968146,
+     "cumtime_s": 26.178371455,
+     "tot_share": 0.010861082894188207
+    }
+   ]
+  },
+  "eq8": {
+   "total_s": 5.619825953,
+   "top": [
+    {
+     "func": "cwv_static_encoding.py:239:_fused_static_tensors",
+     "ncalls": 18624,
+     "tottime_s": 0.902632776,
+     "cumtime_s": 1.9246394370000002,
+     "tot_share": 0.16061578838009255
+    },
+    {
+     "func": "memory.py:49:__init__",
+     "ncalls": 5764,
+     "tottime_s": 0.30617852500000003,
+     "cumtime_s": 0.71181874,
+     "tot_share": 0.05448185185104433
+    },
+    {
+     "func": "~:0:<built-in method numpy.asarray>",
+     "ncalls": 84873,
+     "tottime_s": 0.250218304,
+     "cumtime_s": 0.250218304,
+     "tot_share": 0.04452420877312532
+    },
+    {
+     "func": "value_afterstate_v2.py:52:validate",
+     "ncalls": 21440,
+     "tottime_s": 0.208875566,
+     "cumtime_s": 0.39477014600000004,
+     "tot_share": 0.03716762187065547
+    },
+    {
+     "func": "value_afterstate.py:128:validate",
+     "ncalls": 21440,
+     "tottime_s": 0.204688634,
+     "cumtime_s": 0.392392903,
+     "tot_share": 0.03642259310374767
+    },
+    {
+     "func": "cwv_numpy.py:289:_trunk",
+     "ncalls": 195,
+     "tottime_s": 0.18598122,
+     "cumtime_s": 0.23250650900000003,
+     "tot_share": 0.03309376866034769
+    },
+    {
+     "func": "cards.py:106:eff_suit",
+     "ncalls": 2588556,
+     "tottime_s": 0.134802462,
+     "cumtime_s": 0.134802462,
+     "tot_share": 0.023986946059786633
+    },
+    {
+     "func": "~:0:<method 'extend' of 'list' objects>",
+     "ncalls": 730947,
+     "tottime_s": 0.131287698,
+     "cumtime_s": 0.301559791,
+     "tot_share": 0.023361523843975173
+    },
+    {
+     "func": "__init__.py:679:update",
+     "ncalls": 663783,
+     "tottime_s": 0.12052395800000001,
+     "cumtime_s": 0.40489957800000004,
+     "tot_share": 0.02144620830039432
+    },
+    {
+     "func": "encode_versions.py:175:_v2_columns_from_unseen",
+     "ncalls": 21484,
+     "tottime_s": 0.120218087,
+     "cumtime_s": 0.353999492,
+     "tot_share": 0.02139178116998884
+    },
+    {
+     "func": "~:0:<method 'reduce' of 'numpy.ufunc' objects>",
+     "ncalls": 323682,
+     "tottime_s": 0.119793465,
+     "cumtime_s": 0.119793465,
+     "tot_share": 0.02131622331400696
+    },
+    {
+     "func": "cwv_static_encoding.py:339:<genexpr>",
+     "ncalls": 1024320,
+     "tottime_s": 0.113759489,
+     "cumtime_s": 0.16191486600000002,
+     "tot_share": 0.020242528852565694
+    },
+    {
+     "func": "public_history.py:20:encode_public_history",
+     "ncalls": 2816,
+     "tottime_s": 0.10838998400000001,
+     "cumtime_s": 0.183218343,
+     "tot_share": 0.019287071326851108
+    },
+    {
+     "func": "fromnumeric.py:86:_wrapreduction_any_all",
+     "ncalls": 258991,
+     "tottime_s": 0.106833457,
+     "cumtime_s": 0.20311577900000002,
+     "tot_share": 0.019010100649641953
+    },
+    {
+     "func": "~:0:<built-in method builtins.isinstance>",
+     "ncalls": 1001996,
+     "tottime_s": 0.105325977,
+     "cumtime_s": 0.217222657,
+     "tot_share": 0.018741857466915753
+    },
+    {
+     "func": "~:0:<built-in method _collections._count_elements>",
+     "ncalls": 597208,
+     "tottime_s": 0.08874777,
+     "cumtime_s": 0.089177462,
+     "tot_share": 0.01579190721246879
+    },
+    {
+     "func": "~:0:<built-in method builtins.sum>",
+     "ncalls": 252879,
+     "tottime_s": 0.077376155,
+     "cumtime_s": 0.240272965,
+     "tot_share": 0.013768425507678707
+    },
+    {
+     "func": "encode_versions.py:221:<genexpr>",
+     "ncalls": 163076,
+     "tottime_s": 0.073460411,
+     "cumtime_s": 0.10244030800000001,
+     "tot_share": 0.013071652327735352
+    },
+    {
+     "func": "cwv_static_encoding.py:374:_v2_static_columns",
+     "ncalls": 18624,
+     "tottime_s": 0.06899366300000001,
+     "cumtime_s": 0.400471903,
+     "tot_share": 0.012276832695000014
+    },
+    {
+     "func": "fromnumeric.py:2586:all",
+     "ncalls": 258576,
+     "tottime_s": 0.06868848000000001,
+     "cumtime_s": 0.271286629,
+     "tot_share": 0.01222252798831473
+    },
+    {
+     "func": "~:0:<built-in method builtins.len>",
+     "ncalls": 1270960,
+     "tottime_s": 0.068618521,
+     "cumtime_s": 0.068618521,
+     "tot_share": 0.012210079382150574
+    },
+    {
+     "func": "round.py:212:play",
+     "ncalls": 40192,
+     "tottime_s": 0.064570667,
+     "cumtime_s": 0.234676547,
+     "tot_share": 0.011489798356749927
+    },
+    {
+     "func": "belief_seq.py:578:sample_worlds",
+     "ncalls": 78,
+     "tottime_s": 0.063920346,
+     "cumtime_s": 0.089948339,
+     "tot_share": 0.011374079292594064
+    },
+    {
+     "func": "~:0:<built-in method builtins.max>",
+     "ncalls": 1081793,
+     "tottime_s": 0.062915383,
+     "cumtime_s": 0.068853543,
+     "tot_share": 0.011195254715391005
+    },
+    {
+     "func": "<frozen abc>:117:__instancecheck__",
+     "ncalls": 619748,
+     "tottime_s": 0.061176521000000005,
+     "cumtime_s": 0.11192834800000001,
+     "tot_share": 0.010885839083209059
+    }
+   ]
+  },
+  "le7": {
+   "total_s": 30.154937374,
+   "top": [
+    {
+     "func": "endgame_compact.py:461:solve_level",
+     "ncalls": 47911,
+     "tottime_s": 5.323998661,
+     "cumtime_s": 5.76050661,
+     "tot_share": 0.17655479084464704
+    },
+    {
+     "func": "cwv_static_encoding.py:239:_fused_static_tensors",
+     "ncalls": 52672,
+     "tottime_s": 2.7678270240000002,
+     "cumtime_s": 5.712190237000001,
+     "tot_share": 0.09178686029659802
+    },
+    {
+     "func": "memory.py:49:__init__",
+     "ncalls": 34060,
+     "tottime_s": 2.1218676050000003,
+     "cumtime_s": 5.122311263,
+     "tot_share": 0.07036551191213893
+    },
+    {
+     "func": "__init__.py:679:update",
+     "ncalls": 4785831,
+     "tottime_s": 0.8277024860000001,
+     "cumtime_s": 2.771927375,
+     "tot_share": 0.027448323826188958
+    },
+    {
+     "func": "public_history.py:20:encode_public_history",
+     "ncalls": 16640,
+     "tottime_s": 0.8217183170000001,
+     "cumtime_s": 1.3738373050000001,
+     "tot_share": 0.02724987642350393
+    },
+    {
+     "func": "~:0:<built-in method numpy.asarray>",
+     "ncalls": 270358,
+     "tottime_s": 0.7851372080000001,
+     "cumtime_s": 0.7851372080000001,
+     "tot_share": 0.026036771300906637
+    },
+    {
+     "func": "value_afterstate_v2.py:52:validate",
+     "ncalls": 69312,
+     "tottime_s": 0.6906184270000001,
+     "cumtime_s": 1.302639045,
+     "tot_share": 0.02290233332056132
+    },
+    {
+     "func": "~:0:<built-in method builtins.isinstance>",
+     "ncalls": 6291477,
+     "tottime_s": 0.67808363,
+     "cumtime_s": 1.4670390670000002,
+     "tot_share": 0.02248665356488696
+    },
+    {
+     "func": "value_afterstate.py:128:validate",
+     "ncalls": 69312,
+     "tottime_s": 0.672281683,
+     "cumtime_s": 1.292164456,
+     "tot_share": 0.022294249020051043
+    },
+    {
+     "func": "cwv_numpy.py:289:_trunk",
+     "ncalls": 719,
+     "tottime_s": 0.658621023,
+     "cumtime_s": 0.818198606,
+     "tot_share": 0.02184123332213822
+    },
+    {
+     "func": "~:0:<built-in method _collections._count_elements>",
+     "ncalls": 4449734,
+     "tottime_s": 0.5807190240000001,
+     "cumtime_s": 0.5840046,
+     "tot_share": 0.019257842150277652
+    },
+    {
+     "func": "~:0:<method 'extend' of 'list' objects>",
+     "ncalls": 4478434,
+     "tottime_s": 0.5745168940000001,
+     "cumtime_s": 1.08973285,
+     "tot_share": 0.019052166710694495
+    },
+    {
+     "func": "cards.py:106:eff_suit",
+     "ncalls": 9191574,
+     "tottime_s": 0.498808825,
+     "cumtime_s": 0.498808825,
+     "tot_share": 0.016541530788589196
+    },
+    {
+     "func": "<frozen abc>:117:__instancecheck__",
+     "ncalls": 4533086,
+     "tottime_s": 0.429409982,
+     "cumtime_s": 0.789148575,
+     "tot_share": 0.014240121830604205
+    },
+    {
+     "func": "~:0:<method 'reduce' of 'numpy.ufunc' objects>",
+     "ncalls": 1049254,
+     "tottime_s": 0.405706587,
+     "cumtime_s": 0.405706587,
+     "tot_share": 0.013454068299601437
+    },
+    {
+     "func": "encode_versions.py:175:_v2_columns_from_unseen",
+     "ncalls": 69572,
+     "tottime_s": 0.380766209,
+     "cumtime_s": 1.025569886,
+     "tot_share": 0.012626993857672604
+    },
+    {
+     "func": "~:0:<built-in method builtins.sum>",
+     "ncalls": 1533772,
+     "tottime_s": 0.38015654600000004,
+     "cumtime_s": 0.9237167000000001,
+     "tot_share": 0.012606776173502395
+    },
+    {
+     "func": "~:0:<built-in method _abc._abc_instancecheck>",
+     "ncalls": 4533086,
+     "tottime_s": 0.359738593,
+     "cumtime_s": 0.359738593,
+     "tot_share": 0.011929674684390873
+    },
+    {
+     "func": "fromnumeric.py:86:_wrapreduction_any_all",
+     "ncalls": 837955,
+     "tottime_s": 0.35342553000000004,
+     "cumtime_s": 0.6720953270000001,
+     "tot_share": 0.011720320477426306
+    },
+    {
+     "func": "~:0:<built-in method builtins.len>",
+     "ncalls": 6099294,
+     "tottime_s": 0.325449199,
+     "cumtime_s": 0.325449199,
+     "tot_share": 0.01079256756409671
+    },
+    {
+     "func": "history_legality.py:105:first_violation",
+     "ncalls": 18258,
+     "tottime_s": 0.320611268,
+     "cumtime_s": 0.432007807,
+     "tot_share": 0.010632131780729064
+    },
+    {
+     "func": "cwv_static_encoding.py:339:<genexpr>",
+     "ncalls": 2896960,
+     "tottime_s": 0.317974077,
+     "cumtime_s": 0.452179588,
+     "tot_share": 0.010544677080780862
+    },
+    {
+     "func": "round.py:212:play",
+     "ncalls": 182272,
+     "tottime_s": 0.317631474,
+     "cumtime_s": 1.014764129,
+     "tot_share": 0.010533315657749176
+    },
+    {
+     "func": "~:0:<method 'get' of 'dict' objects>",
+     "ncalls": 4056026,
+     "tottime_s": 0.271416465,
+     "cumtime_s": 0.271416465,
+     "tot_share": 0.009000730514997488
+    },
+    {
+     "func": "__init__.py:801:<genexpr>",
+     "ncalls": 4278321,
+     "tottime_s": 0.270825896,
+     "cumtime_s": 0.27083139900000003,
+     "tot_share": 0.00898114602730065
+    }
+   ]
+  }
+ },
+ "sample": {
+  "gt8": {
+   "n": 8004,
+   "leaf": [
+    [
+     "belief_seq.py:sample_worlds",
+     0.2187656171914043
+    ],
+    [
+     "shape_base.py:stack",
+     0.21426786606696652
+    ],
+    [
+     "fromnumeric.py:_wrapreduction_any_all",
+     0.11069465267366317
+    ],
+    [
+     "cwv_numpy.py:probabilities",
+     0.03960519740129935
+    ],
+    [
+     "cwv_numpy.py:_trunk",
+     0.03110944527736132
+    ],
+    [
+     "value_afterstate_v2.py:validate",
+     0.026611694152923537
+    ],
+    [
+     "__init__.py:update",
+     0.022863568215892055
+    ],
+    [
+     "legal.py:validate_lead",
+     0.020114942528735632
+    ],
+    [
+     "value_afterstate.py:validate",
+     0.01899050474762619
+    ],
+    [
+     "belief_numpy.py:_gelu",
+     0.01824087956021989
+    ],
+    [
+     "__init__.py:__eq__",
+     0.016616691654172913
+    ],
+    [
+     "combos.py:n_pairs",
+     0.015242378810594703
+    ],
+    [
+     "<string>:__init__",
+     0.013743128435782109
+    ],
+    [
+     "mcbot.py:_complete_determinized_hands",
+     0.013493253373313344
+    ],
+    [
+     "cwv_numpy_evaluator.py:probabilities",
+     0.01199400299850075
+    ],
+    [
+     "heuristic.py:decide_play",
+     0.011869065467266366
+    ],
+    [
+     "round.py:_resolve_trick",
+     0.010869565217391304
+    ],
+    [
+     "history_legality.py:first_violation",
+     0.010869565217391304
+    ],
+    [
+     "cwv_policy.py:afterstate",
+     0.010494752623688156
+    ],
+    [
+     "cwv_numpy.py:_layer_norm",
+     0.009870064967516242
+    ],
+    [
+     "_methods.py:_all",
+     0.007871064467766116
+    ],
+    [
+     "round.py:play",
+     0.0074962518740629685
+    ],
+    [
+     "belief_numpy.py:logits",
+     0.006371814092953523
+    ],
+    [
+     "belief_numpy.py:_card_table",
+     0.005747126436781609
+    ],
+    [
+     "_methods.py:_mean",
+     0.005622188905547227
+    ]
+   ]
+  },
+  "eq8": {
+   "n": 665,
+   "leaf": [
+    [
+     "shape_base.py:stack",
+     0.2646616541353383
+    ],
+    [
+     "fromnumeric.py:_wrapreduction_any_all",
+     0.1293233082706767
+    ],
+    [
+     "belief_seq.py:sample_worlds",
+     0.10075187969924812
+    ],
+    [
+     "value_afterstate.py:validate",
+     0.061654135338345864
+    ],
+    [
+     "cwv_numpy.py:probabilities",
+     0.04360902255639098
+    ],
+    [
+     "value_afterstate_v2.py:validate",
+     0.042105263157894736
+    ],
+    [
+     "belief_numpy.py:_gelu",
+     0.02706766917293233
+    ],
+    [
+     "cwv_numpy.py:_trunk",
+     0.022556390977443608
+    ],
+    [
+     "cwv_numpy_evaluator.py:probabilities",
+     0.01804511278195489
+    ],
+    [
+     "history_legality.py:first_violation",
+     0.016541353383458645
+    ],
+    [
+     "__init__.py:update",
+     0.015037593984962405
+    ],
+    [
+     "cwv_policy.py:afterstate",
+     0.015037593984962405
+    ],
+    [
+     "combos.py:n_pairs",
+     0.015037593984962405
+    ],
+    [
+     "belief_numpy.py:logits",
+     0.013533834586466165
+    ],
+    [
+     "cwv_numpy.py:_layer_norm",
+     0.013533834586466165
+    ],
+    [
+     "<string>:__init__",
+     0.012030075187969926
+    ],
+    [
+     "__init__.py:__eq__",
+     0.012030075187969926
+    ],
+    [
+     "round.py:_resolve_trick",
+     0.010526315789473684
+    ],
+    [
+     "round.py:play",
+     0.010526315789473684
+    ],
+    [
+     "legal.py:validate_lead",
+     0.010526315789473684
+    ],
+    [
+     "heuristic.py:decide_play",
+     0.009022556390977444
+    ],
+    [
+     "belief_numpy.py:_ln",
+     0.009022556390977444
+    ],
+    [
+     "cwv_numpy.py:<genexpr>",
+     0.007518796992481203
+    ],
+    [
+     "heuristic.py:_current_winner",
+     0.007518796992481203
+    ],
+    [
+     "mcbot.py:_complete_determinized_hands",
+     0.007518796992481203
+    ]
+   ]
+  },
+  "le7": {
+   "n": 5614,
+   "leaf": [
+    [
+     "optional_stage.py:_guard",
+     0.40826505165657284
+    ],
+    [
+     "shape_base.py:stack",
+     0.1059850374064838
+    ],
+    [
+     "fromnumeric.py:_wrapreduction_any_all",
+     0.08728179551122195
+    ],
+    [
+     "value_afterstate.py:validate",
+     0.048628428927680795
+    ],
+    [
+     "value_afterstate_v2.py:validate",
+     0.040790879942999646
+    ],
+    [
+     "belief_seq.py:sample_worlds",
+     0.031706448165301035
+    ],
+    [
+     "<string>:__init__",
+     0.02190951193444959
+    ],
+    [
+     "endgame_compact.py:solve_level",
+     0.01834698966868543
+    ],
+    [
+     "cwv_numpy.py:probabilities",
+     0.017278232988956182
+    ],
+    [
+     "history_legality.py:first_violation",
+     0.015853224082650517
+    ],
+    [
+     "cwv_numpy.py:_trunk",
+     0.01371571072319202
+    ],
+    [
+     "belief_numpy.py:logits",
+     0.010509440684004275
+    ],
+    [
+     "belief_numpy.py:_gelu",
+     0.009262557890986818
+    ],
+    [
+     "combos.py:n_pairs",
+     0.008728179551122194
+    ],
+    [
+     "__init__.py:__eq__",
+     0.008193801211257571
+    ],
+    [
+     "__init__.py:update",
+     0.008193801211257571
+    ],
+    [
+     "heuristic.py:decide_play",
+     0.007837548984681154
+    ],
+    [
+     "legal.py:validate_lead",
+     0.006768792304951906
+    ],
+    [
+     "belief_numpy.py:_softmax",
+     0.006234413965087282
+    ],
+    [
+     "belief_numpy.py:_ln",
+     0.006056287851799074
+    ],
+    [
+     "mcbot.py:_complete_determinized_hands",
+     0.0057000356252226575
+    ],
+    [
+     "cwv_policy.py:afterstate",
+     0.0057000356252226575
+    ],
+    [
+     "copy.py:copy",
+     0.005165657285358034
+    ],
+    [
+     "cwv_numpy.py:_layer_norm",
+     0.004987531172069825
+    ],
+    [
+     "round.py:play",
+     0.003918774492340577
+    ]
+   ]
+  }
+ },
+ "snapshot_deepcopy_ms": {
+  "mean": 0.9238043935716751,
+  "p95": 1.090311910957098
+ },
+ "server_play_wall_plain": {
+  "mean": 0.06470087939698492,
+  "p95": 0.1086,
+  "max": 0.9085
+ }
+}

@@ -17,6 +17,12 @@ A relaxed seat is ``RelaxedBot(served, player, ...)``: declaring and burying are
     no worlds and no search: `search_free_play.SearchFreeBot` (one model forward); the top
     candidate, or with ``tau > 0`` a softmax draw over the candidate head's logits within ``delta``.
 
+``uprior``
+    no worlds and no search: ``player`` is the served bot itself and its unified policy head scores
+    every legal play from the actor's own information (`unified_slots.root_prior_preferences`, the
+    served admission's root ranking: one trunk forward, no sampled world); the top play, or with
+    ``tau > 0`` a near-best draw within ``delta`` of the top.
+
 A multi-card lead other than the heuristic's own that a single opponent holding the whole unseen
 pool could refuse is never drawn by the prior or the softmax (a relaxed bot should not make
 throws an attentive player knows to be unsafe).  Every draw uses the bot's own seeded stream, so a
@@ -39,7 +45,7 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 
 RECORD_SCHEMA = "relaxed-decision-v1"
-MODES = ("search", "prior", "search_free")
+MODES = ("search", "prior", "search_free", "uprior")
 SEED_SALT = 0x5E1A7ED
 
 #: the measured levels; "env" are SHENGJI_PV_* overrides on the served environment ("" removes a key)
@@ -132,6 +138,8 @@ class RelaxedBot:
         observe = getattr(self.served, "observe_public", None)
         if observe is not None:
             observe(rnd)
+        if self.player is self.served:
+            return
         if getattr(self.player, "base", None) is self.served:
             # a search-free player wrapping the served bot: its own ledger only, so the
             # served bot reads each notice once
@@ -154,6 +162,8 @@ class RelaxedBot:
             played, rec = self._search_play(rnd, seat)
         elif self.mode == "prior":
             played, rec = self._prior_play(rnd, seat)
+        elif self.mode == "uprior":
+            played, rec = self._uprior_play(rnd, seat)
         else:
             played, rec = self._search_free_play(rnd, seat)
         self.relaxed_decisions += 1
@@ -210,6 +220,30 @@ class RelaxedBot:
         return actions[pick], {"worlds": len(worlds), "legal": len(actions),
                                "anchor_selected": tuple(sorted(actions[pick])) == tuple(sorted(anchor)),
                                "relaxed_redrawn": pick != top, "top_margin": float(prefs[top] - prefs[pick])}
+
+    def _uprior_play(self, rnd, seat):
+        from ..ai.heuristic import HeuristicBot
+        from .unified_slots import root_prior_preferences
+        p = self.player
+        model = getattr(p, "unified_prior_model", None)
+        if model is None:
+            raise RelaxedPlayError("uprior mode plays a served bot with a unified root prior")
+        anchor = list(HeuristicBot.decide_play(p, rnd, seat))
+        try:
+            actions = [list(a) for a in p._legal(rnd, seat, [anchor]).actions]
+            if len(actions) == 1:
+                return actions[0], {"legal": 1, "relaxed_redrawn": False, "anchor_selected": True}
+            refusals = p._refusals.observe(rnd) if getattr(p, "refusal_constraints", False) else ()
+            prefs = root_prior_preferences(model, rnd, seat, actions, refusals)
+            allowed = _safe_leads(rnd, seat, actions, anchor)
+            top = max(range(len(actions)), key=lambda i: (prefs[i] if allowed[i] else -math.inf, -i))
+            pick = top if self.tau <= 0 else near_best(prefs, self.tau, self.delta, self.rng, allowed=allowed)
+        except Exception as exc:  # the heuristic's play, as the served budget fallback
+            return anchor, {"schema": "relaxed-fallback-v1", "reason": "uprior-error",
+                            "error_class": type(exc).__name__, "error_message": str(exc)[:200]}
+        return actions[pick], {"legal": len(actions), "relaxed_redrawn": pick != top,
+                               "top_margin": float(prefs[top] - prefs[pick]),
+                               "anchor_selected": tuple(sorted(actions[pick])) == tuple(sorted(anchor))}
 
     def _search_free_play(self, rnd, seat):
         from ..ai.belief_numpy import decision_inputs
@@ -286,3 +320,19 @@ def build_casual(served, path, *, seed: int, sha256: str = CASUAL_SHA256,
     player = SF.SearchFreeBot(served, casual_model(path, sha256))
     name = f"{getattr(served, 'policy_name', type(served).__name__)}-{casual_suffix(sha256, tau, delta)}"
     return RelaxedBot(served, player, mode="search_free", tau=tau, delta=delta, seed=seed, policy_name=name)
+
+
+#: the unified-prior casual level: the served bot's own unified policy head (no worlds, no search)
+#: plays with near-best noise; the served declare and bury
+def uprior_suffix(sha256: str, tau: float, delta: float) -> str:
+    return f"relax-up{sha256[:8]}-t{tau:g}-d{delta:g}"
+
+
+def build_uprior(served, *, seed: int, tau: float, delta: float) -> RelaxedBot:
+    """``served`` declares and buries; its unified policy head plays with near-best noise."""
+    model = getattr(served, "unified_prior_model", None)
+    sha = getattr(model, "package_sha256", None)
+    if not sha:
+        raise RelaxedPlayError("the served bot has no unified root prior")
+    name = f"{getattr(served, 'policy_name', type(served).__name__)}-{uprior_suffix(sha, tau, delta)}"
+    return RelaxedBot(served, served, mode="uprior", tau=tau, delta=delta, seed=seed, policy_name=name)

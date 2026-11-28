@@ -677,8 +677,9 @@ keeps the table on screen.
   corner in option 2 but we don't need to show cards or bot name tag - the switch looks good"): the app's
   segmented control at the stage's top right, labels only, Stage by default and the last choice kept on the
   device. Table draws the selected companion as a table draws yours: the table's own felt and its own layer of
-  companions (`TableCompanions`) on a fixture seat, by the bottom-left corner at the size a table seats yours on
-  that screen (a phone's, or a tablet's and a desktop window's), tagged You, with no cards, no nameplate, no score
+  companions (`TableCompanions`) on a fixture seat, centred across the felt (Jerry 2026-11-28: "For collection on
+  table, start it on center"; its home, where it rests and a tap under the middle walks it back to) at the size a
+  table seats yours on that screen (a phone's, or a tablet's and a desktop window's), tagged You, with no cards, no nameplate, no score
   strip and nobody else's. The chips play the table's moves (Hop, Cheer, Big play; the special's chip is a tap on
   it), a tap on the felt walks it as at the table, and a tile tap seats it again so it comes in its own way. A
   switch keeps the character and draws the other view settled. It is a mode of the stage, not a surface.

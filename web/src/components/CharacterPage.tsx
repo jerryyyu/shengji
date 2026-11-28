@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { AuthUser } from "../auth";
 import { Companion, Portrait } from "../companion/Companion";
-import TableCompanions from "../companion/TableCompanions";
+import TableCompanions, { SEAT_SIZE, levelIndex } from "../companion/TableCompanions";
 import type { TablePreview } from "../companion/TableCompanions";
+import { companionSize } from "../companion/rig";
+import { TABLET_SCREEN, useMediaQuery } from "../phoneLayout";
 import type { GameState, StatePlayer } from "../protocol";
 import { DRAWINGS } from "../companion/kinds";
 import type { DrawnColour, DrawnKind } from "../companion/kinds";
@@ -384,11 +386,13 @@ function fixtureTable(look: string, seated: boolean): GameState {
 
 /** The stage as a table draws your companion: the table's own felt and its
  *  own layer of companions (`TableCompanions`) round a fixture table with
- *  nobody else's, so the figure stands where yours does at the bottom-left
- *  corner of a table, at the size a table draws it on this screen (a phone's,
+ *  nobody else's, at the size a table draws yours on this screen (a phone's,
  *  or a tablet's and a desktop window's), tagged "You". Your seat's hand line
- *  is there with no cards in it, as the place a table stands yours by. Every
- *  move is the table's own: a tap on the felt walks it within its corner, a
+ *  is there with no cards in it, as the place a table stands yours by: one
+ *  empty slot centred along the felt's foot, a figure and the 4 px a table
+ *  stands yours in from the hand's left end wider than the figure, so the
+ *  figure's home is centred across the felt. Every
+ *  move is the table's own: a tap on the felt walks it there, a
  *  tap on it or the special's chip plays its special (at most every 3 s, a
  *  small hop between), and Hop, Cheer and Big play play the table's moves. A
  *  tile tap seats it again, so it comes in its own way. */
@@ -399,6 +403,9 @@ function TableView({ kind, colour, size, label, cheer = 0, arrives = 0 }: StageP
   const n = useRef(0);
   const look = `${kind}/${colour}`;
   const state = useMemo(() => fixtureTable(look, seated), [look, seated]);
+  // the size the layer seats yours at on this screen, at the fixture's level
+  const seatSize = useMediaQuery(TABLET_SCREEN) ? SEAT_SIZE.tablet : SEAT_SIZE.phone;
+  const px = companionSize(seatSize.base, levelIndex(state.levels[0]), seatSize.max);
   const preview = useMemo<TablePreview>(() => ({ cue }), [cue]);
   // each tile tap: off its seat for a frame, then seated again on the table already drawn
   useEffect(() => {
@@ -420,7 +427,7 @@ function TableView({ kind, colour, size, label, cheer = 0, arrives = 0 }: StageP
         <div className="felt char-table-felt" aria-hidden="true" />
         <div className="char-seat" ref={seat}>
           <TableCompanions state={state} preview={preview} />
-          <div className="hand char-hand" aria-hidden="true"><span className="hand-slot" /></div>
+          <div className="hand char-hand" aria-hidden="true"><span className="hand-slot" style={{ width: px + 8 }} /></div>
         </div>
         <div className="char-figures" style={{ height: size }} />
       </div>

@@ -5,7 +5,7 @@
 // #/collection/<kind> selects that character and leaves the plain address;
 // the phone's sideways tab swipe still works on the page. The stage's Stage ·
 // Table switch sits at its top right, clear of the title and the figure, and
-// Table draws the figure on the felt at the size a table seats yours there. Real touch input
+// Table draws the figure centred on the felt at the size a table seats yours there. Real touch input
 // (CDP Input.dispatchTouchEvent) lets the browser's own hit testing pick
 // targets. A guest, who cannot buy, sees the store characters as Coming soon.
 //   node e2e/collection.mjs [device-regex]
@@ -431,8 +431,8 @@ try {
     }
   }
   // the Stage · Table switch on a phone each way up, a tablet and a desktop window: at the stage's top right,
-  // tappable, clear of the title and of the stage's figure; Table puts the figure wholly on the felt at the
-  // size a real table (a scripted socket) seats yours on the same screen, within 1 px
+  // tappable, clear of the title and of the stage's figure; Table puts the figure wholly on the felt, centred
+  // across it, at the size a real table (a scripted socket) seats yours on the same screen, within 1 px
   for (const device of ["phone-port", "phone-land", "ipad11-land", "desktop"].filter((d) => !only || only.test(d))) {
     const page = await open(browser, device, { url: "#/collection", setup, fakeSocket: fakeSocketScript([]),
       storage: { "shengji.coach": "off", "shengji.muted": "1" } });
@@ -469,11 +469,30 @@ try {
       const on = await page.evaluate(() => {
         const f = document.querySelector(".char-table").getBoundingClientRect(), s = document.querySelector(".char-seat .tc-move svg.cmp").getBoundingClientRect();
         return { inside: s.left >= f.left && s.right <= f.right && s.top >= f.top && s.bottom <= f.bottom, w: s.width, h: s.height,
-          left: s.left - f.left, fromFoot: f.bottom - s.bottom, cards: document.querySelectorAll(".char-table .card, .char-table .opponent").length,
+          off: s.left + s.width / 2 - (f.left + f.width / 2), fromFoot: f.bottom - s.bottom,
+          cards: document.querySelectorAll(".char-table .card, .char-table .opponent").length,
           you: document.querySelector(".char-table .tc-you")?.textContent ?? null };
       });
-      await rep.check(`${device} Table puts the figure wholly on the felt, tagged You, by the bottom-left corner`,
-        on.inside && on.you === "You" && on.left < on.w && on.fromFoot < on.h && on.cards === 0 ? null : JSON.stringify(on), page);
+      await rep.check(`${device} Table puts the figure wholly on the felt, tagged You, centred across it (within 4 px)`,
+        on.inside && on.you === "You" && Math.abs(on.off) <= 4 && on.fromFoot < on.h && on.cards === 0 ? null : JSON.stringify(on), page);
+      // a tap on the felt either side walks it there, and a tap under the felt's middle walks it back to the centre
+      const seated = () => page.evaluate(() => {
+        const f = document.querySelector(".char-table").getBoundingClientRect(), s = document.querySelector(".char-seat .tc-move svg.cmp").getBoundingClientRect();
+        return { off: s.left + s.width / 2 - (f.left + f.width / 2), inside: s.left >= f.left && s.right <= f.right && s.top >= f.top && s.bottom <= f.bottom,
+          cx: f.left + f.width / 2, w: f.width, foot: s.bottom };
+      });
+      const tapAt = async (x, y) => { if (page.qa.d.touch === false) await page.mouse.click(x, y); else await page.touchscreen.tap(x, y); };
+      const walked = [];
+      for (const [side, dir] of [["left", -1], ["right", 1], ["centre", 0]]) {
+        const at = await seated();
+        await tapAt(at.cx + dir * Math.min(at.w / 2 - on.w, 2.5 * on.w), at.foot - 2);
+        await sleep(3200);
+        const now = await seated();
+        const ok = now.inside && (dir === 0 ? Math.abs(now.off) <= 4 : dir * now.off >= on.w);
+        walked.push(ok ? null : `${side}: ${JSON.stringify(now)}`);
+      }
+      await rep.check(`${device} a tap left or right walks it there, and one under the middle walks it back to the centre`,
+        walked.filter(Boolean).join("; ") || null, page);
       const table = await open(browser, device, { setup, fakeSocket: fakeSocketScript([base({ turn: 1, players: [0, 1, 2, 3].map((s) => pl(s, {
         look: s === 0 ? "tractor/red" : null, is_bot: s !== 0, controller: s === 0 ? "human" : "bot" })) })]),
         storage: { "shengji.coach": "off", "shengji.muted": "1", "shengji.companions": "individual" } });

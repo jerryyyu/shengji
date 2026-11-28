@@ -486,9 +486,12 @@ try {
       for (const [side, dir] of [["left", -1], ["right", 1], ["centre", 0]]) {
         const at = await seated();
         await tapAt(at.cx + dir * Math.min(at.w / 2 - on.w, 2.5 * on.w), at.foot - 2);
-        await sleep(3200);
-        const now = await seated();
-        const ok = now.inside && (dir === 0 ? Math.abs(now.off) <= 4 : dir * now.off >= on.w);
+        // as it arrives (its own small walks round where a tap left it can start again later)
+        let now = null, ok = false;
+        for (const t0 = Date.now(); !ok && Date.now() - t0 < 3600; await sleep(100)) {
+          now = await seated();
+          ok = now.inside && (dir === 0 ? Math.abs(now.off) <= 4 : dir * now.off >= on.w);
+        }
         walked.push(ok ? null : `${side}: ${JSON.stringify(now)}`);
       }
       await rep.check(`${device} a tap left or right walks it there, and one under the middle walks it back to the centre`,

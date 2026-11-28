@@ -119,7 +119,10 @@ def restore(packet):
         rnd.play(event['seat'], event['attempted'])
         if before - Counter(rnd.hands[event['seat']]) != Counter(event['accepted']):
             raise ValueError('accepted cards drift')
-    if fingerprint(rnd) != packet['root']:
+    restored = fingerprint(rnd)
+    if 'declarations' not in packet['root'] and len(packet['setup']['declarations']) <= 1:
+        restored.pop('declarations', None)
+    if restored != packet['root']:
         raise ValueError('root state drift')
     return rnd
 
@@ -147,9 +150,8 @@ class LeadCapture:
             raise ValueError('capture must start immediately after bury')
         setup = setup_from_round(rnd)
         setup['buried'] = list(rnd.buried)
-        setup['declarations'] = ([{'seat': rnd.declaration['seat'],
-                                  'cards': list(rnd.declaration['cards'])}]
-                                 if rnd.declaration else [])
+        shows = getattr(rnd, 'declarations', None) or ([rnd.declaration] if rnd.declaration else [])
+        setup['declarations'] = [{'seat': d['seat'], 'cards': list(d['cards'])} for d in shows]
         setup['passed'] = sorted(rnd.passed)
         self.packet = dict(schema='lead-root-capture-dev-v1', deck=list(rnd.deck),
                            setup=setup, first_round=rnd.first_round, plays=[],

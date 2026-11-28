@@ -52,7 +52,7 @@ COMBO_NAME = ("pv-search-491ee4bf-w64-k8-div-rc-whl-whd-bw-tb-ele-la-dtr-vd-vdef
               "xfcompactlevel-r73993d62-bury-hybrid-bwv-cf77a93949b0")
 LOG_KEYS = {"belief_log", "belief_seed", "belief_snapshot", "belief_entropy_bits",
             "belief_top_mass", "belief_hidden_copies", "belief_refusals", "belief_log_error",
-            "belief_proposal"}
+            "belief_proposal", "belief_declarations"}
 #: wall-clock fields: the only record values two identical runs may differ in
 CLOCK_SUFFIXES = ("seconds", "secs", "_ms")
 #: real decisions per arm in the differential (the bar is 200)
@@ -318,19 +318,25 @@ def test_trajectory_carries_the_fields(arms):
     assert "belief" not in pv_fields_from_record(bare, ballot)[2]
 
 
-def test_shard_replays_base_draw_when_exact_lead_prices_a_subset(tmp_path, belief_package):
+@pytest.mark.parametrize("declarations", [False, True])
+def test_shard_replays_base_draw_when_exact_lead_prices_a_subset(tmp_path, belief_package,
+                                                                declarations):
     from shengji.harvest.rebuild import setup_from_round
     from shengji.harvest.trajectory import pv_fields_from_record
 
     rnd, events = logged_round(2000)
     setup = setup_from_round(rnd)
     setup["declarations"] = [e for e in events if e["e"] == "declare"]
+    assert len(setup["declarations"]) == 1
     model = bn.load_belief_numpy(belief_package["path"], belief_package["sha256"])
     fields = {"belief_seed": 31, "worlds": 4}
-    proposal, expected, _, fill = belief_debug.regenerate(model, rnd, rnd.turn, fields, 4)
+    options = {"belief_declarations": 1} if declarations else {}
+    proposal, expected, _, fill = belief_debug.regenerate(model, rnd, rnd.turn, {**fields, **options}, 4)
     assert fill == 0
+    log = bn.log_fields(proposal)
+    assert log.get("belief_declarations") == options.get("belief_declarations")
     ballot = [[rnd.hands[rnd.turn][0]]]
-    rec = dict(fields, **bn.log_fields(proposal), belief_proposed=proposal.drawn, admitted=ballot, admitted_indices=[0],
+    rec = dict(fields, **log, belief_proposed=proposal.drawn, admitted=ballot, admitted_indices=[0],
                selected_index=0, played=ballot[0], value_means=[0.5],
                exact_lead_status="complete", exact_lead_subset_worlds=1)
     allocation, _, values = pv_fields_from_record(rec, ballot)
@@ -354,39 +360,81 @@ def test_shard_replays_base_draw_when_exact_lead_prices_a_subset(tmp_path, belie
     assert belief_debug.shard_decision(shard, 0)[2]["worlds"] == 4
 
 
+def overcall_with_refused_twin():
+    rnd, events = logged_round(2002)
+    prefix = [{"seat": seat, "cards": cards} for seat, cards in (
+        (2, ["C4"]), (3, ["C9"]), (0, ["C5"]), (1, ["CK"]), (1, ["H2", "D4"]),
+    )]
+    assert rnd.declarations[0]["seat"] == 3 and rnd.declarations[0]["cards"] == ["H2"]
+    assert rnd.declaration["cards"] == ["D2", "D2"]
+    for play in prefix:
+        rnd.play(play["seat"], play["cards"])
+        event = {"e": "play", "round": 2002, "seat": play["seat"],
+                 "cards": engine_cards(rnd, play["seat"])}
+        if event["cards"] != play["cards"]:
+            event["attempted_cards"] = play["cards"]
+        events.append(event)
+    assert rnd.turn == 2
+    assert rnd.notice["forced"] == ["D4"]
+    assert rnd.hands[1].count("H2") == rnd.hands[3].count("H2") == 1
+    return rnd, events, prefix
+
+
 @pytest.mark.parametrize("capacity", [False, True])
-def test_shard_replays_the_served_proposal(capacity, belief_package, tmp_path, monkeypatch):
+@pytest.mark.parametrize("declarations", [False, True])
+def test_shard_replays_the_served_proposal(capacity, declarations, belief_package, tmp_path,
+                                          monkeypatch, capsys):
     from shengji.harvest.rebuild import setup_from_round
     from shengji.harvest.trajectory import pv_fields_from_record
+    from shengji.rl.encode import CARD_INDEX
     from test_world_history_legal import served
 
-    rnd, events = logged_round(2000)
+    rnd, events, prefix = overcall_with_refused_twin()
     seat = rnd.turn
     model = bn.load_belief_numpy(belief_package["path"], belief_package["sha256"])
     bot = served(worlds=4, world_history_legal=True, world_history_draw=True,
                  belief_worlds=True, belief_sha256=belief_package["sha256"],
-                 belief_capacity=capacity)
+                 belief_capacity=capacity, refusal_constraints=True,
+                 **({"belief_declarations": True} if declarations else {}))
     bot.belief_model = model
     bot.belief_log = True
     bot.policy_name = pv.pv_policy_name(bot.config.checkpoint_sha256[:8], bot.config)
     drawn = []
+    model_inputs = []
     original = bot._worlds
+    marginals = model.marginals
 
     def capture(rnd, seat, check_budget=None):
         worlds, attempts = original(rnd, seat, check_budget)
         drawn.append(copy.deepcopy(worlds))
         return worlds, attempts
 
+    def capture_inputs(inp):
+        model_inputs.append(inp)
+        return marginals(inp)
+
     monkeypatch.setattr(bot, "_worlds", capture)
+    monkeypatch.setattr(model, "marginals", capture_inputs)
     bot.decide_play(rnd, seat)
     rec = bot.last_decision_record
     assert rec["schema"] == pv.RECORD_SCHEMA and rec["belief_fallback"] == 0
+    assert rec["belief_refusals"] == [[1, ["H2", "D4"], ["D4"], 1]]
     expected, = drawn
+    inp, = model_inputs
+    code = CARD_INDEX["H2"]
+    assert inp["K"][code].tolist() == [int(declarations), 0, 1, 0]
+    assert inp["n_c"][code] == int(not declarations)
+    assert inp["sizes"].tolist() == [24 - int(declarations), 24, 22, 0]
+    assert bool(inp["M"][code].any()) is not declarations
+    assert bool(bn.decode_snapshot(rec["belief_snapshot"])[code].any()) is not declarations
+    if declarations:
+        assert all(hands[1].count("H2") == hands[3].count("H2") == 1 for hands, _ in expected)
+
     allocation, _, values = pv_fields_from_record(rec, rec["admitted"])
     setup = setup_from_round(rnd)
     setup["declarations"] = [e for e in events if e["e"] == "declare"]
     shard = tmp_path / "row.jsonl"
-    row = dict(decision_kind="play", seat=seat, deck=rnd.deck, setup=setup, plays_prefix=[],
+    row = dict(decision_kind="play", seat=seat, deck=rnd.deck, setup=setup, plays_prefix=prefix,
                allocation=allocation, action_values=values)
     shard.write_text(json.dumps(row) + "\n")
     restored, seat, fields = belief_debug.shard_decision(shard, 0)
@@ -395,7 +443,18 @@ def test_shard_replays_the_served_proposal(capacity, belief_package, tmp_path, m
     assert result["checks"] == {
         k: (True if k in fields else None) for k in belief_debug.REPLAY_CHECKS}
     assert result["worlds"] == expected
+    assert result["truth"]["copies"] == fields["belief_hidden_copies"] == 70 - int(declarations)
 
+    path = tmp_path / "ROOM.jsonl"
+    events.append({"e": "play", "round": 2002, "seat": seat, "cards": rec["played"],
+                   "bot": True, "decision": rec})
+    path.write_text("".join(json.dumps(e) + "\n" for e in events))
+    capsys.readouterr()
+    assert belief_debug.main(["--log", str(path), "--list"]) == 0
+    truth = result["truth"]
+    assert f"p(truth) {truth['true_mass']} xent {truth['cross_entropy_bits']}" in capsys.readouterr().out
+
+    assert fields.get("belief_declarations") == (1 if declarations else None)
     assert fields.get("belief_proposal") == (bn.PROPOSAL_CAPACITY if capacity else None)
     values["belief"].pop("belief_proposal", None)
     row["policy"] = rec["policy"]
@@ -405,6 +464,32 @@ def test_shard_replays_the_served_proposal(capacity, belief_package, tmp_path, m
 
     with pytest.raises(belief_debug.BeliefDebugError, match="unknown belief proposal"):
         belief_debug.report(restored, seat, {**legacy, "belief_proposal": "future-proposal"}, model=model)
+
+
+def test_declaration_pins_survive_production_and_replay_fills(belief_package, monkeypatch):
+    from shengji.ai import history_legality
+    from shengji.ai.mcbot import MCBot
+    from test_world_history_legal import served
+
+    rnd, _, _ = overcall_with_refused_twin()
+    seat = rnd.turn
+    bot = served(worlds=4, world_history_legal=True, world_history_draw=True,
+                 belief_worlds=True, belief_sha256=belief_package["sha256"],
+                 belief_declarations=True, refusal_constraints=True)
+    bot.belief_model = bn.load_belief_numpy(belief_package["path"], belief_package["sha256"])
+    bot.belief_log = True
+    monkeypatch.setattr(MCBot, "SAMPLE_ATTEMPT_FACTOR", 1)
+    monkeypatch.setattr(history_legality, "refusal_consistent", lambda *args: False)
+
+    produced, _ = bot._worlds(rnd, seat)
+    fields = bot._last_sampling
+    assert fields["belief_fallback"] == 0
+    assert fields["history_fill_worlds"] == len(produced) == 4
+    proposal, regenerated, stats, fill = belief_debug.regenerate(bot.belief_model, rnd, seat, fields, 4)
+    assert fill == len(regenerated) == 4
+    assert belief_debug.replay_checks(fields, proposal, stats)["history_fill_worlds"] is True
+    for hands, _ in produced + regenerated:
+        assert hands[1].count("H2") == hands[3].count("H2") == 1
 
 
 def test_a_failing_log_keeps_the_draw(belief_package, monkeypatch):
@@ -546,3 +631,17 @@ def test_trajectory_keeps_history_replay_options():
             "selected_index": 0, "played": ["SA"], "value_means": [0.0], "worlds": 64}
     _, _, values = pv_fields_from_record(full, [["SA"]])
     assert values["belief"] == rec
+
+
+def test_missing_belief_model_keeps_overcalled_card_in_fallback_worlds():
+    from test_world_history_legal import served
+
+    rnd, _, _ = overcall_with_refused_twin()
+    bot = served(worlds=8, world_history_legal=True, world_history_draw=True,
+                 belief_worlds=True, belief_sha256=BELIEF_SHA,
+                 belief_declarations=True, refusal_constraints=True)
+    bot.belief_model = None
+    worlds, _ = bot._worlds(rnd, rnd.turn)
+    assert bot._last_sampling["belief_fallback"] == 1
+    assert len(worlds) == 8
+    assert all("H2" in hands[3] for hands, _ in worlds)

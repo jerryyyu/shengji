@@ -117,16 +117,35 @@ PRISTINE = {
 }
 
 
-# Recorded from main 0ac5ef6d, independently compared with PRISTINE's closure:
-# only round.py moved, through the named #621 migration. Keep PRISTINE and the
-# tensor golden unchanged; these are current identities, NOT new legacy pins.
-CURRENT_CWV = {
+BEFORE_DECLARATIONS_CWV = {
     1: "ba85c03614c87738abb46f64d021582a32819b7fa7b63b71cb69d66b5da5f83b",
     2: "9dd202bddaf1c15a6a967982b21102aa2b435b13c2e7b77eb2950041f2a2fe35",
     4: "fdfbb381bab4756a44fade66dcb317ce63ff4668867af4e04dbfc85e975d3c2a",
     5: "9b285c3c7716e6adf48f8051b1677bcc1135b9d0bf897bee0becbfe52e9afd77",
     6: "d9d1c527904d85bf7b8d670d4024147ce1824d3196aab6a5b9aad6b3e7332bae",
+    7: "6a7e63cab0e77cb320c225a3a4727bbb7275397d92434da689598258fd4a8b46",
 }
+
+
+CURRENT_CWV = {
+    1: "412da354a8eced056d6aaf5c7f8ff1674239e0c6169e6a895afafdd6ce53029b",
+    2: "ff1f2cb83ea415ffa18c220f861553855558a12de658ed1fa7a164e20bb3d0b7",
+    4: "f9e16af58fff0f8c4ae2f2092f6808726e9fea893804224bb8230ac27a1ce427",
+    5: "f65eb8259302c4da0e831a2520b57b0c2ded99bf2592f717246f3d06acb57fdf",
+    6: "9daa1fd3b1bb7acba6832c7906454735ebeeb21745ca74101c0370dd45017e8c",
+    7: "e39f0d789ffee32c3d38c779ea6e1e49fd76ae9d7d584d1f8bf05becc1ba13e8",
+}
+
+
+@pytest.mark.parametrize("version", CURRENT_CWV)
+def test_cwv_identity_accepts_the_pre_declaration_history_revision(version):
+    from shengji.ai.cwv_policy import afterstate_encoder_identity, verify_checkpoint_identity
+
+    assert afterstate_encoder_identity(version)["implementation_sha256"] == CURRENT_CWV[version]
+    previous = BEFORE_DECLARATIONS_CWV[version]
+    assert verify_checkpoint_identity({
+        "encoder": {"enc_version": version, "implementation_sha256": previous},
+    }) == previous
 
 
 @pytest.mark.parametrize("version", [1, 2, 4, 5, 6])
@@ -144,7 +163,7 @@ def test_identity_pins_and_named_round_migration(version):
     assert afterstate_encoder_identity(version)["implementation_sha256"] == cwv
     assert local_encoder_identity(version)["implementation_sha256"] == cwv
     assert current["source_sha256s"]["round"] == (
-        "2ec9c5677e80449560f69abac53db271710cf8a64b2afe7ae15949698d3a4e95")
+        "089fe1c8e13013e3945c2323467eb012d933c708e9df74c2199ed2f882f4af0b")
     if version == 6:
         # The differential harness cannot prove v6; don't silently extend it.
         assert round_notice_identity(current) is None

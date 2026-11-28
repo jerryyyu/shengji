@@ -91,10 +91,11 @@ def test_published_identities_do_not_move_when_a_version_is_added():
     trainer) and its archived checkpoints.  Both published keys are pinned, at the identities
     this tree computes (the round.py migration in ``cwv_encoder_compat`` moved them once, and
     tests/test_encoder_bytes_golden.py pins that it rebuilds the archived ones)."""
-    from tests.test_encoder_bytes_golden import CURRENT_CWV
+    from tests.test_encoder_bytes_golden import BEFORE_DECLARATIONS_CWV, CURRENT_CWV
     assert cache_path("/c", "SHA", version=2).name == f"SHA.cwv-v2-{CURRENT_CWV[2][:12]}.npz"
     assert cache_path("/c", "SHA", version=4).name == f"SHA.cwv-v4-{CURRENT_CWV[4][:12]}.npz"
-    assert CURRENT_CWV[2].startswith("9dd202bddaf1") and CURRENT_CWV[4].startswith("fdfbb381bab4")
+    assert BEFORE_DECLARATIONS_CWV[2].startswith("9dd202bddaf1")
+    assert BEFORE_DECLARATIONS_CWV[4].startswith("fdfbb381bab4")
     assert cache_path("/c", "SHA", version=5).name.startswith("SHA.cwv-v5-")
     assert cache_path("/c", "SHA", version=7).name.startswith("SHA.cwv-v7-")
     assert set(PUBLISHED_DISPATCHER_SHA256) == {4}, \

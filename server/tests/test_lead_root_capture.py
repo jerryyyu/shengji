@@ -191,3 +191,39 @@ def test_served_search_record_to_capture_and_restored_engine():
     # Subsequent producer mutations must not rewrite the saved decision.
     bot.last_decision_record['admitted'].clear()
     assert packet['decision']['admitted']
+
+
+def test_capture_preserves_overcalls_and_accepts_legacy_final_only_packet():
+    from test_pv_belief_log import logged_round
+
+    rnd, _ = logged_round(2002)
+    packet = LeadCapture(rnd).packet
+    assert len(rnd.declarations) == 2
+    assert restore(json.loads(json.dumps(packet))).declarations == rnd.declarations
+
+    legacy = copy.deepcopy(packet)
+    del legacy['root']['declarations']
+    legacy['setup']['declarations'] = legacy['setup']['declarations'][-1:]
+    assert restore(legacy).declarations == [rnd.declaration]
+
+
+def test_overcalled_card_pin_expires_on_the_holders_committed_play():
+    from shengji.ai.declaration_pins import pin_prior_declarations
+    from shengji.ai.heuristic import HeuristicBot
+    from shengji.ai.memory import Memory, iter_known
+    from test_pv_belief_log import logged_round
+
+    rnd, _ = logged_round(2002)
+    holder = rnd.declarations[0]['seat']
+    card, = rnd.declarations[0]['cards']
+    observer = (holder + 1) % 4
+    driver = HeuristicBot()
+    while card in rnd.hands[holder]:
+        mem = Memory(rnd, observer)
+        pin_prior_declarations(mem, rnd, observer)
+        assert (card, (holder, 1)) in iter_known(mem)
+        seat = rnd.turn
+        rnd.play(seat, driver.decide_play(rnd, seat))
+    mem = Memory(rnd, observer)
+    pin_prior_declarations(mem, rnd, observer)
+    assert (card, (holder, 1)) not in iter_known(mem)

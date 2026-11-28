@@ -111,6 +111,12 @@ def shard_decision(path, line: int):
 
 # --------------------------------------------------------------- analysis
 
+def _inputs_for_fields(rnd, seat: int, fields) -> dict:
+    refusals = refusals_of(fields)
+    mem = bn.belief_memory(rnd, seat, refusals, declarations=fields.get("belief_declarations") == 1)
+    return bn.decision_inputs(rnd, seat, refusals, mem=mem)
+
+
 def truth_counts(rnd, seat: int, inp) -> np.ndarray:
     """(54, 4): per card, the UNKNOWN copies each receiver truly holds (the
     pinned copies ``K`` removed), from the deal the log carries."""
@@ -157,11 +163,15 @@ def regenerate(model, rnd, seat: int, fields, worlds: int):
         policy = fields.get("policy")
         capacity = isinstance(policy, str) and policy.startswith("pv-search-") and "-bw-bwc-" in policy
     refusals = refusals_of(fields)
+    declarations = fields.get("belief_declarations") == 1
     sampler = MCBot(seed=0)
     propose = bn.BeliefProposal(model, rnd, seat, refusals, seed=int(fields["belief_seed"]),
                                 batch=worlds, forbidden=draw_constraints(rnd, seat),
-                                capacity=capacity)
+                                capacity=capacity, declarations=declarations)
     mem = Memory(rnd, seat, own_kitty=getattr(sampler, "BANKER_KITTY", True))
+    if declarations:
+        from shengji.ai.declaration_pins import pin_prior_declarations
+        pin_prior_declarations(mem, rnd, seat)
     drawn, _attempts, stats = sample_worlds_history_legal(
         sampler, rnd, seat, worlds, refusals, mem=mem, propose=propose, constrain=True,
         throws="history_throw_events" in fields,
@@ -214,7 +224,7 @@ def _code(i: int) -> str:
 
 def report(rnd, seat: int, fields, *, model=None, out=None) -> dict:
     out = sys.stdout if out is None else out
-    inp = bn.decision_inputs(rnd, seat, refusals_of(fields))
+    inp = _inputs_for_fields(rnd, seat, fields)
     P = bn.decode_snapshot(fields["belief_snapshot"])
     U = truth_counts(rnd, seat, inp)
     truth = truth_report(P, U)
@@ -268,9 +278,11 @@ def main(argv=None) -> int:
         if not args.log:
             ap.error("--list reads a room log")
         for round_no, ply, rnd, seat, d in room_log_decisions(args.log):
-            inp = bn.decision_inputs(rnd, seat, refusals_of(d))
-            truth = truth_report(bn.decode_snapshot(d["belief_snapshot"]),
-                                 truth_counts(rnd, seat, inp)) if "belief_snapshot" in d else {}
+            truth = {}
+            if "belief_snapshot" in d:
+                inp = _inputs_for_fields(rnd, seat, d)
+                truth = truth_report(bn.decode_snapshot(d["belief_snapshot"]),
+                                     truth_counts(rnd, seat, inp))
             print(f"round {round_no} ply {ply} seat {seat} entropy {d.get('belief_entropy_bits')} "
                   f"p(truth) {truth.get('true_mass')} xent {truth.get('cross_entropy_bits')}")
         return 0

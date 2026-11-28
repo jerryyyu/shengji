@@ -94,6 +94,8 @@ def shard_decision(path, line: int):
     belief = dict(av.get("belief") or {})
     if "belief_seed" not in belief:
         raise BeliefDebugError("the row carries no belief log")
+    if "belief_proposal" not in belief and "policy" in record:
+        belief["policy"] = record["policy"]
     if "worlds" not in belief:
         # Exact search may price only a prefix of the base proposal draw.
         allocation = record.get("allocation") or {}
@@ -145,10 +147,20 @@ def regenerate(model, rnd, seat: int, fields, worlds: int):
     from shengji.ai.history_legality import draw_constraints, sample_worlds_history_legal
     from shengji.ai.mcbot import MCBot
     from shengji.ai.memory import Memory
+    if "belief_proposal" in fields:
+        proposal = fields["belief_proposal"]
+        if proposal not in (bn.PROPOSAL, bn.PROPOSAL_CAPACITY):
+            raise BeliefDebugError(f"unknown belief proposal {proposal!r}")
+        capacity = proposal == bn.PROPOSAL_CAPACITY
+    else:
+        # Legacy records can identify capacity draws through their policy name.
+        policy = fields.get("policy")
+        capacity = isinstance(policy, str) and policy.startswith("pv-search-") and "-bw-bwc-" in policy
     refusals = refusals_of(fields)
     sampler = MCBot(seed=0)
     propose = bn.BeliefProposal(model, rnd, seat, refusals, seed=int(fields["belief_seed"]),
-                                batch=worlds, forbidden=draw_constraints(rnd, seat))
+                                batch=worlds, forbidden=draw_constraints(rnd, seat),
+                                capacity=capacity)
     mem = Memory(rnd, seat, own_kitty=getattr(sampler, "BANKER_KITTY", True))
     drawn, _attempts, stats = sample_worlds_history_legal(
         sampler, rnd, seat, worlds, refusals, mem=mem, propose=propose, constrain=True,

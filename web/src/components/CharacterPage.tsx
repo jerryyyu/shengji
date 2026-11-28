@@ -221,30 +221,23 @@ export function UseButton({ ownership, onUse, price }: {
 
 /** What the stage shows: the figure large on its own felt, or as a table
  *  draws it. The Collection page holds the choice, above the character
- *  selected, so it lasts the visit whichever tile is tapped; it is kept on
- *  this device too, where storage allows. */
+ *  selected, so it lasts the visit whichever tile is tapped; each new visit
+ *  opens on the stage. */
 export type StageView = "stage" | "table";
-const VIEW_KEY = "shengji.collectionView";
-function readView(): StageView {
-  try {
-    return window.localStorage.getItem(VIEW_KEY) === "table" ? "table" : "stage";
-  } catch {
-    return "stage";
-  }
-}
+/** Where a choice was once kept on the device; never read, only cleared. */
+const OLD_VIEW_KEY = "shengji.collectionView";
 
-/** The stage's view for this visit, and a setter that also keeps it on the device. */
+/** The stage's view for this visit, from the stage. */
 export function useStageView(): [StageView, (v: StageView) => void] {
-  const [view, setView] = useState<StageView>(readView);
-  const pick = (v: StageView) => {
+  const [view, setView] = useState<StageView>("stage");
+  useEffect(() => {
     try {
-      window.localStorage.setItem(VIEW_KEY, v);
+      window.localStorage.removeItem(OLD_VIEW_KEY);
     } catch {
-      /* blocked storage: the choice lasts this visit */
+      /* blocked storage: nothing kept to clear */
     }
-    setView(v);
-  };
-  return [view, pick];
+  }, []);
+  return [view, setView];
 }
 
 /** The stage's two-way switch, over its top right: the app's segmented

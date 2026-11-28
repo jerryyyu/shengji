@@ -675,8 +675,8 @@ keeps the table on screen.
   appears once: buying one sends its tile up into Yours. No Shop segment, button or page, no leaderboard row.
 - **Stage · Table** (展示 · 牌桌; Jerry 2026-11-28 took the mock's option 2, "your corner at 1:1": "table can be
   corner in option 2 but we don't need to show cards or bot name tag - the switch looks good"): the app's
-  segmented control at the stage's top right, labels only, Stage by default and the last choice kept on the
-  device. Table draws the selected companion as a table draws yours: the table's own felt and its own layer of
+  segmented control at the stage's top right, labels only. Each visit opens on Stage (Jerry 2026-11-28: "Collection
+  should also default to stage rather than be stuck on table"), and the choice lasts the visit across tile taps. Table draws the selected companion as a table draws yours: the table's own felt and its own layer of
   companions (`TableCompanions`) on a fixture seat, centred across the felt (Jerry 2026-11-28: "For collection on
   table, start it on center"; its home, where it rests and a tap under the middle walks it back to) at the size a
   table seats yours on that screen (a phone's, or a tablet's and a desktop window's), tagged You, with no cards, no nameplate, no score

@@ -146,25 +146,45 @@ describe("the Stage · Table switch", () => {
     expect([...host.querySelectorAll(".char-view .segmented-btn")].map((b) => b.textContent)).toEqual(["展示", "牌桌"]);
   });
 
-  it("keeps the last choice on this device, and works without storage", async () => {
+  it("opens on Stage on every new visit, even after Table, and clears a choice kept before", async () => {
+    window.localStorage.setItem("shengji.collectionView", "table");
     await stage();
+    expect(option("Stage").getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector(".table-companions")).toBeNull();
+    expect(window.localStorage.getItem("shengji.collectionView")).toBeNull();
     await toTable();
-    expect(window.localStorage.getItem("shengji.collectionView")).toBe("table");
+    expect(host.querySelector(".table-companions")).not.toBeNull();
+    expect(window.localStorage.getItem("shengji.collectionView")).toBeNull();
     act(() => root.unmount());
     root = createRoot(host);
     await stage();
+    expect(option("Stage").getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector(".table-companions")).toBeNull();
+  });
+
+  it("keeps Table across tile taps within the visit", async () => {
+    await stage();
+    await toTable();
+    await stage(1, "chick");
     expect(option("Table").getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelector(".table-companions")).not.toBeNull();
+    await stage(2, "bun");
+    expect(option("Table").getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector(".table-companions")).not.toBeNull();
+  });
+
+  it("with storage blocked it opens on Stage and switches as before", async () => {
     const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
     const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+    const del = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new Error("blocked"); });
     try {
-      act(() => root.unmount());
-      root = createRoot(host);
       await stage();
       expect(option("Stage").getAttribute("aria-pressed")).toBe("true");
       await toTable();
       expect(host.querySelector(".table-companions")).not.toBeNull();
-    } finally { get.mockRestore(); set.mockRestore(); }
+      await stage(1, "chick");
+      expect(option("Table").getAttribute("aria-pressed")).toBe("true");
+    } finally { get.mockRestore(); set.mockRestore(); del.mockRestore(); }
   });
 });
 

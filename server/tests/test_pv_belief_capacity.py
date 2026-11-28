@@ -13,6 +13,7 @@ flag is history-legal, seeded, recorded and reaches the live consumer.
 """
 import copy
 from collections import Counter
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -33,6 +34,7 @@ from test_encoder_round_compat import pinned_production_package  # noqa: F401
 S17_SHA = "cb02e1b67ecd6910d44a5928bf626f54fbe22606a3f04404332c738246f33acb"
 BW_NAME = "pv-search-491ee4bf-w64-k8-div-rc-whl-whd-bw-tb-la-dtr-vd-rf3d08fa0-bury-hybrid-bwv-358a544ea5fb"
 FLAG = "SHENGJI_PV_BELIEF_CAPACITY"
+DECLARATIONS_FLAG = "SHENGJI_PV_BELIEF_DECLARATIONS"
 
 
 def bw_env(ckpt, sha):
@@ -90,6 +92,40 @@ def test_flag_contract(production_package):
                   belief_sha256=S17_SHA).belief_capacity is False
     assert served(world_history_legal=True, world_history_draw=True, belief_worlds=True,
                   belief_sha256=S17_SHA, belief_capacity=True).belief_capacity is True
+
+
+def test_declarations_recipe_identity(production_package, monkeypatch):
+    monkeypatch.setitem(_SHAS, "s17_full_h.npz", S17_SHA)
+    bw = bw_env("s17_full_h.npz", S17_SHA)
+    off = pv.pv_env_recipe({**bw, DECLARATIONS_FLAG: "0"})
+    assert off == pv.pv_env_recipe(bw)
+    assert list(pv.pv_registry_entries(**off)) == [BW_NAME]
+    on, = names({**bw, DECLARATIONS_FLAG: "1"})
+    assert "-bw-bwdcl-tb-" in on and on != BW_NAME
+    capacity, = names({**bw, FLAG: "1", DECLARATIONS_FLAG: "1"})
+    assert "-bw-bwc-bwdcl-tb-" in capacity
+
+    base = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, world_history_legal=True,
+                             world_history_draw=True, belief_worlds=True, belief_sha256=S17_SHA)
+    enabled = replace(base, belief_declarations=True)
+    payload = pv.recipe_payload(base)
+    assert "belief_declarations" not in payload
+    assert pv.recipe_payload(enabled) == {**payload, "belief_declarations": True}
+    assert pv.recipe_digest(base) != pv.recipe_digest(enabled)
+
+
+def test_declarations_require_belief_worlds():
+    with pytest.raises(pv.PVSearchPolicyError, match="belief_declarations requires belief_worlds"):
+        pv.pv_env_recipe({**RELEASE45_ENV, DECLARATIONS_FLAG: "1"})
+    with pytest.raises(pv.PVSearchPolicyError, match="must be 0 or 1"):
+        pv.pv_env_recipe({**RELEASE45_ENV, DECLARATIONS_FLAG: "yes"})
+    with pytest.raises(pv.PVSearchPolicyError, match="belief_declarations requires belief_worlds"):
+        pv.recipe_payload(pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA,
+                                            belief_declarations=True))
+    with pytest.raises(pv.PVSearchPolicyError, match="belief_declarations requires belief_worlds"):
+        served(belief_declarations=True)
+    with pytest.raises(pv.PVSearchPolicyError, match="belief_declarations must be a bool"):
+        served(belief_declarations=1)
 
 
 # ------------------------------------------------------------------ the draw

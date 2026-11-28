@@ -1,10 +1,9 @@
 """Narrow compatibility for source moves that provably do not change tensors.
 
-This is not a general source-drift exception. New checkpoints hash the actual
-new closure. Old full-closure identities are accepted only if restoring the
-single import recreates their hash AND the extracted helper has the same
-computation/constants/import dependencies as the legacy reference. Other
-encoder changes still refuse. The real tensors are also differential-tested.
+New checkpoints hash the actual closure. Older full-closure identities can
+substitute exact, differential-tested round revisions or restore the public
+history import once the extracted helper's computation and dependencies match.
+Every identity includes the current digests for all other sources.
 """
 from __future__ import annotations
 
@@ -38,6 +37,16 @@ def _constant(tree, name):
     return ast.dump(nodes[0], include_attributes=False) if len(nodes) == 1 else None
 
 
+def _source_identity(current):
+    parts = [current["identity_schema"], current["afterstate_schema"]]
+    version = current.get("enc_version", 1)
+    if version != 1:
+        parts.append(f"enc_version:{version}")
+    sources = current["source_sha256s"]
+    payload = "|".join(parts + [f"{name}:{sha}" for name, sha in sorted(sources.items())])
+    return hashlib.sha256(payload.encode("ascii")).hexdigest()
+
+
 def history_import_move_identity(current, paths):
     """Return the exact legacy full identity, or None if migration is unsafe."""
     try:
@@ -64,89 +73,72 @@ def history_import_move_identity(current, paths):
             return None
         sources.pop("public_history")
         sources["value_afterstate"] = hashlib.sha256(source.replace(moved, original)).hexdigest()
-        parts = [current["identity_schema"], current["afterstate_schema"]]
-        version = current.get("enc_version", 1)
-        if version != 1:
-            parts.append(f"enc_version:{version}")
-        payload = "|".join(parts + [f"{name}:{sha}" for name, sha in sorted(sources.items())])
-        return hashlib.sha256(payload.encode("ascii")).hexdigest()
+        return _source_identity(dict(current, source_sha256s=sources))
     except (OSError, KeyError, SyntaxError, TypeError, ValueError):
         return None
 
 
-#: ROUND REVISIONS PROVEN ENCODING-EQUIVALENT, newest tree source -> the source it
-#: replaces, as sha256 of ``engine/round.py``.  A pair earns its place here ONLY by
-#: a differential tensor test that encodes the same states under BOTH revisions and
-#: asserts the bytes are identical (tests/test_encoder_round_compat.py); it is not
-#: earned by reading the diff and judging it harmless.
-#:
-#: 02e7831e -> 2ec9c567 is the failed-throw notice (#621, 4ab306e2): +48 lines adding
-#: ``notice``, ``NOTICE_PLAYS``, ``_set_notice`` and ``_age_notice`` to ``Round``.
-#: The encoder never reads any of them, and #634 is what happened because the guard
-#: cannot tell: a tree at main refused the package production serves.
-#: Encoder versions for which the equivalence above is actually PROVEN by the
-#: differential in tests/test_encoder_round_compat.py.  v6 is deliberately
-#: absent: it cannot be widened from a v1 tensor, so that harness never encodes
-#: it, and an allowance is not extended to a version nothing demonstrated
-#: (Codex, #635).  A v6 checkpoint therefore still refuses, which is correct.
+# The failed-throw notice migration covers the versions its differential
+# exercises. The separate declaration-history differential also compares the
+# v6 observation directly and the widened v7 tensors.
 PROVEN_VERSIONS = (1, 2, 4, 5)
-
+DECLARATION_PROVEN_VERSIONS = (1, 2, 4, 5, 6, 7)
+ROUND_WITH_DECLARATION_HISTORY = "089fe1c8e13013e3945c2323467eb012d933c708e9df74c2199ed2f882f4af0b"
+ROUND_WITH_NOTICE = "2ec9c5677e80449560f69abac53db271710cf8a64b2afe7ae15949698d3a4e95"
 ROUND_EQUIVALENT_SOURCES = {
-    "2ec9c5677e80449560f69abac53db271710cf8a64b2afe7ae15949698d3a4e95":
-        "02e7831ec58c224dc1eee83cab465c9e4b3002e1f52eff03125cd84809c2432c",
+    ROUND_WITH_DECLARATION_HISTORY: ROUND_WITH_NOTICE,
+    ROUND_WITH_NOTICE: "02e7831ec58c224dc1eee83cab465c9e4b3002e1f52eff03125cd84809c2432c",
 }
 
 
-def round_notice_identity(current, paths=None):
-    """The exact legacy identity when ``round.py`` is the only drifted source.
-
-    WHY THIS IS NOT A PIN.  ``cwv_data.PUBLISHED_SOURCE_SHA256`` would also fix
-    #634, in one line, by pinning ``round``'s digest forever -- and that is why it
-    is the wrong tool: it would blind the identity to EVERY future change to
-    ``round.py``, including one that really does move the tensors.  This accepts
-    one named pair and nothing else.
-
-    WHY IT CANNOT LEAK.  The legacy identity is rebuilt from the CURRENT source
-    digests with only ``round`` substituted, so if any other source has also
-    drifted the rebuilt hash simply will not equal what the checkpoint declared
-    and the caller refuses as before.  The narrowing is structural, not a check
-    somebody has to remember to write.
-    """
-    del paths                      # signature parity with the migration above
+def _preceding_round_identity(current, revision, versions):
     try:
-        version = current.get("enc_version", 1)
-        if version not in PROVEN_VERSIONS:
-            return None                # fail closed: unproven version, no allowance
-        sources = dict(current["source_sha256s"])
-        legacy = ROUND_EQUIVALENT_SOURCES.get(sources.get("round"))
-        if legacy is None:
+        if current.get("enc_version", 1) not in versions:
             return None
-        sources["round"] = legacy
-        parts = [current["identity_schema"], current["afterstate_schema"]]
-        if version != 1:
-            parts.append(f"enc_version:{version}")
-        payload = "|".join(parts + [f"{name}:{sha}" for name, sha in sorted(sources.items())])
-        return hashlib.sha256(payload.encode("ascii")).hexdigest()
+        sources = dict(current["source_sha256s"])
+        if sources.get("round") != revision:
+            return None
+        sources["round"] = ROUND_EQUIVALENT_SOURCES[revision]
+        return dict(current, source_sha256s=sources)
     except (AttributeError, KeyError, TypeError, ValueError):
         return None
+
+
+def _pre_declaration_history(current):
+    return _preceding_round_identity(
+        current, ROUND_WITH_DECLARATION_HISTORY, DECLARATION_PROVEN_VERSIONS)
+
+
+def _pre_notice(current):
+    previous = _pre_declaration_history(current)
+    return _preceding_round_identity(
+        previous or current, ROUND_WITH_NOTICE, PROVEN_VERSIONS)
+
+
+def _legacy_round_sha(current):
+    try:
+        return _source_identity(current) if current is not None else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def round_notice_identity(current, paths=None):
+    """Return the identity for the round source before failed-throw notices."""
+    return _legacy_round_sha(_pre_notice(current))
 
 
 def round_notice_history_import_identity(current, paths):
-    """Compose ONLY the two proven migrations for checkpoints predating both.
+    """Compose the round and history-import migrations when both apply."""
+    legacy = _pre_notice(current)
+    return history_import_move_identity(legacy, paths) if legacy is not None else None
 
-    Preserve every other current source digest. The history helper still checks
-    computation, constants and dependencies; the round substitution still needs
-    its exact proven source pair and version. Never mutate the current identity.
-    """
-    try:
-        if current.get("enc_version", 1) not in PROVEN_VERSIONS:
-            return None
-        sources = dict(current["source_sha256s"])
-        legacy = ROUND_EQUIVALENT_SOURCES.get(sources.get("round"))
-        if legacy is None:
-            return None
-        sources["round"] = legacy
-        return history_import_move_identity(
-            dict(current, source_sha256s=sources), paths)
-    except (AttributeError, KeyError, TypeError, ValueError):
-        return None
+
+def legacy_encoder_identities(current, paths):
+    """Yield compatible identities for every recognized source combination."""
+    yield history_import_move_identity(current, paths)
+    previous = _pre_declaration_history(current)
+    if previous is not None:
+        yield _legacy_round_sha(previous)
+        yield history_import_move_identity(previous, paths)
+    yield round_notice_identity(current)
+    yield round_notice_history_import_identity(current, paths)

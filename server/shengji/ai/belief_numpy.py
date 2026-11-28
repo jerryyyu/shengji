@@ -385,6 +385,16 @@ def decision_inputs(rnd, seat: int, refusals: Sequence[Any] = (), mem=None) -> d
     return inp
 
 
+def belief_memory(rnd, seat: int, refusals: Sequence[Any], *, declarations: bool = False):
+    """Build the proposal's actor memory, including optional overcalled shows."""
+    from ..train.belief_labels import actor_memory
+    mem = actor_memory(rnd, seat, refusals)
+    if declarations:
+        from .declaration_pins import pin_prior_declarations
+        pin_prior_declarations(mem, rnd, seat)
+    return mem
+
+
 # ------------------------------------------------------------------ served proposal
 
 #: the proposal's identity in a recipe: the marginals, projected to the receiver
@@ -436,18 +446,22 @@ class BeliefProposal:
     its size, keeps the public pins with their holders and the actor's own
     burial when it is known.  ``capacity`` selects the capacity-aware draw
     (``PROPOSAL_CAPACITY``); off, the draw is ``PROPOSAL``'s, unchanged.
+    ``declarations`` also pins cards from overcalled declarations.
     Errors propagate: the caller falls back."""
 
     def __init__(self, model: BeliefNumpy, rnd, seat: int, refusals: Sequence[Any] = (), *,
                  seed: int, batch: int, forbidden: Mapping | None = None,
-                 check_budget=None, capacity: bool = False, native: bool = False):
+                 check_budget=None, capacity: bool = False, native: bool = False,
+                 declarations: bool = False):
         from ..train.belief_seq import project_sizes
         import time
         t0 = time.perf_counter()
         if check_budget is not None:
             check_budget()
         self.rnd, self.seat = rnd, int(seat)
-        self.inp = decision_inputs(rnd, seat, refusals)
+        self.declarations = bool(declarations)
+        mem = belief_memory(rnd, seat, refusals, declarations=self.declarations)
+        self.inp = decision_inputs(rnd, seat, refusals, mem=mem)
         if check_budget is not None:
             check_budget()
         P = model.marginals(self.inp)
@@ -573,9 +587,11 @@ def snapshot_summary(P: np.ndarray, n_c: np.ndarray) -> dict[str, Any]:
 
 def log_fields(proposal: BeliefProposal) -> dict[str, Any]:
     """The belief-log record fields of one built proposal: the snapshot of
-    the model's marginals, its summary and the proposal ID for capacity draws."""
+    the model's marginals, its summary and enabled proposal options."""
     fields = {"belief_snapshot": encode_snapshot(proposal.P),
               **snapshot_summary(proposal.P, proposal.inp["n_c"])}
     if proposal.capacity:
         fields["belief_proposal"] = PROPOSAL_CAPACITY
+    if proposal.declarations:
+        fields["belief_declarations"] = 1
     return fields

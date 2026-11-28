@@ -59,6 +59,7 @@ class Round:
         self.first_round = banker is None
         self.phase = "deal"
         self.turn: int | None = None
+        self.declarations: list[dict] = []
         self.declaration: dict | None = None  # {seat, cards, strength}
         self.passed: set[int] = set()
         self.ordering: Ordering | None = None
@@ -141,7 +142,12 @@ class Round:
         current = self.declaration["strength"] if self.declaration else 0
         if strength is None or strength <= current:
             raise IllegalPlay("Not a valid (stronger) declaration.")
+        # A stronger declaration supersedes trump, but the cards already shown stay public.
+        previous = getattr(self, "declarations", None)
+        if previous is None:
+            previous = [self.declaration] if self.declaration else []
         self.declaration = {"seat": seat, "cards": list(cards), "strength": strength}
+        self.declarations = [*previous, self.declaration]
         self.passed.clear()
         nt = is_joker(cards[0])
         label = "NT" if nt else f"{card_suit(cards[0])}{self.trump_rank}"

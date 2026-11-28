@@ -39,7 +39,9 @@ def test_the_blessed_pair_names_the_real_sources():
     assert current in compat.ROUND_EQUIVALENT_SOURCES, (
         "engine/round.py changed again; the allowance no longer covers this tree. "
         "Re-run the differential test and add the new pair deliberately.")
-    assert compat.ROUND_EQUIVALENT_SOURCES[current] == legacy
+    predecessor = compat.ROUND_EQUIVALENT_SOURCES[current]
+    assert predecessor == compat.ROUND_WITH_NOTICE
+    assert compat.ROUND_EQUIVALENT_SOURCES[predecessor] == legacy
 
 
 def test_the_allowance_rebuilds_release_30s_identity():
@@ -73,16 +75,20 @@ def _load_legacy_round():
     under the `shengji.engine` package or those fail; a top-level module name
     would raise ImportError rather than exercise anything.
     """
+    return _load_round(LEGACY, LEGACY_MODULE)
+
+
+def _load_round(path, module_name):
     import importlib.machinery
     import importlib.util
     import sys
 
-    if LEGACY_MODULE in sys.modules:
-        return sys.modules[LEGACY_MODULE]
-    loader = importlib.machinery.SourceFileLoader(LEGACY_MODULE, str(LEGACY))
-    spec = importlib.util.spec_from_loader(LEGACY_MODULE, loader)
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    loader = importlib.machinery.SourceFileLoader(module_name, str(path))
+    spec = importlib.util.spec_from_loader(module_name, loader)
     module = importlib.util.module_from_spec(spec)
-    sys.modules[LEGACY_MODULE] = module
+    sys.modules[module_name] = module
     loader.exec_module(module)
     return module
 
@@ -193,6 +199,80 @@ def test_both_revisions_encode_identical_tensors(seed):
         for v in versions:
             assert a[v].tobytes() == b[v].tobytes(), (
                 f"encoder v{v} differs at decision {index}, seat {seat_a}")
+
+
+def test_overcalled_declarations_preserve_all_encoder_tensors(tmp_path, monkeypatch):
+    import random
+
+    from shengji.ai.heuristic import HeuristicBot
+    from shengji.engine.round import Round
+    from shengji.rl import value_afterstate
+    from shengji.rl.encode_versions import OBS_DIM_BY_VERSION, encode_obs
+    from shengji.rl.value_afterstate_v2 import tensors_from_round
+    from shengji.train.policy_prior import root_tensors
+
+    # Reconstruct the exact predecessor from the two additions. The digest
+    # verifies the executable test source against the archived revision.
+    old_source = CURRENT.read_bytes()
+    for addition in (
+        b"        self.declarations: list[dict] = []\n",
+        b"        # A stronger declaration supersedes trump, but the cards already shown stay public.\n"
+        b"        previous = getattr(self, \"declarations\", None)\n"
+        b"        if previous is None:\n"
+        b"            previous = [self.declaration] if self.declaration else []\n",
+        b"        self.declarations = [*previous, self.declaration]\n",
+    ):
+        assert old_source.count(addition) == 1
+        old_source = old_source.replace(addition, b"")
+    assert hashlib.sha256(old_source).hexdigest() == compat.ROUND_WITH_NOTICE
+    path = tmp_path / "round_before_declaration_history.py"
+    path.write_bytes(old_source)
+    old_round = _load_round(path, "shengji.engine._round_before_declaration_history").Round
+
+    live, old = [cls("2", 0, random.Random(206)) for cls in (Round, old_round)]
+    declarations = [(1, ["D2"]), (1, ["D2", "D2"]), (3, ["LJ", "LJ"])]
+    for rnd in (live, old):
+        while rnd.phase == "deal":
+            rnd.deal_next()
+        for seat, cards in declarations:
+            rnd.declare(seat, cards)
+        rnd.finalize_declare()
+        rnd.bury(0, rnd.kitty)
+    assert [(decl["seat"], decl["cards"]) for decl in live.declarations] == declarations
+    assert not hasattr(old, "declarations")
+
+    versions = compat.DECLARATION_PROVEN_VERSIONS
+    assert set(versions) == OBS_DIM_BY_VERSION.keys()
+
+    def encode(rnd, seat, version, opening):
+        if version == 6:
+            # v6 encodes the corrected observation directly. Its shared
+            # history, world and perspective are compared at v1.
+            array = np.asarray(encode_obs(rnd, seat, version=6), dtype=np.float32)
+            return (array.tobytes(),)
+        with monkeypatch.context() as patch:
+            # Use the exact engine class being tested so the reference
+            # encoder runs its normal validator on both revisions.
+            patch.setattr(value_afterstate, "Round", type(rnd))
+            if opening:
+                tensors = root_tensors(rnd, seat, version)
+            else:
+                tensors = tensors_from_round(rnd, seat, version=version)
+        return tuple(getattr(tensors, field).tobytes()
+                     for field in ("public", "history", "world", "perspective"))
+
+    bot = HeuristicBot()
+    for play_index in range(16):
+        assert old.turn == live.turn
+        for seat in range(4):
+            for version in versions:
+                a, b = [encode(rnd, seat, version, opening=play_index == 0)
+                        for rnd in (live, old)]
+                assert a == b, f"v{version} diverged at decision {play_index}, seat {seat}"
+        seat = live.turn
+        action = bot.decide_play(live, seat)
+        live.play(seat, action)
+        old.play(seat, action)
 
 
 def test_distinct_states_were_actually_compared():
@@ -392,6 +472,19 @@ def test_a_second_drifted_source_still_refuses():
     current["source_sha256s"] = sources
     rebuilt = compat.round_notice_identity(current)
     assert rebuilt != "a56679bbd1709a5def52dcb7ee0a2879b760661f8d34556609849dfd09e17fa4"
+
+
+@pytest.mark.parametrize("drifted_source", ["round", "cards"])
+def test_pre_declaration_history_identity_requires_exact_sources(drifted_source):
+    from shengji.ai.cwv_policy import CWVCheckpointMismatch, verify_checkpoint_identity
+    from tests.test_encoder_bytes_golden import BEFORE_DECLARATIONS_CWV
+
+    current = local_encoder_identity(2)
+    current["source_sha256s"][drifted_source] = "f" * 64
+    metadata = {"encoder": {"implementation_sha256": BEFORE_DECLARATIONS_CWV[2],
+                            "enc_version": 2}}
+    with pytest.raises(CWVCheckpointMismatch):
+        verify_checkpoint_identity(metadata, identity=current)
 
 
 def test_an_unknown_round_revision_refuses():
@@ -614,12 +707,14 @@ def test_the_trainer_loader_accepts_the_release_30_identity(tmp_path):
     Same allowance, same one named pair, through the real trainer entry point."""
     pytest.importorskip("torch")           # the trainer's loader is a torch path
     from shengji.train.train_cwv import TrainError, load_cwv_checkpoint
+    from tests.test_encoder_bytes_golden import BEFORE_DECLARATIONS_CWV
 
     model, metadata, aux = load_cwv_checkpoint(_trainer_checkpoint(tmp_path, RELEASE_30_IDENTITY))
     assert metadata["encoder"]["implementation_sha256"] == RELEASE_30_IDENTITY
     assert aux is None and model.config.enc_version == 2
     # the current identity loads too, and a foreign one still refuses
     load_cwv_checkpoint(_trainer_checkpoint(tmp_path, local_encoder_identity(2)["implementation_sha256"]))
+    load_cwv_checkpoint(_trainer_checkpoint(tmp_path, BEFORE_DECLARATIONS_CWV[2]))
     with pytest.raises(TrainError, match="differs from this build"):
         load_cwv_checkpoint(_trainer_checkpoint(tmp_path, "9" * 64))
 

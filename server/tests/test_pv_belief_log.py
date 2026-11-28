@@ -51,7 +51,8 @@ V86_NAME = ("pv-search-491ee4bf-w64-k8-div-rc-whl-whd-bw-tb-la-dtr-vd-r38f35977-
 COMBO_NAME = ("pv-search-491ee4bf-w64-k8-div-rc-whl-whd-bw-tb-ele-la-dtr-vd-vdef-ed7-xf7-"
               "xfcompactlevel-r73993d62-bury-hybrid-bwv-cf77a93949b0")
 LOG_KEYS = {"belief_log", "belief_seed", "belief_snapshot", "belief_entropy_bits",
-            "belief_top_mass", "belief_hidden_copies", "belief_refusals", "belief_log_error"}
+            "belief_top_mass", "belief_hidden_copies", "belief_refusals", "belief_log_error",
+            "belief_proposal"}
 #: wall-clock fields: the only record values two identical runs may differ in
 CLOCK_SUFFIXES = ("seconds", "secs", "_ms")
 #: real decisions per arm in the differential (the bar is 200)
@@ -351,6 +352,59 @@ def test_shard_replays_base_draw_when_exact_lead_prices_a_subset(tmp_path, belie
     row["action_values"]["worlds"] = 4
     shard.write_text(json.dumps(row) + "\n")
     assert belief_debug.shard_decision(shard, 0)[2]["worlds"] == 4
+
+
+@pytest.mark.parametrize("capacity", [False, True])
+def test_shard_replays_the_served_proposal(capacity, belief_package, tmp_path, monkeypatch):
+    from shengji.harvest.rebuild import setup_from_round
+    from shengji.harvest.trajectory import pv_fields_from_record
+    from test_world_history_legal import served
+
+    rnd, events = logged_round(2000)
+    seat = rnd.turn
+    model = bn.load_belief_numpy(belief_package["path"], belief_package["sha256"])
+    bot = served(worlds=4, world_history_legal=True, world_history_draw=True,
+                 belief_worlds=True, belief_sha256=belief_package["sha256"],
+                 belief_capacity=capacity)
+    bot.belief_model = model
+    bot.belief_log = True
+    bot.policy_name = pv.pv_policy_name(bot.config.checkpoint_sha256[:8], bot.config)
+    drawn = []
+    original = bot._worlds
+
+    def capture(rnd, seat, check_budget=None):
+        worlds, attempts = original(rnd, seat, check_budget)
+        drawn.append(copy.deepcopy(worlds))
+        return worlds, attempts
+
+    monkeypatch.setattr(bot, "_worlds", capture)
+    bot.decide_play(rnd, seat)
+    rec = bot.last_decision_record
+    assert rec["schema"] == pv.RECORD_SCHEMA and rec["belief_fallback"] == 0
+    expected, = drawn
+    allocation, _, values = pv_fields_from_record(rec, rec["admitted"])
+    setup = setup_from_round(rnd)
+    setup["declarations"] = [e for e in events if e["e"] == "declare"]
+    shard = tmp_path / "row.jsonl"
+    row = dict(decision_kind="play", seat=seat, deck=rnd.deck, setup=setup, plays_prefix=[],
+               allocation=allocation, action_values=values)
+    shard.write_text(json.dumps(row) + "\n")
+    restored, seat, fields = belief_debug.shard_decision(shard, 0)
+    result = belief_debug.report(restored, seat, fields, model=model)
+    assert result["snapshot_diff"] == result["fill"] == 0
+    assert result["checks"] == {
+        k: (True if k in fields else None) for k in belief_debug.REPLAY_CHECKS}
+    assert result["worlds"] == expected
+
+    assert fields.get("belief_proposal") == (bn.PROPOSAL_CAPACITY if capacity else None)
+    values["belief"].pop("belief_proposal", None)
+    row["policy"] = rec["policy"]
+    shard.write_text(json.dumps(row) + "\n")
+    restored, seat, legacy = belief_debug.shard_decision(shard, 0)
+    assert belief_debug.report(restored, seat, legacy, model=model)["worlds"] == expected
+
+    with pytest.raises(belief_debug.BeliefDebugError, match="unknown belief proposal"):
+        belief_debug.report(restored, seat, {**legacy, "belief_proposal": "future-proposal"}, model=model)
 
 
 def test_a_failing_log_keeps_the_draw(belief_package, monkeypatch):

@@ -210,7 +210,7 @@ scaled by open slots over expected remaining demand
 under-fill -- a non-banker's hidden kitty, which the marginals give almost no
 trump mass -- is no longer filled at the end with whatever is left.  Only the
 draw changes: the same package, marginals, projection, constraints,
-completion, tests, fallback and record.  ``0`` or ``1`` only; on, the recipe
+completion, tests and fallback.  ``0`` or ``1`` only; on, the recipe
 digest names the capacity proposal (``belief_worlds_package.proposal``); off,
 the proposal's name, digest, worlds and record are exactly what they were.
 
@@ -221,9 +221,9 @@ the proposal's worlds are a function of it and the public state), the round's
 refusal ledger ``belief_refusals`` when it is non-empty, the model's marginals
 as a uint8 snapshot ``belief_snapshot`` (`belief_numpy.encode_snapshot`) and
 their summary (``belief_entropy_bits``, ``belief_top_mass``,
-``belief_hidden_copies``).  It only reads what the draw computed: no name,
-digest, draw or decision depends on it (`scripts/belief_debug.py` replays a
-logged decision's worlds).
+``belief_hidden_copies``), and the capacity draw's ID ``belief_proposal``.
+It only reads what the draw computed: no name, digest, draw or decision depends
+on it (`scripts/belief_debug.py` replays a logged decision's worlds).
 
 Optional admission width rule (#676 C), OFF BY DEFAULT: ``SHENGJI_PV_ADAPTIVE_K=1``
 admits ``candidates_lead_multi`` (16) instead of ``candidates`` (8) when the seat

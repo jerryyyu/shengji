@@ -573,6 +573,9 @@ def snapshot_summary(P: np.ndarray, n_c: np.ndarray) -> dict[str, Any]:
 
 def log_fields(proposal: BeliefProposal) -> dict[str, Any]:
     """The belief-log record fields of one built proposal: the snapshot of
-    the model's marginals and its summary."""
-    return {"belief_snapshot": encode_snapshot(proposal.P),
-            **snapshot_summary(proposal.P, proposal.inp["n_c"])}
+    the model's marginals, its summary and the proposal ID for capacity draws."""
+    fields = {"belief_snapshot": encode_snapshot(proposal.P),
+              **snapshot_summary(proposal.P, proposal.inp["n_c"])}
+    if proposal.capacity:
+        fields["belief_proposal"] = PROPOSAL_CAPACITY
+    return fields

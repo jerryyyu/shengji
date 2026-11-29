@@ -66,6 +66,10 @@ class LoadGate:
             return False
         return True
 
+    def start(self):
+        """The first line of the log: the load when the step starts."""
+        self._log("LOAD START", tuple(self.load()))
+
     def record(self):
         open_for = self.clock() - self.paused_since if self.paused_since is not None else 0.0
         return dict(load_pauses=self.pauses, load_paused_seconds=round(self.paused_seconds + open_for, 1),
@@ -130,6 +134,7 @@ def run_reserved(root, arm, kind, directories, dispatch_sha256, *, workers, deal
                     play_cap_seconds=s167_arms.play_cap(kind), rehearsal=rehearsal)
     try:
         slots.mkdir()
+        gate.start()
         directories = [str(Path(d).resolve()) for d in directories]
         _, _, wiring = s167_arms.side_envs(arm, directories)
         wiring_raw = json.dumps(wiring, sort_keys=True).encode()

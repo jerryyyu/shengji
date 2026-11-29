@@ -320,11 +320,12 @@ class _Load:
 
 def test_load_gate_hysteresis_and_log(tmp_path):
     clock = iter(range(0, 1000, 10))
-    gate = supervisor.LoadGate(tmp_path / "load.log", load=_Load([5.0, 8.5, 7.0, 6.0, 5.9, 7.9]),
+    gate = supervisor.LoadGate(tmp_path / "load.log", load=_Load([5.0, 5.0, 8.5, 7.0, 6.0, 5.9, 7.9]),
                                clock=lambda: next(clock))
+    gate.start()
     assert [gate() for _ in range(6)] == [True, False, False, False, True, True]
     lines = (tmp_path / "load.log").read_text().splitlines()
-    assert [l.split()[1] + " " + l.split()[2] for l in lines] == ["LOAD PAUSE", "LOAD RESUME"]
+    assert [l.split()[1] + " " + l.split()[2] for l in lines] == ["LOAD START", "LOAD PAUSE", "LOAD RESUME"]
     assert gate.record()["load_pauses"] == 1 and gate.record()["load_paused_seconds"] > 0
     for above, below in ((6.0, 8.0), (float("nan"), 6.0), (8.0, 0.0)):
         with pytest.raises(ValueError):

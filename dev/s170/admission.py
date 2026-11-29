@@ -1,0 +1,102 @@
+"""S170 admission on the Ultra: the intended data-loop handoff and the canonical fleet queue.
+
+    admission.py chain STATUS SEALED_LEG HELD_LEG HOLD_PATH
+        exit 0 only when the chain's latest attempt (after its last ``CHAIN START``) sealed SEALED_LEG
+        (``<utc> SEALED_LEG post rc=0 archive_rc=0 extract_rc=0 pin=<64 hex>``), then refused HELD_LEG
+        at admission on its HOLD (``REFUSED admit: HOLD/foreign lock: HOLD_PATH``) and stopped there
+        (``<utc> STOP HELD_LEG: admission gate rc=<n>``, the file's last line); HOLD_PATH must still exist.
+        Any other STOP (a failed leg, another leg, a failed post-process) refuses.
+    admission.py queue SNAPSHOT IDENTITY
+        exit 0 only when the queue snapshot is intact (schema, source digest), at most 900 s old (and not
+        more than 120 s in the future), and ``hosts.ultra`` holds nothing but this lane's own entry
+        (``sha`` == IDENTITY).  Anything unreadable refuses.
+"""
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+SNAPSHOT_SCHEMA = "claude-fleet-queue-snapshot/1"
+MAX_AGE = 900
+MAX_FUTURE = 120
+UTC = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
+
+
+class Refused(Exception):
+    pass
+
+
+def chain(status, sealed_leg, held_leg, hold_path):
+    try:
+        lines = [l for l in Path(status).read_text().splitlines() if l.strip()]
+    except OSError as exc:
+        raise Refused(f"chain status unreadable: {exc}")
+    starts = [i for i, l in enumerate(lines) if re.fullmatch(UTC + r" CHAIN START .*", l)]
+    if not starts:
+        raise Refused("no CHAIN START in the chain status")
+    attempt = lines[starts[-1] + 1:]
+    stop = re.fullmatch(UTC + r" STOP (\S+): admission gate rc=([1-9][0-9]*)", attempt[-1] if attempt else "")
+    if not stop or stop.group(1) != held_leg:
+        raise Refused(f"the chain has not stopped at {held_leg}'s admission (last: {lines[-1][:120]!r})")
+    if len(attempt) < 2 or attempt[-2] != f"REFUSED admit: HOLD/foreign lock: {hold_path}":
+        raise Refused(f"the stop is not {held_leg}'s HOLD refusal")
+    if not os.path.isfile(hold_path):
+        raise Refused(f"{hold_path} is gone: the chain may resume")
+    sealed = [l for l in attempt if re.fullmatch(
+        UTC + " " + re.escape(sealed_leg) + r" post rc=0 archive_rc=0 extract_rc=0 pin=[0-9a-f]{64}", l)]
+    if not sealed:
+        raise Refused(f"{sealed_leg} was not sealed in this chain attempt")
+    later = attempt[attempt.index(sealed[-1]) + 1:]
+    if any(re.fullmatch(UTC + r" (\S+) RELEASE written .*", l) for l in later):
+        raise Refused(f"a leg was released after {sealed_leg} was sealed")
+    return f"chain sealed {sealed_leg} and stopped on {held_leg}'s HOLD"
+
+
+def queue(snapshot, identity, now=None):
+    now = time.time() if now is None else now
+    try:
+        path = Path(snapshot)
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 1_000_000:
+            raise Refused(f"queue snapshot missing or unreadable: {snapshot}")
+        d = json.loads(path.read_text())
+        text = d["queue_text"]
+        if d["schema"] != SNAPSHOT_SCHEMA or hashlib.sha256(text.encode()).hexdigest() != d["source_sha256"]:
+            raise Refused("queue snapshot schema or source digest mismatch")
+        age = now - d["taken_epoch"]
+        if not -MAX_FUTURE <= age <= MAX_AGE:
+            raise Refused(f"queue snapshot stale or future-dated: age {age:.0f} s")
+        lanes = json.loads(text)["hosts"]["ultra"]
+        if not isinstance(lanes, list):
+            raise Refused("queue hosts.ultra is not a list")
+        other = [l for l in lanes if not (isinstance(l, dict) and l.get("sha") == identity)]
+        if other:
+            raise Refused(f"queue holds other Ultra work: {[(l.get('id'), l.get('state')) if isinstance(l, dict) else l for l in other]}")
+    except Refused:
+        raise
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise Refused(f"queue snapshot unreadable: {exc!r}")
+    return f"queue fresh (age {age:.0f} s), hosts.ultra {len(lanes)} own entr{'y' if len(lanes) == 1 else 'ies'}"
+
+
+def main(argv):
+    try:
+        if argv[:1] == ["chain"] and len(argv) == 5:
+            print(chain(*argv[1:]))
+        elif argv[:1] == ["queue"] and len(argv) == 3:
+            if not re.fullmatch("[0-9a-f]{64}", argv[2]):
+                raise Refused("identity is not 64 hex")
+            print(queue(*argv[1:]))
+        else:
+            print("usage: admission.py chain STATUS SEALED HELD HOLD | queue SNAPSHOT IDENTITY", file=sys.stderr)
+            return 2
+    except Refused as exc:
+        print(f"REFUSED: {exc}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

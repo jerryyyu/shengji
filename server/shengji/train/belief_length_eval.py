@@ -89,7 +89,10 @@ def cohort_selection(path, extract, belief_sha256):
     return expected, seeds, ids
 
 
-def evaluate(extract, head, training, belief, seed, worlds=64, *, ll_max_draws=None, ll_replicates=4, cohort=None, timing_only=False):
+def evaluate(extract, head, training, belief, seed, worlds=64, *, ll_max_draws=None, ll_replicates=4, cohort=None, timing_only=False,
+             ll_stop_on_censor=False):
+    if ll_stop_on_censor and (timing_only or ll_max_draws is None):
+        raise ValueError("stop on censor requires bounded research scoring")
     if timing_only and (cohort is None or ll_max_draws is None):
         raise ValueError("timing requires a bounded cohort and a log-loss draw limit")
     started = perf_counter() if timing_only else None
@@ -99,7 +102,7 @@ def evaluate(extract, head, training, belief, seed, worlds=64, *, ll_max_draws=N
     seen = set()
     stats = {arm: {role: VoidCounts() for role in ("banker", "other_seats", "kitty")}
              for arm in ("plain", "joint")}
-    loss = MarginalLoss(ll_replicates, ll_max_draws) if ll_max_draws is not None else None
+    loss = MarginalLoss(ll_replicates, ll_max_draws, stop_on_censor=ll_stop_on_censor) if ll_max_draws is not None else None
     verified = bs._Verified()
     selected = cohort_selection(cohort, extract, belief.package_sha256) if cohort is not None else None
     if not timing_only and selected is not None and TIMING_DEAL_ID in selected[2]:
@@ -192,6 +195,8 @@ def main(argv=None):
     parser.add_argument("--seed", required=True, type=int)
     parser.add_argument("--ll-max-draws", type=int, help="enable per-copy log-loss scoring with this trial limit")
     parser.add_argument("--ll-replicates", type=int, default=4)
+    parser.add_argument("--ll-stop-on-censor", action="store_true",
+                        help="skip further log-loss draws after an unresolved copy; finish baseline and void scoring")
     parser.add_argument("--timing-only", action="store_true",
                         help="measure bounded cohort evaluation and emit only timing and work counts")
     args = parser.parse_args(argv)
@@ -201,7 +206,7 @@ def main(argv=None):
     belief = load_belief_numpy(args.belief_package, args.belief_sha256)
     print(json.dumps(evaluate(args.extract, head, training, belief, args.seed,
                               ll_max_draws=args.ll_max_draws, ll_replicates=args.ll_replicates, cohort=args.cohort,
-                              timing_only=args.timing_only), allow_nan=False))
+                              timing_only=args.timing_only, ll_stop_on_censor=args.ll_stop_on_censor), allow_nan=False))
 
 
 if __name__ == "__main__":

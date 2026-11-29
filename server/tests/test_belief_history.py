@@ -689,7 +689,8 @@ def test_first_hit_selects_one_of_two_identical_copies():
     assert first_hit_loss(truth, lambda: split, Tickets(), 2) == (2., 0)
 
 
-def test_marginal_loss_compares_projected_baseline_and_withholds_censored_score():
+@pytest.mark.parametrize("stop_on_censor", [False, True])
+def test_marginal_loss_compares_projected_baseline_and_withholds_censored_score(stop_on_censor):
     from shengji.train.belief_length_loss import MarginalLoss
 
     inp = {"card_feat": np.zeros((54, 11)), "M": np.zeros((54, 4), bool),
@@ -708,7 +709,7 @@ def test_marginal_loss_compares_projected_baseline_and_withholds_censored_score(
             table[:, 0, 0] = table[:, 1, 1] = 1
             return table
 
-    loss = MarginalLoss(2, 3)
+    loss = MarginalLoss(2, 3, stop_on_censor=stop_on_censor)
     loss.add(inp, q, truth, Fixed(), np.random.SeedSequence(202))
     report = loss.report()
     assert report["joint_minus_baseline_nats_per_copy"] == pytest.approx(-np.log(2))

@@ -1,0 +1,472 @@
+"""S167 kit: arm wiring, the S167 play evidence and its fallbacks, the sealed reader and its bar, the load gate and
+the Mini admission.
+
+Run from server/ with PYTHONPATH=.:../dev/s167:../dev/s170.  The real-package tests need the release 55 packages:
+S167_PACKAGE_DIRS (os.pathsep-separated directories holding them by basename); without it they skip, and under
+SHENGJI_REQUIRE_PV_PACKAGE=1 they fail instead.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+
+import pytest
+
+import s167_admission as admission
+import s167_arms as arms
+import s167_duel
+import s167_reader
+import s167_readout as readout
+import s167_supervisor as supervisor
+import s167_worker
+import site_evidence
+import worker
+from shengji import releases
+from shengji.eval import served_config
+
+REPO = Path(__file__).resolve().parents[2]
+DIRS = [d for d in os.environ.get("S167_PACKAGE_DIRS", "").split(os.pathsep) if d]
+DEF = releases.load(55)["bot_name"]
+EX = arms.EXPLOITER_NAME
+NAMES = {"ex": EX, "def": DEF}
+CALLS = [[i, i % 4, False, i == 0] for i in range(100)] + [[100 + s, s, True, False] for s in range(4)]
+FAITHFUL = arms.FAITHFUL_PROPOSAL
+
+
+@pytest.fixture
+def package_dirs():
+    if not DIRS:
+        if os.environ.get("SHENGJI_REQUIRE_PV_PACKAGE") == "1":
+            pytest.fail("SHENGJI_REQUIRE_PV_PACKAGE=1 but S167_PACKAGE_DIRS is unset")
+        pytest.skip("set S167_PACKAGE_DIRS to the release 55 package directories")
+    return DIRS
+
+
+def test_reservations_tile_the_registered_window():
+    window = json.loads((REPO / "server/runs/seed_windows.d/s167-dev-2916700000.json").read_text())
+    assert (window["seed0"], window["clusters"], window["purpose"]) == (arms.BLOCK_SEED0, arms.BLOCK_CLUSTERS, "screen")
+    assert arms.reservation("F", "duel") == (2916700000, 1000)
+    assert arms.reservation("F", "pilot") == (2916701000, 20)
+    assert arms.play_cap("duel") is None and arms.play_cap("pilot") is None
+    assert arms.full_verdict_kind("duel") and not arms.full_verdict_kind("pilot")
+    for bad in (("X", "duel"), ("F", "screen")):
+        with pytest.raises(arms.ArmError):
+            arms.reservation(*bad)
+
+
+def test_the_overrides_are_named_and_off_in_fly_toml():
+    fly = served_config.fly_env()
+    assert served_config.NAMED_OVERRIDES["bwf"] == {"SHENGJI_PV_BELIEF_FAITHFUL": "1"}
+    assert served_config.NAMED_OVERRIDES["hvf"] == {"SHENGJI_PV_HISTORY_VALID_FILL": "1"}
+    assert not {"SHENGJI_PV_BELIEF_FAITHFUL", "SHENGJI_PV_HISTORY_VALID_FILL", "SHENGJI_PV_PROPOSAL_CAPS"} & set(fly)
+    assert arms.TREATMENT_TOKENS in EX and arms.TREATMENT_TOKENS not in DEF
+
+
+def test_sides_differ_by_exactly_the_overrides(package_dirs):
+    defender, exploiter, receipt = arms.side_envs("F", package_dirs)
+    assert served_config.env_diff(exploiter, defender) == sorted(
+        {"SHENGJI_PV_BELIEF_FAITHFUL", "SHENGJI_PV_HISTORY_VALID_FILL", "SHENGJI_BOT"})
+    assert receipt["unexplained_diff"] == {"defender": [], "exploiter": []}
+    assert defender["SHENGJI_BOT"] == served_config.fly_env()["SHENGJI_BOT"] == DEF
+    assert exploiter["SHENGJI_BOT"] == EX and "SHENGJI_PV_PROPOSAL_CAPS" not in exploiter
+
+
+def test_sides_refuse_missing_packages(tmp_path):
+    with pytest.raises(arms.ArmError, match="missing release 55 packages"):
+        arms.side_envs("F", [tmp_path])
+
+
+def _receipt(stage):
+    if stage == "bury":
+        rec = dict(candidate_count=64, model_worlds=32, model_positions=2048, fallback_reason=None,
+                   model_ids=dict(value=site_evidence.G3))
+    else:
+        rec = dict(evaluated=True, worlds=64, worlds_completed=64, outcome_means=[0.1, 0.2], fallback_reason=None,
+                   model_ids=dict(value=site_evidence.G3))
+    return site_evidence.project(stage, rec)
+
+
+def _play(side, secs=0.05, resampled=0):
+    if side == "ex":
+        return ["ex", "search", 64, 0, secs, FAITHFUL, 64, None, 0, 0, resampled, 64 - resampled]
+    return ["def", "search", 64, 0, secs, None, 64, None, 0, 0, None, None]
+
+
+def _mirror(mirror, attacker_points=50, bury_seconds=0.2):
+    side = "ex" if mirror == 0 else "def"
+    ap = attacker_points
+    winner, change = (1, (ap - 80) // 40) if ap >= 80 else (0, 1 if ap >= 40 else 2)
+    ex_attacks = mirror != 0
+    return dict(mirror=mirror, ex_team=mirror, round_kind="fixed_banker", trump_rank="5", planned_banker=0,
+                banker=0, ex_role="attacker" if ex_attacks else "banker", attacker_points=ap, kitty_points=10,
+                kitty_bonus=0, last_trick_winner=0, winner_team=winner, level_change=change,
+                ex_levels=change if winner == mirror else -change,
+                ex_attacker_points_signed=ap if ex_attacks else -ap, declaration={"seat": 0},
+                declare_calls=CALLS, declares=[dict(call=0, seat=0, side=side, final=False, seconds=0.1, evaluated=True,
+                                                    worlds=64, completed=64, fallback_reason=None,
+                                                    receipt=_receipt("declare"))],
+                bury=dict(seat=0, side=side, seconds=bury_seconds, fallback_reason=None, belief_fallbacks=0,
+                          belief_error=None, buried=["x"], receipt=_receipt("bury")),
+                plays=[_play(s) for s in ("ex", "def") for _ in range(25)],
+                play_cap=None, play_wall=12.5, declare_worlds={"ex": 64, "def": 64}, names=dict(NAMES))
+
+
+def _slots(kind, deals, gain_every=0, seed0=None):
+    seed0 = arms.reservation("F", kind)[0] if seed0 is None else seed0
+    out = {}
+    for i in range(deals):
+        m1_points = 80 if gain_every and i % gain_every == 0 else 50
+        out[seed0 + i] = dict(schema="s167-seed-v1", seed=seed0 + i, arm="F", kind=kind, status="complete",
+                              names=dict(ex=EX, defender=DEF), mirrors=[_mirror(0), _mirror(1, attacker_points=m1_points)])
+    return {int(k): v for k, v in json.loads(json.dumps(out)).items()}
+
+
+def _validate(slots, kind="pilot", deals=4):
+    return readout.validate(slots, arm="F", kind=kind, deals=deals, names=NAMES)
+
+
+def test_valid_evidence_passes_and_repeats_are_reported_not_gated():
+    slots = _slots("pilot", 4)
+    m = slots[arms.reservation("F", "pilot")[0]]["mirrors"][0]
+    m["plays"][0] = _play("ex", resampled=3)
+    check, rows = _validate(slots)
+    assert check["verdict"] == "VALID", check["reasons"]
+    assert rows is not None and not any(check["fallbacks"].values())
+    assert check["repeats"]["ex"] == dict(worlds=3, decisions=1, fill_worlds=0)
+
+
+def _set(p, i, v):
+    p[i] = v
+
+
+EX_FALLBACKS = {
+    "play": lambda p: (_set(p, 1, "fallback"), _set(p, 2, None)),
+    "belief": lambda p: _set(p, 3, 1),
+    "belief_error": lambda p: _set(p, 7, "ValueError"),
+    "proposal": lambda p: _set(p, 5, None),
+    "unchecked": lambda p: _set(p, 8, 2),
+}
+
+
+@pytest.mark.parametrize("key", sorted(EX_FALLBACKS))
+def test_each_exploiter_play_fallback_fails_the_arm(key):
+    slots = _slots("pilot", 4)
+    p = slots[arms.reservation("F", "pilot")[0]]["mirrors"][1]["plays"][0]
+    assert p[0] == "ex"
+    EX_FALLBACKS[key](p)
+    check, rows = _validate(slots)
+    assert check["verdict"] == "DEV_INVALID" and rows is None
+    assert check["fallbacks"][key] == 1 and any("S167 fallbacks" in r for r in check["reasons"])
+
+
+@pytest.mark.parametrize("mutation", ["bury_reason", "bury_belief", "bury_belief_error", "declare"])
+def test_each_exploiter_bury_or_declare_fallback_fails_the_arm(mutation):
+    slots = _slots("pilot", 4)
+    m = slots[arms.reservation("F", "pilot")[0]]["mirrors"][0]
+    assert m["bury"]["side"] == "ex"
+    if mutation == "bury_reason":
+        m["bury"]["fallback_reason"] = "budget"
+    elif mutation == "bury_belief":
+        m["bury"]["belief_fallbacks"] = 1
+    elif mutation == "bury_belief_error":
+        m["bury"]["belief_error"] = "BeliefNumpyError"
+    else:
+        m["declares"][0]["evaluated"] = False
+    check, rows = _validate(slots)
+    assert check["verdict"] == "DEV_INVALID" and rows is None and sum(check["fallbacks"].values()) >= 1
+
+
+@pytest.mark.parametrize("mutation", ["def_proposal", "def_resampled", "def_fallback", "def_belief", "ex_no_counts",
+                                      "short_row", "bad_seconds", "unchecked_not_int", "names", "missing_seed"])
+def test_each_evidence_defect_fails_validity(mutation):
+    slots = _slots("pilot", 4)
+    first = arms.reservation("F", "pilot")[0]
+    m = slots[first]["mirrors"][0]
+    ex = next(p for p in m["plays"] if p[0] == "ex")
+    de = next(p for p in m["plays"] if p[0] == "def")
+    names = dict(NAMES)
+    if mutation == "def_proposal":
+        de[5] = FAITHFUL
+    elif mutation == "def_resampled":
+        de[10] = 0
+    elif mutation == "def_fallback":
+        de[1], de[2] = "fallback", None
+    elif mutation == "def_belief":
+        de[3] = 1
+    elif mutation == "ex_no_counts":
+        ex[10] = None
+    elif mutation == "short_row":
+        m["plays"][0] = m["plays"][0][:5]
+    elif mutation == "bad_seconds":
+        ex[4] = -1
+    elif mutation == "unchecked_not_int":
+        ex[8] = True
+    elif mutation == "names":
+        names["ex"] = DEF + "-bwf"
+    else:
+        del slots[first]
+    check, rows = readout.validate(slots, arm="F", kind="pilot", deals=4, names=names)
+    assert check["verdict"] == "DEV_INVALID" and rows is None
+
+
+def test_bar_pass_and_fail():
+    passing = readout.analyze(_slots("duel", 1000, gain_every=4), arm="F", kind="duel", deals=1000, names=NAMES,
+                              rehearsal=False)
+    assert passing["verdict"] == "PASS" and passing["outcome"]["levels"]["mean"] == pytest.approx(0.125)
+    flat = readout.analyze(_slots("duel", 1000), arm="F", kind="duel", deals=1000, names=NAMES, rehearsal=False)
+    assert flat["verdict"] == "FAIL" and flat["outcome"]["levels"]["mean"] == 0
+    # one +0.5-level deal in 40 is +0.0125, under the +0.015 bar
+    under = readout.analyze(_slots("duel", 1000, gain_every=40), arm="F", kind="duel", deals=1000, names=NAMES,
+                            rehearsal=False)
+    assert under["outcome"]["levels"]["mean"] == pytest.approx(0.0125) and under["verdict"] == "FAIL"
+    pilot = readout.analyze(_slots("pilot", 20, gain_every=4), arm="F", kind="pilot", deals=20, names=NAMES,
+                            rehearsal=False)
+    assert pilot["verdict"] == "PILOT_VALID" and "outcome" not in pilot
+    rehearsal = readout.analyze(_slots("duel", 1000, gain_every=4), arm="F", kind="duel", deals=1000, names=NAMES,
+                                rehearsal=True)
+    assert rehearsal["verdict"] == "REHEARSAL_VALID" and "outcome" not in rehearsal
+
+
+def test_a_fallback_withholds_the_outcome_even_with_a_gain():
+    slots = _slots("duel", 1000, gain_every=4)
+    slots[arms.reservation("F", "duel")[0]]["mirrors"][1]["plays"][0][8] = 1
+    out = readout.analyze(slots, arm="F", kind="duel", deals=1000, names=NAMES, rehearsal=False)
+    assert out["verdict"] == "DEV_INVALID" and "outcome" not in out
+
+
+def test_describe_counts_slow_decisions_per_side():
+    slots = _slots("pilot", 2)
+    m = slots[arms.reservation("F", "pilot")[0]]["mirrors"][0]
+    m["plays"][0] = _play("ex", secs=2.6)
+    d = readout.describe(slots)
+    assert d["slow_decisions"]["ex"]["n"] == 1 and d["slow_decisions"]["def"]["n"] == 0
+    assert d["latency"]["ex_play"]["max"] == 2.6
+
+
+def _sealed_root(tmp_path, kind="pilot", deals=20, dispatch="d" * 64, rehearsal=None):
+    root = (tmp_path / "run").resolve()
+    (root / "slots").mkdir(parents=True)
+    seals = {}
+    for seed, rec in _slots(kind, deals).items():
+        d = root / "slots" / str(seed)
+        d.mkdir()
+        seals[str(seed)] = worker.publish(d, json.dumps(rec))
+    manifest = json.dumps(seals, sort_keys=True).encode()
+    (root / "slot-seals.json").write_bytes(manifest)
+    wiring = json.dumps(dict(arm="F", exploiter_name=EX, defender_name=DEF,
+                             unexplained_diff={"defender": [], "exploiter": []}), sort_keys=True).encode()
+    (root / "wiring.json").write_bytes(wiring)
+    seed0, reserved = arms.reservation("F", kind)
+    rehearsal = deals != reserved if rehearsal is None else rehearsal
+    terminal = dict(schema="s167-terminal-v1", status="LANE DONE", root=str(root), arm="F", kind=kind,
+                    rehearsal=rehearsal, first_seed=seed0, deals=deals, reserved_deals=reserved,
+                    dispatch_sha256=dispatch, exploiter_name=EX, defender_name=DEF, play_cap_seconds=None,
+                    wiring_sha256=hashlib.sha256(wiring).hexdigest(),
+                    manifest_sha256=hashlib.sha256(manifest).hexdigest(), load_pauses=0, load_paused_seconds=0.0)
+    (root / "terminal.json").write_text(json.dumps(terminal, sort_keys=True) + "\n")
+    return root, hashlib.sha256((root / "terminal.json").read_bytes()).hexdigest()
+
+
+def test_sealed_reader_reads_once_and_binds_both_analysis_files(tmp_path):
+    root, tsha = _sealed_root(tmp_path)
+    kw = dict(arm="F", kind="pilot", dispatch_sha256="d" * 64, terminal_sha256=tsha)
+    first = s167_reader.read_once(root, **kw)
+    assert first["verdict"] == "PILOT_VALID"
+    receipt = json.loads((root / "readout" / "receipt.json").read_text())
+    assert receipt["schema"] == "s167-receipt-v1" and receipt["terminal_sha256"] == tsha
+    assert receipt["base_analysis_sha256"] == hashlib.sha256((REPO / "dev/s170/readout.py").read_bytes()).hexdigest()
+    (root / "slots" / str(arms.reservation("F", "pilot")[0]) / "result.json").write_text("{}\n")
+    assert s167_reader.read_once(root, **kw) == first
+
+
+@pytest.mark.parametrize("change", [dict(kind="duel"), dict(dispatch_sha256="e" * 64), dict(terminal_sha256="0" * 64),
+                                    dict(deals=10)])
+def test_sealed_reader_refuses_a_wrong_reservation(tmp_path, change):
+    root, tsha = _sealed_root(tmp_path)
+    kw = dict(arm="F", kind="pilot", dispatch_sha256="d" * 64, terminal_sha256=tsha)
+    kw.update(change)
+    with pytest.raises(ValueError):
+        s167_reader.read_once(root, **kw)
+    assert not (root / "readout").exists()
+
+
+def test_a_short_rehearsal_needs_the_marker_and_never_gets_a_verdict(tmp_path):
+    root, tsha = _sealed_root(tmp_path, kind="pilot", deals=4)
+    kw = dict(arm="F", kind="pilot", dispatch_sha256="d" * 64, terminal_sha256=tsha, deals=4)
+    with pytest.raises(ValueError, match="rehearsal"):
+        s167_reader.read_once(root, **kw)
+    assert s167_reader.read_once(root, rehearsal=True, **kw)["verdict"] == "PILOT_VALID"
+
+
+def test_a_hold_stops_the_read_before_the_claim(tmp_path):
+    root, tsha = _sealed_root(tmp_path)
+    hold = tmp_path / "lane.HOLD"
+    hold.write_text("x")
+    with pytest.raises(s167_reader.ReadoutHold):
+        s167_reader.read_once(root, arm="F", kind="pilot", dispatch_sha256="d" * 64, terminal_sha256=tsha,
+                              holds=[str(hold)])
+    assert not (root / "readout").exists()
+
+
+class _Load:
+    def __init__(self, values):
+        self.values = list(values)
+
+    def __call__(self):
+        v = self.values.pop(0) if len(self.values) > 1 else self.values[0]
+        return (v, v, v)
+
+
+def test_load_gate_hysteresis_and_log(tmp_path):
+    clock = iter(range(0, 1000, 10))
+    gate = supervisor.LoadGate(tmp_path / "load.log", load=_Load([5.0, 8.5, 7.0, 6.0, 5.9, 7.9]),
+                               clock=lambda: next(clock))
+    assert [gate() for _ in range(6)] == [True, False, False, False, True, True]
+    lines = (tmp_path / "load.log").read_text().splitlines()
+    assert [l.split()[1] + " " + l.split()[2] for l in lines] == ["LOAD PAUSE", "LOAD RESUME"]
+    assert gate.record()["load_pauses"] == 1 and gate.record()["load_paused_seconds"] > 0
+    with pytest.raises(ValueError):
+        supervisor.LoadGate(tmp_path / "x", pause_above=6.0, resume_below=8.0)
+
+
+class _Future:
+    def __init__(self, value):
+        self.value = value
+
+    def result(self):
+        return self.value
+
+    def cancel(self):
+        pass
+
+
+def test_collect_starts_no_deal_while_paused(tmp_path, monkeypatch):
+    loads = [5.0, 9.0, 9.0, 9.0, 5.0, 5.0, 5.0, 5.0]
+    gate = supervisor.LoadGate(tmp_path / "load.log", load=_Load(loads), poll=0)
+    submitted, events = [], []
+
+    def submit(pool, seed):
+        submitted.append(seed)
+        events.append(("submit", seed, gate.paused_since is None))
+        return _Future((seed, "a" * 64))
+    monkeypatch.setattr(supervisor, "wait", lambda pending, timeout, return_when: (set(pending), set()))
+    seals = supervisor._collect(None, submit, range(10, 14), 2, open(os.devnull, "w"), gate, sleep=lambda s: None)
+    assert sorted(seals) == [10, 11, 12, 13] and submitted == [10, 11, 12, 13]
+    assert all(unpaused for _, _, unpaused in events)
+    assert gate.record()["load_pauses"] == 1
+
+
+def test_supervisor_refuses_before_claiming(tmp_path):
+    for kw in (dict(dispatch_sha256="nothex", workers=4), dict(dispatch_sha256="a" * 64, workers=11),
+               dict(dispatch_sha256="a" * 64, workers=4, deals=21), dict(dispatch_sha256="a" * 64, workers=4, deals=4)):
+        with pytest.raises(ValueError):
+            supervisor.run_reserved(tmp_path / "r", "F", "pilot", [], **kw)
+    assert not (tmp_path / "r").exists()
+
+
+def test_worker_refuses_a_seed_outside_the_reservation(tmp_path):
+    with pytest.raises(ValueError, match="outside"):
+        s167_worker.write_seed(arms.reservation("F", "duel")[0], tmp_path, dict(arm="F", kind="pilot", directories=[]))
+    assert list(tmp_path.iterdir()) == []
+
+
+ID = "a" * 64
+LAUNCHER = "/Users/jerryyu/fleet/claude-s167d-v1/claude_s167d.sh"
+
+
+def _queue(tmp_path, mini, ultra=()):
+    path = tmp_path / "fleet_queue.json"
+    path.write_text(json.dumps(dict(hosts=dict(mini=list(mini), ultra=list(ultra)), history=[], updated="x")))
+    return path
+
+
+def _entry(**kw):
+    return dict(dict(id="claude-s167d-v1", state="released", kind="screen", sha=ID), **kw)
+
+
+@pytest.mark.parametrize("mini", [[_entry()], [_entry(launcher="")], [_entry(launcher=LAUNCHER)],
+                                  [dict(id="fill", filler=True, state="released"), _entry()]])
+def test_queue_admits_the_one_released_entry(tmp_path, mini):
+    digest, message = admission.queue(_queue(tmp_path, mini, ultra=[dict(id="u", state="running")]), "mini",
+                                      "claude-s167d-v1", LAUNCHER, ID)
+    assert digest == hashlib.sha256((tmp_path / "fleet_queue.json").read_bytes()).hexdigest() and "mini" in message
+
+
+@pytest.mark.parametrize("mini", [[], [_entry(state="blocked", blocked_on="x")], [_entry(blocked_on="leg")],
+                                  [_entry(), _entry()], [_entry(), dict(id="other", sha=ID)],
+                                  [dict(id="other", state="released"), _entry()], [_entry(), dict(id="r", state="running")],
+                                  [_entry(state="prepared")], [_entry(kind="training")], [_entry(launcher="/x.sh")],
+                                  [_entry(sha="b" * 64)], "notalist", ["notadict"]])
+def test_queue_refuses_anything_else(tmp_path, mini):
+    with pytest.raises(admission.Refused):
+        admission.queue(_queue(tmp_path, mini), "mini", "claude-s167d-v1", LAUNCHER, ID)
+
+
+def test_queue_refuses_a_symlink_missing_or_garbage(tmp_path):
+    real = _queue(tmp_path, [_entry()])
+    link = tmp_path / "link.json"
+    link.symlink_to(real)
+    garbage = tmp_path / "garbage.json"
+    garbage.write_text("{")
+    for path in (link, tmp_path / "missing.json", garbage):
+        with pytest.raises(admission.Refused):
+            admission.queue(path, "mini", "claude-s167d-v1", LAUNCHER, ID)
+
+
+def test_load_admission():
+    assert "load5=5.00" in admission.load(6.0, getloadavg=lambda: (9.0, 5.0, 4.0))
+    assert admission.load(6.0, getloadavg=lambda: (9.0, 6.0, 4.0))
+    for bad in (6.01, float("nan")):
+        with pytest.raises(admission.Refused):
+            admission.load(6.0, getloadavg=lambda b=bad: (1.0, b, 1.0))
+
+
+def test_admission_cli_runs_isolated(tmp_path):
+    script = REPO / "dev/s167/s167_admission.py"
+    path = _queue(tmp_path, [_entry()])
+    ok = subprocess.run(["python3", "-I", "-B", str(script), "queue", str(path), "mini", "claude-s167d-v1", LAUNCHER, ID],
+                        capture_output=True, text=True)
+    assert ok.returncode == 0 and "queue_sha256=" in ok.stdout
+    empty = _queue(tmp_path, [])
+    no = subprocess.run(["python3", "-I", "-B", str(script), "queue", str(empty), "mini", "claude-s167d-v1", LAUNCHER, ID],
+                        capture_output=True, text=True)
+    assert no.returncode == 1 and no.stdout.startswith("REFUSED")
+    load = subprocess.run(["python3", "-I", "-B", str(script), "load", "1000"], capture_output=True, text=True)
+    assert load.returncode == 0 and "load5=" in load.stdout
+
+
+def test_launcher_sanitizes_and_orders_admission():
+    text = (REPO / "server/scripts/lanes/s167d/claude_s167d.sh").read_text()
+    assert text.index("# BEGIN SANITIZE") < text.index('. "$W/lanes/lane_lib.sh"')
+    run = text[text.index('lane_init "mode=run'):]
+    order = [run.index(s) for s in ("admission before-lock", "lane_lock_acquire", "admission under-lock",
+                                    "lane_admit after-wait", "admission record", "run_step \"$arm\" pilot")]
+    assert order == sorted(order)
+    cfg = (REPO / "server/scripts/lanes/s167d/s167d.cfg").read_text()
+    for line in ("WORKERS=4", "LANE_MIN_FREE_GIB=10", "LOAD_ADMIT_MAX=6.0", "QUEUE_HOST=mini",
+                 "LANE_LOCK=/Users/jerryyu/fleet/.claude-host.lock", "LANE_HOSTNAME=Jerrys-Mac-mini.local"):
+        assert line in cfg.splitlines()
+    assert "nice -n 10" in text
+    assert (supervisor.PAUSE_ABOVE, supervisor.RESUME_BELOW) == (8.0, 6.0)
+
+
+def test_one_real_deal_persists_valid_s167_evidence(tmp_path, package_dirs, monkeypatch):
+    seed = arms.reservation("F", "pilot")[0] + 19
+    _, digest = s167_worker.write_seed(seed, tmp_path, dict(arm="F", kind="pilot", directories=package_dirs))
+    raw = (tmp_path / str(seed) / "result.json").read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == digest
+    rec = json.loads(raw)
+    names = {"ex": rec["names"]["ex"], "def": rec["names"]["defender"]}
+    assert names == NAMES
+    monkeypatch.setitem(arms.ARMS, "F", (arms.ARMS["F"][0], arms.ARMS["F"][1], seed))
+    check, rows = readout.validate({seed: rec}, arm="F", kind="pilot", deals=1, names=names)
+    assert check["verdict"] == "VALID", check["reasons"]
+    assert not any(check["fallbacks"].values())
+    plays = [p for m in rec["mirrors"] for p in m["plays"]]
+    ex = [p for p in plays if p[0] == "ex" and p[1] == "search"]
+    de = [p for p in plays if p[0] == "def" and p[1] == "search"]
+    assert ex and de and len(ex) + len(de) == len(plays)
+    assert all(p[5] == FAITHFUL and p[3] == 0 and p[7] is None and p[8] == 0 and type(p[10]) is int for p in ex)
+    assert all(p[5] is None and p[10] is None and p[11] is None for p in de)
+    assert all(len(p) == len(s167_duel.PLAY_FIELDS) for p in plays)

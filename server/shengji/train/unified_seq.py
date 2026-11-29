@@ -167,7 +167,7 @@ def join_targets(part: Mapping[str, Any], stores: Sequence[str], index: OutcomeI
     """``(N,)`` int16 outcome categories of a loaded part's rows, from the actor's side.
 
     Refuses a row whose seed or banker differs from its round's sidecar, or a round whose row count
-    is not its sidecar's decision count (every play decision of a kept deal is a row)."""
+    is not its sidecar's decision count. Each kept mirror must cover every play exactly once."""
     n = len(part["X"])
     out = np.full(n, -1, np.int16)
     if not n:
@@ -178,14 +178,19 @@ def join_targets(part: Mapping[str, Any], stores: Sequence[str], index: OutcomeI
         sel = np.flatnonzero((key[:, 0] == s) & (key[:, 1] == c))
         rounds = index.rounds(stores[int(s)], int(c), data_dir)
         ri = part["round_index"][sel].astype(np.int64)
-        for r in np.unique(ri):
-            if not 0 <= r < len(rounds):
-                raise UnifiedSeqError(f"store {s} cluster {c}: round index {r} not in its sidecar")
-            rd = rounds[int(r)]
+        if not np.array_equal(np.unique(ri), np.arange(len(rounds))):
+            raise UnifiedSeqError(f"store {s} cluster {c}: round indices differ from the sidecar")
+        offset = 0
+        for r, rd in enumerate(rounds):
             rows = sel[ri == r]
             if len(rows) != int(rd["decisions"]):
                 raise UnifiedSeqError(f"store {s} cluster {c} round {r}: {len(rows)} rows, sidecar "
                                       f"{rd['decisions']} decisions")
+            plies = part["row_ply"][rows].astype(np.int64)
+            if (not np.array_equal(np.sort(plies), np.arange(len(rows)))
+                    or not np.array_equal(part["decision"][rows], offset + plies)):
+                raise UnifiedSeqError(f"store {s} cluster {c} round {r}: decision IDs disagree with play history")
+            offset += len(rows)
             if np.any(part["seed"][rows].astype(np.int64) != int(rd["seed"])):
                 raise UnifiedSeqError(f"store {s} cluster {c} round {r}: row seed differs from the sidecar")
             if np.any(banker_of_row[rows] != int(rd["banker"])):

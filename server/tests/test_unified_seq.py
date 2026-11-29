@@ -310,6 +310,38 @@ def test_the_join_refuses_a_sidecar_that_disagrees(world, tmp_path, fault):
         us.load_unified_part(e, bs._Verified(), idx)
 
 
+@pytest.mark.parametrize("fault", ["duplicate", "missing_mirror", "swapped_ids", "reverse"])
+def test_outcome_join_checks_each_play_identity(world, tmp_path, fault):
+    entry = us.entries_for([str(world["data"])], "train")[0].copy()
+    with np.load(entry["path"]) as src:
+        data = dict(src)
+    with np.load(entry["hist"]) as src:
+        history = dict(src)
+    rows = np.arange(entry["rows"])
+    mirror = (data["cluster"] == data["cluster"][0]) & (data["round_index"] == 0)
+    a, b = rows[mirror][:2]
+    if fault == "duplicate":
+        rows[b] = a
+    elif fault == "missing_mirror":
+        rows = rows[~mirror]
+    elif fault == "swapped_ids":
+        data["decision"][[a, b]] = data["decision"][[b, a]]
+    else:
+        rows = rows[::-1]
+    entry["rows"] = len(rows)
+    for key, arrays, digest in (("path", {k: v[rows] for k, v in data.items()}, "sha256"),
+                                ("hist", {k: v[rows] if k.startswith("row_") else v
+                                          for k, v in history.items()}, "hist_sha256")):
+        path = tmp_path / (key + ".npz")
+        np.savez(path, **arrays)
+        entry[key], entry[digest] = str(path), hashlib.sha256(path.read_bytes()).hexdigest()
+    if fault == "reverse":
+        assert len(us.load_unified_part(entry, bs._Verified(), us.OutcomeIndex())["q_target"]) == len(rows)
+    else:
+        with pytest.raises(us.UnifiedSeqError):
+            us.load_unified_part(entry, bs._Verified(), us.OutcomeIndex())
+
+
 def test_policy_targets_are_the_attempted_cards_and_lie_in_hand(world):
     part, _ = _loaded(world)
     b = _batch_of(part)

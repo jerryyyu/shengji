@@ -20,6 +20,7 @@ import { ARRIVES, GAITS, LUNGERS, PLAIN_GAIT, QUIRKS, accentPieces, burstPieces,
   trailPieces, walkAt } from "./flair";
 import type { Beat } from "./beats";
 import type { Gait, Stance } from "./flair";
+import type { Spot } from "./seatZones";
 import { useCue, useFlairLayer } from "./flairHooks";
 import { FullTier } from "./flairLayer";
 import type { TierSampler } from "./flairLayer";
@@ -49,15 +50,49 @@ const WHOLE = new FullTier();
 /** The least a piece's flight is on the stage, however close the figure stands to the felt's edge. */
 const LEAST_FLY = 20;
 
+/** A felt the figure walks across, not only along: where it rests, its walks and its steps, each in px from where
+ *  it stands untranslated (`origin`, its feet, in px from the felt's corner). */
+export interface Roam {
+  origin: Spot;
+  rest: Spot;
+  /** A walk toward `to`, as the points it turns at: first `from`, last where it stops. */
+  route: (from: Spot, to: Spot) => Spot[];
+  /** The nearest point to `p` it may stand at. */
+  near: (p: Spot) => Spot;
+  /** How far it may step across from `p` toward `dir`. */
+  room: (p: Spot, dir: 1 | -1) => number;
+  /** Where its `k`th stroll by itself goes from its spot. */
+  stroll: (k: number) => Spot;
+}
+
 /** How a felt other than the Collection's plays its figure: the moments it takes at rest, in turn; where it
  *  stands at rest and the span its middle keeps to (every walk, stroll and lunge), in px from the felt's
- *  middle; the tier its pieces are painted at. */
+ *  middle, or the area it roams; the tier its pieces are painted at. */
 export interface StageOptions {
   moments?: readonly StageMoment[];
   rest?: number;
   range?: readonly [number, number];
+  roam?: Roam;
   sampler?: TierSampler;
 }
+
+/** Where a walk through `pts` has the figure at `share` of its time, on the walk's own ease-in-out (`walkAt`'s),
+ *  at that share of the walk's whole length. */
+export function alongAt(pts: readonly Spot[], share: number): Spot {
+  const e = walkAt({ x: 0, y: 0 }, { x: 1, y: 0 }, share).x;
+  const lens = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y));
+  let left = e * lens.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < lens.length; i++) {
+    if (left <= lens[i] || i === lens.length - 1) {
+      const t = lens[i] > 0 ? Math.min(1, left / lens[i]) : 1;
+      return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * t, y: pts[i].y + (pts[i + 1].y - pts[i].y) * t };
+    }
+    left -= lens[i];
+  }
+  return pts[pts.length - 1];
+}
+
+const at2 = (p: Spot) => `translate(${p.x}px, ${p.y}px)`;
 
 export interface StageRefs {
   felt: RefObject<HTMLDivElement | null>; walk: RefObject<HTMLSpanElement | null>; face: RefObject<HTMLSpanElement | null>;
@@ -71,7 +106,7 @@ export interface StageRefs {
  *  `special` plays the drawing's special (a round won, in the stage's own turn of moments). `onFelt` is the felt's tap; `big()` is Big play's burst;
  *  `material` says whether its two canvases are drawn. */
 export function useStageFlair(kind: string, colour: string, size: number, pose: Pose, poseKey: number, paused: boolean, refs: StageRefs, arrives: number,
-  special: () => void = () => {}, { moments = STAGE_MOMENTS, rest = 0, range, sampler = WHOLE }: StageOptions = {}) {
+  special: () => void = () => {}, { moments = STAGE_MOMENTS, rest = 0, range, roam, sampler = WHOLE }: StageOptions = {}) {
   const material = materialOf(kind);
   const [box, setBox] = useState<{ w: number; h: number } | undefined>(undefined);
   useLayoutEffect(() => {
@@ -85,12 +120,18 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
   const layer = useFlairLayer(material !== null, refs.back, refs.front, box, false, false, sampler);
   // where it stands, in px from the stage's middle, the way it faces, and the walk in flight
   // its spot is a whole px, as every walk's goal is
-  const spot = Math.round(rest);
+  // (a roaming figure's spot is its area's, as every point of its walks is)
+  const spot = roam ? roam.rest.x : Math.round(rest);
+  const spotY = roam ? roam.rest.y : 0;
   const at = useRef(spot);
+  const atY = useRef(spotY);
   const dir = useRef<1 | -1>(1);
-  const flight = useRef<{ from: number; to: number; t0: number; ms: number; anims: Animation[]; timers: number[] } | null>(null);
+  const flight = useRef<{ pts: Spot[]; t0: number; ms: number; anims: Animation[]; timers: number[] } | null>(null);
   // its spot at rest, kept whole-px as every walk's goal is
   const home = useRef(spot);
+  const homeY = useRef(spotY);
+  const roamer = useRef(roam);
+  roamer.current = roam;
   const dropped = useRef(0);
   // the special's lunge in flight, ended where it is if the felt is laid out anew
   const lunging = useRef<Animation | null>(null);
@@ -102,9 +143,9 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
   // when it last came to a stand, for its walk back to its spot
   const stood = useRef(0);
   const still = () => prefersReducedMotion() || document.visibilityState === "hidden";
-  const here = (): number => {
+  const here = (): Spot => {
     const f = flight.current;
-    return f ? walkAt({ x: f.from, y: 0 }, { x: f.to, y: 0 }, Math.min(1, (performance.now() - f.t0) / f.ms)).x : at.current;
+    return f ? alongAt(f.pts, Math.min(1, (performance.now() - f.t0) / f.ms)) : { x: at.current, y: atY.current };
   };
   /** The figure as a moment sees it, standing `dx` from the stage's middle. */
   const stance = (dx: number): Stance | null => {
@@ -131,32 +172,48 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
     flight.current = null;
   };
   /** End a walk in flight where the figure is drawn now, so what follows starts from there, not from the walk's goal. */
-  const halt = (): number => {
-    const x = Math.round(here() * 10) / 10;
+  const halt = (): Spot => {
+    const h = here();
+    // a roaming figure stops where it is (any point of its walk is clear); one on a line, to a tenth of a px
+    const p = roamer.current ? h : { x: Math.round(h.x * 10) / 10, y: 0 };
     stop();
-    at.current = x;
+    at.current = p.x;
+    atY.current = p.y;
     stood.current = performance.now();
-    if (refs.walk.current) refs.walk.current.style.transform = `translate(${x}px, 0px)`;
-    return x;
+    if (refs.walk.current) refs.walk.current.style.transform = at2(p);
+    return p;
   };
-  const walkTo = (to: number, tap: boolean) => {
+  const walkTo = (to: Spot, tap: boolean) => {
     const walk = refs.walk.current, face = refs.face.current, felt = refs.felt.current;
     if (!walk || !face || !felt || typeof walk.animate !== "function" || still()) return;
     const from = here();
     stop();
-    const [lo, hi] = span(felt);
-    const goal = Math.round(Math.max(lo, Math.min(hi, to)));
-    const dist = Math.abs(goal - from);
-    at.current = goal;
-    walk.style.transform = `translate(${goal}px, 0px)`;
+    const r = roamer.current;
+    let pts: Spot[];
+    if (r) pts = r.route(from, to);
+    else {
+      const [lo, hi] = span(felt);
+      pts = [from, { x: Math.round(Math.max(lo, Math.min(hi, to.x))), y: 0 }];
+    }
+    const goal = pts[pts.length - 1];
+    const dist = pts.slice(1).reduce((n, p, i) => n + Math.hypot(p.x - pts[i].x, p.y - pts[i].y), 0);
+    at.current = goal.x;
+    atY.current = goal.y;
+    walk.style.transform = at2(goal);
     if (dist < 1) return;
     const ms = Math.max(tap ? TAP_MS[0] : 0, Math.min(TAP_MS[1], (dist / size) * STROLL_MS_PER_FIGURE));
-    const d = goal < from ? -1 : 1;
+    const d = goal.x < from.x ? -1 : goal.x > from.x ? 1 : dir.current;
     dir.current = d;
     face.style.transform = `scaleX(${d})`;
     const gait = (GAITS as Record<string, Gait | undefined>)[kind] ?? PLAIN_GAIT;
     const hops = Math.max(1, Math.round(ms / gait.step));
-    const anims = [walk.animate([{ transform: `translate(${from}px, 0px)` }, { transform: `translate(${goal}px, 0px)` }], { duration: ms, easing: "ease-in-out" }),
+    // each turn of the walk keyed at its share of the whole length, so the walk's one ease runs over all of it
+    let run = 0;
+    const frames = pts.map((p, i) => {
+      if (i > 0) run += Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y);
+      return { transform: at2(p), offset: run / dist };
+    });
+    const anims = [walk.animate(frames, { duration: ms, easing: "ease-in-out" }),
       face.animate(gaitFrames(gait, d), { duration: ms / hops, iterations: hops })];
     const timers: number[] = [];
     const base = stance(0);
@@ -164,14 +221,14 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
       const drops = Math.max(1, Math.round(ms / TRAIL_STEP_MS));
       for (let k = 1; k <= drops; k++) {
         timers.push(window.setTimeout(() => {
-          const x = walkAt({ x: from, y: 0 }, { x: goal, y: 0 }, k / drops).x;
+          const p = alongAt(pts, k / drops);
           const n = k === drops || k % 2 ? 3 : 2;
-          layer.spawn(OWNER, true, "trail", fitted(trailPieces(material, { ...base, x: base.x + x, dir: d }, { x: d, y: 0 }, n, dropped.current), 0, felt.clientWidth));
+          layer.spawn(OWNER, true, "trail", fitted(trailPieces(material, { ...base, x: base.x + p.x, y: base.y + p.y - from.y, dir: d }, { x: d, y: 0 }, n, dropped.current), 0, felt.clientWidth));
           dropped.current += n;
         }, (k * ms) / drops));
       }
     }
-    const mine = { from, to: goal, t0: performance.now(), ms, anims, timers };
+    const mine = { pts, t0: performance.now(), ms, anims, timers };
     flight.current = mine;
     void anims[0].finished.then(() => { if (flight.current === mine) { flight.current = null; stood.current = performance.now(); } }, () => {});
   };
@@ -190,7 +247,7 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
   }, [paused]);
 
   const emit = (tag: "cue" | "burst" | "entrance" | "shower", make: (s: Stance) => ReturnType<typeof cuePieces>) => {
-    const s = stance(here());
+    const s = stance(here().x);
     // whatever the flight, no piece's path leaves the felt: the figure may stand by its edge
     if (material && layer && s && !paused) layer.spawn(OWNER, true, tag, fitted(make(s), 0, refs.felt.current?.clientWidth ?? Infinity));
   };
@@ -233,7 +290,11 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
   useEffect(() => settle, []);
   const moment = () => {
     const what = order.current[turn.current++ % order.current.length];
-    if (what === "stroll") { walkTo(at.current > home.current ? home.current - size * 1.1 : home.current + size * 1.1, false); return; }
+    if (what === "stroll") {
+      const r = roamer.current;
+      walkTo(r ? r.stroll(turn.current) : { x: at.current > home.current ? home.current - size * 1.1 : home.current + size * 1.1, y: 0 }, false);
+      return;
+    }
     const move = refs.move.current, face = refs.face.current, felt = refs.felt.current;
     if (!move || !face || !felt || typeof move.animate !== "function" || still()) return;
     settle();
@@ -269,26 +330,40 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
   const lo = range?.[0], hi = range?.[1];
   const drawn = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    const was = home.current;
+    const was = home.current, wasY = homeY.current;
     home.current = spot;
+    homeY.current = spotY;
     const walk = refs.walk.current;
     // a figure drawn afresh (it had no room a moment ago) starts at its spot
     const fresh = walk !== drawn.current;
     drawn.current = walk;
     if (!walk) return;
-    const resting = fresh || (flight.current === null && at.current === was);
-    if (fresh) { stop(); at.current = spot; }
+    const resting = fresh || (flight.current === null && at.current === was && atY.current === wasY);
+    if (fresh) { stop(); at.current = spot; atY.current = spotY; }
     lunging.current?.cancel();
     // a walk in flight ends where it is drawn; one at a stand is left as it is, so a stage at its middle keeps no transform
     if (flight.current !== null) halt();
     settle();
     const felt = refs.felt.current;
-    const [a, b] = felt ? span(felt) : [spot, spot];
-    const x = resting ? spot : Math.round(Math.max(a, Math.min(b, at.current)));
-    at.current = x;
-    if (x !== 0 || walk.style.transform) walk.style.transform = `translate(${x}px, 0px)`;
+    let p: Spot;
+    if (resting) p = { x: spot, y: spotY };
+    else if (roamer.current) p = roamer.current.near({ x: at.current, y: atY.current });
+    else {
+      const [a, b] = felt ? span(felt) : [spot, spot];
+      p = { x: Math.round(Math.max(a, Math.min(b, at.current))), y: 0 };
+    }
+    at.current = p.x;
+    atY.current = p.y;
+    if (p.x !== 0 || p.y !== 0 || walk.style.transform) walk.style.transform = at2(p);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spot, lo, hi, size]);
+  }, [spot, spotY, lo, hi, size, roam]);
+  /** Whether a roaming figure stands where it may not (where cards lie): only a halt leaves it there. */
+  const shortOfGround = () => {
+    const r = roamer.current;
+    if (!r || (at.current === home.current && atY.current === homeY.current)) return false;
+    const q = r.near({ x: at.current, y: atY.current });
+    return q.x !== at.current || q.y !== atY.current;
+  };
   const next = useRef(moment);
   next.current = moment;
   const back = useRef(walkTo);
@@ -303,11 +378,18 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
     const timer = window.setInterval(() => {
       const now = performance.now();
       const last = lastMoment.current;
-      if (!calm.current) return;
+      // a roaming figure stopped short of a walk's end where it may not stand (the page hidden mid-walk, its special)
+      // sets off back at once, whatever pose it is in, unless a walk or a lunge is already moving it
+      if (shortOfGround() && flight.current === null && lunging.current?.playState !== "running") {
+        lastMoment.current = now; back.current({ x: home.current, y: homeY.current }, false); return;
+      }
+      // a walk under way is never at rest, whether or not the page has drawn anew since it began
+      if (!calm.current || flight.current !== null) return;
       // off the middle (a tap walked it there, or its own stroll): after a moment it walks back, at the same pace,
       // and its moments go on from there
-      if (at.current !== home.current && now - stood.current >= STAGE_RETURN_MS) { lastMoment.current = now; back.current(home.current, false); return; }
-      if (at.current !== home.current || now - last < STAGE_MOMENT_MS) return;
+      const away = at.current !== home.current || atY.current !== homeY.current;
+      if (away && now - stood.current >= STAGE_RETURN_MS) { lastMoment.current = now; back.current({ x: home.current, y: homeY.current }, false); return; }
+      if (away || now - last < STAGE_MOMENT_MS) return;
       lastMoment.current = now;
       next.current();
     }, 400);
@@ -321,14 +403,18 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
     let lunge: Animation | null = null;
     lunging.current = null;
     let reach = 0;
-    if (LUNGERS.has(kind) && felt && walk && typeof walk.animate === "function") {
-      // both ways of its travel keep to its span: the reach ahead and the step back first
+    // a roaming figure tapped as it crosses where cards lie walks off them as its special plays, in place of a lunge
+    const off = shortOfGround();
+    if (off) back.current({ x: home.current, y: homeY.current }, false);
+    if (!off && LUNGERS.has(kind) && felt && walk && typeof walk.animate === "function") {
+      // both ways of its travel keep to its span (or its area): the reach ahead and the step back first
+      const r = roamer.current;
       const [lo, hi] = span(felt);
-      const room = dir.current > 0 ? hi - from : from - lo;
-      const behind = Math.max(0, dir.current > 0 ? from - lo : hi - from);
-      reach = (LUNGE_REACH.find((r) => r * size <= room) ?? 0) * size;
+      const room = r ? r.room(from, dir.current) : dir.current > 0 ? hi - from.x : from.x - lo;
+      const behind = Math.max(0, r ? r.room(from, dir.current > 0 ? -1 : 1) : dir.current > 0 ? from.x - lo : hi - from.x);
+      reach = (LUNGE_REACH.find((k) => k * size <= room) ?? 0) * size;
       const back = Math.min(LUNGE_BACK * size, behind);
-      if (reach > 0) lunge = lunging.current = walk.animate(lungeFrames({ x: from, y: 0 }, dir.current, { reach, back }), { duration: DRAWINGS[kind as DrawnKind].reactMs });
+      if (reach > 0) lunge = lunging.current = walk.animate(lungeFrames(from, dir.current, { reach, back }), { duration: DRAWINGS[kind as DrawnKind].reactMs });
     }
     // the accent fans ahead of the figure: its flight is the felt left ahead of where it starts
     const ahead = (s: Stance) => {
@@ -359,7 +445,9 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
       const felt = refs.felt.current;
       if (!felt || (e.target as Element).closest(".coll-figure")) return;
       const f = felt.getBoundingClientRect();
-      walkTo(e.clientX - f.left - f.width / 2, true);
+      const r = roamer.current;
+      // a roaming figure walks so its middle comes to the tap
+      walkTo(r ? { x: e.clientX - f.left - r.origin.x, y: e.clientY - f.top - r.origin.y + size / 2 } : { x: e.clientX - f.left - f.width / 2, y: 0 }, true);
     },
     /** Big play: a store character's burst as the jump leaves the ground. */
     big: () => { if (material && !still()) emit("burst", (s) => burstPieces(material, s, 7, BIG.ms * 0.2)); },

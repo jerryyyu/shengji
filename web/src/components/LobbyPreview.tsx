@@ -8,8 +8,9 @@
 // the flight bow), and the innermost flips, turns and lifts the card. CSS
 // transitions do the movement; the timeline only sets which phase each card
 // is in. Under reduced motion the picture is one still frame with no timer.
-// Under the cards stands your own companion (`HomeCompanion`), kept clear of
-// every place a card or a win tag is ever drawn.
+// Under the cards stands your own companion (`HomeCompanion`), drawn beneath
+// them so they fly over it as it walks; it never covers a hand or the win
+// tag, and never stops where played cards lie.
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import Card from "./Card";
@@ -19,7 +20,7 @@ import type { Frame } from "../howto/useTimeline";
 import { DUR, prefersReducedMotion } from "../motion";
 import { useT } from "../i18n";
 import HomeCompanion from "../companion/HomeCompanion";
-import type { Box } from "../companion/HomeCompanion";
+import type { Box, Ground } from "../companion/homeArea";
 
 type Seat = "bottom" | "left" | "top" | "right";
 interface Point { x: number; y: number; r: number }
@@ -83,55 +84,42 @@ export const FRAMES = buildFrames();
 /** The still: the big joker winning the last trick. */
 export const STILL: PreviewState = { trick: TRICKS.length - 1, played: 4, phase: "won" };
 
-/** How far past its centre a card in flight can reach, in stage units: half its diagonal (90) at its largest
- *  (1.12 as it turns over, 1.07 lifted as it wins) and the winner's lift (14). */
-const CARD_REACH = 115;
+/** How far past its centre a played card reaches as it lies at a play, in stage units: half its width and
+ *  height turned up to 8 degrees and grown to 1.07 as it wins, lifted 14 then, and a little over. */
+const LIE_X = 68, LIE_UP = 96, LIE_DOWN = 82;
 
-/** The longest piece of a straight leg boxed on its own, in stage units. */
-const LEG_STEP = 40;
-
-/** Every place a played card passes, in stage units: for each card of each trick, the box round each leg of
- *  its path. Its hand to its play bows (x and y ease differently), so that leg is boxed whole; its play to
- *  the winner's and on to the winner's hand ease x and y alike, so those go straight and are boxed piece by
- *  piece along the line, which keeps a diagonal leg's empty corners free. */
-export const CARD_PATHS: Box[] = TRICKS.flatMap((trick) => trick.order.flatMap((seat) => trick.cards[seat].map((_, i, all) => {
-  const s = SEATS[seat], w = SEATS[trick.winner];
+/** Where played cards lie, in stage units: each seat's play, its pair side by side, where its cards wait for the
+ *  trick to end and the winner's gather before the sweep. */
+const LYING: Box[] = TRICKS.flatMap((trick) => trick.order.flatMap((seat) => trick.cards[seat].map((_, i, all) => {
+  const s = SEATS[seat];
   const off = (i - (all.length - 1) / 2) * PAIR_GAP;
   const rad = (s.play.r * Math.PI) / 180;
-  const stops = [s.pile, { x: s.play.x + off * Math.cos(rad), y: s.play.y + off * Math.sin(rad) }, w.play, w.pile];
-  const box = (a: { x: number; y: number }, b: { x: number; y: number }): Box => ({
-    x0: Math.min(a.x, b.x) - CARD_REACH, y0: Math.min(a.y, b.y) - CARD_REACH,
-    x1: Math.max(a.x, b.x) + CARD_REACH, y1: Math.max(a.y, b.y) + CARD_REACH });
-  return stops.slice(1).flatMap((to, k) => {
-    const from = stops[k];
-    if (k === 0) return [box(from, to)];
-    const n = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / LEG_STEP));
-    const at = (j: number) => ({ x: from.x + ((to.x - from.x) * j) / n, y: from.y + ((to.y - from.y) * j) / n });
-    return Array.from({ length: n }, (_, j) => box(at(j), at(j + 1)));
-  });
-}).flat()));
+  const x = s.play.x + off * Math.cos(rad), y = s.play.y + off * Math.sin(rad);
+  return { x0: x - LIE_X, y0: y - LIE_UP, x1: x + LIE_X, y1: y + LIE_DOWN };
+})));
 
-/** What the companion keeps clear of on `felt` (its layer over the whole felt), in px from its corner: the
- *  hands' cards as drawn, every played card's path, and the win tag where each trick's winner shows it. */
-export function feltAway(felt: HTMLElement): Box[] {
+/** What the companion keeps to on `felt` (its layer over the whole felt), in px from its corner: off the hands'
+ *  cards as drawn, and never standing where played cards lie or where each trick's winner shows the win tag.
+ *  It is drawn beneath the cards and the tag, which pass over it as it walks. */
+export function feltAway(felt: HTMLElement): Ground {
   const root = felt.parentElement ?? felt;
   const f = felt.getBoundingClientRect();
   // the 1200x630 stage is drawn scaled and centred inside the felt (a short phone's felt is wider than it)
   const st = root.querySelector(".lp-stage")?.getBoundingClientRect() ?? f;
   const k = st.width / 1200, ox = st.left - f.left, oy = st.top - f.top;
-  const boxes: Box[] = [...root.querySelectorAll(".lp-fan .card")].map((c) => {
+  const off: Box[] = [...root.querySelectorAll(".lp-fan .card")].map((c) => {
     const r = c.getBoundingClientRect();
     return { x0: r.left - f.left, y0: r.top - f.top, x1: r.right - f.left, y1: r.bottom - f.top };
   });
-  for (const b of CARD_PATHS) boxes.push({ x0: ox + b.x0 * k, y0: oy + b.y0 * k, x1: ox + b.x1 * k, y1: oy + b.y1 * k });
+  const cards = LYING.map((b) => ({ x0: ox + b.x0 * k, y0: oy + b.y0 * k, x1: ox + b.x1 * k, y1: oy + b.y1 * k }));
   // the tag as drawn when shown (its layout box, before the scale it hides at)
   const tag = root.querySelector<HTMLElement>(".win-tag");
   const tw = tag?.offsetWidth ?? 0, th = tag?.offsetHeight ?? 0;
   for (const t of TRICKS) {
     const at = winTagAt(t.winner);
-    boxes.push({ x0: ox + at.x * k - tw / 2, y0: oy + at.y * k - th / 2, x1: ox + at.x * k + tw / 2, y1: oy + at.y * k + th / 2 });
+    cards.push({ x0: ox + at.x * k - tw / 2, y0: oy + at.y * k - th / 2, x1: ox + at.x * k + tw / 2, y1: oy + at.y * k + th / 2 });
   }
-  return boxes;
+  return { off, cards };
 }
 
 const u = (n: number) => `calc(var(--u) * ${Math.round(n * 100) / 100})`;

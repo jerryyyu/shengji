@@ -1,8 +1,9 @@
 // Your own companion on the home felt: drawn as the table draws it, none
-// where the table draws none, a tap on it hops it, a tap on the felt walks
-// it toward the tap and back to its spot, it keeps clear of the felt's cards
-// with room to walk, and
-// nothing moves while the page is hidden.
+// where the table draws none, a tap on it hops it, a tap anywhere on the
+// felt walks it there (around the hands, over where cards lie, to the
+// nearest place it may stand) and back to its spot, its special keeps off
+// the hands, a resize leaves it standing where it may, and nothing moves
+// while the page is hidden.
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,14 +12,19 @@ const who = vi.hoisted(() => ({ collection: true, user: { look: "bun/plain", com
 vi.mock("../auth", async (real) => ({ ...(await real<typeof import("../auth")>()), useAuth: () => ({ status: "in", user: who.user }) }));
 vi.mock("./feature", () => ({ useCollection: () => who.collection }));
 
-import HomeCompanion, { placeFigure } from "./HomeCompanion";
-import type { Box } from "./HomeCompanion";
+import HomeCompanion, { footOf, placeFigure } from "./HomeCompanion";
+import type { Box, Ground } from "./HomeCompanion";
+import { clearLine, freeArea, nearest, route, standsAt, walksAt } from "./homeArea";
+import type { Area, Pt } from "./homeArea";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const FELT = { w: 350, h: 200 };
-/** The bottom hand and its cards' path: the middle fifth of the felt, all the way down. */
-const HAND: Box = { x0: 140, y0: 100, x1: 210, y1: 200 };
+/** The bottom and top hands, and the played cards lying between them. */
+const HAND: Box = { x0: 140, y0: 150, x1: 210, y1: 200 };
+const TOP: Box = { x0: 140, y0: 0, x1: 210, y1: 30 };
+const LYING: Box = { x0: 120, y0: 60, x1: 230, y1: 140 };
+const GROUND: Ground = { off: [HAND, TOP], cards: [LYING] };
 interface Rec { box: string; frames: Keyframe[]; ms: number }
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -70,25 +76,43 @@ afterEach(() => {
 });
 
 const tick = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); for (let i = 0; i < 4; i++) await Promise.resolve(); });
-const draw = () => act(async () => { root.render(<HomeCompanion away={() => [HAND]} />); });
+const draw = () => act(async () => { root.render(<HomeCompanion away={() => GROUND} />); });
 const figure = () => host.querySelector<SVGElement>(".home-cmp svg.cmp");
 const walks = () => anims.filter((a) => a.box === "char-walk").map((a) => a.frames.map((k) => String(k.transform)));
-const spot = placeFigure(FELT.w, FELT.h, [HAND])!;
-const at = (x: number) => `translate(${x}px, 0px)`;
+const area = () => placeFigure(FELT.w, FELT.h, GROUND)!;
+/** A translate as the walk writes it, and back to the felt point (the figure's feet) it stands for. */
+const origin = () => ({ x: FELT.w / 2, y: FELT.h - footOf(FELT.h) });
+const at = (p: Pt) => `translate(${p.x - origin().x}px, ${p.y - origin().y}px)`;
+const feet = (t: string): Pt => {
+  const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(t)!;
+  return { x: Number(m[1]) + origin().x, y: Number(m[2]) + origin().y };
+};
+const tapAt = (x: number, y: number) => act(async () => {
+  host.querySelector<HTMLElement>(".home-cmp")!.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: x, clientY: y }));
+});
+/** The figure's box with its feet at `p`, as `freeArea` takes it. */
+const boxAt = (a: Area, p: Pt): Box => {
+  const side = a.size * 0.55;
+  return { x0: p.x - side, y0: p.y - a.size * 1.2, x1: p.x + side, y1: p.y };
+};
+const meet = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 
 describe("the home felt's companion", () => {
-  it("is the viewer's own equipped look, drawn as the table draws it, standing beside the hand clear of it", async () => {
+  it("is the viewer's own equipped look, at the table seat's size, standing beside the hand where no card lies", async () => {
     who.user = { look: "panda/classic", companions: "individual" };
     await draw();
+    const a = area();
     const svg = figure();
     expect(svg?.classList.contains("cmp-panda")).toBe(true);
-    expect(svg?.getAttribute("width")).toBe(String(spot.size));
+    expect(a.size).toBe(42);
+    expect(svg?.getAttribute("width")).toBe(String(a.size));
     // at rest the table's figure draws no frames: its idle is still
     expect(svg?.classList.contains("cmp-rest")).toBe(true);
-    expect(host.querySelector<HTMLElement>(".char-walk")?.style.transform).toBe(at(spot.rest));
-    // its middle keeps half a figure off the hand's box, on the hand's right, and its spot is its strip's middle
-    expect(spot.range[0] + FELT.w / 2 - spot.size / 2).toBeGreaterThanOrEqual(HAND.x1);
-    expect(spot.rest).toBe(Math.round((spot.range[0] + spot.range[1] + FELT.w) / 2) - Math.round(FELT.w / 2));
+    expect(host.querySelector<HTMLElement>(".char-walk")?.style.transform).toBe(at(a.rest));
+    // its spot is on your side of the felt, beside your hand, clear of the hands and the lying cards
+    expect(a.rest.y).toBeGreaterThan(FELT.h * 0.65);
+    expect(Math.abs(a.rest.x - FELT.w / 2)).toBeGreaterThan(FELT.w * 0.17);
+    for (const b of [HAND, TOP, LYING]) expect(meet(boxAt(a, a.rest), b)).toBe(false);
   });
 
   it("is not drawn with companions switched off, or with the Collection off for this account", async () => {
@@ -108,71 +132,69 @@ describe("the home felt's companion", () => {
     expect(figure()?.getAttribute("data-pose")).toBe("hop");
   });
 
-  it("walks where the felt is tapped, kept to its strip, and walks back to its spot 3 s after it stands", async () => {
+  it("walks to a tap at the felt's top corner and back to its spot 3 s after it stands", async () => {
     await draw();
-    const felt = host.querySelector<HTMLElement>(".home-cmp")!;
-    // a tap at the felt's right edge: it goes as far as its strip lets it
-    await act(async () => { felt.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: FELT.w - 4 })); });
+    const a = area();
+    // its middle comes to the tap: its feet half a figure below it, or the nearest place it may stand
+    await tapAt(FELT.w - 10, 10);
     expect(walks()).toHaveLength(1);
-    expect(walks()[0]).toEqual([at(spot.rest), at(spot.range[1])]);
-    const there = anims.find((a) => a.box === "char-walk")!.ms;
+    const goal = feet(walks()[0][walks()[0].length - 1]);
+    expect(goal).toEqual(nearest(a, { x: FELT.w - 10, y: 10 + a.size / 2 }));
+    expect(goal.x).toBeGreaterThan(FELT.w / 2);
+    expect(goal.y).toBeLessThan(a.rest.y - a.size);
+    expect(standsAt(a, goal)).toBe(true);
+    const there = anims.find((x) => x.box === "char-walk")!.ms;
     await tick(there + 100);
     await tick(2500);
     expect(walks()).toHaveLength(1);
     await tick(1000);
     expect(walks()).toHaveLength(2);
-    expect(walks()[1]).toEqual([at(spot.range[1]), at(spot.rest)]);
+    expect(feet(walks()[1][walks()[1].length - 1])).toEqual(a.rest);
   });
 
-  it("walks toward a tap on either side of it: left of its strip to the strip's left end", async () => {
+  it("a tap on the lying cards walks it over them if need be to the nearest place no card lies", async () => {
     await draw();
-    await act(async () => { host.querySelector<HTMLElement>(".home-cmp")!.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 4 })); });
-    expect(walks()).toEqual([[at(spot.rest), at(spot.range[0])]]);
-    expect(spot.range[0]).toBeLessThan(spot.rest);
+    const a = area();
+    await tapAt(FELT.w / 2, 100);
+    const pts = walks()[0].map(feet);
+    const goal = pts[pts.length - 1];
+    expect(standsAt(a, goal)).toBe(true);
+    expect(meet(boxAt(a, goal), LYING)).toBe(false);
+    // every leg of the walk keeps off the hands
+    for (let i = 1; i < pts.length; i++) expect(clearLine(a, pts[i - 1], pts[i])).toBe(true);
   });
 
-  it("a tap aimed at the middle cards stops at the strip's end, never over the hand", async () => {
+  it("walks round your hand to the felt's other side", async () => {
     await draw();
-    await act(async () => { host.querySelector<HTMLElement>(".home-cmp")!.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: FELT.w / 2 })); });
-    expect(walks().flat().every((t) => Number(/translate\((-?[\d.]+)px/.exec(t)![1]) >= spot.range[0])).toBe(true);
+    const a = area();
+    const far = a.rest.x < FELT.w / 2 ? FELT.w - 20 : 20;
+    await tapAt(far, FELT.h - 20);
+    const pts = walks()[0].map(feet);
+    expect(Math.sign(pts[pts.length - 1].x - FELT.w / 2)).toBe(Math.sign(far - FELT.w / 2));
+    // the hand is in the way of a straight walk, so the walk turns, every leg clear of it
+    expect(pts.length).toBeGreaterThan(2);
+    for (let i = 1; i < pts.length; i++) expect(clearLine(a, pts[i - 1], pts[i])).toBe(true);
   });
 
-  it("a store character's special keeps to its strip both ways: no step back past its spot, no lunge past its end", async () => {
+  it("a store character's special lunges and steps back only where it may walk", async () => {
     who.user = { look: "lamb/newyear", companions: "individual" };
     await draw();
-    const xs = (frames: string[]) => frames.map((t) => Number(/translate\((-?[\d.]+)px/.exec(t)![1]));
-    // at its spot, the strip's left end, facing right: the lunge goes right and its step back stays put
+    const a = area();
     await act(async () => { host.querySelector<HTMLElement>(".coll-figure")!.click(); });
-    const first = xs(walks()[walks().length - 1]);
-    expect(Math.min(...first)).toBeGreaterThanOrEqual(spot.range[0]);
-    expect(Math.max(...first)).toBeGreaterThan(spot.range[0]);
-    expect(Math.max(...first)).toBeLessThanOrEqual(spot.range[1]);
-    await tick(3000);
-    // walked to the strip's right end and back to its middle, facing left: neither way leaves the strip
-    const felt = host.querySelector<HTMLElement>(".home-cmp")!;
-    await act(async () => { felt.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: FELT.w })); });
-    await tick(3200);
-    const mid = Math.round((spot.range[0] + spot.range[1]) / 2);
-    await act(async () => { felt.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: FELT.w / 2 + mid })); });
-    await tick(3200);
-    await act(async () => { host.querySelector<HTMLElement>(".coll-figure")!.click(); });
-    const second = xs(walks()[walks().length - 1]);
-    expect(Math.min(...second)).toBeGreaterThanOrEqual(spot.range[0]);
-    expect(Math.max(...second)).toBeLessThanOrEqual(spot.range[1]);
+    const lunge = walks()[walks().length - 1].map(feet);
+    expect(lunge.length).toBeGreaterThan(2);
+    for (const p of lunge) expect(walksAt(a, p)).toBe(true);
   });
 
-  it("laid out anew mid-walk, it ends the walk where it is and stands inside its new strip", async () => {
+  it("laid out anew mid-walk, it ends the walk where it is and stands where it may on the new felt", async () => {
     await draw();
-    const felt = host.querySelector<HTMLElement>(".home-cmp")!;
-    await act(async () => { felt.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: FELT.w })); });
+    await tapAt(FELT.w - 10, 10);
     await tick(300);
-    // the felt narrows: its strip moves left and is shorter
     FELT.w = 300;
     await act(async () => { window.dispatchEvent(new Event("resize")); });
-    const now = placeFigure(FELT.w, FELT.h, [HAND])!;
-    const x = Number(/translate\((-?[\d.]+)px/.exec(host.querySelector<HTMLElement>(".char-walk")!.style.transform)![1]);
-    expect(x).toBeGreaterThanOrEqual(now.range[0]);
-    expect(x).toBeLessThanOrEqual(now.range[1]);
+    const now = area();
+    const p = feet(host.querySelector<HTMLElement>(".char-walk")!.style.transform);
+    expect(standsAt(now, p)).toBe(true);
     FELT.w = 350;
   });
 
@@ -192,23 +214,80 @@ describe("the home felt's companion", () => {
   });
 });
 
-describe("placeFigure", () => {
-  it("keeps the figure's strip clear of every box it reaches and inside the felt, else shows none", () => {
-    const p = placeFigure(FELT.w, FELT.h, [HAND])!;
-    const top = FELT.h - 6 - p.size * 1.2;
-    expect(top).toBeGreaterThan(0);
-    expect(p.range[1] + FELT.w / 2 + p.size / 2).toBeLessThanOrEqual(FELT.w);
-    // a large figure would stand pinned between the hand and a hand above it on the right (its head reaches
-    // that one); a smaller one clears it and has room to walk 1.5 figures, so it is the one drawn
-    const pinned = [{ x0: 0, y0: 100, x1: 200, y1: 200 }, { x0: 300, y0: 0, x1: 350, y1: 150 }];
-    const c = placeFigure(FELT.w, FELT.h, pinned)!;
-    expect(c.size).toBeLessThan(Math.round(FELT.w * 0.15));
-    expect(c.range[1] - c.range[0]).toBeGreaterThanOrEqual(1.5 * c.size);
-    // where no size has that room, the largest that fits at all
-    const tight = placeFigure(FELT.w, FELT.h, [{ x0: 0, y0: 100, x1: 280, y1: 200 }])!;
-    expect(tight.size).toBe(39);
-    expect(tight.range[1] - tight.range[0]).toBeLessThan(1.5 * tight.size);
-    // a felt whose whole foot is covered has no room for it
-    expect(placeFigure(FELT.w, FELT.h, [{ x0: 0, y0: 20, x1: FELT.w, y1: FELT.h }])).toBeNull();
+describe("placeFigure and its free area", () => {
+  it("stands it only where it covers no hand and no lying card, inside the felt, and walks only off the hands", () => {
+    const a = area();
+    let stands = 0;
+    for (let y = 0; y < FELT.h; y += 3) for (let x = 0; x < FELT.w; x += 3) {
+      const p = { x, y }, b = boxAt(a, p);
+      if (walksAt(a, p)) {
+        expect(meet(b, HAND) || meet(b, TOP)).toBe(false);
+        expect(b.x0 >= 0 && b.y0 >= 0 && b.x1 <= FELT.w && b.y1 <= FELT.h).toBe(true);
+      }
+      if (standsAt(a, p)) { stands++; expect(meet(b, LYING)).toBe(false); }
+    }
+    expect(stands).toBeGreaterThan(50);
+  });
+
+  it("routes round what is in the way, and to the nearest place it can reach when the tap is out of reach", () => {
+    // a wall down the felt's middle with a gap at the top
+    const wall: Ground = { off: [{ x0: 160, y0: 90, x1: 190, y1: 200 }], cards: [] };
+    const a = freeArea(FELT.w, FELT.h, wall, 30)!;
+    const from = nearest(a, { x: 40, y: 190 }), to = nearest(a, { x: 310, y: 190 });
+    const pts = route(a, from, to);
+    expect(pts[pts.length - 1]).toEqual(to);
+    expect(Math.min(...pts.map((p) => p.y))).toBeLessThan(90);
+    for (let i = 1; i < pts.length; i++) expect(clearLine(a, pts[i - 1], pts[i])).toBe(true);
+    // walled off entirely, a tap on the far side brings it to the nearest place on its own side
+    const shut = freeArea(FELT.w, FELT.h, { off: [{ x0: 160, y0: 0, x1: 190, y1: 200 }, { x0: 0, y0: 0, x1: 100, y1: 200 }], cards: [] }, 30)!;
+    const end = route(shut, shut.rest, { x: 40, y: 150 }).pop()!;
+    expect(standsAt(shut, end)).toBe(true);
+    expect(end.x).toBeGreaterThan(190);
+  });
+
+  /** Every point of the walk `pts`, a twentieth of a px apart, is one it may walk at: an independent check on
+   *  the cells each leg crosses. */
+  const offGround = (a: Area, pts: Pt[]): Pt | null => {
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i - 1], q = pts[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) * 20));
+      for (let k = 0; k <= n; k++) {
+        const x = p.x + ((q.x - p.x) * k) / n, y = p.y + ((q.y - p.y) * k) / n;
+        if (!walksAt(a, { x, y })) return { x, y };
+      }
+    }
+    return null;
+  };
+
+  it("never routes a leg through a cell it may not walk, a clipped corner included", () => {
+    const a = area();
+    // a leg that grazes the corner of the top hand's ground: every point of it is walkable, or the leg is refused
+    expect(clearLine(a, { x: 62, y: 166 }, { x: 262, y: 78 })).toBe(offGround(a, [{ x: 62, y: 166 }, { x: 262, y: 78 }]) === null);
+    expect(offGround(a, route(a, a.rest, { x: 177, y: 1 }))).toBeNull();
+    // routes between many points over many felts
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let f = 0; f < 12; f++) {
+      const w = 260 + Math.round(rand() * 200), h = 120 + Math.round(rand() * 120);
+      const off = Array.from({ length: 4 }, () => {
+        const x = rand() * w, y = rand() * h;
+        return { x0: x, y0: y, x1: x + 20 + rand() * 60, y1: y + 10 + rand() * 40 };
+      });
+      const b = freeArea(w, h, { off, cards: [] }, 30 + Math.round(rand() * 14));
+      if (!b) continue;
+      for (let k = 0; k < 30; k++) {
+        const from = nearest(b, { x: rand() * w, y: rand() * h });
+        const pts = route(b, from, { x: rand() * w, y: rand() * h });
+        expect(offGround(b, pts)).toBeNull();
+      }
+    }
+  });
+
+  it("is smaller only where its natural size has nowhere to stand, and shows none where nothing fits", () => {
+    expect(placeFigure(FELT.w, FELT.h, GROUND)!.size).toBe(42);
+    // a felt only a little taller than the figure: a smaller one
+    const low = placeFigure(FELT.w, 52, { off: [], cards: [] });
+    expect(low && low.size).toBeLessThan(42);
+    expect(placeFigure(FELT.w, FELT.h, { off: [{ x0: 0, y0: 20, x1: FELT.w, y1: FELT.h }], cards: [] })).toBeNull();
   });
 });

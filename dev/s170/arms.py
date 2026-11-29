@@ -21,6 +21,15 @@ ARMS = {
     "BD": (("ubv", "udv"), "-ubv-udv", 2717002000, 2717003040),
 }
 ARM_DEALS = 1000
+#: the two-stage screen of the passing DEV arm: BD only, its own block (s170-screen-2718000000), its own kinds, and the
+#: 300 s per-mirror play cap every screen runs with (`PLAY_CAP_SECONDS`); DEV kinds stay uncapped
+SCREEN_ARMS = ("BD",)
+SCREEN_SEED0 = 2718000000
+SCREEN_DEALS = 3920
+SCREEN_PILOT_SEED0 = SCREEN_SEED0 + SCREEN_DEALS
+SCREEN_BLOCK_CLUSTERS = SCREEN_DEALS + PILOT_DEALS
+PLAY_CAP_SECONDS = 300
+KINDS = ("pilot", "duel", "screen_pilot", "screen")
 #: the stage each override moves to the unified readout
 SITE_OF = {"ubv": "bury", "udv": "declare"}
 
@@ -30,15 +39,31 @@ class ArmError(ValueError):
 
 
 def reservation(arm, kind):
-    """``(seed0, deals)`` of an arm's duel or pilot reservation."""
+    """``(seed0, deals)`` of an arm's DEV duel or pilot, or its screen or screen pilot, reservation."""
     if arm not in ARMS:
         raise ArmError(f"unknown arm {arm!r}")
     _, _, seed0, pilot0 = ARMS[arm]
+    if kind in ("screen", "screen_pilot"):
+        if arm not in SCREEN_ARMS:
+            raise ArmError(f"arm {arm!r} has no screen reservation")
+        return (SCREEN_SEED0, SCREEN_DEALS) if kind == "screen" else (SCREEN_PILOT_SEED0, PILOT_DEALS)
     if kind == "duel":
         return seed0, ARM_DEALS
     if kind == "pilot":
         return pilot0, PILOT_DEALS
     raise ArmError(f"unknown kind {kind!r}")
+
+
+def play_cap(kind):
+    """The per-mirror play-phase wall cap of a kind, in seconds (None: uncapped)."""
+    if kind not in KINDS:
+        raise ArmError(f"unknown kind {kind!r}")
+    return PLAY_CAP_SECONDS if kind.startswith("screen") else None
+
+
+def full_verdict_kind(kind):
+    """The kinds whose full, non-rehearsal reservation gets a strength verdict."""
+    return kind in ("duel", "screen")
 
 
 def enabled_sites(arm):

@@ -1,11 +1,13 @@
 """S170 admission on the Ultra: the intended data-loop handoff and the canonical fleet queue.
 
-    admission.py chain STATUS SEALED_LEG HELD_LEG HOLD_PATH
+    admission.py chain STATUS SEALED_LEG HELD_LEG HOLD_PATH [MANIFEST]
         exit 0 only when the chain's latest attempt (after its last ``CHAIN START``) sealed SEALED_LEG
         (``<utc> SEALED_LEG post rc=0 archive_rc=0 extract_rc=0 pin=<64 hex>``), then refused HELD_LEG
         at admission on its HOLD (``REFUSED admit: HOLD/foreign lock: HOLD_PATH``) and stopped there
         (``<utc> STOP HELD_LEG: admission gate rc=<n>``, the file's last line); HOLD_PATH must still exist.
-        Any other STOP (a failed leg, another leg, a failed post-process) refuses.
+        Any other STOP (a failed leg, another leg, a failed post-process) refuses.  With MANIFEST (the chain's
+        ``<sha256>  <spec path>`` list), HELD_LEG must be the line right after SEALED_LEG's, each named once by its
+        spec's directory.
     admission.py queue SNAPSHOT IDENTITY
         exit 0 only when the queue snapshot is intact (schema, source digest), at most 900 s old (and not
         more than 120 s in the future), and ``hosts.ultra`` holds nothing but this lane's own entry
@@ -29,7 +31,20 @@ class Refused(Exception):
     pass
 
 
-def chain(status, sealed_leg, held_leg, hold_path):
+def successor(manifest, sealed_leg, held_leg):
+    try:
+        legs = [Path(l.split("  ", 1)[1].strip()).parent.name for l in Path(manifest).read_text().splitlines() if l.strip()]
+    except (OSError, IndexError) as exc:
+        raise Refused(f"chain manifest unreadable: {exc}")
+    if legs.count(sealed_leg) != 1 or legs.count(held_leg) != 1:
+        raise Refused(f"{sealed_leg} or {held_leg} is not named exactly once in the chain manifest")
+    if legs.index(held_leg) != legs.index(sealed_leg) + 1:
+        raise Refused(f"{held_leg} is not the manifest leg after {sealed_leg}")
+    return legs.index(held_leg) + 1
+
+
+def chain(status, sealed_leg, held_leg, hold_path, manifest=None):
+    line = successor(manifest, sealed_leg, held_leg) if manifest is not None else None
     try:
         lines = [l for l in Path(status).read_text().splitlines() if l.strip()]
     except OSError as exc:
@@ -52,7 +67,7 @@ def chain(status, sealed_leg, held_leg, hold_path):
     later = attempt[attempt.index(sealed[-1]) + 1:]
     if any(re.fullmatch(UTC + r" (\S+) RELEASE written .*", l) for l in later):
         raise Refused(f"a leg was released after {sealed_leg} was sealed")
-    return f"chain sealed {sealed_leg} and stopped on {held_leg}'s HOLD"
+    return f"chain sealed {sealed_leg} and stopped on {held_leg}'s HOLD" + (f" (manifest line {line})" if line else "")
 
 
 def queue(snapshot, identity, now=None):
@@ -83,14 +98,14 @@ def queue(snapshot, identity, now=None):
 
 def main(argv):
     try:
-        if argv[:1] == ["chain"] and len(argv) == 5:
+        if argv[:1] == ["chain"] and len(argv) in (5, 6):
             print(chain(*argv[1:]))
         elif argv[:1] == ["queue"] and len(argv) == 3:
             if not re.fullmatch("[0-9a-f]{64}", argv[2]):
                 raise Refused("identity is not 64 hex")
             print(queue(*argv[1:]))
         else:
-            print("usage: admission.py chain STATUS SEALED HELD HOLD | queue SNAPSHOT IDENTITY", file=sys.stderr)
+            print("usage: admission.py chain STATUS SEALED HELD HOLD [MANIFEST] | queue SNAPSHOT IDENTITY", file=sys.stderr)
             return 2
     except Refused as exc:
         print(f"REFUSED: {exc}")

@@ -101,7 +101,11 @@ def declare_observer(bot, decide, side_of, calls, declares):
     return observe
 
 
-def play_mirror(deal_seed, seed0, mirror, defender, exploiter):
+class PlayCapExceeded(RuntimeError):
+    """A mirror's play phase passed its wall cap: the deal faults, so no capped deal enters a result."""
+
+
+def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None):
     index = deal_seed - seed0
     kind, rank, fixed = round_plan(index)
     ex_team = mirror
@@ -144,6 +148,7 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter):
                     buried=sorted(buried), receipt=_json_safe(_receipt("bury", brec)))
         rnd.bury(banker, buried)
         plays = []
+        play_started = time.perf_counter()
         while rnd.phase == "play":
             seat = rnd.turn
             started = time.perf_counter()
@@ -157,6 +162,9 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter):
                           int(belief) if type(belief) in (bool, int) else belief, round(secs, 4)])
             rnd.play(seat, list(cards))
             observe_committed_play(rnd, bots)
+            if play_cap is not None and time.perf_counter() - play_started > play_cap:
+                raise PlayCapExceeded(f"seed {deal_seed} mirror {mirror}: play phase passed {play_cap} s")
+        play_wall = time.perf_counter() - play_started
         result = game.finish_round()
     if rnd.phase != "round_end" or not plays:
         raise ValueError("incomplete round")
@@ -170,6 +178,7 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter):
                 winner_team=result.winner_team, level_change=result.level_change,
                 ex_levels=result.level_change if won else -result.level_change,
                 ex_attacker_points_signed=ap if ex_attacks else -ap,
+                play_cap=play_cap, play_wall=round(play_wall, 3),
                 declaration=_json_safe(rnd.declaration), declare_calls=calls, declares=declares,
                 bury=bury, plays=plays,
                 declare_worlds={side: getattr(b, "value_declare_worlds", None) for side, b in
@@ -177,5 +186,5 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter):
                 names={"ex": bots[ex_team].policy_name, "def": bots[1 - ex_team].policy_name})
 
 
-def play_deal(deal_seed, seed0, defender, exploiter):
-    return [play_mirror(deal_seed, seed0, mirror, defender, exploiter) for mirror in (0, 1)]
+def play_deal(deal_seed, seed0, defender, exploiter, play_cap=None):
+    return [play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap) for mirror in (0, 1)]

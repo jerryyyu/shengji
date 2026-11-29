@@ -10,7 +10,8 @@ import pytest
 
 import admission
 
-LAUNCHER = Path(__file__).resolve().parents[2] / "server/scripts/lanes/s170/claude_s170.sh"
+LANES = Path(__file__).resolve().parents[2] / "server/scripts/lanes"
+LAUNCHERS = [LANES / "s170/claude_s170.sh", LANES / "s170s/claude_s170s.sh"]
 SEALED, HELD = "codex-r55-tranche2-leg10-v1", "codex-r55-tranche3-leg01-v1"
 PIN = "1015d57d158b138349b4461d4fb1df5e8945e539e535f909165bdd59a12455b9"
 IDENTITY = "a" * 64
@@ -130,8 +131,9 @@ def test_cli_exit_codes(tmp_path, chain):
     assert admission.main(["queue", str(_snapshot(tmp_path, [])), "short"]) == 1
 
 
-def test_launcher_drops_inherited_lane_controls():
-    text = LAUNCHER.read_text()
+@pytest.mark.parametrize("launcher", LAUNCHERS, ids=["dev", "screen"])
+def test_launcher_drops_inherited_lane_controls(launcher):
+    text = launcher.read_text()
     block = text[text.index("# BEGIN SANITIZE"):text.index("# END SANITIZE")]
     assert text.index("# END SANITIZE") < text.index(". \"$W/lanes/lane_lib.sh\"")
     env = dict(os.environ, LANE_USE_LOCK="0", LANE_GATE_PROCEED="/tmp/open", LANE_ARMED_ID="x", LANE_HOSTNAME="h")
@@ -140,10 +142,48 @@ def test_launcher_drops_inherited_lane_controls():
     assert out == ""
 
 
-def test_launcher_runs_admission_before_and_under_the_lock():
-    text = LAUNCHER.read_text()
+@pytest.mark.parametrize("launcher", LAUNCHERS, ids=["dev", "screen"])
+def test_launcher_runs_admission_before_and_under_the_lock(launcher):
+    text = launcher.read_text()
     run = text[text.index("lane_arm; g=$?"):]
     before, lock, under = (run.index("admission before-lock"), run.index("lane_lock_acquire"),
                            run.index("admission under-lock"))
     assert before < lock < under < run.index("run_step")
     assert "LANE_GATES" not in text and "lane_gate" not in text
+
+
+def _manifest(tmp_path, legs):
+    path = tmp_path / "specs.sha256"
+    path.write_text("".join(f"{'0' * 64}  /Users/jeryyu/fleet/{leg}/{leg[-6:-3]}.json\n" for leg in legs))
+    return str(path)
+
+
+def test_chain_with_manifest_admits_the_next_leg(chain, tmp_path):
+    write, hold = chain
+    manifest = _manifest(tmp_path, ["codex-r55-tranche2-leg09-v1", SEALED, HELD, "codex-r55-tranche3-leg02-v1"])
+    assert "manifest line 3" in admission.chain(*write(_attempt(hold)), manifest)
+
+
+@pytest.mark.parametrize("legs", [[HELD, SEALED], [SEALED, "codex-r55-tranche3-leg02-v1", HELD], [SEALED],
+                                  [SEALED, HELD, HELD], ["UNSET", HELD]])
+def test_chain_with_manifest_refuses_a_non_successor(chain, tmp_path, legs):
+    write, hold = chain
+    with pytest.raises(admission.Refused):
+        admission.chain(*write(_attempt(hold)), _manifest(tmp_path, legs))
+
+
+def test_unset_legs_fail_closed(chain, tmp_path):
+    write, hold = chain
+    args = write(_attempt(hold))
+    args[1] = args[2] = "UNSET-set-when-the-HOLD-is-placed"
+    with pytest.raises(admission.Refused):
+        admission.chain(*args, _manifest(tmp_path, [SEALED, HELD]))
+
+
+def test_screen_launcher_runs_only_screen_kinds_and_passes_the_manifest():
+    text = (LANES / "s170s/claude_s170s.sh").read_text()
+    cfg = (LANES / "s170s/s170s.cfg").read_text()
+    assert 'run_step "$arm" screen_pilot\n  run_step "$arm" screen\n' in text
+    assert "*:screen_pilot:PILOT_VALID|run:screen:PASS|run:screen:FAIL)" in text
+    assert '"$CHAIN_HOLD" "$CHAIN_MANIFEST"' in text
+    assert 'ARMS="BD"' in cfg and "BLOCK_SEED0=2718000000" in cfg and "BLOCK_CLUSTERS=3940" in cfg

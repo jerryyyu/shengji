@@ -85,7 +85,7 @@ def _declare_record(enabled):
     return rec
 
 
-def _mirror(mirror, arm, attacker_points=50, bury_seconds=0.2):
+def _mirror(mirror, arm, attacker_points=50, bury_seconds=0.2, kind="pilot"):
     """One outcome-consistent mirror: banker seat 0, the bury and one declaration by seat 0."""
     sites = arms.enabled_sites(arm)
     side = "ex" if mirror == 0 else "def"
@@ -104,6 +104,7 @@ def _mirror(mirror, arm, attacker_points=50, bury_seconds=0.2):
                 bury=dict(seat=0, side=side, seconds=bury_seconds, fallback_reason=None, buried=["x"],
                           receipt=site_evidence.project("bury", bury_rec)),
                 plays=[[s, "search", 64, 0, 0.05] for s in ("ex", "def") for _ in range(25)],
+                play_cap=arms.play_cap(kind), play_wall=12.5,
                 declare_worlds={"ex": 64, "def": 64}, names={"ex": NAME + arms.ARMS[arm][1], "def": NAME})
 
 
@@ -114,8 +115,8 @@ def _slots(arm, kind, deals, gain_every=0, bury_seconds=0.2):
         m1_points = 80 if gain_every and i % gain_every == 0 else 50
         out[seed0 + i] = dict(schema="s170-seed-v1", seed=seed0 + i, arm=arm, kind=kind, status="complete",
                               names=dict(ex=NAME + arms.ARMS[arm][1], defender=NAME),
-                              mirrors=[_mirror(0, arm, bury_seconds=bury_seconds),
-                                       _mirror(1, arm, attacker_points=m1_points)])
+                              mirrors=[_mirror(0, arm, bury_seconds=bury_seconds, kind=kind),
+                                       _mirror(1, arm, attacker_points=m1_points, kind=kind)])
     return {int(k): v for k, v in json.loads(json.dumps(out)).items()}
 
 
@@ -200,6 +201,7 @@ def _sealed_root(tmp_path, arm="B", kind="pilot", deals=20, dispatch="d" * 64):
     terminal = dict(schema="s170-terminal-v1", status="LANE DONE", root=str(root), arm=arm, kind=kind,
                     first_seed=seed0, deals=deals, reserved_deals=reserved, dispatch_sha256=dispatch,
                     exploiter_name=_names(arm)["ex"], defender_name=NAME,
+                    play_cap_seconds=arms.play_cap(kind),
                     wiring_sha256=hashlib.sha256(wiring).hexdigest(),
                     manifest_sha256=hashlib.sha256(manifest).hexdigest())
     (root / "terminal.json").write_text(json.dumps(terminal, sort_keys=True) + "\n")

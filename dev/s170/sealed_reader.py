@@ -73,7 +73,8 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None, 
     terminal_raw = _verified(root / "terminal.json", terminal_sha256)
     terminal = json.loads(terminal_raw)
     expected = dict(schema="s170-terminal-v1", status="LANE DONE", root=str(root), arm=arm, kind=kind,
-                    first_seed=seed0, deals=deals, reserved_deals=reserved, dispatch_sha256=dispatch_sha256)
+                    first_seed=seed0, deals=deals, reserved_deals=reserved, dispatch_sha256=dispatch_sha256,
+                    **({"play_cap_seconds": arms.play_cap(kind)} if arms.play_cap(kind) is not None else {}))
     wrong = sorted(k for k, v in expected.items() if terminal.get(k) != v)
     if wrong or not re.fullmatch("[0-9a-f]{64}", dispatch_sha256):
         raise ValueError(f"terminal does not match the reservation and dispatch: {wrong}")
@@ -120,7 +121,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
     p.add_argument("--arm", choices=sorted(arms.ARMS), required=True)
-    p.add_argument("--kind", choices=("pilot", "duel"), required=True)
+    p.add_argument("--kind", choices=arms.KINDS, required=True)
     p.add_argument("--dispatch-sha256", required=True)
     p.add_argument("--terminal-sha256", required=True)
     p.add_argument("--deals", type=int, help="rehearsal only")

@@ -451,8 +451,17 @@ def test_paired_void_cli_reads_only_held_out_decisions(package, tmp_path, capsys
 
     manifests()
     ckpt = str(tmp_path / "head.pt")
-    assert fitter.main(["--extract", str(tmp_path), "--out", ckpt, "--steps", "1",
-                        "--seed", "15", "--width", "8"]) == 0
+    fit_args = ["--extract", str(tmp_path), "--out", ckpt, "--steps", "1", "--seed", "15", "--width", "8"]
+    pins = [hashlib.sha256((root / "manifest.json").read_bytes()).hexdigest() for root in (tmp_path, hist)]
+    for index, name in enumerate(("extract", "history")):
+        wrong = pins.copy()
+        wrong[index] = "0" * 64
+        with pytest.raises(ValueError, match=f"wrong {name} manifest sha256"):
+            fitter.main([*fit_args, "--manifest-sha256", *wrong])
+        assert not (tmp_path / "head.pt").exists()
+    assert fitter.main([*fit_args, "--manifest-sha256", *pins]) == 0
+    _, training = fitter.load_length_checkpoint(ckpt)
+    assert (training["extract_manifest_sha256"], training["history_manifest_sha256"]) == tuple(pins)
     capsys.readouterr()
     args = ["--extract", str(tmp_path), "--length-checkpoint", ckpt, "--seed", "3",
             "--belief-package", package["path"], "--belief-sha256", package["sha256"]]

@@ -174,7 +174,9 @@ def fit(args):
         raise FileExistsError(out)
     if min(args.steps, args.rounds_per_batch, args.width) < 1 or args.seed < 0:
         raise ValueError("positive steps, batch size and width, and a nonnegative seed required")
-    entries = bs.extract_entries([args.extract], "train", exclude_seed_windows=args.exclude_seed_window)
+    pins = tuple(args.manifest_sha256) if args.manifest_sha256 else None
+    entries = bs.extract_entries([args.extract], "train", exclude_seed_windows=args.exclude_seed_window,
+                                 manifest_sha256=pins)
     rng = np.random.default_rng(args.seed)
     torch.manual_seed(args.seed)
     head = build_length_head(args.width)
@@ -207,6 +209,8 @@ def fit(args):
     training = {"steps": steps, "rows": rows_used, "deals": sorted(deals),
                 "seed": args.seed, "rounds_per_batch": args.rounds_per_batch,
                 "lr": args.lr, "exclude_seed_window": args.exclude_seed_window}
+    if pins is not None:
+        training.update(extract_manifest_sha256=pins[0], history_manifest_sha256=pins[1])
     with tempfile.NamedTemporaryFile(dir=out.parent) as tmp:
         torch.save({"schema": "shengji-suit-lengths-v1", "width": args.width,
                     "model": head.state_dict(), "training": training}, tmp)
@@ -222,6 +226,8 @@ def main(argv=None):
 
     parser = argparse.ArgumentParser(description="Fit an offline joint suit-length checkpoint")
     parser.add_argument("--extract", required=True)
+    parser.add_argument("--manifest-sha256", nargs=2, metavar=("EXTRACT", "HISTORY"),
+                        help="require these digests for manifest.json and hist/manifest.json")
     parser.add_argument("--out", required=True)
     parser.add_argument("--steps", type=int, required=True,
                         help="optimizer updates required within one train-split pass")

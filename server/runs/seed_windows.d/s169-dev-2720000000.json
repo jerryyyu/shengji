@@ -1,0 +1,11 @@
+{
+  "name": "s169-dev-2720000000",
+  "purpose": "screen",
+  "seed0": 2720000000,
+  "clusters": 3100,
+  "span": [2720000000, 2720003100],
+  "created_at": "2026-11-29T19:19:00Z",
+  "host": "ultra",
+  "git_head": "dfbefc8e1b9fac4ad26c229bffa55b5b4f86bddc",
+  "note": "Five R55 partial-information probe arms, each with 600 rank-mixed paired deals. Contiguous full windows in order partner, opponents, kitty, trumps, aces-kings-pairs at [2720000000,2720003000). Distinct validity-only pilots, 20 per arm in the same order, occupy [2720003000,2720003100). Seed reservation only. Exposure clearance, pilot validity, review and RELEASE gate execution."
+}

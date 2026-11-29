@@ -117,9 +117,10 @@ def oracle_play(bot, arm, receipts):
         with patch.object(bot, "_make_belief_proposal", make):
             worlds, attempts, stats = original(rnd, seat, mem, refusals, check_budget)
         try:
-            if (proposal is None or stats["belief_fallback"] or stats["history_fill_worlds"]
-                    or len(worlds) != bot.worlds):
+            if proposal is None or stats["belief_fallback"] or len(worlds) != bot.worlds:
                 raise OracleProbeError("conditional draw failed its full-world contract")
+            if stats["history_fill_worlds"]:
+                raise OracleProbeError("history fill delivered unconditioned treatment worlds")
             _verify_worlds(rnd, seat, worlds, proposal)
         except OracleProbeError as exc:
             fault = exc

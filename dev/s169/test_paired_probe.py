@@ -112,6 +112,7 @@ def test_fill_and_unchecked_report_counts_and_treatment_integrity(pair, monkeypa
     assert result["draws"]["control_fill"] == 1
     assert result["draws"]["control_unchecked"] >= 2
     assert result["draws"]["treated_fill"] == 0
+    assert result["verdict"] == "DEV_INVALID" and "levels_per_round" not in result
     treated["sampling"]["fill"] = 1
     result = probe.analyze({SEED: deal}, "kitty", SEED)
     assert result["verdict"] == "DEV_INVALID" and "conditional draws disagree" in result["reason"]

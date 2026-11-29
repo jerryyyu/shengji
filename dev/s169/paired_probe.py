@@ -163,8 +163,8 @@ def _mirror_evidence(row, arm, round_plan):
     return totals
 
 
-def analyze(slots, arm, seed0):
-    """Apply symmetric game and draw guards, then estimate the 600-deal contrast."""
+def validate_probe(slots, arm, seed0, deals, kind):
+    """Return the game and draw checks without estimating a contrast."""
     if arm not in ARMS or type(seed0) is not int or not isinstance(slots, dict):
         raise OracleProbeError("invalid paired probe reservation")
     name = releases.load(55)["bot_name"]
@@ -173,7 +173,7 @@ def analyze(slots, arm, seed0):
                    and type(r.get("seed")) is int for seed, r in slots.items()):
             raise OracleProbeError("invalid deal record identity")
         check, rows = mirror_reader.validate_mirrors(
-            slots, arm=arm, kind="duel", seed0=seed0, deals=ARM_DEALS, names=dict(ex=name, **{"def": name}),
+            slots, arm=arm, kind=kind, seed0=seed0, deals=deals, names=dict(ex=name, **{"def": name}),
             sites=(), suffix="")
         if rows is None:
             return dict(verdict="DEV_INVALID", validity=check)
@@ -189,8 +189,23 @@ def analyze(slots, arm, seed0):
             raise OracleProbeError("no treatment play received any new pins")
     except (OracleProbeError, KeyError, TypeError, IndexError, AttributeError, ValueError) as exc:
         return dict(verdict="DEV_INVALID", reason=str(exc))
+    return dict(verdict="VALID", draws=dict(totals), validity=check)
+
+
+def analyze(slots, arm, seed0):
+    """Apply symmetric game and draw guards, then estimate the 600-deal contrast."""
+    result = validate_probe(slots, arm, seed0, ARM_DEALS, "duel")
+    if result["verdict"] != "VALID":
+        return result
+    return estimate(slots, result)
+
+
+def estimate(slots, result):
+    """Score the accepted reservation after the symmetric history-fill check."""
+    if result["draws"]["control_fill"] or result["draws"]["treated_fill"]:
+        return {**result, "verdict": "DEV_INVALID", "reason": "history fill in the reservation"}
     contrasts = [sum(m["ex_levels"] for m in slots[seed]["mirrors"]) / 2 for seed in sorted(slots)]
     estimate = mirror_reader.boot(contrasts)
     mean = estimate["mean"]
     direction = "PRIORITIZE" if mean >= 0.10 else "PARK" if mean < 0.04 else "INCONCLUSIVE"
-    return dict(verdict=direction, levels_per_round=estimate, draws=dict(totals), validity=check)
+    return {**result, "verdict": direction, "levels_per_round": estimate}

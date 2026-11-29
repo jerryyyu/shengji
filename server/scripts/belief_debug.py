@@ -91,8 +91,17 @@ def shard_decision(path, line: int):
                 break
         else:
             raise BeliefDebugError(f"{path} has no line {line}")
+    fields = shard_fields(record)
+    return state_for_record(record), int(record["seat"]), fields
+
+
+def shard_fields(record):
     av = record.get("action_values") or {}
     belief = dict(av.get("belief") or {})
+    if not belief:
+        serving = (record.get("allocation") or {}).get("serving_decision") or {}
+        if "belief_seed" in serving:
+            return serving
     if "belief_seed" not in belief:
         raise BeliefDebugError("the row carries no belief log")
     if "belief_proposal" not in belief and "policy" in record:
@@ -107,7 +116,7 @@ def shard_decision(path, line: int):
                 raise BeliefDebugError("exact subset recorded without the base belief draw width")
             width = av.get("worlds")
         belief["worlds"] = width
-    return state_for_record(record), int(record["seat"]), belief
+    return belief
 
 
 # --------------------------------------------------------------- analysis
@@ -244,6 +253,12 @@ def draw_fidelity(proposal, drawn, seat, truth):
             "copy_weighted_tv": float(np.abs(copies[:, None] * proposal.Q - counts).sum() / (2 * total))}
 
 
+def base_draw_matches(drawn, stats, fields, snapshot_diff, checks):
+    return bool(drawn and fields.get("worlds") == len(drawn) and not stats["history_fill_worlds"]
+                and not snapshot_diff and checks["belief_proposed"] and checks["history_fill_worlds"]
+                and False not in checks.values())
+
+
 def _code(i: int) -> str:
     return bn._codes()[i]
 
@@ -283,11 +298,8 @@ def report(rnd, seat: int, fields, *, model=None, out=None) -> dict:
               f"{checks}", file=out)
         print(f"worlds vs truth: placed-correctly fraction mean {np.mean(agree):.3f} "
               f"min {min(agree):.3f} max {max(agree):.3f}", file=out)
-        fidelity = None
-        if (worlds == fields.get("worlds") == len(drawn) and fill == 0 and diff == 0
-                and checks["belief_proposed"] and checks["history_fill_worlds"]
-                and False not in checks.values()):
-            fidelity = draw_fidelity(propose, drawn, seat, U)
+        fidelity = (draw_fidelity(propose, drawn, seat, U)
+                    if base_draw_matches(drawn, stats, fields, diff, checks) else None)
         result["draw_fidelity"] = fidelity
         print("draw fidelity: " + json.dumps(fidelity, allow_nan=False), file=out)
         result.update(snapshot_diff=diff, fill=fill, checks=checks, worlds=drawn,

@@ -376,6 +376,12 @@ def test_shard_replays_base_draw_when_exact_lead_prices_a_subset(tmp_path, belie
     result = belief_debug.report(restored, seat, replay, model=model)
     assert result["worlds"] == expected
     assert result["draw_fidelity"]["worlds"] == 4
+    serving_only = json.loads(shard.read_text())
+    serving_only["action_values"] = None
+    serving_only["allocation"]["serving_decision"] = rec
+    assert belief_debug.shard_fields(serving_only) == rec
+    assert belief_debug.report(restored, seat, belief_debug.shard_fields(serving_only),
+                               model=model)["draw_fidelity"] == result["draw_fidelity"]
     mismatched = {**replay, "belief_proposed": proposal.drawn + 1}
     assert belief_debug.report(restored, seat, mismatched, model=model)["draw_fidelity"] is None
     assert result["checks"]["belief_proposed"] is True
@@ -563,7 +569,7 @@ def test_xray_shows_the_summary_only(arms):
 
 
 def test_trajectory_shard_to_report(pinned_production_package, belief_package, tmp_path,
-                                    monkeypatch):
+                                    monkeypatch, capsys):
     """The data-gen store end to end: the trajectory generator on the served
     belief recipe (serving budgets off: a data teacher has none) writes shard
     rows; for every searched row the shard report rebuilds the state,
@@ -604,6 +610,67 @@ def test_trajectory_shard_to_report(pinned_production_package, belief_package, t
             rejected += fields["history_rejections"] > 0
             reports += 1
     assert reports >= 50 and rejected >= 5
+
+    from shengji.train.data import deal_key
+    monkeypatch.syspath_prepend(str(SERVER / "scripts"))
+    import belief_fidelity_deal as fidelity
+
+    records = [json.loads(line) for line in shard.read_text().splitlines()]
+    plays = [r for r in records if r["decision_kind"] == "play"]
+    seed, key = plays[0]["round_seed"], deal_key(plays[0]["deck"])
+    cohort = {"belief_sha256": model.package_sha256, "source": {"excluded_timing_seed": seed + 1},
+              "deals": [{"seed": seed, "deal_key": key, "rows": len(plays)}]}
+    cohort_file = tmp_path / "cohort.json"
+    cohort_file.write_text(json.dumps(cohort))
+    import hashlib
+    import sys
+    args = ["belief_fidelity_deal", "--shard", str(shard), "--belief-package", str(belief_package["path"]),
+            "--cohort", str(cohort_file), "--policy", names[0], "--shard-sha256"]
+    monkeypatch.setattr(sys, "argv", [*args, "0" * 64])
+    with pytest.raises(ValueError, match="sealed member"):
+        fidelity.main()
+    monkeypatch.setattr(sys, "argv", [*args, hashlib.sha256(shard.read_bytes()).hexdigest()])
+    capsys.readouterr()
+    fidelity.main()
+    result = json.loads(capsys.readouterr().out)
+    assert result["coverage"]["scored"] == reports
+    assert sum(result["coverage"].values()) == len(plays)
+    assert result["decision_mean"] is not None
+    assert abs(result["decision_mean"]["projected_minus_delivered"]) <= result["decision_mean"]["copy_weighted_tv"] + 1e-6
+
+    with pytest.raises(ValueError, match="play identity"):
+        fidelity.score_deal([plays[0], *plays[:-1]], cohort, model, names[0])
+    with pytest.raises(ValueError, match="research cohort"):
+        fidelity.score_deal(plays[:-1], cohort, model, names[0])
+    with pytest.raises(ValueError, match="research cohort"):
+        fidelity.score_deal(plays, {**cohort, "source": {"excluded_timing_seed": seed}}, model, names[0])
+    # A searched decision without its snapshot contributes to coverage only.
+    target = next(r for r in plays if (r.get("action_values") or {}).get("belief"))
+    del target["action_values"]["belief"]["belief_snapshot"]
+    incomplete = fidelity.score_deal(plays, cohort, model, names[0])
+    assert incomplete["coverage"]["missing_replay"] == 1 and incomplete["decision_mean"] is None
+
+
+def test_fidelity_cohort_uses_every_deal_and_weights_decisions(monkeypatch):
+    monkeypatch.syspath_prepend(str(SERVER / "scripts"))
+    from belief_fidelity_deal import summarize
+
+    deals = [{"seed": 1, "deal_key": "a", "rows": 3}, {"seed": 2, "deal_key": "b", "rows": 7}]
+    cohort = {"deals": deals, "source": {"excluded_timing_seed": 0}, "belief_sha256": "package"}
+    reports = [{**d, "policy": "test", "belief_sha256": "package",
+                "coverage": {"scored": d["rows"]}, "decision_mean": {
+                    "projected_true_mass": 0.5 + gap, "delivered_true_mass": 0.5,
+                    "projected_minus_delivered": gap}} for d, gap in zip(deals, (-0.1, 0.2))]
+    result = summarize(reversed(reports), cohort, "test")
+    assert result["paired_gap"]["decision_mean"] == pytest.approx(0.11)
+    assert result["paired_gap"]["deal_bootstrap_95"] == pytest.approx([-0.1, 0.2])
+    assert not result["paired_gap"]["build_bar_pass"]
+    with pytest.raises(ValueError, match="missing deal"):
+        summarize(reports[:1], cohort, "test")
+    with pytest.raises(ValueError, match="differs from cohort"):
+        summarize([reports[0]] * 2, cohort, "test")
+    reports[0].update(coverage={"scored": 2, "missing_replay": 1}, decision_mean=None)
+    assert summarize(reports, cohort, "test")["paired_gap"] is None
 
 
 @pytest.mark.parametrize("throw_checks", [False, True])

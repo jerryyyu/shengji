@@ -26,8 +26,8 @@ def test_screen_reservation_tiles_its_window_and_avoids_the_dev_block():
     for arm in ("B", "D"):
         with pytest.raises(arms.ArmError):
             arms.reservation(arm, "screen")
-    assert [arms.play_cap(k) for k in arms.KINDS] == [None, None, 300, 300]
-    assert [arms.full_verdict_kind(k) for k in arms.KINDS] == [False, True, False, True]
+    assert [arms.play_cap(k) for k in arms.KINDS] == [None, None, 300, 300, 300, 300]
+    assert [arms.full_verdict_kind(k) for k in arms.KINDS] == [False, True, False, True, False, True]
 
 
 def _screen_slots(deals, gain_every=0, kind="screen"):

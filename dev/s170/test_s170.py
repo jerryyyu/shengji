@@ -22,7 +22,7 @@ from shengji.eval import served_config
 
 REPO = Path(__file__).resolve().parents[2]
 DIRS = [d for d in os.environ.get("S170_PACKAGE_DIRS", "").split(os.pathsep) if d]
-NAME = "pv-search-r55"
+NAME = arms.expected_names("B")["def"]
 #: every dealt card's call (25 per seat), then one final call per seat; only call 0 (seat 0) is admitted
 CALLS = [[i, i % 4, False, i == 0] for i in range(100)] + [[100 + s, s, True, False] for s in range(4)]
 

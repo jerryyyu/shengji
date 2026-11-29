@@ -8,11 +8,17 @@
         Any other STOP (a failed leg, another leg, a failed post-process) refuses.  With MANIFEST (the chain's
         ``<sha256>  <spec path>`` list), HELD_LEG must be the line right after SEALED_LEG's, each named once by its
         spec's directory.
-    admission.py queue SNAPSHOT SOURCE QUEUE_ID LAUNCHER IDENTITY
+    admission.py predecessor PACKET IDENTITY CHAIN_STATUS SEED0 DEALS WORKERS
+        exit 0 (printing the predecessor's terminal sha256) only when the S158 screen packet PACKET finished
+        after the data chain's latest STOP: its RELEASE token is IDENTITY, the last meaningful line of its
+        ``launcher.status`` is ``LANE DONE <PACKET name> <utc> identity=IDENTITY terminal_sha256=<sha> rc=0``
+        with that utc not before the chain's STOP, and ``output/terminal.json`` hashes to that sha and is a
+        ``LANE DONE`` terminal of this dispatch, SEED0, DEALS and WORKERS.
+    admission.py queue SNAPSHOT SOURCE QUEUE_ID LAUNCHER IDENTITY [KIND]
         exit 0 (printing the snapshot's sha256) only when the queue snapshot is intact (schema, SOURCE, source
         digest), at most 900 s old (and not more than 120 s in the future), no Ultra entry is running, and the
         first non-filler ``hosts.ultra`` entry is this lane's one explicit entry: id QUEUE_ID, state
-        ``released``, kind ``screen``, sha IDENTITY, no ``blocked_on``, launcher empty or LAUNCHER; no other
+        ``released``, kind KIND (default ``screen``), sha IDENTITY, no ``blocked_on``, launcher empty or LAUNCHER; no other
         entry carries the id or the sha.  An empty queue refuses: admission needs the explicit release.
 """
 import hashlib
@@ -72,7 +78,49 @@ def chain(status, sealed_leg, held_leg, hold_path, manifest=None):
     return f"chain sealed {sealed_leg} and stopped on {held_leg}'s HOLD" + (f" (manifest line {line})" if line else "")
 
 
-def queue(snapshot, source, queue_id, launcher, identity, now=None):
+def _bytes(path, limit):
+    path = Path(path)
+    if path.is_symlink() or path != path.resolve() or not path.is_file() or path.stat().st_size > limit:
+        raise Refused(f"missing, noncanonical or oversized input: {path}")
+    return path.read_bytes()
+
+
+def predecessor(packet, identity, chain_status, seed0, deals, workers):
+    """The S158 screen's successful terminal after the data chain's latest STOP (its sha256), else Refused."""
+    packet = Path(packet)
+    if not re.fullmatch("[0-9a-f]{64}", identity):
+        raise Refused("predecessor identity is not 64 hex")
+    try:
+        token = _bytes(packet / "launcher.RELEASE", 4096).decode().split()
+        if not token or token[0] != identity:
+            raise Refused("predecessor RELEASE is not the named identity")
+        lines = [l for l in _bytes(packet / "launcher.status", 1_000_000).decode().splitlines() if l.strip()]
+        meaningful = [l for l in lines if not re.match(r"LANE (UNLOCKED|WARNING) ", l)]
+        done = re.fullmatch(rf"LANE DONE {re.escape(packet.name)} ({UTC}) identity={identity} "
+                            r"terminal_sha256=([0-9a-f]{64}) rc=0", meaningful[-1] if meaningful else "")
+        if not done:
+            raise Refused(f"predecessor has no successful terminal line (last: {(meaningful or [''])[-1][:120]!r})")
+        stops = [m[1] for m in (re.fullmatch(rf"({UTC}) STOP .*", l)
+                                for l in _bytes(chain_status, 1_000_000).decode().splitlines()) if m]
+        if not stops or done[1] < stops[-1]:
+            raise Refused("predecessor finished before the data chain's latest stop")
+        raw = _bytes(packet / "output" / "terminal.json", 65536)
+        if hashlib.sha256(raw).hexdigest() != done[2]:
+            raise Refused("predecessor terminal differs from its DONE line")
+        terminal = json.loads(raw)
+        want = dict(status="LANE DONE", dispatch_sha256=identity, first_seed=int(seed0), deals=int(deals),
+                    workers=int(workers))
+        wrong = sorted(k for k, v in want.items() if terminal.get(k) != v)
+        if wrong:
+            raise Refused(f"predecessor terminal differs in {wrong}")
+    except Refused:
+        raise
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+        raise Refused(f"predecessor unreadable: {exc!r}")
+    return done[2], f"predecessor {packet.name} done {done[1]}"
+
+
+def queue(snapshot, source, queue_id, launcher, identity, kind="screen", now=None):
     """The snapshot's sha256 when it releases exactly this lane first (`check_queue.py` semantics); else Refused."""
     now = time.time() if now is None else now
     try:
@@ -100,7 +148,7 @@ def queue(snapshot, source, queue_id, launcher, identity, now=None):
         if not candidates or candidates[0] is not mine[0]:
             raise Refused(f"this lane is not the first non-filler Ultra entry: {[l.get('id') for l in candidates[:3]]}")
         entry = mine[0]
-        if (tuple(entry.get(k) for k in ("id", "state", "kind", "sha")) != (queue_id, "released", "screen", identity)
+        if (tuple(entry.get(k) for k in ("id", "state", "kind", "sha")) != (queue_id, "released", kind, identity)
                 or entry.get("blocked_on") or entry.get("launcher") not in (None, "", launcher)):
             raise Refused(f"the queue entry does not release this exact packet: "
                           f"{ {k: entry.get(k) for k in ('id', 'state', 'kind', 'sha', 'blocked_on', 'launcher')} }")
@@ -115,13 +163,16 @@ def main(argv):
     try:
         if argv[:1] == ["chain"] and len(argv) in (5, 6):
             print(chain(*argv[1:]))
-        elif argv[:1] == ["queue"] and len(argv) == 6:
+        elif argv[:1] == ["predecessor"] and len(argv) == 7:
+            digest, message = predecessor(*argv[1:])
+            print(f"{message} terminal_sha256={digest}")
+        elif argv[:1] == ["queue"] and len(argv) in (6, 7):
             if not re.fullmatch("[0-9a-f]{64}", argv[5]):
                 raise Refused("identity is not 64 hex")
             digest, message = queue(*argv[1:])
             print(f"{message} snapshot_sha256={digest}")
         else:
-            print("usage: admission.py chain STATUS SEALED HELD HOLD [MANIFEST] | queue SNAPSHOT SOURCE QUEUE_ID LAUNCHER IDENTITY", file=sys.stderr)
+            print("usage: admission.py chain STATUS SEALED HELD HOLD [MANIFEST] | predecessor PACKET IDENTITY STATUS SEED0 DEALS WORKERS | queue SNAPSHOT SOURCE QUEUE_ID LAUNCHER IDENTITY [KIND]", file=sys.stderr)
             return 2
     except Refused as exc:
         print(f"REFUSED: {exc}")

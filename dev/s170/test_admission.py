@@ -11,7 +11,7 @@ import pytest
 import admission
 
 LANES = Path(__file__).resolve().parents[2] / "server/scripts/lanes"
-LAUNCHERS = [LANES / "s170/claude_s170.sh", LANES / "s170s/claude_s170s.sh"]
+LAUNCHERS = [LANES / "s170/claude_s170.sh", LANES / "s170s/claude_s170s.sh", LANES / "s170c/claude_s170c.sh"]
 SEALED, HELD = "codex-r55-tranche2-leg10-v1", "codex-r55-tranche3-leg01-v1"
 PIN = "1015d57d158b138349b4461d4fb1df5e8945e539e535f909165bdd59a12455b9"
 IDENTITY = "a" * 64
@@ -169,7 +169,7 @@ def test_cli_exit_codes(tmp_path, chain):
     assert admission.main(["queue", str(_snapshot(tmp_path, [_entry()])), IDENTITY]) == 2
 
 
-@pytest.mark.parametrize("launcher", LAUNCHERS, ids=["dev", "screen"])
+@pytest.mark.parametrize("launcher", LAUNCHERS, ids=["dev", "screen", "confirmation"])
 def test_launcher_drops_inherited_lane_controls(launcher):
     text = launcher.read_text()
     block = text[text.index("# BEGIN SANITIZE"):text.index("# END SANITIZE")]
@@ -180,7 +180,7 @@ def test_launcher_drops_inherited_lane_controls(launcher):
     assert out == ""
 
 
-@pytest.mark.parametrize("launcher", LAUNCHERS, ids=["dev", "screen"])
+@pytest.mark.parametrize("launcher", LAUNCHERS, ids=["dev", "screen", "confirmation"])
 def test_launcher_runs_admission_before_and_under_the_lock(launcher):
     text = launcher.read_text()
     run = text[text.index("lane_arm; g=$?"):]

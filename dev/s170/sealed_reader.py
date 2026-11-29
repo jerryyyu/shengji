@@ -100,6 +100,8 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None, 
     if (wiring["arm"] != arm or names["ex"] != terminal["exploiter_name"] or names["def"] != terminal["defender_name"]
             or wiring["unexplained_diff"] != {"defender": [], "exploiter": []}):
         raise ValueError("wiring does not match the terminal")
+    if names != arms.expected_names(arm):
+        raise ValueError(f"the sides are not release 55 as served and its {arm} exploiter: {names!r:.200}")
     output = root / "readout"
     if saved_only and not os.path.lexists(output):
         raise ValueError("no saved result")

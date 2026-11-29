@@ -111,8 +111,12 @@ def _declare_accounting(w, m):
 def validate(slots, *, arm, kind, deals, names):
     """``(validity result, per-deal rows)``; rows are None unless VALID."""
     seed0, _ = arms.reservation(arm, kind)
-    sites = arms.enabled_sites(arm)
-    suffix = arms.ARMS[arm][1]
+    return validate_mirrors(slots, arm=arm, kind=kind, seed0=seed0, deals=deals, names=names,
+                            sites=arms.enabled_sites(arm), suffix=arms.ARMS[arm][1])
+
+
+def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix):
+    """Check the common paired-deal format before any experiment-specific outcome."""
     reasons, fallbacks = [], dict(bury=0, declare=0, unified_error=0)
     counts = {s: dict(decisions=0, play_fallback=0, search=0, belief_fallback=0, buries=0, bury_fallback=0,
                       declares=0, declare_abandon=0) for s in SIDES}

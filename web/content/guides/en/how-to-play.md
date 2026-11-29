@@ -1,6 +1,6 @@
 ---
-title: How to play Sheng Ji (Tractor): one full hand, start to finish
-description: A beginner's walkthrough of one real hand of Sheng Ji, from the deal and the trump call to the last trick and the score.
+title: "How to play Tractor (Sheng Ji): rules and one full hand"
+description: The rules of Tractor (Sheng Ji, 拖拉机) for beginners, walked through one real hand from the deal and the trump call to the last trick and the score.
 slug: how-to-play
 order: 1
 related: [declaring-trump, pairs-tractors-throws, scoring-and-levels, counting-cards]

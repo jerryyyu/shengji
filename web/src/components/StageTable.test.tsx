@@ -1,5 +1,5 @@
 // The Collection stage's Stage · Table switch: the switch is labels only and
-// kept on this device; the Table view mounts the table's own companion layer
+// each visit opens on Stage; the Table view mounts the table's own companion layer
 // on a fixture seat, so yours stands at the size the table gives the bottom
 // seat on the same screen, with no hand, no nameplate and nobody else's; the
 // chips play the table's own moves there, and a tap on the felt walks it.
@@ -25,7 +25,7 @@ vi.mock("../auth", async (importOriginal) => {
 
 import { Stage, ViewSwitch, useStageView } from "./CharacterPage";
 import type { DrawnKind } from "../companion/kinds";
-import TableCompanions from "../companion/TableCompanions";
+import TableCompanions, { HOP_PEAKS, hopFrames } from "../companion/TableCompanions";
 import { TABLES } from "../companion/seatZones.fixtures";
 import type { Rect } from "../companion/seatZones";
 import { TABLET_SCREEN } from "../phoneLayout";
@@ -79,6 +79,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  vi.restoreAllMocks();
   host.remove();
   proto.animate = had;
   window.matchMedia = realMatch;
@@ -106,6 +107,15 @@ const stage = async (arrives = 0, kind: DrawnKind = "bun") => {
 };
 const option = (name: string) => [...host.querySelectorAll<HTMLButtonElement>(".char-view .segmented-btn")].find((b) => b.textContent === name)!;
 const chip = (name: string) => [...host.querySelectorAll<HTMLButtonElement>(".char-poses .char-move")].find((b) => b.textContent === name)!;
+/** The Hop animations on yours, told by their keyframes (a hop of one of the table's peaks), started by one
+ *  press of the Hop chip (and `extra`, run with it). */
+const isHop = (frames: Keyframe[]) => HOP_PEAKS.some((k) => JSON.stringify(frames) === JSON.stringify(hopFrames(k)));
+async function pressHop(extra?: () => void): Promise<number> {
+  const from = anims.length;
+  await act(async () => { chip("Hop").click(); extra?.(); });
+  await flush(40);
+  return anims.slice(from).filter((a) => a.box === "tc-move" && isHop(a.frames)).length;
+}
 const toTable = async () => { await act(async () => { option("Table").click(); }); await flush(); };
 
 /** The size the real table draws the bottom seat (you) at on this screen. */
@@ -226,6 +236,8 @@ describe("the Table view", () => {
   });
 
   it("Hop, Cheer and Big play play the table's moves on yours; the special's chip is a tap on it", async () => {
+    // the idle clock's draws as late as they go: no fidget or walk of its own in the test's window
+    vi.spyOn(Math, "random").mockReturnValue(0.999);
     await stage();
     await toTable();
     for (const name of ["Hop", "Cheer", "Big play"]) {
@@ -235,17 +247,36 @@ describe("the Table view", () => {
       expect(anims.slice(from).some((a) => a.box === "tc-move"), name).toBe(true);
       await flush(2500);
     }
-    // the same chip again plays again
-    const again = anims.length;
-    await act(async () => { chip("Hop").click(); });
-    await flush(40);
-    await act(async () => { chip("Hop").click(); });
-    await flush(40);
-    expect(anims.slice(again).filter((a) => a.box === "tc-move")).toHaveLength(2);
+    // the same chip again plays again, one Hop a press
+    expect(await pressHop()).toBe(1);
+    expect(await pressHop()).toBe(1);
     await flush(2500);
     await act(async () => { chip("Steamer pop").click(); });
     await flush(40);
     expect(host.querySelector(".tc-move")?.getAttribute("data-move")).toBe("react");
+  });
+
+  it("each Hop press plays one Hop, an idle sway just before them counting for none", async () => {
+    // the draw that puts the idle fidget (a sway) at 7,688 ms, as the presses below begin
+    vi.spyOn(Math, "random").mockReturnValue(0.422);
+    await stage();
+    await toTable();
+    const from = anims.length;
+    await flush(7700);
+    expect(await pressHop()).toBe(1);
+    expect(await pressHop()).toBe(1);
+    const moves = anims.slice(from).filter((a) => a.box === "tc-move");
+    expect(moves.filter((a) => JSON.stringify(a.frames).includes("rotate(-3deg)"))).toHaveLength(1);
+    // the box's every animation counts three: the sway and the two Hops
+    expect(moves).toHaveLength(3);
+  });
+
+  it("a second Hop for one press is counted as two", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.999);
+    await stage();
+    await toTable();
+    const box = host.querySelector<HTMLElement>(".char-seat .tc-move")!;
+    expect(await pressHop(() => { box.animate(hopFrames(HOP_PEAKS[0]), { duration: 500 }); })).toBe(2);
   });
 
   it("a tap on the felt walks yours there, as at the table", async () => {

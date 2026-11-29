@@ -342,3 +342,22 @@ def test_check_never_imports_torch():
     proc = subprocess.run([sys.executable, "-P", "-B", "-c", code], cwd=SERVER,
                           capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
+
+
+def test_clear_checks_observed_continuation_even_with_clear_registry(tmp_path, monkeypatch, capsys):
+    continuation = "deck:2aa39e3322be6ff2367dcc3d30064a90e74cb9afa6c9d891833dfdec5855ac1d"
+    checkpoint = _write(tmp_path / "ck.json", {"exposure": _exposure(_keys([9000]), [])})
+    monkeypatch.setattr(sc, "torch_metadata", _json_loader)
+    original = sc.key_for_seed
+    monkeypatch.setattr(sc, "key_for_seed", lambda seed: continuation if seed == 5000 else original(seed))
+    args = ["clear", "5000", "1", "--checkpoint", str(checkpoint), "--control-seed", "9000",
+            "--control-probes", "1", "--allow-seed-overlap"]
+    assert _cli().main(args) == 1
+    report = json.loads(capsys.readouterr().out.splitlines()[0])
+    assert report["registry"]["ok"] and report["controls_ok"] and report["overlaps"] == 0
+    assert report["continuous_game_exposure"] == {"count": 1, "seeds_sample": [5000],
+                                                 "by_window": {"5000": 1}}
+    bad_keys = tmp_path / "damaged.txt"
+    bad_keys.write_text("")
+    monkeypatch.setattr(sc, "CONTINUATION_DEALS", bad_keys)
+    assert _cli().main(args) == 2

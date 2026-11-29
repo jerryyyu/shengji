@@ -1,0 +1,14 @@
+{
+  "name": "s90r-r2-1113000000",
+  "purpose": "other",
+  "seed0": 1113000000,
+  "clusters": 1,
+  "span": [
+    1113000000,
+    1113000001
+  ],
+  "created_at": "2026-11-29T16:48:08Z",
+  "host": "shengji-cloud",
+  "git_head": "9348d5abd4b5cbd5e2299e3a6084186345ff5456",
+  "note": "S90 rehearsal, dealt 2026-11-06. Observed initial RNG seed for shard 1113000000, zero-based round 0, from the sealed S90R projection reviewed on board #1263 (comment 7259080714)."
+}

@@ -253,10 +253,15 @@ def draw_fidelity(proposal, drawn, seat, truth):
             "copy_weighted_tv": float(np.abs(copies[:, None] * proposal.Q - counts).sum() / (2 * total))}
 
 
-def base_draw_matches(drawn, stats, fields, snapshot_diff, checks):
-    return bool(drawn and fields.get("worlds") == len(drawn) and not stats["history_fill_worlds"]
+def replay_metadata_matches(drawn, fields, snapshot_diff, checks):
+    return bool(drawn and fields.get("worlds") == len(drawn)
                 and not snapshot_diff and checks["belief_proposed"] and checks["history_fill_worlds"]
                 and False not in checks.values())
+
+
+def base_draw_matches(drawn, stats, fields, snapshot_diff, checks):
+    return not stats["history_fill_worlds"] and replay_metadata_matches(
+        drawn, fields, snapshot_diff, checks)
 
 
 def _code(i: int) -> str:

@@ -568,8 +568,9 @@ def test_xray_shows_the_summary_only(arms):
     assert "belief_seed" not in json.dumps(info) and "belief_snapshot" not in json.dumps(info)
 
 
+@pytest.mark.parametrize("fill_first_draw", [False, True])
 def test_trajectory_shard_to_report(pinned_production_package, belief_package, tmp_path,
-                                    monkeypatch, capsys):
+                                    monkeypatch, capsys, fill_first_draw):
     """The data-gen store end to end: the trajectory generator on the served
     belief recipe (serving budgets off: a data teacher has none) writes shard
     rows; for every searched row the shard report rebuilds the state,
@@ -578,6 +579,18 @@ def test_trajectory_shard_to_report(pinned_production_package, belief_package, t
     from shengji.ai.registry import REGISTRY, register_pv_search_policies
     from shengji.harvest import trajectory
     from test_harvest_trajectory import _seed_windows
+    if fill_first_draw:
+        from shengji.ai import history_legality
+        sample = history_legality.sample_worlds_history_legal
+
+        def fill_first(bot, rnd, *args, **kwargs):
+            if not rnd.history and (rnd.trick is None or not rnd.trick.plays):
+                kwargs["propose"] = lambda *_: None
+            return sample(bot, rnd, *args, **kwargs)
+
+        monkeypatch.setattr(pv, "sample_worlds_history_legal", fill_first)
+        monkeypatch.setattr(history_legality, "sample_worlds_history_legal", fill_first)
+
     env = served_env(pinned_production_package, belief_package)
     env.pop("SHENGJI_PV_BURY_SERVING_BUDGET_SECONDS")
     for key in [k for k in os.environ if k.startswith("SHENGJI_PV_")]:
@@ -633,7 +646,18 @@ def test_trajectory_shard_to_report(pinned_production_package, belief_package, t
     capsys.readouterr()
     fidelity.main()
     result = json.loads(capsys.readouterr().out)
-    assert result["coverage"]["scored"] == reports
+    filled = result["coverage"].get("unverified_replay", 0)
+    if fill_first_draw:
+        assert filled == 2 and result["decision_mean"] is None
+        monkeypatch.setattr(sys, "argv", [*sys.argv, "--fill-free"])
+        fidelity.main()
+        result = json.loads(capsys.readouterr().out)
+        assert result["population"] == fidelity.FILL_FREE_POPULATION
+        assert result["coverage"]["excluded_filled_draw"] == filled
+        assert not result["coverage"].get("unverified_replay")
+    else:
+        assert not filled
+    assert result["coverage"]["scored"] == reports - filled
     assert sum(result["coverage"].values()) == len(plays)
     assert result["decision_mean"] is not None
     assert abs(result["decision_mean"]["projected_minus_delivered"]) <= result["decision_mean"]["copy_weighted_tv"] + 1e-6
@@ -645,22 +669,32 @@ def test_trajectory_shard_to_report(pinned_production_package, belief_package, t
     with pytest.raises(ValueError, match="research cohort"):
         fidelity.score_deal(plays, {**cohort, "source": {"excluded_timing_seed": seed}}, model, names[0])
     # A searched decision without its snapshot contributes to coverage only.
-    target = next(r for r in plays if (r.get("action_values") or {}).get("belief"))
+    target = next(r for r in plays
+                  if (belief := (r.get("action_values") or {}).get("belief"))
+                  and bool(belief["history_fill_worlds"]) == fill_first_draw)
     import base64
     belief = target["action_values"]["belief"]
     snapshot = belief["belief_snapshot"]
     payload = bytearray(base64.b64decode(snapshot["p"]))
     payload[0] ^= 1
     snapshot["p"] = base64.b64encode(payload).decode()
-    damaged = fidelity.score_deal(plays, cohort, model, names[0])
+    damaged = fidelity.score_deal(plays, cohort, model, names[0], fill_free=fill_first_draw)
     assert damaged["decision_mean"] is None
     assert damaged["unverified_decisions"] == [{
-        "source_ref": target["source_ref"], "requested": 64, "delivered": 64, "fill": 0,
+        "source_ref": target["source_ref"], "requested": 64, "delivered": 64,
+        "fill": 64 if fill_first_draw else 0,
         "snapshot_matches": False, "different_counters": [], "missing_required_counters": [],
         "different_cells": 1, "max_quantized_difference": 1,
     }]
+    if fill_first_draw:
+        payload[0] ^= 1
+        snapshot["p"] = base64.b64encode(payload).decode()
+        del belief["history_fill_worlds"]
+        incomplete = fidelity.score_deal(plays, cohort, model, names[0], fill_free=True)
+        assert incomplete["decision_mean"] is None
+        assert incomplete["unverified_decisions"][0]["missing_required_counters"] == ["history_fill_worlds"]
     del target["action_values"]["belief"]["belief_snapshot"]
-    incomplete = fidelity.score_deal(plays, cohort, model, names[0])
+    incomplete = fidelity.score_deal(plays, cohort, model, names[0], fill_free=fill_first_draw)
     assert incomplete["coverage"]["missing_replay"] == 1 and incomplete["decision_mean"] is None
 
 
@@ -684,6 +718,40 @@ def test_fidelity_cohort_uses_every_deal_and_weights_decisions(monkeypatch):
         summarize([reports[0]] * 2, cohort, "test")
     reports[0].update(coverage={"scored": 2, "missing_replay": 1}, decision_mean=None)
     assert summarize(reports, cohort, "test")["paired_gap"] is None
+
+
+@pytest.mark.parametrize(("filled", "representative"), [(1, True), (2, False)])
+def test_fill_free_gate_uses_verified_base_draw_share(monkeypatch, filled, representative):
+    monkeypatch.syspath_prepend(str(SERVER / "scripts"))
+    from belief_fidelity_deal import FILL_FREE_POPULATION, summarize
+
+    deals = [{"seed": 1, "deal_key": "a", "rows": 100},
+             {"seed": 2, "deal_key": "b", "rows": 100}]
+    cohort = {"deals": deals, "source": {"excluded_timing_seed": None}, "belief_sha256": "package"}
+    reports = [{**deal, "policy": "test", "belief_sha256": "package",
+                "population": FILL_FREE_POPULATION,
+                "coverage": {"scored": 20 - n, "excluded_filled_draw": n,
+                             "no_hidden_copies": 5, "forced_without_draw": 75},
+                "decision_mean": {"projected_true_mass": 0.52, "delivered_true_mass": 0.50,
+                                  "projected_minus_delivered": 0.02}}
+               for deal, n in zip(deals, (filled, 0))]
+    with pytest.raises(ValueError, match="differs from cohort"):
+        summarize(reports, cohort, "test")
+    with pytest.raises(ValueError, match="missing deal"):
+        summarize(reports[:1], cohort, "test", fill_free=True)
+    result = summarize(reports, cohort, "test", fill_free=True)
+    assert result["fill"] == {"filled_draws": filled, "verified_base_draws": 50,
+                              "share_of_base_draws": filled / 50,
+                              "share_of_plays": filled / 200,
+                              "representative": representative}
+    assert result["paired_gap"]["decision_mean"] == pytest.approx(0.02)
+    assert result["paired_gap"]["build_bar_pass"] is representative
+    reports[0]["coverage"]["excluded_filled_draw"] -= 1
+    reports[0]["coverage"]["unverified_replay"] = 1
+    reports[0]["decision_mean"] = None
+    incomplete = summarize(reports, cohort, "test", fill_free=True)
+    assert incomplete["fill"]["share_of_base_draws"] is None
+    assert incomplete["paired_gap"] is None
 
 
 @pytest.mark.parametrize("throw_checks", [False, True])

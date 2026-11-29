@@ -83,52 +83,90 @@ def test_chain_refuses_any_other_state(chain, case):
         admission.chain(*write(lines))
 
 
-def _snapshot(tmp_path, ultra, age=10.0, digest_ok=True):
+SOURCE = "/Users/jerryyu/.claude/jobs/68f9c8bd/tmp/fl-pilot/tools/fleet_queue.json"
+QUEUE_ID = "claude-s170s-v1"
+LAUNCHER_PATH = "/Users/jeryyu/fleet/claude-s170s-v1/claude_s170s.sh"
+
+
+def _entry(**over):
+    return dict(dict(id=QUEUE_ID, kind="screen", state="released", sha=IDENTITY, launcher=LAUNCHER_PATH), **over)
+
+
+def _snapshot(tmp_path, ultra, age=10.0, digest_ok=True, source=SOURCE):
     text = json.dumps({"hosts": {"mini": [], "ultra": ultra}, "history": []})
-    d = dict(schema=admission.SNAPSHOT_SCHEMA, taken_epoch=time.time() - age, queue_text=text,
+    d = dict(schema=admission.SNAPSHOT_SCHEMA, source=source, taken_epoch=time.time() - age, queue_text=text,
              source_sha256=hashlib.sha256(text.encode()).hexdigest() if digest_ok else "0" * 64)
     path = tmp_path / "snap.json"
     path.write_text(json.dumps(d))
     return path
 
 
-def test_queue_admits_empty_or_own_entry(tmp_path):
-    assert "fresh" in admission.queue(_snapshot(tmp_path, []), IDENTITY)
-    assert "fresh" in admission.queue(_snapshot(tmp_path, [dict(id="s170", sha=IDENTITY, state="released")]), IDENTITY)
+def _queue(path):
+    return admission.queue(path, SOURCE, QUEUE_ID, LAUNCHER_PATH, IDENTITY)
 
 
-@pytest.mark.parametrize("case", ["other_work", "stale", "future", "digest", "missing", "symlink", "not_list",
-                                  "garbage"])
+@pytest.mark.parametrize("ultra", [[_entry()], [_entry(launcher=None)], [_entry(), dict(id="s158b", sha="b" * 64, state="released")],
+                                   [dict(id="filler", filler=True, sha="c" * 64, state="released"), _entry()]],
+                         ids=["only", "no_launcher", "first_of_two", "after_filler"])
+def test_queue_admits_this_lanes_released_first_entry(tmp_path, ultra):
+    path = _snapshot(tmp_path, ultra)
+    digest, message = _queue(path)
+    assert digest == hashlib.sha256(path.read_bytes()).hexdigest() and "releases claude-s170s-v1 first" in message
+
+
+@pytest.mark.parametrize("case", ["empty", "blocked_same_sha", "blocked_on", "other_id_same_sha", "duplicate",
+                                  "duplicate_sha", "not_first", "running_other", "prepared", "wrong_kind", "wrong_launcher",
+                                  "other_sha", "stale", "future", "digest", "source", "missing", "symlink", "not_list",
+                                  "garbage", "non_dict_entry"])
 def test_queue_refuses(tmp_path, case):
-    if case == "other_work":
-        path = _snapshot(tmp_path, [dict(id="s158b", sha="b" * 64, state="released")])
-    elif case == "stale":
-        path = _snapshot(tmp_path, [], age=901)
+    ultra = {
+        "empty": [],
+        "blocked_same_sha": [_entry(state="blocked")],
+        "blocked_on": [_entry(blocked_on="Codex PASS")],
+        "other_id_same_sha": [_entry(id="claude-s170-v1")],
+        "duplicate": [_entry(), _entry()],
+        "duplicate_sha": [_entry(), _entry(id="claude-s170s-v2", filler=True)],
+        "not_first": [dict(id="s158b", sha="b" * 64, state="released"), _entry()],
+        "running_other": [_entry(), dict(id="y-datagen", filler=True, state="running")],
+        "prepared": [_entry(state="prepared")],
+        "wrong_kind": [_entry(kind="training")],
+        "wrong_launcher": [_entry(launcher="/Users/jeryyu/fleet/other/launch.sh")],
+        "other_sha": [_entry(sha="b" * 64)],
+    }.get(case, [_entry()])
+    kw = {}
+    if case == "stale":
+        kw["age"] = 901
     elif case == "future":
-        path = _snapshot(tmp_path, [], age=-121)
+        kw["age"] = -121
     elif case == "digest":
-        path = _snapshot(tmp_path, [], digest_ok=False)
-    elif case == "missing":
+        kw["digest_ok"] = False
+    elif case == "source":
+        kw["source"] = "/tmp/other_queue.json"
+    if case == "not_list":
+        ultra = {"id": QUEUE_ID}
+    if case == "non_dict_entry":
+        ultra = [_entry(), "x"]
+    path = _snapshot(tmp_path, ultra, **kw)
+    if case == "missing":
         path = tmp_path / "absent.json"
     elif case == "symlink":
-        real = _snapshot(tmp_path, [])
-        path = tmp_path / "link.json"
-        path.symlink_to(real)
-    elif case == "not_list":
-        path = _snapshot(tmp_path, {"id": "x"})
+        link = tmp_path / "link.json"
+        link.symlink_to(path)
+        path = link
     elif case == "garbage":
-        path = tmp_path / "snap.json"
         path.write_text("{")
     with pytest.raises(admission.Refused):
-        admission.queue(path, IDENTITY)
+        _queue(path)
 
 
 def test_cli_exit_codes(tmp_path, chain):
     write, hold = chain
     assert admission.main(["chain", *write(_attempt(hold))]) == 0
-    assert admission.main(["queue", str(_snapshot(tmp_path, [])), IDENTITY]) == 0
-    assert admission.main(["queue", str(_snapshot(tmp_path, [dict(sha="b" * 64)])), IDENTITY]) == 1
-    assert admission.main(["queue", str(_snapshot(tmp_path, [])), "short"]) == 1
+    args = [SOURCE, QUEUE_ID, LAUNCHER_PATH]
+    assert admission.main(["queue", str(_snapshot(tmp_path, [_entry()])), *args, IDENTITY]) == 0
+    assert admission.main(["queue", str(_snapshot(tmp_path, [])), *args, IDENTITY]) == 1
+    assert admission.main(["queue", str(_snapshot(tmp_path, [_entry()])), *args, "short"]) == 1
+    assert admission.main(["queue", str(_snapshot(tmp_path, [_entry()])), IDENTITY]) == 2
 
 
 @pytest.mark.parametrize("launcher", LAUNCHERS, ids=["dev", "screen"])
@@ -186,4 +224,8 @@ def test_screen_launcher_runs_only_screen_kinds_and_passes_the_manifest():
     assert 'run_step "$arm" screen_pilot\n  run_step "$arm" screen\n' in text
     assert "*:screen_pilot:PILOT_VALID|run:screen:PASS|run:screen:FAIL)" in text
     assert '"$CHAIN_HOLD" "$CHAIN_MANIFEST"' in text
+    assert 'queue "$QUEUE_SNAPSHOT" "$QUEUE_SOURCE" "$QUEUE_ID" "$S/claude_s170s.sh"' in text
+    assert "QUEUE_ID=claude-s170s-v1" in cfg
+    run = text[text.index("admission under-lock"):]
+    assert run.index("admission record") < run.index("run_step")      # published before any read
     assert 'ARMS="BD"' in cfg and "BLOCK_SEED0=2718000000" in cfg and "BLOCK_CLUSTERS=3940" in cfg

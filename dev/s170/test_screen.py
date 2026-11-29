@@ -85,7 +85,7 @@ def test_screen_rows_carry_exactly_the_cap(cap, wall):
 def test_sealed_screen_rehearsal_is_never_a_verdict(tmp_path):
     root, tsha = dev._sealed_root(tmp_path, arm="BD", kind="screen", deals=2)
     result = sealed_reader.read_once(root, arm="BD", kind="screen", dispatch_sha256="d" * 64, terminal_sha256=tsha,
-                                     deals=2)
+                                     deals=2, rehearsal=True)
     assert result["verdict"] == "REHEARSAL_VALID" and result["rehearsal"] is True
 
 
@@ -98,7 +98,8 @@ def test_sealed_reader_refuses_a_screen_terminal_without_the_cap(tmp_path):
     import hashlib
     with pytest.raises(ValueError, match="terminal does not match"):
         sealed_reader.read_once(root, arm="BD", kind="screen", dispatch_sha256="d" * 64,
-                                terminal_sha256=hashlib.sha256(raw.encode()).hexdigest(), deals=2)
+                                terminal_sha256=hashlib.sha256(raw.encode()).hexdigest(), deals=2,
+                                rehearsal=True)
     assert not (root / "readout").exists()
 
 
@@ -112,3 +113,108 @@ def test_the_play_cap_faults_the_deal(tmp_path, package_dirs, monkeypatch):
 
 
 package_dirs = dev.package_dirs
+
+
+def test_a_full_size_rehearsal_never_gets_a_verdict(tmp_path):
+    """The explicit marker, not the count, makes a rehearsal: a full 3,920-deal rehearsal stays REHEARSAL_VALID."""
+    root, tsha = dev._sealed_root(tmp_path, arm="BD", kind="screen", deals=3920, rehearsal=True)
+    kw = dict(arm="BD", kind="screen", dispatch_sha256="d" * 64, terminal_sha256=tsha)
+    with pytest.raises(ValueError, match="terminal does not match"):
+        sealed_reader.read_once(root, **kw)              # the terminal says rehearsal; the caller did not
+    assert not (root / "readout").exists()
+    result = sealed_reader.read_once(root, rehearsal=True, **kw)
+    assert result["verdict"] == "REHEARSAL_VALID" and "outcome" not in result
+
+
+def test_a_short_count_needs_the_marker(tmp_path):
+    root, tsha = dev._sealed_root(tmp_path, arm="BD", kind="screen", deals=2)
+    with pytest.raises(ValueError, match="must be marked"):
+        sealed_reader.read_once(root, arm="BD", kind="screen", dispatch_sha256="d" * 64, terminal_sha256=tsha, deals=2)
+    assert not (root / "readout").exists()
+    import supervisor
+    with pytest.raises(ValueError, match="must be marked"):
+        supervisor.run_reserved(tmp_path / "r", "BD", "screen", [], "a" * 64, workers=1, deals=2)
+    assert not (tmp_path / "r").exists()
+
+
+def test_a_full_screen_is_a_verdict_only_unmarked(tmp_path):
+    root, tsha = dev._sealed_root(tmp_path, arm="BD", kind="screen", deals=3920)
+    result = sealed_reader.read_once(root, arm="BD", kind="screen", dispatch_sha256="d" * 64, terminal_sha256=tsha)
+    assert result["verdict"] in ("PASS", "FAIL") and result["rehearsal"] is False
+
+
+def _hold_at(monkeypatch, root, hold, after_opens):
+    """Create ``hold`` once ``after_opens`` raw slot files have been opened by the reader."""
+    real = sealed_reader._verified
+    opened = []
+
+    def verified(path, expected):
+        if path.name == "result.json" and path.parent.parent.name == "slots":
+            if len(opened) == after_opens:
+                hold.write_text("held\n")
+            opened.append(path)
+        return real(path, expected)
+    monkeypatch.setattr(sealed_reader, "_verified", verified)
+    return opened
+
+
+@pytest.mark.parametrize("where", ["root", "readout", "lane"])
+def test_a_hold_before_the_claim_stops_the_read_without_claiming(tmp_path, monkeypatch, where):
+    root, tsha = dev._sealed_root(tmp_path, arm="BD", kind="screen_pilot", deals=20)
+    lane_hold = tmp_path / "claude_s170s.HOLD"
+    hold = {"root": root / "HOLD", "readout": root / "READOUT.HOLD", "lane": lane_hold}[where]
+    real = sealed_reader._verified
+
+    def verified(path, expected):         # the HOLD lands while wiring.json is verified (metadata, before any slot)
+        out = real(path, expected)
+        if path.name == "wiring.json":
+            hold.write_text("held\n")
+        return out
+    monkeypatch.setattr(sealed_reader, "_verified", verified)
+    with pytest.raises(sealed_reader.ReadoutHold, match="before the claim"):
+        sealed_reader.read_once(root, arm="BD", kind="screen_pilot", dispatch_sha256="d" * 64, terminal_sha256=tsha,
+                                holds=[lane_hold])
+    assert not (root / "readout").exists()
+
+
+def test_a_hold_mid_read_stops_before_the_next_slot_and_keeps_the_partial_claim(tmp_path, monkeypatch):
+    root, tsha = dev._sealed_root(tmp_path, arm="BD", kind="screen_pilot", deals=20)
+    lane_hold = tmp_path / "claude_s170s.HOLD"
+    opened = _hold_at(monkeypatch, root, lane_hold, after_opens=5)
+    kw = dict(arm="BD", kind="screen_pilot", dispatch_sha256="d" * 64, terminal_sha256=tsha, holds=[lane_hold])
+    with pytest.raises(sealed_reader.ReadoutHold, match="before slot"):
+        sealed_reader.read_once(root, **kw)
+    assert len(opened) == 6
+    claim = root / "readout"
+    assert claim.is_dir() and not (claim / "result.json").exists() and not (claim / "receipt.json").exists()
+    lane_hold.unlink()
+    with pytest.raises(ValueError, match="already claimed; no completed receipt"):
+        sealed_reader.read_once(root, **kw)              # the partial claim waits for a disposition
+    assert len(list((root / "slots").iterdir())) == 20
+
+
+@pytest.mark.parametrize("moment", ["before the analysis", "before publication"])
+def test_a_hold_after_the_last_slot_publishes_nothing(tmp_path, monkeypatch, moment):
+    root, tsha = dev._sealed_root(tmp_path, arm="BD", kind="screen_pilot", deals=20)
+    hold = root / "READOUT.HOLD"
+    if moment == "before the analysis":
+        _hold_at(monkeypatch, root, hold, after_opens=19)
+        real_verified = sealed_reader._verified
+
+        def late(path, expected):
+            out = real_verified(path, expected)
+            if path.parent.name == str(arms.reservation("BD", "screen_pilot")[0] + 19):
+                hold.write_text("held\n")
+            return out
+        monkeypatch.setattr(sealed_reader, "_verified", late)
+    else:
+        real = sealed_reader.readout.analyze
+
+        def analyze(*a, **k):
+            out = real(*a, **k)
+            hold.write_text("held\n")
+            return out
+        monkeypatch.setattr(sealed_reader.readout, "analyze", analyze)
+    with pytest.raises(sealed_reader.ReadoutHold, match=moment):
+        sealed_reader.read_once(root, arm="BD", kind="screen_pilot", dispatch_sha256="d" * 64, terminal_sha256=tsha)
+    assert not (root / "readout" / "result.json").exists() and not (root / "readout" / "receipt.json").exists()

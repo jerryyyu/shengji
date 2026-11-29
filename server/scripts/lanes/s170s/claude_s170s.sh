@@ -12,8 +12,11 @@
 #   run ID        ID must equal the launcher identity, and S170S_RELEASE's first field must too (checked at arming and before
 #                 every step).  Direct admission: a held host lock refuses (ABORT rc=5).  Before and again under the lock
 #                 (dev/s170/admission.py): the R55 data-loop chain sealed CHAIN_SEALED_LEG and stopped on the HOLD of
-#                 CHAIN_HELD_LEG, its next manifest leg (no other STOP), and the fresh fleet queue snapshot holds no Ultra
-#                 work but this lane's own.  The leg names are cfg values, set when the HOLD is placed.
+#                 CHAIN_HELD_LEG, its next manifest leg (no other STOP), and the fresh fleet queue snapshot releases this
+#                 lane's one explicit entry (id QUEUE_ID, state released, kind screen, sha = the identity, no blocked_on)
+#                 as its first non-filler Ultra entry; an empty queue refuses.  The accepted snapshot digest, the
+#                 dispatch and the pin digest go to the status log and to out/admission-*.txt before any read, and to
+#                 the DONE line.
 #   rehearse N    off the Ultra only, with S170S_REHEARSE_CFG (sourced after the cfg; it sets S, T, PY, INPUTS, LANE_*):
 #                 the first N seeds of the screen pilot reservation through the same step and reader; no RELEASE, no lock,
 #                 no seed registry, no handoff or queue check.
@@ -23,7 +26,8 @@
 # dispatch, terminal, play cap and the reader and analysis code digests); a step whose root verifies that way is reused
 # without re-reading; any other existing root stops the lane (ABORT rc=7) with its slots kept.
 # Status ($S/<mode>.status): S170S START|ARMED|LOCKED|CHECKED|PRODUCER|STEP|NOTE ...; one terminal line:
-#   S170S DONE claude-s170s-run <utc> BD=<PASS|FAIL> sums_sha256=<sha> identity=<id> mode=run rc=0
+#   S170S DONE claude-s170s-run <utc> BD=<PASS|FAIL> sums_sha256=<sha> queue_snapshot_sha256=<sha> pins_sha256=<sha>
+#              identity=<id> mode=run rc=0
 #   S170S PAUSED <lane> <utc> reason=...   (HOLD, wall ceiling, disk floor, signal)
 #   S170S ABORT <lane> <utc> rc=<n> reason=...
 set -u
@@ -76,14 +80,17 @@ fi
 export PYTHONPATH="$T/server:$T/dev/s170" SHENGJI_FAST=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
   VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 SUP=$T/dev/s170/supervisor.py; RD=$T/dev/s170/sealed_reader.py
+HOLD_ARGS=(); for h in $LANE_HOLDS; do HOLD_ARGS+=(--hold "$h"); done   # the reader rechecks these through the read
+PINS_SHA=$(printf '%s\n%s\n' "$LANE_PINS" "$TREE_PINS" | shasum -a 256 | cut -c1-64)
+QUEUE_SHA=""
 
 verify_saved() {   # ROOT ARM KIND DEALS: the sealed result through its receipt (reservation, dispatch, terminal, code
                    # digests); its verdict in VERDICT.  Never reads a slot, never analyses.
   local root=$1 tsha extra=() o
-  [ -n "$4" ] && extra=(--deals "$4")
+  [ -n "$4" ] && extra=(--deals "$4" --rehearsal)
   tsha=$(lane_sha "$root/terminal.json") || { LANE_MSG="$root: no terminal"; return 1; }
   o=$("$PY" -B "$RD" "$root" --arm "$2" --kind "$3" --dispatch-sha256 "$DISPATCH" --terminal-sha256 "$tsha" \
-      --saved-only ${extra[@]+"${extra[@]}"} 2>&1) || { LANE_MSG="$root: saved result refused: $(echo "$o" | tail -1 | cut -c1-200)"; return 1; }
+      --saved-only ${extra[@]+"${extra[@]}"} ${HOLD_ARGS[@]+"${HOLD_ARGS[@]}"} 2>&1) || { LANE_MSG="$root: saved result refused: $(echo "$o" | tail -1 | cut -c1-200)"; return 1; }
   VERDICT=$(echo "$o" | head -1 | "$PY" -I -c 'import json,sys; print(json.loads(sys.stdin.readline())["verdict"])') \
     || { LANE_MSG="$root: unreadable verdict"; return 1; }
 }
@@ -100,7 +107,7 @@ readmit() {
 VERDICT=""
 run_step() {   # ARM KIND [DEALS]: one reservation, then its reader once; sets VERDICT
   local arm=$1 kind=$2 deals=${3:-} root=$S/out/$2-$1 r rc tsha extra=()
-  [ -n "$deals" ] && extra=(--deals "$deals")
+  [ -n "$deals" ] && extra=(--deals "$deals" --rehearsal)
   step_state "$root" "$arm" "$kind" "$deals"; r=$?
   [ "$r" = 2 ] && lane_abort 7 "$LANE_MSG; kept for a decision, never re-dealt"
   if [ "$r" = 0 ]; then
@@ -116,7 +123,8 @@ run_step() {   # ARM KIND [DEALS]: one reservation, then its reader once; sets V
     readmit "read-$kind-$arm"
     LANE_LOG=$S/logs/read-$kind-$arm.log; LANE_MAX_SECONDS=$READ_MAX; LANE_PAUSE_NOTE="step read $kind $arm"
     lane_supervise /bin/bash -c 'exec "$1" -B "$2" "$3" --arm "$4" --kind "$5" --dispatch-sha256 "$6" --terminal-sha256 "$7" "${@:9}" > "$8"' \
-      read "$PY" "$RD" "$root" "$arm" "$kind" "$DISPATCH" "$tsha" "$root.read.out" ${extra[@]+"${extra[@]}"}; rc=$?
+      read "$PY" "$RD" "$root" "$arm" "$kind" "$DISPATCH" "$tsha" "$root.read.out" ${extra[@]+"${extra[@]}"} \
+      ${HOLD_ARGS[@]+"${HOLD_ARGS[@]}"}; rc=$?
     echo "$rc" > "$root.read.rc" || lane_abort 4 "cannot record the reader rc"
     [ "$rc" = 0 ] || lane_abort 4 "$kind $arm reader rc=$rc: $(tail -1 "$root.read.out" 2>/dev/null | cut -c1-300)"
   fi
@@ -132,9 +140,10 @@ admission() {   # MOMENT: the intended data-loop handoff and the canonical Ultra
   o=$("$PY" -I -B "$T/dev/s170/admission.py" chain "$CHAIN_STATUS" "$CHAIN_SEALED_LEG" "$CHAIN_HELD_LEG" "$CHAIN_HOLD" "$CHAIN_MANIFEST" 2>&1) \
     || { LANE_MSG="$1: $(echo "$o" | tail -1 | cut -c1-250)"; return 1; }
   lane_say CHECKED "$1: $o"
-  o=$("$PY" -I -B "$T/dev/s170/admission.py" queue "$QUEUE_SNAPSHOT" "$DISPATCH" 2>&1) \
-    || { LANE_MSG="$1: $(echo "$o" | tail -1 | cut -c1-250)"; return 1; }
-  lane_say CHECKED "$1: $o"
+  o=$("$PY" -I -B "$T/dev/s170/admission.py" queue "$QUEUE_SNAPSHOT" "$QUEUE_SOURCE" "$QUEUE_ID" "$S/claude_s170s.sh" \
+      "$DISPATCH" 2>&1) || { LANE_MSG="$1: $(echo "$o" | tail -1 | cut -c1-250)"; return 1; }
+  QUEUE_SHA=${o##*snapshot_sha256=}
+  lane_say CHECKED "$1: $o dispatch=$DISPATCH pins_sha256=$PINS_SHA"
 }
 
 if [ "$MODE" = check ]; then
@@ -185,6 +194,11 @@ lane_lock_acquire; g=$?; case $g in 0) ;; 3) lane_pause "$LANE_MSG" ;; 5) lane_a
 admission under-lock || lane_abort 5 "$LANE_MSG"
 lane_admit after-wait; g=$?; [ "$g" = 3 ] && lane_pause "$LANE_MSG"; [ "$g" = 0 ] || lane_abort 6 "$LANE_MSG"
 lane_say CHECKED "$LANE_MSG"
+# the accepted admission, published before any outcome is read
+ADM=$S/out/admission-$(date -u +%Y%m%dT%H%M%SZ)-$$.txt
+( set -C; printf 'dispatch=%s\nqueue_snapshot_sha256=%s\npins_sha256=%s\nchain=%s %s\n' "$DISPATCH" "$QUEUE_SHA" "$PINS_SHA" \
+    "$CHAIN_SEALED_LEG" "$CHAIN_HELD_LEG" > "$ADM" ) || lane_abort 6 "cannot publish the admission record $ADM"
+lane_say CHECKED "admission record $ADM sha256=$(lane_sha "$ADM") queue_snapshot_sha256=$QUEUE_SHA"
 summary=""
 for arm in $ARMS; do
   run_step "$arm" screen_pilot
@@ -193,4 +207,4 @@ for arm in $ARMS; do
 done
 (cd "$S/out" || exit 1; set --; for f in *.read.out *.read.rc */readout/receipt.json */readout/result.json */terminal.json */slot-seals.json; do
    [ -e "$f" ] && set -- "$@" "$f"; done; shasum -a 256 "$@" > SHA256SUMS) || lane_abort 4 "readout seal failed"
-lane_done "${summary# } sums_sha256=$(lane_sha "$S/out/SHA256SUMS") identity=$LANE_ARMED_ID mode=run"
+lane_done "${summary# } sums_sha256=$(lane_sha "$S/out/SHA256SUMS") queue_snapshot_sha256=$QUEUE_SHA pins_sha256=$PINS_SHA identity=$LANE_ARMED_ID mode=run"

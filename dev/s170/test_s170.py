@@ -184,7 +184,7 @@ def test_bar_pass_and_fail():
     assert pilot["verdict"] == "PILOT_VALID" and "outcome" not in pilot
 
 
-def _sealed_root(tmp_path, arm="B", kind="pilot", deals=20, dispatch="d" * 64):
+def _sealed_root(tmp_path, arm="B", kind="pilot", deals=20, dispatch="d" * 64, rehearsal=None):
     root = (tmp_path / "run").resolve()
     (root / "slots").mkdir(parents=True)
     seals = {}
@@ -198,7 +198,8 @@ def _sealed_root(tmp_path, arm="B", kind="pilot", deals=20, dispatch="d" * 64):
                              unexplained_diff={"defender": [], "exploiter": []}), sort_keys=True).encode()
     (root / "wiring.json").write_bytes(wiring)
     seed0, reserved = arms.reservation(arm, kind)
-    terminal = dict(schema="s170-terminal-v1", status="LANE DONE", root=str(root), arm=arm, kind=kind,
+    rehearsal = deals != reserved if rehearsal is None else rehearsal
+    terminal = dict(schema="s170-terminal-v1", status="LANE DONE", root=str(root), arm=arm, kind=kind, rehearsal=rehearsal,
                     first_seed=seed0, deals=deals, reserved_deals=reserved, dispatch_sha256=dispatch,
                     exploiter_name=_names(arm)["ex"], defender_name=NAME,
                     play_cap_seconds=arms.play_cap(kind),
@@ -348,7 +349,8 @@ def test_only_the_full_reservation_gets_a_strength_verdict():
 
 def test_sealed_reader_rehearsal_duel_is_never_pass(tmp_path):
     root, tsha = _sealed_root(tmp_path, kind="duel", deals=2)
-    result = sealed_reader.read_once(root, arm="B", kind="duel", dispatch_sha256="d" * 64, terminal_sha256=tsha, deals=2)
+    result = sealed_reader.read_once(root, arm="B", kind="duel", dispatch_sha256="d" * 64, terminal_sha256=tsha, deals=2,
+                                     rehearsal=True)
     assert result["verdict"] == "REHEARSAL_VALID" and result["rehearsal"] is True
 
 
@@ -401,7 +403,7 @@ def _read_mutated(tmp_path, mutate, kind="pilot", deals=20):
     finally:
         globals()["_slots"] = real
     return sealed_reader.read_once(root, arm="B", kind=kind, dispatch_sha256="d" * 64, terminal_sha256=tsha,
-                                   deals=deals)
+                                   deals=deals, rehearsal=deals != arms.reservation("B", kind)[1])
 
 
 @pytest.mark.parametrize("value", [-1, -0.5, True, float("nan"), float("inf"), "0.2", None, "missing"])

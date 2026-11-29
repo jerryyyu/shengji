@@ -37,9 +37,10 @@ def present(path):
     return os.path.lexists(path)
 
 def _census():
-    rows = subprocess.check_output(['ps', '-axo', 'pid=,ppid=,comm=,args='], text=True)
+    # ucomm keeps the executable name when macOS truncates a long executable path.
+    rows = subprocess.check_output(['ps', '-axww', '-o', 'pid=,ppid=,ucomm=,args='], text=True)
     parsed = [r.split(None, 3) for r in rows.splitlines() if r.strip()]
-    if any(len(r) != 4 for r in parsed):
+    if not parsed or any(len(r) != 4 for r in parsed):
         raise Refused('incomplete process census')
     parents = {int(r[0]): int(r[1]) for r in parsed}
     ignored = set()

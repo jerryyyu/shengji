@@ -1,10 +1,27 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 import pytest
 import launch
+
+
+def test_census_recognizes_live_python_workload(monkeypatch):
+    # Select only the fixture process so other workloads on the test host cannot affect the result.
+    real_ps = subprocess.check_output
+    with subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.read()', 'shengji'],
+                          stdin=subprocess.PIPE) as child:
+        def fixture_ps(args, **kwargs):
+            return real_ps(['ps', '-ww', '-p', str(child.pid), *args[2:]], **kwargs)
+
+        monkeypatch.setattr(launch.subprocess, 'check_output', fixture_ps)
+        try:
+            with pytest.raises(launch.Refused, match=f'competing process {child.pid}:'):
+                launch._census()
+        finally:
+            child.stdin.close()
 
 
 def test_spec_sha_is_exact(tmp_path):

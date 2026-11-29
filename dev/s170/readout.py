@@ -32,6 +32,9 @@ BAR_BURY_P99 = 3.0
 #: the two-stage screen bar (kind ``screen``): mean >= +0.005 levels/round and one-sided LB80 > 0, every validity guard
 SCREEN_BAR_MEAN = 0.005
 SCREEN_BAR_LB80 = 0.0
+#: the confirmation bar (kind ``confirmation``): mean >= +0.005 levels/round and the two-sided 95% bootstrap lower bound > 0
+CONFIRM_BAR_MEAN = 0.005
+CONFIRM_BAR_LB95 = 0.0
 SIDES = ("ex", "def")
 CEILINGS = dict(play_fallback=0, belief_fallback=0, bury_fallback=0, declare_abandon=0)
 ROW_FIELDS = va.CORE_OUTCOME_FIELDS + ("kitty_points", "last_trick_winner", "ex_team", "ex_levels",
@@ -279,6 +282,13 @@ def analyze(slots, *, arm, kind, deals, names, rehearsal):
                  + slots[s]["mirrors"][1]["ex_attacker_points_signed"]) / 2 for s in seeds])
     bury_p99 = out["descriptive"]["latency"]["ex_bury"]["p99"]
     n_fallbacks = sum(check["fallbacks"].values())
+    if kind == "confirmation":
+        passed = levels["mean"] >= CONFIRM_BAR_MEAN and levels["ci95"][0] > CONFIRM_BAR_LB95 and n_fallbacks == 0
+        out.update(outcome=dict(levels=levels, points=pts),
+                   bar=dict(mean=CONFIRM_BAR_MEAN, lb95_two_sided=CONFIRM_BAR_LB95, fallbacks=0,
+                            n_fallbacks=n_fallbacks, play_cap_seconds=arms.play_cap(kind), ex_bury_p99=bury_p99),
+                   verdict="PASS" if passed else "FAIL")
+        return out
     if kind == "screen":
         passed = levels["mean"] >= SCREEN_BAR_MEAN and levels["lb80"] > SCREEN_BAR_LB80 and n_fallbacks == 0
         out.update(outcome=dict(levels=levels, points=pts),

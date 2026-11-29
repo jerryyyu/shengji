@@ -1,0 +1,14 @@
+{
+ "name": "s170-confirm-2721000000",
+ "purpose": "screen",
+ "seed0": 2721000000,
+ "clusters": 7860,
+ "span": [
+  2721000000,
+  2721007860
+ ],
+ "created_at": "2026-11-29T23:30:00Z",
+ "host": "ultra",
+ "git_head": "3af734bf",
+ "note": "S170 BD confirmation (dev/s170 kind confirmation): release 55 + ubv + udv vs release 55 as served, 7,840 fresh paired seat-swapped rank-mixed deals [2721000000, 2721007840) under the 300 s per-mirror play cap, read once against the confirmation bar (mean >= +0.005, two-sided 95% bootstrap lower bound > 0); its validity pilot [2721007840, 2721007860), outcomes not read. Disjoint from every S170 block (DEV [2717000000, 2717003060), screen [2718000000, 2718003940)). A confirmation PASS is not a release. This is a seed reservation only; registry disjointness is not exposure clearance, and it is not launch authorization."
+}

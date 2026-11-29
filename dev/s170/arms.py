@@ -28,8 +28,17 @@ SCREEN_SEED0 = 2718000000
 SCREEN_DEALS = 3920
 SCREEN_PILOT_SEED0 = SCREEN_SEED0 + SCREEN_DEALS
 SCREEN_BLOCK_CLUSTERS = SCREEN_DEALS + PILOT_DEALS
+#: the confirmation of the screen pass: BD only, a fresh block (s170-confirm-2721000000), 7,840 deals then its pilot,
+#: under the same cap
+CONFIRM_SEED0 = 2721000000
+CONFIRM_DEALS = 7840
+CONFIRM_PILOT_SEED0 = CONFIRM_SEED0 + CONFIRM_DEALS
+CONFIRM_BLOCK_CLUSTERS = CONFIRM_DEALS + PILOT_DEALS
 PLAY_CAP_SECONDS = 300
-KINDS = ("pilot", "duel", "screen_pilot", "screen")
+KINDS = ("pilot", "duel", "screen_pilot", "screen", "confirmation_pilot", "confirmation")
+#: the capped kinds and their (full, pilot) reservations
+_STAGED = {"screen": ((SCREEN_SEED0, SCREEN_DEALS), (SCREEN_PILOT_SEED0, PILOT_DEALS)),
+           "confirmation": ((CONFIRM_SEED0, CONFIRM_DEALS), (CONFIRM_PILOT_SEED0, PILOT_DEALS))}
 #: the stage each override moves to the unified readout
 SITE_OF = {"ubv": "bury", "udv": "declare"}
 
@@ -39,14 +48,17 @@ class ArmError(ValueError):
 
 
 def reservation(arm, kind):
-    """``(seed0, deals)`` of an arm's DEV duel or pilot, or its screen or screen pilot, reservation."""
+    """``(seed0, deals)`` of an arm's DEV duel or pilot, its screen or screen pilot, or its confirmation or
+    confirmation pilot reservation."""
     if arm not in ARMS:
         raise ArmError(f"unknown arm {arm!r}")
     _, _, seed0, pilot0 = ARMS[arm]
-    if kind in ("screen", "screen_pilot"):
+    stage = kind[:-len("_pilot")] if kind.endswith("_pilot") else kind
+    if stage in _STAGED:
         if arm not in SCREEN_ARMS:
-            raise ArmError(f"arm {arm!r} has no screen reservation")
-        return (SCREEN_SEED0, SCREEN_DEALS) if kind == "screen" else (SCREEN_PILOT_SEED0, PILOT_DEALS)
+            raise ArmError(f"arm {arm!r} has no {stage} reservation")
+        full, pilot = _STAGED[stage]
+        return full if kind == stage else pilot
     if kind == "duel":
         return seed0, ARM_DEALS
     if kind == "pilot":
@@ -58,12 +70,12 @@ def play_cap(kind):
     """The per-mirror play-phase wall cap of a kind, in seconds (None: uncapped)."""
     if kind not in KINDS:
         raise ArmError(f"unknown kind {kind!r}")
-    return PLAY_CAP_SECONDS if kind.startswith("screen") else None
+    return PLAY_CAP_SECONDS if kind.startswith(("screen", "confirmation")) else None
 
 
 def full_verdict_kind(kind):
     """The kinds whose full, non-rehearsal reservation gets a strength verdict."""
-    return kind in ("duel", "screen")
+    return kind in ("duel", "screen", "confirmation")
 
 
 def enabled_sites(arm):

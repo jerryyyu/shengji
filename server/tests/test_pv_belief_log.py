@@ -279,6 +279,28 @@ def test_every_logged_draw_regenerates_exactly(arms):
     assert replayed >= MIN_DECISIONS * 0.9
 
 
+def test_draw_fidelity_counts_duplicate_copies_and_hidden_kitty():
+    from types import SimpleNamespace
+    from shengji.rl.encode import CARD_INDEX
+
+    ace, king = CARD_INDEX["SA"], CARD_INDEX["SK"]
+    truth = np.zeros((54, 4), dtype=int)
+    truth[ace] = [1, 1, 0, 0]
+    truth[king, 3] = 1
+    projected = np.zeros_like(truth, dtype=float)
+    projected[ace] = [0.5, 0.25, 0, 0.25]
+    projected[king] = [0, 0.5, 0, 0.5]
+    inp = {"K": np.zeros_like(truth), "M": projected > 0,
+           "n_c": truth.sum(1), "sizes": truth.sum(0)}
+    inp["K"][CARD_INDEX["H2"], 2] = 1
+    world = ([[], ["SA"], ["SK"], ["H2"]], ["SA"])
+    got = belief_debug.draw_fidelity(SimpleNamespace(inp=inp, P=projected, Q=projected), [world], 0, truth)
+    assert got == pytest.approx({"hidden_copies": 3, "worlds": 1,
+                                 "model_true_mass": 1.25 / 3,
+                                 "projected_true_mass": 1.25 / 3, "delivered_true_mass": 0.5 / 3,
+                                 "projected_minus_delivered": 0.25, "copy_weighted_tv": 1 / 3})
+
+
 def test_debug_tool_on_a_room_log(arms, tmp_path, capsys):
     path = tmp_path / "ROOM.jsonl"
     path.write_text("".join(json.dumps(e) + "\n" for events in arms["logs"] for e in events))
@@ -294,6 +316,11 @@ def test_debug_tool_on_a_room_log(arms, tmp_path, capsys):
             k: (True if k in rec else None) for k in belief_debug.REPLAY_CHECKS}
         if result["fill"] == 0:
             assert [result["worlds"]] == d["worlds"]
+            fidelity = result["draw_fidelity"]
+            if result["truth"]["copies"]:
+                assert fidelity["worlds"] == rec["worlds"]
+                assert fidelity["hidden_copies"] == result["truth"]["copies"]
+                assert abs(fidelity["projected_minus_delivered"]) <= fidelity["copy_weighted_tv"] + 1e-6
         assert 0.0 < result["truth"]["true_mass"] <= 1.0
     assert belief_debug.main(["--log", str(path), "--list"]) == 0
     round_no, ply = listed[5][:2]
@@ -336,7 +363,7 @@ def test_shard_replays_base_draw_when_exact_lead_prices_a_subset(tmp_path, belie
     log = bn.log_fields(proposal)
     assert log.get("belief_declarations") == options.get("belief_declarations")
     ballot = [[rnd.hands[rnd.turn][0]]]
-    rec = dict(fields, **log, belief_proposed=proposal.drawn, admitted=ballot, admitted_indices=[0],
+    rec = dict(fields, **log, belief_proposed=proposal.drawn, history_fill_worlds=0, admitted=ballot, admitted_indices=[0],
                selected_index=0, played=ballot[0], value_means=[0.5],
                exact_lead_status="complete", exact_lead_subset_worlds=1)
     allocation, _, values = pv_fields_from_record(rec, ballot)
@@ -348,6 +375,9 @@ def test_shard_replays_base_draw_when_exact_lead_prices_a_subset(tmp_path, belie
     restored, seat, replay = belief_debug.shard_decision(shard, 0)
     result = belief_debug.report(restored, seat, replay, model=model)
     assert result["worlds"] == expected
+    assert result["draw_fidelity"]["worlds"] == 4
+    mismatched = {**replay, "belief_proposed": proposal.drawn + 1}
+    assert belief_debug.report(restored, seat, mismatched, model=model)["draw_fidelity"] is None
     assert result["checks"]["belief_proposed"] is True
     row = json.loads(shard.read_text())
     del row["allocation"]
@@ -488,6 +518,7 @@ def test_declaration_pins_survive_production_and_replay_fills(belief_package, mo
     proposal, regenerated, stats, fill = belief_debug.regenerate(bot.belief_model, rnd, seat, fields, 4)
     assert fill == len(regenerated) == 4
     assert belief_debug.replay_checks(fields, proposal, stats)["history_fill_worlds"] is True
+    assert belief_debug.report(rnd, seat, {**fields, "worlds": 4}, model=bot.belief_model)["draw_fidelity"] is None
     for hands, _ in produced + regenerated:
         assert hands[1].count("H2") == hands[3].count("H2") == 1
 

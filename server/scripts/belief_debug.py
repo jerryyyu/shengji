@@ -15,7 +15,8 @@ the decision state, and prints
   against the logged counts (``belief_proposed``, ``history_rejections``,
   ``history_fallback_worlds``).  Worlds filled by production's draw after the
   attempt cap come from the sampler stream, which is not logged: the tool says
-  how many there were.
+  how many there were. Verified base draws report copy-weighted true-holder
+  mass before projection, after projection, and after history filtering.
 
 Usage (from ``server/``):
   uv run python scripts/belief_debug.py --log ../logs/ABCD.jsonl --list
@@ -120,13 +121,17 @@ def _inputs_for_fields(rnd, seat: int, fields) -> dict:
 def truth_counts(rnd, seat: int, inp) -> np.ndarray:
     """(54, 4): per card, the UNKNOWN copies each receiver truly holds (the
     pinned copies ``K`` removed), from the deal the log carries."""
+    return _unknown_counts(rnd.hands, rnd.buried, seat, inp)
+
+
+def _unknown_counts(hands, buried, seat, inp):
     from shengji.rl.encode import CARD_INDEX
     T = np.zeros((bn.N_CARDS, bn.N_RECV), np.int64)
     for rel in (1, 2, 3):
-        for code in rnd.hands[(seat + rel) % 4]:
+        for code in hands[(seat + rel) % 4]:
             T[CARD_INDEX[code], rel - 1] += 1
     if bool(np.asarray(inp["M"])[:, 3].any()) or int(inp["sizes"][3]) > 0:
-        for code in rnd.buried or ():
+        for code in buried or ():
             T[CARD_INDEX[code], 3] += 1
     U = T - np.asarray(inp["K"], np.int64)
     if (U < 0).any() or not np.array_equal(U.sum(-1), np.asarray(inp["n_c"])):
@@ -218,6 +223,27 @@ def world_truth_agreement(drawn, rnd, seat: int) -> list[float]:
 
 # --------------------------------------------------------------- printing
 
+def draw_fidelity(proposal, drawn, seat, truth):
+    """Compare projected and delivered true-holder mass over residual copies."""
+    copies = truth.sum(axis=1)
+    total = int(copies.sum())
+    if not total:
+        return None
+    delivered_counts = np.zeros_like(truth, dtype=np.int64)
+    for hands, buried in drawn:
+        delivered_counts += _unknown_counts(hands, buried, seat, proposal.inp)
+    counts = delivered_counts / len(drawn)
+    delivered = np.divide(counts, copies[:, None], out=np.zeros_like(counts),
+                          where=copies[:, None] > 0)
+    projected_mass = float((truth * proposal.Q).sum() / total)
+    delivered_mass = float((truth * delivered).sum() / total)
+    return {"hidden_copies": total, "worlds": len(drawn),
+            "model_true_mass": float((truth * proposal.P).sum() / total),
+            "projected_true_mass": projected_mass, "delivered_true_mass": delivered_mass,
+            "projected_minus_delivered": projected_mass - delivered_mass,
+            "copy_weighted_tv": float(np.abs(copies[:, None] * proposal.Q - counts).sum() / (2 * total))}
+
+
 def _code(i: int) -> str:
     return bn._codes()[i]
 
@@ -257,6 +283,13 @@ def report(rnd, seat: int, fields, *, model=None, out=None) -> dict:
               f"{checks}", file=out)
         print(f"worlds vs truth: placed-correctly fraction mean {np.mean(agree):.3f} "
               f"min {min(agree):.3f} max {max(agree):.3f}", file=out)
+        fidelity = None
+        if (worlds == fields.get("worlds") == len(drawn) and fill == 0 and diff == 0
+                and checks["belief_proposed"] and checks["history_fill_worlds"]
+                and False not in checks.values()):
+            fidelity = draw_fidelity(propose, drawn, seat, U)
+        result["draw_fidelity"] = fidelity
+        print("draw fidelity: " + json.dumps(fidelity, allow_nan=False), file=out)
         result.update(snapshot_diff=diff, fill=fill, checks=checks, worlds=drawn,
                       agreement=agree)
     return result

@@ -46,12 +46,14 @@ class RecordedSide:
         self.env = base.env
         self.arm = arm
         self.plays = plays
+        self.history = None
 
     def make(self, seed):
         bot = self.base.make(seed)
         decide = bot.decide_play
 
         def observed(rnd, seat):
+            self.history = rnd.history
             receipts = []
             if self.arm is None:
                 cards = decide(rnd, seat)
@@ -80,6 +82,9 @@ def play_pair(side, arm, seed, seed0):
         ordinary = RecordedSide(side, None, observed)
         treated = RecordedSide(side, arm, observed)
         row = mirrored.play_mirror(seed, seed0, mirror, ordinary, treated)
+        if ordinary.history is None or ordinary.history is not treated.history:
+            raise OracleProbeError("both sides must observe the same round history")
+        row["completed_tricks"] = len(ordinary.history)
         row["draws_by_play"] = observed
         mirrors.append(row)
     return dict(schema=SCHEMA, arm=arm, kind="duel", seed=seed, status="complete", mirrors=mirrors,
@@ -143,7 +148,9 @@ def _mirror_evidence(row, arm, round_plan):
     if round_plan[2] is not None and row["banker"] != round_plan[2]:
         raise OracleProbeError("fixed banker drifted")
     plays, observed = row["plays"], row.get("draws_by_play")
-    if not isinstance(observed, list) or not plays or len(plays) != len(observed) or len(plays) % 4:
+    tricks = row.get("completed_tricks")
+    if (type(tricks) is not int or not 1 <= tricks <= 25 or not isinstance(observed, list)
+            or len(plays) != 4 * tricks or len(observed) != len(plays)):
         raise OracleProbeError("play and oracle draw coverage disagree")
     totals = Counter(treated=0, control=0, pinned_world_copies=0, treated_with_pins=0)
     for i, (details, audit) in enumerate(zip(plays, observed, strict=True)):

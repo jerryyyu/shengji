@@ -127,3 +127,15 @@ def test_fill_and_unchecked_report_counts_and_treatment_integrity(pair, monkeypa
     assert result["draws"]["treated_fill"] == 2
     assert result["fill_plays"]["treated"]["filled"] == 1
     assert result["pins_per_treated_play"] < before
+
+
+def test_missing_last_trick_on_both_play_logs_fails_before_scoring(pair, monkeypatch):
+    monkeypatch.setattr(probe, "ARM_DEALS", 1)
+    deal = copy.deepcopy(pair)
+    mirror = deal["mirrors"][0]
+    assert len(mirror["plays"]) == 4 * mirror["completed_tricks"]
+    del mirror["plays"][-4:]
+    del mirror["draws_by_play"][-4:]
+    result = probe.analyze({SEED: deal}, "kitty", SEED)
+    assert result["verdict"] == "DEV_INVALID" and "coverage" in result["reason"]
+    assert "levels_per_round" not in result

@@ -37,6 +37,13 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/how-to-play" />
   </url>
   <url>
+    <loc>https://playshengji.com/guides/cheat-sheet</loc>
+    <lastmod>2026-11-29</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/cheat-sheet" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/cheat-sheet" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/cheat-sheet" />
+  </url>
+  <url>
     <loc>https://playshengji.com/guides/names-and-variants</loc>
     <lastmod>2026-11-25</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/names-and-variants" />
@@ -170,6 +177,13 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/how-to-play" />
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/how-to-play" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/how-to-play" />
+  </url>
+  <url>
+    <loc>https://playshengji.com/zh/guides/cheat-sheet</loc>
+    <lastmod>2026-11-29</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/cheat-sheet" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/cheat-sheet" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/cheat-sheet" />
   </url>
   <url>
     <loc>https://playshengji.com/zh/guides/names-and-variants</loc>

@@ -232,7 +232,29 @@ def world_truth_agreement(drawn, rnd, seat: int) -> list[float]:
 
 # --------------------------------------------------------------- printing
 
-def draw_fidelity(proposal, drawn, seat, truth):
+def delivered_last_card_fidelity(proposal, delivered_counts, worlds: int, seed: int):
+    """Score the plain draw's last card type using the worlds delivered to search.
+
+    Reconstruct the shared plain allocation order from the proposal seed even
+    when the candidate pools batches with different orders. A card type can
+    have two unknown copies, so report multiplicity and receiver support.
+    """
+    copies = np.asarray(proposal.inp["n_c"], dtype=np.int64)
+    card_types = np.repeat(np.arange(len(copies)), copies)
+    if not len(card_types):
+        return None
+    order = np.random.default_rng(seed).permutation(len(card_types))
+    card = card_types[order[-1]]
+    count = int(copies[card])
+    holders = np.asarray(delivered_counts[card])
+    if worlds < 1 or holders.sum() != worlds * count or (holders < 0).any():
+        raise BeliefDebugError("delivered worlds disagree on the last card's copy count")
+    tv = float(0.5 * np.abs(proposal.Q[card] - holders / (worlds * count)).sum())
+    return {"card": _code(card), "unknown_copies": count,
+            "feasible_holders": int(np.asarray(proposal.M[card]).sum()), "tv": tv}
+
+
+def draw_fidelity(proposal, drawn, seat, truth, *, seed=None):
     """Compare projected and delivered true-holder mass over residual copies."""
     copies = truth.sum(axis=1)
     total = int(copies.sum())
@@ -246,11 +268,15 @@ def draw_fidelity(proposal, drawn, seat, truth):
                           where=copies[:, None] > 0)
     projected_mass = float((truth * proposal.Q).sum() / total)
     delivered_mass = float((truth * delivered).sum() / total)
-    return {"hidden_copies": total, "worlds": len(drawn),
-            "model_true_mass": float((truth * proposal.P).sum() / total),
-            "projected_true_mass": projected_mass, "delivered_true_mass": delivered_mass,
-            "projected_minus_delivered": projected_mass - delivered_mass,
-            "copy_weighted_tv": float(np.abs(copies[:, None] * proposal.Q - counts).sum() / (2 * total))}
+    fidelity = {"hidden_copies": total, "worlds": len(drawn),
+                "model_true_mass": float((truth * proposal.P).sum() / total),
+                "projected_true_mass": projected_mass, "delivered_true_mass": delivered_mass,
+                "projected_minus_delivered": projected_mass - delivered_mass,
+                "copy_weighted_tv": float(np.abs(copies[:, None] * proposal.Q - counts).sum() / (2 * total))}
+    if seed is not None:
+        fidelity["delivered_last_card"] = delivered_last_card_fidelity(
+            proposal, delivered_counts, len(drawn), seed)
+    return fidelity
 
 
 def replay_metadata_matches(drawn, fields, snapshot_diff, checks):
@@ -303,7 +329,7 @@ def report(rnd, seat: int, fields, *, model=None, out=None) -> dict:
               f"{checks}", file=out)
         print(f"worlds vs truth: placed-correctly fraction mean {np.mean(agree):.3f} "
               f"min {min(agree):.3f} max {max(agree):.3f}", file=out)
-        fidelity = (draw_fidelity(propose, drawn, seat, U)
+        fidelity = (draw_fidelity(propose, drawn, seat, U, seed=int(fields["belief_seed"]))
                     if base_draw_matches(drawn, stats, fields, diff, checks) else None)
         result["draw_fidelity"] = fidelity
         print("draw fidelity: " + json.dumps(fidelity, allow_nan=False), file=out)

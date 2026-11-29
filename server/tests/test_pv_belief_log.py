@@ -301,6 +301,34 @@ def test_draw_fidelity_counts_duplicate_copies_and_hidden_kitty():
                                  "projected_minus_delivered": 0.25, "copy_weighted_tv": 1 / 3})
 
 
+def test_last_card_fidelity_uses_delivered_worlds_and_preserves_the_plain_order():
+    from types import SimpleNamespace
+    from shengji.rl.encode import CARD_INDEX
+
+    ace, king = CARD_INDEX["SA"], CARD_INDEX["SK"]
+    truth = np.zeros((54, 4), dtype=int)
+    truth[ace, 0] = truth[king, 1] = 1
+    projected = np.zeros_like(truth, dtype=float)
+    projected[[ace, king], :2] = [[0.625, 0.375], [0.375, 0.625]]
+    inp = {"K": np.zeros_like(truth), "M": projected > 0,
+           "n_c": truth.sum(1), "sizes": truth.sum(0)}
+    proposal = SimpleNamespace(inp=inp, P=projected, Q=projected, M=inp["M"])
+    clean = ([[], ["SA"], ["SK"], []], [])
+    rejected = ([[], ["SK"], ["SA"], []], [])
+    seed = 9
+    raw = belief_debug.draw_fidelity(proposal, [clean, rejected], 0, truth, seed=seed)
+    delivered = belief_debug.draw_fidelity(proposal, [clean, clean], 0, truth, seed=seed)
+    card_types = sorted((ace, king))
+    last = card_types[np.random.default_rng(seed).permutation(2)[-1]]
+    assert delivered["delivered_last_card"] == {
+        "card": belief_debug._code(last), "unknown_copies": 1, "feasible_holders": 2, "tv": 0.375,
+    }
+    biased = belief_debug.draw_fidelity(proposal, [rejected, rejected], 0, truth, seed=seed)
+    assert biased["delivered_last_card"]["tv"] == 0.625
+    assert raw["delivered_last_card"]["tv"] == 0.125
+    assert raw["delivered_last_card"]["card"] == delivered["delivered_last_card"]["card"]
+
+
 def test_debug_tool_on_a_room_log(arms, tmp_path, capsys):
     path = tmp_path / "ROOM.jsonl"
     path.write_text("".join(json.dumps(e) + "\n" for events in arms["logs"] for e in events))
@@ -320,6 +348,10 @@ def test_debug_tool_on_a_room_log(arms, tmp_path, capsys):
             if result["truth"]["copies"]:
                 assert fidelity["worlds"] == rec["worlds"]
                 assert fidelity["hidden_copies"] == result["truth"]["copies"]
+                last = fidelity["delivered_last_card"]
+                assert 0 <= last["tv"] <= 1
+                assert last["unknown_copies"] in (1, 2)
+                assert 1 <= last["feasible_holders"] <= 4
                 assert abs(fidelity["projected_minus_delivered"]) <= fidelity["copy_weighted_tv"] + 1e-6
         assert 0.0 < result["truth"]["true_mass"] <= 1.0
     assert belief_debug.main(["--log", str(path), "--list"]) == 0

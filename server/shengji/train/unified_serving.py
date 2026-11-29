@@ -11,8 +11,19 @@ learned slots from the package (`unified_slots`): the belief proposal and the ro
 trunk forward per decision (``ushare``), the value of the decision's own-trick leaves (``uvalue``)
 and the greedy finish's reply prior (``ureply``) from the per-world readout on that same forward's
 card states.  The search, its rules, budgets, bury and declaration are the served name's.  The
-served value package still scores terminal leaves, bury and declaration, and the served prior
-package stays bound for the replies the readout does not cover.
+served value package scores the bury and declaration value leaves, and the served prior package
+stays bound for the replies the readout does not cover; a terminal leaf takes its exact value.
+
+Two switches, each OFF unless ``1``, move a decision's value leaves to the readout too
+(`SITE_KEYS`): ``SHENGJI_PV_UNIFIED_BURY_VALUE`` (the bury's candidates, ``-ubv``) and
+``SHENGJI_PV_UNIFIED_DECLARE_VALUE`` (the value declaration's outcomes, ``-udv``).  Those leaves
+are the position after the banker's first trick in a sampled world; the readout scores each from
+the banker's first-lead frame in that world (`unified_slots.site_values`: one trunk forward per
+distinct banker view).  The bury, its candidates, worlds and budget, and the declaration's
+candidates, worlds, margin and budget are unchanged.  A readout error fails the decision over to
+its heuristic incumbent through the stage's own fallback, and the record's ``unified_value``
+entry says so.  Each switch needs the stage it changes (a value-scored bury arm, the value
+declaration) and refuses otherwise.
 
 The belief package (``SHENGJI_PV_BELIEF_CKPT`` / ``_SHA256``, the served words) must carry the
 unified package's trunk: registration loads both, hash-checked, and refuses a pair whose trunk
@@ -50,6 +61,10 @@ SHA256_KEY = ENV_PREFIX + "UNIFIED_SHA256"
 #: the per-decision row memo): the same model and search, float32 rounding apart, so it enters the name
 FAST_KEY = ENV_PREFIX + "UNIFIED_FAST"
 FAST_TOKEN = "ufast"
+#: ``1`` each: the readout also scores that decision's value leaves (the position after the banker's
+#: first trick, `unified_slots.site_values`) instead of the served value package; each enters the
+#: name with its `unified_slots.SITE_TOKENS` token, after `FAST_TOKEN`
+SITE_KEYS = {"bury": ENV_PREFIX + "UNIFIED_BURY_VALUE", "declare": ENV_PREFIX + "UNIFIED_DECLARE_VALUE"}
 SINGLETON_KEY = ENV_PREFIX + "SINGLETON_CHALLENGER"
 _WRAPPED = "unified_serving_wraps"
 #: the decision record's account of the slots, per play decision: root priors read from the
@@ -104,10 +119,25 @@ def unified_fast(environ=None) -> bool:
     return raw == "1"
 
 
-def unified_name(served_name: str, sha256: str, fast: bool = False) -> str:
+def unified_sites(environ=None) -> tuple[str, ...]:
+    """The `SITE_KEYS` set to ``1``, in `unified_slots.SITE_TOKENS` order; anything but
+    ``0``/``1``/unset refuses."""
+    env = os.environ if environ is None else environ
+    out = []
+    for name in slots.SITE_TOKENS:
+        raw = env.get(SITE_KEYS[name])
+        if raw not in (None, "", "0", "1"):
+            raise PVSearchPolicyError(f"{SITE_KEYS[name]} must be 0 or 1, not {raw!r}")
+        if raw == "1":
+            out.append(name)
+    return tuple(out)
+
+
+def unified_name(served_name: str, sha256: str, fast: bool = False, sites=()) -> str:
     sha8 = sha256[:8]
     return (f"{served_name}-{slots.SHARED_TOKEN}{sha8}-{slots.VALUE_TOKEN}{sha8}"
-            f"-{slots.REPLY_TOKEN}{sha8}" + (f"-{FAST_TOKEN}" if fast else ""))
+            f"-{slots.REPLY_TOKEN}{sha8}" + (f"-{FAST_TOKEN}" if fast else "")
+            + "".join(f"-{slots.SITE_TOKENS[name]}" for name in slots.SITE_TOKENS if name in sites))
 
 
 def activate() -> None:
@@ -141,9 +171,10 @@ def _decide_play(self, rnd, seat):
     return cards
 
 
-def install(bot, model, fast: bool = False):
+def install(bot, model, fast: bool = False, sites=()):
     """Fill ``bot``'s belief, root-prior, value and reply slots from ``model`` (``fast``: through the
-    readout's fast path, `FAST_KEY`); returns ``bot``."""
+    readout's fast path, `FAST_KEY`; ``sites``: the bury and declaration value leaves too,
+    `SITE_KEYS`); returns ``bot``."""
     import types
     activate()
     try:
@@ -157,12 +188,17 @@ def install(bot, model, fast: bool = False):
     if fast:
         bot.policy_name = f"{bot.policy_name}-{FAST_TOKEN}"
     bot.decide_play = types.MethodType(_decide_play, bot)
+    if sites:
+        try:
+            slots.install_site_values(bot, sites)
+        except slots.UnifiedSlotError as exc:
+            raise PVSearchPolicyError(f"unified slots: {exc}") from exc
     # A replacement deadline worker builds these assets and binds these methods
     # to its own instance. RNG, search counters and receipts cross the checkpoint.
     bot._screen_factory_fields = frozenset((
         "belief_model", "unified_prior_model", "unified_value_model", "unified_reply_model",
         "_belief_worlds", "scores", "_search", "decide_play",
-    ))
+    ) + tuple(f"decide_{name}" for name in sites))
     return bot
 
 
@@ -184,6 +220,7 @@ def unified_registry_entries(*, environ=None, **recipe) -> dict:
         raise PVSearchPolicyError(f"{CKPT_KEY} needs the greedy-finished leaf "
                                   f"({ENV_PREFIX}LEAF_GREEDY_FINISH=1): the reply slot is its shortlist")
     fast = unified_fast(env)
+    sites = unified_sites(env)
     raw = env.get(SINGLETON_KEY, "0")
     if raw not in ("", "0", "1"):
         raise PVSearchPolicyError(f"{SINGLETON_KEY} must be 0 or 1")
@@ -200,10 +237,10 @@ def unified_registry_entries(*, environ=None, **recipe) -> dict:
             if getattr(bot, "policy_name", None) != served:
                 raise PVSearchPolicyError(f"the registry built {getattr(bot, 'policy_name', None)!r}, "
                                           f"expected {served!r}")
-            install(bot, model, fast)
+            install(bot, model, fast, sites)
             if bot.policy_name != name:
                 raise PVSearchPolicyError(f"built {bot.policy_name!r}, expected {name!r}")
             return bot
         return build
-    return {unified_name(served, sha256, fast): named(make, served, unified_name(served, sha256, fast))
+    return {unified_name(served, sha256, fast, sites): named(make, served, unified_name(served, sha256, fast, sites))
             for served, make in base.items()}

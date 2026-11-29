@@ -42,6 +42,7 @@ def score_deal(records, cohort, model, policy):
     if any(not ids or ids != set(range(len(ids))) for ids in plies.values()):
         raise ValueError("incomplete mirrored play sequence")
 
+    failures = []
     coverage = Counter()
     scores = Counter()
     last_state = {}
@@ -62,9 +63,28 @@ def score_deal(records, cohort, model, policy):
             continue
         proposal, worlds, stats, _ = debug.regenerate(model, d.rnd, d.seat, fields, 64)
         truth = debug.truth_counts(d.rnd, d.seat, proposal.inp)
-        mismatch = debug.bn.encode_snapshot(proposal.P) != fields["belief_snapshot"]
+        reproduced = debug.bn.encode_snapshot(proposal.P)
+        logged = fields["belief_snapshot"]
+        mismatch = reproduced != logged
         checks = debug.replay_checks(fields, proposal, stats)
         if not debug.base_draw_matches(worlds, stats, fields, mismatch, checks):
+            detail = {"source_ref": record["source_ref"], "requested": fields["worlds"],
+                      "delivered": len(worlds), "fill": stats["history_fill_worlds"],
+                      "snapshot_matches": not mismatch,
+                      "different_counters": [k for k, ok in checks.items() if ok is False],
+                      "missing_required_counters": [k for k in ("belief_proposed", "history_fill_worlds")
+                                                    if checks[k] is None]}
+            if mismatch and isinstance(logged, dict) and all(
+                    logged.get(k) == reproduced[k] for k in ("v", "rows")):
+                try:
+                    old = debug.bn.decode_snapshot(logged)
+                except (ValueError, TypeError, KeyError):
+                    pass
+                else:
+                    delta = np.rint(255 * np.abs(debug.bn.decode_snapshot(reproduced) - old))
+                    detail.update(different_cells=int(np.count_nonzero(delta)),
+                                  max_quantized_difference=int(delta.max()))
+            failures.append(detail)
             coverage["unverified_replay"] += 1
             continue
         score = debug.draw_fidelity(proposal, worlds, d.seat, truth)
@@ -80,6 +100,7 @@ def score_deal(records, cohort, model, policy):
     complete = coverage["scored"] > 0 and not (coverage["missing_replay"] or coverage["unverified_replay"])
     return {"policy": policy, "belief_sha256": model.package_sha256, "seed": seed, "deal_key": key,
             "rows": len(plays), "coverage": dict(coverage),
+            **({"unverified_decisions": failures} if failures else {}),
             "decision_mean": {k: v / coverage["scored"] for k, v in scores.items()} if complete else None}
 
 

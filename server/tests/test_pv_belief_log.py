@@ -646,6 +646,19 @@ def test_trajectory_shard_to_report(pinned_production_package, belief_package, t
         fidelity.score_deal(plays, {**cohort, "source": {"excluded_timing_seed": seed}}, model, names[0])
     # A searched decision without its snapshot contributes to coverage only.
     target = next(r for r in plays if (r.get("action_values") or {}).get("belief"))
+    import base64
+    belief = target["action_values"]["belief"]
+    snapshot = belief["belief_snapshot"]
+    payload = bytearray(base64.b64decode(snapshot["p"]))
+    payload[0] ^= 1
+    snapshot["p"] = base64.b64encode(payload).decode()
+    damaged = fidelity.score_deal(plays, cohort, model, names[0])
+    assert damaged["decision_mean"] is None
+    assert damaged["unverified_decisions"] == [{
+        "source_ref": target["source_ref"], "requested": 64, "delivered": 64, "fill": 0,
+        "snapshot_matches": False, "different_counters": [], "missing_required_counters": [],
+        "different_cells": 1, "max_quantized_difference": 1,
+    }]
     del target["action_values"]["belief"]["belief_snapshot"]
     incomplete = fidelity.score_deal(plays, cohort, model, names[0])
     assert incomplete["coverage"]["missing_replay"] == 1 and incomplete["decision_mean"] is None

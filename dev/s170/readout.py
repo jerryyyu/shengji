@@ -121,7 +121,7 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix):
     counts = {s: dict(decisions=0, play_fallback=0, search=0, belief_fallback=0, buries=0, bury_fallback=0,
                       declares=0, declare_abandon=0) for s in SIDES}
     world_records, declare_records, rows = [], [], []
-    if not names["ex"].endswith(suffix) or names["ex"] != names["def"] + suffix:
+    if suffix is not None and names["ex"] != names["def"] + suffix:
         reasons.append(f"names: exploiter {names['ex'][-40:]!r} is not the defender + {suffix!r}")
     if set(slots) != set(range(seed0, seed0 + deals)):
         reasons.append(f"completion: slots {len(slots)} are not the {deals} reserved seeds from {seed0}")

@@ -29,6 +29,9 @@ REPS = 10_000
 BAR_MEAN = 0.01
 BAR_LB80 = 0.0
 BAR_BURY_P99 = 3.0
+#: the two-stage screen bar (kind ``screen``): mean >= +0.005 levels/round and one-sided LB80 > 0, every validity guard
+SCREEN_BAR_MEAN = 0.005
+SCREEN_BAR_LB80 = 0.0
 SIDES = ("ex", "def")
 CEILINGS = dict(play_fallback=0, belief_fallback=0, bury_fallback=0, declare_abandon=0)
 ROW_FIELDS = va.CORE_OUTCOME_FIELDS + ("kitty_points", "last_trick_winner", "ex_team", "ex_levels",
@@ -112,11 +115,16 @@ def validate(slots, *, arm, kind, deals, names):
     """``(validity result, per-deal rows)``; rows are None unless VALID."""
     seed0, _ = arms.reservation(arm, kind)
     return validate_mirrors(slots, arm=arm, kind=kind, seed0=seed0, deals=deals, names=names,
-                            sites=arms.enabled_sites(arm), suffix=arms.ARMS[arm][1])
+                            sites=arms.enabled_sites(arm), suffix=arms.ARMS[arm][1], play_cap=arms.play_cap(kind))
 
 
-def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix):
-    """Check the common paired-deal format before any experiment-specific outcome."""
+_UNCHECKED = object()
+
+
+def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, play_cap=_UNCHECKED):
+    """Check the common paired-deal format before any experiment-specific outcome.  ``play_cap``: every
+    mirror must carry exactly this cap (None: uncapped) and a play wall within it; left out, rows are not
+    checked for a cap."""
     reasons, fallbacks = [], dict(bury=0, declare=0, unified_error=0)
     counts = {s: dict(decisions=0, play_fallback=0, search=0, belief_fallback=0, buries=0, bury_fallback=0,
                       declares=0, declare_abandon=0) for s in SIDES}
@@ -140,6 +148,11 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix):
             continue
         for m in mirrors:
             w = f"{where} m{m['mirror']}"
+            if play_cap is not _UNCHECKED and (
+                    "play_cap" not in m or m["play_cap"] != play_cap or type(m["play_cap"]) is not type(play_cap)
+                    or not _timing(m.get("play_wall")) or (play_cap is not None and m["play_wall"] > play_cap)):
+                reasons.append(f"{w}: play cap {m.get('play_cap')!r} / wall {m.get('play_wall')!r} "
+                               f"is not this kind's ({play_cap!r})")
             if m.get("ex_team") != m["mirror"] or m.get("names") != dict(ex=names["ex"], **{"def": names["def"]}):
                 reasons.append(f"{w}: seats or bot names differ from the plan")
             rows.append((w, m))
@@ -253,10 +266,11 @@ def analyze(slots, *, arm, kind, deals, names, rehearsal):
         out["verdict"] = check["verdict"]
         return out
     out["descriptive"] = describe(slots)
-    if kind != "duel":
+    if not arms.full_verdict_kind(kind):
         out["verdict"] = "PILOT_VALID"
         return out
-    if rehearsal or deals != arms.ARM_DEALS or len(slots) != arms.ARM_DEALS:
+    reserved = arms.reservation(arm, kind)[1]
+    if rehearsal or deals != reserved or len(slots) != reserved:
         out["verdict"] = "REHEARSAL_VALID"
         return out
     seeds = sorted(slots)
@@ -265,6 +279,13 @@ def analyze(slots, *, arm, kind, deals, names, rehearsal):
                  + slots[s]["mirrors"][1]["ex_attacker_points_signed"]) / 2 for s in seeds])
     bury_p99 = out["descriptive"]["latency"]["ex_bury"]["p99"]
     n_fallbacks = sum(check["fallbacks"].values())
+    if kind == "screen":
+        passed = levels["mean"] >= SCREEN_BAR_MEAN and levels["lb80"] > SCREEN_BAR_LB80 and n_fallbacks == 0
+        out.update(outcome=dict(levels=levels, points=pts),
+                   bar=dict(mean=SCREEN_BAR_MEAN, lb80=SCREEN_BAR_LB80, fallbacks=0, n_fallbacks=n_fallbacks,
+                            play_cap_seconds=arms.play_cap(kind), ex_bury_p99=bury_p99),
+                   verdict="PASS" if passed else "FAIL")
+        return out
     passed = (levels["mean"] >= BAR_MEAN and levels["lb80"] > BAR_LB80 and bury_p99 <= BAR_BURY_P99
               and n_fallbacks == 0)
     out.update(outcome=dict(levels=levels, points=pts), bar=dict(mean=BAR_MEAN, lb80=BAR_LB80,

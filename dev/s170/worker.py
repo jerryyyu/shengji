@@ -30,7 +30,7 @@ def write_seed(seed, slots, ctx):
     try:
         defender, exploiter = sides(arm, ctx["directories"])
         from duel import play_deal
-        mirrors = play_deal(seed, seed0, defender, exploiter)
+        mirrors = play_deal(seed, seed0, defender, exploiter, arms.play_cap(kind))
         record = dict(identity, status="complete", names=dict(ex=exploiter.name, defender=defender.name),
                       mirrors=mirrors)
         payload = json.dumps(record, allow_nan=False)

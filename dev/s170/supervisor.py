@@ -77,9 +77,9 @@ def _collect(pool, submit_seed, seeds, workers, progress):
     return seals
 
 
-def run_reserved(root, arm, kind, directories, dispatch_sha256, *, workers, deals=None):
-    """Claim a fresh root and play the reservation (its first ``deals`` seeds when given: a
-    rehearsal; the terminal records the count)."""
+def run_reserved(root, arm, kind, directories, dispatch_sha256, *, workers, deals=None, rehearsal=False):
+    """Claim a fresh root and play the reservation (its first ``deals`` seeds when given, which needs
+    the explicit ``rehearsal`` marker; the terminal records the count and the marker)."""
     if type(workers) is not int or not 1 <= workers <= 24:
         raise ValueError("S170 needs one to twenty-four workers")
     if not re.fullmatch("[0-9a-f]{64}", dispatch_sha256):
@@ -88,11 +88,14 @@ def run_reserved(root, arm, kind, directories, dispatch_sha256, *, workers, deal
     deals = reserved if deals is None else deals
     if type(deals) is not int or not 1 <= deals <= reserved:
         raise ValueError(f"deals must be 1..{reserved}")
+    if type(rehearsal) is not bool or (deals != reserved and not rehearsal):
+        raise ValueError("a count short of the reservation is a rehearsal and must be marked as one")
     root = Path(root).resolve()
     root.mkdir()
     slots = root / "slots"
     identity = dict(schema=TERMINAL_SCHEMA, root=str(root), dispatch_sha256=dispatch_sha256, arm=arm,
-                    kind=kind, first_seed=seed0, deals=deals, reserved_deals=reserved, workers=workers)
+                    kind=kind, first_seed=seed0, deals=deals, reserved_deals=reserved, workers=workers,
+                    play_cap_seconds=arms.play_cap(kind), rehearsal=rehearsal)
     try:
         slots.mkdir()
         directories = [str(Path(d).resolve()) for d in directories]
@@ -132,14 +135,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--arm", choices=sorted(arms.ARMS), required=True)
-    parser.add_argument("--kind", choices=("pilot", "duel"), required=True)
+    parser.add_argument("--kind", choices=arms.KINDS, required=True)
     parser.add_argument("--package-dir", type=Path, action="append", required=True)
     parser.add_argument("--dispatch-sha256", required=True)
     parser.add_argument("--workers", type=int, required=True)
     parser.add_argument("--deals", type=int, help="rehearsal only: the reservation's first DEALS seeds")
+    parser.add_argument("--rehearsal", action="store_true", help="the explicit rehearsal marker")
     args = parser.parse_args(argv)
     run_reserved(args.root, args.arm, args.kind, args.package_dir, args.dispatch_sha256,
-                 workers=args.workers, deals=args.deals)
+                 workers=args.workers, deals=args.deals, rehearsal=args.rehearsal)
 
 
 if __name__ == "__main__":

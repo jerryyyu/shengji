@@ -26,6 +26,7 @@ any search error.
 """
 from __future__ import annotations
 
+import copy
 import types
 
 import numpy as np
@@ -506,6 +507,10 @@ def readout_evaluator(evaluator, bot, model):
             bot = self.unified_bot
             frame = bot.unified_frame
             if frame is None:
+                site = getattr(bot, "unified_site", None)
+                if site is not None:
+                    # a site's leaves never reach the served evaluator, so no decision mixes scales
+                    return site_values(self, positions, seats, site)
                 bot.unified_value_served += len(positions)
                 if (type(self) is ReadoutEvaluator and not kw
                         and getattr(bot, "encode_prefix_cache", False)
@@ -632,7 +637,8 @@ def readout_score_leaves(served_score_leaves):
 
 def install_value_readout(bot, model, keep_prefix: bool = False):
     """Replace ``bot``'s value slot on play decisions with ``model``'s readout (the leaves of the
-    decision's own trick; terminal leaves, bury and declare values stay the served evaluator's);
+    decision's own trick; bury and declare values stay the served evaluator's unless
+    `install_site_values` moves them);
     returns ``bot``."""
     sha = getattr(model, "package_sha256", None)
     if not sha or not callable(getattr(model, "leaf_value_probs", None)):
@@ -649,6 +655,147 @@ def install_value_readout(bot, model, keep_prefix: bool = False):
     bot.unified_value_memo = 0
     bot.evaluator = readout_evaluator(bot.evaluator, bot, model)
     bot.policy_name = f"{getattr(bot, 'policy_name', None) or type(bot).__name__}-{VALUE_TOKEN}{sha[:8]}"
+    return bot
+
+
+#: the decisions outside play whose value leaves the readout can score, with their name tokens
+SITE_TOKENS = {"bury": "ubv", "declare": "udv"}
+#: the per-decision record entry a site writes into the bury / declare record
+SITE_RECORD_KEY = "unified_value"
+
+
+def start_of_play(leaf):
+    """The round at the banker's first lead of ``leaf``'s deal, or None unless ``leaf`` is the
+    position after exactly the first trick, led by the banker, with nothing of the second played.
+    The bury and declaration value leaves are such positions: the readout scores them from the
+    banker's first-lead decision, the frame the readout was trained on for that state."""
+    from ..engine.round import Trick
+    if leaf.phase != "play" or len(leaf.history) != 1 or (leaf.trick is not None and leaf.trick.plays):
+        return None
+    first = leaf.history[0]
+    banker = leaf.banker
+    if banker is None or first.leader != banker or len(first.plays) != 4:
+        return None
+    start = copy.copy(leaf)
+    hands = [list(hand) for hand in leaf.hands]
+    for tp in first.plays:
+        hands[tp.seat].extend(tp.cards)
+    start.hands = hands
+    start.history = []
+    start.trick = Trick(leader=banker)
+    start.turn = banker
+    start.attacker_points = 0
+    start.last_trick = None
+    start.last_trick_winner = None
+    start.notice = None
+    return start
+
+
+def banker_view(start) -> tuple:
+    """What the banker's first-lead inputs read of ``start`` that can differ between the value
+    leaves of one bury or declaration decision: everything else is copied from the decision's own
+    round, so two leaves with equal views share one trunk forward."""
+    decl = start.declaration
+    return (start.banker, tuple(sorted(start.hands[start.banker])), tuple(sorted(start.buried)),
+            None if decl is None else (decl.get("seat"), tuple(decl.get("cards", ()))),
+            start.trump_rank, start.trump_suit, start.trump_is_nt, tuple(len(h) for h in start.hands))
+
+
+def site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
+    """`_site_values`; an error is noted in ``site`` (its class name) and raised on."""
+    try:
+        return _site_values(evaluator, positions, seats, site)
+    except Exception as exc:
+        site["error"] = type(exc).__name__
+        raise
+
+
+def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
+    """``positions`` (value leaves of a bury or declaration decision) scored by the readout from the
+    banker's first-lead frame, from each ``seats`` entry's team.  One trunk forward per distinct
+    banker view, kept in ``site`` for the rest of the decision.  A position that is not such a leaf,
+    or any model error, raises: the decision then falls back to its heuristic incumbent as on any
+    other search error, so no decision mixes readout and served values."""
+    from ..ai.belief_numpy import decision_inputs
+    bot, m = evaluator.unified_bot, evaluator.unified_model
+    frames = site["frames"]
+    groups: dict = {}
+    for i, leaf in enumerate(positions):
+        start = start_of_play(leaf)
+        if start is None:
+            raise UnifiedSlotError(f"{site['site']} leaf {i} is not the position after the banker's first trick")
+        key = banker_view(start)
+        if key not in frames:
+            inp = decision_inputs(start, start.banker, ())
+            q, g = m.card_states(inp, m.trunk.encode_history(inp))
+            frames[key] = LeafFrame.at_states(bot, start, start.banker, m, q, g)
+            site["trunk"] += 1
+        groups.setdefault(key, []).append(i)
+    order, caches, owner, all_planes, all_scalars, sign = [], [], [], [], [], []
+    for k, (key, rows) in enumerate(groups.items()):
+        frame = frames[key]
+        mine, planes, scalars = leaf_features_batch(frame, [positions[i] for i in rows])
+        if len(mine) != len(rows):
+            raise UnifiedSlotError(f"{site['site']}: the readout covers {len(mine)} of {len(rows)} leaves")
+        caches.append(frame.cache(m))
+        order += rows
+        owner += [k] * len(rows)
+        all_planes.append(planes)
+        all_scalars.append(scalars)
+        sign += [1.0 if (int(seats[i]) - frame.seat) % 2 == 0 else -1.0 for i in rows]
+    probs = m.leaf_value_probs_grouped(caches, np.concatenate(all_planes), np.concatenate(all_scalars), owner)
+    values = np.empty(len(positions), dtype=np.float64)
+    values[order] = np.asarray(sign) * (probs @ evaluator.support)
+    if not np.isfinite(values).all():
+        raise UnifiedSlotError(f"{site['site']}: the readout returned a non-finite value")
+    site["rows"] += len(positions)
+    evaluator.positions += len(positions)
+    evaluator.model_rows += len(positions)
+    return values
+
+
+def _site_decision(name, method):
+    """``method`` (the bot's own ``decide_bury`` / ``decide_declare``) with the readout scoring its
+    value leaves; the decision's record gains `SITE_RECORD_KEY` when it scored any or fell back."""
+    def decide(self, rnd, seat, *args, **kw):
+        site = {"site": name, "frames": {}, "trunk": 0, "rows": 0, "error": None}
+        self.unified_site = site
+        try:
+            cards = method(self, rnd, seat, *args, **kw)
+        finally:
+            self.unified_site = None
+        record = getattr(self, "last_bury_record" if name == "bury" else "last_declare_record", None)
+        if isinstance(record, dict) and (site["rows"] or site["error"]):
+            record[SITE_RECORD_KEY] = {"package": self.unified_value_model.package_sha256[:8],
+                                       "rows": site["rows"], "trunk_forwards": site["trunk"],
+                                       "error": site["error"]}
+        return cards
+    return decide
+
+
+def install_site_values(bot, sites):
+    """Score ``bot``'s bury and/or declaration value leaves (``sites``, keys of `SITE_TOKENS`) with
+    its installed value readout instead of the served evaluator; each site appends its token.  A
+    site whose stage the bot does not run with the value head refuses: its token would name a
+    change that never happens."""
+    import types
+    model = getattr(bot, "unified_value_model", None)
+    if model is None:
+        raise UnifiedSlotError("the bury and declaration readout needs the value readout installed")
+    for name in sites:
+        if name not in SITE_TOKENS:
+            raise UnifiedSlotError(f"unknown readout site {name!r}")
+    if "bury" in sites and getattr(bot, "bury_arm", None) not in ("hybrid", "value"):
+        raise UnifiedSlotError("the bury readout needs a value-scored bury arm (hybrid or value)")
+    if "declare" in sites and not getattr(bot, "value_declare", False):
+        raise UnifiedSlotError("the declaration readout needs the value declaration (value_declare)")
+    bot.unified_site = None
+    for name in SITE_TOKENS:
+        if name in sites:
+            attr = f"decide_{name}"
+            setattr(bot, attr, types.MethodType(_site_decision(name, getattr(type(bot), attr)), bot))
+            bot.policy_name = f"{bot.policy_name}-{SITE_TOKENS[name]}"
+    bot.unified_sites = tuple(name for name in SITE_TOKENS if name in sites)
     return bot
 
 

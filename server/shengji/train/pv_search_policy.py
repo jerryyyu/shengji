@@ -4887,7 +4887,9 @@ class PVSearchBot(PolicyValueBot):
         ``value`` (the stage's evaluator or unified readout), ``prior`` (the policy head's; None
         where the stage calls none) and ``belief`` (None where the stage's worlds
         are not the belief proposal's). Unified play slots take precedence over the
-        legacy evaluator and root prior; declare and bury keep their own bindings.
+        legacy evaluator and root prior; declare and bury keep their own bindings
+        unless the stage is one of the bot's ``unified_sites`` (its value leaves
+        read by the unified readout).
         Read from the bound objects, so a
         stand-in evaluator or predictor without a package hash reads as None;
         the record's own fallback fields say whether a degraded decision
@@ -4908,6 +4910,8 @@ class PVSearchBot(PolicyValueBot):
                 value_sha = getattr(value_model, "package_sha256", None)
             if prior_model is not None:
                 prior_sha = getattr(prior_model, "package_sha256", None)
+        elif stage in getattr(self, "unified_sites", ()):
+            value_sha = getattr(getattr(self, "unified_value_model", None), "package_sha256", None)
         return {
             "value": short(value_sha),
             "prior": short(prior_sha) if policy else None,
@@ -5948,6 +5952,16 @@ def pv_env_recipe(environ=None) -> dict:
             raise PVSearchPolicyError(f"{ENV_PREFIX}{reroot.VP2_ENV}=1 needs the unified package "
                                       f"({ENV_PREFIX}UNIFIED_CKPT): the rule re-roots its trunk")
         recipe["value_prune_lead"] = True
+    # the readout's bury and declaration value leaves (`unified_serving.SITE_KEYS`): the
+    # unified entry reads them, so without its package a set flag would change nothing
+    for key in ("UNIFIED_BURY_VALUE", "UNIFIED_DECLARE_VALUE"):
+        raw = env.get(ENV_PREFIX + key)
+        if raw not in (None, "", "0"):
+            if raw != "1":
+                raise PVSearchPolicyError(f"{ENV_PREFIX}{key} must be 0 or 1: {raw!r}")
+            if not env.get(ENV_PREFIX + "UNIFIED_CKPT"):
+                raise PVSearchPolicyError(f"{ENV_PREFIX}{key}=1 needs the unified package "
+                                          f"({ENV_PREFIX}UNIFIED_CKPT)")
     raw = env.get(ENV_PREFIX + reroot.VP2_MAX_SECONDS_ENV)
     if raw not in (None, ""):
         if not recipe.get("value_prune_lead"):

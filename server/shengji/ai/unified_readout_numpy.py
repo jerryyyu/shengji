@@ -134,6 +134,36 @@ class UnifiedReadoutNumpy(UnifiedNumpy):
         """``(n, 54)`` card log-odds for the seat to act at each leaf."""
         return self.leaf_hidden(cache, planes, scalars) @ self._t["reply.weight"] + self.r["reply.bias"]
 
+    def leaf_value_probs_grouped(self, caches, planes: np.ndarray, scalars: np.ndarray,
+                                 groups: np.ndarray) -> np.ndarray:
+        """`leaf_value_probs` of leaves that belong to different decisions: row ``i`` reads
+        ``caches[groups[i]]``.  Each cache pools only its own rows; the stem and the blocks run once
+        over all rows, so many small decisions cost one batch forward."""
+        r, t = self.r, self._t
+        n = len(planes)
+        planes = np.asarray(planes, self.dtype).reshape(n, N_PLANES, N_CARDS)
+        groups = np.asarray(groups, np.int64)
+        dp, dc = caches[0][0].shape[1], len(caches[0][1])
+        pooled = np.empty((n, N_PLANES * dp), self.dtype)
+        context = np.empty((n, dc), self.dtype)
+        for k, (S, c) in enumerate(caches):
+            rows = np.flatnonzero(groups == k)
+            if not len(rows):
+                continue
+            pooled[rows] = (planes[rows].reshape(len(rows) * N_PLANES, N_CARDS) @ S).reshape(len(rows), -1)
+            context[rows] = c
+        pooled *= self.dtype.type(POOL_SCALE)
+        x = np.concatenate([planes.reshape(n, -1), np.asarray(scalars, self.dtype), pooled, context], 1)
+        h = np.maximum(x @ t["stem.weight"] + r["stem.bias"], 0.0)
+        for i in range(self.blocks):
+            u = _ln(h, r[f"ln.{i}.weight"], r[f"ln.{i}.bias"])
+            u = np.maximum(u @ t[f"up.{i}.weight"] + r[f"up.{i}.bias"], 0.0)
+            h = h + u @ t[f"down.{i}.weight"] + r[f"down.{i}.bias"]
+        z = (_ln(h, r["out_ln.weight"], r["out_ln.bias"]) @ t["value.weight"] + r["value.bias"]).astype(np.float64)
+        z -= z.max(-1, keepdims=True)
+        e = np.exp(z)
+        return e / e.sum(-1, keepdims=True)
+
     def leaf_value_probs(self, cache, planes, scalars) -> np.ndarray:
         z = self.leaf_value_logits(cache, planes, scalars).astype(np.float64)
         z -= z.max(-1, keepdims=True)

@@ -1279,3 +1279,238 @@ def test_projected_reply_heuristic_memo_keeps_seats_caches_and_candidate_rows_di
         calls.clear()
         assert project(*args, memo_heuristic=True) == want
         assert calls == distinct
+
+
+# The readout on the bury and declaration value leaves (`unified_slots.site_values`).
+
+SITES_ON = {"SHENGJI_PV_UNIFIED_BURY_VALUE": "1", "SHENGJI_PV_UNIFIED_DECLARE_VALUE": "1"}
+SITE_SEEDS = (5, 23)
+
+
+def _heuristic_declares(rnd, seat, final=False):
+    from shengji.ai.heuristic import HeuristicBot
+
+    cards = HeuristicBot.decide_declare(HeuristicBot(), rnd, seat, final)
+    if cards:
+        rnd.declare(seat, cards)
+
+
+def bury_round(seed):
+    """A round at its bury, every declaration the heuristic's."""
+    from shengji.engine.game import Game
+
+    rnd = Game(random.Random(seed)).start_round()
+    while rnd.phase == "deal":
+        seat, _, _ = rnd.deal_next()
+        _heuristic_declares(rnd, seat)
+    for seat in range(4):
+        _heuristic_declares(rnd, seat, final=True)
+    rnd.finalize_declare()
+    return rnd
+
+
+def declare_chance(bot, seed):
+    """``(round, seat)``: the deal's first chance ``bot``'s value declaration admits."""
+    from shengji.engine.game import Game
+
+    rnd = Game(random.Random(seed)).start_round()
+    while rnd.phase == "deal":
+        seat, _, _ = rnd.deal_next()
+        if bot.declare_gate(rnd, seat)[1]:
+            return rnd, seat
+        _heuristic_declares(rnd, seat)
+    raise AssertionError(f"seed {seed} has no admitted declare chance")
+
+
+def _timeless(record):
+    """``record`` less its wall-clock fields (at any depth) and the bot's name."""
+    if isinstance(record, dict):
+        return {k: _timeless(v) for k, v in record.items()
+                if "second" not in k and not k.endswith("_ms") and k != "policy"}
+    return record
+
+
+def site_decisions(bot, seed):
+    """The bury and declaration ``bot`` makes at ``seed``'s bury and first admitted declare chance,
+    with their records less wall-clock fields and the bot's name."""
+    rnd = bury_round(seed)
+    bury = sorted(bot.decide_bury(copy.deepcopy(rnd), rnd.banker))
+    bury_record = _timeless(bot.last_bury_record)
+    rnd, seat = declare_chance(bot, seed)
+    declare = bot.decide_declare(copy.deepcopy(rnd), seat)
+    return {"bury": bury, "bury_record": bury_record, "declare": declare,
+            "declare_record": _timeless(bot.last_declare_record)}
+
+
+def test_the_site_switches_are_0_or_1_enter_the_name_and_need_the_package(release50_packages, pair,
+                                                                         monkeypatch, served_functions):
+    from shengji.train import unified_serving as serving
+    from shengji.train.pv_search_policy import PVSearchPolicyError, pv_env_recipe
+
+    assert serving.unified_sites({}) == ()
+    assert serving.unified_sites({"SHENGJI_PV_UNIFIED_BURY_VALUE": "0"}) == ()
+    assert serving.unified_sites({"SHENGJI_PV_UNIFIED_DECLARE_VALUE": "1"}) == ("declare",)
+    assert serving.unified_sites(SITES_ON) == ("bury", "declare")
+    with pytest.raises(PVSearchPolicyError, match="0 or 1"):
+        serving.unified_sites({"SHENGJI_PV_UNIFIED_BURY_VALUE": "yes"})
+    assert serving.unified_name("x", "ab" * 32, True, ("declare", "bury")) == \
+        "x-ushareabababab-uvalueabababab-ureplyabababab-ufast-ubv-udv"
+    assert serving.unified_name("x", "ab" * 32) == "x-ushareabababab-uvalueabababab-ureplyabababab"
+    without = {k: v for k, v in local_env(release50_packages, release52_fly_env()).items()}
+    for key in SITES_ON:
+        with pytest.raises(PVSearchPolicyError, match="needs the unified package"):
+            pv_env_recipe({**without, key: "1"})
+    env = unified_env(release50_packages, pair, {**release52_fly_env(), **SITES_ON})
+    sha8 = pair["unified"][1][:8]
+    assert env["SHENGJI_BOT"].endswith(f"-ureply{sha8}-ubv-udv")
+    bot = registry_bot(monkeypatch, env, seed=3)
+    assert bot.policy_name == env["SHENGJI_BOT"] and bot.unified_sites == ("bury", "declare")
+    assert {"decide_bury", "decide_declare"} <= bot._screen_factory_fields
+    assert bot.model_ids("bury")["value"] == bot.model_ids("declare")["value"] == sha8
+    off = registry_bot(monkeypatch, unified_env(release50_packages, pair), seed=3)
+    assert "decide_bury" not in vars(off) and "decide_declare" not in vars(off)
+    assert "unified_site" not in vars(off) and not hasattr(off, "unified_sites")
+    assert off.model_ids("bury")["value"] == VALUE_SHA[:8]
+
+
+def test_a_site_whose_stage_runs_no_value_head_refuses():
+    import types
+
+    from shengji.train import unified_slots as us
+
+    model = types.SimpleNamespace(package_sha256="ab" * 32)
+    bot = types.SimpleNamespace(unified_value_model=model, bury_arm="heuristic", value_declare=False,
+                                policy_name="p")
+    with pytest.raises(us.UnifiedSlotError, match="bury arm"):
+        us.install_site_values(bot, ("bury",))
+    with pytest.raises(us.UnifiedSlotError, match="value_declare"):
+        us.install_site_values(bot, ("declare",))
+    with pytest.raises(us.UnifiedSlotError, match="unknown"):
+        us.install_site_values(bot, ("play",))
+    with pytest.raises(us.UnifiedSlotError, match="value readout"):
+        us.install_site_values(types.SimpleNamespace(), ("bury",))
+
+
+def test_off_the_unified_bot_buries_and_declares_as_the_served_bot(release50_packages, pair, monkeypatch,
+                                                                  served_functions):
+    """Unset, the readout never sees a bury or declaration leaf: the unified bot's choices and
+    records there are those of the served bot on the same belief package (its bury worlds)."""
+    from shengji.eval.served_config import registry_name
+
+    words = {**local_env(release50_packages, release52_fly_env()),
+             "SHENGJI_PV_BELIEF_CKPT": pair["belief"][0], "SHENGJI_PV_BELIEF_SHA256": pair["belief"][1]}
+    words["SHENGJI_BOT"] = registry_name(words)
+    served = registry_bot(monkeypatch, words, P.SEED)
+    assert not hasattr(served, "unified_value_model")
+    want = {seed: site_decisions(served, seed) for seed in SITE_SEEDS}
+    unified = registry_bot(monkeypatch, unified_env(release50_packages, pair), P.SEED)
+    for seed in SITE_SEEDS:
+        got = site_decisions(unified, seed)
+        assert got == want[seed], seed
+        assert "unified_value" not in got["bury_record"] and "unified_value" not in got["declare_record"]
+    assert want[SITE_SEEDS[0]]["declare_record"]["evaluated"]
+
+
+def test_on_the_readout_scores_every_bury_and_declaration_leaf(release50_packages, pair, monkeypatch,
+                                                             served_functions):
+    from shengji.train import unified_slots as us
+
+    env = unified_env(release50_packages, pair, {**release52_fly_env(), **SITES_ON})
+    bot = registry_bot(monkeypatch, env, P.SEED)
+    calls = []
+    served_score_many = type(bot.evaluator).__mro__[1].score_many
+
+    def spy(self, positions, seats, **kw):
+        calls.append(len(positions))
+        return served_score_many(self, positions, seats, **kw)
+    monkeypatch.setattr(type(bot.evaluator).__mro__[1], "score_many", spy)
+    for seed in SITE_SEEDS:
+        got = site_decisions(bot, seed)
+        bury, declare = got["bury_record"], got["declare_record"]
+        assert bury.get("fallback_reason") is None and declare["evaluated"], seed
+        assert bury["unified_value"] == {"package": pair["unified"][1][:8], "rows": bury["model_positions"],
+                                         "trunk_forwards": bury["candidate_count"], "error": None}
+        assert declare["unified_value"]["rows"] == declare["worlds_completed"] * len(declare["outcome_means"])
+        assert declare["unified_value"]["error"] is None
+        assert bury["model_ids"]["value"] == declare["model_ids"]["value"] == pair["unified"][1][:8]
+    assert calls == []
+    assert bot.unified_site is None
+
+
+def test_a_readout_error_falls_back_to_the_heuristic_and_says_so(release50_packages, pair, monkeypatch,
+                                                                served_functions):
+    from shengji.ai.heuristic import HeuristicBot
+
+    env = unified_env(release50_packages, pair, {**release52_fly_env(), **SITES_ON})
+    bot = registry_bot(monkeypatch, env, P.SEED)
+
+    def broken(*args, **kw):
+        raise RuntimeError("readout down")
+    monkeypatch.setattr(bot.unified_value_model, "leaf_value_probs_grouped", broken)
+    rnd = bury_round(SITE_SEEDS[0])
+    cards = bot.decide_bury(copy.deepcopy(rnd), rnd.banker)
+    assert sorted(cards) == sorted(HeuristicBot.decide_bury(HeuristicBot(), copy.deepcopy(rnd), rnd.banker))
+    record = bot.last_bury_record
+    assert record["fallback_reason"] == "search-error" and record["error_class"] == "RuntimeError"
+    assert record["unified_value"]["error"] == "RuntimeError" and record["unified_value"]["rows"] == 0
+    rnd, seat = declare_chance(bot, SITE_SEEDS[0])
+    heuristic = HeuristicBot.decide_declare(HeuristicBot(), rnd, seat, False)
+    assert bot.decide_declare(copy.deepcopy(rnd), seat) == heuristic
+    record = bot.last_declare_record
+    assert not record["evaluated"] and record["fallback_reason"] == "error"
+    assert record["unified_value"]["error"] == "RuntimeError"
+    assert bot.unified_site is None
+
+
+@pytest.mark.parametrize("seed", SITE_SEEDS)
+def test_the_first_lead_frame_rebuilt_from_a_leaf_reads_the_first_leads_inputs(seed):
+    """`start_of_play` of the position after the first trick gives the banker the inputs of the real
+    first lead, in every world that shares the banker's cards; other positions are not covered."""
+    from shengji.ai.belief_numpy import decision_inputs
+    from shengji.ai.heuristic import HeuristicBot
+    from shengji.train import unified_slots as us
+
+    h = HeuristicBot()
+    rnd = bury_round(seed)
+    banker = rnd.banker
+    rnd.bury(banker, h.decide_bury(rnd, banker))
+    want = decision_inputs(rnd, banker, ())
+    others = [s for s in range(4) if s != banker]
+    swapped = copy.deepcopy(rnd)
+    swapped.hands[others[0]], swapped.hands[others[1]] = swapped.hands[others[1]], swapped.hands[others[0]]
+    views = set()
+    for world in (rnd, swapped):
+        leaf = copy.deepcopy(world)
+        for _ in range(4):
+            assert us.start_of_play(leaf) is None
+            leaf.play(leaf.turn, h.decide_play(leaf, leaf.turn))
+        start = us.start_of_play(leaf)
+        got = decision_inputs(start, banker, ())
+        assert set(got) == set(want)
+        for key in want:
+            assert np.array_equal(np.asarray(got[key]), np.asarray(want[key])), key
+        views.add(us.banker_view(start))
+        leaf.play(leaf.turn, h.decide_play(leaf, leaf.turn))
+        assert us.start_of_play(leaf) is None
+    assert len(views) == 1
+
+
+def test_grouped_leaf_values_are_each_decisions_own(tmp_path):
+    """`leaf_value_probs_grouped` over leaves of several decisions equals `leaf_value_probs` of each
+    decision's leaves on its own cache (float32 rounding apart)."""
+    from shengji.ai.unified_readout_numpy import N_CARDS, N_PLANES, N_SCALARS, load_unified_readout_numpy
+
+    pair = _random_pair(tmp_path)
+    model = load_unified_readout_numpy(*pair["unified"])
+    rng = np.random.default_rng(3)
+    d, xh = TRUNK["d"], TRUNK["x_hidden"]
+    caches = [model.decision_cache(rng.standard_normal((N_CARDS, d)).astype(np.float32),
+                                   rng.standard_normal(xh).astype(np.float32)) for _ in range(3)]
+    groups = np.array([2, 0, 0, 1, 2, 2, 0])
+    planes = rng.integers(0, 2, (len(groups), N_PLANES, N_CARDS)).astype(np.float32)
+    scalars = rng.random((len(groups), N_SCALARS)).astype(np.float32)
+    got = model.leaf_value_probs_grouped(caches, planes, scalars, groups)
+    for k, cache in enumerate(caches):
+        rows = np.flatnonzero(groups == k)
+        np.testing.assert_allclose(got[rows], model.leaf_value_probs(cache, planes[rows], scalars[rows]),
+                                   rtol=1e-5, atol=1e-7)

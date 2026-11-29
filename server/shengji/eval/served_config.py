@@ -48,6 +48,10 @@ NAMED_OVERRIDES: dict[str, dict[str, str]] = {
     # the value declaration keeps a partner's declaration unless an overcall's predicted
     # gain over PASS is at least 0.20 levels (the S102 break-even); off in fly.toml
     "pdm200": {"SHENGJI_PV_PARTNER_DECLARE_MARGIN": "0.2"},
+    # the unified readout scores the bury / declaration value leaves instead of the served
+    # value package (`unified_serving.SITE_KEYS`); off in fly.toml
+    "ubv": {"SHENGJI_PV_UNIFIED_BURY_VALUE": "1"},
+    "udv": {"SHENGJI_PV_UNIFIED_DECLARE_VALUE": "1"},
 }
 
 #: Keys that name where the server writes; a harness replaces them (they enter no bot).

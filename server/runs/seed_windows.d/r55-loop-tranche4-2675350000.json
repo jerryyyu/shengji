@@ -1,0 +1,14 @@
+{
+  "name": "r55-loop-tranche4-2675350000",
+  "purpose": "trajectory",
+  "seed0": 2675350000,
+  "clusters": 50000,
+  "span": [
+    2675350000,
+    2675400000
+  ],
+  "created_at": "2026-11-28T23:18:35-05:00",
+  "host": "ultra",
+  "git_head": "5cc2f35815d94ad976d663d0e8d9c08d44bb3fc0",
+  "note": "R55 self-play expansion to 500,000 rounds, tranche 4. Ten 5,000-deal seat-swapped legs each self-register in a separate runtime ledger. Reservation only."
+}

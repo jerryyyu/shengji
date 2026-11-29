@@ -156,6 +156,8 @@ def check_checkpoint(plan, data, checkpoint):
     saved = torch.load(checkpoint, weights_only=True, map_location="cpu")
     expected = expected_manifests(plan, data)
     init_sha = releases.load(55)["env"]["SHENGJI_PV_BELIEF_SHA256"]
+    if saved["args"].get("max_train_rows") is not None:
+        raise ValueError("a row-capped checkpoint cannot supply the full fit")
     if (not saved["args"].get("belief_head_only") or saved["args"]["eval_rows"] != "all"
             or saved["args"]["init_sha256"] != init_sha or saved["init"]["sha256"] != init_sha
             or saved["refresh_inputs"] != expected or saved["args"]["data"] != [str((data / _leg(i) / "rt4-extract").resolve()) for i in LEGS]):

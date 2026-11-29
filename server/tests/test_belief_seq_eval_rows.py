@@ -319,10 +319,15 @@ def test_belief_only_refresh_reaches_shared_serving_slots(extracts, tmp_path):
     b_path, b_sha = pair["belief"]
     baseline = rn.load_unified_readout_numpy(u_path, u_sha)
     fit = tmp_path / "fit"
-    args = ["train", "--data", str(extracts["none"]), "--out", str(fit), "--epochs", "1",
+    args = ["train", "--data", str(extracts["none"]), "--epochs", "1",
             "--init", b_path, "--init-sha256", b_sha, "--belief-head-only", "--eval-rows", "all",
             "--threads", "2", "--rounds-per-batch", "2", "--buffer-chunks", "1"]
-    assert bs.main(args) == 0
+    assert bs.main([*args, "--out", str(fit)]) == 0
+
+    cap_args = [*args, "--out", str(tmp_path / "capacity")]
+    assert bs.main([*cap_args, "--max-train-rows", "32000"]) == 0
+    with pytest.raises(bs.BeliefSeqError, match="training row cap differs"):
+        bs.main(cap_args)
 
     out = tmp_path / "refresh"
     assert belief_sampler.main(["export-unified-refresh", "--checkpoint", str(fit / "best.pt"),

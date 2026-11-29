@@ -326,8 +326,9 @@ def test_load_gate_hysteresis_and_log(tmp_path):
     lines = (tmp_path / "load.log").read_text().splitlines()
     assert [l.split()[1] + " " + l.split()[2] for l in lines] == ["LOAD PAUSE", "LOAD RESUME"]
     assert gate.record()["load_pauses"] == 1 and gate.record()["load_paused_seconds"] > 0
-    with pytest.raises(ValueError):
-        supervisor.LoadGate(tmp_path / "x", pause_above=6.0, resume_below=8.0)
+    for above, below in ((6.0, 8.0), (float("nan"), 6.0), (8.0, 0.0)):
+        with pytest.raises(ValueError):
+            supervisor.LoadGate(tmp_path / "x", pause_above=above, resume_below=below)
 
 
 class _Future:
@@ -444,10 +445,11 @@ def test_launcher_sanitizes_and_orders_admission():
                                     "lane_admit after-wait", "admission record", "run_step \"$arm\" pilot")]
     assert order == sorted(order)
     cfg = (REPO / "server/scripts/lanes/s167d/s167d.cfg").read_text()
-    for line in ("WORKERS=4", "LANE_MIN_FREE_GIB=10", "LOAD_ADMIT_MAX=6.0", "QUEUE_HOST=mini",
+    for line in ("WORKERS=4", "LANE_MIN_FREE_GIB=10", "LOAD_ADMIT_MAX=6.0", "LOAD_PAUSE_ABOVE=8.0",
+                 "LOAD_RESUME_BELOW=6.0", "QUEUE_HOST=mini",
                  "LANE_LOCK=/Users/jerryyu/fleet/.claude-host.lock", "LANE_HOSTNAME=Jerrys-Mac-mini.local"):
         assert line in cfg.splitlines()
-    assert "nice -n 10" in text
+    assert "nice -n 10" in text and '--pause-above "$LOAD_PAUSE_ABOVE"' in text
     assert (supervisor.PAUSE_ABOVE, supervisor.RESUME_BELOW) == (8.0, 6.0)
 
 
@@ -470,3 +472,10 @@ def test_one_real_deal_persists_valid_s167_evidence(tmp_path, package_dirs, monk
     assert all(p[5] == FAITHFUL and p[3] == 0 and p[7] is None and p[8] == 0 and type(p[10]) is int for p in ex)
     assert all(p[5] is None and p[10] is None and p[11] is None for p in de)
     assert all(len(p) == len(s167_duel.PLAY_FIELDS) for p in plays)
+
+
+def test_supervisor_cli_refuses_inverted_thresholds_before_claiming(tmp_path):
+    with pytest.raises(ValueError):
+        supervisor.main(["--root", str(tmp_path / "r"), "--arm", "F", "--kind", "pilot", "--package-dir", str(tmp_path),
+                         "--dispatch-sha256", "a" * 64, "--workers", "4", "--pause-above", "6", "--resume-below", "8"])
+    assert not (tmp_path / "r").exists()

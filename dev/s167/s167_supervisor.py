@@ -12,6 +12,7 @@ import argparse
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 import hashlib
 import json
+import math
 import multiprocessing
 import os
 from pathlib import Path
@@ -39,7 +40,7 @@ class LoadGate:
 
     def __init__(self, log_path, pause_above=PAUSE_ABOVE, resume_below=RESUME_BELOW, poll=LOAD_POLL,
                  load=os.getloadavg, clock=time.monotonic):
-        if not 0 < resume_below <= pause_above:
+        if not (math.isfinite(pause_above) and 0 < resume_below <= pause_above):
             raise ValueError("resume_below must be positive and at most pause_above")
         self.log_path, self.pause_above, self.resume_below, self.poll = Path(log_path), pause_above, resume_below, poll
         self.load, self.clock = load, clock
@@ -167,9 +168,13 @@ def main(argv=None):
     parser.add_argument("--workers", type=int, required=True)
     parser.add_argument("--deals", type=int, help="rehearsal only: the reservation's first DEALS seeds")
     parser.add_argument("--rehearsal", action="store_true", help="the explicit rehearsal marker")
+    parser.add_argument("--pause-above", type=float, default=PAUSE_ABOVE, help="5-minute load that pauses new deals")
+    parser.add_argument("--resume-below", type=float, default=RESUME_BELOW, help="5-minute load that resumes them")
     args = parser.parse_args(argv)
-    run_reserved(args.root, args.arm, args.kind, args.package_dir, args.dispatch_sha256,
-                 workers=args.workers, deals=args.deals, rehearsal=args.rehearsal)
+    root = args.root.resolve()
+    gate = LoadGate(root / "load.log", pause_above=args.pause_above, resume_below=args.resume_below)
+    run_reserved(root, args.arm, args.kind, args.package_dir, args.dispatch_sha256,
+                 workers=args.workers, deals=args.deals, rehearsal=args.rehearsal, gate=gate)
 
 
 if __name__ == "__main__":

@@ -56,7 +56,7 @@ More in [how to play](/guides/how-to-play) and [declaring trump](/guides/declari
 
 - **Single:** any one card.
 - **Pair:** two identical cards, same suit and rank. ♠9♥9 is not a pair, and neither are two level cards of different suits.
-- **Tractor:** two or more pairs of one suit, next to each other in rank. The level rank leaves its suit and closes the gap: with 8 as the level rank, ♠7♠7♠9♠9 is a tractor. In trump, the trump-suit A, the other level cards, the trump-suit level card, the little jokers and the big jokers are each one step.
+- **Tractor:** two or more pairs of one suit, next to each other in rank. The level rank leaves its suit and closes the gap: with 8 as the level rank, ♠7♠7♠9♠9 is a tractor. In trump, the highest trump-suit card that isn't a level card, the other level cards, the trump-suit level card, the little jokers and the big jokers are each one step. That card is the trump-suit A, or the K when Aces are the level.
 - **Throw (甩牌):** several units of one suit led together, like ♠A♠A♠K. It stands only if nobody at the table, your partner included, could beat any unit of it with that suit.
 
 ```cards
@@ -67,6 +67,18 @@ rank: 2
 labels: Pair | Tractor | Trump tractor | Not a pair
 marks: good | good | good | bad
 caption: Hearts trump, 2 as the level rank. ♥A sits right below the off-suit 2s, so ♥A♥A♠2♠2 is a tractor.
+```
+
+When Aces are the level, the ♥A is a level card, so ♥K is the card just below the off-suit Aces:
+
+```cards
+cards: HK HK SA SA | SA SA HA HA | HQ HQ HK HK SA SA
+check: combos
+trump: H
+rank: A
+labels: Tractor | Tractor | Tractor of three pairs
+marks: good | good | good
+caption: Hearts trump, Aces as the level: ♥K, then ♠A ♣A ♦A (equal), then ♥A.
 ```
 
 If a throw fails, you play only its lowest unit that could be beaten and take the rest back. Singles are lower than pairs, pairs lower than tractors:
@@ -89,7 +101,7 @@ Play as many cards as were led. Then:
 
 | You hold of the led suit | You must play |
 | --- | --- |
-| As many cards as were led, or more | Only that suit. If pairs were led, as many pairs as were led, or every pair you have if fewer. If a tractor was led and you hold one of the same length, a tractor. |
+| As many cards as were led, or more | Only that suit. If pairs were led, at least as many pairs as were led, or every pair you have if you hold fewer. More pairs are fine. If a tractor was led and you hold one of the same length, a tractor. |
 | Fewer cards than were led | All of them, then anything |
 | None | Anything |
 
@@ -165,7 +177,7 @@ See [declaring trump](/guides/declaring-trump) and [burying the kitty](/guides/b
 
 ### What beats what in Sheng Ji?
 
-Trump beats every side suit. Inside trump the order is big jokers, little jokers, the level card of the trump suit, the other level cards (equal), then the trump suit from A down. In a side suit A is high. A pair, tractor or throw is beaten only by the same shape: higher in the led suit, or in trump once a player is out of that suit.
+Trump beats every side suit. Inside trump the order is big jokers, little jokers, the level card of the trump suit, the other level cards (equal), then the rest of the trump suit from the top down: A, or K when Aces are the level. In a side suit A is high. A pair, tractor or throw is beaten only by the same shape: higher in the led suit, or in trump once a player is out of that suit.
 
 ### How many points do you need to win in Tractor?
 

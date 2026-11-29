@@ -473,12 +473,12 @@ class BeliefProposal:
         # suit): codes}) by masking those receivers after the model
         if check_budget is not None:
             check_budget()
-        self.M = draw_mask(self.inp, rnd, seat, forbidden)
+        self.kitty_hidden = bool(self.inp["M"][:, 3].any()) or int(self.inp["sizes"][3]) > 0
+        self.inp, self.M = self._draw_inputs(self.inp, draw_mask(self.inp, rnd, seat, forbidden))
         P = np.where(self.M, P, 0.0)
         self.Q = project_sizes(P, self.inp["n_c"], self.inp["sizes"], self.M)
         if check_budget is not None:
             check_budget()
-        self.kitty_hidden = bool(self.inp["M"][:, 3].any()) or int(self.inp["sizes"][3]) > 0
         self.rng = np.random.default_rng(int(seed))
         self.batch = int(batch)
         self.capacity = bool(capacity)
@@ -490,6 +490,10 @@ class BeliefProposal:
         self.prep_seconds = time.perf_counter() - t0
         if self.prep_seconds > PREP_SECONDS:
             raise BeliefPreparationTimeout(f"belief preparation took {self.prep_seconds:.3f}s")
+
+    def _draw_inputs(self, inp, mask):
+        """Residual draw inputs after the model has read the visible position."""
+        return inp, mask
 
     def _refill(self) -> None:
         from ..train.belief_seq import sample_worlds, sample_worlds_capacity
@@ -512,7 +516,8 @@ class BeliefProposal:
                 cnt = w[:, rel - 1].astype(np.int64) + K[:, rel - 1]
                 hands[(seat + rel) % 4] = [codes[c] for c in np.repeat(idx, cnt)]
             if self.kitty_hidden:
-                buried = [codes[c] for c in np.repeat(idx, w[:, 3].astype(np.int64))]
+                cnt = w[:, 3].astype(np.int64) + K[:, 3]
+                buried = [codes[c] for c in np.repeat(idx, cnt)]
             else:
                 buried = list(rnd.buried)
             self.queue.append((hands, buried))

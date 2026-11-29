@@ -3633,6 +3633,10 @@ class PVSearchBot(PolicyValueBot):
             options["valid_fill"] = True
         return options
 
+    def _make_belief_proposal(self, *args, **kwargs):
+        from ..ai.belief_numpy import BeliefProposal
+        return BeliefProposal(*args, **kwargs)
+
     def _belief_worlds(self, rnd, seat, mem, refusals, check_budget):
         """The history-legal draw with the S17 belief proposal as its source
         (`ai.belief_numpy.BeliefProposal`).  Any error other than the serving
@@ -3640,7 +3644,7 @@ class PVSearchBot(PolicyValueBot):
         ``BELIEF_PREP_SECONDS``, an infeasible state -- falls back to the
         history-legal production draw for this decision, recorded as
         ``belief_fallback`` with the error's type."""
-        from ..ai.belief_numpy import BeliefNumpyError, BeliefProposal, log_fields
+        from ..ai.belief_numpy import BeliefNumpyError, log_fields
         t0 = time.perf_counter()
         seed = None
         declarations = self.belief_declarations
@@ -3654,12 +3658,12 @@ class PVSearchBot(PolicyValueBot):
             constraints = draw_constraints(rnd, seat)
             seed = self.sampler.rng.getrandbits(63)
             fast = self.world_fast
-            propose = BeliefProposal(self.belief_model, rnd, seat, refusals,
-                                     seed=seed, batch=self.worlds,
-                                     forbidden=constraints, check_budget=check_budget,
-                                     capacity=getattr(self, "belief_capacity", False),
-                                     **({"native": True} if fast else {}),
-                                     **({"declarations": True} if declarations else {}))
+            propose = self._make_belief_proposal(
+                self.belief_model, rnd, seat, refusals, seed=seed,
+                batch=self.worlds, forbidden=constraints, check_budget=check_budget,
+                capacity=getattr(self, "belief_capacity", False),
+                **({"native": True} if fast else {}),
+                **({"declarations": True} if declarations else {}))
             complete = None
             if fast:
                 from .pv_native import world_completion

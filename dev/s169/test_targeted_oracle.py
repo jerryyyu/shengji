@@ -1,0 +1,132 @@
+from collections import Counter
+from pathlib import Path
+import random
+import sys
+from unittest.mock import patch
+
+import numpy as np
+import pytest
+
+from shengji import releases
+from shengji.ai.belief_numpy import BeliefProposal
+from shengji.ai.heuristic import HeuristicBot
+from shengji.engine.cards import card_rank
+from shengji.engine.game import Game
+from shengji.eval.served_config import process_env
+from shengji.rl.encode import CARD_INDEX
+from shengji.train.belief_labels import belief_labels
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from targeted_oracle import ARMS, OracleProbeError, SelectiveProposal, oracle_play
+
+
+class FlatBelief:
+    def marginals(self, inputs):
+        self.visible = {k: v.copy() if isinstance(v, np.ndarray) else v for k, v in inputs.items()}
+        return np.ones_like(inputs["M"], dtype=np.float64)
+
+
+def fixture(seed=625091990):
+    rnd = Game(random.Random(seed)).start_round()
+    baseline = HeuristicBot()
+    while rnd.phase == "deal":
+        seat, _, _ = rnd.deal_next()
+        cards = baseline.decide_declare(rnd, seat)
+        if cards:
+            rnd.declare(seat, cards)
+    rnd.finalize_declare()
+    rnd.bury(rnd.banker, baseline.decide_bury(rnd, rnd.banker))
+    return rnd
+
+
+@pytest.mark.parametrize("arm", ARMS)
+def test_each_class_pins_exact_true_copies_to_world_proposal(arm):
+    rnd = fixture()
+    seat = (rnd.banker + 1) % 4
+    model = FlatBelief()
+    proposal = SelectiveProposal(model, rnd, seat, arm=arm, seed=173, batch=12)
+    truth = belief_labels(rnd, seat).astype(np.int64)
+    visible = model.visible
+    free = truth - visible["K"]
+    expected = np.zeros_like(free)
+    for code, row in CARD_INDEX.items():
+        for receiver in range(4):
+            selected = {
+                "partner": receiver == 1,
+                "opponents": receiver in (0, 2),
+                "kitty": receiver == 3,
+                "trumps": rnd.ordering.eff_suit(code) == "T",
+                "aces-kings-pairs": card_rank(code) in ("A", "K") or truth[row, receiver] == 2,
+            }
+            expected[row, receiver] = free[row, receiver] if selected[arm] else 0
+    assert expected.sum() > 0
+    np.testing.assert_array_equal(proposal.oracle_pins, expected)
+    ordinary_model = FlatBelief()
+    ordinary = BeliefProposal(ordinary_model, rnd, seat, seed=173, batch=12)
+    for k in model.visible:
+        np.testing.assert_array_equal(model.visible[k], ordinary_model.visible[k])
+    for _ in range(12):
+        hands, kitty = proposal(rnd, seat, None)
+        plain_hands, plain_kitty = ordinary(rnd, seat, None)
+        for recv, data in enumerate([hands[(seat + n) % 4] for n in (1, 2, 3)] + [kitty]):
+            actual = Counter(data)
+            assert len(data) == truth[:, recv].sum()
+            assert all(actual[code] >= proposal.inp["K"][row, recv] for code, row in CARD_INDEX.items())
+        assert Counter(kitty) + sum((Counter(h) for h in hands.values()), Counter()) == Counter(
+            rnd.buried) + sum((Counter(rnd.hands[s]) for s in hands), Counter())
+        assert Counter(plain_kitty) + sum((Counter(h) for h in plain_hands.values()), Counter()) == Counter(
+            kitty) + sum((Counter(h) for h in hands.values()), Counter())
+
+
+def test_known_banker_kitty_preserves_the_same_worlds():
+    rnd = fixture()
+    baseline = BeliefProposal(FlatBelief(), rnd, rnd.banker, seed=6, batch=4)
+    oracle = SelectiveProposal(FlatBelief(), rnd, rnd.banker, seed=6, batch=4, arm="kitty")
+    assert oracle.oracle_pins.sum() == 0
+    assert [baseline(rnd, rnd.banker, None) for _ in range(4)] == [
+        oracle(rnd, rnd.banker, None) for _ in range(4)]
+
+
+@pytest.fixture
+def r55_env():
+    manifest = releases.load(55)
+    packages = {}
+    for d in ("prod-r52", "rt4-r55", "unified-winner"):
+        packages.update(releases.package_paths(manifest, Path.home() / "model-vault" / d))
+    if set(packages) != set(manifest["packages"]):
+        pytest.skip("release 55 packages are required for the consumer check")
+    return releases.local_env(manifest, packages)
+
+
+def test_real_r55_decision_consumes_selected_worlds_and_commits(r55_env):
+    rnd = fixture()
+    rnd.play(rnd.turn, [rnd.hands[rnd.turn][0]])
+    seat = rnd.turn
+    receipts = []
+    with process_env(r55_env):
+        _, bot = releases._build(r55_env, False, 7)
+        native = bot._value_means
+        consumed = []
+
+        def capture(root, acting, actions, worlds, check_budget=None):
+            consumed.extend(worlds)
+            return native(root, acting, actions, worlds, check_budget)
+
+        with patch.object(bot, "_value_means", capture), oracle_play(bot, "kitty", receipts):
+            cards = bot.decide_play(rnd, seat)
+        assert bot.last_decision_record["work_complete"], bot.last_decision_record.get("error_message")
+        assert bot.unified_shared_hits > 0
+    assert receipts[0]["pins_by_receiver"] == [0, 0, 0, 8]
+    assert len(consumed) == receipts[0]["worlds"] == 64
+    assert all(Counter(kitty) == Counter(rnd.buried) for _, kitty in consumed)
+    rnd.play(seat, cards)
+
+
+def test_r55_refuses_belief_fallback_instead_of_committing_unpinned_play(r55_env):
+    rnd = fixture()
+    with process_env(r55_env):
+        _, bot = releases._build(r55_env, False, 7)
+        with (patch.object(bot.belief_model, "marginals", side_effect=ValueError("injected")),
+              oracle_play(bot, "partner", [])):
+            with pytest.raises(OracleProbeError, match="full-world contract"):
+                bot.decide_play(rnd, rnd.turn)

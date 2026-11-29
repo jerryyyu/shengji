@@ -9,6 +9,7 @@ the static mount is checked in ``test_web_cache_headers``.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -258,8 +259,7 @@ def test_the_sitemap_lists_every_public_page(tmp_path):
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     locs = [e.text for e in root.findall("s:url/s:loc", ns)]
     base = ["https://playshengji.com/" + p for p in ("", "rules", "rules/zh", "privacy", "terms")]
-    guides = [f"https://playshengji.com{root}{slug}" for root in ("/guides", "/zh/guides")
-              for slug in ["", *(f"/{s}" for s in _guide_slugs())]]
+    guides = [f"https://playshengji.com{path}" for path in _guide_routes()]
     assert locs[:len(base)] == base
     assert sorted(locs[len(base):]) == sorted(guides)
 
@@ -320,17 +320,31 @@ def _guide_slugs() -> list[str]:
     return sorted(p.stem for p in content.glob("*.md"))
 
 
+def _english_only_slugs() -> set[str]:
+    """Guides whose front matter says ``langs: en``: no Chinese page."""
+    content = PUBLIC.parent / "content" / "guides" / "en"
+    return {p.stem for p in content.glob("*.md")
+            if re.search(r"^langs: en$", p.read_text(encoding="utf-8"), re.M)}
+
+
+def _translated_slugs() -> list[str]:
+    return [s for s in _guide_slugs() if s not in _english_only_slugs()]
+
+
 def test_there_are_guides_in_both_languages():
-    slugs = _guide_slugs()
+    slugs = _translated_slugs()
     assert len(slugs) >= 6
     zh = PUBLIC.parent / "content" / "guides" / "zh"
     assert sorted(p.stem for p in zh.glob("*.md")) == slugs
 
 
 def _guide_routes():
-    for slug in ["", *(f"/{s}" for s in _guide_slugs())]:
-        for root in ("/guides", "/zh/guides"):
-            yield root + slug
+    yield "/guides"
+    yield "/zh/guides"
+    for slug in _guide_slugs():
+        yield f"/guides/{slug}"
+        if slug not in _english_only_slugs():
+            yield f"/zh/guides/{slug}"
 
 
 @pytest.mark.parametrize("path", list(_guide_routes()))
@@ -425,20 +439,27 @@ def test_the_sitemap_gives_each_language_pair_an_x_default(tmp_path):
     root = ET.fromstring(_public_client(tmp_path).get("/sitemap.xml").content)
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9", "x": "http://www.w3.org/1999/xhtml"}
     paired = [u for u in root.findall("s:url", ns) if u.findall("x:link", ns)]
-    assert len(paired) == 2 + 2 * (1 + len(_guide_slugs()))
+    assert len(paired) == 2 + 2 + len(_guide_slugs()) + len(_translated_slugs())
+    english_only = {f"https://playshengji.com/guides/{s}" for s in _english_only_slugs()}
     for url in paired:
         loc = url.find("s:loc", ns).text
         alts = {a.get("hreflang"): a.get("href") for a in url.findall("x:link", ns)}
+        if loc in english_only:
+            assert alts == {"en": loc, "x-default": loc}, loc
+            continue
         assert set(alts) == {"en", "zh-Hans", "x-default"}, loc
         assert alts["x-default"] == alts["en"] and loc in (alts["en"], alts["zh-Hans"])
 
 
-def test_llms_txt_lists_every_guide_in_both_languages(tmp_path):
+def test_llms_txt_lists_every_guide_in_its_languages(tmp_path):
     text = _public_client(tmp_path).get("/llms.txt").text
-    for slug in _guide_slugs():
-        for root in ("/guides", "/zh/guides"):
-            [line] = [ln for ln in text.splitlines() if f"(https://playshengji.com{root}/{slug})" in ln]
-            assert line.startswith("- [") and len(line.split("): ", 1)[1]) >= 20, line
+    for path in _guide_routes():
+        if path in ("/guides", "/zh/guides"):
+            continue
+        [line] = [ln for ln in text.splitlines() if f"(https://playshengji.com{path})" in ln]
+        assert line.startswith("- [") and len(line.split("): ", 1)[1]) >= 20, line
+    for slug in _english_only_slugs():
+        assert f"https://playshengji.com/zh/guides/{slug})" not in text
 
 
 @pytest.mark.parametrize("page", ["rules/index.html", "rules/zh/index.html"])

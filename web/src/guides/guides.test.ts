@@ -28,6 +28,10 @@ function sources(): Source[] {
 const built = buildSite(sources(), readFileSync(join(PUBLIC, "sitemap.xml"), "utf8"),
   readFileSync(join(PUBLIC, "llms.txt"), "utf8"));
 const slugs = sources().filter((s) => s.path.startsWith("en/")).map((s) => s.path.slice(3, -3)).sort();
+/** Guides written in English only (`langs: en`): no zh page, no zh-Hans alternate. */
+const englishOnly = new Set(sources().filter((s) => /^langs: en$/m.test(s.text)).map((s) => s.path.slice(3, -3)));
+const translated = slugs.filter((s) => !englishOnly.has(s));
+const slugOf = (p: string) => p.replace(/^zh\//, "").replace(/^guides\/?/, "").replace(/\/?index\.html$/, "");
 const pages = [...built].filter(([p]) => p.endsWith(".html"));
 const guidePages = pages.filter(([p]) => p.split("/").length === (p.startsWith("zh/") ? 4 : 3));
 
@@ -67,11 +71,11 @@ describe("the committed guide pages", () => {
     }
   });
 
-  it("cover every guide in both languages, plus a hub each", () => {
-    expect(slugs.length).toBeGreaterThanOrEqual(6);
+  it("cover every guide in both languages, or in English only where it says so, plus a hub each", () => {
+    expect(translated.length).toBeGreaterThanOrEqual(6);
     for (const slug of slugs) {
       expect(built.has(`guides/${slug}/index.html`)).toBe(true);
-      expect(built.has(`zh/guides/${slug}/index.html`)).toBe(true);
+      expect(built.has(`zh/guides/${slug}/index.html`), slug).toBe(!englishOnly.has(slug));
     }
     expect(built.has("guides/index.html") && built.has("zh/guides/index.html")).toBe(true);
   });
@@ -84,7 +88,8 @@ describe("each page's metadata", () => {
       const en = path.replace(/^\/zh/, "");
       expect(html, p).toContain(`<link rel="canonical" href="${SITE_ORIGIN}${path}" />`);
       expect(html, p).toContain(`<link rel="alternate" hreflang="en" href="${SITE_ORIGIN}${en}" />`);
-      expect(html, p).toContain(`<link rel="alternate" hreflang="zh-Hans" href="${SITE_ORIGIN}/zh${en}" />`);
+      const zhAlt = `<link rel="alternate" hreflang="zh-Hans" href="${SITE_ORIGIN}/zh${en}" />`;
+      expect(html.includes(zhAlt), p).toBe(!englishOnly.has(slugOf(p)));
       expect(html, p).toContain(`<meta property="og:url" content="${SITE_ORIGIN}${path}" />`);
       expect(html, p).toMatch(/<title>[^<]{10,}<\/title>/);
       expect(html, p).toMatch(/<meta name="description" content="[^"]{30,}" \/>/);
@@ -92,12 +97,13 @@ describe("each page's metadata", () => {
     }
   });
 
-  it("carries JSON-LD that parses: an Article and a BreadcrumbList, a HowTo where declared", () => {
+  it("carries JSON-LD that parses: an Article and a BreadcrumbList, a HowTo or FAQPage where declared", () => {
     for (const [p, html] of guidePages) {
       const types = ld(html)["@graph"].map((n) => n["@type"]);
       expect(types.slice(0, 2), p).toEqual(["Article", "BreadcrumbList"]);
       const src = readFileSync(join(CONTENT, p.startsWith("zh/") ? "zh" : "en", `${p.split("/").at(-2)}.md`), "utf8");
       expect(types.includes("HowTo"), p).toBe(/^schema: HowTo$/m.test(src));
+      expect(types.includes("FAQPage"), p).toBe(/^schema: FAQPage$/m.test(src));
       const crumbs = ld(html)["@graph"][1].itemListElement as { item: string }[];
       expect(crumbs.map((c) => c.item.startsWith(SITE_ORIGIN))).toEqual([true, true, true]);
     }
@@ -282,19 +288,88 @@ describe("the Markdown converter", () => {
   });
 });
 
+describe("English-only guides", () => {
+  const enOnly = (extra = "") => fixture("x", `langs: en\n${extra}`);
+  const zhPair = { path: "zh/other.md", text: fixture("x").replace("slug: test", "slug: other").replace("lang: en", "lang: zh") };
+  const enPair = { path: "en/other.md", text: fixture("x").replace("slug: test", "slug: other") };
+
+  it("exist among the committed guides, each linked from the English hub only", () => {
+    expect(englishOnly.size).toBeGreaterThanOrEqual(4);
+    for (const slug of englishOnly) {
+      expect(built.get("guides/index.html"), slug).toContain(`href="/guides/${slug}"`);
+      expect(built.get("zh/guides/index.html"), slug).not.toContain(`/${slug}"`);
+    }
+  });
+
+  it("switch language to the Chinese hub, since no Chinese page exists", () => {
+    for (const slug of englishOnly) {
+      expect(built.get(`guides/${slug}/index.html`)).toContain('<a class="lang" href="/zh/guides" hreflang="zh-Hans"');
+    }
+    const [, html] = [...buildSite([{ path: "en/test.md", text: enOnly() }, enPair, zhPair], "<urlset>\n</urlset>", LLMS_STUB)]
+      .find(([p]) => p === "guides/test/index.html")!;
+    expect(html).not.toContain('hreflang="zh-Hans" href="https://');
+    expect(html).toContain('<a class="lang" href="/zh/guides" hreflang="zh-Hans"');
+  });
+
+  it("refuse a Chinese source for an English-only slug, and a guide with neither langs: en nor a pair", () => {
+    const zhTest = { path: "zh/test.md", text: fixture("x").replace("lang: en", "lang: zh") };
+    expect(() => buildSite([{ path: "en/test.md", text: enOnly() }, zhTest], "<urlset>\n</urlset>", LLMS_STUB)).toThrow(/langs: en/);
+    expect(() => buildSite([{ path: "en/test.md", text: fixture("x") }], "<urlset>\n</urlset>", LLMS_STUB)).toThrow(/needs both/);
+    expect(() => buildSite([{ path: "en/test.md", text: fixture("x", "langs: zh\n") }, zhTest], "<urlset>\n</urlset>", LLMS_STUB))
+      .toThrow(/langs may only be en/);
+  });
+
+  it("name what they are about in the Article, and invite the reader to learn Sheng Ji", () => {
+    for (const slug of englishOnly) {
+      const html = built.get(`guides/${slug}/index.html`)!;
+      const src = readFileSync(join(CONTENT, "en", `${slug}.md`), "utf8");
+      const about = /^about: (.+)$/m.exec(src)![1];
+      expect(ld(html)["@graph"][0].about, slug).toEqual({ "@type": "Thing", name: about });
+      expect(html, slug).toContain("<h2>Learn Sheng Ji against the bots</h2>");
+      expect(html, slug).toContain('href="/guides/how-to-play"');
+    }
+    expect(ld(built.get("guides/how-to-play/index.html")!)["@graph"][0].about).toMatchObject({ "@type": "Game", name: "Sheng Ji" });
+  });
+});
+
+describe("FAQPage guides", () => {
+  it("list every ### question with its first paragraph as the answer", () => {
+    const faq = guidePages.filter(([, html]) => ld(html)["@graph"].some((n) => n["@type"] === "FAQPage"));
+    expect(faq.length).toBeGreaterThanOrEqual(4);
+    for (const [p, html] of faq) {
+      const node = ld(html)["@graph"].find((n) => n["@type"] === "FAQPage")!;
+      const qs = node.mainEntity as { name: string; acceptedAnswer: { text: string } }[];
+      const h3 = [...html.matchAll(/<h3 id="[^"]+">([^<]+\?)<\/h3>\n<p>/g)].map((m) => m[1]);
+      expect(qs.map((q) => q.name), p).toEqual(h3);
+      expect(qs.length, p).toBeGreaterThanOrEqual(3);
+      for (const q of qs) expect(q.acceptedAnswer.text.length, `${p}: ${q.name}`).toBeGreaterThan(40);
+    }
+  });
+
+  it("refuse a question with no paragraph answer, and an FAQPage with no questions", () => {
+    const pair = (body: string) => [{ path: "en/test.md", text: fixture(body, "langs: en\nschema: FAQPage\n") }];
+    expect(() => buildSite(pair("## Questions\n\n### Why?\n\n- a list\n"), "<urlset>\n</urlset>", LLMS_STUB)).toThrow(/paragraph answer/);
+    expect(() => buildSite(pair("## Questions\n\nNo questions here.\n"), "<urlset>\n</urlset>", LLMS_STUB)).toThrow(/### questions/);
+  });
+});
+
 describe("the sitemap", () => {
   it("lists every guide and hub in both languages, with alternates", () => {
     const map = built.get("sitemap.xml")!;
-    for (const slug of ["", ...slugs.map((s) => `/${s}`)]) {
+    for (const slug of ["", ...slugs]) {
       for (const base of ["/guides", "/zh/guides"]) {
-        expect(map).toContain(`<loc>${SITE_ORIGIN}${base}${slug}</loc>`);
+        const loc = `<loc>${SITE_ORIGIN}${base}${slug ? `/${slug}` : ""}</loc>`;
+        expect(map.includes(loc), loc).toBe(base === "/guides" || !englishOnly.has(slug));
       }
     }
     expect(map.match(/<!-- guides: generated/g)?.length).toBe(1);
     expect(map).toContain(`<loc>${SITE_ORIGIN}/rules</loc>`);
     const urls = map.split("<url>").slice(1).filter((u) => u.includes("xhtml:link"));
     for (const u of urls) {
-      expect(u.match(/hreflang="([^"]+)"/g), u).toEqual(['hreflang="en"', 'hreflang="zh-Hans"', 'hreflang="x-default"']);
+      const loc = /<loc>([^<]+)<\/loc>/.exec(u)![1];
+      const en = englishOnly.has(loc.split("/").at(-1)!);
+      expect(u.match(/hreflang="([^"]+)"/g), u)
+        .toEqual(en ? ['hreflang="en"', 'hreflang="x-default"'] : ['hreflang="en"', 'hreflang="zh-Hans"', 'hreflang="x-default"']);
     }
   });
 });
@@ -305,7 +380,8 @@ describe("llms.txt", () => {
     for (const slug of slugs) {
       for (const base of ["/guides", "/zh/guides"]) {
         const line = text.split("\n").find((l) => l.includes(`](${SITE_ORIGIN}${base}/${slug}): `));
-        expect(line, `${base}/${slug}`).toMatch(/^- \[[^\]]+\]\([^)]+\): .{20,}$/);
+        if (base === "/zh/guides" && englishOnly.has(slug)) expect(line, `${base}/${slug}`).toBeUndefined();
+        else expect(line, `${base}/${slug}`).toMatch(/^- \[[^\]]+\]\([^)]+\): .{20,}$/);
       }
     }
     expect(text).toContain(`${SITE_ORIGIN}/rules)`);

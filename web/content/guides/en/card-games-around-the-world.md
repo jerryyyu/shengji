@@ -67,7 +67,7 @@ Truco is the game most associated with Argentina, though its roots are Spanish a
 
 Skat is the national card game of Germany, invented around 1810 in Altenburg. Three players get 10 cards each from a 32-card deck, and two lie face down: the skat.
 
-**How you win:** an auction picks the declarer, who plays alone against the other two and needs 61 of the 120 card points.
+**How you win:** an auction picks the declarer, who plays alone against the other two. In suit and grand games the declarer needs 61 of the 120 card points, counting the skat. In null the declarer has to lose every trick.
 
 ```cards
 cards: CJ SJ HJ DJ | XX XX

@@ -119,7 +119,7 @@ caption: Two pinochle melds.
 
 Skat is the national card game of Germany. It was invented around 1810 in the town of Altenburg. Three players are active, each with 10 cards from a 32-card deck, and two cards lie face down: the skat.
 
-**The twist:** the bidding picks a declarer, who plays alone against the other two and needs at least 61 of the 120 card points. In suit and grand games the four jacks are the top trumps, always in the same order. The null game has no trumps at all.
+**The twist:** the bidding picks a declarer, who plays alone against the other two. In suit and grand games the declarer needs at least 61 of the 120 card points, counting the skat, and the four jacks are the top trumps, always in the same order. In null the declarer has to lose every trick, and there are no trumps at all.
 
 ```cards
 cards: CJ | SJ | HJ | DJ
@@ -133,7 +133,7 @@ caption: Skat's top four trumps: the jacks of clubs, spades, hearts and diamonds
 
 Sheng Ji (升级, "level up"), also called Tractor, is from China. Four players in two fixed teams shuffle two decks together with four jokers: 108 cards.
 
-**The twist:** you play for points, not tricks. The 5s are worth 5, the 10s and kings 10, 200 in all, and the attackers need 80 of them to win the hand. Each team has a level that climbs from 2 to ace, and every card of the declarers' level rank is trump. Two pairs in a row of the same suit play as one move: a tractor.
+**The twist:** you play for points, not tricks. The 5s are worth 5, the 10s and kings 10, 200 in all, and the attackers need 80 of them to win the hand. Each team has a level that climbs from 2 to ace. The banker's level sets the trump rank, and a declaration during the deal sets the trump suit. Two pairs in a row of the same suit play as one move: a tractor.
 
 ```cards
 cards: S7 S7 S8 S8 | SK SK SA SA
@@ -170,6 +170,6 @@ Hearts, Spades, Euchre, Sueca, Belote, four-handed Pinochle, Sheng Ji and Bridge
 
 ### What does trump mean in a card game?
 
-A trump is a card that beats every card of the other suits. Spades always has spades as trump. In Sueca the dealer's turned card sets it, in Euchre and Belote it's chosen each deal, and in Sheng Ji it follows the level each team is on.
+A trump is a card that beats every card of the other suits. Spades always has spades as trump. In Sueca the dealer's turned card sets it, in Euchre and Belote it's chosen each deal. In Sheng Ji the banker's level sets the trump rank and a declaration during the deal picks the suit; if nobody declares, this site takes the suit of the first non-joker card in the kitty. A pair of jokers means no trump suit, so only the jokers and the level cards are trump.
 
 For a ranking that goes beyond trick-taking games, see [our card game tier list](/guides/card-game-tier-list). For games that deserve more players, see [underrated card games](/guides/underrated-card-games), and for a game from each of eight countries, [card games around the world](/guides/card-games-around-the-world).

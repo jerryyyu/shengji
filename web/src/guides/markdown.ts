@@ -19,6 +19,10 @@ export interface FrontMatter {
   author: string;
   lang: Lang;
   schema?: string;
+  /** The languages the guide is written in: both unless `langs: en` says only English. */
+  langs: Lang[];
+  /** What the page is about when that is not Sheng Ji, e.g. "Trick-taking card games". */
+  about?: string;
   /** A puzzle's favoured option letters, e.g. "A" or "B C D" (puzzle.ts). */
   answer?: string;
 }
@@ -46,10 +50,14 @@ export function parseFrontMatter(src: string, where: string): { meta: FrontMatte
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(raw.slug)) throw new GuideError(`${where}: bad slug`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.updated)) throw new GuideError(`${where}: updated must be YYYY-MM-DD`);
   if (raw.lang !== "en" && raw.lang !== "zh") throw new GuideError(`${where}: lang must be en or zh`);
+  if (raw.langs !== undefined && raw.langs !== "en") throw new GuideError(`${where}: langs may only be en`);
+  if (raw.langs === "en" && raw.lang !== "en") throw new GuideError(`${where}: an English-only guide has lang en`);
+  const langs: Lang[] = raw.langs === "en" ? ["en"] : ["en", "zh"];
   return {
     meta: {
       title: raw.title, description: raw.description, slug: raw.slug, order, related,
       updated: raw.updated, author: raw.author, lang: raw.lang, schema: raw.schema, answer: raw.answer,
+      langs, about: raw.about,
     },
     body: src.slice(m[0].length),
   };

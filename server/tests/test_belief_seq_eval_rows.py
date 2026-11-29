@@ -305,3 +305,49 @@ def test_seed_metadata_length_cannot_broadcast(tmp_path):
              "exclude_seed_windows": [(10, 11)]}
     with pytest.raises(bs.BeliefSeqError, match="row count"):
         bs.load_part(entry, ["X"], bs._Verified())
+
+
+def test_belief_only_refresh_reaches_shared_serving_slots(extracts, tmp_path):
+    from shengji.ai import belief_numpy as bn
+    from shengji.ai import unified_readout_numpy as rn
+    from shengji.train import belief_sampler, unified_slots
+    from test_pv_search_serving import _play_state
+    from test_unified_serving import _random_pair
+
+    pair = _random_pair(tmp_path)
+    u_path, u_sha = pair["unified"]
+    b_path, b_sha = pair["belief"]
+    baseline = rn.load_unified_readout_numpy(u_path, u_sha)
+    fit = tmp_path / "fit"
+    args = ["train", "--data", str(extracts["none"]), "--out", str(fit), "--epochs", "1",
+            "--init", b_path, "--init-sha256", b_sha, "--belief-head-only", "--eval-rows", "all",
+            "--threads", "2", "--rounds-per-batch", "2", "--buffer-chunks", "1"]
+    assert bs.main(args) == 0
+
+    out = tmp_path / "refresh"
+    assert belief_sampler.main(["export-unified-refresh", "--checkpoint", str(fit / "best.pt"),
+                                "--unified", u_path, "--unified-sha256", u_sha,
+                                "--belief", b_path, "--belief-sha256", b_sha, "--out", str(out)]) == 0
+    candidate = rn.load_unified_readout_numpy(out / "unified.npz")
+    proposal = unified_slots.shared_trunk_belief(bn.load_belief_numpy(out / "belief.npz"), candidate)
+    assert set(k for k in candidate.trunk.w
+               if not np.array_equal(candidate.trunk.w[k], baseline.trunk.w[k])) == {
+                   k for k in baseline.trunk.w if bs.is_belief_head(k)}
+    for before, after in ((baseline.h, candidate.h), (baseline.r, candidate.r)):
+        assert all(np.array_equal(before[k], after[k]) for k in before)
+
+    rnd = _play_state()
+    inp = bn.decision_inputs(rnd, rnd.turn, ())
+    original = unified_slots.shared_trunk_belief(bn.load_belief_numpy(b_path), baseline)
+    assert not np.allclose(original.logits(inp), proposal.logits(inp))
+    assert np.array_equal(original.shared["q"], proposal.shared["q"])
+    assert np.array_equal(original.shared["g"], proposal.shared["g"])
+    assert original.temperature == proposal.temperature
+
+    saved = torch.load(fit / "best.pt", weights_only=True)
+    saved["model"]["card_id"][0, 0] += 1
+    corrupt = tmp_path / "moved-trunk.pt"
+    torch.save(saved, corrupt)
+    with pytest.raises(ValueError, match="moved frozen parameter card_id"):
+        belief_sampler.export_unified_refresh(corrupt, unified=u_path, unified_sha256=u_sha, belief=b_path,
+                                              belief_sha256=b_sha, out=tmp_path / "corrupt")

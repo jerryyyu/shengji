@@ -8,6 +8,10 @@ from shengji.train.belief_labels import belief_labels
 from shengji.train.pv_soft_oracle import agreement, hidden_layout
 
 
+class NoHiddenCopies(ValueError):
+    """The position contributes no hidden-copy targets to the paired gate."""
+
+
 def score_position(rnd, seat, refusals, baseline, r55, refreshed):
     """Use a history-aware non-belief control and both served belief arms on one replay."""
     bots = (baseline, r55, refreshed)
@@ -17,8 +21,6 @@ def score_position(rnd, seat, refusals, baseline, r55, refreshed):
         raise ValueError("paired comparison needs matching world counts and the three history-aware arms")
     mem = Memory(rnd, seat, own_kitty=baseline.sampler.BANKER_KITTY)
     layout = hidden_layout(baseline.sampler, rnd, seat, mem, rnd.hands, rnd.buried)
-    if not layout.hidden:
-        raise ValueError("position has no hidden copies")
     mem = belief_memory(rnd, seat, refusals, declarations=r55.belief_declarations)
     if r55.belief_declarations != refreshed.belief_declarations:
         raise ValueError("belief arms disagree on declaration memory")
@@ -26,6 +28,10 @@ def score_position(rnd, seat, refusals, baseline, r55, refreshed):
     labels = belief_labels(rnd, seat, mem).astype(int) - inp["K"]
     if np.any(labels < 0) or not np.array_equal(labels.sum(axis=1), inp["n_c"]):
         raise ValueError("hidden-copy labels disagree with serving inputs")
+    if not labels.sum():
+        raise NoHiddenCopies("position has no hidden-copy targets")
+    if not layout.hidden:
+        raise ValueError("non-belief sampler and belief arms disagree on zero hidden copies")
     losses = []
     for bot in (r55, refreshed):
         prob = bot.belief_model.marginals(inp)

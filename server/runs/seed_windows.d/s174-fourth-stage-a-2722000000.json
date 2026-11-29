@@ -1,0 +1,11 @@
+{
+  "name": "s174-fourth-stage-a-2722000000",
+  "purpose": "screen",
+  "seed0": 2722000000,
+  "clusters": 240,
+  "span": [2722000000, 2722000240],
+  "created_at": "2026-11-29T23:35:00Z",
+  "host": "Mini",
+  "git_head": "4701115d9f29e2a4617c5f322c23ef2d74f4298c",
+  "note": "Offline R55 fourth-seat nine-card DEV, 20 rank cycles. Numerical reservation only."
+}

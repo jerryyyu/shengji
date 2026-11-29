@@ -97,7 +97,7 @@ def paired_play(bot, rnd, seat):
         pi_attacker_points=_pi_points(rnd, seat, admitted))
 
 
-def play_deal(rnd, bots):
+def play_deal(rnd, bots, *, choose_play=paired_play):
     """Consume one prepared round. Any fault propagates before a deal result is returned."""
     rows = []
     decisions = 0
@@ -105,7 +105,7 @@ def play_deal(rnd, bots):
     belief_fallbacks = 0
     while rnd.phase == "play":
         seat = rnd.turn
-        cards, row = paired_play(bots[seat], rnd, seat)
+        cards, row = choose_play(bots[seat], rnd, seat)
         rec = bots[seat].last_decision_record
         worlds = rec["worlds"]
         world_counts[worlds] = world_counts.get(worlds, 0) + 1

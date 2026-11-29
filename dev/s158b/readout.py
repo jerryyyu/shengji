@@ -43,16 +43,17 @@ def _check_follow(row, banker, decisions):
         raise ValueError("inconsistent number of completed worlds")
 
 
-def _validate(slots, arm_name):
-    if set(slots) != set(range(FIRST_SEED, FIRST_SEED + DEALS)):
+def _validate(slots, arm_name, *, first_seed=FIRST_SEED, deals=DEALS, schema="s158b-seed-v1",
+              max_censor_percent=1):
+    if set(slots) != set(range(first_seed, first_seed + deals)):
         raise ValueError("incomplete or unexpected seed reservation")
     counts = Counter()
     declares, searches, outcomes, rows = [], [], [], []
-    for seed in range(FIRST_SEED, FIRST_SEED + DEALS):
+    for seed in range(first_seed, first_seed + deals):
         rec = slots[seed]
-        if (rec["schema"] != "s158b-seed-v1" or rec["status"] != "complete"
+        if (rec["schema"] != schema or rec["status"] != "complete"
                 or not _int(rec["seed"], seed, seed) or rec["release"] != 55
-                or rec["arm_name"] != arm_name or rec["rank"] != RANKS[(seed - FIRST_SEED) % 12]):
+                or rec["arm_name"] != arm_name or rec["rank"] != RANKS[(seed - first_seed) % 12]):
             raise ValueError(f"slot {seed} has a fault or wrong identity")
         if not isinstance(rec["eligible"], list) or not isinstance(rec["declares"], list):
             raise ValueError(f"slot {seed} has malformed decision lists")
@@ -88,8 +89,8 @@ def _validate(slots, arm_name):
     for check in checks:
         if check["verdict"] != "VALID":
             raise ValueError(check["reasons"])
-    if not rows or 100 * sum(row["full_censored"] for _, row in rows) > len(rows):
-        raise ValueError("empty eligible set or full-reference censoring above 1%")
+    if not rows or 100 * sum(row["full_censored"] for _, row in rows) > max_censor_percent * len(rows):
+        raise ValueError("empty eligible set or excess full-reference censoring")
     return rows
 
 
@@ -109,7 +110,7 @@ def _interval(groups):
 def analyze(slots, *, arm_name):
     """Validate the entire reservation before computing either paired contrast."""
     try:
-        rows = _validate(slots, arm_name)
+        rows = _validate(slots, arm_name, first_seed=FIRST_SEED, deals=DEALS)
     except (KeyError, TypeError, ValueError) as exc:
         return dict(verdict="INVALID", reason=str(exc))
     contrasts = {}

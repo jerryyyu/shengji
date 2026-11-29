@@ -1446,7 +1446,7 @@ def test_a_readout_error_falls_back_to_the_heuristic_and_says_so(release50_packa
 
     def broken(*args, **kw):
         raise RuntimeError("readout down")
-    monkeypatch.setattr(bot.unified_value_model, "leaf_value_probs", broken)
+    monkeypatch.setattr(bot.unified_value_model, "leaf_value_probs_grouped", broken)
     rnd = bury_round(SITE_SEEDS[0])
     cards = bot.decide_bury(copy.deepcopy(rnd), rnd.banker)
     assert sorted(cards) == sorted(HeuristicBot.decide_bury(HeuristicBot(), copy.deepcopy(rnd), rnd.banker))

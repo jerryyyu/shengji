@@ -22,7 +22,7 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 
 ## Guides (English)
 
-- [How to play Sheng Ji (Tractor): one full hand, start to finish](https://playshengji.com/guides/how-to-play): A beginner's walkthrough of one real hand of Sheng Ji, from the deal and the trump call to the last trick and the score.
+- [How to play Tractor (Sheng Ji): rules and one full hand](https://playshengji.com/guides/how-to-play): The rules of Tractor (Sheng Ji, 拖拉机) for beginners, walked through one real hand from the deal and the trump call to the last trick and the score.
 - [Sheng Ji, Tractor, 80 Points, Finding Friends: one game, four names](https://playshengji.com/guides/names-and-variants): What 升级, 拖拉机, 八十分 and 找朋友 mean, which parts of the game each name points at, and the house rules that differ from table to table.
 - [Declaring trump in Sheng Ji: when to show, overcalls, and which suit](https://playshengji.com/guides/declaring-trump): How declaring works while the cards are dealt, what beats what, how to count whether a suit is worth calling, and when not to overcall your partner.
 - [Burying the kitty in Sheng Ji: what to put down and why](https://playshengji.com/guides/burying-the-kitty): How the banker should choose the 8 cards to bury, with a real 33-card hand, the point risk of the last trick, and the choices that make a void.

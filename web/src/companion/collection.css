@@ -274,5 +274,5 @@
 
 /* your companion on the home felt: a layer under the felt's cards, its figure standing on a strip of the
    felt's foot, walked across it by transform alone */
-.home-cmp { position: absolute; inset: 0; pointer-events: auto; }
-.home-cmp-row { position: absolute; left: 0; right: 0; bottom: max(4px, 3%); display: flex; justify-content: center; align-items: flex-end; }
+.home-cmp { position: absolute; inset: 0; z-index: 0; pointer-events: auto; }
+.home-cmp-row { position: absolute; left: 0; right: 0; display: flex; justify-content: center; align-items: flex-end; }

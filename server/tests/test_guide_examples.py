@@ -124,6 +124,20 @@ def test_each_diagram_claim_holds_in_the_engine(where, fields):
             assert int(fields["winner"]) == len(shows), where
         return
     o = _ordering(fields)
+    if check == "order":
+        # one effective suit, high to low; each group strictly above the next,
+        # and a group labelled equal holds a single level
+        groups = _groups(fields["cards"])
+        labels = fields.get("labels", "").split("|")
+        assert len({o.eff_suit(c) for g in groups for c in g}) == 1, where
+        for i, group in enumerate(groups):
+            levels = [o.level(c) for c in group]
+            assert levels == sorted(levels, reverse=True), (where, group)
+            if i < len(labels) and re.search(r"equal|一样大", labels[i]):
+                assert len(set(levels)) == 1, (where, group)
+        for upper, lower in zip(groups, groups[1:]):
+            assert min(map(o.level, upper)) > max(map(o.level, lower)), (where, upper, lower)
+        return
     if check == "combos":
         marks = fields.get("marks", "").split("|") if "marks" in fields else []
         for i, group in enumerate(_groups(fields["cards"])):
@@ -349,9 +363,10 @@ def test_the_published_kitty_risk_table(lang):
         assert _int(worth) == 15 * KITTY_MULTIPLIER * cards_led[lead], (lang, lead)
 
 
+@pytest.mark.parametrize("slug", ["scoring-and-levels", "cheat-sheet"])
 @pytest.mark.parametrize("lang", ["en", "zh"])
-def test_the_published_scoring_table(lang):
-    rows = _table(_source(lang, "scoring-and-levels"), r"Attackers' points|闲家得分")
+def test_the_published_scoring_table(lang, slug):
+    rows = _table(_source(lang, slug), r"Attackers' points|闲家得分")
     assert len(rows) == 8
     expected_low = 0
     for points_cell, result in rows:
@@ -365,6 +380,31 @@ def test_the_published_scoring_table(lang):
             assert re.search(r"no level change|不升级", result), result
         for points in bounds:
             assert _finish(points) == (int(attackers), levels), (lang, points_cell, points)
+
+
+@pytest.mark.parametrize("lang", ["en", "zh"])
+def test_the_cheat_sheet_tables(lang):
+    text = _source(lang, "cheat-sheet")
+    deck = make_deck()
+    rows = _table(text, r"In two decks|两副牌里")
+    assert [r[0] for r in rows] == ["5", "10", "K"]
+    for rank, points, total in rows:
+        each = total_points([f"S{rank}"])
+        copies = sum(card_rank(c) == rank for c in deck)
+        assert _int(points) == each and [int(n) for n in re.findall(r"\d+", total)] == [copies, copies * each], (lang, rank)
+    assert sum(total_points([c]) for c in deck) == 200 and re.search(r"200 (points|分)", text)
+    rows = _table(text, r"Kitty points|底分乘")
+    cards_led = {"A single": 1, "A pair": 2, "A pair and a single": 3, "A tractor of two pairs": 4,
+                 "单张": 1, "对子": 2, "一对加一张": 3, "两连对": 4}
+    assert [cards_led[r[0]] for r in rows] == [1, 2, 3, 4]
+    for lead, times in rows:
+        assert _int(times) == KITTY_MULTIPLIER * cards_led[lead], (lang, lead)
+    assert re.search(r"×12|乘 12", text) and KITTY_MULTIPLIER * 6 == 12
+
+
+def test_a_tie_goes_to_the_card_played_first():
+    top = decompose(["SA"], H2).top_level()
+    assert not beats(["SA"], ["SA"], "S", top, H2)[0]
 
 
 def _walk_facts() -> dict[str, tuple[int, ...]]:

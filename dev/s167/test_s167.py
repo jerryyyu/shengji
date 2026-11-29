@@ -48,6 +48,9 @@ def test_reservations_tile_the_registered_window():
     assert (window["seed0"], window["clusters"], window["purpose"]) == (arms.BLOCK_SEED0, arms.BLOCK_CLUSTERS, "screen")
     assert arms.reservation("F", "duel") == (2916700000, 1000)
     assert arms.reservation("F", "pilot") == (2916701000, 20)
+    fixture = json.loads((REPO / "server/runs/seed_windows.d/s167-fixture-2916800000.json").read_text())
+    assert (fixture["seed0"], fixture["clusters"]) == arms.reservation("F", "fixture") == (2916800000, 8)
+    assert fixture["seed0"] >= window["seed0"] + window["clusters"] and "fixture" not in arms.LANE_KINDS
     assert arms.play_cap("duel") is None and arms.play_cap("pilot") is None
     assert arms.full_verdict_kind("duel") and not arms.full_verdict_kind("pilot")
     for bad in (("X", "duel"), ("F", "screen")):
@@ -87,10 +90,15 @@ def _receipt(stage):
     return site_evidence.project(stage, rec)
 
 
-def _play(side, secs=0.05, resampled=0):
+def _play(side, seat, secs=0.05, resampled=0):
     if side == "ex":
-        return ["ex", "search", 64, 0, secs, FAITHFUL, 64, None, 0, 0, resampled, 64 - resampled]
-    return ["def", "search", 64, 0, secs, None, 64, None, 0, 0, None, None]
+        return ["ex", "search", 64, 0, secs, FAITHFUL, 64, None, 0, 0, resampled, 64 - resampled, 1, seat, 1]
+    return ["def", "search", 64, 0, secs, None, 64, None, 0, 0, None, None, 1, seat, 1]
+
+
+def _plays(mirror):
+    """25 tricks, seats 0-3 in turn, one card each: the round the reader reconciles against."""
+    return [_play("ex" if seat % 2 == mirror else "def", seat) for _ in range(25) for seat in range(4)]
 
 
 def _mirror(mirror, attacker_points=50, bury_seconds=0.2):
@@ -108,7 +116,7 @@ def _mirror(mirror, attacker_points=50, bury_seconds=0.2):
                                                     receipt=_receipt("declare"))],
                 bury=dict(seat=0, side=side, seconds=bury_seconds, fallback_reason=None, belief_fallbacks=0,
                           belief_error=None, buried=["x"], receipt=_receipt("bury")),
-                plays=[_play(s) for s in ("ex", "def") for _ in range(25)],
+                plays=_plays(mirror), tricks=25,
                 play_cap=None, play_wall=12.5, declare_worlds={"ex": 64, "def": 64}, names=dict(NAMES))
 
 
@@ -129,9 +137,10 @@ def _validate(slots, kind="pilot", deals=4):
 def test_valid_evidence_passes_and_repeats_are_reported_not_gated():
     slots = _slots("pilot", 4)
     m = slots[arms.reservation("F", "pilot")[0]]["mirrors"][0]
-    m["plays"][0] = _play("ex", resampled=3)
+    m["plays"][0] = _play("ex", 0, resampled=3)
     check, rows = _validate(slots)
     assert check["verdict"] == "VALID", check["reasons"]
+    assert check["witnessed_draws"] == {"ex": 4 * 2 * 50, "def": 4 * 2 * 50}
     assert rows is not None and not any(check["fallbacks"].values())
     assert check["repeats"]["ex"] == dict(worlds=3, decisions=1, fill_worlds=0)
 
@@ -152,7 +161,7 @@ EX_FALLBACKS = {
 @pytest.mark.parametrize("key", sorted(EX_FALLBACKS))
 def test_each_exploiter_play_fallback_fails_the_arm(key):
     slots = _slots("pilot", 4)
-    p = slots[arms.reservation("F", "pilot")[0]]["mirrors"][1]["plays"][0]
+    p = slots[arms.reservation("F", "pilot")[0]]["mirrors"][1]["plays"][1]
     assert p[0] == "ex"
     EX_FALLBACKS[key](p)
     check, rows = _validate(slots)
@@ -230,7 +239,7 @@ def test_bar_pass_and_fail():
 
 def test_a_fallback_withholds_the_outcome_even_with_a_gain():
     slots = _slots("duel", 1000, gain_every=4)
-    slots[arms.reservation("F", "duel")[0]]["mirrors"][1]["plays"][0][8] = 1
+    slots[arms.reservation("F", "duel")[0]]["mirrors"][1]["plays"][1][8] = 1   # seat 1, the treatment
     out = readout.analyze(slots, arm="F", kind="duel", deals=1000, names=NAMES, rehearsal=False)
     assert out["verdict"] == "DEV_INVALID" and "outcome" not in out
 
@@ -238,7 +247,7 @@ def test_a_fallback_withholds_the_outcome_even_with_a_gain():
 def test_describe_counts_slow_decisions_per_side():
     slots = _slots("pilot", 2)
     m = slots[arms.reservation("F", "pilot")[0]]["mirrors"][0]
-    m["plays"][0] = _play("ex", secs=2.6)
+    m["plays"][0] = _play("ex", 0, secs=2.6)
     d = readout.describe(slots)
     assert d["slow_decisions"]["ex"]["n"] == 1 and d["slow_decisions"]["def"]["n"] == 0
     assert d["latency"]["ex_play"]["max"] == 2.6
@@ -254,7 +263,7 @@ def _sealed_root(tmp_path, kind="pilot", deals=20, dispatch="d" * 64, rehearsal=
         seals[str(seed)] = worker.publish(d, json.dumps(rec))
     manifest = json.dumps(seals, sort_keys=True).encode()
     (root / "slot-seals.json").write_bytes(manifest)
-    wiring = json.dumps(dict(arm="F", exploiter_name=EX, defender_name=DEF,
+    wiring = json.dumps(dict(arm="F", overrides=["bwf", "hvf"], exploiter_name=EX, defender_name=DEF,
                              unexplained_diff={"defender": [], "exploiter": []}), sort_keys=True).encode()
     (root / "wiring.json").write_bytes(wiring)
     seed0, reserved = arms.reservation("F", kind)
@@ -318,18 +327,31 @@ class _Load:
         return (v, v, v)
 
 
-def test_load_gate_hysteresis_and_log(tmp_path):
+def test_load_gate_starts_no_deal_above_the_admission_limit(tmp_path):
     clock = iter(range(0, 1000, 10))
-    gate = supervisor.LoadGate(tmp_path / "load.log", load=_Load([5.0, 5.0, 8.5, 7.0, 6.0, 5.9, 7.9]),
+    gate = supervisor.LoadGate(tmp_path / "load.log", load=_Load([5.0, 6.0, 6.01, 7.0, 8.0, 6.0, 5.9, 6.01]),
                                clock=lambda: next(clock))
     gate.start()
-    assert [gate() for _ in range(6)] == [True, False, False, False, True, True]
+    assert [gate() for _ in range(7)] == [True, False, False, False, True, True, False]
     lines = (tmp_path / "load.log").read_text().splitlines()
-    assert [l.split()[1] + " " + l.split()[2] for l in lines] == ["LOAD START", "LOAD PAUSE", "LOAD RESUME"]
-    assert gate.record()["load_pauses"] == 1 and gate.record()["load_paused_seconds"] > 0
-    for above, below in ((6.0, 8.0), (float("nan"), 6.0), (8.0, 0.0)):
+    assert [" ".join(l.split()[1:3]) for l in lines] == ["LOAD START", "LOAD PAUSE", "LOAD RESUME", "LOAD PAUSE"]
+    assert gate.record()["load_pauses"] == 2 and gate.record()["load_deal_max"] == 6.0
+    assert supervisor.DEAL_MAX == 6.0
+    for bad in (float("nan"), 0, -1.0, True):
         with pytest.raises(ValueError):
-            supervisor.LoadGate(tmp_path / "x", pause_above=above, resume_below=below)
+            supervisor.LoadGate(tmp_path / "x", deal_max=bad)
+
+
+def test_load_gate_boundary_is_the_admission_boundary():
+    for load5, starts in ((6.0, True), (6.01, False), (7.0, False), (8.0, False)):
+        gate = supervisor.LoadGate(os.devnull, load=lambda v=load5: (1.0, v, 1.0))
+        assert gate() is starts, load5
+        refused = False
+        try:
+            admission.load(6.0, getloadavg=lambda v=load5: (1.0, v, 1.0))
+        except admission.Refused:
+            refused = True
+        assert refused is not starts, load5
 
 
 class _Future:
@@ -346,6 +368,7 @@ class _Future:
 def test_collect_starts_no_deal_while_paused(tmp_path, monkeypatch):
     loads = [5.0, 9.0, 9.0, 9.0, 5.0, 5.0, 5.0, 5.0]
     gate = supervisor.LoadGate(tmp_path / "load.log", load=_Load(loads), poll=0)
+    assert gate.deal_max == 6.0
     submitted, events = [], []
 
     def submit(pool, seed):
@@ -446,24 +469,22 @@ def test_launcher_sanitizes_and_orders_admission():
                                     "lane_admit after-wait", "admission record", "run_step \"$arm\" pilot")]
     assert order == sorted(order)
     cfg = (REPO / "server/scripts/lanes/s167d/s167d.cfg").read_text()
-    for line in ("WORKERS=4", "LANE_MIN_FREE_GIB=10", "LOAD_ADMIT_MAX=6.0", "LOAD_PAUSE_ABOVE=8.0",
-                 "LOAD_RESUME_BELOW=6.0", "QUEUE_HOST=mini",
+    for line in ("WORKERS=4", "LANE_MIN_FREE_GIB=10", "LOAD_ADMIT_MAX=6.0", "LOAD_DEAL_MAX=6.0", "QUEUE_HOST=mini",
                  "LANE_LOCK=/Users/jerryyu/fleet/.claude-host.lock", "LANE_HOSTNAME=Jerrys-Mac-mini.local"):
         assert line in cfg.splitlines()
-    assert "nice -n 10" in text and '--pause-above "$LOAD_PAUSE_ABOVE"' in text
-    assert (supervisor.PAUSE_ABOVE, supervisor.RESUME_BELOW) == (8.0, 6.0)
+    assert "nice -n 10" in text and '--deal-max "$LOAD_DEAL_MAX"' in text
 
 
-def test_one_real_deal_persists_valid_s167_evidence(tmp_path, package_dirs, monkeypatch):
-    seed = arms.reservation("F", "pilot")[0] + 19
-    _, digest = s167_worker.write_seed(seed, tmp_path, dict(arm="F", kind="pilot", directories=package_dirs))
+def test_one_real_fixture_deal_persists_valid_s167_evidence(tmp_path, package_dirs):
+    seed, _ = arms.reservation("F", "fixture")
+    assert seed == arms.FIXTURE_SEED0
+    _, digest = s167_worker.write_seed(seed, tmp_path, dict(arm="F", kind="fixture", directories=package_dirs))
     raw = (tmp_path / str(seed) / "result.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == digest
     rec = json.loads(raw)
     names = {"ex": rec["names"]["ex"], "def": rec["names"]["defender"]}
     assert names == NAMES
-    monkeypatch.setitem(arms.ARMS, "F", (arms.ARMS["F"][0], arms.ARMS["F"][1], seed))
-    check, rows = readout.validate({seed: rec}, arm="F", kind="pilot", deals=1, names=names)
+    check, rows = readout.validate({seed: rec}, arm="F", kind="fixture", deals=1, names=names)
     assert check["verdict"] == "VALID", check["reasons"]
     assert not any(check["fallbacks"].values())
     plays = [p for m in rec["mirrors"] for p in m["plays"]]
@@ -472,11 +493,189 @@ def test_one_real_deal_persists_valid_s167_evidence(tmp_path, package_dirs, monk
     assert ex and de and len(ex) + len(de) == len(plays)
     assert all(p[5] == FAITHFUL and p[3] == 0 and p[7] is None and p[8] == 0 and type(p[10]) is int for p in ex)
     assert all(p[5] is None and p[10] is None and p[11] is None for p in de)
+    assert check["witnessed_draws"]["ex"] == len(ex) and check["witnessed_draws"]["def"] == len(de)
+    for m in rec["mirrors"]:
+        assert len(m["plays"]) == 4 * m["tricks"]
     assert all(len(p) == len(s167_duel.PLAY_FIELDS) for p in plays)
 
 
-def test_supervisor_cli_refuses_inverted_thresholds_before_claiming(tmp_path):
+def test_supervisor_cli_refuses_a_bad_threshold_before_claiming(tmp_path):
     with pytest.raises(ValueError):
         supervisor.main(["--root", str(tmp_path / "r"), "--arm", "F", "--kind", "pilot", "--package-dir", str(tmp_path),
-                         "--dispatch-sha256", "a" * 64, "--workers", "4", "--pause-above", "6", "--resume-below", "8"])
+                         "--dispatch-sha256", "a" * 64, "--workers", "4", "--deal-max", "nan"])
     assert not (tmp_path / "r").exists()
+
+
+def _sealed_from(tmp_path, slots, kind, names=None):
+    """Seal ``slots`` as a run root the reader accepts (names: the terminal's and the wiring's)."""
+    names = names or dict(ex=EX, defender=DEF)
+    root = (tmp_path / "sealed").resolve()
+    (root / "slots").mkdir(parents=True)
+    seals = {}
+    for seed, rec in slots.items():
+        d = root / "slots" / str(seed)
+        d.mkdir()
+        seals[str(seed)] = worker.publish(d, json.dumps(rec))
+    manifest = json.dumps(seals, sort_keys=True).encode()
+    (root / "slot-seals.json").write_bytes(manifest)
+    wiring = json.dumps(dict(arm="F", overrides=["bwf", "hvf"], exploiter_name=names["ex"],
+                             defender_name=names["defender"], unexplained_diff={"defender": [], "exploiter": []}),
+                        sort_keys=True).encode()
+    (root / "wiring.json").write_bytes(wiring)
+    seed0, reserved = arms.reservation("F", kind)
+    terminal = dict(schema="s167-terminal-v1", status="LANE DONE", root=str(root), arm="F", kind=kind, rehearsal=False,
+                    first_seed=seed0, deals=len(slots), reserved_deals=reserved, dispatch_sha256="d" * 64,
+                    exploiter_name=names["ex"], defender_name=names["defender"], play_cap_seconds=None,
+                    wiring_sha256=hashlib.sha256(wiring).hexdigest(),
+                    manifest_sha256=hashlib.sha256(manifest).hexdigest())
+    (root / "terminal.json").write_text(json.dumps(terminal, sort_keys=True) + "\n")
+    tsha = hashlib.sha256((root / "terminal.json").read_bytes()).hexdigest()
+    return root, dict(arm="F", kind=kind, dispatch_sha256="d" * 64, terminal_sha256=tsha)
+
+
+def _mutate_rows(slots, side, fn, mirrors=(0, 1)):
+    for rec in slots.values():
+        for m in rec["mirrors"]:
+            if m["mirror"] in mirrors:
+                for p in m["plays"]:
+                    if p[0] == side:
+                        fn(p)
+    return slots
+
+
+def _strip(p):
+    p[5], p[6], p[10], p[11] = None, 0, 0, 0
+
+
+def _inflate(p):
+    p[10], p[11] = 900, 900
+
+
+TREATMENT_DEFECTS = {
+    "stripped_ids": lambda p: _strip(p),
+    "id_only_removed": lambda p: _set(p, 5, None),
+    "proposed_zero": lambda p: _set(p, 6, 0),
+    "impossible_900_900": lambda p: _inflate(p),
+    "retained_short": lambda p: (_set(p, 11, 60), _set(p, 10, 0)),
+    "proposed_bool": lambda p: _set(p, 6, True),
+    "base_draws_missing": lambda p: _set(p, 12, None),
+    "valid_float": lambda p: _set(p, 11, 64.0),
+}
+
+
+@pytest.mark.parametrize("defect", sorted(TREATMENT_DEFECTS))
+def test_a_full_duel_without_witnessed_treatment_gets_no_verdict(tmp_path, defect):
+    slots = _mutate_rows(_slots("duel", 1000, gain_every=1), "ex", TREATMENT_DEFECTS[defect])
+    root, kw = _sealed_from(tmp_path, slots, "duel")
+    out = s167_reader.read_once(root, **kw)
+    assert out["verdict"] == "DEV_INVALID" and "outcome" not in out and "bar" not in out
+
+
+def test_a_witnessed_no_draw_decision_is_valid_but_cannot_claim_worlds():
+    slots = _slots("pilot", 4)
+    m = slots[arms.reservation("F", "pilot")[0]]["mirrors"][0]
+    no_draw = ["ex", "search", 64, 0, 0.01, None, 0, None, 0, 0, 0, 0, 0, 0, 1]
+    m["plays"][0] = list(no_draw)
+    check, _ = _validate(slots)
+    assert check["verdict"] == "VALID", check["reasons"]
+    for i, v in ((5, FAITHFUL), (6, 64), (11, 64), (8, 1)):
+        bad = list(no_draw)
+        bad[i] = v
+        m["plays"][0] = bad
+        assert _validate(slots)[0]["verdict"] == "DEV_INVALID", i
+
+
+def test_a_mirror_whose_draws_are_all_no_draw_has_no_exposure():
+    slots = _slots("pilot", 4)
+    m = slots[arms.reservation("F", "pilot")[0]]["mirrors"][1]
+    m["plays"] = [p if p[0] == "def" else ["ex", "search", 64, 0, 0.01, None, 0, None, 0, 0, 0, 0, 0, p[13], 1]
+                  for p in m["plays"]]
+    check, _ = _validate(slots)
+    assert check["verdict"] == "DEV_INVALID" and any("no witnessed ex draw" in r for r in check["reasons"])
+
+
+@pytest.mark.parametrize("fault", ["def_bury_belief", "def_bury_error", "def_play_error", "def_play_fallback"])
+def test_defender_model_faults_fail_validity_through_the_reader(tmp_path, fault):
+    slots = _slots("duel", 1000, gain_every=1)
+    first = slots[arms.reservation("F", "duel")[0]]
+    m = first["mirrors"][1]                       # the defender banks mirror 1 (banker seat 0, ex_team 1)
+    assert m["bury"]["side"] == "def"
+    de = next(p for p in m["plays"] if p[0] == "def")
+    if fault == "def_bury_belief":
+        m["bury"]["belief_fallbacks"] = 1
+    elif fault == "def_bury_error":
+        m["bury"]["belief_error"] = "BeliefNumpyError"
+    elif fault == "def_play_error":
+        de[7] = "BeliefNumpyError"
+    else:
+        de[3] = 1
+    root, kw = _sealed_from(tmp_path, slots, "duel")
+    out = s167_reader.read_once(root, **kw)
+    assert out["verdict"] == "DEV_INVALID" and "outcome" not in out
+    assert out["validity"]["model_faults"]["def"] >= 1 or fault == "def_play_fallback"
+
+
+def test_the_comparators_unchecked_worlds_are_reported_not_faulted():
+    slots = _slots("pilot", 4)
+    de = next(p for p in slots[arms.reservation("F", "pilot")[0]]["mirrors"][0]["plays"] if p[0] == "def")
+    de[8] = 8
+    check, _ = _validate(slots)
+    assert check["verdict"] == "VALID", check["reasons"]
+    assert check["repeats"]["def"]["unchecked_worlds"] == 8
+
+
+@pytest.mark.parametrize("drop", ["defender_m0", "treatment_m1", "one_play", "extra_play", "wrong_side", "short_hand"])
+def test_dropped_or_inconsistent_plays_fail_through_the_reader(tmp_path, drop):
+    slots = _slots("duel", 1000, gain_every=1)
+    for rec in slots.values():
+        m0, m1 = rec["mirrors"]
+        if drop == "defender_m0":
+            m0["plays"] = [p for p in m0["plays"] if p[0] != "def"]
+        elif drop == "treatment_m1":
+            m1["plays"] = [p for p in m1["plays"] if p[0] != "ex"]
+    rec = slots[arms.reservation("F", "duel")[0]]
+    m0 = rec["mirrors"][0]
+    if drop == "one_play":
+        del m0["plays"][7]
+    elif drop == "extra_play":
+        m0["plays"].append(_play("ex", 0))
+    elif drop == "wrong_side":
+        m0["plays"][1][0] = "ex"
+    elif drop == "short_hand":
+        m0["plays"][0][14] = 2
+    root, kw = _sealed_from(tmp_path, slots, "duel")
+    out = s167_reader.read_once(root, **kw)
+    assert out["verdict"] == "DEV_INVALID" and "outcome" not in out
+
+
+@pytest.mark.parametrize("drift", ["ex_is_defender", "def_is_treatment", "foreign_defender", "overrides"])
+def test_name_drift_stops_before_the_claim_and_any_raw_slot(tmp_path, monkeypatch, drift):
+    names = dict(ex=EX, defender=DEF)
+    if drift == "ex_is_defender":
+        names["ex"] = DEF
+    elif drift == "def_is_treatment":
+        names["defender"] = EX
+    elif drift == "foreign_defender":
+        names["defender"] = DEF.replace("ufast", "uslow")
+    slots = _slots("pilot", 20)
+    for rec in slots.values():
+        rec["names"] = dict(names)
+        for m in rec["mirrors"]:
+            m["names"] = {"ex": names["ex"], "def": names["defender"]}
+    root, kw = _sealed_from(tmp_path, slots, "pilot", names=names)
+    if drift == "overrides":
+        wiring = json.loads((root / "wiring.json").read_text())
+        wiring["overrides"] = ["bwf"]
+        raw = json.dumps(wiring, sort_keys=True).encode()
+        (root / "wiring.json").write_bytes(raw)
+        terminal = json.loads((root / "terminal.json").read_text())
+        terminal["wiring_sha256"] = hashlib.sha256(raw).hexdigest()
+        (root / "terminal.json").write_text(json.dumps(terminal, sort_keys=True) + "\n")
+        kw["terminal_sha256"] = hashlib.sha256((root / "terminal.json").read_bytes()).hexdigest()
+    opened = []
+    real = s167_reader._verified
+    monkeypatch.setattr(s167_reader, "_verified", lambda path, expected: (opened.append(path.name), real(path, expected))[1])
+    with pytest.raises(ValueError):
+        s167_reader.read_once(root, **kw)
+    assert not (root / "readout").exists()
+    assert "result.json" not in opened and "slot-seals.json" not in opened

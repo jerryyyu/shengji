@@ -6,9 +6,10 @@ site receipts) with one change: each play decision keeps the belief and history 
     [side, "search"|"fallback", worlds, belief_fallback_any, seconds,
      belief_proposal, belief_proposed, belief_error,
      history_unchecked_worlds_all_draws, history_fill_worlds_all_draws, history_resampled_worlds,
-     history_valid_worlds]
+     history_valid_worlds, base_draws, seat, cards]
 
-and the bury keeps ``bury_belief_fallbacks`` and ``bury_belief_error``.  The first five fields are
+and the bury keeps ``bury_belief_fallbacks`` and ``bury_belief_error``; each mirror keeps the engine's count of
+completed tricks (``tricks``), so the reader reconciles the decisions against the round.  The first five fields are
 S170's play row, so S170's world and fault guards read it unchanged.
 """
 import random
@@ -26,7 +27,7 @@ from duel import FALLBACK_SCHEMAS, PlayCapExceeded, Side, _json_safe, _receipt, 
 
 SCHEMA = "s167-deal-v1"
 PLAY_FIELDS = ("side", "status", "worlds", "belief_fallback_any", "seconds", "belief_proposal", "belief_proposed",
-               "belief_error", "unchecked", "fill", "resampled", "valid")
+               "belief_error", "unchecked", "fill", "resampled", "valid", "base_draws", "seat", "cards")
 
 __all__ = ["Side", "PlayCapExceeded", "play_deal", "play_mirror", "play_row", "PLAY_FIELDS"]
 
@@ -36,8 +37,11 @@ def _count(rec, key):
     return value if type(value) is int else (None if value is None else repr(value)[:40])
 
 
-def play_row(side, rec, secs):
-    """The persisted row of one play decision, from the bot's own record."""
+def play_row(side, rec, secs, seat, cards):
+    """The persisted row of one play decision, from the bot's own record; ``base_draws`` is the record's
+    ``world_draws_by_stage["base"]`` (0 is the producer's witness that the decision drew no worlds)."""
+    draws = rec.get("world_draws_by_stage")
+    base = draws.get("base") if isinstance(draws, dict) else None
     fallback = rec.get("schema") in FALLBACK_SCHEMAS or not rec.get("work_complete", True)
     belief = rec.get("belief_fallback_any", rec.get("belief_fallback"))
     proposal = rec.get("belief_proposal")
@@ -46,7 +50,8 @@ def play_row(side, rec, secs):
             proposal if proposal is None or isinstance(proposal, str) else repr(proposal)[:60],
             _count(rec, "belief_proposed"), None if rec.get("belief_error") is None else str(rec["belief_error"])[:80],
             _count(rec, "history_unchecked_worlds_all_draws"), _count(rec, "history_fill_worlds_all_draws"),
-            _count(rec, "history_resampled_worlds"), _count(rec, "history_valid_worlds")]
+            _count(rec, "history_resampled_worlds"), _count(rec, "history_valid_worlds"),
+            base if type(base) is int or base is None else repr(base)[:40], seat, cards]
 
 
 def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None):
@@ -95,14 +100,19 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None):
                     buried=sorted(buried), receipt=_json_safe(_receipt("bury", brec)))
         rnd.bury(banker, buried)
         plays = []
+        tricks = 0
         play_started = time.perf_counter()
         while rnd.phase == "play":
             seat = rnd.turn
             started = time.perf_counter()
             cards = bots[seat].decide_play(rnd, seat)
             secs = time.perf_counter() - started
-            plays.append(play_row(side_of[seat], bots[seat].last_decision_record or {}, secs))
+            rec = bots[seat].last_decision_record or {}
+            before, held = rnd.last_trick, len(rnd.hands[seat])
             rnd.play(seat, list(cards))
+            # the cards the engine took (a refused throw plays fewer than were decided)
+            plays.append(play_row(side_of[seat], rec, secs, seat, held - len(rnd.hands[seat])))
+            tricks += rnd.last_trick is not before
             observe_committed_play(rnd, bots)
             if play_cap is not None and time.perf_counter() - play_started > play_cap:
                 raise PlayCapExceeded(f"seed {deal_seed} mirror {mirror}: play phase passed {play_cap} s")
@@ -122,7 +132,7 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None):
                 ex_attacker_points_signed=ap if ex_attacks else -ap,
                 play_cap=play_cap, play_wall=round(play_wall, 3),
                 declaration=_json_safe(rnd.declaration), declare_calls=calls, declares=declares,
-                bury=bury, plays=plays,
+                bury=bury, plays=plays, tricks=tricks,
                 declare_worlds={side: getattr(b, "value_declare_worlds", None) for side, b in
                                 (("ex", bots[ex_team]), ("def", bots[1 - ex_team]))},
                 names={"ex": bots[ex_team].policy_name, "def": bots[1 - ex_team].policy_name})

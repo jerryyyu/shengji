@@ -1,0 +1,14 @@
+{
+ "name": "s167-fixture-2916800000",
+ "purpose": "other",
+ "seed0": 2916800000,
+ "clusters": 8,
+ "span": [
+  2916800000,
+  2916800008
+ ],
+ "created_at": "2026-11-29T22:00:00Z",
+ "host": "mini",
+ "git_head": "dfcedab3",
+ "note": "S167 DEV kit test fixtures: the real-package deal tests of dev/s167/test_s167.py (kind fixture in s167_arms). Test fixtures only, never a screen, duel or pilot seed; outcomes are never read. Disjoint from s167-dev-2916700000."
+}

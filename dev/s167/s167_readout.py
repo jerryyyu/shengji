@@ -6,10 +6,14 @@ with the S167 names and play evidence):
                terminal's side names (the defender release 55 as served, the exploiter `s167_arms.EXPLOITER_NAME`);
   site evidence  every bury and admitted declaration carries a receipt that `site_evidence.validate(receipt,
                stage, enabled=False)` passes on both sides (the served value package, no unified scoring);
-  play evidence  every search decision carries a 0/1 ``belief_fallback_any`` and integer history counts; on the
-               exploiter side the drawn proposal is `s167_arms.FAITHFUL_PROPOSAL`, ``history_resampled_worlds``
-               and ``history_valid_worlds`` are recorded; on the defender side no proposal ID and no
-               history-valid fields are recorded (the served draw);
+  play evidence  every row is typed (side, status, counts, seat, cards); each mirror's decisions are one per seat per
+               completed trick (the engine's count) and each seat's cards are its hand; a search decision's
+               ``base_draws`` 0 is the producer's witness of a no-draw decision and must claim no drawn world; on an
+               applicable draw the exploiter records `s167_arms.FAITHFUL_PROPOSAL` with proposed worlds and its
+               retained plus repeated worlds equal the 64 base worlds, while the defender records no proposal ID and
+               no history-valid counts (the served draw, whose unchecked worlds are reported); every mirror has at
+               least one witnessed draw on each side; a belief fallback or error in play or bury is a model fault
+               on either side;
   validity.py  `arm_fault_ceilings` (the same zero ceilings on both sides), `worlds_delivered`
                (64 play worlds), `completion_shape` (64 declaration worlds), `outcome_consistency`.
 The S167 fallback count, exploiter side only, any one of which fails the arm: a play fallback (the heuristic anchor
@@ -34,6 +38,7 @@ SLOW_DECISION_SECONDS = 2.5
 SIDES = r170.SIDES
 CEILINGS = r170.CEILINGS
 ROW_FIELDS = r170.ROW_FIELDS
+ROW_LEN = 15
 FALLBACK_KEYS = ("play", "belief", "belief_error", "proposal", "unchecked", "bury", "bury_belief", "declare")
 boot = r170.boot
 latency = r170.latency
@@ -43,41 +48,79 @@ def _count(x):
     return type(x) is int and x >= 0
 
 
-def _play_reasons(w, j, p, side, fallbacks, repeats):
-    """S167's play evidence for one row; updates the exploiter fallbacks and the per-side repeat tally."""
-    if not isinstance(p, list) or len(p) != 12:
-        return [f"{w} play {j}: not a 12-field S167 play row"]
-    status, belief, secs, proposal, proposed, error, unchecked, fill, resampled, valid = (
-        p[1], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11])
+def _play_reasons(w, j, p, side, fallbacks, repeats, faults, exposure):
+    """S167's play evidence for one row (every field typed before it is used); updates the exploiter fallbacks, the
+    per-side model faults, the per-side repeat tally and the per-side count of witnessed draws (``exposure``)."""
+    if not isinstance(p, list) or len(p) != ROW_LEN:
+        return [f"{w} play {j}: not a {ROW_LEN}-field S167 play row"]
+    status, worlds, belief, secs, proposal, proposed, error, unchecked, fill, resampled, valid, base, seat, cards = p[1:]
     if not r170._timing(secs):
         return [f"{w} play {j}: seconds {secs!r} is not a finite nonnegative number"]
+    if not r170._seat(seat) or type(cards) is not int or cards < 1:
+        return [f"{w} play {j}: seat {seat!r} or cards {cards!r} is not exact"]
     if status == "fallback":
         fallbacks["play"] += side == "ex"
         return []
     if status != "search":
         return [f"{w} play {j}: status {status!r}"]
-    if not (_count(unchecked) and _count(fill)):
-        return [f"{w} play {j}: history counts {unchecked!r}/{fill!r} are not counts"]
+    if not all(_count(x) for x in (unchecked, fill, base, proposed)) or type(belief) is not int or belief not in (0, 1):
+        return [f"{w} play {j}: counts {(belief, unchecked, fill, base, proposed)!r} are not typed counts"]
     if error is not None and not isinstance(error, str):
         return [f"{w} play {j}: belief_error {error!r} is not a string"]
-    if side == "ex":
+    treated = side == "ex"
+    if (resampled is None) != (valid is None) or (resampled is not None and not (_count(resampled) and _count(valid))):
+        return [f"{w} play {j}: history-valid counts {resampled!r}/{valid!r} are not typed counts"]
+    if treated != (valid is not None):
+        return [f"{w} play {j}: the {side} side {'lacks' if treated else 'recorded'} history-valid counts"]
+    if base == 0:
+        # the producer's witness of a decision that drew no worlds: nothing drawn may be claimed
+        if proposal is not None or proposed or unchecked or fill or (treated and (valid or resampled)) or belief:
+            return [f"{w} play {j}: a no-draw decision reports drawn worlds"]
+        return []
+    if error is not None or belief == 1:
+        faults[side] += 1
+    if treated:
         fallbacks["belief"] += belief == 1
         fallbacks["belief_error"] += error is not None
         fallbacks["unchecked"] += unchecked > 0
-        if belief == 0 and _count(proposed) and proposed > 0 and proposal != s167_arms.FAITHFUL_PROPOSAL:
-            fallbacks["proposal"] += 1
-        if not (_count(resampled) and _count(valid)):
-            return [f"{w} play {j}: exploiter history-valid counts {resampled!r}/{valid!r} are not counts"]
+        if valid + resampled != PLAY_WORLDS or valid < 1:
+            return [f"{w} play {j}: {valid} retained + {resampled} repeated is not the {PLAY_WORLDS} base worlds"]
+        if belief == 0:
+            if proposal != s167_arms.FAITHFUL_PROPOSAL or proposed < 1:
+                fallbacks["proposal"] += 1
+            else:
+                exposure["ex"] += 1
         repeats["ex"]["worlds"] += resampled
         repeats["ex"]["decisions"] += resampled > 0
         repeats["ex"]["fill_worlds"] += fill
     else:
-        if proposal is not None or resampled is not None or valid is not None:
-            return [f"{w} play {j}: the defender recorded a proposal ID or history-valid counts "
-                    f"({proposal!r}, {resampled!r}, {valid!r})"]
+        if proposal is not None:
+            return [f"{w} play {j}: the defender recorded the proposal ID {proposal!r}"]
+        if belief == 0:
+            if proposed < 1:
+                return [f"{w} play {j}: the defender's draw proposed no worlds"]
+            exposure["def"] += 1
         repeats["def"]["unchecked_worlds"] += unchecked
         repeats["def"]["decisions_unchecked"] += unchecked > 0
         repeats["def"]["fill_worlds"] += fill
+    return []
+
+
+def _round_reasons(w, m, plays):
+    """The persisted decisions against the round: each seat decides once per completed trick, the side of every row
+    is its seat's, and each seat's played cards are its hand."""
+    tricks = m.get("tricks")
+    if type(tricks) is not int or tricks < 1:
+        return [f"{w}: tricks {tricks!r} is not a positive count"]
+    if not isinstance(plays, list) or len(plays) != 4 * tricks \
+            or not all(isinstance(p, list) and len(p) == ROW_LEN for p in plays):
+        return [f"{w}: {len(plays) if isinstance(plays, list) else plays!r} decisions for {tricks} tricks"]
+    for s in range(4):
+        mine = [p for p in plays if p[13] == s and type(p[13]) is int]
+        side = "ex" if s % 2 == m.get("ex_team") else "def"
+        if len(mine) != tricks or any(p[0] != side for p in mine) \
+                or sum(p[14] for p in mine if type(p[14]) is int) != va.HAND_SIZE:
+            return [f"{w}: seat {s} ({side}) has {len(mine)} decisions for {tricks} tricks, or not its side or hand"]
     return []
 
 
@@ -86,6 +129,8 @@ def validate(slots, *, arm, kind, deals, names):
     seed0, _ = s167_arms.reservation(arm, kind)
     play_cap = s167_arms.play_cap(kind)
     reasons, fallbacks = [], {k: 0 for k in FALLBACK_KEYS}
+    faults = {s: 0 for s in SIDES}
+    exposure = {s: 0 for s in SIDES}
     repeats = dict(ex=dict(worlds=0, decisions=0, fill_worlds=0),
                    **{"def": dict(unchecked_worlds=0, decisions_unchecked=0, fill_worlds=0)})
     counts = {s: dict(decisions=0, play_fallback=0, search=0, belief_fallback=0, buries=0, bury_fallback=0,
@@ -136,8 +181,9 @@ def validate(slots, *, arm, kind, deals, names):
                 if bury.get("fallback_reason") is not None:
                     counts[side]["bury_fallback"] += 1
                     fallbacks["bury"] += side == "ex"
-                if side == "ex" and (bury["belief_fallbacks"] > 0 or bury["belief_error"] is not None):
-                    fallbacks["bury_belief"] += 1
+                if bury["belief_fallbacks"] > 0 or bury["belief_error"] is not None:
+                    faults[side] += 1
+                    fallbacks["bury_belief"] += side == "ex"
                 reasons += r170._site_reasons(f"{w} bury", "bury", bury.get("receipt"), False)
             decl_reasons = r170._declare_accounting(w, m)
             if decl_reasons:
@@ -155,12 +201,17 @@ def validate(slots, *, arm, kind, deals, names):
                 declare_records.append(dict(arm=side, where=f"{w} declare {i}", evaluated=d.get("evaluated"),
                                             worlds=d.get("worlds"), completed=d.get("completed")))
                 reasons += r170._site_reasons(f"{w} declare {i}", "declare", d.get("receipt"), False)
+            round_reasons = _round_reasons(w, m, m.get("plays"))
+            if round_reasons:
+                reasons += round_reasons
+                continue
+            before = dict(exposure)
             for j, p in enumerate(m.get("plays") or []):
                 side = p[0] if isinstance(p, list) and p else None
                 if side not in SIDES:
                     reasons.append(f"{w} play {j}: unknown side")
                     continue
-                more = _play_reasons(w, j, p, side, fallbacks, repeats)
+                more = _play_reasons(w, j, p, side, fallbacks, repeats, faults, exposure)
                 if more:
                     reasons += more
                     continue
@@ -177,6 +228,9 @@ def validate(slots, *, arm, kind, deals, names):
                         counts[side]["belief_fallback"] += belief
             if not m.get("plays"):
                 reasons.append(f"{w}: no play decisions")
+            for side in SIDES:
+                if exposure[side] == before[side]:
+                    reasons.append(f"{w}: no witnessed {side} draw ({'faithful proposal' if side == 'ex' else 'served proposal'})")
     checks = [
         va.arm_fault_ceilings(counts, CEILINGS, arms=SIDES),
         va.worlds_delivered(world_records, {s: PLAY_WORLDS for s in SIDES}),
@@ -186,11 +240,15 @@ def validate(slots, *, arm, kind, deals, names):
     combined = va.combine(checks)
     if any(fallbacks.values()):
         reasons.append(f"S167 fallbacks on the exploiter side: {fallbacks}")
+    if any(faults.values()):
+        reasons.append(f"belief model faults (play or bury, either side): {faults}")
+    if not exposure["ex"]:
+        reasons.append("no witnessed faithful draw on the exploiter side")
     shown = reasons[:30] + ([f"... and {len(reasons) - 30} more"] if len(reasons) > 30 else [])
     verdict = va.VALID if combined["verdict"] == va.VALID and not reasons else "DEV_INVALID"
     result = dict(verdict=verdict, reasons=shown + combined["reasons"], n_reasons=len(reasons),
                   guards=[dict(check=c["check"], verdict=c["verdict"], detail=c["detail"]) for c in checks],
-                  counts=counts, fallbacks=fallbacks, repeats=repeats)
+                  counts=counts, fallbacks=fallbacks, model_faults=faults, witnessed_draws=exposure, repeats=repeats)
     return result, (rows if verdict == va.VALID else None)
 
 

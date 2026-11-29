@@ -22,7 +22,12 @@ PILOT_DEALS = 20
 ARM_DEALS = 1000
 #: arm -> (overrides, duel seed0, pilot seed0)
 ARMS = {"F": (("bwf", "hvf"), 2916700000, 2916701000)}
-KINDS = ("pilot", "duel")
+#: the registered window s167-fixture-2916800000: real-package test deals only, never read for outcome
+FIXTURE_SEED0 = 2916800000
+FIXTURE_DEALS = 8
+KINDS = ("pilot", "duel", "fixture")
+#: the kinds a lane runs; ``fixture`` is for tests
+LANE_KINDS = ("pilot", "duel")
 TREATMENT_TOKENS = "-bw-bwf-hvf-tb-"
 EXPLOITER_NAME = (
     "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-bwf-hvf-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef"
@@ -37,7 +42,7 @@ class ArmError(ValueError):
 
 
 def reservation(arm, kind):
-    """``(seed0, deals)`` of an arm's duel or validity pilot."""
+    """``(seed0, deals)`` of an arm's duel, validity pilot or test fixture."""
     if arm not in ARMS:
         raise ArmError(f"unknown arm {arm!r}")
     _, seed0, pilot0 = ARMS[arm]
@@ -45,6 +50,8 @@ def reservation(arm, kind):
         return seed0, ARM_DEALS
     if kind == "pilot":
         return pilot0, PILOT_DEALS
+    if kind == "fixture":
+        return FIXTURE_SEED0, FIXTURE_DEALS
     raise ArmError(f"unknown kind {kind!r}")
 
 

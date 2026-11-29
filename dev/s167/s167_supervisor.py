@@ -2,8 +2,8 @@
 
 `dev/s170/supervisor.py` (spawned workers that exit when the supervisor dies, a kernel alarm per seed,
 one sealed slot per seed, one terminal record) with a load gate between deals: before each new deal is
-submitted the 5-minute load average is read; above `PAUSE_ABOVE` no new deal starts until it falls below
-`RESUME_BELOW` (deals in flight finish).  Every pause and resume is a line in ``<root>/load.log``, and the
+submitted the 5-minute load average is read; above `DEAL_MAX` (6.0, the admission limit) no new deal starts until
+it is back at or under it (deals in flight finish).  Every pause and resume is a line in ``<root>/load.log``, and the
 terminal records the pause count and the paused seconds.  A decision that overruns the serving budget under
 load is a fallback and fails the arm, so the gate is part of the measurement, not only of host courtesy.
 The caller (the lane launcher) owns the host lock, the admission load check, HOLD and RELEASE guards.
@@ -25,8 +25,7 @@ from supervisor import SEED_WALL_SECONDS, _bounded_seed, _terminal, _watch_super
 
 TERMINAL_SCHEMA = "s167-terminal-v1"
 MAX_WORKERS = 10
-PAUSE_ABOVE = 8.0
-RESUME_BELOW = 6.0
+DEAL_MAX = 6.0
 LOAD_POLL = 15.0
 
 
@@ -35,14 +34,14 @@ def _utc():
 
 
 class LoadGate:
-    """``gate()`` is True when a new deal may start.  Hysteresis: pause above ``pause_above``, resume
-    below ``resume_below``, both on the 5-minute load average (``os.getloadavg()[1]``)."""
+    """``gate()`` is True when a new deal may start: the 5-minute load average (``os.getloadavg()[1]``) is at most
+    ``deal_max``, the admission limit.  A crossing above it logs ``LOAD PAUSE``, the first reading back at or under
+    it ``LOAD RESUME``."""
 
-    def __init__(self, log_path, pause_above=PAUSE_ABOVE, resume_below=RESUME_BELOW, poll=LOAD_POLL,
-                 load=os.getloadavg, clock=time.monotonic):
-        if not (math.isfinite(pause_above) and 0 < resume_below <= pause_above):
-            raise ValueError("resume_below must be positive and at most pause_above")
-        self.log_path, self.pause_above, self.resume_below, self.poll = Path(log_path), pause_above, resume_below, poll
+    def __init__(self, log_path, deal_max=DEAL_MAX, poll=LOAD_POLL, load=os.getloadavg, clock=time.monotonic):
+        if not (type(deal_max) in (int, float) and math.isfinite(deal_max) and deal_max > 0):
+            raise ValueError("deal_max must be a positive finite load")
+        self.log_path, self.deal_max, self.poll = Path(log_path), float(deal_max), poll
         self.load, self.clock = load, clock
         self.paused_since, self.pauses, self.paused_seconds = None, 0, 0.0
 
@@ -52,19 +51,16 @@ class LoadGate:
 
     def __call__(self):
         loads = tuple(self.load())
-        if self.paused_since is not None:
-            if loads[1] < self.resume_below:
-                self.paused_seconds += self.clock() - self.paused_since
-                self.paused_since = None
-                self._log("LOAD RESUME", loads)
-                return True
-            return False
-        if loads[1] > self.pause_above:
+        allowed = loads[1] <= self.deal_max
+        if self.paused_since is not None and allowed:
+            self.paused_seconds += self.clock() - self.paused_since
+            self.paused_since = None
+            self._log("LOAD RESUME", loads)
+        elif self.paused_since is None and not allowed:
             self.paused_since = self.clock()
             self.pauses += 1
             self._log("LOAD PAUSE", loads)
-            return False
-        return True
+        return allowed
 
     def start(self):
         """The first line of the log: the load when the step starts."""
@@ -73,7 +69,7 @@ class LoadGate:
     def record(self):
         open_for = self.clock() - self.paused_since if self.paused_since is not None else 0.0
         return dict(load_pauses=self.pauses, load_paused_seconds=round(self.paused_seconds + open_for, 1),
-                    load_pause_above=self.pause_above, load_resume_below=self.resume_below)
+                    load_deal_max=self.deal_max)
 
 
 def _collect(pool, submit_seed, seeds, workers, progress, gate, sleep=time.sleep):
@@ -167,17 +163,16 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--arm", choices=sorted(s167_arms.ARMS), required=True)
-    parser.add_argument("--kind", choices=s167_arms.KINDS, required=True)
+    parser.add_argument("--kind", choices=s167_arms.LANE_KINDS, required=True)
     parser.add_argument("--package-dir", type=Path, action="append", required=True)
     parser.add_argument("--dispatch-sha256", required=True)
     parser.add_argument("--workers", type=int, required=True)
     parser.add_argument("--deals", type=int, help="rehearsal only: the reservation's first DEALS seeds")
     parser.add_argument("--rehearsal", action="store_true", help="the explicit rehearsal marker")
-    parser.add_argument("--pause-above", type=float, default=PAUSE_ABOVE, help="5-minute load that pauses new deals")
-    parser.add_argument("--resume-below", type=float, default=RESUME_BELOW, help="5-minute load that resumes them")
+    parser.add_argument("--deal-max", type=float, default=DEAL_MAX, help="5-minute load above which no deal starts")
     args = parser.parse_args(argv)
     root = args.root.resolve()
-    gate = LoadGate(root / "load.log", pause_above=args.pause_above, resume_below=args.resume_below)
+    gate = LoadGate(root / "load.log", deal_max=args.deal_max)
     run_reserved(root, args.arm, args.kind, args.package_dir, args.dispatch_sha256,
                  workers=args.workers, deals=args.deals, rehearsal=args.rehearsal, gate=gate)
 

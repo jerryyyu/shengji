@@ -17,6 +17,7 @@ import stat
 
 import s167_arms as arms
 import s167_readout as readout
+from shengji import releases
 
 READ_SCHEMA = "s167-receipt-v1"
 
@@ -92,13 +93,17 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None, 
     terminal = json.loads(terminal_raw)
     expected = dict(schema="s167-terminal-v1", status="LANE DONE", root=str(root), arm=arm, kind=kind,
                     first_seed=seed0, deals=deals, reserved_deals=reserved, dispatch_sha256=dispatch_sha256, rehearsal=rehearsal,
+                    exploiter_name=arms.EXPLOITER_NAME, defender_name=releases.load(arms.RELEASE)["bot_name"],
                     **({"play_cap_seconds": arms.play_cap(kind)} if arms.play_cap(kind) is not None else {}))
     wrong = sorted(k for k, v in expected.items() if terminal.get(k) != v)
     if wrong or not re.fullmatch("[0-9a-f]{64}", dispatch_sha256):
         raise ValueError(f"terminal does not match the reservation and dispatch: {wrong}")
     wiring = json.loads(_verified(root / "wiring.json", terminal["wiring_sha256"]))
     names = {"ex": wiring["exploiter_name"], "def": wiring["defender_name"]}
+    # both names are bound to the pinned treatment and the release manifest before the claim or any raw slot
     if (wiring["arm"] != arm or names["ex"] != terminal["exploiter_name"] or names["def"] != terminal["defender_name"]
+            or names["ex"] != arms.EXPLOITER_NAME or names["def"] != expected["defender_name"]
+            or wiring.get("overrides") != list(arms.ARMS[arm][0])
             or wiring["unexplained_diff"] != {"defender": [], "exploiter": []}):
         raise ValueError("wiring does not match the terminal")
     output = root / "readout"
@@ -145,7 +150,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
     p.add_argument("--arm", choices=sorted(arms.ARMS), required=True)
-    p.add_argument("--kind", choices=arms.KINDS, required=True)
+    p.add_argument("--kind", choices=arms.LANE_KINDS, required=True)
     p.add_argument("--dispatch-sha256", required=True)
     p.add_argument("--terminal-sha256", required=True)
     p.add_argument("--deals", type=int, help="rehearsal only")

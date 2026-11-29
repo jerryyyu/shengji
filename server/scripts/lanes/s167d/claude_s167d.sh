@@ -18,8 +18,8 @@
 #   rehearse N    on this host, with the host lock (no wait) and the same load admission, but no RELEASE, seed registry
 #                 or queue: the first N seeds of the pilot reservation through the same step and reader, into
 #                 $S/rehearse/ (never $S/out).
-# Inside each step the supervisor pauses between deals while the 5-minute load is above LOAD_PAUSE_ABOVE (8.0) and
-# resumes below LOAD_RESUME_BELOW (6.0) (<root>/load.log, and the counts in the terminal).  A serving-budget fallback under load fails the arm.
+# Inside each step the supervisor starts no new deal while the 5-minute load is above LOAD_DEAL_MAX (6.0, the
+# admission limit) and resumes at or under it (<root>/load.log, and the counts in the terminal).  A serving-budget fallback under load fails the arm.
 # Steps: pilot (supervisor --kind pilot) -> its terminal -> the sealed reader once (PILOT_VALID or ABORT) -> duel
 # (supervisor --kind duel) -> its terminal -> the sealed reader once (PASS or FAIL; DEV_INVALID is ABORT).
 # A verdict is always derived from the sealed result through its receipt (s167_reader --saved-only: reservation,
@@ -112,8 +112,7 @@ run_step() {   # ARM KIND [DEALS]: one reservation, then its reader once; sets V
     LANE_LOG=$S/logs/$MODE-$kind-$arm.log; LANE_PAUSE_NOTE="step $kind $arm"
     if [ "$kind" = pilot ]; then LANE_MAX_SECONDS=$PILOT_MAX; else LANE_MAX_SECONDS=$ARM_MAX; fi
     lane_supervise nice -n 10 "$PY" -B "$SUP" --root "$root" --arm "$arm" --kind "$kind" --package-dir "$INPUTS" \
-      --dispatch-sha256 "$DISPATCH" --workers "$WORKERS" --pause-above "$LOAD_PAUSE_ABOVE" \
-      --resume-below "$LOAD_RESUME_BELOW" ${extra[@]+"${extra[@]}"}; rc=$?
+      --dispatch-sha256 "$DISPATCH" --workers "$WORKERS" --deal-max "$LOAD_DEAL_MAX" ${extra[@]+"${extra[@]}"}; rc=$?
     [ "$rc" = 0 ] || lane_abort 4 "$kind $arm supervisor rc=$rc ($(head -c 300 "$root/terminal.json" 2>/dev/null))"
     grep -q '"status": "LANE DONE"' "$root/terminal.json" 2>/dev/null || lane_abort 4 "$kind $arm: no LANE DONE terminal"
     tsha=$(lane_sha "$root/terminal.json")

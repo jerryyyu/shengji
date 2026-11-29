@@ -14,7 +14,11 @@ from shengji.train.belief_labels import iter_decisions
 from shengji.train.data import deal_key
 
 
-def score_deal(records, cohort, model, policy):
+FILL_FREE_POPULATION = "zero_base_draw_fill"
+COVERAGE_FIELDS = {"scored", "forced_without_draw", "no_hidden_copies", "missing_replay", "unverified_replay"}
+
+
+def score_deal(records, cohort, model, policy, *, fill_free=False):
     if model.package_sha256 != cohort["belief_sha256"]:
         raise ValueError("belief package differs from cohort")
     plays = [row for row in records if row["decision_kind"] == "play"]
@@ -67,6 +71,10 @@ def score_deal(records, cohort, model, policy):
         logged = fields["belief_snapshot"]
         mismatch = reproduced != logged
         checks = debug.replay_checks(fields, proposal, stats)
+        if (fill_free and 0 < stats["history_fill_worlds"] <= len(worlds)
+                and debug.replay_metadata_matches(worlds, fields, mismatch, checks)):
+            coverage["excluded_filled_draw"] += 1
+            continue
         if not debug.base_draw_matches(worlds, stats, fields, mismatch, checks):
             detail = {"source_ref": record["source_ref"], "requested": fields["worlds"],
                       "delivered": len(worlds), "fill": stats["history_fill_worlds"],
@@ -100,11 +108,12 @@ def score_deal(records, cohort, model, policy):
     complete = coverage["scored"] > 0 and not (coverage["missing_replay"] or coverage["unverified_replay"])
     return {"policy": policy, "belief_sha256": model.package_sha256, "seed": seed, "deal_key": key,
             "rows": len(plays), "coverage": dict(coverage),
+            **({"population": FILL_FREE_POPULATION} if fill_free else {}),
             **({"unverified_decisions": failures} if failures else {}),
             "decision_mean": {k: v / coverage["scored"] for k, v in scores.items()} if complete else None}
 
 
-def summarize(reports, cohort, policy):
+def summarize(reports, cohort, policy, *, fill_free=False):
     """Bootstrap whole deals, keeping both mirrors and all their decisions together."""
     expected = {d["seed"]: d for d in cohort["deals"]}
     if (len(expected) != len(cohort["deals"]) or len({d["deal_key"] for d in expected.values()}) != len(expected)
@@ -112,13 +121,15 @@ def summarize(reports, cohort, policy):
         raise ValueError("invalid research cohort")
     totals = Counter()
     pairs = {}
+    allowed_coverage = COVERAGE_FIELDS | {"excluded_filled_draw"} if fill_free else COVERAGE_FIELDS
+    population = FILL_FREE_POPULATION if fill_free else None
     for report in reports:
         seed = report["seed"]
         coverage = report["coverage"]
         if (seed in pairs or seed not in expected or report["deal_key"] != expected[seed]["deal_key"]
                 or report["rows"] != expected[seed]["rows"] or report["policy"] != policy
                 or report["belief_sha256"] != cohort["belief_sha256"]
-                or set(coverage) - {"scored", "forced_without_draw", "no_hidden_copies", "missing_replay", "unverified_replay"}
+                or report.get("population") != population or set(coverage) - allowed_coverage
                 or any(type(n) is not int or n < 0 for n in coverage.values())
                 or sum(coverage.values()) != report["rows"]):
             raise ValueError("report differs from cohort or replay coverage")
@@ -138,7 +149,21 @@ def summarize(reports, cohort, policy):
     if pairs.keys() != expected.keys():
         raise ValueError("missing deal reports")
     result = {"deals": len(pairs), "coverage": dict(totals), "paired_gap": None}
-    if totals["missing_replay"] or totals["unverified_replay"] or any(not n for _, n in pairs.values()):
+    unverified = totals["missing_replay"] or totals["unverified_replay"]
+    representative = True
+    if fill_free:
+        filled = totals["excluded_filled_draw"]
+        base_draws = totals["scored"] + totals["no_hidden_copies"] + filled
+        complete_share = bool(base_draws) and not unverified
+        representative = complete_share and filled * 50 <= base_draws
+        result.update(population=population, fill={
+            "filled_draws": filled,
+            "verified_base_draws": base_draws,
+            "share_of_base_draws": filled / base_draws if complete_share else None,
+            "share_of_plays": filled / sum(totals.values()) if complete_share else None,
+            "representative": representative if complete_share else None,
+        })
+    if unverified or any(not n for _, n in pairs.values()):
         return result
     sums, counts = np.array([pairs[k] for k in sorted(pairs)]).T
     sampled = np.random.default_rng(164).integers(len(sums), size=(10000, len(sums)))
@@ -146,7 +171,7 @@ def summarize(reports, cohort, policy):
     lower, upper = np.quantile(delta, [0.025, 0.975]).tolist()
     mean = float(sums.sum() / counts.sum())
     result["paired_gap"] = {"decision_mean": mean, "deal_bootstrap_95": [lower, upper],
-                            "build_bar_pass": mean >= 0.010 and lower > 0.005}
+                            "build_bar_pass": representative and mean >= 0.010 and lower > 0.005}
     return result
 
 
@@ -159,6 +184,8 @@ def main():
     parser.add_argument("--belief-package")
     parser.add_argument("--shard-sha256", help="selected member digest from the sealed run manifest")
     parser.add_argument("--policy", required=True)
+    parser.add_argument("--fill-free", action="store_true",
+                        help="score zero-fill base draws and report the verified filled-draw share")
     args = parser.parse_args()
     cohort = json.loads(Path(args.cohort).read_bytes())
     if args.shard:
@@ -168,10 +195,10 @@ def main():
         raw = Path(args.shard).read_bytes()
         if hashlib.sha256(raw).hexdigest() != args.shard_sha256:
             raise ValueError("shard differs from the sealed member")
-        result = score_deal(map(json.loads, raw.splitlines()), cohort, model, args.policy)
+        result = score_deal(map(json.loads, raw.splitlines()), cohort, model, args.policy, fill_free=args.fill_free)
     else:
         with open(args.reports) as stream:
-            result = summarize(map(json.loads, stream), cohort, args.policy)
+            result = summarize(map(json.loads, stream), cohort, args.policy, fill_free=args.fill_free)
     print(json.dumps(result, allow_nan=False))
 
 

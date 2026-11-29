@@ -23,6 +23,8 @@ from shengji.eval import served_config
 REPO = Path(__file__).resolve().parents[2]
 DIRS = [d for d in os.environ.get("S170_PACKAGE_DIRS", "").split(os.pathsep) if d]
 NAME = "pv-search-r55"
+#: every dealt card's call (25 per seat), then one final call per seat; only call 0 (seat 0) is admitted
+CALLS = [[i, i % 4, False, i == 0] for i in range(100)] + [[100 + s, s, True, False] for s in range(4)]
 
 
 @pytest.fixture
@@ -97,7 +99,7 @@ def _mirror(mirror, arm, attacker_points=50, bury_seconds=0.2):
                 kitty_bonus=0, last_trick_winner=0, winner_team=winner, level_change=change,
                 ex_levels=change if winner == mirror else -change,
                 ex_attacker_points_signed=ap if ex_attacks else -ap, declaration={"seat": 0},
-                declares=[dict(seat=0, side=side, final=False, seconds=0.1, evaluated=True, worlds=64, completed=64,
+                declare_calls=CALLS, declares=[dict(call=0, seat=0, side=side, final=False, seconds=0.1, evaluated=True, worlds=64, completed=64,
                                fallback_reason=None, receipt=site_evidence.project("declare", decl_rec))],
                 bury=dict(seat=0, side=side, seconds=bury_seconds, fallback_reason=None, buried=["x"],
                           receipt=site_evidence.project("bury", bury_rec)),
@@ -167,14 +169,17 @@ def test_each_site_or_guard_defect_fails_validity(mutation):
 
 def test_bar_pass_and_fail():
     names = _names("B")
-    passing = readout.analyze(_slots("B", "duel", 1000, gain_every=4), arm="B", kind="duel", deals=1000, names=names)
+    passing = readout.analyze(_slots("B", "duel", 1000, gain_every=4), arm="B", kind="duel", deals=1000, names=names,
+                              rehearsal=False)
     assert passing["verdict"] == "PASS" and passing["outcome"]["levels"]["mean"] == pytest.approx(0.125)
-    flat = readout.analyze(_slots("B", "duel", 1000, gain_every=0), arm="B", kind="duel", deals=1000, names=names)
+    flat = readout.analyze(_slots("B", "duel", 1000, gain_every=0), arm="B", kind="duel", deals=1000, names=names,
+                           rehearsal=False)
     assert flat["verdict"] == "FAIL" and flat["outcome"]["levels"]["mean"] == 0
     slow = readout.analyze(_slots("B", "duel", 1000, gain_every=4, bury_seconds=3.5), arm="B", kind="duel",
-                           deals=1000, names=names)
+                           deals=1000, names=names, rehearsal=False)
     assert slow["verdict"] == "FAIL" and slow["bar"]["ex_bury_p99"] == 3.5
-    pilot = readout.analyze(_slots("B", "pilot", 20, gain_every=4), arm="B", kind="pilot", deals=20, names=names)
+    pilot = readout.analyze(_slots("B", "pilot", 20, gain_every=4), arm="B", kind="pilot", deals=20, names=names,
+                             rehearsal=False)
     assert pilot["verdict"] == "PILOT_VALID" and "outcome" not in pilot
 
 
@@ -259,3 +264,122 @@ def test_one_real_deal_persists_valid_receipts(tmp_path, package_dirs):
         assert m["bury"]["receipt"]["model"] == (site_evidence.RT4 if m["bury"]["side"] == "ex" else site_evidence.G3)
         for d in m["declares"]:
             assert d["receipt"]["model"] == (site_evidence.RT4 if d["side"] == "ex" else site_evidence.G3)
+
+
+@pytest.mark.parametrize("defect", ["dropped", "seat4", "no_log", "not_list", "extra", "short_log", "final_flag"])
+def test_declaration_accounting_rejects_a_persisted_defect(defect):
+    slots = _slots("D", "pilot", 4)
+    m = slots[arms.reservation("D", "pilot")[0]]["mirrors"][0]
+    if defect == "dropped":            # a declaration row removed after persistence
+        m["declares"] = []
+    elif defect == "seat4":
+        m["declares"][0]["seat"] = 4
+    elif defect == "no_log":
+        del m["declare_calls"]
+    elif defect == "not_list":
+        m["declares"] = {"0": m["declares"][0]}
+    elif defect == "extra":
+        m["declares"].append(dict(m["declares"][0], call=5, seat=1))
+    elif defect == "short_log":
+        m["declare_calls"] = m["declare_calls"][:-1]
+    elif defect == "final_flag":
+        m["declares"][0]["final"] = True
+    check, rows = readout.validate(slots, arm="D", kind="pilot", deals=4, names=_names("D"))
+    assert check["verdict"] == "DEV_INVALID" and rows is None
+    assert any("declar" in r for r in check["reasons"])
+
+
+class _FakeBot:
+    def __init__(self, admit, emit):
+        self.admit, self.emit, self.last_declare_record = admit, emit, None
+
+    def declare_gate(self, rnd, seat, final=False):
+        return None, self.admit
+
+    def decide_declare(self, rnd, seat, final=False):
+        self.last_declare_record = _declare_record(True) if self.emit else None
+        return None
+
+
+@pytest.mark.parametrize("admit,emit,fault", [(True, False, "left no record"), (False, True, "without a gate admission"),
+                                              (True, True, None), (False, False, None)])
+def test_live_observer_logs_the_gate_independently_of_the_record(admit, emit, fault):
+    from duel import declare_observer
+    bot = _FakeBot(admit, emit)
+    calls, declares = [], []
+    observe = declare_observer(bot, bot.decide_declare, ["ex", "def", "ex", "def"], calls, declares)
+    observe(None, 2, final=True)
+    assert calls == [[0, 2, True, admit]]
+    if not admit and not emit:
+        assert declares == []
+        return
+    (d,) = declares
+    assert (d["call"], d["seat"], d["side"], d["final"]) == (0, 2, "ex", True)
+    if fault:
+        assert fault in d["receipt"]["fault"]
+    else:
+        site_evidence.validate(d["receipt"], "declare", True)
+
+
+def test_a_suppressed_record_fails_the_read():
+    """An admitted call whose record the live observer never saw is a fault receipt, and the read refuses it."""
+    from duel import declare_observer
+    slots = _slots("D", "pilot", 4)
+    m = slots[arms.reservation("D", "pilot")[0]]["mirrors"][0]
+    bot = _FakeBot(True, False)
+    declares = []
+    declare_observer(bot, bot.decide_declare, ["ex", "def", "ex", "def"], [], declares)(None, 0)
+    m["declares"][0]["receipt"] = declares[0]["receipt"]
+    check, _ = readout.validate(slots, arm="D", kind="pilot", deals=4, names=_names("D"))
+    assert check["verdict"] == "DEV_INVALID" and any("left no record" in r for r in check["reasons"])
+
+
+def test_only_the_full_reservation_gets_a_strength_verdict():
+    names = _names("B")
+    short = readout.analyze(_slots("B", "duel", 2, gain_every=1), arm="B", kind="duel", deals=2, names=names,
+                            rehearsal=True)
+    assert short["verdict"] == "REHEARSAL_VALID" and "outcome" not in short and "bar" not in short
+    flagged = readout.analyze(_slots("B", "duel", 1000, gain_every=4), arm="B", kind="duel", deals=1000, names=names,
+                              rehearsal=True)
+    assert flagged["verdict"] == "REHEARSAL_VALID"
+
+
+def test_sealed_reader_rehearsal_duel_is_never_pass(tmp_path):
+    root, tsha = _sealed_root(tmp_path, kind="duel", deals=2)
+    result = sealed_reader.read_once(root, arm="B", kind="duel", dispatch_sha256="d" * 64, terminal_sha256=tsha, deals=2)
+    assert result["verdict"] == "REHEARSAL_VALID" and result["rehearsal"] is True
+
+
+@pytest.mark.parametrize("tamper", ["reader_sha256", "analysis_sha256", "result_kind", "result_deals", "schema"])
+def test_saved_result_is_reused_only_with_matching_code_and_reservation(tmp_path, tamper):
+    root, tsha = _sealed_root(tmp_path)
+    kw = dict(arm="B", kind="pilot", dispatch_sha256="d" * 64, terminal_sha256=tsha)
+    sealed_reader.read_once(root, **kw)
+    assert sealed_reader.read_once(root, saved_only=True, **kw)["verdict"] == "PILOT_VALID"
+    receipt_path = root / "readout" / "receipt.json"
+    receipt = json.loads(receipt_path.read_text())
+    if tamper in ("reader_sha256", "analysis_sha256"):
+        receipt[tamper] = "0" * 64
+    elif tamper == "schema":
+        receipt[tamper] = "other"
+    else:
+        result_path = root / "readout" / "result.json"
+        result = json.loads(result_path.read_text())
+        result[tamper.split("_")[1]] = "duel" if tamper == "result_kind" else 19
+        raw = json.dumps(result, sort_keys=True).encode()
+        result_path.write_bytes(raw)
+        receipt["result_sha256"] = hashlib.sha256(raw).hexdigest()
+    receipt_path.write_text(json.dumps(receipt))
+    with pytest.raises(ValueError):
+        sealed_reader.read_once(root, saved_only=True, **kw)
+    with pytest.raises(ValueError):
+        sealed_reader.read_once(root, **kw)
+    assert len(list((root / "slots").iterdir())) == 20      # completed slots are kept
+
+
+def test_saved_only_never_claims(tmp_path):
+    root, tsha = _sealed_root(tmp_path)
+    with pytest.raises(ValueError, match="no saved result"):
+        sealed_reader.read_once(root, arm="B", kind="pilot", dispatch_sha256="d" * 64, terminal_sha256=tsha,
+                                saved_only=True)
+    assert not (root / "readout").exists()

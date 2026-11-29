@@ -9,21 +9,26 @@
 #   check         every arming check except the RELEASE and the lock (hostname, HOLD, pins, tree, seeds, chain gate, saved
 #                 output); writes check.status only
 #   run ID        ID must equal the launcher identity, and S170_RELEASE's first field must too (checked at arming and before
-#                 every step).  Direct admission: a held host lock refuses (ABORT rc=5); the R55 data-loop chain status must
-#                 end STOP or CHAIN DONE (the chain has stopped at a HOLD or its end).
+#                 every step).  Direct admission: a held host lock refuses (ABORT rc=5).  Before and again under the lock
+#                 (dev/s170/admission.py): the R55 data-loop chain sealed CHAIN_SEALED_LEG and stopped on CHAIN_HELD_LEG's
+#                 HOLD (no other STOP), and the fresh fleet queue snapshot holds no Ultra work but this lane's own.
 #   rehearse N    off the Ultra only, with S170_REHEARSE_CFG (sourced after the cfg; it sets S, T, PY, INPUTS, LANE_*):
 #                 the first N seeds of every arm's pilot reservation through the same step and reader; no RELEASE, no lock,
 #                 no seed registry, no chain gate.
 # Per arm, in ARMS order: pilot (supervisor --kind pilot) -> its terminal -> the sealed reader once (verdict PILOT_VALID or
 # ABORT) -> duel (supervisor --kind duel) -> its terminal -> the sealed reader once (verdict PASS or FAIL; DEV_INVALID is
-# ABORT).  A step whose root holds a LANE DONE terminal and a read receipt is reused without re-reading; any other existing
-# root stops the lane (ABORT rc=7): it needs a decision, never a re-deal.
+# ABORT).  A verdict is always derived from the sealed result through its receipt (sealed_reader --saved-only: reservation,
+# dispatch, terminal and the reader and analysis code digests); a step whose root verifies that way is reused without
+# re-reading; any other existing root stops the lane (ABORT rc=7) with its slots kept: it needs a decision, never a re-deal.
 # Status ($S/<mode>.status): S170 START|ARMED|LOCKED|CHECKED|PRODUCER|STEP|NOTE ...; one terminal line:
 #   S170 DONE claude-s170-run <utc> B=<verdict> D=<verdict> BD=<verdict> sums_sha256=<sha> identity=<id> rc=0
 #   S170 PAUSED <lane> <utc> reason=...   (HOLD, wall ceiling, disk floor, signal)
 #   S170 ABORT <lane> <utc> rc=<n> reason=...
 set -u
 export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+# BEGIN SANITIZE: no inherited lane_lib control (LANE_USE_LOCK, LANE_GATE_PROCEED, LANE_ARMED_ID, ...) reaches this launcher
+for v in $(compgen -e); do case $v in LANE_*) unset "$v" ;; esac; done
+# END SANITIZE
 MODE=${1:?usage: claude_s170.sh identity|check|run ID|rehearse DEALS}
 W=$(cd "$(dirname "$0")" && pwd) && [ -n "$W" ] || { echo "REFUSING: cannot resolve the launcher directory" >&2; exit 6; }
 . "$W/lanes/lane_lib.sh"
@@ -70,12 +75,21 @@ export PYTHONPATH="$T/server:$T/dev/s170" SHENGJI_FAST=1 OMP_NUM_THREADS=1 OPENB
   VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 SUP=$T/dev/s170/supervisor.py; RD=$T/dev/s170/sealed_reader.py
 
-step_state() {   # ROOT: 0 = no attempt; 1 = a LANE DONE terminal and a read receipt; 2 = anything else (LANE_MSG)
+verify_saved() {   # ROOT ARM KIND DEALS: the sealed result through its receipt (reservation, dispatch, terminal, code
+                   # digests); its verdict in VERDICT.  Never reads a slot, never analyses.
+  local root=$1 tsha extra=() o
+  [ -n "$4" ] && extra=(--deals "$4")
+  tsha=$(lane_sha "$root/terminal.json") || { LANE_MSG="$root: no terminal"; return 1; }
+  o=$("$PY" -B "$RD" "$root" --arm "$2" --kind "$3" --dispatch-sha256 "$DISPATCH" --terminal-sha256 "$tsha" \
+      --saved-only ${extra[@]+"${extra[@]}"} 2>&1) || { LANE_MSG="$root: saved result refused: $(echo "$o" | tail -1 | cut -c1-200)"; return 1; }
+  VERDICT=$(echo "$o" | head -1 | "$PY" -I -c 'import json,sys; print(json.loads(sys.stdin.readline())["verdict"])') \
+    || { LANE_MSG="$root: unreadable verdict"; return 1; }
+}
+step_state() {   # ROOT ARM KIND DEALS: 0 = no attempt; 1 = a verified saved result (VERDICT set); 2 = anything else
   local root=$1
   [ -e "$root" ] || [ -L "$root" ] || return 0
-  if grep -q '"status": "LANE DONE"' "$root/terminal.json" 2>/dev/null && [ -f "$root/readout/receipt.json" ] \
-      && [ -f "$root.read.out" ] && [ "$(cat "$root.read.rc" 2>/dev/null)" = 0 ]; then return 1; fi
-  LANE_MSG="$root exists without a completed, read terminal"; return 2
+  verify_saved "$@" && return 1
+  LANE_MSG="$root exists without a verified sealed result ($LANE_MSG)"; return 2
 }
 readmit() {
   [ "$MODE" = run ] || return 0
@@ -85,7 +99,7 @@ VERDICT=""
 run_step() {   # ARM KIND [DEALS]: one reservation, then its reader once; sets VERDICT
   local arm=$1 kind=$2 deals=${3:-} root=$S/out/$2-$1 r rc tsha extra=()
   [ -n "$deals" ] && extra=(--deals "$deals")
-  step_state "$root"; r=$?
+  step_state "$root" "$arm" "$kind" "$deals"; r=$?
   [ "$r" = 2 ] && lane_abort 7 "$LANE_MSG; kept for a decision, never re-dealt"
   if [ "$r" = 0 ]; then
     readmit "$kind-$arm"
@@ -104,16 +118,21 @@ run_step() {   # ARM KIND [DEALS]: one reservation, then its reader once; sets V
     echo "$rc" > "$root.read.rc" || lane_abort 4 "cannot record the reader rc"
     [ "$rc" = 0 ] || lane_abort 4 "$kind $arm reader rc=$rc: $(tail -1 "$root.read.out" 2>/dev/null | cut -c1-300)"
   fi
-  VERDICT=$("$PY" -I -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())["verdict"])' "$root.read.out") \
-    || lane_abort 4 "$kind $arm: unreadable verdict"
-  case "$kind:$VERDICT" in
-    pilot:PILOT_VALID|duel:PASS|duel:FAIL) ;;
+  verify_saved "$root" "$arm" "$kind" "$deals" || lane_abort 4 "$kind $arm: $LANE_MSG"
+  case "$MODE:$kind:$VERDICT" in
+    *:pilot:PILOT_VALID|run:duel:PASS|run:duel:FAIL) ;;
     *) lane_abort 4 "$kind $arm verdict $VERDICT ($(tail -1 "$root.read.out" | cut -c1-300))" ;;
   esac
   lane_say STEP "$kind $arm read verdict=$VERDICT receipt=$(lane_sha "$root/readout/receipt.json")"
 }
-gate_now() {   # the chain gate once, no wait
-  lane_gate; g=$?; [ "$g" = 0 ] || lane_abort 5 "chain gate: $LANE_MSG; direct admission only"
+admission() {   # MOMENT: the intended data-loop handoff and the canonical Ultra queue, both fail closed
+  local o
+  o=$("$PY" -I -B "$T/dev/s170/admission.py" chain "$CHAIN_STATUS" "$CHAIN_SEALED_LEG" "$CHAIN_HELD_LEG" "$CHAIN_HOLD" 2>&1) \
+    || { LANE_MSG="$1: $(echo "$o" | tail -1 | cut -c1-250)"; return 1; }
+  lane_say CHECKED "$1: $o"
+  o=$("$PY" -I -B "$T/dev/s170/admission.py" queue "$QUEUE_SNAPSHOT" "$DISPATCH" 2>&1) \
+    || { LANE_MSG="$1: $(echo "$o" | tail -1 | cut -c1-250)"; return 1; }
+  lane_say CHECKED "$1: $o"
 }
 
 if [ "$MODE" = check ]; then
@@ -125,11 +144,12 @@ if [ "$MODE" = check ]; then
   lane_say CHECKED "identity=$id pins and tree ok"
   if lane_require_registered_seeds "$BLOCK_SEED0" "$BLOCK_CLUSTERS"; then lane_say CHECKED "block: $LANE_MSG"
   else lane_say NOTE "not yet admissible for run: $LANE_MSG"; fi
-  if lane_gate; then lane_say CHECKED "chain gate open"; else lane_say NOTE "chain gate closed now: $LANE_MSG"; fi
+  DISPATCH=$id
+  admission check || lane_say NOTE "not admissible now: $LANE_MSG"
   [ -e "$LANE_LOCK" ] && lane_say NOTE "host lock held now by: $(head -1 "$LANE_LOCK/owner" 2>/dev/null)"
   for arm in $ARMS; do for kind in pilot duel; do
-    step_state "$S/out/$kind-$arm"; r=$?
-    [ "$r" = 1 ] && lane_say CHECKED "$kind $arm: completed and read; reused"
+    step_state "$S/out/$kind-$arm" "$arm" "$kind" ""; r=$?
+    [ "$r" = 1 ] && lane_say CHECKED "$kind $arm: verified saved result $VERDICT; reused"
     [ "$r" = 2 ] && lane_say NOTE "$kind $arm: $LANE_MSG"
   done; done
   lane_done "identity=$id mode=check"
@@ -155,10 +175,12 @@ lane_arm; g=$?; [ "$g" = 3 ] && lane_pause "$LANE_MSG"; [ "$g" = 0 ] || lane_abo
 DISPATCH=$LANE_ARMED_ID
 lane_say ARMED "identity=$LANE_ARMED_ID"
 [ -e "$LANE_LOCK" ] && lane_abort 5 "host lock held by: $(head -1 "$LANE_LOCK/owner" 2>/dev/null); direct admission only, no wait"
-gate_now
+admission before-lock || lane_abort 5 "$LANE_MSG; direct admission only"
 lane_require_registered_seeds "$BLOCK_SEED0" "$BLOCK_CLUSTERS" || lane_abort 6 "$LANE_MSG"
 lane_say CHECKED "$LANE_MSG"
 lane_lock_acquire; g=$?; case $g in 0) ;; 3) lane_pause "$LANE_MSG" ;; 5) lane_abort 5 "$LANE_MSG" ;; *) lane_abort 6 "$LANE_MSG" ;; esac
+[ "$(lane_owner_pid)" = "$$" ] && [ -d "$LANE_LOCK" ] || lane_abort 6 "the host lock is not held by this launcher"
+admission under-lock || lane_abort 5 "$LANE_MSG"
 lane_admit after-wait; g=$?; [ "$g" = 3 ] && lane_pause "$LANE_MSG"; [ "$g" = 0 ] || lane_abort 6 "$LANE_MSG"
 lane_say CHECKED "$LANE_MSG"
 summary=""

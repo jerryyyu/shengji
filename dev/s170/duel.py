@@ -71,6 +71,36 @@ def _json_safe(value):
     return json.loads(json.dumps(value, allow_nan=False, default=str))
 
 
+def declare_observer(bot, decide, side_of, calls, declares):
+    """``decide`` wrapped so that every declare call is logged in ``calls`` as ``[index, seat, final,
+    admitted]``, ``admitted`` read from the serving gate (`declare_gate`, read-only) BEFORE the decision.
+    Every admitted call, and any call that left a record, appends one ``declares`` entry carrying its
+    call index; an admitted call without a record, or a record without an admission, carries a fault
+    receipt instead of the site receipt."""
+    def observe(rnd, s, final=False):
+        _, admitted = bot.declare_gate(rnd, s, final=final)
+        index = len(calls)
+        calls.append([index, s, bool(final), bool(admitted)])
+        started = time.perf_counter()
+        cards = decide(rnd, s, final=final)
+        secs = time.perf_counter() - started
+        rec = bot.last_declare_record
+        if admitted or rec is not None:
+            if admitted and rec is None:
+                receipt = dict(stage="declare", fault="admitted declaration left no record")
+            elif rec is not None and not admitted:
+                receipt = dict(stage="declare", fault="declaration record without a gate admission")
+            else:
+                receipt = _receipt("declare", rec)
+            rec = rec or {}
+            declares.append(dict(call=index, seat=s, side=side_of[s], final=bool(final), seconds=round(secs, 4),
+                                 evaluated=rec.get("evaluated"), worlds=rec.get("worlds"),
+                                 completed=rec.get("worlds_completed"),
+                                 fallback_reason=rec.get("fallback_reason"), receipt=_json_safe(receipt)))
+        return cards
+    return observe
+
+
 def play_mirror(deal_seed, seed0, mirror, defender, exploiter):
     index = deal_seed - seed0
     kind, rank, fixed = round_plan(index)
@@ -81,25 +111,10 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter):
         game = Game(random.Random(deal_seed))
     else:
         game = _game_factory_for(rank, fixed)(random.Random(deal_seed))
-    declares = []
+    declares, calls = [], []
 
     def observer(seat):
-        bot = bots[seat]
-        decide = bot.decide_declare
-
-        def observe(rnd, s, final=False):
-            started = time.perf_counter()
-            cards = decide(rnd, s, final=final)
-            secs = time.perf_counter() - started
-            rec = bot.last_declare_record
-            if rec is not None:
-                declares.append(dict(seat=s, side=side_of[s], final=bool(final), seconds=round(secs, 4),
-                                     evaluated=rec.get("evaluated"), worlds=rec.get("worlds"),
-                                     completed=rec.get("worlds_completed"),
-                                     fallback_reason=rec.get("fallback_reason"),
-                                     receipt=_json_safe(_receipt("declare", rec))))
-            return cards
-        return observe
+        return declare_observer(bots[seat], bots[seat].decide_declare, side_of, calls, declares)
 
     with served_config.process_env(defender.env), ExitStack() as stack:
         for seat in range(4):
@@ -155,7 +170,8 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter):
                 winner_team=result.winner_team, level_change=result.level_change,
                 ex_levels=result.level_change if won else -result.level_change,
                 ex_attacker_points_signed=ap if ex_attacks else -ap,
-                declaration=_json_safe(rnd.declaration), declares=declares, bury=bury, plays=plays,
+                declaration=_json_safe(rnd.declaration), declare_calls=calls, declares=declares,
+                bury=bury, plays=plays,
                 declare_worlds={side: getattr(b, "value_declare_worlds", None) for side, b in
                                 (("ex", bots[ex_team]), ("def", bots[1 - ex_team]))},
                 names={"ex": bots[ex_team].policy_name, "def": bots[1 - ex_team].policy_name})

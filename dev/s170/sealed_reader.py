@@ -36,7 +36,33 @@ def _verified(path, expected):
     return raw
 
 
-def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None):
+def _code_digests():
+    return dict(reader_sha256=_digest(Path(__file__).resolve().read_bytes()),
+                analysis_sha256=_digest(Path(readout.__file__).resolve().read_bytes()))
+
+
+def _saved(output, terminal_sha256, *, arm, kind, deals, rehearsal):
+    """The saved result, only through a receipt naming this terminal and this reader and analysis code,
+    and only when the sealed result names this arm, kind, count and terminal."""
+    receipt_path = output / "receipt.json"
+    if output.resolve() != output or not receipt_path.is_file() or receipt_path.is_symlink():
+        raise ValueError("readout already claimed; no completed receipt")
+    receipt = json.loads(receipt_path.read_bytes())
+    if receipt.get("schema") != READ_SCHEMA or receipt.get("terminal_sha256") != terminal_sha256:
+        raise ValueError("saved result belongs to another terminal")
+    for key, want in _code_digests().items():
+        if receipt.get(key) != want:
+            raise ValueError(f"saved result was read by other code ({key})")
+    result = json.loads(_verified(output / "result.json", receipt.get("result_sha256")))
+    named = dict(arm=arm, kind=kind, deals=deals, rehearsal=rehearsal, terminal_sha256=terminal_sha256)
+    wrong = sorted(k for k, v in named.items() if result.get(k) != v)
+    if wrong:
+        raise ValueError(f"saved result does not name this reservation: {wrong}")
+    return result
+
+
+def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None, saved_only=False):
+    """``saved_only``: return the verified saved result, or refuse; never claim or analyse."""
     root = Path(root)
     if root != root.resolve() or not root.is_dir():
         raise ValueError("noncanonical run root")
@@ -57,14 +83,13 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None):
             or wiring["unexplained_diff"] != {"defender": [], "exploiter": []}):
         raise ValueError("wiring does not match the terminal")
     output = root / "readout"
+    if saved_only and not os.path.lexists(output):
+        raise ValueError("no saved result")
     if os.path.lexists(output):
         receipt_path = output / "receipt.json"
         if output.resolve() != output or not receipt_path.is_file():
             raise ValueError("readout already claimed; no completed receipt")
-        receipt = json.loads(receipt_path.read_bytes())
-        if receipt["terminal_sha256"] != terminal_sha256:
-            raise ValueError("saved result belongs to another terminal")
-        return json.loads(_verified(output / "result.json", receipt["result_sha256"]))
+        return _saved(output, terminal_sha256, arm=arm, kind=kind, deals=deals, rehearsal=deals != reserved)
     manifest = json.loads(_verified(root / "slot-seals.json", terminal["manifest_sha256"]))
     names_set = {str(s) for s in range(seed0, seed0 + deals)}
     slots_dir = root / "slots"
@@ -78,16 +103,15 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None):
     except (UnicodeDecodeError, json.JSONDecodeError):
         result = dict(verdict="DEV_INVALID", reason="unparseable sealed slot")
     else:
-        result = readout.analyze(decoded, arm=arm, kind=kind, deals=deals, names=names)
+        result = readout.analyze(decoded, arm=arm, kind=kind, deals=deals, names=names, rehearsal=deals != reserved)
     result["rehearsal"] = deals != reserved
+    result.update(arm=arm, kind=kind, deals=deals)
     result["terminal_sha256"] = terminal_sha256
     encoded = json.dumps(result, allow_nan=False, sort_keys=True).encode()
     (output / "result.json").write_bytes(encoded)
     tmp = output / "receipt.tmp"
     tmp.write_text(json.dumps(dict(schema=READ_SCHEMA, terminal_sha256=terminal_sha256,
-                                   result_sha256=_digest(encoded),
-                                   reader_sha256=_digest(Path(__file__).read_bytes()),
-                                   analysis_sha256=_digest(Path(readout.__file__).read_bytes()))))
+                                   result_sha256=_digest(encoded), **_code_digests())))
     tmp.rename(output / "receipt.json")
     return result
 
@@ -100,13 +124,14 @@ def main(argv=None):
     p.add_argument("--dispatch-sha256", required=True)
     p.add_argument("--terminal-sha256", required=True)
     p.add_argument("--deals", type=int, help="rehearsal only")
+    p.add_argument("--saved-only", action="store_true", help="verify and print the saved result; never read")
     a = p.parse_args(argv)
     result = read_once(a.root, arm=a.arm, kind=a.kind, dispatch_sha256=a.dispatch_sha256,
-                       terminal_sha256=a.terminal_sha256, deals=a.deals)
+                       terminal_sha256=a.terminal_sha256, deals=a.deals, saved_only=a.saved_only)
     print(json.dumps({k: result.get(k) for k in ("arm", "kind", "deals", "verdict", "rehearsal")}, sort_keys=True))
     print(json.dumps(dict(verdict=result.get("verdict"), reasons=result.get("validity", {}).get("reasons", [])[:5],
                           bar=result.get("bar"), levels=(result.get("outcome") or {}).get("levels")), sort_keys=True))
-    return 0 if result.get("verdict") in ("PASS", "FAIL", "PILOT_VALID") else 3
+    return 0 if result.get("verdict") in ("PASS", "FAIL", "PILOT_VALID", "REHEARSAL_VALID") else 3
 
 
 if __name__ == "__main__":

@@ -61,6 +61,39 @@ def _site_reasons(where, stage, receipt, enabled):
     return []
 
 
+def _declare_accounting(w, m):
+    """The declare-call log against the emitted declarations, before any declaration is scored: the log
+    is every dealt card's call (HAND_SIZE per seat 0-3) then one final call per seat; each logged
+    admission has exactly one declaration at its call index, seat and finality, and none other exists."""
+    calls, declares = m.get("declare_calls"), m.get("declares")
+    if not isinstance(calls, list) or not isinstance(declares, list):
+        return [f"{w}: the declare-call log or the declarations are missing or not lists"]
+    for i, c in enumerate(calls):
+        if (not isinstance(c, list) or len(c) != 4 or c[0] != i or type(c[1]) is not int or not 0 <= c[1] <= 3
+                or type(c[2]) is not bool or type(c[3]) is not bool):
+            return [f"{w}: declare call {i} is malformed: {c!r:.60}"]
+    dealt = [c for c in calls if not c[2]]
+    finals = [c for c in calls if c[2]]
+    if (len(dealt) != 4 * va.HAND_SIZE or any(sum(c[1] == s for c in dealt) != va.HAND_SIZE for s in range(4))
+            or sorted(c[1] for c in finals) != [0, 1, 2, 3] or calls[len(dealt):] != finals):
+        return [f"{w}: the declare-call log is not {va.HAND_SIZE} dealt calls per seat then one final per seat"]
+    admitted = {c[0]: c for c in calls if c[3]}
+    seen = []
+    for i, d in enumerate(declares):
+        if not isinstance(d, dict) or type(d.get("call")) is not int:
+            return [f"{w} declare {i}: malformed declaration entry"]
+        c = admitted.get(d["call"])
+        if c is None:
+            return [f"{w} declare {i}: call {d['call']} was not admitted by the gate"]
+        if d.get("seat") != c[1] or d.get("final") is not c[2]:
+            return [f"{w} declare {i}: seat or finality differs from call {d['call']}"]
+        seen.append(d["call"])
+    if seen != sorted(admitted):
+        return [f"{w}: admitted calls {sorted(set(admitted) - set(seen))[:5]} have no declaration "
+                f"(or a declaration repeats)"]
+    return []
+
+
 def validate(slots, *, arm, kind, deals, names):
     """``(validity result, per-deal rows)``; rows are None unless VALID."""
     seed0, _ = arms.reservation(arm, kind)
@@ -111,7 +144,11 @@ def validate(slots, *, arm, kind, deals, names):
                 if side == "ex" and isinstance(receipt, dict) and (receipt.get("value") or {}).get("error"):
                     fallbacks["unified_error"] += 1
                 reasons += _site_reasons(f"{w} bury", "bury", receipt, side == "ex" and "bury" in sites)
-            for i, d in enumerate(m.get("declares") or []):
+            decl_reasons = _declare_accounting(w, m)
+            if decl_reasons:
+                reasons += decl_reasons
+                continue
+            for i, d in enumerate(m["declares"]):
                 side = d.get("side")
                 if side not in SIDES or side != ("ex" if d.get("seat", -1) % 2 == m["ex_team"] else "def"):
                     reasons.append(f"{w} declare {i}: side does not match the seat")
@@ -186,15 +223,20 @@ def describe(slots):
                                         rate=changed_decl / len(slots) if slots else None))
 
 
-def analyze(slots, *, arm, kind, deals, names):
+def analyze(slots, *, arm, kind, deals, names, rehearsal):
+    """``rehearsal`` (or any count short of the full reservation) never gets a strength verdict."""
     check, rows = validate(slots, arm=arm, kind=kind, deals=deals, names=names)
-    out = dict(schema="s170-read-v1", arm=arm, kind=kind, deals=deals, names=names, validity=check)
+    out = dict(schema="s170-read-v1", arm=arm, kind=kind, deals=deals, names=names, rehearsal=bool(rehearsal),
+               validity=check)
     if rows is None:
         out["verdict"] = check["verdict"]
         return out
     out["descriptive"] = describe(slots)
     if kind != "duel":
         out["verdict"] = "PILOT_VALID"
+        return out
+    if rehearsal or deals != arms.ARM_DEALS or len(slots) != arms.ARM_DEALS:
+        out["verdict"] = "REHEARSAL_VALID"
         return out
     seeds = sorted(slots)
     levels = boot([(slots[s]["mirrors"][0]["ex_levels"] + slots[s]["mirrors"][1]["ex_levels"]) / 2 for s in seeds])

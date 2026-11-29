@@ -127,6 +127,19 @@ def test_r55_refuses_belief_fallback_instead_of_committing_unpinned_play(r55_env
     with process_env(r55_env):
         _, bot = releases._build(r55_env, False, 7)
         with (patch.object(bot.belief_model, "marginals", side_effect=ValueError("injected")),
+              pytest.raises(OracleProbeError, match="full-world contract"),
               oracle_play(bot, "partner", [])):
-            with pytest.raises(OracleProbeError, match="full-world contract"):
+            bot.decide_play(rnd, rnd.turn)
+
+
+def test_optional_stage_cannot_hide_a_treatment_fault(r55_env):
+    rnd = fixture()
+    with process_env(r55_env):
+        _, bot = releases._build(r55_env, False, 7)
+        with (patch.object(bot.belief_model, "marginals", side_effect=ValueError("injected")),
+              pytest.raises(OracleProbeError, match="full-world contract"),
+              oracle_play(bot, "partner", [])):
+            try:
                 bot.decide_play(rnd, rnd.turn)
+            except OracleProbeError:
+                pass

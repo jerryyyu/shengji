@@ -1,0 +1,117 @@
+import copy
+import json
+from pathlib import Path
+import sys
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.with_name("s170"))]
+import paired_probe as probe
+
+SEED = 625091990
+
+
+@pytest.fixture(scope="module")
+def pair():
+    vault = Path.home() / "model-vault"
+    directories = [vault / d for d in ("prod-r52", "rt4-r55", "unified-winner")]
+    try:
+        side = probe.release_side(directories)
+    except probe.OracleProbeError as exc:
+        pytest.skip(str(exc))
+    return json.loads(json.dumps(probe.play_pair(side, "kitty", SEED, SEED), allow_nan=False))
+
+
+def test_real_fixed_seed_pair_passes_through_consumer_and_swaps_treatment(pair, monkeypatch):
+    monkeypatch.setattr(probe, "ARM_DEALS", 1)
+    result = probe.analyze({SEED: pair}, "kitty", SEED)
+    assert result["verdict"] in ("PRIORITIZE", "PARK", "INCONCLUSIVE"), result
+    assert result["levels_per_round"]["mean"] == sum(r["ex_levels"] for r in pair["mirrors"]) / 2
+    assert result["draws"]["treated"] == result["draws"]["control"]
+    expected = [
+        {r["seat"] for r in m["draws_by_play"] if r["draws"]} for m in pair["mirrors"]
+    ]
+    assert expected == [{0, 2}, {1, 3}]
+    assert all(m["names"]["ex"] == m["names"]["def"] for m in pair["mirrors"])
+    assert result["draws"]["treated_with_pins"] > 0
+    assert result["draws"]["treated_draws"] == result["draws"]["treated"]
+    assert result["draws"]["control_draws"] == result["draws"]["control"]
+    assert result["draws"]["treated_fill"] == 0
+    for m in pair["mirrors"]:
+        assert all(a["sampling"]["draws"] >= 1 for a in m["draws_by_play"][-4:])
+
+
+@pytest.mark.parametrize("side", ["ex", "def"])
+@pytest.mark.parametrize("fault", ["play_fallback", "belief_fallback", "short_worlds", "declare_abandon", "bury_fallback"])
+def test_symmetric_guard_withholds_effect_on_either_side(pair, monkeypatch, side, fault):
+    monkeypatch.setattr(probe, "ARM_DEALS", 1)
+    deal = copy.deepcopy(pair)
+    mirrors = deal["mirrors"]
+    if fault == "bury_fallback":
+        row = next(m["bury"] for m in mirrors if m["bury"]["side"] == side)
+        row["fallback_reason"] = "budget"
+    elif fault == "declare_abandon":
+        row = next(d for m in mirrors for d in m["declares"] if d["side"] == side)
+        row["evaluated"] = False
+    else:
+        row = next(p for m in mirrors for p in m["plays"] if p[0] == side)
+        if fault == "play_fallback":
+            row[1:4] = ["fallback", None, 0]
+        elif fault == "belief_fallback":
+            row[3] = 1
+        else:
+            row[2] -= 1
+    result = probe.analyze({SEED: deal}, "kitty", SEED)
+    assert result["verdict"] == "DEV_INVALID" and "levels_per_round" not in result
+
+
+@pytest.mark.parametrize("fault", ["omitted", "opponent", "short_receipt", "wrong_holder"])
+def test_drifted_treatment_receipts_fail_before_outcomes(pair, monkeypatch, fault):
+    monkeypatch.setattr(probe, "ARM_DEALS", 1)
+    deal = copy.deepcopy(pair)
+    m = deal["mirrors"][0]
+    row = next(r for r in m["draws_by_play"] if r["draws"] and r["seat"] != m["banker"])
+    if fault == "omitted":
+        row["draws"].clear()
+    elif fault == "opponent":
+        control = next(r for r in m["draws_by_play"] if not r["draws"])
+        control["draws"] = row["draws"]
+    elif fault == "short_receipt":
+        row["draws"][0]["worlds"] -= 1
+    else:
+        row["draws"][0]["pins_by_receiver"] = [8, 0, 0, 0]
+    result = probe.analyze({SEED: deal}, "kitty", SEED)
+    assert result["verdict"] == "DEV_INVALID" and "levels_per_round" not in result
+
+
+def test_one_pair_cannot_receive_a_full_probe_verdict(pair):
+    result = probe.analyze({SEED: pair}, "kitty", SEED)
+    assert result["verdict"] == "DEV_INVALID" and "levels_per_round" not in result
+
+
+@pytest.mark.parametrize("side", ["ex", "def"])
+def test_malformed_sampling_log_refuses_either_side(pair, monkeypatch, side):
+    monkeypatch.setattr(probe, "ARM_DEALS", 1)
+    deal = copy.deepcopy(pair)
+    m = deal["mirrors"][0]
+    row = next(a for p, a in zip(m["plays"], m["draws_by_play"], strict=True) if p[0] == side)
+    row["sampling"]["unchecked"] = 65
+    result = probe.analyze({SEED: deal}, "kitty", SEED)
+    assert result["verdict"] == "DEV_INVALID" and "levels_per_round" not in result
+
+
+def test_fill_and_unchecked_report_counts_and_treatment_integrity(pair, monkeypatch):
+    monkeypatch.setattr(probe, "ARM_DEALS", 1)
+    deal = copy.deepcopy(pair)
+    m = deal["mirrors"][0]
+    treated = next(r for r in m["draws_by_play"] if r["draws"])
+    control = next(r for r in m["draws_by_play"] if not r["draws"])
+    control["sampling"].update(fill=1, unchecked=2)
+    result = probe.analyze({SEED: deal}, "kitty", SEED)
+    assert result["draws"]["control_fill"] == 1
+    assert result["draws"]["control_unchecked"] >= 2
+    assert result["draws"]["treated_fill"] == 0
+    treated["sampling"]["fill"] = 1
+    result = probe.analyze({SEED: deal}, "kitty", SEED)
+    assert result["verdict"] == "DEV_INVALID" and "conditional draws disagree" in result["reason"]

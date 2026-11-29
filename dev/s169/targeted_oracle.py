@@ -103,8 +103,10 @@ def oracle_play(bot, arm, receipts):
             or not bot.world_history_legal or bot._oracle_on()):
         raise OracleProbeError("expected a standard history-legal belief search bot")
     original = bot._belief_worlds
+    fault = None
 
     def conditional(rnd, seat, mem, refusals, check_budget):
+        nonlocal fault
         proposal = None
 
         def make(*args, **kwargs):
@@ -114,10 +116,14 @@ def oracle_play(bot, arm, receipts):
 
         with patch.object(bot, "_make_belief_proposal", make):
             worlds, attempts, stats = original(rnd, seat, mem, refusals, check_budget)
-        if (proposal is None or stats["belief_fallback"] or stats["history_fill_worlds"]
-                or len(worlds) != bot.worlds):
-            raise OracleProbeError("conditional draw failed its full-world contract")
-        _verify_worlds(rnd, seat, worlds, proposal)
+        try:
+            if (proposal is None or stats["belief_fallback"] or stats["history_fill_worlds"]
+                    or len(worlds) != bot.worlds):
+                raise OracleProbeError("conditional draw failed its full-world contract")
+            _verify_worlds(rnd, seat, worlds, proposal)
+        except OracleProbeError as exc:
+            fault = exc
+            raise
         receipts.append({"arm": arm, "seat": seat, "worlds": len(worlds),
                          "pins": int(proposal.oracle_pins.sum()),
                          "pins_by_receiver": proposal.oracle_pins.sum(0).tolist(),
@@ -126,3 +132,6 @@ def oracle_play(bot, arm, receipts):
 
     with patch.object(bot, "_belief_worlds", conditional):
         yield
+    if fault is not None:
+        # An optional stage can abandon before the fault reaches decide_play.
+        raise fault

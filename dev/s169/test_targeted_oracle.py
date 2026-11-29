@@ -15,6 +15,7 @@ from shengji.engine.game import Game
 from shengji.eval.served_config import process_env
 from shengji.rl.encode import CARD_INDEX
 from shengji.train.belief_labels import belief_labels
+from shengji.train import pv_search_policy as pv
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from targeted_oracle import ARMS, OracleProbeError, SelectiveProposal, oracle_play
@@ -98,7 +99,8 @@ def r55_env():
     return releases.local_env(manifest, packages)
 
 
-def test_real_r55_decision_consumes_selected_worlds_and_commits(r55_env):
+@pytest.mark.parametrize("mode", ["conditioned", "one-fill", "misordered-fill"])
+def test_real_r55_decision_consumes_selected_worlds_and_commits(r55_env, monkeypatch, mode):
     rnd = fixture()
     rnd.play(rnd.turn, [rnd.hands[rnd.turn][0]])
     seat = rnd.turn
@@ -107,18 +109,46 @@ def test_real_r55_decision_consumes_selected_worlds_and_commits(r55_env):
         _, bot = releases._build(r55_env, False, 7)
         native = bot._value_means
         consumed = []
+        if mode != "conditioned":
+            draw_history = pv.sample_worlds_history_legal
+            monkeypatch.setattr(bot.sampler, "SAMPLE_ATTEMPT_FACTOR", 1)
+
+            def draw_with_one_short(sampler, root, acting, count, *args, **kwargs):
+                source = kwargs["propose"]
+
+                def partial_source(rnd, s, mem):
+                    if source.drawn == count - 1:
+                        return None
+                    return source(rnd, s, mem)
+
+                worlds, attempts, stats = draw_history(
+                    sampler, root, acting, count, *args, **{**kwargs, "propose": partial_source})
+                assert stats["history_fill_worlds"] == 1
+                if mode == "misordered-fill":
+                    worlds = worlds[-1:] + worlds[:-1]
+                return worlds, attempts, stats
+
+            monkeypatch.setattr(pv, "sample_worlds_history_legal", draw_with_one_short)
 
         def capture(root, acting, actions, worlds, check_budget=None):
             consumed.extend(worlds)
             return native(root, acting, actions, worlds, check_budget)
 
+        if mode == "misordered-fill":
+            with pytest.raises(OracleProbeError, match="conditioned draw constraints"), oracle_play(bot, "kitty", receipts):
+                bot.decide_play(rnd, seat)
+            return
         with patch.object(bot, "_value_means", capture), oracle_play(bot, "kitty", receipts):
             cards = bot.decide_play(rnd, seat)
         assert bot.last_decision_record["work_complete"], bot.last_decision_record.get("error_message")
         assert bot.unified_shared_hits > 0
     assert receipts[0]["pins_by_receiver"] == [0, 0, 0, 8]
     assert len(consumed) == receipts[0]["worlds"] == 64
-    assert all(Counter(kitty) == Counter(rnd.buried) for _, kitty in consumed)
+    fill = receipts[0]["fill_worlds"]
+    assert fill == (0 if mode == "conditioned" else 1)
+    assert all(Counter(kitty) == Counter(rnd.buried) for _, kitty in consumed[:len(consumed) - fill])
+    if fill:
+        assert Counter(consumed[-1][1]) != Counter(rnd.buried)
     rnd.play(seat, cards)
 
 

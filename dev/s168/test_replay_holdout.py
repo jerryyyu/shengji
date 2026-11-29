@@ -63,6 +63,10 @@ def test_identity_candidate_and_symmetric_faults(r55_pair, tmp_path, monkeypatch
     policy = env["SHENGJI_BOT"]
     _, first = reservation(tmp_path, 168, policy)
     _, second = reservation(tmp_path, 169, policy)
+    for spec in (first, second):
+        del spec["decision_refs"]
+        spec["selected_plies"] = [[0, 5], [0, 5]]
+    second["selected_plies"][0].append(second["mirror_rows"][0] - 1)
     cohort = dict(schema=replay.SCHEMA, clusters=[first, second])
     cohort_path = tmp_path / "cohort.json"
     cohort_bytes = json.dumps(cohort).encode()
@@ -77,6 +81,7 @@ def test_identity_candidate_and_symmetric_faults(r55_pair, tmp_path, monkeypatch
     assert replay.main(args) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["clusters"] == 2 and result["positions"] == 8
+    assert result["selected_positions"] == 9 and result["zero_hidden_positions"] == 1
     assert result["improvement"] == result["delta_q_eff"] == 0
     assert not result["clears_metric_bars"]
 

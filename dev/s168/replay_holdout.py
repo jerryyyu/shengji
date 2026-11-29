@@ -15,19 +15,12 @@ from shengji.train.belief_labels import iter_decisions
 from shengji.train.belief_seq import is_belief_head
 from shengji.train.data import deal_key
 
-from score_gate import score_position, summarize
+from holdout_spec import SCHEMA, verified_bytes
+from score_gate import NoHiddenCopies, score_position, summarize
 
 
 ARM_NAMES = ("nonbelief", "r55", "refresh")
-SCHEMA = "shengji-s168-heldout-v1"
 REF = re.compile(r"(.+):([01]):([0-3]):(0|[1-9][0-9]*)")
-
-
-def verified_bytes(path, sha):
-    raw = Path(path).read_bytes()
-    if hashlib.sha256(raw).hexdigest() != sha:
-        raise ValueError(f"SHA-256 mismatch for {path}")
-    return raw
 
 
 def compare_packages(control, candidate):
@@ -91,9 +84,8 @@ def _cluster_rows(records, spec, policy):
             or len(spec["mirror_rows"]) != 2
             or any(type(n) is not int or n <= 0 for n in spec["mirror_rows"])):
         raise ValueError("invalid cluster reservation")
-    selected = spec["decision_refs"]
-    if not isinstance(selected, list) or not selected or len(selected) != len(set(selected)):
-        raise ValueError("invalid selected decisions")
+    if ("selected_plies" in spec) == ("decision_refs" in spec):
+        raise ValueError("each cluster must select decisions or mirror plies")
     rows = [row for row in records if row.get("decision_kind") == "play"]
     if not rows or deal_key(rows[0]["deck"]) != spec["deal_key"]:
         raise ValueError("cluster deal key differs from reservation")
@@ -120,6 +112,20 @@ def _cluster_rows(records, spec, policy):
             if row["plays_prefix"] != prefix:
                 raise ValueError(f"play prefix disagrees with the logged sequence: {row['source_ref']}")
             prefix.append({"seat": row["seat"], "cards": row.get("engine_play") or row["action"]})
+    if "selected_plies" in spec:
+        groups = spec["selected_plies"]
+        if not isinstance(groups, list) or len(groups) != 2:
+            raise ValueError("ply selection needs both mirrors")
+        selected = []
+        for mirror, plies in enumerate(groups):
+            if (not isinstance(plies, list) or not plies or any(
+                    type(ply) is not int or ply not in mirrors[mirror] for ply in plies)):
+                raise ValueError("invalid selected plies")
+            selected.extend(mirrors[mirror][ply]["source_ref"] for ply in plies)
+    else:
+        selected = spec["decision_refs"]
+    if not isinstance(selected, list) or not selected or len(selected) != len(set(selected)):
+        raise ValueError("invalid selected decisions")
     if not set(selected) <= seen or {identity(ref)[1] for ref in selected} != {0, 1}:
         raise ValueError("selected decisions must exist in both mirrors")
     return rows, set(selected)
@@ -163,6 +169,8 @@ def replay_cluster(records, spec, policy, bots):
             try:
                 score = score_position(d.rnd, d.seat, d.refusals, *bots)
                 points[ref] = (score, _check_delivery(bots))
+            except NoHiddenCopies:
+                points[ref] = None
             except ValueError as exc:
                 raise ValueError(f"{ref}: {exc}") from exc
     if points.keys() != selected or set(rounds) != {0, 1} or not all(
@@ -177,17 +185,25 @@ def evaluate(cohort, policy, bots):
             or any(len({s[key] for s in specs}) != len(specs) for key in ("cluster", "deal_key", "seed"))):
         raise ValueError("invalid held-out cohort")
     metrics, deals = [], []
+    zero_hidden = 0
     unchecked_counts = {arm: {"worlds": 0, "positions": 0} for arm in ARM_NAMES}
     for spec in specs:
         raw = verified_bytes(spec["path"], spec["sha256"])
         points = replay_cluster(map(json.loads, raw.splitlines()), spec, policy, bots)
-        for score, unchecked in points.values():
+        if not any(point is not None for point in points.values()):
+            raise ValueError(f"cluster {spec['cluster']} contributed no scoreable positions")
+        for point in points.values():
+            if point is None:
+                zero_hidden += 1
+                continue
+            score, unchecked = point
             metrics.append(score)
             deals.append(spec["deal_key"])
             for arm, count in unchecked.items():
                 unchecked_counts[arm]["worlds"] += count
                 unchecked_counts[arm]["positions"] += int(count > 0)
     return {"clusters": len(specs), "positions": len(metrics),
+            "selected_positions": len(metrics) + zero_hidden, "zero_hidden_positions": zero_hidden,
             "worlds_per_position": bots[0].worlds, "history_unchecked": unchecked_counts,
             **summarize(deals, metrics)}
 

@@ -245,6 +245,44 @@ describe("placeFigure and its free area", () => {
     expect(end.x).toBeGreaterThan(190);
   });
 
+  /** Every point of the walk `pts`, a twentieth of a px apart, is one it may walk at: an independent check on
+   *  the cells each leg crosses. */
+  const offGround = (a: Area, pts: Pt[]): Pt | null => {
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i - 1], q = pts[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) * 20));
+      for (let k = 0; k <= n; k++) {
+        const x = p.x + ((q.x - p.x) * k) / n, y = p.y + ((q.y - p.y) * k) / n;
+        if (!walksAt(a, { x, y })) return { x, y };
+      }
+    }
+    return null;
+  };
+
+  it("never routes a leg through a cell it may not walk, a clipped corner included", () => {
+    const a = area();
+    // a leg that grazes the corner of the top hand's ground: every point of it is walkable, or the leg is refused
+    expect(clearLine(a, { x: 62, y: 166 }, { x: 262, y: 78 })).toBe(offGround(a, [{ x: 62, y: 166 }, { x: 262, y: 78 }]) === null);
+    expect(offGround(a, route(a, a.rest, { x: 177, y: 1 }))).toBeNull();
+    // routes between many points over many felts
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let f = 0; f < 12; f++) {
+      const w = 260 + Math.round(rand() * 200), h = 120 + Math.round(rand() * 120);
+      const off = Array.from({ length: 4 }, () => {
+        const x = rand() * w, y = rand() * h;
+        return { x0: x, y0: y, x1: x + 20 + rand() * 60, y1: y + 10 + rand() * 40 };
+      });
+      const b = freeArea(w, h, { off, cards: [] }, 30 + Math.round(rand() * 14));
+      if (!b) continue;
+      for (let k = 0; k < 30; k++) {
+        const from = nearest(b, { x: rand() * w, y: rand() * h });
+        const pts = route(b, from, { x: rand() * w, y: rand() * h });
+        expect(offGround(b, pts)).toBeNull();
+      }
+    }
+  });
+
   it("is smaller only where its natural size has nowhere to stand, and shows none where nothing fits", () => {
     expect(placeFigure(FELT.w, FELT.h, GROUND)!.size).toBe(42);
     // a felt only a little taller than the figure: a smaller one

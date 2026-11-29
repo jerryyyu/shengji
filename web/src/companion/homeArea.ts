@@ -172,13 +172,34 @@ export function nearest(a: Area, p: Pt): Pt {
   return centre(a, best);
 }
 
-/** Whether a straight walk from `p` to `q` crosses only cells it may walk. */
+/** Whether a straight walk from `p` to `q` crosses only cells it may walk: every cell the segment enters, found
+ *  by stepping from cell boundary to cell boundary along it, and at a corner crossed exactly, both cells beside
+ *  the corner too. */
 export function clearLine(a: Area, p: Pt, q: Pt): boolean {
   if (!walksAt(a, p) || !walksAt(a, q)) return false;
-  // stepping at a quarter cell finds every cell the segment passes through
-  const n = Math.max(1, Math.ceil((Math.hypot(q.x - p.x, q.y - p.y) / a.cell) * 4));
-  for (let i = 1; i < n; i++) {
-    if (!walksAt(a, { x: p.x + ((q.x - p.x) * i) / n, y: p.y + ((q.y - p.y) * i) / n })) return false;
+  const ok = (c: number, r: number) => c >= 0 && r >= 0 && c < a.cols && r < a.rows && a.region[r * a.cols + c] === a.home;
+  let c = Math.floor(p.x / a.cell), r = Math.floor(p.y / a.cell);
+  const ce = Math.floor(q.x / a.cell), re = Math.floor(q.y / a.cell);
+  const dx = q.x - p.x, dy = q.y - p.y;
+  const sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1;
+  // the share of the segment to its next vertical and horizontal cell boundary, and the share per cell
+  const stepX = dx !== 0 ? a.cell / Math.abs(dx) : Infinity, stepY = dy !== 0 ? a.cell / Math.abs(dy) : Infinity;
+  let tx = dx !== 0 ? ((sx > 0 ? (c + 1) * a.cell - p.x : p.x - c * a.cell) / Math.abs(dx)) : Infinity;
+  let ty = dy !== 0 ? ((sy > 0 ? (r + 1) * a.cell - p.y : p.y - r * a.cell) / Math.abs(dy)) : Infinity;
+  for (let n = 0; n < (a.cols + a.rows) * 2 && (c !== ce || r !== re); n++) {
+    if (Math.abs(tx - ty) < 1e-9) {
+      if (tx > 1) break;
+      // through a corner: the two cells beside it are touched as well as the one across it
+      if (!ok(c + sx, r) || !ok(c, r + sy)) return false;
+      c += sx; r += sy; tx += stepX; ty += stepY;
+    } else if (tx < ty) {
+      if (tx > 1) break;
+      c += sx; tx += stepX;
+    } else {
+      if (ty > 1) break;
+      r += sy; ty += stepY;
+    }
+    if (!ok(c, r)) return false;
   }
   return true;
 }

@@ -277,6 +277,55 @@ async function homeFelt(opts) {
       gone && back && bad.seen >= 20 && !bad.length ? null : `gone ${gone}; back ${back}; drawn in ${bad.seen} samples; ${bad.slice(0, 3).join(" | ")}`, rs);
   });
   await rs.context().close();
+  // tapped as it crosses where cards lie, it walks off them at once and stands where it may: the Panda sent
+  // diagonally toward the top right from its spot, tapped the moment its box is over a lying card
+  wearing = "panda/classic";
+  const cr = await open(browser, "phone-port", { fakeSocket: fakeSocketScript([]), ...opts });
+  await scenario(rep, "home felt: tapped mid-crossing", cr, async () => {
+    await until(cr, () => document.querySelector(".home-cmp svg.cmp-panda") !== null, { timeout: 8000 });
+    const lying = new Map();
+    await sampleHome(cr, 12500, lying);
+    const f = await cr.locator(".lobby-preview").boundingBox();
+    const tries = [];
+    let left = null;
+    for (let attempt = 0; attempt < 3 && !left; attempt++) {
+      const n0 = await settle(cr);
+      await cr.touchscreen.tap(f.x + f.width * 0.92, f.y + f.height * 0.15);
+      // the moment it is over a lying card while it walks
+      let over = null;
+      const t0 = Date.now();
+      while (!over && Date.now() - t0 < 3500) {
+        const n = await homeNow(cr);
+        const c = n.fig && mid(n.fig);
+        // its middle well inside a lying card's box, so it is over the card as the tap lands
+        if (n.walking && c && lyingAt(lying, n).some((l) => c.x > l[0] + 4 && c.x < l[2] - 4 && c.y > l[1] + 4 && c.y < l[3] - 4)) over = n;
+        else await sleep(15);
+      }
+      if (!over) { tries.push(`attempt ${attempt}: never over a lying card (from ${fmt(n0.fig)})`); await sleep(4500); continue; }
+      await cr.touchscreen.tap(f.x + (over.fig[0] + over.fig[2]) / 2, f.y + (over.fig[1] + over.fig[3]) / 2);
+      const tapped = Date.now();
+      // the tap is the figure's (its special plays); it sets off at once, is off every lying card within 1.5 s, and
+      // where it next stands is clear
+      let off = null, special = false, moves = null;
+      while (Date.now() - tapped < 1500) {
+        const n = await homeNow(cr);
+        if (moves === null && n.walking) moves = Date.now() - tapped;
+        special ||= (await cr.evaluate(() => document.querySelector(".home-cmp svg.cmp")?.getAttribute("data-pose"))) === "react";
+        if (n.fig && !lyingAt(lying, n).some((l) => meet(n.fig, l))) { off = Date.now() - tapped; break; }
+        await sleep(30);
+      }
+      const end = await settle(cr, 5000);
+      const pose = await cr.evaluate(() => document.querySelector(".home-cmp svg.cmp")?.getAttribute("data-pose"));
+      left = { off, end, pose, special, moves, at: fmt(over.fig) };
+      console.log(`  crossing: tapped at ${left.at}, special ${special}, walking after ${moves} ms, off after ${off} ms`);
+    }
+    const stood = left?.end?.fig ? clashes(left.end, left.end.fig, "stood", lying) : ["not drawn"];
+    await rep.check("home felt: the Panda tapped as it crosses a lying card plays its special, sets off within 0.3 s, is off the cards within 1.5 s and stands where it may",
+      left && left.special && left.moves !== null && left.moves <= 300 && left.off !== null && !stood.length ? null
+        : `${tries.join(" | ")} ${left ? `tapped at ${left.at}: special ${left.special}, walking after ${left.moves} ms, off after ${left.off} ms; ${stood.join(" | ")}` : ""}`, cr);
+  });
+  await cr.context().close();
+  wearing = "lamb/newyear";
   // under Reduce Motion it stands still at its spot, and a tap walks it nowhere
   const still = await open(browser, "phone-port", { fakeSocket: fakeSocketScript([]), still: true, ...opts });
   await scenario(rep, "home felt: Reduce Motion", still, async () => {

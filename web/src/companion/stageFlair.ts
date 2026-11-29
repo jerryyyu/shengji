@@ -357,6 +357,13 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
     if (p.x !== 0 || p.y !== 0 || walk.style.transform) walk.style.transform = at2(p);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spot, spotY, lo, hi, size, roam]);
+  /** Whether a roaming figure stands where it may not (where cards lie): only a halt leaves it there. */
+  const shortOfGround = () => {
+    const r = roamer.current;
+    if (!r || (at.current === home.current && atY.current === homeY.current)) return false;
+    const q = r.near({ x: at.current, y: atY.current });
+    return q.x !== at.current || q.y !== atY.current;
+  };
   const next = useRef(moment);
   next.current = moment;
   const back = useRef(walkTo);
@@ -371,16 +378,17 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
     const timer = window.setInterval(() => {
       const now = performance.now();
       const last = lastMoment.current;
+      // a roaming figure stopped short of a walk's end where it may not stand (the page hidden mid-walk, its special)
+      // sets off back at once, whatever pose it is in, unless a walk or a lunge is already moving it
+      if (shortOfGround() && flight.current === null && lunging.current?.playState !== "running") {
+        lastMoment.current = now; back.current({ x: home.current, y: homeY.current }, false); return;
+      }
       // a walk under way is never at rest, whether or not the page has drawn anew since it began
       if (!calm.current || flight.current !== null) return;
       // off the middle (a tap walked it there, or its own stroll): after a moment it walks back, at the same pace,
       // and its moments go on from there
       const away = at.current !== home.current || atY.current !== homeY.current;
-      // a roaming figure stopped short of a walk's end where it may not stand (its special, the page hidden mid-walk)
-      // sets off at once
-      const r = roamer.current;
-      const short = away && r !== undefined && ((q) => q.x !== at.current || q.y !== atY.current)(r.near({ x: at.current, y: atY.current }));
-      if (away && (short || now - stood.current >= STAGE_RETURN_MS)) { lastMoment.current = now; back.current({ x: home.current, y: homeY.current }, false); return; }
+      if (away && now - stood.current >= STAGE_RETURN_MS) { lastMoment.current = now; back.current({ x: home.current, y: homeY.current }, false); return; }
       if (away || now - last < STAGE_MOMENT_MS) return;
       lastMoment.current = now;
       next.current();
@@ -395,7 +403,10 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
     let lunge: Animation | null = null;
     lunging.current = null;
     let reach = 0;
-    if (LUNGERS.has(kind) && felt && walk && typeof walk.animate === "function") {
+    // a roaming figure tapped as it crosses where cards lie walks off them as its special plays, in place of a lunge
+    const off = shortOfGround();
+    if (off) back.current({ x: home.current, y: homeY.current }, false);
+    if (!off && LUNGERS.has(kind) && felt && walk && typeof walk.animate === "function") {
       // both ways of its travel keep to its span (or its area): the reach ahead and the step back first
       const r = roamer.current;
       const [lo, hi] = span(felt);

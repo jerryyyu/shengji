@@ -31,7 +31,7 @@ def first_hit_loss(truth, draw_world, rng, max_draws):
 
 class MarginalLoss:
     """Pair each independent replicate with the same analytic projected baseline."""
-    def __init__(self, replicates, max_draws):
+    def __init__(self, replicates, max_draws, *, stop_on_censor=False):
         if replicates < 2 or max_draws < 1:
             raise ValueError("log-loss requires two or more replicates and a positive draw limit")
         self.joint = np.zeros(replicates)
@@ -41,6 +41,8 @@ class MarginalLoss:
         self.copies = 0
         self.decisions = 0
         self.draws = 0
+        self.stop_on_censor = stop_on_censor
+        self.skipped = 0
 
     def add(self, inp, q, truth, head, stream):
         hit = truth > 0
@@ -49,6 +51,9 @@ class MarginalLoss:
         self.baseline -= (truth[hit] * np.log(q[hit])).sum()
         self.copies += int(truth.sum())
         self.decisions += 1
+        if self.stop_on_censor and self.unseen.any():
+            self.skipped += 1
+            return
         for i, child in enumerate(stream.spawn(len(self.joint))):
             rng = np.random.default_rng(child)
 
@@ -64,8 +69,10 @@ class MarginalLoss:
     def report(self):
         complete = self.copies > 0 and not self.unseen.any()
         delta = (self.joint - self.baseline) / max(1, self.copies)
-        return {"scored_decisions": self.decisions, "worlds_drawn": self.draws,
-                "maximum_worlds": self.decisions * len(delta) * self.max_draws,
+        attempted = self.decisions - self.skipped
+        return {**({"skipped_after_censor": self.skipped} if self.stop_on_censor else {}),
+                "scored_decisions": attempted, "worlds_drawn": self.draws,
+                "maximum_worlds": attempted * len(delta) * self.max_draws,
                 "hidden_copies": self.copies, "replicates": len(delta),
                 "draw_limit_per_row_per_replicate": self.max_draws,
                 "unresolved_copy_observations": int(self.unseen.sum()),

@@ -481,6 +481,15 @@ def test_paired_void_cli_reads_only_held_out_decisions(package, tmp_path, capsys
     assert loss["unresolved_copy_observations"] > 0
     assert loss["joint_minus_baseline_nats_per_copy"] is None
     assert 0 < loss["worlds_drawn"] <= loss["maximum_worlds"] == 2 * loss["scored_decisions"]
+    evaluator.main([*args, "--ll-max-draws", "1", "--ll-replicates", "2", "--ll-stop-on-censor"])
+    stopped = json.loads(capsys.readouterr().out)
+    partial = stopped["nonbanker_marginal_log_loss"]
+    assert stopped["arms"] == scored["arms"]
+    assert partial["scored_decisions"] + partial["skipped_after_censor"] == loss["scored_decisions"]
+    assert partial["skipped_after_censor"] > 0 and partial["worlds_drawn"] < loss["worlds_drawn"]
+    assert partial["hidden_copies"] == loss["hidden_copies"]
+    assert partial["projected_baseline_nats_per_copy"] == loss["projected_baseline_nats_per_copy"]
+    assert partial["joint_minus_baseline_nats_per_copy"] is partial["monte_carlo_standard_error"] is None
     manifests(extra=True)
     cohort = tmp_path / "cohort.json"
     member = {"seed": 1017, "deal_key": keys[1017], "rows": 3}

@@ -7404,10 +7404,12 @@ dialog.leave-sheet-backdrop {
 
 /* burying, the declaration gives way where your row or the help line would
    sit on it: on a phone your ring and Bury share the line of your own slot,
-   and the help line stands where the declaration is drawn. The trump chip
-   in the header already names the declared suit */
+   and the help line stands where any declaration is drawn; wider, the help
+   line meets only your own slot, so another seat's declaration stays, as it
+   names who declared. The trump chip in the header names the declared suit */
 :where(.phone-landscape) .table-screen.phase-bury:has(.you-row .bury-btn) .trick-play.declaration.pos-bottom,
-.table-screen.phase-bury:has(.hand-line.help) .trick-play.declaration {
+:where(.phone-landscape) .table-screen.phase-bury:has(.hand-line.help) .trick-play.declaration,
+.table-screen.phase-bury:has(.hand-line.help) .trick-play.declaration.pos-bottom {
   visibility: hidden;
 }
 

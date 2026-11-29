@@ -44,6 +44,10 @@ const STATES = [
   // your bury under your own declaration, on a clock: the ring, Bury and the declaration's cards and tag stand apart
   ["bury_me_declared", ranked({ phase: "bury", banker: 0, turn: 0, trick: null, attacker_points: 0, trump: { suit: "S", rank: "3", declarer: 0 },
     current_declaration: { seat: 0, cards: ["S3", "S3"] }, hand: hand([...HAND25, "S7", "S10", "H5", "H9", "D3", "DK", "C6", "LJ"]) }, { banker: 0 })],
+  // your bury while another seat's declaration stands: wider than a phone it stays drawn, clear of the help line and your row
+  ...[1, 2, 3].map((seat) => [`bury_me_by${seat}`, ranked({ phase: "bury", banker: 0, turn: 0, trick: null, attacker_points: 0,
+    trump: { suit: "S", rank: "3", declarer: seat }, current_declaration: { seat, cards: ["S3", "S3"] },
+    hand: hand([...HAND25, "S7", "S10", "H5", "H9", "D3", "DK", "C6", "LJ"]) }, { banker: 0 })]),
   ["bury_other", base({ phase: "bury", banker: 1, turn: 1, trick: null, attacker_points: 0 }, { banker: 1 })],
 ].filter(([id]) => !onlyState || onlyState.test(id));
 
@@ -132,6 +136,31 @@ function rowChecks(page, scrolls) {
     }
     return out;
   }, scrolls);
+}
+
+/** Wider than a phone, another seat's declaration during your bury is drawn, its cards and tag whole and clear
+ *  of the help line and of your row's controls. */
+function otherDeclarationShown(page) {
+  return page.evaluate(() => {
+    if (document.documentElement.classList.contains("phone-landscape")) return [];
+    const dec = document.querySelector(".trick-play.declaration");
+    if (!dec) return ["no declaration is drawn"];
+    for (let p = dec; p; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) < 0.05) return [`the declaration (${dec.className}) is not shown`];
+    }
+    const out = [];
+    for (const part of dec.querySelectorAll(".trick-cards, .declare-tag")) {
+      const a = part.getBoundingClientRect();
+      if (a.width < 1 || a.height < 1) { out.push(`the declaration's ${part.className} is empty`); continue; }
+      for (const el of document.querySelectorAll(".hand-line, .you-row .btn, .you-row .timer-ring, .you-row .you-tagline")) {
+        const b = el.getBoundingClientRect();
+        const w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (w > 2 && h > 2) out.push(`the declaration's ${part.className} meets ${el.className.split(" ")[0]} by ${Math.round(w)}x${Math.round(h)}`);
+      }
+    }
+    return out;
+  });
 }
 
 /** A guest the server shows the Collection to, so the table draws companions. */
@@ -227,6 +256,7 @@ async function runDevice(device) {
       if (act) { await act(page); await sleep(250); }
       const name = `${device}_${pass === "off" ? "" : pass === "on" ? "coach_" : "companions_"}${id}`;
       await rep.check(name, [...await rowAndLint(page), ...(pass === "companions" ? await companionClear(page) : [])], page);
+      if (/^bury_me_by\d$/.test(id)) await rep.check(`${name}_declaration_shown`, await otherDeclarationShown(page), page);
       if (SHOTS && SHOTS.test(name)) await shot(page, name);
       if (id === "deal_ten" && device === "desktop") await rep.check(`${name}_offscreen_option_fails`, await offscreenOptionFails(page), page);
       if (/^(deal|declare)_ten$/.test(id)) await rep.check(`${name}_last_option`, await lastOptionDelivers(page, OPTS10[OPTS10.length - 1]), page);

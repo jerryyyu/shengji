@@ -66,6 +66,13 @@ def test_fit_plan_binds_source_transfer_and_checkpoint(tmp_path):
                  init=dict(sha256=init_sha), refresh_inputs=pins)
     torch.save(saved, checkpoint)
     assert fit.check_checkpoint(plan, data, checkpoint) == pins
+    saved["args"]["max_train_rows"] = 32000
+    torch.save(saved, checkpoint)
+    with pytest.raises(ValueError, match="row-capped checkpoint"):
+        fit.check_checkpoint(plan, data, checkpoint)
+    saved["args"]["max_train_rows"] = None
+    torch.save(saved, checkpoint)
+    assert fit.check_checkpoint(plan, data, checkpoint) == pins
     saved["args"]["data"] = saved["args"]["data"][:-1]
     torch.save(saved, checkpoint)
     with pytest.raises(ValueError, match="planned fit inputs"):

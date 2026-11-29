@@ -1019,6 +1019,8 @@ def train(args) -> int:
         if bool(saved["args"].get("belief_head_only")) != args.belief_head_only:
             raise BeliefSeqError("resume belief-head-only mode differs from the run")
         if args.belief_head_only:
+            if saved["args"].get("max_train_rows") != args.max_train_rows:
+                raise BeliefSeqError("resume belief-head-only training row cap differs from the run")
             if (saved["args"].get("data") != args.data or
                     saved["state"].get("refresh_inputs") != refresh_inputs):
                 raise BeliefSeqError("resume belief-head-only data differs from the run")

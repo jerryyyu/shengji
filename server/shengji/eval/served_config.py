@@ -52,6 +52,12 @@ NAMED_OVERRIDES: dict[str, dict[str, str]] = {
     # value package (`unified_serving.SITE_KEYS`); off in fly.toml
     "ubv": {"SHENGJI_PV_UNIFIED_BURY_VALUE": "1"},
     "udv": {"SHENGJI_PV_UNIFIED_DECLARE_VALUE": "1"},
+    # the belief proposal keeps the plain batch whose mean receiver counts best match the
+    # projection (`belief_seq.select_matching`), for play and bury belief worlds; off in fly.toml
+    "bwf": {"SHENGJI_PV_BELIEF_FAITHFUL": "1"},
+    # once the history attempt budget is spent the draw fills with copies of worlds that
+    # passed every history check instead of unchecked draws; off in fly.toml
+    "hvf": {"SHENGJI_PV_HISTORY_VALID_FILL": "1"},
 }
 
 #: Keys that name where the server writes; a harness replaces them (they enter no bot).

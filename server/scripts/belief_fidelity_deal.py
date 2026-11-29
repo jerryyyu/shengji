@@ -133,7 +133,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     src = parser.add_mutually_exclusive_group(required=True)
     src.add_argument("--shard", help="one selected trajectory shard")
-    src.add_argument("--reports", help="JSONL of previously scored per-deal reports")
+    src.add_argument("--reports", help="JSONL of per-deal reports from --shard runs")
     parser.add_argument("--cohort", required=True)
     parser.add_argument("--belief-package")
     parser.add_argument("--shard-sha256", help="selected member digest from the sealed run manifest")

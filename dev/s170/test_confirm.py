@@ -197,3 +197,54 @@ def test_confirmation_launcher_wiring():
                  "PRED_DEALS=3920", "PRED_WORKERS=8", "CHAIN_SEALED_LEG=codex-r55-tranche3-leg02-v1",
                  "CHAIN_HELD_LEG=codex-r55-tranche3-leg03-v1", 'ARMS="BD"'):
         assert line in cfg, line
+
+
+WRONG = {"def": "pv-search-synthetic-other-control", "ex": "pv-search-synthetic-other-control" + arms.ARMS["BD"][1]}
+
+
+def _wrong_control_root(tmp_path, kind, deals):
+    """A sealed root whose slots, wiring and terminal all consistently name a wrong control and its BD exploiter."""
+    real = dev.NAME
+    dev.NAME = WRONG["def"]
+    try:
+        root, tsha = dev._sealed_root(tmp_path, arm="BD", kind=kind, deals=deals)
+    finally:
+        dev.NAME = real
+    terminal = json.loads((root / "terminal.json").read_text())
+    assert (terminal["defender_name"], terminal["exploiter_name"]) == (WRONG["def"], WRONG["ex"])
+    return root, tsha
+
+
+@pytest.mark.parametrize("kind,deals", [("confirmation", 7840), ("confirmation_pilot", 20), ("screen", 3920)])
+def test_a_consistent_wrong_control_is_refused_before_any_claim_or_slot_open(tmp_path, monkeypatch, kind, deals):
+    root, tsha = _wrong_control_root(tmp_path, kind, deals)
+    opened = []
+    real = sealed_reader._verified
+
+    def verified(path, expected):
+        if path.parent.parent.name == "slots":
+            opened.append(path)
+        return real(path, expected)
+    monkeypatch.setattr(sealed_reader, "_verified", verified)
+    with pytest.raises(ValueError, match="not release 55 as served"):
+        sealed_reader.read_once(root, arm="BD", kind=kind, dispatch_sha256="d" * 64, terminal_sha256=tsha)
+    assert not (root / "readout").exists() and opened == []
+
+
+@pytest.mark.parametrize("names", [WRONG, {"def": dev.NAME, "ex": dev.NAME + "-ubv"},
+                                   {"def": dev.NAME + "-x", "ex": dev.NAME + "-x-ubv-udv"}])
+def test_the_analyzer_refuses_a_consistent_wrong_pair(names):
+    slots = _slots([0.5 if i % 4 == 0 else 0 for i in range(7840)])
+    for rec in slots.values():
+        rec["names"] = dict(ex=names["ex"], defender=names["def"])
+        for m in rec["mirrors"]:
+            m["names"] = dict(names)
+    result = readout.analyze(slots, arm="BD", kind="confirmation", deals=7840, names=names, rehearsal=False)
+    assert result["verdict"] == "DEV_INVALID" and "outcome" not in result
+
+
+def test_the_expected_names_are_release_55s():
+    from shengji import releases
+    served = releases.load(55)["bot_name"]
+    assert arms.expected_names("BD") == {"def": served, "ex": served + "-ubv-udv"}
+    assert served.endswith("-ureplye2951d35-ufast")

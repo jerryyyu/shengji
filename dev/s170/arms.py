@@ -66,6 +66,15 @@ def reservation(arm, kind):
     raise ArmError(f"unknown kind {kind!r}")
 
 
+def expected_names(arm):
+    """``{"ex", "def"}``: release 55's served name as the defender, and that name plus the arm's exact
+    override suffix as the exploiter (the names the read binds before any claim or raw read)."""
+    if arm not in ARMS:
+        raise ArmError(f"unknown arm {arm!r}")
+    served = releases.load(RELEASE)["bot_name"]
+    return {"ex": served + ARMS[arm][1], "def": served}
+
+
 def play_cap(kind):
     """The per-mirror play-phase wall cap of a kind, in seconds (None: uncapped)."""
     if kind not in KINDS:

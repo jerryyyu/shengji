@@ -117,6 +117,12 @@ def _declare_accounting(w, m):
 def validate(slots, *, arm, kind, deals, names):
     """``(validity result, per-deal rows)``; rows are None unless VALID."""
     seed0, _ = arms.reservation(arm, kind)
+    expected = arms.expected_names(arm)
+    if names != expected:
+        result = dict(verdict="DEV_INVALID", n_reasons=1, guards=[], counts={}, sites=sorted(arms.enabled_sites(arm)),
+                      fallbacks=dict(bury=0, declare=0, unified_error=0),
+                      reasons=[f"names: {names!r:.200} are not release 55 as served and its {arm} exploiter"])
+        return result, None
     return validate_mirrors(slots, arm=arm, kind=kind, seed0=seed0, deals=deals, names=names,
                             sites=arms.enabled_sites(arm), suffix=arms.ARMS[arm][1], play_cap=arms.play_cap(kind))
 

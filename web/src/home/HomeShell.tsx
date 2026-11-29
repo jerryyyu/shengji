@@ -58,12 +58,13 @@ function PlayIcon() {
   );
 }
 
+/** Leaderboard: a podium; the selected tab fills only the winner's step. */
 function PodiumIcon() {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <rect x="9" y="3.5" width="6" height="17" rx="1.2" />
-      <rect x="2.5" y="10" width="6" height="10.5" rx="1.2" />
-      <rect x="15.5" y="13" width="6" height="7.5" rx="1.2" />
+      <rect className="nofill" x="2.5" y="10" width="6" height="10.5" rx="1.2" />
+      <rect className="nofill" x="15.5" y="13" width="6" height="7.5" rx="1.2" />
     </svg>
   );
 }

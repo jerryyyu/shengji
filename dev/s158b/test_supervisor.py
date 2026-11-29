@@ -1,6 +1,8 @@
+from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 import hashlib
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import signal
@@ -12,6 +14,13 @@ import pytest
 
 import supervisor
 from seed_worker import _publish
+
+
+def test_spawn_imports_supervisor_before_loading_gameplay(monkeypatch):
+    monkeypatch.setenv("SHENGJI_PV_CKPT", "unopened-while-spawning.npz")
+    with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"),
+                             initializer=supervisor._watch_supervisor) as pool:
+        assert pool.submit(os.getpid).result(timeout=15) != os.getpid()
 
 
 def _fixture_seed(seed, slots, env):

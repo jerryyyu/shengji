@@ -1273,7 +1273,8 @@ RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE, **ADAPTIVE_K_
               **FINISH_LEAD_RULE, **ORACLE_WORLDS_RULE, **EXACT_LEAD_RULE,
               **EXACT_LEAD_VARIANT_RULES, **EXACT_LEAD_FULL_MINIMAX_RULE,
               **EXACT_FOLLOW_RULE, **EXACT_FOLLOW_POINTS_RULE,
-              "EXACT_FOLLOW_ANYTIME_EIGHT": "exact_follow_anytime_eight"}
+              "EXACT_FOLLOW_ANYTIME_EIGHT": "exact_follow_anytime_eight",
+              "EXACT_FOLLOW_FOURTH_NINE": "exact_follow_fourth_nine"}
 RULES = RULE_FLAGS
 RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("finish_lead_admission", "fla"),
@@ -1624,6 +1625,7 @@ class PVSearchConfig:
     # DEV-only secondary points tie-break among equal exact level follows.
     exact_follow_points: bool = False
     exact_follow_anytime_eight: bool = False
+    exact_follow_fourth_nine: bool = False
     # the exact stages' world subset (module docstring): 0 = every world; a
     # subset at least ``worlds`` wide is the same search and ABSENT from the payload
     exact_world_subset: int = 0
@@ -1831,6 +1833,10 @@ def _check_exact_follow_params(config: PVSearchConfig) -> None:
     """Validate DEV exact-follow knobs before package/factory work."""
     if type(config.exact_follow_anytime_eight) is not bool:
         raise PVSearchPolicyError("exact_follow_anytime_eight must be a bool")
+    if type(config.exact_follow_fourth_nine) is not bool:
+        raise PVSearchPolicyError("exact_follow_fourth_nine must be a bool")
+    if config.exact_follow_fourth_nine and not config.exact_follow_anytime_eight:
+        raise PVSearchPolicyError("fourth-seat nine requires anytime eight")
     if config.exact_follow_anytime_eight and not (
             config.exact_follow and config.exact_follow_max_cards == 7
             and config.exact_follow_solver == "compact-level" and config.worlds == 64
@@ -2320,6 +2326,8 @@ def pv_policy_name(ckpt8: str, config: PVSearchConfig, prior8: str | None = None
         rules += f"-xf{config.exact_follow_max_cards}"
         if config.exact_follow_anytime_eight:
             rules += "-xf8any"
+        if config.exact_follow_fourth_nine:
+            rules += "-xf9fourth"
         if config.exact_follow_solver != "reference":
             rules += f"-xf{config.exact_follow_solver.replace('-', '')}"
         if config.exact_follow_points:
@@ -2750,6 +2758,7 @@ class PVSearchBot(PolicyValueBot):
         if config.exact_follow_points and not config.exact_follow:
             raise PVSearchPolicyError("exact_follow_points needs exact_follow")
         self.exact_follow_anytime_eight = config.exact_follow_anytime_eight
+        self.exact_follow_fourth_nine = config.exact_follow_fourth_nine
         self.exact_follow_points = config.exact_follow_points
         subset = _check_exact_world_subset(config)
         if subset:
@@ -4157,15 +4166,19 @@ class PVSearchBot(PolicyValueBot):
                     winner = len(chosen) - 1
                     played = list(actions[confirmed])
         exact_follow_record = None
+        fourth_nine = (self.exact_follow_fourth_nine and len(rnd.trick.plays) == 3
+                       and len(rnd.hands[seat]) == 9)
         if (self.exact_follow_anytime_eight and len(admitted) > 1 and not leading(rnd)
-                and max(map(len, rnd.hands)) == 8):
-            from .pv_exact_follow import rerank_eight_card_follow
+                and (fourth_nine or max(map(len, rnd.hands)) == 8)):
+            from .pv_exact_follow import rerank_child_bound_follow, rerank_eight_card_follow
+
+            rerank = rerank_child_bound_follow if fourth_nine else rerank_eight_card_follow
 
             stage_started = time.perf_counter()
             stage = OptionalStage(self, (), hard_check=check_budget,
                                   budget_errors=PVSearchBudgetExceeded)
             with stage:
-                result = rerank_eight_card_follow(
+                result = rerank(
                     rnd, seat, admitted, worlds, baseline_index=winner, value_means=means,
                     max_nodes=self.exact_follow_max_nodes, check_budget=stage.guard)
                 stage.publish()
@@ -4176,6 +4189,8 @@ class PVSearchBot(PolicyValueBot):
                 "exact_follow_seconds": time.perf_counter() - stage_started,
                 "exact_follow_baseline_index": winner,
             }
+            if fourth_nine:
+                exact_follow_record["exact_follow_fourth_nine"] = True
             if stage.abandoned:
                 exact_follow_record["exact_follow_error"] = stage.error
             else:
@@ -5246,6 +5261,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        exact_follow_max_cards: int = 4,
                        exact_follow_points: bool = False,
                        exact_follow_anytime_eight: bool = False,
+                       exact_follow_fourth_nine: bool = False,
                        exact_world_subset: int = 0,
                        doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                        doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
@@ -5343,6 +5359,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             exact_follow_max_cards=exact_follow_max_cards,
                             exact_follow_points=exact_follow_points,
                             exact_follow_anytime_eight=exact_follow_anytime_eight,
+                            exact_follow_fourth_nine=exact_follow_fourth_nine,
                             exact_world_subset=exact_world_subset,
                             doomed_throw_reselect=doomed_throw_reselect,
                             doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
@@ -5491,6 +5508,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         exact_follow_max_cards: int = 4,
                         exact_follow_points: bool = False,
                         exact_follow_anytime_eight: bool = False,
+                        exact_follow_fourth_nine: bool = False,
                         exact_world_subset: int = 0,
                         doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                         doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
@@ -5569,6 +5587,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             exact_follow_max_cards=exact_follow_max_cards,
                             exact_follow_points=exact_follow_points,
                             exact_follow_anytime_eight=exact_follow_anytime_eight,
+                            exact_follow_fourth_nine=exact_follow_fourth_nine,
                             exact_world_subset=exact_world_subset,
                             doomed_throw_reselect=doomed_throw_reselect,
                             doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
@@ -5709,6 +5728,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                exact_follow_max_cards=config.exact_follow_max_cards,
                                exact_follow_points=config.exact_follow_points,
                                exact_follow_anytime_eight=config.exact_follow_anytime_eight,
+                               exact_follow_fourth_nine=config.exact_follow_fourth_nine,
                                exact_world_subset=config.exact_world_subset,
                                doomed_throw_reselect=config.doomed_throw_reselect,
                                doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard,
@@ -5890,6 +5910,7 @@ def pv_env_recipe(environ=None) -> dict:
         exact_follow_max_cards=recipe.get("exact_follow_max_cards", 4),
         exact_follow_points=recipe.get("exact_follow_points", False),
         exact_follow_anytime_eight=recipe.get("exact_follow_anytime_eight", False),
+        exact_follow_fourth_nine=recipe.get("exact_follow_fourth_nine", False),
     )
     _check_exact_follow_params(follow_config)
     # the soft oracle's parameters (diagnostic; module docstring): unset, empty

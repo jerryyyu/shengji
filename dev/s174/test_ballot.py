@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "server" / "tests"))
 from shengji.ai.endgame import exhaustive_legal_actions  # noqa: E402
 from test_endgame_compact import _play_round  # noqa: E402
 
+from shengji.train import pv_exact_follow
 from dev.s174 import ballot  # noqa: E402
 
 
@@ -50,7 +51,7 @@ def _stub_scores(monkeypatch):
             return [10 + index for index, _ in enumerate(actions)], 0
         return [float(index) for index, _ in enumerate(actions)], 0
 
-    monkeypatch.setattr(ballot, "_world_scores_fresh_children", score)
+    monkeypatch.setattr(pv_exact_follow, "_world_scores_fresh_children", score)
     monkeypatch.setattr(ballot, "_full_reference", lambda *args, **kwargs: 0)
     monkeypatch.setattr(ballot, "_true_world_points", lambda *args, **kwargs: [10, 11])
 

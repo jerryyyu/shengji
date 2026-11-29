@@ -394,3 +394,49 @@ def _world_scores_fresh_children(rnd, seat, admitted, world, max_hand_cards,
     if check_budget is not None:
         check_budget()
     return scores, nodes
+
+
+def _validate_child_ballot(rnd, seat, admitted, worlds, baseline_index, value_means, max_nodes):
+    if (getattr(rnd, "phase", None) != "play" or rnd.turn != seat
+            or rnd.trick is None or len(rnd.trick.plays) != 3):
+        raise ExactFollowRefusal("fourth-seat evaluation requires three prior plays")
+    if len(worlds) != 64:
+        raise ExactFollowRefusal("fourth-seat evaluation requires 64 sampled worlds")
+    if len(admitted) < 2:
+        raise ExactFollowRefusal("fourth-seat evaluation requires at least two actions")
+    if not 0 <= baseline_index < len(admitted):
+        raise ExactFollowRefusal("baseline index is outside the ballot")
+    if len(value_means) != len(admitted) \
+            or not all(math.isfinite(float(value)) for value in value_means):
+        raise ExactFollowRefusal("value means do not match the ballot")
+    if isinstance(max_nodes, bool) or not isinstance(max_nodes, int) or max_nodes < 1:
+        raise ExactFollowRefusal("max_nodes must be a positive integer")
+    hand_size = len(rnd.hands[seat])
+    if hand_size not in (9, 10):
+        raise ExactFollowRefusal("fourth-seat evaluation expects a nine- or ten-card hand")
+    if any(hand_size - len(action) > 8 for action in admitted):
+        raise ExactFollowRefusal("a candidate child exceeds the eight-card boundary")
+    for world in worlds:
+        try:
+            hands, buried = world
+        except (TypeError, ValueError) as exc:
+            raise ExactFollowRefusal("malformed sampled world") from exc
+        if (len(hands) != 4 or len(buried) != len(rnd.buried)
+                or [len(hand) for hand in hands] != [len(hand) for hand in rnd.hands]
+                or Counter(hands[seat]) != Counter(rnd.hands[seat])):
+            raise ExactFollowRefusal("sampled world changes the public root")
+
+
+def rerank_child_bound_follow(rnd, seat, admitted, worlds, *, baseline_index, value_means,
+                              max_nodes, check_budget=None):
+    """Apply the bounded fourth-seat rule to the served slate and sampled worlds."""
+    _validate_child_ballot(rnd, seat, admitted, worlds, baseline_index, value_means, max_nodes)
+    attacker = bool(rnd.is_attacker(seat))
+
+    def score_world(world, guard, retained):
+        return _world_scores_fresh_children(
+            rnd, seat, [admitted[index] for index in retained], world, 8, max_nodes, guard, attacker)
+
+    return _anytime_world_loop(worlds, tuple(range(len(admitted))), baseline_index=baseline_index,
+                              value_means=value_means, score_world=score_world, check_budget=check_budget,
+                              drop_count=len(admitted) // 5)

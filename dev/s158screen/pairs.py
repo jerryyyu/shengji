@@ -84,16 +84,18 @@ mirrored_observe = mirrored.observe_committed_play
 
 
 class RecordedSide:
-    def __init__(self, side, treated, evidence, clock):
+    def __init__(self, side, treated, evidence, clock, *, fourth_nine=False):
         self.side = side
         self.env = side.env
         self.treated = treated
         self.evidence = evidence
         self.clock = clock
+        self.fourth_nine = fourth_nine
 
     def make(self, seed):
         bot = self.side.make(seed)
-        if (bot.exact_follow_anytime_eight is not self.treated or bot.serving_budget_seconds != 3
+        if (bot.exact_follow_anytime_eight is not self.treated
+                or bot.exact_follow_fourth_nine is not self.fourth_nine or bot.serving_budget_seconds != 3
                 or not bot.exact_follow or bot.exact_follow_max_cards != 7
                 or bot.exact_follow_solver != "compact-level"):
             raise ValueError("bot lacks the expected exact-follow configuration")
@@ -107,6 +109,9 @@ class RecordedSide:
             record = bot.last_decision_record or {}
             fields = record.get("admitted")
             attempt = record.get("exact_follow_attempted", False)
+            expected_nine = self.fourth_nine and hand == 9 and position == 3 and len(fields or ()) > 1
+            if bool(record.get("exact_follow_fourth_nine")) != expected_nine:
+                raise ValueError("wrong fourth-seat nine-card treatment delivery")
             eight = None
             if "exact_follow_baseline_index" in record:
                 selected = record["admitted_indices"].index(record["selected_index"])
@@ -122,13 +127,13 @@ class RecordedSide:
         return bot
 
 
-def play_pair(seed, first_seed, control, treated):
+def play_pair(seed, first_seed, control, treated, *, fourth_nine=False):
     mirrors = []
     for index in (0, 1):
         evidence = []
         cap = PlayCap(evidence)
         ordinary = RecordedSide(control, False, evidence, cap)
-        exact = RecordedSide(treated, True, evidence, cap)
+        exact = RecordedSide(treated, True, evidence, cap, fourth_nine=fourth_nine)
         with patch.object(mirrored, "observe_committed_play", cap.committed):
             row = mirrored.play_mirror(seed, first_seed, index, ordinary, exact)
         row.update(play_cap=PLAY_CAP_SECONDS, play_wall=cap.elapsed, exact_by_play=evidence)
@@ -160,7 +165,7 @@ def _seconds(value, limit=math.inf):
     return type(value) in (int, float) and math.isfinite(value) and 0 <= value <= limit
 
 
-def _validate_treatment(row, seed, first_seed):
+def _validate_treatment(row, seed, first_seed, *, fourth_nine=False):
     if not _int(row["mirror"], 0, 1) or row["mirror"] != row["ex_team"]:
         raise ValueError("wrong mirrored partnership")
     expected = mirrored.round_plan(seed - first_seed)
@@ -186,7 +191,8 @@ def _validate_treatment(row, seed, first_seed):
             raise ValueError("malformed exact stage play identity")
         remaining[seat] -= width
         treated = seat % 2 == row["ex_team"]
-        eligible = treated and position > 0 and hand == 8 and ballot > 1
+        eligible = treated and ballot > 1 and (
+            (hand == 8 and position > 0) or (fourth_nine and hand == 9 and position == 3))
         if play[0] != ("ex" if treated else "def") or (stage is not None) != eligible:
             raise ValueError("missing or misplaced eight-card treatment")
         if stage is None:

@@ -169,19 +169,23 @@ def regenerate(model, rnd, seat: int, fields, worlds: int):
     from shengji.ai.memory import Memory
     if "belief_proposal" in fields:
         proposal = fields["belief_proposal"]
-        if proposal not in (bn.PROPOSAL, bn.PROPOSAL_CAPACITY):
+        if proposal not in (bn.PROPOSAL, bn.PROPOSAL_CAPACITY, bn.PROPOSAL_FAITHFUL):
             raise BeliefDebugError(f"unknown belief proposal {proposal!r}")
         capacity = proposal == bn.PROPOSAL_CAPACITY
+        faithful = proposal == bn.PROPOSAL_FAITHFUL
     else:
         # Legacy records can identify capacity draws through their policy name.
         policy = fields.get("policy")
-        capacity = isinstance(policy, str) and policy.startswith("pv-search-") and "-bw-bwc-" in policy
+        served = isinstance(policy, str) and policy.startswith("pv-search-")
+        capacity = served and "-bw-bwc-" in policy
+        faithful = served and "-bw-bwf-" in policy
     refusals = refusals_of(fields)
     declarations = fields.get("belief_declarations") == 1
     sampler = MCBot(seed=0)
     propose = bn.BeliefProposal(model, rnd, seat, refusals, seed=int(fields["belief_seed"]),
                                 batch=worlds, forbidden=draw_constraints(rnd, seat),
-                                capacity=capacity, declarations=declarations)
+                                capacity=capacity, declarations=declarations,
+                                faithful=faithful)
     mem = Memory(rnd, seat, own_kitty=getattr(sampler, "BANKER_KITTY", True))
     if declarations:
         from shengji.ai.declaration_pins import pin_prior_declarations

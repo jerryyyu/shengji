@@ -213,6 +213,18 @@ draw changes: the same package, marginals, projection, constraints,
 completion, tests and fallback.  ``0`` or ``1`` only; on, the recipe
 digest names the capacity proposal (``belief_worlds_package.proposal``); off,
 the proposal's name, digest, worlds and record are exactly what they were.
+Its faithful draw (board row S167), OFF BY DEFAULT:
+``SHENGJI_PV_BELIEF_FAITHFUL=1`` (requires the proposal; exclusive with
+``-bwc``; name token ``-bwf`` after ``-bw``) makes the proposal draw several
+plain batches and keep the worlds whose mean receiver counts best match the
+projection (`train.belief_seq.sample_worlds_faithful`), so the worlds give
+each copy's likely receivers the mass the projection gives them instead of
+drifting together on the copies placed last.  Only the draw changes, for the
+play worlds and the bury's belief worlds alike; every random number still
+comes from the proposal's seed, so the log replays it.  ``0`` or ``1`` only;
+on, the recipe digest names the faithful proposal and the log records it as
+``belief_proposal``; off, the proposal's name, digest, worlds and record are
+exactly what they were.
 
 With ``SHENGJI_PV_BELIEF_DECLARATIONS=1`` (requires the proposal; name token
 ``-bwdcl``), play worlds also pin cards shown in prior declarations whose
@@ -862,6 +874,7 @@ from ..ai.refusal import RefusalLedger, sample_worlds_refusal_aware
 from ..ai.history_legality import draw_constraints, sample_worlds_history_legal
 from ..ai.belief_numpy import (PREP_SECONDS as BELIEF_PREP_SECONDS, PROPOSAL as BELIEF_PROPOSAL,
                                PROPOSAL_CAPACITY as BELIEF_PROPOSAL_CAPACITY,
+                               PROPOSAL_FAITHFUL as BELIEF_PROPOSAL_FAITHFUL,
                                SCHEMA as BELIEF_SCHEMA)
 from ..harvest.legal import enumerate_legal
 from .cwv_prior_admission import (CWVPriorAdmissionBot, load_prior_checked,
@@ -920,19 +933,22 @@ SAMPLER_RULES = {"REFUSAL_CONSTRAINTS": "refusal_constraints",
                  "WORLD_HISTORY_DRAW": "world_history_draw",
                  "WORLD_HISTORY_THROWS": "world_history_throws",
                  "BELIEF_WORLDS": "belief_worlds",
-                 "BELIEF_CAPACITY": "belief_capacity", "BELIEF_DECLARATIONS": "belief_declarations",
+                 "BELIEF_CAPACITY": "belief_capacity", "BELIEF_FAITHFUL": "belief_faithful",
+                 "BELIEF_DECLARATIONS": "belief_declarations",
                  "PROPOSAL_CAPS": "proposal_caps",
                  "HISTORY_VALID_FILL": "history_valid_fill"}
 SAMPLER_DEFAULTS = dict(refusal_constraints=False, refusal_event_complete=False,
                         world_history_legal=False, world_history_draw=False,
                         world_history_throws=False, belief_worlds=False, belief_capacity=False,
-                        belief_declarations=False, proposal_caps=False, history_valid_fill=False)
+                        belief_faithful=False, belief_declarations=False, proposal_caps=False,
+                        history_valid_fill=False)
 #: name tokens, in name order, for the rules that are on
 SAMPLER_TOKENS = (("refusal_constraints", "rc"), ("refusal_event_complete", "rcec"),
                   ("world_history_legal", "whl"), ("world_history_draw", "whd"),
                   ("world_history_throws", "wht"),
                   ("belief_worlds", "bw"), ("belief_capacity", "bwc"),
-                  ("belief_declarations", "bwdcl"), ("proposal_caps", "pcaps"),
+                  ("belief_faithful", "bwf"), ("belief_declarations", "bwdcl"),
+                  ("proposal_caps", "pcaps"),
                   ("history_valid_fill", "hvf"))
 #: the optional selection rule (`policy_value_search`): env flag -> recipe key
 TIEBREAK_RULE = {"TIEBREAK_POINTS": "tiebreak_points"}
@@ -1355,6 +1371,16 @@ _BELIEF_REQUIRES = ("belief_worlds requires world_history_legal and world_histor
                     "and SHENGJI_PV_WORLD_HISTORY_DRAW=1)")
 _BELIEF_CAPACITY_REQUIRES = ("belief_capacity requires belief_worlds: it is the belief proposal's "
                              "draw (SHENGJI_PV_BELIEF_CAPACITY=1 needs SHENGJI_PV_BELIEF_WORLDS=1)")
+def belief_proposal_id(config) -> str:
+    """The belief proposal's identity in a recipe: its draw."""
+    if config.belief_faithful:
+        return BELIEF_PROPOSAL_FAITHFUL
+    return BELIEF_PROPOSAL_CAPACITY if config.belief_capacity else BELIEF_PROPOSAL
+
+
+_BELIEF_FAITHFUL_REQUIRES = ("belief_faithful requires belief_worlds and excludes belief_capacity: "
+                             "it is the belief proposal's draw (SHENGJI_PV_BELIEF_FAITHFUL=1 needs "
+                             "SHENGJI_PV_BELIEF_WORLDS=1 and SHENGJI_PV_BELIEF_CAPACITY unset)")
 _BELIEF_DECLARATIONS_REQUIRES = ("belief_declarations requires belief_worlds "
                                  "(SHENGJI_PV_BELIEF_DECLARATIONS=1 needs SHENGJI_PV_BELIEF_WORLDS=1)")
 #: the belief proposal's log flag: ``0`` or ``1``, unset (or empty) is the default
@@ -1552,6 +1578,8 @@ class PVSearchConfig:
     belief_worlds: bool = SAMPLER_DEFAULTS["belief_worlds"]
     # its capacity-aware draw (requires the proposal); the same contract
     belief_capacity: bool = SAMPLER_DEFAULTS["belief_capacity"]
+    # its faithful draw (requires the proposal, excludes the capacity draw)
+    belief_faithful: bool = SAMPLER_DEFAULTS["belief_faithful"]
     # the optional selection rule (#676 E); the same contract
     tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"]
     # the optional admission width rule (#676 C); the same contract
@@ -2037,6 +2065,8 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         raise PVSearchPolicyError(_BELIEF_CAPACITY_REQUIRES)
     if config.belief_declarations and not config.belief_worlds:
         raise PVSearchPolicyError(_BELIEF_DECLARATIONS_REQUIRES)
+    if config.belief_faithful and (config.belief_capacity or not config.belief_worlds):
+        raise PVSearchPolicyError(_BELIEF_FAITHFUL_REQUIRES)
     if config.belief_worlds:
         if not (config.world_history_legal and config.world_history_draw):
             raise PVSearchPolicyError(_BELIEF_REQUIRES)
@@ -2045,9 +2075,7 @@ def recipe_payload(config: PVSearchConfig) -> dict:
             raise PVSearchPolicyError("belief_worlds needs the belief package's full sha256 "
                                       "(SHENGJI_PV_BELIEF_SHA256)")
         payload["belief_worlds_package"] = {"schema": BELIEF_SCHEMA, "sha256": belief_sha,
-                                            "proposal": (BELIEF_PROPOSAL_CAPACITY
-                                                         if config.belief_capacity
-                                                         else BELIEF_PROPOSAL),
+                                            "proposal": belief_proposal_id(config),
                                             "prep_seconds": BELIEF_PREP_SECONDS,
                                             "fallback": "history-legal-production-draw"}
     elif belief_sha is not None:
@@ -2536,6 +2564,7 @@ class PVSearchBot(PolicyValueBot):
     #: only while ``belief_worlds`` is on and enters no name or digest
     belief_log = BELIEF_LOG_DEFAULT
     belief_declarations = SAMPLER_DEFAULTS["belief_declarations"]
+    belief_faithful = SAMPLER_DEFAULTS["belief_faithful"]
     #: the latency switches (module docstring), OFF by default; like the
     #: belief log they enter no name or digest, and none changes a decision
     #: (``leaf_greedy_stream`` is declared on `PolicyValueBot`).
@@ -2635,6 +2664,12 @@ class PVSearchBot(PolicyValueBot):
         self.belief_capacity = bool(config.belief_capacity)
         if self.belief_capacity and not self.belief_worlds:
             raise PVSearchPolicyError(_BELIEF_CAPACITY_REQUIRES)
+        if type(config.belief_faithful) is not bool:
+            raise PVSearchPolicyError("belief_faithful must be a bool")
+        if config.belief_faithful:
+            if self.belief_capacity or not self.belief_worlds:
+                raise PVSearchPolicyError(_BELIEF_FAITHFUL_REQUIRES)
+            self.belief_faithful = True
         if type(config.belief_declarations) is not bool:
             raise PVSearchPolicyError("belief_declarations must be a bool")
         if config.belief_declarations:
@@ -3662,6 +3697,7 @@ class PVSearchBot(PolicyValueBot):
                 self.belief_model, rnd, seat, refusals, seed=seed,
                 batch=self.worlds, forbidden=constraints, check_budget=check_budget,
                 capacity=getattr(self, "belief_capacity", False),
+                **({"faithful": True} if self.belief_faithful else {}),
                 **({"native": True} if fast else {}),
                 **({"declarations": True} if declarations else {}))
             complete = None
@@ -5181,6 +5217,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        proposal_caps: bool = SAMPLER_DEFAULTS["proposal_caps"],
                        belief_worlds: bool = SAMPLER_DEFAULTS["belief_worlds"],
                        belief_capacity: bool = SAMPLER_DEFAULTS["belief_capacity"],
+                       belief_faithful: bool = SAMPLER_DEFAULTS["belief_faithful"],
                        belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"],
                        belief_checkpoint: str | None = None,
                        belief_sha256: str | None = None,
@@ -5280,6 +5317,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             proposal_caps=proposal_caps,
                             belief_worlds=belief_worlds, belief_sha256=belief_sha256,
                             belief_capacity=belief_capacity,
+                            belief_faithful=belief_faithful,
                             belief_declarations=belief_declarations,
                             admission_diversity=admission_diversity,
                             admit_forced_single=admit_forced_single,
@@ -5424,6 +5462,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         proposal_caps: bool = SAMPLER_DEFAULTS["proposal_caps"],
                         belief_worlds: bool = SAMPLER_DEFAULTS["belief_worlds"],
                         belief_capacity: bool = SAMPLER_DEFAULTS["belief_capacity"],
+                        belief_faithful: bool = SAMPLER_DEFAULTS["belief_faithful"],
                         belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"],
                         belief_checkpoint: str | None = None,
                         belief_sha256: str | None = None,
@@ -5504,6 +5543,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             proposal_caps=proposal_caps,
                             belief_worlds=belief_worlds, belief_sha256=belief_sha256,
                             belief_capacity=belief_capacity,
+                            belief_faithful=belief_faithful,
                             belief_declarations=belief_declarations,
                             admission_diversity=admission_diversity,
                             admit_forced_single=admit_forced_single,
@@ -5610,8 +5650,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                 # the belief worlds: only then does the identity gain them (and the name its token)
                 bury_identity["wide_value"]["belief_worlds"] = {
                     "source": BURY_BELIEF_WORLDS_SOURCE,
-                    "proposal": (BELIEF_PROPOSAL_CAPACITY if config.belief_capacity
-                                 else BELIEF_PROPOSAL)}
+                    "proposal": belief_proposal_id(config)}
                 token += f"-{BURY_BELIEF_WORLDS_TOKEN}"
         encoded = json.dumps(bury_identity, sort_keys=True, separators=(",", ":")).encode()
         name = f"{name}-bury-{bury_arm}{token}-{hashlib.sha256(encoded).hexdigest()[:12]}"
@@ -5641,6 +5680,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                proposal_caps=config.proposal_caps,
                                belief_worlds=config.belief_worlds,
                                belief_capacity=config.belief_capacity,
+                               belief_faithful=config.belief_faithful,
                                belief_declarations=config.belief_declarations,
                                belief_checkpoint=belief_checkpoint,
                                belief_sha256=config.belief_sha256,
@@ -5807,6 +5847,9 @@ def pv_env_recipe(environ=None) -> dict:
             recipe[key] = True
     if recipe.get("belief_declarations") and not recipe.get("belief_worlds"):
         raise PVSearchPolicyError(_BELIEF_DECLARATIONS_REQUIRES)
+    if recipe.get("belief_faithful") and (recipe.get("belief_capacity")
+                                          or not recipe.get("belief_worlds")):
+        raise PVSearchPolicyError(_BELIEF_FAITHFUL_REQUIRES)
     # Exact-follow is DEV-only but still travels through the real factory.  Its
     # parameters are explicit: silently accepting one while the rule is off
     # would make the requested identity meaningless.

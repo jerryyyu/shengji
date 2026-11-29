@@ -238,6 +238,25 @@ def test_served_faithful_draw_is_history_legal_seeded_and_recorded(package):
     assert snap.belief_model is bot.belief_model and snap.belief_faithful is True
 
 
+def test_the_flag_reaches_the_proposal_factory(package, monkeypatch):
+    """The served draw builds its proposal through ``_make_belief_proposal``:
+    on, the factory receives ``faithful``; off, the call is unchanged."""
+    _, now, seat = fixture()
+    for faithful in (False, True):
+        bot = belief_bot(package, faithful=faithful)
+        seen = []
+        real = bot._make_belief_proposal
+
+        def factory(*args, real=real, **kwargs):
+            seen.append(dict(kwargs))
+            return real(*args, **kwargs)
+        monkeypatch.setattr(bot, "_make_belief_proposal", factory)
+        bot._worlds(copy.deepcopy(now), seat)
+        assert len(seen) == 1 and bot._last_sampling["belief_fallback"] == 0
+        assert seen[0].get("faithful", False) is faithful
+        assert ("faithful" in seen[0]) is faithful
+
+
 def test_any_error_falls_back_to_the_history_legal_draw(package, monkeypatch):
     _, now, seat = fixture()
     bot = belief_bot(package)

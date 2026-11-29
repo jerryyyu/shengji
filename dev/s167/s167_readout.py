@@ -8,9 +8,11 @@ with the S167 names and play evidence):
                stage, enabled=False)` passes on both sides (the served value package, no unified scoring);
   play evidence  every row is typed (side, status, counts, seat, cards); each mirror's decisions are one per seat per
                completed trick (the engine's count) and each seat's cards are its hand; a search decision's
-               ``base_draws`` 0 is the producer's witness of a no-draw decision and must claim no drawn world; on an
+               ``base_draws`` 0 is the producer's witness of a no-draw decision and must claim no drawn world and no
+               belief error; on an
                applicable draw the exploiter records `s167_arms.FAITHFUL_PROPOSAL` with proposed worlds and its
-               retained plus repeated worlds equal the 64 base worlds, while the defender records no proposal ID and
+               retained plus repeated worlds equal the 64 base worlds, with no ordinary fill and (on a proposal draw)
+               at least as many proposed as retained worlds, while the defender records no proposal ID and
                no history-valid counts (the served draw, whose unchecked worlds are reported); every mirror has at
                least one witnessed draw on each side; a belief fallback or error in play or bury is a model fault
                on either side;
@@ -73,7 +75,12 @@ def _play_reasons(w, j, p, side, fallbacks, repeats, faults, exposure):
     if treated != (valid is not None):
         return [f"{w} play {j}: the {side} side {'lacks' if treated else 'recorded'} history-valid counts"]
     if base == 0:
-        # the producer's witness of a decision that drew no worlds: nothing drawn may be claimed
+        # the producer's witness of a decision that drew no worlds: nothing drawn may be claimed, and a model error
+        # is a fault whatever was drawn
+        if error is not None:
+            faults[side] += 1
+            fallbacks["belief_error"] += treated
+            return [f"{w} play {j}: a no-draw decision reports the belief error {error!r}"]
         if proposal is not None or proposed or unchecked or fill or (treated and (valid or resampled)) or belief:
             return [f"{w} play {j}: a no-draw decision reports drawn worlds"]
         return []
@@ -85,6 +92,11 @@ def _play_reasons(w, j, p, side, fallbacks, repeats, faults, exposure):
         fallbacks["unchecked"] += unchecked > 0
         if valid + resampled != PLAY_WORLDS or valid < 1:
             return [f"{w} play {j}: {valid} retained + {resampled} repeated is not the {PLAY_WORLDS} base worlds"]
+        # history-valid fill covers a shortfall by repeating retained worlds, never by ordinary fill
+        if fill:
+            return [f"{w} play {j}: the treatment reports {fill} ordinary fill worlds"]
+        if belief == 0 and proposed < valid:
+            return [f"{w} play {j}: {valid} retained worlds from {proposed} proposed"]
         if belief == 0:
             if proposal != s167_arms.FAITHFUL_PROPOSAL or proposed < 1:
                 fallbacks["proposal"] += 1

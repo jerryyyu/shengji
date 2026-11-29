@@ -679,3 +679,44 @@ def test_name_drift_stops_before_the_claim_and_any_raw_slot(tmp_path, monkeypatc
         s167_reader.read_once(root, **kw)
     assert not (root / "readout").exists()
     assert "result.json" not in opened and "slot-seals.json" not in opened
+
+
+@pytest.mark.parametrize("side", ["ex", "def"])
+def test_a_no_draw_row_with_a_belief_error_fails_through_the_reader(tmp_path, side):
+    slots = _slots("duel", 1000, gain_every=1)
+    for rec in slots.values():
+        m = rec["mirrors"][0]
+        i = next(k for k, p in enumerate(m["plays"]) if p[0] == side)
+        seat = m["plays"][i][13]
+        valid = 0 if side == "ex" else None
+        m["plays"][i] = [side, "search", 64, 0, 0.01, None, 0, "BeliefNumpyError", 0, 0, valid, valid, 0, seat, 1]
+    root, kw = _sealed_from(tmp_path, slots, "duel")
+    out = s167_reader.read_once(root, **kw)
+    assert out["verdict"] == "DEV_INVALID" and "outcome" not in out and "bar" not in out
+    assert out["validity"]["model_faults"][side] == 1000
+
+
+@pytest.mark.parametrize("defect", ["one_proposal_64_retained", "ordinary_fill", "fill_with_repeats"])
+def test_treatment_worlds_must_come_from_the_proposal_through_the_reader(tmp_path, defect):
+    def corrupt(p):
+        if defect == "one_proposal_64_retained":
+            p[6] = 1
+        elif defect == "ordinary_fill":
+            p[9] = 64
+        else:
+            p[9], p[10], p[11] = 4, 4, 60
+    slots = _mutate_rows(_slots("duel", 1000, gain_every=1), "ex", corrupt)
+    root, kw = _sealed_from(tmp_path, slots, "duel")
+    out = s167_reader.read_once(root, **kw)
+    assert out["verdict"] == "DEV_INVALID" and "outcome" not in out and "bar" not in out
+
+
+def test_comparator_fill_and_legitimate_treatment_repeats_stay_valid():
+    slots = _slots("pilot", 4)
+    m = slots[arms.reservation("F", "pilot")[0]]["mirrors"][0]
+    de = next(p for p in m["plays"] if p[0] == "def")
+    de[9] = 5                                      # the served draw's ordinary fill is reported
+    m["plays"][0] = _play("ex", 0, resampled=4)   # 60 retained from 64 proposed, 4 repeated
+    check, _ = _validate(slots)
+    assert check["verdict"] == "VALID", check["reasons"]
+    assert check["repeats"]["def"]["fill_worlds"] == 5 and check["repeats"]["ex"]["worlds"] == 4

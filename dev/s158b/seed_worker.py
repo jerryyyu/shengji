@@ -7,7 +7,6 @@ from pathlib import Path
 import random
 from unittest.mock import patch
 
-from paired import play_deal
 from shengji import releases
 from shengji.ai.env import prepare_round
 from shengji.engine.cards import RANKS
@@ -67,6 +66,8 @@ def play_seed(seed, env):
         check = completion_shape(records, expected_worlds_by_arm={"shared": bots[0].value_declare_worlds})
         if check["verdict"] != "VALID":
             raise ValueError(check["reasons"])
+        # The served registry must finish constructing the bots before paired search imports its policies.
+        from paired import play_deal
         result = play_deal(rnd, bots)
         outcome = game.finish_round()
     return dict(rank=rank, banker=banker, declares=records, bury_fallback=bury["fallback_reason"],

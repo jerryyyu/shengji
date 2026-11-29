@@ -321,7 +321,8 @@ def test_last_card_fidelity_uses_delivered_worlds_and_preserves_the_plain_order(
     card_types = sorted((ace, king))
     last = card_types[np.random.default_rng(seed).permutation(2)[-1]]
     assert delivered["delivered_last_card"] == {
-        "card": belief_debug._code(last), "unknown_copies": 1, "feasible_holders": 2, "tv": 0.375,
+        "card": belief_debug._code(last), "unknown_copies": 1, "feasible_holders": 2,
+        "first_unknown_copies": 1, "first_feasible_holders": 2, "tv": 0.375,
     }
     biased = belief_debug.draw_fidelity(proposal, [rejected, rejected], 0, truth, seed=seed)
     assert biased["delivered_last_card"]["tv"] == 0.625

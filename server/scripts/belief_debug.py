@@ -244,14 +244,16 @@ def delivered_last_card_fidelity(proposal, delivered_counts, worlds: int, seed: 
     if not len(card_types):
         return None
     order = np.random.default_rng(seed).permutation(len(card_types))
-    card = card_types[order[-1]]
+    first, card = card_types[order[0]], card_types[order[-1]]
     count = int(copies[card])
     holders = np.asarray(delivered_counts[card])
     if worlds < 1 or holders.sum() != worlds * count or (holders < 0).any():
         raise BeliefDebugError("delivered worlds disagree on the last card's copy count")
     tv = float(0.5 * np.abs(proposal.Q[card] - holders / (worlds * count)).sum())
     return {"card": _code(card), "unknown_copies": count,
-            "feasible_holders": int(np.asarray(proposal.M[card]).sum()), "tv": tv}
+            "feasible_holders": int(np.asarray(proposal.M[card]).sum()),
+            "first_unknown_copies": int(copies[first]),
+            "first_feasible_holders": int(np.asarray(proposal.M[first]).sum()), "tv": tv}
 
 
 def draw_fidelity(proposal, drawn, seat, truth, *, seed=None):

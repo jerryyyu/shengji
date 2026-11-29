@@ -1,0 +1,14 @@
+{
+ "name": "s167-dev-2916700000",
+ "purpose": "screen",
+ "seed0": 2916700000,
+ "clusters": 1100,
+ "span": [
+  2916700000,
+  2916701100
+ ],
+ "created_at": "2026-11-29T19:40:00Z",
+ "host": "mac",
+ "git_head": "00041c9f",
+ "note": "S167 faithful belief draw (bwf): tier-i DEV paired seat-swapped rank-mixed duel, release 55 plus SHENGJI_PV_BELIEF_FAITHFUL=1 against release 55 as served, 1,000 deals [2916700000, 2916701000), read once, never used to select or release. Validity pilot [2916701000, 2916701020), outcomes not read; [2916701020, 2916701100) spare. This is a seed reservation only; registry disjointness is not exposure clearance, and it is not launch authorization."
+}

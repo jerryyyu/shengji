@@ -305,7 +305,9 @@ def belief_bury_worlds(bot: Any, model_bot: Any, rnd, seat: int, incumbent, coun
     propose = BeliefProposal(bot.belief_model, twin, seat, (), seed=belief_seed(bot),
                              batch=count, forbidden=draw_constraints(twin, seat),
                              check_budget=check_budget,
-                             capacity=bool(getattr(bot, "belief_capacity", False)), **native)
+                             capacity=bool(getattr(bot, "belief_capacity", False)),
+                             **({"faithful": True} if getattr(bot, "belief_faithful", False) else {}),
+                             **native)
     kitty = Counter(incumbent)
     worlds = []
     for _ in range(count):

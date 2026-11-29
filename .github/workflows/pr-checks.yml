@@ -821,6 +821,7 @@ jobs:
             tests/test_pv_serving_smoke.py \
             tests/test_refusal_constraints.py \
             tests/test_pv_belief_capacity.py \
+            tests/test_pv_belief_faithful.py \
             tests/test_y_trajectory_runner.py \
             tests/test_pv_exact_lead_full_minimax.py \
             tests/test_world_weighting.py \

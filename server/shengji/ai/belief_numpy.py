@@ -19,6 +19,7 @@ The forward is the torch model specialised to one row:
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
@@ -405,6 +406,12 @@ PROPOSAL = "s17-marginals-sinkhorn-hall-v1"
 #: are scaled by open slots over expected remaining demand, so a receiver its
 #: likely copies under-fill is not filled at the end with whatever is left
 PROPOSAL_CAPACITY = "s17-marginals-sinkhorn-hall-capacity-v1"
+#: the same proposal with the faithful draw
+#: (`train.belief_seq.sample_worlds_faithful`): several plain batches, of which
+#: the worlds whose mean best matches the projection are kept, so the worlds'
+#: receiver frequencies track the projection instead of drifting on the copies
+#: placed last
+PROPOSAL_FAITHFUL = "s17-marginals-sinkhorn-hall-faithful-v1"
 #: the per-decision preparation (featurize + forward + projection) must finish
 #: within this many seconds, else the caller falls back to its own draw
 PREP_SECONDS = 0.25
@@ -435,6 +442,15 @@ def draw_mask(inp: Mapping[str, Any], rnd, seat: int, forbidden: Mapping | None)
     return M
 
 
+def _native_plain_draw(P, n_c, M, sizes, W, rng):
+    """`train.belief_seq.sample_worlds` through its compiled kernel when it
+    takes these arrays (the same worlds and generator stream), else itself."""
+    from ..train import belief_seq
+    from ..train.pv_native import belief_sample_worlds
+    out = belief_sample_worlds(P, n_c, M, sizes, W, rng)
+    return belief_seq.sample_worlds(P, n_c, M, sizes, W, rng) if out is None else out
+
+
 class BeliefProposal:
     """One decision's world proposal for ``ai.history_legality``'s ``propose``
     hook: ``(rnd, seat, mem) -> (hands, buried)`` with ``hands`` a dict over the
@@ -445,14 +461,18 @@ class BeliefProposal:
     unknown copy on a receiver the public facts allow, fills every receiver to
     its size, keeps the public pins with their holders and the actor's own
     burial when it is known.  ``capacity`` selects the capacity-aware draw
-    (``PROPOSAL_CAPACITY``); off, the draw is ``PROPOSAL``'s, unchanged.
+    (``PROPOSAL_CAPACITY``) and ``faithful`` the faithful draw
+    (``PROPOSAL_FAITHFUL``); both off, the draw is ``PROPOSAL``'s, unchanged.
     ``declarations`` also pins cards from overcalled declarations.
     Errors propagate: the caller falls back."""
+
+    #: the faithful draw is off for a proposal that predates the option
+    faithful = False
 
     def __init__(self, model: BeliefNumpy, rnd, seat: int, refusals: Sequence[Any] = (), *,
                  seed: int, batch: int, forbidden: Mapping | None = None,
                  check_budget=None, capacity: bool = False, native: bool = False,
-                 declarations: bool = False):
+                 declarations: bool = False, faithful: bool = False):
         from ..train.belief_seq import project_sizes
         import time
         t0 = time.perf_counter()
@@ -482,6 +502,9 @@ class BeliefProposal:
         self.rng = np.random.default_rng(int(seed))
         self.batch = int(batch)
         self.capacity = bool(capacity)
+        self.faithful = bool(faithful)
+        if self.capacity and self.faithful:
+            raise BeliefNumpyError("the capacity and faithful draws are exclusive")
         #: draw the plain proposal through `train.pv_native.belief_sample_worlds`
         #: (the same worlds and generator stream, compiled)
         self.native = bool(native)
@@ -496,11 +519,18 @@ class BeliefProposal:
         return inp, mask
 
     def _refill(self) -> None:
-        from ..train.belief_seq import sample_worlds, sample_worlds_capacity
+        from ..train import belief_seq
         inp, rnd, seat = self.inp, self.rnd, self.seat
-        draw = sample_worlds_capacity if self.capacity else sample_worlds
+        if self.faithful:
+            draw = belief_seq.sample_worlds_faithful
+            if self.native:
+                draw = functools.partial(draw, draw=_native_plain_draw)
+        elif self.capacity:
+            draw = belief_seq.sample_worlds_capacity
+        else:
+            draw = belief_seq.sample_worlds
         W = None
-        if self.native and not self.capacity:
+        if self.native and not self.capacity and not self.faithful:
             from ..train.pv_native import belief_sample_worlds, is_reference_belief_draw
             if is_reference_belief_draw(draw):
                 W = belief_sample_worlds(self.Q, inp["n_c"], self.M, inp["sizes"],
@@ -597,6 +627,8 @@ def log_fields(proposal: BeliefProposal) -> dict[str, Any]:
               **snapshot_summary(proposal.P, proposal.inp["n_c"])}
     if proposal.capacity:
         fields["belief_proposal"] = PROPOSAL_CAPACITY
+    if proposal.faithful:
+        fields["belief_proposal"] = PROPOSAL_FAITHFUL
     if proposal.declarations:
         fields["belief_declarations"] = 1
     return fields

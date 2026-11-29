@@ -859,6 +859,59 @@ def sample_worlds_capacity(P: np.ndarray, n_c: np.ndarray, M: np.ndarray, sizes:
     return out
 
 
+#: plain batches `sample_worlds_faithful` draws per batch it returns, before it
+#: keeps the worlds whose mean best matches the projection
+FAITHFUL_POOL = 8
+
+
+def sample_worlds_faithful(P: np.ndarray, n_c: np.ndarray, M: np.ndarray, sizes: np.ndarray,
+                           W: int, rng: np.random.Generator, *, pool: int = FAITHFUL_POOL,
+                           draw=None) -> np.ndarray:
+    """``W`` legal worlds whose mean receiver counts track ``n_c * P``.
+
+    The plain draw places the copies of all ``W`` worlds in one order from
+    ``P`` alone, so the copies placed last take whatever slots are left, and
+    take them together in every world; its worlds then give the projection's
+    likely receivers less than their mass.  This draw takes ``pool`` plain
+    batches from ``rng`` (each with its own copy order) and keeps the ``W``
+    worlds whose running mean stays closest to ``n_c * P``
+    (`select_matching`), in the order chosen.
+
+    Every world is a plain-draw world, so sizes, the feasible mask, Hall's
+    condition and the uniform completable fallback are exactly
+    `sample_worlds`'s.  ``draw`` stands for `sample_worlds` (the compiled
+    `train.pv_native.belief_sample_worlds` gives the same worlds and stream);
+    the selection is deterministic, so the worlds are a function of the
+    generator's state."""
+    if not np.isfinite(P).all() or (P < 0).any():
+        raise BeliefSeqError("world probabilities must be finite and nonnegative")
+    if int(pool) < 1:
+        raise BeliefSeqError("the faithful pool must be at least one batch")
+    draw = sample_worlds if draw is None else draw
+    worlds = np.concatenate([draw(P, n_c, M, sizes, W, rng) for _ in range(int(pool))])
+    return worlds[select_matching(worlds, n_c[:, None] * np.asarray(P, np.float64), W)]
+
+
+def select_matching(worlds: np.ndarray, target: np.ndarray, W: int) -> np.ndarray:
+    """Indices of ``W`` of ``worlds`` (``(N, 54, 4)`` counts), chosen greedily
+    so the running mean of the chosen worlds stays closest (squared error) to
+    ``target`` (``(54, 4)`` expected counts); ties go to the earliest world."""
+    X = worlds.reshape(len(worlds), -1).astype(np.float64)
+    T = np.asarray(target, np.float64).reshape(-1)
+    norms = (X * X).sum(1)
+    total = np.zeros_like(T)
+    free = np.ones(len(X), bool)
+    chosen = []
+    for j in range(W):
+        score = 2.0 * (X @ (total - (j + 1) * T)) + norms
+        score[~free] = np.inf
+        i = int(np.argmin(score))
+        chosen.append(i)
+        free[i] = False
+        total += X[i]
+    return np.asarray(chosen, np.int64)
+
+
 def world_agreement(worlds: np.ndarray, Y: np.ndarray) -> np.ndarray:
     """v83's ``oracle_card_agreement`` per world: unknown copies with their true
     receiver (multiset intersection per receiver) over all unknown copies."""

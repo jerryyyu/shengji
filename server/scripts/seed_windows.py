@@ -19,7 +19,7 @@ Every command reads the registry file together with its per-entry directory
 ``clear`` is the check a screen needs before it deals (``shengji.train.seed_clearance``): the
 registry check for every window, then the DEAL KEYS of every scheduled deal intersected with each
 checkpoint's recorded exposure (fit + selection; with ``--follow-init`` every warm-start link too),
-plus a positive control proving the recipe reproduces keys the exposure does hold.  It prints one
+and with the registered continuous-game deal keys, plus a positive control proving the recipe reproduces keys the exposure does hold.  It prints one
 JSON summary line and one human line, and exits 0 only when every window is registry-clear, no
 scheduled deal is in any exposure, every link resolved (or ``--allow-unresolved``, printed) and
 every control passed; 1 otherwise; 2 when an input cannot be read.  torch is imported only by
@@ -104,6 +104,8 @@ def clear(args, registry: dict) -> int:
         failures.append("registry overlap")
     if report["overlaps"]:
         failures.append(f"{report['overlaps']} scheduled deal(s) in a training exposure")
+    if collisions := report["continuous_game_exposure"]["count"]:
+        failures.append(f"{collisions} scheduled deal(s) in continuous-game exposure")
     if report["unresolved"] and not args.allow_unresolved:
         failures.append(f"{len(report['unresolved'])} unresolved link(s)")
     if not report["controls_ok"]:

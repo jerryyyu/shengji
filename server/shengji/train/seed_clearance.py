@@ -41,6 +41,8 @@ DEAL_RECIPE = "Game(random.Random(seed0 + cluster)).start_round().deck"
 #: the store manifests' own statement of the deal recipe (harvest.trajectory) that the control trusts
 STORE_DEAL_RECIPE_PREFIX = "seed0 + cluster; Game(random.Random(seed))"
 DEFAULT_CONTROL_PROBES = 64
+CONTINUATION_DEALS = Path(__file__).resolve().parents[2] / "runs" / "s90-continuation-deals.txt"
+CONTINUATION_SHA256 = "41ac4d174a4f3db914962405268e9ac6c01944577a15055b4f9d2b9b0c793d98"
 MAX_LINK_DEPTH = 32
 SAMPLE = 20
 
@@ -331,6 +333,11 @@ def clear(spans: Sequence[tuple[int, int]], checkpoints: Sequence[str | Path], *
         "windows": [{"seed0": lo, "clusters": hi - lo} for lo, hi in spans],
         "deals": deals, "distinct_keys": len(keys), "follow_init": follow_init,
         "checkpoints": [], "unresolved": [], "overlaps": 0}
+    # Later rounds of a continuous game consume the existing RNG stream and have no singleton seed.
+    raw = CONTINUATION_DEALS.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != CONTINUATION_SHA256:
+        raise ClearanceError(f"continuous-game deal keys failed integrity check: {CONTINUATION_DEALS}")
+    report["continuous_game_exposure"] = _intersection(keys, set(raw.decode("ascii").splitlines()), spans)
     for root in checkpoints:
         nodes, unresolved = lineage(root, follow_init=follow_init, load_metadata=load_metadata)
         union: set[str] = set()

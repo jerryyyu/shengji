@@ -105,16 +105,26 @@ def row_card_planes(X: np.ndarray) -> np.ndarray:
 
 # ------------------------------------------------------------------ data
 
-def extract_entries(dirs: Sequence[str], split: str, *, exclude_seed_windows=()) -> list[dict[str, Any]]:
+def extract_entries(dirs: Sequence[str], split: str, *, exclude_seed_windows=(),
+                    manifest_sha256: tuple[str, str] | None = None) -> list[dict[str, Any]]:
     """Every chunk of ``split`` with its history file (and both sha256s)."""
+    if manifest_sha256 is not None and len(dirs) != 1:
+        raise BeliefSeqError("a manifest pair identifies exactly one extract")
     out = []
     for d in dirs:
-        man = json.loads((Path(d) / "manifest.json").read_text())
-        hman = json.loads((Path(d) / "hist" / "manifest.json").read_text())
+        data = (Path(d) / "manifest.json").read_bytes()
+        history = (Path(d) / "hist" / "manifest.json").read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        if manifest_sha256 is not None:
+            if digest != manifest_sha256[0]:
+                raise BeliefSeqError(f"{d}: wrong extract manifest sha256")
+            if hashlib.sha256(history).hexdigest() != manifest_sha256[1]:
+                raise BeliefSeqError(f"{d}: wrong history manifest sha256")
+        man = json.loads(data)
+        hman = json.loads(history)
         if hman.get("schema") != HIST_SCHEMA:
             raise BeliefSeqError(f"{d}: no history extract")
-        if hman["source_extract_manifest_sha256"] != hashlib.sha256(
-                (Path(d) / "manifest.json").read_bytes()).hexdigest():
+        if hman["source_extract_manifest_sha256"] != digest:
             raise BeliefSeqError(f"{d}: history was built from another extract")
         for c in man["chunks"]:
             e = c["files"].get(split)

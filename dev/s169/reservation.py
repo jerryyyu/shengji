@@ -11,7 +11,7 @@ from shengji.train.leaf_screen import _game_factory_for
 from shengji.train.seed_clearance import key_for_seed
 
 from duel import round_plan
-from paired_probe import ARM_DEALS, estimate, play_pair, validate_probe
+from paired_probe import ARM_DEALS, estimate, fill_limit_failed, play_pair, validate_probe
 from targeted_oracle import ARMS, OracleProbeError
 
 SEED0 = 2720000000
@@ -49,7 +49,7 @@ def read_reservation(slots, arm, kind):
         return result
     if kind == "duel":
         return estimate(slots, result)
-    verdict = "PILOT_HOLD" if (result["draws"]["control_fill"] or result["draws"]["treated_fill"]) else "PILOT_VALID"
+    verdict = "PILOT_HOLD" if fill_limit_failed(result) else "PILOT_VALID"
     return {**result, "verdict": verdict}
 
 

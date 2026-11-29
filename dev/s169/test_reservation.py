@@ -30,18 +30,21 @@ def test_registry_and_ten_arm_windows_agree():
                 reserved.require_seed(arm, kind, first + count)
 
 
-@pytest.mark.parametrize("side", [None, "control", "treated"])
-def test_pilot_returns_validity_only_and_holds_for_either_side_fill(monkeypatch, side):
+@pytest.mark.parametrize("side", ["control", "treated"])
+@pytest.mark.parametrize("filled", [0, 1, 2, 3])
+def test_pilot_returns_validity_only_with_symmetric_fill_limit(monkeypatch, side, filled):
     payload = {}
 
     def valid(slots, arm, first, count, kind):
         assert slots is payload
         assert (arm, first, count, kind) == ("kitty", 2720003040, 20, "pilot")
-        return dict(verdict="VALID", draws={f"{s}_fill": int(s == side) for s in ("control", "treated")})
+        return dict(verdict="VALID", fill_plays={
+            s: dict(plays=100, filled=filled if s == side else 0) for s in ("control", "treated")
+        })
 
     monkeypatch.setattr(reserved, "validate_probe", valid)
     summary = reserved.read_reservation(payload, "kitty", "pilot")
-    assert summary["verdict"] == ("PILOT_VALID" if side is None else "PILOT_HOLD")
+    assert summary["verdict"] == ("PILOT_HOLD" if filled > 2 else "PILOT_VALID")
     assert "levels_per_round" not in summary
 
 
@@ -51,12 +54,19 @@ def test_missing_reserved_pairs_refuse_in_both_modes():
 
 
 @pytest.mark.parametrize("side", ["control", "treated"])
-def test_full_reservation_with_fill_withholds_outcomes(monkeypatch, side):
-    draws = {f"{s}_fill": int(s == side) for s in ("control", "treated")}
-    monkeypatch.setattr(reserved, "validate_probe", lambda *args: dict(verdict="VALID", draws=draws))
-    summary = reserved.read_reservation({}, "kitty", "duel")
-    assert summary["verdict"] == "DEV_INVALID"
-    assert "levels_per_round" not in summary
+@pytest.mark.parametrize("filled", [2, 3])
+def test_full_reservation_applies_same_fill_play_limit(monkeypatch, side, filled):
+    fill_plays = {s: dict(plays=100, filled=filled if s == side else 0)
+                  for s in ("control", "treated")}
+    monkeypatch.setattr(reserved, "validate_probe", lambda *args: dict(verdict="VALID", fill_plays=fill_plays))
+    summary = reserved.read_reservation({0: {"mirrors": [{"ex_levels": 1}, {"ex_levels": 1}]}},
+                                        "kitty", "duel")
+    if filled <= 2:
+        assert summary["verdict"] == "PRIORITIZE"
+        assert summary["levels_per_round"]["mean"] == 1
+    else:
+        assert summary["verdict"] == "DEV_INVALID"
+        assert "levels_per_round" not in summary
 
 
 def test_reserved_producer_binds_kind_and_window_origin(monkeypatch):

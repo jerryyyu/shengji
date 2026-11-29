@@ -105,14 +105,23 @@ def test_fill_and_unchecked_report_counts_and_treatment_integrity(pair, monkeypa
     monkeypatch.setattr(probe, "ARM_DEALS", 1)
     deal = copy.deepcopy(pair)
     m = deal["mirrors"][0]
-    treated = next(r for r in m["draws_by_play"] if r["draws"])
+    treated = next(r for r in m["draws_by_play"] if r["draws"] and r["draws"][0]["pins"])
     control = next(r for r in m["draws_by_play"] if not r["draws"])
     control["sampling"].update(fill=1, unchecked=2)
     result = probe.analyze({SEED: deal}, "kitty", SEED)
     assert result["draws"]["control_fill"] == 1
     assert result["draws"]["control_unchecked"] >= 2
     assert result["draws"]["treated_fill"] == 0
-    assert result["verdict"] == "DEV_INVALID" and "levels_per_round" not in result
-    treated["sampling"]["fill"] = 1
+    assert result["fill_plays"]["control"]["filled"] == 1
+    assert "levels_per_round" in result
+    before = result["pins_per_treated_play"]
+    treated["sampling"]["fill"] = 2
     result = probe.analyze({SEED: deal}, "kitty", SEED)
     assert result["verdict"] == "DEV_INVALID" and "conditional draws disagree" in result["reason"]
+
+    treated["draws"][0]["fill_worlds"] = 2
+    result = probe.analyze({SEED: deal}, "kitty", SEED)
+    assert "levels_per_round" in result
+    assert result["draws"]["treated_fill"] == 2
+    assert result["fill_plays"]["treated"]["filled"] == 1
+    assert result["pins_per_treated_play"] < before

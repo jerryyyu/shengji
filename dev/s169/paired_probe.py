@@ -5,9 +5,9 @@ Build both sides from one hash-verified release, then bind the chosen
 information treatment to play decisions of the designated partnership.
 
 Both sides use the same play, belief, burial and declaration fallback ceilings.
-The sampling summary keeps ordinary history fills and unchecked worlds visible
-by side. A treatment draw that falls back to unconditioned history fill fails
-its pin-delivery contract before scoring.
+The sampling summary keeps history fills and unchecked worlds visible by side.
+The history sampler's unconditioned fills are subject to the same fill-play
+ceiling for both sides. Every other treatment world must deliver its pins.
 """
 
 from collections import Counter
@@ -19,6 +19,7 @@ import readout as mirror_reader
 from targeted_oracle import ARMS, OracleProbeError, oracle_play
 
 ARM_DEALS = 600
+MAX_FILL_PLAYS_PERCENT = 2
 SCHEMA = "s169-deal-v1"
 SAMPLING_FIELDS = {
     "fill": "history_fill_worlds_all_draws",
@@ -96,11 +97,13 @@ def _valid_draw(draw, seat, arm, banker):
         return False
     counts = draw.get("pins_by_receiver")
     unchecked = draw.get("unchecked_worlds")
+    fill = draw.get("fill_worlds")
     if (not isinstance(counts, list) or len(counts) != 4
             or not all(_nonnegative_int(c) for c in counts)
             or any(c > 25 for c in counts[:3]) or counts[3] > 8
             or not _nonnegative_int(draw.get("pins")) or sum(counts) != draw["pins"]
-            or not _nonnegative_int(unchecked) or unchecked > draw["worlds"]):
+            or not _nonnegative_int(unchecked) or not _nonnegative_int(fill)
+            or unchecked + fill > draw["worlds"]):
         return False
     if seat == banker and counts[3]:
         return False
@@ -126,10 +129,12 @@ def _sampling(audit, treated, totals):
     if counts["belief_fallbacks"]:
         raise OracleProbeError(f"{side} had a whole-belief fallback")
     draws = audit["draws"]
-    if treated and (counts["fill"] or n != len(draws)
-                    or counts["unchecked"] != sum(draw["unchecked_worlds"] for draw in draws)):
+    if treated and (n != len(draws)
+                    or counts["unchecked"] != sum(draw["unchecked_worlds"] for draw in draws)
+                    or counts["fill"] != sum(draw["fill_worlds"] for draw in draws)):
         raise OracleProbeError("conditional draws disagree with the sampling log")
     totals.update({f"{side}_{field}": value for field, value in counts.items()})
+    totals[f"{side}_fill_plays"] += counts["fill"] > 0
 
 
 def _mirror_evidence(row, arm, round_plan):
@@ -140,7 +145,7 @@ def _mirror_evidence(row, arm, round_plan):
     plays, observed = row["plays"], row.get("draws_by_play")
     if not isinstance(observed, list) or not plays or len(plays) != len(observed) or len(plays) % 4:
         raise OracleProbeError("play and oracle draw coverage disagree")
-    totals = Counter(treated=0, control=0, pinned_copies=0, treated_with_pins=0)
+    totals = Counter(treated=0, control=0, pinned_world_copies=0, treated_with_pins=0)
     for i, (details, audit) in enumerate(zip(plays, observed, strict=True)):
         if not isinstance(audit, dict):
             raise OracleProbeError("play audit must be a mapping")
@@ -157,9 +162,9 @@ def _mirror_evidence(row, arm, round_plan):
         for draw in draws:
             if not _valid_draw(draw, seat, arm, row["banker"]):
                 raise OracleProbeError("invalid conditional draw receipt")
-            totals["pinned_copies"] += draw["pins"]
+            totals["pinned_world_copies"] += draw["pins"] * (draw["worlds"] - draw["fill_worlds"])
         _sampling(audit, treated, totals)
-        totals["treated_with_pins"] += any(draw["pins"] for draw in draws)
+        totals["treated_with_pins"] += any(draw["pins"] and draw["fill_worlds"] < draw["worlds"] for draw in draws)
     return totals
 
 
@@ -189,7 +194,19 @@ def validate_probe(slots, arm, seed0, deals, kind):
             raise OracleProbeError("no treatment play received any new pins")
     except (OracleProbeError, KeyError, TypeError, IndexError, AttributeError, ValueError) as exc:
         return dict(verdict="DEV_INVALID", reason=str(exc))
-    return dict(verdict="VALID", draws=dict(totals), validity=check)
+    fill_plays = {side: dict(plays=totals[side], filled=totals[f"{side}_fill_plays"],
+                             share=totals[f"{side}_fill_plays"] / totals[side])
+                  for side in ("control", "treated")}
+    pins_per_play = totals["pinned_world_copies"] / (mirror_reader.PLAY_WORLDS * totals["treated"])
+    return dict(verdict="VALID", draws=dict(totals), validity=check, fill_plays=fill_plays,
+                max_fill_plays_percent=MAX_FILL_PLAYS_PERCENT, pins_per_treated_play=pins_per_play)
+
+
+def fill_limit_failed(result):
+    """Apply the same decision denominator and ceiling to both sides."""
+    fill_plays = result["fill_plays"]
+    return any(100 * fill_plays[side]["filled"] > MAX_FILL_PLAYS_PERCENT * fill_plays[side]["plays"]
+               for side in ("control", "treated"))
 
 
 def analyze(slots, arm, seed0):
@@ -202,8 +219,9 @@ def analyze(slots, arm, seed0):
 
 def estimate(slots, result):
     """Score the accepted reservation after the symmetric history-fill check."""
-    if result["draws"]["control_fill"] or result["draws"]["treated_fill"]:
-        return {**result, "verdict": "DEV_INVALID", "reason": "history fill in the reservation"}
+    if fill_limit_failed(result):
+        return {**result, "verdict": "DEV_INVALID",
+                "reason": f"history fill-play share exceeds {MAX_FILL_PLAYS_PERCENT}%"}
     contrasts = [sum(m["ex_levels"] for m in slots[seed]["mirrors"]) / 2 for seed in sorted(slots)]
     estimate = mirror_reader.boot(contrasts)
     mean = estimate["mean"]

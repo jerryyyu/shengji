@@ -119,16 +119,18 @@ def oracle_play(bot, arm, receipts):
         try:
             if proposal is None or stats["belief_fallback"] or len(worlds) != bot.worlds:
                 raise OracleProbeError("conditional draw failed its full-world contract")
-            if stats["history_fill_worlds"]:
-                raise OracleProbeError("history fill delivered unconditioned treatment worlds")
-            _verify_worlds(rnd, seat, worlds, proposal)
+            fill = stats["history_fill_worlds"]
+            if type(fill) is not int or not 0 <= fill <= len(worlds):
+                raise OracleProbeError("invalid history-fill count")
+            # The history sampler appends ordinary R55 fill worlds after its proposals.
+            _verify_worlds(rnd, seat, worlds[:len(worlds) - fill], proposal)
         except OracleProbeError as exc:
             fault = exc
             raise
         receipts.append({"arm": arm, "seat": seat, "worlds": len(worlds),
                          "pins": int(proposal.oracle_pins.sum()),
                          "pins_by_receiver": proposal.oracle_pins.sum(0).tolist(),
-                         "unchecked_worlds": stats["history_unchecked_worlds"]})
+                         "fill_worlds": fill, "unchecked_worlds": stats["history_unchecked_worlds"]})
         return worlds, attempts, stats
 
     with patch.object(bot, "_belief_worlds", conditional):

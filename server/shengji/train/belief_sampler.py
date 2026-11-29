@@ -4,6 +4,8 @@ DIAGNOSTIC ONLY (tier-i DEV), never served.  Steps:
 
 * ``export`` -- a ``belief_seq`` checkpoint to the NumPy package
   (``ai.belief_numpy``), with its calibration temperature;
+* ``export-unified-refresh`` -- a belief-head-only checkpoint to a matching pair
+  of unified readout and belief packages, preserving the served temperature;
 * ``parity`` -- torch vs NumPy logits on held-out extract rows;
 * ``featurizer-parity`` -- the live featurizer (``ai.belief_numpy.decision_inputs``)
   vs the extract's rows and history tokens, by replaying the extract's clusters;
@@ -58,6 +60,44 @@ def export(checkpoint: str, out: str, *, temperature: float, note: str = "") -> 
         raise ValueError("a --no-history checkpoint is not the history model")
     sha = save_package(out, saved["config"], weights, meta)
     return {"package": out, "sha256": sha, **meta}
+
+
+def export_unified_refresh(checkpoint, *, unified, unified_sha256, belief, belief_sha256, out):
+    """Write a matching unified/belief pair with only the belief logits replaced."""
+    import io
+    import torch
+
+    from ..ai import unified_readout_numpy as rn
+    from .belief_seq import is_belief_head
+    from .unified_slots import shared_trunk_belief
+
+    base = rn.load_unified_readout_numpy(unified, unified_sha256)
+    baseline = load_belief_numpy(belief, belief_sha256, dtype=base.dtype)
+    shared_trunk_belief(baseline, base)
+    raw = Path(checkpoint).read_bytes()
+    saved = torch.load(io.BytesIO(raw), weights_only=True, map_location="cpu")
+    if not saved["args"].get("belief_head_only") or saved["init"]["sha256"] != belief_sha256:
+        raise ValueError("expected a belief-head-only checkpoint initialized from the pinned belief package")
+    if saved["config"] != base.trunk.config or set(saved["model"]) != set(base.trunk.w):
+        raise ValueError("refresh checkpoint architecture differs from the pinned RT4 trunk")
+    trunk = dict(base.trunk.w)
+    for name, tensor in saved["model"].items():
+        weights = tensor.detach().cpu().numpy()
+        if is_belief_head(name):
+            trunk[name] = weights
+        elif not np.array_equal(weights, trunk[name]):
+            raise ValueError(f"refresh checkpoint moved frozen parameter {name}")
+    path = Path(out)
+    path.mkdir()
+    u_path = path / "unified.npz"
+    b_path = path / "belief.npz"
+    metadata = dict(base.metadata, temperature=baseline.temperature,
+                    refresh_checkpoint_sha256=hashlib.sha256(raw).hexdigest(),
+                    refresh_base_unified_sha256=unified_sha256, refresh_base_belief_sha256=belief_sha256)
+    u_sha = rn.save_package(u_path, base.config, trunk, base.h, base.r, metadata)
+    b_sha = rn.belief_package(rn.load_unified_readout_numpy(u_path, u_sha), b_path)
+    return {"unified": {"path": str(u_path), "sha256": u_sha},
+            "belief": {"path": str(b_path), "sha256": b_sha}}
 
 
 # ------------------------------------------------------------------ parity
@@ -639,6 +679,13 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--out", required=True)
     e.add_argument("--temperature", type=float, required=True)
     e.add_argument("--note", default="")
+    u = sub.add_parser("export-unified-refresh")
+    u.add_argument("--checkpoint", required=True)
+    u.add_argument("--unified", required=True)
+    u.add_argument("--unified-sha256", required=True)
+    u.add_argument("--belief", required=True)
+    u.add_argument("--belief-sha256", required=True)
+    u.add_argument("--out", required=True, help="fresh directory for unified.npz and belief.npz")
     p = sub.add_parser("parity")
     p.add_argument("--data", nargs="+", required=True)
     p.add_argument("--package", required=True)
@@ -693,6 +740,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "export":
         res = export(args.checkpoint, args.out, temperature=args.temperature, note=args.note)
+    elif args.command == "export-unified-refresh":
+        res = export_unified_refresh(args.checkpoint, unified=args.unified, unified_sha256=args.unified_sha256,
+                                     belief=args.belief, belief_sha256=args.belief_sha256, out=args.out)
     elif args.command == "parity":
         res = parity(args.data, args.package, args.checkpoint, n=args.n, seed=args.seed)
     elif args.command == "featurizer-parity":

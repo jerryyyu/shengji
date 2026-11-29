@@ -37,7 +37,8 @@ sequential sampler) scored by v83's card agreement.
 ``train --init`` warm-starts from a served NumPy package (or a checkpoint this
 trainer wrote): the architecture is the package's, its input widths must be
 the training data's, and the run records the package's sha256, temperature and
-calib loss before any update.
+calib loss before any update. With ``--belief-head-only`` and ``--init-sha256`` only the
+layers mapping row/card states to belief logits are updated.
 
 CLI: ``python -m shengji.train.belief_seq {train,evaluate,latency}``.
 """
@@ -881,14 +882,36 @@ def _status(path: str | None, msg: str) -> None:
             fh.write(line + "\n")
 
 
+def is_belief_head(name: str) -> bool:
+    """Only these layers turn the shared row and card states into belief logits."""
+    return name.startswith(("x_logits.", "out."))
+
+
+def check_frozen_belief_trunk(state, init):
+    for name, tensor in state.items():
+        if not is_belief_head(name) and not np.array_equal(tensor.detach().cpu().numpy(), init["weights"][name]):
+            raise BeliefSeqError(f"belief-only refresh moved frozen parameter {name}")
+
+
 def train(args) -> int:
     import torch
+    if args.belief_head_only and (not str(args.init).endswith(".npz") or not args.init_sha256
+                                  or args.no_history or args.permute):
+        raise BeliefSeqError("--belief-head-only needs a pinned served --init package and ordinary history labels")
+    if args.init_sha256 and not args.init:
+        raise BeliefSeqError("--init-sha256 needs --init")
     torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     status = str(out / "status.log")
     verified = _Verified()
+    refresh_inputs = None
+    if args.belief_head_only:
+        refresh_inputs = {
+            str(Path(d).resolve() / name): hashlib.sha256((Path(d) / name).read_bytes()).hexdigest()
+            for d in args.data for name in ("manifest.json", "hist/manifest.json")
+        }
     entries = extract_entries(args.data, "train",
                               exclude_seed_windows=args.exclude_seed_window)
     if args.max_train_rows:
@@ -911,6 +934,8 @@ def train(args) -> int:
     init = None
     if getattr(args, "init", None):
         init = load_init(args.init)
+        if args.init_sha256 and init["sha256"] != args.init_sha256:
+            raise BeliefSeqError("--init-sha256 differs from the loaded init")
         check_init_identity(init, args.data)
     model = build_model(**resolve_arch(args, init["config"] if init else None))
     init_record = None
@@ -925,7 +950,11 @@ def train(args) -> int:
         if init["temperature"] is not None:
             init_record["calib_ll_at_temperature"] = mean_ll(
                 masked_softmax(lc, calib["M"], init["temperature"]), calib["Y"])
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
+    if args.belief_head_only:
+        for name, parameter in model.named_parameters():
+            parameter.requires_grad_(is_belief_head(name))
+    trainable = [p for p in model.parameters() if p.requires_grad]
+    opt = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=args.weight_decay)
     n_buffers = math.ceil(len(stream.entries) / args.buffer_chunks)
     total_steps = args.epochs * n_buffers
     ck = out / "checkpoint.pt"
@@ -934,6 +963,13 @@ def train(args) -> int:
         saved = torch.load(ck, weights_only=False)
         if saved["args"].get("exclude_seed_window", []) != args.exclude_seed_window:
             raise BeliefSeqError("resume seed exclusions differ from the run")
+        if bool(saved["args"].get("belief_head_only")) != args.belief_head_only:
+            raise BeliefSeqError("resume belief-head-only mode differs from the run")
+        if args.belief_head_only:
+            if (saved["args"].get("data") != args.data or
+                    saved["state"].get("refresh_inputs") != refresh_inputs):
+                raise BeliefSeqError("resume belief-head-only data differs from the run")
+            check_frozen_belief_trunk(saved["model"], init)
         model.load_state_dict(saved["model"])
         opt.load_state_dict(saved["opt"])
         state = saved["state"]
@@ -955,6 +991,8 @@ def train(args) -> int:
     else:
         _status(status, f"START params={n_params(model)} cached_train_rows={stream.rows} "
                         f"chunks={len(stream.entries)} config={json.dumps(vars(args), default=str)}")
+        if refresh_inputs is not None:
+            state["refresh_inputs"] = refresh_inputs
         if init_record is not None:
             state["init"] = init_record
             _status(status, f"INIT {json.dumps(init_record, sort_keys=True)}")
@@ -1008,12 +1046,14 @@ def train(args) -> int:
                 _status(status, f"REFUSING: --compile failed on the first batch: {exc!r}")
                 raise BeliefSeqError(f"--compile failed: {exc!r}") from exc
             compiled_ok = True
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            torch.nn.utils.clip_grad_norm_(trainable, 1.0)
             opt.step()
             tot += float(loss.detach())
             cnt += float(n)
         if cnt == 0 and started_at_beginning:
             raise BeliefSeqError("no training targets remain after row selection")
+        if args.belief_head_only:
+            check_frozen_belief_trunk(model.state_dict(), init)
         lc = predict_logits(model, calib, no_history=args.no_history)
         cll = mean_ll(masked_softmax(lc, calib["M"]), calib["Y"])
         state["history"].append({"epoch": epoch + 1, "train_ll": tot / max(cnt, 1), "calib_ll": cll,
@@ -1026,7 +1066,8 @@ def train(args) -> int:
             torch.save({"model": model.state_dict(), "config": model.config, "args": vars(args),
                         "epoch": epoch + 1, "calib_ll": cll,
                         "speed_segments": state["speed_segments"], "init": state.get("init"),
-                        "eval_rows": args.eval_rows},
+                        "eval_rows": args.eval_rows,
+                        **({"refresh_inputs": refresh_inputs} if refresh_inputs is not None else {})},
                        out / "best.pt")
         else:
             state["bad"] += 1
@@ -1431,6 +1472,9 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--init", default=None,
                    help="warm start: a served belief package (.npz) or a belief_seq checkpoint; "
                         "the architecture comes from it and a conflicting flag is refused")
+    t.add_argument("--init-sha256", help="require this SHA-256 for --init")
+    t.add_argument("--belief-head-only", action="store_true",
+                   help="fit only the two belief logit layers on a hash-pinned warm start")
     # architecture flags default to None so a flag given with --init can be told apart;
     # without --init an unset flag takes DEFAULT_ARCH
     t.add_argument("--d", type=int, default=None, help="default 64")

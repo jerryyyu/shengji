@@ -15,6 +15,8 @@ Bar (duel): PASS iff paired mean >= +0.01 levels/round, one-sided LB80 > 0 (pair
 deals, 10,000 reps), exploiter bury p99 <= 3 s and 0 fallbacks; otherwise FAIL.  A pilot gets
 validity only.
 """
+import math
+
 import numpy as np
 
 import arms
@@ -61,6 +63,16 @@ def _site_reasons(where, stage, receipt, enabled):
     return []
 
 
+def _seat(x):
+    """An exact integer seat 0..3 (False and 0.0 are not seat 0)."""
+    return type(x) is int and 0 <= x <= 3
+
+
+def _timing(x):
+    """A finite, nonnegative int or float number of seconds (a bool is not a number here)."""
+    return type(x) in (int, float) and math.isfinite(x) and x >= 0
+
+
 def _declare_accounting(w, m):
     """The declare-call log against the emitted declarations, before any declaration is scored: the log
     is every dealt card's call (HAND_SIZE per seat 0-3) then one final call per seat; each logged
@@ -69,7 +81,7 @@ def _declare_accounting(w, m):
     if not isinstance(calls, list) or not isinstance(declares, list):
         return [f"{w}: the declare-call log or the declarations are missing or not lists"]
     for i, c in enumerate(calls):
-        if (not isinstance(c, list) or len(c) != 4 or c[0] != i or type(c[1]) is not int or not 0 <= c[1] <= 3
+        if (not isinstance(c, list) or len(c) != 4 or type(c[0]) is not int or c[0] != i or not _seat(c[1])
                 or type(c[2]) is not bool or type(c[3]) is not bool):
             return [f"{w}: declare call {i} is malformed: {c!r:.60}"]
     dealt = [c for c in calls if not c[2]]
@@ -82,10 +94,12 @@ def _declare_accounting(w, m):
     for i, d in enumerate(declares):
         if not isinstance(d, dict) or type(d.get("call")) is not int:
             return [f"{w} declare {i}: malformed declaration entry"]
+        if not _timing(d.get("seconds")):
+            return [f"{w} declare {i}: seconds {d.get('seconds')!r} is not a finite nonnegative number"]
         c = admitted.get(d["call"])
         if c is None:
             return [f"{w} declare {i}: call {d['call']} was not admitted by the gate"]
-        if d.get("seat") != c[1] or d.get("final") is not c[2]:
+        if not _seat(d.get("seat")) or d["seat"] != c[1] or d.get("final") is not c[2]:
             return [f"{w} declare {i}: seat or finality differs from call {d['call']}"]
         seen.append(d["call"])
     if seen != sorted(admitted):
@@ -132,9 +146,12 @@ def validate(slots, *, arm, kind, deals, names):
             if "declaration" not in m or not isinstance(bury.get("buried"), list):
                 reasons.append(f"{w}: the declaration or the buried cards are not recorded")
             side = bury.get("side")
-            if side not in SIDES or side != ("ex" if bury.get("seat", -1) % 2 == m["ex_team"] else "def") \
-                    or bury.get("seat") != m.get("banker"):
+            if not _seat(bury.get("seat")) or not _seat(m.get("banker")) or type(m.get("ex_team")) is not int \
+                    or side not in SIDES or side != ("ex" if bury["seat"] % 2 == m["ex_team"] else "def") \
+                    or bury["seat"] != m["banker"]:
                 reasons.append(f"{w}: the bury record is not the banker's")
+            elif not _timing(bury.get("seconds")):
+                reasons.append(f"{w}: bury seconds {bury.get('seconds')!r} is not a finite nonnegative number")
             else:
                 counts[side]["buries"] += 1
                 if bury.get("fallback_reason") is not None:

@@ -383,3 +383,56 @@ def test_saved_only_never_claims(tmp_path):
         sealed_reader.read_once(root, arm="B", kind="pilot", dispatch_sha256="d" * 64, terminal_sha256=tsha,
                                 saved_only=True)
     assert not (root / "readout").exists()
+
+
+def _read_mutated(tmp_path, mutate, kind="pilot", deals=20):
+    """Seal ``_slots`` after ``mutate`` and read them through the sealed reader."""
+    real = _slots
+
+    def mutated(arm, k, n, **kw):
+        slots = real(arm, k, n, **kw)
+        mutate(slots[arms.reservation(arm, k)[0]]["mirrors"][0])
+        return slots
+    globals()["_slots"] = mutated
+    try:
+        root, tsha = _sealed_root(tmp_path, kind=kind, deals=deals)
+    finally:
+        globals()["_slots"] = real
+    return sealed_reader.read_once(root, arm="B", kind=kind, dispatch_sha256="d" * 64, terminal_sha256=tsha,
+                                   deals=deals)
+
+
+@pytest.mark.parametrize("value", [-1, -0.5, True, float("nan"), float("inf"), "0.2", None, "missing"])
+@pytest.mark.parametrize("where", ["bury", "declare"])
+def test_invalid_timing_is_invalid_through_the_sealed_result(tmp_path, where, value):
+    def mutate(m):
+        target = m["bury"] if where == "bury" else m["declares"][0]
+        if value == "missing":
+            del target["seconds"]
+        else:
+            target["seconds"] = value
+    result = _read_mutated(tmp_path, mutate)
+    assert result["verdict"] == "DEV_INVALID" and "descriptive" not in result
+    assert any("seconds" in r for r in result["validity"]["reasons"])
+
+
+def test_negative_bury_time_cannot_pass_a_full_duel(tmp_path):
+    result = _read_mutated(tmp_path, lambda m: m["bury"].update(seconds=-1.0), kind="duel", deals=1000)
+    assert result["verdict"] == "DEV_INVALID" and "outcome" not in result
+
+
+@pytest.mark.parametrize("value", [False, 0.0])
+@pytest.mark.parametrize("where", ["bury", "declare", "call", "banker"])
+def test_seat_and_call_ids_are_exact_integers(tmp_path, where, value):
+    def mutate(m):
+        if where == "bury":
+            m["bury"]["seat"] = value
+        elif where == "declare":
+            m["declares"][0]["seat"] = value
+        elif where == "call":
+            m["declares"][0]["call"] = value
+            m["declare_calls"][0][0] = value
+        else:
+            m["banker"] = value
+    result = _read_mutated(tmp_path, mutate)
+    assert result["verdict"] == "DEV_INVALID" and "descriptive" not in result

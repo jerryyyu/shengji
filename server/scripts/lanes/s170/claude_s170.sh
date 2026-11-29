@@ -139,6 +139,7 @@ fi
 mkdir -p "$S/out" "$S/logs" || { echo "REFUSING: cannot create $S/out" >&2; exit 6; }
 if [ "$MODE" = rehearse ]; then
   lane_init "mode=rehearse deals=$REH_DEALS arms=$ARMS"
+  if lane_hold_present; then lane_pause "$LANE_MSG"; fi
   DISPATCH=$(lane_identity "${LANE_FILES[@]}") || lane_abort 6 "identity"
   lane_check_pins || lane_abort 6 "$LANE_MSG"
   lane_say CHECKED "identity=$DISPATCH pins and tree ok (rehearsal: no RELEASE, lock, seed registry or chain gate)"

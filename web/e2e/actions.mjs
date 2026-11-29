@@ -41,6 +41,9 @@ const STATES = [
   ["declare_by1", base({ ...dealt, declare_options: [[18]], current_declaration: { seat: 1, cards: ["H2"] }, passed: [1] }, { banker: null })],
   ["declare_passed", base({ ...dealt, passed: [0, 1, 3] }, { banker: null })],
   ["bury_me", base({ phase: "bury", banker: 0, turn: 0, trick: null, attacker_points: 0, hand: hand([...HAND25, "S7", "S10", "H5", "H9", "D3", "DK", "C6", "LJ"]) }, { banker: 0 })],
+  // your bury under your own declaration, on a clock: the ring, Bury and the declaration's cards and tag stand apart
+  ["bury_me_declared", ranked({ phase: "bury", banker: 0, turn: 0, trick: null, attacker_points: 0, trump: { suit: "S", rank: "3", declarer: 0 },
+    current_declaration: { seat: 0, cards: ["S3", "S3"] }, hand: hand([...HAND25, "S7", "S10", "H5", "H9", "D3", "DK", "C6", "LJ"]) }, { banker: 0 })],
   ["bury_other", base({ phase: "bury", banker: 1, turn: 1, trick: null, attacker_points: 0 }, { banker: 1 })],
 ].filter(([id]) => !onlyState || onlyState.test(id));
 
@@ -116,7 +119,7 @@ function rowChecks(page, scrolls) {
     const others = [
       ...[...document.querySelectorAll(".hand .hand-slot .card")].map((el) => ["hand card", el]),
       ...[...document.querySelectorAll(".opponent")].map((el) => ["seat", el]),
-      ...[...document.querySelectorAll(".trick-play .trick-cards, .trick-play .trick-tag > *")].map((el) => ["trick", el]),
+      ...[...document.querySelectorAll(".trick-play .trick-cards, .trick-play .trick-tag > *, .trick-play .declare-tag")].map((el) => ["trick", el]),
       ...[...document.querySelectorAll(".hand-line")].map((el) => ["hand line", el]),
     ].filter(([, el]) => shown(el));
     for (const p of rowParts) {
@@ -204,7 +207,7 @@ async function lastOptionDelivers(page, ids) {
   return sent.length === 1 && JSON.stringify(sent[0]) === JSON.stringify(ids) ? [] : [`the last declare option sent ${JSON.stringify(sent)}, not ${JSON.stringify(ids)}`];
 }
 
-const devices = ["desktop", "desktop-1440", "desktop-1920", "desktop-1280x700", "ipad", "ipad11-land", "ipad11-port", "ipad-mini-land", "ipad-mini-port", "ipad13-land", "phone-land", "phone-land-se"]
+const devices = ["desktop", "desktop-1440", "desktop-1920", "desktop-1280x700", "ipad", "ipad11-land", "ipad11-port", "ipad-mini-land", "ipad-mini-port", "ipad13-land", "phone-land", "phone-land-max", "phone-land-se"]
   .filter((d) => !onlyDev || onlyDev.test(d));
 const rep = new Report("actions", { partial: !!(onlyDev || onlyState) });
 const browser = await launch();

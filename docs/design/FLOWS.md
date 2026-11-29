@@ -319,6 +319,11 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
      A bot on turn is its seat's gold edge and, on desktop, one plain line of banter; the "Considering the
      next play…" line and the progress bar are gone, and that status is read to screen readers only (Jerry 11-15).
      The bury button reads "Bury (3/8)"; "Burying 10 points" is teaching and shows only while the coach shows (Jerry 11-15).
+     While you bury, the declaration gives way to what would sit on it, as the trump chip in the header already names the
+     declared suit: on a phone your own declaration is not drawn under your ring and Bury, which share its line, and at
+     any width it is not drawn under the bury help line (Jerry 2026-11-29: the ring covered "You declared" and Bury sat
+     on the declared cards). `e2e/actions.mjs` `bury_me_declared` holds the ring, Bury and the declaration's cards and
+     tag apart.
 7. **Offline without a reload** (app only). Offline is a state of the one Play page, not a page of its own. Play on
    the greyed Play tab (no connection), the Play offline link beside How to play, and the full-screen
    connection state's "Play offline with the bots" all swap the socket to the on-device server in place

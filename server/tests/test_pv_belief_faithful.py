@@ -257,6 +257,35 @@ def test_the_flag_reaches_the_proposal_factory(package, monkeypatch):
         assert ("faithful" in seen[0]) is faithful
 
 
+def test_faithful_draw_with_history_valid_fill_delivers_only_checked_worlds(package, monkeypatch):
+    """The S167 treatment (``-bwf`` with ``-hvf``, proposal caps off): with the
+    history budget exhausted the loop delivers copies of checked worlds, never
+    an unchecked one; with no checked world the decision's draw falls back."""
+    _, now, seat = fixture()
+    bot = served(seed=7, world_history_legal=True, world_history_draw=True, belief_worlds=True,
+                 belief_sha256=package["sha256"], belief_faithful=True, history_valid_fill=True)
+    bot.belief_model = bn.load_belief_numpy(package["path"], package["sha256"])
+    assert HL.follow_events(now, seat)
+    real = HL.first_violation
+    calls = Counter()
+
+    def one_in_sixteen(events, hands, ordering):
+        calls["n"] += 1
+        return 0 if calls["n"] % 16 else real(events, hands, ordering)
+    monkeypatch.setattr(HL, "first_violation", one_in_sixteen)
+    worlds, _ = bot._worlds(copy.deepcopy(now), seat)
+    stats = bot._last_sampling
+    assert len(worlds) == W and stats["belief_fallback"] == 0
+    assert stats["history_unchecked_worlds"] == stats["history_fill_worlds"] == 0
+    assert stats["history_valid_worlds"] + stats["history_resampled_worlds"] == W
+    assert stats["history_valid_worlds"] >= 1 and stats["history_resampled_worlds"] >= 1
+    monkeypatch.setattr(HL, "first_violation", real)
+    assert all(HL.history_legal(now, seat, hands) for hands, _ in worlds)
+    monkeypatch.setattr(HL, "first_violation", lambda events, hands, ordering: 0)
+    with pytest.raises(ValueError, match="no validated worlds"):
+        bot._worlds(copy.deepcopy(now), seat)
+
+
 def test_any_error_falls_back_to_the_history_legal_draw(package, monkeypatch):
     _, now, seat = fixture()
     bot = belief_bot(package)

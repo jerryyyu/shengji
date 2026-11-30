@@ -13,8 +13,13 @@ from shengji.train import unified_readout as ur
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server" / "scripts"))
 from rt4m_joint import RECIPE_SHA256
-from sz2_cache_arm import MEDIUM_ENCODE_ROUNDS, WORKERS, partition_args
+from sz2_cache_arm import WORKERS
 from sz2_joint_segment import joint_args
+
+if __package__:
+    from .post_fit import settings_digest
+else:
+    from post_fit import settings_digest
 
 
 def init_digest(path, medium):
@@ -55,6 +60,7 @@ def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=N
     ur.weight_entries(tagged, ur.parse_corpus_weights(recipe["corpus_weight"]))
     arms = {}
     init_pins = {}
+    fit_pins = {}
     for arm, init in zip(("A", "B"), initializers, strict=True):
         init_pins[arm] = init_digest(init, medium=arm == "B")
         args = joint_args(recipe, ["--init-readout-ckpt", str(init)], output / arm, device, None, False)
@@ -67,6 +73,7 @@ def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=N
         if parsed != expected:
             raise ValueError(f"trainer identity drift: {sorted(k for k in parsed.keys() | expected.keys() if parsed.get(k) != expected.get(k))}")
         arms[arm] = args
+        fit_pins[arm] = settings_digest(parsed)
     plan = dict(arms=arms, init_sha256=init_pins, r55_fit=fit, r55_heldout=heldout)
     comparison = ["dev/s175/heldout_loss.py", "--baseline", str(initializers[0])]
     for arm in arms:
@@ -76,12 +83,19 @@ def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=N
         comparison.extend(["--store-map", mapping])
     plan["heldout_comparison"] = comparison
     if cache_sample_rows is not None:
-        plan["cache_partitions"] = {
-            arm: [partition_args(output / arm / "best.pt", output / arm / "cache", recipe, worker,
-                                 sample_rows=cache_sample_rows, use_recipe_calibration=True,
-                                 encode_rounds=MEDIUM_ENCODE_ROUNDS if arm == "B" else None)
-                  for worker in range(WORKERS)]
+        post_fit = {
+            arm: ["dev/s175/post_fit.py", "--fit", str(output / arm), "--arm", arm,
+                  "--fit-settings-sha256", fit_pins[arm], "--init-sha256", init_pins[arm],
+                  "--cache-sample-rows", str(cache_sample_rows), "--device", device]
             for arm in arms
+        }
+        plan["cache_partitions"] = {
+            arm: [argv + ["--cache-worker", str(worker)] for worker in range(WORKERS)]
+            for arm, argv in post_fit.items()
+        }
+        plan["polish"] = {arm: argv + ["--polish"] for arm, argv in post_fit.items()}
+        plan["finish_polish_selection"] = {
+            arm: argv + ["--finish-selection"] for arm, argv in post_fit.items()
         }
     return plan
 

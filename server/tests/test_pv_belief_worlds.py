@@ -527,7 +527,7 @@ def test_paired_void_cli_reads_only_held_out_decisions(package, tmp_path, capsys
 
     cohort_pin = hashlib.sha256(cohort.read_bytes()).hexdigest()
     board_args = [*args, "--cohort", str(cohort), "--manifest-sha256", *eval_pins,
-                  "--offline-board-readout", "--ll-max-draws", "128", "--ll-replicates", "4",
+                  "--offline-board-readout", "--ll-max-draws", "128", "--ll-replicates", "8",
                   "--ll-stop-on-censor"]
     with pytest.raises(ValueError, match="requires a pinned cohort"):
         evaluator.main(board_args)
@@ -538,14 +538,17 @@ def test_paired_void_cli_reads_only_held_out_decisions(package, tmp_path, capsys
         evaluator.main([*board_args, "--ll-max-draws", "127"])
     with pytest.raises(ValueError, match="requires 64 worlds"):
         evaluator.main([*board_args, "--timing-only"])
+    with pytest.raises(ValueError, match="eight 128-draw replicates"):
+        evaluator.main([*board_args, "--ll-replicates", "4"])
     evaluator.main(board_args)
     board = json.loads(capsys.readouterr().out)
     assert board["arms"] == scored["arms"]
     assert (board["worlds"], board["decisions"], board["deals"]) == (64, 3, 1)
-    assert board["nonbanker_marginal_log_loss"]["replicates"] == 4
+    assert board["nonbanker_marginal_log_loss"]["replicates"] == 8
     assert board["nonbanker_marginal_log_loss"]["draw_limit_per_row_per_replicate"] == 128
     summary = board["offline_board_readout"]
     assert summary["scope"] == "offline_proposal"
+    assert summary["verdict"] == "FAIL", summary
     assert summary["metrics"]["banker_side_suit_void_ece"]["value"] == (
         board["arms"]["joint"]["banker"]["sampled_void_ece"]
     )

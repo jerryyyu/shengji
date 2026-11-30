@@ -23,10 +23,10 @@ TIMING_DEAL_ID = int(stored_deal_id(
     "deck:fcc4c96f6c3e128a1624601d68bb3279060ba31f59727caab7fb9bc69b0ee5a0"))
 
 OFFLINE_WORLDS = 64
-OFFLINE_LL_REPLICATES = 4
+OFFLINE_LL_REPLICATES = 8
 OFFLINE_LL_MAX_DRAWS = 128
-# Two-sided 95% Student-t critical value for four independent replicates.
-_T95_DF3 = 3.182446305284263
+# Two-sided 95% Student-t critical value for eight independent replicates.
+_T95_DF7 = 2.364624251592785
 
 
 class VoidCounts:
@@ -131,7 +131,7 @@ def _offline_board_readout(report):
         delta = loss["joint_minus_baseline_nats_per_copy"]
         se = loss["monte_carlo_standard_error"]
         if delta is not None and isfinite(delta) and se is not None and isfinite(se) and se >= 0:
-            half_width = _T95_DF3 * se
+            half_width = _T95_DF7 * se
             interval = [delta - half_width, delta + half_width]
             if interval[1] <= 0.002:
                 verdict = "PASS"
@@ -154,12 +154,12 @@ def _offline_board_readout(report):
 
 
 def evaluate(extract, head, training, belief, seed, worlds=OFFLINE_WORLDS, *, ll_max_draws=None,
-             ll_replicates=OFFLINE_LL_REPLICATES, cohort=None, timing_only=False, ll_stop_on_censor=False,
+             ll_replicates=4, cohort=None, timing_only=False, ll_stop_on_censor=False,
              manifest_sha256=None, cohort_sha256=None, offline_board_readout=False):
     if offline_board_readout:
         if (timing_only or worlds != OFFLINE_WORLDS or ll_replicates != OFFLINE_LL_REPLICATES
                 or ll_max_draws != OFFLINE_LL_MAX_DRAWS or not ll_stop_on_censor):
-            raise ValueError("offline board readout requires 64 worlds, four 128-draw replicates, stopping on censor")
+            raise ValueError("offline board readout requires 64 worlds, eight 128-draw replicates, stopping on censor")
         if (cohort is None or manifest_sha256 is None or len(manifest_sha256) != 2
                 or any(not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin)
                        for pin in (*manifest_sha256, cohort_sha256))):
@@ -288,7 +288,7 @@ def main(argv=None):
                         help="judge the offline proposal bars on a pinned cohort with the fixed draw budget")
     parser.add_argument("--seed", required=True, type=int)
     parser.add_argument("--ll-max-draws", type=int, help="enable per-copy log-loss scoring with this trial limit")
-    parser.add_argument("--ll-replicates", type=int, default=OFFLINE_LL_REPLICATES)
+    parser.add_argument("--ll-replicates", type=int, default=4)
     parser.add_argument("--ll-stop-on-censor", action="store_true",
                         help="skip further log-loss draws after an unresolved copy; finish baseline and void scoring")
     parser.add_argument("--timing-only", action="store_true",

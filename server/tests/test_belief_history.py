@@ -660,6 +660,8 @@ def test_paired_void_counts_bin_edges_and_empty_denominators():
     "loss_overrides,banker_overrides,has_interval,loss_verdict,overall_verdict",
     [
         ({}, {}, True, "PASS", "PASS"),
+        ({"joint_minus_baseline_nats_per_copy": -0.001, "monte_carlo_standard_error": 0.001},
+         {}, True, "PASS", "PASS"),
         ({"monte_carlo_standard_error": 0.0001}, {}, True, "INCONCLUSIVE", "INCONCLUSIVE"),
         ({"joint_minus_baseline_nats_per_copy": 0.004, "monte_carlo_standard_error": 0.0002},
          {}, True, "FAIL", "FAIL"),
@@ -697,7 +699,7 @@ def test_offline_board_readout_requires_all_three_bars(loss_overrides, banker_ov
     if has_interval:
         mean, se = loss["joint_minus_baseline_nats_per_copy"], loss["monte_carlo_standard_error"]
         assert marginal["approx_mc95_on_fixed_rows"] == pytest.approx(
-            [mean - 3.182446305284263 * se, mean + 3.182446305284263 * se]
+            [mean - 2.364624251592785 * se, mean + 2.364624251592785 * se]
         )
     else:
         assert marginal["approx_mc95_on_fixed_rows"] is None

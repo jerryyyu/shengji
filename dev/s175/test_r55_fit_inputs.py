@@ -14,6 +14,7 @@ from tests.test_unified_readout import _readout_ckpt
 import heldout_loss
 import r55_fit_inputs
 import matched_recipe
+import post_fit
 
 
 def _write(path, value):
@@ -62,13 +63,21 @@ def _seal_leg(root, number, seed, *, materialize=False):
     })
 
 
-def _polish_status(selected, best_epoch):
-    selected_sha = unified_seq.sha256_file(selected)
-    joint_sha = "1" * 64 if best_epoch else selected_sha
-    polish_sha = selected_sha if best_epoch else "2" * 64
+def _fit_status(fit, init_sha):
+    joint = fit / "best.pt"
     timestamp = "2026-01-01T00:00:00Z"
-    (selected.parent / "status.log").write_text(
-        f"{timestamp} POLISH START shards=1 epochs=8 body_params=16 ckpt={joint_sha} "
+    (fit / "status.log").write_text(
+        f"{timestamp} UTR START init=readout-ckpt:{init_sha}\n"
+        f"{timestamp} UTR DONE best={joint} sha256={unified_seq.sha256_file(joint)}\n"
+    )
+
+
+def _polish_status(fit, best_epoch, *, epochs=post_fit.POLISH_EPOCHS):
+    joint_sha = unified_seq.sha256_file(fit / "best.pt")
+    polish_sha = unified_seq.sha256_file(fit / "polish/best.pt")
+    timestamp = "2026-01-01T00:00:00Z"
+    (fit / "polish/status.log").write_text(
+        f"{timestamp} POLISH START shards=1 epochs={epochs} body_params=16 ckpt={joint_sha} "
         "corpus_weighted=True init calib {}\n"
         f"{timestamp} POLISH DONE best_epoch={best_epoch} calib {{}} sha256={polish_sha}\n"
     )
@@ -198,9 +207,17 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
         run = plan["fit_settings"][arm]
         _write(fit / "run.json", run)
         saved = torch.load(init, weights_only=True)
-        saved["run"] = dict(run, polish={"epochs": 8}) if arm == "B" else run
-        torch.save(saved, selected)
-        _polish_status(selected, best_epoch=4 if arm == "B" else 0)
+        joint = fit / "best.pt"
+        saved["run"] = run
+        torch.save(saved, joint)
+        _fit_status(fit, plan["init_sha256"][arm])
+        epoch = 4 if arm == "B" else 0
+        saved["run"] = dict(run, polish=post_fit.polish_settings(joint, run))
+        saved["calib"] = {"polish_epoch": epoch}
+        best = selected.parent / "best.pt"
+        torch.save(saved, best)
+        selected.write_bytes((best if epoch else joint).read_bytes())
+        _polish_status(fit, epoch)
 
     _, *argv = plan["heldout_comparison"]
     fit_roots = {Path(path).parent for path in plan["r55_fit"]}
@@ -252,7 +269,7 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
         run_path = output / arm / "run.json"
         before = run_path.read_bytes()
         _write(run_path, dict(plan["fit_settings"][arm], seed=-1))
-        with pytest.raises(ValueError, match="fit settings differ from the matched plan"):
+        with pytest.raises(ValueError, match="fit settings or selection cohort differ"):
             heldout_loss.main(argv)
         run_path.write_bytes(before)
         selected = output / arm / "polish/selected.pt"
@@ -263,13 +280,54 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
         with pytest.raises(ValueError, match="selected checkpoint differs from the polish selection"):
             heldout_loss.main(argv)
         selected.write_bytes(before)
-    selected = output / "B/polish/selected.pt"
-    saved = torch.load(selected, weights_only=True)
-    saved["run"] = plan["fit_settings"]["A"]
-    torch.save(saved, selected)
-    _polish_status(selected, best_epoch=4)
-    with pytest.raises(ValueError, match="selected checkpoint differs from its matched fit settings"):
-        heldout_loss.main(argv)
+    def fail_if_opened(*args, **kwargs):
+        pytest.fail("invalid fit or polish reached the held-out inputs")
+
+    monkeypatch.setattr(heldout_loss, "_entries", fail_if_opened)
+    for arm, epoch in (("A", 0), ("B", 4)):
+        fit = output / arm
+        checkpoint = fit / "best.pt"
+        status = fit / "status.log"
+        original, original_status = checkpoint.read_bytes(), status.read_bytes()
+        replacement = torch.load(checkpoint, weights_only=True)
+        next(iter(replacement["model"].values())).add_(1)
+        torch.save(replacement, checkpoint)
+        _fit_status(fit, plan["init_sha256"][arm])
+        with pytest.raises(ValueError, match="polish did not start from the completed fit checkpoint"):
+            heldout_loss.main(argv)
+        checkpoint.write_bytes(original)
+        _fit_status(fit, "0" * 64)
+        with pytest.raises(ValueError, match="completed fit from the pinned initializer"):
+            heldout_loss.main(argv)
+        status.write_bytes(original_status)
+
+        polish_status = fit / "polish/status.log"
+        original_status = polish_status.read_bytes()
+        _polish_status(fit, epoch, epochs=post_fit.POLISH_EPOCHS + 1)
+        with pytest.raises(ValueError, match="planned epoch count"):
+            heldout_loss.main(argv)
+        polish_status.write_bytes(original_status.replace(b"corpus_weighted=True", b"corpus_weighted=False"))
+        with pytest.raises(ValueError, match="expected one completed polish"):
+            heldout_loss.main(argv)
+        polish_status.write_bytes(original_status)
+
+        best, selected = fit / "polish/best.pt", fit / "polish/selected.pt"
+        original_best, original_selected = best.read_bytes(), selected.read_bytes()
+        for bad_field, bad_value in (("lr", 0.01), ("polish_epoch", epoch + 1)):
+            changed = torch.load(best, weights_only=True)
+            if bad_field == "lr":
+                changed["run"]["polish"][bad_field] = bad_value
+            else:
+                changed["calib"][bad_field] = bad_value
+            torch.save(changed, best)
+            if epoch:
+                selected.write_bytes(best.read_bytes())
+            _polish_status(fit, epoch)
+            with pytest.raises(ValueError, match="completed polish settings or winning epoch differ"):
+                heldout_loss.main(argv)
+            best.write_bytes(original_best)
+            selected.write_bytes(original_selected)
+        polish_status.write_bytes(original_status)
     recorded = output / "r55-fit-inputs.sha256"
     recorded.write_text("0" * 64 + "\n")
     with pytest.raises(ValueError, match="pins differ from the matched fits"):

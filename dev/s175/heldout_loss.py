@@ -3,6 +3,7 @@
 Belief is the unscaled per-copy training loss, independent of served temperature.
 """
 import argparse
+import hashlib
 import io
 import json
 import math
@@ -19,11 +20,10 @@ from shengji.train import unified_readout as ur
 from shengji.train import unified_seq as us
 
 if __package__:
-    from . import r55_fit_inputs
-    from .post_fit import settings_digest
+    from . import post_fit, r55_fit_inputs
 else:
+    import post_fit
     import r55_fit_inputs
-    from post_fit import settings_digest
 
 
 LOSSES = {
@@ -157,28 +157,27 @@ def _matched_binding(args, roots, candidates):
             or recorded.read_text() != actual + "\n"):
         raise ValueError("held-out input pins differ from the matched fits")
 
-    for fit, pin in zip(arm_roots, args.fit_settings_sha256, strict=True):
-        recipe, _ = r55_fit_inputs._read(fit / "run.json")
-        if settings_digest(recipe) != pin:
-            raise ValueError(f"{fit}: fit settings differ from the matched plan")
     return {str(root / "rt4-extract"): pins[name] for name, root in reserved.items()}
 
 
-def _selection_pin(checkpoint):
+def _polish_selection(checkpoint, joint_sha):
     status = checkpoint.parent / "status.log"
     if status.is_symlink() or not status.is_file():
         raise ValueError(f"{status}: missing local polish status")
     lines = status.read_text().splitlines()
     starts = [line for line in lines if " POLISH START " in line]
     start = re.fullmatch(
-        r"\S+ POLISH START shards=\d+ epochs=(\d+) body_params=\d+ ckpt=([0-9a-f]{64}) .+",
+        r"\S+ POLISH START shards=\d+ epochs=(\d+) body_params=\d+ ckpt=([0-9a-f]{64}) "
+        r"corpus_weighted=True init calib .+",
         starts[0],
     ) if len(starts) == 1 else None
     done = re.fullmatch(r"\S+ POLISH DONE best_epoch=(\d+) calib .+ sha256=([0-9a-f]{64})",
                         lines[-1]) if lines else None
-    if not start or not done or int(done[1]) > int(start[1]):
-        raise ValueError(f"{status}: expected one completed polish selection")
-    return done[2] if int(done[1]) else start[2]
+    if not start or not done or int(start[1]) != post_fit.POLISH_EPOCHS or int(done[1]) > post_fit.POLISH_EPOCHS:
+        raise ValueError(f"{status}: expected one completed polish with the planned epoch count")
+    if start[2] != joint_sha:
+        raise ValueError(f"{status}: polish did not start from the completed fit checkpoint")
+    return int(done[1]), done[2]
 
 
 def _load_pinned_checkpoint(path, pin, mismatch):
@@ -186,6 +185,32 @@ def _load_pinned_checkpoint(path, pin, mismatch):
     if r55_fit_inputs.digest(raw) != pin:
         raise ValueError(f"{path}: {mismatch}")
     return ur.load_checkpoint(io.BytesIO(raw))
+
+
+def _load_matched_candidate(selected, settings_sha, init_sha):
+    checkpoint, recipe, joint_sha = post_fit.fit_inputs(selected.parent.parent, settings_sha, init_sha)
+    epoch, polished_sha = _polish_selection(selected, joint_sha)
+    model, saved = _load_pinned_checkpoint(
+        selected, polished_sha if epoch else joint_sha, "selected checkpoint differs from the polish selection",
+    )
+    if epoch:
+        polished = saved
+    else:
+        # Epoch zero selects the joint weights. The polish checkpoint still records the completed recipe.
+        best = selected.parent / "best.pt"
+        if best.is_symlink():
+            raise ValueError(f"{best}: expected a local polish checkpoint")
+        with best.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != polished_sha:
+                raise ValueError(f"{best}: checkpoint differs from the polish terminal")
+            stream.seek(0)
+            polished = torch.load(stream, weights_only=True, map_location="meta")
+    winning_epoch = (polished.get("calib") or {}).get("polish_epoch")
+    if (polished.get("schema") != ur.CKPT_SCHEMA
+            or polished.get("run") != dict(recipe, polish=post_fit.polish_settings(checkpoint, recipe))
+            or type(winning_epoch) is not int or winning_epoch != epoch):
+        raise ValueError(f"{selected}: completed polish settings or winning epoch differ from the matched plan")
+    return model, saved
 
 
 def _clusters(deal_ids, batch):
@@ -297,6 +322,7 @@ def main(argv=None):
     parser.add_argument("--r55-inputs-sha256")
     parser.add_argument("--fit-settings-sha256", nargs=2, metavar=("A", "B"))
     parser.add_argument("--baseline-sha256")
+    parser.add_argument("--medium-init-sha256")
     args = parser.parse_args(argv)
     if args.threads < 1 or args.rounds_per_batch < 1:
         parser.error("threads and rounds per batch must be positive")
@@ -305,11 +331,11 @@ def main(argv=None):
         parser.error("candidate paths must be distinct")
     roots = [Path(path).resolve() for path in args.data]
     binding_args = (args.fleet, args.out_root, args.r55_inputs, args.r55_inputs_sha256,
-                    args.fit_settings_sha256, args.baseline_sha256)
+                    args.fit_settings_sha256, args.baseline_sha256, args.medium_init_sha256)
     sealed = None
     if any(binding_args):
         if not all(binding_args):
-            parser.error("matched comparison requires the fleet, fit root, input pins, fit settings and baseline digests")
+            parser.error("matched comparison requires the fleet, fit root, input pins, fit settings and initializer digests")
         if [Path(path).absolute() for path in args.data] != roots or [
                 Path(path).absolute() for path in args.candidate] != checkpoint_paths:
             raise ValueError("matched comparison requires canonical data and checkpoint paths")
@@ -323,19 +349,15 @@ def main(argv=None):
                                                   "baseline differs from the matched warm initializer")
     _check_exposure(args.baseline, saved, roots, baseline=True)
     candidates = {}
+    init_pins = (args.baseline_sha256, args.medium_init_sha256)
     for position, path in enumerate(args.candidate):
         if sealed is None:
             candidates[path], saved = ur.load_checkpoint(path)
         else:
-            candidates[path], saved = _load_pinned_checkpoint(
-                path, _selection_pin(checkpoint_paths[position]),
-                "selected checkpoint differs from the polish selection",
+            candidates[path], saved = _load_matched_candidate(
+                Path(path), args.fit_settings_sha256[position], init_pins[position],
             )
         _check_exposure(path, saved, roots)
-        if sealed is not None:
-            recipe = {key: value for key, value in saved["run"].items() if key != "polish"}
-            if settings_digest(recipe) != args.fit_settings_sha256[position]:
-                raise ValueError(f"{path}: selected checkpoint differs from its matched fit settings")
 
     store_map = us.parse_store_map(args.store_map)
     if sealed is None:

@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 
 from shengji.train import belief_history, belief_labels, unified_seq
@@ -135,6 +136,13 @@ def check(fleet, path, pin, store_map):
             raise ValueError(f"{name}: R55 inputs differ from captured manifests")
     if set(expected) != {root.name for root, *_ in legs(fleet.resolve())}:
         raise ValueError(f"{path}: unexpected captured leg inventory")
+
+
+def require_bound_fit(output, pin):
+    recorded = output / "r55-fit-inputs.sha256"
+    if (not re.fullmatch(r"[0-9a-f]{64}", pin) or recorded.is_symlink()
+            or not recorded.is_file() or recorded.read_text() != pin + "\n"):
+        raise ValueError("R55 input pins differ from the matched fits")
 
 
 def bind_fit(output, pin):

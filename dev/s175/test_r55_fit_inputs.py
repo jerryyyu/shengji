@@ -129,6 +129,12 @@ def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkey
     assert matched_recipe.main(plan_args) == 0
     plan = json.loads(capsys.readouterr().out)
     runs = {arm: argv[1:] for arm, argv in plan["fit_commands"].items()}
+    for arm, command in plan["screen_exports"].items():
+        assert command == ["dev/s175/screen_export.py", "--out-root", str(out), "--arm", arm,
+                           "--r55-inputs-sha256", pin, "--fit-settings-sha256",
+                           post_fit.settings_digest(plan["fit_settings"][arm]),
+                           "--init-sha256", plan["init_sha256"][arm]]
+        assert plan["screen_duel_words"][arm] == [*command, "--duel-words"]
 
     heldout = legs[-1][0] / "rt4-extract"
     history = heldout / "hist/manifest.json"

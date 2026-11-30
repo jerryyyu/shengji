@@ -17,11 +17,40 @@ def project(stage, record):
     else:
         if record["evaluated"] is not True or record["worlds_completed"] != record["worlds"]:
             raise ValueError("incomplete declaration")
-        expected = record["worlds_completed"] * len(record["outcome_means"])
+        outcomes = len(record["outcome_means"])
+        expected = record["worlds_completed"] * outcomes
+        if "served_bury" in record:
+            expected += nested_declare_rows(record["served_bury"], outcomes)
     return dict(stage=stage, model=record["model_ids"]["value"], expected_rows=expected,
                 fallback=record["fallback_reason"],
                 value=None if value is None else {k: value[k] for k in
                                                   ("package", "rows", "trunk_forwards", "error")})
+
+
+def nested_declare_rows(nested, outcomes):
+    """Reconcile the paired outer rescoring and each nested candidate-by-world ballot."""
+    from shengji.train import declare_served_bury as dsb
+
+    if not isinstance(nested, dict) or outcomes < 1:
+        raise ValueError("missing served-bury stage")
+    world_count = dsb.WORLDS_DEFAULT if outcomes > 1 else 0
+    calls = dsb.OUTCOMES * world_count
+    expected = {
+        "worlds": dsb.WORLDS_DEFAULT, "worlds_completed": world_count,
+        "k": dsb.K_DEFAULT, "model_worlds": dsb.MODEL_WORLDS_DEFAULT,
+        "bury_calls": calls, "bury_completed": calls,
+        "leaf_first_trick_fallbacks": 0, "bury_leaf_first_trick_fallbacks": 0,
+    }
+    for key, count in expected.items():
+        if type(nested.get(key)) is not int or nested[key] != count:
+            raise ValueError(f"served-bury stage has invalid {key}")
+    rows = nested.get("bury_expected_value_rows")
+    worlds = dsb.MODEL_WORLDS_DEFAULT
+    if (type(rows) is not int or not calls * worlds <= rows <= calls * worlds * dsb.K_DEFAULT
+            or rows % worlds or type(nested.get("bury_value_rows")) is not int
+            or nested["bury_value_rows"] != rows):
+        raise ValueError("nested value rows disagree with completed bury ballots")
+    return 2 * calls + rows
 
 
 def validate(receipt, stage, enabled):

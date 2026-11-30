@@ -33,11 +33,12 @@ def collect(defender, candidates):
     return slots
 
 
-def _validated_rows(arm, slots, names):
+def _validated_rows(arm, slots, names, *, expected_worlds=None):
     if set(slots) != set(range(dev.SEED0, dev.SEED0 + DEALS)):
         raise ValueError(f"{arm}: missing or extra timing seeds")
     rows, completion = [], []
-    expected_worlds = dict.fromkeys(dev.readout.SIDES, dev.readout.DECLARE_WORLDS)
+    if expected_worlds is None:
+        expected_worlds = dict.fromkeys(dev.readout.SIDES, dev.readout.DECLARE_WORLDS)
     for seed, mirrors in sorted(slots.items()):
         if not isinstance(mirrors, list) or len(mirrors) != 2:
             raise ValueError(f"{arm} seed {seed}: expected two mirrors")
@@ -78,22 +79,27 @@ def _validated_rows(arm, slots, names):
     return rows
 
 
-def summarize(slots):
+def timing_report(slots, names, *, expected_worlds=None):
     """Check all mirrors and declaration receipts before reporting any timings."""
     if set(slots) != set(dev.DEV_ARMS):
         raise ValueError("expected both declaration timing arms")
-    names = dev.expected_names()
-    rows = {arm: _validated_rows(arm, slots[arm], names[arm]) for arm in dev.DEV_ARMS}
+    rows = {arm: _validated_rows(arm, slots[arm], names[arm], expected_worlds=expected_worlds)
+            for arm in dev.DEV_ARMS}
     every_calls = sum(detail["expected_gate"] == "every"
                       for _, row in rows["A"] for detail in row["declare_details"])
     if every_calls == 0:
         raise ValueError("the fixed-banker declaration gate never fired")
     timing = {arm: dev._latencies(rows[arm]) for arm in dev.DEV_ARMS}
-    admitted = timing["A"]["ex"]["admitted"]
     return dict(deals=DEALS, first_seed=dev.SEED0, names=names, executors=1,
                 round_counts={arm: dict(Counter(row["round_kind"] for _, row in rows[arm]))
                               for arm in dev.DEV_ARMS},
-                candidate_fixed_gate_calls=every_calls, timing=timing, declare_p99_limit=dev.BAR_DECLARE_P99,
+                candidate_fixed_gate_calls=every_calls, timing=timing)
+
+
+def summarize(slots):
+    result = timing_report(slots, dev.expected_names())
+    admitted = result["timing"]["A"]["ex"]["admitted"]
+    return dict(result, declare_p99_limit=dev.BAR_DECLARE_P99,
                 declare_p99_within_limit=admitted["p99"] <= dev.BAR_DECLARE_P99)
 
 

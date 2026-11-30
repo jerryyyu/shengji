@@ -119,7 +119,8 @@ def test_public_forced_singleton_requires_exact_guard():
         pv.recipe_payload(config)
 
 
-def test_public_forced_singleton_reaches_the_r55_factory(release50_packages, release55_pair, monkeypatch):
+def test_public_forced_singleton_reaches_the_r55_factory(
+        release50_packages, release55_pair, monkeypatch, served_functions):
     from shengji.eval.served_config import registry_name
 
     flag = "SHENGJI_PV_PUBLIC_FORCED_SINGLETON"

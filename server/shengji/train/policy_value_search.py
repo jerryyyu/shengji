@@ -299,6 +299,7 @@ from ..ai.cwv_policy import afterstate
 from ..ai.heuristic import HeuristicBot
 from ..engine.cards import BJ, LJ, TRUMP, make_deck
 from ..engine.combos import decompose
+from ..engine.legal import beats, uniform_suit
 from ..engine.round import KITTY_SIZE
 from ..harvest.legal import enumerate_legal, forced_lead
 from .optional_stage import OptionalStage
@@ -486,11 +487,13 @@ def _greedy_state():
 
 
 class PolicyValueBot(PolicyWorldBot):
-    # class-level OFF defaults for the later optional rule, so a bare instance
+    # class-level OFF defaults for optional rules, so a bare instance
     # built without __init__ (`eval.fixed_tape_policy.release38_admission`
     # allocates one and sets only the release-38 fields) admits exactly as before
     small_joker_guard = SMALL_JOKER_GUARD_DEFAULTS["small_joker_guard"]
     _small_joker = None
+    winning_ruff_admission = False
+    _winning_ruff_swap = None
     doomed_throw_reselect = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"]
     public_forced_singleton = False
     doomed_throw_reselect_exact_guard = \
@@ -511,6 +514,7 @@ class PolicyValueBot(PolicyWorldBot):
                  admission_diversity=ADMISSION_DEFAULTS["admission_diversity"],
                  max_per_structure=ADMISSION_DEFAULTS["max_per_structure"],
                  admit_forced_single=ADMISSION_DEFAULTS["admit_forced_single"],
+                 winning_ruff_admission=False,
                  forced_min_fraction=ADMISSION_DEFAULTS["forced_min_fraction"],
                  tiebreak_points=TIEBREAK_DEFAULTS["tiebreak_points"],
                  tiebreak_epsilon=TIEBREAK_DEFAULTS["tiebreak_epsilon"],
@@ -534,9 +538,12 @@ class PolicyValueBot(PolicyWorldBot):
             if type(value) is not int or not 1 <= value <= 512:
                 raise ValueError(f'{name} must be an integer in [1,512]')
         for name, value in (('admission_diversity', admission_diversity),
-                            ('admit_forced_single', admit_forced_single)):
+                            ('admit_forced_single', admit_forced_single),
+                            ('winning_ruff_admission', winning_ruff_admission)):
             if type(value) is not bool:
                 raise ValueError(f'{name} must be a bool')
+        if winning_ruff_admission and not admission_diversity:
+            raise ValueError('winning_ruff_admission requires admission_diversity')
         if type(max_per_structure) is not int or max_per_structure < 1:
             raise ValueError('max_per_structure must be a positive integer')
         if type(forced_min_fraction) not in (int, float) or not 0 < forced_min_fraction <= 1:
@@ -545,6 +552,7 @@ class PolicyValueBot(PolicyWorldBot):
         self.candidates = candidates
         self.batch_size = batch_size
         self.admission_diversity = admission_diversity
+        self.winning_ruff_admission = winning_ruff_admission
         self.max_per_structure = max_per_structure
         self.admit_forced_single = admit_forced_single
         self.forced_min_fraction = float(forced_min_fraction)
@@ -1119,6 +1127,8 @@ class PolicyValueBot(PolicyWorldBot):
             chosen = chosen[:k]
         else:
             chosen = self._admit_diverse(rnd, actions, ranked, anchor_index, k)
+            if self.winning_ruff_admission:
+                self._rescue_winning_ruff(rnd, seat, actions, preferences, chosen, check_budget)
         if self.admit_forced_single:
             if worlds is None:
                 raise ValueError('admit_forced_single needs the sampled worlds at admission')
@@ -1240,6 +1250,37 @@ class PolicyValueBot(PolicyWorldBot):
         self._diversity_skipped = skipped[len(backfill):]
         return chosen
 
+    def _rescue_winning_ruff(self, rnd, seat, actions, preferences, chosen, check_budget):
+        """Price one skipped trump follow when second seat has no winning ruff."""
+        self._winning_ruff_swap = None
+        if (len(chosen) < 2 or not self._diversity_skipped
+                or rnd.trick is None or len(rnd.trick.plays) != 1):
+            return
+        lead = rnd.trick.plays[0].cards
+        ordering = rnd.ordering
+        lead_suit = uniform_suit(lead, ordering)
+        if (len(lead) < 2 or lead_suit in (None, TRUMP)
+                or any(ordering.eff_suit(card) == lead_suit for card in rnd.hands[seat])):
+            return
+        lead_top = decompose(lead, ordering).top_level()
+
+        def wins(index):
+            if check_budget is not None:
+                check_budget()
+            action = list(actions[index])
+            return (uniform_suit(action, ordering) == TRUMP
+                    and beats(action, lead, lead_suit, lead_top, ordering)[0])
+
+        if any(wins(index) for index in chosen):
+            return
+        for position, index in enumerate(self._diversity_skipped):
+            if np.isfinite(preferences[index]) and wins(index):
+                self._winning_ruff_swap = {"added": list(actions[index]),
+                                           "removed": list(actions[chosen[-1]])}
+                chosen[-1] = index
+                del self._diversity_skipped[position]
+                return
+
     def _forced_extras(self, rnd, seat, actions, chosen, worlds, check_budget=None):
         """Indices of the forced components to admit next to the admitted throws
         (``admit_forced_single``) and their detail records.  Empty on a follow,
@@ -1299,10 +1340,12 @@ class PolicyValueBot(PolicyWorldBot):
             self._admission_context = (None, None)
 
     def _admission_record(self):
-        """The rule fields of the decision record; EMPTY with both rules off."""
+        """Record the fields for enabled admission rules."""
         record = {}
         if self.admission_diversity:
             record["diversity_skipped"] = [int(i) for i in self._diversity_skipped]
+        if self.winning_ruff_admission:
+            record["winning_ruff_swap"] = self._winning_ruff_swap
         if self.admit_forced_single:
             record["forced_single_added"] = [int(i) for i in self._forced_added]
             record["forced_single_detail"] = list(self._forced_detail)

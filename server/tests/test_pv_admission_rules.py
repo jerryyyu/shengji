@@ -93,6 +93,97 @@ def test_pair_preserving_legal_follow_can_be_suppressed_by_overlap(monkeypatch):
     monkeypatch.setattr(module, '_near_duplicate', lambda *args: False)
     assert bot._admit_diverse(rnd, actions, ranked, a, k=8)[:2] == [a, b]
 
+def _winning_ruff_follow():
+    from shengji.engine.cards import Ordering, make_deck
+    from shengji.engine.round import Round, Trick
+
+    deck = make_deck()
+    lead = ['D4', 'D4']
+    follower = ('H9 H9 HJ HJ C3 C3 C4 S4 C5 C6 C7 C8 C9 C10 S3 S5 '
+                'S6 S8 S9 S10 SJ SQ SK SA H3').split()
+    for card in lead + follower:
+        deck.remove(card)
+    rnd = Round('7', 0, random.Random(0))
+    rnd.hands = [lead + deck[:23], follower, deck[23:48], deck[48:73]]
+    rnd.buried = deck[73:]
+    rnd.phase, rnd.turn, rnd.trump_suit = 'play', 0, 'H'
+    rnd.ordering, rnd.trick = Ordering('H', '7'), Trick(0)
+    rnd.play(0, lead)
+    return rnd
+
+
+@pytest.mark.parametrize("existing_winner", [False, True])
+def test_second_seat_winning_ruff_reaches_served_price_and_play(existing_winner):
+    from shengji.ai.heuristic import HeuristicBot
+    from shengji.eval.singleton_challenger import SingletonChallengerBot
+
+    rnd = _winning_ruff_follow()
+    hand = Counter(rnd.hands[1])
+    target = ['HJ', 'HJ']
+    other_winner = ['H9', 'H9']
+    keys = [sorted(cards) for cards in enumerate_legal(rnd, 1).actions]
+    anchor = HeuristicBot().decide_play(rnd, 1)
+    assert not {'C4', 'S4'} & set(anchor)
+    # Each pair is skipped for overlapping a higher-ranked mixed-suit dump.
+    top_cards = [['C4', 'HJ'], ['H9', 'S4'], target, other_winner]
+    if existing_winner:
+        top_cards.remove(other_winner)
+        top_cards.insert(0, other_winner)
+    used = set(anchor) | set(sum(top_cards, []))
+    filler = [card for card in sorted(hand) if card not in used and card[0] in 'CS']
+    top_cards.extend(filler[i:i + 2] for i in range(0, len(filler) - 1, 2))
+    top = [keys.index(sorted(cards)) for cards in top_cards]
+
+    class PairEvaluator(ZeroEvaluator):
+        def score(self, leaves, seat):
+            return np.array([float(hand - Counter(leaf.hands[seat]) == Counter(target))
+                             for leaf in leaves])
+
+    records, priced, plays = [], [], []
+    for enabled in (False, True):
+        config = pv.PVSearchConfig(checkpoint_sha256='f' * 64, worlds=2, candidates=8,
+                                   admission_diversity=True, winning_ruff_admission=enabled)
+        bot = SingletonChallengerBot(predict, evaluator=PairEvaluator(), version=2,
+                                     config=config, checkpoint='/dev/null', seed=17)
+        bot._worlds = lambda *args, **kwargs: ([(rnd.hands, rnd.buried)] * 2, 2)
+        crafted_preferences(bot, rnd, 1, top)
+        value_means = bot._value_means
+
+        def observe(root, seat, admitted, worlds, check_budget=None):
+            priced.append((admitted, len(worlds)))
+            return value_means(root, seat, admitted, worlds, check_budget)
+
+        bot._value_means = observe
+        plays.append(bot.decide_play(copy.deepcopy(rnd), 1))
+        records.append(bot.last_decision_record)
+
+    baseline, candidate = records
+    assert [len(record['admitted']) for record in records] == [8, 8]
+    assert priced == [(record['admitted'], 2) for record in records]
+    assert [record['value_evaluations'] for record in records] == [16, 16]
+    assert 'winning_ruff_swap' not in baseline
+    assert keys.index(target) in baseline['diversity_skipped']
+    if existing_winner:
+        assert other_winner in baseline['admitted']
+        assert candidate['winning_ruff_swap'] is None
+        assert candidate['admitted'] == baseline['admitted']
+        assert plays[1] == plays[0]
+        return
+    assert other_winner not in baseline['admitted']
+    assert keys.index(other_winner) in baseline['diversity_skipped']
+    assert candidate['admitted'] == baseline['admitted'][:-1] + [target]
+    assert candidate['winning_ruff_swap'] == {'added': target, 'removed': baseline['admitted'][-1]}
+    assert candidate['diversity_skipped'] == [
+        i for i in baseline['diversity_skipped'] if i != keys.index(target)]
+    assert plays[1] == target
+
+    rnd.play(1, plays[1])
+    heuristic = HeuristicBot()
+    for seat in (2, 3):
+        rnd.play(seat, heuristic.decide_play(rnd, seat))
+    assert rnd.last_trick.winner == 1
+
+
 PRODUCTION_NAME = "pv-search-491ee4bf-w64-k8-r4a09aef5-bury-hybrid-355958b4db25"
 PRODUCTION_SHA = "491ee4bf81abe783d14f1e004d31ceda1ff2679bd2e14b60a5a9fa96b57c2670"
 PRODUCTION_ENV = {   # fly.toml, release 36
@@ -216,6 +307,21 @@ def test_production_name_unchanged_with_both_off_and_distinct_with_each_on(produ
                            admission_diversity=True)
     assert pv.recipe_payload(on)["admission_diversity"] is True
     assert pv.recipe_payload(on)["max_per_structure"] == 2
+
+
+def test_winning_ruff_recipe_is_opt_in_and_requires_diversity(production_package):
+    flag = "SHENGJI_PV_WINNING_RUFF_ADMISSION"
+    diverse = {**PRODUCTION_ENV, "SHENGJI_PV_ADMISSION_DIVERSITY": "1"}
+    base, = names(diverse)
+    assert names({**diverse, flag: "0"}) == [base]
+    candidate, = names({**diverse, flag: "1"})
+    assert candidate != base and "-div-wra-r" in candidate
+    singleton, = pv.singleton_registry_entries(**pv.pv_env_recipe({**diverse, flag: "1"}))
+    assert singleton == candidate + "-sc8"
+    with pytest.raises(pv.PVSearchPolicyError, match="requires admission_diversity"):
+        names({**PRODUCTION_ENV, flag: "1"})
+    with pytest.raises(pv.PVSearchPolicyError, match="must be 0 or 1"):
+        names({**diverse, flag: "yes"})
 
 
 @pytest.mark.parametrize("flag", ["SHENGJI_PV_ADMISSION_DIVERSITY", "SHENGJI_PV_ADMIT_FORCED_SINGLE"])

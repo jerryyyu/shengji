@@ -101,6 +101,12 @@ the digest, the name (production:
 ``pv-search-491ee4bf-w64-k8-r4a09aef5-bury-hybrid-355958b4db25``) and the
 admitted indices are exactly what they were before the rules existed.
 
+Optional follow admission, OFF BY DEFAULT:
+``SHENGJI_PV_WINNING_RUFF_ADMISSION=1`` (token ``wra``) requires diversity. On a
+multi-card, non-trump lead, if second seat has no ruff that overtakes the lead
+in the ballot, the first such play skipped by diversity replaces its last
+non-anchor slot. The normal value search still prices and selects the play.
+
 Optional sampler rule (#676 B, the repeated doomed throws), OFF BY DEFAULT:
 ``SHENGJI_PV_REFUSAL_CONSTRAINTS=1`` makes the world sampler honour every
 failed-throw notice posted this round (`ai.refusal`: a sampled world must make
@@ -933,9 +939,11 @@ DEFAULTS = dict(worlds=64, candidates=8, cap=4000, batch_size=128, seed=0,
                 serving_budget_seconds=None)
 #: the optional admission rules (`policy_value_search`): env flag -> recipe key
 ADMISSION_RULES = {"ADMISSION_DIVERSITY": "admission_diversity",
-                   "ADMIT_FORCED_SINGLE": "admit_forced_single"}
+                   "ADMIT_FORCED_SINGLE": "admit_forced_single",
+                   "WINNING_RUFF_ADMISSION": "winning_ruff_admission"}
 #: name tokens, in name order, for the rules that are on
-ADMISSION_TOKENS = (("admission_diversity", "div"), ("admit_forced_single", "fs"))
+ADMISSION_TOKENS = (("admission_diversity", "div"), ("admit_forced_single", "fs"),
+                    ("winning_ruff_admission", "wra"))
 #: the optional sampler rule (`ai.refusal`) and its event-complete observation
 #: (#707 S8; requires the sampler rule): env flag -> recipe key, and the defaults
 #: and the history-legal world test (`ai.history_legality`, board row S27)
@@ -1272,7 +1280,7 @@ SOFT_ORACLE_COUNTERS = ("constructions", "constructions_complete", "true_worlds"
 #: pass-conditioned worlds, its wait option, the model-free first-round
 #: declaration, the policy-played value leaf, the greedy-finished value leaf,
 #: its exact-stage yield, the diagnostic oracle worlds):
-#: div, fs, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, fla, ele, elt, elp, elm, ak16, wla, pfs, la, lp, dts, sjg,
+#: div, fs, wra, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, fla, ele, elt, elp, elm, ak16, wla, pfs, la, lp, dts, sjg,
 #: aw, awl, dtr, dtrx,
 #: vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx, orc
 RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE, **ADAPTIVE_K_RULE,
@@ -1711,6 +1719,7 @@ class PVSearchConfig:
     # from the payload, while the rule is off
     belief_sha256: str | None = None
     belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"]
+    winning_ruff_admission: bool = False
 
 
 # Keep configuration validation independent of the optional exact-follow
@@ -2107,6 +2116,8 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         raise PVSearchPolicyError("refusal_event_complete requires refusal_constraints "
                                   "(SHENGJI_PV_REFUSAL_EVENT_COMPLETE=1 needs "
                                   "SHENGJI_PV_REFUSAL_CONSTRAINTS=1)")
+    if config.winning_ruff_admission and not config.admission_diversity:
+        raise PVSearchPolicyError("winning_ruff_admission requires admission_diversity")
     if config.admission_diversity:
         payload["max_per_structure"] = ADMISSION_DEFAULTS["max_per_structure"]
     if config.admit_forced_single:
@@ -2639,6 +2650,7 @@ class PVSearchBot(PolicyValueBot):
                          cap=config.cap, seed=seed,
                          admission_diversity=config.admission_diversity,
                          admit_forced_single=config.admit_forced_single,
+                         winning_ruff_admission=config.winning_ruff_admission,
                          tiebreak_points=config.tiebreak_points,
                          adaptive_k=config.adaptive_k,
                          lead_anchor=config.lead_anchor,
@@ -5262,6 +5274,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        belief_sha256: str | None = None,
                        admission_diversity: bool = ADMISSION_DEFAULTS["admission_diversity"],
                        admit_forced_single: bool = ADMISSION_DEFAULTS["admit_forced_single"],
+                       winning_ruff_admission: bool = False,
                        tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"],
                        adaptive_k: bool = ADAPTIVE_K_DEFAULTS["adaptive_k"],
                        lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
@@ -5362,6 +5375,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             belief_declarations=belief_declarations,
                             admission_diversity=admission_diversity,
                             admit_forced_single=admit_forced_single,
+                            winning_ruff_admission=winning_ruff_admission,
                             tiebreak_points=tiebreak_points, adaptive_k=adaptive_k,
                             lead_anchor=lead_anchor,
                             lead_tiebreak_prior=lead_tiebreak_prior,
@@ -5511,6 +5525,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         belief_sha256: str | None = None,
                         admission_diversity: bool = ADMISSION_DEFAULTS["admission_diversity"],
                         admit_forced_single: bool = ADMISSION_DEFAULTS["admit_forced_single"],
+                        winning_ruff_admission: bool = False,
                         tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"],
                         adaptive_k: bool = ADAPTIVE_K_DEFAULTS["adaptive_k"],
                         lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
@@ -5592,6 +5607,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             belief_declarations=belief_declarations,
                             admission_diversity=admission_diversity,
                             admit_forced_single=admit_forced_single,
+                            winning_ruff_admission=winning_ruff_admission,
                             tiebreak_points=tiebreak_points, adaptive_k=adaptive_k,
                             lead_anchor=lead_anchor,
                             lead_tiebreak_prior=lead_tiebreak_prior,
@@ -5733,6 +5749,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                belief_sha256=config.belief_sha256,
                                admission_diversity=config.admission_diversity,
                                admit_forced_single=config.admit_forced_single,
+                               winning_ruff_admission=config.winning_ruff_admission,
                                tiebreak_points=config.tiebreak_points,
                                adaptive_k=config.adaptive_k,
                                lead_anchor=config.lead_anchor,
@@ -5895,6 +5912,8 @@ def pv_env_recipe(environ=None) -> dict:
             raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} must be 0 or 1, not {raw!r}")
         if raw == "1":
             recipe[key] = True
+    if recipe.get("winning_ruff_admission") and not recipe.get("admission_diversity"):
+        raise PVSearchPolicyError("winning_ruff_admission requires admission_diversity")
     if recipe.get("public_forced_singleton") and not recipe.get("doomed_throw_reselect_exact_guard"):
         raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_REQUIRES)
     if recipe.get("belief_declarations") and not recipe.get("belief_worlds"):

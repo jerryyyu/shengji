@@ -13,9 +13,13 @@ from shengji.train import unified_readout as ur
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server" / "scripts"))
 from rt4m_joint import RECIPE_SHA256
-from post_fit import settings_digest
 from sz2_cache_arm import WORKERS
 from sz2_joint_segment import joint_args
+
+if __package__:
+    from .post_fit import settings_digest
+else:
+    from post_fit import settings_digest
 
 
 def init_digest(path, medium):

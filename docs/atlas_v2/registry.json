@@ -5518,19 +5518,10 @@
      "point": 0.017,
      "lo": -0.007,
      "hi": 0.04101249999999982
-    },
-    {
-     "arm": "A-BD",
-     "label": "A \u2212 BD (paired diagnostic, not vs R55)",
-     "role": "diagnostic",
-     "confidence": 0.95,
-     "point": 0.004,
-     "lo": -0.018512499999999987,
-     "hi": 0.026
     }
    ],
-   "takeaway": "VALID: A clears the DEV strength bar (+0.021 [\u22120.006, +0.0475], LB80 +0.0095); A \u2212 BD +0.004 crosses zero. Fly declaration timing FAILS the 0.6 s bar.",
-   "note": "Read once by Codex (sealed_reader.py sha256 b2961dcb), VALID, 0 fallbacks or declare abandons in either arm. Strength (levels/round): A\u2212R55 0.021 [-0.006, 0.0475] LB80 0.0095; BD\u2212R55 0.017 [-0.007, 0.04101249999999982] LB80 0.0065; A\u2212BD 0.004 [-0.018512499999999987, 0.026] LB80 -0.0055. Timing (seconds, a separate claim, not strength): on the Mini duel the candidate admitted-declaration p99 was A 1.381 s, BD 1.992 s (bar 0.6 s, not met); per-round declare p99 BD 12.72 s, A 17.45 s. Ultra retime on main with #2099 (10 deals): PASS, admitted p99 A 0.301 s, BD 0.388 s; per-round p99 A 2.40 s, BD 0.645 s (readouts/s171-ultra-retime-current/, result sha256 531dd3500fa286b10ac9028b86edc1d148dda8fd20e215a253007e7375373f7e). Isolated Fly guest (#2104, 10 deals): valid latency FAIL, admitted p99 BD 1.513 s, A 1.228 s against 0.6 s; app destroyed, production machines unchanged (readouts/s171-fly-timing/, result sha256 98d3dd5756b7e1150f092152b5da51b4bbcbeb28c92cbf49d8888d72639ed5c3). A 10-deal rehearsal was REHEARSAL_VALID (validity only, no outcome). Claim limits: a DEV duel; A's strength edge over BD is unresolved, and neither arm meets the Fly declaration latency bar. Identity b3afadce2927e2a5f6f5de46bc21cec621808bda668ff065a337aff3dc41edd5; terminal ffdf42fa8d6d7a580c38f14c355910f38196c3977b5eedbf0dd3e6833ed855e7; result sha256 fa7aa235d90bfe3b1e7e398d19774249e8194777b206247b9ea2ccf67fad9fae. PR #2083 issuecomment-7281947217. Archive readouts/s171-declare-duel/.",
+   "takeaway": "VALID: A clears the DEV bar (+0.021, LB80 +0.0095), BD +0.017; A's edge over BD unresolved (note). Fly timing FAILS 0.6 s.",
+   "note": "Read once by Codex (sealed_reader.py sha256 b2961dcb), VALID, 0 fallbacks or declare abandons in either arm. Strength (levels/round): A\u2212R55 0.021 [-0.006, 0.0475] LB80 0.0095; BD\u2212R55 0.017 [-0.007, 0.04101249999999982] LB80 0.0065; Paired diagnostic, not vs R55 and not charted: A\u2212BD 0.004 [-0.0185, 0.026] LB80 -0.0055. Timing (seconds, a separate claim, not strength): on the Mini duel the candidate admitted-declaration p99 was A 1.381 s, BD 1.992 s (bar 0.6 s, not met); per-round declare p99 BD 12.72 s, A 17.45 s. Ultra retime on main with #2099 (10 deals): PASS, admitted p99 A 0.301 s, BD 0.388 s; per-round p99 A 2.40 s, BD 0.645 s (readouts/s171-ultra-retime-current/, result sha256 531dd3500fa286b10ac9028b86edc1d148dda8fd20e215a253007e7375373f7e). Isolated Fly guest (#2104, 10 deals): valid latency FAIL, admitted p99 BD 1.513 s, A 1.228 s against 0.6 s; app destroyed, production machines unchanged (readouts/s171-fly-timing/, result sha256 98d3dd5756b7e1150f092152b5da51b4bbcbeb28c92cbf49d8888d72639ed5c3). A 10-deal rehearsal was REHEARSAL_VALID (validity only, no outcome). Claim limits: a DEV duel; A's strength edge over BD is unresolved, and neither arm meets the Fly declaration latency bar. Identity b3afadce2927e2a5f6f5de46bc21cec621808bda668ff065a337aff3dc41edd5; terminal ffdf42fa8d6d7a580c38f14c355910f38196c3977b5eedbf0dd3e6833ed855e7; result sha256 fa7aa235d90bfe3b1e7e398d19774249e8194777b206247b9ea2ccf67fad9fae. PR #2083 issuecomment-7281947217. Archive readouts/s171-declare-duel/.",
    "ref": "https://github.com/jerryyyu/shengji/pull/2083#issuecomment-7281947217"
   },
   {
@@ -5551,8 +5542,8 @@
    "point": null,
    "lo": null,
    "hi": null,
-   "takeaway": "DEV_INVALID, no estimate: a belief-draw fault on one side (seed 2731001268, mirror 0) broke the zero ceiling; the stack is unread.",
-   "note": "PRIMARY UNAVAILABLE. Sealed 11-30 19:17Z; read once by Codex. Result line: verdict DEV_INVALID, reason 'seed 2731001268 m0: belief draw faults or missing exposure on a side'. No outcome computed, no strength claim either way. Terminal cfe975ed4a10a7b5e2fd326d5efdffcc6cea1e0e1f37f25f0a85de9cd66fe085; result sha256 826a94b20a0fe0e8480b8a4cd9043310b74076ed3b09e2ea55c032bca98e6f9f. Lane PR #2103. Archive readouts/r55-stack-screen/.",
+   "takeaway": "DEV_INVALID: a belief-draw fault on one side (seed 2731001268, mirror 0) broke the zero ceiling; no aggregate strength estimate was produced.",
+   "note": "PRIMARY UNAVAILABLE. Sealed 11-30 19:17Z; read once by Codex. Result line: verdict DEV_INVALID, reason 'seed 2731001268 m0: belief draw faults or missing exposure on a side'. The reader validates each pair as it accumulates and stopped at this pair, so no aggregate strength estimate was produced; no strength claim either way. Terminal cfe975ed4a10a7b5e2fd326d5efdffcc6cea1e0e1f37f25f0a85de9cd66fe085; result sha256 826a94b20a0fe0e8480b8a4cd9043310b74076ed3b09e2ea55c032bca98e6f9f. Lane PR #2103. Archive readouts/r55-stack-screen/.",
    "ref": "https://github.com/jerryyyu/shengji/pull/2103"
   }
  ],

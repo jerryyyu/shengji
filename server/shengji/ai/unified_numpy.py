@@ -16,6 +16,7 @@ under ``h:``, the config and metadata as JSON, schema ``shengji-unified-numpy-v1
 """
 from __future__ import annotations
 
+from functools import cached_property
 import hashlib
 import io
 import json
@@ -85,6 +86,19 @@ class UnifiedNumpy:
         g = np.maximum(X @ w["x_mlp.0.weight"].T + w["x_mlp.0.bias"], 0.0)
         return np.maximum(g @ w["x_mlp.2.weight"].T + w["x_mlp.2.bias"], 0.0)
 
+    @cached_property
+    def _first_lead_attention(self):
+        """With only the null token, every card attends to its value with weight one."""
+        t = self.trunk
+        w = t.w
+        projected = []
+        for i in range(int(t.config["xattn_layers"])):
+            kv = w["null_kv"][0] @ w[f"kv.{i}.weight"].T + w[f"kv.{i}.bias"]
+            # Keep the full projection shape and the caller's bias-add order for numerical parity.
+            values = np.repeat(kv[:, t.d:], N_CARDS, axis=0)
+            projected.append(values @ w[f"xattn.{i}.o.weight"].T)
+        return projected
+
     def card_states(self, inp, enc: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """``((54, d) card states, (x_hidden,) row context)``; ``enc`` holds the plays BEFORE the
         decision only (``BeliefNumpy.encode_history`` of them)."""
@@ -98,11 +112,15 @@ class UnifiedNumpy:
         q = ce + rc @ w["row_card.weight"].T + w["row_card.bias"] + (g @ w["x_to_q.weight"].T + w["x_to_q.bias"])
         mem = np.concatenate([w["null_kv"][0], enc], 0)
         for i in range(int(t.config["xattn_layers"])):
-            kv = mem @ w[f"kv.{i}.weight"].T + w[f"kv.{i}.bias"]
-            qi = _ln(q, w[f"ln_q.{i}.weight"], w[f"ln_q.{i}.bias"])
-            qi = qi @ w[f"xattn.{i}.q.weight"].T + w[f"xattn.{i}.q.bias"]
-            a = _attend(qi, kv[:, :d], kv[:, d:], heads, None)
-            q = q + a @ w[f"xattn.{i}.o.weight"].T + w[f"xattn.{i}.o.bias"]
+            if len(mem) == 1 and mem.dtype == self.dtype:
+                projection = self._first_lead_attention[i]
+            else:
+                kv = mem @ w[f"kv.{i}.weight"].T + w[f"kv.{i}.bias"]
+                qi = _ln(q, w[f"ln_q.{i}.weight"], w[f"ln_q.{i}.bias"])
+                qi = qi @ w[f"xattn.{i}.q.weight"].T + w[f"xattn.{i}.q.bias"]
+                a = _attend(qi, kv[:, :d], kv[:, d:], heads, None)
+                projection = a @ w[f"xattn.{i}.o.weight"].T
+            q = q + projection + w[f"xattn.{i}.o.bias"]
             f = _ln(q, w[f"ff.{i}.0.weight"], w[f"ff.{i}.0.bias"])
             f = _gelu(f @ w[f"ff.{i}.1.weight"].T + w[f"ff.{i}.1.bias"])
             q = q + f @ w[f"ff.{i}.3.weight"].T + w[f"ff.{i}.3.bias"]

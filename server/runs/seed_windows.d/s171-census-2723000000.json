@@ -1,0 +1,11 @@
+{
+  "name": "s171-census-2723000000",
+  "purpose": "screen",
+  "seed0": 2723000000,
+  "clusters": 1000,
+  "span": [2723000000, 2723001000],
+  "created_at": "2026-11-30T01:35:00Z",
+  "host": "mini",
+  "git_head": "4fbc1972f",
+  "note": "S171 step 1 census (dev/s171/census.py): release 55 as served in all four seats on fresh rank-mixed deals (S170 round plan), counting how often each pre-unified call site decides. Pilot [2723000000, 2723000060); the identity test uses [2723000990, 2723000992); the rest is held for a fuller census. Descriptive only: no strength verdict reads these deals. Seed reservation only; registry disjointness is not exposure clearance and not launch authorization."
+}

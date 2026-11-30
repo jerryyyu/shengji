@@ -1,8 +1,8 @@
 """Paired DEV comparison of the S171 declaration gate with BD and served R55.
 
 Both mirrors reuse the S170 rank plan, seat seeds and served-budget runner.
-BD and A play R55 on the same fresh deal keys. The requested B recipe is
-checked during planning, including registry refusal.
+BD and A play R55 on the same fresh deal keys. The planner also constructs
+B for capacity checks. Its nested evaluation must fit the serving deadline.
 """
 import argparse
 import json
@@ -19,7 +19,6 @@ import readout
 from shengji import releases, seeds
 from shengji.engine import fast
 from shengji.eval import served_config
-from shengji.train.pv_search_policy import PVSearchPolicyError
 
 BD = s170_arms.ARMS["BD"][0]
 ARMS = {"BD": BD, "A": (*BD, "vde"), "B": (*BD, "vde", "lpft", "vdsb")}
@@ -79,13 +78,9 @@ def plan(directories):
     defender, maps = control_env(directories)
     result = {}
     for arm, overrides in ARMS.items():
-        try:
-            candidate = candidate_env(arm, defender, maps)
-            result[arm] = {"overrides": list(overrides), "names": names(defender, candidate)}
-        except PVSearchPolicyError as exc:
-            if arm != "B" or "value_declare_served_bury" not in str(exc) or "belief" not in str(exc):
-                raise
-            result[arm] = {"overrides": list(overrides), "refusal": str(exc)}
+        candidate = candidate_env(arm, defender, maps)
+        result[arm] = {"overrides": list(overrides), "names": names(defender, candidate),
+                       "duel_enabled": arm in DEV_ARMS}
     return result
 
 

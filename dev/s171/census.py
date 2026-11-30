@@ -18,8 +18,10 @@ Sites (row S171 on the board):
   heuristic's choice stood; ``overridden``: the value head changed it.
 * ``anchor``: each searched play decision with more than one legal move.  Slot 0 of the ballot is the
   heuristic's play (``source`` heuristic) or the ``lead_anchor`` rule's replacement (pair / policy).
-  ``picked`` = the final move is slot 0; ``decisive`` = picked and slot 0 ranks outside the unified
-  policy's top K, so without the anchor the move would not have been on the ballot at all.
+  ``picked`` = the final move is slot 0; ``outside_raw_topk`` = picked and slot 0's rank in the RAW
+  unified policy scores is beyond K.  That is a proxy, not a causal count: the production admission
+  (structural diversity, near-duplicate skips, back-fill) is not replayed, and the record lists only
+  the first 256 scores, so on an incomplete listing the rank is a lower bound (counted).
 * ``fallback``: a play decision whose search aborted and returned the heuristic anchor.
 * ``replies``: greedy-finish reply clones ranked by the unified reply readout vs left to the served
   prior (FT1, 1fa201b2), from the decision record's ``unified`` counters.
@@ -164,8 +166,16 @@ def declare_probe(bot, rnd, seat, final):
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"[:200]}
     h, b = rec.get("heuristic_mean"), rec.get("best_mean")
+    # the stage can abandon without raising: ``evaluated`` False and no finite means
     return dict(value_choice=rec.get("value_choice"), seconds=rec.get("seconds"),
+                evaluated=rec.get("evaluated"), fallback_reason=rec.get("fallback_reason"),
                 gap=float(b) - float(h) if _finite(h) and _finite(b) else None)
+
+
+def probe_valid(probe):
+    """A completed probe with a finite gap; anything else is a failed probe, never a PASS preference."""
+    return (isinstance(probe, dict) and "error" not in probe and probe.get("evaluated") is not False
+            and _finite(probe.get("gap")))
 
 
 def play_row(rnd, seat, record, cards, dd=True):
@@ -215,7 +225,7 @@ def play_row(rnd, seat, record, cards, dd=True):
                picked=winner == 0, winner=winner, policy_top1_admitted=top1_index in indices,
                played_is_policy_top1=rec.get("selected_index") == top1_index,
                slot0_is_policy_top1=indices[0] == top1_index,
-               decisive=winner == 0 and rank0 > k)
+               outside_raw_topk=winner == 0 and rank0 > k)
     alt = None
     if len(means) == len(admitted) and all(_finite(m) for m in means) and len(admitted) > 1:
         alt = 1 + max(range(len(admitted) - 1), key=lambda i: (means[i + 1], -i))
@@ -404,6 +414,7 @@ def summarize(deals):
     allp = lambda d: d["plays"]
     searched = lambda r: not r.get("forced")
     heur = lambda r: searched(r) and r["slot0_source"] == "heuristic"
+    proxy = lambda r: r["picked"] and r["slot0_rank"] > r["k_used"]
     unexamined = lambda r: r["site"] == "unexamined"
     out = dict(deals=n, first_rounds=sum(d["round_kind"] == "first" for d in deals),
                decisions=dict(declare_chances=sum(len(d["declares"]) for d in deals),
@@ -425,13 +436,18 @@ def summarize(deals):
         "search_gap_kept": _mean(deals, decl, lambda r: r.get("search_gap", 0.0),
                                  lambda r: r["site"] == "kept" and "search_gap" in r),
         # search: the skipped value declaration (`declare_probe`), best outcome minus PASS, levels
-        "probe_value_prefers_declaring": _rate(deals, decl, lambda r: (r["probe"].get("gap") or 0) > 0,
-                                               lambda r: unexamined(r) and "probe" in r),
-        "probe_gap_unexamined": _mean(deals, decl, lambda r: r["probe"].get("gap") or 0.0,
-                                      lambda r: unexamined(r) and "probe" in r),
+        "probe_attempted": sum(1 for d in deals for r in d["declares"] if unexamined(r) and "probe" in r),
+        "probe_valid": sum(1 for d in deals for r in d["declares"] if unexamined(r) and probe_valid(r.get("probe"))),
+        "probe_failed": sum(1 for d in deals for r in d["declares"]
+                            if unexamined(r) and "probe" in r and not probe_valid(r["probe"])),
+        # only completed probes with finite means enter either estimate
+        "probe_value_prefers_declaring": _rate(deals, decl, lambda r: r["probe"]["gap"] > 0,
+                                               lambda r: unexamined(r) and probe_valid(r.get("probe"))),
+        "probe_gap_unexamined": _mean(deals, decl, lambda r: r["probe"]["gap"],
+                                      lambda r: unexamined(r) and probe_valid(r.get("probe"))),
         "probe_gap_where_positive": _mean(deals, decl, lambda r: r["probe"]["gap"],
-                                          lambda r: unexamined(r) and (r.get("probe", {}).get("gap") or 0) > 0),
-        "probe_errors": sum(1 for d in deals for r in d["declares"] if "error" in r.get("probe", {})),
+                                          lambda r: unexamined(r) and probe_valid(r.get("probe"))
+                                          and r["probe"]["gap"] > 0),
         "search_gain_overridden": _mean(deals, decl, lambda r: r.get("search_gap", 0.0),
                                         lambda r: r["site"] == "overridden" and "search_gap" in r),
     }
@@ -439,20 +455,25 @@ def summarize(deals):
         "slot0_heuristic": _rate(deals, play, lambda r: r["slot0_source"] == "heuristic", searched),
         "picked": _rate(deals, play, lambda r: r["picked"], searched),
         "picked_heuristic": _rate(deals, play, lambda r: r["picked"] and r["slot0_source"] == "heuristic", searched),
-        "heuristic_slot0_in_policy_topK": _rate(deals, play, lambda r: r["slot0_rank"] <= r["k_used"], heur),
+        "heuristic_slot0_in_raw_policy_topK": _rate(deals, play, lambda r: r["slot0_rank"] <= r["k_used"], heur),
         "heuristic_slot0_is_policy_top1": _rate(deals, play, lambda r: r["slot0_is_policy_top1"], heur),
         "picked_not_policy_top1": _rate(deals, play, lambda r: r["picked"] and not r["slot0_is_policy_top1"], searched),
-        "decisive": _rate(deals, play, lambda r: r["decisive"], searched),
-        "decisive_heuristic": _rate(deals, play, lambda r: r["decisive"] and r["slot0_source"] == "heuristic", searched),
-        "decisive_per_round": sum(1 for d in deals for r in play(d) if searched(r) and r["decisive"]) / n,
+        # raw-policy-rank proxy (module docstring): picked slot 0 ranked beyond K in the raw scores
+        "picked_outside_raw_topk": _rate(deals, play, proxy, searched),
+        "picked_outside_raw_topk_heuristic": _rate(deals, play, lambda r: proxy(r) and r["slot0_source"] == "heuristic",
+                                                   searched),
+        "picked_outside_raw_topk_per_round": sum(1 for d in deals for r in play(d) if searched(r) and proxy(r)) / n,
+        "listing_incomplete": _rate(deals, play, lambda r: not r["listing_complete"], searched),
+        "listing_incomplete_in_proxy": sum(1 for d in deals for r in play(d)
+                                           if searched(r) and proxy(r) and not r["listing_complete"]),
         "played_is_policy_top1": _rate(deals, play, lambda r: r["played_is_policy_top1"], searched),
-        # search: slot 0's value mean minus the best other admitted move's, where slot 0 was decisive
-        "search_gain_decisive": _mean(deals, play, lambda r: r["v_slot0"] - r["v_alt"],
-                                      lambda r: searched(r) and r["decisive"] and "v_alt" in r),
-        # dd: the same gap solved exactly on the true hands
-        "dd_gain_decisive": _mean(deals, play, lambda r: r["dd"]["slot0"] - r["dd"]["alt"],
-                                  lambda r: searched(r) and r["decisive"] and "alt" in r.get("dd", {})),
-        "dd_gain_picked": _mean(deals, play, lambda r: r["dd"]["slot0"] - r["dd"]["alt"],
+        # search: slot 0's value mean minus the best OTHER move already on the ballot, on proxy hits
+        "search_slot0_minus_ballot_alt_proxy": _mean(deals, play, lambda r: r["v_slot0"] - r["v_alt"],
+                                                     lambda r: searched(r) and proxy(r) and "v_alt" in r),
+        # dd: the same gap (vs a move already on the ballot) solved exactly on the true hands
+        "dd_slot0_minus_ballot_alt_proxy": _mean(deals, play, lambda r: r["dd"]["slot0"] - r["dd"]["alt"],
+                                                 lambda r: searched(r) and proxy(r) and "alt" in r.get("dd", {})),
+        "dd_slot0_minus_ballot_alt_picked": _mean(deals, play, lambda r: r["dd"]["slot0"] - r["dd"]["alt"],
                                 lambda r: searched(r) and r["picked"] and "alt" in r.get("dd", {})),
         # dd: the move played minus the unified policy's top-1 (the search over the raw policy)
         "dd_played_minus_policy_top1": _mean(deals, play, lambda r: r["dd"]["played"] - r["dd"]["top1"],
@@ -473,7 +494,7 @@ def summarize(deals):
             for k in r.get("rules", []):
                 rules[k] = rules.get(k, 0) + 1
     s["rules_applied"] = {k: dict(count=v, per_round=v / n) for k, v in sorted(rules.items())}
-    s["latency"] = {"play_seconds_max": max((r.get("seconds") or 0) for d in deals for r in play(d)) if deals else None}
+    s["latency"] = {"play_seconds_max": max(((r.get("seconds") or 0) for d in deals for r in play(d)), default=None)}
     out["sites"] = s
     return out
 

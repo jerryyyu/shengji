@@ -86,22 +86,22 @@ def _record(**kw):
     return rec
 
 
-def test_play_row_marks_a_decisive_anchor_and_its_search_gain():
+def test_play_row_marks_a_picked_anchor_outside_the_raw_top_k():
     rnd, _ = _round_at(10)
     row = census.play_row(rnd, rnd.turn, _record(), ["3S"], dd=False)
-    assert row["picked"] and row["slot0_rank"] == 6 and row["decisive"]
+    assert row["picked"] and row["slot0_rank"] == 6 and row["outside_raw_topk"]
     assert not row["slot0_is_policy_top1"] and not row["played_is_policy_top1"]
     assert row["v_slot0"] - row["v_alt"] == pytest.approx(0.2)
     assert row["v_top1"] == pytest.approx(0.1)
     assert row["reply_left"] == 2 and row["reply_rows"] == 7
 
 
-def test_play_row_anchor_inside_top_k_is_not_decisive():
+def test_play_row_anchor_inside_the_raw_top_k_is_not_counted():
     rnd, _ = _round_at(10)
     listing = [1.0, 0.5, 0.2, 0.1, 0.0, 0.9, -0.1, -0.2, -0.3, -0.4, -0.5, -0.6]
     row = census.play_row(rnd, rnd.turn, _record(policy_log_odds_listing=listing,
                                                  policy_log_odds_admitted=[0.9, 1.0, 0.5]), ["3S"], dd=False)
-    assert row["picked"] and row["slot0_rank"] == 2 and not row["decisive"]
+    assert row["picked"] and row["slot0_rank"] == 2 and not row["outside_raw_topk"]
 
 
 def test_play_row_fallback_and_forced():
@@ -132,7 +132,9 @@ def test_summary_counts_sites_per_deal():
                 bury={"fallback_reason": None, "replies_left": 0})
     out = census.summarize([deal, copy.deepcopy(deal)])
     s = out["sites"]
-    assert s["anchor"]["decisive"]["point"] == 1.0 and s["anchor"]["decisive"]["n"] == 2
+    proxy = s["anchor"]["picked_outside_raw_topk"]
+    assert proxy["point"] == 1.0 and proxy["n"] == 2
+    assert s["anchor"]["listing_incomplete"]["point"] == 0.0
     assert s["fallback"]["play"]["point"] == 0.5 and s["fallback"]["play"]["n"] == 4
     assert s["declare"]["unexamined"]["point"] == 1.0
     assert s["declare"]["unexamined_fixed_banker"]["n"] == 0
@@ -165,3 +167,22 @@ def test_instrumentation_preserves_every_move(package_dirs, index):
     assert seen["moves"] == plain["moves"]
     assert any("dd" in r for r in seen["plays"]), "the exact probe never ran"
     assert seen["round_kind"] == ("first" if index == 0 else "fixed_banker")
+
+
+def test_a_failed_declare_probe_is_never_a_pass_preference():
+    """One completed probe at +0.2 and one that abandoned without raising (no finite means): the
+    preference and the mean use the completed probe only (100%, +0.2), and the failure is counted.
+    Substituting 0 for the missing gap gave 50% and +0.1."""
+    rnd, _ = _round_at(10)
+    rows = []
+    for probe in ({"evaluated": True, "gap": 0.2}, {"evaluated": False, "gap": None, "fallback_reason": "error"}):
+        row = census.declare_row(rnd, 0, False, [["2S"]], None, None)
+        row["probe"] = probe
+        rows.append(row)
+    deal = dict(round_kind="fixed_banker", declares=rows, plays=[], bury=None)
+    d = census.summarize([deal])["sites"]["declare"]
+    assert (d["probe_attempted"], d["probe_valid"], d["probe_failed"]) == (2, 1, 1)
+    assert d["probe_value_prefers_declaring"]["point"] == 1.0 and d["probe_value_prefers_declaring"]["n"] == 1
+    assert d["probe_gap_unexamined"]["point"] == pytest.approx(0.2) and d["probe_gap_unexamined"]["n"] == 1
+    assert not census.probe_valid({"error": "x", "gap": 0.3})
+    assert not census.probe_valid({"evaluated": True, "gap": float("nan")})

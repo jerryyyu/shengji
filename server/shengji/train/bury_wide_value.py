@@ -320,11 +320,14 @@ def belief_bury_worlds(bot: Any, model_bot: Any, rnd, seat: int, incumbent, coun
     return worlds
 
 
-def _model_worlds(bot: Any, model_bot: Any, rnd, seat: int, incumbent, count: int, options):
+def _model_worlds(bot: Any, model_bot: Any, rnd, seat: int, incumbent, count: int, options, *,
+                  budget_errors=(BuryBudgetExceeded,), progress=None):
     """The chooser's worlds: the helper's split sampler, or (``bury_belief_worlds``)
     the belief draw with the helper's worlds as its per-decision fallback.
     Returns ``(worlds, attempts, belief)``; ``belief`` is None with the flag off,
-    else the record's ``bury_belief_*`` fields."""
+    else the record's ``bury_belief_*`` fields. Nested choosers supply the
+    enclosing stage's budget exception and can accumulate draw evidence across
+    multiple calls, including fallback attempts that fail."""
     if not getattr(bot, "bury_belief_worlds", False):
         worlds, attempts = _worlds(model_bot, rnd, seat, count, "model", **options)
         return worlds, attempts, None
@@ -332,11 +335,16 @@ def _model_worlds(bot: Any, model_bot: Any, rnd, seat: int, incumbent, count: in
     try:
         worlds = belief_bury_worlds(bot, model_bot, rnd, seat, incumbent, count, **options)
         attempts, error = count, None
-    except BuryBudgetExceeded:
+    except budget_errors:
         raise
     except Exception as exc:
+        if progress is not None:
+            progress["bury_belief_fallbacks"] += 1
         worlds, attempts = _worlds(model_bot, rnd, seat, count, "model", **options)
         error = type(exc).__name__
+    else:
+        if progress is not None:
+            progress["bury_belief_worlds"] += len(worlds)
     belief = {"bury_belief_worlds": True,
               "bury_belief_fallbacks": int(error is not None),
               "bury_belief_error": error,

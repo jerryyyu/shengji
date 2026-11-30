@@ -803,8 +803,8 @@ every record.
 
 Its optional belief worlds, OFF BY DEFAULT: ``SHENGJI_PV_BURY_BELIEF_WORLDS=1``
 (`bury_belief_worlds`; ``0`` or ``1``, refused without ``SHENGJI_PV_BURY_WIDE_VALUE=1``
-and ``SHENGJI_PV_BELIEF_WORLDS=1``, and with ``SHENGJI_PV_BURY_TWO_STAGE=1`` or
-``SHENGJI_PV_VALUE_DECLARE_SERVED_BURY=1``, whose choices would not see it) scores the
+and ``SHENGJI_PV_BELIEF_WORLDS=1``, and with ``SHENGJI_PV_BURY_TWO_STAGE=1``,
+whose second stage draws its own worlds) scores the
 chooser's candidates on ``model_worlds`` worlds drawn by the play's belief package on
 the bury state's trick-1 twin (`bury_wide_value.belief_bury_worlds`) instead of the
 helper's split sampler; a failed draw falls back to the helper's worlds for that
@@ -1229,11 +1229,9 @@ BURY_BELIEF_WORLDS_FLAG = {"BURY_BELIEF_WORLDS": "bury_belief_worlds"}
 _BURY_BELIEF_WORLDS_REQUIRES = ("bury_belief_worlds needs bury_wide_value and belief_worlds "
                                 "(SHENGJI_PV_BURY_BELIEF_WORLDS=1 needs SHENGJI_PV_BURY_WIDE_VALUE=1 "
                                 "and SHENGJI_PV_BELIEF_WORLDS=1)")
-_BURY_BELIEF_WORLDS_EXCLUSIVE = ("bury_belief_worlds is exclusive with bury_two_stage and "
-                                 "value_declare_served_bury, whose choices would not see the "
-                                 "belief worlds (SHENGJI_PV_BURY_BELIEF_WORLDS=1 with "
-                                 "SHENGJI_PV_BURY_TWO_STAGE=1 or "
-                                 "SHENGJI_PV_VALUE_DECLARE_SERVED_BURY=1)")
+_BURY_BELIEF_WORLDS_EXCLUSIVE = ("bury_belief_worlds is exclusive with bury_two_stage, "
+                                 "whose second stage draws its own worlds "
+                                 "(SHENGJI_PV_BURY_BELIEF_WORLDS=1 with SHENGJI_PV_BURY_TWO_STAGE=1)")
 #: the DIAGNOSTIC perfect-information rule (module docstring; #707 S16): the
 #: play worlds are the one true deal, supplied by the screen harness's hook;
 #: never served
@@ -3344,7 +3342,8 @@ class PVSearchBot(PolicyValueBot):
                       adjusted_means=None, seconds=0.0,
                       leaf_first_trick_fallbacks=0, bury_calls=0, bury_completed=0,
                       bury_expected_value_rows=0, bury_value_rows=0,
-                      bury_leaf_first_trick_fallbacks=0)
+                      bury_leaf_first_trick_fallbacks=0, bury_belief_worlds=0,
+                      bury_belief_fallbacks=0)
         if len(outcomes) < 2:
             record["seconds"] = time.perf_counter() - started
             return ordinary_best, means
@@ -3355,7 +3354,8 @@ class PVSearchBot(PolicyValueBot):
             return declare_served_bury.served_bury(
                 self, world, banker, k=declare_served_bury.K_DEFAULT,
                 model_worlds=declare_served_bury.MODEL_WORLDS_DEFAULT,
-                check_budget=check_budget, progress=record)
+                check_budget=check_budget, budget_errors=(PVSearchBudgetExceeded,),
+                progress=record)
         pair = [outcomes[0][1], outcomes[challenger][1]]
         try:
             twin = self._value_declare_means(rnd, seat, pair + pair, check_budget=check_budget,
@@ -5149,16 +5149,16 @@ def _check_bury_kitty_charge(config: PVSearchConfig, bury_wide_value, bury_two_s
 def _check_bury_belief_worlds(config: PVSearchConfig, bury_wide_value, bury_two_stage,
                               bury_belief_worlds) -> None:
     """``bury_belief_worlds`` is a bool and needs the wide chooser whose worlds
-    it draws and the play's belief proposal whose package draws them; the
-    second stage and the declaration's served-bury model sample their own
-    worlds, so it refuses them."""
+    it draws and the play's belief proposal whose package draws them. The
+    declaration's reduced chooser uses the same sampler. The bury's second
+    stage samples its own worlds and is incompatible."""
     if type(bury_belief_worlds) is not bool:
         raise PVSearchPolicyError("bury_belief_worlds must be a bool")
     if not bury_belief_worlds:
         return
     if not bury_wide_value or not config.belief_worlds:
         raise PVSearchPolicyError(_BURY_BELIEF_WORLDS_REQUIRES)
-    if bury_two_stage is not None or config.value_declare_served_bury:
+    if bury_two_stage is not None:
         raise PVSearchPolicyError(_BURY_BELIEF_WORLDS_EXCLUSIVE)
 
 

@@ -19,9 +19,9 @@ hands -- and:
    wide_bury_candidates`: the structured ballot, then the incumbent's swaps,
    with the bot's own ``bury_wide_swaps``) cut to ``k``;
 3. it samples ``model_worlds`` completions of the other hands from the
-   banker's view through the served bury's own model sampler (a fresh
-   ``mc-s0-report-lcb`` helper on the served bury's ``model`` seed: no RNG
-   the bot owns moves) and scores every candidate with the value head from
+   banker's view through the served bury's model sampler (the belief draw
+   when enabled, with a fresh ``mc-s0-report-lcb`` helper on the served
+   bury's ``model`` seed for the split draw: no owned RNG moves) and scores every candidate with the value head from
    the banker's seat, on the served leaf (the heuristic first trick, or the
    policy head's under ``lpft``, `PVSearchBuryBot._leaf_first_trick`);
 4. the argmax of the mean (lowest index on a tie) is buried.
@@ -63,9 +63,9 @@ from __future__ import annotations
 import numpy as np
 
 from ..ai.registry import make_bot
-from .bury_wide_value import wide_bury_candidates
+from .bury_wide_value import _model_worlds, wide_bury_candidates
 from .cwv_bury import score_bury_candidates
-from .cwv_bury_policy import BuryPolicyError, CWVBuryMixin, _seed, _worlds
+from .cwv_bury_policy import BuryBudgetExceeded, BuryPolicyError, CWVBuryMixin, _seed
 
 #: the name token (declare-rule slot, after ``vdef``)
 TOKEN = "vdsb"
@@ -97,7 +97,7 @@ class _ScoredRows:
 
 
 def served_bury(bot, world, banker: int, *, k: int, model_worlds: int,
-                check_budget=None, progress=None) -> list[str]:
+                check_budget=None, budget_errors=(BuryBudgetExceeded,), progress=None) -> list[str]:
     """The served wide value-only chooser's bury for ``banker`` on the
     bury-phase round ``world`` (module docstring, steps 1-4).  Reads only the
     banker's view of ``world``; sets no attribute of ``bot``. If supplied,
@@ -114,7 +114,8 @@ def served_bury(bot, world, banker: int, *, k: int, model_worlds: int,
     if check_budget is not None:
         check_budget()
     model_bot = make_bot("mc-s0-report-lcb", seed=_seed("model", bot.seed))
-    worlds, _attempts = _worlds(model_bot, world, banker, model_worlds, "model", **options)
+    worlds, _, _ = _model_worlds(bot, model_bot, world, banker, incumbent, model_worlds, options,
+                                 budget_errors=budget_errors, progress=progress)
     leaf = bot._leaf_first_trick(model_bot.rollout_policy, check_budget)
     first_trick = ({"first_trick_policy": model_bot.rollout_policy} if leaf is None
                    else {"first_trick_batch": leaf.play_first_tricks})

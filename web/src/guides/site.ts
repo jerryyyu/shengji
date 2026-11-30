@@ -10,6 +10,7 @@
 import { APP_STORE_URL } from "../appStore.ts";
 import { APP_CARD_CSS, appCard } from "./appCard.ts";
 import { INTERACTIVE_CSS, cardDefs, hasInteractive, interactiveScript } from "./interactive.ts";
+import { HOWTO_CSS, hasHowto, trustBlock } from "./howto.ts";
 import { SITE_ORIGIN } from "../siteOrigin.ts";
 import { CALCULATOR_SLUG, calculatorHtml } from "./calculator.ts";
 import { esc, resetIds, type Lang } from "./cards.ts";
@@ -144,7 +145,8 @@ export const GUIDE_CSS = `
   @keyframes gv-chg { 0%, 52% { opacity: 0; } 60%, 100% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .gv-anim * { animation: none !important; } }
   .toc { margin: 18px 0; padding: 10px 14px; border: 1px solid #3a4150; border-radius: 12px; background: #1b2029; font-size: 15px; }
-  .toc-h { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: #9aa3b2; }
+  .toc-h { min-height: 32px; font-size: 15px; font-weight: 700; color: #9aa3b2; cursor: pointer; }
+  .toc ol { margin-top: 4px; }
   .toc ol { margin: 0; padding-left: 22px; columns: 2 220px; column-gap: 24px; }
   .toc li { margin: 2px 0; break-inside: avoid; }
   .related { padding-left: 20px; }
@@ -232,7 +234,7 @@ function breadcrumbLd(lang: Lang, url: string, title?: string): unknown {
 /** The page's table of contents: its ## headings. */
 function toc(lang: Lang, headings: Heading[]): string {
   const items = headings.filter((h) => h.level === 2).map((h) => `<li><a href="#${h.id}">${esc(plain(h.text))}</a></li>`);
-  return `<nav class="toc" aria-labelledby="toc"><p class="toc-h" id="toc">${T[lang].toc}</p><ol>\n${items.join("\n")}\n</ol></nav>`;
+  return `<nav class="toc" aria-labelledby="toc"><details><summary class="toc-h" id="toc">${T[lang].toc}</summary><ol>\n${items.join("\n")}\n</ol></details></nav>`;
 }
 
 /** Puts `insert` before the n-th <h2 (0-based) of the body, or at its end. */
@@ -361,7 +363,11 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   }
   body = withEarlyCard(body, appCard(lang, earlyToken(lang, meta.slug)));
   if (meta.toc) body = beforeH2(body, 0, toc(lang, guide.headings));
-  if (hasInteractive(body)) body = `<style>${INTERACTIVE_CSS}</style>\n${cardDefs()}\n${body}\n<script>${interactiveScript(lang)}</script>`;
+  if (meta.trust) body = `${body}\n${trustBlock(lang, meta.updated)}`;
+  if (hasInteractive(body)) {
+    const css = hasHowto(body) ? `${INTERACTIVE_CSS}${HOWTO_CSS}` : INTERACTIVE_CSS;
+    body = `<style>${css}</style>\n${cardDefs()}\n${body}\n<script>${interactiveScript(lang)}</script>`;
+  }
   const related = meta.related.map((slug) => {
     const g = byKey.get(`${lang}/${slug}`);
     if (!g) throw new GuideError(`${lang}/${meta.slug}: related guide ${slug} does not exist`);

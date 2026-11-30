@@ -21,6 +21,7 @@
 // every suit and level.
 
 import { card, DiagramError, esc, onResetIds, spoken, type Lang } from "./cards.ts";
+import { HOWTO_JS, howtoConfig } from "./howto.ts";
 
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
 const W = 50;
@@ -73,7 +74,7 @@ function points(cards: string[]): number {
 }
 
 /** A card drawn from the page's sprite (cardDefs), raised and ringed when `lift`. */
-function useCard(code: string, x: number, y: number, lift = false): string {
+export function useCard(code: string, x: number, y: number, lift = false): string {
   if (!ALL_CODES.includes(code)) throw new DiagramError(`unknown card code ${JSON.stringify(code)}`);
   const ty = lift ? y - 10 : y;
   const ring = lift ? `<rect x="${x - 1.5}" y="${ty - 1.5}" width="${W + 3}" height="${H + 3}" rx="7" fill="none" stroke="${GOLD}" stroke-width="2.5"/>` : "";
@@ -86,7 +87,7 @@ onResetIds(() => {
 });
 
 /** A small row of cards, the ones in `lift` raised and ringed. */
-function row(cards: string[], lift: string[], label: string): string {
+export function row(cards: string[], lift: string[], label: string): string {
   const raised = [...lift];
   const top = raised.length ? 12 : 2;
   const parts = cards.map((c, i) => {
@@ -140,7 +141,7 @@ function fill(s: string, v: Record<string, string | number>): string {
 // ------------------------------------------------------------- trick player
 
 /** Where each compass seat's cards sit on the 340 × 290 table. */
-const SPOT: Record<string, { cx: number; top: number; ly: number }> = {
+export const SPOT: Record<string, { cx: number; top: number; ly: number }> = {
   N: { cx: 170, top: 48, ly: 38 },
   S: { cx: 170, top: 174, ly: 266 },
   W: { cx: 62, top: 112, ly: 104 },
@@ -579,6 +580,7 @@ const SCRIPT = `
       });
     });
   });
+__HOWTO__
 })();
 `;
 
@@ -591,10 +593,11 @@ export function interactiveScript(lang: Lang): string {
   const t = T[lang];
   const config = { sep: lang === "zh" ? "；" : "; ", step: t.step, play: t.play, pause: t.pause, g: t.g, suitName: t.suitName, sign: SUIT_SIGN,
     sidesLevel: t.sidesLevel, status: t.status, statusNt: t.statusNt };
-  return SCRIPT.replace("__CONFIG__", jsonText(config)).replace("__LIB__", LADDER_JS.trim());
+  return SCRIPT.replace("__CONFIG__", jsonText({ ...config, ...howtoConfig(lang) })).replace("__LIB__", LADDER_JS.trim())
+    .replace("__HOWTO__", HOWTO_JS.trim());
 }
 
 /** Does this rendered body hold an interactive figure? */
 export function hasInteractive(html: string): boolean {
-  return /data-gi-(play|ladder|quiz)/.test(html);
+  return /data-gi-(play|ladder|quiz|verdicts|slider|follow|timeline)/.test(html);
 }

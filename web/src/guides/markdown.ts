@@ -9,6 +9,7 @@
 
 import { esc, parseBlock, renderBlock, type Lang } from "./cards.ts";
 import { renderLadder, renderPlay, renderQuiz } from "./interactive.ts";
+import { renderFollow, renderSeats, renderSlider, renderTimeline, renderVerdicts } from "./howto.ts";
 
 export interface FrontMatter {
   title: string;
@@ -27,6 +28,8 @@ export interface FrontMatter {
   langs: Lang[];
   /** What the page is about when that is not Sheng Ji, e.g. "Trick-taking card games". */
   about?: string;
+  /** `trust: yes` ends the article with who wrote it, how it is checked and where to report a mistake. */
+  trust?: boolean;
   /** `toc: yes` puts a table of contents of the ## headings before the first one. */
   toc?: boolean;
   /** A puzzle's favoured option letters, e.g. "A" or "B C D" (puzzle.ts). */
@@ -66,7 +69,7 @@ export function parseFrontMatter(src: string, where: string): { meta: FrontMatte
     meta: {
       title: raw.title, description: raw.description, slug: raw.slug, order, related,
       updated: raw.updated, published: raw.published, author: raw.author, lang: raw.lang, schema: raw.schema, answer: raw.answer,
-      langs, about: raw.about, toc: raw.toc === "yes",
+      langs, about: raw.about, toc: raw.toc === "yes", trust: raw.trust === "yes",
     },
     body: src.slice(m[0].length),
   };
@@ -172,6 +175,11 @@ export function render(body: string, lang: Lang): Rendered {
       if (figure === "play") html.push(renderPlay(fields, lang, inline));
       else if (figure === "ladder") html.push(renderLadder(fields, lang, inline));
       else if (figure === "quiz") html.push(renderQuiz(fields, lang, inline));
+      else if (figure === "seats") html.push(renderSeats(fields, lang, inline));
+      else if (figure === "verdicts") html.push(renderVerdicts(fields, lang, inline));
+      else if (figure === "slider") html.push(renderSlider(fields, lang, inline));
+      else if (figure === "follow") html.push(renderFollow(fields, lang, inline));
+      else if (figure === "timeline") html.push(renderTimeline(fields, lang, inline));
       else html.push(renderBlock(src, lang, inline));
       i = end + 1;
       continue;

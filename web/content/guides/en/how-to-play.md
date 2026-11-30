@@ -1,6 +1,6 @@
 ---
 title: "How to play Tractor (Sheng Ji): rules and one full hand"
-description: The rules of Tractor (Sheng Ji, 拖拉机) for beginners, walked through one real hand from the deal and the trump call to the last trick and the score.
+description: Tractor card game rules shown with one real hand: 4 players, 2 decks, trump, pairs, the kitty and scoring. Then play free in your browser or on iPhone.
 slug: how-to-play
 order: 1
 related: [cheat-sheet, pairs-tractors-throws, scoring-and-levels, declaring-trump, counting-cards]
@@ -10,11 +10,26 @@ author: Jerry Yu
 lang: en
 schema: HowTo
 toc: yes
+trust: yes
 ---
 
-This page walks through one real hand, dealt and played out by the game engine, and stops wherever beginners usually get lost. Tricks play out card by card; tap ▶ or step through them. The [cheat sheet](/guides/cheat-sheet) has the rules on one page.
+Tractor (Sheng Ji, 升级, also called 80 Points or Level Up) is a card game for four players in two teams.
 
-Four players sit in two teams, partners opposite each other: North and South against East and West. Play goes round the table in that order: North, East, South, West.
+**Tractor in 60 seconds**
+
+1. Four players, two teams, partners opposite. Two decks with the jokers, 108 cards. Each player gets 25 and 8 go face down as the kitty.
+2. One team defends, led by the banker. The other team attacks and needs 80 of the 200 points. Each 5 is worth 5, each 10 and King 10.
+3. Trump is the jokers, every card of the level rank (2s in the first hand) and one suit called during the deal.
+4. The leader plays a single, a pair or a tractor (pairs in a row). Everyone else plays the same number of cards and must follow the suit. Out of that suit, you can trump.
+5. The highest play wins the trick and leads the next. If the attackers win the last trick, the kitty's points count for them at least double.
+6. Under 80, the defenders go up a level. At 80 or more the attackers take over as defenders. The first team to win a hand at Ace as defenders wins the game.
+
+```cards
+kind: seats
+caption: Partners sit opposite. On this site play runs clockwise: North, East, South, West.
+```
+
+The rest of this page is one real hand, dealt and played by this site's engine. Tricks play out card by card: tap ▶ or step through them. The [cheat sheet](/guides/cheat-sheet) has the rules on one page.
 
 ## Deal and call trump
 
@@ -85,7 +100,28 @@ say: North leads the pair ♥J♥J. | East has a higher heart pair, ♥A♥A, an
 caption: Pair led: a pair of that suit if you have one, otherwise that suit's cards.
 ```
 
-A pair or a tractor led must be answered with a pair or tractor of that suit if you have one. If you don't, you still play that suit's cards. [Pairs, tractors and throws](/guides/pairs-tractors-throws) has every case.
+A pair or a tractor led must be answered with a pair or tractor of that suit if you have one. If you don't, you still play that suit's cards. Try it: pick a lead, then pick cards from the hand.
+
+```cards
+kind: follow
+cases: single pair odd trump tractor void
+caption: Clubs are trump and 2s are the level rank. Every verdict comes from the game's rules engine.
+```
+
+## Pairs and tractors
+
+A pair is two identical cards: same rank, same suit. A tractor is two or more pairs next to each other in rank, in one suit. Tap a case.
+
+```cards
+kind: verdicts
+trump: C
+rank: 2
+cases: S8 S8 | S8 H8 | H2 S2 | BJ LJ | S7 S7 S8 S8 | S7 S8 S9 S10 | S7 S7 H8 H8 | S7 S7 S9 S9 | S7 S7 S9 S9 | LJ LJ BJ BJ
+ranks: 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 8 | 2
+verdicts: pair | no | no | no | tractor | no | no | no | tractor | tractor
+why: Identical cards. | Same rank, different suits. | Both are trump, but they aren't identical. | Two different cards. | Two pairs in a row. | A run of singles is nothing in this game. | Two suits. | 8 sits between them. | At level 8 the 8s are trump, so 7 and 9 touch. | They sit next to each other at the top of trump.
+caption: Clubs are trump. The last-but-one case is played at level 8. [Pairs, tractors and throws](/guides/pairs-tractors-throws) has every case.
+```
 
 ## Points are 5s, 10s and Kings
 
@@ -209,7 +245,29 @@ caption: 40 to 75 points: the defenders go up 1 level. Under 40 they'd go up 2; 
 
 The defenders won, so the banker's partner, South, is banker for the next hand. It's played at North–South's level, 3. Had the attackers reached 80, the deal would have passed to them, and from 120 they'd have gone up too. [Scoring and levels](/guides/scoring-and-levels) has the full table, and the [score calculator](/guides/score-calculator) works out any hand.
 
-A team wins the game by reaching Ace and then winning a hand at Ace as the defenders.
+A team wins the game by reaching Ace and then winning a hand at Ace as the defenders. Slide to see what any score would have done to this hand:
+
+```cards
+kind: slider
+value: 75
+caption: Both teams start on 2. The kitty can lift the attackers past 200; the bands go on in steps of 40.
+```
+
+## If your table plays differently
+
+House rules vary. This page and this site play the rules on the left; you may meet the ones on the right.
+
+| | On this site | You may also meet |
+| --- | --- | --- |
+| Order of play | Clockwise: the player on your left plays after you | Counterclockwise, the usual way at Chinese tables |
+| A throw that fails | You play the beaten part. No points lost | 10 points per card to the other side |
+| Kitty on the last trick | Twice the cards led: ×2 for a single, ×4 for a pair, ×8 for a two-pair tractor | A flat ×2, or twice the largest part of the lead |
+| Levels you must play | None: a team can jump levels | Compulsory levels such as 5, 10 and K |
+| Points per level | 40 | 20 in some circles |
+| The kitty after the bury | Stays put | 炒底: others may take it over and bury again |
+| Winning the game | Win a hand at Ace as defenders | Pass Ace, or rules that send a team back down |
+
+All of these are compared in [names and variants](/guides/names-and-variants).
 
 ## Your turn
 
@@ -273,8 +331,39 @@ why: The throw holds one pair, so you owe one spade pair, ♠Q♠Q, plus one mor
 
 ## What this hand teaches
 
+The whole hand, trick by trick. Tap a trick to see it; the marked ones are played out above.
+
+```cards
+kind: timeline
+mark: 3 4 21
+caption: 21 tricks: some leads were pairs or throws, so the 25 cards ran out sooner. The attackers reached 45 in tricks, then 75 with the kitty.
+```
+
 - North's 15 buried points nearly cost the hand. Without the last-trick bonus the attackers had 45.
 - With points in the kitty, the banker wants a winner left for the last trick. North led the big joker one trick early and was left with ♣5.
 - North's ruff on trick 4 kept 10 points from the attackers. Once you're out of a suit, your trumps take the 10s and Kings the others have to play.
+
+### The words you'll hear at the table
+
+| 中文 | Pinyin | English |
+| --- | --- | --- |
+| 庄家 | zhuāngjiā | banker |
+| 闲家 | xiánjiā | attackers |
+| 主 | zhǔ | trump |
+| 副牌 | fùpái | side suit |
+| 级牌 | jípái | level card |
+| 常主 | chángzhǔ | the jokers and level cards, always trump |
+| 亮主 | liàng zhǔ | declare trump |
+| 反主 | fǎn zhǔ | overcall |
+| 底牌 | dǐpái | kitty |
+| 埋底 | mái dǐ | bury the kitty |
+| 抠底 | kōu dǐ | win the kitty on the last trick |
+| 对子 | duìzi | pair |
+| 拖拉机 | tuōlājī | tractor |
+| 甩牌 | shuǎi pái | throw |
+| 毙 | bì | ruff |
+| 垫牌 | diàn pái | discard |
+| 上台 | shàng tái | take the deal |
+| 光头 | guāngtóu | held to 0 points |
 
 Next: the [cheat sheet](/guides/cheat-sheet) for the rules on one page, [pairs, tractors and throws](/guides/pairs-tractors-throws) for every follow rule, and the [toughest decisions](/guides/toughest-decisions) to test yourself on real hands.

@@ -47,8 +47,9 @@ def manifest(files):
 
 
 def freeze(inputs, output, revision):
-    if (subprocess.check_output(["git", "rev-parse", f"{revision}^"]).decode().strip() != SOURCE):
-        raise ValueError("timing source must be a single commit on pinned main")
+    ancestry = subprocess.run(["git", "merge-base", "--is-ancestor", SOURCE, revision], check=False)
+    if ancestry.returncode:
+        raise ValueError("timing packet revision must descend from pinned main")
     support = read_files(SOURCE, *SUPPORT)
     packages = json.loads(support["server/releases/r55.json"][0])["packages"]
     for package in packages.values():
@@ -59,7 +60,7 @@ def freeze(inputs, output, revision):
     support.update(read_files(revision, *SCRIPTS))
     support["image-source.sha256"] = (manifest(read_files(SOURCE, *RUNTIME)), 0o600)
     support["SHA256SUMS"] = (manifest(support), 0o600)
-    with (output.open("xb") as stream, gzip.GzipFile(fileobj=stream, mode="wb", mtime=0) as zipped,
+    with (output.open("xb") as stream, gzip.GzipFile(filename="", fileobj=stream, mode="wb", mtime=0) as zipped,
           tarfile.open(fileobj=zipped, mode="w|") as bundle):
         for name, (data, mode) in sorted(support.items()):
             entry = tarfile.TarInfo(name)

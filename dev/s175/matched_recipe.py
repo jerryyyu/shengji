@@ -13,6 +13,7 @@ from shengji.train import unified_readout as ur
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server" / "scripts"))
 from rt4m_joint import RECIPE_SHA256
+from sz2_cache_arm import MEDIUM_ENCODE_ROUNDS, WORKERS, partition_args
 from sz2_joint_segment import joint_args
 
 
@@ -33,8 +34,10 @@ def init_digest(path, medium):
     return hashlib.sha256(raw).hexdigest()
 
 
-def build_plan(base, fleet, initializers, output, device):
+def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=None):
     """Keep RT4's old mix and inner calibration set. New self-play has UT-GEN2 weights."""
+    if cache_sample_rows is not None and cache_sample_rows < 1:
+        raise ValueError("cache sample must contain at least one row")
     fit, heldout = [], []
     for tranche in range(1, 6):
         for leg in range(1, 11):
@@ -64,7 +67,16 @@ def build_plan(base, fleet, initializers, output, device):
         if parsed != expected:
             raise ValueError(f"trainer identity drift: {sorted(k for k in parsed.keys() | expected.keys() if parsed.get(k) != expected.get(k))}")
         arms[arm] = args
-    return dict(arms=arms, init_sha256=init_pins, r55_fit=fit, r55_heldout=heldout)
+    plan = dict(arms=arms, init_sha256=init_pins, r55_fit=fit, r55_heldout=heldout)
+    if cache_sample_rows is not None:
+        plan["cache_partitions"] = {
+            arm: [partition_args(output / arm / "best.pt", output / arm / "cache", recipe, worker,
+                                 sample_rows=cache_sample_rows, use_recipe_calibration=True,
+                                 encode_rounds=MEDIUM_ENCODE_ROUNDS if arm == "B" else None)
+                  for worker in range(WORKERS)]
+            for arm in arms
+        }
+    return plan
 
 
 def main(argv=None):
@@ -75,11 +87,12 @@ def main(argv=None):
     ap.add_argument("--medium-init", type=Path, required=True)
     ap.add_argument("--out-root", type=Path, required=True)
     ap.add_argument("--device", choices=("cpu", "mps"), required=True)
+    ap.add_argument("--cache-sample-rows", type=int, help="also render polish-cache commands for this training-row cap")
     a = ap.parse_args(argv)
     raw = a.rt4_recipe.read_bytes()
     if hashlib.sha256(raw).hexdigest() != RECIPE_SHA256:
         raise ValueError("baseline does not match the production RT4 joint recipe")
-    print(json.dumps(build_plan(json.loads(raw), a.fleet, [a.small_init, a.medium_init], a.out_root, a.device),
+    print(json.dumps(build_plan(json.loads(raw), a.fleet, [a.small_init, a.medium_init], a.out_root, a.device, cache_sample_rows=a.cache_sample_rows),
                      indent=2))
 
 

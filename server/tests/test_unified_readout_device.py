@@ -498,6 +498,47 @@ def test_cache_refuses_mixed_encode_batches(data, cpu_root, tmp_path):
     assert not (cache / ur.CACHE_ENCODE).exists()
 
 
+@pytest.mark.parametrize("sample", [[], ["--sample-train-rows", "100000"]])
+def test_cache_uses_trainer_calibration_for_polish(data, cpu_root, tmp_path, sample):
+    other = extract_dir(write_store(tmp_path / "other-store", [synthetic_cluster(seed) for seed in range(1100, 1108)]),
+                        tmp_path / "other", calib=0.5, task_clusters=1)
+    cache = tmp_path / "cache"
+    command = _cache_argv(data, cpu_root, cache, *sample)
+    assert ur.main([*command, "--calib-data", str(other)]) == 0
+    baseline = tmp_path / "baseline"
+    assert ur.main(_cache_argv(data, cpu_root, baseline, *sample)) == 0
+    selected = tmp_path / "selected"
+    assert ur.main(_cache_argv(other, cpu_root, selected, *sample)) == 0
+
+    def arrays(path):
+        with np.load(path) as shard:
+            return {k: shard[k] for k in shard.files}
+
+    actual = arrays(cache / "calib-0000.npz")
+    expected = arrays(selected / "calib-0000.npz")
+    assert actual.keys() == expected.keys()
+    for key in actual:
+        np.testing.assert_array_equal(actual[key], expected[key])
+    original = arrays(baseline / "calib-0000.npz")
+    assert any(not np.array_equal(actual[k], original[k]) for k in actual)
+    for shard in baseline.glob("train-*.npz"):
+        cached = arrays(cache / shard.name)
+        for key, value in arrays(shard).items():
+            np.testing.assert_array_equal(cached[key], value)
+    for rejected in (command, [*command, "--calib-data", str(data)],
+                     _cache_argv(data, cpu_root, baseline, *sample, "--calib-data", str(other))):
+        with pytest.raises(ur.UnifiedReadoutError, match="calibration"):
+            ur.main(rejected)
+    checkpoint = cpu_root[0] / "train/best.pt"
+    polish = tmp_path / "polish"
+    assert ur.main(["polish", "--ckpt", str(checkpoint), "--cache", str(cache), "--out", str(polish),
+                    "--epochs", "1", "--threads", "1", "--batch", "32"]) == 0
+    assert " POLISH DONE " in (polish / "status.log").read_text().splitlines()[-1]
+    (cache / ur.CACHE_ENCODE).unlink()
+    with pytest.raises(ur.UnifiedReadoutError, match="calibration"):
+        ur.main(_cache_argv(data, cpu_root, cache))
+
+
 def test_sampled_cache_keeps_historical_chunk_selection():
     entries = [{"index": index, "rows": rows} for index, rows in enumerate([3, 9, 1, 8, 4, 3])]
     chosen = ur.sample_entries(entries, 7, 7)

@@ -142,6 +142,18 @@ def _states(n=14):
     return out
 
 
+def test_null_attention_matches_the_full_trunk_for_first_leads_and_follows(model):
+    for seed in (5, 23):
+        rnd = _play_state(seed)
+        for ply in range(2):
+            inp = bn.decision_inputs(rnd, rnd.turn, ())
+            enc = model.trunk.encode_history(inp)
+            assert len(enc) == ply
+            np.testing.assert_array_equal(model.belief_logits(inp, enc), model.trunk.logits(inp, enc))
+            if not ply:
+                rnd.play(rnd.turn, [rnd.hands[rnd.turn][0]])
+
+
 def _record(bot):
     return {k: v for k, v in bot.last_decision_record.items() if "seconds" not in k and not k.endswith("_ms") and k != "policy"}
 

@@ -297,6 +297,14 @@ def test_each_quiz_answer_holds_in_the_engine(where, fields):
         for option, want in zip(options, stands):
             _, message = validate_lead(option, hand, [rest, [], []], o)
             assert (message is None) == (want == "yes"), (where, option)
+            if want == "no":
+                # it only can fail: with no unseen card above its lowest part it stands
+                low = [c for c in rest if o.level(c) < min(map(o.level, option))]
+                assert validate_lead(option, hand, [low, [], []], o)[1] is None, (where, option)
+                # and it fails on any single unseen card above that part
+                for c in {c for c in rest if o.level(c) > min(map(o.level, option))}:
+                    played, message = validate_lead(option, hand, [[c], [], []], o)
+                    assert message is not None and played == [min(option, key=o.level)], (where, option, c)
         assert stands[answer] == "yes", where
 
 

@@ -483,29 +483,37 @@ const SCRIPT = `
       btn.back.disabled = now === 1;
       btn.next.disabled = now === total;
     }
+    var seen = null;
     function stop() {
       if (timer) { clearInterval(timer); timer = null; }
       btn.play.textContent = "\\u25b6"; btn.play.setAttribute("aria-label", C.play);
     }
     function start() {
+      // one interval at most: a second start replaces the first
+      if (timer) clearInterval(timer);
       if (now === total) show(1);
       btn.play.textContent = "\\u275a\\u275a"; btn.play.setAttribute("aria-label", C.pause);
       timer = setInterval(function () { if (now >= total) stop(); else show(now + 1); }, 1500);
     }
-    btn.replay.addEventListener("click", function () { stop(); show(1); start(); });
-    btn.back.addEventListener("click", function () { stop(); show(now - 1); });
-    btn.next.addEventListener("click", function () { stop(); show(now + 1); });
-    btn.play.addEventListener("click", function () { if (timer) stop(); else start(); });
+    // the reader's first control takes playback over: the autoplay never starts after it
+    function manual() {
+      if (seen) { seen.disconnect(); seen = null; }
+    }
+    btn.replay.addEventListener("click", function () { manual(); stop(); show(1); start(); });
+    btn.back.addEventListener("click", function () { manual(); stop(); show(now - 1); });
+    btn.next.addEventListener("click", function () { manual(); stop(); show(now + 1); });
+    btn.play.addEventListener("click", function () { manual(); if (timer) stop(); else start(); });
     fig.addEventListener("keydown", function (e) {
-      if (e.key === "ArrowRight") { stop(); show(now + 1); e.preventDefault(); }
-      if (e.key === "ArrowLeft") { stop(); show(now - 1); e.preventDefault(); }
+      if (e.key === "ArrowRight") { manual(); stop(); show(now + 1); e.preventDefault(); }
+      if (e.key === "ArrowLeft") { manual(); stop(); show(now - 1); e.preventDefault(); }
     });
     ctl.hidden = false;
     fig.classList.add("gi-js");
     show(total);
     if (!reduce && "IntersectionObserver" in window) {
-      var seen = new IntersectionObserver(function (es) {
-        if (es[0].isIntersecting) { seen.disconnect(); show(1); start(); }
+      seen = new IntersectionObserver(function (es) {
+        if (!seen || !es.some(function (e) { return e.isIntersecting && e.intersectionRatio >= 0.6; })) return;
+        manual(); show(1); start();
       }, { threshold: 0.6 });
       seen.observe(fig);
     }

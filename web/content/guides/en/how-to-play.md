@@ -253,7 +253,7 @@ gone: SA
 options: SA SK SK | SK SK S7 | SA S7
 stands: yes | no | no
 answer: 1
-why: Nothing beats your ♠A, and only ♠A♠A beats ♠K♠K, which can't exist with one ace gone. Any throw with the ♠7 fails, since any spade from ♠8 up beats it, and you'd be forced to play the ♠7 alone.
+why: Nothing beats your ♠A, and only ♠A♠A beats ♠K♠K, which can't exist with one ace gone, so ♠A♠K♠K stands whatever the others hold. The other two can fail: if another player holds a single spade higher than ♠7 (♠8 to ♠Q), the throw fails and you play the ♠7 alone.
 ```
 
 ```cards

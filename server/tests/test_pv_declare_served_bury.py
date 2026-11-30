@@ -248,13 +248,16 @@ def test_every_second_pass_bury_is_the_served_choosers(monkeypatch):
         selection_worlds=BURY.selection_worlds, alternatives=BURY.alternatives)
     real = dsb.served_bury
     calls = []
+    nested_rows = []
 
     def spy(owner, world, banker, **kw):
         assert owner is b and world.phase == "bury" and world.banker == banker
         assert len(world.hands[banker]) == 33
         assert (kw["k"], kw["model_worlds"]) == (dsb.K_DEFAULT, dsb.MODEL_WORLDS_DEFAULT)
         expected = reference._decide_bury(copy.deepcopy(world), banker)
+        first_row = len(evaluator.scored)
         chosen = real(owner, world, banker, **kw)
+        nested_rows.append(len(evaluator.scored) - first_row)
         assert chosen == expected
         calls.append((banker, tuple(sorted(chosen)),
                       tuple(sorted(HEURISTIC.decide_bury(copy.deepcopy(world), banker)))))
@@ -270,6 +273,12 @@ def test_every_second_pass_bury_is_the_served_choosers(monkeypatch):
     assert served["worlds_completed"] == dsb.WORLDS_DEFAULT
     # one served bury per (second-pass world, competing outcome)
     assert len(calls) == dsb.WORLDS_DEFAULT * dsb.OUTCOMES
+    assert served["bury_calls"] == served["bury_completed"] == len(calls)
+    assert served["bury_value_rows"] == served["bury_expected_value_rows"] == sum(nested_rows)
+    assert served["leaf_first_trick_fallbacks"] == served["bury_leaf_first_trick_fallbacks"] == 0
+    outer_rows = record["worlds_completed"] * len(record["outcome_means"])
+    outer_rows += served["worlds_completed"] * dsb.OUTCOMES * 2
+    assert len(evaluator.scored) == outer_rows + served["bury_value_rows"]
     # it is not the heuristic bury (the evaluator rewards other kitties)
     assert any(chosen != heuristic for _, chosen, heuristic in calls)
     # the positions scored by the second pass carry the served buries
@@ -315,7 +324,9 @@ def test_on_returns_legal_choices_and_keeps_the_gate(seed):
         assert record["evaluated"] is True and set(record["served_bury"]) == {
             "ordinary_choice", "challenger", "k", "model_worlds", "worlds",
             "worlds_completed", "heuristic_bury_means", "served_bury_means",
-            "adjusted_means", "seconds"}
+            "adjusted_means", "seconds", "leaf_first_trick_fallbacks",
+            "bury_calls", "bury_completed", "bury_expected_value_rows", "bury_value_rows",
+            "bury_leaf_first_trick_fallbacks"}
         assert record["played"] in (record["heuristic"], record["served_bury"]["challenger"])
 
     drive(seed, b, check)
@@ -385,6 +396,9 @@ def test_a_single_outcome_needs_no_second_pass(monkeypatch):
     assert b.decide_declare(rnd, seat) == HEURISTIC.decide_declare(rnd, seat)
     served = b.last_declare_record["served_bury"]
     assert served["challenger"] is None and served["worlds_completed"] == 0
+    assert served["bury_calls"] == served["bury_completed"] == 0
+    assert served["bury_value_rows"] == served["bury_expected_value_rows"] == 0
+    assert served["leaf_first_trick_fallbacks"] == served["bury_leaf_first_trick_fallbacks"] == 0
     assert not called
 
 
@@ -401,6 +415,35 @@ def test_an_error_inside_the_served_pass_falls_back_to_the_heuristic():
     record = b.last_declare_record
     assert record["evaluated"] is False and record["changed"] is False
     assert (record["fallback_reason"], record["fallback_error"]) == ("error", "RuntimeError")
+
+
+def test_an_abandoned_nested_chooser_keeps_partial_rows_and_policy_fallbacks(monkeypatch):
+    rnd, seat = state_at(*NT_CASE)
+    ordinary = KittyEvaluator()
+    bot(ordinary, served=False).decide_declare(copy.deepcopy(rnd), seat)
+    evaluator = RaisingAfter(on=ordinary.calls + 2)
+    evaluator.max_batch = 16
+    b = bot(evaluator)
+
+    class Leaf:
+        fallbacks = 0
+
+        def play_first_tricks(self, positions):
+            self.fallbacks += 1
+            for position in positions:
+                for _ in range(4):
+                    actor = position.turn
+                    position.play(actor, HEURISTIC.decide_play(position, actor))
+
+    monkeypatch.setattr(b, "_leaf_first_trick", lambda *args: Leaf())
+    assert b.decide_declare(rnd, seat) == HEURISTIC.decide_declare(rnd, seat)
+    record = b.last_declare_record
+    assert record["evaluated"] is False and record["fallback_reason"] == "error"
+    served = record["served_bury"]
+    assert served["bury_calls"] == 1 and served["bury_completed"] == 0
+    assert served["bury_value_rows"] == 16 < served["bury_expected_value_rows"]
+    assert served["bury_leaf_first_trick_fallbacks"] == 2
+    assert served["worlds_completed"] == served["leaf_first_trick_fallbacks"] == 0
 
 
 def test_a_budget_expiring_inside_the_served_pass_falls_back(monkeypatch):

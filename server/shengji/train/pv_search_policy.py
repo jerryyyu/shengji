@@ -3341,7 +3341,10 @@ class PVSearchBot(PolicyValueBot):
                       model_worlds=declare_served_bury.MODEL_WORLDS_DEFAULT,
                       worlds=declare_served_bury.WORLDS_DEFAULT, worlds_completed=0,
                       heuristic_bury_means=None, served_bury_means=None,
-                      adjusted_means=None, seconds=0.0)
+                      adjusted_means=None, seconds=0.0,
+                      leaf_first_trick_fallbacks=0, bury_calls=0, bury_completed=0,
+                      bury_expected_value_rows=0, bury_value_rows=0,
+                      bury_leaf_first_trick_fallbacks=0)
         if len(outcomes) < 2:
             record["seconds"] = time.perf_counter() - started
             return ordinary_best, means
@@ -3352,14 +3355,15 @@ class PVSearchBot(PolicyValueBot):
             return declare_served_bury.served_bury(
                 self, world, banker, k=declare_served_bury.K_DEFAULT,
                 model_worlds=declare_served_bury.MODEL_WORLDS_DEFAULT,
-                check_budget=check_budget)
+                check_budget=check_budget, progress=record)
         pair = [outcomes[0][1], outcomes[challenger][1]]
-        progress = {"worlds_completed": 0, "leaf_first_trick_fallbacks": 0}
-        twin = self._value_declare_means(rnd, seat, pair + pair, check_budget=check_budget,
-                                         progress=progress,
-                                         worlds=declare_served_bury.WORLDS_DEFAULT,
-                                         buries=[None, None, bury, bury])
-        record["worlds_completed"] = progress["worlds_completed"]
+        try:
+            twin = self._value_declare_means(rnd, seat, pair + pair, check_budget=check_budget,
+                                             progress=record,
+                                             worlds=declare_served_bury.WORLDS_DEFAULT,
+                                             buries=[None, None, bury, bury])
+        finally:
+            record["seconds"] = time.perf_counter() - started
         heuristic_bury, served_bury = twin[:2], twin[2:]
         adjusted = [float(means[0]) + float(served_bury[0] - heuristic_bury[0]),
                     float(means[challenger]) + float(served_bury[1] - heuristic_bury[1])]
@@ -3369,7 +3373,6 @@ class PVSearchBot(PolicyValueBot):
         decided = np.full(len(outcomes), -np.inf)
         decided[0], decided[challenger] = adjusted
         best = challenger if adjusted[1] > adjusted[0] else 0
-        record["seconds"] = time.perf_counter() - started
         return best, decided
 
     def _declare_wait_decision(self, rnd, seat, now, check_budget):

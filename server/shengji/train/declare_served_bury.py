@@ -81,14 +81,32 @@ OUTCOMES = 2
 MODEL_BURY = "served-wide-value-bury"
 
 
+class _ScoredRows:
+    def __init__(self, evaluator, progress):
+        self.evaluator = evaluator
+        self.progress = progress
+
+    @property
+    def max_batch(self):
+        return self.evaluator.max_batch
+
+    def score(self, positions, banker):
+        scores = self.evaluator.score(positions, banker)
+        self.progress["bury_value_rows"] += len(positions)
+        return scores
+
+
 def served_bury(bot, world, banker: int, *, k: int, model_worlds: int,
-                check_budget=None) -> list[str]:
+                check_budget=None, progress=None) -> list[str]:
     """The served wide value-only chooser's bury for ``banker`` on the
     bury-phase round ``world`` (module docstring, steps 1-4).  Reads only the
-    banker's view of ``world``; sets no attribute of ``bot``."""
+    banker's view of ``world``; sets no attribute of ``bot``. If supplied,
+    ``progress`` accumulates nested chooser evidence across this declaration."""
     if getattr(world, "phase", None) != "bury" or getattr(world, "banker", None) != banker:
         raise BuryPolicyError("served declare bury requires the banker in bury phase")
     options = {} if check_budget is None else {"check_budget": check_budget}
+    if progress is not None:
+        progress["bury_calls"] += 1
     # the served incumbent: the play bot's own heuristic bury (the mixin's `super`)
     incumbent = list(super(CWVBuryMixin, bot).decide_bury(world, banker))
     candidates, _counts = wide_bury_candidates(
@@ -100,12 +118,22 @@ def served_bury(bot, world, banker: int, *, k: int, model_worlds: int,
     leaf = bot._leaf_first_trick(model_bot.rollout_policy, check_budget)
     first_trick = ({"first_trick_policy": model_bot.rollout_policy} if leaf is None
                    else {"first_trick_batch": leaf.play_first_tricks})
-    values = score_bury_candidates(world, candidates, worlds, bot.evaluator,
-                                   **first_trick, **options)
+    evaluator = bot.evaluator
+    if progress is not None:
+        progress["bury_expected_value_rows"] += len(candidates) * len(worlds)
+        evaluator = _ScoredRows(evaluator, progress)
+    try:
+        values = score_bury_candidates(world, candidates, worlds, evaluator,
+                                       **first_trick, **options)
+    finally:
+        if progress is not None and leaf is not None:
+            progress["bury_leaf_first_trick_fallbacks"] += leaf.fallbacks
     if not np.isfinite(values).all():
         raise BuryPolicyError("served declare bury values must be finite")
     means = np.mean(values, axis=0)
     picked = min(range(len(candidates)), key=lambda i: (-float(means[i]), i))
+    if progress is not None:
+        progress["bury_completed"] += 1
     return list(candidates[picked])
 
 

@@ -41,6 +41,21 @@ def test_rescreen_has_its_own_numeric_reservation():
         arms.reservation("BD", "screen_v2")
 
 
+def test_served_belief_stack_owns_a_fresh_screen_and_separate_rehearsal(tmp_path):
+    arm = arms.REDUCED_STACK_ARM
+    seed0, deals = arms.reservation(arm, "screen")
+    assert (seed0, deals) == (2733000000, 3920)
+    registry = seeds.load(Path(__file__).resolve().parents[2] / "server/runs/seed_windows.json")
+    [entry] = seeds.overlaps(registry, seed0, deals)
+    assert (entry["name"], entry["purpose"], entry["span"]) == (
+        "r55-served-belief-stack-2733000000", "screen", [seed0, seed0 + deals])
+    with pytest.raises(arms.ArmError):
+        arms.reservation(arm, arms.STACK_RESCREEN_KIND)
+    with pytest.raises(ValueError, match="separate capacity"):
+        supervisor.run_reserved(tmp_path / "run", arm, "screen", [], "a" * 64, workers=1, deals=2, rehearsal=True)
+    assert not (tmp_path / "run").exists()
+
+
 def test_rescreen_reservation_runs_through_sealed_producer_and_reader(tmp_path, monkeypatch):
     kind = arms.STACK_RESCREEN_KIND
     monkeypatch.setattr(arms, "SCREEN_DEALS", 2)

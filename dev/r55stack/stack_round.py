@@ -17,7 +17,8 @@ from shengji.eval import served_config
 from shengji.train import pv_exact_follow
 
 PLAY_CAP_SECONDS = arms.PLAY_CAP_SECONDS
-OVERRIDES = ("ubv", "udv", "vde", "bwf", "hvf")
+REDUCED_OVERRIDES = ("ubv", "udv", "vde")
+OVERRIDES = (*REDUCED_OVERRIDES, "bwf", "hvf")
 EXTRA_FLAGS = {
     "SHENGJI_PV_EXACT_FOLLOW_ANYTIME_EIGHT": "1",
     "SHENGJI_PV_PUBLIC_FORCED_SINGLETON": "1",
@@ -28,30 +29,38 @@ STACK_NAME = (
     "-rd7740190-bury-hybrid-bwv-bbw-86a6ab243029-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35"
     "-ufast-ubv-udv"
 )
+REDUCED_STACK_NAME = (
+    "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm"
+    "-pfs-la-dtr-dtrx-vd-vdef-vde-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xf8any-xfcompactlevel"
+    "-r06de6e67-bury-hybrid-bwv-bbw-a6a75a42a2ee-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35"
+    "-ufast-ubv-udv"
+)
 _BUDGET_ABANDONS = ("soft_budget", "hard_budget")
 _TIMING_KEYS = ("follow", "exact_lead", "exact_follow_solve", "exact_eight", "declare", "bury", "declare_total")
 
 
-def arm_names():
-    return {"def": releases.load(55)["bot_name"], "ex": STACK_NAME}
+def arm_names(arm=arms.STACK_ARM):
+    names = {arms.STACK_ARM: STACK_NAME, arms.REDUCED_STACK_ARM: REDUCED_STACK_NAME}
+    return {"def": releases.load(55)["bot_name"], "ex": names[arm]}
 
 
-def side_envs(directories):
+def side_envs(directories, *, arm=arms.STACK_ARM):
     """Resolve all release packages and verify exactly the planned flag change."""
     manifest = releases.load(55)
     if releases.fly_env() != manifest["env"]:
         raise ValueError("fly.toml is not the pinned R55 environment")
     mappings = arms.mappings(directories)
     control = served_config.served_env(mappings=mappings)
-    treated = served_config.apply_overrides(control, OVERRIDES) | EXTRA_FLAGS
+    names = arm_names(arm)
+    overrides = REDUCED_OVERRIDES if arm == arms.REDUCED_STACK_ARM else OVERRIDES
+    treated = served_config.apply_overrides(control, overrides) | EXTRA_FLAGS
     treated["SHENGJI_BOT"] = served_config.registry_name(treated)
-    expected = served_config.override_keys(OVERRIDES) | set(EXTRA_FLAGS)
+    expected = served_config.override_keys(overrides) | set(EXTRA_FLAGS)
     diff = served_config.env_diff(treated, control)
     if (diff != sorted(expected | {"SHENGJI_BOT"})
             or any(treated[key] != "1" for key in expected)
             or "SHENGJI_PV_PROPOSAL_CAPS" in treated):
         raise ValueError("unexpected stack environment difference")
-    names = arm_names()
     if (control["SHENGJI_BOT"] != names["def"] or treated["SHENGJI_BOT"] != names["ex"]
             or served_config.registry_name(control) != names["def"]):
         raise ValueError("the registry did not build the pinned stack and served R55")
@@ -59,8 +68,8 @@ def side_envs(directories):
     if unexplained:
         raise ValueError(f"R55 environment drift: {unexplained}")
     return control, treated, dict(
-        arm="STACK", defender_name=names["def"], exploiter_name=names["ex"],
-        overrides=[*OVERRIDES, "xf8any", "pfs"], env_diff=diff,
+        arm=arm, defender_name=names["def"], exploiter_name=names["ex"],
+        overrides=[*overrides, "xf8any", "pfs"], env_diff=diff,
         unexplained_diff={"defender": [], "exploiter": []}, mappings=dict(sorted(mappings.items())),
     )
 
@@ -207,7 +216,7 @@ def _exact_stages(stats, entry, audit):
         stats["abandoned"]["exact_eight"] += eight[3] is not None
 
 
-def validate_diagnostics(row, seed, first_seed):
+def validate_diagnostics(row, seed, first_seed, *, faithful_exploiter=True):
     """Validate timings and treatment evidence after the common paired guards."""
     pairs._validate_treatment(row, seed, first_seed)
     where = f"seed {seed} m{row['mirror']}"
@@ -242,10 +251,9 @@ def validate_diagnostics(row, seed, first_seed):
     if not isinstance(stages, list) or len(stages) != len(row["plays"]):
         raise ValueError(f"{where}: missing play stage evidence")
     fallbacks = {side: dict.fromkeys(s167_readout.FALLBACK_KEYS, 0) for side in readout.SIDES}
-    repeats = {
-        "ex": dict(worlds=0, decisions=0, fill_worlds=0),
-        "def": dict(unchecked_worlds=0, decisions_unchecked=0, fill_worlds=0),
-    }
+    repeats = {side: dict(unchecked_worlds=0, decisions_unchecked=0, fill_worlds=0) for side in readout.SIDES}
+    if faithful_exploiter:
+        repeats["ex"] = dict(worlds=0, decisions=0, fill_worlds=0)
     faults = dict.fromkeys(readout.SIDES, 0)
     exposure = dict.fromkeys(readout.SIDES, 0)
     first_affected = {}
@@ -262,7 +270,8 @@ def validate_diagnostics(row, seed, first_seed):
         summary["fallbacks"]["play"] += status == "fallback"
         summary["fallbacks"]["belief"] += belief == 1
         reasons = s167_readout._play_reasons(where, index, [*play, *entry["belief"], seat, cards], side,
-                                           fallbacks[side], repeats, faults, exposure)
+                                           fallbacks[side], repeats, faults, exposure,
+                                           faithful_exploiter=faithful_exploiter)
         if reasons:
             raise ValueError(reasons[0])
         if faults[side] or any(fallbacks[side].values()):
@@ -287,4 +296,8 @@ def validate_diagnostics(row, seed, first_seed):
                 counts["first_error_play"], counts["error_class"] = first_error[side]
             failures.append(f"{side} " + ", ".join(f"{key}={value}" for key, value in counts.items()))
         raise ValueError(f"{where}: belief draw faults or missing exposure on a side ({' | '.join(failures)})")
+    if not faithful_exploiter:
+        for side in readout.SIDES:
+            stats[side]["belief_sampling"] = dict(model_faults=faults[side], witnessed_draws=exposure[side],
+                                                  **repeats[side])
     return stats

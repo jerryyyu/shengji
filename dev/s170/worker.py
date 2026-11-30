@@ -29,7 +29,7 @@ def write_seed(seed, slots, ctx):
     identity = dict(schema=SLOT_SCHEMA, seed=seed, arm=arm, kind=kind)
     try:
         defender, exploiter = sides(arm, ctx["directories"])
-        if arm == arms.STACK_ARM:
+        if arm in arms.STACK_ARMS:
             from dev.r55stack.stack_round import play_pair
             mirrors = play_pair(seed, seed0, defender, exploiter)
         else:

@@ -7,11 +7,15 @@ import readout
 from dev.r55stack import stack_round
 
 
-def analyze(records, *, first_seed, deals, names, kind, rehearsal):
-    expected_seed, reserved = arms.reservation(arms.STACK_ARM, kind)
-    if (rehearsal != (kind == "capacity") or first_seed != expected_seed or names != arms.expected_names(arms.STACK_ARM)
+def analyze(records, *, first_seed, deals, names, kind, rehearsal, arm=arms.STACK_ARM):
+    if arm not in arms.STACK_ARMS:
+        raise ValueError("wrong stack arm")
+    expected_seed, reserved = arms.reservation(arm, kind)
+    if (rehearsal != (kind == "capacity") or first_seed != expected_seed or names != arms.expected_names(arm)
             or not 1 <= deals <= reserved or (deals < reserved and not rehearsal)):
         raise ValueError("wrong stack reservation, names or count")
+    served_belief = arm == arms.REDUCED_STACK_ARM
+    options = {"faithful_exploiter": False} if served_belief else {}
     times = {side: defaultdict(lambda: array("d")) for side in readout.SIDES}
     counts = {side: defaultdict(Counter) for side in readout.SIDES}
     cohort_counts = {side: Counter() for side in readout.SIDES}
@@ -22,18 +26,20 @@ def analyze(records, *, first_seed, deals, names, kind, rehearsal):
             raise ValueError("out-of-sequence stack seed")
         try:
             check, rows = readout.validate_mirrors(
-                {seed: record}, arm=arms.STACK_ARM, kind=kind, seed0=seed, deals=1, names=names,
+                {seed: record}, arm=arm, kind=kind, seed0=seed, deals=1, names=names,
                 sites={"bury", "declare"}, suffix=None, play_cap=arms.PLAY_CAP_SECONDS,
                 cohort_counts=cohort_counts)
             if rows is None:
                 return dict(verdict="DEV_INVALID", validity=check, seed=seed)
             for _, row in rows:
-                diagnostics = stack_round.validate_diagnostics(row, seed, first_seed)
+                diagnostics = stack_round.validate_diagnostics(row, seed, first_seed, **options)
                 for side in readout.SIDES:
                     for stage, samples in diagnostics[side]["seconds"].items():
                         times[side][stage].extend(samples)
                     for field in ("abandoned", "fallbacks"):
                         counts[side][field].update(diagnostics[side][field])
+                    if served_belief:
+                        counts[side]["belief_sampling"].update(diagnostics[side]["belief_sampling"])
                     if counts[side]["abandoned"]["declare"] or any(counts[side]["fallbacks"].values()):
                         raise ValueError(f"{side}: declaration abandon or fallback")
                 every += sum(call["expected_gate"] == "every" for call in row["declare_details"])

@@ -396,6 +396,13 @@ is absent from the payload, so the release-46 name and every decision are
 unchanged.  It adds no work: it masks candidates the re-select would have
 tested and skips the doomed test when nothing could replace the selection.
 
+Optional public forced singleton rule, OFF BY DEFAULT:
+``SHENGJI_PV_PUBLIC_FORCED_SINGLETON=1`` (token ``pfs``) requires
+``SHENGJI_PV_DOOMED_THROW_RESELECT_EXACT_GUARD=1``. When the guard would retain
+a failed throw, submit its admitted, exactly tied singleton if the leader
+can prove another hand must beat it. This avoids revealing the attempted
+throw. The rule is absent from the recipe digest when disabled.
+
 Optional last-seat selection rule, OFF BY DEFAULT:
 ``SHENGJI_PV_LAST_SEAT_POINTS=<margin>`` (signed levels in whole thousandths,
 0.001..1.0; token ``lsp<milli>`` after the exact-follow tokens).  When the seat
@@ -979,6 +986,9 @@ _DOOMED_THROW_RESELECT_EXACT_GUARD_REQUIRES = (
     "doomed_throw_reselect_exact_guard requires doomed_throw_reselect and exact_lead_endgame "
     "(SHENGJI_PV_DOOMED_THROW_RESELECT_EXACT_GUARD=1 needs SHENGJI_PV_DOOMED_THROW_RESELECT=1 "
     "and SHENGJI_PV_EXACT_LEAD_ENDGAME=1)")
+_PUBLIC_FORCED_SINGLETON_REQUIRES = (
+    "public_forced_singleton requires doomed_throw_reselect_exact_guard "
+    "(SHENGJI_PV_PUBLIC_FORCED_SINGLETON=1 needs SHENGJI_PV_DOOMED_THROW_RESELECT_EXACT_GUARD=1)")
 #: the optional value-leaf finisher (`policy_value_search`; refused with the tree or
 #: the adaptive worlds rule)
 LEAF_GREEDY_RULE = {"LEAF_GREEDY_FINISH": "leaf_greedy_finish"}
@@ -1255,17 +1265,18 @@ SOFT_ORACLE_COUNTERS = ("constructions", "constructions_complete", "true_worlds"
                         "pin_worlds", "pinned_copies", "pin_fallback_worlds")
 #: every optional 0/1 rule flag, env suffix -> recipe key, and every name token in
 #: name order (admission rules, the sampler rules, selection, width -- the
-#: multi-card-lead width and the exclusive all-leads width --, anchor, lead
+#: multi-card-lead width and the exclusive all-leads width --, public forced singleton, anchor, lead
 #: selection, played action, small-joker guard, adaptive worlds, its leads-only
 #: scope, the doomed-throw re-select, its exact-stage guard, the value
 #: declaration, its first-round gate, the served bury in its worlds, its
 #: pass-conditioned worlds, its wait option, the model-free first-round
 #: declaration, the policy-played value leaf, the greedy-finished value leaf,
 #: its exact-stage yield, the diagnostic oracle worlds):
-#: div, fs, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, fla, ele, elt, elp, elm, ak16, wla, la, lp, dts, sjg,
+#: div, fs, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, fla, ele, elt, elp, elm, ak16, wla, pfs, la, lp, dts, sjg,
 #: aw, awl, dtr, dtrx,
 #: vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx, orc
 RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE, **ADAPTIVE_K_RULE,
+              "PUBLIC_FORCED_SINGLETON": "public_forced_singleton",
               **LEAD_ANCHOR_RULE, **LEAD_TIEBREAK_RULE, **DOOMED_THROW_RULE,
               **SMALL_JOKER_GUARD_RULE, **ADAPTIVE_WORLDS_RULE, **WIDE_LEAD_RULE,
               **DOOMED_THROW_RESELECT_RULE, **DOOMED_THROW_RESELECT_EXACT_GUARD_RULE,
@@ -1287,6 +1298,7 @@ RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("exact_lead_full_minimax", "elm"),
                                                    ADAPTIVE_K_TOKEN,
                                                    ("wide_lead_admission", "wla"),
+                                                   ("public_forced_singleton", "pfs"),
                                                    ("lead_anchor", "la"),
                                                    ("lead_tiebreak_prior", "lp"),
                                                    ("doomed_throw_swap", "dts"),
@@ -1640,6 +1652,7 @@ class PVSearchConfig:
     # its exact-stage guard (requires it and ``exact_lead_endgame``); the same contract
     doomed_throw_reselect_exact_guard: bool = \
         DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"]
+    public_forced_singleton: bool = False
     # the optional value-leaf finisher (refused with the tree or adaptive worlds); the same contract
     leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"]
     # its exact-stage yield (requires it and an exact stage); the same contract
@@ -2156,6 +2169,8 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         if not (config.doomed_throw_reselect and config.exact_lead_endgame):
             raise PVSearchPolicyError(_DOOMED_THROW_RESELECT_EXACT_GUARD_REQUIRES)
         payload["doomed_throw_reselect_exact_rule"] = DOOMED_THROW_RESELECT_EXACT_RULE
+    if config.public_forced_singleton and not config.doomed_throw_reselect_exact_guard:
+        raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_REQUIRES)
     if config.leaf_greedy_finish:
         if config.tree is not None or config.adaptive_worlds or config.adaptive_worlds_leads:
             raise PVSearchPolicyError(_LEAF_GREEDY_EXCLUSIVE)
@@ -2632,6 +2647,7 @@ class PVSearchBot(PolicyValueBot):
                          small_joker_guard=config.small_joker_guard,
                          doomed_throw_reselect=config.doomed_throw_reselect,
                          doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard,
+                         public_forced_singleton=config.public_forced_singleton,
                          leaf_greedy_finish=config.leaf_greedy_finish)
         self.version = int(version)
         self.config = config
@@ -5272,6 +5288,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        exact_world_subset: int = 0,
                        doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                        doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
+                       public_forced_singleton: bool = False,
                        leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
                        leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
                        leaf_greedy_deadline_ms: int = 0,
@@ -5370,6 +5387,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             exact_world_subset=exact_world_subset,
                             doomed_throw_reselect=doomed_throw_reselect,
                             doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
+                            public_forced_singleton=public_forced_singleton,
                             leaf_greedy_finish=leaf_greedy_finish,
                             leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
                             leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
@@ -5519,6 +5537,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         exact_world_subset: int = 0,
                         doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                         doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
+                        public_forced_singleton: bool = False,
                         leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
                         leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
                         leaf_greedy_deadline_ms: int = 0,
@@ -5598,6 +5617,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             exact_world_subset=exact_world_subset,
                             doomed_throw_reselect=doomed_throw_reselect,
                             doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
+                            public_forced_singleton=public_forced_singleton,
                             leaf_greedy_finish=leaf_greedy_finish,
                             leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
                             leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
@@ -5739,6 +5759,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                exact_world_subset=config.exact_world_subset,
                                doomed_throw_reselect=config.doomed_throw_reselect,
                                doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard,
+                               public_forced_singleton=config.public_forced_singleton,
                                leaf_greedy_finish=config.leaf_greedy_finish,
                                leaf_greedy_finish_exact_skip=config.leaf_greedy_finish_exact_skip,
                                leaf_greedy_deadline_ms=config.leaf_greedy_deadline_ms,
@@ -5874,6 +5895,8 @@ def pv_env_recipe(environ=None) -> dict:
             raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} must be 0 or 1, not {raw!r}")
         if raw == "1":
             recipe[key] = True
+    if recipe.get("public_forced_singleton") and not recipe.get("doomed_throw_reselect_exact_guard"):
+        raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_REQUIRES)
     if recipe.get("belief_declarations") and not recipe.get("belief_worlds"):
         raise PVSearchPolicyError(_BELIEF_DECLARATIONS_REQUIRES)
     if recipe.get("belief_faithful") and (recipe.get("belief_capacity")

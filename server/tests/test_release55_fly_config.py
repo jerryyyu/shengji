@@ -31,7 +31,7 @@ from test_release46_fly_config import (RELEASE54_NAME, RELEASE54_PAIRS, RELEASE5
                                        fly_env as served_env, release54_env)
 from test_release50_fly_config import (PRIOR_SHA, PRIOR_VOLUME_PATH, VALUE_SHA, VALUE_VOLUME_PATH,
                                        release50_packages)  # noqa: F401
-from test_release53_fly_config import BURY3_NAME, bot_env, release53_pair, served_bot  # noqa: F401
+from test_release53_fly_config import BURY3_NAME, bot_env, local_env, release53_pair, served_bot  # noqa: F401
 from test_unified_serving import served_functions  # noqa: F401
 from test_pv_search_serving import _play_state
 
@@ -103,12 +103,47 @@ def test_the_volume_paths_derive_the_served_name(monkeypatch):
     assert new == ["reac0a771", "e191a6461fa8", "usharee2951d35", "uvaluee2951d35", "ureplye2951d35"]
 
 
+def test_public_forced_singleton_requires_exact_guard():
+    from shengji.train import pv_search_policy as pv
+
+    flag = "SHENGJI_PV_PUBLIC_FORCED_SINGLETON"
+    guard = "SHENGJI_PV_DOOMED_THROW_RESELECT_EXACT_GUARD"
+    env = releases.load(55)["env"]
+    assert pv.pv_env_recipe({**env, flag: "0"}) == pv.pv_env_recipe(env)
+    with pytest.raises(pv.PVSearchPolicyError, match="public_forced_singleton requires"):
+        pv.pv_env_recipe({**env, flag: "1", guard: "0"})
+    with pytest.raises(pv.PVSearchPolicyError, match="PUBLIC_FORCED_SINGLETON must be 0 or 1"):
+        pv.pv_env_recipe({**env, flag: "false"})
+    config = pv.PVSearchConfig(checkpoint_sha256="a" * 64, public_forced_singleton=True)
+    with pytest.raises(pv.PVSearchPolicyError, match="public_forced_singleton requires"):
+        pv.recipe_payload(config)
+
+
+def test_public_forced_singleton_reaches_the_r55_factory(release50_packages, release55_pair, monkeypatch):
+    from shengji.eval.served_config import registry_name
+
+    flag = "SHENGJI_PV_PUBLIC_FORCED_SINGLETON"
+    env = releases.load(55)["env"]
+    base = local_env(release50_packages, release55_pair, env)
+    assert registry_name(base) == registry_name({**base, flag: "0"}) == RELEASE55
+    variant = {**env, flag: "1"}
+    name = registry_name(local_env(release50_packages, release55_pair, variant))
+    built_name, bot = served_bot(release50_packages, release55_pair, monkeypatch,
+                                 env={**variant, "SHENGJI_BOT": name})
+    assert built_name == bot.policy_name == name
+    assert name != RELEASE55 and "pfs" in name.split("-")
+    assert bot.config.public_forced_singleton is True
+    assert bot.public_forced_singleton is True
+    assert bot.doomed_throw_reselect_exact_guard is True
+
+
 def test_served_bot_is_release55(release50_packages, release55_pair, monkeypatch, served_functions):
     from shengji.eval.singleton_challenger import SingletonChallengerBuryBot
 
     name, bot = served_bot(release50_packages, release55_pair, monkeypatch, env=served_env())
     assert name == bot.policy_name == RELEASE55
     assert isinstance(bot, SingletonChallengerBuryBot)
+    assert bot.public_forced_singleton is False
     assert bot.unified_fast is True and bot.unified_sha256 == RT4_SHA
     assert bot.model_ids("play")["belief"] == RT4_BELIEF_SHA[:8]
     assert bot.serving_budget_seconds == 3.0 and bot.bury_serving_budget_seconds == 3.0

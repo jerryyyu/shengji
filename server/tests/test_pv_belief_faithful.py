@@ -471,3 +471,51 @@ def test_unique_refusal_witness_does_not_overconstrain(alternative, monkeypatch)
     original = mask.copy()
     bn._condition_single_refusals(table, mask, rnd, rnd.turn, [refusal])
     np.testing.assert_array_equal(mask, original)
+
+
+def _accepted_throw_position():
+    from random import Random
+    from shengji.engine.game import Game
+
+    rnd = Game(Random(2732000818)).start_round()
+    while rnd.phase == "deal":
+        rnd.deal_next()
+    rnd.declare(1, ["S2", "S2"])
+    rnd.finalize_declare()
+    rnd.bury(1, "C6 D4 D9 D9 DK H4 H8 HJ".split())
+    for play in ("CA CA CJ CJ CK", "C10 C4 C9 CK H7", "C4 C7 CQ H10 HK",
+                 "C10 C3 C3 C6 C7", "C2", "S10", "S4", "S6", "BJ H2 S2 S2"):
+        rnd.play(rnd.turn, play.split())
+    assert rnd.turn == 2
+    return rnd
+
+
+def test_accepted_throw_conditions_only_higher_singles_on_other_hands(monkeypatch):
+    from shengji.rl.encode import CARD_INDEX
+
+    rnd = _accepted_throw_position()
+    seat = rnd.turn
+    mask = np.ones((54, 4), dtype=bool)
+    bn._condition_accepted_throws(mask, rnd, seat)
+    for code in ("BJ", "LJ", "S2", "CA"):
+        assert mask[CARD_INDEX[code]].tolist() == [False, False, True, True]
+    for code in ("H2", "CK", "CQ", "SA"):
+        assert mask[CARD_INDEX[code]].all()
+
+    class BiasedBelief:
+        def marginals(self, inp):
+            mass = inp["M"].astype(float)
+            mass[CARD_INDEX["BJ"], :2] *= 10000
+            mass[CARD_INDEX["LJ"], :2] *= 10000
+            return mass
+
+    bot = served(worlds=64, world_history_legal=True, world_history_draw=True, world_history_throws=True,
+                 belief_worlds=True, belief_sha256="a" * 64, belief_faithful=True, history_valid_fill=True)
+    bot.belief_model = BiasedBelief()
+    monkeypatch.setattr(bot.sampler.rng, "getrandbits", lambda bits: 7134228874237693059)
+    worlds, _, stats = bot._belief_worlds(rnd, seat, Memory(rnd, seat), [], None)
+    assert len(worlds) == 64 and stats["belief_fallback"] == 0
+    assert stats["history_valid_worlds"] == 64
+    events = HL.throw_events(rnd)
+    assert all(HL.first_throw_violation(events, hands, rnd.ordering) is None
+               and HL.history_legal(rnd, seat, hands) for hands, _ in worlds)

@@ -3750,6 +3750,9 @@ class PVSearchBot(PolicyValueBot):
                 **({"faithful": True} if self.belief_faithful else {}),
                 **({"condition_single_refusals": True}
                    if self.belief_faithful and getattr(self, "history_valid_fill", False) else {}),
+                **({"condition_accepted_throws": True}
+                   if self.belief_faithful and getattr(self, "history_valid_fill", False)
+                   and getattr(self, "world_history_throws", False) else {}),
                 **({"native": True} if fast else {}),
                 **({"declarations": True} if declarations else {}))
             complete = None

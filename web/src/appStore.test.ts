@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { APP_STORE_URL, CAMPAIGN_TOKEN_MAX, appStoreUrl } from "./appStore";
+import { APP_STORE_URL, APP_STORE_PROVIDER_TOKEN, CAMPAIGN_TOKEN_MAX, appStoreUrl } from "./appStore";
 
 const WEB = join(__dirname, "..");
 
@@ -22,6 +22,9 @@ describe("App Store campaign tokens", () => {
     const url = new URL(appStoreUrl("guides-en-how-to-play"));
     expect(url.origin + url.pathname).toBe(APP_STORE_URL);
     expect(url.searchParams.get("ct")).toBe("guides-en-how-to-play");
+    // Apple attributes an install to a campaign only when the link also carries the provider id.
+    expect(url.searchParams.get("pt")).toBe(APP_STORE_PROVIDER_TOKEN);
+    expect(APP_STORE_PROVIDER_TOKEN).toMatch(/^\d+$/);
   });
 
   it("refuses a token Apple would not take", () => {

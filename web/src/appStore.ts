@@ -6,9 +6,8 @@
 export const APP_STORE_URL = "https://apps.apple.com/app/id6833598710";
 /** App Store Connect's provider id for this developer account (App Analytics >
  *  Campaigns shows it). Apple attributes a campaign link only when it carries
- *  both ``pt`` and ``ct``; while this is empty the links carry ``ct`` alone.
- *  TODO(jerry): fill in the provider id from App Store Connect. */
-export const APP_STORE_PROVIDER_TOKEN = "";
+ *  both ``pt`` and ``ct``; while this is empty the links carry ``ct`` alone. */
+export const APP_STORE_PROVIDER_TOKEN = "129785150";
 /** Apple's limit on a campaign token's length. */
 export const CAMPAIGN_TOKEN_MAX = 40;
 

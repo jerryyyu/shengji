@@ -171,7 +171,7 @@ describe("each page's metadata", () => {
   });
 
   it("keeps every app card's campaign token within Apple's 40 characters, and unique", () => {
-    const tokens = pages.flatMap(([, html]) => [...html.matchAll(/apps\.apple\.com\/app\/id\d+\?ct=([a-z0-9-]+)"/g)].map((m) => m[1]));
+    const tokens = pages.flatMap(([, html]) => [...html.matchAll(/apps\.apple\.com\/app\/id\d+\?(?:pt=\d+&amp;|pt=\d+&)?ct=([a-z0-9-]+)"/g)].map((m) => m[1]));
     expect(tokens.length).toBe(pages.length * 2 - 2);
     for (const t of tokens) expect(t.length, t).toBeLessThanOrEqual(CAMPAIGN_TOKEN_MAX);
     expect(new Set(tokens).size).toBe(tokens.length);

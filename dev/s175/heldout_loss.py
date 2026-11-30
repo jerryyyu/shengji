@@ -152,10 +152,9 @@ def _matched_binding(args, roots, candidates):
     if candidates != [fit / "polish/selected.pt" for fit in arm_roots]:
         raise ValueError("matched comparison requires the planned A/B selected checkpoints")
     pins, actual = r55_fit_inputs._read(args.r55_inputs)
-    recorded = output / "r55-fit-inputs.sha256"
-    if (actual != args.r55_inputs_sha256 or recorded.is_symlink() or not recorded.is_file()
-            or recorded.read_text() != actual + "\n"):
+    if actual != args.r55_inputs_sha256:
         raise ValueError("held-out input pins differ from the matched fits")
+    r55_fit_inputs.require_bound_fit(output, actual)
 
     return {str(root / "rt4-extract"): pins[name] for name, root in reserved.items()}
 
@@ -187,11 +186,13 @@ def _load_pinned_checkpoint(path, pin, mismatch):
     return ur.load_checkpoint(io.BytesIO(raw))
 
 
-def _load_matched_candidate(selected, settings_sha, init_sha):
+def load_matched_candidate(selected, settings_sha, init_sha):
+    """Verify the planned fit and polish selection, then return its loaded model and identity."""
     checkpoint, recipe, joint_sha = post_fit.fit_inputs(selected.parent.parent, settings_sha, init_sha)
     epoch, polished_sha = _polish_selection(selected, joint_sha)
+    selected_sha = polished_sha if epoch else joint_sha
     model, saved = _load_pinned_checkpoint(
-        selected, polished_sha if epoch else joint_sha, "selected checkpoint differs from the polish selection",
+        selected, selected_sha, "selected checkpoint differs from the polish selection",
     )
     if epoch:
         polished = saved
@@ -210,7 +211,7 @@ def _load_matched_candidate(selected, settings_sha, init_sha):
             or polished.get("run") != dict(recipe, polish=post_fit.polish_settings(checkpoint, recipe))
             or type(winning_epoch) is not int or winning_epoch != epoch):
         raise ValueError(f"{selected}: completed polish settings or winning epoch differ from the matched plan")
-    return model, saved
+    return model, saved, selected_sha, epoch
 
 
 def _clusters(deal_ids, batch):
@@ -354,7 +355,7 @@ def main(argv=None):
         if sealed is None:
             candidates[path], saved = ur.load_checkpoint(path)
         else:
-            candidates[path], saved = _load_matched_candidate(
+            candidates[path], saved, _, _ = load_matched_candidate(
                 Path(path), args.fit_settings_sha256[position], init_pins[position],
             )
         _check_exposure(path, saved, roots)

@@ -150,6 +150,15 @@ def main(argv=None):
         for mapping in base["store_map"]:
             comparison.extend(["--store-map", mapping])
         plan["heldout_comparison"] = comparison
+        exports = {
+            arm: ["dev/s175/screen_export.py", "--out-root", str(a.out_root), "--arm", arm,
+                  "--r55-inputs-sha256", a.r55_inputs_sha256,
+                  "--fit-settings-sha256", settings_digest(plan["fit_settings"][arm]),
+                  "--init-sha256", plan["init_sha256"][arm]]
+            for arm in trainer_argv
+        }
+        plan["screen_exports"] = exports
+        plan["screen_duel_words"] = {arm: argv + ["--duel-words"] for arm, argv in exports.items()}
     print(json.dumps(plan, indent=2))
     return 0
 

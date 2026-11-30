@@ -3,12 +3,15 @@ from pathlib import Path
 import sys
 
 import pytest
+import torch
 
 from shengji.train import belief_history, belief_labels, belief_seq, unified_readout, unified_seq
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server" / "tests"))
 from tests.test_unified_seq import extract_dir, synthetic_cluster, write_store
+from tests.test_unified_readout import _readout_ckpt
 
+import heldout_loss
 import r55_fit_inputs
 import matched_recipe
 
@@ -53,10 +56,8 @@ def _seal_leg(root, number, seed, *, materialize=False):
     _write(root / "extract.out", {
         "status": "PASS", "terminal_sha256": terminal_pin, "store": str(store), "out": str(extract),
         "cluster_stride": 1, "cluster_offset": 0, "required_eval_rows": "all", "excluded_clusters": 0,
-        "consumer_rows": rows, "split_rows": {
-            "train": {"chunks": 1, "rows": rows}, "calib": {"chunks": 0, "rows": 0},
-            "test": {"chunks": 0, "rows": 0},
-        }, "trajectory_quality": {"status": "PASS", "terminal_sha256": terminal_pin, "run_id": run_id,
+        "consumer_rows": rows, "split_rows": r55_fit_inputs._split_coverage(labels, history),
+        "trajectory_quality": {"status": "PASS", "terminal_sha256": terminal_pin, "run_id": run_id,
                                   "rounds": 2, "play_rows": rows},
     })
 
@@ -102,7 +103,7 @@ def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkey
     assert matched_recipe.main(plan_args) == 0
     preview = json.loads(capsys.readouterr().out)
     assert list(preview["fit_settings"]) == ["A", "B"]
-    assert "arms" not in preview and "fit_commands" not in preview and not out.exists()
+    assert not {"arms", "fit_commands", "heldout_comparison"} & preview.keys() and not out.exists()
     plan_args.extend(["--r55-inputs", str(pins), "--r55-inputs-sha256", pin])
     assert matched_recipe.main(plan_args) == 0
     plan = json.loads(capsys.readouterr().out)
@@ -132,6 +133,7 @@ def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkey
     assert matched_recipe.main(runs["B"]) == 3
     assert fit_calls == [str(out / "A"), str(out / "B")]
 
+
     history.write_bytes(original + b"\n")
     with pytest.raises(ValueError, match="differ from captured manifests"):
         matched_recipe.main(runs["A"])
@@ -141,3 +143,103 @@ def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkey
     with pytest.raises(ValueError, match="differs from the existing fit"):
         matched_recipe.main(refill)
     assert fit_calls == [str(out / "A"), str(out / "B")]
+
+
+def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(r55_fit_inputs, "LEG_DEALS", 1)
+    monkeypatch.setattr(r55_fit_inputs, "LEG_ROUNDS", 2)
+    seeds = r55_fit_inputs.TRANCHE_SEEDS
+    monkeypatch.setattr(r55_fit_inputs, "TRANCHE_SEEDS", (*seeds[:-1], seeds[-1] + 1))
+    fleet = tmp_path / "fleet"
+    legs = list(r55_fit_inputs.legs(fleet))
+    for root, number, seed, heldout in legs:
+        _seal_leg(root, number, seed, materialize=heldout)
+    monkeypatch.setattr(matched_recipe, "init_digest", lambda path, medium: unified_seq.sha256_file(path))
+    small, medium = (_readout_ckpt(tmp_path, seed=seed) for seed in (0, 1))
+    legacy, calib = str(tmp_path / "legacy"), str(tmp_path / "calib")
+    saved = torch.load(small, weights_only=True)
+    saved["run"] = {"data": [legacy], "calib_data": [calib]}
+    torch.save(saved, small)
+    recipe = tmp_path / "rt4.json"
+    base = unified_readout.build_parser().parse_args([
+        "train", "--data", legacy, "--calib-data", calib, "--init-readout-ckpt", str(small), "--out", "old",
+        "--corpus-weight", f"{legacy}=q:0.5",
+    ])
+    monkeypatch.setattr(matched_recipe, "RECIPE_SHA256", _write(recipe, unified_readout._run_identity(base)))
+    assert matched_recipe.main(["--fleet", str(fleet), "--capture-inputs"]) == 0
+    pins_path = tmp_path / "pins.json"
+    raw = capsys.readouterr().out.encode()
+    pins_path.write_bytes(raw)
+    pin = r55_fit_inputs.digest(raw)
+    output = tmp_path / "rt5"
+    assert matched_recipe.main([
+        "--fleet", str(fleet), "--rt4-recipe", str(recipe), "--device", "cpu",
+        "--small-init", str(small), "--medium-init", str(medium), "--out-root", str(output),
+        "--r55-inputs", str(pins_path), "--r55-inputs-sha256", pin,
+    ]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    r55_fit_inputs.bind_fit(output, pin)
+    for arm, init in (("A", small), ("B", medium)):
+        fit = output / arm
+        selected = fit / "polish/selected.pt"
+        selected.parent.mkdir(parents=True)
+        run = plan["fit_settings"][arm]
+        _write(fit / "run.json", run)
+        saved = torch.load(init, weights_only=True)
+        saved["run"] = dict(run, polish={"epochs": 8}) if arm == "B" else run
+        torch.save(saved, selected)
+
+    _, *argv = plan["heldout_comparison"]
+    fit_roots = {Path(path).parent for path in plan["r55_fit"]}
+    read = Path.read_bytes
+
+    def read_without_fit_legs(path):
+        assert not fit_roots.intersection(path.parents)
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_without_fit_legs)
+    heldout_loss.main(argv)
+    result = json.loads(capsys.readouterr().out)
+    assert result["r55_inputs_sha256"] == pin
+    assert set(result["rows_by_extract"]) == set(plan["r55_heldout"])
+    assert len(result["candidates"]) == 2
+    for arm in result["candidates"].values():
+        assert all(head["deals"] == 2 for head in arm.values())
+
+    def fail_if_scored(*args, **kwargs):
+        pytest.fail("invalid input reached scoring")
+
+    monkeypatch.setattr(heldout_loss, "compare", fail_if_scored)
+    bad_root = str(tmp_path / "other")
+    with pytest.raises(ValueError, match="requires both reserved"):
+        heldout_loss.main([bad_root if token == plan["r55_heldout"][0] else token for token in argv])
+    with pytest.raises(ValueError, match="requires both reserved"):
+        heldout_loss.main([plan["r55_fit"][0] if token == plan["r55_heldout"][0] else token for token in argv])
+
+    for root, name, message in ((Path(plan["r55_heldout"][1]), "manifest.json", "held-out manifests"),
+                                (Path(plan["r55_heldout"][1]), "hist/manifest.json", "held-out manifests"),
+                                (legs[-1][0] / "store", "manifest.json", "trajectory manifest")):
+        manifest = root / name
+        original = manifest.read_bytes()
+        manifest.write_bytes(original + b"\n")
+        with pytest.raises(ValueError, match=message):
+            heldout_loss.main(argv)
+        manifest.write_bytes(original)
+
+    for arm in ("A", "B"):
+        run_path = output / arm / "run.json"
+        before = run_path.read_bytes()
+        _write(run_path, dict(plan["fit_settings"][arm], seed=-1))
+        with pytest.raises(ValueError, match="fit settings differ from the matched plan"):
+            heldout_loss.main(argv)
+        run_path.write_bytes(before)
+    selected = output / "B/polish/selected.pt"
+    saved = torch.load(selected, weights_only=True)
+    saved["run"] = plan["fit_settings"]["A"]
+    torch.save(saved, selected)
+    with pytest.raises(ValueError, match="selected checkpoint differs"):
+        heldout_loss.main(argv)
+    recorded = output / "r55-fit-inputs.sha256"
+    recorded.write_text("0" * 64 + "\n")
+    with pytest.raises(ValueError, match="pins differ from the matched fits"):
+        heldout_loss.main(argv)

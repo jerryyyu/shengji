@@ -75,13 +75,6 @@ def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=N
         arms[arm] = args
         fit_pins[arm] = settings_digest(parsed)
     plan = dict(arms=arms, init_sha256=init_pins, r55_fit=fit, r55_heldout=heldout)
-    comparison = ["dev/s175/heldout_loss.py", "--baseline", str(initializers[0])]
-    for arm in arms:
-        comparison.extend(["--candidate", str(output / arm / "polish" / "selected.pt")])
-    comparison.extend(["--data", *heldout])
-    for mapping in recipe["store_map"]:
-        comparison.extend(["--store-map", mapping])
-    plan["heldout_comparison"] = comparison
     if cache_sample_rows is not None:
         post_fit = {
             arm: ["dev/s175/post_fit.py", "--fit", str(output / arm), "--arm", arm,
@@ -145,6 +138,16 @@ def main(argv=None):
                   "--device", a.device, "--r55-inputs", str(a.r55_inputs),
                   "--r55-inputs-sha256", a.r55_inputs_sha256]
         plan["fit_commands"] = {arm: common + ["--run-arm", arm] for arm in trainer_argv}
+        comparison = ["dev/s175/heldout_loss.py", "--baseline", str(a.small_init),
+                      "--fleet", str(fleet), "--out-root", str(a.out_root),
+                      "--r55-inputs", str(a.r55_inputs), "--r55-inputs-sha256", a.r55_inputs_sha256,
+                      "--fit-settings-sha256", *(settings_digest(run) for run in plan["fit_settings"].values())]
+        for arm in trainer_argv:
+            comparison.extend(["--candidate", str(a.out_root / arm / "polish/selected.pt")])
+        comparison.extend(["--data", *plan["r55_heldout"]])
+        for mapping in base["store_map"]:
+            comparison.extend(["--store-map", mapping])
+        plan["heldout_comparison"] = comparison
     print(json.dumps(plan, indent=2))
     return 0
 

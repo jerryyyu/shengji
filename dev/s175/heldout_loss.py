@@ -16,6 +16,13 @@ from shengji.train import belief_seq as bs
 from shengji.train import unified_readout as ur
 from shengji.train import unified_seq as us
 
+if __package__:
+    from . import r55_fit_inputs
+    from .post_fit import settings_digest
+else:
+    import r55_fit_inputs
+    from post_fit import settings_digest
+
 
 LOSSES = {
     "belief": ("belief_sum", "belief_n"),
@@ -59,7 +66,53 @@ def _check_exposure(path, saved, roots, *, baseline=False):
                     raise ValueError(f"{path}: extract {root} overlaps run.{split} root {training}")
 
 
-def _entries(data):
+def _sealed_groups(root, pins, index):
+    extract, store = root / "rt4-extract", root / "store"
+    for path in (root, store, extract, extract / "hist", store / "manifest.json"):
+        if path.is_symlink():
+            raise ValueError(f"{path}: linked held-out input path")
+    if index.resolve(str(store), str(extract)) != str(store):
+        raise ValueError(f"{root}: store map redirects held-out outcomes")
+    labels, label_sha = r55_fit_inputs._read(extract / "manifest.json")
+    history, history_sha = r55_fit_inputs._read(extract / "hist/manifest.json")
+    if (label_sha != pins["rt4-extract/manifest.json"]
+            or history_sha != pins["rt4-extract/hist/manifest.json"]):
+        raise ValueError(f"{root}: held-out manifests differ from the matched fit pins")
+    if labels["stores"] != [str(store)] or history["source_extract_manifest_sha256"] != label_sha:
+        raise ValueError(f"{root}: mismatched held-out source or history")
+    index._store(str(store))
+    groups = {split: [] for split in SPLITS}
+    for chunk in labels["chunks"]:
+        for split, entry in chunk["files"].items():
+            name = entry["file"]
+            if Path(name).name != name:
+                raise ValueError(f"{root}: unexpected shard path in held-out manifest")
+            feature_path, history_path = extract / name, extract / "hist" / name
+            if feature_path.is_symlink() or history_path.is_symlink():
+                raise ValueError(f"{root}: linked held-out feature or history shard")
+            groups[split].append({
+                "path": str(feature_path), "hist": str(history_path),
+                "sha256": entry["sha256"], "hist_sha256": history["files"][name],
+                "rows": int(entry["rows"]), "dir": str(extract), "stores": [str(store)],
+            })
+    return groups
+
+
+class _SealedOutcomeIndex(us.OutcomeIndex):
+    def __init__(self, store_map, pins):
+        super().__init__(store_map)
+        self.pins = pins
+
+    def _store(self, local):
+        if local not in self.pins:
+            raise ValueError(f"{local}: outcome store is outside the held-out reservation")
+        store = super()._store(local)
+        if self.manifests[local]["manifest_sha256"] != self.pins[local]:
+            raise ValueError(f"{local}: trajectory manifest differs from the matched fit pin")
+        return store
+
+
+def _entries(data, *, sealed=None, index=None):
     roots = [Path(path).resolve(strict=True) for path in data]
     if not roots or len(set(roots)) != len(roots):
         raise ValueError("expected distinct extract roots")
@@ -68,8 +121,11 @@ def _entries(data):
     seen = set()
     for path in data:
         split_rows = {}
+        groups = _sealed_groups(Path(path).parent, sealed[path], index) if sealed is not None else {
+            split: us.entries_for([path], split) for split in SPLITS
+        }
         for split in SPLITS:
-            group = us.entries_for([path], split)
+            group = groups[split]
             split_rows[split] = sum(entry["rows"] for entry in group)
             for entry in group:
                 shard = (entry["sha256"], entry["hist_sha256"])
@@ -81,6 +137,29 @@ def _entries(data):
             raise ValueError(f"{path}: extract has no rows")
         coverage[path] = split_rows
     return entries, coverage
+
+
+def _matched_binding(args, roots, candidates):
+    """Verify the shared corpus pin and the planned A/B fit identities before reading data."""
+    fleet, output = args.fleet.resolve(), args.out_root.resolve()
+    reserved = {root.name: root for root, _, _, heldout in r55_fit_inputs.legs(fleet) if heldout}
+    holdouts = [root / "rt4-extract" for root in reserved.values()]
+    if roots != holdouts:
+        raise ValueError("matched comparison requires both reserved R55 held-out extracts in plan order")
+    arm_roots = [output / arm for arm in ("A", "B")]
+    if candidates != [fit / "polish/selected.pt" for fit in arm_roots]:
+        raise ValueError("matched comparison requires the planned A/B selected checkpoints")
+    pins, actual = r55_fit_inputs._read(args.r55_inputs)
+    recorded = output / "r55-fit-inputs.sha256"
+    if (actual != args.r55_inputs_sha256 or recorded.is_symlink() or not recorded.is_file()
+            or recorded.read_text() != actual + "\n"):
+        raise ValueError("held-out input pins differ from the matched fits")
+
+    for fit, pin in zip(arm_roots, args.fit_settings_sha256, strict=True):
+        recipe, _ = r55_fit_inputs._read(fit / "run.json")
+        if settings_digest(recipe) != pin:
+            raise ValueError(f"{fit}: fit settings differ from the matched plan")
+    return {str(root / "rt4-extract"): pins[name] for name, root in reserved.items()}
 
 
 def _clusters(deal_ids, batch):
@@ -186,27 +265,56 @@ def main(argv=None):
     parser.add_argument("--store-map", action="append", default=[])
     parser.add_argument("--rounds-per-batch", default=16, type=int)
     parser.add_argument("--threads", default=1, type=int)
+    parser.add_argument("--fleet", type=Path)
+    parser.add_argument("--out-root", type=Path)
+    parser.add_argument("--r55-inputs", type=Path)
+    parser.add_argument("--r55-inputs-sha256")
+    parser.add_argument("--fit-settings-sha256", nargs=2, metavar=("A", "B"))
     args = parser.parse_args(argv)
     if args.threads < 1 or args.rounds_per_batch < 1:
         parser.error("threads and rounds per batch must be positive")
-    if len({Path(path).resolve(strict=True) for path in args.candidate}) != len(args.candidate):
+    checkpoint_paths = [Path(path).resolve(strict=True) for path in args.candidate]
+    if len(set(checkpoint_paths)) != len(args.candidate):
         parser.error("candidate paths must be distinct")
     roots = [Path(path).resolve() for path in args.data]
+    binding_args = (args.fleet, args.out_root, args.r55_inputs, args.r55_inputs_sha256, args.fit_settings_sha256)
+    sealed = None
+    if any(binding_args):
+        if not all(binding_args):
+            parser.error("matched comparison requires the fleet, fit root, input pins and both fit settings digests")
+        if [Path(path).absolute() for path in args.data] != roots or [
+                Path(path).absolute() for path in args.candidate] != checkpoint_paths:
+            raise ValueError("matched comparison requires canonical data and checkpoint paths")
+        sealed = _matched_binding(args, roots, checkpoint_paths)
+        args.data = [str(root) for root in roots]
     torch.set_num_threads(args.threads)
     baseline, saved = ur.load_checkpoint(args.baseline)
     _check_exposure(args.baseline, saved, roots, baseline=True)
     candidates = {}
-    for path in args.candidate:
+    for position, path in enumerate(args.candidate):
         candidates[path], saved = ur.load_checkpoint(path)
         _check_exposure(path, saved, roots)
+        if sealed is not None:
+            recipe = {key: value for key, value in saved["run"].items() if key != "polish"}
+            if settings_digest(recipe) != args.fit_settings_sha256[position]:
+                raise ValueError(f"{path}: selected checkpoint differs from its matched fit settings")
 
-    entries, coverage = _entries(args.data)
-    index = us.OutcomeIndex(us.parse_store_map(args.store_map))
+    store_map = us.parse_store_map(args.store_map)
+    if sealed is None:
+        entries, coverage = _entries(args.data)
+        index = us.OutcomeIndex(store_map)
+    else:
+        index = _SealedOutcomeIndex(store_map, {
+            str(Path(path).parent / "store"): pin["store/manifest.json"] for path, pin in sealed.items()
+        })
+        entries, coverage = _entries(args.data, sealed=sealed, index=index)
     verified = bs._Verified()
     parts = (us.load_unified_part(entry, verified, index) for entry in entries)
     comparisons = compare(baseline, candidates, parts, rounds_per_batch=args.rounds_per_batch)
-    print(json.dumps(dict(rows_by_extract=coverage, cluster_unit="deal", candidates=comparisons),
-                     allow_nan=False, indent=2))
+    result = dict(rows_by_extract=coverage, cluster_unit="deal", candidates=comparisons)
+    if sealed is not None:
+        result["r55_inputs_sha256"] = args.r55_inputs_sha256
+    print(json.dumps(result, allow_nan=False, indent=2))
 
 
 

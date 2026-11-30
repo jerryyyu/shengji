@@ -29,8 +29,12 @@ def write_seed(seed, slots, ctx):
     identity = dict(schema=SLOT_SCHEMA, seed=seed, arm=arm, kind=kind)
     try:
         defender, exploiter = sides(arm, ctx["directories"])
-        from duel import play_deal
-        mirrors = play_deal(seed, seed0, defender, exploiter, arms.play_cap(kind))
+        if arm == arms.STACK_ARM:
+            from dev.r55stack.stack_round import play_pair
+            mirrors = play_pair(seed, seed0, defender, exploiter)
+        else:
+            from duel import play_deal
+            mirrors = play_deal(seed, seed0, defender, exploiter, arms.play_cap(kind))
         record = dict(identity, status="complete", names=dict(ex=exploiter.name, defender=defender.name),
                       mirrors=mirrors)
         payload = json.dumps(record, allow_nan=False)

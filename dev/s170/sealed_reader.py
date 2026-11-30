@@ -36,9 +36,14 @@ def _verified(path, expected):
     return raw
 
 
-def _code_digests():
-    return dict(reader_sha256=_digest(Path(__file__).resolve().read_bytes()),
+def _code_digests(arm=None):
+    digests = dict(reader_sha256=_digest(Path(__file__).resolve().read_bytes()),
                 analysis_sha256=_digest(Path(readout.__file__).resolve().read_bytes()))
+    if arm == arms.STACK_ARM:
+        from dev.r55stack import stack_readout, stack_round
+        for module in (stack_readout, stack_round):
+            digests[module.__name__ + "_sha256"] = _digest(Path(module.__file__).read_bytes())
+    return digests
 
 
 def _saved(output, terminal_sha256, *, arm, kind, deals, rehearsal):
@@ -50,7 +55,7 @@ def _saved(output, terminal_sha256, *, arm, kind, deals, rehearsal):
     receipt = json.loads(receipt_path.read_bytes())
     if receipt.get("schema") != READ_SCHEMA or receipt.get("terminal_sha256") != terminal_sha256:
         raise ValueError("saved result belongs to another terminal")
-    for key, want in _code_digests().items():
+    for key, want in _code_digests(arm).items():
         if receipt.get(key) != want:
             raise ValueError(f"saved result was read by other code ({key})")
     result = json.loads(_verified(output / "result.json", receipt.get("result_sha256")))
@@ -76,6 +81,8 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None, 
     if root != root.resolve() or not root.is_dir():
         raise ValueError("noncanonical run root")
     seed0, reserved = arms.reservation(arm, kind)
+    if arm == arms.STACK_ARM and rehearsal != (kind == "capacity"):
+        raise ValueError("stack rehearsals require the separate capacity fixture")
     deals = reserved if deals is None else deals
     if type(rehearsal) is not bool or (deals != reserved and not rehearsal):
         raise ValueError("a count short of the reservation is a rehearsal and must be marked as one")
@@ -118,17 +125,33 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None, 
         raise ValueError("slot reservation mismatch")
     hold_check("before the claim")
     output.mkdir()
-    raw = {}
-    for s in range(seed0, seed0 + deals):
-        hold_check(f"before slot {s}")
-        raw[s] = _verified(slots_dir / str(s) / "result.json", manifest[str(s)])
-    hold_check("before the analysis")
-    try:
-        decoded = {s: json.loads(v) for s, v in raw.items()}
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        result = dict(verdict="DEV_INVALID", reason="unparseable sealed slot")
+    if arm == arms.STACK_ARM:
+        from dev.r55stack import stack_readout
+
+        def records():
+            for seed in range(seed0, seed0 + deals):
+                hold_check(f"before slot {seed}")
+                raw = _verified(slots_dir / str(seed) / "result.json", manifest[str(seed)])
+                yield seed, json.loads(raw)
+            hold_check("before the analysis")
+
+        try:
+            result = stack_readout.analyze(records(), first_seed=seed0, deals=deals, kind=kind,
+                                           names=names, rehearsal=rehearsal)
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            result = dict(verdict="DEV_INVALID", reason="unparseable sealed slot")
     else:
-        result = readout.analyze(decoded, arm=arm, kind=kind, deals=deals, names=names, rehearsal=rehearsal)
+        raw = {}
+        for s in range(seed0, seed0 + deals):
+            hold_check(f"before slot {s}")
+            raw[s] = _verified(slots_dir / str(s) / "result.json", manifest[str(s)])
+        hold_check("before the analysis")
+        try:
+            decoded = {s: json.loads(v) for s, v in raw.items()}
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            result = dict(verdict="DEV_INVALID", reason="unparseable sealed slot")
+        else:
+            result = readout.analyze(decoded, arm=arm, kind=kind, deals=deals, names=names, rehearsal=rehearsal)
     result["rehearsal"] = rehearsal
     result.update(arm=arm, kind=kind, deals=deals)
     result["terminal_sha256"] = terminal_sha256
@@ -137,7 +160,7 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None, 
     (output / "result.json").write_bytes(encoded)
     tmp = output / "receipt.tmp"
     tmp.write_text(json.dumps(dict(schema=READ_SCHEMA, terminal_sha256=terminal_sha256,
-                                   result_sha256=_digest(encoded), **_code_digests())))
+                                   result_sha256=_digest(encoded), **_code_digests(arm))))
     tmp.rename(output / "receipt.json")
     return result
 
@@ -145,8 +168,8 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None, 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
-    p.add_argument("--arm", choices=sorted(arms.ARMS), required=True)
-    p.add_argument("--kind", choices=arms.KINDS, required=True)
+    p.add_argument("--arm", choices=sorted(arms.RUN_ARMS), required=True)
+    p.add_argument("--kind", choices=(*arms.KINDS, "capacity"), required=True)
     p.add_argument("--dispatch-sha256", required=True)
     p.add_argument("--terminal-sha256", required=True)
     p.add_argument("--deals", type=int, help="rehearsal only")

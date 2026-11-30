@@ -20,6 +20,11 @@ ARMS = {
     "D": (("udv",), "-udv", 2717001000, 2717003020),
     "BD": (("ubv", "udv"), "-ubv-udv", 2717002000, 2717003040),
 }
+STACK_ARM = "STACK"
+STACK_SEED0 = 2731000000
+STACK_CAPACITY_SEED0 = 1011399999
+STACK_CAPACITY_DEALS = 8
+RUN_ARMS = (*ARMS, STACK_ARM)
 ARM_DEALS = 1000
 #: the two-stage screen of the passing DEV arm: BD only, its own block (s170-screen-2718000000), its own kinds, and the
 #: 300 s per-mirror play cap every screen runs with (`PLAY_CAP_SECONDS`); DEV kinds stay uncapped
@@ -50,6 +55,12 @@ class ArmError(ValueError):
 def reservation(arm, kind):
     """``(seed0, deals)`` of an arm's DEV duel or pilot, its screen or screen pilot, or its confirmation or
     confirmation pilot reservation."""
+    if arm == STACK_ARM:
+        if kind == "capacity":
+            return STACK_CAPACITY_SEED0, STACK_CAPACITY_DEALS
+        if kind == "screen":
+            return STACK_SEED0, SCREEN_DEALS
+        raise ArmError(f"the stack has no {kind!r} reservation")
     if arm not in ARMS:
         raise ArmError(f"unknown arm {arm!r}")
     _, _, seed0, pilot0 = ARMS[arm]
@@ -69,6 +80,9 @@ def reservation(arm, kind):
 def expected_names(arm):
     """``{"ex", "def"}``: release 55's served name as the defender, and that name plus the arm's exact
     override suffix as the exploiter (the names the read binds before any claim or raw read)."""
+    if arm == STACK_ARM:
+        from dev.r55stack.stack_round import arm_names
+        return arm_names()
     if arm not in ARMS:
         raise ArmError(f"unknown arm {arm!r}")
     served = releases.load(RELEASE)["bot_name"]
@@ -77,6 +91,8 @@ def expected_names(arm):
 
 def play_cap(kind):
     """The per-mirror play-phase wall cap of a kind, in seconds (None: uncapped)."""
+    if kind == "capacity":
+        return PLAY_CAP_SECONDS
     if kind not in KINDS:
         raise ArmError(f"unknown kind {kind!r}")
     return PLAY_CAP_SECONDS if kind.startswith(("screen", "confirmation")) else None
@@ -105,6 +121,9 @@ def mappings(directories):
 
 def side_envs(arm, directories):
     """``(defender env, exploiter env, wiring receipt)`` for ``arm``."""
+    if arm == STACK_ARM:
+        from dev.r55stack.stack_round import side_envs as stack_envs
+        return stack_envs(directories)
     if arm not in ARMS:
         raise ArmError(f"unknown arm {arm!r}")
     overrides, suffix, _, _ = ARMS[arm]

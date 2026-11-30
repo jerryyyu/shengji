@@ -85,6 +85,8 @@ def run_reserved(root, arm, kind, directories, dispatch_sha256, *, workers, deal
     if not re.fullmatch("[0-9a-f]{64}", dispatch_sha256):
         raise ValueError("missing dispatch digest")
     seed0, reserved = arms.reservation(arm, kind)
+    if arm == arms.STACK_ARM and rehearsal != (kind == "capacity"):
+        raise ValueError("stack rehearsals require the separate capacity fixture")
     deals = reserved if deals is None else deals
     if type(deals) is not int or not 1 <= deals <= reserved:
         raise ValueError(f"deals must be 1..{reserved}")
@@ -134,8 +136,8 @@ def _terminal(root, record):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--arm", choices=sorted(arms.ARMS), required=True)
-    parser.add_argument("--kind", choices=arms.KINDS, required=True)
+    parser.add_argument("--arm", choices=sorted(arms.RUN_ARMS), required=True)
+    parser.add_argument("--kind", choices=(*arms.KINDS, "capacity"), required=True)
     parser.add_argument("--package-dir", type=Path, action="append", required=True)
     parser.add_argument("--dispatch-sha256", required=True)
     parser.add_argument("--workers", type=int, required=True)

@@ -40,23 +40,55 @@ def test_room_publishes_every_card_then_commits_bury_and_play(monkeypatch, tmp_p
     assert list(Path(tmp_path).iterdir()) == []
 
 
-def test_real_registry_rooms_feed_validated_paired_summary(monkeypatch, tmp_path):
+@pytest.mark.parametrize("candidate_worlds", [64, 16])
+def test_real_registry_rooms_feed_validated_paired_summary(monkeypatch, tmp_path, candidate_worlds):
     inputs = os.environ.get("S171_FLY_TEST_PACKAGES")
     if not inputs:
         pytest.skip("set S171_FLY_TEST_PACKAGES to the pinned R55 package directory")
+    monkeypatch.setattr(timing.served_config, "fly_env", lambda: pytest.fail("the guest has no fly.toml"))
     monkeypatch.setattr(timing.srv, "DEAL_DELAY", 0)
     monkeypatch.setattr(timing.srv, "BOT_DELAY", 0)
     monkeypatch.setattr(timing.ultra, "DEALS", 2)
-    baseline, variants = timing.build_arms(Path(inputs))
+    baseline, variants = timing.build_arms(Path(inputs), candidate_worlds=candidate_worlds)
+    names = {arm: timing.dev.names(baseline, candidate) for arm, candidate in variants.items()}
+    sized_names = names if candidate_worlds == 16 else None
     slots = asyncio.run(timing.collect(baseline, variants, tmp_path, tmp_path / "HOLD"))
-    result = timing.summarize(slots)
+    result = timing.summarize(slots, sized_names=sized_names)
     assert result["candidate_fixed_gate_calls"] > 0
     assert result["declare_close_a_minus_bd"]["n"] == 4
+    assert result["names"] == names
     for arm in timing.dev.DEV_ARMS:
         room = result["room_timing"][arm]
         assert room["card_gaps"]["n"] == 4 * 99
         assert room["max_card_gap_per_round"]["n"] == 4
         assert room["first_card_to_declare_close"]["p99"] < room["first_card_to_play"]["p99"]
+    if candidate_worlds == 64:
+        assert "declare_worlds" not in result
+        assert "declare_p99_within_limit_by_arm" not in result
+        return
+
+    assert result["declare_worlds"] == {"def": 64, "ex": 16}
+    assert set(result["declare_p99_within_limit_by_arm"]) == set(timing.dev.DEV_ARMS)
+    assert result["declare_p99_limit"] == 0.6
+    assert result["declare_close_p99_limit"] == 1.0
+    assert names["BD"]["ex"] != timing.dev.expected_names()["BD"]["ex"]
+    row = slots["BD"][timing.dev.SEED0][0]
+    row["declare_worlds"] = {"def": 16, "ex": 64}
+    with pytest.raises(ValueError, match="wrong declaration world budget"):
+        timing.summarize(slots, sized_names=names)
+    row["declare_worlds"] = {"def": 64, "ex": 16}
+    row["names"] = timing.dev.expected_names()["BD"]
+    with pytest.raises(ValueError, match="policy names differ"):
+        timing.summarize(slots, sized_names=names)
+    row["names"] = names["BD"]
+    for side, worlds in (("def", 16), ("ex", 64)):
+        declaration = next(item for mirrors in slots["BD"].values() for mirror in mirrors
+                           for item in mirror["declares"] if item["side"] == side)
+        old_worlds = declaration["worlds"], declaration["completed"]
+        declaration.update(worlds=worlds, completed=worlds)
+        with pytest.raises(ValueError, match="configured"):
+            timing.summarize(slots, sized_names=names)
+        declaration["worlds"], declaration["completed"] = old_worlds
 
 
 def test_paired_excess_is_computed_on_matched_mirrors(monkeypatch):

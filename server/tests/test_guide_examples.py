@@ -308,6 +308,59 @@ def test_each_quiz_answer_holds_in_the_engine(where, fields):
         assert stands[answer] == "yes", where
 
 
+VERDICTS = [b for b in BLOCKS if b[1].get("kind") == "verdicts"]
+
+
+@pytest.mark.parametrize("where, fields", VERDICTS)
+def test_each_pair_and_tractor_verdict_holds_in_the_engine(where, fields):
+    """how-to-play's "is this a tractor?" cases: the engine's decomposition
+    gives the page's verdict, at the case's own level."""
+    cases = _groups(fields["cases"])
+    ranks = _bars(fields["ranks"])
+    verdicts = _bars(fields["verdicts"])
+    assert len(cases) == len(ranks) == len(verdicts) >= 8, where
+    for cards, rank, want in zip(cases, ranks, verdicts):
+        o = Ordering(fields["trump"], rank)
+        dec = decompose(cards, o)
+        one = uniform_suit(cards, o) is not None and len(dec.components) == 1
+        got = dec.components[0].kind if one and dec.components[0].kind in ("pair", "tractor") else "no"
+        assert got == want, (where, cards, rank)
+
+
+def _howto_module():
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "seo_stats" / "howto_cases.py"
+    spec = importlib.util.spec_from_file_location("seo_howto_cases", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_howto_fixture_is_the_engine():
+    """web/src/guides/__fixtures__/howto_cases.json, which the follow checker
+    and the whole-hand strip are built from, is what the engine says: every
+    follow verdict, and the walkthrough hand trick by trick."""
+    import json
+
+    module = _howto_module()
+    committed = json.loads(module.FIXTURE.read_text(encoding="utf-8"))
+    assert committed == json.loads(json.dumps(module.build())), "run scripts/seo_stats/howto_cases.py and commit the fixture"
+    walk = _hand(121)
+    tricks = walk["tricks"]
+    assert len(committed["walkthrough"]) == len(tricks) == 21
+    seats = {0: "S", 1: "W", 2: "N", 3: "E"}
+    for row, t in zip(committed["walkthrough"], tricks):
+        assert row["plays"] == [[seats[p.seat], p.cards] for p in t.plays]
+        assert row["winner"] == seats[t.winner] and row["points"] == t.points
+    assert committed["walkthrough"][-1]["final"] == walk["rnd"].attacker_points == 75
+    for lang in ("en", "zh"):
+        text = _source(lang, "how-to-play")
+        assert "kind: timeline" in text and "kind: follow" in text
+        n = len(tricks)
+        assert (f"{n} tricks" if lang == "en" else f"一共 {n} 轮") in text
+
+
 def test_the_ladder_fixture_is_the_engine_order():
     """web/src/guides/__fixtures__/ladders.json, which the ladder's script is
     tested on, is the engine's trump order for every suit and level."""

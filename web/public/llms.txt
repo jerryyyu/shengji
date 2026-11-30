@@ -22,7 +22,7 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 
 ## Guides (English)
 
-- [How to play Tractor (Sheng Ji): rules and one full hand](https://playshengji.com/guides/how-to-play): The rules of Tractor (Sheng Ji, 拖拉机) for beginners, walked through one real hand from the deal and the trump call to the last trick and the score.
+- [How to play Tractor (Sheng Ji): rules and one full hand](https://playshengji.com/guides/how-to-play): Tractor card game rules shown with one real hand: 4 players, 2 decks, trump, pairs, the kitty and scoring. Then play free in your browser or on iPhone.
 - [Sheng Ji (Tractor) cheat sheet: card order, points and scoring](https://playshengji.com/guides/cheat-sheet): The rules of Sheng Ji (升级, Tractor) on one page: which cards are trump and in what order, the plays, how to follow, the points, the level table, declaring and burying, and ten tips for beginners.
 - [Sheng Ji, Tractor, 80 Points, Finding Friends: one game, four names](https://playshengji.com/guides/names-and-variants): What 升级, 拖拉机, 八十分 and 找朋友 mean, which parts of the game each name points at, and the house rules that differ from table to table.
 - [Declaring trump in Sheng Ji (Tractor): what beats what](https://playshengji.com/guides/declaring-trump): Show a level card to name trump. A pair beats a single and joker pairs beat both. When to call, when to wait, when to overcall, from real deals.
@@ -45,7 +45,7 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 
 ## 攻略（中文）
 
-- [升级（拖拉机）怎么打：完整打一局给你看](https://playshengji.com/zh/guides/how-to-play): 用一局真实的牌，从发牌、亮主、埋底，一直讲到最后一轮抠底和算分升级。
+- [升级（拖拉机、八十分）规则：怎么打，一局牌讲清楚](https://playshengji.com/zh/guides/how-to-play): 用一局真实的牌，从发牌、亮主、埋底，一直讲到最后一轮抠底和算分升级。
 - [升级（拖拉机）速查表：牌的大小、分牌和计分规则](https://playshengji.com/zh/guides/cheat-sheet): 一页看完升级（拖拉机）规则：主牌从大到小的顺序、对子拖拉机和甩牌、跟牌规矩、分牌、升级计分表、亮主和埋底，外加十条新手要点。
 - [升级、拖拉机、八十分有什么区别？叫法和规矩对照](https://playshengji.com/zh/guides/names-and-variants): 升级、拖拉机、双升、八十分是同一种四人两副牌的游戏，找朋友是五人以上的变体。一张表对照各地规矩：抠底翻倍、甩牌罚分、打A，附英文叫法和掼蛋的区别。
 - [亮主怎么亮：什么时候亮、怎么反、亮哪门](https://playshengji.com/zh/guides/declaring-trump): 摸牌时怎么亮主、什么能反什么，怎么数一门值不值得亮，以及什么时候别反对家。

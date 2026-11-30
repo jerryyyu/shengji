@@ -2,6 +2,7 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -104,6 +105,18 @@ def test_identity_candidate_and_symmetric_faults(r55_pair, tmp_path, monkeypatch
                 count = bot.worlds + 1
                 with pytest.raises(ValueError, match="invalid history_unchecked_worlds"):
                     replay.evaluate(cohort, policy, bots)
+            if arm != "nonbelief":
+                with monkeypatch.context() as mp:
+                    world_draw = bot._worlds
+
+                    def unwitnessed(rnd, seat):
+                        out = world_draw(rnd, seat)
+                        bot._last_sampling["belief_proposed"] = 0
+                        return out
+
+                    mp.setattr(bot, "_worlds", unwitnessed)
+                    with pytest.raises(ValueError, match=f"{arm} invalid belief_proposed"):
+                        replay.evaluate(cohort, policy, bots)
     Path(first["path"]).write_bytes(b"{}")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         replay.evaluate(cohort, policy, bots)
@@ -131,3 +144,16 @@ def test_candidate_reader_loads_belief_only_replacement(r55_pair, tmp_path):
     pair["SHENGJI_PV_UNIFIED_SHA256"] = sha
     with pytest.raises(ValueError, match="changes non-belief weights: card_id"):
         replay.arm_bots(dirs, pair)
+
+
+def test_delivery_accounts_for_validated_copies():
+    baseline = dict(history_fill_worlds=0, history_unchecked_worlds=0)
+    stats = dict(baseline, belief_fallback=0, belief_proposed=3, history_resampled_worlds=1)
+    bots = [SimpleNamespace(worlds=4, _last_sampling=row) for row in (baseline, stats, stats.copy())]
+    assert replay._check_delivery(bots) == dict.fromkeys(replay.ARM_NAMES, 0)
+    stats["belief_proposed"] = 2
+    with pytest.raises(ValueError, match="invalid belief_proposed"):
+        replay._check_delivery(bots)
+    stats["history_resampled_worlds"] = 4
+    with pytest.raises(ValueError, match="invalid history_resampled_worlds"):
+        replay._check_delivery(bots)

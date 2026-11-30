@@ -24,7 +24,10 @@ def main(argv=None):
     parser.add_argument("--fit-settings-sha256", required=True)
     parser.add_argument("--init-sha256", required=True)
     parser.add_argument("--duel-words", action="store_true")
+    parser.add_argument("--baseline-sha256", help="pinned RT4 checkpoint used in the held-out comparison")
     args = parser.parse_args(argv)
+    if args.duel_words and not args.baseline_sha256:
+        parser.error("--duel-words requires --baseline-sha256")
 
     root = args.out_root.resolve()
     r55_fit_inputs.require_bound_fit(root, args.r55_inputs_sha256)
@@ -33,6 +36,11 @@ def main(argv=None):
     _, saved, selected_sha, epoch = heldout_loss.load_matched_candidate(
         selected, args.fit_settings_sha256, args.init_sha256,
     )
+    if args.duel_words:
+        selection = heldout_loss.selection_identity(
+            selected, selected_sha, epoch, args.fit_settings_sha256, args.init_sha256,
+        )
+        heldout_loss.require_passing_report(root, args.arm, selection, args.r55_inputs_sha256, args.baseline_sha256)
     initializer = Path(saved["run"]["init_readout_ckpt"])
     with initializer.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != args.init_sha256:

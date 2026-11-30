@@ -55,7 +55,7 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch):
     _, rows = next(bs.round_batches(part, 8, None))
     monkeypatch.setattr(screen_export, "PARITY_DATA", Path(calibration))
     monkeypatch.setattr(screen_export, "PARITY_ROWS", min(PARITY_REQUEST, len(rows)))
-    commands = {}
+    commands, selections = {}, {}
     for seed, arm in enumerate(("A", "B")):
         initializer = _readout_ckpt(root, seed=seed)
         saved = torch.load(initializer, weights_only=True)
@@ -94,7 +94,7 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch):
         assert polished["run"]["polish"]["epochs"] == 8 and polished["run"]["polish"]["lr"] == 1e-3
         winner = polish_path if polished["calib"]["polish_epoch"] else fit / "best.pt"
         assert selected.samefile(winner)
-        consumed, payload, _, _ = heldout_loss.load_matched_candidate(
+        consumed, payload, digest, epoch = heldout_loss.load_matched_candidate(
             selected, argv[argv.index("--fit-settings-sha256") + 1], argv[argv.index("--init-sha256") + 1],
         )
         assert payload["run"] == torch.load(winner, weights_only=True)["run"]
@@ -104,34 +104,51 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch):
         export_args = ["--out-root", str(root), "--arm", arm, "--r55-inputs-sha256", input_pin,
                        "--fit-settings-sha256", argv[argv.index("--fit-settings-sha256") + 1],
                        "--init-sha256", us.sha256_file(initializer)]
-        duel_args = [*export_args, "--duel-words"]
+        fit_pin = argv[argv.index("--fit-settings-sha256") + 1]
+        selections[arm] = heldout_loss.selection_identity(selected, digest, epoch, fit_pin, us.sha256_file(initializer))
+        duel_args = [*export_args, "--duel-words", "--baseline-sha256", selections["A"]["init_sha256"]]
         commands[arm] = duel_args
-        with pytest.raises(FileNotFoundError, match="parity.json"):
+        with pytest.raises(ValueError, match=heldout_loss.REPORT_NAME):
             screen_export.main(duel_args)
         with monkeypatch.context() as patch:
             patch.setattr(screen_export, "TEMPERATURE", 1.0)
             with pytest.raises(ValueError, match="export temperature differs"):
                 screen_export.main(export_args)
         assert screen_export.main(export_args) == 0
-        capsys.readouterr()
-        assert screen_export.main(duel_args) == 0
-        env = dict(word.split("=", 1) for word in json.loads(capsys.readouterr().out))
-        unified = load_unified_readout_numpy(env["SHENGJI_PV_UNIFIED_CKPT"], env["SHENGJI_PV_UNIFIED_SHA256"])
-        belief = load_belief_numpy(env["SHENGJI_PV_BELIEF_CKPT"], env["SHENGJI_PV_BELIEF_SHA256"])
-        assert unified.metadata["source_checkpoint_sha256"] == us.sha256_file(selected)
-        assert belief.metadata["source_unified_package"] == unified.package_sha256
-        assert belief.temperature == screen_export.TEMPERATURE
 
-        parity_file = fit / "export" / "parity.json"
-        original = parity_file.read_text()
-        receipt = json.loads(original)
-        assert receipt["rows"] == screen_export.PARITY_ROWS
-        assert set(receipt["max_abs_diff"]) == {"belief", "outcome", "policy", "value", "reply"}
-        del receipt["max_abs_diff"]["policy"]
-        parity_file.write_text(json.dumps(receipt))
-        with pytest.raises(ValueError, match="parity errors exceed"):
-            screen_export.main(duel_args)
-        parity_file.write_text(original)
+    caps = {"belief": {"delta": -1, "delta_ci95": [-2, -0.25]}}
+    caps.update({head: {"delta": -1, "delta_ci95": [-2, 0]} for head in heldout_loss.LOSSES if head != "belief"})
+    failed = dict(caps, policy={"delta": -1, "delta_ci95": [-2, 0.25]})
+    offline = dict(
+        schema=heldout_loss.REPORT_SCHEMA, cluster_unit="deal", r55_inputs_sha256=input_pin,
+        baseline_sha256=selections["A"]["init_sha256"], arms=selections,
+        offline_pass={"A": False, "B": True},
+        candidates={selections["A"]["selected"]: failed, selections["B"]["selected"]: caps},
+    )
+    report_file = root / heldout_loss.REPORT_NAME
+    heldout_loss._publish(report_file, json.dumps(offline))
+    with pytest.raises(ValueError, match="A: held-out comparison did not clear"):
+        screen_export.main(commands["A"])
+
+    capsys.readouterr()
+    assert screen_export.main(commands["B"]) == 0
+    env = dict(word.split("=", 1) for word in json.loads(capsys.readouterr().out))
+    unified = load_unified_readout_numpy(env["SHENGJI_PV_UNIFIED_CKPT"], env["SHENGJI_PV_UNIFIED_SHA256"])
+    belief = load_belief_numpy(env["SHENGJI_PV_BELIEF_CKPT"], env["SHENGJI_PV_BELIEF_SHA256"])
+    assert unified.metadata["source_checkpoint_sha256"] == selections["B"]["selected_sha256"]
+    assert belief.metadata["source_unified_package"] == unified.package_sha256
+    assert belief.temperature == screen_export.TEMPERATURE
+
+    parity_file = root / "B/export/parity.json"
+    original = parity_file.read_text()
+    receipt = json.loads(original)
+    assert receipt["rows"] == screen_export.PARITY_ROWS
+    assert set(receipt["max_abs_diff"]) == {"belief", "outcome", "policy", "value", "reply"}
+    del receipt["max_abs_diff"]["policy"]
+    parity_file.write_text(json.dumps(receipt))
+    with pytest.raises(ValueError, match="parity errors exceed"):
+        screen_export.main(commands["B"])
+    parity_file.write_text(original)
 
     command = commands["A"].copy()
     command[command.index("--arm") + 1] = "B"
@@ -139,6 +156,31 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch):
         screen_export.main(command)
     with pytest.raises(ValueError, match="pins differ from the matched fits"):
         screen_export.main([*commands["A"], "--r55-inputs-sha256", "e" * 64])
+
+    original = report_file.read_text()
+    command = commands["B"]
+
+    def reject_report(mutator, error):
+        payload = json.loads(original)
+        mutator(payload)
+        report_file.write_text(json.dumps(payload))
+        with pytest.raises(ValueError, match=error):
+            screen_export.main(command)
+        report_file.write_text(original)
+
+    reject_report(lambda payload: payload.update(r55_inputs_sha256="e" * 64), "matched corpus or baseline")
+    reject_report(lambda payload: payload.update(baseline_sha256="e" * 64), "matched corpus or baseline")
+    reject_report(lambda payload: payload["arms"]["B"].update(selected_sha256="e" * 64), "selected fit")
+    reject_report(lambda payload: payload["arms"].update(B=payload["arms"]["A"]), "selected fit")
+    reject_report(lambda payload: payload["arms"]["B"].update(fit_settings_sha256="e" * 64), "selected fit")
+    selected_b = selections["B"]["selected"]
+    reject_report(lambda payload: payload["candidates"][selected_b].pop("q"), "complete loss heads")
+    reject_report(lambda payload: payload["candidates"][selected_b]["q"].update(delta_ci95=None), "malformed paired")
+    reject_report(
+        lambda payload: payload["candidates"][selected_b]["q"].update(delta_ci95=[-2, float("nan")]),
+        "malformed paired",
+    )
+    reject_report(lambda payload: payload["offline_pass"].update(B=False), "verdict differs")
 
     baseline = torch.load(root / "init0.pt", weights_only=True)
     baseline["run"] = {"data": [train], "calib_data": [calibration]}
@@ -150,7 +192,7 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch):
     assert list(report["candidates"]) == checkpoints[1::2]
     for candidate in report["candidates"].values():
         assert all(head["deals"] >= 2 for head in candidate.values())
-    assert screen_export.main(commands["A"]) == 0
+    assert screen_export.main(commands["B"]) == 0
 
 
 def test_refuses_incomplete_foreign_and_stale_cache(inputs):

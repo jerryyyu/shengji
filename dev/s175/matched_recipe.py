@@ -18,9 +18,11 @@ from sz2_joint_segment import joint_args
 
 if __package__:
     from . import r55_fit_inputs
+    from .heldout_loss import REPORT_NAME
     from .post_fit import settings_digest
 else:
     import r55_fit_inputs
+    from heldout_loss import REPORT_NAME
     from post_fit import settings_digest
 
 
@@ -149,7 +151,7 @@ def main(argv=None):
         comparison.extend(["--data", *plan["r55_heldout"]])
         for mapping in base["store_map"]:
             comparison.extend(["--store-map", mapping])
-        plan["heldout_comparison"] = comparison
+        plan["heldout_comparison"] = comparison + ["--output", str(a.out_root / REPORT_NAME)]
         exports = {
             arm: ["dev/s175/screen_export.py", "--out-root", str(a.out_root), "--arm", arm,
                   "--r55-inputs-sha256", a.r55_inputs_sha256,
@@ -158,7 +160,10 @@ def main(argv=None):
             for arm in trainer_argv
         }
         plan["screen_exports"] = exports
-        plan["screen_duel_words"] = {arm: argv + ["--duel-words"] for arm, argv in exports.items()}
+        plan["screen_duel_words"] = {
+            arm: argv + ["--duel-words", "--baseline-sha256", plan["init_sha256"]["A"]]
+            for arm, argv in exports.items()
+        }
     print(json.dumps(plan, indent=2))
     return 0
 

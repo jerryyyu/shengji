@@ -4,7 +4,8 @@ description: 分怎么数，扣底的分怎么算、抠底怎么翻倍，闲家�
 slug: scoring-and-levels
 order: 6
 related: [score-calculator, burying-the-kitty, how-to-play, names-and-variants, toughest-decisions]
-updated: 2026-11-25
+updated: 2026-11-29
+published: 2026-11-23
 author: Jerry Yu
 lang: zh
 ---
@@ -52,7 +53,7 @@ caption: 梅花做主、打 2，一对小王赢下最后一轮。底里 25 分 �
 
 ## 多少分升几级
 
-闲家要拿到 80 分。从 80 往上或往下，每 40 分算一级。
+闲家要拿到 80 分。80 往上，每多 40 分闲家多升一级；不到 80，庄家方升 1 到 3 级，这几档并不是每档 40 分：
 
 | 闲家得分 | 结果 |
 | --- | --- |

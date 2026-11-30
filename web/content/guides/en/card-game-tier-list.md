@@ -5,6 +5,7 @@ slug: card-game-tier-list
 order: 21
 related: [best-trick-taking-card-games, underrated-card-games, card-games-around-the-world, how-to-play, names-and-variants]
 updated: 2026-11-29
+published: 2026-11-29
 author: Jerry Yu
 lang: en
 langs: en
@@ -22,7 +23,7 @@ Six games we'd teach anyone who has a table and an evening.
 
 ### Sheng Ji (China)
 
-Also called Tractor, and widely popular in China, especially in Shanghai. Four players in two fixed teams shuffle two decks together. You win tricks that hold points: the 5s are worth 5, the 10s and kings 10, 200 in all, and the attackers need 80 to win the hand. Two pairs in a row of the same suit make a tractor.
+Also called Tractor, and widely popular in China. Four players in two fixed teams shuffle two decks together. You win tricks that hold points: the 5s are worth 5, the 10s and kings 10, 200 in all, and the attackers need 80 to win the hand. Two pairs in a row of the same suit make a tractor.
 
 ```cards
 cards: H9 H9 H10 H10
@@ -79,7 +80,7 @@ Great games, each with one thing that takes a while to get used to.
 | French Tarot | France | It has become one of the most popular card games in France. |
 | Mus | Spain | A popular Spanish game of Basque origin. |
 | Truco | Argentina | The country most associated with it. Its roots are Spanish, and it's big in Uruguay and Brazil too. |
-| Big Two | China | It probably began in coastal China around 1980, then spread to Shanghai, Hong Kong and Taiwan. |
+| Big Two | China | Played across East and Southeast Asia; in the Philippines it's Pusoy Dos. |
 | Twenty-Nine | India | Popular across northern India, and played in Bangladesh and Nepal too. |
 | Belote | France | One of the most popular card games in France. It's related to the Dutch game Klaverjas. |
 
@@ -112,7 +113,7 @@ Fun games we'd pick less often for a long evening.
 | Crazy Eights | Worldwide | The best-known American member of a family that includes the German Mau-Mau. |
 | Speed | Worldwide | No recorded origin. A form of competitive patience, similar to Spit. |
 | Teen Patti | India | An Indian gambling game. The name is Hindi for "three cards". |
-| Blackjack | United States | The English game vingt-un became an American variant, renamed blackjack around 1899. |
+| Blackjack | United States | It descends from the French game vingt-et-un. |
 | President | Worldwide | Probably of Chinese origin. Its immediate ancestor may be the Japanese Dai Hin Min. |
 
 ## D tier

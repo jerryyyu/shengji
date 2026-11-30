@@ -5,6 +5,7 @@ slug: cheat-sheet
 order: 2
 related: [how-to-play, pairs-tractors-throws, scoring-and-levels, counting-cards, toughest-decisions]
 updated: 2026-11-29
+published: 2026-11-29
 author: Jerry Yu
 lang: zh
 ---
@@ -25,7 +26,7 @@ sep: >
 caption: 一共 36 张主：4 张王、8 张级牌，再加 24 张红桃。
 ```
 
-副牌每门从 A、K、Q、J、10 一路到 2，级牌不在里面。两张一样大的牌出在同一轮，先出的大。
+副牌每门从 A、K、Q、J、10 一路往下，级牌不在里面：打 2 时副牌到 3 为止，打别的级时到 2 为止。两张一样大的牌出在同一轮，先出的大。
 
 亮主时亮了一对王，这局就是无主。只有王和级牌是主，全副牌 12 张：
 

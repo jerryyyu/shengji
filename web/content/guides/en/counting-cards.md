@@ -4,7 +4,8 @@ description: What to keep track of in Sheng Ji (Tractor), and how: trumps out, p
 slug: counting-cards
 order: 9
 related: [toughest-decisions, pairs-tractors-throws, scoring-and-levels, burying-the-kitty]
-updated: 2026-11-25
+updated: 2026-11-29
+published: 2026-11-25
 author: Jerry Yu
 lang: en
 ---
@@ -23,7 +24,7 @@ Count trump pairs too. A pair, a tractor or a throw can only be trumped by a pla
 
 Only 5s, 10s and Kings score: 200 points in all. Keep a running total of the attackers' points, and of the points you've seen fall on the defenders' tricks. Then:
 
-points still out = 200 − points already played − points in your hand
+points still out = 200 − points already played − points in your hand − (for the banker) points you buried
 
 What's still out is in the other hands or the kitty, and kitty points can multiply. In [toughest decisions 5](/guides/tough-last-trick-throw), 55 points were still out and 5 of them were in the kitty. A six-card throw won the last trick and made those 5 worth 60.
 

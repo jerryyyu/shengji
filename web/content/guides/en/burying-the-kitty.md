@@ -4,7 +4,8 @@ description: How the banker should choose the 8 cards to bury, with a real 33-ca
 slug: burying-the-kitty
 order: 4
 related: [scoring-and-levels, declaring-trump, how-to-play, sheng-ji-by-the-numbers, tough-bury-short-suits]
-updated: 2026-11-25
+updated: 2026-11-29
+published: 2026-11-23
 author: Jerry Yu
 lang: en
 schema: HowTo
@@ -79,13 +80,13 @@ We replayed that deal with the site's rule-based bots in all four seats, changin
 | All 8 diamonds | 15 | diamonds | 125 |
 | ♠3 ♠K ♠A ♥4 ♥6 ♦3 ♦J ♦Q | 10 | spades | 75 |
 
-Treat that table as a warning, not a ranking. One deal, played by bots, swung from a defenders' win to a lost deal on the bury alone. Changing 8 cards changes every trick after them. What you can take from it is the size of the stakes: burying is one decision, made with no information about the other hands, and it moves the score by more than a level.
+Treat that table as a warning, not a ranking. One deal, played by bots, swung from a defenders' win to a lost deal on the bury alone. Changing 8 cards changes every trick after them. What you can take from it is the size of the stakes: burying is one decision, made before a card is played, with only your own 33 cards and the declarations to go on, and it moves the score by more than a level.
 
 ## The checklist
 
 When the kitty comes to you:
 
-1. Count your trumps. Under about 10, bury no points: you probably won't control the last trick.
+1. Count your trumps. With fewer than 11, or without a big joker, bury no points: you probably won't control the last trick.
 2. Find your shortest side suit. If you can empty it and still keep your pairs, do.
 3. Fill the rest with low singles from suits you keep, not with trumps.
 4. If you must bury points, prefer 5s to 10s and Kings, and remember the pair-led last trick: ×4.

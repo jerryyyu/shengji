@@ -51,6 +51,7 @@ slug: test
 order: 1
 related: []
 updated: 2026-01-01
+published: 2026-01-01
 author: A <i>writer</i>
 lang: en
 ${extra}---
@@ -136,7 +137,12 @@ describe("each page's metadata", () => {
       expect(html, p).toMatch(/<p class="sub byline">(By |作者：)Jerry Yu<\/p>/);
       expect(article.dateModified, p).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(html, p).toContain(`${article.dateModified}`);
+      // datePublished is the first-publish date from the source, not the last edit
+      const src = readFileSync(join(CONTENT, p.startsWith("zh/") ? "zh" : "en", `${slugOf(p)}.md`), "utf8");
+      expect(article.datePublished, p).toBe(/^published: (\S+)$/m.exec(src)![1]);
+      expect(String(article.datePublished) <= String(article.dateModified), p).toBe(true);
     }
+    expect(ld(built.get("guides/how-to-play/index.html")!)["@graph"][0].datePublished).toBe("2026-11-23");
   });
 
   it("puts the app card early (after the intro and first section) and at the end of each guide, and once on each hub", () => {

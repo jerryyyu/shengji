@@ -5,6 +5,7 @@ slug: how-to-play
 order: 1
 related: [cheat-sheet, pairs-tractors-throws, scoring-and-levels, declaring-trump, counting-cards]
 updated: 2026-11-29
+published: 2026-11-23
 author: Jerry Yu
 lang: zh
 schema: HowTo

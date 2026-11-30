@@ -4,7 +4,8 @@ description: 填上闲家得分、底牌分数和最后一轮的出牌，马上�
 slug: score-calculator
 order: 7
 related: [scoring-and-levels, burying-the-kitty, sheng-ji-by-the-numbers]
-updated: 2026-11-24
+updated: 2026-11-29
+published: 2026-11-24
 author: Jerry Yu
 lang: zh
 schema: WebApplication
@@ -34,7 +35,7 @@ caption: 本站按首家出牌张数的两倍翻倍。按最大部分算的话�
 3. **输赢。** 闲家到 80 分就赢，不到 80 分就是庄家方赢。
 4. **升几级。** 闲家从 80 分往上每多 40 分升一级，所以 80 到 115 分是上台不升级。庄家方光头（闲家 0 分）升 3 级，闲家 5 到 35 分升 2 级，40 到 75 分升 1 级。完整的表在[怎么算分](/zh/guides/scoring-and-levels)。
 5. **下局谁坐庄。** 庄家方赢，庄家的对家坐庄；闲家赢，庄家的下家坐庄。
-6. **封顶。** 谁都升不过 A。只有作为庄家方在自己的 A 上守住一局，这一盘才算赢。闲家打到 A 不算赢，还得上台再守一次。
+6. **封顶。** 谁都升不过 A。只有作为庄家方在自己的 A 上守住一局，这一盘才算赢。闲家这一局打到 A 也不算赢，上台以后还得守住一局 A。
 
 ## 算几个例子
 

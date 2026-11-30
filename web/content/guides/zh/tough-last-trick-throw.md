@@ -4,7 +4,8 @@ description: 你是闲家，先出，手里 ♦3♦3 ♦6♦6 ♦8♦8，你方 
 slug: tough-last-trick-throw
 order: 15
 related: [toughest-decisions, pairs-tractors-throws, scoring-and-levels, counting-cards]
-updated: 2026-11-25
+updated: 2026-11-29
+published: 2026-11-25
 author: Jerry Yu
 lang: zh
 answer: C
@@ -51,7 +52,7 @@ caption: 三对方块，点数不连，不是拖拉机。
 
 ## 实际结果
 
-实战里我们的 AI 六张一起甩了。两张 ♦J 分在庄家和庄家的对家手里，每家都还有方块要跟，也没人有主牌对子。甩牌成立，赢下这一轮。
+原局里我们的 AI 六张一起甩了。两张 ♦J 分在庄家和庄家的对家手里，每家都还有方块要跟，也没人有主牌对子。甩牌成立，赢下这一轮。
 
 ```cards
 kind: trick

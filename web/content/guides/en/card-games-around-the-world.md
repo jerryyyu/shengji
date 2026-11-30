@@ -5,6 +5,7 @@ slug: card-games-around-the-world
 order: 23
 related: [best-trick-taking-card-games, card-game-tier-list, underrated-card-games, how-to-play, names-and-variants]
 updated: 2026-11-29
+published: 2026-11-29
 author: Jerry Yu
 lang: en
 langs: en
@@ -16,7 +17,7 @@ Poker shows up on every list. This one picks a different game for each of eight 
 
 ## 1. China: Sheng Ji
 
-Sheng Ji (升级, "level up"), also called Tractor, is widely popular in China, especially in Shanghai. Four players in two fixed teams shuffle two decks together with four jokers: 108 cards.
+Sheng Ji (升级, "level up"), also called Tractor, is widely popular in China. Four players in two fixed teams shuffle two decks together with four jokers: 108 cards.
 
 **How you win:** take tricks that hold points. The 5s are worth 5, the 10s and kings 10, 200 in all, and the attackers need 80 to win the hand. Two pairs in a row of the same suit make a tractor, played as one move.
 

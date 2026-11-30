@@ -161,8 +161,19 @@ def declare_counts(slots):
     return counts
 
 
-def summarize(slots):
-    report = ultra.summarize(slots)
+def summarize(slots, *, sized_names=None):
+    if sized_names is None:
+        report = ultra.summarize(slots)
+    else:
+        import declare_budget
+
+        report = ultra.timing_report(slots, sized_names, expected_worlds=declare_budget.EXPECTED_WORLDS)
+        for arm, all_sides in report["timing"].items():
+            for side in dev.readout.SIDES:
+                if all_sides[side]["admitted"] is None:
+                    raise ValueError(f"{arm}: no {side} declarations admitted")
+        report["declare_worlds"] = dict(declare_budget.EXPECTED_WORLDS)
+        report["declare_p99_limit"] = dev.BAR_DECLARE_P99
     report["declares"] = declare_counts(slots)
     gap_count = 4 * HAND_SIZE - 1
     nominal_deal_seconds = gap_count * srv.DEAL_DELAY
@@ -206,13 +217,17 @@ def summarize(slots):
     report["declare_close_p99_within_limit"] = (
         report["declare_close_a_minus_bd"]["p99"] <= DECLARE_CLOSE_EXCESS_LIMIT)
     # Both candidate policies must clear the same admitted-call latency limit.
-    report["declare_p99_within_limit"] = all(
-        (report["timing"][arm]["ex"]["admitted"] or {}).get("p99", float("inf")) <= dev.BAR_DECLARE_P99
-        for arm in dev.DEV_ARMS)
+    admitted_p99_pass = {
+        arm: (report["timing"][arm]["ex"]["admitted"] or {}).get("p99", float("inf")) <= dev.BAR_DECLARE_P99
+        for arm in dev.DEV_ARMS
+    }
+    report["declare_p99_within_limit"] = all(admitted_p99_pass.values())
+    if sized_names is not None:
+        report["declare_p99_within_limit_by_arm"] = admitted_p99_pass
     return report
 
 
-def build_arms(inputs):
+def build_arms(inputs, *, candidate_worlds=dev.readout.DECLARE_WORLDS):
     manifest = releases.load(55)
     env = releases.local_env(manifest, releases.package_paths(manifest, inputs))
     if served_config.registry_name(env) != manifest["bot_name"]:
@@ -224,14 +239,23 @@ def build_arms(inputs):
         if dev.names(env, candidate) != dev.expected_names()[arm]:
             raise ValueError(f"{arm} recipe differs from the reviewed timing arm")
         candidates[arm] = candidate
+    if candidate_worlds != dev.readout.DECLARE_WORLDS:
+        import declare_budget
+
+        if candidate_worlds != declare_budget.CANDIDATE_WORLDS:
+            raise ValueError("unsupported declaration budget")
+        candidates = {
+            arm: declare_budget.reduced_candidate_env(arm, candidate) for arm, candidate in candidates.items()
+        }
     return env, candidates
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, required=True)
-    args = parser.parse_args()
+    parser.add_argument("--candidate-worlds", type=int, choices=(16, 64), default=dev.readout.DECLARE_WORLDS)
+    args = parser.parse_args(argv)
     if (sys.platform != "linux" or os.environ.get("FLY_APP_NAME") != APP
             or not os.environ.get("FLY_MACHINE_ID") or not dev.fast.is_active()
             or belief_numpy._native_erf is None):
@@ -241,10 +265,13 @@ def main():
     # Data files travel in the timing packet; Python policy code loads from the image.
     releases.RELEASES_DIR = dev.ROOT / "server/releases"
     dev.check_seed_window(dev.SEED0)
-    env, candidates = build_arms(args.inputs)
+    env, candidates = build_arms(args.inputs, candidate_worlds=args.candidate_worlds)
+    sized_names = None
+    if args.candidate_worlds != dev.readout.DECLARE_WORLDS:
+        sized_names = {arm: dev.names(env, candidate) for arm, candidate in candidates.items()}
     slots = asyncio.run(collect(env, candidates, args.scratch, args.scratch / "launcher.HOLD"))
     try:
-        result = summarize(slots)
+        result = summarize(slots, sized_names=sized_names)
     except ValueError as exc:
         print(json.dumps(dict(valid=False, reason=str(exc), declares=declare_counts(slots))), flush=True)
         return 4

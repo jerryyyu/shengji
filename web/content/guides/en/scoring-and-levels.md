@@ -53,7 +53,7 @@ caption: With clubs trump and 2 as the level rank, a pair of little jokers wins 
 
 ## How many levels a score is worth
 
-The attackers need 80. Each 40 points above 80 is one more level for them. Below 80 the defenders go up 1, 2 or 3 levels, and those bands aren't 40 wide:
+The attackers need 80 to take the deal, and 120 to go up a level as well; each 40 above that is one more. Below 80 the defenders go up 1, 2 or 3 levels, and those bands aren't 40 wide:
 
 | Attackers' points | Result |
 | --- | --- |

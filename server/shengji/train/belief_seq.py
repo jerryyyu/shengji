@@ -106,7 +106,7 @@ def row_card_planes(X: np.ndarray) -> np.ndarray:
 # ------------------------------------------------------------------ data
 
 def extract_entries(dirs: Sequence[str], split: str, *, exclude_seed_windows=(),
-                    manifest_sha256: tuple[str, str] | None = None) -> list[dict[str, Any]]:
+                    manifest_sha256: tuple[str | None, str | None] | None = None) -> list[dict[str, Any]]:
     """Every chunk of ``split`` with its history file (and both sha256s)."""
     if manifest_sha256 is not None and len(dirs) != 1:
         raise BeliefSeqError("a manifest pair identifies exactly one extract")
@@ -116,9 +116,9 @@ def extract_entries(dirs: Sequence[str], split: str, *, exclude_seed_windows=(),
         history = (Path(d) / "hist" / "manifest.json").read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         if manifest_sha256 is not None:
-            if digest != manifest_sha256[0]:
+            if manifest_sha256[0] is not None and digest != manifest_sha256[0]:
                 raise BeliefSeqError(f"{d}: wrong extract manifest sha256")
-            if hashlib.sha256(history).hexdigest() != manifest_sha256[1]:
+            if manifest_sha256[1] is not None and hashlib.sha256(history).hexdigest() != manifest_sha256[1]:
                 raise BeliefSeqError(f"{d}: wrong history manifest sha256")
         man = json.loads(data)
         hman = json.loads(history)

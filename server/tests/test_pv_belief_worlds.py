@@ -517,6 +517,47 @@ def test_paired_void_cli_reads_only_held_out_decisions(package, tmp_path, capsys
         pilot_only = json.loads(capsys.readouterr().out)
         assert pilot_only["decisions"] == 3 and "arms" not in pilot_only
     select(member)
+    pinned_args = [*args, "--cohort", str(cohort), "--ll-max-draws", "1", "--ll-replicates", "2"]
+    extract_manifest = tmp_path / "manifest.json"
+    history_manifest = hist / "manifest.json"
+    eval_pins = [hashlib.sha256(path.read_bytes()).hexdigest() for path in (extract_manifest, history_manifest)]
+    evaluator.main([*pinned_args, "--manifest-sha256", *eval_pins])
+    assert json.loads(capsys.readouterr().out) == scored
+
+    history_bytes = history_manifest.read_bytes()
+    sidecar = hist / "test.npz"
+    sidecar_bytes = sidecar.read_bytes()
+    with np.load(sidecar) as prior:
+        arrays = dict(prior)
+    np.savez_compressed(sidecar, **arrays)
+    alternate = json.loads(history_bytes)
+    alternate["files"][sidecar.name] = hashlib.sha256(sidecar.read_bytes()).hexdigest()
+    assert alternate["files"][sidecar.name] != histories[sidecar.name]
+    history_manifest.write_text(json.dumps(alternate))
+    evaluator.main(pinned_args)
+    assert json.loads(capsys.readouterr().out) == scored
+    with monkeypatch.context() as patch:
+        def unexpected_load(*args, **kwargs):
+            pytest.fail("a changed manifest reached the chunk loader")
+
+        patch.setattr(evaluator.bs, "load_part", unexpected_load)
+        with pytest.raises(ValueError, match="wrong extract manifest sha256"):
+            evaluator.main([*args, "--manifest-sha256", "0" * 64, eval_pins[1]])
+        with pytest.raises(ValueError, match="wrong history manifest sha256"):
+            evaluator.main([*pinned_args, "--manifest-sha256", *eval_pins])
+        spec = json.loads(cohort.read_bytes())
+        spec["source"]["history_manifest_sha256"] = eval_pins[1]
+        cohort.write_text(json.dumps(spec))
+        with pytest.raises(ValueError, match="wrong history manifest sha256"):
+            evaluator.main(pinned_args)
+        with pytest.raises(ValueError, match="different history manifest"):
+            evaluator.main([*pinned_args, "--manifest-sha256", eval_pins[0],
+                            hashlib.sha256(history_manifest.read_bytes()).hexdigest()])
+    history_manifest.write_bytes(history_bytes)
+    sidecar.write_bytes(sidecar_bytes)
+    evaluator.main(pinned_args)
+    assert json.loads(capsys.readouterr().out) == scored
+
     from scripts.time_belief_length_fit_eval import main as time_pilot
     out = tmp_path / "timed"
     pilot_args = ["--train-extract", str(tmp_path), "--test-extract", str(tmp_path),
@@ -554,7 +595,7 @@ def test_paired_void_cli_reads_only_held_out_decisions(package, tmp_path, capsys
     with pytest.raises(ValueError, match="duplicate seed or deal"):
         select(member, member)
     cohort.write_text(json.dumps({"deals": [member], "source": {"extract_manifest_sha256": "bad"}}))
-    with pytest.raises(ValueError, match="different extract manifest"):
+    with pytest.raises(ValueError, match="wrong extract manifest sha256"):
         evaluator.main([*args, "--cohort", str(cohort)])
     cohort.write_text(json.dumps({"deals": [member], "belief_sha256": "bad"}))
     with pytest.raises(ValueError, match="different belief package"):

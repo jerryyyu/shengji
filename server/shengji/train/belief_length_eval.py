@@ -63,14 +63,16 @@ def decision(part, row):
     return inp
 
 
-def cohort_selection(path, extract, belief_sha256):
-    """Expected test rows keyed by both recorded round seed and dealt deck."""
+def _cohort_spec(path, belief_sha256):
     cohort = json.loads(Path(path).read_bytes())
     if cohort.get("belief_sha256", belief_sha256) != belief_sha256:
         raise ValueError("cohort belongs to a different belief package")
-    bound = cohort.get("source", {}).get("extract_manifest_sha256")
-    if bound is not None and bound != hashlib.sha256((Path(extract) / "manifest.json").read_bytes()).hexdigest():
-        raise ValueError("cohort belongs to a different extract manifest")
+    source = cohort.get("source", {})
+    pins = source.get("extract_manifest_sha256"), source.get("history_manifest_sha256")
+    return cohort, pins
+
+
+def _cohort_members(cohort):
     items = cohort["deals"]
     if not isinstance(items, list) or not items:
         raise ValueError("empty or malformed evaluation cohort")
@@ -89,22 +91,44 @@ def cohort_selection(path, extract, belief_sha256):
     return expected, seeds, ids
 
 
+def cohort_selection(path, extract, belief_sha256):
+    """Expected test rows keyed by both recorded round seed and dealt deck."""
+    cohort, pins = _cohort_spec(path, belief_sha256)
+    root = Path(extract)
+    manifests = (root / "manifest.json", root / "hist" / "manifest.json")
+    for name, file, pin in zip(("extract", "history"), manifests, pins):
+        if pin is not None and pin != hashlib.sha256(file.read_bytes()).hexdigest():
+            raise ValueError(f"cohort belongs to a different {name} manifest")
+    return _cohort_members(cohort)
+
+
 def evaluate(extract, head, training, belief, seed, worlds=64, *, ll_max_draws=None, ll_replicates=4, cohort=None, timing_only=False,
-             ll_stop_on_censor=False):
+             ll_stop_on_censor=False, manifest_sha256=None):
     if ll_stop_on_censor and (timing_only or ll_max_draws is None):
         raise ValueError("stop on censor requires bounded research scoring")
     if timing_only and (cohort is None or ll_max_draws is None):
         raise ValueError("timing requires a bounded cohort and a log-loss draw limit")
     started = perf_counter() if timing_only else None
     loss_seconds = 0.
-    entries = bs.extract_entries([extract], "test", exclude_seed_windows=training["exclude_seed_window"])
+    selected = None
+    if cohort is not None:
+        spec, cohort_pins = _cohort_spec(cohort, belief.package_sha256)
+        supplied = (None, None) if manifest_sha256 is None else manifest_sha256
+        pins = []
+        for name, pin, bound in zip(("extract", "history"), supplied, cohort_pins, strict=True):
+            if bound is not None and pin is not None and pin != bound:
+                raise ValueError(f"cohort belongs to a different {name} manifest")
+            pins.append(pin if pin is not None else bound)
+        manifest_sha256 = tuple(pins)
+        selected = _cohort_members(spec)
+    entries = bs.extract_entries([extract], "test", exclude_seed_windows=training["exclude_seed_window"],
+                                 manifest_sha256=manifest_sha256)
     exposed = set(training["deals"])
     seen = set()
     stats = {arm: {role: VoidCounts() for role in ("banker", "other_seats", "kitty")}
              for arm in ("plain", "joint")}
     loss = MarginalLoss(ll_replicates, ll_max_draws, stop_on_censor=ll_stop_on_censor) if ll_max_draws is not None else None
     verified = bs._Verified()
-    selected = cohort_selection(cohort, extract, belief.package_sha256) if cohort is not None else None
     if not timing_only and selected is not None and TIMING_DEAL_ID in selected[2]:
         raise ValueError("research cohort contains the reserved timing deal")
     excluded_timing_rows = 0
@@ -188,6 +212,8 @@ def evaluate(extract, head, training, belief, seed, worlds=64, *, ll_max_draws=N
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--extract", required=True)
+    parser.add_argument("--manifest-sha256", nargs=2, metavar=("EXTRACT", "HISTORY"),
+                        help="require these digests for the test manifest.json and hist/manifest.json")
     parser.add_argument("--length-checkpoint", required=True)
     parser.add_argument("--belief-package", required=True)
     parser.add_argument("--belief-sha256", required=True)
@@ -204,9 +230,11 @@ def main(argv=None):
         parser.error("--timing-only requires --cohort and --ll-max-draws")
     head, training = load_length_checkpoint(args.length_checkpoint)
     belief = load_belief_numpy(args.belief_package, args.belief_sha256)
+    pins = tuple(args.manifest_sha256) if args.manifest_sha256 else None
     print(json.dumps(evaluate(args.extract, head, training, belief, args.seed,
                               ll_max_draws=args.ll_max_draws, ll_replicates=args.ll_replicates, cohort=args.cohort,
-                              timing_only=args.timing_only, ll_stop_on_censor=args.ll_stop_on_censor), allow_nan=False))
+                              timing_only=args.timing_only, ll_stop_on_censor=args.ll_stop_on_censor,
+                              manifest_sha256=pins), allow_nan=False))
 
 
 if __name__ == "__main__":

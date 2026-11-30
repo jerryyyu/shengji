@@ -44,6 +44,7 @@ from test_release46_fly_config import COMBO_KEYS
 
 VD = "SHENGJI_PV_VALUE_DECLARE"
 VDEF = "SHENGJI_PV_VALUE_DECLARE_EVERY_FIRST"
+VDE = "SHENGJI_PV_VALUE_DECLARE_EVERY"
 ASAP = "SHENGJI_PV_DECLARE_ASAP_FIRST"
 HEURISTIC = HeuristicBot()
 #: release 43 (fly.toml at this head) with each flag, checkpoint id stubbed
@@ -175,7 +176,8 @@ def test_vdef_token_follows_vd_and_asap_takes_the_declare_slot(production_packag
     assert asap.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-asap-r")
     awl, = names({**RELEASE42_ENV, "SHENGJI_PV_ADAPTIVE_WORLDS_LEADS": "1", ASAP: "1"})
     assert awl.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-awl-asap-r")
-    assert pv.RULE_TOKENS[-10:-4] == (("value_declare", "vd"), ("value_declare_every_first", "vdef"),
+    assert pv.RULE_TOKENS[-11:-4] == (("value_declare", "vd"), ("value_declare_every_first", "vdef"),
+                                     ("value_declare_every", "vde"),
                                      ("value_declare_served_bury", "vdsb"),
                                      ("value_declare_pass_worlds", "vdpw"),
                                      ("value_declare_wait", "vdw"),
@@ -193,7 +195,7 @@ def test_vdef_token_follows_vd_and_asap_takes_the_declare_slot(production_packag
     assert not any(k.startswith("value_declare") for k in pv.recipe_payload(first))
 
 
-@pytest.mark.parametrize("flag", [VDEF, ASAP])
+@pytest.mark.parametrize("flag", [VDEF, VDE, ASAP])
 @pytest.mark.parametrize("bad", ["2", "true", "yes", " 1"])
 def test_env_flags_refuse_anything_but_0_or_1(flag, bad):
     with pytest.raises(pv.PVSearchPolicyError, match="must be 0 or 1"):
@@ -219,6 +221,102 @@ def test_vdef_requires_value_declare(production_package):
         served(value_declare_every_first=True)
     with pytest.raises(pv.PVSearchPolicyError, match="must be a bool"):
         served(value_declare=True, value_declare_every_first=1)
+
+
+def test_every_gate_overlay_has_a_distinct_registered_identity(production_package):
+    from shengji.eval import served_config
+
+    env = {**RELEASE42_ENV, VD: "1", VDEF: "1"}
+    baseline, = names(env)
+    assert names({**env, VDE: "0"}) == [baseline]
+    overlay = served_config.apply_overrides(env, ("vde",))
+    widened, = names(overlay)
+    assert pv.pv_env_recipe(overlay)["value_declare_every"] is True
+    assert "-vd-vdef-vde-" in widened
+    assert widened != baseline
+    base_config = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, value_declare=True)
+    widened_config = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, value_declare=True,
+                                       value_declare_every=True)
+    assert "value_declare_every" not in pv.recipe_payload(base_config)
+    assert pv.recipe_payload(widened_config)["value_declare_every"] is True
+    assert pv.recipe_digest(base_config) != pv.recipe_digest(widened_config)
+
+
+def test_every_gate_requires_value_declare(production_package):
+    with pytest.raises(pv.PVSearchPolicyError, match="value_declare_every requires value_declare"):
+        names({**RELEASE42_ENV, VDE: "1"})
+    with pytest.raises(pv.PVSearchPolicyError, match="value_declare_every requires value_declare"):
+        served(value_declare_every=True)
+    with pytest.raises(pv.PVSearchPolicyError, match="value_declare_every must be a bool"):
+        served(value_declare=True, value_declare_every=1)
+    with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
+        served(value_declare=True, value_declare_every=True, declare_asap_first=True)
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_every_gate_evaluates_legal_chances_in_both_round_kinds(first):
+    from shengji.train.search_screen import TimedPolicy
+
+    bot = served(NTEvaluator(), value_declare=True, value_declare_every=True,
+                 value_declare_worlds=2)
+    baseline = served(NTEvaluator(), value_declare=True, value_declare_every_first=True,
+                      value_declare_worlds=2)
+    policy = TimedPolicy(bot)
+    expected = []
+
+    def check(before, seat, final, choice, record):
+        options = before.declare_options(seat)
+        assert bot.declare_gate(before, seat, final)[1] is bool(options)
+        assert (record is not None) is bool(options)
+        assert choice is None or choice in options
+        if record is None:
+            return
+        gate = "every_first" if first else "every"
+        if plain_gate(before, seat, final):
+            gate = "final" if final else "heuristic"
+        assert record["gate"] == gate
+        if gate == "every":
+            assert "value_declare_every" not in vars(baseline)
+            assert baseline.declare_gate(before, seat, final) == (None, False)
+            assert baseline.decide_declare(before, seat, final) is None
+            assert baseline.last_declare_record is None
+        assert record["evaluated"] and record["worlds_completed"] == 2
+        expected.append(gate)
+
+    drive(fresh(5, first), policy, check)
+    assert ("every_first" if first else "every") in expected
+    assert [row["gate"] for row in policy.declare_decisions] == expected
+
+
+def test_fixed_banker_extra_chance_reaches_server_search():
+    import asyncio
+
+    from shengji.api import server as srv
+    from shengji.engine.game import Game
+
+    rnd = fresh(5, False)
+    while rnd.phase == "deal":
+        seat, _, _ = rnd.deal_next()
+        if rnd.declare_options(seat) and HEURISTIC.decide_declare(rnd, seat) is None:
+            break
+    else:
+        pytest.fail("seed must offer a fixed-banker chance the heuristic skips")
+
+    game = Game(random.Random(0))
+    game.round = rnd
+    bot = served(ZeroEvaluator(), value_declare=True, value_declare_every_first=True,
+                 value_declare_every=True, value_declare_worlds=2)
+    room = srv.Room(code="VDE", game=game, bot=bot,
+                    seats=[srv.Seat(str(s), is_bot=True) for s in range(4)])
+    events = []
+    room.log_event = lambda kind, **fields: events.append((kind, fields))
+    assert asyncio.run(srv._bot_declares(room, [seat]))
+    records = [fields["record"] for kind, fields in events if kind == "declare_decision"]
+    record, = records
+    assert record["gate"] == "every" and record["evaluated"]
+    assert record["worlds_completed"] == 2
+    assert room.bot is not bot
+    assert rnd.declaration is None
 
 
 def test_asap_is_exclusive_with_value_declare(production_package):

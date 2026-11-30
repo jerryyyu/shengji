@@ -71,19 +71,25 @@ def _json_safe(value):
     return json.loads(json.dumps(value, allow_nan=False, default=str))
 
 
-def declare_observer(bot, decide, side_of, calls, declares):
+def declare_observer(bot, decide, side_of, calls, declares, *, details=None):
     """``decide`` wrapped so that every declare call is logged in ``calls`` as ``[index, seat, final,
     admitted]``, ``admitted`` read from the serving gate (`declare_gate`, read-only) BEFORE the decision.
     Every admitted call, and any call that left a record, appends one ``declares`` entry carrying its
     call index; an admitted call without a record, or a record without an admission, carries a fault
     receipt instead of the site receipt."""
     def observe(rnd, s, final=False):
-        _, admitted = bot.declare_gate(rnd, s, final=final)
+        heuristic, admitted = bot.declare_gate(rnd, s, final=final)
+        if details is not None:
+            has_option = bool(rnd.declare_options(s))
+            expected_gate = bot._declare_gate_name(rnd, s, final, heuristic)
         index = len(calls)
         calls.append([index, s, bool(final), bool(admitted)])
         started = time.perf_counter()
         cards = decide(rnd, s, final=final)
         secs = time.perf_counter() - started
+        if details is not None:
+            details.append(dict(call=index, seat=s, side=side_of[s], final=bool(final),
+                                has_option=has_option, expected_gate=expected_gate, seconds=secs))
         rec = bot.last_declare_record
         if admitted or rec is not None:
             if admitted and rec is None:
@@ -97,6 +103,10 @@ def declare_observer(bot, decide, side_of, calls, declares):
                                  evaluated=rec.get("evaluated"), worlds=rec.get("worlds"),
                                  completed=rec.get("worlds_completed"),
                                  fallback_reason=rec.get("fallback_reason"), receipt=_json_safe(receipt)))
+            if details is not None:
+                for key in ("gate", "leaf_first_trick", "leaf_first_trick_fallbacks", "served_bury"):
+                    if key in rec:
+                        declares[-1][key] = _json_safe(rec[key])
         return cards
     return observe
 
@@ -105,7 +115,7 @@ class PlayCapExceeded(RuntimeError):
     """A mirror's play phase passed its wall cap: the deal faults, so no capped deal enters a result."""
 
 
-def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None):
+def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *, declare_details=False):
     index = deal_seed - seed0
     kind, rank, fixed = round_plan(index)
     ex_team = mirror
@@ -116,9 +126,10 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None):
     else:
         game = _game_factory_for(rank, fixed)(random.Random(deal_seed))
     declares, calls = [], []
+    details = [] if declare_details else None
 
     def observer(seat):
-        return declare_observer(bots[seat], bots[seat].decide_declare, side_of, calls, declares)
+        return declare_observer(bots[seat], bots[seat].decide_declare, side_of, calls, declares, details=details)
 
     with served_config.process_env(defender.env), ExitStack() as stack:
         for seat in range(4):
@@ -146,6 +157,10 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None):
         bury = dict(seat=banker, side=side_of[banker], seconds=round(bury_secs, 4),
                     fallback_reason=(brec or {}).get("fallback_reason", "missing record"),
                     buried=sorted(buried), receipt=_json_safe(_receipt("bury", brec)))
+        if declare_details:
+            for key in ("leaf_first_trick", "leaf_first_trick_fallbacks"):
+                if key in (brec or {}):
+                    bury[key] = brec[key]
         rnd.bury(banker, buried)
         plays = []
         play_started = time.perf_counter()
@@ -171,7 +186,7 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None):
     won = result.winner_team == ex_team
     ap = result.attacker_points
     ex_attacks = banker % 2 != ex_team
-    return dict(mirror=mirror, ex_team=ex_team, round_kind=kind, trump_rank=rnd.trump_rank,
+    row = dict(mirror=mirror, ex_team=ex_team, round_kind=kind, trump_rank=rnd.trump_rank,
                 planned_banker=fixed, banker=banker, ex_role="attacker" if ex_attacks else "banker",
                 attacker_points=ap, kitty_points=sum(points(c) for c in rnd.buried),
                 kitty_bonus=result.kitty_points, last_trick_winner=rnd.last_trick_winner,
@@ -184,7 +199,11 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None):
                 declare_worlds={side: getattr(b, "value_declare_worlds", None) for side, b in
                                 (("ex", bots[ex_team]), ("def", bots[1 - ex_team]))},
                 names={"ex": bots[ex_team].policy_name, "def": bots[1 - ex_team].policy_name})
+    if declare_details:
+        row["declare_details"] = details
+    return row
 
 
-def play_deal(deal_seed, seed0, defender, exploiter, play_cap=None):
-    return [play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap) for mirror in (0, 1)]
+def play_deal(deal_seed, seed0, defender, exploiter, play_cap=None, *, declare_details=False):
+    return [play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap,
+                        declare_details=declare_details) for mirror in (0, 1)]

@@ -608,6 +608,11 @@ gate for a rule that is off admits nothing); on, it enters the recipe digest
 and adds ``-vdef`` to the name immediately after ``-vd``.  Off, it is absent
 from the payload, so every existing name and every decision are unchanged.
 
+The default-off ``SHENGJI_PV_VALUE_DECLARE_EVERY=1`` gate (token ``vde``)
+requires value declaration and extends every-chance admission to fixed-banker
+rounds. Extra chances in these rounds record ``gate="every"``; first-round
+chances use the same gate names with either flag.
+
 Its served-bury world model (#707 S15(2)), OFF BY DEFAULT:
 ``SHENGJI_PV_VALUE_DECLARE_SERVED_BURY=1`` -- the declaration's world banker
 buries with the bot's served chooser (the wide value-only bury, ``bwv``) instead
@@ -798,8 +803,8 @@ every record.
 
 Its optional belief worlds, OFF BY DEFAULT: ``SHENGJI_PV_BURY_BELIEF_WORLDS=1``
 (`bury_belief_worlds`; ``0`` or ``1``, refused without ``SHENGJI_PV_BURY_WIDE_VALUE=1``
-and ``SHENGJI_PV_BELIEF_WORLDS=1``, and with ``SHENGJI_PV_BURY_TWO_STAGE=1`` or
-``SHENGJI_PV_VALUE_DECLARE_SERVED_BURY=1``, whose choices would not see it) scores the
+and ``SHENGJI_PV_BELIEF_WORLDS=1``, and with ``SHENGJI_PV_BURY_TWO_STAGE=1``,
+whose second stage draws its own worlds) scores the
 chooser's candidates on ``model_worlds`` worlds drawn by the play's belief package on
 the bury state's trick-1 twin (`bury_wide_value.belief_bury_worlds`) instead of the
 helper's split sampler; a failed draw falls back to the helper's worlds for that
@@ -1152,8 +1157,9 @@ _PARTNER_DECLARE_MARGIN_REQUIRES = ("partner_declare_margin requires value_decla
 #: its first-round gate widening (requires ``value_declare``; module docstring)
 VALUE_DECLARE_EVERY_FIRST_RULE = {"VALUE_DECLARE_EVERY_FIRST": "value_declare_every_first"}
 VALUE_DECLARE_EVERY_FIRST_DEFAULTS = dict(value_declare_every_first=False)
+VALUE_DECLARE_EVERY_RULE = {"VALUE_DECLARE_EVERY": "value_declare_every"}
 #: the gate names the value-declare record carries (why a chance was admitted)
-VALUE_DECLARE_GATES = ("heuristic", "final", "every_first")
+VALUE_DECLARE_GATES = ("heuristic", "final", "every_first", "every")
 #: the served bury inside the value declaration's worlds (requires ``value_declare``
 #: and the wide value-only bury chooser; module docstring, `declare_served_bury`)
 VALUE_DECLARE_SERVED_BURY_RULE = {"VALUE_DECLARE_SERVED_BURY": "value_declare_served_bury"}
@@ -1223,11 +1229,9 @@ BURY_BELIEF_WORLDS_FLAG = {"BURY_BELIEF_WORLDS": "bury_belief_worlds"}
 _BURY_BELIEF_WORLDS_REQUIRES = ("bury_belief_worlds needs bury_wide_value and belief_worlds "
                                 "(SHENGJI_PV_BURY_BELIEF_WORLDS=1 needs SHENGJI_PV_BURY_WIDE_VALUE=1 "
                                 "and SHENGJI_PV_BELIEF_WORLDS=1)")
-_BURY_BELIEF_WORLDS_EXCLUSIVE = ("bury_belief_worlds is exclusive with bury_two_stage and "
-                                 "value_declare_served_bury, whose choices would not see the "
-                                 "belief worlds (SHENGJI_PV_BURY_BELIEF_WORLDS=1 with "
-                                 "SHENGJI_PV_BURY_TWO_STAGE=1 or "
-                                 "SHENGJI_PV_VALUE_DECLARE_SERVED_BURY=1)")
+_BURY_BELIEF_WORLDS_EXCLUSIVE = ("bury_belief_worlds is exclusive with bury_two_stage, "
+                                 "whose second stage draws its own worlds "
+                                 "(SHENGJI_PV_BURY_BELIEF_WORLDS=1 with SHENGJI_PV_BURY_TWO_STAGE=1)")
 #: the DIAGNOSTIC perfect-information rule (module docstring; #707 S16): the
 #: play worlds are the one true deal, supplied by the screen harness's hook;
 #: never served
@@ -1260,13 +1264,13 @@ SOFT_ORACLE_COUNTERS = ("constructions", "constructions_complete", "true_worlds"
 #: its exact-stage yield, the diagnostic oracle worlds):
 #: div, fs, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, fla, ele, elt, elp, elm, ak16, wla, la, lp, dts, sjg,
 #: aw, awl, dtr, dtrx,
-#: vd, vdef, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx, orc
+#: vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx, orc
 RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE, **ADAPTIVE_K_RULE,
               **LEAD_ANCHOR_RULE, **LEAD_TIEBREAK_RULE, **DOOMED_THROW_RULE,
               **SMALL_JOKER_GUARD_RULE, **ADAPTIVE_WORLDS_RULE, **WIDE_LEAD_RULE,
               **DOOMED_THROW_RESELECT_RULE, **DOOMED_THROW_RESELECT_EXACT_GUARD_RULE,
               **VALUE_DECLARE_RULE,
-              **VALUE_DECLARE_EVERY_FIRST_RULE, **VALUE_DECLARE_SERVED_BURY_RULE,
+              **VALUE_DECLARE_EVERY_FIRST_RULE, **VALUE_DECLARE_EVERY_RULE, **VALUE_DECLARE_SERVED_BURY_RULE,
               **VALUE_DECLARE_PASS_WORLDS_RULE, **VALUE_DECLARE_WAIT_RULE,
               **DECLARE_ASAP_RULE, **LEAF_POLICY_RULE, **LEAF_GREEDY_RULE,
               **LEAF_GREEDY_EXACT_SKIP_RULE,
@@ -1293,6 +1297,7 @@ RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("doomed_throw_reselect_exact_guard", "dtrx"),
                                                    ("value_declare", "vd"),
                                                    ("value_declare_every_first", "vdef"),
+                                                   ("value_declare_every", "vde"),
                                                    ("value_declare_served_bury",
                                                     declare_served_bury.TOKEN),
                                                    ("value_declare_pass_worlds",
@@ -1339,6 +1344,9 @@ _LEAF_POLICY_NO_EFFECT = ("leaf_policy_first_trick needs a value leaf it changes
 _VALUE_DECLARE_EVERY_FIRST_REQUIRES = ("value_declare_every_first requires value_declare "
                                        "(SHENGJI_PV_VALUE_DECLARE_EVERY_FIRST=1 needs "
                                        "SHENGJI_PV_VALUE_DECLARE=1)")
+_VALUE_DECLARE_EVERY_REQUIRES = ("value_declare_every requires value_declare "
+                                 "(SHENGJI_PV_VALUE_DECLARE_EVERY=1 needs "
+                                 "SHENGJI_PV_VALUE_DECLARE=1)")
 _VALUE_DECLARE_SERVED_BURY_REQUIRES = ("value_declare_served_bury requires value_declare "
                                        "(SHENGJI_PV_VALUE_DECLARE_SERVED_BURY=1 needs "
                                        "SHENGJI_PV_VALUE_DECLARE=1)")
@@ -1664,6 +1672,8 @@ class PVSearchConfig:
     partner_declare_margin_milli: int = 0
     # its first-round gate widening (requires ``value_declare``); the same contract
     value_declare_every_first: bool = VALUE_DECLARE_EVERY_FIRST_DEFAULTS["value_declare_every_first"]
+    # every legal chance, including rounds with a fixed banker
+    value_declare_every: bool = False
     # the served bury in its worlds (requires ``value_declare`` and, checked where
     # the bury is known, the wide value-only chooser); the same contract
     value_declare_served_bury: bool = VALUE_DECLARE_SERVED_BURY_DEFAULTS["value_declare_served_bury"]
@@ -2263,6 +2273,8 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         del payload["value_declare_worlds"], payload["value_declare_margin"]
     if config.value_declare_every_first and not config.value_declare:
         raise PVSearchPolicyError(_VALUE_DECLARE_EVERY_FIRST_REQUIRES)
+    if config.value_declare_every and not config.value_declare:
+        raise PVSearchPolicyError(_VALUE_DECLARE_EVERY_REQUIRES)
     if config.value_declare_served_bury and not config.value_declare:
         raise PVSearchPolicyError(_VALUE_DECLARE_SERVED_BURY_REQUIRES)
     if config.value_declare_pass_worlds and not config.value_declare:
@@ -2303,7 +2315,7 @@ def pv_policy_name(ckpt8: str, config: PVSearchConfig, prior8: str | None = None
     partner_margin = _check_partner_declare_margin(config)
     if partner_margin:
         # right after the value declaration's own tokens (it requires ``vd``)
-        declare_tokens = {"vd", "vdef", declare_served_bury.TOKEN, declare_pass_worlds.TOKEN,
+        declare_tokens = {"vd", "vdef", "vde", declare_served_bury.TOKEN, declare_pass_worlds.TOKEN,
                           declare_wait.TOKEN}
         last = max(i for i, t in enumerate(tokens) if t in declare_tokens)
         tokens.insert(last + 1, f"{PARTNER_DECLARE_MARGIN_TOKEN}{partner_margin}")
@@ -2497,6 +2509,7 @@ class PVSearchBot(PolicyValueBot):
     value_declare_margin = VALUE_DECLARE_DEFAULTS["value_declare_margin"]
     partner_declare_margin_milli = 0
     value_declare_every_first = VALUE_DECLARE_EVERY_FIRST_DEFAULTS["value_declare_every_first"]
+    value_declare_every = False
     value_declare_served_bury = VALUE_DECLARE_SERVED_BURY_DEFAULTS["value_declare_served_bury"]
     value_declare_pass_worlds = VALUE_DECLARE_PASS_WORLDS_DEFAULTS["value_declare_pass_worlds"]
     value_declare_wait = VALUE_DECLARE_WAIT_DEFAULTS["value_declare_wait"]
@@ -2817,13 +2830,15 @@ class PVSearchBot(PolicyValueBot):
         partner_margin = _check_partner_declare_margin(config)
         if partner_margin:
             self.partner_declare_margin_milli = partner_margin
-        for key in ("value_declare_every_first", "value_declare_served_bury",
+        for key in ("value_declare_every_first", "value_declare_every", "value_declare_served_bury",
                     "value_declare_pass_worlds", "value_declare_wait",
                     "declare_asap_first"):
             if type(getattr(config, key)) is not bool:
                 raise PVSearchPolicyError(f"{key} must be a bool")
         if config.value_declare_every_first and not config.value_declare:
             raise PVSearchPolicyError(_VALUE_DECLARE_EVERY_FIRST_REQUIRES)
+        if config.value_declare_every and not config.value_declare:
+            raise PVSearchPolicyError(_VALUE_DECLARE_EVERY_REQUIRES)
         if config.value_declare_served_bury:
             if not config.value_declare:
                 raise PVSearchPolicyError(_VALUE_DECLARE_SERVED_BURY_REQUIRES)
@@ -2843,6 +2858,8 @@ class PVSearchBot(PolicyValueBot):
             raise PVSearchPolicyError(_DECLARE_ASAP_EXCLUSIVE)
         if config.value_declare_every_first:
             self.value_declare_every_first = True
+        if config.value_declare_every:
+            self.value_declare_every = True
         if config.declare_asap_first:
             self.declare_asap_first = True
         if type(config.leaf_policy_first_trick) is not bool:
@@ -3078,18 +3095,19 @@ class PVSearchBot(PolicyValueBot):
 
     def _declare_gate_name(self, rnd, seat, final, heuristic):
         """Why ``value_declare`` admits this chance (one of `VALUE_DECLARE_GATES`),
-        or None: the single definition of the gate.  ``final`` and a heuristic
-        declaration keep their names under ``value_declare_every_first``, which
-        adds only ``"every_first"``: a first-round chance with an option the
-        plain gate would have skipped."""
+        or None. The final and heuristic gates keep their names. An additional
+        chance admitted by either flag is ``every_first`` without a banker. An
+        additional chance with a fixed banker records ``every``."""
         if not self.value_declare or not rnd.declare_options(seat):
             return None
         if final:
             return "final"
         if heuristic is not None:
             return "heuristic"
-        if self.value_declare_every_first and rnd.banker is None:
+        if rnd.banker is None and (self.value_declare_every_first or self.value_declare_every):
             return "every_first"
+        if self.value_declare_every:
+            return "every"
         return None
 
     def declare_gate(self, rnd, seat, final=False):
@@ -3147,7 +3165,7 @@ class PVSearchBot(PolicyValueBot):
         ``error``), ``fallback_error``, ``outcomes``, ``outcome_means``,
         ``heuristic_mean``, ``best_mean``, ``margin``, ``final``, ``seconds``,
         ``gate`` (why the chance was admitted: `VALUE_DECLARE_GATES`; under
-        ``value_declare_every_first`` only the gate changes).
+        either every-chance flag only the gate changes).
         """
         heuristic = super().decide_declare(rnd, seat, final)
         if self.declare_asap_first:
@@ -3321,7 +3339,11 @@ class PVSearchBot(PolicyValueBot):
                       model_worlds=declare_served_bury.MODEL_WORLDS_DEFAULT,
                       worlds=declare_served_bury.WORLDS_DEFAULT, worlds_completed=0,
                       heuristic_bury_means=None, served_bury_means=None,
-                      adjusted_means=None, seconds=0.0)
+                      adjusted_means=None, seconds=0.0,
+                      leaf_first_trick_fallbacks=0, bury_calls=0, bury_completed=0,
+                      bury_expected_value_rows=0, bury_value_rows=0,
+                      bury_leaf_first_trick_fallbacks=0, bury_belief_worlds=0,
+                      bury_belief_fallbacks=0)
         if len(outcomes) < 2:
             record["seconds"] = time.perf_counter() - started
             return ordinary_best, means
@@ -3332,14 +3354,16 @@ class PVSearchBot(PolicyValueBot):
             return declare_served_bury.served_bury(
                 self, world, banker, k=declare_served_bury.K_DEFAULT,
                 model_worlds=declare_served_bury.MODEL_WORLDS_DEFAULT,
-                check_budget=check_budget)
+                check_budget=check_budget, budget_errors=(PVSearchBudgetExceeded,),
+                progress=record)
         pair = [outcomes[0][1], outcomes[challenger][1]]
-        progress = {"worlds_completed": 0, "leaf_first_trick_fallbacks": 0}
-        twin = self._value_declare_means(rnd, seat, pair + pair, check_budget=check_budget,
-                                         progress=progress,
-                                         worlds=declare_served_bury.WORLDS_DEFAULT,
-                                         buries=[None, None, bury, bury])
-        record["worlds_completed"] = progress["worlds_completed"]
+        try:
+            twin = self._value_declare_means(rnd, seat, pair + pair, check_budget=check_budget,
+                                             progress=record,
+                                             worlds=declare_served_bury.WORLDS_DEFAULT,
+                                             buries=[None, None, bury, bury])
+        finally:
+            record["seconds"] = time.perf_counter() - started
         heuristic_bury, served_bury = twin[:2], twin[2:]
         adjusted = [float(means[0]) + float(served_bury[0] - heuristic_bury[0]),
                     float(means[challenger]) + float(served_bury[1] - heuristic_bury[1])]
@@ -3349,7 +3373,6 @@ class PVSearchBot(PolicyValueBot):
         decided = np.full(len(outcomes), -np.inf)
         decided[0], decided[challenger] = adjusted
         best = challenger if adjusted[1] > adjusted[0] else 0
-        record["seconds"] = time.perf_counter() - started
         return best, decided
 
     def _declare_wait_decision(self, rnd, seat, now, check_budget):
@@ -5126,16 +5149,16 @@ def _check_bury_kitty_charge(config: PVSearchConfig, bury_wide_value, bury_two_s
 def _check_bury_belief_worlds(config: PVSearchConfig, bury_wide_value, bury_two_stage,
                               bury_belief_worlds) -> None:
     """``bury_belief_worlds`` is a bool and needs the wide chooser whose worlds
-    it draws and the play's belief proposal whose package draws them; the
-    second stage and the declaration's served-bury model sample their own
-    worlds, so it refuses them."""
+    it draws and the play's belief proposal whose package draws them. The
+    declaration's reduced chooser uses the same sampler. The bury's second
+    stage samples its own worlds and is incompatible."""
     if type(bury_belief_worlds) is not bool:
         raise PVSearchPolicyError("bury_belief_worlds must be a bool")
     if not bury_belief_worlds:
         return
     if not bury_wide_value or not config.belief_worlds:
         raise PVSearchPolicyError(_BURY_BELIEF_WORLDS_REQUIRES)
-    if bury_two_stage is not None or config.value_declare_served_bury:
+    if bury_two_stage is not None:
         raise PVSearchPolicyError(_BURY_BELIEF_WORLDS_EXCLUSIVE)
 
 
@@ -5265,6 +5288,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        value_declare_margin: float = VALUE_DECLARE_DEFAULTS["value_declare_margin"],
                        partner_declare_margin_milli: int = 0,
                        value_declare_every_first: bool = VALUE_DECLARE_EVERY_FIRST_DEFAULTS["value_declare_every_first"],
+                       value_declare_every: bool = False,
                        value_declare_served_bury: bool = VALUE_DECLARE_SERVED_BURY_DEFAULTS["value_declare_served_bury"],
                        value_declare_pass_worlds: bool = VALUE_DECLARE_PASS_WORLDS_DEFAULTS["value_declare_pass_worlds"],
                        value_declare_wait: bool = VALUE_DECLARE_WAIT_DEFAULTS["value_declare_wait"],
@@ -5361,6 +5385,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             value_declare_margin=value_declare_margin,
                             partner_declare_margin_milli=partner_declare_margin_milli,
                             value_declare_every_first=value_declare_every_first,
+                            value_declare_every=value_declare_every,
                             value_declare_served_bury=value_declare_served_bury,
                             value_declare_pass_worlds=value_declare_pass_worlds,
                             value_declare_wait=value_declare_wait,
@@ -5510,6 +5535,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         value_declare_margin: float = VALUE_DECLARE_DEFAULTS["value_declare_margin"],
                         partner_declare_margin_milli: int = 0,
                         value_declare_every_first: bool = VALUE_DECLARE_EVERY_FIRST_DEFAULTS["value_declare_every_first"],
+                        value_declare_every: bool = False,
                         value_declare_served_bury: bool = VALUE_DECLARE_SERVED_BURY_DEFAULTS["value_declare_served_bury"],
                         value_declare_pass_worlds: bool = VALUE_DECLARE_PASS_WORLDS_DEFAULTS["value_declare_pass_worlds"],
                         value_declare_wait: bool = VALUE_DECLARE_WAIT_DEFAULTS["value_declare_wait"],
@@ -5587,6 +5613,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             value_declare_margin=value_declare_margin,
                             partner_declare_margin_milli=partner_declare_margin_milli,
                             value_declare_every_first=value_declare_every_first,
+                            value_declare_every=value_declare_every,
                             value_declare_served_bury=value_declare_served_bury,
                             value_declare_pass_worlds=value_declare_pass_worlds,
                             value_declare_wait=value_declare_wait,
@@ -5728,6 +5755,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                value_declare_margin=config.value_declare_margin,
                                partner_declare_margin_milli=config.partner_declare_margin_milli,
                                value_declare_every_first=config.value_declare_every_first,
+                               value_declare_every=config.value_declare_every,
                                value_declare_served_bury=config.value_declare_served_bury,
                                value_declare_pass_worlds=config.value_declare_pass_worlds,
                                value_declare_wait=config.value_declare_wait,
@@ -5770,7 +5798,7 @@ def pv_env_recipe(environ=None) -> dict:
     ``_ADAPTIVE_WORLDS`` or ``_ADAPTIVE_WORLDS_LEADS``) / ``_LEAF_GREEDY_FINISH_EXACT_SKIP``
     (needs ``_LEAF_GREEDY_FINISH=1`` and ``_EXACT_LEAD_ENDGAME=1`` or ``_EXACT_FOLLOW=1``) /
     ``_VALUE_DECLARE`` /
-    ``_VALUE_DECLARE_EVERY_FIRST`` / ``_VALUE_DECLARE_SERVED_BURY`` / ``_VALUE_DECLARE_PASS_WORLDS``
+    ``_VALUE_DECLARE_EVERY_FIRST`` / ``_VALUE_DECLARE_EVERY`` / ``_VALUE_DECLARE_SERVED_BURY`` / ``_VALUE_DECLARE_PASS_WORLDS``
     / ``_VALUE_DECLARE_WAIT`` / ``_DECLARE_ASAP_FIRST`` /
     ``_LEAF_POLICY_FIRST_TRICK``
     / ``_EXACT_FOLLOW`` and its ``_EXACT_FOLLOW_MAX_NODES`` /
@@ -5783,7 +5811,8 @@ def pv_env_recipe(environ=None) -> dict:
     / ``_ORACLE_WORLDS`` rule flags (``0`` or ``1`` only; unset or empty is off) and the
     ``_VALUE_DECLARE_WORLDS`` / ``_VALUE_DECLARE_MARGIN`` parameters (refused unless
     ``_VALUE_DECLARE=1``), as keyword arguments for `pv_registry_entries`.
-    ``_VALUE_DECLARE_EVERY_FIRST=1``, ``_VALUE_DECLARE_PASS_WORLDS=1`` or ``_VALUE_DECLARE_WAIT=1`` without
+    ``_VALUE_DECLARE_EVERY_FIRST=1``, ``_VALUE_DECLARE_EVERY=1``,
+    ``_VALUE_DECLARE_PASS_WORLDS=1`` or ``_VALUE_DECLARE_WAIT=1`` without
     ``_VALUE_DECLARE=1`` and ``_DECLARE_ASAP_FIRST=1`` with it are refused there (`recipe_payload`); ``_LEAF_POLICY_FIRST_TRICK=1`` without
     ``_VALUE_DECLARE=1`` or a hybrid/value ``_BURY_ARM`` is refused there too
     (`_check_leaf_policy_effect`), and ``_VALUE_DECLARE_SERVED_BURY=1`` without

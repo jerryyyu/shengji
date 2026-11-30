@@ -440,3 +440,32 @@ def test_seat_and_call_ids_are_exact_integers(tmp_path, where, value):
             m["banker"] = value
     result = _read_mutated(tmp_path, mutate)
     assert result["verdict"] == "DEV_INVALID" and "descriptive" not in result
+
+
+def test_declare_details_keep_skipped_calls_and_the_original_stage_evidence():
+    from types import SimpleNamespace
+    from duel import declare_observer
+
+    bot = _FakeBot(False, False)
+    bot._declare_gate_name = lambda rnd, seat, final, heuristic: "final" if final else None
+    rnd = SimpleNamespace(declare_options=lambda seat: [["S2"]])
+    calls, declares, details = [], [], []
+
+    def decide(rnd, seat, final=False):
+        cards = bot.decide_declare(rnd, seat, final)
+        if bot.last_declare_record:
+            bot.last_declare_record.update(gate="final", served_bury={"applied": False},
+                                           leaf_first_trick="policy", leaf_first_trick_fallbacks=0)
+        return cards
+
+    observe = declare_observer(bot, decide, ["ex"] * 4, calls, declares, details=details)
+    observe(rnd, 1)
+    bot.admit = bot.emit = True
+    observe(rnd, 1, final=True)
+    assert [r["expected_gate"] for r in details] == [None, "final"]
+    assert all(r["seconds"] >= 0 and r["has_option"] for r in details)
+    assert [r["call"] for r in details] == [0, 1]
+    assert len(declares) == 1
+    assert declares[0]["call"] == 1 and declares[0]["gate"] == "final"
+    assert declares[0]["served_bury"] == {"applied": False}
+    assert declares[0]["leaf_first_trick"] == "policy" and declares[0]["leaf_first_trick_fallbacks"] == 0

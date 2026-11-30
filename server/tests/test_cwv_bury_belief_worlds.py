@@ -26,6 +26,7 @@ import hashlib
 import json
 import random
 from collections import Counter
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -36,11 +37,13 @@ from shengji.api import server
 from shengji.engine.game import Game
 from shengji.train import bury_wide_value as bwv
 from shengji.train import cwv_bury_policy as bury_policy
+from shengji.train import declare_served_bury as dsb
 from shengji.train import pv_search_policy as pv
 from test_cwv_bury_wide_value import (BURY, RECORD_KEYS, RELEASE44_BWV64, SWAPS1_TAPE_SHA256,
                                       CountingPredict, TrickEvaluator, SMALL, bury_state,
                                       fly_env, jumping_clock, without_timing)  # noqa: F401
 from test_pv_admission_rules import PRODUCTION_ENV, names, production_package  # noqa: F401
+from test_pv_declare_served_bury import HEURISTIC, NT_CASE, state_at
 from test_encoder_round_compat import pinned_production_package  # noqa: F401
 from test_release48_fly_config import local_env, pinned_release48_belief_package  # noqa: F401
 from test_release49_fly_config import fly_env as release49_fly_env
@@ -367,9 +370,10 @@ def test_the_constructor_refusals():
     with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
         served_bury(bury_wide_value=True, bury_belief_worlds=True,
                     bury_two_stage=bts.TwoStageConfig())
+    bot = bbw(value_declare=True, value_declare_served_bury=True)
+    assert bot.bury_belief_worlds and bot.value_declare_served_bury
     with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
-        served_bury(bury_wide_value=True, bury_belief_worlds=True, value_declare=True,
-                    value_declare_served_bury=True)
+        bbw(value_declare=True, value_declare_served_bury=True, bury_kitty_charge=True)
     with pytest.raises(pv.PVSearchPolicyError, match="needs bury_wide_value"):
         pv.pv_registry_entries("/dev/null", sha256="f" * 64, bury_arm="hybrid",
                                bury_belief_worlds=True)
@@ -442,3 +446,93 @@ def test_the_room_log_carries_the_fallback_count_only_for_a_bbw_bury(tmp_path, m
         assert "bury_belief_fallbacks" not in timing
     assert measured["failures"] == (["bury_belief_fallback_or_missing"]
                                     if mode == "fallback" else [])
+
+
+
+def test_nested_chooser_reuses_the_banker_view_and_served_selection(monkeypatch):
+    def refuse_split(*args, **kwargs):
+        pytest.fail("a successful belief draw must not invoke the split sampler")
+    monkeypatch.setattr(bwv, "_worlds", refuse_split)
+
+    rnd = bury_state(63)
+    seat = rnd.banker
+    declaration_seat = rnd.declaration["seat"] if rnd.declaration else None
+    left, right = [s for s in range(4) if s not in (seat, declaration_seat)][:2]
+    hidden_variant = copy.deepcopy(rnd)
+    left_hand, right_hand = hidden_variant.hands[left], hidden_variant.hands[right]
+    right_index = next(i for i, card in enumerate(right_hand) if card != left_hand[0])
+    left_hand[0], right_hand[right_index] = right_hand[right_index], left_hand[0]
+    assert hidden_variant.hands != rnd.hands
+
+    bot = bbw(value_declare=True, value_declare_served_bury=True)
+    bot.bury_wide_k = dsb.K_DEFAULT
+    bot.bury_config = replace(bot.bury_config, model_worlds=dsb.MODEL_WORLDS_DEFAULT)
+    served_worlds = spy_worlds(monkeypatch)
+    nested_worlds = []
+    score = dsb.score_bury_candidates
+
+    def capture(world, candidates, worlds, *args, **kwargs):
+        nested_worlds.append(worlds)
+        return score(world, candidates, worlds, *args, **kwargs)
+
+    monkeypatch.setattr(dsb, "score_bury_candidates", capture)
+    rng_state = bot.sampler.rng.getstate()
+    expected = bot._decide_bury(rnd, seat)
+    for world in (rnd, hidden_variant):
+        nested = dsb.served_bury(bot, world, seat, k=dsb.K_DEFAULT, model_worlds=dsb.MODEL_WORLDS_DEFAULT)
+        assert nested == expected
+    assert nested_worlds[0] == nested_worlds[1]
+    assert [tuple(tuple(h) for h in hands) for hands, _ in nested_worlds[0]] == served_worlds[0]
+    assert bot.sampler.rng.getstate() == rng_state
+
+
+def test_declaration_records_complete_nested_belief_coverage():
+    rnd, seat = state_at(*NT_CASE)
+    bot = bbw(value_declare=True, value_declare_served_bury=True)
+    chosen = bot.decide_declare(rnd, seat)
+    assert chosen is None or chosen in rnd.declare_options(seat)
+    record = bot.last_declare_record
+    assert record["evaluated"] and record["fallback_reason"] is None
+    served = record["served_bury"]
+    assert served["bury_belief_fallbacks"] == 0
+    assert served["bury_calls"] == served["bury_completed"] == dsb.WORLDS_DEFAULT * dsb.OUTCOMES
+    assert served["bury_belief_worlds"] == served["bury_completed"] * dsb.MODEL_WORLDS_DEFAULT
+
+
+def test_declaration_deadline_during_nested_belief_does_not_start_split_sampling(monkeypatch):
+    rnd, seat = state_at(*NT_CASE)
+    bot = bbw(value_declare=True, value_declare_served_bury=True)
+    expired = False
+
+    def expire(*args, check_budget, **kwargs):
+        nonlocal expired
+        expired = True
+        check_budget()
+
+    def guard():
+        if expired:
+            raise pv.PVSearchBudgetExceeded("deadline")
+
+    def refuse_split(*args, **kwargs):
+        pytest.fail("a latched declaration deadline must not invoke the split sampler")
+
+    monkeypatch.setattr(bn, "BeliefProposal", expire)
+    monkeypatch.setattr(bwv, "_worlds", refuse_split)
+    assert bot.decide_declare(rnd, seat, check_budget=guard) == HEURISTIC.decide_declare(rnd, seat)
+    record = bot.last_declare_record
+    assert record["fallback_reason"] == "hard_budget"
+    served = record["served_bury"]
+    assert served["bury_calls"] == 1 and served["bury_completed"] == 0
+    assert served["bury_belief_worlds"] == served["bury_belief_fallbacks"] == 0
+
+
+def test_failed_nested_belief_draw_is_counted_before_using_the_split_sampler(monkeypatch):
+    rnd, seat = state_at(*NT_CASE)
+    bot = bbw(value_declare=True, value_declare_served_bury=True)
+    monkeypatch.setattr(bn, "BeliefProposal", _boom)
+    assert bot.decide_declare(rnd, seat) in [None, *rnd.declare_options(seat)]
+    record = bot.last_declare_record
+    assert record["evaluated"] and record["fallback_reason"] is None
+    served = record["served_bury"]
+    assert served["bury_belief_worlds"] == 0
+    assert served["bury_belief_fallbacks"] == served["bury_completed"] == dsb.WORLDS_DEFAULT * dsb.OUTCOMES

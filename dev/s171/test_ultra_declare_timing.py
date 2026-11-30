@@ -1,0 +1,159 @@
+from collections import Counter
+import itertools
+import json
+from types import SimpleNamespace
+
+import pytest
+
+import ultra_declare_timing as timing
+from shengji.engine.cards import make_deck
+from shengji.engine.round import Round
+from test_s170 import _declare_record
+
+dev = timing.dev
+
+
+@pytest.fixture
+def scenario(monkeypatch):
+    names = dev.expected_names()
+    defender = {"SHENGJI_BOT": names["BD"]["def"]}
+    candidates = {arm: {"SHENGJI_BOT": names[arm]["ex"]} for arm in dev.DEV_ARMS}
+    deals = []
+    started = {}
+
+    class FixtureBot:
+        value_declare_worlds = 64
+
+        def __init__(self, name):
+            self.policy_name = name
+            self.last_declare_record = None
+
+        def _declare_gate_name(self, rnd, seat, final, heuristic):
+            if not rnd.declare_options(seat):
+                return None
+            if final:
+                return "final"
+            if rnd.first_round:
+                return "every_first"
+            if self.policy_name == names["A"]["ex"]:
+                return "every"
+            return None
+
+        def declare_gate(self, rnd, seat, final=False):
+            return None, self._declare_gate_name(rnd, seat, final, None) is not None
+
+        def decide_declare(self, rnd, seat, final=False):
+            count = sum(map(len, rnd.hands))
+            started.setdefault(rnd, []).append((count, seat, final))
+            gate = self._declare_gate_name(rnd, seat, final, None)
+            self.last_declare_record = None
+            if gate:
+                enabled = self.policy_name != defender["SHENGJI_BOT"]
+                self.last_declare_record = dict(_declare_record(enabled), gate=gate,
+                                                leaf_first_trick="heuristic", leaf_first_trick_fallbacks=0)
+            return rnd.declare_options(seat)[0] if gate and final else None
+
+    class FixtureSide:
+        def __init__(self, env):
+            self.env = env
+
+        def make(self, seed):
+            return FixtureBot(self.env["SHENGJI_BOT"])
+
+    finalize = Round.finalize_declare
+
+    def finalize_declare(rnd):
+        visits = started.pop(rnd)
+        assert visits == [(i + 1, i % 4, False) for i in range(100)] + [
+            (100, seat, True) for seat in range(4)]
+        assert all(len(hand) == 25 for hand in rnd.hands)
+        assert rnd.declarations
+        assert Counter(card for hand in rnd.hands for card in hand) + Counter(rnd.kitty) == Counter(make_deck())
+        deals.append((rnd.first_round, tuple(tuple(hand) for hand in rnd.hands), tuple(rnd.kitty)))
+        finalize(rnd)
+        assert rnd.phase == "bury"
+
+    monkeypatch.setattr(Round, "finalize_declare", finalize_declare)
+    monkeypatch.setattr(dev.duel, "Side", FixtureSide)
+    monkeypatch.setattr(dev, "control_env", lambda _: (defender, {}))
+    monkeypatch.setattr(dev, "candidate_env", lambda arm, *_: candidates[arm])
+    monkeypatch.setattr(dev.fast, "is_active", lambda: True)
+    monkeypatch.setattr(timing.socket, "gethostname", lambda: timing.ULTRA)
+
+    def set_duration(seconds):
+        clock = itertools.count(step=seconds)
+        monkeypatch.setattr(dev.duel, "time", SimpleNamespace(perf_counter=lambda: next(clock)))
+
+    set_duration(0.05)
+    return SimpleNamespace(defender=defender, candidates=candidates, deals=deals, set_duration=set_duration)
+
+
+def test_ultra_cli_uses_the_paired_deal_phase_and_summarizes(scenario, capsys):
+    assert timing.main(["--inputs", "unused"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["host"] == timing.ULTRA and result["executors"] == 1
+    assert result["round_counts"] == dict.fromkeys(dev.DEV_ARMS, {"first": 8, "fixed_banker": 12})
+    assert len(scenario.deals) == 40
+    assert scenario.deals[:20:2] == scenario.deals[1:20:2] == scenario.deals[20::2] == scenario.deals[21::2]
+    assert result["candidate_fixed_gate_calls"] > 0
+    for arm in dev.DEV_ARMS:
+        for side in dev.readout.SIDES:
+            values = result["timing"][arm][side]
+            assert values["calls"]["n"] == 1040 and values["per_round"]["n"] == 20
+            assert values["per_round"]["median"] == pytest.approx(2.6)
+            assert values["admitted"]["n"] > 0 and values["admitted"]["p99"] == pytest.approx(0.05)
+    assert result["declare_p99_within_limit"] is True and "outcome" not in result
+
+
+@pytest.mark.parametrize("timing_host,compiled", [("mini", True), (timing.ULTRA, False)])
+def test_ultra_cli_refuses_unmeasurable_host_or_engine(timing_host, compiled, monkeypatch):
+    monkeypatch.setattr(timing.socket, "gethostname", lambda: timing_host)
+    monkeypatch.setattr(dev.fast, "is_active", lambda: compiled)
+
+    def fail_if_started(*_):
+        pytest.fail("package resolver reached before the host and engine check")
+
+    monkeypatch.setattr(dev, "control_env", fail_if_started)
+    with pytest.raises(SystemExit) as exc:
+        timing.main(["--inputs", "unused"])
+    assert exc.value.code == 2
+
+
+def test_ultra_cli_returns_failure_at_an_excessive_p99(scenario, capsys):
+    scenario.set_duration(0.8)
+    assert timing.main(["--inputs", "unused"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["timing"]["A"]["ex"]["admitted"]["p99"] == pytest.approx(0.8)
+    assert result["declare_p99_within_limit"] is False
+
+
+@pytest.mark.parametrize(("fault", "message"), [
+    ("mirror", "expected two mirrors"),
+    ("missing", "missing timing"),
+    ("corrupt", "malformed declaration call detail"),
+    ("short", "completed"),
+    ("fallback_ex", "fell back or abandoned"),
+    ("fallback_def", "fell back or abandoned"),
+    ("wrong_model", "wrong stage model"),
+])
+def test_reader_refuses_invalid_timing(scenario, fault, message):
+    slots = timing.collect(scenario.defender, scenario.candidates)
+    mirrors = slots["A"][dev.SEED0]
+    row = mirrors[0]
+    if fault == "mirror":
+        mirrors.pop()
+    elif fault == "missing":
+        del row["declare_details"]
+    elif fault == "corrupt":
+        row["declare_details"][0]["seconds"] = float("nan")
+    else:
+        side = "def" if fault == "fallback_def" else "ex"
+        entry = next(d for d in row["declares"] if d["side"] == side)
+        if fault == "short":
+            entry["completed"] = 63
+        elif fault == "wrong_model":
+            entry["receipt"]["model"] = "other-model"
+        else:
+            entry["fallback_reason"] = "deadline"
+    with pytest.raises(ValueError, match=message):
+        timing.summarize(slots)

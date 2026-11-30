@@ -115,7 +115,8 @@ class PlayCapExceeded(RuntimeError):
     """A mirror's play phase passed its wall cap: the deal faults, so no capped deal enters a result."""
 
 
-def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *, declare_details=False):
+def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
+                declare_details=False, declaration_only=False):
     index = deal_seed - seed0
     kind, rank, fixed = round_plan(index)
     ex_team = mirror
@@ -126,7 +127,7 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
     else:
         game = _game_factory_for(rank, fixed)(random.Random(deal_seed))
     declares, calls = [], []
-    details = [] if declare_details else None
+    details = [] if declare_details or declaration_only else None
 
     def observer(seat):
         return declare_observer(bots[seat], bots[seat].decide_declare, side_of, calls, declares, details=details)
@@ -150,6 +151,13 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
         stack.close()
         rnd.finalize_declare()
         banker = rnd.banker
+        if declaration_only:
+            return dict(mirror=mirror, ex_team=ex_team, round_kind=kind, trump_rank=rnd.trump_rank,
+                        planned_banker=fixed, banker=banker, declare_calls=calls, declares=declares,
+                        declare_details=details,
+                        declare_worlds={side: getattr(bot, "value_declare_worlds", None) for side, bot in
+                                        (("ex", bots[ex_team]), ("def", bots[1 - ex_team]))},
+                        names={"ex": bots[ex_team].policy_name, "def": bots[1 - ex_team].policy_name})
         started = time.perf_counter()
         buried = bots[banker].decide_bury(rnd, banker)
         bury_secs = time.perf_counter() - started

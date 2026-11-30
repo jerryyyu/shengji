@@ -75,7 +75,7 @@ flyctl machines list --app shengji-s171-timing --json > inventory.json
 git -C "$TOPIC" show "$REVIEWED:dev/s171/fly_declare_admission.py" > fly_declare_admission.py
 /Users/jerryyu/Projects/shengji/server/.venv/bin/python -B fly_declare_admission.py \
     inventory.json "$MID" "${IMAGE##*@}" > admission.json
-flyctl ssh sftp shell --app shengji-s171-timing --machine "$MID" -C "put bundle.tgz /tmp/s171-fly-bundle.tgz"
+flyctl ssh sftp put bundle.tgz /tmp/s171-fly-bundle.tgz --app shengji-s171-timing --machine "$MID"
 ```
 
 In the verified machine console, set MID and SHA from the saved admission and published bundle record. Confirm no current HOLD, then Claude writes the release with noclobber and starts the process.
@@ -121,7 +121,7 @@ fi
 set -eu
 : "${STAGE:?}" "${MID:?}"
 cd "$STAGE"
-flyctl ssh sftp shell --app shengji-s171-timing --machine "$MID" -C "get /tmp/s171-fly-evidence.tgz evidence.tgz"
+flyctl ssh sftp get /tmp/s171-fly-evidence.tgz evidence.tgz --app shengji-s171-timing --machine "$MID"
 mkdir evidence
 tar -xzf evidence.tgz -C evidence
 ```

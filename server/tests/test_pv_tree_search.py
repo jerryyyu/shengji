@@ -1411,6 +1411,93 @@ def test_complete_small_multicard_follows_include_discards_that_keep_the_ten():
     assert _bounded_replies(child, 4, True, True) == _bounded_replies(child, 4, True)
 
 
+def test_mixed_tractor_ruff_reaches_the_bank_lead_backup(paired_flat_probe, monkeypatch):
+    from shengji.engine.cards import make_deck
+    from shengji.engine.round import Round
+    from shengji.train.belief_labels import deal_key
+    from shengji.train.belief_tree_bank_score import score_bank_root
+    from shengji.train.belief_tree_replay import RootTarget, TrancheRoot
+
+    make_bot, _ = paired_flat_probe
+    lead = "SA SA SK SK SQ SQ S9 S9 S8 S8".split()
+    ruff = "HA HA C2 C2 S2 S2 H2 H2 LJ LJ".split()
+    remaining = [lead + ["D3", "D4"], ruff + ["C3", "C4"],
+                 "SJ S10 S7 CA CK CQ CJ C10 C9 C8 C7 C6".split(),
+                 "SJ S10 S7 DA DK DQ DJ D10 D9 D8 D7 D6".split()]
+    # Same-suit singleton tricks keep seat zero on lead and preserve the mixed tractors.
+    prefix_plays = """
+        S6 S6 S5 S5  S4 S4 S3 S3  BJ BJ D2 D2
+        HK HK HQ HQ  HJ HJ H10 H10  H9 H9 H8 H8
+        H7 H7 H6 H6  H5 H5 H4 H4  DA DK DQ DJ
+        D10 D9 D8 D7  D6 D5 D5 D4  CA CK CQ CJ  C10 C9 C8 C7
+    """.split()
+    kitty = "H3 H3 D3 C6 C5 C5 C4 C3".split()
+    rnd = Round("2", 0, random.Random(0))
+    rnd.deck = prefix_plays + [card for turn in zip(*remaining, strict=True) for card in turn] + kitty
+    rnd.kitty = kitty
+    assert Counter(rnd.deck) == Counter(make_deck())
+    while rnd.phase == "deal":
+        rnd.deal_next()
+    rnd.declare(1, ["H2"])
+    rnd.finalize_declare()
+    rnd.bury(0, kitty)
+    for index, card in enumerate(prefix_plays):
+        rnd.play(index % 4, [card])
+    assert list(map(Counter, rnd.hands)) == list(map(Counter, remaining))
+    assert rnd.turn == 0 and not rnd.trick.plays
+    ply = len(prefix_plays)
+    root = TrancheRoot(RootTarget(ply, 0, ply, 0), deal_key(rnd.deck), rnd, ())
+    lead_key = sorted(lead)
+    heuristic = HeuristicBot()
+    seen = []
+
+    def reply_node(child, ledger, model, replies):
+        assert child.turn == 1
+        mixed_tractor = sorted(child.trick.plays[0].cards) == lead_key
+        if mixed_tractor:
+            assert len(replies) == 4
+            seen.append(replies)
+
+        def score(leaves, seat):
+            assert seat == 0
+            return np.array([float(heuristic._current_winner(leaf)[0] != 1)
+                             for leaf in leaves])
+        return np.zeros(len(replies)), score
+
+    def factory(seed):
+        bot = make_bot()
+        bot.sampler.rng.seed(seed)
+
+        # Pin identical outer worlds to isolate what the tree does when the ruff is possible.
+        def draw(position, seat, *args, **kwargs):
+            return [(position.hands, position.buried)] * bot.worlds, bot.worlds
+
+        def priorities(position, seat, actions, worlds):
+            if position is rnd:
+                assert any(sorted(cards) == lead_key for cards in actions)
+            return np.tile([float(sorted(cards) == lead_key) for cards in actions], (len(worlds), 1))
+
+        monkeypatch.setattr(bot, "_worlds", draw)
+        monkeypatch.setattr(bot, "scores", priorities)
+        return bot
+
+    monkeypatch.setattr("shengji.train.belief_tree_backup._reply_node", reply_node)
+    options = dict(make_bot=factory, policy=make_bot().policy_name, seed=1, depth_worlds=1,
+                   reply_cap=4, batch_size=32, reply_value_weight=0)
+    prefix = score_bank_root(root, **options, complete_small_multicard_follows=True)
+    legacy = score_bank_root(root, **options, cover_winning_follow=True)
+    repaired = score_bank_root(root, **options, cover_winning_follow=True,
+                               complete_small_multicard_follows=True)
+    assert prefix["eligible"] and legacy["eligible"] and repaired["eligible"]
+    assert prefix["ballot"] == legacy["ballot"] == repaired["ballot"]
+    index = prefix["ballot"].index(lead_key)
+    first, second, third = (seen[i:i + 64] for i in (0, 64, 128))
+    assert len(seen) == 192 and first == second
+    for old, new in zip(second, third, strict=True):
+        assert old[:3] == new[:3] and sorted(new[-1]) == sorted(ruff)
+    assert [row["tree_means"][index] for row in (prefix, legacy, repaired)] == [1., 1., .75]
+
+
 def test_belief_reply_backup_weights_actor_replies_on_original_root_world(monkeypatch):
     from shengji.engine.round import actual_play_after
     from shengji.train.belief_tree_backup import root_reply_backup

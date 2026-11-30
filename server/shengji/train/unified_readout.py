@@ -924,30 +924,38 @@ def bind_cache_device(out: Path, device: str) -> None:
 CACHE_ENCODE = "cache_encode.json"
 
 
-def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None) -> None:
-    """Bind the encoder and optional sampled shard layout before any worker writes."""
+def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration=None) -> None:
+    """Bind the cache encoder, sampled shard layout and explicit calibration inputs."""
     marker = out / CACHE_ENCODE
     if not marker.exists() and _cache_has_output(out) and not marker.exists():
         if rounds != CACHE_DEFAULT_ENCODE_ROUNDS:
             raise UnifiedReadoutError(f"cache {out}: existing shards have the default encode batch size")
         if sample is not None:
             raise UnifiedReadoutError(f"cache {out}: existing shards have no sampled selection binding")
+        if calibration is not None:
+            raise UnifiedReadoutError(f"cache {out}: existing shards have no explicit calibration binding")
         for receipt in out.glob("DONE.*"):
             try:
                 record = json.loads(receipt.read_text())
             except (OSError, ValueError):
                 continue
+            if isinstance(record, dict) and "calibration" in record:
+                raise UnifiedReadoutError(f"cache {out}: existing shards have lost their calibration binding")
             if isinstance(record, dict) and "sample" in record:
                 raise UnifiedReadoutError(f"cache {out}: existing shards come from an unbound sampled cache")
     expected = {"rounds_per_batch": rounds}
     if sample is not None:
         expected["sample"] = sample
+    if calibration is not None:
+        expected["calibration"] = calibration
     record = _cache_marker(out, CACHE_ENCODE, expected)
     if record.get("rounds_per_batch") != rounds:
         raise UnifiedReadoutError(f"cache {out}: shards use --encode-rounds-per-batch "
                                   f"{record.get('rounds_per_batch')}, not {rounds}")
     if record.get("sample") != sample:
         raise UnifiedReadoutError(f"cache {out}: sampled selection or worker layout differs")
+    if record.get("calibration") != calibration:
+        raise UnifiedReadoutError(f"cache {out}: explicit calibration selection differs")
 
 
 def sample_entries(entries, cap, seed):
@@ -962,16 +970,19 @@ def sample_entries(entries, cap, seed):
     return [entry for entry, kept in zip(entries, keep) if kept]
 
 
-def _cache_sample_binding(args, receipt, entries):
-    manifests = [
+def _cache_manifests(paths):
+    return [
         (path, us.sha256_file(Path(path) / "manifest.json"), us.sha256_file(Path(path) / "hist/manifest.json"))
-        for path in args.data
+        for path in paths
     ]
+
+
+def _cache_sample_binding(args, receipt, entries):
     selected = hashlib.sha256()
     for entry in entries:
         selected.update(bytes.fromhex(entry["sha256"]))
         selected.update(bytes.fromhex(entry["hist_sha256"]))
-    inputs = dict(manifests=manifests, selection_sha256=selected.hexdigest(), store_map=args.store_map,
+    inputs = dict(manifests=_cache_manifests(args.data), selection_sha256=selected.hexdigest(), store_map=args.store_map,
                   calib_rows=args.calib_rows, exclude_seed_windows=args.exclude_seed_window,
                   corpus_weight=args.corpus_weight, checkpoint_sha256=us.sha256_file(args.ckpt))
     inputs_sha256 = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
@@ -983,7 +994,7 @@ def cache(args) -> int:
     """Write the polish cache of a checkpoint: ``OUT/calib-0000.npz`` (the trainer's calibration rows) and
     ``OUT/train-NNNN.npz`` (consecutive groups of ``--group-chunks`` train chunks; ``--worker I --workers N``
     takes every N-th group). Existing shards are reused when the cache producer's device, encode batch
-    size, and optional sampled selection match this run."""
+    size, sampled selection, and explicit calibration inputs match this run."""
     import torch
     if args.encode_rounds_per_batch <= 0:
         raise UnifiedReadoutError("--encode-rounds-per-batch must be positive")
@@ -1005,12 +1016,18 @@ def cache(args) -> int:
                        rows=sum(int(e["rows"]) for e in entries), of_chunks=len(available),
                        of_rows=sum(int(e["rows"]) for e in available))
         binding = _cache_sample_binding(args, receipt, entries)
+    calib_data = getattr(args, "calib_data", None)
+    calibration = None
+    if calib_data:
+        inputs = dict(manifests=_cache_manifests(calib_data), seed=args.seed, calib_rows=args.calib_rows,
+                      exclude_seed_windows=args.exclude_seed_window, store_map=args.store_map)
+        calibration = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
     torch.set_num_threads(args.threads)
     device = _device(args.device)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     bind_cache_device(out, args.device)
-    bind_cache_encode_rounds(out, args.encode_rounds_per_batch, sample=binding)
+    bind_cache_encode_rounds(out, args.encode_rounds_per_batch, sample=binding, calibration=calibration)
     model, _ = load_checkpoint(args.ckpt)
     if device.type != "cpu":
         model.to(device)
@@ -1022,8 +1039,9 @@ def cache(args) -> int:
         np.savez(tmp, **cache_arrays(model, part, rounds_per_batch=args.encode_rounds_per_batch, device=device))
         os.replace(tmp, out / (name + ".npz"))
     if args.worker == 0 and not (out / "calib-0000.npz").exists():
-        write("calib-0000", us.load_calib(args.data, verified, index, max_rows=args.calib_rows, seed=args.seed,
-                                          exclude_seed_windows=args.exclude_seed_window))
+        calib = us.load_calib(calib_data or args.data, verified, index, max_rows=args.calib_rows, seed=args.seed,
+                              exclude_seed_windows=args.exclude_seed_window)
+        write("calib-0000", calib)
     if entries is None:
         entries = train_entries()
     groups = [entries[i:i + args.group_chunks] for i in range(0, len(entries), args.group_chunks)]
@@ -1039,6 +1057,8 @@ def cache(args) -> int:
             write(name, bs.concat_parts(parts))
         print(f"[cache] {name} of {len(groups)}", flush=True)
     done = {"groups": len(groups), "chunks": len(entries)}
+    if calibration is not None:
+        done["calibration"] = calibration
     if receipt is not None:
         done["sample"] = receipt
     if args.corpus_weight:
@@ -1429,6 +1449,7 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser("cache")
     c.add_argument("--ckpt", required=True)
     c.add_argument("--data", nargs="+", required=True)
+    c.add_argument("--calib-data", nargs="+", help="the dirs whose calib split is cached (default: --data)")
     c.add_argument("--out", required=True)
     c.add_argument("--store-map", action="append", default=[])
     c.add_argument("--exclude-seed-window", type=bs.seed_window, action="append", default=[])

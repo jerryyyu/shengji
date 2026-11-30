@@ -50,13 +50,16 @@ def cache_partition(joint, arm, worker, output, recipe_path, recipe_sha):
                            encode_rounds=MEDIUM_ENCODE_ROUNDS if arm == "M" else None)
 
 
-def partition_args(checkpoint, cache, recipe, worker, *, encode_rounds=None, sample_rows=None):
+def partition_args(checkpoint, cache, recipe, worker, *, encode_rounds=None, sample_rows=None,
+                   use_recipe_calibration=False):
     if worker not in range(WORKERS):
         raise ValueError("invalid cache partition")
     args = ["cache", "--ckpt", str(checkpoint), "--data", *recipe["data"], "--out", str(cache),
             "--seed", str(recipe["seed"]), "--device", "cpu", "--threads", "8",
             "--worker", str(worker), "--workers", str(WORKERS), "--group-chunks", str(GROUP_CHUNKS),
-            "--calib-rows", "180000"]
+            "--calib-rows", str(recipe["calib_rows"]) if use_recipe_calibration else "180000"]
+    if use_recipe_calibration:
+        args.extend(["--calib-data", *recipe["calib_data"]])
     if encode_rounds is not None:
         args.extend(["--encode-rounds-per-batch", str(encode_rounds)])
     if sample_rows is not None:

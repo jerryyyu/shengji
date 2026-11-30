@@ -16,11 +16,12 @@ def test_both_trainer_commands_share_mix_and_exclude_final_legs(tmp_path):
     initialize(packages, small)
     initialize(packages, medium, medium_seed=175)
     legacy = str(tmp_path / "legacy")
-    base_args = ur.build_parser().parse_args(["train", "--data", legacy, "--calib-data", legacy,
+    calibration = str(tmp_path / "baseline-calibration")
+    base_args = ur.build_parser().parse_args(["train", "--data", legacy, "--calib-data", calibration,
                                               "--init-readout-ckpt", "rt4.pt", "--out", "old",
                                               "--corpus-weight", f"{legacy}=q:0.5"])
     base = ur._run_identity(base_args)
-    plan = matched_recipe.build_plan(base, tmp_path, [small, medium], tmp_path / "out", "cpu")
+    plan = matched_recipe.build_plan(base, tmp_path, [small, medium], tmp_path / "out", "cpu", cache_sample_rows=500)
     assert len(plan["r55_fit"]) == 48 and len(set(plan["r55_fit"] + plan["r55_heldout"])) == 50
     assert len(set(plan["init_sha256"].values())) == 2
     identities = []
@@ -30,6 +31,12 @@ def test_both_trainer_commands_share_mix_and_exclude_final_legs(tmp_path):
         assert parsed.out == str(tmp_path / "out" / label)
         assert identity.pop("init_readout_ckpt") == str(small if label == "A" else medium)
         assert not set(plan["r55_heldout"]) & set(parsed.data + parsed.calib_data)
+        for worker, cache in enumerate(plan["cache_partitions"][label]):
+            cache = ur.build_parser().parse_args(cache)
+            assert cache.data == parsed.data and cache.calib_data == [calibration]
+            assert cache.calib_rows == parsed.calib_rows and cache.seed == parsed.seed
+            assert cache.sample_train_rows == 500 and cache.worker == worker
+            assert Path(cache.ckpt) == Path(parsed.out) / "best.pt"
         entries = [{"dir": d} for d in parsed.data]
         ur.weight_entries(entries, ur.parse_corpus_weights(parsed.corpus_weight))
         assert entries[0]["corpus_w"] == [1, .5, 1, 1, 1]

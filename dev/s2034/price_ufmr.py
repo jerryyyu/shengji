@@ -190,7 +190,9 @@ def _price_seed(rnd, bot, expected_name, model_ids, ballots, proposal_seed, logg
             require(admissions == 0 and seat == SEAT and draw is not None and worlds == draw[0],
                     "admission did not receive the single shared world batch")
             admissions += 1
-            base_admit(root, seat, actions, preferences, anchor, worlds, check_budget)
+            natural = base_admit(root, seat, actions, preferences, anchor, worlds, check_budget)
+            if logged is not None and label == "served":
+                require(tuple(natural) == ballot.indices, "logged admission no longer reproduces at the original seed")
             require(ballot.indices[0] == anchor
                     and tuple(card_key(actions[i]) for i in ballot.indices) == ballot.cards,
                     "real scorer no longer sees the pinned ballot against its legal producer")
@@ -233,7 +235,7 @@ def _price_seed(rnd, bot, expected_name, model_ids, ballots, proposal_seed, logg
         prices[label] = {"values": values, "selected": card_key(played)}
 
     served_slot = ballots["served"].cards.index(PLAYED)
-    for label in OMITTED:
+    for label in OMITTED.keys() & prices.keys():
         values = prices[label]["values"]
         prices[label]["delta_vs_played"] = values[-1] - values[served_slot]
     return {"proposal_seed": proposal_seed, "worlds": WORLDS, "ballots": prices}
@@ -245,6 +247,7 @@ def main(argv=None):
     parser.add_argument("--package-dir", required=True, type=Path)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--prepare-only", action="store_true")
+    action.add_argument("--verify-control", action="store_true", help="replay only the recorded decision at its original seed")
     action.add_argument("--price", action="store_true")
     args = parser.parse_args(argv)
 
@@ -261,10 +264,14 @@ def main(argv=None):
     report = {"room": ROOM, "round": ROUND, "round_start": ROUND_START, "trick": TRICK, "seat": SEAT,
                    "policy": name, "ballots": {label: ballot.cards for label, ballot in ballots.items()},
                    "proposal_seeds": [logged_seed, FRESH_PROPOSAL_SEED]}
-    if args.price:
+    if args.price or args.verify_control:
         require(os.environ.get("SHENGJI_FAST") == "1" and HAVE_FAST,
                 "R55 pricing requires SHENGJI_FAST=1 and the compiled engine")
         model_ids = logged["model_ids"]
+    if args.verify_control:
+        _price_seed(rnd, bot, name, model_ids, {"served": ballots["served"]}, logged_seed, logged=logged)
+        report["logged_control_reproduced"] = True
+    if args.price:
         report["paired_prices"] = [
             _price_seed(rnd, bot, name, model_ids, ballots, logged_seed, logged=logged),
             _price_seed(rnd, bot, name, model_ids, ballots, FRESH_PROPOSAL_SEED),

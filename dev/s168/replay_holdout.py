@@ -149,6 +149,13 @@ def _check_delivery(bots):
                 raise ValueError(f"{arm} invalid {name}: {stats.get(name)!r}")
         if arm == "nonbelief" and stats.get("belief_proposed", 0) != 0:
             raise ValueError("non-belief baseline ran a belief proposal")
+        if arm != "nonbelief":
+            proposed = stats.get("belief_proposed")
+            repeated = stats.get("history_resampled_worlds", 0)
+            if type(repeated) is not int or not 0 <= repeated < bot.worlds:
+                raise ValueError(f"{arm} invalid history_resampled_worlds: {repeated!r}")
+            if type(proposed) is not int or proposed < bot.worlds - repeated:
+                raise ValueError(f"{arm} invalid belief_proposed: {proposed!r}")
         unchecked = stats.get("history_unchecked_worlds")
         if type(unchecked) is not int or not 0 <= unchecked <= bot.worlds:
             raise ValueError(f"{arm} invalid history_unchecked_worlds: {unchecked!r}")

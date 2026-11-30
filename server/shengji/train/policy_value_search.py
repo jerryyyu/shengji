@@ -180,8 +180,8 @@ DEFAULT, and while off `_select` and the played action are exactly as before):
   (``doomed_throw_reselect_fallback_forced``).  No model is called; the value
   means are unchanged.  RECORD SEMANTICS (unlike the swap): ``selected_index``
   is the candidate actually played and ``played`` equals its cards, except in
-  the all-excluded fallback, where ``played`` is the forced component of the
-  selected throw (the swap's semantics).  The selection rules' own records
+  a forced fallback, where ``played`` is the forced component of the selected
+  throw (the swap's semantics). The selection rules' own records
   (``tiebreak_*``, ``lead_tiebreak_*``) describe the FINAL (masked) run when a
   re-selection happened.  Record fields (only with the rule on, on every
   decision): ``doomed_throw_reselect_applied``, ``_from`` (the first
@@ -213,11 +213,13 @@ DEFAULT, and while off `_select` and the played action are exactly as before):
   tie the floor keep the rule's benefit: a doomed throw tied by a non-alias
   candidate still re-selects to it at no exact cost.  When no candidate at or
   above the floor is left after the exclusions, the exact stage's selection
-  stands as selected (``played`` equals its cards, never the forced-component
-  fallback); when no OTHER candidate reaches the floor at all, the doomed
-  test is skipped (nothing could replace the selection, so no engine call is
-  spent).  The selection over the value head's means (the base pass, an
-  ineligible, skipped or abandoned exact stage) runs with no floor.  Record
+  stands as selected. With ``public_forced_singleton``, the leader may instead
+  submit a publicly proven forced singleton. An admitted singleton must tie
+  the floor. A singleton outside the ballot uses the forced-component record
+  and keeps the priced selection's index. When no OTHER candidate reaches the
+  floor, the sampled doomed test is skipped. The selection over the value
+  head's means (the base pass or an ineligible, skipped or abandoned exact
+  stage) runs with no floor.  Record
   fields, only with the guard on, on every re-selection:
   ``doomed_throw_reselect_exact_guarded`` (the floor applied: an exact-stage
   selection) and ``doomed_throw_reselect_exact_floor_excluded`` (admitted
@@ -953,13 +955,13 @@ class PolicyValueBot(PolicyWorldBot):
                   'doomed_throw_reselect_forced_excluded': 0,
                   'doomed_throw_reselect_fallback_forced': False}
         self._doomed_throw = record
+        retained_at_floor = False
         if self.doomed_throw_reselect_exact_guard:
             under = [] if floor is None else [i for i, m in enumerate(means) if m < floor]
             record['doomed_throw_reselect_exact_guarded'] = floor is not None
             record['doomed_throw_reselect_exact_floor_excluded'] = len(under)
-            if floor is not None and len(under) == len(admitted) - 1:
-                # no other candidate reaches the floor: nothing could replace
-                # the selection, so the doomed test is not spent
+            retained_at_floor = floor is not None and len(under) == len(admitted) - 1
+            if retained_at_floor and not self.public_forced_singleton:
                 return first
         if not worlds or not leading(rnd):
             return first
@@ -973,9 +975,9 @@ class PolicyValueBot(PolicyWorldBot):
         guard = stage.guard
         keys = [tuple(sorted(a)) for a in admitted]
         excluded, doomed, aliases, current = set(), 0, 0, first
-        first_forced = None
+        first_forced, off_ballot_forced = None, None
         with stage:
-            while True:
+            while not retained_at_floor:
                 forced = self._doomed_component(rnd, seat, admitted[current], worlds, guard)
                 if forced is None:
                     break
@@ -999,30 +1001,33 @@ class PolicyValueBot(PolicyWorldBot):
                         # only eligible substitute is the same committed card.
                         stage.restore()
                         current = first
-                        if self.public_forced_singleton and len(first_forced) == 1:
-                            forced_key = tuple(first_forced)
-                            if forced_key in keys:
-                                direct = keys.index(forced_key)
-                                if (means[direct] == floor and
-                                        _public_forced_singleton(rnd, seat, admitted[first]) == first_forced):
-                                    current = direct
+                        retained_at_floor = True
                         break
                 current = int(self._select_rules(rnd, seat, admitted, masked, worlds,
                                                  guard, priors))
                 stage.raise_if_tripped()
-            # nothing decided past the deadline replaces the first selection
-            stage.publish(changed=current != first)
+            if retained_at_floor and self.public_forced_singleton:
+                public = _public_forced_singleton(rnd, seat, admitted[first])
+                if public is not None and (first_forced is None or public == first_forced):
+                    forced_key = tuple(public)
+                    if forced_key not in keys:
+                        off_ballot_forced = public
+                    else:
+                        direct = keys.index(forced_key)
+                        if means[direct] == floor:
+                            current = direct
+            # The deadline also governs an off-ballot change to the played cards.
+            stage.publish(changed=current != first or off_ballot_forced is not None)
         if stage.abandoned:
             record['doomed_throw_reselect_abandoned'] = 'budget'
             record['doomed_throw_reselect_abandon_error'] = stage.error
             return first
         record['doomed_throw_reselect_doomed_candidates'] = doomed
         record['doomed_throw_reselect_forced_excluded'] = aliases
-        if current is None:
-            # every admitted candidate excluded: the swap's forced component
+        if current is None or off_ballot_forced is not None:
             stage.restore()
             record['doomed_throw_reselect_fallback_forced'] = True
-            record['doomed_throw_reselect_to'] = _cards_text(first_forced)
+            record['doomed_throw_reselect_to'] = _cards_text(off_ballot_forced or first_forced)
             return first
         record['doomed_throw_reselect_applied'] = current != first
         record['doomed_throw_reselect_to'] = _cards_text(admitted[current])

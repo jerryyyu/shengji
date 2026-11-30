@@ -129,6 +129,7 @@ def test_public_forced_singleton_requires_exact_guard():
 def test_public_forced_singleton_reaches_the_r55_factory(
         release50_packages, release55_pair, monkeypatch, served_functions):
     from shengji.eval.served_config import registry_name
+    from shengji.train.pv_search_policy import PUBLIC_FORCED_SINGLETON_RULE, recipe_payload
 
     flag = "SHENGJI_PV_PUBLIC_FORCED_SINGLETON"
     env = releases.load(55)["env"]
@@ -140,6 +141,7 @@ def test_public_forced_singleton_reaches_the_r55_factory(
                                  env={**variant, "SHENGJI_BOT": name})
     assert built_name == bot.policy_name == name
     assert name != RELEASE55 and "pfs" in name.split("-")
+    assert recipe_payload(bot.config)["public_forced_singleton_rule"] == PUBLIC_FORCED_SINGLETON_RULE
     assert bot.config.public_forced_singleton is True
     assert bot.public_forced_singleton is True
     assert bot.doomed_throw_reselect_exact_guard is True

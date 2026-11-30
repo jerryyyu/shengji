@@ -404,9 +404,10 @@ tested and skips the doomed test when nothing could replace the selection.
 Optional public forced singleton rule, OFF BY DEFAULT:
 ``SHENGJI_PV_PUBLIC_FORCED_SINGLETON=1`` (token ``pfs``) requires
 ``SHENGJI_PV_DOOMED_THROW_RESELECT_EXACT_GUARD=1``. When the guard would retain
-a failed throw, submit its admitted, exactly tied singleton if the leader
-can prove another hand must beat it. This avoids revealing the attempted
-throw. The rule is absent from the recipe digest when disabled.
+a failed throw, submit its forced singleton if the leader can prove another
+hand must beat it and either the singleton is outside the ballot or its
+admitted exact mean ties the floor. This avoids revealing the attempted throw.
+The rule is absent from the recipe digest when disabled.
 
 Optional last-seat selection rule, OFF BY DEFAULT:
 ``SHENGJI_PV_LAST_SEAT_POINTS=<margin>`` (signed levels in whole thousandths,
@@ -991,6 +992,7 @@ _DOOMED_THROW_RESELECT_EXACT_GUARD_REQUIRES = (
     "doomed_throw_reselect_exact_guard requires doomed_throw_reselect and exact_lead_endgame "
     "(SHENGJI_PV_DOOMED_THROW_RESELECT_EXACT_GUARD=1 needs SHENGJI_PV_DOOMED_THROW_RESELECT=1 "
     "and SHENGJI_PV_EXACT_LEAD_ENDGAME=1)")
+PUBLIC_FORCED_SINGLETON_RULE = "public-proof-exact-tie-or-outside-ballot"
 _PUBLIC_FORCED_SINGLETON_REQUIRES = (
     "public_forced_singleton requires doomed_throw_reselect_exact_guard "
     "(SHENGJI_PV_PUBLIC_FORCED_SINGLETON=1 needs SHENGJI_PV_DOOMED_THROW_RESELECT_EXACT_GUARD=1)")
@@ -2194,8 +2196,10 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         if not (config.doomed_throw_reselect and config.exact_lead_endgame):
             raise PVSearchPolicyError(_DOOMED_THROW_RESELECT_EXACT_GUARD_REQUIRES)
         payload["doomed_throw_reselect_exact_rule"] = DOOMED_THROW_RESELECT_EXACT_RULE
-    if config.public_forced_singleton and not config.doomed_throw_reselect_exact_guard:
-        raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_REQUIRES)
+    if config.public_forced_singleton:
+        if not config.doomed_throw_reselect_exact_guard:
+            raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_REQUIRES)
+        payload["public_forced_singleton_rule"] = PUBLIC_FORCED_SINGLETON_RULE
     if config.leaf_greedy_finish:
         if config.tree is not None or config.adaptive_worlds or config.adaptive_worlds_leads:
             raise PVSearchPolicyError(_LEAF_GREEDY_EXCLUSIVE)

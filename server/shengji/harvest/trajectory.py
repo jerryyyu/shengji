@@ -1638,12 +1638,9 @@ def _play_fields(base: dict, run_id: str, cluster: int, mirror: int, rnd,
         preference = point_mass_preference()
         action_values = None
     elif rec.get("doomed_throw_reselect_fallback_forced"):
-        # pv-search ``doomed_throw_reselect``, all-excluded fallback: every
-        # admitted candidate was a doomed throw or its forced alias, so the
-        # producer kept ``selected_index`` = the throw and played its forced
-        # component (the module docstring's RECORD SEMANTICS).  The component
-        # is often not admitted, so it cannot be mapped onto the priced ballot;
-        # the row is the k=1 point mass of what was played, like a tractor lock.
+        # The producer keeps ``selected_index`` on the priced throw and plays
+        # its forced component, which may have no column on the priced ballot.
+        # The row is the k=1 point mass of what was played, like a tractor lock.
         if action_key(rec["played"]) != action_key(action):
             raise TrajectoryError("decision record played a different action")
         stats["doomed_throw_fallback"] += 1

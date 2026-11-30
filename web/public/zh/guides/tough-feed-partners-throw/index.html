@@ -146,14 +146,28 @@
   @keyframes gv-lv { 0%, 20% { transform: translateX(var(--dx)); } 55%, 100% { transform: none; } }
   @keyframes gv-chg { 0%, 52% { opacity: 0; } 60%, 100% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .gv-anim * { animation: none !important; } }
-  .cta { margin: 36px 0 8px; padding: 18px 16px; border: 1px solid #3a4150; border-radius: 14px; background: #1b2029; }
-  .cta h2 { margin-top: 0; }
-  .cta p { margin: 8px 0 0; }
+  .toc { margin: 18px 0; padding: 10px 14px; border: 1px solid #3a4150; border-radius: 12px; background: #1b2029; font-size: 15px; }
+  .toc-h { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: #9aa3b2; }
+  .toc ol { margin: 0; padding-left: 22px; columns: 2 220px; column-gap: 24px; }
+  .toc li { margin: 2px 0; break-inside: avoid; }
   .related { padding-left: 20px; }
   .hub { list-style: none; padding: 0; }
   .hub li { margin: 0 0 18px; }
   .hub a { font-size: 18px; font-weight: 700; }
   .hub p { margin: 2px 0 0; }
+
+  .app-card { margin: 28px 0; }
+  .app-row { box-sizing: border-box; display: flex; align-items: center; gap: 14px; max-width: 480px; padding: 10px 14px;
+             border: 1px solid #e3e3e6; border-radius: 18px; background: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+             color: #111; text-decoration: none; }
+  .app-row:focus-visible { outline: 2px solid #f2c14e; outline-offset: 3px; }
+  .app-row img { flex: 0 0 auto; width: 56px; height: 56px; border-radius: 13px; }
+  .app-n { flex: 1; min-width: 0; font: 700 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; color: #111; }
+  .app-n small { display: block; margin-top: 2px; font-weight: 500; font-size: 14px; color: #6e6e73; }
+  .app-get { flex: 0 0 auto; padding: 8px 18px; border-radius: 999px; background: #eef0f4; color: #0062cc;
+             font: 800 16px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .app-card p { margin: 8px 0 0; font-size: 15px; }
+  .app-card .app-s { margin-top: 2px; font-weight: 700; color: #e8ecf2; }
 </style>
 </head>
 <body>
@@ -231,10 +245,10 @@
 <figure class="gv" style="--gv-w:417px"><svg class="gv-svg gv-anim gv-levels" viewBox="0 0 417 114" role="img" aria-labelledby="gv4" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"><title id="gv4">庄家方的级从 8 升到 9（+1）。</title><rect x="14.5" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="28.5" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">2</text><rect x="44.5" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="58.5" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">3</text><rect x="74.5" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="88.5" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">4</text><rect x="104.5" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="118.5" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">5</text><rect x="134.5" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="148.5" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">6</text><rect x="164.5" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="178.5" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">7</text><rect x="194.5" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="208.5" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">8</text><rect x="224.5" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="238.5" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">9</text><rect x="254.5" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="268.5" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle" letter-spacing="-0.5">10</text><rect x="284.5" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="298.5" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">J</text><rect x="314.5" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="328.5" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">Q</text><rect x="344.5" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="358.5" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">K</text><rect x="374.5" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="388.5" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">A</text><g class="gv-lv" style="--dx:-30px"><g transform="translate(238.5 40)"><path d="M0 0 L-6 -8 L6 -8 Z" fill="#f2c14e"/><rect x="-24.5" y="-28" width="49" height="20" rx="10" fill="#f2c14e"/><text x="0" y="-14" fill="#14171e" font-size="11" font-weight="800" text-anchor="middle">庄家方</text></g></g><rect x="194.5" y="46" width="28" height="26" rx="5" fill="none" stroke="#9aa3b2" stroke-dasharray="3 3"/><g class="gv-chg"><text x="238.5" y="92" fill="#f2c14e" font-size="14" font-weight="800" text-anchor="middle">+1</text></g></svg><figcaption>75 分不到 80：庄家方升一级，从 8 到 9。</figcaption></figure>
 <p>甩牌的规则见<a href="/zh/guides/pairs-tractors-throws">对子、拖拉机和甩牌</a>。想练练看牌，去<a href="/">打一局</a>，和机器人练练。</p>
 <p class="pz-next"><a href="/zh/guides/tough-dont-feed-the-trick">下一题</a></p>
-<aside class="cta" data-cta="app">
-<h2>和机器人练一练</h2>
-<p><a class="play" href="https://apps.apple.com/app/id6833598710?ct=guides-zh-tough-feed-partners-throw">下载 iPhone / iPad 版</a></p>
-<p><a href="/">或者直接在浏览器里玩</a></p>
+<aside class="app-card" data-cta="app">
+<a class="app-row" href="https://apps.apple.com/app/id6833598710?ct=guides-zh-tough-feed-partners-throw" aria-label="在 App Store 获取 Sheng Ji – Play Tractor"><img src="/apple-touch-icon.png" width="56" height="56" alt=""><span class="app-n">Sheng Ji – Play Tractor<small>游戏</small></span><span class="app-get" aria-hidden="true">获取</span></a>
+<p>和机器人或朋友一起打，空位由机器人补上。</p>
+<p class="app-s">在 App Store 搜索“Sheng Ji – Play Tractor”</p>
 </aside>
 </div>
 </div>

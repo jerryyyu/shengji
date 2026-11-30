@@ -146,14 +146,28 @@
   @keyframes gv-lv { 0%, 20% { transform: translateX(var(--dx)); } 55%, 100% { transform: none; } }
   @keyframes gv-chg { 0%, 52% { opacity: 0; } 60%, 100% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .gv-anim * { animation: none !important; } }
-  .cta { margin: 36px 0 8px; padding: 18px 16px; border: 1px solid #3a4150; border-radius: 14px; background: #1b2029; }
-  .cta h2 { margin-top: 0; }
-  .cta p { margin: 8px 0 0; }
+  .toc { margin: 18px 0; padding: 10px 14px; border: 1px solid #3a4150; border-radius: 12px; background: #1b2029; font-size: 15px; }
+  .toc-h { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: #9aa3b2; }
+  .toc ol { margin: 0; padding-left: 22px; columns: 2 220px; column-gap: 24px; }
+  .toc li { margin: 2px 0; break-inside: avoid; }
   .related { padding-left: 20px; }
   .hub { list-style: none; padding: 0; }
   .hub li { margin: 0 0 18px; }
   .hub a { font-size: 18px; font-weight: 700; }
   .hub p { margin: 2px 0 0; }
+
+  .app-card { margin: 28px 0; }
+  .app-row { box-sizing: border-box; display: flex; align-items: center; gap: 14px; max-width: 480px; padding: 10px 14px;
+             border: 1px solid #e3e3e6; border-radius: 18px; background: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+             color: #111; text-decoration: none; }
+  .app-row:focus-visible { outline: 2px solid #f2c14e; outline-offset: 3px; }
+  .app-row img { flex: 0 0 auto; width: 56px; height: 56px; border-radius: 13px; }
+  .app-n { flex: 1; min-width: 0; font: 700 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; color: #111; }
+  .app-n small { display: block; margin-top: 2px; font-weight: 500; font-size: 14px; color: #6e6e73; }
+  .app-get { flex: 0 0 auto; padding: 8px 18px; border-radius: 999px; background: #eef0f4; color: #0062cc;
+             font: 800 16px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .app-card p { margin: 8px 0 0; font-size: 15px; }
+  .app-card .app-s { margin-top: 2px; font-weight: 700; color: #e8ecf2; }
 </style>
 </head>
 <body>
@@ -232,10 +246,10 @@
 <figure class="gv" style="--gv-w:444px"><svg class="gv-svg gv-anim gv-levels" viewBox="0 0 444 114" role="img" aria-labelledby="gv3" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"><title id="gv3">Your side move from level 2 to level 3 (+1).</title><rect x="28" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="42" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">2</text><rect x="58" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="72" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">3</text><rect x="88" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="102" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">4</text><rect x="118" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="132" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">5</text><rect x="148" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="162" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">6</text><rect x="178" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="192" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">7</text><rect x="208" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="222" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">8</text><rect x="238" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="252" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">9</text><rect x="268" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="282" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle" letter-spacing="-0.5">10</text><rect x="298" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="312" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">J</text><rect x="328" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="342" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">Q</text><rect x="358" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="372" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">K</text><rect x="388" y="46" width="28" height="26" rx="5" fill="#252b37" stroke="#3a4150"/><text x="402" y="64" fill="#d3d8e0" font-size="12" font-weight="700" text-anchor="middle">A</text><g class="gv-lv" style="--dx:-30px"><g transform="translate(72 40)"><path d="M0 0 L-6 -8 L6 -8 Z" fill="#f2c14e"/><rect x="-38" y="-28" width="76" height="20" rx="10" fill="#f2c14e"/><text x="0" y="-14" fill="#14171e" font-size="11" font-weight="800" text-anchor="middle">Your side</text></g></g><rect x="28" y="46" width="28" height="26" rx="5" fill="none" stroke="#9aa3b2" stroke-dasharray="3 3"/><g class="gv-chg"><text x="72" y="92" fill="#f2c14e" font-size="14" font-weight="800" text-anchor="middle">+1</text></g></svg><figcaption>130 points: the attackers become the banker's side and go up one level.</figcaption></figure>
 <p>For the rules on throws, see <a href="/guides/pairs-tractors-throws">pairs, tractors and throws</a>. To try a throw of your own, <a href="/">play a hand</a> against the bots.</p>
 <p class="pz-next"><a href="/guides/toughest-decisions">Back to the puzzles</a></p>
-<aside class="cta" data-cta="app">
-<h2>Practice this against the bots</h2>
-<p><a class="play" href="https://apps.apple.com/app/id6833598710?ct=guides-en-tough-last-trick-throw">Get the iPhone and iPad app</a></p>
-<p><a href="/">or play in your browser</a></p>
+<aside class="app-card" data-cta="app">
+<a class="app-row" href="https://apps.apple.com/app/id6833598710?ct=guides-en-tough-last-trick-throw" aria-label="Get Sheng Ji – Play Tractor on the App Store"><img src="/apple-touch-icon.png" width="56" height="56" alt=""><span class="app-n">Sheng Ji – Play Tractor<small>Games</small></span><span class="app-get" aria-hidden="true">Get</span></a>
+<p>Play against bots or friends. Bots fill empty seats.</p>
+<p class="app-s">Search ‘Sheng Ji – Play Tractor’ on the App Store</p>
 </aside>
 </div>
 </div>

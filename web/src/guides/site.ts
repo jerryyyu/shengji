@@ -7,7 +7,9 @@
 // scripts/build_guides.ts writes the files; --check and guides.test.ts compare
 // them with the sources.
 
-import { APP_STORE_URL, appStoreUrl } from "../appStore.ts";
+import { APP_STORE_URL } from "../appStore.ts";
+import { APP_CARD_CSS, appCard } from "./appCard.ts";
+import { INTERACTIVE_CSS, cardDefs, hasInteractive, interactiveScript } from "./interactive.ts";
 import { SITE_ORIGIN } from "../siteOrigin.ts";
 import { CALCULATOR_SLUG, calculatorHtml } from "./calculator.ts";
 import { esc, resetIds, type Lang } from "./cards.ts";
@@ -53,15 +55,12 @@ const T = {
     home: "Home", hub: "Guides",
     rules: "/rules", rulesText: "The full rules",
     related: "Related guides",
+    toc: "On this page",
     hubTitle: "Sheng Ji guides: how to play Tractor, step by step",
     hubH1: "Sheng Ji guides",
     hubSub: "How to play Sheng Ji (升级, Tractor), and how to play it well. Each guide covers one part of the game, with real hands.",
     hubDescription: "Guides to Sheng Ji (升级, Tractor): a first hand, declaring trump, burying the kitty, pairs and tractors, scoring and the names of the game.",
     hubRules: "For the rules on one page, see [the rules](/rules).",
-    ctaTitle: "Practice this against the bots",
-    ctaOther: "Learn Sheng Ji against the bots",
-    ctaApp: "Get the iPhone and iPad app",
-    ctaWeb: "or play in your browser",
     note: "Automated play is not allowed: AI agents and other automated clients must not join, queue for or play games on this site. Reading these pages is fine. See [llms.txt](/llms.txt) and the [privacy page](/privacy).",
     updated: "Updated",
     by: "By ",
@@ -74,15 +73,12 @@ const T = {
     home: "首页", hub: "攻略",
     rules: "/rules/zh", rulesText: "完整规则",
     related: "相关攻略",
+    toc: "本页内容",
     hubTitle: "升级（拖拉机）攻略：从第一局到会打 | Sheng Ji",
     hubH1: "升级攻略",
     hubSub: "升级（拖拉机）怎么打、怎么打好。每篇讲一个环节，用真实的牌例说明。",
     hubDescription: "升级（拖拉机）攻略：第一局怎么打、亮主、埋底、对子拖拉机与甩牌、计分升级，以及升级、拖拉机、八十分、找朋友这些叫法的区别。",
     hubRules: "想看一页纸的完整规则，请看[规则页](/rules/zh)。",
-    ctaTitle: "和机器人练一练",
-    ctaOther: "和机器人练一练升级",
-    ctaApp: "下载 iPhone / iPad 版",
-    ctaWeb: "或者直接在浏览器里玩",
     note: "本站禁止自动化对局：AI 代理和其他自动化程序不得加入、排队或进行游戏。阅读这些页面不受限制。详见 [llms.txt](/llms.txt) 和[隐私页面](/privacy)。",
     updated: "更新于",
     by: "作者：",
@@ -147,15 +143,16 @@ export const GUIDE_CSS = `
   @keyframes gv-lv { 0%, 20% { transform: translateX(var(--dx)); } 55%, 100% { transform: none; } }
   @keyframes gv-chg { 0%, 52% { opacity: 0; } 60%, 100% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .gv-anim * { animation: none !important; } }
-  .cta { margin: 36px 0 8px; padding: 18px 16px; border: 1px solid #3a4150; border-radius: 14px; background: #1b2029; }
-  .cta h2 { margin-top: 0; }
-  .cta p { margin: 8px 0 0; }
+  .toc { margin: 18px 0; padding: 10px 14px; border: 1px solid #3a4150; border-radius: 12px; background: #1b2029; font-size: 15px; }
+  .toc-h { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: #9aa3b2; }
+  .toc ol { margin: 0; padding-left: 22px; columns: 2 220px; column-gap: 24px; }
+  .toc li { margin: 2px 0; break-inside: avoid; }
   .related { padding-left: 20px; }
   .hub { list-style: none; padding: 0; }
   .hub li { margin: 0 0 18px; }
   .hub a { font-size: 18px; font-weight: 700; }
   .hub p { margin: 2px 0 0; }
-`;
+${APP_CARD_CSS}`;
 
 function head(opts: {
   lang: Lang; title: string; description: string; url: string; enUrl: string; zhUrl: string | null;
@@ -232,13 +229,20 @@ function breadcrumbLd(lang: Lang, url: string, title?: string): unknown {
   return { "@type": "BreadcrumbList", "@id": `${url}#breadcrumb`, itemListElement: items };
 }
 
-function cta(lang: Lang, slug: string, shengJi: boolean): string {
-  const t = T[lang];
-  return `<aside class="cta" data-cta="app">
-<h2>${shengJi ? t.ctaTitle : t.ctaOther}</h2>
-<p><a class="play" href="${esc(appStoreUrl(`guides-${lang}-${slug}`))}">${t.ctaApp}</a></p>
-<p><a href="/">${t.ctaWeb}</a></p>
-</aside>`;
+/** The page's table of contents: its ## headings. */
+function toc(lang: Lang, headings: Heading[]): string {
+  const items = headings.filter((h) => h.level === 2).map((h) => `<li><a href="#${h.id}">${esc(plain(h.text))}</a></li>`);
+  return `<nav class="toc" aria-labelledby="toc"><p class="toc-h" id="toc">${T[lang].toc}</p><ol>\n${items.join("\n")}\n</ol></nav>`;
+}
+
+/** Puts `insert` before the n-th <h2 (0-based) of the body, or at its end. */
+function beforeH2(html: string, n: number, insert: string): string {
+  let at = -1;
+  for (let i = 0; i <= n; i++) {
+    at = html.indexOf("<h2 id=", at + 1);
+    if (at < 0) return `${html}\n${insert}`;
+  }
+  return `${html.slice(0, at)}${insert}\n${html.slice(at)}`;
 }
 
 export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
@@ -326,7 +330,7 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   const neutral = puzzleAt >= 0 ? esc(neutralTitle(meta, guide.headings)) : "";
   const titleAttrs = neutral ? ` data-pz-title="${neutral}"` : "";
   const ledeAttrs = neutral ? " data-pz-lede" : "";
-  let pageCta = `${cta(lang, meta.slug, !meta.about)}\n`;
+  let pageCta = `${appCard(lang, `guides-${lang}-${meta.slug}`)}\n`;
   if (puzzleAt >= 0) {
     body = `${puzzleTools}${puzzleBody({
       meta, html: guide.html, headings: guide.headings, cta: pageCta.trimEnd(), hubPath: guidePath(lang, PUZZLE_HUB),
@@ -336,6 +340,9 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   } else if (meta.slug === PUZZLE_HUB && refs.length) {
     body = `${puzzleTools}${puzzleHubHtml(lang, refs[0].href)}\n${guide.html}\n<script>${puzzleScript(lang, refs)}</script>`;
   }
+  if (meta.appcard === "early") body = beforeH2(body, 1, appCard(lang, `guides-${lang}-${meta.slug}-top`));
+  if (meta.toc) body = beforeH2(body, 0, toc(lang, guide.headings));
+  if (hasInteractive(body)) body = `<style>${INTERACTIVE_CSS}</style>\n${cardDefs()}\n${body}\n<script>${interactiveScript(lang)}</script>`;
   const related = meta.related.map((slug) => {
     const g = byKey.get(`${lang}/${slug}`);
     if (!g) throw new GuideError(`${lang}/${meta.slug}: related guide ${slug} does not exist`);
@@ -407,6 +414,7 @@ ${crumbs(lang)}
 ${items.join("\n")}
 </ul>
 <p>${inlineNote(t.hubRules)}</p>
+${appCard(lang, `guides-${lang}-hub`)}
 ${footer(lang)}
 </main>
 </body>

@@ -9,6 +9,7 @@ import { inline, render } from "./markdown";
 import { GUIDE_CSS, GUIDE_DIRS, buildSite, type Source } from "./site";
 import { CALCULATOR_SLUG } from "./calculator";
 import { PUZZLE_HUB } from "./puzzle";
+import { appCard } from "./appCard";
 
 const WEB = new URL("../..", import.meta.url).pathname;
 const CONTENT = join(WEB, "content", "guides");
@@ -137,14 +138,34 @@ describe("each page's metadata", () => {
     }
   });
 
-  it("puts one app call to action on each guide, none on the hubs", () => {
-    for (const [p, html] of guidePages) {
-      expect(html.split('data-cta="app"').length - 1, p).toBe(1);
-      expect(html.split(APP_STORE_URL).length - 1, p).toBe(1);
-      const block = /<aside class="cta"[\s\S]*?<\/aside>/.exec(html)![0];
-      expect(block, p).toContain('<a href="/">');
+  it("puts the app card once at the end of each guide, once more early on how-to-play, and once on each hub", () => {
+    for (const [p, html] of pages) {
+      const cards = html.split('data-cta="app"').length - 1;
+      const hub = p === "guides/index.html" || p === "zh/guides/index.html";
+      expect(cards, p).toBe(hub ? 1 : p.includes("/how-to-play/") ? 2 : 1);
+      expect(html.split(APP_STORE_URL).length - 1, p).toBe(cards);
     }
-    expect(built.get("guides/index.html")).not.toContain(APP_STORE_URL);
+    const howto = built.get("guides/how-to-play/index.html")!;
+    expect(howto).toContain("ct=guides-en-how-to-play-top");
+    expect(howto.indexOf("ct=guides-en-how-to-play-top")).toBeLessThan(howto.indexOf('id="learn-which-cards-are-trump"'));
+  });
+
+  it("carry the card sprite once on a page with an interactive figure, and point every figure's cards at it", () => {
+    for (const [p, html] of pages) {
+      const interactive = /data-gi-(play|ladder|quiz)/.test(html);
+      expect(html.split('<svg class="gi-defs"').length - 1, p).toBe(interactive ? 1 : 0);
+      for (const [, code] of html.matchAll(/<use href="#gic-(\w+)"/g)) expect(html, p).toContain(`<g id="gic-${code}">`);
+    }
+  });
+
+  it("link the App Store only from the shared app card", () => {
+    for (const [p, html] of pages) {
+      const outside = html.replace(/<aside class="app-card" data-cta="app">[\s\S]*?<\/aside>/g, "");
+      expect(outside, p).not.toMatch(/apps\.apple\.com|data-cta=/);
+      for (const [card] of html.matchAll(/<aside class="app-card"[\s\S]*?<\/aside>/g)) {
+        expect(card, p).toBe(appCard(p.startsWith("zh/") ? "zh" : "en", /ct=([a-z0-9-]+)/.exec(card)![1]));
+      }
+    }
   });
 
   it("links the rules, the other language and related guides that exist", () => {
@@ -157,8 +178,8 @@ describe("each page's metadata", () => {
     }
   });
 
-  it("loads no script or stylesheet from anywhere; only the calculator and the puzzles run one, inline", () => {
-    const scripted = [CALCULATOR_SLUG, PUZZLE_HUB, ...slugs.filter((s) => s.startsWith("tough-"))];
+  it("loads no script or stylesheet from anywhere; only the calculator, the puzzles and how-to-play run one, inline", () => {
+    const scripted = [CALCULATOR_SLUG, PUZZLE_HUB, "how-to-play", ...slugs.filter((s) => s.startsWith("tough-"))];
     for (const [p, html] of pages) {
       const scripts = html.match(/<script(?![^>]*application\/ld\+json)[^>]*>/g) ?? [];
       expect(scripts, p).toEqual(scripted.some((s) => p.includes(`/${s}/`)) ? ["<script>"] : []);
@@ -194,7 +215,7 @@ describe("the guide visuals", () => {
     for (const [p, html] of guidePages) expect(html, p).toContain(GUIDE_CSS);
   });
 
-  it("draw Play now and the app link in the app's one gold, at its 52px action size", () => {
+  it("draw Play now in the app's one gold, at its 52px action size", () => {
     const play = /\.play \{([^}]*)\}/.exec(GUIDE_CSS)![1].replace(/\s+/g, " ");
     const face = "linear-gradient(180deg, #8a6a22, #6b5219)";
     expect(play).toContain(`background: ${face};`);
@@ -256,7 +277,7 @@ describe("the Markdown converter", () => {
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; &amp; &lt;b&gt;x&lt;/b&gt;");
     expect(html).toContain("<title>A &lt;b&gt;bold&lt;/b&gt; &quot;title&quot; | Sheng Ji guides</title>");
     expect(html).toContain("&lt;img src=x&gt;");
-    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<img src=x");
     expect(html).toContain('<p class="sub byline">By A &lt;i&gt;writer&lt;/i&gt;</p>');
   });
 
@@ -325,7 +346,7 @@ describe("English-only guides", () => {
       const src = readFileSync(join(CONTENT, "en", `${slug}.md`), "utf8");
       const about = /^about: (.+)$/m.exec(src)![1];
       expect(ld(html)["@graph"][0].about, slug).toEqual({ "@type": "Thing", name: about });
-      expect(html, slug).toContain("<h2>Learn Sheng Ji against the bots</h2>");
+      expect(html, slug).toContain('<aside class="app-card" data-cta="app">');
       expect(html, slug).toContain('href="/guides/how-to-play"');
     }
     expect(ld(built.get("guides/how-to-play/index.html")!)["@graph"][0].about).toMatchObject({ "@type": "Game", name: "Sheng Ji" });

@@ -139,6 +139,7 @@ def main(argv=None):
                   "--r55-inputs-sha256", a.r55_inputs_sha256]
         plan["fit_commands"] = {arm: common + ["--run-arm", arm] for arm in trainer_argv}
         comparison = ["dev/s175/heldout_loss.py", "--baseline", str(a.small_init),
+                      "--baseline-sha256", plan["init_sha256"]["A"],
                       "--fleet", str(fleet), "--out-root", str(a.out_root),
                       "--r55-inputs", str(a.r55_inputs), "--r55-inputs-sha256", a.r55_inputs_sha256,
                       "--fit-settings-sha256", *(settings_digest(run) for run in plan["fit_settings"].values())]

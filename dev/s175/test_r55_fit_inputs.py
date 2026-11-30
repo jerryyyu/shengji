@@ -201,6 +201,7 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
     heldout_loss.main(argv)
     result = json.loads(capsys.readouterr().out)
     assert result["r55_inputs_sha256"] == pin
+    assert result["baseline_sha256"] == plan["init_sha256"]["A"]
     assert set(result["rows_by_extract"]) == set(plan["r55_heldout"])
     assert len(result["candidates"]) == 2
     for arm in result["candidates"].values():
@@ -210,6 +211,14 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
         pytest.fail("invalid input reached scoring")
 
     monkeypatch.setattr(heldout_loss, "compare", fail_if_scored)
+    baseline_bytes = small.read_bytes()
+    changed_baseline = torch.load(small, weights_only=True)
+    next(iter(changed_baseline["model"].values())).add_(1)
+    torch.save(changed_baseline, small)
+    with pytest.raises(ValueError, match="baseline differs from the matched warm initializer"):
+        heldout_loss.main(argv)
+    small.write_bytes(baseline_bytes)
+
     bad_root = str(tmp_path / "other")
     with pytest.raises(ValueError, match="requires both reserved"):
         heldout_loss.main([bad_root if token == plan["r55_heldout"][0] else token for token in argv])

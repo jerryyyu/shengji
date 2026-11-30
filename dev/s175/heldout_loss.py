@@ -3,6 +3,7 @@
 Belief is the unscaled per-copy training loss, independent of served temperature.
 """
 import argparse
+import io
 import json
 import math
 from pathlib import Path
@@ -270,6 +271,7 @@ def main(argv=None):
     parser.add_argument("--r55-inputs", type=Path)
     parser.add_argument("--r55-inputs-sha256")
     parser.add_argument("--fit-settings-sha256", nargs=2, metavar=("A", "B"))
+    parser.add_argument("--baseline-sha256")
     args = parser.parse_args(argv)
     if args.threads < 1 or args.rounds_per_batch < 1:
         parser.error("threads and rounds per batch must be positive")
@@ -277,18 +279,25 @@ def main(argv=None):
     if len(set(checkpoint_paths)) != len(args.candidate):
         parser.error("candidate paths must be distinct")
     roots = [Path(path).resolve() for path in args.data]
-    binding_args = (args.fleet, args.out_root, args.r55_inputs, args.r55_inputs_sha256, args.fit_settings_sha256)
+    binding_args = (args.fleet, args.out_root, args.r55_inputs, args.r55_inputs_sha256,
+                    args.fit_settings_sha256, args.baseline_sha256)
     sealed = None
     if any(binding_args):
         if not all(binding_args):
-            parser.error("matched comparison requires the fleet, fit root, input pins and both fit settings digests")
+            parser.error("matched comparison requires the fleet, fit root, input pins, fit settings and baseline digests")
         if [Path(path).absolute() for path in args.data] != roots or [
                 Path(path).absolute() for path in args.candidate] != checkpoint_paths:
             raise ValueError("matched comparison requires canonical data and checkpoint paths")
         sealed = _matched_binding(args, roots, checkpoint_paths)
         args.data = [str(root) for root in roots]
     torch.set_num_threads(args.threads)
-    baseline, saved = ur.load_checkpoint(args.baseline)
+    if sealed is None:
+        baseline, saved = ur.load_checkpoint(args.baseline)
+    else:
+        raw = Path(args.baseline).read_bytes()
+        if r55_fit_inputs.digest(raw) != args.baseline_sha256:
+            raise ValueError(f"{args.baseline}: baseline differs from the matched warm initializer")
+        baseline, saved = ur.load_checkpoint(io.BytesIO(raw))
     _check_exposure(args.baseline, saved, roots, baseline=True)
     candidates = {}
     for position, path in enumerate(args.candidate):
@@ -314,6 +323,7 @@ def main(argv=None):
     result = dict(rows_by_extract=coverage, cluster_unit="deal", candidates=comparisons)
     if sealed is not None:
         result["r55_inputs_sha256"] = args.r55_inputs_sha256
+        result["baseline_sha256"] = args.baseline_sha256
     print(json.dumps(result, allow_nan=False, indent=2))
 
 

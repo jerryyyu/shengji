@@ -52,7 +52,7 @@ const T = {
     } as Record<string, string>,
     band: "Attackers' points", result: "Result", thisHand: "this hand",
     lead: "Lead", hand: "Your hand", legalPlays: "Legal plays", anyN: "Any {n} cards", positions: "Lead",
-    status: { ok: "Legal.", win: "Legal, and it wins the trick.", suit: "You still hold the suit led.",
+    status: { ok: "Legal.", win: "Legal, and it beats the lead.", suit: "You still hold the suit led.",
       pair: "You hold a pair in the suit led, so it goes in.", tractor: "You hold a tractor in the suit led, so it goes in.",
       all: "Every card you hold in the suit led goes in first.", count: "Pick {n} cards." } as Record<string, string>,
     leads: { single: "A single", pair: "A pair", odd: "A pair, no pair to answer", trump: "A trump pair",
@@ -71,7 +71,7 @@ const T = {
     } as Record<string, string>,
     band: "闲家得分", result: "结果", thisHand: "这一局",
     lead: "首家出", hand: "你的手牌", legalPlays: "可以出的", anyN: "任意 {n} 张", positions: "首家出",
-    status: { ok: "可以。", win: "可以，而且能赢这一轮。", suit: "你手里还有这门，得跟这门。",
+    status: { ok: "可以。", win: "可以，而且能管上首家。", suit: "你手里还有这门，得跟这门。",
       pair: "你有这门的对子，得出对子。", tractor: "你有这门的拖拉机，得出拖拉机。",
       all: "这门的牌得先全部跟出。", count: "选 {n} 张。" } as Record<string, string>,
     leads: { single: "单张", pair: "对子", odd: "对子，你没有对子", trump: "主对子", tractor: "拖拉机", void: "你没有的花色" } as Record<string, string>,
@@ -238,11 +238,17 @@ export function renderFollow(f: Record<string, string>, lang: Lang, inline: Inli
       : legal.map((cards) => cardsText(cards, lang)).join(lang === "zh" ? "、" : ", ");
     return `<li data-case="${id}"><strong>${esc(t.leads[id])}</strong>: ${esc(t.lead)} ${cardsText(c.lead, lang)}. ${esc(t.legalPlays)}: ${list}.</li>`;
   }).join("");
-  const data = Object.fromEntries(ids.map((id) => [id, HOWTO_CASES.follow[id]]));
+  // each lead also as text, so the shown lead has a text alternative beside its picture
+  const data = Object.fromEntries(ids.map((id) => {
+    const c = HOWTO_CASES.follow[id];
+    return [id, { ...c, text: c.lead.map((x) => (x === "BJ" || x === "LJ" ? spoken(x, lang) : SUIT_SIGN[x[0]] + x.slice(1))).join(""),
+      said: c.lead.map((x) => spoken(x, lang)).join(lang === "zh" ? "、" : ", ") }];
+  }));
   const caption = f.caption ? `<figcaption>${inline(f.caption)}</figcaption>` : "";
   return `<figure class="gi hw-follow" data-gi-follow data-cases='${JSON.stringify(data).replace(/'/g, "&#39;")}'>`
     + `<div class="hw-live" hidden><div class="hw-chips" role="group" aria-label="${esc(t.positions)}">${chips}</div>`
-    + `<div class="hw-lead"><span>${esc(t.lead)}</span><svg class="hw-leadfan" aria-hidden="true"></svg></div>`
+    + `<p class="hw-lead"><span>${esc(t.lead)}</span><svg class="hw-leadfan" aria-hidden="true"></svg>`
+    + `<span class="hw-leadtext" aria-hidden="true"></span><span class="hw-sr"></span></p>`
     + `<div class="hw-hand" role="group" aria-label="${esc(t.hand)}">${handButtons}</div>`
     + `<p class="hw-status" aria-live="polite"></p></div>`
     + `<div class="hw-statichand"><span>${esc(t.hand)}</span> ${fan(hand)}</div>`
@@ -331,6 +337,8 @@ export const HOWTO_CSS = `
   .hw-chips button[aria-pressed="true"] { border-color: #f2c14e; background: #3a3320; }
   .hw-lead { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: 14px; color: #9aa3b2; }
   .hw-leadfan { height: 60px; }
+  .hw-leadtext { font-size: 15px; font-weight: 700; color: #e8ecf2; }
+  .hw-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .hw-hand { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; }
   .hw-card { padding: 0; background: none; border-color: transparent; }
   .hw-card svg { display: block; width: 100%; height: auto; transition: transform .15s; }
@@ -401,7 +409,10 @@ export const HOWTO_JS = `
     var data = JSON.parse(fig.getAttribute("data-cases")), id = Object.keys(data)[0], picked = [];
     var live = fig.querySelector(".hw-live"), status = fig.querySelector(".hw-status"), leadSvg = fig.querySelector(".hw-leadfan");
     var cards = fig.querySelectorAll(".hw-card"), ns = "http://www.w3.org/2000/svg";
+    var leadText = fig.querySelector(".hw-leadtext"), leadSaid = fig.querySelector(".hw-sr");
     function drawLead() {
+      leadText.textContent = data[id].text;
+      leadSaid.textContent = data[id].said;
       var lead = data[id].lead, w = 50 + (lead.length - 1) * 19 + 4;
       while (leadSvg.firstChild) leadSvg.removeChild(leadSvg.firstChild);
       leadSvg.setAttribute("viewBox", "0 0 " + w + " 74");

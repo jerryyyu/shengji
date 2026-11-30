@@ -8,7 +8,9 @@ from ..ai.belief_numpy import decision_inputs
 from ..ai.cwv_policy import afterstate
 from ..ai.refusal import observe_refusal, on_record
 from ..ai.heuristic import HeuristicBot
-from ..engine.legal import beats, validate_follow
+from ..engine.cards import TRUMP
+from ..engine.combos import decompose
+from ..engine.legal import beats, suit_cards, validate_follow
 from ..engine.round import actual_play_after
 from ..harvest.legal import iter_follow_actions
 from ..rl.value_afterstate import terminal_distribution
@@ -56,10 +58,11 @@ def _reply_node(child, ledger, model, replies):
 
 def _bounded_replies(child, cap, cover_winning_follow, complete_small_multicard_follows=False):
     hand = child.hands[child.turn]
+    ordering = child.ordering
     if not child.trick.plays:
-        return [list(cards) for cards in islice(single_component_leads(hand, child.ordering), cap)]
+        return [list(cards) for cards in islice(single_component_leads(hand, ordering), cap)]
     lead = child.trick.plays[0].cards
-    legal = iter_follow_actions(hand, lead, child.ordering)
+    legal = iter_follow_actions(hand, lead, ordering)
     if complete_small_multicard_follows and len(hand) <= 5 and len(lead) > 1:
         # At a fixed play width, five cards have at most ten distinct subsets.
         return [list(cards) for cards in legal]
@@ -67,10 +70,17 @@ def _bounded_replies(child, cap, cover_winning_follow, complete_small_multicard_
     if cover_winning_follow and len(replies) == cap:
         bot = HeuristicBot()
         _, suit, top = bot._current_winner(child)
-        if not any(beats(cards, lead, suit, top, child.ordering)[0] for cards in replies):
-            winner = bot._cheapest_winning(sorted(hand), lead, suit, top, child.ordering)
+        if not any(beats(cards, lead, suit, top, ordering)[0] for cards in replies):
+            winner = bot._cheapest_winning(sorted(hand), lead, suit, top, ordering)
+            if winner is None and complete_small_multicard_follows and suit != TRUMP:
+                lead_shape = decompose(lead, ordering)
+                if len(lead_shape.components) > 1 and not suit_cards(hand, suit, ordering):
+                    trumps = suit_cards(hand, TRUMP, ordering)
+                    if len(trumps) >= len(lead):
+                        # A greedy run can consume the cards needed by another component.
+                        winner = bot._overruff(trumps, lead_shape, -1, ordering)
             if winner is not None:
-                validate_follow(winner, hand, lead, child.ordering)
+                validate_follow(winner, hand, lead, ordering)
                 replies[-1] = sorted(winner)
     return replies
 

@@ -1411,6 +1411,49 @@ def test_complete_small_multicard_follows_include_discards_that_keep_the_ten():
     assert _bounded_replies(child, 4, True, True) == _bounded_replies(child, 4, True)
 
 
+def test_mixed_tractor_ruff_reaches_the_capped_belief_reply_backup(monkeypatch):
+    from shengji.engine.cards import Ordering
+    from shengji.engine.round import Round, Trick
+    from shengji.train.belief_tree_backup import root_reply_backup
+
+    lead = "SA SA SK SK SQ SQ S9 S9 S8 S8".split()
+    ruff = "HA HA C2 C2 S2 S2 H2 H2 LJ LJ".split()
+    root = Round("2", 0)
+    root.ordering = Ordering("H", "2")
+    root.trump_suit = "H"
+    root.hands = [lead + ["S3", "S4"], "SJ S10 S7 DA DK DQ DJ D10 D9 D8 D7 D6".split(),
+                  "SJ S10 S7 CA CK CQ CJ C10 C9 C8 C7 C6".split(), ruff + ["C3", "C4"]]
+    root.phase, root.turn, root.trick = "play", 0, Trick(0)
+    root.play(0, lead)
+    assert root.trick.plays[0].cards == lead
+    root.play(1, root.hands[1][:10])
+    actions = [root.hands[2][:10]]
+    seen = []
+
+    def reply_node(child, ledger, model, replies):
+        assert child.turn == 3 and len(replies) == 4
+        seen.append(replies)
+
+        def score(leaves, seat):
+            assert seat == 2
+            return np.array([float(leaf.last_trick.winner == 3) for leaf in leaves])
+        return np.zeros(len(replies)), score
+
+    monkeypatch.setattr("shengji.train.belief_tree_backup._reply_node", reply_node)
+    options = dict(belief=None, model=None, refusals=(), seed=1, depth_worlds=1,
+                   reply_cap=4, batch_size=4, reply_value_weight=0)
+    worlds = [(root.hands, root.buried)]
+    prefix = root_reply_backup(root, actions, worlds, **options, complete_small_multicard_follows=True)
+    legacy = root_reply_backup(root, actions, worlds, **options, cover_winning_follow=True)
+    repaired = root_reply_backup(root, actions, worlds, **options, cover_winning_follow=True,
+                                 complete_small_multicard_follows=True)
+    assert seen[0] == seen[1] and seen[1][:3] == seen[2][:3]
+    assert sorted(seen[2][-1]) == sorted(ruff)
+    np.testing.assert_array_equal(prefix, [[0.]])
+    np.testing.assert_array_equal(legacy, [[0.]])
+    np.testing.assert_array_equal(repaired, [[.25]])
+
+
 def test_belief_reply_backup_weights_actor_replies_on_original_root_world(monkeypatch):
     from shengji.engine.round import actual_play_after
     from shengji.train.belief_tree_backup import root_reply_backup

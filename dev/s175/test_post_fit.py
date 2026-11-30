@@ -78,6 +78,7 @@ def test_real_fit_cache_selection_and_heldout_consumer(inputs, capsys, monkeypat
         assert polished["run"]["polish"]["epochs"] == 8 and polished["run"]["polish"]["lr"] == 1e-3
         winner = polish_path if polished["calib"]["polish_epoch"] else fit / "best.pt"
         assert selected.samefile(winner)
+        assert heldout_loss._selection_pin(selected) == ur.us.sha256_file(selected)
         checkpoints += ["--candidate", str(selected)]
 
     baseline = torch.load(init, weights_only=True)

@@ -62,6 +62,18 @@ def _seal_leg(root, number, seed, *, materialize=False):
     })
 
 
+def _polish_status(selected, best_epoch):
+    selected_sha = unified_seq.sha256_file(selected)
+    joint_sha = "1" * 64 if best_epoch else selected_sha
+    polish_sha = selected_sha if best_epoch else "2" * 64
+    timestamp = "2026-01-01T00:00:00Z"
+    (selected.parent / "status.log").write_text(
+        f"{timestamp} POLISH START shards=1 epochs=8 body_params=16 ckpt={joint_sha} "
+        "corpus_weighted=True init calib {}\n"
+        f"{timestamp} POLISH DONE best_epoch={best_epoch} calib {{}} sha256={polish_sha}\n"
+    )
+
+
 def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(r55_fit_inputs, "LEG_DEALS", 1)
     monkeypatch.setattr(r55_fit_inputs, "LEG_ROUNDS", 2)
@@ -188,6 +200,7 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
         saved = torch.load(init, weights_only=True)
         saved["run"] = dict(run, polish={"epochs": 8}) if arm == "B" else run
         torch.save(saved, selected)
+        _polish_status(selected, best_epoch=4 if arm == "B" else 0)
 
     _, *argv = plan["heldout_comparison"]
     fit_roots = {Path(path).parent for path in plan["r55_fit"]}
@@ -242,11 +255,20 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
         with pytest.raises(ValueError, match="fit settings differ from the matched plan"):
             heldout_loss.main(argv)
         run_path.write_bytes(before)
+        selected = output / arm / "polish/selected.pt"
+        before = selected.read_bytes()
+        changed = torch.load(selected, weights_only=True)
+        next(iter(changed["model"].values())).add_(1)
+        torch.save(changed, selected)
+        with pytest.raises(ValueError, match="selected checkpoint differs from the polish selection"):
+            heldout_loss.main(argv)
+        selected.write_bytes(before)
     selected = output / "B/polish/selected.pt"
     saved = torch.load(selected, weights_only=True)
     saved["run"] = plan["fit_settings"]["A"]
     torch.save(saved, selected)
-    with pytest.raises(ValueError, match="selected checkpoint differs"):
+    _polish_status(selected, best_epoch=4)
+    with pytest.raises(ValueError, match="selected checkpoint differs from its matched fit settings"):
         heldout_loss.main(argv)
     recorded = output / "r55-fit-inputs.sha256"
     recorded.write_text("0" * 64 + "\n")

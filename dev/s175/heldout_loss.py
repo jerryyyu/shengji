@@ -7,6 +7,7 @@ import io
 import json
 import math
 from pathlib import Path
+import re
 from statistics import NormalDist
 
 import numpy as np
@@ -163,6 +164,30 @@ def _matched_binding(args, roots, candidates):
     return {str(root / "rt4-extract"): pins[name] for name, root in reserved.items()}
 
 
+def _selection_pin(checkpoint):
+    status = checkpoint.parent / "status.log"
+    if status.is_symlink() or not status.is_file():
+        raise ValueError(f"{status}: missing local polish status")
+    lines = status.read_text().splitlines()
+    starts = [line for line in lines if " POLISH START " in line]
+    start = re.fullmatch(
+        r"\S+ POLISH START shards=\d+ epochs=(\d+) body_params=\d+ ckpt=([0-9a-f]{64}) .+",
+        starts[0],
+    ) if len(starts) == 1 else None
+    done = re.fullmatch(r"\S+ POLISH DONE best_epoch=(\d+) calib .+ sha256=([0-9a-f]{64})",
+                        lines[-1]) if lines else None
+    if not start or not done or int(done[1]) > int(start[1]):
+        raise ValueError(f"{status}: expected one completed polish selection")
+    return done[2] if int(done[1]) else start[2]
+
+
+def _load_pinned_checkpoint(path, pin, mismatch):
+    raw = Path(path).read_bytes()
+    if r55_fit_inputs.digest(raw) != pin:
+        raise ValueError(f"{path}: {mismatch}")
+    return ur.load_checkpoint(io.BytesIO(raw))
+
+
 def _clusters(deal_ids, batch):
     """Keep the row and leaf targets for each deal, with leaf rows local to that deal."""
     deals, row_deal = np.unique(deal_ids, return_inverse=True)
@@ -294,14 +319,18 @@ def main(argv=None):
     if sealed is None:
         baseline, saved = ur.load_checkpoint(args.baseline)
     else:
-        raw = Path(args.baseline).read_bytes()
-        if r55_fit_inputs.digest(raw) != args.baseline_sha256:
-            raise ValueError(f"{args.baseline}: baseline differs from the matched warm initializer")
-        baseline, saved = ur.load_checkpoint(io.BytesIO(raw))
+        baseline, saved = _load_pinned_checkpoint(args.baseline, args.baseline_sha256,
+                                                  "baseline differs from the matched warm initializer")
     _check_exposure(args.baseline, saved, roots, baseline=True)
     candidates = {}
     for position, path in enumerate(args.candidate):
-        candidates[path], saved = ur.load_checkpoint(path)
+        if sealed is None:
+            candidates[path], saved = ur.load_checkpoint(path)
+        else:
+            candidates[path], saved = _load_pinned_checkpoint(
+                path, _selection_pin(checkpoint_paths[position]),
+                "selected checkpoint differs from the polish selection",
+            )
         _check_exposure(path, saved, roots)
         if sealed is not None:
             recipe = {key: value for key, value in saved["run"].items() if key != "polish"}

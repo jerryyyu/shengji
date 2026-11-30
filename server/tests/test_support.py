@@ -301,7 +301,7 @@ def test_rules_pages_end_with_apples_app_store_badge(page, badge, alt, ct):
 
     html = (PUBLIC / page).read_text(encoding="utf-8")
     [link] = re.findall(r'<a class="app-store" href="([^"]+)"><img\s+src="([^"]+)" alt="([^"]+)"', html)
-    assert link == (f"https://apps.apple.com/app/id6833598710?ct={ct}", badge, alt)
+    assert link == (f"https://apps.apple.com/app/id6833598710?pt=129785150&amp;ct={ct}", badge, alt)
     svg = (PUBLIC / badge.lstrip("/")).read_text(encoding="utf-8")
     assert svg.startswith("<svg") and "Download_on_the_App_Store_Badge" in svg
 

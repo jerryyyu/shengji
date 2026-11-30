@@ -146,14 +146,27 @@
   @keyframes gv-lv { 0%, 20% { transform: translateX(var(--dx)); } 55%, 100% { transform: none; } }
   @keyframes gv-chg { 0%, 52% { opacity: 0; } 60%, 100% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .gv-anim * { animation: none !important; } }
-  .cta { margin: 36px 0 8px; padding: 18px 16px; border: 1px solid #3a4150; border-radius: 14px; background: #1b2029; }
-  .cta h2 { margin-top: 0; }
-  .cta p { margin: 8px 0 0; }
+  .toc { margin: 18px 0; padding: 10px 14px; border: 1px solid #3a4150; border-radius: 12px; background: #1b2029; font-size: 15px; }
+  .toc-h { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: #9aa3b2; }
+  .toc ol { margin: 0; padding-left: 22px; columns: 2 220px; column-gap: 24px; }
+  .toc li { margin: 2px 0; break-inside: avoid; }
   .related { padding-left: 20px; }
   .hub { list-style: none; padding: 0; }
   .hub li { margin: 0 0 18px; }
   .hub a { font-size: 18px; font-weight: 700; }
   .hub p { margin: 2px 0 0; }
+
+  .app-card { margin: 28px 0; }
+  .app-row { box-sizing: border-box; display: flex; align-items: center; gap: 14px; max-width: 480px; padding: 10px 14px;
+             border: 1px solid #e3e3e6; border-radius: 18px; background: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+             color: #111; text-decoration: none; }
+  .app-row:focus-visible { outline: 2px solid #f2c14e; outline-offset: 3px; }
+  .app-row img { flex: 0 0 auto; width: 56px; height: 56px; border-radius: 13px; }
+  .app-n { flex: 1; min-width: 0; font: 700 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; color: #111; }
+  .app-n small { display: block; margin-top: 2px; font-weight: 500; font-size: 14px; color: #6e6e73; }
+  .app-get { flex: 0 0 auto; padding: 8px 18px; border-radius: 999px; background: #eef0f4; color: #0062cc;
+             font: 800 16px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .app-card p { margin: 8px 0 0; font-size: 15px; }
 </style>
 </head>
 <body>
@@ -172,6 +185,11 @@
 <p>有主花色时，两副牌合起来一共 36 张主：四张王、八张级牌，再加主花色的另外 24 张。无主时只有 12 张：王和级牌。</p>
 <p>数外面还有几张主：从 36（无主是 12）开始，减去自己手里的主和自己埋的主，再把另外三家出的主一张张减掉。剩下的就在他们手里；你不是庄家的话，也可能在底里。尤其要盯住大牌：两张大王都出了，剩下最大的就是小王。</p>
 <p>主牌对子也要数。对子、拖拉机、甩牌只能被同样牌型的主毙，所以手里没有主对子的人，主再多也毙不了一个对子。</p>
+
+<aside class="app-card" data-cta="app">
+<a class="app-row" href="https://apps.apple.com/app/id6833598710?ct=gt-zh-counting-cards" aria-label="在 App Store 获取 Sheng Ji – Play Tractor"><img src="/apple-touch-icon.png" width="56" height="56" alt=""><span class="app-n">Sheng Ji – Play Tractor<small>游戏</small></span><span class="app-get" aria-hidden="true">获取</span></a>
+<p>约朋友打，或者跟机器人练；三缺一，机器人补位。</p>
+</aside>
 <h2 id="s2">算分</h2>
 <p>只有 5、10、K 算分，一共 200 分。记着闲家拿了多少分，也记着庄家方的轮里落了多少分。然后：</p>
 <p>外面还有的分 = 200 − 已经出过的分 − 自己手里的分</p>
@@ -200,10 +218,9 @@
 </ol>
 <p>不必每轮都问全。前两件决定大多数出牌，最后一件越到后面越要紧。更多靠数牌定胜负的局面见<a href="/zh/guides/toughest-decisions">难题精选</a>，或者去<a href="/">打一局</a>练练。</p>
 </article>
-<aside class="cta" data-cta="app">
-<h2>和机器人练一练</h2>
-<p><a class="play" href="https://apps.apple.com/app/id6833598710?ct=guides-zh-counting-cards">下载 iPhone / iPad 版</a></p>
-<p><a href="/">或者直接在浏览器里玩</a></p>
+<aside class="app-card" data-cta="app">
+<a class="app-row" href="https://apps.apple.com/app/id6833598710?ct=guides-zh-counting-cards" aria-label="在 App Store 获取 Sheng Ji – Play Tractor"><img src="/apple-touch-icon.png" width="56" height="56" alt=""><span class="app-n">Sheng Ji – Play Tractor<small>游戏</small></span><span class="app-get" aria-hidden="true">获取</span></a>
+<p>约朋友打，或者跟机器人练；三缺一，机器人补位。</p>
 </aside>
 <h2>相关攻略</h2>
 <ul class="related">

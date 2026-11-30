@@ -242,14 +242,27 @@
   @keyframes gv-lv { 0%, 20% { transform: translateX(var(--dx)); } 55%, 100% { transform: none; } }
   @keyframes gv-chg { 0%, 52% { opacity: 0; } 60%, 100% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .gv-anim * { animation: none !important; } }
-  .cta { margin: 36px 0 8px; padding: 18px 16px; border: 1px solid #3a4150; border-radius: 14px; background: #1b2029; }
-  .cta h2 { margin-top: 0; }
-  .cta p { margin: 8px 0 0; }
+  .toc { margin: 18px 0; padding: 10px 14px; border: 1px solid #3a4150; border-radius: 12px; background: #1b2029; font-size: 15px; }
+  .toc-h { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: #9aa3b2; }
+  .toc ol { margin: 0; padding-left: 22px; columns: 2 220px; column-gap: 24px; }
+  .toc li { margin: 2px 0; break-inside: avoid; }
   .related { padding-left: 20px; }
   .hub { list-style: none; padding: 0; }
   .hub li { margin: 0 0 18px; }
   .hub a { font-size: 18px; font-weight: 700; }
   .hub p { margin: 2px 0 0; }
+
+  .app-card { margin: 28px 0; }
+  .app-row { box-sizing: border-box; display: flex; align-items: center; gap: 14px; max-width: 480px; padding: 10px 14px;
+             border: 1px solid #e3e3e6; border-radius: 18px; background: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+             color: #111; text-decoration: none; }
+  .app-row:focus-visible { outline: 2px solid #f2c14e; outline-offset: 3px; }
+  .app-row img { flex: 0 0 auto; width: 56px; height: 56px; border-radius: 13px; }
+  .app-n { flex: 1; min-width: 0; font: 700 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; color: #111; }
+  .app-n small { display: block; margin-top: 2px; font-weight: 500; font-size: 14px; color: #6e6e73; }
+  .app-get { flex: 0 0 auto; padding: 8px 18px; border-radius: 999px; background: #eef0f4; color: #0062cc;
+             font: 800 16px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .app-card p { margin: 8px 0 0; font-size: 15px; }
 </style>
 </head>
 <body>
@@ -304,6 +317,10 @@
 <p>One card game from each of eight countries: Sheng Ji in China, Durak in Russia, Scopa in Italy, Mus in Spain, Truco in Argentina, Skat in Germany, Koi-Koi in Japan and Spades in the United States, with the deck, the players and how each is won.</p></li>
 </ul>
 <p>For the rules on one page, see <a href="/rules">the rules</a>.</p>
+<aside class="app-card" data-cta="app">
+<a class="app-row" href="https://apps.apple.com/app/id6833598710?ct=guides-en-hub" aria-label="Get Sheng Ji – Play Tractor on the App Store"><img src="/apple-touch-icon.png" width="56" height="56" alt=""><span class="app-n">Sheng Ji – Play Tractor<small>Games</small></span><span class="app-get" aria-hidden="true">Get</span></a>
+<p>Play against bots or friends. Bots fill empty seats.</p>
+</aside>
 <p class="note">Automated play is not allowed: AI agents and other automated clients must not join, queue for or play games on this site. Reading these pages is fine. See <a href="/llms.txt">llms.txt</a> and the <a href="/privacy">privacy page</a>.</p>
 </main>
 </body>

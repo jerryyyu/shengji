@@ -167,6 +167,170 @@ def test_each_diagram_claim_holds_in_the_engine(where, fields):
         assert message is not None and sorted(played) == sorted(forced), where
 
 
+# The interactive figures (web/src/guides/interactive.ts): every trick
+# player and every quiz position is replayed here.
+
+def _bars(value: str) -> list[str]:
+    return [v.strip() for v in value.split("|")]
+
+
+def _trick_winner(plays: list[list[str]], o: Ordering) -> int:
+    lead = plays[0]
+    suit = uniform_suit(lead, o)
+    top = decompose(lead, o).top_level()
+    winner = 0
+    for i, play in enumerate(plays[1:], 1):
+        won, new_top = beats(play, lead, suit, top, o)
+        if won:
+            winner, top, suit = i, new_top, o.eff_suit(play[0])
+    return winner
+
+
+PLAYS = [b for b in BLOCKS if b[1].get("kind") == "play"]
+QUIZZES = [b for b in BLOCKS if b[1].get("kind") == "quiz"]
+
+
+def test_the_interactive_figures_exist():
+    for lang in ("en", "zh"):
+        where = f"{lang}/how-to-play.md"
+        assert sum(w == where for w, _ in PLAYS) >= 5, where
+        assert sum(w == where for w, _ in QUIZZES) >= 3, where
+        assert sum(w == where and f.get("kind") == "ladder" for w, f in BLOCKS) == 1, where
+
+
+@pytest.mark.parametrize("where, fields", PLAYS)
+def test_each_trick_player_holds_in_the_engine(where, fields):
+    """Legal lead (a failed throw forced to what the page shows), legal
+    follows from the shown holdings, the winner, the points and the tally."""
+    o = _ordering(fields)
+    plays = _groups(fields["plays"])
+    holds = _groups(fields["holds"])
+    assert len(plays) == len(holds) == 4, where
+    lead = fields["attempt"].split() if "attempt" in fields else plays[0]
+    played, message = validate_lead(lead, holds[0], holds[1:], o)
+    assert sorted(played) == sorted(plays[0]), where
+    assert (message is not None) == ("attempt" in fields), where
+    for play, hand in zip(plays[1:], holds[1:]):
+        validate_follow(play, hand, plays[0], o)
+    out = {int(n) - 1 for n in fields.get("out", "").split()}
+    for i, hand in enumerate(holds):
+        has_suit = any(o.eff_suit(c) == o.eff_suit(plays[0][0]) for c in hand)
+        assert has_suit == (i not in out), (where, i)
+    winner = _trick_winner(plays, o)
+    assert winner + 1 == int(fields["winner"]), where
+    attack = {int(n) - 1 for n in fields["attack"].split()}
+    assert len(attack) == 2 and attack in ({0, 2}, {1, 3}), where
+    pts = total_points([c for p in plays for c in p])
+    if "tally" in fields:
+        before, after = map(int, fields["tally"].split())
+        assert after == before + (pts if winner in attack else 0), where
+    # the caption and the result line quote this trick's points (a per-card house penalty aside)
+    for text in (fields.get("caption", ""), _bars(fields["say"])[-1]):
+        for n in re.findall(r"(?<!\d)(\d+) points(?! per card)|(?<!罚 )(?<!每张 )(?<!\d)(\d+) 分", text):
+            assert int(n[0] or n[1]) == pts, (where, text)
+
+
+@pytest.mark.parametrize("where, fields", [b for b in PLAYS if "from" in b[1]])
+def test_each_walkthrough_trick_player_is_the_real_trick(where, fields):
+    """A `from: <seed> <trick>` player is that trick of the replayed hand:
+    the same plays in order, and each holding is the seat's cards in the
+    led suit then (its trumps, for a seat out of the suit)."""
+    seed, n = map(int, fields["from"].split())
+    hand = _hand(seed)
+    rnd = hand["rnd"]
+    o = rnd.ordering
+    seats = {"S": 0, "W": 1, "N": 2, "E": 3}
+    order = [seats[s] for s in fields["seats"].split()]
+    trick = hand["tricks"][n]
+    assert [p.seat for p in trick.plays] == order, where
+    assert [sorted(p.cards) for p in trick.plays] == [sorted(p) for p in _groups(fields["plays"])], where
+    held = {s: list(hand["dealt"][s]) for s in range(4)}
+    held[rnd.banker] += hand["kitty"]
+    for c in rnd.buried:
+        held[rnd.banker].remove(c)
+    for t in hand["tricks"][:n]:
+        for p in t.plays:
+            for c in p.cards:
+                held[p.seat].remove(c)
+    led = o.eff_suit(trick.plays[0].cards[0])
+    for seat, shown in zip(order, _groups(fields["holds"])):
+        suit = [c for c in held[seat] if o.eff_suit(c) == led] or [c for c in held[seat] if o.is_trump(c)]
+        assert sorted(shown) == sorted(suit), (where, seat)
+    attackers = {i for i, s in enumerate(order) if rnd.is_attacker(s)}
+    assert attackers == {int(k) - 1 for k in fields["attack"].split()}, where
+    before = _attacker_points_before(hand, n)
+    assert fields["tally"].split() == [str(before), str(_attacker_points_before(hand, n + 1))], where
+
+
+@pytest.mark.parametrize("where, fields", QUIZZES)
+def test_each_quiz_answer_holds_in_the_engine(where, fields):
+    """Each option's stated legality (a follow) or standing (a lead), the
+    trick's winner after each option, and a legal answer."""
+    o = _ordering(fields)
+    hand = fields["hand"].split()
+    options = _groups(fields["options"])
+    answer = int(fields["answer"]) - 1
+    if "plays" in fields:
+        plays = _groups(fields["plays"])
+        legal = _bars(fields["legal"])
+        assert len(legal) == len(options), where
+        for option, want in zip(options, legal):
+            try:
+                validate_follow(option, hand, plays[0], o)
+                ok = True
+            except IllegalPlay:
+                ok = False
+            assert ok == (want == "yes"), (where, option)
+        assert legal[answer] == "yes", where
+        if "wins" in fields:
+            for option, want in zip(options, _bars(fields["wins"])):
+                assert _trick_winner(plays + [option], o) + 1 == int(want), (where, option)
+    else:
+        # a lead: the other hands hold every card of the suit not in yours or
+        # already gone, all in one hand (the hardest case for a throw)
+        gone = fields.get("gone", "").split()
+        suit = o.eff_suit(hand[0])
+        rest = [c for c in make_deck() if o.eff_suit(c) == suit]
+        for c in hand + gone:
+            rest.remove(c)
+        stands = _bars(fields["stands"])
+        for option, want in zip(options, stands):
+            _, message = validate_lead(option, hand, [rest, [], []], o)
+            assert (message is None) == (want == "yes"), (where, option)
+            if want == "no":
+                # it only can fail: with no unseen card above its lowest part it stands
+                low = [c for c in rest if o.level(c) < min(map(o.level, option))]
+                assert validate_lead(option, hand, [low, [], []], o)[1] is None, (where, option)
+                # and it fails on any single unseen card above that part
+                for c in {c for c in rest if o.level(c) > min(map(o.level, option))}:
+                    played, message = validate_lead(option, hand, [[c], [], []], o)
+                    assert message is not None and played == [min(option, key=o.level)], (where, option, c)
+        assert stands[answer] == "yes", where
+
+
+def test_the_ladder_fixture_is_the_engine_order():
+    """web/src/guides/__fixtures__/ladders.json, which the ladder's script is
+    tested on, is the engine's trump order for every suit and level."""
+    import importlib.util
+    import json
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "seo_stats" / "ladder_cases.py"
+    spec = importlib.util.spec_from_file_location("seo_ladder_cases", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    committed = json.loads(module.FIXTURE.read_text(encoding="utf-8"))
+    assert committed == module.build(), "run scripts/seo_stats/ladder_cases.py and commit the fixture"
+    for key, groups in committed.items():
+        trump, rank = key.split()
+        o = Ordering(None if trump == "NT" else trump, rank)
+        flat = [c for g in groups for c in g]
+        assert len(flat) == len(set(flat)) == (6 if trump == "NT" else 18), key
+        assert all(o.is_trump(c) for c in flat), key
+        levels = [o.level(g[0]) for g in groups]
+        assert levels == sorted(set(levels), reverse=True), key
+        assert all(len({o.level(c) for c in g}) == 1 for g in groups), key
+
+
 def _bot_round(seed: int, bury: list[str] | None = None) -> dict:
     """A first-round hand at level 2, SmartBot in every seat."""
     from shengji.ai.smart import SmartBot
@@ -233,6 +397,12 @@ def test_the_walkthrough_hand():
     assert tricks[3].winner == 2 and tricks[3].points == 10
     assert _plays(tricks[4]) == [(2, ["HK"]), (3, ["HQ"]), (0, ["CK"]), (1, ["H4"])]
     assert tricks[4].winner == 0 and tricks[4].points == 20
+    # the page says the ruff on trick 5 saved nothing: without it North's ♥K wins
+    o5 = rnd.ordering
+    unruffed = [["HK"], ["HQ"], ["D9"], ["H4"]]
+    assert _trick_winner(unruffed, o5) == 0 and not o5.is_trump("D9")
+    assert all(p.cards != ["HA"] for t in tricks[4:] for p in t.plays)
+    assert sum(p.cards.count("HA") for t in tricks[:4] for p in t.plays) == 2
     assert _plays(tricks[-1]) == [(2, ["C5"]), (3, ["SQ"]), (0, ["DJ"]), (1, ["H2"])]
     assert tricks[-2].plays[0].cards == ["BJ"] and tricks[-2].winner == 2
     assert _attacker_points_before(hand, len(tricks) - 1) == 40
@@ -431,7 +601,7 @@ def _walk_facts() -> dict[str, tuple[int, ...]]:
         "buried": (buried,),
         "trick3": (tricks[2].points,),
         "trick5": (tricks[4].points,),
-        "ruffs": (tricks[3].points + tricks[4].points,),
+        "ruffs": (tricks[3].points,),
         "before_last": (before_last,),
         "kitty_single": (buried, KITTY_MULTIPLIER, rnd.kitty_bonus),
         "kitty_pair": (buried, 2 * KITTY_MULTIPLIER, buried * 2 * KITTY_MULTIPLIER),
@@ -459,7 +629,7 @@ def _walk_facts() -> dict[str, tuple[int, ...]]:
 # (guide, english pattern, chinese pattern, fact). Each pattern must match the
 # source at least once, and every match's numbers must equal the fact.
 CLAIMS = [
-    ("how-to-play", r"as the (\d+)th card dealt", r"摸到第 (\d+) 张牌时拿到", "show"),
+    ("how-to-play", r"as the (\d+)th card dealt", r"发到第 (\d+) 张牌时", "show"),
     ("how-to-play", r"That is (\d+) of the 108 cards", r"108 张里有 (\d+) 张主", "suit_trumps"),
     ("how-to-play", r"North buried ♦5 and ♠K, (\d+) points", r"北家埋了 ♦5 和 ♠K，(\d+) 分", "buried"),
     ("how-to-play", r"the ♥K's (\d+) points went", r"♥K 的 (\d+) 分就让闲家拿走了", "trick3"),
@@ -473,7 +643,7 @@ CLAIMS = [
     ("how-to-play", r"North–South's level, (\d+)", r"打南北的级：(\d+)", "new_level"),
     ("how-to-play", r"North's (\d+) buried points", r"北家埋的 (\d+) 分差点", "buried"),
     ("how-to-play", r"the attackers had (\d+)\.", r"不算抠底，闲家只有 (\d+) 分", "no_bonus"),
-    ("how-to-play", r"Ruffs moved (\d+) points", r"两轮的毙牌，就保住了 (\d+) 分", "ruffs"),
+    ("how-to-play", r"North's ruff on trick 4 kept (\d+) points", r"第四轮北家那一毙，就保住了 (\d+) 分", "ruffs"),
     ("burying-the-kitty", r"North had (\d+) trumps", r"北家有 (\d+) 张主", "trumps"),
     ("burying-the-kitty", r"labels: Trumps \((\d+)\)", r"labels: 主牌（(\d+) 张）", "trumps"),
     ("burying-the-kitty", r"Spades \((\d+)\) \| Hearts \((\d+)\) \| Diamonds \((\d+)\)",

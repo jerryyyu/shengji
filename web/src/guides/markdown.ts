@@ -3,10 +3,12 @@
 // guide can hold no raw HTML; links may only point at a site path or https.
 //
 // Blocks: # to ### headings, paragraphs, - and 1. lists, pipe tables,
-// > notes, and ```cards fences (cards.ts). Inline: **bold**, *italic*,
+// > notes, and ```cards fences (cards.ts; the play, ladder and quiz kinds are
+// interactive.ts). Inline: **bold**, *italic*,
 // `code`, [text](href). A red suit sign with its rank (♥K, ♦10) is coloured.
 
-import { esc, renderBlock, type Lang } from "./cards.ts";
+import { esc, parseBlock, renderBlock, type Lang } from "./cards.ts";
+import { renderLadder, renderPlay, renderQuiz } from "./interactive.ts";
 
 export interface FrontMatter {
   title: string;
@@ -23,6 +25,8 @@ export interface FrontMatter {
   langs: Lang[];
   /** What the page is about when that is not Sheng Ji, e.g. "Trick-taking card games". */
   about?: string;
+  /** `toc: yes` puts a table of contents of the ## headings before the first one. */
+  toc?: boolean;
   /** A puzzle's favoured option letters, e.g. "A" or "B C D" (puzzle.ts). */
   answer?: string;
 }
@@ -50,6 +54,7 @@ export function parseFrontMatter(src: string, where: string): { meta: FrontMatte
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(raw.slug)) throw new GuideError(`${where}: bad slug`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.updated)) throw new GuideError(`${where}: updated must be YYYY-MM-DD`);
   if (raw.lang !== "en" && raw.lang !== "zh") throw new GuideError(`${where}: lang must be en or zh`);
+  if (raw.toc !== undefined && raw.toc !== "yes") throw new GuideError(`${where}: toc may only be yes`);
   if (raw.langs !== undefined && raw.langs !== "en") throw new GuideError(`${where}: langs may only be en`);
   if (raw.langs === "en" && raw.lang !== "en") throw new GuideError(`${where}: an English-only guide has lang en`);
   const langs: Lang[] = raw.langs === "en" ? ["en"] : ["en", "zh"];
@@ -57,7 +62,7 @@ export function parseFrontMatter(src: string, where: string): { meta: FrontMatte
     meta: {
       title: raw.title, description: raw.description, slug: raw.slug, order, related,
       updated: raw.updated, author: raw.author, lang: raw.lang, schema: raw.schema, answer: raw.answer,
-      langs, about: raw.about,
+      langs, about: raw.about, toc: raw.toc === "yes",
     },
     body: src.slice(m[0].length),
   };
@@ -158,7 +163,12 @@ export function render(body: string, lang: Lang): Rendered {
       while (end < lines.length && !lines[end].startsWith("```")) end += 1;
       if (end >= lines.length) throw new GuideError("unclosed fence");
       if (kind !== "cards") throw new GuideError(`unknown fence ${JSON.stringify(kind)}`);
-      html.push(renderBlock(lines.slice(start, end).join("\n"), lang, inline));
+      const src = lines.slice(start, end).join("\n");
+      const { kind: figure, fields } = parseBlock(src);
+      if (figure === "play") html.push(renderPlay(fields, lang, inline));
+      else if (figure === "ladder") html.push(renderLadder(fields, lang, inline));
+      else if (figure === "quiz") html.push(renderQuiz(fields, lang, inline));
+      else html.push(renderBlock(src, lang, inline));
       i = end + 1;
       continue;
     }

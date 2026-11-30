@@ -166,14 +166,27 @@
   @keyframes gv-lv { 0%, 20% { transform: translateX(var(--dx)); } 55%, 100% { transform: none; } }
   @keyframes gv-chg { 0%, 52% { opacity: 0; } 60%, 100% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .gv-anim * { animation: none !important; } }
-  .cta { margin: 36px 0 8px; padding: 18px 16px; border: 1px solid #3a4150; border-radius: 14px; background: #1b2029; }
-  .cta h2 { margin-top: 0; }
-  .cta p { margin: 8px 0 0; }
+  .toc { margin: 18px 0; padding: 10px 14px; border: 1px solid #3a4150; border-radius: 12px; background: #1b2029; font-size: 15px; }
+  .toc-h { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: #9aa3b2; }
+  .toc ol { margin: 0; padding-left: 22px; columns: 2 220px; column-gap: 24px; }
+  .toc li { margin: 2px 0; break-inside: avoid; }
   .related { padding-left: 20px; }
   .hub { list-style: none; padding: 0; }
   .hub li { margin: 0 0 18px; }
   .hub a { font-size: 18px; font-weight: 700; }
   .hub p { margin: 2px 0 0; }
+
+  .app-card { margin: 28px 0; }
+  .app-row { box-sizing: border-box; display: flex; align-items: center; gap: 14px; max-width: 480px; padding: 10px 14px;
+             border: 1px solid #e3e3e6; border-radius: 18px; background: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+             color: #111; text-decoration: none; }
+  .app-row:focus-visible { outline: 2px solid #f2c14e; outline-offset: 3px; }
+  .app-row img { flex: 0 0 auto; width: 56px; height: 56px; border-radius: 13px; }
+  .app-n { flex: 1; min-width: 0; font: 700 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; color: #111; }
+  .app-n small { display: block; margin-top: 2px; font-weight: 500; font-size: 14px; color: #6e6e73; }
+  .app-get { flex: 0 0 auto; padding: 8px 18px; border-radius: 999px; background: #eef0f4; color: #0062cc;
+             font: 800 16px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .app-card p { margin: 8px 0 0; font-size: 15px; }
 </style>
 </head>
 <body>
@@ -204,6 +217,11 @@
 <p>You'll hold a pair in 97 hands of 100, and nearly three of them on average. Tractors are rarer than they feel: about 1 hand in 9 has one anywhere, and fewer than 1 in 20 has one in trump. A three-pair tractor turns up in fewer than 1 hand in 200.</p>
 <figure class="gv" style="--gv-w:422px"><svg class="gv-svg " viewBox="0 0 422 120" role="img" aria-labelledby="gv1" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"><title id="gv1">Tractor: 11.4% of hands hold one: 7 of spades, 7 of spades, 8 of spades, 8 of spades; Three pairs: 0.45%: Queen of spades, Queen of spades, King of spades, King of spades, Ace of spades, Ace of spades</title><g transform="translate(74 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">7</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">7</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g><g transform="translate(93 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">7</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">7</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g><g transform="translate(112 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">8</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">8</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g><g transform="translate(131 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">8</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">8</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g><text x="127.5" y="99" fill="#d3d8e0" font-size="12" text-anchor="middle">Tractor: 11.4% of hands hold one</text><g transform="translate(265 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">Q</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">Q</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g><g transform="translate(284 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">Q</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">Q</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g><g transform="translate(303 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g><g transform="translate(322 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g><g transform="translate(341 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g><g transform="translate(360 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#23252e"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♠</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♠</text></g></g><text x="337.5" y="99" fill="#d3d8e0" font-size="12" text-anchor="middle">Three pairs: 0.45%</text></svg><figcaption>Tractors in some suit, of 1,000,000 deals at level 2 with hearts as trump.</figcaption></figure>
 <p>The tractor counts use the engine's own rule for a tractor, at level 2 with hearts as trump, so the 2s sit outside their suits and close no gaps. The no-trump row is the same deals with no trump suit. With a uniform shuffle, every trump suit gives the same odds. The four hands of one deal are not independent of each other, so treat the last digit loosely.</p>
+
+<aside class="app-card" data-cta="app">
+<a class="app-row" href="https://apps.apple.com/app/id6833598710?ct=gt-en-sheng-ji-by-the-numbers" aria-label="Get Sheng Ji – Play Tractor on the App Store"><img src="/apple-touch-icon.png" width="56" height="56" alt=""><span class="app-n">Sheng Ji – Play Tractor<small>Games</small></span><span class="app-get" aria-hidden="true">Get</span></a>
+<p>Play against bots or friends. Bots fill empty seats.</p>
+</aside>
 <h2 id="jokers-and-the-level-rank">Jokers and the level rank</h2>
 <div class="table"><table>
 <thead><tr><th>What your 25 cards hold</th><th>How often</th><th>How it was found</th></tr></thead>
@@ -273,10 +291,9 @@
 <h2 id="how-these-were-counted">How these were counted</h2>
 <p>The exact numbers count combinations over the 108-card deck. The dealt numbers use this site's game engine to shuffle and deal 1,000,000 times, and its own tractor rule to read each hand. The bot numbers use the same engine and its scoring. All three were run on 2026-11-24. To cite this page: &quot;Sheng Ji by the numbers&quot;, playshengji.com, updated 2026-11-24.</p>
 </article>
-<aside class="cta" data-cta="app">
-<h2>Practice this against the bots</h2>
-<p><a class="play" href="https://apps.apple.com/app/id6833598710?ct=guides-en-sheng-ji-by-the-numbers">Get the iPhone and iPad app</a></p>
-<p><a href="/">or play in your browser</a></p>
+<aside class="app-card" data-cta="app">
+<a class="app-row" href="https://apps.apple.com/app/id6833598710?ct=guides-en-sheng-ji-by-the-numbers" aria-label="Get Sheng Ji – Play Tractor on the App Store"><img src="/apple-touch-icon.png" width="56" height="56" alt=""><span class="app-n">Sheng Ji – Play Tractor<small>Games</small></span><span class="app-get" aria-hidden="true">Get</span></a>
+<p>Play against bots or friends. Bots fill empty seats.</p>
 </aside>
 <h2>Related guides</h2>
 <ul class="related">

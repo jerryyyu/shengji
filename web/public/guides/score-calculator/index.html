@@ -162,14 +162,27 @@
   @keyframes gv-lv { 0%, 20% { transform: translateX(var(--dx)); } 55%, 100% { transform: none; } }
   @keyframes gv-chg { 0%, 52% { opacity: 0; } 60%, 100% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .gv-anim * { animation: none !important; } }
-  .cta { margin: 36px 0 8px; padding: 18px 16px; border: 1px solid #3a4150; border-radius: 14px; background: #1b2029; }
-  .cta h2 { margin-top: 0; }
-  .cta p { margin: 8px 0 0; }
+  .toc { margin: 18px 0; padding: 10px 14px; border: 1px solid #3a4150; border-radius: 12px; background: #1b2029; font-size: 15px; }
+  .toc-h { margin: 0 0 4px; font-size: 15px; font-weight: 700; color: #9aa3b2; }
+  .toc ol { margin: 0; padding-left: 22px; columns: 2 220px; column-gap: 24px; }
+  .toc li { margin: 2px 0; break-inside: avoid; }
   .related { padding-left: 20px; }
   .hub { list-style: none; padding: 0; }
   .hub li { margin: 0 0 18px; }
   .hub a { font-size: 18px; font-weight: 700; }
   .hub p { margin: 2px 0 0; }
+
+  .app-card { margin: 28px 0; }
+  .app-row { box-sizing: border-box; display: flex; align-items: center; gap: 14px; max-width: 480px; padding: 10px 14px;
+             border: 1px solid #e3e3e6; border-radius: 18px; background: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+             color: #111; text-decoration: none; }
+  .app-row:focus-visible { outline: 2px solid #f2c14e; outline-offset: 3px; }
+  .app-row img { flex: 0 0 auto; width: 56px; height: 56px; border-radius: 13px; }
+  .app-n { flex: 1; min-width: 0; font: 700 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; color: #111; }
+  .app-n small { display: block; margin-top: 2px; font-weight: 500; font-size: 14px; color: #6e6e73; }
+  .app-get { flex: 0 0 auto; padding: 8px 18px; border-radius: 999px; background: #eef0f4; color: #0062cc;
+             font: 800 16px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .app-card p { margin: 8px 0 0; font-size: 15px; }
 </style>
 </head>
 <body>
@@ -312,6 +325,11 @@ if (typeof document !== "undefined") {
 <li><strong>Cards led to the last trick.</strong> Count the cards in the lead, not in the winning play: 1 for a single, 2 for a pair, 3 for a throw of a pair and a single, 10 for a tractor of five pairs. On this site that number alone sets the multiplier.</li>
 <li><strong>Largest part of that lead.</strong> 1 for a single, 2 for a pair, 4 for a tractor of two pairs, 6 for three pairs, and so on. A throw of a two-pair tractor and a single is 5 cards with a largest part of 4. Only the largest-part rule uses it.</li>
 </ul>
+
+<aside class="app-card" data-cta="app">
+<a class="app-row" href="https://apps.apple.com/app/id6833598710?ct=gt-en-score-calculator" aria-label="Get Sheng Ji – Play Tractor on the App Store"><img src="/apple-touch-icon.png" width="56" height="56" alt=""><span class="app-n">Sheng Ji – Play Tractor<small>Games</small></span><span class="app-get" aria-hidden="true">Get</span></a>
+<p>Play against bots or friends. Bots fill empty seats.</p>
+</aside>
 <h2 id="how-the-result-is-worked-out">How the result is worked out</h2>
 <figure class="gv" style="--gv-w:656px"><svg class="gv-svg " viewBox="0 0 656 120" role="img" aria-labelledby="gv1" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"><title id="gv1">Single: ×2: 9 of diamonds; Pair: ×4: 9 of diamonds, 9 of diamonds; Pair and single: ×6 here, ×4 by largest part: Ace of diamonds, Ace of diamonds, King of diamonds; Tractor: ×8: 9 of diamonds, 9 of diamonds, 10 of diamonds, 10 of diamonds</title><g transform="translate(23.5 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g><text x="48.5" y="99" fill="#d3d8e0" font-size="12" text-anchor="middle">Single: ×2</text><g transform="translate(107 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g><g transform="translate(126 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g><text x="141.5" y="99" fill="#d3d8e0" font-size="12" text-anchor="middle">Pair: ×4</text><g transform="translate(312.5 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g><g transform="translate(331.5 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">A</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g><g transform="translate(350.5 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">K</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g><text x="356.5" y="99" fill="#d3d8e0" font-size="12" text-anchor="middle">Pair and single: ×6 here, ×4 by largest part</text><g transform="translate(537 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g><g transform="translate(556 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="12" font-weight="800" text-anchor="middle">9</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g><g transform="translate(575 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g><g transform="translate(594 12)"><rect width="50" height="70" rx="5.5" fill="#f7f6ee" stroke="#000" stroke-opacity=".22"/><g fill="#cf2f44"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text><g transform="rotate(180 25 35)"><text x="8" y="13" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="-0.6">10</text><text x="8" y="24" font-size="11" text-anchor="middle">♦</text></g><text x="28" y="45" font-size="24" text-anchor="middle" opacity=".9">♦</text></g></g><text x="590.5" y="99" fill="#d3d8e0" font-size="12" text-anchor="middle">Tractor: ×8</text></svg><figcaption>The kitty multiplier is twice the cards led. Under the largest-part rule, a throw counts only its biggest part.</figcaption></figure>
 <ol>
@@ -346,10 +364,9 @@ if (typeof document !== "undefined") {
 <p><strong>The lead sets the multiplier, not the winner.</strong> If the last trick is led with a single and won by an attacker's trump, it is still ×2. A pair led and won by the attackers is ×4.</p>
 <p>The <a href="/guides/sheng-ji-by-the-numbers">numbers page</a> shows how often each kind of hand turns up.</p>
 </article>
-<aside class="cta" data-cta="app">
-<h2>Practice this against the bots</h2>
-<p><a class="play" href="https://apps.apple.com/app/id6833598710?ct=guides-en-score-calculator">Get the iPhone and iPad app</a></p>
-<p><a href="/">or play in your browser</a></p>
+<aside class="app-card" data-cta="app">
+<a class="app-row" href="https://apps.apple.com/app/id6833598710?ct=guides-en-score-calculator" aria-label="Get Sheng Ji – Play Tractor on the App Store"><img src="/apple-touch-icon.png" width="56" height="56" alt=""><span class="app-n">Sheng Ji – Play Tractor<small>Games</small></span><span class="app-get" aria-hidden="true">Get</span></a>
+<p>Play against bots or friends. Bots fill empty seats.</p>
 </aside>
 <h2>Related guides</h2>
 <ul class="related">

@@ -21,7 +21,7 @@ from shengji.engine.game import Game
 from shengji.eval import served_config
 import ultra_declare_timing as ultra
 
-FIRST_PLAY_EXCESS_LIMIT = 1.0
+DECLARE_CLOSE_EXCESS_LIMIT = 1.0
 
 
 class SeatBots:
@@ -58,6 +58,8 @@ class TimingRoom(srv.Room):
     def log_event(self, kind, **fields):
         if kind == "declare_decision":
             self.committed_declares.append((fields["seat"], fields["record"]))
+        elif kind == "trump":
+            self.declared_at = time.perf_counter()
         elif kind == "play":
             self.first_play = time.perf_counter()
 
@@ -78,7 +80,8 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch):
                       seats=[srv.Seat(str(i), is_bot=True) for i in range(4)],
                       log_dir=scratch)
     room.index_round()
-    room.committed_declares, room.first_play = [], None
+    room.committed_declares = []
+    room.declared_at = room.first_play = None
 
     frames = []
     broadcast = srv.broadcast
@@ -105,9 +108,9 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch):
         if room.bot_task is None:
             raise ValueError("the deal did not start the first bot turn")
         await room.bot_task
-    if (len(frames) != 4 * HAND_SIZE or room.first_play is None
+    if (len(frames) != 4 * HAND_SIZE or room.declared_at is None or room.first_play is None
             or rnd.phase != "play" or len(rnd.trick.plays) != 1):
-        raise ValueError("the room did not publish all cards and commit one legal play")
+        raise ValueError("the room did not publish all cards, close declarations and commit one legal play")
     expected = [(row["seat"], row["receipt"]) for row in declarations]
     actual = [(seat, dev.duel._json_safe(dev.duel._receipt("declare", record)))
               for seat, record in room.committed_declares]
@@ -120,6 +123,7 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch):
                                 "ex": bots[mirror].value_declare_worlds},
                 names={"def": defender.name, "ex": candidate.name},
                 card_gaps=[after - before for before, after in zip(frames, frames[1:])],
+                first_card_to_declare_close=room.declared_at - frames[0],
                 first_card_to_play=room.first_play - frames[0])
 
 
@@ -160,30 +164,47 @@ def declare_counts(slots):
 def summarize(slots):
     report = ultra.summarize(slots)
     report["declares"] = declare_counts(slots)
-    times = {}
+    gap_count = 4 * HAND_SIZE - 1
+    nominal_deal_seconds = gap_count * srv.DEAL_DELAY
+    max_gap_limit = srv.DEAL_DELAY + dev.BAR_DECLARE_P99
+    close_by_arm = {}
+    room_timing = {}
     for arm in dev.DEV_ARMS:
         rows = [row for seed in sorted(slots[arm]) for row in slots[arm][seed]]
-        first_play, gaps, declaration_totals = [], [], []
+        first_play, declare_close, gaps, max_gaps, declaration_totals = [], [], [], [], []
         for row in rows:
-            elapsed, card_gaps = row["first_card_to_play"], row["card_gaps"]
-            if (len(card_gaps) != 4 * HAND_SIZE - 1
+            play = row.get("first_card_to_play")
+            close = row.get("first_card_to_declare_close")
+            card_gaps = row.get("card_gaps")
+            if (not isinstance(card_gaps, list) or len(card_gaps) != gap_count
                     or any(not dev.readout._timing(gap) for gap in card_gaps)
-                    or not dev.readout._timing(elapsed) or elapsed < sum(card_gaps)):
+                    or not dev.readout._timing(close) or not dev.readout._timing(play)
+                    or not sum(card_gaps) <= close <= play):
                 raise ValueError("incomplete or inconsistent room cadence record")
-            first_play.append(elapsed)
+            first_play.append(play)
+            declare_close.append(close)
             gaps.extend(card_gaps)
+            max_gaps.append(max(card_gaps))
             declaration_totals.append(sum(call["seconds"] for call in row["declare_details"]))
-        times[arm] = first_play
-        report.setdefault("room_timing", {})[arm] = {
+        close_by_arm[arm] = declare_close
+        max_gap_summary = dev.readout.latency(max_gaps)
+        room_timing[arm] = {
+            "first_card_to_declare_close": dev.readout.latency(declare_close),
+            "declare_close_excess_over_nominal": dev.readout.latency(
+                [close - nominal_deal_seconds for close in declare_close]),
             "first_card_to_play": dev.readout.latency(first_play),
             "card_gaps": dev.readout.latency(gaps),
-            "max_card_gap_overrun": max(0.0, max(gaps) - srv.DEAL_DELAY),
+            "max_card_gap_per_round": max_gap_summary,
+            "max_card_gap_p99_within_limit": max_gap_summary["p99"] <= max_gap_limit,
             "declare_per_round_all_seats": dev.readout.latency(declaration_totals),
         }
-    delta = [a - bd for a, bd in zip(times["A"], times["BD"], strict=True)]
-    report["first_play_a_minus_bd"] = dev.readout.latency(delta)
-    report["first_play_p99_limit"] = FIRST_PLAY_EXCESS_LIMIT
-    report["first_play_p99_within_limit"] = report["first_play_a_minus_bd"]["p99"] <= FIRST_PLAY_EXCESS_LIMIT
+    report["room_timing"] = room_timing
+    report["max_card_gap_p99_limit"] = max_gap_limit
+    delta = [a - bd for a, bd in zip(close_by_arm["A"], close_by_arm["BD"], strict=True)]
+    report["declare_close_a_minus_bd"] = dev.readout.latency(delta)
+    report["declare_close_p99_limit"] = DECLARE_CLOSE_EXCESS_LIMIT
+    report["declare_close_p99_within_limit"] = (
+        report["declare_close_a_minus_bd"]["p99"] <= DECLARE_CLOSE_EXCESS_LIMIT)
     # Both candidate policies must clear the same admitted-call latency limit.
     report["declare_p99_within_limit"] = all(
         (report["timing"][arm]["ex"]["admitted"] or {}).get("p99", float("inf")) <= dev.BAR_DECLARE_P99
@@ -230,7 +251,12 @@ def main():
     result.update(valid=True, machine=os.environ["FLY_MACHINE_ID"],
                   rss_peak_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     print(json.dumps(result, allow_nan=False), flush=True)
-    return 0 if result["declare_p99_within_limit"] and result["first_play_p99_within_limit"] else 3
+    passes = (
+        result["declare_p99_within_limit"]
+        and result["declare_close_p99_within_limit"]
+        and all(arm["max_card_gap_p99_within_limit"] for arm in result["room_timing"].values())
+    )
+    return 0 if passes else 3
 
 
 if __name__ == "__main__":

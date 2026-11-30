@@ -19,9 +19,10 @@ def admit(machines, machine_id, image_digest):
             or any(config["guest"].get(key) != value for key, value in GUEST.items())):
         raise ValueError("guest identity, image, geometry, region or state drift")
     if (config.get("services") or config.get("mounts") or config.get("env")
+            or config.get("auto_destroy") is not True
             or config.get("restart", {}).get("policy") != "no"
             or config.get("init", {}).get("cmd") != ["/bin/sleep", "3600"]):
-        raise ValueError("guest must use the expiring sleep command, without services or volumes")
+        raise ValueError("guest must auto-destroy after the expiring sleep command, without services or volumes")
     return {"app": APP, "machine": machine_id, "image": image_digest}
 
 

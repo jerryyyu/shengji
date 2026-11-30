@@ -1,6 +1,7 @@
 """The stacked R55 treatment and paired round evidence for the strength screen."""
 
 from functools import lru_cache
+import re
 from time import perf_counter
 from unittest.mock import patch
 
@@ -240,13 +241,15 @@ def validate_diagnostics(row, seed, first_seed):
     stages = row.get("play_stages")
     if not isinstance(stages, list) or len(stages) != len(row["plays"]):
         raise ValueError(f"{where}: missing play stage evidence")
-    fallbacks = dict.fromkeys(s167_readout.FALLBACK_KEYS, 0)
+    fallbacks = {side: dict.fromkeys(s167_readout.FALLBACK_KEYS, 0) for side in readout.SIDES}
     repeats = {
         "ex": dict(worlds=0, decisions=0, fill_worlds=0),
         "def": dict(unchecked_worlds=0, decisions_unchecked=0, fill_worlds=0),
     }
     faults = dict.fromkeys(readout.SIDES, 0)
     exposure = dict.fromkeys(readout.SIDES, 0)
+    first_affected = {}
+    first_error = {}
     for index, (play, audit, entry) in enumerate(zip(row["plays"], row["exact_by_play"], stages, strict=True)):
         seat, _, position, _, cards, *_ = audit
         if (not isinstance(play, list) or len(play) != 5 or not readout._timing(play[4])
@@ -259,10 +262,29 @@ def validate_diagnostics(row, seed, first_seed):
         summary["fallbacks"]["play"] += status == "fallback"
         summary["fallbacks"]["belief"] += belief == 1
         reasons = s167_readout._play_reasons(where, index, [*play, *entry["belief"], seat, cards], side,
-                                           fallbacks, repeats, faults, exposure)
+                                           fallbacks[side], repeats, faults, exposure)
         if reasons:
             raise ValueError(reasons[0])
+        if faults[side] or any(fallbacks[side].values()):
+            first_affected.setdefault(side, index)
+            _, _, belief_error, *_ = entry["belief"]
+            if belief_error is not None and side not in first_error:
+                error_class = (belief_error if isinstance(belief_error, str)
+                               and re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,63}", belief_error) else "redacted")
+                first_error[side] = index, error_class
         _exact_stages(summary, entry, audit)
-    if any(faults.values()) or any(fallbacks.values()) or not all(exposure.values()):
-        raise ValueError(f"{where}: belief draw faults or missing exposure on a side")
+    if any(faults.values()) or any(any(counts.values()) for counts in fallbacks.values()) or not all(exposure.values()):
+        failures = []
+        for side in readout.SIDES:
+            if side not in first_affected and exposure[side]:
+                continue
+            counts = dict(model_faults=faults[side], witnessed_draws=exposure[side])
+            side_fallbacks = fallbacks[side] | {key: stats[side]["fallbacks"][key] for key in ("play", "belief")}
+            counts.update({f"fallback_{key}": count for key, count in side_fallbacks.items() if count})
+            if side in first_affected:
+                counts["first_affected_play"] = first_affected[side]
+            if side in first_error:
+                counts["first_error_play"], counts["error_class"] = first_error[side]
+            failures.append(f"{side} " + ", ".join(f"{key}={value}" for key, value in counts.items()))
+        raise ValueError(f"{where}: belief draw faults or missing exposure on a side ({' | '.join(failures)})")
     return stats

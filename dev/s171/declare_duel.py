@@ -56,6 +56,18 @@ def control_env(directories):
     return defender, maps
 
 
+A_NAME = (
+    "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-"
+    "vd-vdef-vde-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-r3cc711a7-bury-hybrid-bwv-"
+    "bbw-2822aaa70ede-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast-ubv-udv"
+)
+
+
+def expected_names():
+    bd = s170_arms.expected_names("BD")
+    return {"BD": bd, "A": {"def": bd["def"], "ex": A_NAME}}
+
+
 def candidate_env(arm, defender, maps):
     """Construct each arm through the same production registry as R55."""
     overrides = ARMS[arm]
@@ -64,6 +76,8 @@ def candidate_env(arm, defender, maps):
     if (served_config.unexplained_diff(candidate, mappings=maps, overrides=overrides)
             or served_config.env_diff(candidate, defender) != expected):
         raise ValueError(f"{arm}: the environment does not match the R55 comparison plan")
+    if arm in DEV_ARMS and names(defender, candidate) != expected_names()[arm]:
+        raise ValueError(f"{arm}: the registry returned a different R55 recipe")
     tokens = set(candidate["SHENGJI_BOT"].split("-"))
     if not set(overrides) <= tokens:
         raise ValueError(f"{arm}: recipe name does not represent all overrides")
@@ -172,6 +186,8 @@ def analyze(slots_by_arm, names_by_arm, seed0):
     """Validate BD and A completely before deriving the two-arm DEV comparison."""
     if set(slots_by_arm) != set(DEV_ARMS) or set(names_by_arm) != set(DEV_ARMS):
         raise ValueError("expected BD and A on the same paired seeds")
+    if names_by_arm != expected_names():
+        return {"verdict": "DEV_INVALID", "reason": "policy names differ from the pinned R55 arms"}
     out = {"validity": {}}
     rows_by_arm = {}
     for arm in DEV_ARMS:

@@ -51,14 +51,15 @@ def cohort(tmp_path, monkeypatch):
 
     def play_deal(seed, seed0, defender, candidate, *, declare_details):
         assert declare_details
-        arm = candidate["SHENGJI_BOT"]
+        arm = next(a for a, pair in dev.expected_names().items() if pair["ex"] == candidate["SHENGJI_BOT"])
         rows = [mirror(0, arm, 50, seed, seed0),
                 mirror(1, arm, 80 if arm == "A" else 50, seed, seed0)]
         for row in rows:
             row["names"] = dev.names(defender, candidate)
         return rows
     monkeypatch.setattr(dev.duel, "play_deal", play_deal)
-    environments = {arm: (_environment("R55"), _environment(arm)) for arm in dev.DEV_ARMS}
+    environments = {arm: (_environment(pair["def"]), _environment(pair["ex"]))
+                    for arm, pair in dev.expected_names().items()}
     for arm, (defender, candidate) in environments.items():
         for seed in range(dev.SEED0, dev.SEED0 + dev.DEALS):
             dev.write_deal(arm, seed, defender, candidate, tmp_path)
@@ -101,3 +102,10 @@ def test_invalid_arms_never_report_outcomes(cohort, fault):
     result = _analyze(out, environments)
     assert result["verdict"] == "DEV_INVALID"
     assert "outcome" not in result
+
+
+def test_wrong_recipe_digest_refuses_before_outcomes(cohort):
+    out, environments = cohort
+    environments["A"][1]["SHENGJI_BOT"] = dev.A_NAME.replace("r3cc711a7", "reac0a771")
+    result = _analyze(out, environments)
+    assert result["verdict"] == "DEV_INVALID" and "outcome" not in result

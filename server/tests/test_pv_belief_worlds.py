@@ -416,6 +416,7 @@ def test_suit_length_bounds_match_all_feasible_completions():
 
 def test_paired_void_cli_reads_only_held_out_decisions(package, tmp_path, capsys, monkeypatch):
     import hashlib
+    from pathlib import Path
     from shengji.train import belief_history as bh
     from shengji.train import belief_labels as bl
     from shengji.train import belief_length_eval as evaluator
@@ -517,6 +518,34 @@ def test_paired_void_cli_reads_only_held_out_decisions(package, tmp_path, capsys
                         "--ll-replicates", "2", "--timing-only"])
         pilot_only = json.loads(capsys.readouterr().out)
         assert pilot_only["decisions"] == 3 and "arms" not in pilot_only
+
+        spec = json.loads(cohort.read_bytes())
+        spec["source"].update(test_file="other.npz", test_file_sha256=files["other"]["sha256"])
+        opened = []
+        read = evaluator.bs._Verified.read
+
+        def read_timing_chunk(verifier, path, sha):
+            opened.append(Path(path))
+            assert Path(path).name == "other.npz"
+            return read(verifier, path, sha)
+
+        patch.setattr(evaluator.bs._Verified, "read", read_timing_chunk)
+
+        def run_pinned_timing():
+            cohort.write_text(json.dumps(spec))
+            evaluator.main([*args, "--cohort", str(cohort), "--ll-max-draws", "128",
+                            "--ll-replicates", "8", "--timing-only", "--cohort-sha256",
+                            hashlib.sha256(cohort.read_bytes()).hexdigest()])
+
+        run_pinned_timing()
+        timing = json.loads(capsys.readouterr().out)
+        assert (timing["decisions"], timing["replicates"], timing["draw_limit_per_row_per_replicate"]) == (3, 8, 128)
+        assert opened == [tmp_path / "other.npz", hist / "other.npz"]
+        opened.clear()
+        spec["source"]["test_file_sha256"] = "0" * 64
+        with pytest.raises(ValueError, match="timing chunk does not match"):
+            run_pinned_timing()
+        assert not opened
     select(member)
     pinned_args = [*args, "--cohort", str(cohort), "--ll-max-draws", "1", "--ll-replicates", "2"]
     extract_manifest = tmp_path / "manifest.json"

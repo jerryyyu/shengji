@@ -185,6 +185,16 @@ def evaluate(extract, head, training, belief, seed, worlds=OFFLINE_WORLDS, *, ll
         selected = _cohort_members(spec)
     entries = bs.extract_entries([extract], "test", exclude_seed_windows=training["exclude_seed_window"],
                                  manifest_sha256=manifest_sha256)
+    if timing_only and cohort_sha256 is not None:
+        source = spec.get("source", {})
+        filename = source.get("test_file")
+        if (not isinstance(filename, str) or Path(filename).name != filename
+                or selected[2] != {TIMING_DEAL_ID}):
+            raise ValueError("pinned timing requires the reserved deal and its named singleton chunk")
+        entries = [entry for entry in entries if Path(entry["path"]) == Path(extract) / filename
+                   and entry["sha256"] == source.get("test_file_sha256")]
+        if len(entries) != 1 or entries[0]["rows"] != next(iter(selected[0].values())):
+            raise ValueError("timing chunk does not match its reserved file, digest and row count")
     exposed = set(training["deals"])
     seen = set()
     stats = {arm: {role: VoidCounts() for role in ("banker", "other_seats", "kitty")}

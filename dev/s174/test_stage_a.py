@@ -43,3 +43,33 @@ def test_fixture_and_partial_run_cannot_pass():
     subset = {one["seed"]: one}
     assert stage_a.analyze(subset)["verdict"] == "INVALID"
     assert stage_a.analyze(subset, first_seed=one["seed"], deals=1, fixture=True)["verdict"] == "FIXTURE"
+
+
+def test_full_reference_retains_abandons_without_promoting_the_arm():
+    records = slots()
+    for record in records.values():
+        row, = record["eligible"]
+        row.update(arm=row["served"], abandoned="soft_budget", completed_worlds=11)
+    result = stage_a.analyze(records)
+    assert result["verdict"] == "FAIL"
+    assert result["abandoned"] == result["eligible"] == stage_a.DEALS
+    assert result["regret"]["served"]["mean"] == 0
+    assert result["regret"]["full_vs_served"] == dict(mean=-5, lower95=-5, upper95=-5)
+
+
+def test_full_reference_interval_resamples_paired_deals_with_all_their_decisions():
+    first = stage_a.FIRST_SEED
+    records = slots()
+    for i, record in enumerate(records.values()):
+        row, = record["eligible"]
+        if i == 0:
+            record["eligible"].append(dict(row, play_index=1))
+        elif i == 1:
+            row["pi_attacker_points"].reverse()
+        else:
+            record["eligible"] = []
+    result = stage_a.analyze(records)
+    expected = stage_a.shared._interval({first: [-10, 2], first + 1: [5, 1]})
+    assert result["eligible_deals"] == 2
+    assert result["regret"]["full_vs_served"] == expected
+    assert expected == dict(mean=-5/3, lower95=-5, upper95=5)

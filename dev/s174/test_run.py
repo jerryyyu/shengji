@@ -36,6 +36,7 @@ def test_reserved_publication_is_read_once(monkeypatch, tmp_path):
     hold.unlink()
     result = sealed.read_once(handoff, digest(handoff))
     assert result["verdict"] == "PASS"
+    assert result["regret"]["full_vs_served"]["upper95"] == -5
     monkeypatch.setattr(stage_a, "analyze", lambda *a, **kw: pytest.fail("repeat read"))
     assert sealed.read_once(handoff, digest(handoff)) == result
     with pytest.raises(FileExistsError):

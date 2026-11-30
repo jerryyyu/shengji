@@ -4,7 +4,8 @@ description: How card points are counted, how the kitty is multiplied on the las
 slug: scoring-and-levels
 order: 6
 related: [score-calculator, burying-the-kitty, how-to-play, names-and-variants, toughest-decisions]
-updated: 2026-11-25
+updated: 2026-11-29
+published: 2026-11-23
 author: Jerry Yu
 lang: en
 ---
@@ -52,7 +53,7 @@ caption: With clubs trump and 2 as the level rank, a pair of little jokers wins 
 
 ## How many levels a score is worth
 
-The attackers need 80. From there, every 40 points either way is one level.
+The attackers need 80 to take the deal, and 120 to go up a level as well; each 40 above that is one more. Below 80 the defenders go up 1, 2 or 3 levels, and those bands aren't 40 wide:
 
 | Attackers' points | Result |
 | --- | --- |

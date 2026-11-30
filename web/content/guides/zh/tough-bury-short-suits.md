@@ -4,7 +4,8 @@ description: 你是庄家，无主，手里 33 张。埋 20 分把两门短门�
 slug: tough-bury-short-suits
 order: 11
 related: [toughest-decisions, burying-the-kitty, counting-cards, scoring-and-levels]
-updated: 2026-11-25
+updated: 2026-11-29
+published: 2026-11-25
 author: Jerry Yu
 lang: zh
 answer: A
@@ -62,7 +63,7 @@ caption: A 留下完整的红桃和梅花、一张 ♠J，副牌方块一张不�
 
 ## 实际结果
 
-实战里我们的 AI 按 A 埋。闲家最后 45 分，庄家方升一级，从 2 到 3。
+原局里我们的 AI 按 A 埋。闲家最后 45 分，庄家方升一级，从 2 到 3。
 
 ```cards
 kind: levels

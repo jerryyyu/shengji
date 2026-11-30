@@ -1,10 +1,11 @@
 ---
-title: Declaring trump in Sheng Ji: when to show, overcalls, and which suit
-description: How declaring works while the cards are dealt, what beats what, how to count whether a suit is worth calling, and when not to overcall your partner.
+title: "Declaring trump in Sheng Ji (Tractor): what beats what"
+description: Show a level card to name trump. A pair beats a single and joker pairs beat both. When to call, when to wait, when to overcall, from real deals.
 slug: declaring-trump
 order: 3
 related: [how-to-play, burying-the-kitty, pairs-tractors-throws, sheng-ji-by-the-numbers]
-updated: 2026-11-23
+updated: 2026-11-29
+published: 2026-11-23
 author: Jerry Yu
 lang: en
 ---
@@ -24,7 +25,7 @@ sep: <
 caption: Each beats everything to its left. A pair of jokers means no trump suit this hand.
 ```
 
-A single can't replace a single, and a pair can't replace a pair, even of a different suit. A single joker can't be shown at all.
+A show has to be strictly stronger than the one on the table. A single level card can't replace another single, and a pair of level cards can't replace another pair of level cards, even of a different suit. A pair of little jokers does replace a level pair, and big jokers replace little ones. A single joker can't be shown at all.
 
 You may also beat your own show. If you showed ♥2 early and the second ♥2 arrives, showing the pair protects hearts against any other pair.
 
@@ -68,13 +69,13 @@ caption: The pair beats the single, so hearts became trump.
 
 Your own count at that moment: spades as trump gave you 9 (five spades, ♥2♥2, ♦2 and the big joker). Hearts gave you 7. Your partner showed spades, which usually means length there. When the deal ended you held 10 trumps counted as spades and 8 as hearts; your partner, 10 and 9. The overcall cost the team 3 trumps. The team still won that hand, but the 3 trumps bought nothing.
 
-In the first hand of a game an overcall also moves the bank to you. That's the same team, so it changes nothing about levels.
+In the first hand of a game an overcall also moves the bank to you: you pick up the kitty, bury and lead first. Your team is the same, so the levels don't change.
 
 Overcall your partner when your suit is clearly better, or when you hold a pair of jokers and long side suits that want no trump.
 
 ## Overcall the other team when it hurts them
 
-An opponent's show tells you they're long in that suit. If you can overcall with a pair in a suit where you're at least average, do it: you take their long suit away from them and give yourself the trumps. After the first hand a declaration never moves the bank, so an attacker who calls a long suit is choosing trump against the banker. Breaking that call is worth a pair.
+In the first hand of a game this matters most: the player whose show stands becomes the banker, so overcalling an opponent there takes the bank, the kitty and the first lead for your team. An opponent's show also tells you they're long in that suit. If you can overcall with a pair in a suit where you're at least average, do it: you take their long suit away from them and give yourself the trumps. After the first hand a declaration never moves the bank, so an attacker who calls a long suit is choosing trump against the banker. Breaking that call is worth a pair.
 
 ## When no trump is right
 

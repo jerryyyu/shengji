@@ -4,7 +4,8 @@ description: What counts as a pair, a tractor or a throw, how you must follow ea
 slug: pairs-tractors-throws
 order: 5
 related: [how-to-play, declaring-trump, scoring-and-levels, sheng-ji-by-the-numbers, tough-last-trick-throw]
-updated: 2026-11-25
+updated: 2026-11-29
+published: 2026-11-23
 author: Jerry Yu
 lang: en
 ---
@@ -69,14 +70,11 @@ You must play as many cards as were led, from the led suit if you have them. Whe
 
 A tractor asks for more. If a single tractor is led and you hold a tractor of the same length in that suit, you must play one. North leads ♠7♠7♠8♠8 and you hold ♠J♠J♠Q♠Q ♠4♠4 ♠K: you must play ♠J♠J♠Q♠Q, and it wins. Hold ♠4♠4 ♠J♠J ♠K instead and you owe both pairs, ♠4♠4♠J♠J, which can't beat a tractor.
 
-Being out of the suit frees you. Then any trump play of the same shape wins: a trump tractor of the same length beats a plain tractor, but two trump pairs that aren't in a row don't.
+Being out of the suit frees you. Then a trump play of the same shape beats the lead: a trump tractor of the same length beats a plain tractor, but two trump pairs that aren't in a row don't. A later player who is also out can still overruff with a higher trump play of that shape.
 
 ## A throw is several plays at once
 
-A throw is a lead of one suit that combines separate units: two or more singles, or a pair with singles, or several pairs that aren't in a row. ♠A♠A♠K is a pair and a single together. It stands only if nobody else at the table could beat any unit of it with that suit. A single, a pair or a tractor on its own is one unit, never a throw: it stands even when someone can beat it, and they simply win the trick.
-
-That one always stands. Only an ace beats ♠K, and you hold both aces.
-
+A throw is a lead of one suit that combines separate units: two or more singles, or a pair with singles, or several pairs that aren't in a row. ♠A♠A♠K is a pair and a single together; when you hold both aces it always stands, since nothing beats the pair and only an ace beats ♠K. A throw stands only if nobody else at the table could beat any unit of it with that suit. A single, a pair or a tractor on its own is one unit, never a throw: it stands even when someone can beat it, and they simply win the trick.
 Here's one from a real hand, with hearts trump. The banker led ♦J♦J♦A. The ♦A could only be tied, never beaten. The pair needed ♦Q♦Q, ♦K♦K or ♦A♦A somewhere else to fail, and nobody had one. The throw stood and took 20 points.
 
 A throw on the last trick also multiplies the kitty by twice the cards led. [Toughest decisions 5](/guides/tough-last-trick-throw) is a six-card throw that made 5 buried points worth 60.

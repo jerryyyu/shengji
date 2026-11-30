@@ -4,7 +4,8 @@ description: 升级（拖拉机）里该记什么、怎么记：主还剩几张�
 slug: counting-cards
 order: 9
 related: [toughest-decisions, pairs-tractors-throws, scoring-and-levels, burying-the-kitty]
-updated: 2026-11-25
+updated: 2026-11-29
+published: 2026-11-25
 author: Jerry Yu
 lang: zh
 ---
@@ -23,7 +24,7 @@ lang: zh
 
 只有 5、10、K 算分，一共 200 分。记着闲家拿了多少分，也记着庄家方的轮里落了多少分。然后：
 
-外面还有的分 = 200 − 已经出过的分 − 自己手里的分
+外面还有的分 = 200 − 已经出过的分 − 自己手里的分 −（庄家）自己埋下的分
 
 外面还有的分，不在别人手里就在底里，而底里的分会翻倍。[难题精选 5](/zh/guides/tough-last-trick-throw) 里外面还剩 55 分，其中 5 分在底里；六张甩牌赢下最后一轮，这 5 分就变成了 60 分。
 

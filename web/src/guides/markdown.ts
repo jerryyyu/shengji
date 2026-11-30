@@ -17,6 +17,8 @@ export interface FrontMatter {
   order: number;
   related: string[];
   updated: string;
+  /** The first-publish date (YYYY-MM-DD): the Article's datePublished; `updated` is its dateModified. */
+  published: string;
   /** The byline's name, also the Article's author in the page's JSON-LD. */
   author: string;
   lang: Lang;
@@ -33,7 +35,7 @@ export interface FrontMatter {
 
 export class GuideError extends Error {}
 
-const REQUIRED = ["title", "description", "slug", "order", "related", "updated", "author", "lang"] as const;
+const REQUIRED = ["title", "description", "slug", "order", "related", "updated", "published", "author", "lang"] as const;
 
 export function parseFrontMatter(src: string, where: string): { meta: FrontMatter; body: string } {
   const m = /^---\n([\s\S]*?)\n---\n/.exec(src);
@@ -53,6 +55,8 @@ export function parseFrontMatter(src: string, where: string): { meta: FrontMatte
   if (!Number.isInteger(order)) throw new GuideError(`${where}: order must be an integer`);
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(raw.slug)) throw new GuideError(`${where}: bad slug`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.updated)) throw new GuideError(`${where}: updated must be YYYY-MM-DD`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.published)) throw new GuideError(`${where}: published must be YYYY-MM-DD`);
+  if (raw.published > raw.updated) throw new GuideError(`${where}: published is after updated`);
   if (raw.lang !== "en" && raw.lang !== "zh") throw new GuideError(`${where}: lang must be en or zh`);
   if (raw.toc !== undefined && raw.toc !== "yes") throw new GuideError(`${where}: toc may only be yes`);
   if (raw.langs !== undefined && raw.langs !== "en") throw new GuideError(`${where}: langs may only be en`);
@@ -61,7 +65,7 @@ export function parseFrontMatter(src: string, where: string): { meta: FrontMatte
   return {
     meta: {
       title: raw.title, description: raw.description, slug: raw.slug, order, related,
-      updated: raw.updated, author: raw.author, lang: raw.lang, schema: raw.schema, answer: raw.answer,
+      updated: raw.updated, published: raw.published, author: raw.author, lang: raw.lang, schema: raw.schema, answer: raw.answer,
       langs, about: raw.about, toc: raw.toc === "yes",
     },
     body: src.slice(m[0].length),

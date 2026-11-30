@@ -5,6 +5,7 @@ slug: cheat-sheet
 order: 2
 related: [how-to-play, pairs-tractors-throws, scoring-and-levels, counting-cards, toughest-decisions]
 updated: 2026-11-29
+published: 2026-11-29
 author: Jerry Yu
 lang: en
 schema: FAQPage

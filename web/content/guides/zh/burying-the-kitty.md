@@ -4,7 +4,8 @@ description: 庄家拿底后怎么扣底、挑哪 8 张埋下去：用一手真�
 slug: burying-the-kitty
 order: 4
 related: [scoring-and-levels, declaring-trump, how-to-play, sheng-ji-by-the-numbers, tough-bury-short-suits]
-updated: 2026-11-25
+updated: 2026-11-29
+published: 2026-11-23
 author: Jerry Yu
 lang: zh
 schema: HowTo
@@ -85,7 +86,7 @@ caption: 13 张主，大王算在里面。一手 25 张的牌，平均只有 8 �
 
 底牌到手以后：
 
-1. 先数主。不到 10 张左右，别埋分：最后一轮多半不在你手里。
+1. 先数主。不到 11 张，或者没有大王，别埋分：最后一轮多半不在你手里。
 2. 找最短的副牌。能埋绝、又不用拆对子，就埋绝。
 3. 剩下的位置，用留着的那几门里的小单牌补，别用主牌补。
 4. 非埋分不可，先埋 5，少埋 10 和 K。记住最后一轮被对子抠底是 ×4。

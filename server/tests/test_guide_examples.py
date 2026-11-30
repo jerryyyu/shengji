@@ -850,6 +850,33 @@ def test_declaration_strengths():
         rnd.declare(1, ["S2", "S2"])     # a pair cannot replace a pair
 
 
+def test_joker_pairs_replace_level_pairs_and_big_beats_little():
+    """declaring-trump: a little-joker pair replaces a level pair, a big-joker
+    pair replaces a little-joker pair; only an equal-strength pair cannot."""
+    rnd = _dealt(5)
+    _give(rnd, 0, ["H2", "H2"])
+    _give(rnd, 1, ["LJ", "LJ"])
+    _give(rnd, 3, ["BJ", "BJ"])
+    rnd.declare(0, ["H2", "H2"])
+    rnd.declare(1, ["LJ", "LJ"])
+    rnd.declare(3, ["BJ", "BJ"])
+    assert rnd.declaration["seat"] == 3
+
+
+def test_jokers_and_level_cards_are_always_trump():
+    """zh declaring-trump (常主) and the cheat sheet: whatever the trump suit,
+    the jokers and all eight level cards are trump; side suits run A down to
+    the lowest rank that is not the level (3 at level 2)."""
+    for rank in RANKS:
+        for trump in ("S", "H", "D", "C", None):
+            o = Ordering(trump, rank)
+            assert o.is_trump("BJ") and o.is_trump("LJ")
+            assert all(o.is_trump(s + rank) for s in "SHDC")
+    o = Ordering("H", "2")
+    spades = sorted((c for c in make_deck() if o.eff_suit(c) == "S"), key=o.level)
+    assert card_rank(spades[0]) == "3" and card_rank(spades[-1]) == "A"
+
+
 def test_the_declare_window():
     from shengji.api.server import DECLARE_EXTEND, DECLARE_GRACE
 

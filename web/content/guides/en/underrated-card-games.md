@@ -5,6 +5,7 @@ slug: underrated-card-games
 order: 22
 related: [card-game-tier-list, best-trick-taking-card-games, card-games-around-the-world, how-to-play, counting-cards]
 updated: 2026-11-29
+published: 2026-11-29
 author: Jerry Yu
 lang: en
 langs: en
@@ -16,7 +17,7 @@ Ask for a card game and most lists stop at poker, rummy and solitaire. These eig
 
 ## 1. Sheng Ji (China)
 
-Sheng Ji (升级, "level up"), also called Tractor, is widely popular in China, especially in Shanghai. Four players in two fixed teams shuffle two decks together.
+Sheng Ji (升级, "level up"), also called Tractor, is widely popular in China. Four players in two fixed teams shuffle two decks together.
 
 **What makes it different:** you win tricks for the points in them, not for the tricks themselves. The 5s are worth 5, the 10s and kings 10, 200 in all, and the attackers need 80 to win the hand. Two pairs in a row of the same suit play as one move: a tractor.
 
@@ -100,7 +101,7 @@ caption: Diamonds look good, so you name them trump before you see the rest of y
 
 ## 7. Big Two (China and the Philippines)
 
-Big Two probably began in coastal China around 1980, and it's popular in Shanghai, Hong Kong, Taiwan, the Philippines and Singapore. In the Philippines it's called Pusoy Dos. Four players, each for themselves, 13 cards each from a 52-card deck.
+Big Two is played across East and Southeast Asia. In the Philippines it's called Pusoy Dos. Four players, each for themselves, 13 cards each from a 52-card deck.
 
 **What makes it different:** it's not a trick-taking game but a race to get rid of your cards. You play singles, pairs, triples or five-card poker hands, and beat the last play with a higher one of the same size. The 2 is the highest rank, and spades are the top suit, so the 2 of spades is the best single card.
 

@@ -4,7 +4,8 @@ description: 对家甩了五张梅花，你一张梅花都没有。垫 45 分，
 slug: tough-feed-partners-throw
 order: 12
 related: [toughest-decisions, pairs-tractors-throws, counting-cards, scoring-and-levels]
-updated: 2026-11-25
+updated: 2026-11-29
+published: 2026-11-25
 author: Jerry Yu
 lang: zh
 answer: A
@@ -73,7 +74,7 @@ caption: 庄家还没出。对家的甩牌目前最大；庄家要拿这一轮�
 
 ## 实际结果
 
-实战里我们的 AI 出了 A。你方最后还是只有 75 分，差 5 分到 80，庄家方升一级。要是垫五张空牌，你方拿到 80 分的只有 7%。
+原局里我们的 AI 出了 A。你方最后还是只有 75 分，差 5 分到 80，庄家方升一级。要是垫五张空牌，你方拿到 80 分的只有 7%。
 
 ```cards
 kind: levels

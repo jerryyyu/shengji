@@ -5,6 +5,7 @@ slug: best-trick-taking-card-games
 order: 20
 related: [card-game-tier-list, underrated-card-games, card-games-around-the-world, how-to-play, pairs-tractors-throws]
 updated: 2026-11-29
+published: 2026-11-29
 author: Jerry Yu
 lang: en
 langs: en
@@ -20,7 +21,7 @@ The order is ours. It starts with the game that has the fewest rules and ends wi
 
 Oh Hell first appeared in London and New York in the 1930s. It takes three to seven players, best four to six, each playing for themselves with one 52-card deck. With three to five players the first deal is 10 cards each, and each deal after that is one card smaller, down to 1, then back up.
 
-**The twist:** before each hand you bid exactly how many tricks you'll take. In the simplest scoring an exact bid scores 10 plus the tricks you bid. Miss by one either way and the bid scores nothing.
+**The twist:** before each hand you bid exactly how many tricks you'll take. In the simplest scoring an exact bid scores 10 plus the tricks you bid. Miss by any number of tricks, over or under, and the bid scores nothing.
 
 | You bid | You took | Score |
 | --- | --- | --- |

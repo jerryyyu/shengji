@@ -130,40 +130,44 @@ def write_deal(arm, seed, defender, candidate, out):
     return seed
 
 
+def _declare_timing_reasons(arm, where, mirror):
+    details = mirror.get("declare_details")
+    if not isinstance(details, list) or len(details) != len(mirror["declare_calls"]):
+        yield f"{where}: missing timing or options for declaration calls"
+        return
+    declarations = {row["call"]: row for row in mirror["declares"]}
+    for call, detail in zip(mirror["declare_calls"], details, strict=True):
+        index, seat, final, admitted = call
+        expected_side = "ex" if seat % 2 == mirror["ex_team"] else "def"
+        if (not isinstance(detail, dict) or detail.get("call") != index or detail.get("seat") != seat
+                or detail.get("side") != expected_side or detail.get("final") is not final
+                or type(detail.get("has_option")) is not bool or not readout._timing(detail.get("seconds"))):
+            yield f"{where}: malformed declaration call detail at {index}"
+            continue
+        gate = detail.get("expected_gate")
+        if (gate not in (None, "every", "every_first", "final", "heuristic")
+                or admitted != (gate is not None) or (admitted and not detail["has_option"])):
+            yield f"{where}: admission and legal option disagree at call {index}"
+        if arm == "A" and expected_side == "ex" and admitted != detail["has_option"]:
+            yield f"{where}: the candidate did not check every legal declaration chance at call {index}"
+        if gate == "every" and (arm != "A" or expected_side != "ex" or final or mirror["round_kind"] != "fixed_banker"):
+            yield f"{where}: the new gate fired outside the fixed-banker arm at call {index}"
+        if admitted:
+            declaration = declarations[index]
+            if (declaration.get("gate") != gate
+                    or declaration["seconds"] != round(detail["seconds"], 4)
+                    or declaration.get("leaf_first_trick") != "heuristic"
+                    or declaration.get("leaf_first_trick_fallbacks") != 0
+                    or declaration.get("served_bury") is not None):
+                yield f"{where}: declaration timing or execution does not match call {index}"
+
+
 def _timing_reasons(arm, rows):
     for where, mirror in rows:
-        details = mirror.get("declare_details")
-        if not isinstance(details, list) or len(details) != len(mirror["declare_calls"]):
-            yield f"{where}: missing timing or options for declaration calls"
-            continue
-        declarations = {row["call"]: row for row in mirror["declares"]}
         bury = mirror["bury"]
         if bury.get("leaf_first_trick") != "heuristic" or bury.get("leaf_first_trick_fallbacks") != 0:
             yield f"{where}: bury first-trick mode is wrong or fell back"
-        for call, detail in zip(mirror["declare_calls"], details, strict=True):
-            index, seat, final, admitted = call
-            expected_side = "ex" if seat % 2 == mirror["ex_team"] else "def"
-            if (not isinstance(detail, dict) or detail.get("call") != index or detail.get("seat") != seat
-                    or detail.get("side") != expected_side or detail.get("final") is not final
-                    or type(detail.get("has_option")) is not bool or not readout._timing(detail.get("seconds"))):
-                yield f"{where}: malformed declaration call detail at {index}"
-                continue
-            gate = detail.get("expected_gate")
-            if (gate not in (None, "every", "every_first", "final", "heuristic")
-                    or admitted != (gate is not None) or (admitted and not detail["has_option"])):
-                yield f"{where}: admission and legal option disagree at call {index}"
-            if arm == "A" and expected_side == "ex" and admitted != detail["has_option"]:
-                yield f"{where}: the candidate did not check every legal declaration chance at call {index}"
-            if gate == "every" and (arm != "A" or expected_side != "ex" or final or mirror["round_kind"] != "fixed_banker"):
-                yield f"{where}: the new gate fired outside the fixed-banker arm at call {index}"
-            if admitted:
-                declaration = declarations[index]
-                if (declaration.get("gate") != gate
-                        or declaration["seconds"] != round(detail["seconds"], 4)
-                        or declaration.get("leaf_first_trick") != "heuristic"
-                        or declaration.get("leaf_first_trick_fallbacks") != 0
-                        or declaration.get("served_bury") is not None):
-                    yield f"{where}: declaration timing or execution does not match call {index}"
+        yield from _declare_timing_reasons(arm, where, mirror)
 
 
 def _latencies(rows):

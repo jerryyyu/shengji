@@ -656,6 +656,53 @@ def test_paired_void_counts_bin_edges_and_empty_denominators():
                                "missed_voids": 1, "miss_rate": .5, "sampled_void_ece": .375}
 
 
+@pytest.mark.parametrize(
+    "loss_overrides,banker_overrides,has_interval,loss_verdict,overall_verdict",
+    [
+        ({}, {}, True, "PASS", "PASS"),
+        ({"monte_carlo_standard_error": 0.0001}, {}, True, "INCONCLUSIVE", "INCONCLUSIVE"),
+        ({"joint_minus_baseline_nats_per_copy": 0.004, "monte_carlo_standard_error": 0.0002},
+         {}, True, "FAIL", "FAIL"),
+        ({"unresolved_copy_observations": 1}, {"sampled_void_ece": 0.021},
+         False, "INCONCLUSIVE", "FAIL"),
+        ({"skipped_after_censor": 1}, {}, False, "INCONCLUSIVE", "INCONCLUSIVE"),
+        ({"scored_decisions": 0}, {}, False, "INCONCLUSIVE", "INCONCLUSIVE"),
+        ({"hidden_copies": 0}, {}, False, "INCONCLUSIVE", "INCONCLUSIVE"),
+        ({"joint_minus_baseline_nats_per_copy": None}, {}, False, "INCONCLUSIVE", "INCONCLUSIVE"),
+        ({"monte_carlo_standard_error": None}, {"miss_rate": 0.031},
+         False, "INCONCLUSIVE", "FAIL"),
+        (None, {}, False, "INCONCLUSIVE", "INCONCLUSIVE"),
+        ({}, {"candidate_pairs": 0, "true_voids": 0}, True, "PASS", "INCONCLUSIVE"),
+        ({}, {"true_voids": 0}, True, "PASS", "INCONCLUSIVE"),
+    ],
+)
+def test_offline_board_readout_requires_all_three_bars(loss_overrides, banker_overrides,
+                                                      has_interval, loss_verdict, overall_verdict):
+    from shengji.train.belief_length_eval import _offline_board_readout
+
+    banker = dict(candidate_pairs=300, true_voids=100, sampled_void_ece=0.02, miss_rate=0.03)
+    banker.update(banker_overrides)
+    loss = None if loss_overrides is None else {
+        **dict(scored_decisions=75, hidden_copies=3000, unresolved_copy_observations=0,
+               skipped_after_censor=0, joint_minus_baseline_nats_per_copy=0.002,
+               monte_carlo_standard_error=0.0),
+        **loss_overrides,
+    }
+    report = {"arms": {"joint": {"banker": banker}}, "nonbanker_marginal_log_loss": loss}
+    readout = _offline_board_readout(report)
+    assert readout["scope"] == "offline_proposal"
+    assert readout["verdict"] == overall_verdict
+    marginal = readout["metrics"]["nonbanker_log_loss_delta_nats_per_copy"]
+    assert marginal["verdict"] == loss_verdict
+    if has_interval:
+        mean, se = loss["joint_minus_baseline_nats_per_copy"], loss["monte_carlo_standard_error"]
+        assert marginal["approx_mc95_on_fixed_rows"] == pytest.approx(
+            [mean - 3.182446305284263 * se, mean + 3.182446305284263 * se]
+        )
+    else:
+        assert marginal["approx_mc95_on_fixed_rows"] is None
+
+
 def test_first_hit_loss_matches_geometric_log_series():
     from itertools import product
     from shengji.train.belief_length_loss import first_hit_loss

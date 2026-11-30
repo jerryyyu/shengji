@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from collections import defaultdict
+from math import isfinite
 from pathlib import Path
 import re
 from time import perf_counter
@@ -20,6 +21,12 @@ from .belief_lengths import load_length_checkpoint
 # First-hit timing depends on the hidden labels. Its reserved deck cannot supply research evidence.
 TIMING_DEAL_ID = int(stored_deal_id(
     "deck:fcc4c96f6c3e128a1624601d68bb3279060ba31f59727caab7fb9bc69b0ee5a0"))
+
+OFFLINE_WORLDS = 64
+OFFLINE_LL_REPLICATES = 4
+OFFLINE_LL_MAX_DRAWS = 128
+# Two-sided 95% Student-t critical value for four independent replicates.
+_T95_DF3 = 3.182446305284263
 
 
 class VoidCounts:
@@ -63,8 +70,11 @@ def decision(part, row):
     return inp
 
 
-def _cohort_spec(path, belief_sha256):
-    cohort = json.loads(Path(path).read_bytes())
+def _cohort_spec(path, belief_sha256, expected_sha256=None):
+    raw = Path(path).read_bytes()
+    if expected_sha256 is not None and hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise ValueError("wrong evaluation cohort sha256")
+    cohort = json.loads(raw)
     if cohort.get("belief_sha256", belief_sha256) != belief_sha256:
         raise ValueError("cohort belongs to a different belief package")
     source = cohort.get("source", {})
@@ -102,8 +112,60 @@ def cohort_selection(path, extract, belief_sha256):
     return _cohort_members(cohort)
 
 
-def evaluate(extract, head, training, belief, seed, worlds=64, *, ll_max_draws=None, ll_replicates=4, cohort=None, timing_only=False,
-             ll_stop_on_censor=False, manifest_sha256=None):
+def _upper_bar(value, limit):
+    verdict = "INCONCLUSIVE"
+    if value is not None and isfinite(value):
+        verdict = "PASS" if value <= limit else "FAIL"
+    return {"value": value, "limit": limit, "verdict": verdict}
+
+
+def _offline_board_readout(report):
+    """Judge proposal metrics and Monte Carlo precision on the selected held-out rows."""
+    banker = report["arms"]["joint"]["banker"]
+    ece = banker["sampled_void_ece"] if banker["candidate_pairs"] > 0 else None
+    miss = banker["miss_rate"] if banker["true_voids"] > 0 else None
+    loss = report["nonbanker_marginal_log_loss"]
+    delta, interval, verdict = None, None, "INCONCLUSIVE"
+    if (loss is not None and loss["scored_decisions"] > 0 and loss["hidden_copies"] > 0
+            and loss["unresolved_copy_observations"] == 0 and loss["skipped_after_censor"] == 0):
+        delta = loss["joint_minus_baseline_nats_per_copy"]
+        se = loss["monte_carlo_standard_error"]
+        if delta is not None and isfinite(delta) and se is not None and isfinite(se) and se >= 0:
+            half_width = _T95_DF3 * se
+            interval = [delta - half_width, delta + half_width]
+            if interval[1] <= 0.002:
+                verdict = "PASS"
+            elif interval[0] > 0.002:
+                verdict = "FAIL"
+
+    metrics = {"banker_side_suit_void_ece": _upper_bar(ece, 0.02),
+               "banker_side_suit_void_miss_rate": _upper_bar(miss, 0.03),
+               "nonbanker_log_loss_delta_nats_per_copy": {
+                   "value": delta, "limit": 0.002, "verdict": verdict,
+                   "approx_mc95_on_fixed_rows": interval,
+               }}
+    verdicts = {metric["verdict"] for metric in metrics.values()}
+    overall = "INCONCLUSIVE"
+    if "FAIL" in verdicts:
+        overall = "FAIL"
+    elif verdicts == {"PASS"}:
+        overall = "PASS"
+    return {"scope": "offline_proposal", "verdict": overall, "metrics": metrics}
+
+
+def evaluate(extract, head, training, belief, seed, worlds=OFFLINE_WORLDS, *, ll_max_draws=None,
+             ll_replicates=OFFLINE_LL_REPLICATES, cohort=None, timing_only=False, ll_stop_on_censor=False,
+             manifest_sha256=None, cohort_sha256=None, offline_board_readout=False):
+    if offline_board_readout:
+        if (timing_only or worlds != OFFLINE_WORLDS or ll_replicates != OFFLINE_LL_REPLICATES
+                or ll_max_draws != OFFLINE_LL_MAX_DRAWS or not ll_stop_on_censor):
+            raise ValueError("offline board readout requires 64 worlds, four 128-draw replicates, stopping on censor")
+        if (cohort is None or manifest_sha256 is None or len(manifest_sha256) != 2
+                or any(not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin)
+                       for pin in (*manifest_sha256, cohort_sha256))):
+            raise ValueError("offline board readout requires a pinned cohort and both manifest pins")
+    if cohort_sha256 is not None and cohort is None:
+        raise ValueError("a cohort digest requires a cohort")
     if ll_stop_on_censor and (timing_only or ll_max_draws is None):
         raise ValueError("stop on censor requires bounded research scoring")
     if timing_only and (cohort is None or ll_max_draws is None):
@@ -112,7 +174,7 @@ def evaluate(extract, head, training, belief, seed, worlds=64, *, ll_max_draws=N
     loss_seconds = 0.
     selected = None
     if cohort is not None:
-        spec, cohort_pins = _cohort_spec(cohort, belief.package_sha256)
+        spec, cohort_pins = _cohort_spec(cohort, belief.package_sha256, cohort_sha256)
         supplied = (None, None) if manifest_sha256 is None else manifest_sha256
         pins = []
         for name, pin, bound in zip(("extract", "history"), supplied, cohort_pins, strict=True):
@@ -202,11 +264,14 @@ def evaluate(extract, head, training, belief, seed, worlds=64, *, ll_max_draws=N
                 "maximum_worlds": loss.decisions * ll_replicates * ll_max_draws,
                 "draw_limit_per_row_per_replicate": ll_max_draws, "replicates": ll_replicates,
                 "unresolved_copy_observations": int(loss.unseen.sum())}
-    return {"decisions": decisions, "deals": len(seen), "worlds": worlds, "seed": seed,
-            "excluded_timing_rows": excluded_timing_rows, "belief_sha256": belief.package_sha256,
-            "nonbanker_marginal_log_loss": loss.report() if loss is not None else None,
-            "arms": {arm: {role: count.report() for role, count in roles.items()}
-                     for arm, roles in stats.items()}}
+    report = {"decisions": decisions, "deals": len(seen), "worlds": worlds, "seed": seed,
+              "excluded_timing_rows": excluded_timing_rows, "belief_sha256": belief.package_sha256,
+              "nonbanker_marginal_log_loss": loss.report() if loss is not None else None,
+              "arms": {arm: {role: count.report() for role, count in roles.items()}
+                       for arm, roles in stats.items()}}
+    if offline_board_readout:
+        report["offline_board_readout"] = _offline_board_readout(report)
+    return report
 
 
 def main(argv=None):
@@ -218,9 +283,12 @@ def main(argv=None):
     parser.add_argument("--belief-package", required=True)
     parser.add_argument("--belief-sha256", required=True)
     parser.add_argument("--cohort", help="JSON file listing test deals by seed, deal_key and expected rows")
+    parser.add_argument("--cohort-sha256", help="require this digest for the evaluation cohort JSON")
+    parser.add_argument("--offline-board-readout", action="store_true",
+                        help="judge the offline proposal bars on a pinned cohort with the fixed draw budget")
     parser.add_argument("--seed", required=True, type=int)
     parser.add_argument("--ll-max-draws", type=int, help="enable per-copy log-loss scoring with this trial limit")
-    parser.add_argument("--ll-replicates", type=int, default=4)
+    parser.add_argument("--ll-replicates", type=int, default=OFFLINE_LL_REPLICATES)
     parser.add_argument("--ll-stop-on-censor", action="store_true",
                         help="skip further log-loss draws after an unresolved copy; finish baseline and void scoring")
     parser.add_argument("--timing-only", action="store_true",
@@ -234,7 +302,8 @@ def main(argv=None):
     print(json.dumps(evaluate(args.extract, head, training, belief, args.seed,
                               ll_max_draws=args.ll_max_draws, ll_replicates=args.ll_replicates, cohort=args.cohort,
                               timing_only=args.timing_only, ll_stop_on_censor=args.ll_stop_on_censor,
-                              manifest_sha256=pins), allow_nan=False))
+                              manifest_sha256=pins, cohort_sha256=args.cohort_sha256,
+                              offline_board_readout=args.offline_board_readout), allow_nan=False))
 
 
 if __name__ == "__main__":

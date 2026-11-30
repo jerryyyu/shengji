@@ -468,6 +468,7 @@ def test_paired_void_cli_reads_only_held_out_decisions(package, tmp_path, capsys
     assert evaluator.main(args) is None
     result = json.loads(capsys.readouterr().out)
     assert (result["worlds"], result["decisions"], result["deals"]) == (64, 3, 1)
+    assert "offline_board_readout" not in result
     for role in ("banker", "other_seats", "kitty"):
         joint, plain = (result["arms"][a][role] for a in ("joint", "plain"))
         assert joint["candidate_pairs"] == plain["candidate_pairs"] > 0
@@ -523,6 +524,34 @@ def test_paired_void_cli_reads_only_held_out_decisions(package, tmp_path, capsys
     eval_pins = [hashlib.sha256(path.read_bytes()).hexdigest() for path in (extract_manifest, history_manifest)]
     evaluator.main([*pinned_args, "--manifest-sha256", *eval_pins])
     assert json.loads(capsys.readouterr().out) == scored
+
+    cohort_pin = hashlib.sha256(cohort.read_bytes()).hexdigest()
+    board_args = [*args, "--cohort", str(cohort), "--manifest-sha256", *eval_pins,
+                  "--offline-board-readout", "--ll-max-draws", "128", "--ll-replicates", "4",
+                  "--ll-stop-on-censor"]
+    with pytest.raises(ValueError, match="requires a pinned cohort"):
+        evaluator.main(board_args)
+    with pytest.raises(ValueError, match="wrong evaluation cohort sha256"):
+        evaluator.main([*board_args, "--cohort-sha256", "0" * 64])
+    board_args += ["--cohort-sha256", cohort_pin]
+    with pytest.raises(ValueError, match="requires 64 worlds"):
+        evaluator.main([*board_args, "--ll-max-draws", "127"])
+    with pytest.raises(ValueError, match="requires 64 worlds"):
+        evaluator.main([*board_args, "--timing-only"])
+    evaluator.main(board_args)
+    board = json.loads(capsys.readouterr().out)
+    assert board["arms"] == scored["arms"]
+    assert (board["worlds"], board["decisions"], board["deals"]) == (64, 3, 1)
+    assert board["nonbanker_marginal_log_loss"]["replicates"] == 4
+    assert board["nonbanker_marginal_log_loss"]["draw_limit_per_row_per_replicate"] == 128
+    summary = board["offline_board_readout"]
+    assert summary["scope"] == "offline_proposal"
+    assert summary["metrics"]["banker_side_suit_void_ece"]["value"] == (
+        board["arms"]["joint"]["banker"]["sampled_void_ece"]
+    )
+    assert summary["metrics"]["banker_side_suit_void_miss_rate"]["value"] == (
+        board["arms"]["joint"]["banker"]["miss_rate"]
+    )
 
     history_bytes = history_manifest.read_bytes()
     sidecar = hist / "test.npz"

@@ -1,0 +1,14 @@
+{
+  "name": "s171-declare-duel-2724000000",
+  "purpose": "screen",
+  "seed0": 2724000000,
+  "clusters": 1000,
+  "span": [
+    2724000000,
+    2724001000
+  ],
+  "created_at": "2026-11-30T02:19:48Z",
+  "host": "mini/ultra",
+  "git_head": "3e8cbe782",
+  "note": "S171 declare DEV. BD, A (BD plus every-chance declaration) and B (A plus policy first trick and served bury) each face R55 on the same 1,000 seat-swapped rank-mixed deals. Reserve one shared block for paired arm contrasts."
+}

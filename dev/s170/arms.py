@@ -22,6 +22,8 @@ ARMS = {
 }
 STACK_ARM = "STACK"
 STACK_SEED0 = 2731000000
+STACK_RESCREEN_KIND = "screen_v2"
+STACK_RESCREEN_SEED0 = 2732000000
 STACK_CAPACITY_SEED0 = 1011399999
 STACK_CAPACITY_DEALS = 8
 RUN_ARMS = (*ARMS, STACK_ARM)
@@ -40,7 +42,7 @@ CONFIRM_DEALS = 7840
 CONFIRM_PILOT_SEED0 = CONFIRM_SEED0 + CONFIRM_DEALS
 CONFIRM_BLOCK_CLUSTERS = CONFIRM_DEALS + PILOT_DEALS
 PLAY_CAP_SECONDS = 300
-KINDS = ("pilot", "duel", "screen_pilot", "screen", "confirmation_pilot", "confirmation")
+KINDS = ("pilot", "duel", "screen_pilot", "screen", "confirmation_pilot", "confirmation", STACK_RESCREEN_KIND)
 #: the capped kinds and their (full, pilot) reservations
 _STAGED = {"screen": ((SCREEN_SEED0, SCREEN_DEALS), (SCREEN_PILOT_SEED0, PILOT_DEALS)),
            "confirmation": ((CONFIRM_SEED0, CONFIRM_DEALS), (CONFIRM_PILOT_SEED0, PILOT_DEALS))}
@@ -60,6 +62,8 @@ def reservation(arm, kind):
             return STACK_CAPACITY_SEED0, STACK_CAPACITY_DEALS
         if kind == "screen":
             return STACK_SEED0, SCREEN_DEALS
+        if kind == STACK_RESCREEN_KIND:
+            return STACK_RESCREEN_SEED0, SCREEN_DEALS
         raise ArmError(f"the stack has no {kind!r} reservation")
     if arm not in ARMS:
         raise ArmError(f"unknown arm {arm!r}")
@@ -100,7 +104,7 @@ def play_cap(kind):
 
 def full_verdict_kind(kind):
     """The kinds whose full, non-rehearsal reservation gets a strength verdict."""
-    return kind in ("duel", "screen", "confirmation")
+    return kind in ("duel", "screen", "confirmation", STACK_RESCREEN_KIND)
 
 
 def enabled_sites(arm):

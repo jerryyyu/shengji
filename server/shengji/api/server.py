@@ -3384,19 +3384,26 @@ async def _ws_session(ws: WebSocket, ip: str) -> None:
     # It changes two things: the seat remembers the account, and a signed-in
     # player is always called by the account's current name (the display
     # name they chose, else their first name), whatever name the client sends.
-    user = await accounts.websocket_user(ws)
-    user_id = user["id"] if user else None
-    if ws.query_params.get("heartbeat") == "1":
-        ready: dict = {"type": "heartbeat_ready",
-                       # whether this account is shown the Collection now: a
-                       # secret change restarts the machine, every page
-                       # reconnects, and its companions follow this, no reload
-                       "collection": accounts.collection_for(user_id)}
-        if WEB_BUILD is not None:
-            # a page of an older build reloads itself at a safe moment
-            ready["build"] = WEB_BUILD
-        await send(ws, ready)
-    default_name = accounts.effective_name(user) if user else ""
+    handshake = object()
+    renames: dict[int, str] = {}
+    _HANDSHAKE_RENAMES[handshake] = renames
+    try:
+        user = await accounts.websocket_user(ws)
+        user_id = user["id"] if user else None
+        if ws.query_params.get("heartbeat") == "1":
+            ready: dict = {"type": "heartbeat_ready",
+                           # whether this account is shown the Collection now: a
+                           # secret change restarts the machine, every page
+                           # reconnects, and its companions follow this, no reload
+                           "collection": accounts.collection_for(user_id)}
+            if WEB_BUILD is not None:
+                # a page of an older build reloads itself at a safe moment
+                ready["build"] = WEB_BUILD
+            await send(ws, ready)
+    finally:
+        del _HANDSHAKE_RENAMES[handshake]
+    # Apply any committed rename for this account before registering, with no await between.
+    default_name = renames.get(user_id, accounts.effective_name(user)) if user else ""
     # the handshake account's kind for telemetry's ``who``; never its id
     account_kind = "device" if user and accounts.is_device_account(user) else "linked"
     device = device_key(ws.query_params.get("device"))
@@ -4628,6 +4635,7 @@ accounts.USER_DELETED_HOOKS.append(detach_deleted_user)
 # Every open socket's queue view, so a rename reaches the sockets it was
 # read into at the handshake.
 LIVE_CONNS: "weakref.WeakSet[matchmaking.Conn]" = weakref.WeakSet()
+_HANDSHAKE_RENAMES: dict[object, dict[int, str]] = {}
 
 
 def _rename_seat(room: Room, seat: Seat, name: str) -> None:
@@ -4646,6 +4654,8 @@ def rename_user(user_id: int, name: str) -> None:
     """``PATCH /api/me`` hook: the account's new effective name replaces the
     old one on its open sockets, in its pair and queue, and on every seat it
     holds or is about to take; each room it sits in is sent a fresh frame."""
+    for renames in _HANDSHAKE_RENAMES.values():
+        renames[user_id] = name
     for conn in list(LIVE_CONNS):
         if conn.user_id == user_id:
             conn.name = name

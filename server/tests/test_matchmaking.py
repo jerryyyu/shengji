@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import re
 import secrets
+from threading import Event
 
 import pytest
 
@@ -2636,6 +2637,8 @@ def test_ws_a_rename_on_an_open_socket_names_the_queued_seat(wsenv):
     srv, store, client, clock = wsenv
     _uid, headers = _user(store, "rename-queue", "Old Name")
     with client.websocket_connect("/ws", headers=headers) as a:
+        a.send_json({"type": "queue_status"})
+        _drain(a, "queue_state")
         assert client.patch("/api/me", json={"display_name": "Newname"},
                             headers=headers).status_code == 200
         a.send_json({"type": "queue_join", "name": "Stale"})
@@ -2645,6 +2648,63 @@ def test_ws_a_rename_on_an_open_socket_names_the_queued_seat(wsenv):
         state = _drain(a, "state")
         assert srv.rooms[started["room"]].seats[0].name == "Newname"
         assert state["players"][0]["name"] == "Newname"
+
+
+@pytest.mark.parametrize("names", [("Newname",), ("Newname", "Newest")], ids=["one-rename", "two-renames"])
+def test_ws_a_rename_during_handshake_names_the_queued_seat(wsenv, monkeypatch, names):
+    from shengji.api import accounts
+
+    srv, store, client, _clock = wsenv
+    uid, headers = _user(store, "rename-handshake", "Old Name")
+    auth_read = Event()
+    resume_auth = asyncio.Event()
+    websocket_user = accounts.websocket_user
+
+    async def hold_auth(ws):
+        row = await websocket_user(ws)
+        assert row["id"] == uid and accounts.effective_name(row) == "Old"
+        auth_read.set()
+        await resume_auth.wait()
+        return row
+
+    monkeypatch.setattr(accounts, "websocket_user", hold_auth)
+
+    with client.websocket_connect("/ws?heartbeat=1", headers=headers) as a:
+        try:
+            assert auth_read.wait(5), "websocket did not read the account"
+            for name in names:
+                assert client.patch("/api/me", json={"display_name": name},
+                                    headers=headers).status_code == 200
+        finally:
+            client.portal.call(resume_auth.set)
+        _drain(a, "heartbeat_ready")
+        _, room = _start_ranked(srv, a)
+        assert room.seats[0].name == names[-1]
+        assert _drain(a, "state")["players"][0]["name"] == names[-1]
+        assert not srv._HANDSHAKE_RENAMES
+
+
+def test_ws_a_cancelled_handshake_releases_its_pending_renames(wsenv, monkeypatch):
+    from shengji.api import accounts
+
+    srv, store, client, _clock = wsenv
+    uid, headers = _user(store, "cancelled-handshake", "Old Name")
+    auth_read = Event()
+    websocket_user = accounts.websocket_user
+
+    async def hold_auth(ws):
+        row = await websocket_user(ws)
+        auth_read.set()
+        await asyncio.Event().wait()
+        return row
+
+    monkeypatch.setattr(accounts, "websocket_user", hold_auth)
+    with client.websocket_connect("/ws", headers=headers):
+        assert auth_read.wait(5), "websocket did not read the account"
+        assert client.patch("/api/me", json={"display_name": "Newname"},
+                            headers=headers).status_code == 200
+        assert list(srv._HANDSHAKE_RENAMES.values()) == [{uid: "Newname"}]
+    assert not srv._HANDSHAKE_RENAMES
 
 
 def test_ws_a_signed_in_create_room_takes_the_account_name_not_the_sent_one(wsenv):

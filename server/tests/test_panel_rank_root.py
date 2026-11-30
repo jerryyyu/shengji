@@ -51,6 +51,18 @@ def test_real_public_rebuild_binds_without_mutation_or_model_work(mode):
     assert panel['tape_receipt']['last_sampling']['refusal_fallback_worlds'] == 64
 
 
+def test_pre_early_follow_config_binds_only_when_widening_is_disabled():
+    from dataclasses import replace
+
+    panel, fixture, bot = inputs()
+    del panel['config']['early_follow_k12']
+    assert module.bind_panel_rank_root(panel, fixture, bot).turn == fixture.seat
+    bot.config = replace(bot.config, early_follow_k12=True)
+    bot.early_follow_k12 = True
+    with pytest.raises(ValueError, match='config mismatch'):
+        module.bind_panel_rank_root(panel, fixture, bot)
+
+
 @pytest.mark.parametrize('mode', ['fresh-root', 'history-primed'])
 def test_pre_doomed_throw_config_projects_once_without_rewriting_panel(mode):
     import numpy as np

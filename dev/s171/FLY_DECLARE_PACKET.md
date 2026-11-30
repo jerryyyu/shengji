@@ -4,6 +4,8 @@ The measurement compares BD and A on the first ten S171 rehearsal seeds, with bo
 
 Jerry's handoff is on [board #1263](https://github.com/jerryyyu/shengji/issues/1263#issuecomment-7285453537). Claude owns review, release, execution and teardown. Before dispatch, publish the reviewed source head, archive SHA-256 and resolved image digest. Publish the admission file digest and machine ID before opening the outcome. Scope the machine and result to this dispatch. The data files and models travel in the bundle. The timed Python policies and server are imported from the image.
 
+The 16-world successor changes only the candidates’ ordinary declaration budget. R55 still uses 64 worlds. Select the budget at freeze time with CANDIDATE_WORLDS=16. The runner reads the selection from the sealed bundle. The ten-deal Ultra proxy, separate run authorization and Claude’s review and RELEASE are prerequisites for a new Fly run. The original 64-world measurement is already complete.
+
 ## Prepare on Mini
 
 Use the exact, reviewed topic checkout and set STAGE to a fresh absolute staging path outside the production checkout. The trusted local R55 package directory must contain all five files named by the release manifest. This command verifies the packages before constructing the bundle. Set REVIEWED to the full reviewed topic head and INPUTS to the R55 package directory.
@@ -19,7 +21,7 @@ py="$project/server/.venv/bin/python"
 test "$(git rev-parse HEAD)" = "$REVIEWED"
 mkdir "$STAGE"
 git show "$REVIEWED:dev/s171/pack_fly_declare_timing.py" > "$STAGE/pack_fly_declare_timing.py"
-"$py" -B "$STAGE/pack_fly_declare_timing.py" "$INPUTS" "$STAGE/bundle.tgz" "$REVIEWED" > "$STAGE/bundle.sha"
+"$py" -B "$STAGE/pack_fly_declare_timing.py" "$INPUTS" "$STAGE/bundle.tgz" "$REVIEWED" --candidate-worlds "${CANDIDATE_WORLDS:-64}" > "$STAGE/bundle.sha"
 mkdir "$STAGE/image"
 git archive "$source_head" -- .dockerignore Dockerfile server web > "$STAGE/image-context.tar"
 tar -xf "$STAGE/image-context.tar" -C "$STAGE/image"

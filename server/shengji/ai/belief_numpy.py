@@ -442,6 +442,25 @@ def draw_mask(inp: Mapping[str, Any], rnd, seat: int, forbidden: Mapping | None)
     return M
 
 
+def _condition_accepted_throws(mask, rnd, seat):
+    """A higher same-suit single held outside the thrower would have beaten the throw."""
+    from ..engine.combos import decompose
+    from .history_legality import throw_events
+
+    order = rnd.ordering
+    for event in throw_events(rnd):
+        parts = decompose(list(event.cards), order).components
+        floor = min((c.top for c in parts if c.pair_len == 0), default=None)
+        if floor is None:
+            continue
+        suit = order.eff_suit(event.cards[0])
+        higher = [i for i, code in enumerate(_codes())
+                  if order.eff_suit(code) == suit and order.level(code) > floor]
+        for receiver in range(3):
+            if (seat + receiver + 1) % 4 != event.seat:
+                mask[higher, receiver] = False
+
+
 def _condition_single_refusals(inp, mask, rnd, seat, refusals):
     """Restrict a unique hidden witness of a refused throw of singles.
 
@@ -510,7 +529,7 @@ class BeliefProposal:
                  seed: int, batch: int, forbidden: Mapping | None = None,
                  check_budget=None, capacity: bool = False, native: bool = False,
                  declarations: bool = False, faithful: bool = False,
-                 condition_single_refusals: bool = False):
+                 condition_single_refusals: bool = False, condition_accepted_throws: bool = False):
         from ..train.belief_seq import project_sizes
         import time
         t0 = time.perf_counter()
@@ -533,6 +552,8 @@ class BeliefProposal:
             check_budget()
         self.kitty_hidden = bool(self.inp["M"][:, 3].any()) or int(self.inp["sizes"][3]) > 0
         mask = draw_mask(self.inp, rnd, seat, forbidden)
+        if condition_accepted_throws:
+            _condition_accepted_throws(mask, rnd, seat)
         if condition_single_refusals and refusals:
             _condition_single_refusals(self.inp, mask, rnd, seat, refusals)
         self.inp, self.M = self._draw_inputs(self.inp, mask)

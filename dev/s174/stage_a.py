@@ -24,11 +24,12 @@ def analyze(slots, *, first_seed=FIRST_SEED, deals=DEALS, fixture=False, arm_nam
     except (KeyError, TypeError, ValueError) as exc:
         return dict(verdict="INVALID", reason=str(exc))
     regret = {}
-    for name in ("served", "full"):
+    for name, candidate, comparator in (("served", "arm", "served"), ("full", "arm", "full"),
+                                        ("full_vs_served", "full", "served")):
         groups = {}
         for seed, row in rows:
             points = row["pi_attacker_points"]
-            loss = points[row[name]] - points[row["arm"]]
+            loss = points[row[comparator]] - points[row[candidate]]
             total = groups.setdefault(seed, [0, 0])
             total[0] += loss if row["attacker"] else -loss
             total[1] += 1

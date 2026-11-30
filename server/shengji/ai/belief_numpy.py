@@ -442,6 +442,43 @@ def draw_mask(inp: Mapping[str, Any], rnd, seat: int, forbidden: Mapping | None)
     return M
 
 
+def _condition_single_refusals(inp, mask, rnd, seat, refusals):
+    """Restrict a unique hidden witness of a refused throw of singles.
+
+    A higher in-suit single must have been in an opponent's hand when the
+    throw was refused. If no played, owned or pinned card can explain the
+    notice and only one single-copy code can, that copy cannot be buried or
+    held by the thrower. General refusal consistency still uses the engine.
+    """
+    from ..engine.combos import decompose
+    from .refusal import plays_since
+
+    ordering = rnd.ordering
+    codes = _codes()
+    for refusal in refusals:
+        if len(refusal.forced) != 1 or any(
+            component.pair_len for component in decompose(list(refusal.attempted), ordering).components
+        ):
+            continue
+        forced, = refusal.forced
+        suit, level = ordering.eff_suit(forced), ordering.level(forced)
+        beating_rows = [i for i, code in enumerate(codes)
+                        if ordering.eff_suit(code) == suit and ordering.level(code) > level]
+        opponents = [other for other in range(4) if other != refusal.seat]
+        allowed_receivers = [(other - seat) % 4 - 1 for other in opponents if other != seat]
+        played = plays_since(rnd, refusal.trick_index)
+        beating_cards = {codes[i] for i in beating_rows}
+        if (any(beating_cards.intersection(played[other]) for other in opponents)
+                or (seat in opponents and beating_cards.intersection(rnd.hands[seat]))
+                or inp["K"][np.ix_(beating_rows, allowed_receivers)].any()):
+            continue
+        candidates = [i for i in beating_rows if inp["n_c"][i] and mask[i, allowed_receivers].any()]
+        if len(candidates) == 1:
+            i, = candidates
+            if inp["n_c"][i] == 1:
+                mask[i, [r for r in range(N_RECV) if r not in allowed_receivers]] = False
+
+
 def _native_plain_draw(P, n_c, M, sizes, W, rng):
     """`train.belief_seq.sample_worlds` through its compiled kernel when it
     takes these arrays (the same worlds and generator stream), else itself."""
@@ -472,7 +509,8 @@ class BeliefProposal:
     def __init__(self, model: BeliefNumpy, rnd, seat: int, refusals: Sequence[Any] = (), *,
                  seed: int, batch: int, forbidden: Mapping | None = None,
                  check_budget=None, capacity: bool = False, native: bool = False,
-                 declarations: bool = False, faithful: bool = False):
+                 declarations: bool = False, faithful: bool = False,
+                 condition_single_refusals: bool = False):
         from ..train.belief_seq import project_sizes
         import time
         t0 = time.perf_counter()
@@ -494,7 +532,10 @@ class BeliefProposal:
         if check_budget is not None:
             check_budget()
         self.kitty_hidden = bool(self.inp["M"][:, 3].any()) or int(self.inp["sizes"][3]) > 0
-        self.inp, self.M = self._draw_inputs(self.inp, draw_mask(self.inp, rnd, seat, forbidden))
+        mask = draw_mask(self.inp, rnd, seat, forbidden)
+        if condition_single_refusals and refusals:
+            _condition_single_refusals(self.inp, mask, rnd, seat, refusals)
+        self.inp, self.M = self._draw_inputs(self.inp, mask)
         P = np.where(self.M, P, 0.0)
         self.Q = project_sizes(P, self.inp["n_c"], self.inp["sizes"], self.M)
         if check_budget is not None:

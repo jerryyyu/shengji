@@ -3748,6 +3748,8 @@ class PVSearchBot(PolicyValueBot):
                 batch=self.worlds, forbidden=constraints, check_budget=check_budget,
                 capacity=getattr(self, "belief_capacity", False),
                 **({"faithful": True} if self.belief_faithful else {}),
+                **({"condition_single_refusals": True}
+                   if self.belief_faithful and getattr(self, "history_valid_fill", False) else {}),
                 **({"native": True} if fast else {}),
                 **({"declarations": True} if declarations else {}))
             complete = None

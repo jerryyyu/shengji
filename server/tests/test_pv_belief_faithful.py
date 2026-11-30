@@ -359,3 +359,115 @@ def test_release55_name_with_the_flag(monkeypatch):
         added = [t for t in new if t not in old]
         assert added[0] == "bwf" and len(added) == 3
         assert len([t for t in old if t not in new]) == 2
+
+
+def _single_refusal_position():
+    from random import Random
+    from shengji.ai.refusal import observe_refusal
+    from shengji.engine.game import Game
+
+    rnd = Game(Random(2731001268)).start_round()
+    while rnd.phase == "deal":
+        rnd.deal_next()
+    rnd.declare(2, ["LJ", "LJ"])
+    rnd.finalize_declare()
+    rnd.bury(2, ["C8", "D3", "D4", "D5", "H4", "H5", "S4", "S5"])
+    tricks = (
+        "S2,S2 C2,D2 H2,H8 D2,H2",
+        "LJ,LJ BJ,C3 C5,H9 BJ,S9",
+        "C10,C10 C7,CQ C8,C9 CA,CA",
+        "DA,DQ,DQ D6,D9,DA D10,D3,D9 D7,D7,D8",
+        "DK D10 H10 D6",
+        "H3,H3 HA,HA H4,H7 HJ,HQ",
+        "S9 SK S3 D5",
+        "HK DJ H5 HJ",
+        "H9 CJ HK H10",
+        "H6,H7,HQ C2 H6 S5",
+        "CK C5 C6 C4",
+        "CJ CK C4 C3",
+        "SA S4 D8 S7",
+        "S8,S8 SJ,SJ C6,DJ S10,S10",
+        "SK D4 S6 S6",
+        "S3 C9 SQ SQ",
+        "DK S7",
+    )
+    refusal = None
+    for index, trick in enumerate(tricks):
+        for move, cards in enumerate(trick.split()):
+            rnd.play(rnd.turn, cards.split(","))
+            if index == 9 and move == 0:
+                refusal = observe_refusal(rnd)
+    assert rnd.turn == 0 and len(rnd.history) == 16
+    assert refusal is not None and refusal.forced == ("H6",)
+    return rnd, refusal
+
+
+def test_faithful_valid_fill_conditions_unique_refusal_witness(monkeypatch):
+    from shengji.ai.refusal import refusal_consistent
+    from shengji.rl.encode import CARD_INDEX
+
+    rnd, refusal = _single_refusal_position()
+    seat = rnd.turn
+    h8 = CARD_INDEX["H8"]
+
+    class KittyBiasedBelief:
+        def marginals(self, inp):
+            # The model strongly favors burying the only remaining card that
+            # could have forced the throw, though the receiver mask allows it.
+            receiver_mass = inp["M"].astype(float)
+            receiver_mass[h8] = [0.0, 0.0, 0.0, 1.0]
+            return receiver_mass
+
+    model = KittyBiasedBelief()
+    seed = 2104506048815957486
+    bot = served(worlds=64, world_history_legal=True, world_history_draw=True, belief_worlds=True,
+                 belief_sha256="a" * 64, belief_faithful=True, history_valid_fill=True)
+    bot.belief_model = model
+    monkeypatch.setattr(bot.sampler.rng, "getrandbits", lambda bits: seed)
+
+    unconditioned = bn.BeliefProposal(model, rnd, seat, [refusal], seed=seed, batch=64, faithful=True,
+                                     forbidden=HL.draw_constraints(rnd, seat))
+    assert unconditioned.M[h8].tolist() == [False, False, True, True]
+    with pytest.raises(ValueError, match="no validated worlds"):
+        HL.sample_worlds_history_legal(bot.sampler, rnd, seat, 64, [refusal],
+                                       mem=Memory(rnd, seat), propose=unconditioned, valid_fill=True)
+
+    worlds, attempts, stats = bot._belief_worlds(rnd, seat, Memory(rnd, seat), [refusal], None)
+    assert len(worlds) == 64 and attempts <= 512
+    assert stats["belief_fallback"] == stats["history_fill_worlds"] == stats["history_unchecked_worlds"] == 0
+    assert all("H8" in hands[3] and "H8" not in buried for hands, buried in worlds)
+    assert all(refusal_consistent(rnd, hands, refusal) and HL.history_legal(rnd, seat, hands)
+               for hands, _ in worlds)
+
+
+@pytest.mark.parametrize("alternative", ["played", "held", "pinned", "other_card", "second_copy", "pair"])
+def test_unique_refusal_witness_does_not_overconstrain(alternative, monkeypatch):
+    from shengji.ai import refusal as public_refusal
+    from shengji.rl.encode import CARD_INDEX
+
+    rnd, refusal = _single_refusal_position()
+    table = bn.decision_inputs(rnd, rnd.turn, [refusal])
+    mask = table["M"].copy()
+    h8, h9 = CARD_INDEX["H8"], CARD_INDEX["H9"]
+    if alternative == "played":
+        real_plays_since = public_refusal.plays_since
+        def with_witness(*args):
+            played = real_plays_since(*args)
+            played[3]["H9"] += 1
+            return played
+        monkeypatch.setattr(public_refusal, "plays_since", with_witness)
+    elif alternative == "held":
+        rnd.hands[rnd.turn].append("H9")
+    elif alternative == "pinned":
+        table["K"][h9, 2] = 1
+    elif alternative == "other_card":
+        table["n_c"][h9] = 1
+        mask[h9, 2] = True
+    elif alternative == "second_copy":
+        table["n_c"][h8] = 2
+    else:
+        refusal = replace(refusal, attempted=("H6", "H7", "H7"))
+
+    original = mask.copy()
+    bn._condition_single_refusals(table, mask, rnd, rnd.turn, [refusal])
+    np.testing.assert_array_equal(mask, original)

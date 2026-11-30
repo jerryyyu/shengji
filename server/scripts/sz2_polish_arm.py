@@ -16,6 +16,16 @@ def polish_arm(joint, arm, cache_root, output, recipe_path, recipe_sha):
     return polish_checkpoint(checkpoint, cache, recipe, output / arm / cache.name, epochs=2, lr=3e-4)
 
 
+def polish_argv(checkpoint, cache, out, *, epochs, lr, device, epoch_checkpoint):
+    argv = ["polish", "--ckpt", str(checkpoint), "--cache", str(cache),
+            "--out", str(out), "--epochs", str(epochs), "--lr", str(lr),
+            "--weight-decay", "0.01", "--reply-weight", "0.2", "--batch", "4096",
+            "--threads", "16", "--seed", "1", "--device", device]
+    if epoch_checkpoint:
+        argv += ["--epoch-checkpoint"]
+    return argv
+
+
 def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sample=None, expected_encode_rounds=None,
                       expected_cache_encode=None, finish_selection=False, device="cpu", epoch_checkpoint=False):
     from shengji.train import unified_readout
@@ -24,12 +34,8 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
         for worker in range(WORKERS):
             lock = leases.enter_context((cache / f"worker-{worker}.lock").open("rb"))
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        argv = ["polish", "--ckpt", str(checkpoint), "--cache", str(cache),
-                "--out", str(out), "--epochs", str(epochs), "--lr", str(lr),
-                "--weight-decay", "0.01", "--reply-weight", "0.2", "--batch", "4096",
-                "--threads", "16", "--seed", "1", "--device", device]
-        if epoch_checkpoint:
-            argv += ["--epoch-checkpoint"]
+        argv = polish_argv(checkpoint, cache, out, epochs=epochs, lr=lr, device=device,
+                           epoch_checkpoint=epoch_checkpoint)
         if expected_cache_encode is not None:
             binding = json.loads((cache / unified_readout.CACHE_ENCODE).read_text())
             if binding != expected_cache_encode:

@@ -3,9 +3,12 @@
 Belief is the unscaled per-copy training loss, independent of served temperature.
 """
 import argparse
+import hashlib
+import io
 import json
 import math
 from pathlib import Path
+import re
 from statistics import NormalDist
 
 import numpy as np
@@ -15,6 +18,12 @@ from shengji import releases
 from shengji.train import belief_seq as bs
 from shengji.train import unified_readout as ur
 from shengji.train import unified_seq as us
+
+if __package__:
+    from . import post_fit, r55_fit_inputs
+else:
+    import post_fit
+    import r55_fit_inputs
 
 
 LOSSES = {
@@ -59,7 +68,53 @@ def _check_exposure(path, saved, roots, *, baseline=False):
                     raise ValueError(f"{path}: extract {root} overlaps run.{split} root {training}")
 
 
-def _entries(data):
+def _sealed_groups(root, pins, index):
+    extract, store = root / "rt4-extract", root / "store"
+    for path in (root, store, extract, extract / "hist", store / "manifest.json"):
+        if path.is_symlink():
+            raise ValueError(f"{path}: linked held-out input path")
+    if index.resolve(str(store), str(extract)) != str(store):
+        raise ValueError(f"{root}: store map redirects held-out outcomes")
+    labels, label_sha = r55_fit_inputs._read(extract / "manifest.json")
+    history, history_sha = r55_fit_inputs._read(extract / "hist/manifest.json")
+    if (label_sha != pins["rt4-extract/manifest.json"]
+            or history_sha != pins["rt4-extract/hist/manifest.json"]):
+        raise ValueError(f"{root}: held-out manifests differ from the matched fit pins")
+    if labels["stores"] != [str(store)] or history["source_extract_manifest_sha256"] != label_sha:
+        raise ValueError(f"{root}: mismatched held-out source or history")
+    index._store(str(store))
+    groups = {split: [] for split in SPLITS}
+    for chunk in labels["chunks"]:
+        for split, entry in chunk["files"].items():
+            name = entry["file"]
+            if Path(name).name != name:
+                raise ValueError(f"{root}: unexpected shard path in held-out manifest")
+            feature_path, history_path = extract / name, extract / "hist" / name
+            if feature_path.is_symlink() or history_path.is_symlink():
+                raise ValueError(f"{root}: linked held-out feature or history shard")
+            groups[split].append({
+                "path": str(feature_path), "hist": str(history_path),
+                "sha256": entry["sha256"], "hist_sha256": history["files"][name],
+                "rows": int(entry["rows"]), "dir": str(extract), "stores": [str(store)],
+            })
+    return groups
+
+
+class _SealedOutcomeIndex(us.OutcomeIndex):
+    def __init__(self, store_map, pins):
+        super().__init__(store_map)
+        self.pins = pins
+
+    def _store(self, local):
+        if local not in self.pins:
+            raise ValueError(f"{local}: outcome store is outside the held-out reservation")
+        store = super()._store(local)
+        if self.manifests[local]["manifest_sha256"] != self.pins[local]:
+            raise ValueError(f"{local}: trajectory manifest differs from the matched fit pin")
+        return store
+
+
+def _entries(data, *, sealed=None, index=None):
     roots = [Path(path).resolve(strict=True) for path in data]
     if not roots or len(set(roots)) != len(roots):
         raise ValueError("expected distinct extract roots")
@@ -68,8 +123,11 @@ def _entries(data):
     seen = set()
     for path in data:
         split_rows = {}
+        groups = _sealed_groups(Path(path).parent, sealed[path], index) if sealed is not None else {
+            split: us.entries_for([path], split) for split in SPLITS
+        }
         for split in SPLITS:
-            group = us.entries_for([path], split)
+            group = groups[split]
             split_rows[split] = sum(entry["rows"] for entry in group)
             for entry in group:
                 shard = (entry["sha256"], entry["hist_sha256"])
@@ -81,6 +139,78 @@ def _entries(data):
             raise ValueError(f"{path}: extract has no rows")
         coverage[path] = split_rows
     return entries, coverage
+
+
+def _matched_binding(args, roots, candidates):
+    """Verify the shared corpus pin and the planned A/B fit identities before reading data."""
+    fleet, output = args.fleet.resolve(), args.out_root.resolve()
+    reserved = {root.name: root for root, _, _, heldout in r55_fit_inputs.legs(fleet) if heldout}
+    holdouts = [root / "rt4-extract" for root in reserved.values()]
+    if roots != holdouts:
+        raise ValueError("matched comparison requires both reserved R55 held-out extracts in plan order")
+    arm_roots = [output / arm for arm in ("A", "B")]
+    if candidates != [fit / "polish/selected.pt" for fit in arm_roots]:
+        raise ValueError("matched comparison requires the planned A/B selected checkpoints")
+    pins, actual = r55_fit_inputs._read(args.r55_inputs)
+    recorded = output / "r55-fit-inputs.sha256"
+    if (actual != args.r55_inputs_sha256 or recorded.is_symlink() or not recorded.is_file()
+            or recorded.read_text() != actual + "\n"):
+        raise ValueError("held-out input pins differ from the matched fits")
+
+    return {str(root / "rt4-extract"): pins[name] for name, root in reserved.items()}
+
+
+def _polish_selection(checkpoint, joint_sha):
+    status = checkpoint.parent / "status.log"
+    if status.is_symlink() or not status.is_file():
+        raise ValueError(f"{status}: missing local polish status")
+    lines = status.read_text().splitlines()
+    starts = [line for line in lines if " POLISH START " in line]
+    start = re.fullmatch(
+        r"\S+ POLISH START shards=\d+ epochs=(\d+) body_params=\d+ ckpt=([0-9a-f]{64}) "
+        r"corpus_weighted=True init calib .+",
+        starts[0],
+    ) if len(starts) == 1 else None
+    done = re.fullmatch(r"\S+ POLISH DONE best_epoch=(\d+) calib .+ sha256=([0-9a-f]{64})",
+                        lines[-1]) if lines else None
+    if not start or not done or int(start[1]) != post_fit.POLISH_EPOCHS or int(done[1]) > post_fit.POLISH_EPOCHS:
+        raise ValueError(f"{status}: expected one completed polish with the planned epoch count")
+    if start[2] != joint_sha:
+        raise ValueError(f"{status}: polish did not start from the completed fit checkpoint")
+    return int(done[1]), done[2]
+
+
+def _load_pinned_checkpoint(path, pin, mismatch):
+    raw = Path(path).read_bytes()
+    if r55_fit_inputs.digest(raw) != pin:
+        raise ValueError(f"{path}: {mismatch}")
+    return ur.load_checkpoint(io.BytesIO(raw))
+
+
+def _load_matched_candidate(selected, settings_sha, init_sha):
+    checkpoint, recipe, joint_sha = post_fit.fit_inputs(selected.parent.parent, settings_sha, init_sha)
+    epoch, polished_sha = _polish_selection(selected, joint_sha)
+    model, saved = _load_pinned_checkpoint(
+        selected, polished_sha if epoch else joint_sha, "selected checkpoint differs from the polish selection",
+    )
+    if epoch:
+        polished = saved
+    else:
+        # Epoch zero selects the joint weights. The polish checkpoint still records the completed recipe.
+        best = selected.parent / "best.pt"
+        if best.is_symlink():
+            raise ValueError(f"{best}: expected a local polish checkpoint")
+        with best.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != polished_sha:
+                raise ValueError(f"{best}: checkpoint differs from the polish terminal")
+            stream.seek(0)
+            polished = torch.load(stream, weights_only=True, map_location="meta")
+    winning_epoch = (polished.get("calib") or {}).get("polish_epoch")
+    if (polished.get("schema") != ur.CKPT_SCHEMA
+            or polished.get("run") != dict(recipe, polish=post_fit.polish_settings(checkpoint, recipe))
+            or type(winning_epoch) is not int or winning_epoch != epoch):
+        raise ValueError(f"{selected}: completed polish settings or winning epoch differ from the matched plan")
+    return model, saved
 
 
 def _clusters(deal_ids, batch):
@@ -186,27 +316,66 @@ def main(argv=None):
     parser.add_argument("--store-map", action="append", default=[])
     parser.add_argument("--rounds-per-batch", default=16, type=int)
     parser.add_argument("--threads", default=1, type=int)
+    parser.add_argument("--fleet", type=Path)
+    parser.add_argument("--out-root", type=Path)
+    parser.add_argument("--r55-inputs", type=Path)
+    parser.add_argument("--r55-inputs-sha256")
+    parser.add_argument("--fit-settings-sha256", nargs=2, metavar=("A", "B"))
+    parser.add_argument("--baseline-sha256")
+    parser.add_argument("--medium-init-sha256")
     args = parser.parse_args(argv)
     if args.threads < 1 or args.rounds_per_batch < 1:
         parser.error("threads and rounds per batch must be positive")
-    if len({Path(path).resolve(strict=True) for path in args.candidate}) != len(args.candidate):
+    checkpoint_paths = [Path(path).resolve(strict=True) for path in args.candidate]
+    if len(set(checkpoint_paths)) != len(args.candidate):
         parser.error("candidate paths must be distinct")
     roots = [Path(path).resolve() for path in args.data]
+    binding_args = (args.fleet, args.out_root, args.r55_inputs, args.r55_inputs_sha256,
+                    args.fit_settings_sha256, args.baseline_sha256, args.medium_init_sha256)
+    sealed = None
+    if any(binding_args):
+        if not all(binding_args):
+            parser.error("matched comparison requires the fleet, fit root, input pins, fit settings and initializer digests")
+        if [Path(path).absolute() for path in args.data] != roots or [
+                Path(path).absolute() for path in args.candidate] != checkpoint_paths:
+            raise ValueError("matched comparison requires canonical data and checkpoint paths")
+        sealed = _matched_binding(args, roots, checkpoint_paths)
+        args.data = [str(root) for root in roots]
     torch.set_num_threads(args.threads)
-    baseline, saved = ur.load_checkpoint(args.baseline)
+    if sealed is None:
+        baseline, saved = ur.load_checkpoint(args.baseline)
+    else:
+        baseline, saved = _load_pinned_checkpoint(args.baseline, args.baseline_sha256,
+                                                  "baseline differs from the matched warm initializer")
     _check_exposure(args.baseline, saved, roots, baseline=True)
     candidates = {}
-    for path in args.candidate:
-        candidates[path], saved = ur.load_checkpoint(path)
+    init_pins = (args.baseline_sha256, args.medium_init_sha256)
+    for position, path in enumerate(args.candidate):
+        if sealed is None:
+            candidates[path], saved = ur.load_checkpoint(path)
+        else:
+            candidates[path], saved = _load_matched_candidate(
+                Path(path), args.fit_settings_sha256[position], init_pins[position],
+            )
         _check_exposure(path, saved, roots)
 
-    entries, coverage = _entries(args.data)
-    index = us.OutcomeIndex(us.parse_store_map(args.store_map))
+    store_map = us.parse_store_map(args.store_map)
+    if sealed is None:
+        entries, coverage = _entries(args.data)
+        index = us.OutcomeIndex(store_map)
+    else:
+        index = _SealedOutcomeIndex(store_map, {
+            str(Path(path).parent / "store"): pin["store/manifest.json"] for path, pin in sealed.items()
+        })
+        entries, coverage = _entries(args.data, sealed=sealed, index=index)
     verified = bs._Verified()
     parts = (us.load_unified_part(entry, verified, index) for entry in entries)
     comparisons = compare(baseline, candidates, parts, rounds_per_batch=args.rounds_per_batch)
-    print(json.dumps(dict(rows_by_extract=coverage, cluster_unit="deal", candidates=comparisons),
-                     allow_nan=False, indent=2))
+    result = dict(rows_by_extract=coverage, cluster_unit="deal", candidates=comparisons)
+    if sealed is not None:
+        result["r55_inputs_sha256"] = args.r55_inputs_sha256
+        result["baseline_sha256"] = args.baseline_sha256
+    print(json.dumps(result, allow_nan=False, indent=2))
 
 
 

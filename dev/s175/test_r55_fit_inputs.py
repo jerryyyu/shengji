@@ -3,14 +3,18 @@ from pathlib import Path
 import sys
 
 import pytest
+import torch
 
 from shengji.train import belief_history, belief_labels, belief_seq, unified_readout, unified_seq
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server" / "tests"))
 from tests.test_unified_seq import extract_dir, synthetic_cluster, write_store
+from tests.test_unified_readout import _readout_ckpt
 
+import heldout_loss
 import r55_fit_inputs
 import matched_recipe
+import post_fit
 
 
 def _write(path, value):
@@ -53,12 +57,30 @@ def _seal_leg(root, number, seed, *, materialize=False):
     _write(root / "extract.out", {
         "status": "PASS", "terminal_sha256": terminal_pin, "store": str(store), "out": str(extract),
         "cluster_stride": 1, "cluster_offset": 0, "required_eval_rows": "all", "excluded_clusters": 0,
-        "consumer_rows": rows, "split_rows": {
-            "train": {"chunks": 1, "rows": rows}, "calib": {"chunks": 0, "rows": 0},
-            "test": {"chunks": 0, "rows": 0},
-        }, "trajectory_quality": {"status": "PASS", "terminal_sha256": terminal_pin, "run_id": run_id,
+        "consumer_rows": rows, "split_rows": r55_fit_inputs._split_coverage(labels, history),
+        "trajectory_quality": {"status": "PASS", "terminal_sha256": terminal_pin, "run_id": run_id,
                                   "rounds": 2, "play_rows": rows},
     })
+
+
+def _fit_status(fit, init_sha):
+    joint = fit / "best.pt"
+    timestamp = "2026-01-01T00:00:00Z"
+    (fit / "status.log").write_text(
+        f"{timestamp} UTR START init=readout-ckpt:{init_sha}\n"
+        f"{timestamp} UTR DONE best={joint} sha256={unified_seq.sha256_file(joint)}\n"
+    )
+
+
+def _polish_status(fit, best_epoch, *, epochs=post_fit.POLISH_EPOCHS):
+    joint_sha = unified_seq.sha256_file(fit / "best.pt")
+    polish_sha = unified_seq.sha256_file(fit / "polish/best.pt")
+    timestamp = "2026-01-01T00:00:00Z"
+    (fit / "polish/status.log").write_text(
+        f"{timestamp} POLISH START shards=1 epochs={epochs} body_params=16 ckpt={joint_sha} "
+        "corpus_weighted=True init calib {}\n"
+        f"{timestamp} POLISH DONE best_epoch={best_epoch} calib {{}} sha256={polish_sha}\n"
+    )
 
 
 def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkeypatch, capsys):
@@ -102,7 +124,7 @@ def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkey
     assert matched_recipe.main(plan_args) == 0
     preview = json.loads(capsys.readouterr().out)
     assert list(preview["fit_settings"]) == ["A", "B"]
-    assert "arms" not in preview and "fit_commands" not in preview and not out.exists()
+    assert not {"arms", "fit_commands", "heldout_comparison"} & preview.keys() and not out.exists()
     plan_args.extend(["--r55-inputs", str(pins), "--r55-inputs-sha256", pin])
     assert matched_recipe.main(plan_args) == 0
     plan = json.loads(capsys.readouterr().out)
@@ -132,6 +154,7 @@ def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkey
     assert matched_recipe.main(runs["B"]) == 3
     assert fit_calls == [str(out / "A"), str(out / "B")]
 
+
     history.write_bytes(original + b"\n")
     with pytest.raises(ValueError, match="differ from captured manifests"):
         matched_recipe.main(runs["A"])
@@ -141,3 +164,171 @@ def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkey
     with pytest.raises(ValueError, match="differs from the existing fit"):
         matched_recipe.main(refill)
     assert fit_calls == [str(out / "A"), str(out / "B")]
+
+
+def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(r55_fit_inputs, "LEG_DEALS", 1)
+    monkeypatch.setattr(r55_fit_inputs, "LEG_ROUNDS", 2)
+    seeds = r55_fit_inputs.TRANCHE_SEEDS
+    monkeypatch.setattr(r55_fit_inputs, "TRANCHE_SEEDS", (*seeds[:-1], seeds[-1] + 1))
+    fleet = tmp_path / "fleet"
+    legs = list(r55_fit_inputs.legs(fleet))
+    for root, number, seed, heldout in legs:
+        _seal_leg(root, number, seed, materialize=heldout)
+    monkeypatch.setattr(matched_recipe, "init_digest", lambda path, medium: unified_seq.sha256_file(path))
+    small, medium = (_readout_ckpt(tmp_path, seed=seed) for seed in (0, 1))
+    legacy, calib = str(tmp_path / "legacy"), str(tmp_path / "calib")
+    saved = torch.load(small, weights_only=True)
+    saved["run"] = {"data": [legacy], "calib_data": [calib]}
+    torch.save(saved, small)
+    recipe = tmp_path / "rt4.json"
+    base = unified_readout.build_parser().parse_args([
+        "train", "--data", legacy, "--calib-data", calib, "--init-readout-ckpt", str(small), "--out", "old",
+        "--corpus-weight", f"{legacy}=q:0.5",
+    ])
+    monkeypatch.setattr(matched_recipe, "RECIPE_SHA256", _write(recipe, unified_readout._run_identity(base)))
+    assert matched_recipe.main(["--fleet", str(fleet), "--capture-inputs"]) == 0
+    pins_path = tmp_path / "pins.json"
+    raw = capsys.readouterr().out.encode()
+    pins_path.write_bytes(raw)
+    pin = r55_fit_inputs.digest(raw)
+    output = tmp_path / "rt5"
+    assert matched_recipe.main([
+        "--fleet", str(fleet), "--rt4-recipe", str(recipe), "--device", "cpu",
+        "--small-init", str(small), "--medium-init", str(medium), "--out-root", str(output),
+        "--r55-inputs", str(pins_path), "--r55-inputs-sha256", pin,
+    ]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    r55_fit_inputs.bind_fit(output, pin)
+    for arm, init in (("A", small), ("B", medium)):
+        fit = output / arm
+        selected = fit / "polish/selected.pt"
+        selected.parent.mkdir(parents=True)
+        run = plan["fit_settings"][arm]
+        _write(fit / "run.json", run)
+        saved = torch.load(init, weights_only=True)
+        joint = fit / "best.pt"
+        saved["run"] = run
+        torch.save(saved, joint)
+        _fit_status(fit, plan["init_sha256"][arm])
+        epoch = 4 if arm == "B" else 0
+        saved["run"] = dict(run, polish=post_fit.polish_settings(joint, run))
+        saved["calib"] = {"polish_epoch": epoch}
+        best = selected.parent / "best.pt"
+        torch.save(saved, best)
+        selected.write_bytes((best if epoch else joint).read_bytes())
+        _polish_status(fit, epoch)
+
+    _, *argv = plan["heldout_comparison"]
+    fit_roots = {Path(path).parent for path in plan["r55_fit"]}
+    read = Path.read_bytes
+
+    def read_without_fit_legs(path):
+        assert not fit_roots.intersection(path.parents)
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_without_fit_legs)
+    heldout_loss.main(argv)
+    result = json.loads(capsys.readouterr().out)
+    assert result["r55_inputs_sha256"] == pin
+    assert result["baseline_sha256"] == plan["init_sha256"]["A"]
+    assert set(result["rows_by_extract"]) == set(plan["r55_heldout"])
+    assert len(result["candidates"]) == 2
+    for arm in result["candidates"].values():
+        assert all(head["deals"] == 2 for head in arm.values())
+
+    def fail_if_scored(*args, **kwargs):
+        pytest.fail("invalid input reached scoring")
+
+    monkeypatch.setattr(heldout_loss, "compare", fail_if_scored)
+    baseline_bytes = small.read_bytes()
+    changed_baseline = torch.load(small, weights_only=True)
+    next(iter(changed_baseline["model"].values())).add_(1)
+    torch.save(changed_baseline, small)
+    with pytest.raises(ValueError, match="baseline differs from the matched warm initializer"):
+        heldout_loss.main(argv)
+    small.write_bytes(baseline_bytes)
+
+    bad_root = str(tmp_path / "other")
+    with pytest.raises(ValueError, match="requires both reserved"):
+        heldout_loss.main([bad_root if token == plan["r55_heldout"][0] else token for token in argv])
+    with pytest.raises(ValueError, match="requires both reserved"):
+        heldout_loss.main([plan["r55_fit"][0] if token == plan["r55_heldout"][0] else token for token in argv])
+
+    for root, name, message in ((Path(plan["r55_heldout"][1]), "manifest.json", "held-out manifests"),
+                                (Path(plan["r55_heldout"][1]), "hist/manifest.json", "held-out manifests"),
+                                (legs[-1][0] / "store", "manifest.json", "trajectory manifest")):
+        manifest = root / name
+        original = manifest.read_bytes()
+        manifest.write_bytes(original + b"\n")
+        with pytest.raises(ValueError, match=message):
+            heldout_loss.main(argv)
+        manifest.write_bytes(original)
+
+    for arm in ("A", "B"):
+        run_path = output / arm / "run.json"
+        before = run_path.read_bytes()
+        _write(run_path, dict(plan["fit_settings"][arm], seed=-1))
+        with pytest.raises(ValueError, match="fit settings or selection cohort differ"):
+            heldout_loss.main(argv)
+        run_path.write_bytes(before)
+        selected = output / arm / "polish/selected.pt"
+        before = selected.read_bytes()
+        changed = torch.load(selected, weights_only=True)
+        next(iter(changed["model"].values())).add_(1)
+        torch.save(changed, selected)
+        with pytest.raises(ValueError, match="selected checkpoint differs from the polish selection"):
+            heldout_loss.main(argv)
+        selected.write_bytes(before)
+    def fail_if_opened(*args, **kwargs):
+        pytest.fail("invalid fit or polish reached the held-out inputs")
+
+    monkeypatch.setattr(heldout_loss, "_entries", fail_if_opened)
+    for arm, epoch in (("A", 0), ("B", 4)):
+        fit = output / arm
+        checkpoint = fit / "best.pt"
+        status = fit / "status.log"
+        original, original_status = checkpoint.read_bytes(), status.read_bytes()
+        replacement = torch.load(checkpoint, weights_only=True)
+        next(iter(replacement["model"].values())).add_(1)
+        torch.save(replacement, checkpoint)
+        _fit_status(fit, plan["init_sha256"][arm])
+        with pytest.raises(ValueError, match="polish did not start from the completed fit checkpoint"):
+            heldout_loss.main(argv)
+        checkpoint.write_bytes(original)
+        _fit_status(fit, "0" * 64)
+        with pytest.raises(ValueError, match="completed fit from the pinned initializer"):
+            heldout_loss.main(argv)
+        status.write_bytes(original_status)
+
+        polish_status = fit / "polish/status.log"
+        original_status = polish_status.read_bytes()
+        _polish_status(fit, epoch, epochs=post_fit.POLISH_EPOCHS + 1)
+        with pytest.raises(ValueError, match="planned epoch count"):
+            heldout_loss.main(argv)
+        polish_status.write_bytes(original_status.replace(b"corpus_weighted=True", b"corpus_weighted=False"))
+        with pytest.raises(ValueError, match="expected one completed polish"):
+            heldout_loss.main(argv)
+        polish_status.write_bytes(original_status)
+
+        best, selected = fit / "polish/best.pt", fit / "polish/selected.pt"
+        original_best, original_selected = best.read_bytes(), selected.read_bytes()
+        for bad_field, bad_value in (("lr", 0.01), ("polish_epoch", epoch + 1)):
+            changed = torch.load(best, weights_only=True)
+            if bad_field == "lr":
+                changed["run"]["polish"][bad_field] = bad_value
+            else:
+                changed["calib"][bad_field] = bad_value
+            torch.save(changed, best)
+            if epoch:
+                selected.write_bytes(best.read_bytes())
+            _polish_status(fit, epoch)
+            with pytest.raises(ValueError, match="completed polish settings or winning epoch differ"):
+                heldout_loss.main(argv)
+            best.write_bytes(original_best)
+            selected.write_bytes(original_selected)
+        polish_status.write_bytes(original_status)
+    recorded = output / "r55-fit-inputs.sha256"
+    recorded.write_text("0" * 64 + "\n")
+    with pytest.raises(ValueError, match="pins differ from the matched fits"):
+        heldout_loss.main(argv)

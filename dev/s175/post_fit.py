@@ -12,7 +12,11 @@ from shengji.train import unified_readout as ur
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server" / "scripts"))
 from sz2_cache_arm import MEDIUM_ENCODE_ROUNDS, WORKERS, partition_args, write_partition
-from sz2_polish_arm import polish_checkpoint
+from sz2_polish_arm import polish_argv, polish_checkpoint
+
+
+POLISH_EPOCHS = 8
+POLISH_LR = 1e-3
 
 
 def settings_digest(recipe):
@@ -21,18 +25,20 @@ def settings_digest(recipe):
 
 def fit_inputs(fit, settings_sha256, init_sha256):
     checkpoint = fit / "best.pt"
-    status = (fit / "status.log").read_text().splitlines()
+    status_path = fit / "status.log"
+    recipe_path = fit / "run.json"
+    if any(path.is_symlink() or not path.is_file() for path in (status_path, recipe_path, checkpoint)):
+        raise ValueError(f"{fit}: expected local fit metadata and checkpoint")
+    status = status_path.read_text().splitlines()
     terminal = re.fullmatch(r"\S+ UTR DONE best=(.+) sha256=([0-9a-f]{64})", status[-1]) if status else None
     starts = [line for line in status if " UTR START " in line]
     if (not terminal or terminal[1] != str(checkpoint) or len(starts) != 1
             or f"init=readout-ckpt:{init_sha256}" not in starts[0].split()
             or not re.fullmatch(r"[0-9a-f]{64}", init_sha256)):
         raise ValueError("expected a completed fit from the pinned initializer")
-    recipe = json.loads((fit / "run.json").read_text())
+    recipe = json.loads(recipe_path.read_text())
     if settings_digest(recipe) != settings_sha256 or not recipe.get("calib_data"):
         raise ValueError("fit settings or selection cohort differ from the plan")
-    if checkpoint.is_symlink():
-        raise ValueError("expected a local fit checkpoint")
     with checkpoint.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != terminal[2]:
             raise ValueError("fit checkpoint differs from the trainer terminal")
@@ -40,7 +46,15 @@ def fit_inputs(fit, settings_sha256, init_sha256):
         metadata = torch.load(stream, weights_only=True, map_location="meta")
     if metadata.get("schema") != ur.CKPT_SCHEMA or metadata.get("run") != recipe:
         raise ValueError("fit checkpoint settings differ from the trainer recipe")
-    return checkpoint, recipe
+    return checkpoint, recipe, terminal[2]
+
+
+def polish_settings(checkpoint, recipe):
+    fit = checkpoint.parent
+    argv = polish_argv(checkpoint, fit / "cache", fit / "polish", epochs=POLISH_EPOCHS, lr=POLISH_LR,
+                       device=recipe.get("device", "cpu"), epoch_checkpoint=True)
+    return {key: value for key, value in vars(ur.build_parser().parse_args(argv)).items()
+            if (key, value) != ("device", "cpu")}
 
 
 def main(argv=None):
@@ -61,7 +75,7 @@ def main(argv=None):
     if args.fit.name != args.arm:
         parser.error("--fit must name the selected arm's directory")
 
-    checkpoint, recipe = fit_inputs(args.fit, args.fit_settings_sha256, args.init_sha256)
+    checkpoint, recipe, _ = fit_inputs(args.fit, args.fit_settings_sha256, args.init_sha256)
     cache = args.fit / "cache"
     cache_options = dict(sample_rows=args.cache_sample_rows, use_recipe_calibration=True,
                          encode_rounds=MEDIUM_ENCODE_ROUNDS if args.arm == "B" else None)
@@ -71,7 +85,7 @@ def main(argv=None):
     cache_args = ur.build_parser().parse_args(partition_args(checkpoint, cache, recipe, 0, **cache_options))
     _, receipt, binding, calibration = ur.cache_input_binding(cache_args)
     encode = dict(rounds_per_batch=cache_args.encode_rounds_per_batch, sample=binding, calibration=calibration)
-    return polish_checkpoint(checkpoint, cache, recipe, args.fit / "polish", epochs=8, lr=1e-3,
+    return polish_checkpoint(checkpoint, cache, recipe, args.fit / "polish", epochs=POLISH_EPOCHS, lr=POLISH_LR,
                              expected_sample=receipt, expected_cache_encode=encode, epoch_checkpoint=True,
                              device=args.device, finish_selection=args.finish_selection)
 

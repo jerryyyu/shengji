@@ -25,14 +25,7 @@ def test_both_trainer_commands_share_mix_and_exclude_final_legs(tmp_path):
     plan = matched_recipe.build_plan(base, tmp_path, [small, medium], tmp_path / "out", "cpu", cache_sample_rows=500)
     assert len(plan["r55_fit"]) == 48 and len(set(plan["r55_fit"] + plan["r55_heldout"])) == 50
     assert len(set(plan["init_sha256"].values())) == 2
-    comparison = plan["heldout_comparison"]
-    assert comparison == [
-        "dev/s175/heldout_loss.py", "--baseline", str(small),
-        "--candidate", str(tmp_path / "out/A/polish/selected.pt"),
-        "--candidate", str(tmp_path / "out/B/polish/selected.pt"),
-        "--data", *plan["r55_heldout"],
-        *(token for mapping in base["store_map"] for token in ("--store-map", mapping)),
-    ]
+    assert "heldout_comparison" not in plan
     identities = []
     for label, args in plan["arms"].items():
         parsed = ur.build_parser().parse_args(args)

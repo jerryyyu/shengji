@@ -7,9 +7,11 @@ import hashlib
 import io
 import json
 import math
+import os
 from pathlib import Path
 import re
 from statistics import NormalDist
+import tempfile
 
 import numpy as np
 import torch
@@ -33,6 +35,8 @@ LOSSES = {
     "value": ("v_sum", "leaves"),
     "reply": ("r_sum", "replies"),
 }
+REPORT_NAME = "heldout_comparison.json"
+REPORT_SCHEMA = "shengji-rt5-heldout-comparison-v1"
 SPLITS = ("train", "calib", "test")
 Z95 = NormalDist().inv_cdf(.975)
 ROW_TARGETS = ("X", "M", "Y", "q_target", "pol_target")
@@ -309,6 +313,55 @@ def compare(baseline, candidates, parts, *, rounds_per_batch=16):
     }
 
 
+def _clears_offline_bar(losses):
+    """Use the paired upper 95% endpoint for each loss delta."""
+    if not isinstance(losses, dict) or losses.keys() != LOSSES.keys():
+        raise ValueError("held-out comparison lacks the complete loss heads")
+    upper = {}
+    for head, loss in losses.items():
+        interval = loss.get("delta_ci95") if isinstance(loss, dict) else None
+        delta = loss.get("delta") if isinstance(loss, dict) else None
+        if (not isinstance(interval, list) or len(interval) != 2
+                or not all(type(value) in (int, float) and math.isfinite(value)
+                           for value in [*interval, delta])
+                or not interval[0] <= delta <= interval[1]):
+            raise ValueError(f"{head}: malformed paired held-out loss delta or interval")
+        upper[head] = interval[1]
+    return upper["belief"] < 0 and all(bound <= 0 for bound in upper.values())
+
+
+def selection_identity(selected, digest, epoch, fit_pin, init_pin):
+    return dict(selected=str(selected), selected_sha256=digest, epoch=epoch,
+                fit_settings_sha256=fit_pin, init_sha256=init_pin)
+
+
+def require_passing_report(root, arm, selection, corpus_pin, baseline_pin):
+    report, _ = r55_fit_inputs._read(root / REPORT_NAME)
+    if (report.get("schema") != REPORT_SCHEMA or report.get("cluster_unit") != "deal"
+            or report.get("r55_inputs_sha256") != corpus_pin
+            or report.get("baseline_sha256") != baseline_pin):
+        raise ValueError("held-out comparison differs from the matched corpus or baseline")
+    arms = report.get("arms")
+    if not isinstance(arms, dict) or set(arms) != {"A", "B"} or arms[arm] != selection:
+        raise ValueError(f"{arm}: held-out comparison differs from the selected fit")
+    selected = selection["selected"]
+    candidates, eligibility = report.get("candidates"), report.get("offline_pass")
+    if not isinstance(candidates, dict) or not isinstance(eligibility, dict):
+        raise ValueError("malformed held-out comparison")
+    passed = _clears_offline_bar(candidates.get(selected))
+    if eligibility.get(arm) is not passed:
+        raise ValueError(f"{arm}: held-out comparison verdict differs from its paired intervals")
+    if not passed:
+        raise ValueError(f"{arm}: held-out comparison did not clear the offline bar")
+
+
+def _publish(path, result):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent) as pending:
+        pending.write(result + "\n")
+        pending.flush()
+        os.link(pending.name, path)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", required=True)
@@ -324,6 +377,7 @@ def main(argv=None):
     parser.add_argument("--fit-settings-sha256", nargs=2, metavar=("A", "B"))
     parser.add_argument("--baseline-sha256")
     parser.add_argument("--medium-init-sha256")
+    parser.add_argument("--output", type=Path, help="save a matched comparison for screen admission")
     args = parser.parse_args(argv)
     if args.threads < 1 or args.rounds_per_batch < 1:
         parser.error("threads and rounds per batch must be positive")
@@ -342,6 +396,12 @@ def main(argv=None):
             raise ValueError("matched comparison requires canonical data and checkpoint paths")
         sealed = _matched_binding(args, roots, checkpoint_paths)
         args.data = [str(root) for root in roots]
+        args.candidate = [str(path) for path in checkpoint_paths]
+    if args.output is not None:
+        if sealed is None or args.output.absolute() != args.out_root.resolve() / REPORT_NAME:
+            parser.error(f"--output must name {REPORT_NAME} in the matched output root")
+        if args.output.exists() or args.output.is_symlink():
+            raise FileExistsError(args.output)
     torch.set_num_threads(args.threads)
     if sealed is None:
         baseline, saved = ur.load_checkpoint(args.baseline)
@@ -349,15 +409,15 @@ def main(argv=None):
         baseline, saved = _load_pinned_checkpoint(args.baseline, args.baseline_sha256,
                                                   "baseline differs from the matched warm initializer")
     _check_exposure(args.baseline, saved, roots, baseline=True)
-    candidates = {}
+    candidates, selections = {}, {}
     init_pins = (args.baseline_sha256, args.medium_init_sha256)
     for position, path in enumerate(args.candidate):
         if sealed is None:
             candidates[path], saved = ur.load_checkpoint(path)
         else:
-            candidates[path], saved, _, _ = load_matched_candidate(
-                Path(path), args.fit_settings_sha256[position], init_pins[position],
-            )
+            fit_pin, init_pin = args.fit_settings_sha256[position], init_pins[position]
+            candidates[path], saved, digest, epoch = load_matched_candidate(Path(path), fit_pin, init_pin)
+            selections[("A", "B")[position]] = selection_identity(path, digest, epoch, fit_pin, init_pin)
         _check_exposure(path, saved, roots)
 
     store_map = us.parse_store_map(args.store_map)
@@ -374,9 +434,14 @@ def main(argv=None):
     comparisons = compare(baseline, candidates, parts, rounds_per_batch=args.rounds_per_batch)
     result = dict(rows_by_extract=coverage, cluster_unit="deal", candidates=comparisons)
     if sealed is not None:
-        result["r55_inputs_sha256"] = args.r55_inputs_sha256
-        result["baseline_sha256"] = args.baseline_sha256
-    print(json.dumps(result, allow_nan=False, indent=2))
+        result.update(schema=REPORT_SCHEMA, r55_inputs_sha256=args.r55_inputs_sha256,
+                      baseline_sha256=args.baseline_sha256, arms=selections,
+                      offline_pass={arm: _clears_offline_bar(comparisons[entry["selected"]])
+                                    for arm, entry in selections.items()})
+    rendered = json.dumps(result, allow_nan=False, indent=2)
+    if args.output is not None:
+        _publish(args.output, rendered)
+    print(rendered)
 
 
 

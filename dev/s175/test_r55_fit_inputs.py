@@ -14,6 +14,7 @@ from tests.test_unified_readout import _readout_ckpt
 import heldout_loss
 import r55_fit_inputs
 import matched_recipe
+import screen_export
 import post_fit
 
 
@@ -134,7 +135,7 @@ def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkey
                            "--r55-inputs-sha256", pin, "--fit-settings-sha256",
                            post_fit.settings_digest(plan["fit_settings"][arm]),
                            "--init-sha256", plan["init_sha256"][arm]]
-        assert plan["screen_duel_words"][arm] == [*command, "--duel-words"]
+        assert plan["screen_duel_words"][arm] == [*command, "--duel-words", "--baseline-sha256", "a" * 64]
 
     heldout = legs[-1][0] / "rt4-extract"
     history = heldout / "hist/manifest.json"
@@ -234,14 +235,38 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
         return read(path)
 
     monkeypatch.setattr(Path, "read_bytes", read_without_fit_legs)
-    heldout_loss.main(argv)
-    result = json.loads(capsys.readouterr().out)
+    with monkeypatch.context() as patch:
+        patch.chdir(output.parent)
+        relative_args = [str(Path(token).relative_to(output.parent))
+                         if Path(token).is_absolute() and Path(token).is_relative_to(output) else token
+                         for token in argv]
+        heldout_loss.main(relative_args)
+    result_text = capsys.readouterr().out
+    report = output / heldout_loss.REPORT_NAME
+    assert report.read_text() == result_text
+    result = json.loads(result_text)
+    assert result["schema"] == heldout_loss.REPORT_SCHEMA
     assert result["r55_inputs_sha256"] == pin
     assert result["baseline_sha256"] == plan["init_sha256"]["A"]
     assert set(result["rows_by_extract"]) == set(plan["r55_heldout"])
-    assert len(result["candidates"]) == 2
-    for arm in result["candidates"].values():
-        assert all(head["deals"] == 2 for head in arm.values())
+    for arm in ("A", "B"):
+        selected = output / arm / "polish/selected.pt"
+        assert result["arms"][arm] == dict(
+            selected=str(selected), selected_sha256=unified_seq.sha256_file(selected),
+            epoch=0 if arm == "A" else 4,
+            fit_settings_sha256=post_fit.settings_digest(plan["fit_settings"][arm]),
+            init_sha256=plan["init_sha256"][arm],
+        )
+        assert all(head["deals"] == 2 for head in result["candidates"][str(selected)].values())
+    assert result["offline_pass"]["A"] is False  # Equal belief loss is insufficient.
+    with pytest.raises(ValueError, match="A: held-out comparison did not clear"):
+        screen_export.main(plan["screen_duel_words"]["A"][1:])
+
+    with pytest.raises(FileExistsError):
+        heldout_loss.main(argv)
+    assert report.read_text() == result_text
+    assert argv[-2:] == ["--output", str(report)]
+    argv = argv[:-2]
 
     def fail_if_scored(*args, **kwargs):
         pytest.fail("invalid input reached scoring")

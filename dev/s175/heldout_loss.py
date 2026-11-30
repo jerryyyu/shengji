@@ -248,6 +248,10 @@ def _cluster_totals(outputs, rows, leaves, targets):
     return np.asarray(sums, dtype=np.float64), counts
 
 
+def _paired_interval(delta, se):
+    return [delta - Z95 * se, delta + Z95 * se]
+
+
 def _head_result(baseline, candidate, counts, head):
     supported = counts > 0
     deals = int(np.count_nonzero(supported))
@@ -266,7 +270,7 @@ def _head_result(baseline, candidate, counts, head):
     direction = "lower" if delta < 0 else "higher" if delta > 0 else "equal"
     return dict(count=count, deals=deals, baseline_loss=baseline_loss, candidate_loss=candidate_loss,
                 delta=delta, point_direction=direction, delta_se=se,
-                delta_ci95=[delta - Z95 * se, delta + Z95 * se])
+                delta_ci95=_paired_interval(delta, se))
 
 
 def compare(baseline, candidates, parts, *, rounds_per_batch=16):
@@ -326,6 +330,10 @@ def _clears_offline_bar(losses):
                            for value in [*interval, delta])
                 or not interval[0] <= delta <= interval[1]):
             raise ValueError(f"{head}: malformed paired held-out loss delta or interval")
+        se = loss.get("delta_se")
+        if (type(se) not in (int, float) or not math.isfinite(se) or se < 0
+                or interval != _paired_interval(delta, se)):
+            raise ValueError(f"{head}: paired interval disagrees with its standard error")
         upper[head] = interval[1]
     return upper["belief"] < 0 and all(bound <= 0 for bound in upper.values())
 

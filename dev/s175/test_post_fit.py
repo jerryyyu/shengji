@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sys
 
+import numpy as np
 import pytest
 import torch
 
@@ -116,9 +117,12 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch):
                 screen_export.main(export_args)
         assert screen_export.main(export_args) == 0
 
-    caps = {"belief": {"delta": -1, "delta_ci95": [-2, -0.25]}}
-    caps.update({head: {"delta": -1, "delta_ci95": [-2, 0]} for head in heldout_loss.LOSSES if head != "belief"})
-    failed = dict(caps, policy={"delta": -1, "delta_ci95": [-2, 0.25]})
+    baseline_sums = np.array([3., 3.])
+    counts = np.array([1, 1])
+    caps = {head: heldout_loss._head_result(baseline_sums, baseline_sums, counts, head)
+            for head in heldout_loss.LOSSES}
+    caps["belief"] = heldout_loss._head_result(baseline_sums, np.array([1., 2.]), counts, "belief")
+    failed = dict(caps, policy=heldout_loss._head_result(baseline_sums, np.array([1., 3.]), counts, "policy"))
     offline = dict(
         schema=heldout_loss.REPORT_SCHEMA, cluster_unit="deal", r55_inputs_sha256=input_pin,
         baseline_sha256=selections["A"]["init_sha256"], arms=selections,
@@ -180,6 +184,9 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch):
         lambda payload: payload["candidates"][selected_b]["q"].update(delta_ci95=[-2, float("nan")]),
         "malformed paired",
     )
+    reject_report(lambda payload: payload["candidates"][selected_b]["q"].update(delta_se=0.1), "standard error")
+    reject_report(lambda payload: payload["candidates"][selected_b]["q"].update(delta_se=-0.1), "standard error")
+    reject_report(lambda payload: payload["candidates"][selected_b]["q"].pop("delta_se"), "standard error")
     reject_report(lambda payload: payload["offline_pass"].update(B=False), "verdict differs")
 
     baseline = torch.load(root / "init0.pt", weights_only=True)

@@ -168,7 +168,7 @@ def test_reader_refuses_invalid_timing(scenario, fault, message):
 @pytest.fixture
 def sized_scenario(scenario, monkeypatch):
     for env in scenario.candidates.values():
-        env["SHENGJI_PV_VALUE_DECLARE_WORLDS"] = "16"
+        env[sized.declare_budget.BUDGET_KEY] = "16"
     monkeypatch.setattr(sized.declare_budget, "side_envs", lambda _: (scenario.defender, scenario.candidates))
     return scenario
 
@@ -205,4 +205,13 @@ def test_sized_summary_refuses_mismatched_delivered_worlds(sized_scenario, side,
     entry = next(d for d in row["declares"] if d["side"] == side)
     entry.update(worlds=worlds, completed=worlds)
     with pytest.raises(ValueError, match="configured"):
+        sized.summarize(slots, dev.expected_names())
+
+
+def test_sized_summary_refuses_a_short_unified_leaf_receipt(sized_scenario):
+    slots = timing.collect(sized_scenario.defender, sized_scenario.candidates)
+    row = slots["BD"][dev.SEED0][0]
+    entry = next(d for d in row["declares"] if d["side"] == "ex")
+    entry["receipt"]["value"]["rows"] -= 1
+    with pytest.raises(ValueError, match="incomplete unified scoring"):
         sized.summarize(slots, dev.expected_names())

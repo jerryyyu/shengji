@@ -57,11 +57,15 @@ def summarize(deal_ids, points):
             or not np.isfinite(rows).all()):
         raise ValueError("need finite paired rows from at least two deals")
     copies, control_ll, candidate_ll, baseline, control, candidate = rows.T
-    if (np.any(copies <= 0) or np.any(control_ll <= 0) or np.any(candidate_ll < 0)
+    if (np.any(copies <= 0) or np.any(control_ll < 0) or control_ll.sum() == 0 or np.any(candidate_ll < 0)
             or np.any((rows[:, 3:] < 0) | (rows[:, 3:] > 1)) or baseline.mean() >= 1):
         raise ValueError("invalid loss or agreement denominator")
     improvement = 1 - candidate_ll.sum() / control_ll.sum()
-    ci, = deal_bootstrap(np.asarray(deal_ids), [candidate_ll], control_ll, seed=168)
+    try:
+        with np.errstate(divide="raise", invalid="raise"):
+            ci, = deal_bootstrap(np.asarray(deal_ids), [candidate_ll], control_ll, seed=168)
+    except FloatingPointError as exc:
+        raise ValueError("relative loss improvement is undefined in a deal bootstrap resample") from exc
     delta_q = (candidate.mean() - control.mean()) / (1 - baseline.mean())
     return dict(r55_loss_per_copy=control_ll.sum() / copies.sum(),
                 refreshed_loss_per_copy=candidate_ll.sum() / copies.sum(),

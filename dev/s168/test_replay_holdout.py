@@ -66,6 +66,7 @@ def test_identity_candidate_and_symmetric_faults(r55_pair, tmp_path, monkeypatch
     for spec in (first, second):
         del spec["decision_refs"]
         spec["selected_plies"] = [[0, 5], [0, 5]]
+    first["selected_plies"][0].append(first["mirror_rows"][0] - 1)
     second["selected_plies"][0].append(second["mirror_rows"][0] - 1)
     cohort = dict(schema=replay.SCHEMA, clusters=[first, second])
     cohort_path = tmp_path / "cohort.json"
@@ -80,8 +81,8 @@ def test_identity_candidate_and_symmetric_faults(r55_pair, tmp_path, monkeypatch
                      f"--candidate-{arm}-sha256", pair[prefix + "SHA256"]])
     assert replay.main(args) == 0
     result = json.loads(capsys.readouterr().out)
-    assert result["clusters"] == 2 and result["positions"] == 8
-    assert result["selected_positions"] == 9 and result["zero_hidden_positions"] == 1
+    assert result["clusters"] == 2 and result["positions"] == 9
+    assert result["selected_positions"] == 10 and result["zero_hidden_positions"] == 1
     assert result["improvement"] == result["delta_q_eff"] == 0
     assert not result["clears_metric_bars"]
 
@@ -99,7 +100,7 @@ def test_identity_candidate_and_symmetric_faults(r55_pair, tmp_path, monkeypatch
                 mp.setattr(bot, "_worlds", unchecked)
                 count = 1
                 result = replay.evaluate(cohort, policy, bots)
-                assert result["history_unchecked"][arm] == {"positions": 8, "worlds": 8}
+                assert result["history_unchecked"][arm] == {"positions": 9, "worlds": 9}
                 count = bot.worlds + 1
                 with pytest.raises(ValueError, match="invalid history_unchecked_worlds"):
                     replay.evaluate(cohort, policy, bots)

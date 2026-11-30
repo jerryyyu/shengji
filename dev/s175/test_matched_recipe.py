@@ -5,6 +5,7 @@ import pytest
 from shengji.train import unified_readout as ur
 
 import matched_recipe
+from post_fit import settings_digest
 from warm_start import initialize
 
 
@@ -37,14 +38,15 @@ def test_both_trainer_commands_share_mix_and_exclude_final_legs(tmp_path):
         parsed = ur.build_parser().parse_args(args)
         identity = ur._run_identity(parsed)
         assert parsed.out == str(tmp_path / "out" / label)
+        fit_digest = settings_digest(identity)
         assert identity.pop("init_readout_ckpt") == str(small if label == "A" else medium)
         assert not set(plan["r55_heldout"]) & set(parsed.data + parsed.calib_data)
-        for worker, cache in enumerate(plan["cache_partitions"][label]):
-            cache = ur.build_parser().parse_args(cache)
-            assert cache.data == parsed.data and cache.calib_data == [calibration]
-            assert cache.calib_rows == parsed.calib_rows and cache.seed == parsed.seed
-            assert cache.sample_train_rows == 500 and cache.worker == worker
-            assert Path(cache.ckpt) == Path(parsed.out) / "best.pt"
+        post = ["dev/s175/post_fit.py", "--fit", str(tmp_path / "out" / label), "--arm", label,
+                "--fit-settings-sha256", fit_digest, "--init-sha256", plan["init_sha256"][label],
+                "--cache-sample-rows", "500", "--device", "cpu"]
+        assert plan["cache_partitions"][label] == [post + ["--cache-worker", str(i)] for i in range(3)]
+        assert plan["polish"][label] == post + ["--polish"]
+        assert plan["finish_polish_selection"][label] == post + ["--finish-selection"]
         entries = [{"dir": d} for d in parsed.data]
         ur.weight_entries(entries, ur.parse_corpus_weights(parsed.corpus_weight))
         assert entries[0]["corpus_w"] == [1, .5, 1, 1, 1]

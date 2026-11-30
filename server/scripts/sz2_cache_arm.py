@@ -72,10 +72,12 @@ def partition_args(checkpoint, cache, recipe, worker, *, encode_rounds=None, sam
     return args
 
 
-def write_partition(checkpoint, cache, recipe, worker, *, encode_rounds=None, sample_rows=None):
+def write_partition(checkpoint, cache, recipe, worker, *, encode_rounds=None, sample_rows=None,
+                    use_recipe_calibration=False):
     from shengji.train import unified_readout
 
-    args = partition_args(checkpoint, cache, recipe, worker, encode_rounds=encode_rounds, sample_rows=sample_rows)
+    args = partition_args(checkpoint, cache, recipe, worker, encode_rounds=encode_rounds, sample_rows=sample_rows,
+                          use_recipe_calibration=use_recipe_calibration)
     cache.mkdir(parents=True, exist_ok=True)
     with (cache / f"worker-{worker}.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

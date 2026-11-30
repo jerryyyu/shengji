@@ -17,7 +17,7 @@ def polish_arm(joint, arm, cache_root, output, recipe_path, recipe_sha):
 
 
 def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sample=None, expected_encode_rounds=None,
-                      finish_selection=False, device="cpu", epoch_checkpoint=False):
+                      expected_cache_encode=None, finish_selection=False, device="cpu", epoch_checkpoint=False):
     from shengji.train import unified_readout
 
     with ExitStack() as leases:
@@ -30,6 +30,10 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
                 "--threads", "16", "--seed", "1", "--device", device]
         if epoch_checkpoint:
             argv += ["--epoch-checkpoint"]
+        if expected_cache_encode is not None:
+            binding = json.loads((cache / unified_readout.CACHE_ENCODE).read_text())
+            if binding != expected_cache_encode:
+                raise ValueError("cache does not match the expected checkpoint and calibration inputs")
         if finish_selection:
             return finish_polish_selection(out, checkpoint, argv, epochs)
         if json.loads((cache / unified_readout.CACHE_DEVICE).read_text()) != {"device": "cpu"}:
@@ -44,6 +48,8 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
                 or groups != (chunks + 23) // 24 or any(r != records[0] for r in records)
                 or records[0]["corpus_weight"] != recipe["corpus_weight"]):
             raise ValueError("inconsistent cache partition totals or weights")
+        if expected_cache_encode is not None and records[0].get("calibration") != expected_cache_encode.get("calibration"):
+            raise ValueError("cache partition calibration differs from the expected calibration inputs")
         if expected_sample is not None and (
                 records[0].get("sample") != expected_sample or chunks != expected_sample["chunks"]):
             raise ValueError("cache does not match the expected sampled training set")

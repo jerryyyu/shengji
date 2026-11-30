@@ -1,0 +1,80 @@
+"""Encode one completed RT5 fit cache partition or publish its selected checkpoint."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import sys
+
+import torch
+
+from shengji.train import unified_readout as ur
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server" / "scripts"))
+from sz2_cache_arm import MEDIUM_ENCODE_ROUNDS, WORKERS, partition_args, write_partition
+from sz2_polish_arm import polish_checkpoint
+
+
+def settings_digest(recipe):
+    return hashlib.sha256(json.dumps(recipe, sort_keys=True).encode()).hexdigest()
+
+
+def fit_inputs(fit, settings_sha256, init_sha256):
+    checkpoint = fit / "best.pt"
+    status = (fit / "status.log").read_text().splitlines()
+    terminal = re.fullmatch(r"\S+ UTR DONE best=(.+) sha256=([0-9a-f]{64})", status[-1]) if status else None
+    starts = [line for line in status if " UTR START " in line]
+    if (not terminal or terminal[1] != str(checkpoint) or len(starts) != 1
+            or f"init=readout-ckpt:{init_sha256}" not in starts[0].split()
+            or not re.fullmatch(r"[0-9a-f]{64}", init_sha256)):
+        raise ValueError("expected a completed fit from the pinned initializer")
+    recipe = json.loads((fit / "run.json").read_text())
+    if settings_digest(recipe) != settings_sha256 or not recipe.get("calib_data"):
+        raise ValueError("fit settings or selection cohort differ from the plan")
+    if checkpoint.is_symlink():
+        raise ValueError("expected a local fit checkpoint")
+    with checkpoint.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != terminal[2]:
+            raise ValueError("fit checkpoint differs from the trainer terminal")
+        stream.seek(0)
+        metadata = torch.load(stream, weights_only=True, map_location="meta")
+    if metadata.get("schema") != ur.CKPT_SCHEMA or metadata.get("run") != recipe:
+        raise ValueError("fit checkpoint settings differ from the trainer recipe")
+    return checkpoint, recipe
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fit", required=True, type=Path)
+    parser.add_argument("--fit-settings-sha256", required=True)
+    parser.add_argument("--init-sha256", required=True)
+    parser.add_argument("--cache-sample-rows", required=True, type=int)
+    parser.add_argument("--arm", required=True, choices=("A", "B"))
+    parser.add_argument("--device", required=True, choices=("cpu", "mps"))
+    stage = parser.add_mutually_exclusive_group(required=True)
+    stage.add_argument("--cache-worker", type=int, choices=range(WORKERS))
+    stage.add_argument("--polish", action="store_true")
+    stage.add_argument("--finish-selection", action="store_true")
+    args = parser.parse_args(argv)
+    if args.cache_sample_rows < 1:
+        parser.error("--cache-sample-rows must be positive")
+    if args.fit.name != args.arm:
+        parser.error("--fit must name the selected arm's directory")
+
+    checkpoint, recipe = fit_inputs(args.fit, args.fit_settings_sha256, args.init_sha256)
+    cache = args.fit / "cache"
+    cache_options = dict(sample_rows=args.cache_sample_rows, use_recipe_calibration=True,
+                         encode_rounds=MEDIUM_ENCODE_ROUNDS if args.arm == "B" else None)
+    if args.cache_worker is not None:
+        return write_partition(checkpoint, cache, recipe, args.cache_worker, **cache_options)
+
+    cache_args = ur.build_parser().parse_args(partition_args(checkpoint, cache, recipe, 0, **cache_options))
+    _, receipt, binding, calibration = ur.cache_input_binding(cache_args)
+    encode = dict(rounds_per_batch=cache_args.encode_rounds_per_batch, sample=binding, calibration=calibration)
+    return polish_checkpoint(checkpoint, cache, recipe, args.fit / "polish", epochs=8, lr=1e-3,
+                             expected_sample=receipt, expected_cache_encode=encode, epoch_checkpoint=True,
+                             device=args.device, finish_selection=args.finish_selection)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

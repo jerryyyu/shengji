@@ -990,25 +990,20 @@ def _cache_sample_binding(args, receipt, entries):
                 group_chunks=args.group_chunks, max_groups=args.max_groups)
 
 
-def cache(args) -> int:
-    """Write the polish cache of a checkpoint: ``OUT/calib-0000.npz`` (the trainer's calibration rows) and
-    ``OUT/train-NNNN.npz`` (consecutive groups of ``--group-chunks`` train chunks; ``--worker I --workers N``
-    takes every N-th group). Existing shards are reused when the cache producer's device, encode batch
-    size, sampled selection, and explicit calibration inputs match this run."""
-    import torch
-    if args.encode_rounds_per_batch <= 0:
-        raise UnifiedReadoutError("--encode-rounds-per-batch must be positive")
+def _cache_train_entries(args):
+    return weight_entries(us.entries_for(args.data, "train", exclude_seed_windows=args.exclude_seed_window),
+                          parse_corpus_weights(args.corpus_weight))
+
+
+def cache_input_binding(args):
+    """Return the cache producer's sampled entries, receipt, and input bindings."""
     cap = getattr(args, "sample_train_rows", None)
     if cap is not None and cap <= 0:
         raise UnifiedReadoutError("--sample-train-rows must be positive")
 
-    def train_entries():
-        return weight_entries(us.entries_for(args.data, "train", exclude_seed_windows=args.exclude_seed_window),
-                              parse_corpus_weights(args.corpus_weight))
-
     receipt = binding = entries = None
     if cap is not None:
-        available = train_entries()
+        available = _cache_train_entries(args)
         entries = sample_entries(available, cap, args.seed)
         if not entries:
             raise UnifiedReadoutError("--sample-train-rows fits no training chunks")
@@ -1022,6 +1017,18 @@ def cache(args) -> int:
         inputs = dict(manifests=_cache_manifests(calib_data), seed=args.seed, calib_rows=args.calib_rows,
                       exclude_seed_windows=args.exclude_seed_window, store_map=args.store_map)
         calibration = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+    return entries, receipt, binding, calibration
+
+
+def cache(args) -> int:
+    """Write the polish cache of a checkpoint: ``OUT/calib-0000.npz`` (the trainer's calibration rows) and
+    ``OUT/train-NNNN.npz`` (consecutive groups of ``--group-chunks`` train chunks; ``--worker I --workers N``
+    takes every N-th group). Existing shards are reused when the cache producer's device, encode batch
+    size, sampled selection, and explicit calibration inputs match this run."""
+    import torch
+    if args.encode_rounds_per_batch <= 0:
+        raise UnifiedReadoutError("--encode-rounds-per-batch must be positive")
+    entries, receipt, binding, calibration = cache_input_binding(args)
     torch.set_num_threads(args.threads)
     device = _device(args.device)
     out = Path(args.out)
@@ -1039,11 +1046,12 @@ def cache(args) -> int:
         np.savez(tmp, **cache_arrays(model, part, rounds_per_batch=args.encode_rounds_per_batch, device=device))
         os.replace(tmp, out / (name + ".npz"))
     if args.worker == 0 and not (out / "calib-0000.npz").exists():
+        calib_data = getattr(args, "calib_data", None)
         calib = us.load_calib(calib_data or args.data, verified, index, max_rows=args.calib_rows, seed=args.seed,
                               exclude_seed_windows=args.exclude_seed_window)
         write("calib-0000", calib)
     if entries is None:
-        entries = train_entries()
+        entries = _cache_train_entries(args)
     groups = [entries[i:i + args.group_chunks] for i in range(0, len(entries), args.group_chunks)]
     if args.max_groups:
         groups = groups[:args.max_groups]

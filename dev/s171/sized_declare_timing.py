@@ -20,7 +20,15 @@ def summarize(slots, names):
                 raise ValueError(f"{arm}: no {side} declarations admitted")
         p99_by_arm[arm] = timings["ex"]["admitted"]["p99"]
     proxy_pass_by_arm = {arm: p99 <= PROXY_P99_SECONDS for arm, p99 in p99_by_arm.items()}
+    # Both sides' declaration calls contribute to the time the table waits.
+    totals = {
+        arm: {(seed, row["mirror"]): sum(call["seconds"] for call in row["declare_details"])
+              for seed, mirrors in arm_slots.items() for row in mirrors}
+        for arm, arm_slots in slots.items()
+    }
+    paired_seconds = [a_seconds - totals["BD"][key] for key, a_seconds in totals["A"].items()]
     return dict(result, declare_worlds=declare_budget.EXPECTED_WORLDS,
+                paired_round_declare_seconds_a_minus_bd=ultra.dev.readout.latency(paired_seconds),
                 ultra_proxy_p99_limit=PROXY_P99_SECONDS,
                 ultra_proxy_p99_by_arm=p99_by_arm,
                 ultra_proxy_pass_by_arm=proxy_pass_by_arm,

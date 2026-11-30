@@ -109,6 +109,7 @@ def test_ultra_cli_uses_the_paired_deal_phase_and_summarizes(scenario, capsys):
             assert values["per_round"]["median"] == pytest.approx(2.6)
             assert values["admitted"]["n"] > 0 and values["admitted"]["p99"] == pytest.approx(0.05)
     assert result["declare_p99_within_limit"] is True and "outcome" not in result
+    assert "paired_round_declare_seconds_a_minus_bd" not in result
 
 
 @pytest.mark.parametrize("timing_host,compiled", [("mini", True), (timing.ULTRA, False)])
@@ -183,6 +184,8 @@ def test_sized_ultra_cli_verifies_each_arm(sized_scenario, monkeypatch, capsys):
     assert result["ultra_proxy_p99_limit"] == 0.15
     assert result["ultra_proxy_pass_by_arm"] == {"BD": True, "A": True}
     assert result["ultra_proxy_pass"] is True
+    paired = result["paired_round_declare_seconds_a_minus_bd"]
+    assert paired["n"] == 20 and paired["p99"] == pytest.approx(0, abs=1e-9)
 
 
 def test_sized_summary_exposes_slow_BD_when_A_fits(sized_scenario):
@@ -214,4 +217,31 @@ def test_sized_summary_refuses_a_short_unified_leaf_receipt(sized_scenario):
     entry = next(d for d in row["declares"] if d["side"] == "ex")
     entry["receipt"]["value"]["rows"] -= 1
     with pytest.raises(ValueError, match="incomplete unified scoring"):
+        sized.summarize(slots, dev.expected_names())
+
+
+def test_sized_summary_pairs_rounds_by_seed_and_mirror(sized_scenario):
+    slots = timing.collect(sized_scenario.defender, sized_scenario.candidates)
+    slots["BD"] = dict(reversed(list(slots["BD"].items())))
+    for arm, arm_slots in slots.items():
+        for seed, mirrors in arm_slots.items():
+            for row in mirrors:
+                # Vary both keys across rounds. Add cost on the control side so
+                # the table-wide total must count it too.
+                call = next(d for d in row["declare_details"]
+                            if d["side"] == "def" and d["expected_gate"] is None)
+                round_index = 2 * (seed - dev.SEED0) + row["mirror"]
+                extra = 0.01 * (2 * timing.DEALS - 1 - round_index) if arm == "A" else 0
+                call["seconds"] += 0.1 * round_index + extra
+    result = sized.summarize(slots, dev.expected_names())
+    paired = result["paired_round_declare_seconds_a_minus_bd"]
+    assert paired["n"] == 20
+    assert paired["p99"] == pytest.approx(0.1881)
+    assert paired["max"] == pytest.approx(0.19)
+
+
+def test_sized_summary_refuses_swapped_mirror_rows(sized_scenario):
+    slots = timing.collect(sized_scenario.defender, sized_scenario.candidates)
+    slots["A"][dev.SEED0].reverse()
+    with pytest.raises(ValueError, match="mirror or policy names"):
         sized.summarize(slots, dev.expected_names())

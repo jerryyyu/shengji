@@ -23,6 +23,19 @@ def test_gate_pools_copies_and_positions_and_clusters_deals():
         summarize(["a", "b"], [(1, 2, 1, 1, 1, 1)] * 2)
 
 
+def test_gate_keeps_forced_copies_and_checks_the_pooled_denominators():
+    forced = (8, 0., 0., 1., 1., 1.)
+    normal = (2, 4., 3., .4, .5, .6)
+    result = summarize(["a", "a", "b"], [forced, normal, normal])
+    assert result["r55_loss_per_copy"] == pytest.approx(8 / 12)
+    assert result["refreshed_loss_per_copy"] == pytest.approx(6 / 12)
+    assert result["ci95"] == pytest.approx((.25, .25))
+    with pytest.raises(ValueError, match="undefined in a deal bootstrap resample"):
+        summarize(["a", "b"], [forced, normal])
+    with pytest.raises(ValueError, match="denominator"):
+        summarize(["a", "b"], [(1, 0., 1., .4, .5, .6)] * 2)
+
+
 def test_served_identity_pair_has_identical_copy_losses_and_agreement(monkeypatch):
     manifest = releases.load(55)
     packages = {}

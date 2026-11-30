@@ -260,7 +260,7 @@ function thrown(f: Record<string, string>, lang: Lang): Rendered {
     left.splice(i, 1);
   }
   const tableLabel = f.tablelabel ?? (lang === "zh" ? "甩牌失败，只出这一手" : "Throw fails: this is what gets played");
-  const handLabel = f.handlabel ?? (lang === "zh" ? "退回手里" : "Back to the hand");
+  const handLabel = f.handlabel ?? (lang === "zh" ? "收回手里" : "Back to the hand");
   const top = PAD + 18;
   const handTop = top + H + 44;
   const parts: string[] = [];
@@ -287,7 +287,7 @@ function thrown(f: Record<string, string>, lang: Lang): Rendered {
   const width = Math.max(PAD * 2 + groupWidth(attempt.length), 230);
   const height = handTop + H + PAD;
   const alt = lang === "zh"
-    ? `甩出 ${spokenList(attempt, lang)}，失败。实际只出 ${spokenList(forced, lang)}；${spokenList(left, lang)} 退回手里。`
+    ? `甩出 ${spokenList(attempt, lang)}，失败。实际只出 ${spokenList(forced, lang)}；${spokenList(left, lang)} 收回手里。`
     : `Attempted throw: ${spokenList(attempt, lang)}. It fails: only ${spokenList(forced, lang)} is played; ${spokenList(left, lang)} go back to the hand.`;
   return { svg: parts.join(""), width, height, alt };
 }

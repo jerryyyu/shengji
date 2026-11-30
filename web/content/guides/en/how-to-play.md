@@ -45,7 +45,7 @@ trump: H
 rank: A
 labels: ♥A | Other As, equal | Then ♥K, ♥Q…
 sep: >
-caption: Hearts trump at level A: ♥A, then the other three As, then ♥K.
+caption: Hearts trump at level A: ♥A, then the As of the other three suits, then ♥K.
 ```
 
 ## The banker takes the kitty and buries 8
@@ -113,7 +113,7 @@ say: East throws ♠A and ♠K. Nobody can beat the ♠K, because the other ♠A
 caption: The ♠K's 10 points went to the defenders instead of the attackers.
 ```
 
-The next trick, South ruffed North's ♥K lead with ♣K once out of hearts. That's 20 points the attackers didn't get.
+On the next trick North led ♥K, by then the highest heart left. South, out of hearts, ruffed it with ♣K anyway. That's 20 points the attackers didn't get, but the ruff wasn't what saved them: North's ♥K was already winning.
 
 ## Throws, step by step
 
@@ -274,6 +274,6 @@ why: The throw holds one pair, so you owe one spade pair, ♠Q♠Q, plus one mor
 
 - North's 15 buried points nearly cost the hand. Without the last-trick bonus the attackers had 45.
 - With points in the kitty, the banker wants a winner left for the last trick. North led the big joker one trick early and was left with ♣5.
-- Ruffs moved 30 points in tricks 4 and 5 alone. Once you're out of a suit, your trumps take the 10s and Kings the others have to play.
+- North's ruff on trick 4 kept 10 points from the attackers. Once you're out of a suit, your trumps take the 10s and Kings the others have to play.
 
 Next: the [cheat sheet](/guides/cheat-sheet) for the rules on one page, [pairs, tractors and throws](/guides/pairs-tractors-throws) for every follow rule, and the [toughest decisions](/guides/toughest-decisions) to test yourself on real hands.

@@ -21,7 +21,7 @@ const T = {
   zh: {
     category: "游戏",
     get: "获取",
-    line: "和机器人或朋友一起打，空位由机器人补上。",
+    line: "约朋友打，或者跟机器人练；三缺一，机器人补位。",
     label: `在 App Store 获取 ${APP_NAME}`,
   },
 } as const;

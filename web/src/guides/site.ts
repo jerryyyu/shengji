@@ -73,7 +73,7 @@ const T = {
     home: "首页", hub: "攻略",
     rules: "/rules/zh", rulesText: "完整规则",
     related: "相关攻略",
-    toc: "本页内容",
+    toc: "目录",
     hubTitle: "升级（拖拉机）攻略：从第一局到会打 | Sheng Ji",
     hubH1: "升级攻略",
     hubSub: "升级（拖拉机）怎么打、怎么打好。每篇讲一个环节，用真实的牌例说明。",

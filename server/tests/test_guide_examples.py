@@ -226,7 +226,7 @@ def test_each_trick_player_holds_in_the_engine(where, fields):
         assert after == before + (pts if winner in attack else 0), where
     # the caption and the result line quote this trick's points (a per-card house penalty aside)
     for text in (fields.get("caption", ""), _bars(fields["say"])[-1]):
-        for n in re.findall(r"(?<!\d)(\d+) points(?! per card)|(?<!罚 )(?<!\d)(\d+) 分", text):
+        for n in re.findall(r"(?<!\d)(\d+) points(?! per card)|(?<!罚 )(?<!每张 )(?<!\d)(\d+) 分", text):
             assert int(n[0] or n[1]) == pts, (where, text)
 
 
@@ -389,6 +389,12 @@ def test_the_walkthrough_hand():
     assert tricks[3].winner == 2 and tricks[3].points == 10
     assert _plays(tricks[4]) == [(2, ["HK"]), (3, ["HQ"]), (0, ["CK"]), (1, ["H4"])]
     assert tricks[4].winner == 0 and tricks[4].points == 20
+    # the page says the ruff on trick 5 saved nothing: without it North's ♥K wins
+    o5 = rnd.ordering
+    unruffed = [["HK"], ["HQ"], ["D9"], ["H4"]]
+    assert _trick_winner(unruffed, o5) == 0 and not o5.is_trump("D9")
+    assert all(p.cards != ["HA"] for t in tricks[4:] for p in t.plays)
+    assert sum(p.cards.count("HA") for t in tricks[:4] for p in t.plays) == 2
     assert _plays(tricks[-1]) == [(2, ["C5"]), (3, ["SQ"]), (0, ["DJ"]), (1, ["H2"])]
     assert tricks[-2].plays[0].cards == ["BJ"] and tricks[-2].winner == 2
     assert _attacker_points_before(hand, len(tricks) - 1) == 40
@@ -587,7 +593,7 @@ def _walk_facts() -> dict[str, tuple[int, ...]]:
         "buried": (buried,),
         "trick3": (tricks[2].points,),
         "trick5": (tricks[4].points,),
-        "ruffs": (tricks[3].points + tricks[4].points,),
+        "ruffs": (tricks[3].points,),
         "before_last": (before_last,),
         "kitty_single": (buried, KITTY_MULTIPLIER, rnd.kitty_bonus),
         "kitty_pair": (buried, 2 * KITTY_MULTIPLIER, buried * 2 * KITTY_MULTIPLIER),
@@ -615,7 +621,7 @@ def _walk_facts() -> dict[str, tuple[int, ...]]:
 # (guide, english pattern, chinese pattern, fact). Each pattern must match the
 # source at least once, and every match's numbers must equal the fact.
 CLAIMS = [
-    ("how-to-play", r"as the (\d+)th card dealt", r"摸到第 (\d+) 张牌时拿到", "show"),
+    ("how-to-play", r"as the (\d+)th card dealt", r"发到第 (\d+) 张牌时", "show"),
     ("how-to-play", r"That is (\d+) of the 108 cards", r"108 张里有 (\d+) 张主", "suit_trumps"),
     ("how-to-play", r"North buried ♦5 and ♠K, (\d+) points", r"北家埋了 ♦5 和 ♠K，(\d+) 分", "buried"),
     ("how-to-play", r"the ♥K's (\d+) points went", r"♥K 的 (\d+) 分就让闲家拿走了", "trick3"),
@@ -629,7 +635,7 @@ CLAIMS = [
     ("how-to-play", r"North–South's level, (\d+)", r"打南北的级：(\d+)", "new_level"),
     ("how-to-play", r"North's (\d+) buried points", r"北家埋的 (\d+) 分差点", "buried"),
     ("how-to-play", r"the attackers had (\d+)\.", r"不算抠底，闲家只有 (\d+) 分", "no_bonus"),
-    ("how-to-play", r"Ruffs moved (\d+) points", r"两轮的毙牌，就保住了 (\d+) 分", "ruffs"),
+    ("how-to-play", r"North's ruff on trick 4 kept (\d+) points", r"第四轮北家那一毙，就保住了 (\d+) 分", "ruffs"),
     ("burying-the-kitty", r"North had (\d+) trumps", r"北家有 (\d+) 张主", "trumps"),
     ("burying-the-kitty", r"labels: Trumps \((\d+)\)", r"labels: 主牌（(\d+) 张）", "trumps"),
     ("burying-the-kitty", r"Spades \((\d+)\) \| Hearts \((\d+)\) \| Diamonds \((\d+)\)",

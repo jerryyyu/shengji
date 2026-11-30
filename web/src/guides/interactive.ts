@@ -57,6 +57,10 @@ function groupWidth(n: number): number {
   return n === 0 ? 0 : W + (n - 1) * STEP;
 }
 
+function colon(lang: Lang): string {
+  return lang === "zh" ? "：" : ": ";
+}
+
 function spokenList(cards: string[], lang: Lang): string {
   return cards.map((c) => spoken(c, lang)).join(lang === "zh" ? "、" : ", ");
 }
@@ -104,7 +108,7 @@ const T = {
     answer: "Answer", pick: "Pick a play", right: "Right.", wrong: "Not this one.",
     suit: "Trump suit", level: "Level", nt: "No trump", trumpOf: "{n} of the 108 cards are trump.",
     you: "Your hand", trick: "The trick so far",
-    sides: "Then the side suits, A high.", sidesLevel: "Then the side suits, A high, with the {r}s taken out.",
+    sides: "Then the side suits, A high.", sidesLevel: "Then the side suits; their {r}s have moved up into trump.",
     g: { bj: "Big jokers", lj: "Little jokers", main: "{c}", other: "Other {r}s, equal", all: "All {r}s, equal",
       run: "{s}, {top} down" },
     suitName: { S: "Spades", H: "Hearts", D: "Diamonds", C: "Clubs" },
@@ -113,19 +117,19 @@ const T = {
     controls: "Trick controls",
   },
   zh: {
-    replay: "重放", back: "上一步", next: "下一步", play: "播放", pause: "暂停",
-    step: "第 {n} / {t} 步", holds: "{who}手里这门的牌", out: "{who}这门已经没了，手里有",
+    replay: "重播", back: "上一步", next: "下一步", play: "播放", pause: "暂停",
+    step: "第 {n}/{t} 步", holds: "{who}手里这门的牌", out: "{who}这门已经没了，手里有",
     tally: "闲家 {a} → {b} 分", toAtt: "闲家 +{p} 分", toDef: "{p} 分没让闲家拿到",
-    none: "这一轮没有分", sumAtt: "归闲家", sumDef: "归庄家方",
-    answer: "答案", pick: "选一手", right: "对。", wrong: "不是这手。",
+    none: "这一轮没有分", sumAtt: "归闲家", sumDef: "庄家方守住",
+    answer: "答案", pick: "选一手", right: "答对了。", wrong: "不是这手。",
     suit: "主花色", level: "级牌", nt: "无主", trumpOf: "108 张里有 {n} 张主。",
-    you: "你的牌", trick: "这一轮已经出的牌",
-    sides: "然后是各门副牌，A 最大。", sidesLevel: "然后是各门副牌，A 最大，{r} 已经不在其中。",
+    you: "你的手牌", trick: "这一轮已经出的牌",
+    sides: "然后是各门副牌，A 最大。", sidesLevel: "然后是各门副牌，{r} 已经算主，不在里面。",
     g: { bj: "大王", lj: "小王", main: "{c}", other: "副 {r}，一样大", all: "所有 {r}，一样大", run: "其余{s}，从 {top} 往下" },
     suitName: { S: "黑桃", H: "红桃", D: "方块", C: "梅花" },
     status: "{s}做主，打 {r}：108 张里有 {n} 张主。",
     statusNt: "无主，打 {r}：108 张里有 {n} 张主。",
-    controls: "出牌控制",
+    controls: "播放控制",
   },
 } as const;
 
@@ -224,7 +228,7 @@ export function renderPlay(f: Record<string, string>, lang: Lang, inline: Inline
   parts.push(`<g class="gi-pre gi-sum" data-from="${total}"><rect x="${TABLE_W / 2 - 52}" y="${cy - 24}" width="104" height="48" rx="10" fill="#14171e" fill-opacity=".88" stroke="${GOLD}"/>`
     + `<text x="${TABLE_W / 2}" y="${cy - 2}" fill="${GOLD}" font-size="18" font-weight="800" text-anchor="middle">${pts ? `+${pts}` : "0"}</text>`
     + `<text x="${TABLE_W / 2}" y="${cy + 15}" fill="${LABEL}" font-size="10.5" text-anchor="middle">${esc(attWins ? t.sumAtt : t.sumDef)}</text></g>`);
-  const alt = b.plays.map((p, i) => `${b.names[i]}: ${spokenList(p, lang)}`).join(lang === "zh" ? "；" : "; ");
+  const alt = b.plays.map((p, i) => `${b.names[i]}${colon(lang)}${spokenList(p, lang)}`).join(lang === "zh" ? "；" : "; ");
   const svg = `<svg class="gi-table" viewBox="0 0 ${TABLE_W} ${TABLE_H}" role="img" aria-labelledby="${id}t" `
     + `font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"><title id="${id}t">${esc(alt)}</title>${parts.join("")}</svg>`;
 
@@ -234,7 +238,7 @@ export function renderPlay(f: Record<string, string>, lang: Lang, inline: Inline
   const hold = (i: number, lift: string[]) => {
     const who = b.names[i];
     const label = (out.includes(i) ? fill(t.out, { who }) : fill(t.holds, { who }));
-    return `<div class="gi-hold"><span>${esc(label)}</span>${row(b.holds[i], lift, `${label}: ${spokenList(b.holds[i], lang)}`)}</div>`;
+    return `<div class="gi-hold"><span>${esc(label)}</span>${row(b.holds[i], lift, `${label}${colon(lang)}${spokenList(b.holds[i], lang)}`)}</div>`;
   };
   if (b.attempt) {
     steps.push(`<li data-step="1"><p>${inline(b.say[0])}</p>${hold(0, b.attempt)}</li>`);
@@ -323,7 +327,7 @@ export function renderLadder(f: Record<string, string>, lang: Lang, inline: Inli
   if (!["S", "H", "D", "C", "NT"].includes(trump) || !RANKS.includes(rank)) throw new DiagramError("ladder needs trump and rank");
   const t = T[lang];
   const rungs = ladderRungs(trump, rank, lang);
-  const spokenRungs = rungs.map((r) => `${r.label}: ${spokenList(r.cards, lang)}`).join(lang === "zh" ? "；" : "; ");
+  const spokenRungs = rungs.map((r) => `${r.label}${colon(lang)}${spokenList(r.cards, lang)}`).join(lang === "zh" ? "；" : "; ");
   const suitButtons = ["S", "H", "D", "C", "NT"].map((s) => `<button type="button" data-suit="${s}" aria-pressed="${s === trump}"`
     + `${s === "NT" ? "" : ` aria-label="${t.suitName[s as "S"]}"`}${s === "H" || s === "D" ? ' class="red"' : ""}>${s === "NT" ? t.nt : SUIT_SIGN[s]}</button>`).join("");
   const options = RANKS.map((r) => `<option value="${r}"${r === rank ? " selected" : ""}>${r}</option>`).join("");
@@ -372,9 +376,9 @@ export function renderQuiz(f: Record<string, string>, lang: Lang, inline: Inline
   const t = T[lang];
   const letters = "ABCD";
   const trick = q.plays.length
-    ? `<div class="gi-qtrick"><span>${t.trick}</span><ul>${q.plays.map((p, i) => `<li>${row(p, [], `${q.names[i]}: ${spokenList(p, lang)}`)}<span>${esc(q.names[i])}</span></li>`).join("")}</ul></div>`
+    ? `<div class="gi-qtrick"><span>${t.trick}</span><ul>${q.plays.map((p, i) => `<li>${row(p, [], `${q.names[i]}${colon(lang)}${spokenList(p, lang)}`)}<span>${esc(q.names[i])}</span></li>`).join("")}</ul></div>`
     : "";
-  const hand = `<div class="gi-qhand"><span>${t.you}</span>${row(q.hand, [], `${t.you}: ${spokenList(q.hand, lang)}`)}</div>`;
+  const hand = `<div class="gi-qhand"><span>${t.you}</span>${row(q.hand, [], `${t.you}${colon(lang)}${spokenList(q.hand, lang)}`)}</div>`;
   const opts = q.options.map((o, i) => `<li data-opt="${i === q.answer ? "y" : "n"}"><strong>${letters[i]}.</strong> `
     + `${row(o, [], "")}<span class="gi-ol">${o.map((c) => cardText(c, lang)).join(" ")}</span></li>`).join("");
   return `<figure class="gi gi-quiz" data-gi-quiz><p class="gi-ask">${inline(f.ask)}</p>${trick}${hand}`
@@ -538,7 +542,7 @@ const SCRIPT = `
         li.appendChild(label);
         list.appendChild(li);
       });
-      list.setAttribute("aria-label", rungs.map(function (r) { return r[1]; }).join("; "));
+      list.setAttribute("aria-label", rungs.map(function (r) { return r[1]; }).join(C.sep));
       sides.textContent = fill(C.sidesLevel, { r: rank });
       cap.textContent = fill(trump === "NT" ? C.statusNt : C.status, { s: C.suitName[trump], r: rank, n: trump === "NT" ? 12 : 36 });
       each(fig.querySelectorAll("[data-suit]"), function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-suit") === trump)); });
@@ -577,7 +581,7 @@ function jsonText(data: unknown): string {
 
 export function interactiveScript(lang: Lang): string {
   const t = T[lang];
-  const config = { step: t.step, play: t.play, pause: t.pause, g: t.g, suitName: t.suitName, sign: SUIT_SIGN,
+  const config = { sep: lang === "zh" ? "；" : "; ", step: t.step, play: t.play, pause: t.pause, g: t.g, suitName: t.suitName, sign: SUIT_SIGN,
     sidesLevel: t.sidesLevel, status: t.status, statusNt: t.statusNt };
   return SCRIPT.replace("__CONFIG__", jsonText(config)).replace("__LIB__", LADDER_JS.trim());
 }

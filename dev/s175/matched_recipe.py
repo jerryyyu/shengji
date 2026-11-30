@@ -68,6 +68,13 @@ def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=N
             raise ValueError(f"trainer identity drift: {sorted(k for k in parsed.keys() | expected.keys() if parsed.get(k) != expected.get(k))}")
         arms[arm] = args
     plan = dict(arms=arms, init_sha256=init_pins, r55_fit=fit, r55_heldout=heldout)
+    comparison = ["dev/s175/heldout_loss.py", "--baseline", str(initializers[0])]
+    for arm in arms:
+        comparison.extend(["--candidate", str(output / arm / "polish" / "selected.pt")])
+    comparison.extend(["--data", *heldout])
+    for mapping in recipe["store_map"]:
+        comparison.extend(["--store-map", mapping])
+    plan["heldout_comparison"] = comparison
     if cache_sample_rows is not None:
         plan["cache_partitions"] = {
             arm: [partition_args(output / arm / "best.pt", output / arm / "cache", recipe, worker,

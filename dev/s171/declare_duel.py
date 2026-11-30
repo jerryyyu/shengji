@@ -43,26 +43,32 @@ def check_seed_window(seed0):
     seeds.require_disjoint(registry, seed0, DEALS, exclude_name=WINDOW)
 
 
-def side_envs(arm, directories):
-    """Construct each arm through the same production registry as its R55 control."""
-    overrides = ARMS[arm]
+def control_env(directories):
+    """Resolve the release packages once for a cohort of paired arms."""
     manifest = releases.load(s170_arms.RELEASE)
     if releases.fly_env() != manifest["env"]:
         raise ValueError("fly.toml does not match release 55")
     maps = s170_arms.mappings(directories)
     defender = served_config.served_env(mappings=maps)
-    candidate = served_config.served_env(mappings=maps, overrides=overrides)
-    expected = sorted(served_config.override_keys(overrides) | {"SHENGJI_BOT"})
     if (defender["SHENGJI_BOT"] != manifest["bot_name"]
             or served_config.registry_name(defender) != defender["SHENGJI_BOT"]
-            or served_config.unexplained_diff(defender, mappings=maps)
-            or served_config.unexplained_diff(candidate, mappings=maps, overrides=overrides)
+            or served_config.unexplained_diff(defender, mappings=maps)):
+        raise ValueError("defender environment does not match R55")
+    return defender, maps
+
+
+def candidate_env(arm, defender, maps):
+    """Construct each arm through the same production registry as R55."""
+    overrides = ARMS[arm]
+    candidate = served_config.served_env(mappings=maps, overrides=overrides)
+    expected = sorted(served_config.override_keys(overrides) | {"SHENGJI_BOT"})
+    if (served_config.unexplained_diff(candidate, mappings=maps, overrides=overrides)
             or served_config.env_diff(candidate, defender) != expected):
-        raise ValueError(f"{arm}: the environments do not match the R55 comparison plan")
+        raise ValueError(f"{arm}: the environment does not match the R55 comparison plan")
     tokens = set(candidate["SHENGJI_BOT"].split("-"))
     if not set(overrides) <= tokens:
         raise ValueError(f"{arm}: recipe name does not represent all overrides")
-    return defender, candidate
+    return candidate
 
 
 def names(defender, candidate):
@@ -70,10 +76,12 @@ def names(defender, candidate):
 
 
 def plan(directories):
+    defender, maps = control_env(directories)
     result = {}
     for arm, overrides in ARMS.items():
         try:
-            result[arm] = {"overrides": list(overrides), "names": names(*side_envs(arm, directories))}
+            candidate = candidate_env(arm, defender, maps)
+            result[arm] = {"overrides": list(overrides), "names": names(defender, candidate)}
         except PVSearchPolicyError as exc:
             if arm != "B" or "value_declare_served_bury" not in str(exc) or "belief" not in str(exc):
                 raise

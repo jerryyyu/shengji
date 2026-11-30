@@ -51,8 +51,10 @@ def _declare_observer(bot, records):
     return observe
 
 
-def play_seed(seed, env):
-    rank = RANKS[(seed - FIRST_SEED) % 12]
+def play_seed(seed, env, *, first_seed=None, play_round=None):
+    if first_seed is None:
+        first_seed = FIRST_SEED
+    rank = RANKS[(seed - first_seed) % 12]
     game = Game(rng=random.Random(seed), start_level=rank)
     records = []
     with process_env(env):
@@ -67,8 +69,9 @@ def play_seed(seed, env):
         if check["verdict"] != "VALID":
             raise ValueError(check["reasons"])
         # The served registry must finish constructing the bots before paired search imports its policies.
-        from paired import play_deal
-        result = play_deal(rnd, bots)
+        if play_round is None:
+            from paired import play_deal as play_round
+        result = play_round(rnd, bots)
         outcome = game.finish_round()
     return dict(rank=rank, banker=banker, declares=records, bury_fallback=bury["fallback_reason"],
                 kitty_bonus=rnd.kitty_bonus, winner_team=outcome.winner_team,

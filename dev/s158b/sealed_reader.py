@@ -32,14 +32,24 @@ def _holds_clear(paths):
 
 
 def read_once(handoff_path, handoff_sha256):
+    return read_reservation(handoff_path, handoff_sha256, reader=Path(__file__).resolve(),
+                            analysis=readout, lane="s158b")
+
+
+def read_reservation(handoff_path, handoff_sha256, *, reader, analysis, lane, extra_sources=(),
+                     required_arm=None):
     handoff = json.loads(_verified(Path(handoff_path), handoff_sha256))
-    reader = Path(__file__).resolve()
-    if (handoff["schema"] != "s158b-handoff-v1" or handoff["reader"] != "codex"
+    if (handoff["schema"] != f"{lane}-handoff-v1" or handoff["reader"] != "codex"
             or handoff["reader_path"] != str(reader)):
         raise ValueError("handoff does not name this Codex reader")
     _verified(reader, handoff["reader_sha256"])
-    _verified(reader.with_name("readout.py"), handoff["analysis_sha256"])
-    if Path(readout.__file__).resolve() != reader.with_name("readout.py"):
+    analysis_path = Path(analysis.__file__).resolve()
+    _verified(analysis_path, handoff["analysis_sha256"])
+    for name, path in extra_sources:
+        _verified(path, handoff["dependencies"][name])
+    if required_arm is not None and handoff["arm_name"] != required_arm:
+        raise ValueError("unexpected handoff arm")
+    if analysis_path.parent != reader.parent:
         raise ValueError("unexpected loaded analysis module")
     root = Path(handoff["root"])
     if root != root.resolve() or not root.is_dir():
@@ -62,14 +72,14 @@ def read_once(handoff_path, handoff_sha256):
         return json.loads(_verified(output / "result.json", receipt["result_sha256"]))
 
     terminal = json.loads(_verified(root / "terminal.json", handoff["terminal_sha256"]))
-    expected = dict(schema="s158b-terminal-v1", status="LANE DONE", root=str(root),
-                    first_seed=readout.FIRST_SEED, deals=readout.DEALS,
+    expected = dict(schema=f"{lane}-terminal-v1", status="LANE DONE", root=str(root),
+                    first_seed=analysis.FIRST_SEED, deals=analysis.DEALS,
                     dispatch_sha256=handoff["dispatch_sha256"], arm_name=handoff["arm_name"])
     if (not re.fullmatch("[0-9a-f]{64}", expected["dispatch_sha256"])
             or any(terminal.get(k) != v for k, v in expected.items())):
         raise ValueError("terminal does not match reservation and dispatch")
     manifest = json.loads(_verified(root / "slot-seals.json", terminal["manifest_sha256"]))
-    seeds = range(readout.FIRST_SEED, readout.FIRST_SEED + readout.DEALS)
+    seeds = range(analysis.FIRST_SEED, analysis.FIRST_SEED + analysis.DEALS)
     names = {str(seed) for seed in seeds}
     slots = root / "slots"
     if (slots.resolve() != slots or not isinstance(manifest, dict) or set(manifest) != names
@@ -89,7 +99,7 @@ def read_once(handoff_path, handoff_sha256):
     except (UnicodeDecodeError, json.JSONDecodeError):
         result = dict(verdict="INVALID", reason="unparseable sealed seed result")
     else:
-        result = readout.analyze(decoded, arm_name=expected["arm_name"])
+        result = analysis.analyze(decoded, arm_name=expected["arm_name"])
     _holds_clear(holds)
     encoded = json.dumps(result, allow_nan=False, sort_keys=True).encode()
     (output / "result.json").write_bytes(encoded)

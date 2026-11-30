@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { APP_STORE_URL, SITE_ORIGIN } from "../siteOrigin";
 import { DiagramError, renderBlock } from "./cards";
 import { inline, render } from "./markdown";
-import { GUIDE_CSS, GUIDE_DIRS, buildSite, type Source } from "./site";
+import { GUIDE_CSS, GUIDE_DIRS, buildSite, earlyToken, type Source } from "./site";
+import { CAMPAIGN_TOKEN_MAX } from "../appStore";
 import { CALCULATOR_SLUG } from "./calculator";
 import { PUZZLE_HUB } from "./puzzle";
 import { appCard } from "./appCard";
@@ -138,16 +139,36 @@ describe("each page's metadata", () => {
     }
   });
 
-  it("puts the app card once at the end of each guide, once more early on how-to-play, and once on each hub", () => {
+  it("puts the app card early (after the intro and first section) and at the end of each guide, and once on each hub", () => {
     for (const [p, html] of pages) {
       const cards = html.split('data-cta="app"').length - 1;
       const hub = p === "guides/index.html" || p === "zh/guides/index.html";
-      expect(cards, p).toBe(hub ? 1 : p.includes("/how-to-play/") ? 2 : 1);
+      expect(cards, p).toBe(hub ? 1 : 2);
       expect(html.split(APP_STORE_URL).length - 1, p).toBe(cards);
+      if (hub) continue;
+      const lang = p.startsWith("zh/") ? "zh" : "en";
+      const early = html.indexOf(`ct=${earlyToken(lang, slugOf(p))}"`);
+      expect(early, p).toBeGreaterThan(0);
+      // after the intro and the first section: past the first body heading and
+      // before the second; with fewer headings, past the first body paragraph
+      const body = html.indexOf('class="sub byline"');
+      const h2s = [...html.slice(body).matchAll(/<h2 id="/g)].map((m) => m.index! + body);
+      const firstP = html.indexOf("<p>", body);
+      if (slugOf(p) === CALCULATOR_SLUG) continue; // its widget, above the guide text, has headings of its own
+      if (h2s.length >= 2) {
+        expect(early, p).toBeGreaterThan(h2s[0]);
+        expect(early, p).toBeLessThan(h2s[1]);
+      } else {
+        expect(early, p).toBeGreaterThan(firstP);
+      }
     }
-    const howto = built.get("guides/how-to-play/index.html")!;
-    expect(howto).toContain("ct=guides-en-how-to-play-top");
-    expect(howto.indexOf("ct=guides-en-how-to-play-top")).toBeLessThan(howto.indexOf('id="learn-which-cards-are-trump"'));
+  });
+
+  it("keeps every app card's campaign token within Apple's 40 characters, and unique", () => {
+    const tokens = pages.flatMap(([, html]) => [...html.matchAll(/apps\.apple\.com\/app\/id\d+\?ct=([a-z0-9-]+)"/g)].map((m) => m[1]));
+    expect(tokens.length).toBe(pages.length * 2 - 2);
+    for (const t of tokens) expect(t.length, t).toBeLessThanOrEqual(CAMPAIGN_TOKEN_MAX);
+    expect(new Set(tokens).size).toBe(tokens.length);
   });
 
   it("carry the card sprite once on a page with an interactive figure, and point every figure's cards at it", () => {

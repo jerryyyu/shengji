@@ -9,7 +9,6 @@ author: Jerry Yu
 lang: en
 schema: HowTo
 toc: yes
-appcard: early
 ---
 
 This page walks through one real hand, dealt and played out by the game engine, and stops wherever beginners usually get lost. Tricks play out card by card; tap ▶ or step through them. The [cheat sheet](/guides/cheat-sheet) has the rules on one page.

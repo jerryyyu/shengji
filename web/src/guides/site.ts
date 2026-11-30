@@ -245,6 +245,25 @@ function beforeH2(html: string, n: number, insert: string): string {
   return `${html.slice(0, at)}${insert}\n${html.slice(at)}`;
 }
 
+/** Puts the early app card after the intro and the first section: before the
+ *  second <h2 (the first when there is one), and never above the first paragraph. */
+function withEarlyCard(html: string, card: string): string {
+  const h2 = [...html.matchAll(/<h2 id=/g)].map((m) => m.index!);
+  const firstP = html.indexOf("<p>");
+  let at = h2.length >= 2 ? h2[1] : h2.length && firstP >= 0 && firstP < h2[0] ? h2[0] : -1;
+  if (at < 0) {
+    if (firstP < 0) return html;
+    at = html.indexOf("</p>", firstP) + "</p>".length;
+  }
+  return `${html.slice(0, at)}\n${card}\n${html.slice(at)}`;
+}
+
+/** A placement's campaign token: the end card keeps guides-<lang>-<slug>; the
+ *  early card is gt-<lang>-<slug>, short enough for Apple's 40 for every slug. */
+export function earlyToken(lang: Lang, slug: string): string {
+  return `gt-${lang}-${slug}`;
+}
+
 export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   const { meta } = guide;
   const lang = meta.lang;
@@ -340,7 +359,7 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   } else if (meta.slug === PUZZLE_HUB && refs.length) {
     body = `${puzzleTools}${puzzleHubHtml(lang, refs[0].href)}\n${guide.html}\n<script>${puzzleScript(lang, refs)}</script>`;
   }
-  if (meta.appcard === "early") body = beforeH2(body, 1, appCard(lang, `guides-${lang}-${meta.slug}-top`));
+  body = withEarlyCard(body, appCard(lang, earlyToken(lang, meta.slug)));
   if (meta.toc) body = beforeH2(body, 0, toc(lang, guide.headings));
   if (hasInteractive(body)) body = `<style>${INTERACTIVE_CSS}</style>\n${cardDefs()}\n${body}\n<script>${interactiveScript(lang)}</script>`;
   const related = meta.related.map((slug) => {

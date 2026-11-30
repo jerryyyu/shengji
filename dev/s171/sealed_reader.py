@@ -12,7 +12,6 @@ import declare_duel as duel
 sys.path.insert(0, str(duel.ROOT))
 from dev.s170.sealed_reader import ReadoutHold, _digest, _verified
 from dev.s171.supervisor import DISPATCH_SCHEMA, MAX_WORKERS, TERMINAL_SCHEMA, WIRING_SCHEMA
-from shengji import releases
 
 RECEIPT_SCHEMA = "s171-read-receipt-v1"
 
@@ -55,16 +54,8 @@ def _names(root, terminal):
     names = wiring.get("names")
     if not isinstance(names, dict) or set(names) != set(duel.DEV_ARMS):
         raise ValueError("wiring does not name both arms")
-    r55 = releases.load(55)["bot_name"]
-    for arm, pair in names.items():
-        _expect(pair, {"def": r55}, f"{arm} control")
-        candidate = pair.get("ex")
-        if set(pair) != {"def", "ex"} or not isinstance(candidate, str):
-            raise ValueError(f"{arm} has malformed side names")
-        if not candidate.endswith("-ubv-udv") or ("vde" in candidate.split("-")) != (arm == "A"):
-            raise ValueError(f"{arm} has the wrong candidate name")
-        if arm == "BD" and candidate != r55 + "-ubv-udv":
-            raise ValueError("BD is not the R55 unified bury/declare arm")
+    if names != duel.expected_names():
+        raise ValueError("wiring does not match the exact R55 candidate and control names")
     return names
 
 

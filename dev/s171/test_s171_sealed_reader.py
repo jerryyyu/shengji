@@ -22,9 +22,8 @@ def _write(path, value):
 def _seal(run, monkeypatch, deals, *, rehearsal=False):
     root = run / "paired"
     raw = root / "slots"
-    r55 = reader.releases.load(55)["bot_name"]
-    names = {"BD": {"def": r55, "ex": r55 + "-ubv-udv"},
-             "A": {"def": r55, "ex": r55.replace("-vdef", "-vdef-vde") + "-ubv-udv"}}
+    names = reader.duel.expected_names()
+    r55 = names["BD"]["def"]
 
     def environment(name):
         return {"SHENGJI_BOT": name, "SHENGJI_FAST": "1" if reader.duel.fast.is_active() else "0"}

@@ -130,7 +130,8 @@ def validate(slots, *, arm, kind, deals, names):
 _UNCHECKED = object()
 
 
-def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, play_cap=_UNCHECKED):
+def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, play_cap=_UNCHECKED,
+                     cohort_counts=None):
     """Check the common paired-deal format before any experiment-specific outcome.  ``play_cap``: every
     mirror must carry exactly this cap (None: uncapped) and a play wall within it; left out, rows are not
     checked for a cap."""
@@ -224,11 +225,17 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
             if not m.get("plays"):
                 reasons.append(f"{w}: no play decisions")
     checks = [
-        va.arm_fault_ceilings(counts, CEILINGS, arms=SIDES),
         va.worlds_delivered(world_records, {s: PLAY_WORLDS for s in SIDES}),
         va.completion_shape(declare_records, expected_worlds_by_arm={s: DECLARE_WORLDS for s in SIDES}),
         va.outcome_consistency(rows, require=ROW_FIELDS),
     ]
+    if cohort_counts is None:
+        checks.insert(0, va.arm_fault_ceilings(counts, CEILINGS, arms=SIDES))
+    else:
+        # Some deals admit no declaration on one side. Pool denominators
+        # across the reservation before applying the symmetric ceilings.
+        for side in SIDES:
+            cohort_counts[side].update(counts[side])
     combined = va.combine(checks)
     if any(fallbacks.values()):
         reasons.append(f"S170 fallbacks on the exploiter side: {fallbacks}")

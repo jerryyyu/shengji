@@ -1,0 +1,14 @@
+{
+ "name": "r55-stack-screen-2731000000",
+ "purpose": "screen",
+ "seed0": 2731000000,
+ "clusters": 3920,
+ "span": [
+  2731000000,
+  2731003920
+ ],
+ "created_at": "2026-11-30T17:18:00Z",
+ "host": "ultra",
+ "git_head": "4114352167339e599b767b180f4787421668b382",
+ "note": "Rank-mixed paired stack vs served R55. 3,920 deals, both mirrors, screen only."
+}

@@ -1,12 +1,18 @@
 """The stack screen and its capacity fixture remain separate at each entry point."""
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 import arms
 import sealed_reader
+import supervisor
+import worker
 from dev.r55stack import stack_readout, stack_round
+from shengji import seeds
 from test_s170 import _mirror
 from test_stack_round import FIRST_SEED, mirrors, package_sides
 
@@ -23,6 +29,68 @@ def test_screen_and_fixture_reservations_do_not_overlap():
         arms.reservation("STACK", "confirmation")
 
 
+def test_rescreen_has_its_own_numeric_reservation():
+    seed0, deals = arms.reservation("STACK", "screen_v2")
+    assert (seed0, deals) == (2732000000, 3920)
+    registry = seeds.load(Path(__file__).resolve().parents[2] / "server/runs/seed_windows.json")
+    [reservation] = seeds.overlaps(registry, seed0, deals)
+    assert reservation["name"] == "r55-stack-screen-2732000000"
+    assert reservation["purpose"] == "screen"
+    assert reservation["span"] == [seed0, seed0 + deals]
+    with pytest.raises(arms.ArmError):
+        arms.reservation("BD", "screen_v2")
+
+
+def test_rescreen_reservation_runs_through_sealed_producer_and_reader(tmp_path, monkeypatch):
+    kind = arms.STACK_RESCREEN_KIND
+    monkeypatch.setattr(arms, "SCREEN_DEALS", 2)
+    seed0, deals = arms.reservation("STACK", kind)
+    names = stack_round.arm_names()
+    wiring = dict(arm="STACK", defender_name=names["def"], exploiter_name=names["ex"],
+                  unexplained_diff={"defender": [], "exploiter": []})
+    monkeypatch.setattr(arms, "side_envs", lambda _arm, _directories: ({}, {}, wiring))
+    sides = SimpleNamespace(name=names["def"]), SimpleNamespace(name=names["ex"])
+    monkeypatch.setattr(worker, "sides", lambda _arm, _directories: sides)
+    monkeypatch.setattr(supervisor, "ProcessPoolExecutor",
+                        lambda **kw: ThreadPoolExecutor(max_workers=kw["max_workers"]))
+    monkeypatch.setattr(supervisor, "_bounded_seed", lambda write, seed, slots, ctx, _: write(seed, slots, ctx))
+    called = []
+
+    def fixture_pair(seed, first_seed, _defender, _exploiter):
+        called.append((seed, first_seed))
+        rows = [_mirror(0, "BD", kind=kind), _mirror(1, "BD", attacker_points=80, kind=kind)]
+        for row in rows:
+            row.update(names=names, declare_details=[dict(expected_gate="every")])
+        return rows
+
+    monkeypatch.setattr(stack_round, "play_pair", fixture_pair)
+    monkeypatch.setattr(stack_round, "validate_diagnostics", lambda _r, _seed, _first: {
+        side: stack_round._timing_stats() for side in ("def", "ex")})
+    root = (tmp_path / "run").resolve()
+    dispatch = "a" * 64
+    args = ["--arm", "STACK", "--dispatch-sha256", dispatch]
+    supervisor.main([*args, "--root", str(root), "--kind", kind, "--workers", "1",
+                     "--package-dir", str(tmp_path)])
+    assert called == [(seed, seed0) for seed in range(seed0, seed0 + deals)]
+    terminal_raw = (root / "terminal.json").read_bytes()
+    terminal = json.loads(terminal_raw)
+    assert terminal["status"] == "LANE DONE"
+    assert terminal["first_seed"] == seed0 and terminal["kind"] == kind
+    assert terminal["play_cap_seconds"] == 300
+    assert terminal["deals"] == terminal["reserved_deals"] == deals
+    assert terminal["rehearsal"] is False
+    read_args = [str(root), *args, "--terminal-sha256", hashlib.sha256(terminal_raw).hexdigest()]
+    with pytest.raises(ValueError, match="terminal does not match the reservation"):
+        sealed_reader.main([*read_args, "--kind", "screen"])
+    assert not (root / "readout").exists()
+    assert sealed_reader.main([*read_args, "--kind", kind]) == 0
+    result = json.loads((root / "readout" / "result.json").read_bytes())
+    assert (result["kind"], result["verdict"], result["deals"]) == (kind, "PASS", deals)
+    assert result["bar"] == {"mean": 0.005, "lb80": 0}
+    (root / "slots" / str(seed0) / "result.json").write_text("{}")
+    assert sealed_reader.main([*read_args, "--kind", kind, "--saved-only"]) == 0
+
+
 def test_streaming_reader_refuses_bad_round_before_emitting_strength(mirrors):
     names = stack_round.arm_names()
     raw = json.loads(json.dumps(mirrors))
@@ -35,9 +103,14 @@ def test_streaming_reader_refuses_bad_round_before_emitting_strength(mirrors):
     assert "outcome_consistency" in str(result["validity"]["reasons"])
 
 
-def test_stack_reader_refuses_a_screen_rehearsal_before_open(tmp_path):
+@pytest.mark.parametrize("kind", ("screen", arms.STACK_RESCREEN_KIND))
+def test_stack_screen_refuses_a_rehearsal_before_creating_or_opening_a_root(tmp_path, kind):
     with pytest.raises(ValueError, match="separate capacity"):
-        sealed_reader.read_once(tmp_path.resolve(), arm="STACK", kind="screen", rehearsal=True,
+        supervisor.run_reserved(tmp_path / "run", "STACK", kind, [], "a" * 64,
+                                workers=1, deals=2, rehearsal=True)
+    assert not (tmp_path / "run").exists()
+    with pytest.raises(ValueError, match="separate capacity"):
+        sealed_reader.read_once(tmp_path.resolve(), arm="STACK", kind=kind, rehearsal=True,
                                 deals=2, dispatch_sha256="a" * 64, terminal_sha256="b" * 64)
 
 
@@ -112,3 +185,10 @@ def test_streaming_reader_reports_defender_belief_fallback_with_exposure():
 
     assert result["verdict"] == "DEV_INVALID" and "outcome" not in result
     assert "def model_faults=1, witnessed_draws=49, fallback_belief=1, first_affected_play=1" in result["reason"]
+
+
+def test_rescreen_worker_refuses_the_legacy_first_seed(tmp_path):
+    old_seed, _ = arms.reservation("STACK", "screen")
+    with pytest.raises(ValueError, match="outside the STACK screen_v2 reservation"):
+        worker.write_seed(old_seed, tmp_path, dict(arm="STACK", kind=arms.STACK_RESCREEN_KIND))
+    assert list(tmp_path.iterdir()) == []

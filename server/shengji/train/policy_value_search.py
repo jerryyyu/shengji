@@ -299,6 +299,7 @@ from ..ai.cwv_policy import afterstate
 from ..ai.heuristic import HeuristicBot
 from ..engine.cards import BJ, LJ, TRUMP, make_deck
 from ..engine.combos import decompose
+from ..engine.round import KITTY_SIZE
 from ..harvest.legal import enumerate_legal, forced_lead
 from .optional_stage import OptionalStage
 from .policy_world_search import PolicyWorldBot
@@ -379,6 +380,31 @@ def _is_top_live(rnd, seat, card):
         gone.update(rnd.buried)
     return not any(ordering.eff_suit(c) == suit and ordering.level(c) > level
                    and gone[c] < 2 for c in _DECK)
+
+
+def _public_forced_singleton(rnd, seat, action):
+    """Return the lowest singleton if some other hand must beat it."""
+    components = decompose(list(action), rnd.ordering).components
+    if len(components) < 2:
+        return None
+    singleton = min((c for c in components if c.pair_len == 0),
+                    key=lambda c: c.top, default=None)
+    if singleton is None:
+        return None
+    # Lead validation tests the lowest singleton before any pair or tractor.
+    ordering = rnd.ordering
+    suit = ordering.eff_suit(singleton.cards[0])
+    accounted = Counter(rnd.hands[seat])
+    for trick in rnd.history:
+        for play in trick.plays:
+            accounted.update(play.cards)
+    kitty_capacity = KITTY_SIZE
+    if seat == rnd.banker:
+        accounted.update(rnd.buried)
+        kitty_capacity = 0
+    unseen_higher = sum(2 - accounted[card] for card in _DECK
+                        if ordering.eff_suit(card) == suit and ordering.level(card) > singleton.top)
+    return singleton.cards if unseen_higher > kitty_capacity else None
 
 
 def big_jokers_outstanding(rnd, seat):
@@ -466,6 +492,7 @@ class PolicyValueBot(PolicyWorldBot):
     small_joker_guard = SMALL_JOKER_GUARD_DEFAULTS["small_joker_guard"]
     _small_joker = None
     doomed_throw_reselect = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"]
+    public_forced_singleton = False
     doomed_throw_reselect_exact_guard = \
         DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"]
     leaf_greedy_finish = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"]
@@ -497,6 +524,7 @@ class PolicyValueBot(PolicyWorldBot):
                  doomed_throw_reselect=DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                  doomed_throw_reselect_exact_guard=DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS[
                      "doomed_throw_reselect_exact_guard"],
+                 public_forced_singleton=False,
                  leaf_greedy_finish=LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
                  **kwargs):
         super().__init__(predict, **kwargs)
@@ -574,6 +602,12 @@ class PolicyValueBot(PolicyWorldBot):
         if doomed_throw_reselect_exact_guard:
             # instance state only when on: a flag-off bot's attributes are unchanged
             self.doomed_throw_reselect_exact_guard = True
+        if type(public_forced_singleton) is not bool:
+            raise ValueError('public_forced_singleton must be a bool')
+        if public_forced_singleton:
+            if not doomed_throw_reselect_exact_guard:
+                raise ValueError('public_forced_singleton requires doomed_throw_reselect_exact_guard')
+            self.public_forced_singleton = True
         if type(leaf_greedy_finish) is not bool:
             raise ValueError('leaf_greedy_finish must be a bool')
         if leaf_greedy_finish:
@@ -927,11 +961,17 @@ class PolicyValueBot(PolicyWorldBot):
                 if floor is not None:
                     masked[masked < floor] = -np.inf
                     if not np.isfinite(masked).any():
-                        # every candidate at the floor is excluded: the exact
-                        # stage's selection stands, as selected, with the
-                        # selection rules' records of that first run
+                        # Keep the first selection's tie-break state when its
+                        # only eligible substitute is the same committed card.
                         stage.restore()
                         current = first
+                        if self.public_forced_singleton and len(first_forced) == 1:
+                            forced_key = tuple(first_forced)
+                            if forced_key in keys:
+                                direct = keys.index(forced_key)
+                                if (means[direct] == floor and
+                                        _public_forced_singleton(rnd, seat, admitted[first]) == first_forced):
+                                    current = direct
                         break
                 current = int(self._select_rules(rnd, seat, admitted, masked, worlds,
                                                  guard, priors))

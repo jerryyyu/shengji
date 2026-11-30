@@ -1,0 +1,237 @@
+"""Time the actual room deal and first play on an isolated Fly image."""
+import argparse
+import asyncio
+import copy
+import json
+import os
+from pathlib import Path
+import random
+import resource
+import sys
+import time
+from unittest.mock import patch
+
+import declare_duel as dev
+from fly_declare_admission import APP
+from shengji import releases
+from shengji.ai import belief_numpy
+from shengji.api import server as srv
+from shengji.engine.round import HAND_SIZE
+from shengji.engine.game import Game
+from shengji.eval import served_config
+import ultra_declare_timing as ultra
+
+FIRST_PLAY_EXCESS_LIMIT = 1.0
+
+
+class SeatBots:
+    """Select the paired policy per seat and copy only the active policy."""
+
+    def __init__(self, bots, side_of, calls, declarations, details, seat=0):
+        self.bots = bots
+        self.side_of = side_of
+        self.calls = calls
+        self.declarations = declarations
+        self.details = details
+        self.seat = seat
+
+    def __deepcopy__(self, memo):
+        copied = list(self.bots)
+        copied[self.seat] = copy.deepcopy(copied[self.seat], memo)
+        return SeatBots(copied, self.side_of, self.calls, self.declarations, self.details, self.seat)
+
+    def __getattr__(self, key):
+        return getattr(self.bots[self.seat], key)
+
+    def declare_gate(self, rnd, seat, final=False):
+        self.seat = seat
+        return self.bots[seat].declare_gate(rnd, seat, final)
+
+    def decide_declare(self, rnd, seat, final=False):
+        bot = self.bots[seat]
+        observer = dev.duel.declare_observer(bot, bot.decide_declare, self.side_of,
+                                            self.calls, self.declarations, details=self.details)
+        return observer(rnd, seat, final)
+
+
+class TimingRoom(srv.Room):
+    def log_event(self, kind, **fields):
+        if kind == "declare_decision":
+            self.committed_declares.append((fields["seat"], fields["record"]))
+        elif kind == "play":
+            self.first_play = time.perf_counter()
+
+
+async def timed_mirror(seed, mirror, defender, candidate, scratch):
+    kind, rank, fixed = dev.duel.round_plan(seed - dev.SEED0)
+    game = Game(random.Random(seed), start_level=rank)
+    game.banker = fixed
+    rnd = game.start_round()
+    if rnd.trump_rank != rank or rnd.banker != fixed or rnd.first_round != (fixed is None):
+        raise ValueError("room started a different round from the paired plan")
+    side_of = ["ex" if seat % 2 == mirror else "def" for seat in range(4)]
+    bots = [(candidate if side == "ex" else defender).make(dev.duel.seat_seed(seed, seat))
+            for seat, side in enumerate(side_of)]
+    calls, declarations, details = [], [], []
+    bot = SeatBots(bots, side_of, calls, declarations, details)
+    room = TimingRoom(code="S171FLY", game=game, bot=bot,
+                      seats=[srv.Seat(str(i), is_bot=True) for i in range(4)],
+                      log_dir=scratch)
+    room.index_round()
+    room.committed_declares, room.first_play = [], None
+
+    frames = []
+    broadcast = srv.broadcast
+    paced_step = srv._paced_bot_step
+
+    async def observe_broadcast(active_room):
+        await broadcast(active_room)
+        if rnd.phase in ("deal", "declare"):
+            dealt = sum(map(len, rnd.hands))
+            if dealt > len(frames):
+                if dealt != len(frames) + 1:
+                    raise ValueError("the room skipped a card frame")
+                frames.append(time.perf_counter())
+
+    async def observe_paced_step(active_room, seat, **kwargs):
+        if active_room.first_play is not None:
+            return None
+        active_room.bot.seat = seat
+        return await paced_step(active_room, seat, **kwargs)
+
+    with (patch.object(srv, "broadcast", observe_broadcast),
+          patch.object(srv, "_paced_bot_step", observe_paced_step)):
+        await srv.run_deal(room)
+        if room.bot_task is None:
+            raise ValueError("the deal did not start the first bot turn")
+        await room.bot_task
+    if (len(frames) != 4 * HAND_SIZE or room.first_play is None
+            or rnd.phase != "play" or len(rnd.trick.plays) != 1):
+        raise ValueError("the room did not publish all cards and commit one legal play")
+    expected = [(row["seat"], row["receipt"]) for row in declarations]
+    actual = [(seat, dev.duel._json_safe(dev.duel._receipt("declare", record)))
+              for seat, record in room.committed_declares]
+    if actual != expected:
+        raise ValueError("declaration receipts differ from committed room decisions")
+    return dict(mirror=mirror, ex_team=mirror, round_kind=kind, trump_rank=rank,
+                planned_banker=fixed, banker=rnd.banker, declare_calls=calls,
+                declares=declarations, declare_details=details,
+                declare_worlds={"def": bots[1 - mirror].value_declare_worlds,
+                                "ex": bots[mirror].value_declare_worlds},
+                names={"def": defender.name, "ex": candidate.name},
+                card_gaps=[after - before for before, after in zip(frames, frames[1:])],
+                first_card_to_play=room.first_play - frames[0])
+
+
+async def collect(defender_env, candidate_envs, scratch, held):
+    defender = dev.duel.Side(defender_env)
+    candidates = {arm: dev.duel.Side(env) for arm, env in candidate_envs.items()}
+    slots = {arm: {} for arm in dev.DEV_ARMS}
+    # Pair the same seed and mirror across arms and alternate arm order by seed.
+    for index in range(ultra.DEALS):
+        seed = dev.SEED0 + index
+        for arm in dev.DEV_ARMS:
+            slots[arm][seed] = []
+        order = dev.DEV_ARMS[::1 if index % 2 == 0 else -1]
+        for mirror in (0, 1):
+            for arm in order:
+                if held.exists():
+                    raise ValueError("HOLD before next timed room")
+                slots[arm][seed].append(await asyncio.wait_for(
+                    timed_mirror(seed, mirror, defender, candidates[arm], scratch), timeout=45))
+        print(f"completed {index + 1}/{ultra.DEALS} paired deals", file=sys.stderr, flush=True)
+    return slots
+
+
+def declare_counts(slots):
+    counts = {arm: {side: dict(admitted=0, abandoned=0, fallback=0)
+                    for side in dev.readout.SIDES} for arm in dev.DEV_ARMS}
+    for arm, seeds in slots.items():
+        for rows in seeds.values():
+            for row in rows:
+                for declaration in row["declares"]:
+                    counter = counts[arm][declaration["side"]]
+                    counter["admitted"] += 1
+                    counter["abandoned"] += declaration["evaluated"] is not True
+                    counter["fallback"] += declaration["fallback_reason"] is not None
+    return counts
+
+
+def summarize(slots):
+    report = ultra.summarize(slots)
+    report["declares"] = declare_counts(slots)
+    times = {}
+    for arm in dev.DEV_ARMS:
+        rows = [row for seed in sorted(slots[arm]) for row in slots[arm][seed]]
+        first_play, gaps, declaration_totals = [], [], []
+        for row in rows:
+            elapsed, card_gaps = row["first_card_to_play"], row["card_gaps"]
+            if (len(card_gaps) != 4 * HAND_SIZE - 1
+                    or any(not dev.readout._timing(gap) for gap in card_gaps)
+                    or not dev.readout._timing(elapsed) or elapsed < sum(card_gaps)):
+                raise ValueError("incomplete or inconsistent room cadence record")
+            first_play.append(elapsed)
+            gaps.extend(card_gaps)
+            declaration_totals.append(sum(call["seconds"] for call in row["declare_details"]))
+        times[arm] = first_play
+        report.setdefault("room_timing", {})[arm] = {
+            "first_card_to_play": dev.readout.latency(first_play),
+            "card_gaps": dev.readout.latency(gaps),
+            "max_card_gap_overrun": max(0.0, max(gaps) - srv.DEAL_DELAY),
+            "declare_per_round_all_seats": dev.readout.latency(declaration_totals),
+        }
+    delta = [a - bd for a, bd in zip(times["A"], times["BD"], strict=True)]
+    report["first_play_a_minus_bd"] = dev.readout.latency(delta)
+    report["first_play_p99_limit"] = FIRST_PLAY_EXCESS_LIMIT
+    report["first_play_p99_within_limit"] = report["first_play_a_minus_bd"]["p99"] <= FIRST_PLAY_EXCESS_LIMIT
+    # Both candidate policies must clear the same admitted-call latency limit.
+    report["declare_p99_within_limit"] = all(
+        (report["timing"][arm]["ex"]["admitted"] or {}).get("p99", float("inf")) <= dev.BAR_DECLARE_P99
+        for arm in dev.DEV_ARMS)
+    return report
+
+
+def build_arms(inputs):
+    manifest = releases.load(55)
+    env = releases.local_env(manifest, releases.package_paths(manifest, inputs))
+    if served_config.registry_name(env) != manifest["bot_name"]:
+        raise ValueError("registry does not reconstruct served R55")
+    candidates = {}
+    for arm in dev.DEV_ARMS:
+        candidate = served_config.apply_overrides(env, dev.ARMS[arm])
+        candidate["SHENGJI_BOT"] = served_config.registry_name(candidate)
+        if dev.names(env, candidate) != dev.expected_names()[arm]:
+            raise ValueError(f"{arm} recipe differs from the reviewed timing arm")
+        candidates[arm] = candidate
+    return env, candidates
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--inputs", type=Path, required=True)
+    parser.add_argument("--scratch", type=Path, required=True)
+    args = parser.parse_args()
+    if (sys.platform != "linux" or os.environ.get("FLY_APP_NAME") != APP
+            or not os.environ.get("FLY_MACHINE_ID") or not dev.fast.is_active()
+            or belief_numpy._native_erf is None):
+        parser.error("isolated Fly guest with compiled engine and native GELU is required")
+    if srv.DEAL_DELAY != 0.2:
+        parser.error("expected the served 0.2 second card cadence")
+    # Data files travel in the timing packet; Python policy code loads from the image.
+    releases.RELEASES_DIR = dev.ROOT / "server/releases"
+    dev.check_seed_window(dev.SEED0)
+    env, candidates = build_arms(args.inputs)
+    slots = asyncio.run(collect(env, candidates, args.scratch, args.scratch / "launcher.HOLD"))
+    try:
+        result = summarize(slots)
+    except ValueError as exc:
+        print(json.dumps(dict(valid=False, reason=str(exc), declares=declare_counts(slots))), flush=True)
+        return 4
+    result.update(valid=True, machine=os.environ["FLY_MACHINE_ID"],
+                  rss_peak_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    print(json.dumps(result, allow_nan=False), flush=True)
+    return 0 if result["declare_p99_within_limit"] and result["first_play_p99_within_limit"] else 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

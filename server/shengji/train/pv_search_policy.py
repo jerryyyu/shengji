@@ -1046,6 +1046,8 @@ WIDE_LEAD_K = 32
 #: ``SHENGJI_PV_WIDE_LEAD_K=<k>`` (``wide_lead_k``; needs ``wide_lead_admission``)
 WIDE_LEAD_K_ENV = "WIDE_LEAD_K"
 WIDE_LEAD_K_RANGE = (9, 64)
+EARLY_FOLLOW_K = 12
+EARLY_FOLLOW_LAST_TRICK = 9
 #: ``SHENGJI_PV_LEAD_CONFIRM=<k>`` (``lead_confirm``, token ``lcc<k>``): extra lead
 #: candidates (the policy's next ``k - K`` beyond the served ballot) may replace the
 #: served lead only after a fresh world draw confirms one (`PVSearchBot` docstring); 0 is off
@@ -1272,13 +1274,14 @@ SOFT_ORACLE_COUNTERS = ("constructions", "constructions_complete", "true_worlds"
 #: pass-conditioned worlds, its wait option, the model-free first-round
 #: declaration, the policy-played value leaf, the greedy-finished value leaf,
 #: its exact-stage yield, the diagnostic oracle worlds):
-#: div, fs, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, fla, ele, elt, elp, elm, ak16, wla, pfs, la, lp, dts, sjg,
+#: div, fs, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, fla, ele, elt, elp, elm, ak16, wla, efk12, pfs, la, lp, dts, sjg,
 #: aw, awl, dtr, dtrx,
 #: vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx, orc
 RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE, **ADAPTIVE_K_RULE,
               "PUBLIC_FORCED_SINGLETON": "public_forced_singleton",
               **LEAD_ANCHOR_RULE, **LEAD_TIEBREAK_RULE, **DOOMED_THROW_RULE,
               **SMALL_JOKER_GUARD_RULE, **ADAPTIVE_WORLDS_RULE, **WIDE_LEAD_RULE,
+              "EARLY_FOLLOW_K12": "early_follow_k12",
               **DOOMED_THROW_RESELECT_RULE, **DOOMED_THROW_RESELECT_EXACT_GUARD_RULE,
               **VALUE_DECLARE_RULE,
               **VALUE_DECLARE_EVERY_FIRST_RULE, **VALUE_DECLARE_EVERY_RULE, **VALUE_DECLARE_SERVED_BURY_RULE,
@@ -1298,6 +1301,7 @@ RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("exact_lead_full_minimax", "elm"),
                                                    ADAPTIVE_K_TOKEN,
                                                    ("wide_lead_admission", "wla"),
+                                                   ("early_follow_k12", "efk12"),
                                                    ("public_forced_singleton", "pfs"),
                                                    ("lead_anchor", "la"),
                                                    ("lead_tiebreak_prior", "lp"),
@@ -1711,6 +1715,7 @@ class PVSearchConfig:
     # from the payload, while the rule is off
     belief_sha256: str | None = None
     belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"]
+    early_follow_k12: bool = False
 
 
 # Keep configuration validation independent of the optional exact-follow
@@ -2083,6 +2088,8 @@ def recipe_payload(config: PVSearchConfig) -> dict:
             raise PVSearchPolicyError(f"{key} must be a bool")
         if not payload[key]:
             del payload[key]
+    if config.early_follow_k12:
+        payload.update(early_follow_width=EARLY_FOLLOW_K, early_follow_last_trick=EARLY_FOLLOW_LAST_TRICK)
     belief_sha = payload.pop("belief_sha256")
     if config.belief_capacity and not config.belief_worlds:
         raise PVSearchPolicyError(_BELIEF_CAPACITY_REQUIRES)
@@ -2518,6 +2525,7 @@ class PVSearchBot(PolicyValueBot):
     adaptive_worlds_leads = ADAPTIVE_WORLDS_DEFAULTS["adaptive_worlds_leads"]
     _adaptive_worlds = None
     wide_lead_admission = WIDE_LEAD_DEFAULTS["wide_lead_admission"]
+    early_follow_k12 = False
     _wide_lead = None
     value_declare = VALUE_DECLARE_DEFAULTS["value_declare"]
     value_declare_worlds = VALUE_DECLARE_DEFAULTS["value_declare_worlds"]
@@ -2721,6 +2729,9 @@ class PVSearchBot(PolicyValueBot):
         if config.wide_lead_admission and config.adaptive_k:
             raise PVSearchPolicyError(_WIDE_LEAD_EXCLUSIVE)
         self.wide_lead_admission = config.wide_lead_admission
+        if type(config.early_follow_k12) is not bool:
+            raise PVSearchPolicyError("early_follow_k12 must be a bool")
+        self.early_follow_k12 = config.early_follow_k12
         if _check_wide_lead_k(config) != WIDE_LEAD_K:
             self.wide_lead_k = config.wide_lead_k
         if type(config.finish_lead_admission) is not bool:
@@ -4044,13 +4055,19 @@ class PVSearchBot(PolicyValueBot):
                     break
         return chosen
 
-    # -- the optional lead admission width (class docstring) ----------------------
+    def _wide_early_follow(self, rnd):
+        # The history counts completed tricks. Reserve exact roots for their
+        # original ballot, even if the exact stage later hits its budget.
+        if (not self.early_follow_k12 or rnd.trick is None or not rnd.trick.plays
+                or len(rnd.history) >= EARLY_FOLLOW_LAST_TRICK):
+            return False
+        return not (self._exact_follow_in_range(rnd) or self._exact_follow_eight_in_range(rnd))
 
     def _admission_k(self, rnd, actions, preferences):
-        """The harness's width, or under ``wide_lead_admission`` on a lead
-        ``max(candidates, WIDE_LEAD_K)``; sets ``self._wide_lead`` (the record
-        fields) on that lead.  Called by the harness's `_admit`, so the width
-        reaches the same anchor, diversity and forced-extra code as served."""
+        """Choose the width before applying the anchor, diversity and forced extras."""
+        if self._wide_early_follow(rnd):
+            k = max(self.candidates, EARLY_FOLLOW_K)
+            return k, k > self.candidates
         if not self.wide_lead_admission or not leading(rnd):
             return super()._admission_k(rnd, actions, preferences)
         k = max(self.candidates, self.wide_lead_k)
@@ -4073,11 +4090,12 @@ class PVSearchBot(PolicyValueBot):
         return record
 
     def _candidate_limit(self, rnd):
-        """The largest admission width (``k_used``) the candidate-budget check
-        accepts: the harness's bound, and ``WIDE_LEAD_K`` on a wide lead."""
+        """Bound ``k_used`` by the configured widths for this root."""
         limit = max(self.candidates, self.candidates_lead_multi)
         if self.wide_lead_admission and leading(rnd):
             limit = max(limit, self.wide_lead_k)
+        if self._wide_early_follow(rnd):
+            limit = max(limit, EARLY_FOLLOW_K)
         return limit
 
     def _search(self, rnd, seat, anchor, started, check_budget=None):
@@ -4196,8 +4214,7 @@ class PVSearchBot(PolicyValueBot):
                     winner = len(chosen) - 1
                     played = list(actions[confirmed])
         exact_follow_record = None
-        if (self.exact_follow_anytime_eight and len(admitted) > 1 and not leading(rnd)
-                and max(map(len, rnd.hands)) == 8):
+        if len(admitted) > 1 and not leading(rnd) and self._exact_follow_eight_in_range(rnd):
             from .pv_exact_follow import rerank_eight_card_follow
 
             stage_started = time.perf_counter()
@@ -4563,12 +4580,17 @@ class PVSearchBot(PolicyValueBot):
                           exact_follow_points_nodes=points.nodes)
         return winner, record
 
+    def _exact_follow_in_range(self, rnd):
+        return self.exact_follow and max(map(len, rnd.hands)) <= self.exact_follow_max_cards
+
+    def _exact_follow_eight_in_range(self, rnd):
+        return self.exact_follow_anytime_eight and max(map(len, rnd.hands)) == 8
+
     def _exact_follow_eligible(self, rnd, admitted):
-        """The exact follow stage's gate: on, a follow with more than one
-        admitted candidate and every hand within its card bound."""
-        return bool(self.exact_follow and len(admitted) > 1
-                    and rnd.trick is not None and rnd.trick.plays
-                    and max(map(len, rnd.hands)) <= self.exact_follow_max_cards)
+        """The exact follow stage's gate: a follow with multiple admitted
+        candidates and every hand within the enabled stage's card bound."""
+        return bool(len(admitted) > 1 and rnd.trick is not None and rnd.trick.plays
+                    and self._exact_follow_in_range(rnd))
 
     def _exact_lead_gate(self, rnd, admitted):
         """The exact lead stage's gate before its budget check: None when the
@@ -5271,6 +5293,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        adaptive_worlds: bool = ADAPTIVE_WORLDS_DEFAULTS["adaptive_worlds"],
                        adaptive_worlds_leads: bool = ADAPTIVE_WORLDS_DEFAULTS["adaptive_worlds_leads"],
                        wide_lead_admission: bool = WIDE_LEAD_DEFAULTS["wide_lead_admission"],
+                       early_follow_k12: bool = False,
                        finish_lead_admission: bool = False,
                        exact_lead_endgame: bool = False,
                        exact_lead_tie_baseline: bool = False,
@@ -5370,6 +5393,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             adaptive_worlds=adaptive_worlds,
                             adaptive_worlds_leads=adaptive_worlds_leads,
                             wide_lead_admission=wide_lead_admission,
+                            early_follow_k12=early_follow_k12,
                             finish_lead_admission=finish_lead_admission,
                             exact_lead_endgame=exact_lead_endgame,
                             exact_lead_tie_baseline=exact_lead_tie_baseline,
@@ -5520,6 +5544,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         adaptive_worlds: bool = ADAPTIVE_WORLDS_DEFAULTS["adaptive_worlds"],
                         adaptive_worlds_leads: bool = ADAPTIVE_WORLDS_DEFAULTS["adaptive_worlds_leads"],
                         wide_lead_admission: bool = WIDE_LEAD_DEFAULTS["wide_lead_admission"],
+                        early_follow_k12: bool = False,
                         finish_lead_admission: bool = False,
                         exact_lead_endgame: bool = False,
                         exact_lead_tie_baseline: bool = False,
@@ -5600,6 +5625,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             adaptive_worlds=adaptive_worlds,
                             adaptive_worlds_leads=adaptive_worlds_leads,
                             wide_lead_admission=wide_lead_admission,
+                            early_follow_k12=early_follow_k12,
                             finish_lead_admission=finish_lead_admission,
                             exact_lead_endgame=exact_lead_endgame,
                             exact_lead_tie_baseline=exact_lead_tie_baseline,
@@ -5742,6 +5768,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                adaptive_worlds=config.adaptive_worlds,
                                adaptive_worlds_leads=config.adaptive_worlds_leads,
                                wide_lead_admission=config.wide_lead_admission,
+                               early_follow_k12=config.early_follow_k12,
                                finish_lead_admission=config.finish_lead_admission,
                                exact_lead_endgame=config.exact_lead_endgame,
                                exact_lead_tie_baseline=config.exact_lead_tie_baseline,

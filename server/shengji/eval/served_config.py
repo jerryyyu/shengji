@@ -42,6 +42,7 @@ NAMED_OVERRIDES: dict[str, dict[str, str]] = {
     # search knobs: sc8 is on in fly.toml (a no-op on the served env); lcc32, wla24 and
     # lgft3 are off
     "sc8": {"SHENGJI_PV_SINGLETON_CHALLENGER": "1"},
+    "efk12": {"SHENGJI_PV_EARLY_FOLLOW_K12": "1"},
     "wla24": {"SHENGJI_PV_WIDE_LEAD_ADMISSION": "1", "SHENGJI_PV_WIDE_LEAD_K": "24"},
     "lcc32": {"SHENGJI_PV_LEAD_CONFIRM": "32"},
     "lgft3": {"SHENGJI_PV_LEAF_GREEDY_TOP": "3"},

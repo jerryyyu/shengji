@@ -19,9 +19,11 @@ compiled engine, the image's runtime).
 import asyncio
 import copy
 import hashlib
+import json
 import os
 import random
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -136,6 +138,75 @@ def test_public_forced_singleton_reaches_the_r55_factory(
     assert bot.config.public_forced_singleton is True
     assert bot.public_forced_singleton is True
     assert bot.doomed_throw_reselect_exact_guard is True
+
+
+@pytest.mark.parametrize("completed, following, cards, exact_eight, expected", [
+    (0, True, 25, False, 12),
+    (8, True, 9, False, 12),
+    (9, True, 9, False, 8),
+    (0, False, 25, False, 8),
+    (8, True, 7, False, 8),
+    (8, True, 8, False, 12),
+    (8, True, 8, True, 8),
+])
+def test_early_follow_width_respects_trick_and_exact_boundaries(
+        completed, following, cards, exact_eight, expected):
+    from shengji.train import pv_search_policy as pv
+    from test_pv_admission_rules import ZeroEvaluator, predict
+
+    config = pv.PVSearchConfig(
+        checkpoint_sha256="f" * 64, candidates=8, exact_follow=True,
+        exact_follow_max_cards=7, exact_follow_solver="compact-level",
+        exact_follow_anytime_eight=exact_eight, early_follow_k12=True)
+    bot = pv.PVSearchBot(predict, evaluator=ZeroEvaluator(), version=2, config=config,
+                         checkpoint="/dev/null")
+    rnd = SimpleNamespace(trick=SimpleNamespace(plays=[None] if following else []),
+                          history=[None] * completed, hands=[["S3"] * cards] * 4)
+    bot.candidates_lead_multi = 8
+    assert bot._admission_k(rnd, (), ()) == (expected, expected == 12)
+    assert bot._candidate_limit(rnd) == expected
+
+
+def test_r55_early_follow_prices_twelve_through_served_search(
+        release50_packages, release55_pair, monkeypatch, served_functions):
+    from shengji.ai import belief_numpy as bn
+    from shengji.eval.served_config import apply_overrides, registry_name
+    from shengji.rl.replay_log import rebuild_round
+    from shengji.train import pv_search_policy as pv
+
+    monkeypatch.setattr(bn, "PREP_SECONDS", 60.0)
+    base = releases.load(55)["env"]
+    variant = apply_overrides(base, ["efk12"])
+    variant["SHENGJI_BOT"] = registry_name(local_env(release50_packages, release55_pair, variant))
+    assert variant["SHENGJI_BOT"] != RELEASE55 and "efk12" in variant["SHENGJI_BOT"].split("-")
+    events = json.loads((Path(__file__).parent / "fixtures/xmtj_round1.json").read_text())
+    rnd = rebuild_round(events)
+    plays = [event for event in events if event["e"] == "play"]
+    for event in plays[:14]:
+        rnd.play(event["seat"], event["attempted"])
+    assert len(rnd.history) == 3 and len(rnd.trick.plays) == 2
+    assert max(map(len, rnd.hands)) > 7
+
+    ballots = []
+    for env, width in ((base, 8), (variant, 12)):
+        name, bot = served_bot(release50_packages, release55_pair, monkeypatch, env=env, seed=7)
+        assert name == bot.policy_name == env["SHENGJI_BOT"]
+        assert bot.config.early_follow_k12 is bot.early_follow_k12 is (width == 12)
+        root = copy.deepcopy(rnd)
+        seat = root.turn
+        # Isolate deterministic search work from host speed.
+        bot.serving_budget_seconds = None
+        bot.leaf_greedy_deadline_ms = 0
+        played = bot.decide_play(root, seat)
+        record = bot.last_decision_record
+        assert record["schema"] == pv.RECORD_SCHEMA and record["work_complete"]
+        assert bot._adaptive["k_used"] == len(record["admitted"]) == width
+        assert record["worlds"] == 64 and record["value_evaluations"] == 64 * width
+        assert record["unified"]["value_rows"] > 0 and record["unified"]["value_left"] == 0
+        assert played == record["played"] and played in record["admitted"]
+        root.play(seat, played)
+        ballots.append(record["admitted"])
+    assert ballots[1][:8] == ballots[0]
 
 
 def test_served_bot_is_release55(release50_packages, release55_pair, monkeypatch, served_functions):

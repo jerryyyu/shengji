@@ -17,7 +17,7 @@ from .public_refusal_history import public_root_with_ledger
 #: config without one matches only a strictly-False config AND bot
 _LATER_OPTIONAL_RULES = ('doomed_throw_swap', 'small_joker_guard', 'adaptive_worlds',
                          'adaptive_worlds_leads', 'wide_lead_admission',
-                         'doomed_throw_reselect')
+                         'doomed_throw_reselect', 'early_follow_k12')
 
 
 def bind_panel_rank_root(panel, fixture, bot):

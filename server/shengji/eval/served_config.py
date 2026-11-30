@@ -52,6 +52,10 @@ NAMED_OVERRIDES: dict[str, dict[str, str]] = {
     # value package (`unified_serving.SITE_KEYS`); off in fly.toml
     "ubv": {"SHENGJI_PV_UNIFIED_BURY_VALUE": "1"},
     "udv": {"SHENGJI_PV_UNIFIED_DECLARE_VALUE": "1"},
+    # declare at fixed-banker chances and vary how simulated leaves are played and buried
+    "vde": {"SHENGJI_PV_VALUE_DECLARE_EVERY": "1"},
+    "lpft": {"SHENGJI_PV_LEAF_POLICY_FIRST_TRICK": "1"},
+    "vdsb": {"SHENGJI_PV_VALUE_DECLARE_SERVED_BURY": "1"},
     # the belief proposal keeps the plain batch whose mean receiver counts best match the
     # projection (`belief_seq.select_matching`), for play and bury belief worlds; off in fly.toml
     "bwf": {"SHENGJI_PV_BELIEF_FAITHFUL": "1"},

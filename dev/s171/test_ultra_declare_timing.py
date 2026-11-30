@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import sized_declare_timing as sized
 import ultra_declare_timing as timing
 from shengji.engine.cards import make_deck
 from shengji.engine.round import Round
@@ -22,10 +23,9 @@ def scenario(monkeypatch):
     started = {}
 
     class FixtureBot:
-        value_declare_worlds = 64
-
-        def __init__(self, name):
-            self.policy_name = name
+        def __init__(self, env):
+            self.policy_name = env["SHENGJI_BOT"]
+            self.value_declare_worlds = int(env.get("SHENGJI_PV_VALUE_DECLARE_WORLDS", "64"))
             self.last_declare_record = None
 
         def _declare_gate_name(self, rnd, seat, final, heuristic):
@@ -49,8 +49,14 @@ def scenario(monkeypatch):
             self.last_declare_record = None
             if gate:
                 enabled = self.policy_name != defender["SHENGJI_BOT"]
-                self.last_declare_record = dict(_declare_record(enabled), gate=gate,
-                                                leaf_first_trick="heuristic", leaf_first_trick_fallbacks=0)
+                record = _declare_record(enabled)
+                worlds = self.value_declare_worlds
+                record.update(worlds=worlds, worlds_completed=worlds, gate=gate,
+                              leaf_first_trick="heuristic", leaf_first_trick_fallbacks=0)
+                if enabled:
+                    rows = worlds * len(record["outcome_means"])
+                    record["unified_value"].update(rows=rows, trunk_forwards=rows)
+                self.last_declare_record = record
             return rnd.declare_options(seat)[0] if gate and final else None
 
     class FixtureSide:
@@ -58,7 +64,7 @@ def scenario(monkeypatch):
             self.env = env
 
         def make(self, seed):
-            return FixtureBot(self.env["SHENGJI_BOT"])
+            return FixtureBot(self.env)
 
     finalize = Round.finalize_declare
 
@@ -157,3 +163,46 @@ def test_reader_refuses_invalid_timing(scenario, fault, message):
             entry["fallback_reason"] = "deadline"
     with pytest.raises(ValueError, match=message):
         timing.summarize(slots)
+
+
+@pytest.fixture
+def sized_scenario(scenario, monkeypatch):
+    for env in scenario.candidates.values():
+        env["SHENGJI_PV_VALUE_DECLARE_WORLDS"] = "16"
+    monkeypatch.setattr(sized.declare_budget, "side_envs", lambda _: (scenario.defender, scenario.candidates))
+    return scenario
+
+
+def test_sized_ultra_cli_verifies_each_arm(sized_scenario, monkeypatch, capsys):
+    monkeypatch.setattr(sized, "_verify_runtime", lambda _: None)
+    assert sized.main(["--inputs", "unused"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["host"] == timing.ULTRA
+    assert result["declare_worlds"] == {"def": 64, "ex": 16}
+    assert result["ultra_proxy_p99_by_arm"] == pytest.approx({"BD": 0.05, "A": 0.05})
+    assert result["ultra_proxy_p99_limit"] == 0.15
+    assert result["ultra_proxy_pass_by_arm"] == {"BD": True, "A": True}
+    assert result["ultra_proxy_pass"] is True
+
+
+def test_sized_summary_exposes_slow_BD_when_A_fits(sized_scenario):
+    slots = timing.collect(sized_scenario.defender, sized_scenario.candidates)
+    for mirrors in slots["BD"].values():
+        for row in mirrors:
+            for entry in row["declares"]:
+                if entry["side"] == "ex":
+                    entry["seconds"] = 0.2
+                    row["declare_details"][entry["call"]]["seconds"] = 0.2
+    result = sized.summarize(slots, dev.expected_names())
+    assert result["ultra_proxy_pass_by_arm"] == {"BD": False, "A": True}
+    assert result["ultra_proxy_pass"] is False
+
+
+@pytest.mark.parametrize(("side", "worlds"), [("def", 16), ("ex", 64)])
+def test_sized_summary_refuses_mismatched_delivered_worlds(sized_scenario, side, worlds):
+    slots = timing.collect(sized_scenario.defender, sized_scenario.candidates)
+    row = slots["BD"][dev.SEED0][0]
+    entry = next(d for d in row["declares"] if d["side"] == side)
+    entry.update(worlds=worlds, completed=worlds)
+    with pytest.raises(ValueError, match="configured"):
+        sized.summarize(slots, dev.expected_names())

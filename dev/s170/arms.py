@@ -22,6 +22,7 @@ ARMS = {
 }
 BD16_ARM = "BD16"
 BD16_SEED0 = 2734000000
+BD16_CONFIRM_SEED0 = 2736000000
 BD16_NAME = (
     "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-"
     "vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-r8bc6be52-bury-hybrid-bwv-bbw-37e233d392c6-"
@@ -73,6 +74,8 @@ def reservation(arm, kind):
             return STACK_CAPACITY_SEED0, STACK_CAPACITY_DEALS
         if kind == "screen":
             return BD16_SEED0, SCREEN_DEALS
+        if kind == "confirmation":
+            return BD16_CONFIRM_SEED0, CONFIRM_DEALS
         raise ArmError(f"{arm} has no {kind!r} reservation")
     if arm in STACK_ARMS:
         if kind == "capacity":

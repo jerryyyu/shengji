@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
@@ -16,11 +17,32 @@ from shengji.engine import fast
 from test_s170 import _bury_record, _mirror, package_dirs  # noqa: F401
 
 
-def test_bd16_capacity_worlds_and_sealed_readout(tmp_path, monkeypatch, package_dirs):
+def test_bd16_confirmation_has_its_own_registered_window():
+    repo = Path(__file__).resolve().parents[2]
+    window = json.loads((repo / "server/runs/seed_windows.d/s170-bd16-confirm-2736000000.json").read_text())
+    arm = arms.BD16_ARM
+    seed, count = arms.reservation(arm, "confirmation")
+    assert (seed, count) == (2736000000, 7840)
+    assert (window["purpose"], window["seed0"], window["clusters"], window["span"]) == (
+        "screen", seed, count, [seed, seed + count])
+    for other_arm, kind in ((arm, "screen"), (arm, "capacity"), ("BD", "confirmation"),
+                            (arms.REDUCED_STACK_ARM, "confirmation")):
+        other_seed, other_count = arms.reservation(other_arm, kind)
+        assert other_seed + other_count <= seed or seed + count <= other_seed
+    with pytest.raises(arms.ArmError):
+        arms.reservation(arm, "confirmation_pilot")
+
+
+@pytest.mark.parametrize("kind", ["capacity", "confirmation"])
+def test_bd16_worlds_and_sealed_readout(tmp_path, monkeypatch, package_dirs, kind):
     if not fast.is_active():
         pytest.skip("requires the compiled R55 engine")
-    arm, kind, deals = arms.BD16_ARM, "capacity", 2
-    seed0, _ = arms.reservation(arm, kind)
+    arm, deals = arms.BD16_ARM, 2
+    seed0, _ = arms.reservation(arm, "capacity")
+    rehearsal = kind == "capacity"
+    if not rehearsal:
+        monkeypatch.setattr(arms, "BD16_CONFIRM_SEED0", seed0)
+        monkeypatch.setattr(arms, "CONFIRM_DEALS", deals)
     dispatch = "d" * 64
     budgets = {"def": 64, "ex": 16}
     roots = [tmp_path / "valid", tmp_path / "wrong-budget"]
@@ -29,7 +51,7 @@ def test_bd16_capacity_worlds_and_sealed_readout(tmp_path, monkeypatch, package_
     monkeypatch.setattr(supervisor, "_bounded_seed", lambda write, seed, slots, ctx, _: write(seed, slots, ctx))
 
     run = dict(arm=arm, kind=kind, directories=package_dirs, dispatch_sha256=dispatch,
-               workers=1, deals=deals, rehearsal=True)
+               workers=1, deals=deals, rehearsal=rehearsal)
     terminal = supervisor.run_reserved(roots[0], **run)
     assert terminal["status"] == "LANE DONE" and terminal["first_seed"] == seed0
     captured = {}
@@ -47,14 +69,18 @@ def test_bd16_capacity_worlds_and_sealed_readout(tmp_path, monkeypatch, package_
             assert {play[2] for play in row["plays"]} == {64}
     assert admitted == budgets.keys()
 
-    read = dict(arm=arm, kind=kind, dispatch_sha256=dispatch, deals=deals, rehearsal=True)
+    read = dict(arm=arm, kind=kind, dispatch_sha256=dispatch, deals=deals, rehearsal=rehearsal)
 
     def terminal_sha(root):
         return hashlib.sha256((root / "terminal.json").read_bytes()).hexdigest()
 
     valid = sealed_reader.read_once(roots[0], **read, terminal_sha256=terminal_sha(roots[0]))
-    assert valid["verdict"] == "REHEARSAL_VALID" and valid["validity"]["verdict"] == "VALID", valid
-    assert "outcome" not in valid
+    assert valid["validity"]["verdict"] == "VALID", valid
+    if rehearsal:
+        assert valid["verdict"] == "REHEARSAL_VALID" and "outcome" not in valid
+    else:
+        assert valid["verdict"] in {"PASS", "FAIL"}
+        assert valid["bar"]["mean"] == 0.005 and valid["bar"]["lb95_two_sided"] == 0
     assert sealed_reader.read_once(roots[0], **read, terminal_sha256=terminal_sha(roots[0]), saved_only=True) == valid
 
     declaration = next(d for slot in captured.values() for row in slot["mirrors"]
@@ -73,12 +99,12 @@ def test_bd16_capacity_worlds_and_sealed_readout(tmp_path, monkeypatch, package_
     assert any("15 of 16 worlds completed" in reason for reason in invalid["validity"]["reasons"])
 
 
-def _screen_slots(gain):
-    arm, kind = arms.BD16_ARM, "screen"
+def _slots(gains, kind):
+    arm = arms.BD16_ARM
     seed0, deals = arms.reservation(arm, kind)
     names = arms.expected_names(arm)
     slots = {}
-    for seed in range(seed0, seed0 + deals):
+    for seed, gain in zip(range(seed0, seed0 + deals), gains, strict=True):
         round_kind, rank, fixed = duel.round_plan(seed - seed0)
         banker = 0 if fixed is None else fixed
         rows = []
@@ -110,7 +136,7 @@ def _screen_slots(gain):
 def test_bd16_full_screen_uses_the_strength_bar(monkeypatch, gain, verdict):
     monkeypatch.setattr(arms, "SCREEN_DEALS", 2)
     arm, kind = arms.BD16_ARM, "screen"
-    result = readout.analyze(_screen_slots(gain), arm=arm, kind=kind, deals=2, names=arms.expected_names(arm),
+    result = readout.analyze(_slots([gain, gain], kind), arm=arm, kind=kind, deals=2, names=arms.expected_names(arm),
                              rehearsal=False)
     assert result["verdict"] == verdict, result
     assert result["bar"]["mean"] == 0.005 and result["bar"]["lb80"] == 0
@@ -118,11 +144,23 @@ def test_bd16_full_screen_uses_the_strength_bar(monkeypatch, gain, verdict):
     assert result["outcome"]["levels"]["mean"] == result["outcome"]["levels"]["lb80"] == expected
 
 
+@pytest.mark.parametrize("kind,deals_field,verdict", [("screen", "SCREEN_DEALS", "PASS"),
+                                                      ("confirmation", "CONFIRM_DEALS", "FAIL")])
+def test_bd16_confirmation_requires_a_positive_95_percent_lower_bound(monkeypatch, kind, deals_field, verdict):
+    monkeypatch.setattr(arms, deals_field, 3)
+    arm = arms.BD16_ARM
+    result = readout.analyze(_slots([False, True, True], kind), arm=arm, kind=kind, deals=3,
+                             names=arms.expected_names(arm), rehearsal=False)
+    assert result["verdict"] == verdict, result
+    levels = result["outcome"]["levels"]
+    assert levels["mean"] >= 0.005 and levels["lb80"] > 0 and levels["ci95"][0] == 0
+
+
 @pytest.mark.parametrize("field", ["configured", "admitted", "play"])
 def test_bd16_rejects_wrong_world_counts_before_a_screen_score(monkeypatch, field):
     monkeypatch.setattr(arms, "SCREEN_DEALS", 2)
     arm, kind = arms.BD16_ARM, "screen"
-    slots = _screen_slots(True)
+    slots = _slots([True, True], kind)
     row = slots[min(slots)]["mirrors"][0]
     if field == "configured":
         row["declare_worlds"]["ex"] = 64

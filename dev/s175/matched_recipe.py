@@ -26,6 +26,9 @@ else:
     from post_fit import settings_digest
 
 
+MPS_MICROBATCH_ROUNDS = 4
+
+
 def init_digest(path, medium):
     raw = path.read_bytes()
     saved = torch.load(io.BytesIO(raw), weights_only=True, map_location="meta")
@@ -66,12 +69,16 @@ def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=N
     for arm, init in zip(("A", "B"), initializers, strict=True):
         init_pins[arm] = init_digest(init, medium=arm == "B")
         args = joint_args(recipe, ["--init-readout-ckpt", str(init)], output / arm, device, None, False)
-        parsed = ur._run_identity(ur.build_parser().parse_args(args))
         expected = dict(recipe, init_readout_ckpt=str(init))
         if device == "cpu":
             expected.pop("device", None)
         else:
             expected["device"] = device
+        if device == "mps":
+            # Bound training and calibration forwards while preserving the logical optimizer batch.
+            args.extend(["--microbatch-rounds", str(MPS_MICROBATCH_ROUNDS)])
+            expected["microbatch_rounds"] = MPS_MICROBATCH_ROUNDS
+        parsed = ur._run_identity(ur.build_parser().parse_args(args))
         if parsed != expected:
             raise ValueError(f"trainer identity drift: {sorted(k for k in parsed.keys() | expected.keys() if parsed.get(k) != expected.get(k))}")
         arms[arm] = args

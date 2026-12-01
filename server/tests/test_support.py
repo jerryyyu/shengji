@@ -679,6 +679,8 @@ def test_a_www_page_load_and_its_sounds_together(www_site):
     ("/app?ct=reddit-1201", "reddit-1201"), ("/app?ct=QR", "app-link"),
     ("/app?ct=a%20b", "app-link"), ("/app?ct=" + "x" * 41, "app-link"),
     ("/app?ct=https://evil.example", "app-link"),
+    ("/ios", "ios-link"), ("/ios/", "ios-link"), ("/tt", "tiktok"), ("/xhs", "xhs"),
+    ("/xhs?ct=bad%2Fslash", "xhs"),
 ])
 def test_app_link_redirects_to_the_app_store_with_a_campaign_tag(tmp_path, url, ct):
     c = _page_client(tmp_path)

@@ -1,0 +1,11 @@
+{
+ "name": "s170-bd16-confirm-2736000000",
+ "purpose": "screen",
+ "seed0": 2736000000,
+ "clusters": 7840,
+ "span": [2736000000, 2736007840],
+ "created_at": "2026-12-01T05:49:57Z",
+ "host": "ultra",
+ "git_head": "32a46f73f0db26b8811b63d48d9e4c32e5c096e9",
+ "note": "BD with a 16-world declaration budget against served R55, both mirrors. Cleared against the BD-16 screen and reduced-stack confirmation."
+}

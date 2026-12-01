@@ -812,6 +812,59 @@ def test_anytime_eight_discards_interrupted_worlds(monkeypatch, count):
     assert result.winner == int(count >= 12)
 
 
+@pytest.mark.parametrize("external_limit", [0.15, 1.0])
+@pytest.mark.parametrize("count", [11, 12])
+def test_anytime_eight_wall_budget_keeps_only_complete_worlds(monkeypatch, external_limit, count):
+    from shengji.train import pv_exact_follow as exact
+
+    started = 10.0
+    now = started
+    visited = []
+
+    def score(rnd, seat, actions, world, cards, nodes, guard, solver, attacker):
+        nonlocal now
+        visited.append(world)
+        if world == 1:
+            now += 0.06
+        elif world == count + 1:
+            now = started + min(external_limit, 0.35) + 0.001
+        else:
+            now += 0.005
+        return [1.0, 2.0], 3
+
+    monkeypatch.setattr(exact.time, "monotonic", lambda: now)
+    monkeypatch.setattr(exact, "_world_scores", score)
+    result = exact.rerank_eight_card_follow(
+        eight_card_last_seat(), 3, [["a"], ["b"]], range(64), baseline_index=0,
+        value_means=[0, 1], max_nodes=100, wall_deadline=started + external_limit)
+    assert visited == list(range(count + 2))
+    assert result.skipped == (1,)
+    assert result.completed == (0, *range(2, count + 1))
+    assert result.nodes == count * 3
+    assert result.abandoned == (count < 12)
+    assert result.winner == int(count >= 12)
+    assert result.scores == ((1.0, 2.0) if count == 12 else ())
+
+
+def test_anytime_eight_expired_wall_deadline_never_starts_scoring(monkeypatch):
+    from shengji.train import pv_exact_follow as exact
+
+    def score(*args):
+        pytest.fail("expired stage started scoring a world")
+
+    def hard_check():
+        raise pv.PVSearchBudgetExceeded("decision deadline")
+
+    monkeypatch.setattr(exact, "_world_scores", score)
+    kwargs = dict(baseline_index=0, value_means=[0, 1], max_nodes=100,
+                  clock=lambda: 10.0, wall_deadline=10.0)
+    args = (eight_card_last_seat(), 3, [["a"], ["b"]], range(64))
+    result = exact.rerank_eight_card_follow(*args, **kwargs)
+    assert result.abandoned and result.winner == 0 and result.completed == ()
+    with pytest.raises(pv.PVSearchBudgetExceeded, match="decision deadline"):
+        exact.rerank_eight_card_follow(*args, **kwargs, check_budget=hard_check)
+
+
 def test_anytime_eight_env_registry_reaches_factory(pinned_production_package):
     env = follow_env(pinned_production_package, exact_cards=7)
     baseline, = pv.pv_registry_entries(**pv.pv_env_recipe(env))
@@ -820,9 +873,39 @@ def test_anytime_eight_env_registry_reaches_factory(pinned_production_package):
     bot = factory(seed=7)
     assert name != baseline and "-xf8any" in name
     assert bot.exact_follow_anytime_eight and bot.exact_follow_max_cards == 7
+    env["SHENGJI_PV_EXACT_FOLLOW_EIGHT_WALL"] = "1"
+    wall_name, wall_factory = next(iter(pv.pv_registry_entries(**pv.pv_env_recipe(env)).items()))
+    assert wall_name != name and "-xf8any-wall350w50-" in wall_name
+    assert wall_factory(seed=7).exact_follow_eight_wall
+    assert not bot.exact_follow_eight_wall
+    env["SHENGJI_PV_EXACT_FOLLOW_ANYTIME_EIGHT"] = "0"
+    with pytest.raises(pv.PVSearchPolicyError, match="requires anytime eight"):
+        pv.pv_env_recipe(env)
+    env["SHENGJI_PV_EXACT_FOLLOW_ANYTIME_EIGHT"] = "1"
     env["SHENGJI_PV_WORLDS"] = "12"
     with pytest.raises(pv.PVSearchPolicyError, match="all 64 worlds"):
         pv.pv_env_recipe(env)
+
+
+def test_eight_wall_follow_preserves_ballot_after_play_allowance():
+    rnd = eight_card_last_seat()
+    seat = rnd.turn
+    worlds = [(rnd.hands, [])] * 64
+    policy = pv.PVSearchBot(predict, evaluator=ZeroEvaluator(), version=2, checkpoint="/dev/null", seed=7,
+        config=pv.PVSearchConfig(checkpoint_sha256="f" * 64, worlds=64, candidates=8, cap=4000,
+                                 exact_follow=True, exact_follow_max_cards=7, exact_follow_solver="compact-level",
+                                 exact_follow_anytime_eight=True, exact_follow_eight_wall=True,
+                                 serving_budget_seconds=3))
+    policy._worlds = lambda *args: (worlds, 64)
+    policy.scores = lambda r, s, actions, w: np.zeros((len(w), len(actions)))
+    policy._value_means = lambda r, s, actions, w, check: (np.arange(len(actions)), 1)
+    anchor = exhaustive_legal_actions(rnd, seat, max_hand_cards=8)[0]
+    played = policy._search(rnd, seat, anchor, time.perf_counter() - 2.5)
+    rec = policy.last_decision_record
+    assert rec["exact_follow_completed_count"] == 0
+    assert rec["exact_follow_abandoned"] == "soft_budget"
+    assert played == rec["admitted"][rec["exact_follow_baseline_index"]]
+    rnd.play(seat, played)
 
 
 def test_anytime_eight_hard_deadline_invalidates_completed_worlds(monkeypatch):

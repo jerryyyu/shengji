@@ -1291,7 +1291,8 @@ RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE, **ADAPTIVE_K_
               **FINISH_LEAD_RULE, **ORACLE_WORLDS_RULE, **EXACT_LEAD_RULE,
               **EXACT_LEAD_VARIANT_RULES, **EXACT_LEAD_FULL_MINIMAX_RULE,
               **EXACT_FOLLOW_RULE, **EXACT_FOLLOW_POINTS_RULE,
-              "EXACT_FOLLOW_ANYTIME_EIGHT": "exact_follow_anytime_eight"}
+              "EXACT_FOLLOW_ANYTIME_EIGHT": "exact_follow_anytime_eight",
+              "EXACT_FOLLOW_EIGHT_WALL": "exact_follow_eight_wall"}
 RULES = RULE_FLAGS
 RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("finish_lead_admission", "fla"),
@@ -1648,6 +1649,7 @@ class PVSearchConfig:
     # DEV-only secondary points tie-break among equal exact level follows.
     exact_follow_points: bool = False
     exact_follow_anytime_eight: bool = False
+    exact_follow_eight_wall: bool = False
     # the exact stages' world subset (module docstring): 0 = every world; a
     # subset at least ``worlds`` wide is the same search and ABSENT from the payload
     exact_world_subset: int = 0
@@ -1859,6 +1861,9 @@ def _check_exact_follow_params(config: PVSearchConfig) -> None:
     """Validate DEV exact-follow knobs before package/factory work."""
     if type(config.exact_follow_anytime_eight) is not bool:
         raise PVSearchPolicyError("exact_follow_anytime_eight must be a bool")
+    if type(config.exact_follow_eight_wall) is not bool or (
+            config.exact_follow_eight_wall and not config.exact_follow_anytime_eight):
+        raise PVSearchPolicyError("exact_follow_eight_wall requires anytime eight")
     if config.exact_follow_anytime_eight and not (
             config.exact_follow and config.exact_follow_max_cards == 7
             and config.exact_follow_solver == "compact-level" and config.worlds == 64
@@ -2088,6 +2093,11 @@ def recipe_payload(config: PVSearchConfig) -> dict:
             raise PVSearchPolicyError(f"{key} must be a bool")
         if not payload[key]:
             del payload[key]
+    if config.exact_follow_eight_wall:
+        from .pv_exact_follow import EIGHT_WALL_PLAY_FRACTION, EIGHT_WALL_STAGE_MS, EIGHT_WALL_WORLD_MS
+        payload.update(exact_follow_wall_stage_ms=EIGHT_WALL_STAGE_MS,
+                       exact_follow_wall_world_ms=EIGHT_WALL_WORLD_MS,
+                       exact_follow_wall_play_fraction=EIGHT_WALL_PLAY_FRACTION)
     if config.early_follow_k12:
         payload.update(early_follow_width=EARLY_FOLLOW_K, early_follow_last_trick=EARLY_FOLLOW_LAST_TRICK)
     belief_sha = payload.pop("belief_sha256")
@@ -2354,6 +2364,9 @@ def pv_policy_name(ckpt8: str, config: PVSearchConfig, prior8: str | None = None
         rules += f"-xf{config.exact_follow_max_cards}"
         if config.exact_follow_anytime_eight:
             rules += "-xf8any"
+            if config.exact_follow_eight_wall:
+                from .pv_exact_follow import EIGHT_WALL_STAGE_MS, EIGHT_WALL_WORLD_MS
+                rules += f"-wall{EIGHT_WALL_STAGE_MS}w{EIGHT_WALL_WORLD_MS}"
         if config.exact_follow_solver != "reference":
             rules += f"-xf{config.exact_follow_solver.replace('-', '')}"
         if config.exact_follow_points:
@@ -2790,6 +2803,7 @@ class PVSearchBot(PolicyValueBot):
         if config.exact_follow_points and not config.exact_follow:
             raise PVSearchPolicyError("exact_follow_points needs exact_follow")
         self.exact_follow_anytime_eight = config.exact_follow_anytime_eight
+        self.exact_follow_eight_wall = config.exact_follow_eight_wall
         self.exact_follow_points = config.exact_follow_points
         subset = _check_exact_world_subset(config)
         if subset:
@@ -4220,15 +4234,24 @@ class PVSearchBot(PolicyValueBot):
                     played = list(actions[confirmed])
         exact_follow_record = None
         if len(admitted) > 1 and not leading(rnd) and self._exact_follow_eight_in_range(rnd):
-            from .pv_exact_follow import rerank_eight_card_follow
+            from .pv_exact_follow import EIGHT_WALL_PLAY_FRACTION, rerank_eight_card_follow
 
             stage_started = time.perf_counter()
             stage = OptionalStage(self, (), hard_check=check_budget,
                                   budget_errors=PVSearchBudgetExceeded)
+            wall_deadline = None
+            if self.exact_follow_eight_wall:
+                # The solver caps its stage and each world. Account for time
+                # already spent constructing and scoring the ballot as well.
+                wall_deadline = math.inf
+                if self.serving_budget_seconds is not None:
+                    remaining = started + EIGHT_WALL_PLAY_FRACTION * self.serving_budget_seconds - time.perf_counter()
+                    wall_deadline = time.monotonic() + remaining
             with stage:
                 result = rerank_eight_card_follow(
                     rnd, seat, admitted, worlds, baseline_index=winner, value_means=means,
-                    max_nodes=self.exact_follow_max_nodes, check_budget=stage.guard)
+                    max_nodes=self.exact_follow_max_nodes, check_budget=stage.guard,
+                    wall_deadline=wall_deadline)
                 stage.publish()
             exact_follow_record = {
                 "exact_follow_attempted": True,
@@ -5313,6 +5336,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        exact_follow_max_cards: int = 4,
                        exact_follow_points: bool = False,
                        exact_follow_anytime_eight: bool = False,
+                       exact_follow_eight_wall: bool = False,
                        exact_world_subset: int = 0,
                        doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                        doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
@@ -5413,6 +5437,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             exact_follow_max_cards=exact_follow_max_cards,
                             exact_follow_points=exact_follow_points,
                             exact_follow_anytime_eight=exact_follow_anytime_eight,
+                            exact_follow_eight_wall=exact_follow_eight_wall,
                             exact_world_subset=exact_world_subset,
                             doomed_throw_reselect=doomed_throw_reselect,
                             doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
@@ -5564,6 +5589,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         exact_follow_max_cards: int = 4,
                         exact_follow_points: bool = False,
                         exact_follow_anytime_eight: bool = False,
+                        exact_follow_eight_wall: bool = False,
                         exact_world_subset: int = 0,
                         doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                         doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
@@ -5645,6 +5671,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             exact_follow_max_cards=exact_follow_max_cards,
                             exact_follow_points=exact_follow_points,
                             exact_follow_anytime_eight=exact_follow_anytime_eight,
+                            exact_follow_eight_wall=exact_follow_eight_wall,
                             exact_world_subset=exact_world_subset,
                             doomed_throw_reselect=doomed_throw_reselect,
                             doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
@@ -5788,6 +5815,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                exact_follow_max_cards=config.exact_follow_max_cards,
                                exact_follow_points=config.exact_follow_points,
                                exact_follow_anytime_eight=config.exact_follow_anytime_eight,
+                               exact_follow_eight_wall=config.exact_follow_eight_wall,
                                exact_world_subset=config.exact_world_subset,
                                doomed_throw_reselect=config.doomed_throw_reselect,
                                doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard,
@@ -5974,6 +6002,7 @@ def pv_env_recipe(environ=None) -> dict:
         exact_follow_max_cards=recipe.get("exact_follow_max_cards", 4),
         exact_follow_points=recipe.get("exact_follow_points", False),
         exact_follow_anytime_eight=recipe.get("exact_follow_anytime_eight", False),
+        exact_follow_eight_wall=recipe.get("exact_follow_eight_wall", False),
     )
     _check_exact_follow_params(follow_config)
     # the soft oracle's parameters (diagnostic; module docstring): unset, empty

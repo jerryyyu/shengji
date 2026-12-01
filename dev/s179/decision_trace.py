@@ -5,11 +5,19 @@ from functools import wraps
 from hashlib import sha256
 import json
 import math
+import re
 from unittest.mock import patch
 
 import numpy as np
 
 from dev.s177 import off_identity
+
+
+PREPARATION_FIELDS = {
+    "belief_prep_ms", "belief_prep_slow", "belief_error_stage",
+    "bury_belief_prep_ms", "bury_belief_prep_slow", "bury_belief_error_stage",
+}
+HEX_DIGEST = re.compile("[0-9a-f]{64}")
 
 
 def _json_value(value):
@@ -37,7 +45,8 @@ def _digest(value):
 class DecisionTrace:
     """Capture calls in a single-threaded replay process."""
 
-    def __init__(self):
+    def __init__(self, *, flag_off=False):
+        self.flag_off = flag_off
         self.rows = []
         self._events = None
         self._error = None
@@ -98,10 +107,13 @@ class DecisionTrace:
                 result = decide(rnd, seat, *args, **kwargs)
                 if self._error is not None:
                     raise ValueError(f"{kind}: model/world evidence could not be encoded") from self._error
+                receipt = getattr(bot, record, None)
+                if isinstance(receipt, dict) and self.flag_off and PREPARATION_FIELDS.intersection(receipt):
+                    raise ValueError(f"{kind}: the disabled preparation telemetry emitted fields")
                 counts = Counter(f"{group}.{name}" for group, name, *_ in self._events)
                 self.rows.append({"kind": kind, "seat": seat, "calls": dict(counts),
                                   "calls_sha256": _digest(self._events),
-                                  "record_sha256": _digest(getattr(bot, record, None))})
+                                  "record_sha256": _digest(receipt)})
                 return result
             finally:
                 self._events = None
@@ -135,9 +147,9 @@ class DecisionTrace:
             stack.enter_context(patch.object(target, name, self._worlds(getattr(target, name), name, worlds)))
 
 
-def capture_deal(census, side, bot_type, seed, seed0):
+def capture_deal(census, side, bot_type, seed, seed0, *, flag_off=False):
     """Attach the model/world trace to the existing deterministic full-deal producer."""
-    trace = DecisionTrace()
+    trace = DecisionTrace(flag_off=flag_off)
     make = side.make
 
     def make_observed(seed):
@@ -150,13 +162,36 @@ def capture_deal(census, side, bot_type, seed, seed0):
     for play in tape["plays"]:
         play.pop("seconds", None)
     off_identity._check_tape(tape, seed)
-    for row, move in zip(trace.rows, tape["moves"], strict=True):
-        if (row["kind"], row["seat"]) != tuple(move[:2]):
-            raise ValueError("model/world trace disagrees with the decision tape")
-    searched = [row for row, play in zip(trace.rows[-len(tape["plays"]):], tape["plays"], strict=True)
-                if not play["forced"] and not play["fallback"]]
-    if not all(row["calls"].get("worlds._worlds") and row["calls"].get("model.marginals")
-               for row in searched):
-        raise ValueError("competitive play is missing its belief or world evidence")
     tape["decision_trace"] = trace.rows
+    check_trace(tape)
     return tape
+
+
+def check_trace(tape):
+    """Require one valid trace row for every recorded declare, bury and play."""
+    trace = tape.get("decision_trace")
+    if (not isinstance(trace, list) or len(trace) != len(tape["moves"])
+            or len(trace) <= off_identity.DECLARE_CALLS + 1):
+        raise ValueError("missing model/world trace rows")
+    empty_calls, no_record = _digest([]), _digest(None)
+    for row, move in zip(trace, tape["moves"], strict=True):
+        if not isinstance(row, dict) or (row.get("kind"), row.get("seat")) != tuple(move[:2]):
+            raise ValueError("model/world trace disagrees with the decision tape")
+        calls = row["calls"]
+        if not isinstance(calls, dict) or any(type(count) is not int or count < 1 for count in calls.values()):
+            raise ValueError("invalid model/world call counts")
+        for key in ("calls_sha256", "record_sha256"):
+            if not isinstance(row[key], str) or not HEX_DIGEST.fullmatch(row[key]):
+                raise ValueError(f"invalid model/world trace {key}")
+        if bool(calls) == (row["calls_sha256"] == empty_calls):
+            raise ValueError("call counts disagree with the model/world digest")
+        if row["kind"] != "declare" and row["record_sha256"] == no_record:
+            raise ValueError(f"{row['kind']}: decision record is missing")
+    if not trace[off_identity.DECLARE_CALLS]["calls"].get("worlds._model_worlds"):
+        raise ValueError("bury is missing its world evidence")
+    plays = tape["plays"]
+    for row, play in zip(trace[off_identity.DECLARE_CALLS + 1:], plays, strict=True):
+        if play["forced"] or play["fallback"]:
+            continue
+        if not row["calls"].get("worlds._worlds") or not row["calls"].get("model.marginals"):
+            raise ValueError("competitive play is missing its belief or world evidence")

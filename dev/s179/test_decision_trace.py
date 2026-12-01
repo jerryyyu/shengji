@@ -65,6 +65,7 @@ def test_traced_deal_carries_every_decision_to_existing_identity_reader():
     import json
 
     from dev.s177 import off_identity
+    from dev.s179 import flag_off
     from dev.s179.decision_trace import capture_deal
     from shengji.train.pv_search_policy import PVSearchBot
 
@@ -78,14 +79,17 @@ def test_traced_deal_carries_every_decision_to_existing_identity_reader():
     assert tape["decision_trace"][104]["kind"] == "bury"
     assert tape["decision_trace"][104]["calls"]["worlds._model_worlds"] >= 1
 
-    def stream(arm, head, row):
+    def stream(arm, head, row, **metadata):
         header = dict(schema=off_identity.SCHEMA, release=census.RELEASE, policy=side.name,
-                      deals=1, seed0=7, arm=arm, head=head, **off_identity._clock_scope("normal"))
+                      deals=1, seed0=7, arm=arm, head=head, packages={"fixture": "c" * 64},
+                      trace_protocol=flag_off.TRACE_PROTOCOL, **off_identity._clock_scope("normal"))
+        header.update(metadata)
         return io.StringIO(json.dumps(header) + "\n" + json.dumps(row) + "\n")
 
-    def compare(candidate):
-        return off_identity.compare(stream("control", "a" * 40, tape), stream("off", "b" * 40, candidate),
-                                    "a" * 40, "b" * 40, clock_mode="normal", minimum=1)
+    def compare(candidate, *, fixture=True, control=tape, **metadata):
+        return flag_off.compare(stream("control", "a" * 40, control),
+                                stream("off", "b" * 40, candidate, **metadata),
+                                "a" * 40, "b" * 40, fixture=fixture)
 
     assert compare(tape)["verdict"] == "IDENTICAL"
     modified = copy.deepcopy(tape)
@@ -93,3 +97,34 @@ def test_traced_deal_carries_every_decision_to_existing_identity_reader():
     first_play["calls_sha256"] = "0" * 64
     with pytest.raises(ValueError, match="identity failed in decision_trace"):
         compare(modified)
+
+    without_trace = {k: v for k, v in tape.items() if k != "decision_trace"}
+    with pytest.raises(ValueError, match="missing model/world trace rows"):
+        compare(without_trace, control=without_trace)
+    with pytest.raises(ValueError, match="wrong deal identity"):
+        compare({**tape, "seed": 8})
+    with pytest.raises(ValueError, match="capture scopes disagree"):
+        compare(tape, seed0=8)
+    with pytest.raises(ValueError, match="capture package pins disagree"):
+        compare(tape, packages={"fixture": "e" * 64})
+    with pytest.raises(ValueError, match="160 complete deals"):
+        compare(tape, fixture=False)
+
+
+def test_flag_off_refuses_a_preparation_field_leaked_into_the_record():
+    class Bot:
+        def decide_declare(self, rnd, seat):
+            return None
+
+        def decide_bury(self, rnd, seat):
+            return []
+
+        def decide_play(self, rnd, seat):
+            self.last_decision_record = {"belief_prep_slow": 0}
+            return ["AS"]
+
+    trace = DecisionTrace(flag_off=True)
+    bot = trace.observe_bot(Bot())
+    with pytest.raises(ValueError, match="disabled preparation telemetry emitted fields"):
+        bot.decide_play(None, 0)
+    assert trace.rows == []

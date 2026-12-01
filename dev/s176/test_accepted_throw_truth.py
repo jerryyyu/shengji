@@ -15,9 +15,21 @@ class FixtureBot(HeuristicBot):
     last_decision_record = last_ballot = last_legal = last_exploration = last_widening = None
     explore_opportunities = short_search_decisions = zero_world_decisions = search_calls = rollouts = 0
 
+    def __init__(self, *, bury_show=False):
+        self.bury_show = bury_show
+
+    def decide_bury(self, rnd, seat):
+        cards = super().decide_bury(rnd, seat)
+        if self.bury_show:
+            cards[0] = rnd.declaration["cards"][0]
+        return cards
+
     def decide_play(self, rnd, seat):
         if not rnd.trick.plays:
             want_refusal = not rnd.history
+            if want_refusal and not self.bury_show:
+                # The keeper attempts the show with a weaker trump the engine forces.
+                return ["C2", "H2"]
             opponents = [hand for i, hand in enumerate(rnd.hands) if i != seat]
             for first, second in combinations(sorted(set(rnd.hands[seat])), 2):
                 if rnd.ordering.eff_suit(first) == rnd.ordering.eff_suit(second):
@@ -32,8 +44,11 @@ class FixtureBot(HeuristicBot):
 def store(tmp_path, monkeypatch):
     # Only the fixture bot is substituted. The trajectory producer, JSONL
     # shard writer, manifest and both replay engines are the real ones.
-    monkeypatch.setattr(trajectory, "make_trajectory_bot", lambda *a, **kw: FixtureBot())
     seed = 8
+    # This deal's banker is seat 1. Only its second-mirror bot buries the show.
+    burier_seed = trajectory.mirror_seat_seeds(seed, 1)[1]
+    monkeypatch.setattr(trajectory, "make_trajectory_bot",
+                        lambda config, *, seed, **kw: FixtureBot(bury_show=seed == burier_seed))
     config = trajectory.build_config(seed0=seed, cap=8, explore_rate=0)
     records, stats = trajectory.play_trajectory_cluster(config, 0, seed)
     assert any("engine_play" in record for record in records)
@@ -56,6 +71,7 @@ def test_generated_shards_audit_complete_true_plays(store, capsys):
     assert report["play_decisions"] == manifest["counts"]["decisions"]
     assert report["play_decisions_with_exclusions"] > 0
     assert report["truth_violating_decisions"] == report["truth_forbidden_assignments"] == 0
+    assert "banker_declaration" not in report
 
 
 def test_unsound_exclusion_counts_as_truth_violation(store, monkeypatch, capsys):
@@ -125,3 +141,69 @@ def test_lost_refusal_notice_refuses_instead_of_vacuous_pass(store, monkeypatch)
     monkeypatch.setattr(RefusalLedger, "observe", lambda self, rnd: [])
     with pytest.raises(ValueError, match="refusal ledger differs"):
         audit.audit_store(root, _manifest_pin(root), check_refusals=True)
+
+
+def test_banker_declaration_audit_covers_retained_and_buried_shows(store, capsys):
+    root, manifest, records = store
+    eligible_decisions = 0
+    buried_show_decisions = 0
+    for mirror in ("0", "1"):
+        plays = sorted((r for r in records if r["source_ref"].split(":")[2] == mirror),
+                       key=lambda r: r["ply"])
+        setup = plays[0]["setup"]
+        banker = setup["banker"]
+        assert setup["declaration"]["seat"] == banker == 1
+        assert setup["declaration"]["cards"] == ["H2"]
+        assert ("H2" in setup["buried"]) == (mirror == "1")
+        eligible = sum(r["seat"] != banker
+                       and not any(p["seat"] == banker and "H2" in p["cards"]
+                                   for p in r["plays_prefix"])
+                       for r in plays)
+        observers = sum(r["seat"] != banker for r in plays)
+        if mirror == "0":
+            assert "H2" in plays[0]["action"] and "H2" not in plays[0]["engine_play"]
+            assert 0 < eligible < observers
+        else:
+            assert eligible == observers > 0
+            buried_show_decisions = observers
+        eligible_decisions += eligible
+
+    args = [str(root), "--manifest-sha256", _manifest_pin(root), "--check-banker-declarations",
+            "--check-refusals"]
+    assert audit.main(args) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["rounds"] == 2
+    assert report["play_decisions"] == manifest["counts"]["decisions"]
+    assert report["refusal_replay"]["failed_engine_checks"] == 0
+    assert report["banker_declaration"] == {
+        "decisions_with_bounds": eligible_decisions,
+        "bound_assignments": eligible_decisions,
+        "legacy_false_hand_pins": buried_show_decisions,
+        "decisions_with_legacy_false_hand_pins": buried_show_decisions,
+        "truth_violating_decisions": 0,
+        "first_violation": None,
+    }
+
+
+def test_missing_banker_declaration_bound_refuses_instead_of_vacuous_pass(store, capsys, monkeypatch):
+    root, _, _ = store
+    monkeypatch.setattr(audit.banker_support, "banker_kitty_bounds", lambda *a: {})
+    args = [str(root), "--manifest-sha256", _manifest_pin(root), "--check-banker-declarations"]
+    with pytest.raises(SystemExit) as exc:
+        audit.main(args)
+    assert exc.value.code == 2
+    result = capsys.readouterr()
+    assert result.out == ""
+    assert "banker declaration bounds differ from committed plays" in result.err
+
+
+def test_hand_only_banker_predicate_fails_when_the_show_is_buried(store, capsys, monkeypatch):
+    root, manifest, _ = store
+    matches = audit.banker_support._matches
+    monkeypatch.setattr(audit.banker_support, "_matches",
+                        lambda hands, kitty, banker, bounds: matches(hands, (), banker, bounds))
+    args = [str(root), "--manifest-sha256", _manifest_pin(root), "--check-banker-declarations"]
+    assert audit.main(args) == 1
+    report = json.loads(capsys.readouterr().out)["banker_declaration"]
+    assert report["truth_violating_decisions"] == report["decisions_with_legacy_false_hand_pins"] > 0
+    assert report["first_violation"].startswith(manifest["run_id"] + ":0:1:")

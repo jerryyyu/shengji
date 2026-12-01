@@ -99,3 +99,29 @@ def test_bad_pin_and_truncated_mirror_refuse(store):
     (root / "manifest.json").write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="truncated mirror"):
         audit.audit_store(root, _manifest_pin(root))
+
+
+def test_refusal_audit_replays_committed_throws_and_rejects_false_negatives(store, capsys, monkeypatch):
+    root, _, records = store
+    args = [str(root), "--manifest-sha256", _manifest_pin(root), "--check-refusals"]
+    assert audit.main(args) == 0
+    result = json.loads(capsys.readouterr().out)["refusal_replay"]
+    expected = sum("engine_play" in r and sorted(r["action"]) != sorted(r["engine_play"])
+                   for r in records)
+    assert result["refused_throws"] == expected > 0
+    assert result["engine_checks"] >= result["decisions_with_refusals"] > expected
+    assert result["failed_engine_checks"] == 0
+    monkeypatch.setattr(audit, "refusal_consistent", lambda *args: False)
+    assert audit.main(args) == 1
+    failed = json.loads(capsys.readouterr().out)["refusal_replay"]
+    assert failed["failed_engine_checks"] == result["engine_checks"]
+    assert failed["first_violation"]
+
+
+def test_lost_refusal_notice_refuses_instead_of_vacuous_pass(store, monkeypatch):
+    from shengji.ai.refusal import RefusalLedger
+
+    root, _, _ = store
+    monkeypatch.setattr(RefusalLedger, "observe", lambda self, rnd: [])
+    with pytest.raises(ValueError, match="refusal ledger differs"):
+        audit.audit_store(root, _manifest_pin(root), check_refusals=True)

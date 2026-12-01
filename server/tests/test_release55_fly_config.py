@@ -275,7 +275,8 @@ def test_greedy_lead_branch_reuse_preserves_r55_prices_and_fallbacks(
         assert bot.unified_sha256 == RT4_SHA and bot.model_ids("play")["belief"] == RT4_BELIEF_SHA[:8]
         assert bot.serving_budget_seconds == 3 and bot.leaf_greedy_deadline_ms == 2000
         finish, score = bot._greedy_finish, bot._score_leaves
-        counts, matrix = [], []
+        counts, matrix, worlds_seen = [], [], []
+        finished_leaves = {}
 
         def witness(clones, target, gate, stats, prefix=None, guard=None):
             assert gate is not None and guard is not None
@@ -292,6 +293,19 @@ def test_greedy_lead_branch_reuse_preserves_r55_prices_and_fallbacks(
             assert capture is None
             values = np.full((len(worlds), len(actions)), np.nan)
             matrix.append(values)
+            worlds_seen.append(tuple((tuple(map(tuple, hands)), tuple(kitty)) for hands, kitty in worlds))
+            if case == "lead":
+                for key, position in bot._leaf_greedy["cache"].items():
+                    assert len(position.history) == len(root.history) + 1
+                    assert position.trick is None or not position.trick.plays
+                    trick = position.history[-1]
+                    finished_leaves[key] = (
+                        position.phase, position.turn, position.attacker_points,
+                        tuple(map(tuple, position.hands)), tuple(position.buried),
+                        trick.leader, trick.winner, trick.points,
+                        tuple((play.seat, tuple(play.cards)) for play in trick.plays),
+                        position.notice, position.message,
+                    )
             return score(root, seat, actions, worlds, check_budget, values, leaf)
 
         bot._greedy_finish = witness
@@ -309,26 +323,36 @@ def test_greedy_lead_branch_reuse_preserves_r55_prices_and_fallbacks(
             assert len(matrix) == 1 and np.isfinite(matrix[0]).all()
         assert len(counts) == 1
         root.play(root.turn, move)
-        return move, root.trick, record, counts[0], matrix, bot.sampler.rng.getstate()
+        return SimpleNamespace(move=move, trick=root.trick, record=record, branches=counts[0],
+                               matrix=matrix, worlds=worlds_seen, leaves=finished_leaves,
+                               rng=bot.sampler.rng.getstate())
 
     off = decide(env, False)
     on = decide(variant, True)
-    assert on[:2] == off[:2] and on[-1] == off[-1]
+    assert (on.move, on.trick, on.rng, on.worlds) == (off.move, off.trick, off.rng, off.worlds)
     if fast.is_active() and case not in ("follow", "earlier"):
-        assert on[3] < off[3] == 512
+        assert on.branches < off.branches == 512
     else:
-        assert on[3] == off[3]
+        assert on.branches == off.branches
     if case == "play-budget":
         return
-    assert np.array_equal(on[4][0], off[4][0])
-    for field in ("admitted", "admitted_indices", "selected_index", "played", "value_means",
+    cuts = {arm: run.record["leaf_greedy_deadline_cut_leaves"]
+            for arm, run in (("off", off), ("on", on))}
+    for field in ("admitted", "admitted_indices", "selected_index", "played",
                   "value_evaluations", "model_ids", "worlds"):
-        assert on[2][field] == off[2][field]
-    for result in (on, off):
-        record = result[2]
-        fired = case == "greedy-deadline"
-        assert record["leaf_greedy_deadline_fired"] is fired
-        assert record["leaf_greedy_deadline_cut_leaves"] == (512 if fired else 0)
+        assert on.record[field] == off.record[field], cuts
+    fired = case == "greedy-deadline"
+    assert cuts == dict(off=512 if fired else 0, on=512 if fired else 0)
+    assert on.record["leaf_greedy_deadline_fired"] is off.record["leaf_greedy_deadline_fired"] is fired
+    if case == "lead":
+        expected = {(tuple(action), world) for action in off.record["admitted"] for world in range(64)}
+        assert len(expected) == 512
+        assert on.leaves.keys() == off.leaves.keys() == expected, cuts
+        changed = [key for key in sorted(expected) if on.leaves[key] != off.leaves[key]]
+        assert not changed, f"{len(changed)} changed rollout states, first {changed[:5]}, cuts {cuts}"
+    np.testing.assert_array_equal(on.matrix[0], off.matrix[0], err_msg=f"greedy deadline cuts {cuts}")
+    np.testing.assert_array_equal(on.record["value_means"], off.record["value_means"],
+                                  err_msg=f"greedy deadline cuts {cuts}")
 
 
 def test_served_lead_runs_on_the_rt4_slots_through_the_server_path(

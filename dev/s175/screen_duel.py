@@ -43,13 +43,11 @@ def side_envs(directories, package_env):
     return control, challenger
 
 
-def validate_slots(slots, *, arm, seed0, deals, challenger_name):
-    """Apply the paired producer's common validity rules before a downstream outcome read."""
+def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
+    """Check both sides against R55 and the matched export before returning outcome rows."""
     if arm not in ("A", "B"):
         raise ValueError(f"unknown matched fit arm {arm!r}")
-    defender_name = releases.load(55)["bot_name"]
-    if not challenger_name or challenger_name == defender_name:
-        raise ValueError("the cohort requires distinct challenger and release 55 policy names")
+    control, challenger = side_envs(package_dirs, package_env)
     for seed, slot in slots.items():
         if (type(seed) is not int or slot.get("schema") != SCHEMA or type(slot.get("seed")) is not int
                 or type(slot.get("seed0")) is not int or slot["seed0"] != seed0):
@@ -61,7 +59,7 @@ def validate_slots(slots, *, arm, seed0, deals, challenger_name):
                 raise ValueError(f"seed {seed}: round differs from the paired seed plan")
     return readout.validate_mirrors(
         slots, arm=arm, kind=KIND, seed0=seed0, deals=deals,
-        names={"def": defender_name, "ex": challenger_name}, sites=(), suffix=None,
+        names={"def": control["SHENGJI_BOT"], "ex": challenger["SHENGJI_BOT"]}, sites=(), suffix=None,
         play_cap=PLAY_CAP_SECONDS,
     )
 

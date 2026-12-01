@@ -263,10 +263,17 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
     slots = {slot["seed"]: slot for slot in map(json.loads, capsys.readouterr().out.splitlines())}
     assert calls == [(10, 0), (10, 1), (11, 0), (11, 1)]
     assert all(slot["status"] == "complete" for slot in slots.values()), slots
-    kwargs = dict(arm="B", seed0=10, deals=2, challenger_name=slots[10]["names"]["ex"])
+    kwargs = dict(arm="B", seed0=10, deals=2, package_dirs=directories, package_env=export_env)
     validity, rows = screen_duel.validate_slots(slots, **kwargs)
     assert validity["verdict"] == "VALID", validity["reasons"]
     assert len(rows) == 4
+    stale = json.loads(json.dumps(list(slots.values())))
+    for slot in stale:
+        slot["names"]["ex"] = "stale-challenger"
+        for mirror in slot["mirrors"]:
+            mirror["names"]["ex"] = "stale-challenger"
+    validity, rows = screen_duel.validate_slots({slot["seed"]: slot for slot in stale}, **kwargs)
+    assert rows is None and any("side names differ" in reason for reason in validity["reasons"])
     for decision in slots[11]["mirrors"][1]["plays"]:
         decision[3] = 1
         validity, rows = screen_duel.validate_slots(slots, **kwargs)

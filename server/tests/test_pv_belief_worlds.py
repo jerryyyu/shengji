@@ -199,7 +199,7 @@ def test_decision_record_distinguishes_slow_preparation_from_missing_model(
 
 
 def test_slow_preparation_telemetry_keeps_the_same_worlds_and_move(package, monkeypatch):
-    import belief_debug
+    from scripts import belief_debug
     from shengji.harvest.trajectory import pv_fields_from_record
     from shengji.api.debug_play import play_analysis
     from shengji.harvest.room_log import _allocation_from_decision

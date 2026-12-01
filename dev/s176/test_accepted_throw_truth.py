@@ -1,4 +1,5 @@
 import json
+from collections import Counter
 from itertools import combinations
 
 import pytest
@@ -49,9 +50,14 @@ def store(tmp_path, monkeypatch):
     burier_seed = trajectory.mirror_seat_seeds(seed, 1)[1]
     monkeypatch.setattr(trajectory, "make_trajectory_bot",
                         lambda config, *, seed, **kw: FixtureBot(bury_show=seed == burier_seed))
+    published = _publish_cluster(tmp_path, seed)
+    assert any("engine_play" in record for record in published[2])
+    return published
+
+
+def _publish_cluster(tmp_path, seed):
     config = trajectory.build_config(seed0=seed, cap=8, explore_rate=0)
     records, stats = trajectory.play_trajectory_cluster(config, 0, seed)
-    assert any("engine_play" in record for record in records)
     sidecar = trajectory.publish_shard(tmp_path, config, 0, seed, records, stats)
     manifest = trajectory.build_run_manifest(config, {}, rounds=2, sidecars={0: sidecar},
                                              merged=None, out_dir=tmp_path)
@@ -207,3 +213,65 @@ def test_hand_only_banker_predicate_fails_when_the_show_is_buried(store, capsys,
     report = json.loads(capsys.readouterr().out)["banker_declaration"]
     assert report["truth_violating_decisions"] == report["decisions_with_legacy_false_hand_pins"] > 0
     assert report["first_violation"].startswith(manifest["run_id"] + ":0:1:")
+
+
+def test_follow_bounds_use_previous_committed_plays_and_true_hands(store, capsys, monkeypatch):
+    root, _, _ = store
+    args = [str(root), "--manifest-sha256", _manifest_pin(root), "--check-follow-bounds",
+            "--check-banker-declarations", "--check-refusals"]
+    assert audit.main(args) == 0
+    report = json.loads(capsys.readouterr().out)["follow_bounds"]
+    assert report["void_checks"] > 0 and report["pair_checks"] > 0
+    assert report["truth_violating_decisions"] == 0
+    assert report["first_violation"] is None
+
+    class MissingVoids(audit.Memory):
+        def __init__(self, rnd, seat):
+            super().__init__(rnd, seat)
+            self.voids = {s: set() for s in range(4)}
+
+    monkeypatch.setattr(audit, "Memory", MissingVoids)
+    with pytest.raises(ValueError, match="earlier committed follows"):
+        audit.audit_store(root, _manifest_pin(root), check_follow_bounds=True)
+
+
+def test_follow_bounds_exercises_pair_and_tractor_failure(store, capsys, monkeypatch):
+    root, _, _ = store
+
+    class Overrestricted(audit.Memory):
+        def __init__(self, rnd, seat):
+            super().__init__(rnd, seat)
+            for other, hand in enumerate(rnd.hands):
+                if other != seat:
+                    for code, count in Counter(hand).items():
+                        if count >= 2:
+                            suit = rnd.ordering.eff_suit(code)
+                            self.pair_cap[other][suit] = 0
+                            self.run_cap[other][suit] = 0
+
+    monkeypatch.setattr(audit, "Memory", Overrestricted)
+    assert audit.main([str(root), "--manifest-sha256", _manifest_pin(root), "--check-follow-bounds"]) == 1
+    report = json.loads(capsys.readouterr().out)["follow_bounds"]
+    assert report["pair_violations"] > 0 and report["tractor_violations"] > 0
+    assert report["truth_violating_decisions"] > 0 and report["first_violation"]
+
+
+def test_public_tractor_bound_reaches_the_store_reader(tmp_path, monkeypatch):
+    from shengji.engine.combos import decompose
+
+    class TractorLead(FixtureBot):
+        def decide_play(self, rnd, seat):
+            if not rnd.trick.plays:
+                pairs = [c for c, n in Counter(rnd.hands[seat]).items() if n == 2]
+                for low, high in combinations(pairs, 2):
+                    cards = [low, low, high, high]
+                    if (rnd.ordering.eff_suit(low) == rnd.ordering.eff_suit(high)
+                            and decompose(cards, rnd.ordering).max_pair_run() == 2):
+                        return cards
+            return HeuristicBot.decide_play(self, rnd, seat)
+
+    monkeypatch.setattr(trajectory, "make_trajectory_bot", lambda *args, **kw: TractorLead())
+    _publish_cluster(tmp_path, seed=1)
+    counts = audit.audit_store(tmp_path, _manifest_pin(tmp_path), check_follow_bounds=True)["follow_bounds"]
+    assert counts["tractor_checks"] > 0
+    assert counts["truth_violating_decisions"] == 0

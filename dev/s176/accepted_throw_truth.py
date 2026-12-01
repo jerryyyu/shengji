@@ -10,6 +10,7 @@ from shengji.ai.history_legality import accepted_throw_forbidden
 from shengji.ai.memory import Memory
 from shengji.ai.refusal import refusal_consistent
 from shengji.engine.cards import make_deck
+from shengji.engine.combos import decompose, pair_count
 from shengji.engine.legal import IllegalPlay
 from shengji.harvest.common import sha256_bytes
 from shengji.harvest.trajectory import MANIFEST_SCHEMA, SCHEMA, SOURCE, shard_paths
@@ -73,7 +74,7 @@ def _check_refusals(decision, expected, report):
         report["refused_throws"] += 1
 
 
-def _check_banker_declaration(decision, banker_plays, report):
+def _check_banker_declaration(decision, banker_plays, report, mem=None):
     rnd, record = decision.rnd, decision.record
     banker, declaration = rnd.banker, rnd.declaration
     if declaration is None or banker is None or declaration["seat"] != banker:
@@ -83,7 +84,8 @@ def _check_banker_declaration(decision, banker_plays, report):
         return
 
     expected = Counter(declaration["cards"]) - banker_plays
-    mem = Memory(rnd, decision.seat)
+    if mem is None:
+        mem = Memory(rnd, decision.seat)
     bounds = banker_support.banker_kitty_bounds(rnd, decision.seat, mem)
     if bounds != dict(expected):
         raise ValueError(f"{record['source_ref']}: banker declaration bounds differ from committed plays")
@@ -104,7 +106,45 @@ def _check_banker_declaration(decision, banker_plays, report):
             report["first_violation"] = record["source_ref"]
 
 
-def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_declarations=False):
+def _check_follow_bounds(decision, mem, shown_voids, report):
+    rnd, record = decision.rnd, decision.record
+    if mem.voids != shown_voids:
+        raise ValueError(f"{record['source_ref']}: voids differ from earlier committed follows")
+    violated = False
+    for other, hand in enumerate(rnd.hands):
+        if other == decision.seat:
+            continue
+        for suit in mem.voids[other] | mem.pair_cap[other].keys() | mem.run_cap[other].keys():
+            held = [card for card in hand if rnd.ordering.eff_suit(card) == suit]
+            if suit in mem.voids[other]:
+                report["void_checks"] += 1
+                report["void_violations"] += bool(held)
+                violated |= bool(held)
+            pairs = mem.max_pairs(other, suit)
+            if pairs is not None:
+                report["pair_checks"] += 1
+                exceeded = pair_count(held) > pairs
+                report["pair_violations"] += exceeded
+                violated |= exceeded
+            run = mem.max_run(other, suit)
+            if run is not None:
+                report["tractor_checks"] += 1
+                exceeded = bool(held) and decompose(held, rnd.ordering).max_pair_run() > run
+                report["tractor_violations"] += exceeded
+                violated |= exceeded
+    if violated:
+        report["truth_violating_decisions"] += 1
+        if report["first_violation"] is None:
+            report["first_violation"] = record["source_ref"]
+    if rnd.trick.plays:
+        led = rnd.ordering.eff_suit(rnd.trick.plays[0].cards[0])
+        committed = record.get("engine_play") or record["action"]
+        if any(rnd.ordering.eff_suit(card) != led for card in committed):
+            shown_voids[decision.seat].add(led)
+
+
+def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_declarations=False,
+                check_follow_bounds=False):
     """Read one pinned trajectory leg and replay every play in both mirrors."""
     manifest = json.loads(_verified(store / "manifest.json", manifest_sha256))
     if (manifest["schema"] != MANIFEST_SCHEMA or manifest["record_schema"] != SCHEMA
@@ -126,6 +166,10 @@ def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_de
         report["banker_declaration"] = dict(
             decisions_with_bounds=0, bound_assignments=0, legacy_false_hand_pins=0,
             decisions_with_legacy_false_hand_pins=0, truth_violating_decisions=0, first_violation=None)
+    if check_follow_bounds:
+        report["follow_bounds"] = dict(void_checks=0, void_violations=0, pair_checks=0,
+                                       pair_violations=0, tractor_checks=0, tractor_violations=0,
+                                       truth_violating_decisions=0, first_violation=None)
     for cluster, shard in enumerate(manifest["shards"]):
         path, _ = shard_paths(store, cluster)
         seed = manifest["seed0"] + cluster
@@ -137,14 +181,19 @@ def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_de
         if len(records) != shard["records"]:
             raise ValueError(f"cluster {cluster}: missing records")
         for plays in _check_plays(records, manifest["run_id"], cluster, seed, policy):
+            shown_voids = {seat: set() for seat in range(4)}
             expected_refusals = []
             banker_plays = Counter() if check_banker_declarations else None
             for decision in iter_decisions(plays, ordered=True):
                 rnd = decision.rnd
                 if check_refusals:
                     _check_refusals(decision, expected_refusals, report["refusal_replay"])
+                mem = None
+                if check_follow_bounds:
+                    mem = Memory(rnd, decision.seat)
+                    _check_follow_bounds(decision, mem, shown_voids, report["follow_bounds"])
                 if banker_plays is not None:
-                    _check_banker_declaration(decision, banker_plays, report["banker_declaration"])
+                    _check_banker_declaration(decision, banker_plays, report["banker_declaration"], mem)
                 exclusions = accepted_throw_forbidden(rnd, decision.seat, CARD_CODES)
                 violations = sum(len(codes.intersection(rnd.hands[seat]))
                                  for seat, codes in exclusions.items())
@@ -173,15 +222,19 @@ def main(argv=None):
                         help="also validate the refusal ledger and replay its engine constraints")
     parser.add_argument("--check-banker-declarations", action="store_true",
                         help="also check banker declarations against the true hand and burial")
+    parser.add_argument("--check-follow-bounds", action="store_true",
+                        help="check public void, pair and tractor bounds against true opponent hands")
     args = parser.parse_args(argv)
     try:
         report = audit_store(args.store, args.manifest_sha256, check_refusals=args.check_refusals,
-                             check_banker_declarations=args.check_banker_declarations)
+                             check_banker_declarations=args.check_banker_declarations,
+                             check_follow_bounds=args.check_follow_bounds)
     except (IllegalPlay, KeyError, OSError, TypeError, ValueError) as exc:
         parser.exit(2, f"REFUSED: {exc}\n")
     print(json.dumps(report, sort_keys=True))
     return int(bool(report["truth_violating_decisions"] or
                     report.get("refusal_replay", {}).get("failed_engine_checks") or
+                    report.get("follow_bounds", {}).get("truth_violating_decisions") or
                     report.get("banker_declaration", {}).get("truth_violating_decisions")))
 
 

@@ -149,33 +149,35 @@ describe("XrayPanel play analysis", () => {
     expect(rows.filter((row) => row.textContent?.includes("chosen"))).toHaveLength(1);
   });
 
-  it("marks a forced-component play and a fallback decision", async () => {
-    const fallback = {
-      ...pvSearchFixture,
-      candidates: [
-        { ...pvSearchFixture.candidates[0], selected: true, bot_plays: false },
-        { index: null, play: ["SA"], acting_team_levels: null, policy_log_odds: null,
-          selection_worlds: 64, anchor: false, heuristic_pick: false, model_nominated: false,
-          selected: false, bot_plays: true, forced_component: true },
-      ],
-      analysis: {
-        ...pvSearchFixture.analysis, schema: "pv-search-fallback-v1", reason: "budget",
-        applied_rules: [], work_complete: false, stages: {},
-        fallback: { error_class: "PVSearchBudgetExceeded", error_stage: "", budget_seconds: 3.0 },
-      },
-    };
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ json: async () => fallback }));
-    const { host } = mount();
-    await settle();
-    const text = host.textContent ?? "";
+  it.each([[undefined, "heuristic"], ["policy", "policy head"]])(
+    "marks a forced-component play and a fallback decision with source %s", async (source, label) => {
+      const fallback = {
+        ...pvSearchFixture,
+        candidates: [
+          { ...pvSearchFixture.candidates[0], selected: true, bot_plays: false },
+          { index: null, play: ["SA"], acting_team_levels: null, policy_log_odds: null,
+            selection_worlds: 64, anchor: false, heuristic_pick: false, model_nominated: false,
+            selected: false, bot_plays: true, forced_component: true },
+        ],
+        analysis: {
+          ...pvSearchFixture.analysis, schema: "pv-search-fallback-v1", reason: "budget",
+          applied_rules: [], work_complete: false, stages: {},
+          fallback: { source, error_class: "PVSearchBudgetExceeded", error_stage: "", budget_seconds: 3.0 },
+        },
+      };
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ json: async () => fallback }));
+      const { host } = mount();
+      await settle();
+      const text = host.textContent ?? "";
 
-    expect(text).toContain("decisionbudget · fallback to the heuristic (PVSearchBudgetExceeded) · work incomplete");
-    expect(text).toContain("applied rules: none");
-    const rows = Array.from(host.querySelectorAll("tbody tr"));
-    expect(rows[1]?.textContent).toContain("forced component");
-    expect(rows[1]?.textContent).toContain("chosen");
-    expect(rows[1]?.textContent).toContain("value · expected signed levels (acting team): unavailable");
-  });
+      expect(text).toContain(`decisionbudget · fallback to the ${label} (PVSearchBudgetExceeded) · work incomplete`);
+      expect(text).toContain("applied rules: none");
+      const rows = Array.from(host.querySelectorAll("tbody tr"));
+      expect(rows[1]?.textContent).toContain("forced component");
+      expect(rows[1]?.textContent).toContain("chosen");
+      expect(rows[1]?.textContent).toContain("value · expected signed levels (acting team): unavailable");
+    },
+  );
 
   it("renders the declaration decision before trump exists", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({

@@ -581,12 +581,17 @@ def _pv_verdict(rec, rows, pick, admitted, context):
 
 
 def _pv_fallback_analysis(bot, pick, rec, *, elapsed):
+    source = rec.get("fallback_source")
+    policy_pick = source == "policy"
+    source_label = "policy head" if policy_pick else "heuristic"
+    pick_stage = (_stage("policy", "complete", play=pick, detail="top legal play by policy score")
+                  if policy_pick else _stage("anchor", "heuristic", play=pick, detail="the heuristic's play"))
     rows = [{
         "index": 0, "play": list(pick),
         "acting_team_levels": None, "model_score": None, "policy_log_odds": None,
         "attackers_avg": None, "se": None, "paired_se_vs_incumbent": None,
         "selection_worlds": None, "old_ballot": None,
-        "anchor": True, "heuristic_pick": True, "model_nominated": False,
+        "anchor": not policy_pick, "heuristic_pick": not policy_pick, "model_nominated": policy_pick,
         "report_finalist": False, "selected": True, "bot_plays": True,
     }]
     return rows, {
@@ -595,11 +600,12 @@ def _pv_fallback_analysis(bot, pick, rec, *, elapsed):
         "policy": _policy(bot),
         "reason": str(rec.get("reason", "fallback"))[:MAX_TEXT],
         "applied_rules": [],
-        "anchor_selected": True, "selected_index": 0,
+        "anchor_selected": not policy_pick, "selected_index": 0,
         "work_complete": rec.get("work_complete"),
         "fallback": {"error_class": str(rec.get("error_class") or "")[:MAX_TEXT],
                      "error_stage": str(rec.get("error_stage") or "")[:MAX_TEXT],
-                     "budget_seconds": _number(rec.get("budget_seconds"))},
+                     "budget_seconds": _number(rec.get("budget_seconds")),
+                     **({"source": source} if source in ("policy", "heuristic") else {})},
         "model": _model_identity(bot),
         "model_score_units": "expected signed levels for acting team",
         "selection_score_units": "expected signed levels for acting team",
@@ -613,13 +619,14 @@ def _pv_fallback_analysis(bot, pick, rec, *, elapsed):
         "draws": {},
         "verdict": {
             "played": list(pick), "decided_by": "fallback",
-            "summary": f"played {_text(pick)}: the heuristic, the search fell back "
+            "summary": f"played {_text(pick)}: the {source_label}, the search fell back "
                        f"({str(rec.get('reason', 'fallback'))[:MAX_TEXT]})",
             "chosen_value": None, "margin_to_next": None, "top": [],
-            "pipeline": [_stage("anchor", "heuristic", play=pick, detail="the heuristic's play"),
+            "pipeline": [pick_stage,
                          _stage("search", "fallback", detail=str(rec.get("error_class") or "")[:MAX_TEXT])],
             "warnings": [_warning("search_fallback",
-                                  f"search fell back to the heuristic: {str(rec.get('reason', 'fallback'))[:MAX_TEXT]}"
+                                  f"search fell back to the {source_label}: "
+                                  f"{str(rec.get('reason', 'fallback'))[:MAX_TEXT]}"
                                   f" ({str(rec.get('error_class') or 'n/a')[:MAX_TEXT]})")],
             "degraded": True, "model_ids": model_ids(rec),
         },

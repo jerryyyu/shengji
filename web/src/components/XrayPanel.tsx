@@ -109,6 +109,7 @@ interface XrayAnalysis {
   admission?: Record<string, Scalar> | null;
   stages?: Record<string, Record<string, Scalar | Scalar[]>> | null;
   fallback?: {
+    source?: "heuristic" | "policy";
     error_class?: string;
     error_stage?: string;
     budget_seconds?: number | null;
@@ -507,6 +508,7 @@ export default function XrayPanel({ state, onClose }: { state: GameState; onClos
     const boss = new Set(data.boss_cards);
     const declaring = data.declare !== null && data.declare !== undefined;
     const pv = (data.analysis?.schema ?? "").startsWith("pv-search");
+    const fallbackLabel = data.analysis?.fallback?.source === "policy" ? "policy head" : "heuristic";
     body = (
       <>
         <div className="xr-section">
@@ -708,7 +710,7 @@ export default function XrayPanel({ state, onClose }: { state: GameState; onClos
               <span>
                 {data.analysis.reason ?? "unavailable"}
                 {data.analysis.schema === "pv-search-fallback-v1"
-                  ? ` · fallback to the heuristic (${data.analysis.fallback?.error_class || "unavailable"}${data.analysis.fallback?.error_stage ? ` at ${data.analysis.fallback.error_stage}` : ""})`
+                  ? ` · fallback to the ${fallbackLabel} (${data.analysis.fallback?.error_class || "unavailable"}${data.analysis.fallback?.error_stage ? ` at ${data.analysis.fallback.error_stage}` : ""})`
                   : data.analysis.anchor_selected === true
                     ? " · anchor kept"
                     : data.analysis.anchor_selected === false

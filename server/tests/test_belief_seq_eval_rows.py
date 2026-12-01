@@ -329,10 +329,16 @@ def test_belief_only_refresh_reaches_shared_serving_slots(extracts, tmp_path):
     with pytest.raises(bs.BeliefSeqError, match="training row cap differs"):
         bs.main(cap_args)
 
+    inputs = ["--unified", u_path, "--unified-sha256", u_sha, "--belief", b_path, "--belief-sha256", b_sha]
+    capped_out = tmp_path / "capacity-refresh"
+    with pytest.raises(ValueError, match="row-capped"):
+        belief_sampler.main(["export-unified-refresh", "--checkpoint", str(tmp_path / "capacity/best.pt"),
+                             *inputs, "--out", str(capped_out)])
+    assert not capped_out.exists()
+
     out = tmp_path / "refresh"
     assert belief_sampler.main(["export-unified-refresh", "--checkpoint", str(fit / "best.pt"),
-                                "--unified", u_path, "--unified-sha256", u_sha,
-                                "--belief", b_path, "--belief-sha256", b_sha, "--out", str(out)]) == 0
+                                *inputs, "--out", str(out)]) == 0
     candidate = rn.load_unified_readout_numpy(out / "unified.npz")
     proposal = unified_slots.shared_trunk_belief(bn.load_belief_numpy(out / "belief.npz"), candidate)
     assert set(k for k in candidate.trunk.w

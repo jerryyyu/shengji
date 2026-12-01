@@ -1119,7 +1119,7 @@ def test_bf16_fit_preserves_fp32_calibration_and_binds_resume(data, tmp_path, mo
         model.register_forward_hook(record)
         return model
 
-    monkeypatch.setattr(ur, "build", observe)
+    monkeypatch.setattr("shengji.train.unified_readout.build", observe)
     args = ["train", "--data", str(data), "--out", str(tmp_path), "--scratch-arch", SCRATCH,
             "--device", device, "--epochs", "1", "--threads", "1", "--loader-threads", "1",
             "--rounds-per-batch", "2", "--buffer-chunks", "1", "--report-buffer", "1"]

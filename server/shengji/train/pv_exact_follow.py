@@ -24,6 +24,9 @@ from .cwv_prior_admission import root_clone
 #: compiled level-mode ``CompactWorldSession`` (alpha-beta, values resolved to
 #: the signed-level steps, which is all the scores use, so the scores are equal)
 SOLVERS = ("reference", "compact-level")
+EIGHT_WALL_STAGE_MS = 350
+EIGHT_WALL_WORLD_MS = 50
+EIGHT_WALL_PLAY_FRACTION = 0.8
 
 
 class ExactFollowRefusal(RuntimeError):
@@ -131,8 +134,8 @@ def _anytime_world_loop(worlds, retained, *, baseline_index, value_means,
         world_seconds = 0.25
     else:
         clock = time.monotonic if clock is None else clock
-        stage_deadline = min(clock() + 0.35, wall_deadline)
-        world_seconds = 0.05
+        stage_deadline = min(clock() + EIGHT_WALL_STAGE_MS / 1000, wall_deadline)
+        world_seconds = EIGHT_WALL_WORLD_MS / 1000
 
     def world_guard():
         if check_budget is not None:

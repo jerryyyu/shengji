@@ -2093,6 +2093,11 @@ def recipe_payload(config: PVSearchConfig) -> dict:
             raise PVSearchPolicyError(f"{key} must be a bool")
         if not payload[key]:
             del payload[key]
+    if config.exact_follow_eight_wall:
+        from .pv_exact_follow import EIGHT_WALL_PLAY_FRACTION, EIGHT_WALL_STAGE_MS, EIGHT_WALL_WORLD_MS
+        payload.update(exact_follow_wall_stage_ms=EIGHT_WALL_STAGE_MS,
+                       exact_follow_wall_world_ms=EIGHT_WALL_WORLD_MS,
+                       exact_follow_wall_play_fraction=EIGHT_WALL_PLAY_FRACTION)
     if config.early_follow_k12:
         payload.update(early_follow_width=EARLY_FOLLOW_K, early_follow_last_trick=EARLY_FOLLOW_LAST_TRICK)
     belief_sha = payload.pop("belief_sha256")
@@ -2360,7 +2365,8 @@ def pv_policy_name(ckpt8: str, config: PVSearchConfig, prior8: str | None = None
         if config.exact_follow_anytime_eight:
             rules += "-xf8any"
             if config.exact_follow_eight_wall:
-                rules += "-wall350w50"
+                from .pv_exact_follow import EIGHT_WALL_STAGE_MS, EIGHT_WALL_WORLD_MS
+                rules += f"-wall{EIGHT_WALL_STAGE_MS}w{EIGHT_WALL_WORLD_MS}"
         if config.exact_follow_solver != "reference":
             rules += f"-xf{config.exact_follow_solver.replace('-', '')}"
         if config.exact_follow_points:
@@ -4228,7 +4234,7 @@ class PVSearchBot(PolicyValueBot):
                     played = list(actions[confirmed])
         exact_follow_record = None
         if len(admitted) > 1 and not leading(rnd) and self._exact_follow_eight_in_range(rnd):
-            from .pv_exact_follow import rerank_eight_card_follow
+            from .pv_exact_follow import EIGHT_WALL_PLAY_FRACTION, rerank_eight_card_follow
 
             stage_started = time.perf_counter()
             stage = OptionalStage(self, (), hard_check=check_budget,
@@ -4239,7 +4245,7 @@ class PVSearchBot(PolicyValueBot):
                 # already spent constructing and scoring the ballot as well.
                 wall_deadline = math.inf
                 if self.serving_budget_seconds is not None:
-                    remaining = started + 0.8 * self.serving_budget_seconds - time.perf_counter()
+                    remaining = started + EIGHT_WALL_PLAY_FRACTION * self.serving_budget_seconds - time.perf_counter()
                     wall_deadline = time.monotonic() + remaining
             with stage:
                 result = rerank_eight_card_follow(

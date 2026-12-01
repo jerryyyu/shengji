@@ -488,6 +488,28 @@ def _condition_single_refusals(inp, mask, rnd, seat, refusals):
                 mask[i, [r for r in range(N_RECV) if r not in allowed_receivers]] = False
 
 
+def apply_draw_conditioning(inp, mask, rnd, seat, refusals, *, singles, throws):
+    """Restrict the proposal mask in place before projecting the marginals."""
+    if throws:
+        _condition_accepted_throws(mask, rnd, seat)
+    if singles and refusals:
+        _condition_single_refusals(inp, mask, rnd, seat, refusals)
+
+
+def _apply_receiver_exclusions(mask, exclusions):
+    """Apply the receipt's removed (card index, receiver index) edges."""
+    if not isinstance(exclusions, list) or len(exclusions) > mask.size:
+        raise BeliefNumpyError("invalid belief receiver exclusions")
+    for pair in exclusions:
+        if (not isinstance(pair, list) or len(pair) != 2
+                or any(type(i) is not int for i in pair)):
+            raise BeliefNumpyError("invalid belief receiver exclusion")
+        card, receiver = pair
+        if not (0 <= card < N_CARDS and 0 <= receiver < N_RECV and mask[card, receiver]):
+            raise BeliefNumpyError("belief receiver exclusion is outside the available mask")
+        mask[card, receiver] = False
+
+
 def _native_plain_draw(P, n_c, M, sizes, W, rng):
     """`train.belief_seq.sample_worlds` through its compiled kernel when it
     takes these arrays (the same worlds and generator stream), else itself."""
@@ -519,7 +541,8 @@ class BeliefProposal:
                  seed: int, batch: int, forbidden: Mapping | None = None,
                  check_budget=None, capacity: bool = False, native: bool = False,
                  declarations: bool = False, faithful: bool = False,
-                 condition_single_refusals: bool = False, condition_accepted_throws: bool = False):
+                 condition_single_refusals: bool = False, condition_accepted_throws: bool = False,
+                 replay_receiver_exclusions: list | None = None):
         from ..train.belief_seq import project_sizes
         import time
         t0 = time.perf_counter()
@@ -542,10 +565,13 @@ class BeliefProposal:
             check_budget()
         self.kitty_hidden = bool(self.inp["M"][:, 3].any()) or int(self.inp["sizes"][3]) > 0
         mask = draw_mask(self.inp, rnd, seat, forbidden)
-        if condition_accepted_throws:
-            _condition_accepted_throws(mask, rnd, seat)
-        if condition_single_refusals and refusals:
-            _condition_single_refusals(self.inp, mask, rnd, seat, refusals)
+        self._unconditioned_mask = None
+        if condition_single_refusals or condition_accepted_throws:
+            self._unconditioned_mask = mask.copy()
+            apply_draw_conditioning(self.inp, mask, rnd, seat, refusals,
+                                    singles=condition_single_refusals, throws=condition_accepted_throws)
+        if replay_receiver_exclusions is not None:
+            _apply_receiver_exclusions(mask, replay_receiver_exclusions)
         self.inp, self.M = self._draw_inputs(self.inp, mask)
         P = np.where(self.M, P, 0.0)
         self.Q = project_sizes(P, self.inp["n_c"], self.inp["sizes"], self.M)
@@ -683,4 +709,9 @@ def log_fields(proposal: BeliefProposal) -> dict[str, Any]:
         fields["belief_proposal"] = PROPOSAL_FAITHFUL
     if proposal.declarations:
         fields["belief_declarations"] = 1
+    if proposal._unconditioned_mask is not None:
+        # The model snapshot precedes draw conditioning. Record even an empty
+        # change so the replay can distinguish it from an unversioned draw.
+        fields["belief_receiver_exclusions"] = np.argwhere(
+            proposal._unconditioned_mask & ~proposal.M).tolist()
     return fields

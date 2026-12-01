@@ -52,7 +52,7 @@ COMBO_NAME = ("pv-search-491ee4bf-w64-k8-div-rc-whl-whd-bw-tb-ele-la-dtr-vd-vdef
               "xfcompactlevel-r73993d62-bury-hybrid-bwv-cf77a93949b0")
 LOG_KEYS = {"belief_log", "belief_seed", "belief_snapshot", "belief_entropy_bits",
             "belief_top_mass", "belief_hidden_copies", "belief_refusals", "belief_log_error",
-            "belief_proposal", "belief_declarations"}
+            "belief_proposal", "belief_declarations", "belief_receiver_exclusions"}
 #: wall-clock fields: the only record values two identical runs may differ in
 CLOCK_SUFFIXES = ("seconds", "secs", "_ms")
 #: real decisions per arm in the differential (the bar is 200)
@@ -819,6 +819,72 @@ def test_debug_replay_applies_logged_throw_checks(monkeypatch, throw_checks):
     assert [sorted(h) for h in worlds[0][0]] == [
         sorted(h) for h in (rnd.hands if throw_checks else bad)]
     assert fill == 0
+
+
+@pytest.mark.parametrize("conditioning", ["refused-single", "accepted-pair", "no-effect"])
+def test_shard_replays_conditioned_faithful_draw(conditioning, monkeypatch):
+    from r50_flag_positions import replay
+    from shengji.ai.memory import Memory
+    from shengji.harvest.trajectory import pv_fields_from_record
+    from shengji.rl.encode import CARD_INDEX
+    from test_pv_belief_faithful import _single_refusal_position
+    from test_world_history_legal import served
+
+    if conditioning == "refused-single":
+        rnd, refusal = _single_refusal_position()
+        refusals, excluded, seed = [refusal], [CARD_INDEX["H8"], 3], 2104506048815957486
+    elif conditioning == "accepted-pair":
+        rnd = replay("SDUS2", 4, 3)
+        refusals, excluded, seed = [], [CARD_INDEX["SK"], 2], 7562344
+    else:
+        rnd = replay("ADKY3", 11, 2)
+        refusals, excluded, seed = [], None, 11
+    seat = rnd.turn
+
+    class Belief:
+        def marginals(self, inp):
+            probs = inp["M"].astype(float)
+            return probs / np.maximum(probs.sum(axis=1, keepdims=True), 1)
+
+    bot = served(worlds=8, world_history_legal=True, world_history_draw=True,
+                 world_history_throws=conditioning != "refused-single", belief_worlds=True,
+                 belief_sha256=BELIEF_SHA, belief_faithful=True, history_valid_fill=True)
+    bot.belief_model = Belief()
+    bot.belief_log = True
+    monkeypatch.setattr(bot.sampler.rng, "getrandbits", lambda bits: seed)
+    worlds, _, stats = bot._belief_worlds(rnd, seat, Memory(rnd, seat), refusals, None)
+    assert stats["belief_fallback"] == stats["history_fill_worlds"] == 0
+    rec = {**stats, "admitted": [["SA"]], "admitted_indices": [0],
+           "selected_index": 0, "played": ["SA"], "value_means": [0.0], "worlds": len(worlds)}
+    _, _, values = pv_fields_from_record(rec, rec["admitted"])
+    row = json.loads(json.dumps({"action_values": values}))
+    fields = belief_debug.shard_fields(row)
+    if excluded is not None:
+        assert excluded in fields["belief_receiver_exclusions"]
+    else:
+        assert fields["belief_receiver_exclusions"] == []
+    result = belief_debug.report(rnd, seat, fields, model=bot.belief_model)
+    assert result["worlds"] == worlds
+    assert result["snapshot_diff"] == result["fill"] == 0
+    assert result["draw_fidelity"]["worlds"] == len(worlds)
+    legacy = dict(fields)
+    del legacy["belief_receiver_exclusions"]
+    if excluded is not None:
+        with pytest.raises(belief_debug.BeliefDebugError, match="missing receiver exclusions"):
+            belief_debug.regenerate(bot.belief_model, rnd, seat, legacy, len(worlds))
+    else:
+        assert belief_debug.regenerate(bot.belief_model, rnd, seat, legacy, len(worlds))[1] == worlds
+
+    if conditioning == "refused-single":
+        for invalid in (None, [[-1, 0]], [[bn.N_CARDS, 0]], [[0, bn.N_RECV]],
+                        [[True, 0]], [excluded, excluded], [[excluded[0], 0]]):
+            with pytest.raises(belief_debug.BeliefDebugError, match="receiver exclusion"):
+                belief_debug.regenerate(bot.belief_model, rnd, seat,
+                                        {**fields, "belief_receiver_exclusions": invalid}, len(worlds))
+        with pytest.raises(belief_debug.BeliefDebugError, match="excludes the true deal"):
+            belief_debug.regenerate(bot.belief_model, rnd, seat,
+                                    {**fields, "belief_receiver_exclusions": [[excluded[0], 2]]},
+                                    len(worlds))
 
 
 def test_debug_fill_accounting_includes_every_rejection():

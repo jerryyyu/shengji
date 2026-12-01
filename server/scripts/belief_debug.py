@@ -181,20 +181,40 @@ def regenerate(model, rnd, seat: int, fields, worlds: int):
         faithful = served and "-bw-bwf-" in policy
     refusals = refusals_of(fields)
     declarations = fields.get("belief_declarations") == 1
+    throws = "history_throw_events" in fields
+    valid_fill = "history_valid_worlds" in fields
+    exclusion_field = "belief_receiver_exclusions"
+    options = {}
+    if exclusion_field in fields:
+        if not (faithful and valid_fill) or fields[exclusion_field] is None:
+            raise BeliefDebugError("unexpected belief receiver exclusions")
+        options["replay_receiver_exclusions"] = fields[exclusion_field]
+    try:
+        propose = bn.BeliefProposal(model, rnd, seat, refusals, seed=int(fields["belief_seed"]),
+                                    batch=worlds, forbidden=draw_constraints(rnd, seat),
+                                    capacity=capacity, declarations=declarations,
+                                    faithful=faithful, **options)
+    except bn.BeliefNumpyError as exc:
+        raise BeliefDebugError(str(exc)) from exc
+    if options:
+        if not propose.M[truth_counts(rnd, seat, propose.inp) > 0].all():
+            raise BeliefDebugError("belief draw mask excludes the true deal")
+    elif faithful and valid_fill and (refusals or throws):
+        # Several revisions use the same proposal ID and log pre-mask
+        # marginals. Matching rejection counters cannot identify the draw.
+        conditioned = propose.M.copy()
+        bn.apply_draw_conditioning(propose.inp, conditioned, rnd, seat, refusals,
+                                   singles=True, throws=throws)
+        if not np.array_equal(conditioned, propose.M):
+            raise BeliefDebugError("legacy belief receipt is missing receiver exclusions")
     sampler = MCBot(seed=0)
-    propose = bn.BeliefProposal(model, rnd, seat, refusals, seed=int(fields["belief_seed"]),
-                                batch=worlds, forbidden=draw_constraints(rnd, seat),
-                                capacity=capacity, declarations=declarations,
-                                faithful=faithful)
     mem = Memory(rnd, seat, own_kitty=getattr(sampler, "BANKER_KITTY", True))
     if declarations:
         from shengji.ai.declaration_pins import pin_prior_declarations
         pin_prior_declarations(mem, rnd, seat)
     drawn, _attempts, stats = sample_worlds_history_legal(
         sampler, rnd, seat, worlds, refusals, mem=mem, propose=propose, constrain=True,
-        throws="history_throw_events" in fields,
-        proposal_caps="history_cap_rejected" in fields,
-        valid_fill="history_valid_worlds" in fields)
+        throws=throws, proposal_caps="history_cap_rejected" in fields, valid_fill=valid_fill)
     return propose, drawn, stats, int(stats["history_fill_worlds"])
 
 

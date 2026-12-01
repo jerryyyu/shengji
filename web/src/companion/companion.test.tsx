@@ -17,6 +17,9 @@ import { Companion, Portrait } from "./Companion";
 import { COMPANIONS, DEFAULT_LOOK, LOOK_UNLOCKS, lookCatalogue, parseLook } from "./look";
 import { TRACTOR_COLOURS } from "./palette";
 import { hasNewLook, markLooksSeen } from "./seen";
+import { OWN_LOOK_KEY, deviceLook, forgetOwnLook, rememberOwnLook } from "./own";
+import { guestLookFor } from "./look";
+import { deviceKey } from "../deviceKey";
 import { parseArt, tractorMarkup } from "./Tractor";
 import CollectionPage from "../components/CollectionPage";
 import { SettingsGroup } from "../components/SettingsList";
@@ -65,6 +68,10 @@ describe("looks", () => {
   it("reads a look it can draw and falls back to the default otherwise", () => {
     expect(DEFAULT_LOOK).toBe("tractor/red");
     expect(parseLook("tractor/jade")).toEqual({ kind: "tractor", colour: "jade" });
+    // a name the catalogue does not own, though every Object has it, is the default
+    for (const raw of ["constructor/x", "__proto__/red", "toString/red"]) {
+      expect(parseLook(raw)).toEqual({ kind: "tractor", colour: "red" });
+    }
     expect(parseLook("lamb/jade")).toEqual({ kind: "lamb", colour: "jade" });
     for (const raw of [null, undefined, "", "lamb/mauve", "goat/jade", "panda/bamboo", "dragon/jade", "tractor/mauve", "tractor/red/x", 7]) {
       expect(parseLook(raw)).toEqual({ kind: "tractor", colour: "red" });
@@ -590,5 +597,28 @@ describe("entitlements and writes stay with their session and their order", () =
     await act(async () => { puts()[1].reply(500); });
     await flush();
     expect(updated).not.toHaveBeenCalled();
+  });
+});
+
+describe("the look a device-served table shows for this device's player", () => {
+  const user = (look?: string) => ({ email: "a@b.c", name: "A", ...(look !== undefined ? { look } : {}) }) as AuthUser;
+  const bun = `bun/${COMPANIONS.bun[1]}`;
+  afterEach(() => localStorage.removeItem(OWN_LOOK_KEY));
+
+  it("is the confirmed account's look, kept on the device", () => {
+    rememberOwnLook(user(bun));
+    expect(deviceLook()).toBe(bun);
+  });
+
+  it("is the default for an account with no look, and the guest's own once signed out", () => {
+    rememberOwnLook(user());
+    expect(deviceLook()).toBe(DEFAULT_LOOK);
+    forgetOwnLook();
+    expect(deviceLook()).toBe(guestLookFor(deviceKey()));
+  });
+
+  it("reads a kept look this client cannot draw as the default", () => {
+    localStorage.setItem(OWN_LOOK_KEY, "dragon/gold");
+    expect(deviceLook()).toBe(DEFAULT_LOOK);
   });
 });

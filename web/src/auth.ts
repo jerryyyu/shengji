@@ -14,6 +14,7 @@ import { conn } from "./ws";
 import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
 import { COMPANION_MODES } from "./companion/look";
+import { forgetOwnLook, rememberOwnLook } from "./companion/own";
 import type { CompanionMode, LookEntry } from "./companion/look";
 
 export interface AuthUser {
@@ -162,8 +163,16 @@ export async function fetchAuthConfig(): Promise<{ google_client_id: string | nu
 }
 
 export async function fetchMe(): Promise<AuthUser | null> {
+  return (await readMe()).user;
+}
+
+/** `GET /api/me` with whether its answer is sure: a 200 names the account
+ *  and a 401 says the session has none; any other answer (a 5xx) says
+ *  neither. A network failure throws. */
+async function readMe(): Promise<{ user: AuthUser | null; sure: boolean }> {
   const { status, body } = await api<AuthUser>("/api/me");
-  return status === 200 && body ? toUser(body) : null;
+  const user = status === 200 && body ? toUser(body) : null;
+  return { user, sure: user !== null || status === 401 };
 }
 
 export const DISPLAY_NAME_MAX = 20;
@@ -694,10 +703,16 @@ class AuthStore {
         this.set(relaunched ? { status: "in", clientId: null, user: relaunched, ...device, collectionLive: undefined }
           : { status: "off", clientId: null, user: null, ...device });
       } else {
-        const user = relaunched ?? await fetchMe();
+        const me = relaunched ? { user: relaunched, sure: true } : await readMe();
+        const user = me.user;
         this.set({ status: user ? "in" : "out", clientId: cfg.google_client_id, user, ...device,
                    ...(relaunched ? { collectionLive: undefined } : {}) });
+        // a session the server says has no account clears the kept look; an
+        // answer that is not sure (a 5xx) leaves it as it was
+        if (!user && me.sure) forgetOwnLook();
       }
+      // the device's own tables keep only an account the server confirmed
+      if (this.state.user) rememberOwnLook(this.state.user);
       // a socket opened before the restore carries the guest handshake
       if (relaunched) this.replaceSocket();
     } catch {
@@ -709,6 +724,7 @@ class AuthStore {
    *  still carries the guest handshake, so it is replaced. */
   signedIn(user: AuthUser): void {
     forgetPrivateSession();
+    rememberOwnLook(user);
     this.set({ status: "in", user, collectionLive: undefined });
     this.replaceSocket();
   }
@@ -759,7 +775,9 @@ class AuthStore {
 
   /** The account changed (a saved display name): every subscriber follows. */
   updated(user: AuthUser): void {
-    if (this.state.status === "in") this.set({ user });
+    if (this.state.status !== "in") return;
+    rememberOwnLook(user);
+    this.set({ user });
   }
 
   /** Sign out. Rejects, keeping the signed-in state, when the server did not
@@ -786,6 +804,7 @@ class AuthStore {
     void nativeGoogleSignOut();
     void nativeAppleSignOut(false);
     forgetPrivateSession();
+    forgetOwnLook();
     this.set({ status: "out", user: null, collectionLive: undefined });
     this.replaceSocket();
   }
@@ -802,6 +821,7 @@ class AuthStore {
     void nativeGoogleSignOut();
     void nativeAppleSignOut(true);
     forgetPrivateSession();
+    forgetOwnLook();
     this.set({ status: "out", user: null, collectionLive: undefined });
     this.replaceSocket();
   }

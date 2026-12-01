@@ -3,6 +3,8 @@ import {
   auth, checkDisplayName, effectiveName, fetchAuthConfig, fetchMe, firstName, loadGis, loginWithApple,
   loginWithGoogle, logout, NameRejected, newNonce, sha256Hex, updateDisplayName,
 } from "./auth";
+import { COMPANIONS } from "./companion/look";
+import { OWN_LOOK_KEY } from "./companion/own";
 
 const { reconnect } = vi.hoisted(() => ({ reconnect: vi.fn() }));
 vi.mock("./ws", () => ({ conn: { reconnect } }));
@@ -265,5 +267,61 @@ describe("loadGis", () => {
     expect(document.head.querySelectorAll("script")).toHaveLength(0);
     void loadGis();
     expect(document.head.querySelectorAll("script")).toHaveLength(1);
+  });
+});
+
+describe("the look kept for the device's own tables", () => {
+  const BUN = "bun/" + COMPANIONS.bun[1];
+  const CHICK = "chick/" + COMPANIONS.chick[0];
+  const jerry = (look: string) => ({ name: "Jerry", email: "j@x", picture: null, display_name: null, name_shown: "Jerry", look });
+  const kept = () => localStorage.getItem(OWN_LOOK_KEY);
+  beforeEach(() => localStorage.removeItem(OWN_LOOK_KEY));
+
+  it("keeps a confirmed account's look; an /api/me 503 after a good config keeps it, a 401 clears it", async () => {
+    routes.set("GET /api/auth/config", { status: 200, body: { google_client_id: "cid" } });
+    routes.set("GET /api/me", { status: 200, body: jerry(BUN) });
+    await auth.init();
+    expect(kept()).toBe(BUN);
+    auth.reset();
+    routes.set("GET /api/me", { status: 503 });
+    await auth.init();
+    expect(auth.state.status).toBe("out");
+    expect(kept()).toBe(BUN);
+    // no connection at all is no answer either
+    auth.reset();
+    globalThis.fetch = vi.fn(async () => { throw new TypeError("Failed to fetch"); }) as typeof fetch;
+    await auth.init();
+    expect(auth.state.status).toBe("error");
+    expect(kept()).toBe(BUN);
+    // a session the server says has no account: the guest's look from now on
+    auth.reset();
+    mockFetch();
+    routes.set("GET /api/me", { status: 401, body: { detail: "Not signed in." } });
+    await auth.init();
+    expect(auth.state.status).toBe("out");
+    expect(kept()).toBeNull();
+  });
+
+  it("a stale signed-in tab writes nothing back after another tab's sign-out, on a heartbeat or otherwise", () => {
+    auth.signedIn(jerry(BUN));
+    expect(kept()).toBe(BUN);
+    // another tab of this origin signed out: the shared storage was cleared
+    localStorage.removeItem(OWN_LOOK_KEY);
+    auth.setCollection(true);
+    auth.setCollection(false);
+    expect(kept()).toBeNull();
+    // an equip the server confirmed is a confirmed look, and is kept
+    auth.updated(jerry(CHICK));
+    expect(kept()).toBe(CHICK);
+  });
+
+  it("clears only on a confirmed sign-out", async () => {
+    auth.signedIn(jerry(BUN));
+    routes.set("POST /api/auth/logout", { status: 500, body: { detail: "database unavailable" } });
+    await expect(auth.signOut()).rejects.toThrow();
+    expect(kept()).toBe(BUN);
+    routes.set("POST /api/auth/logout", { status: 200, body: { ok: true } });
+    await auth.signOut();
+    expect(kept()).toBeNull();
   });
 });

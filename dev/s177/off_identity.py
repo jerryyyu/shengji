@@ -3,15 +3,20 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from hashlib import sha256
+from itertools import count
 import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from unittest.mock import patch
 
 FLAG = "SHENGJI_PV_POLICY_FALLBACK"
-SCHEMA = "s177-off-identity-v1"
+SCHEMA = "s177-off-identity-v2"
+CLOCK_STEP_SECONDS = 2 ** -20
+PLAY_BUDGET_SECONDS = {"normal": 3.0, "short": 512 * CLOCK_STEP_SECONDS}
 MIN_DEALS = 150
 CARDS_PER_SEAT = 25
 DEAL_CALLS = 4 * CARDS_PER_SEAT
@@ -44,6 +49,8 @@ def _load_side(source, inputs, arm):
     if legal.validate_follow.__module__ != "shengji.engine._fast":
         raise ValueError("identity recording requires the compiled gameplay engine")
     env = census.served_env(inputs)
+    if float(env["SHENGJI_PV_SERVING_BUDGET_SECONDS"]) != PLAY_BUDGET_SECONDS["normal"]:
+        raise ValueError("the identity clock requires the canonical R55 play budget")
     if FLAG in env:
         raise ValueError("R55 control must omit the policy fallback flag")
     if arm == "off":
@@ -54,7 +61,7 @@ def _load_side(source, inputs, arm):
         raise ValueError("control needs pre-change source and off needs post-change source")
     if supported and getattr(side.make(0), "policy_fallback", None) is not False:
         raise ValueError("the served factory did not build the disabled policy fallback")
-    return census, side
+    return census, side, pv_search_policy.PVSearchBot
 
 
 def _check_tape(tape, seed):
@@ -72,6 +79,8 @@ def _check_tape(tape, seed):
     ] or moves[DECLARE_CALLS][:2] != ["bury", tape["bury"]["seat"]]:
         raise ValueError(f"seed {seed}: incomplete declare or bury tape")
     plays = tape["plays"]
+    if any("seconds" in row for row in plays):
+        raise ValueError(f"seed {seed}: timing remains in the decision tape")
     if moves[DECLARE_CALLS + 1:] != [["play", row["seat"], row["played"]] for row in plays]:
         raise ValueError(f"seed {seed}: move and decision receipts disagree")
     committed = tape["committed"]
@@ -85,7 +94,10 @@ def _check_tape(tape, seed):
         cards[seat] += consumed.total()
     if cards != {seat: CARDS_PER_SEAT for seat in range(4)}:
         raise ValueError(f"seed {seed}: incomplete play tape")
-    if tape["bury"]["fallback_reason"] not in (None, "budget") or any(
+    if (tape["bury"]["fallback_reason"] is not None
+            or any(row.get("fallback_reason") is not None for row in tape["declares"])):
+        raise ValueError(f"seed {seed}: declare or bury fallback")
+    if any(
         (row["fallback"] and row.get("reason") != "budget")
         or (not row["fallback"] and (type(row.get("legal")) is not int or row["legal"] < 1))
         for row in plays
@@ -97,7 +109,7 @@ def _check_tape(tape, seed):
     return searched
 
 
-def _capture(census, side, seed, seed0):
+def _capture(census, side, bot_type, seed, seed0, clock_mode):
     from shengji.ai import env
     from shengji.train.data import deal_key
 
@@ -114,28 +126,58 @@ def _capture(census, side, seed, seed0):
         play = trick.plays[-1]
         committed.append([play.seat, " ".join(sorted(play.cards))])
 
-    with patch.object(env, "observe_committed_play", observe):
+    ticks = count()
+    decide_play = bot_type.decide_play
+
+    def clock():
+        return next(ticks) * CLOCK_STEP_SECONDS
+
+    def play_with_budget(bot, rnd, seat):
+        with patch.object(bot, "serving_budget_seconds", PLAY_BUDGET_SECONDS[clock_mode]):
+            return decide_play(bot, rnd, seat)
+
+    # The play budget is the only budget override. Declare and bury still run
+    # with their served budgets and the same deterministic time base.
+    play = decide_play if clock_mode == "normal" else play_with_budget
+    with (patch.object(env, "observe_committed_play", observe),
+          patch.object(time, "perf_counter", clock),
+          patch.object(time, "monotonic", clock),
+          patch.object(time, "process_time", clock),
+          patch.object(bot_type, "decide_play", play)):
         tape = census.play_deal(seed, seed0, side, dd=False)
     tape.update(committed=committed, deal_key=key)
     return tape
 
 
-def record(out, source, head, arm, seed0, deals, inputs):
+def _clock_scope(clock_mode):
+    return dict(clock_mode=clock_mode, clock_step_seconds=CLOCK_STEP_SECONDS,
+                play_budget_seconds=PLAY_BUDGET_SECONDS[clock_mode])
+
+
+def _canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _digest(value):
+    return sha256(_canonical(value).encode("utf-8")).hexdigest()
+
+
+def record(out, source, head, arm, seed0, deals, inputs, clock_mode):
     _source(source, head)
-    census, side = _load_side(source, inputs, arm)
+    census, side, bot_type = _load_side(source, inputs, arm)
     with out.open("x") as stream:
         header = dict(schema=SCHEMA, head=head, arm=arm, seed0=seed0, deals=deals,
-                      policy=side.name, release=census.RELEASE)
-        print(json.dumps(header), file=stream, flush=True)
+                      policy=side.name, release=census.RELEASE, **_clock_scope(clock_mode))
+        print(_canonical(header), file=stream, flush=True)
         for seed in range(seed0, seed0 + deals):
-            tape = _capture(census, side, seed, seed0)
-            _check_tape(tape, seed)
+            tape = _capture(census, side, bot_type, seed, seed0, clock_mode)
             for play in tape["plays"]:
                 play.pop("seconds", None)
-            print(json.dumps(tape, allow_nan=False, sort_keys=True), file=stream, flush=True)
+            _check_tape(tape, seed)
+            print(_canonical(tape), file=stream, flush=True)
 
 
-def compare(control, candidate, control_head, off_head, *, minimum=MIN_DEALS):
+def compare(control, candidate, control_head, off_head, *, clock_mode, minimum=MIN_DEALS):
     """Return a positive identity witness only for an exact, complete paired cohort."""
     left = json.loads(control.readline())
     right = json.loads(candidate.readline())
@@ -150,7 +192,11 @@ def compare(control, candidate, control_head, off_head, *, minimum=MIN_DEALS):
         raise ValueError("capture scopes disagree")
     if type(left["deals"]) is not int or left["deals"] < minimum:
         raise ValueError(f"identity requires at least {minimum} complete deals")
+    clocks = _clock_scope(clock_mode)
+    if any(header.get(key) != value for header in (left, right) for key, value in clocks.items()):
+        raise ValueError("capture clock mode or budget differs from the requested recipe")
     keys = set()
+    deal_digests = {}
     searches = 0
     play_fallbacks = 0
     for seed in range(left["seed0"], left["seed0"] + left["deals"]):
@@ -167,11 +213,21 @@ def compare(control, candidate, control_head, off_head, *, minimum=MIN_DEALS):
         differences.update(key for key in a.keys() & b.keys() if a[key] != b[key])
         if differences:
             raise ValueError(f"seed {seed}: identity failed in {', '.join(sorted(differences))}")
+        digest = _digest(a)
+        if digest != _digest(b):
+            raise ValueError(f"seed {seed}: canonical tape bytes differ")
+        deal_digests[str(seed)] = digest
         play_fallbacks += sum(row["fallback"] for row in a["plays"])
     if control.readline() or candidate.readline():
         raise ValueError("capture contains rows outside the declared cohort")
+    if clock_mode == "normal" and play_fallbacks:
+        raise ValueError("normal clock requires zero play budget fallbacks")
+    if clock_mode == "short" and not play_fallbacks:
+        raise ValueError("short clock requires at least one matched play budget fallback")
+    cohort = dict(control=left, off=right, deal_sha256=deal_digests)
     return {"verdict": "IDENTICAL", "deals": len(keys), "searched_plays": searches,
-            "play_budget_fallbacks_per_arm": play_fallbacks}
+            "play_budget_fallbacks_per_arm": play_fallbacks, **clocks,
+            "deal_sha256": deal_digests, "cohort_sha256": _digest(cohort)}
 
 
 def main():
@@ -182,12 +238,14 @@ def main():
     capture.add_argument("--head", required=True)
     capture.add_argument("--arm", choices=("control", "off"), required=True)
     capture.add_argument("--seed0", type=int, required=True)
+    capture.add_argument("--clock-mode", choices=PLAY_BUDGET_SECONDS, required=True)
     capture.add_argument("--deals", type=int, default=MIN_DEALS)
     capture.add_argument("--inputs", action="append", required=True)
     capture.add_argument("--out", type=Path, required=True)
     check = mode.add_parser("compare")
     check.add_argument("--control", type=Path, required=True)
     check.add_argument("--off", type=Path, required=True)
+    check.add_argument("--clock-mode", choices=PLAY_BUDGET_SECONDS, required=True)
     check.add_argument("--control-head", required=True)
     check.add_argument("--off-head", required=True)
     args = parser.parse_args()
@@ -195,10 +253,12 @@ def main():
         if args.mode == "record":
             if args.deals < 1 or args.seed0 < 0:
                 parser.error("record requires a nonnegative seed and a positive size")
-            record(args.out, args.source.resolve(), args.head, args.arm, args.seed0, args.deals, args.inputs)
+            record(args.out, args.source.resolve(), args.head, args.arm,
+                   args.seed0, args.deals, args.inputs, args.clock_mode)
         else:
             with args.control.open() as control, args.off.open() as off:
-                print(json.dumps(compare(control, off, args.control_head, args.off_head)))
+                print(json.dumps(compare(control, off, args.control_head, args.off_head,
+                                         clock_mode=args.clock_mode)))
     except (ValueError, KeyError, OSError) as exc:
         parser.exit(1, f"REFUSED: {exc}\n")
 

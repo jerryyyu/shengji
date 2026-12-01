@@ -1,4 +1,5 @@
 import copy
+from hashlib import sha256
 import io
 import json
 
@@ -21,26 +22,71 @@ def _tape(seed):
                 committed=[[row["seat"], row["played"]] for row in plays])
 
 
-def _stream(head, arm, rows, *, seed=8, count=1):
+def _stream(head, arm, rows, *, seed=8, count=1, clock_mode="normal", **metadata):
     header = dict(schema=off_identity.SCHEMA, seed0=seed, deals=count, release=55, policy="R55",
-                  head=head, arm=arm)
+                  head=head, arm=arm, **off_identity._clock_scope(clock_mode))
+    header.update(metadata)
     return io.StringIO("\n".join(map(json.dumps, [header, *rows])) + "\n")
 
 
-def _compare(control, off, *, count=1):
+def _compare(control, off, *, count=1, clock_mode="normal"):
     return off_identity.compare(
-        _stream(CONTROL_HEAD, "control", control, count=count),
-        _stream(OFF_HEAD, "off", off, count=count),
-        CONTROL_HEAD, OFF_HEAD, minimum=count,
+        _stream(CONTROL_HEAD, "control", control, count=count, clock_mode=clock_mode),
+        _stream(OFF_HEAD, "off", off, count=count, clock_mode=clock_mode),
+        CONTROL_HEAD, OFF_HEAD, minimum=count, clock_mode=clock_mode,
     )
 
 
 def test_identical_complete_tapes_with_one_matched_budget_fallback():
     row = _tape(8)
     row["plays"][0].update(fallback=True, reason="budget")
-    assert _compare([row], [copy.deepcopy(row)]) == {
-        "verdict": "IDENTICAL", "deals": 1, "searched_plays": 99, "play_budget_fallbacks_per_arm": 1,
-    }
+    report = _compare([row], [copy.deepcopy(row)], clock_mode="short")
+    assert report["verdict"] == "IDENTICAL"
+    assert report["deals"] == 1
+    assert report["searched_plays"] == 99
+    assert report["play_budget_fallbacks_per_arm"] == 1
+
+
+def test_short_clock_requires_a_matching_budget_fallback():
+    row = _tape(8)
+    with pytest.raises(ValueError, match="at least one matched play budget fallback"):
+        _compare([row], [row], clock_mode="short")
+
+
+def test_normal_clock_refuses_even_matching_budget_fallbacks():
+    row = _tape(8)
+    row["plays"][0].update(fallback=True, reason="budget")
+    with pytest.raises(ValueError, match="zero play budget fallbacks"):
+        _compare([row], [row])
+
+
+@pytest.mark.parametrize("mismatch", [{"clock_mode": "short"}, {"play_budget_seconds": 0.1},
+                                      {"clock_step_seconds": 0}])
+def test_wrong_clock_recipe_refuses(mismatch):
+    row = _tape(8)
+    with pytest.raises(ValueError, match="clock mode or budget"):
+        off_identity.compare(_stream(CONTROL_HEAD, "control", [row]),
+                             _stream(OFF_HEAD, "off", [row], **mismatch),
+                             CONTROL_HEAD, OFF_HEAD, minimum=1, clock_mode="normal")
+
+
+def test_witness_hashes_canonical_tapes_and_binds_both_headers():
+    row = _tape(8)
+    reformatted = dict(reversed(list(row.items())))
+    report = _compare([row], [reformatted])
+    def digest(value):
+        return sha256(json.dumps(
+            value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+
+    expected = {"8": digest(row)}
+    assert report["deal_sha256"] == expected
+    control, off = [json.loads(_stream(head, arm, [row]).readline())
+                    for head, arm in ((CONTROL_HEAD, "control"), (OFF_HEAD, "off"))]
+    assert report["cohort_sha256"] == digest(dict(control=control, off=off, deal_sha256=expected))
+    changed = {**row, "level_change": 2}
+    varied = _compare([changed], [changed])
+    assert varied["deal_sha256"] != expected
+    assert varied["cohort_sha256"] != report["cohort_sha256"]
 
 
 def test_refused_throw_uses_committed_cards_to_check_completeness():
@@ -54,7 +100,7 @@ def test_incomplete_size_and_cohort_refuse():
     row = _tape(8)
     with pytest.raises(ValueError, match="at least 150"):
         off_identity.compare(_stream(CONTROL_HEAD, "control", [row]),
-                             _stream(OFF_HEAD, "off", [row]), CONTROL_HEAD, OFF_HEAD)
+                             _stream(OFF_HEAD, "off", [row]), CONTROL_HEAD, OFF_HEAD, clock_mode="normal")
     with pytest.raises(ValueError, match="missing capture row"):
         _compare([row], [])
     with pytest.raises(ValueError, match="outside the declared cohort"):
@@ -95,7 +141,7 @@ def test_relabelled_pre_change_tape_refuses():
     with pytest.raises(ValueError, match="pre-change and post-change heads"):
         off_identity.compare(_stream(CONTROL_HEAD, "control", [row]),
                              _stream(CONTROL_HEAD, "off", [row]),
-                             CONTROL_HEAD, CONTROL_HEAD, minimum=1)
+                             CONTROL_HEAD, CONTROL_HEAD, minimum=1, clock_mode="normal")
 
 @pytest.mark.parametrize("field", ["level_change", "winner_team", "deal_key"])
 def test_matching_incomplete_results_refuse(field):
@@ -109,4 +155,23 @@ def test_committed_card_must_come_from_the_requested_play():
     row = _tape(8)
     row["committed"][0][1] = "KS"
     with pytest.raises(ValueError, match="absent from requested"):
+        _compare([row], [row])
+
+
+def test_timing_is_rejected_even_when_both_tapes_include_the_same_value():
+    row = _tape(8)
+    row["plays"][0]["seconds"] = 0.1
+    with pytest.raises(ValueError, match="timing remains"):
+        _compare([row], [row])
+
+
+@pytest.mark.parametrize("stage", ["declare", "bury"])
+def test_declare_and_bury_must_not_fall_back(stage):
+    row = _tape(8)
+    fault = {"fallback_reason": "budget"}
+    if stage == "declare":
+        row["declares"].append(fault)
+    else:
+        row["bury"].update(fault)
+    with pytest.raises(ValueError, match="declare or bury fallback"):
         _compare([row], [row])

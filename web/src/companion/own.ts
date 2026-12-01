@@ -52,14 +52,17 @@ export function ownLookSaved(): Promise<void> {
 /** Keeps the look of an account the server has just confirmed (a sign-in, a
  *  launch's restore, an equip), on this origin and in the native store. */
 export function rememberOwnLook(user: AuthUser): void {
+  supersede();
   const look = lookId(parseLook(ownLook(user)));
   keepLocal(look);
   writeNative(look);
 }
 
-/** A confirmed sign-out or account deletion: the kept look goes, on both
- *  origins (the native value is left empty, which reads as signed out). */
+/** A confirmed sign-out, account deletion or a session the server says has
+ *  no account: the kept look goes, on both origins (the native value is
+ *  left empty, which reads as signed out). */
 export function forgetOwnLook(): void {
+  supersede();
   keepLocal(null);
   writeNative("");
 }
@@ -67,33 +70,60 @@ export function forgetOwnLook(): void {
 /** How long the first render waits for the native store. */
 export const OWN_LOOK_READ_MS = 400;
 
+/** The native read is still out: this origin's own copy may be stale (the
+ *  other origin may have signed out since), so it is not used meanwhile. */
+let reading = false;
+/** Bumped by every identity change on this page, so a native read that
+ *  started before one is not applied over it. */
+let identity = 0;
+let lastRead: Promise<void> = Promise.resolve();
+
+function supersede(): void {
+  identity += 1;
+  reading = false;
+}
+
 /** In the app, reads the kept look from the native store into this origin
- *  before the first render (main.tsx waits on it), so the bundled page
- *  shows the account's look the hosted page last confirmed. Null outside
- *  the app. */
+ *  before the first render (main.tsx waits on it for at most `waitMs`), so
+ *  the bundled page shows the account's look the hosted page last
+ *  confirmed. A read that answers later is still applied when it does,
+ *  unless a sign-in or sign-out on this page came first. Null outside the
+ *  app. */
 export function loadOwnLook(waitMs = OWN_LOOK_READ_MS): Promise<void> | null {
   const read = nativeStore("get");
   if (!read) return null;
+  const at = identity;
+  reading = true;
+  const done = read({ key: OWN_LOOK_KEY }).then((r) => {
+    if (identity !== at) return;
+    reading = false;
+    const stored = (r as { value?: unknown } | undefined)?.value;
+    if (typeof stored === "string") {
+      keepLocal(stored ? lookId(parseLook(stored)) : null);
+      return;
+    }
+    // nothing stored natively yet: this origin's own kept look becomes the app's
+    const local = keptLocal();
+    if (local) writeNative(local);
+  }, () => {
+    // no native answer at all: this origin's copy is the only one
+    if (identity === at) reading = false;
+  });
+  lastRead = done;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), waitMs); });
-  return Promise.race([read({ key: OWN_LOOK_KEY }), late])
-    .then((r) => {
-      if (r === "late") return;
-      const stored = (r as { value?: unknown } | undefined)?.value;
-      if (typeof stored === "string") {
-        keepLocal(stored ? lookId(parseLook(stored)) : null);
-        return;
-      }
-      // nothing stored natively yet: this origin's own kept look becomes the app's
-      const local = keptLocal();
-      if (local) writeNative(local);
-    }, () => undefined)
-    .finally(() => clearTimeout(timer));
+  const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, waitMs); });
+  return Promise.race([done, late]).finally(() => clearTimeout(timer));
+}
+
+/** Settles once the latest native read has answered, however late. */
+export function ownLookRead(): Promise<void> {
+  return lastRead;
 }
 
 /** The look this device's player wears at a table the device serves: the
- *  kept account look, else the one a guest's device key draws, as online. */
+ *  kept account look, else the one a guest's device key draws, as online;
+ *  the guest's while the native read is still out. */
 export function deviceLook(): string {
-  const kept = keptLocal();
+  const kept = reading ? null : keptLocal();
   return kept ? lookId(parseLook(kept)) : guestLookFor(deviceKey());
 }

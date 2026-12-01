@@ -277,7 +277,7 @@ describe("the look kept for the device's own tables", () => {
   const kept = () => localStorage.getItem(OWN_LOOK_KEY);
   beforeEach(() => localStorage.removeItem(OWN_LOOK_KEY));
 
-  it("keeps a confirmed account's look; an /api/me that fails after a good config clears nothing", async () => {
+  it("keeps a confirmed account's look; an /api/me 503 after a good config keeps it, a 401 clears it", async () => {
     routes.set("GET /api/auth/config", { status: 200, body: { google_client_id: "cid" } });
     routes.set("GET /api/me", { status: 200, body: jerry(BUN) });
     await auth.init();
@@ -287,11 +287,19 @@ describe("the look kept for the device's own tables", () => {
     await auth.init();
     expect(auth.state.status).toBe("out");
     expect(kept()).toBe(BUN);
-    // nor does a session the server no longer knows: only a sign-out clears it
+    // no connection at all is no answer either
     auth.reset();
-    routes.set("GET /api/me", { status: 401 });
+    globalThis.fetch = vi.fn(async () => { throw new TypeError("Failed to fetch"); }) as typeof fetch;
     await auth.init();
+    expect(auth.state.status).toBe("error");
     expect(kept()).toBe(BUN);
+    // a session the server says has no account: the guest's look from now on
+    auth.reset();
+    mockFetch();
+    routes.set("GET /api/me", { status: 401, body: { detail: "Not signed in." } });
+    await auth.init();
+    expect(auth.state.status).toBe("out");
+    expect(kept()).toBeNull();
   });
 
   it("a stale signed-in tab writes nothing back after another tab's sign-out, on a heartbeat or otherwise", () => {

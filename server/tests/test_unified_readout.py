@@ -468,6 +468,51 @@ def test_trainer_reads_loss_vectors_at_buffer_boundaries(world, tmp_path, monkey
                                list(ur.means(np.sum([v for _, v in reads], axis=0)).values()))
 
 
+@pytest.mark.parametrize("batch_options", [
+    pytest.param((), id="fp32"),
+    pytest.param(("--bf16", "--microbatch-rounds", "1"), id="bf16-microbatch"),
+    pytest.param(("--device", "mps", "--bf16", "--fused-adamw", "--microbatch-rounds", "1"),
+                 id="mps-bf16-fused", marks=pytest.mark.skipif(not torch.backends.mps.is_available(), reason="requires MPS")),
+])
+def test_joint_fit_requires_finite_gradients_before_updates(world, tmp_path, monkeypatch, batch_options):
+    from tests.test_unified_seq import extract_dir
+
+    data = extract_dir(world["store"], tmp_path / "data", calib=0.5, task_clusters=1)
+    init = _readout_ckpt(tmp_path)
+    argv = ["train", "--data", str(data), "--init-readout-ckpt", str(init), "--threads", "1",
+            "--loader-threads", "1", "--rounds-per-batch", "2", "--buffer-chunks", "1",
+            "--report-buffer", "1", "--capacity-stats", *batch_options]
+    run = tmp_path / "guarded"
+    assert ur.main([*argv, "--out", str(run), "--require-finite-grad", "--pause-at-report"]) == 7
+    checkpoint = run / "checkpoint.pt"
+    saved = torch.load(checkpoint, weights_only=False)
+    assert saved["run"] == json.loads((run / "run.json").read_text())
+    assert saved["run"]["require_finite_grad"] is True
+    status = (run / "status.log").read_text().splitlines()
+    sample, = [json.loads(line.split(" CAPACITY ", 1)[1]) for line in status if " CAPACITY " in line]
+    assert sample["grad_checked"] is True and sample["steps"] > 0
+    assert ur.main([*argv, "--out", str(run)]) == 1
+    assert "resume: the run's settings differ" in (run / "status.log").read_text()
+
+    load_checkpoint = ur.load_checkpoint
+
+    def load_with_nonfinite_grad(path):
+        model, saved = load_checkpoint(path)
+        model.readout.reply.bias.register_hook(lambda grad: torch.full_like(grad, float("inf")))
+        return model, saved
+
+    def unexpected_step(*args, **kwargs):
+        pytest.fail("nonfinite gradients reached the optimizer")
+
+    monkeypatch.setattr("shengji.train.unified_readout.load_checkpoint", load_with_nonfinite_grad)
+    monkeypatch.setattr("torch.optim.AdamW.step", unexpected_step)
+    before = checkpoint.read_bytes()
+    assert ur.main([*argv, "--out", str(run), "--require-finite-grad", "--expect-resume-buffer", "1"]) == 1
+    assert "non-finite" in (run / "status.log").read_text()
+    assert checkpoint.read_bytes() == before
+    assert not (run / "best.pt").exists()
+
+
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="requires MPS")
 def test_microbatch_cli_preserves_optimizer_step_count_on_mps(world, tmp_path, monkeypatch):
     from tests.test_unified_seq import extract_dir

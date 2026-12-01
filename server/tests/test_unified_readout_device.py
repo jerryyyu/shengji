@@ -1136,3 +1136,20 @@ def test_bf16_fit_preserves_fp32_calibration_and_binds_resume(data, tmp_path, mo
         if tensor.is_floating_point():
             assert tensor.dtype == torch.float32 and torch.isfinite(tensor).all()
     assert all(np.isfinite(v) for v in saved["state"]["history"][-1]["calib"].values())
+
+
+def test_capacity_window_supplies_the_step_count_for_equal_work(data, tmp_path):
+    args = ["train", "--data", str(data), "--scratch-arch", SCRATCH, "--epochs", "1",
+            "--threads", "1", "--loader-threads", "1", "--rounds-per-batch", "2",
+            "--buffer-chunks", "1", "--capacity-stats", "--require-finite-grad"]
+    def sample(tag, flags):
+        out = tmp_path / tag
+        assert ur.main([*args, "--out", str(out), *flags]) == 0
+        lines = (out / "status.log").read_text().splitlines()
+        value, = [json.loads(line.split(" CAPACITY ")[1]) for line in lines if " CAPACITY " in line]
+        return value
+
+    baseline = sample("timed", ["--capacity-window-seconds", "0.0001"])
+    assert baseline["steps"] == 1 and baseline["grad_checked"]
+    replay = sample("equal-work", ["--max-steps", str(baseline["steps"])])
+    assert (replay["rows"], replay["steps"]) == (baseline["rows"], baseline["steps"])

@@ -478,6 +478,8 @@ def _run_identity(args) -> dict:
         keys += ("microbatch_rounds",)
     if getattr(args, "bf16", False):
         keys += ("bf16",)
+    if getattr(args, "require_finite_grad", False):
+        keys += ("require_finite_grad",)
     if getattr(args, "corpus_weight", None):
         keys += ("corpus_weight",)
     run = {k: getattr(args, k) for k in keys}
@@ -511,7 +513,13 @@ def _train(args, out: Path, status: str) -> int:
     pause_at_report = getattr(args, "pause_at_report", False)
     expect_resume_buffer = getattr(args, "expect_resume_buffer", None)
     capture_capacity = getattr(args, "capacity_stats", False)
+    require_finite_grad = getattr(args, "require_finite_grad", False)
     ck = out / "checkpoint.pt"
+    window = getattr(args, "capacity_window_seconds", None)
+    if window is not None and (not math.isfinite(window) or window <= 0 or not capture_capacity
+                               or args.max_steps is not None or args.epochs != 1 or ck.exists()
+                               or pause_at_report or getattr(args, "recover_checkpoint_sha256", None) is not None):
+        raise UnifiedReadoutError("a timed capacity window requires one fresh capacity epoch without a step cap")
     if expect_resume_buffer is not None and (expect_resume_buffer < 0 or not ck.is_file()):
         raise UnifiedReadoutError("--expect-resume-buffer requires a nonnegative cursor and an existing checkpoint")
     if pause_at_report and report_buffer is None:
@@ -609,7 +617,7 @@ def _train(args, out: Path, status: str) -> int:
         else:
             opt.zero_grad()
             _backward_batch(model, b, device, args, pending_stats=pending_stats)
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=require_finite_grad)
         opt.step()
 
     state = {"epoch": 0, "buffer": 0, "history": [], "best": float("inf")}
@@ -681,6 +689,8 @@ def _train(args, out: Path, status: str) -> int:
         train_seconds = time.monotonic() - train_start
         sample = dict(epoch=epoch + 1, rows=rows, steps=steps, train_seconds=train_seconds,
                       rows_per_second=rows / train_seconds, max_batch_rounds=max_batch_rounds)
+        if require_finite_grad:
+            sample["grad_checked"] = True
         if device.type == "mps":
             sample.update(post_step_max_tensor_bytes=tensor_bytes, post_step_max_driver_bytes=driver_bytes)
         return sample
@@ -754,6 +764,8 @@ def _train(args, out: Path, status: str) -> int:
                     driver_bytes = max(driver_bytes, torch.mps.driver_allocated_memory())
             steps += 1
             if args.max_steps and steps >= args.max_steps:
+                break
+            if window is not None and time.monotonic() - train_start >= window:
                 break
         if pending_stats:
             sums += _buffer_totals(pending_stats)
@@ -1447,6 +1459,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--microbatch-rounds", type=int, help="maximum rounds per backward pass within a logical batch")
     t.add_argument("--rounds-per-batch", type=int, default=16)
     t.add_argument("--max-train-rows", type=int, default=None)
+    t.add_argument("--capacity-window-seconds", type=float, help="measure a fresh training prefix, then calibrate")
     t.add_argument("--capacity-stats", action="store_true",
                    help="report throughput and post-step MPS allocations for each completed training leg")
     t.add_argument("--max-steps", type=int, default=None)
@@ -1464,6 +1477,7 @@ def build_parser() -> argparse.ArgumentParser:
                         f"(heads {','.join(CORPUS_HEADS)}; default 1)")
     t.add_argument("--device", choices=("cpu", "mps"), default="cpu", help="where the model runs; batches are built on the CPU")
     t.add_argument("--bf16", action="store_true", help="autocast the training forward; evaluate and reduce losses in float32")
+    t.add_argument("--require-finite-grad", action="store_true", help="abort before an optimizer update if the gradient norm is non-finite")
     t.add_argument("--fused-adamw", action="store_true", help="use fused AdamW for MPS train comparisons")
     c = sub.add_parser("cache")
     c.add_argument("--ckpt", required=True)

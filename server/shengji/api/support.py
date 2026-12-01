@@ -260,11 +260,11 @@ APP_STORE_PROVIDER = "129785150"
 # Each short path is a channel typed off a slide; its tag is what the
 # campaign report shows.
 APP_LINKS = {"/app": "app-link", "/ios": "ios-link", "/tt": "tiktok", "/xhs": "xhs"}
-CAMPAIGN_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+CAMPAIGN_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 
 
 def app_store_link(ct: str | None, default: str = "app-link") -> str:
-    tag = ct if isinstance(ct, str) and CAMPAIGN_RE.match(ct) else default
+    tag = ct if isinstance(ct, str) and CAMPAIGN_RE.fullmatch(ct) else default
     return f"{APP_STORE_URL}?pt={APP_STORE_PROVIDER}&ct={tag}"
 
 

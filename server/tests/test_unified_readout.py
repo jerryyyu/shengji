@@ -471,7 +471,7 @@ def test_trainer_reads_loss_vectors_at_buffer_boundaries(world, tmp_path, monkey
 @pytest.mark.parametrize("batch_options", [
     pytest.param((), id="fp32"),
     pytest.param(("--bf16", "--microbatch-rounds", "1"), id="bf16-microbatch"),
-    pytest.param(("--device", "mps", "--bf16", "--fused-adamw", "--microbatch-rounds", "1"),
+    pytest.param(("--device", "mps", "--bf16", "--fused-adamw", "--bind-optimizer-mode", "--microbatch-rounds", "1"),
                  id="mps-bf16-fused", marks=pytest.mark.skipif(not torch.backends.mps.is_available(), reason="requires MPS")),
 ])
 def test_joint_fit_requires_finite_gradients_before_updates(world, tmp_path, monkeypatch, batch_options):
@@ -488,6 +488,12 @@ def test_joint_fit_requires_finite_gradients_before_updates(world, tmp_path, mon
     saved = torch.load(checkpoint, weights_only=False)
     assert saved["run"] == json.loads((run / "run.json").read_text())
     assert saved["run"]["require_finite_grad"] is True
+    if "--bind-optimizer-mode" in argv:
+        assert saved["run"]["fused_adamw"] is True
+        assert all(group["fused"] is True for group in saved["opt"]["param_groups"])
+        changed = [flag for flag in argv if flag != "--fused-adamw"]
+        assert ur.main([*changed, "--out", str(run), "--require-finite-grad"]) == 1
+        assert "resume: the run's settings differ" in (run / "status.log").read_text()
     status = (run / "status.log").read_text().splitlines()
     sample, = [json.loads(line.split(" CAPACITY ", 1)[1]) for line in status if " CAPACITY " in line]
     assert sample["grad_checked"] is True and sample["steps"] > 0

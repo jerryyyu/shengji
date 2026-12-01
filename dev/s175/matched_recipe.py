@@ -46,10 +46,13 @@ def init_digest(path, medium):
     return hashlib.sha256(raw).hexdigest()
 
 
-def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=None, bf16=False):
+def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=None, bf16=False,
+               small_bf16_fused=False):
     """Keep RT4's old mix and inner calibration set. New self-play has UT-GEN2 weights."""
     if cache_sample_rows is not None and cache_sample_rows < 1:
         raise ValueError("cache sample must contain at least one row")
+    if small_bf16_fused and (bf16 or device != "mps"):
+        raise ValueError("the small bf16/fused recipe requires MPS and a separate fp32 medium arm")
     fit, heldout = [], []
     for root, _, _, is_heldout in r55_fit_inputs.legs(fleet):
         target = heldout if is_heldout else fit
@@ -78,9 +81,12 @@ def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=N
             # Bound training and calibration forwards while preserving the logical optimizer batch.
             args.extend(["--microbatch-rounds", str(MPS_MICROBATCH_ROUNDS)])
             expected["microbatch_rounds"] = MPS_MICROBATCH_ROUNDS
-        if bf16:
+        if bf16 or (arm == "A" and small_bf16_fused):
             args.append("--bf16")
             expected["bf16"] = True
+        if arm == "A" and small_bf16_fused:
+            args.extend(["--fused-adamw", "--bind-optimizer-mode", "--require-finite-grad"])
+            expected.update(fused_adamw=True, require_finite_grad=True)
         parsed = ur._run_identity(ur.build_parser().parse_args(args))
         if parsed != expected:
             raise ValueError(f"trainer identity drift: {sorted(k for k in parsed.keys() | expected.keys() if parsed.get(k) != expected.get(k))}")
@@ -120,6 +126,8 @@ def main(argv=None):
     ap.add_argument("--device", choices=("cpu", "mps"))
     ap.add_argument("--cache-sample-rows", type=int, help="also render polish-cache commands for this training-row cap")
     ap.add_argument("--bf16", action="store_true", help="use a bf16 training forward for both joint fits")
+    ap.add_argument("--small-bf16-fused", action="store_true",
+                    help="use the precision qualification treatment for the small MPS arm and fp32 for medium")
     a = ap.parse_args(argv)
     if a.capture_inputs:
         print(json.dumps(r55_fit_inputs.capture(a.fleet), indent=2, sort_keys=True))
@@ -137,7 +145,7 @@ def main(argv=None):
     if a.run_arm:
         r55_fit_inputs.check(fleet, a.r55_inputs, a.r55_inputs_sha256, base["store_map"])
     plan = build_plan(base, fleet, [a.small_init, a.medium_init], a.out_root, a.device,
-                      cache_sample_rows=a.cache_sample_rows, bf16=a.bf16)
+                      cache_sample_rows=a.cache_sample_rows, bf16=a.bf16, small_bf16_fused=a.small_bf16_fused)
     trainer_argv = plan.pop("arms")
     if a.run_arm:
         r55_fit_inputs.bind_fit(a.out_root, a.r55_inputs_sha256)
@@ -152,6 +160,8 @@ def main(argv=None):
                   "--r55-inputs-sha256", a.r55_inputs_sha256]
         if a.bf16:
             common.append("--bf16")
+        if a.small_bf16_fused:
+            common.append("--small-bf16-fused")
         plan["fit_commands"] = {arm: common + ["--run-arm", arm] for arm in trainer_argv}
         comparison = ["dev/s175/heldout_loss.py", "--baseline", str(a.small_init),
                       "--baseline-sha256", plan["init_sha256"]["A"],

@@ -82,7 +82,8 @@ def test_exhausted_learned_draw_reaches_policy_with_one_legal_witness(position, 
     assert len({id(buried) for _, buried in captured}) == 4
 
 
-def test_eight_card_follow_abandons_with_one_recovered_witness(monkeypatch):
+@pytest.fixture
+def eight_card_banker_follow():
     rnd, heuristic = started(0)
     while rnd.phase == "play":
         seat = rnd.turn
@@ -91,9 +92,19 @@ def test_eight_card_follow_abandons_with_one_recovered_witness(monkeypatch):
         rnd.play(seat, heuristic.decide_play(rnd, seat))
     else:
         pytest.fail("the fixture no longer reaches an eight-card banker follow")
-    bot = _bot((rnd, seat, []), worlds=64, exact_follow=True, exact_follow_max_cards=7,
-               exact_follow_solver="compact-level", exact_follow_anytime_eight=True)
+    return rnd, seat, []
+
+
+def _eight_card_bot(position):
+    return _bot(position, worlds=64, exact_follow=True, exact_follow_max_cards=7,
+                exact_follow_solver="compact-level", exact_follow_anytime_eight=True)
+
+
+def test_eight_card_follow_abandons_with_one_recovered_witness(eight_card_banker_follow, monkeypatch):
+    rnd, seat, _ = eight_card_banker_follow
+    bot = _eight_card_bot(eight_card_banker_follow)
     legal_fallback.bind_legal_fallback(bot)
+
     def unexpected(*args):
         pytest.fail("the exact stage priced worlds below its evidence floor")
 
@@ -120,6 +131,70 @@ def test_eight_card_follow_abandons_with_one_recovered_witness(monkeypatch):
     assert counts["complete"] == counts["soft_budget"] == counts["other_error"] == 0
     del trace["history_solver_worlds"]
     assert not exact_follow_summary(traces)["valid"]
+
+
+@pytest.mark.parametrize("genuine,opt_in,priced", [(1, True, 0), (11, True, 0),
+                                                   (12, True, 12), (1, False, 64)])
+def test_eight_card_follow_prices_the_validated_prefix(
+        eight_card_banker_follow, monkeypatch, genuine, opt_in, priced):
+    rnd, seat, _ = eight_card_banker_follow
+    bot = _eight_card_bot(eight_card_banker_follow)
+    sampler = _eight_card_bot(eight_card_banker_follow)
+    sampler._make_belief_proposal = BeliefProposal
+    validated, _ = sampler._worlds(rnd, seat)
+
+    def world_key(hands, buried):
+        return tuple(tuple(sorted(hand)) for hand in hands), tuple(sorted(buried))
+
+    distinct = list({world_key(hands, buried): (hands, buried) for hands, buried in validated}.values())
+    assert len(distinct) >= genuine
+    prefix = distinct[:genuine]
+
+    class PartialProposal(BeliefProposal):
+        def __call__(self, rnd, seat, mem):
+            self.drawn += 1
+            if self.drawn > genuine:
+                return None
+            hands, buried = prefix[self.drawn - 1]
+            return {s: list(hands[s]) for s in range(4) if s != seat}, list(buried)
+
+    bot._make_belief_proposal = PartialProposal
+    if opt_in:
+        legal_fallback.bind_legal_fallback(bot)
+
+    scored = []
+
+    def record_score(rnd, seat, actions, world, *args):
+        scored.append(world_key(*world))
+        return [0.0] * len(actions), 1
+
+    monkeypatch.setattr(pv_exact_follow, "_world_scores", record_score)
+    cards = bot.decide_play(rnd, seat)
+    record = bot.last_decision_record
+    assert record["belief_fallback"] == 0
+    assert record["history_valid_worlds"] == genuine
+    assert record["history_resampled_worlds"] == 64 - genuine
+    assert record["exact_follow_completed_count"] == priced
+    assert scored == [world_key(*prefix[i % genuine]) for i in range(priced)]
+    assert cards == record["admitted"][record["exact_follow_baseline_index"]]
+    trace = trace_fields(record)
+    result = [{"decision_traces": [{"side": "arm", "decisions": [trace]}]}]
+    counts = exact_follow_summary(result)
+    assert counts["valid"]
+    if priced:
+        assert record["exact_follow_abandoned"] is None
+        assert record["exact_follow_worlds"] == priced
+        assert counts["sides"]["arm"]["complete"] == 1
+        if opt_in:
+            trace.update(exact_follow_worlds=64, exact_follow_completed_count=64)
+            assert not exact_follow_summary(result)["valid"]
+    else:
+        assert record["history_proposal_worlds"] == genuine
+        assert record["history_solver_worlds"] == 0
+        assert record["exact_follow_abandoned"] == "insufficient_evidence"
+        assert counts["sides"]["arm"]["insufficient_evidence"] == 1
+        trace["exact_follow_abandoned"] = "soft_budget"
+        assert not exact_follow_summary(result)["valid"]
 
 
 def test_impossible_completed_assignment_is_refused_by_sampler(position):
@@ -203,4 +278,5 @@ def test_unrelated_model_failure_remains_a_belief_fault(position, monkeypatch):
     worlds, _ = bot._worlds(rnd, seat)
     assert len(worlds) == bot.worlds
     assert bot._last_sampling["belief_fallback"] == 1
-    assert "history_solver_worlds" not in bot._last_sampling
+    assert bot._last_sampling["history_solver_worlds"] == 0
+    assert bot._last_sampling["history_proposal_worlds"] == 0

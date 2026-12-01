@@ -25,6 +25,7 @@ from ..engine.cards import RANKS
 from ..engine.game import Game
 from ..engine.round import Round
 from ..oracle import screen as duel
+from .pv_exact_follow import EIGHT_MIN_COMPLETED_WORLDS
 
 
 _SCALARS = (str, int, float, bool, type(None))
@@ -396,6 +397,21 @@ def exact_follow_summary(shards):
                     valid = (valid and abandoned is not None and type(done) is int
                              and type(target) is int and 0 <= done <= target and target > 0
                              and target == row.get('exact_follow_subset_worlds', row.get('worlds', target)))
+                independent_worlds = None
+                if 'exact_follow_baseline_index' in row and 'history_solver_worlds' in row:
+                    independent_worlds = row.get('history_valid_worlds')
+                    copied = row.get('history_resampled_worlds')
+                    solved = row.get('history_solver_worlds')
+                    proposals = row.get('history_proposal_worlds')
+                    fallback = row.get('belief_fallback')
+                    valid = (valid and type(independent_worlds) is int
+                             and 1 <= independent_worlds <= 64 and row.get('worlds') == 64
+                             and type(copied) is int and copied == 64 - independent_worlds
+                             and type(solved) is int and solved in (0, 1)
+                             and type(proposals) is int and type(fallback) is int
+                             and fallback in (0, 1)
+                             and proposals + solved == (0 if fallback else independent_worlds)
+                             and (solved == 0 or (independent_worlds == 1 and fallback == 0)))
                 if not valid:
                     counts['invalid'] += 1
                     continue
@@ -412,10 +428,14 @@ def exact_follow_summary(shards):
                              and 'exact_follow_scores__len' not in row)
                     if abandoned == 'insufficient_evidence':
                         completed = row.get('exact_follow_completed_count')
-                        witnesses = row.get('history_solver_worlds')
+                        skipped = row.get('exact_follow_skipped_count')
                         valid = (valid and row.get('exact_follow_error') == 'InsufficientIndependentWorlds'
+                                 and independent_worlds is not None
+                                 and independent_worlds < EIGHT_MIN_COMPLETED_WORLDS
                                  and type(completed) is int and completed == 0
-                                 and type(witnesses) is int and witnesses == 1)
+                                 and type(skipped) is int and skipped == 0)
+                    elif independent_worlds is not None and abandoned == 'soft_budget':
+                        valid = valid and independent_worlds >= EIGHT_MIN_COMPLETED_WORLDS
                     if not valid:
                         counts['invalid'] += 1
                         continue
@@ -443,6 +463,12 @@ def exact_follow_summary(shards):
                 valid = (type(worlds) is int and worlds > 0
                          and type(nodes) is int and nodes >= 0
                          and row.get('exact_follow_error') is None)
+                if independent_worlds is not None:
+                    completed = row.get('exact_follow_completed_count')
+                    skipped = row.get('exact_follow_skipped_count')
+                    valid = (valid and EIGHT_MIN_COMPLETED_WORLDS <= worlds <= independent_worlds
+                             and type(completed) is int and completed == worlds
+                             and type(skipped) is int and 0 <= skipped <= independent_worlds - worlds)
                 if scores_present:
                     retained = row.get('exact_follow_retained')
                     if retained is None:

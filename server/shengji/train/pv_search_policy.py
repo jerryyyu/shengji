@@ -3831,13 +3831,15 @@ class PVSearchBot(PolicyValueBot):
             if declarations:
                 pin_prior_declarations(fresh, rnd, seat)
             options = self._history_throws_kw()
-            options.pop("recover", None)
+            recovery_enabled = options.pop("recover", None) is not None
             worlds, attempts, stats = sample_worlds_history_legal(
                 self.sampler, rnd, seat, self.worlds, refusals, mem=fresh,
                 check_budget=check_budget, constrain=True, **options)
             stats.update(belief_fallback=1, belief_proposed=0,
                          belief_ms=round(1e3 * (time.perf_counter() - t0), 3),
                          belief_error=type(exc).__name__)
+            if recovery_enabled:
+                stats.update(history_solver_worlds=0, history_proposal_worlds=0)
             if self.belief_log and seed is not None:
                 stats.update(self._belief_log_seed(seed, refusals))
             return worlds, attempts, stats
@@ -4277,9 +4279,11 @@ class PVSearchBot(PolicyValueBot):
                 EIGHT_MIN_COMPLETED_WORLDS, EIGHT_WALL_PLAY_FRACTION, rerank_eight_card_follow,
             )
 
-            base_sampling = (self._draw_tally or {}).get("base", {})
-            solver_worlds = base_sampling.get("history_solver_worlds", 0)
-            evidence = {"independent_prefix": solver_worlds} if solver_worlds else {}
+            sampling = self._last_sampling
+            independent_worlds = (sampling["history_valid_worlds"]
+                                  if "history_solver_worlds" in sampling else None)
+            evidence = ({} if independent_worlds is None
+                        else {"independent_prefix": independent_worlds})
             stage_started = time.perf_counter()
             stage = OptionalStage(self, (), hard_check=check_budget,
                                   budget_errors=PVSearchBudgetExceeded)
@@ -4314,7 +4318,7 @@ class PVSearchBot(PolicyValueBot):
                     exact_follow_skipped_count=len(result.skipped),
                     exact_follow_completed_count=len(result.completed))
                 if result.abandoned:
-                    if 0 < solver_worlds < EIGHT_MIN_COMPLETED_WORLDS:
+                    if independent_worlds is not None and independent_worlds < EIGHT_MIN_COMPLETED_WORLDS:
                         exact_follow_record.update(exact_follow_abandoned="insufficient_evidence",
                                                    exact_follow_error="InsufficientIndependentWorlds")
                     else:

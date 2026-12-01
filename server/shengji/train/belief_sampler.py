@@ -74,8 +74,10 @@ def export_unified_refresh(checkpoint, *, unified, unified_sha256, belief, belie
     base = rn.load_unified_readout_numpy(unified, unified_sha256)
     baseline = load_belief_numpy(belief, belief_sha256, dtype=base.dtype)
     shared_trunk_belief(baseline, base)
-    raw = Path(checkpoint).read_bytes()
+    raw = checkpoint if isinstance(checkpoint, bytes) else Path(checkpoint).read_bytes()
     saved = torch.load(io.BytesIO(raw), weights_only=True, map_location="cpu")
+    if saved["args"].get("max_train_rows") is not None:
+        raise ValueError("a row-capped checkpoint cannot supply a unified refresh")
     if not saved["args"].get("belief_head_only") or saved["init"]["sha256"] != belief_sha256:
         raise ValueError("expected a belief-head-only checkpoint initialized from the pinned belief package")
     if saved["config"] != base.trunk.config or set(saved["model"]) != set(base.trunk.w):

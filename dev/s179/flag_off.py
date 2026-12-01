@@ -18,9 +18,8 @@ TRACE_PROTOCOL = "s179-flag-off-v1"
 MIN_DEALS = 160
 
 
-def _load_side(source, inputs, arm):
+def capture_modules(source):
     from dev.s171 import census
-    from shengji import releases
     from shengji.engine import legal
     from shengji.train import pv_search_policy
 
@@ -29,6 +28,13 @@ def _load_side(source, inputs, arm):
         raise ValueError("the census and served bot must come from the selected checkout")
     if legal.validate_follow.__module__ != "shengji.engine._fast":
         raise ValueError("identity recording requires the compiled gameplay engine")
+    return census, pv_search_policy
+
+
+def _load_side(source, inputs, arm):
+    census, pv_search_policy = capture_modules(source)
+    from shengji import releases
+
     env = census.served_env(inputs)
     if float(env["SHENGJI_PV_SERVING_BUDGET_SECONDS"]) != off_identity.PLAY_BUDGET_SECONDS["normal"]:
         raise ValueError("the identity clock requires the canonical R55 play budget")

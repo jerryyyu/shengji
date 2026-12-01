@@ -63,15 +63,8 @@ def _commit(root, event):
     return committed
 
 
-def replay_fallback(log, round_no, ply, *, expected_policy):
-    """Return a checked pre-play state at one fallback in a post-pairing room log."""
-    if not isinstance(expected_policy, str) or "pfb" not in expected_policy.split("-"):
-        raise ValueError("expected an opt-in policy fallback recipe")
-    events = group_rounds(str(log)).get(round_no, [])
-    plays = [event for event in events if event["e"] == "play"]
-    if not 0 <= ply < len(plays):
-        raise ValueError("no such logged play")
-    setup = events[:events.index(plays[0])]
+def _setup_root(events, first_play):
+    setup = events[:events.index(first_play)]
     setup_kinds = ("round_start", "trump", "bury")
     if (any(sum(e["e"] == kind for e in setup) != 1 for kind in setup_kinds)
             or any(e["e"] in (*setup_kinds, "declare") for e in events[len(setup):])):
@@ -83,12 +76,10 @@ def replay_fallback(log, round_no, ply, *, expected_policy):
     bury = next(e for e in setup if e["e"] == "bury")
     if bury.get("seat") != root.banker:
         raise ValueError("logged bury is not by the banker")
-    refusals = RefusalLedger()
-    for play in plays[:ply]:
-        _commit(root, play)
-        refusals.observe(root)
+    return root
 
-    event = plays[ply]
+
+def _fallback_pair(root, event, expected_policy):
     record = event.get("decision")
     if (root.phase != "play" or root.trick is None or event.get("bot") is not True
             or type(event.get("seat")) is not int or event["seat"] != root.turn
@@ -106,8 +97,27 @@ def replay_fallback(log, round_no, ply, *, expected_policy):
     policy = None if row["policy_top"] is None else tuple(sorted(_cards(record, "policy_top")))
     if any(not is_legal(root, root.turn, cards) for cards in (heuristic, policy) if cards is not None):
         raise ValueError("fallback witness contains an illegal candidate")
+    return heuristic, policy, row["reason"]
+
+
+def replay_fallback(log, round_no, ply, *, expected_policy):
+    """Return a checked pre-play state at one fallback in a post-pairing room log."""
+    if not isinstance(expected_policy, str) or "pfb" not in expected_policy.split("-"):
+        raise ValueError("expected an opt-in policy fallback recipe")
+    events = group_rounds(str(log)).get(round_no, [])
+    plays = [event for event in events if event["e"] == "play"]
+    if not 0 <= ply < len(plays):
+        raise ValueError("no such logged play")
+    root = _setup_root(events, plays[0])
+    refusals = RefusalLedger()
+    for play in plays[:ply]:
+        _commit(root, play)
+        refusals.observe(root)
+
+    event = plays[ply]
+    heuristic, policy, reason = _fallback_pair(root, event, expected_policy)
     committed = _commit(deepcopy(root), event)
-    return FallbackPosition(root, refusals, heuristic, policy, tuple(sorted(committed)), row["reason"])
+    return FallbackPosition(root, refusals, heuristic, policy, tuple(sorted(committed)), reason)
 
 
 def main(argv=None):

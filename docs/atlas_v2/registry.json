@@ -5611,6 +5611,28 @@
    "takeaway": "PASS at +0.0165 [+0.0019, +0.0305], LB80 +0.0102 vs R55 as served; Ultra follow and declaration p99 much slower (note).",
    "note": "Sealed 12-01 02:34Z (STACK DONE rc=0); read once by Codex, VALID. n 3920, mean 0.01645408163265306, CI95 [0.001913265306122449, 0.03048469387755102], LB80 0.01020408163265306. Attacker points +0.719 [+0.179, +1.246]. Zero play, belief, bury or declaration fallbacks and zero declaration abandons on 250,472 play decisions per side; zero belief-model faults on 250,472 witnessed draws per side. Timing (seconds, Ultra wall time; a separate claim, not strength and not Fly latency): candidate follow p99 0.898 s vs 0.160 s for R55; declaration total per round p99 4.859 s vs 0.344 s; bury p99 0.236 s vs 0.100 s; 100 eight-card exact abandons on the candidate. Claim limits: the five changes combined, not each; the fresh-seed confirmation is queued (after S168 capacity and data leg09, at the leg10 handoff). Terminal fd29052d68e6ef93d5e64a131c7769756eb40c4d0d32e9301d51df3bc49a30ed; read receipt 8c9bb1c0f17d28ef1bc287bb7203ee61b8873ec7774a49fcef600503e4c045f9; result sha256 9ffe63e1b94ce3173b00f7bcd51f551c9c8af75495c842b579f484bb96ea45aa. Lane PR #2115. Archive readouts/r55-reduced-stack/.",
    "ref": "https://github.com/jerryyyu/shengji/pull/2115"
+  },
+  {
+   "status": "sealed",
+   "box": "ultra",
+   "form": "card play",
+   "instrument_kind": "matched-deals",
+   "confidence": 0.95,
+   "date": "2026-12-01",
+   "id": "r55rsc",
+   "title": "R55 reduced stack (ubv, udv, vde, xf8any, pfs) confirmation",
+   "candidate": "release 55 with five changes stacked on the served belief sampler (arm STACK_SERVED_BELIEF): ubv, udv, vde, xf8any (eight-card exact follow) and pfs (public forced singleton); same bundle as the r55rs screen; M5 Ultra",
+   "comparator": "release 55 as served (fly.toml + server/releases/r55.json packages), head to head",
+   "vs": 55,
+   "vs_group": "release 55 as served, head to head: the formal seat-swapped duel (two-stage duel bar, confirmation stage on fresh seeds), not a common-control screen",
+   "instrument": "7,840 fresh seat-swapped deal pairs from seed 2735000000 (3,136 first-round, 4,704 fixed-banker) on the Ultra, 300 s play cap per mirror; symmetric zero fault ceilings checked before any outcome. Confirmation requires mean >= +0.005 levels/round and two-sided 95% lower bound > 0.",
+   "seeds": "2735000000 (ultra)",
+   "point": 0.011989795918367347,
+   "lo": 0.002104591836734694,
+   "hi": 0.021683673469387755,
+   "takeaway": "PASS at +0.0120 [+0.0021, +0.0217] vs R55 as served on fresh seeds; Ultra follow and declaration p99 much slower (note); no deploy decided.",
+   "note": "Sealed 12-01 09:15:04Z (STACK DONE rc=0); read once by Codex, VALID, confirmation PASS (PR #2121 issuecomment-7306451035). n 7840, mean 0.011989795918367347, CI95 [0.002104591836734694, 0.021683673469387755], LB80 0.007844387755102041, sd 0.4375. Points +0.562 [+0.193, +0.920]. The 3,920-pair screen (r55rs) was +0.0165. Zero play, belief, bury, bury-belief or declaration fallbacks and zero declaration abandons on both arms; zero belief-model faults on 501,196 witnessed draws per side. Timing (seconds, Ultra wall time; a separate claim, not strength and not Fly latency): candidate follow p99 0.957 vs 0.164 for R55; declaration total per round p99 4.529 vs 0.350; bury p99 0.236 vs 0.099; 205 eight-card exact abandons on the candidate. Claim limits: the five changes combined, not each; Fly serving latency open (BD-16 Fly timing separate); a release is Jerry's call. Dispatch identity 81ba8c16 (launcher.status in the archive); terminal eb77d082378c0b335f22d9e5f536bc4ee90ec800119e10a2963d2804223a8475; result sha256 554570516bdea7f04f3c162c76390f074ee17734db167a54d72b3f9bbe01a0dd; reader sha256 6f01328b7e90b3af6439d602ead682ab0b730790b3cbcfda03d36fe5173bdaba; source 99571d9f42596154844695d0f1a51a09ae28f8a8. Lane PR #2121. Archive readouts/r55-reduced-stack-confirm/.",
+   "ref": "https://github.com/jerryyyu/shengji/pull/2121#issuecomment-7306451035"
   }
  ],
  "context_screens": [

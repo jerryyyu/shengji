@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from . import accounts
@@ -252,6 +252,25 @@ def _static_page(file: Path):
     return handler
 
 
+# Short shareable install link. The App Store attributes each install to the
+# provider token and the campaign tag, so /app?ct=<tag> separates where a link
+# was shared; anything that is not a short lowercase tag falls back to app-link.
+APP_STORE_URL = "https://apps.apple.com/app/id6833598710"
+APP_STORE_PROVIDER = "129785150"
+APP_LINK_PATHS = ("/app", "/app/")
+CAMPAIGN_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+
+
+def app_store_link(ct: str | None) -> str:
+    tag = ct if isinstance(ct, str) and CAMPAIGN_RE.match(ct) else "app-link"
+    return f"{APP_STORE_URL}?pt={APP_STORE_PROVIDER}&ct={tag}"
+
+
+def _app_link(ct: str | None = None) -> RedirectResponse:
+    return RedirectResponse(app_store_link(ct), status_code=302,
+                            headers={"Cache-Control": "no-store"})
+
+
 def register_support(app, dist: Path) -> None:
     """The API route and the page routes; call before the static mount,
     whose catch-all would otherwise answer ``/support`` with a 404."""
@@ -267,5 +286,7 @@ def register_support(app, dist: Path) -> None:
                                 include_in_schema=False)
     for path in AASA_PATHS:
         pages.add_api_route(path, _aasa, methods=["GET", "HEAD"], include_in_schema=False)
+    for path in APP_LINK_PATHS:
+        pages.add_api_route(path, _app_link, methods=["GET", "HEAD"], include_in_schema=False)
     app.include_router(router)
     app.include_router(pages)

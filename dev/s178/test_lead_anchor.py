@@ -56,8 +56,8 @@ def test_pair_anchor_vs_policy_uses_live_admission_scoring_and_play(r55_side):
 def test_a_different_world_order_refuses_the_pair(r55_side, monkeypatch):
     decide = lead_anchor._decision
 
-    def drift(side, root, seed, replace_pair):
-        played, committed, record, draws, admission = decide(side, root, seed, replace_pair)
+    def drift(side, root, seed, replace_pair, historical=None):
+        played, committed, record, draws, admission = decide(side, root, seed, replace_pair, historical)
         if replace_pair:
             worlds, attempts = draws[0]
             draws[0] = (worlds[::-1], attempts)
@@ -67,3 +67,73 @@ def test_a_different_world_order_refuses_the_pair(r55_side, monkeypatch):
     root = lead_anchor.fixture()
     with pytest.raises(ValueError, match="paired worlds or admission inputs differ"):
         lead_anchor.measure_root(r55_side, root, lead_anchor.census.seat_seed(2, root.turn))
+
+
+def test_historical_cli_reconstructs_one_draw_and_refuses_drift(
+        r55_side, tmp_path, monkeypatch, capsys):
+    import json
+
+    from shengji.rl.replay_log import rebuild_round
+
+    root = lead_anchor.fixture()
+    events = [dict(e="round_start", deck=root.deck, banker=None, trump_rank=root.trump_rank)]
+    events.extend(dict(e="declare", seat=d["seat"], cards=d["cards"])
+                  for d in root.declarations)
+    events.extend((dict(e="trump", banker=root.banker), dict(e="bury", cards=root.buried)))
+    replay = rebuild_round(events)
+    for trick in root.history:
+        for play in trick.plays:
+            replay.play(play.seat, list(play.cards))
+            events.append(dict(e="play", seat=play.seat, cards=play.cards))
+    played, committed, record, _draws, _admission = lead_anchor._decision(
+        r55_side, replay, 0, replace_pair=False)
+    assert played == committed
+    ply = sum(event["e"] == "play" for event in events)
+    policy = lead_anchor.releases.load(55)["bot_name"]
+    logged = {**record, "policy": policy}
+    event = dict(e="play", seat=replay.turn, cards=committed, bot=True, decision=logged)
+    events.append(event)
+    log = tmp_path / "synthetic-room.jsonl"
+
+    def publish():
+        log.write_text("".join(json.dumps(dict(round=1, **event)) + "\n" for event in events))
+
+    def served_env(inputs, overrides):
+        assert inputs == [tmp_path] and overrides == ("teacher-unbudgeted",)
+        return r55_side.env
+
+    monkeypatch.setattr(lead_anchor.census, "served_env", served_env)
+    argv = ["--log", str(log), "--round", "1", "--ply", str(ply), "--inputs", str(tmp_path)]
+    publish()
+    assert lead_anchor.main(argv) == 0
+    witness = json.loads(capsys.readouterr().out)["historical_replay"]
+    assert witness["ordered_ballot_matches"] and witness["draw_counters_match"]
+
+    logged["history_rejections"] += 1
+    publish()
+    with pytest.raises(ValueError, match="historical control mismatch for history_rejections"):
+        lead_anchor.main(argv)
+    logged["history_rejections"] -= 1
+
+    logged["value_means"][0] += 0.01
+    publish()
+    with pytest.raises(ValueError, match="historical control score mismatch for value_means"):
+        lead_anchor.main(argv)
+    logged["value_means"][0] -= 0.01
+
+    saved_snapshot = logged.pop("belief_snapshot")
+    publish()
+    with pytest.raises(ValueError, match="expected one seeded R55 draw"):
+        lead_anchor.main(argv)
+    logged["belief_snapshot"] = saved_snapshot
+
+    logged["world_draws_by_stage"]["base"] = 2
+    publish()
+    with pytest.raises(ValueError, match="expected one seeded R55 draw"):
+        lead_anchor.main(argv)
+    logged["world_draws_by_stage"]["base"] = 1
+
+    logged["belief_refusals"] = [[0, ["S5", "S7"], ["S5"], 0]]
+    publish()
+    with pytest.raises(ValueError, match="logged refusal history does not match"):
+        lead_anchor.main(argv)

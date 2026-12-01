@@ -29,7 +29,9 @@ def selective_pins(arm, rnd, seat, inp, mask):
     truth = belief_labels(rnd, seat).astype(np.int64)
     public = inp["K"]
     free = truth - public
-    if ((free < 0).any() or not np.array_equal(free.sum(1), inp["n_c"])
+    if (free < 0).any():
+        raise OracleProbeError("public holder pins exceed true hand or kitty counts")
+    if (not np.array_equal(free.sum(1), inp["n_c"])
             or not np.array_equal(free.sum(0), inp["sizes"])
             or np.any((free > 0) & ~mask)):
         raise OracleProbeError("true deal contradicts the draw constraints")
@@ -58,6 +60,13 @@ class SelectiveProposal(BeliefProposal):
     def __init__(self, *args, arm, **kwargs):
         self.arm = arm
         super().__init__(*args, **kwargs)
+
+    def __call__(self, *args, **kwargs):
+        try:
+            return super().__call__(*args, **kwargs)
+        except Exception as exc:
+            self.draw_error = exc
+            raise
 
     def _draw_inputs(self, inp, mask):
         pins = selective_pins(self.arm, self.rnd, self.seat, inp, mask)
@@ -108,17 +117,29 @@ def oracle_play(bot, arm, receipts):
     def conditional(rnd, seat, mem, refusals, check_budget):
         nonlocal fault
         proposal = None
+        proposal_error = None
 
         def make(*args, **kwargs):
-            nonlocal proposal
-            proposal = SelectiveProposal(*args, arm=arm, **kwargs)
+            nonlocal proposal, proposal_error
+            try:
+                proposal = SelectiveProposal(*args, arm=arm, **kwargs)
+            except Exception as exc:
+                proposal_error = exc
+                raise
             return proposal
 
         with patch.object(bot, "_make_belief_proposal", make):
             worlds, attempts, stats = original(rnd, seat, mem, refusals, check_budget)
         try:
             if proposal is None or stats["belief_fallback"] or len(worlds) != bot.worlds:
-                raise OracleProbeError("conditional draw failed its full-world contract")
+                if proposal is not None:
+                    proposal_error = getattr(proposal, "draw_error", None)
+                raise OracleProbeError(
+                    f"conditional draw failed its full-world contract: arm={arm} seat={seat} "
+                    f"trick={len(rnd.history)} position={len(rnd.trick.plays)} "
+                    f"proposal_built={proposal is not None} belief_fallback={stats['belief_fallback']} "
+                    f"belief_error={stats.get('belief_error')} worlds={len(worlds)}/{bot.worlds}"
+                ) from proposal_error
             fill = stats["history_fill_worlds"]
             if type(fill) is not int or not 0 <= fill <= len(worlds):
                 raise OracleProbeError("invalid history-fill count")

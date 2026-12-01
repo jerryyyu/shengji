@@ -152,14 +152,19 @@ def test_real_r55_decision_consumes_selected_worlds_and_commits(r55_env, monkeyp
     rnd.play(seat, cards)
 
 
-def test_r55_refuses_belief_fallback_instead_of_committing_unpinned_play(r55_env):
+@pytest.mark.parametrize("stage", ["prepare", "draw"])
+def test_r55_refuses_belief_fallback_instead_of_committing_unpinned_play(r55_env, stage):
     rnd = fixture()
     with process_env(r55_env):
         _, bot = releases._build(r55_env, False, 7)
-        with (patch.object(bot.belief_model, "marginals", side_effect=ValueError("injected")),
-              pytest.raises(OracleProbeError, match="full-world contract"),
+        target = (bot.belief_model, "marginals") if stage == "prepare" else (SelectiveProposal, "_refill")
+        with (patch.object(*target, side_effect=ValueError("injected")),
+              pytest.raises(OracleProbeError, match="full-world contract") as error,
               oracle_play(bot, "partner", [])):
             bot.decide_play(rnd, rnd.turn)
+        assert str(error.value.__cause__) == "injected"
+        assert f"proposal_built={stage == 'draw'}" in str(error.value)
+        assert "belief_fallback=1 belief_error=ValueError" in str(error.value)
 
 
 def test_optional_stage_cannot_hide_a_treatment_fault(r55_env):
@@ -173,3 +178,32 @@ def test_optional_stage_cannot_hide_a_treatment_fault(r55_env):
                 bot.decide_play(rnd, rnd.turn)
             except OracleProbeError:
                 pass
+
+
+def test_banker_show_in_legal_burial_reports_false_hand_pin(r55_env):
+    from shengji.engine.cards import make_deck
+    from shengji.engine.round import Round
+    from shengji.train.bury_wide_value import wide_bury_candidates
+
+    banker = ("S2 S3 S3 S4 S4 S6 S6 S7 S7 S8 S8 S9 S9 SJ SJ SQ SQ "
+              "H5 H5 H10 H10 HK HK D5 D5 D10 D10 DK DK C5 C5 C10 C10").split()
+    others = iter((Counter(make_deck()) - Counter(banker)).elements())
+    dealt = iter(banker[:25])
+    rnd = Round("2", 0)
+    rnd.deck = [next(dealt) if i % 4 == 0 else next(others) for i in range(100)] + banker[25:]
+    rnd.kitty = rnd.deck[100:]
+    assert Counter(rnd.deck) == Counter(make_deck())
+    while rnd.phase == "deal":
+        rnd.deal_next()
+    rnd.declare(0, ["S2"])
+    rnd.finalize_declare()
+    with process_env(r55_env):
+        _, bot = releases._build(r55_env, False, 7)
+        incumbent = HeuristicBot().decide_bury(rnd, 0)
+        ballot, _ = wide_bury_candidates(rnd, 0, bot._bury_candidates(rnd, incumbent), 64)
+        rnd.bury(0, next(cards for cards in ballot if "S2" in cards))
+        rnd.play(0, ["S7"])
+        with pytest.raises(OracleProbeError, match="full-world contract") as error:
+            with oracle_play(bot, "opponents", []):
+                bot.decide_play(rnd, 1)
+    assert str(error.value.__cause__) == "public holder pins exceed true hand or kitty counts"

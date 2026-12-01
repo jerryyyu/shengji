@@ -8,7 +8,7 @@
   {
     "id": "GHSA-25mm-r35j-6hgm",
     "package": "tar",
-    "reason": "UnpackSync hang after a failing entry; tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, and the only patched release is the 3-day-old major 8.0.0, which @capacitor/cli 8.6.0 does not declare",
+    "reason": "UnpackSync hang after a failing entry; tar reaches us only through @capacitor/cli at build time, extracting our own artifacts. Every patched release is in the new 8.x major (8.0.0 to 8.0.4, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; a tested scoped override to 8.0.0 exists (commit 25fd2ce1) if the waiver lapses before Capacitor updates",
     "until": "2026-12-15"
   }
 ]

@@ -141,6 +141,7 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
     counts = {s: dict(decisions=0, play_fallback=0, search=0, belief_fallback=0, buries=0, bury_fallback=0,
                       declares=0, declare_abandon=0) for s in SIDES}
     world_records, declare_records, rows = [], [], []
+    first_belief_fallback = {}
     declaration_budget = arms.declare_worlds(arm)
     if suffix is not None and names["ex"] != names["def"] + suffix:
         reasons.append(f"names: exploiter {names['ex'][-40:]!r} is not the defender + {suffix!r}")
@@ -235,6 +236,8 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
                         reasons.append(f"{w} play {j}: belief fallback {belief!r} is not 0 or 1")
                     else:
                         counts[side]["belief_fallback"] += belief
+                        if belief and side not in first_belief_fallback:
+                            first_belief_fallback[side] = dict(seed=seed, mirror=m["mirror"], play=j)
             if not m.get("plays"):
                 reasons.append(f"{w}: no play decisions")
     checks = [
@@ -257,6 +260,8 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
     result = dict(verdict=verdict, reasons=shown + combined["reasons"], n_reasons=len(reasons),
                   guards=[dict(check=c["check"], verdict=c["verdict"], detail=c["detail"]) for c in checks],
                   counts=counts, fallbacks=fallbacks, sites=sorted(sites))
+    if verdict != va.VALID and first_belief_fallback:
+        result["first_belief_fallback"] = first_belief_fallback
     return result, (rows if verdict == va.VALID else None)
 
 

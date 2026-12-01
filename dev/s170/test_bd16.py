@@ -98,6 +98,27 @@ def test_bd16_worlds_and_sealed_readout(tmp_path, monkeypatch, package_dirs, kin
     assert invalid["verdict"] == "DEV_INVALID" and "outcome" not in invalid
     assert any("15 of 16 worlds completed" in reason for reason in invalid["validity"]["reasons"])
 
+    declaration["completed"] = 16
+    expected = {}
+    for seed, mirror in ((seed0, 1), (seed0 + 1, 0)):
+        for ply, play in enumerate(captured[seed]["mirrors"][mirror]["plays"]):
+            if rehearsal or (play[0] == "ex" and not expected):
+                play[3] = 1
+                expected.setdefault(play[0], dict(seed=seed, mirror=mirror, play=ply))
+    assert set(expected) == ({"ex", "def"} if rehearsal else {"ex"})
+    fault_root = tmp_path / "belief-fallback"
+    supervisor.run_reserved(fault_root, **run)
+    fault_read = dict(**read, terminal_sha256=terminal_sha(fault_root))
+    result = sealed_reader.read_once(fault_root, **fault_read)
+    assert result["verdict"] == "DEV_INVALID" and "outcome" not in result
+    assert result["validity"]["first_belief_fallback"] == expected
+    counts = result["validity"]["counts"]
+    if rehearsal:
+        assert all(c["belief_fallback"] > 1 for c in counts.values())
+    else:
+        assert counts["ex"]["belief_fallback"] == 1 and counts["def"]["belief_fallback"] == 0
+    assert sealed_reader.read_once(fault_root, **fault_read, saved_only=True) == result
+
 
 def _slots(gains, kind):
     arm = arms.BD16_ARM

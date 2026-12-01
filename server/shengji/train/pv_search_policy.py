@@ -23,7 +23,7 @@ module adds only what serving needs and nothing that changes the decision:
   root policy pass completes within the play budget, a later timeout or search
   error plays its highest-scoring enumerated legal action, with ties in
   enumeration order. The existing policy call supplies the scores. The fallback
-  record gains ``fallback_source`` (``policy`` or ``heuristic``).
+  record keeps both available moves and the selected ``fallback_source``.
 * a registry name that pins the recipe: ``pv-search-<ckpt8>-w<W>-k<K>-r<recipe8>``.
 
 Declare stays heuristic.  Bury is heuristic in `PVSearchBot` (as in every screen
@@ -5033,8 +5033,11 @@ class PVSearchBot(PolicyValueBot):
                 "work_complete": False,
             }
             if self.policy_fallback:
-                self.last_decision_record["fallback_source"] = (
-                    "heuristic" if policy_action is None else "policy")
+                self.last_decision_record.update(
+                    fallback_source="heuristic" if policy_action is None else "policy",
+                    heuristic_anchor=list(anchor),
+                    policy_top=None if policy_action is None else list(policy_action),
+                )
             return list(fallback)
         finally:
             if self.policy_fallback:

@@ -493,6 +493,8 @@ def test_policy_fallback_reuses_the_shared_policy_head_before_admission(
         assert is_legal(rnd, seat, played)
         record = bot.last_decision_record
         assert record["schema"] == pv.FALLBACK_SCHEMA and record["work_complete"] is False
+        assert record["heuristic_anchor"] == anchor
+        assert record["policy_top"] == (policy_top if expected_source == "policy" else None)
         assert record["fallback_source"] == expected_source
         assert record["reason"] == ("budget" if failure == "timeout" else "search-error")
         assert record["played"] == record["action"] == played

@@ -186,6 +186,21 @@ def play_row(rnd, seat, record, cards, dd=True):
     rec = record or {}
     if rec.get("schema") in FALLBACK_SCHEMAS or not rec.get("work_complete", True):
         row.update(fallback=True, reason=rec.get("reason"))
+        if "heuristic_anchor" in rec or "policy_top" in rec:
+            anchor, policy = rec.get("heuristic_anchor"), rec.get("policy_top")
+            actions = [anchor] if policy is None else [anchor, policy]
+            if ("policy_top" not in rec or any(
+                    not isinstance(action, list) or not action
+                    or not all(isinstance(card, str) and card for card in action)
+                    for action in actions)):
+                raise ValueError("incomplete fallback witness")
+            source = "heuristic" if policy is None else "policy"
+            picked = anchor if policy is None else policy
+            if (rec.get("fallback_source") != source
+                    or _cards(picked) != row["played"]):
+                raise ValueError("fallback witness disagrees with the played move")
+            row.update(heuristic_anchor=_cards(anchor), policy_top=_cards(policy) if policy else None,
+                       fallback_source=source)
         return row
     row["fallback"] = False
     unified = rec.get("unified") or {}

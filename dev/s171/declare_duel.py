@@ -102,24 +102,37 @@ def write_deal(arm, seed, defender, candidate, out):
     """Write both mirrors as one resumable deal for a preflighted launcher."""
     if arm not in DEV_ARMS or type(seed) is not int or not SEED0 <= seed < SEED0 + DEALS:
         raise ValueError("unrecognized arm or unreserved deal")
+    directory = Path(out).resolve() / arm
+    directory.mkdir(parents=True, exist_ok=True)
+    if directory.resolve() != directory or not directory.is_dir():
+        raise ValueError(f"{directory}: expected canonical arm directory")
+    path = directory / f"{seed}.json"
+    row = dict(schema=SLOT_SCHEMA, seed=seed, arm=arm, kind="duel",
+               names={"defender": defender["SHENGJI_BOT"], "ex": candidate["SHENGJI_BOT"]})
+    if path.exists() or path.is_symlink():
+        if path.resolve() != path or not path.is_file():
+            raise ValueError(f"{path}: expected canonical deal file")
+        saved = json.loads(path.read_bytes())
+        if (not isinstance(saved, dict) or any(saved.get(key) != value for key, value in row.items())
+                or saved.get("status") != "complete"):
+            raise ValueError(f"{path}: existing deal does not match this comparison")
+        mirrors = saved.get("mirrors")
+        if (not isinstance(mirrors, list) or len(mirrors) != 2
+                or any(not isinstance(mirror, dict)
+                       or mirror.get("mirror") != team or mirror.get("ex_team") != team
+                       or mirror.get("names") != names(defender, candidate)
+                       for team, mirror in enumerate(mirrors))):
+            raise ValueError(f"{path}: existing deal does not contain both named mirrors")
+        return seed
     key = (arm, tuple(sorted(defender.items())), tuple(sorted(candidate.items())))
     if key not in _SIDES:
         if fast.is_active() != (defender.get("SHENGJI_FAST") == "1"):
             raise ValueError("engine mode differs from the pinned R55 environment")
         _SIDES[key] = duel.Side(defender), duel.Side(candidate)
-    directory = out / arm
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{seed}.json"
-    row = dict(schema=SLOT_SCHEMA, seed=seed, arm=arm, kind="duel",
-               names={"defender": defender["SHENGJI_BOT"], "ex": candidate["SHENGJI_BOT"]})
-    if path.exists():
-        saved = json.loads(path.read_text())
-        if any(saved.get(key) != value for key, value in row.items()) or saved.get("status") != "complete":
-            raise ValueError(f"{path}: existing deal does not match this comparison")
-        return seed
     mirrors = duel.play_deal(seed, SEED0, *_SIDES[key], declare_details=True)
     encoded = json.dumps(dict(row, status="complete", mirrors=mirrors), allow_nan=False) + "\n"
-    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as target:
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory,
+                            prefix=".slot-", suffix=".tmp", delete=False) as target:
         temporary = Path(target.name)
         try:
             target.write(encoded)

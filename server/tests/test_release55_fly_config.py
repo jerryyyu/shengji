@@ -99,6 +99,11 @@ def test_the_volume_paths_derive_the_served_name(monkeypatch):
     path, sha = serving.unified_env(env)
     assert (path, sha) == (RT4_VOLUME_PATH, RT4_SHA)
     assert serving.unified_name(served, sha, fast=serving.unified_fast(env)) == env["SHENGJI_BOT"] == RELEASE55
+    flag = "SHENGJI_PV_POLICY_FALLBACK"
+    assert pv.pv_env_recipe({**env, flag: "0"}) == pv.pv_env_recipe(env)
+    assert pv.pv_env_recipe({**env, flag: "1"})["policy_fallback"] is True
+    with pytest.raises(pv.PVSearchPolicyError, match="POLICY_FALLBACK must be 0 or 1"):
+        pv.pv_env_recipe({**env, flag: "true"})
     gone = [t for t in RELEASE54_NAME.split("-") if t not in RELEASE55.split("-")]
     new = [t for t in RELEASE55.split("-") if t not in RELEASE54_NAME.split("-")]
     assert gone == ["r09a10415", "3a676f3c01ea", "ushare97c07be8", "uvalue97c07be8", "ureply97c07be8"]

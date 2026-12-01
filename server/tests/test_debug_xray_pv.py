@@ -164,6 +164,21 @@ def test_pv_fallback_record_names_its_reason_and_plays_the_anchor():
     assert "/private/secret" not in json.dumps(info)
 
 
+def test_pv_policy_fallback_record_attributes_the_play_to_the_policy_head():
+    record = {"schema": PV_FALLBACK_SCHEMA, "policy": "pv-search-test-pfb",
+              "played": ["SK"], "reason": "budget", "fallback_source": "policy",
+              "error_class": "PVSearchBudgetExceeded", "work_complete": False}
+    rows, info = play_analysis(_bot(record), ["SK"], is_attacker=True, elapsed=3.1)
+    assert info["fallback"]["source"] == "policy" and info["anchor_selected"] is False
+    row, = rows
+    assert row["play"] == ["SK"] and row["bot_plays"] and row["model_nominated"]
+    assert not row["anchor"] and not row["heuristic_pick"]
+    verdict = info["verdict"]
+    assert verdict["degraded"] and verdict["decided_by"] == "fallback"
+    assert "policy head" in verdict["summary"] and "policy head" in verdict["warnings"][0]["text"]
+    assert [stage["stage"] for stage in verdict["pipeline"]] == ["policy", "search"]
+
+
 def test_shortlist_and_forced_records_keep_their_view():
     bot = SimpleNamespace(last_eval=None, last_decision_record=None)
     rows, info = play_analysis(bot, ["SA"], is_attacker=True, elapsed=.1)

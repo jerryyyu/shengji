@@ -29,6 +29,7 @@ import numpy as np
 import pytest
 
 import r50_flag_positions as P
+from test_pv_search_serving import package  # noqa: F401
 from test_release46_fly_config import fly_env as served_env, release52_env
 from test_release48_fly_config import apply_to_process
 from test_release50_fly_config import (BELIEF_VOLUME_PATH, PRIOR_SHA, PRIOR_VOLUME_PATH, VALUE_SHA,
@@ -411,6 +412,95 @@ def test_the_unified_bot_acts_through_the_server_path(release50_packages, pair, 
         assert counters["unified_trunk_shared"] == 1 and counters["unified_trunk_forwards"] == 0
         assert counters["unified_value_rows"] > 0 and counters["unified_value_other"] == 0
         assert counters["unified_reply_rows"] > 0 and counters["unified_reply_served"] == 0
+
+
+def test_policy_fallback_reuses_the_shared_policy_head_before_admission(
+        package, tmp_path, monkeypatch, served_functions):
+    from shengji.eval.served_config import apply_overrides, registry_name
+    from shengji.harvest.legal import is_legal
+    from shengji.ai.heuristic import HeuristicBot
+    from shengji.train import pv_search_policy as pv
+    from test_pv_search_serving import SMALL, _play_state
+
+    pair = _random_pair(tmp_path)
+    path, sha = package
+    base = dict(SHENGJI_PV_CKPT=path, SHENGJI_PV_SHA256=sha,
+                SHENGJI_PV_BELIEF_CKPT=pair["belief"][0], SHENGJI_PV_BELIEF_SHA256=pair["belief"][1],
+                SHENGJI_PV_UNIFIED_CKPT=pair["unified"][0], SHENGJI_PV_UNIFIED_SHA256=pair["unified"][1],
+                SHENGJI_PV_UNIFIED_FAST="1", SHENGJI_PV_BELIEF_WORLDS="1",
+                SHENGJI_PV_WORLD_HISTORY_LEGAL="1", SHENGJI_PV_WORLD_HISTORY_DRAW="1",
+                SHENGJI_PV_LEAF_GREEDY_FINISH="1", SHENGJI_PV_SERVING_BUDGET_SECONDS="1",
+                SHENGJI_PV_SINGLETON_CHALLENGER="1",
+                **{f"SHENGJI_PV_{key.upper()}": str(value) for key, value in SMALL.items()})
+    variant = apply_overrides(base, ["pfb"])
+    base["SHENGJI_BOT"] = registry_name(base)
+    variant["SHENGJI_BOT"] = registry_name(variant)
+    assert variant["SHENGJI_BOT"] != base["SHENGJI_BOT"]
+    assert "pfb" in variant["SHENGJI_BOT"].split("-")
+    control = registry_bot(monkeypatch, base, seed=7)
+    bot = registry_bot(monkeypatch, variant, seed=7)
+    assert bot.config.policy_fallback and bot.policy_fallback
+
+    clock = [0.0]
+    monkeypatch.setattr(pv.time, "perf_counter", lambda: clock[0])
+    rnd = _play_state()
+    seat = rnd.turn
+    anchor = HeuristicBot().decide_play(copy.deepcopy(rnd), seat)
+    assert bot.decide_play(copy.deepcopy(rnd), seat) == control.decide_play(copy.deepcopy(rnd), seat)
+    assert bot.last_decision_record.pop("policy") == variant["SHENGJI_BOT"]
+    assert control.last_decision_record.pop("policy") == base["SHENGJI_BOT"]
+    assert bot.last_decision_record == control.last_decision_record
+    assert bot.last_decision_record["work_complete"]
+    assert sorted(bot.last_decision_record["admitted"][0]) == sorted(anchor)
+    assert bot.unified_prior_calls == control.unified_prior_calls == 1
+
+    real_scores = bot.scores
+    for stage, failure, expected_source in (
+            ("admission", "timeout", "policy"), ("admission", "fault", "policy"),
+            ("policy", "timeout", "heuristic"), ("policy", "fault", "heuristic"),
+            ("worlds", "timeout", "heuristic")):
+        clock[0] = 0.0
+        policy_top = []
+
+        def scores(root, actor, actions, worlds):
+            result = real_scores(root, actor, actions, worlds)
+            policy_top.extend(actions[int(result.mean(axis=0).argmax())])
+            if stage == "policy":
+                if failure == "fault":
+                    raise RuntimeError("policy fault")
+                clock[0] = 2.0
+            return result
+
+        def abort(*args):
+            if failure == "fault":
+                raise RuntimeError("admission fault")
+            clock[0] = 2.0
+            args[-1]()
+
+        rng = bot.sampler.rng.getstate()
+        prior_calls = bot.unified_prior_calls
+        with monkeypatch.context() as patch:
+            patch.setattr(bot, "scores", scores)
+            if stage == "admission":
+                patch.setattr(bot, "_admission", abort)
+            elif stage == "worlds":
+                patch.setattr(bot, "_worlds", abort)
+            played = bot.decide_play(copy.deepcopy(rnd), seat)
+
+        if stage != "worlds":
+            assert policy_top and sorted(policy_top) != sorted(anchor)
+        assert played == (policy_top if expected_source == "policy" else anchor)
+        assert is_legal(rnd, seat, played)
+        record = bot.last_decision_record
+        assert record["schema"] == pv.FALLBACK_SCHEMA and record["work_complete"] is False
+        assert record["fallback_source"] == expected_source
+        assert record["reason"] == ("budget" if failure == "timeout" else "search-error")
+        assert record["played"] == record["action"] == played
+        assert bot.unified_prior_calls - prior_calls == (stage != "worlds")
+        assert record["unified"]["shared"] == (stage != "worlds")
+        assert record["unified"]["missed"] == record["unified"]["trunk"] == 0
+        assert record["unified"]["value_rows"] == record["unified"]["reply_rows"] == 0
+        assert bot.sampler.rng.getstate() == rng
 
 
 def test_discarded_server_snapshot_keeps_other_decision_caches_isolated(

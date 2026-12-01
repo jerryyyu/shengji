@@ -18,7 +18,12 @@ module adds only what serving needs and nothing that changes the decision:
   the heuristic anchor is computed first, ``check_budget`` runs at every bounded
   boundary (between world draws and value batches), and on expiry or any search
   error the sampler's RNG is restored and the anchor is returned with a
-  ``pv-search-fallback-v1`` record -- never a partial search result;
+  ``pv-search-fallback-v1`` record by default;
+* ``SHENGJI_PV_POLICY_FALLBACK=1`` adds the ``-pfb`` recipe token. After the
+  root policy pass completes within the play budget, a later timeout or search
+  error plays its highest-scoring enumerated legal action, with ties in
+  enumeration order. The existing policy call supplies the scores. The fallback
+  record gains ``fallback_source`` (``policy`` or ``heuristic``).
 * a registry name that pins the recipe: ``pv-search-<ckpt8>-w<W>-k<K>-r<recipe8>``.
 
 Declare stays heuristic.  Bury is heuristic in `PVSearchBot` (as in every screen
@@ -1279,6 +1284,7 @@ SOFT_ORACLE_COUNTERS = ("constructions", "constructions_complete", "true_worlds"
 #: vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx, orc
 RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE, **ADAPTIVE_K_RULE,
               "PUBLIC_FORCED_SINGLETON": "public_forced_singleton",
+              "POLICY_FALLBACK": "policy_fallback",
               **LEAD_ANCHOR_RULE, **LEAD_TIEBREAK_RULE, **DOOMED_THROW_RULE,
               **SMALL_JOKER_GUARD_RULE, **ADAPTIVE_WORLDS_RULE, **WIDE_LEAD_RULE,
               "EARLY_FOLLOW_K12": "early_follow_k12",
@@ -1304,6 +1310,7 @@ RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("wide_lead_admission", "wla"),
                                                    ("early_follow_k12", "efk12"),
                                                    ("public_forced_singleton", "pfs"),
+                                                   ("policy_fallback", "pfb"),
                                                    ("lead_anchor", "la"),
                                                    ("lead_tiebreak_prior", "lp"),
                                                    ("doomed_throw_swap", "dts"),
@@ -1659,6 +1666,7 @@ class PVSearchConfig:
     doomed_throw_reselect_exact_guard: bool = \
         DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"]
     public_forced_singleton: bool = False
+    policy_fallback: bool = False
     # the optional value-leaf finisher (refused with the tree or adaptive worlds); the same contract
     leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"]
     # its exact-stage yield (requires it and an exact stage); the same contract
@@ -2555,6 +2563,8 @@ class PVSearchBot(PolicyValueBot):
     #: its per-decision flag (this decision's value pass scores `_leaf`) is
     #: instance state of an ON bot only
     leaf_greedy_finish_exact_skip = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"]
+    policy_fallback = False
+    _policy_fallback_action = None
     #: the finish deadline (module docstring), 0 = off; instance state of an ON bot only
     leaf_greedy_deadline_ms = 0
     #: the last-seat points margin (`last_seat_points_pick`), 0 = off; instance
@@ -2675,6 +2685,10 @@ class PVSearchBot(PolicyValueBot):
         self.checkpoint = str(checkpoint)
         self.checkpoint_sha256 = config.checkpoint_sha256
         self.serving_budget_seconds = _serving_budget(config.serving_budget_seconds)
+        if type(config.policy_fallback) is not bool:
+            raise PVSearchPolicyError("policy_fallback must be a bool")
+        if config.policy_fallback:
+            self.policy_fallback = True
         self.seed = seed
         self.last_play_record = None
         # the optional sampler rule (#676 B): the round's failed-throw notices, as
@@ -4146,6 +4160,12 @@ class PVSearchBot(PolicyValueBot):
         if check_budget is not None:
             check_budget()
         preferences = self.scores(rnd, seat, actions, worlds).mean(axis=0)
+        if self.policy_fallback and check_budget is not None:
+            # Publish the completed policy pick before admission can change the ballot.
+            if preferences.shape == (len(actions),) and actions and np.isfinite(preferences).all():
+                policy_action = tuple(actions[int(np.argmax(preferences))])
+                check_budget()
+                self._policy_fallback_action = policy_action
         anchor_key = tuple(sorted(anchor))
         anchor_index = next(i for i, a in enumerate(actions) if tuple(sorted(a)) == anchor_key)
         chosen = self._admission(rnd, seat, actions, preferences, anchor_index, worlds, check_budget)
@@ -4984,6 +5004,8 @@ class PVSearchBot(PolicyValueBot):
             if time.perf_counter() - started >= self.serving_budget_seconds:
                 raise PVSearchBudgetExceeded("pv-search serving budget expired")
 
+        if self.policy_fallback:
+            self._policy_fallback_action = None
         try:
             return self._search(rnd, seat, anchor, started, check_budget)
         except OracleWorldsError:
@@ -4995,9 +5017,11 @@ class PVSearchBot(PolicyValueBot):
             # draws exactly what it would have without the aborted search.
             # BaseException (cancellation/interrupt) is deliberately not caught.
             self.sampler.rng.setstate(before)
+            policy_action = self._policy_fallback_action if self.policy_fallback else None
+            fallback = anchor if policy_action is None else policy_action
             self.last_decision_record = {
                 "schema": FALLBACK_SCHEMA, "policy": getattr(self, "policy_name", None),
-                "action": list(anchor), "played": list(anchor),
+                "action": list(fallback), "played": list(fallback),
                 "reason": "budget" if isinstance(exc, PVSearchBudgetExceeded) else "search-error",
                 "error_class": type(exc).__name__,
                 # #707 S9: the raise site and the bounded message, so a
@@ -5008,7 +5032,13 @@ class PVSearchBot(PolicyValueBot):
                 "elapsed_seconds": time.perf_counter() - started,
                 "work_complete": False,
             }
-            return list(anchor)
+            if self.policy_fallback:
+                self.last_decision_record["fallback_source"] = (
+                    "heuristic" if policy_action is None else "policy")
+            return list(fallback)
+        finally:
+            if self.policy_fallback:
+                self._policy_fallback_action = None
 
     def model_ids(self, stage):
         """The packages a ``stage`` decision (``declare``, ``bury`` or ``play``)
@@ -5341,6 +5371,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                        doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
                        public_forced_singleton: bool = False,
+                       policy_fallback: bool = False,
                        leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
                        leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
                        leaf_greedy_deadline_ms: int = 0,
@@ -5442,6 +5473,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             doomed_throw_reselect=doomed_throw_reselect,
                             doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
                             public_forced_singleton=public_forced_singleton,
+                            policy_fallback=policy_fallback,
                             leaf_greedy_finish=leaf_greedy_finish,
                             leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
                             leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
@@ -5594,6 +5626,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                         doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
                         public_forced_singleton: bool = False,
+                        policy_fallback: bool = False,
                         leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
                         leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
                         leaf_greedy_deadline_ms: int = 0,
@@ -5676,6 +5709,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             doomed_throw_reselect=doomed_throw_reselect,
                             doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
                             public_forced_singleton=public_forced_singleton,
+                            policy_fallback=policy_fallback,
                             leaf_greedy_finish=leaf_greedy_finish,
                             leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
                             leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
@@ -5820,6 +5854,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                doomed_throw_reselect=config.doomed_throw_reselect,
                                doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard,
                                public_forced_singleton=config.public_forced_singleton,
+                               policy_fallback=config.policy_fallback,
                                leaf_greedy_finish=config.leaf_greedy_finish,
                                leaf_greedy_finish_exact_skip=config.leaf_greedy_finish_exact_skip,
                                leaf_greedy_deadline_ms=config.leaf_greedy_deadline_ms,
@@ -5880,7 +5915,7 @@ def pv_env_recipe(environ=None) -> dict:
     (needs ``_LEAF_GREEDY_FINISH=1`` and ``_EXACT_LEAD_ENDGAME=1`` or ``_EXACT_FOLLOW=1``) /
     ``_VALUE_DECLARE`` /
     ``_VALUE_DECLARE_EVERY_FIRST`` / ``_VALUE_DECLARE_EVERY`` / ``_VALUE_DECLARE_SERVED_BURY`` / ``_VALUE_DECLARE_PASS_WORLDS``
-    / ``_VALUE_DECLARE_WAIT`` / ``_DECLARE_ASAP_FIRST`` /
+    / ``_VALUE_DECLARE_WAIT`` / ``_DECLARE_ASAP_FIRST`` / ``_POLICY_FALLBACK`` /
     ``_LEAF_POLICY_FIRST_TRICK``
     / ``_EXACT_FOLLOW`` and its ``_EXACT_FOLLOW_MAX_NODES`` /
     ``_EXACT_FOLLOW_SOLVER`` / ``_EXACT_FOLLOW_MAX_CARDS`` DEV knobs, the exact lead

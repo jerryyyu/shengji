@@ -35,3 +35,17 @@ roots independently of this rule and count every eligible root, including
 those with a zero numerator. Track exact-stage skips and incomplete or
 uncovered decisions explicitly. Clone counts within a deal share worlds and
 root candidates, so uncertainty belongs at the deal level.
+
+## Next-trick lead
+
+The next-trick heuristic lead belongs to the optional PV tree continuation
+`trick-next-heuristic`. Its dispatch requires a tree configuration, which
+R55 leaves unset. In R55, the greedy value leaf's stop target is the first
+trick boundary after the decision. The ordinary heuristic finish used when
+the greedy finish yields likewise stops at the end of that trick. Heuristic
+replies within that trick belong to the current-trick inventory above.
+
+The pinned R55 fixture checks that the served greedy call finishes 320 clones
+with the next trick open and unled. R55's next-trick lead contributes zero
+calls by configuration. Count only reachable heuristic sites in the R55
+inventory.

@@ -1,0 +1,196 @@
+"""Compare complete R55 decision tapes before and after adding the disabled fallback."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+FLAG = "SHENGJI_PV_POLICY_FALLBACK"
+SCHEMA = "s177-off-identity-v1"
+MIN_DEALS = 150
+CARDS_PER_SEAT = 25
+DEAL_CALLS = 4 * CARDS_PER_SEAT
+DECLARE_CALLS = DEAL_CALLS + 4
+
+
+def _source(source, head):
+    git = ["git", "-C", str(source)]
+    if not re.fullmatch("[0-9a-f]{40}", head) or subprocess.check_output(
+        [*git, "rev-parse", "HEAD"], text=True
+    ).strip() != head:
+        raise ValueError("checkout does not match the requested source head")
+    if subprocess.check_output(
+        [*git, "status", "--porcelain", "--", "server/shengji", "dev/s171", "fly.toml", "server/releases"],
+        text=True,
+    ):
+        raise ValueError("gameplay source has local changes")
+    sys.path[:0] = [str(source), str(source / "server")]
+
+
+def _load_side(source, inputs, arm):
+    from dev.s171 import census
+    from shengji.train import pv_search_policy
+
+    if Path(census.__file__).resolve() != source / "dev/s171/census.py" or Path(
+        pv_search_policy.__file__
+    ).resolve() != source / "server/shengji/train/pv_search_policy.py":
+        raise ValueError("the census and served bot must come from the selected checkout")
+    env = census.served_env(inputs)
+    if FLAG in env:
+        raise ValueError("R55 control must omit the policy fallback flag")
+    if arm == "off":
+        env[FLAG] = "0"
+    side = census.Side(env)
+    supported = "policy_fallback" in pv_search_policy.PVSearchConfig.__dataclass_fields__
+    if supported != (arm == "off"):
+        raise ValueError("control needs pre-change source and off needs post-change source")
+    if supported and getattr(side.make(0), "policy_fallback", None) is not False:
+        raise ValueError("the served factory did not build the disabled policy fallback")
+    return census, side
+
+
+def _check_tape(tape, seed):
+    if tape["seed"] != seed:
+        raise ValueError(f"wrong deal identity for seed {seed}")
+    moves = tape["moves"]
+    declarations = moves[:DECLARE_CALLS]
+    if len(moves) <= DECLARE_CALLS + 1 or [call[:3] for call in declarations] != [
+        ["declare", seat % 4, seat >= DEAL_CALLS] for seat in range(DECLARE_CALLS)
+    ] or moves[DECLARE_CALLS][:2] != ["bury", tape["bury"]["seat"]]:
+        raise ValueError(f"seed {seed}: incomplete declare or bury tape")
+    plays = tape["plays"]
+    if moves[DECLARE_CALLS + 1:] != [["play", row["seat"], row["played"]] for row in plays]:
+        raise ValueError(f"seed {seed}: move and decision receipts disagree")
+    committed = tape["committed"]
+    if [seat for seat, _ in committed] != [play["seat"] for play in plays]:
+        raise ValueError(f"seed {seed}: committed play receipts disagree")
+    cards = Counter()
+    for seat, play in committed:
+        cards[seat] += len(play.split())
+    if cards != {seat: CARDS_PER_SEAT for seat in range(4)}:
+        raise ValueError(f"seed {seed}: incomplete play tape")
+    if tape["bury"]["fallback_reason"] not in (None, "budget") or any(
+        (row["fallback"] and row.get("reason") != "budget")
+        or (not row["fallback"] and (type(row.get("legal")) is not int or row["legal"] < 1))
+        for row in plays
+    ):
+        raise ValueError(f"seed {seed}: fault or missing decision receipt")
+    searched = sum(not row["fallback"] and not row["forced"] and row.get("worlds") == 64 for row in plays)
+    if not searched:
+        raise ValueError(f"seed {seed}: no completed competitive R55 search")
+    return searched
+
+
+def _capture(census, side, seed, seed0):
+    from shengji.ai import env
+    from shengji.train.data import deal_key
+
+    committed = []
+    key = None
+    notify = env.observe_committed_play
+
+    def observe(rnd, bots):
+        nonlocal key
+        notify(rnd, bots)
+        if key is None:
+            key = deal_key(rnd.deck)
+        trick = rnd.trick if rnd.trick is not None and rnd.trick.plays else rnd.last_trick
+        play = trick.plays[-1]
+        committed.append([play.seat, " ".join(sorted(play.cards))])
+
+    with patch.object(env, "observe_committed_play", observe):
+        tape = census.play_deal(seed, seed0, side, dd=False)
+    tape.update(committed=committed, deal_key=key)
+    return tape
+
+
+def record(out, source, head, arm, seed0, deals, inputs):
+    _source(source, head)
+    census, side = _load_side(source, inputs, arm)
+    with out.open("x") as stream:
+        header = dict(schema=SCHEMA, head=head, arm=arm, seed0=seed0, deals=deals,
+                      policy=side.name, release=census.RELEASE)
+        print(json.dumps(header), file=stream, flush=True)
+        for seed in range(seed0, seed0 + deals):
+            tape = _capture(census, side, seed, seed0)
+            _check_tape(tape, seed)
+            for play in tape["plays"]:
+                play.pop("seconds", None)
+            print(json.dumps(tape, allow_nan=False, sort_keys=True), file=stream, flush=True)
+
+
+def compare(control, candidate, control_head, off_head, *, minimum=MIN_DEALS):
+    """Return a positive identity witness only for an exact, complete paired cohort."""
+    left = json.loads(control.readline())
+    right = json.loads(candidate.readline())
+    if (left.get("arm"), right.get("arm"), left.get("head"), right.get("head")) != (
+        "control", "off", control_head, off_head
+    ) or control_head == off_head or not all(
+        re.fullmatch("[0-9a-f]{40}", head) for head in (control_head, off_head)
+    ):
+        raise ValueError("comparison needs the named pre-change and post-change heads")
+    scope = ("schema", "seed0", "deals", "policy", "release")
+    if any(left[key] != right[key] for key in scope) or left["schema"] != SCHEMA or left["release"] != 55:
+        raise ValueError("capture scopes disagree")
+    if type(left["deals"]) is not int or left["deals"] < minimum:
+        raise ValueError(f"identity requires at least {minimum} complete deals")
+    keys = set()
+    searches = 0
+    play_fallbacks = 0
+    for seed in range(left["seed0"], left["seed0"] + left["deals"]):
+        control_row, off_row = control.readline(), candidate.readline()
+        if not control_row or not off_row:
+            raise ValueError(f"missing capture row at seed {seed}")
+        a, b = json.loads(control_row), json.loads(off_row)
+        searches += _check_tape(a, seed)
+        _check_tape(b, seed)
+        if a["deal_key"] in keys:
+            raise ValueError(f"duplicate deal key at seed {seed}")
+        keys.add(a["deal_key"])
+        differences = a.keys() ^ b.keys()
+        differences.update(key for key in a.keys() & b.keys() if a[key] != b[key])
+        if differences:
+            raise ValueError(f"seed {seed}: identity failed in {', '.join(sorted(differences))}")
+        play_fallbacks += sum(row["fallback"] for row in a["plays"])
+    if control.readline() or candidate.readline():
+        raise ValueError("capture contains rows outside the declared cohort")
+    return {"verdict": "IDENTICAL", "deals": len(keys), "searched_plays": searches,
+            "play_budget_fallbacks_per_arm": play_fallbacks}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_subparsers(dest="mode", required=True)
+    capture = mode.add_parser("record")
+    capture.add_argument("--source", type=Path, required=True)
+    capture.add_argument("--head", required=True)
+    capture.add_argument("--arm", choices=("control", "off"), required=True)
+    capture.add_argument("--seed0", type=int, required=True)
+    capture.add_argument("--deals", type=int, default=MIN_DEALS)
+    capture.add_argument("--inputs", action="append", required=True)
+    capture.add_argument("--out", type=Path, required=True)
+    check = mode.add_parser("compare")
+    check.add_argument("--control", type=Path, required=True)
+    check.add_argument("--off", type=Path, required=True)
+    check.add_argument("--control-head", required=True)
+    check.add_argument("--off-head", required=True)
+    args = parser.parse_args()
+    try:
+        if args.mode == "record":
+            if args.deals < 1 or args.seed0 < 0:
+                parser.error("record requires a nonnegative seed and a positive size")
+            record(args.out, args.source.resolve(), args.head, args.arm, args.seed0, args.deals, args.inputs)
+        else:
+            with args.control.open() as control, args.off.open() as off:
+                print(json.dumps(compare(control, off, args.control_head, args.off_head)))
+    except (ValueError, KeyError, OSError) as exc:
+        parser.exit(1, f"REFUSED: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

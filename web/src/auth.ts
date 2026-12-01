@@ -14,7 +14,7 @@ import { conn } from "./ws";
 import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
 import { COMPANION_MODES } from "./companion/look";
-import { rememberOwnLook } from "./companion/own";
+import { forgetOwnLook, rememberOwnLook } from "./companion/own";
 import type { CompanionMode, LookEntry } from "./companion/look";
 
 export interface AuthUser {
@@ -699,6 +699,10 @@ class AuthStore {
         this.set({ status: user ? "in" : "out", clientId: cfg.google_client_id, user, ...device,
                    ...(relaunched ? { collectionLive: undefined } : {}) });
       }
+      // the device's own tables keep only an account the server confirmed;
+      // an /api/me that failed or found no session leaves the kept look,
+      // which only a confirmed sign-out clears
+      if (this.state.user) rememberOwnLook(this.state.user);
       // a socket opened before the restore carries the guest handshake
       if (relaunched) this.replaceSocket();
     } catch {
@@ -710,6 +714,7 @@ class AuthStore {
    *  still carries the guest handshake, so it is replaced. */
   signedIn(user: AuthUser): void {
     forgetPrivateSession();
+    rememberOwnLook(user);
     this.set({ status: "in", user, collectionLive: undefined });
     this.replaceSocket();
   }
@@ -760,7 +765,9 @@ class AuthStore {
 
   /** The account changed (a saved display name): every subscriber follows. */
   updated(user: AuthUser): void {
-    if (this.state.status === "in") this.set({ user });
+    if (this.state.status !== "in") return;
+    rememberOwnLook(user);
+    this.set({ user });
   }
 
   /** Sign out. Rejects, keeping the signed-in state, when the server did not
@@ -787,6 +794,7 @@ class AuthStore {
     void nativeGoogleSignOut();
     void nativeAppleSignOut(false);
     forgetPrivateSession();
+    forgetOwnLook();
     this.set({ status: "out", user: null, collectionLive: undefined });
     this.replaceSocket();
   }
@@ -803,6 +811,7 @@ class AuthStore {
     void nativeGoogleSignOut();
     void nativeAppleSignOut(true);
     forgetPrivateSession();
+    forgetOwnLook();
     this.set({ status: "out", user: null, collectionLive: undefined });
     this.replaceSocket();
   }
@@ -822,7 +831,6 @@ class AuthStore {
 
 export const auth = new AuthStore();
 onServerCollection((on) => auth.setCollection(on));
-auth.subscribe(rememberOwnLook);
 
 export function useAuth(): AuthState {
   const [state, setState] = useState<AuthState>(auth.state);

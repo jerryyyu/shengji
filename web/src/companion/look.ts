@@ -67,7 +67,9 @@ export interface Look {
 export function parseLook(raw: unknown): Look {
   if (typeof raw === "string") {
     const [kind, colour, extra] = raw.split("/");
-    const colours = (COMPANIONS as Record<string, readonly string[]>)[kind];
+    // only the catalogue's own keys: a name such as "constructor" must not
+    // reach an Object property that is not a colour list
+    const colours: readonly string[] | undefined = isKind(kind) ? COMPANIONS[kind] : undefined;
     if (extra === undefined && colours?.includes(colour)) {
       return { kind: kind as CompanionKind, colour: colour as Colour };
     }

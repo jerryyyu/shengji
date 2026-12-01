@@ -16,7 +16,7 @@ import { nearbyRoomModel } from "../../../queue/nearbyModel";
 import type { RoomMsg } from "../../../protocol";
 import { COMPANIONS, DEFAULT_LOOK } from "../../../companion/look";
 import { VirtualClock } from "../clock";
-import { LocalServer } from "../server";
+import { LocalServer, joinLook } from "../server";
 import { LocalSocket } from "../socket";
 
 beforeEach(() => setNearbyForTests(true));
@@ -614,6 +614,16 @@ describe("each seat's companion look", () => {
     const dee = await t.join("Dee", { look: CHICK, seat: 2 });
     await t.settle(() => t.lastState(dee) !== undefined);
     expect(looks(t.lastState(dee)).find(([s]) => s === 2)).toEqual([2, CHICK]);
+  });
+
+  it("reads a look naming an inherited Object property as the default, at the join and the host", async () => {
+    for (const raw of ["constructor/x", "__proto__/x", "toString/red", "hasOwnProperty/a", "valueOf/b"]) {
+      expect(joinLook(raw)).toBe(DEFAULT_LOOK);
+    }
+    const t = new NearbyTable(11, 1);
+    await t.open(false, "Host", undefined, "__proto__/red");
+    await t.join("Ann", { look: "constructor/x" });
+    expect(looks(lastRoom(t.host)).slice(0, 2)).toEqual([[0, DEFAULT_LOOK], [1, DEFAULT_LOOK]]);
   });
 
   it("carries a join's look in the hello, never a peek's, and drops an oversized one at the host", () => {

@@ -1015,6 +1015,23 @@ def _projected_reply_callbacks(bot, frame, active, planes, index_of, values_fn, 
     return children, values
 
 
+def _memo_reply_children(children_fn, aliases):
+    """Share child construction without removing a search row from its batch."""
+    children_by_position = {}
+
+    def children(clone, seat, candidates):
+        group = aliases.get(id(clone))
+        if group is None:
+            return children_fn(clone, seat, candidates)
+        replies = tuple(tuple(play.cards) for play in clone.trick.plays[1:])
+        key = group, replies, tuple(map(tuple, candidates))
+        if key not in children_by_position:
+            children_by_position[key] = children_fn(clone, seat, candidates)
+        return children_by_position[key]
+
+    return children
+
+
 def readout_reply_ply(served_ply):
     """``served_ply`` (``pv_tree_search.greedy_reply_ply``) for every bot, except that a bot marked by
     `install_reply_readout` ranks each clone's follows by the readout's reply log-odds inside a framed
@@ -1069,6 +1086,11 @@ def readout_reply_ply(served_ply):
                 values_fn = _values_ahead(bot, frame, values_fn)
             else:
                 kw["children_fn"], values_fn = callbacks
+            if getattr(bot, "leaf_greedy_branch_reuse", False) and getattr(bot, "_leaf_greedy", None):
+                aliases = bot._leaf_greedy.get("branch_aliases")
+                children_fn = kw.get("children_fn")
+                if aliases and children_fn is not None:
+                    kw["children_fn"] = _memo_reply_children(children_fn, aliases)
         bot.predict = predict
         try:
             return served_ply(bot, active, gate, cache, stats, keep, version, listing, values_fn, rows, *args, **kw)

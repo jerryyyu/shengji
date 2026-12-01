@@ -25,6 +25,12 @@ its heuristic incumbent through the stage's own fallback, and the record's ``uni
 entry says so.  Each switch needs the stage it changes (a value-scored bury arm, the value
 declaration) and refuses otherwise.
 
+``SHENGJI_PV_UNIFIED_LEAD_BRANCH_REUSE=1`` adds ``-lgfr`` to the fast unified recipe. At
+an eight-card open lead with the 64-world, eight-request ballot, equivalent
+committed leads in a world share construction of greedy reply children. The model
+receives the original reply and value batches, and the ordinary deadlines govern
+the decision.
+
 The belief package (``SHENGJI_PV_BELIEF_CKPT`` / ``_SHA256``, the served words) must carry the
 unified package's trunk: registration loads both, hash-checked, and refuses a pair whose trunk
 arrays differ, so a wrong pair fails where the server imports the registry and not at a room's
@@ -61,6 +67,8 @@ SHA256_KEY = ENV_PREFIX + "UNIFIED_SHA256"
 #: the per-decision row memo): the same model and search, float32 rounding apart, so it enters the name
 FAST_KEY = ENV_PREFIX + "UNIFIED_FAST"
 FAST_TOKEN = "ufast"
+LEAD_BRANCH_REUSE_KEY = ENV_PREFIX + "UNIFIED_LEAD_BRANCH_REUSE"
+LEAD_BRANCH_REUSE_TOKEN = "lgfr"
 #: ``1`` each: the readout also scores that decision's value leaves (the position after the banker's
 #: first trick, `unified_slots.site_values`) instead of the served value package; each enters the
 #: name with its `unified_slots.SITE_TOKENS` token, after `FAST_TOKEN`
@@ -133,11 +141,13 @@ def unified_sites(environ=None) -> tuple[str, ...]:
     return tuple(out)
 
 
-def unified_name(served_name: str, sha256: str, fast: bool = False, sites=()) -> str:
+def unified_name(served_name: str, sha256: str, fast: bool = False, sites=(),
+                 *, lead_branch_reuse: bool = False) -> str:
     sha8 = sha256[:8]
     return (f"{served_name}-{slots.SHARED_TOKEN}{sha8}-{slots.VALUE_TOKEN}{sha8}"
             f"-{slots.REPLY_TOKEN}{sha8}" + (f"-{FAST_TOKEN}" if fast else "")
-            + "".join(f"-{slots.SITE_TOKENS[name]}" for name in slots.SITE_TOKENS if name in sites))
+            + "".join(f"-{slots.SITE_TOKENS[name]}" for name in slots.SITE_TOKENS if name in sites)
+            + (f"-{LEAD_BRANCH_REUSE_TOKEN}" if lead_branch_reuse else ""))
 
 
 def activate() -> None:
@@ -210,6 +220,13 @@ def unified_registry_entries(*, environ=None, **recipe) -> dict:
     from .pv_search_policy import _load_belief, pv_registry_entries, singleton_registry_entries
     env = os.environ if environ is None else environ
     pinned = unified_env(env)
+    reuse = env.get(LEAD_BRANCH_REUSE_KEY)
+    if reuse not in (None, "", "0", "1"):
+        raise PVSearchPolicyError(f"{LEAD_BRANCH_REUSE_KEY} must be 0 or 1")
+    reuse = reuse == "1"
+    fast = unified_fast(env) if pinned or reuse else False
+    if reuse and (pinned is None or not fast):
+        raise PVSearchPolicyError(f"{LEAD_BRANCH_REUSE_KEY} needs a unified package and {FAST_KEY}=1")
     if pinned is None:
         return {}
     path, sha256 = pinned
@@ -219,7 +236,6 @@ def unified_registry_entries(*, environ=None, **recipe) -> dict:
     if not recipe.get("leaf_greedy_finish"):
         raise PVSearchPolicyError(f"{CKPT_KEY} needs the greedy-finished leaf "
                                   f"({ENV_PREFIX}LEAF_GREEDY_FINISH=1): the reply slot is its shortlist")
-    fast = unified_fast(env)
     sites = unified_sites(env)
     raw = env.get(SINGLETON_KEY, "0")
     if raw not in ("", "0", "1"):
@@ -238,9 +254,15 @@ def unified_registry_entries(*, environ=None, **recipe) -> dict:
                 raise PVSearchPolicyError(f"the registry built {getattr(bot, 'policy_name', None)!r}, "
                                           f"expected {served!r}")
             install(bot, model, fast, sites)
+            if reuse:
+                bot.leaf_greedy_branch_reuse = True
+                bot.policy_name = f"{bot.policy_name}-{LEAD_BRANCH_REUSE_TOKEN}"
             if bot.policy_name != name:
                 raise PVSearchPolicyError(f"built {bot.policy_name!r}, expected {name!r}")
             return bot
         return build
-    return {unified_name(served, sha256, fast, sites): named(make, served, unified_name(served, sha256, fast, sites))
-            for served, make in base.items()}
+    entries = {}
+    for served, make in base.items():
+        name = unified_name(served, sha256, fast, sites, lead_branch_reuse=reuse)
+        entries[name] = named(make, served, name)
+    return entries

@@ -485,6 +485,24 @@ def _greedy_state():
     return {'cache': {}, 'stats': greedy_stats(), 'uncached': 0, 'deadline_cut': 0}
 
 
+def _greedy_lead_aliases(clones, width):
+    aliases = {}
+    # The finisher gets clones from one root, ordered by world and then by request.
+    # In that world, the ordered committed lead determines the remaining hands
+    # and the trick. Trusted rollouts suppress throw notices. The first reply
+    # replaces the display message left by a refused throw.
+    for start in range(0, len(clones), width):
+        by_play = {}
+        for clone in clones[start:start + width]:
+            cards = tuple(clone.trick.plays[0].cards)
+            identity = id(clone)
+            representative = by_play.setdefault(cards, identity)
+            if identity != representative:
+                aliases[representative] = representative
+                aliases[identity] = representative
+    return aliases
+
+
 class PolicyValueBot(PolicyWorldBot):
     # class-level OFF defaults for the later optional rule, so a bare instance
     # built without __init__ (`eval.fixed_tape_policy.release38_admission`
@@ -503,6 +521,7 @@ class PolicyValueBot(PolicyWorldBot):
     #: (`pv_tree_search.legal_replies_compact`); the same plays and values.
     #: Instance state of an ON bot only
     leaf_greedy_stream = False
+    leaf_greedy_branch_reuse = False
     #: `leaf_greedy_deadline_ms`'s absolute deadline for the current decision
     #: (``time.perf_counter`` seconds), set by the served bot; None = no deadline
     _leaf_greedy_deadline_at = None
@@ -676,6 +695,18 @@ class PolicyValueBot(PolicyWorldBot):
             def guard():
                 if time.perf_counter() >= deadline:
                     raise LeafGreedyDeadline
+        aliases = None
+        if (self.leaf_greedy_branch_reuse and fast_clones and leading(rnd)
+                and len(actions) == 8 and len(worlds) == 64
+                and all(len(hand) == 8 for hand in rnd.hands)
+                and any(len(action) > 1 for action in actions)):
+            from ..engine import fast
+            from ..engine.round import Round
+            if (fast.is_active() and Round.play is fast._fast.round_play
+                    and pv_tree_search._round_default_copy(rnd) and "play" not in vars(rnd)):
+                aliases = _greedy_lead_aliases(clones, len(actions))
+                if aliases:
+                    state["branch_aliases"] = aliases
         try:
             self._greedy_finish(clones, len(rnd.history) + 1, check_budget, state['stats'],
                                 prefix, guard)
@@ -683,6 +714,9 @@ class PolicyValueBot(PolicyWorldBot):
             # the remaining work is dropped whole: every leaf takes `_leaf`
             state['deadline_cut'] = len(clones)
             return
+        finally:
+            if aliases:
+                del state["branch_aliases"]
         leaves = iter(clones)
         for world_index in range(len(worlds)):
             for action in actions:

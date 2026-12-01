@@ -322,7 +322,25 @@ def test_belief_only_refresh_reaches_shared_serving_slots(extracts, tmp_path):
     args = ["train", "--data", str(extracts["none"]), "--epochs", "1",
             "--init", b_path, "--init-sha256", b_sha, "--belief-head-only", "--eval-rows", "all",
             "--threads", "2", "--rounds-per-batch", "2", "--buffer-chunks", "1"]
-    assert bs.main([*args, "--out", str(fit)]) == 0
+    uninterrupted = tmp_path / "uninterrupted"
+    assert bs.main([*args, "--out", str(uninterrupted)]) == 0
+    fit.mkdir()
+    stop = fit / "STOP"
+    stop.touch()
+    run = [*args, "--out", str(fit)]
+    assert bs.main(run) == 3
+    stop.unlink()
+    checkpoint = fit / "checkpoint.pt"
+    before = checkpoint.read_bytes()
+    assert torch.load(checkpoint, weights_only=True)["state"]["buffer"] == 1
+    for option, value in (("--buffer-chunks", "4"), ("--seed", "9")):
+        with pytest.raises(bs.BeliefSeqError, match="training chunk order"):
+            bs.main([*run, option, value])
+        assert checkpoint.read_bytes() == before and not (fit / "best.pt").exists()
+    assert bs.main(run) == 0
+    reference = torch.load(uninterrupted / "best.pt", weights_only=True)["model"]
+    resumed = torch.load(fit / "best.pt", weights_only=True)["model"]
+    assert all(torch.equal(reference[key], resumed[key]) for key in reference)
 
     cap_args = [*args, "--out", str(tmp_path / "capacity")]
     assert bs.main([*cap_args, "--max-train-rows", "32000"]) == 0

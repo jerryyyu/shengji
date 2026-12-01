@@ -1019,6 +1019,10 @@ def train(args) -> int:
         if bool(saved["args"].get("belief_head_only")) != args.belief_head_only:
             raise BeliefSeqError("resume belief-head-only mode differs from the run")
         if args.belief_head_only:
+            # The checkpoint cursor counts groups of the seeded chunk permutation.
+            if (saved["args"].get("buffer_chunks") != args.buffer_chunks
+                    or saved["args"].get("seed") != args.seed):
+                raise BeliefSeqError("resume belief-head-only training chunk order differs from the run")
             if saved["args"].get("row_frac", 1.0) != args.row_frac:
                 raise BeliefSeqError("resume belief-head-only training row fraction differs from the run")
             if saved["args"].get("max_train_rows") != args.max_train_rows:

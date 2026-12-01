@@ -4,5 +4,11 @@
     "package": "picomatch",
     "reason": "ReDoS in extglob matching; picomatch reaches us only through vite, vitest and tinyglobby at build and test time, on our own glob patterns, and no patched picomatch exists yet",
     "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-25mm-r35j-6hgm",
+    "package": "tar",
+    "reason": "UnpackSync hang after a failing entry; tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, and the only patched release is the 3-day-old major 8.0.0, which @capacitor/cli 8.6.0 does not declare",
+    "until": "2026-12-15"
   }
 ]

@@ -199,6 +199,8 @@ def test_decision_record_distinguishes_slow_preparation_from_missing_model(
 
 
 def test_slow_preparation_telemetry_keeps_the_same_worlds_and_move(package, monkeypatch):
+    import belief_debug
+    from shengji.harvest.trajectory import pv_fields_from_record
     from shengji.api.debug_play import play_analysis
     from shengji.harvest.room_log import _allocation_from_decision
 
@@ -244,6 +246,13 @@ def test_slow_preparation_telemetry_keeps_the_same_worlds_and_move(package, monk
     allocation = _allocation_from_decision(slow)
     for key in ("belief_prep_slow", "belief_prep_ms"):
         assert debug["stages"]["belief"][key] == allocation[key] == slow[key]
+
+    for record in (idle, slow):
+        allocation, _, values = pv_fields_from_record(record, record["admitted"])
+        stored = belief_debug.shard_fields({"allocation": allocation, "action_values": values})
+        replay = belief_debug.report(now, seat, stored, model=candidate.belief_model)
+        assert replay["snapshot_diff"] == replay["fill"] == 0
+        assert replay["worlds"] == idle_worlds
 
     _, _, legacy_worlds, legacy = play(False)
     assert len(legacy_worlds) == W

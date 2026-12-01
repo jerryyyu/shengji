@@ -193,6 +193,7 @@ def regenerate(model, rnd, seat: int, fields, worlds: int):
         propose = bn.BeliefProposal(model, rnd, seat, refusals, seed=int(fields["belief_seed"]),
                                     batch=worlds, forbidden=draw_constraints(rnd, seat),
                                     capacity=capacity, declarations=declarations,
+                                    prep_telemetry="belief_prep_slow" in fields,
                                     faithful=faithful, **options)
     except bn.BeliefNumpyError as exc:
         raise BeliefDebugError(str(exc)) from exc

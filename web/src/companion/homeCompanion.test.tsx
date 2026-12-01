@@ -16,6 +16,7 @@ import HomeCompanion, { footOf, placeFigure } from "./HomeCompanion";
 import type { Box, Ground } from "./HomeCompanion";
 import { clearLine, freeArea, nearest, route, standsAt, walksAt } from "./homeArea";
 import type { Area, Pt } from "./homeArea";
+import { alongAt } from "./stageFlair";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -196,6 +197,29 @@ describe("the home felt's companion", () => {
     const p = feet(host.querySelector<HTMLElement>(".char-walk")!.style.transform);
     expect(standsAt(now, p)).toBe(true);
     FELT.w = 350;
+  });
+
+  it("hidden as it crosses where cards lie, it stands where it may, never on the cards", async () => {
+    await draw();
+    const a = area();
+    // a walk from its spot to the far top corner crosses the lying cards
+    const far = a.rest.x < FELT.w / 2 ? FELT.w - 10 : 10;
+    await tapAt(far, 10);
+    const pts = walks()[0].map(feet);
+    const ms = anims.find((x) => x.box === "char-walk")!.ms;
+    // the moment of the walk its feet are where cards lie: there the page is hidden
+    let over = -1;
+    for (let k = 1; k < 40 && over < 0; k++) {
+      const t = k / 40, p = alongAt(pts, t);
+      if (walksAt(a, p) && !standsAt(a, p)) over = t;
+    }
+    expect(over).toBeGreaterThan(0);
+    await tick(ms * over);
+    hidden = true;
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    const p = feet(host.querySelector<HTMLElement>(".char-walk")!.style.transform);
+    expect(standsAt(a, p)).toBe(true);
+    expect(meet(boxAt(a, p), LYING)).toBe(false);
   });
 
   it("plays nothing while the page is hidden: no moment, no walk back, its figure's animations paused", async () => {

@@ -8,6 +8,7 @@ import LobbyPreview, { FRAMES, STILL, TRICKS } from "./LobbyPreview";
 import { winTagAt, SEATS, PAIR_GAP } from "./LobbyPreview";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { transform } from "lightningcss";
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -177,6 +178,16 @@ describe("the preview's win tag", () => {
   it("is layered above the played cards", () => {
     const css = readFileSync(join(__dirname, "..", "index.css"), "utf8");
     expect(css).toMatch(/\.lp-chip \{\s*z-index: 30;/);
+  });
+
+  it("is centred on its point in the built styles, hidden and shown", () => {
+    // minified as the build minifies, so a centring the minifier drops fails here
+    const css = readFileSync(join(__dirname, "..", "index.css"));
+    const built = transform({ filename: "index.css", code: css, minify: true }).code.toString();
+    for (const sel of [".lp-chip .win-tag", ".lp-chip .win-tag.shown"]) {
+      const rule = new RegExp(`(?:^|\\})${sel.replace(/\./g, "\\.")}\\{([^}]*)\\}`).exec(built)?.[1] ?? "";
+      expect(rule, sel).toMatch(/transform:translate\(-50%,\s*-50%\)/);
+    }
   });
 });
 

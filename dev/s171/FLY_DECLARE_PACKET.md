@@ -1,10 +1,12 @@
 # S171 Fly declaration timing
 
-The measurement compares BD and A on the first ten S171 rehearsal seeds, with both mirrors and R55 as the opposing side. Every room uses the server's actual deal and bot scheduler through one committed first play. The board sets the admitted declaration p99 limit at 0.600 seconds. The paired A-minus-BD p99 from the first published card to declaration close must be at most 1.0 second. Each arm's p99 of the longest inter-card gap per round must be at most 0.8 seconds, the 0.2-second deal pace plus the 0.6-second declaration limit. The report includes time from the first card to first committed play and each arm's declaration-close excess over the nominal 99 deal intervals. It also includes the inter-card gap distribution, each arm's cumulative declaration time per round, declaration faults and the process's peak RSS. Declarations and first play use the served pace in an in-process all-bot room without a WebSocket transport or human responses. Pairing starts each arm with matching deals and seat seeds. This measures cadence under the isolated single-room load.
+The paired measurement compares BD and A on the first ten S171 rehearsal seeds, with both mirrors and R55 as the opposing side. Every room uses the server's actual deal and bot scheduler through one committed first play. The board sets the admitted declaration p99 limit at 0.600 seconds. The paired A-minus-BD p99 from the first published card to declaration close must be at most 1.0 second. Each arm's p99 of the longest inter-card gap per round must be at most 0.8 seconds, the 0.2-second deal pace plus the 0.6-second declaration limit. The report includes time from the first card to first committed play and each arm's declaration-close excess over the nominal 99 deal intervals. It also includes the inter-card gap distribution, each arm's cumulative declaration time per round, declaration faults and the process's peak RSS. Declarations and first play use the served pace in an in-process all-bot room without a WebSocket transport or human responses. Pairing starts each arm with matching deals and seat seeds. This measures cadence under the isolated single-room load.
 
 Jerry's handoff is on [board #1263](https://github.com/jerryyyu/shengji/issues/1263#issuecomment-7285453537). Claude owns review, release, execution and teardown. Before dispatch, publish the reviewed source head, archive SHA-256 and resolved image digest. Publish the admission file digest and machine ID before opening the outcome. Scope the machine and result to this dispatch. The data files and models travel in the bundle. The timed Python policies and server are imported from the image.
 
 The 16-world successor changes only the candidates’ ordinary declaration budget. R55 still uses 64 worlds. Select the budget at freeze time with CANDIDATE_WORLDS=16. The runner reads the selection from the sealed bundle. The ten-deal Ultra proxy, separate run authorization and Claude’s review and RELEASE are prerequisites for a new Fly run. The original 64-world measurement is already complete.
+
+For BD alone, set `CANDIDATE_WORLDS=16 BD_ONLY=1` when freezing. The bundle manifest includes the selected arm. Each of the ten rehearsal seeds runs two mirrored rooms with BD-16 and served R55. The BD admitted-call p99 must be at most 0.600 seconds and the longest per-round card-gap p99 at most 0.8 seconds. Declaration-close timing is reported in seconds from the first card and relative to the nominal deal duration. The A-minus-BD gate applies only to paired packets. Dispatch BD alone only after the BD-16 strength screen against R55 passes, Jerry authorizes the isolated Fly confirmation, and Claude completes review, admission and RELEASE.
 
 ## Prepare on Mini
 
@@ -21,7 +23,14 @@ py="$project/server/.venv/bin/python"
 test "$(git rev-parse HEAD)" = "$REVIEWED"
 mkdir "$STAGE"
 git show "$REVIEWED:dev/s171/pack_fly_declare_timing.py" > "$STAGE/pack_fly_declare_timing.py"
-"$py" -B "$STAGE/pack_fly_declare_timing.py" "$INPUTS" "$STAGE/bundle.tgz" "$REVIEWED" --candidate-worlds "${CANDIDATE_WORLDS:-64}" > "$STAGE/bundle.sha"
+set --
+case "${BD_ONLY:-0}" in
+    0) ;;
+    1) set -- --bd-only ;;
+    *) exit 1 ;;
+esac
+"$py" -B "$STAGE/pack_fly_declare_timing.py" "$INPUTS" "$STAGE/bundle.tgz" "$REVIEWED" \
+    --candidate-worlds "${CANDIDATE_WORLDS:-64}" "$@" > "$STAGE/bundle.sha"
 mkdir "$STAGE/image"
 git archive "$source_head" -- .dockerignore Dockerfile server web > "$STAGE/image-context.tar"
 tar -xf "$STAGE/image-context.tar" -C "$STAGE/image"
@@ -56,7 +65,7 @@ printf 'registry.fly.io/shengji-s171-timing@%s\n' "$image_digest" > image.ref
 
 ## Dispatch after review
 
-The guest uses one performance CPU and 2 GiB in EWR, the live geometry. One benchmark process runs at a time with native and BLAS thread limits of one, a 45-second per-room ceiling and a 30-minute process ceiling. Machine expiry is one hour from creation. Begin the benchmark within 15 minutes of creation to allow time to retrieve evidence. The paces alone take about 13⅓ minutes across 40 rooms. The admission check requires automatic machine destruction at expiry and refuses serving sockets, mounts, other machine configuration and image drift.
+The guest uses one performance CPU and 2 GiB in EWR, the live geometry. One benchmark process runs at a time with native and BLAS thread limits of one, a 45-second per-room ceiling and a 30-minute process ceiling. Machine expiry is one hour from creation. Begin the benchmark within 15 minutes of creation to allow time to retrieve evidence. The card pace accounts for about 13⅓ minutes across 40 paired rooms, or 6⅔ minutes across 20 BD-only rooms. The admission check requires automatic machine destruction at expiry and refuses serving sockets, mounts, other machine configuration and image drift.
 
 ```sh
 set -eu

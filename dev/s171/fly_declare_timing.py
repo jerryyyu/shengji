@@ -22,6 +22,7 @@ from shengji.eval import served_config
 import ultra_declare_timing as ultra
 
 DECLARE_CLOSE_EXCESS_LIMIT = 1.0
+BD_ONLY_WORLDS = 16
 
 
 class SeatBots:
@@ -128,15 +129,18 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch):
 
 
 async def collect(defender_env, candidate_envs, scratch, held):
+    arms = ("BD",) if set(candidate_envs) == {"BD"} else dev.DEV_ARMS
+    if set(candidate_envs) != set(arms):
+        raise ValueError(f"expected declaration timing arms {arms}")
     defender = dev.duel.Side(defender_env)
     candidates = {arm: dev.duel.Side(env) for arm, env in candidate_envs.items()}
-    slots = {arm: {} for arm in dev.DEV_ARMS}
+    slots = {arm: {} for arm in arms}
     # Pair the same seed and mirror across arms and alternate arm order by seed.
     for index in range(ultra.DEALS):
         seed = dev.SEED0 + index
-        for arm in dev.DEV_ARMS:
+        for arm in arms:
             slots[arm][seed] = []
-        order = dev.DEV_ARMS[::1 if index % 2 == 0 else -1]
+        order = arms[::1 if index % 2 == 0 else -1]
         for mirror in (0, 1):
             for arm in order:
                 if held.exists():
@@ -149,7 +153,7 @@ async def collect(defender_env, candidate_envs, scratch, held):
 
 def declare_counts(slots):
     counts = {arm: {side: dict(admitted=0, abandoned=0, fallback=0)
-                    for side in dev.readout.SIDES} for arm in dev.DEV_ARMS}
+                    for side in dev.readout.SIDES} for arm in slots}
     for arm, seeds in slots.items():
         for rows in seeds.values():
             for row in rows:
@@ -161,13 +165,18 @@ def declare_counts(slots):
     return counts
 
 
-def summarize(slots, *, sized_names=None):
+def summarize(slots, *, sized_names=None, bd_only=False):
+    if bd_only and sized_names is None:
+        raise ValueError("BD-only timing requires the 16-world policy names")
     if sized_names is None:
         report = ultra.summarize(slots)
     else:
         import declare_budget
 
-        report = ultra.timing_report(slots, sized_names, expected_worlds=declare_budget.EXPECTED_WORLDS)
+        report = ultra.timing_report(slots, sized_names, expected_worlds=declare_budget.EXPECTED_WORLDS,
+                                     bd_only=bd_only)
+        if bd_only:
+            report["candidate_arms"] = ["BD"]
         for arm, all_sides in report["timing"].items():
             for side in dev.readout.SIDES:
                 if all_sides[side]["admitted"] is None:
@@ -180,7 +189,7 @@ def summarize(slots, *, sized_names=None):
     max_gap_limit = srv.DEAL_DELAY + dev.BAR_DECLARE_P99
     close_by_arm = {}
     room_timing = {}
-    for arm in dev.DEV_ARMS:
+    for arm in slots:
         rows = [row for seed in sorted(slots[arm]) for row in slots[arm][seed]]
         first_play, declare_close, gaps, max_gaps, declaration_totals = [], [], [], [], []
         for row in rows:
@@ -211,15 +220,16 @@ def summarize(slots, *, sized_names=None):
         }
     report["room_timing"] = room_timing
     report["max_card_gap_p99_limit"] = max_gap_limit
-    delta = [a - bd for a, bd in zip(close_by_arm["A"], close_by_arm["BD"], strict=True)]
-    report["declare_close_a_minus_bd"] = dev.readout.latency(delta)
-    report["declare_close_p99_limit"] = DECLARE_CLOSE_EXCESS_LIMIT
-    report["declare_close_p99_within_limit"] = (
-        report["declare_close_a_minus_bd"]["p99"] <= DECLARE_CLOSE_EXCESS_LIMIT)
-    # Both candidate policies must clear the same admitted-call latency limit.
+    if not bd_only:
+        delta = [a - bd for a, bd in zip(close_by_arm["A"], close_by_arm["BD"], strict=True)]
+        report["declare_close_a_minus_bd"] = dev.readout.latency(delta)
+        report["declare_close_p99_limit"] = DECLARE_CLOSE_EXCESS_LIMIT
+        report["declare_close_p99_within_limit"] = (
+            report["declare_close_a_minus_bd"]["p99"] <= DECLARE_CLOSE_EXCESS_LIMIT)
+    # Every timed candidate must clear the admitted-call latency limit.
     admitted_p99_pass = {
         arm: (report["timing"][arm]["ex"]["admitted"] or {}).get("p99", float("inf")) <= dev.BAR_DECLARE_P99
-        for arm in dev.DEV_ARMS
+        for arm in slots
     }
     report["declare_p99_within_limit"] = all(admitted_p99_pass.values())
     if sized_names is not None:
@@ -227,13 +237,15 @@ def summarize(slots, *, sized_names=None):
     return report
 
 
-def build_arms(inputs, *, candidate_worlds=dev.readout.DECLARE_WORLDS):
+def build_arms(inputs, *, candidate_worlds=dev.readout.DECLARE_WORLDS, bd_only=False):
+    if bd_only and candidate_worlds != BD_ONLY_WORLDS:
+        raise ValueError(f"BD-only timing requires {BD_ONLY_WORLDS} declaration worlds")
     manifest = releases.load(55)
     env = releases.local_env(manifest, releases.package_paths(manifest, inputs))
     if served_config.registry_name(env) != manifest["bot_name"]:
         raise ValueError("registry does not reconstruct served R55")
     candidates = {}
-    for arm in dev.DEV_ARMS:
+    for arm in (("BD",) if bd_only else dev.DEV_ARMS):
         candidate = served_config.apply_overrides(env, dev.ARMS[arm])
         candidate["SHENGJI_BOT"] = served_config.registry_name(candidate)
         if dev.names(env, candidate) != dev.expected_names()[arm]:
@@ -255,7 +267,10 @@ def main(argv=None):
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--candidate-worlds", type=int, choices=(16, 64), default=dev.readout.DECLARE_WORLDS)
+    parser.add_argument("--bd-only", action="store_true")
     args = parser.parse_args(argv)
+    if args.bd_only and args.candidate_worlds != BD_ONLY_WORLDS:
+        parser.error(f"--bd-only requires --candidate-worlds {BD_ONLY_WORLDS}")
     if (sys.platform != "linux" or os.environ.get("FLY_APP_NAME") != APP
             or not os.environ.get("FLY_MACHINE_ID") or not dev.fast.is_active()
             or belief_numpy._native_erf is None):
@@ -265,13 +280,13 @@ def main(argv=None):
     # Data files travel in the timing packet; Python policy code loads from the image.
     releases.RELEASES_DIR = dev.ROOT / "server/releases"
     dev.check_seed_window(dev.SEED0)
-    env, candidates = build_arms(args.inputs, candidate_worlds=args.candidate_worlds)
+    env, candidates = build_arms(args.inputs, candidate_worlds=args.candidate_worlds, bd_only=args.bd_only)
     sized_names = None
     if args.candidate_worlds != dev.readout.DECLARE_WORLDS:
         sized_names = {arm: dev.names(env, candidate) for arm, candidate in candidates.items()}
     slots = asyncio.run(collect(env, candidates, args.scratch, args.scratch / "launcher.HOLD"))
     try:
-        result = summarize(slots, sized_names=sized_names)
+        result = summarize(slots, sized_names=sized_names, bd_only=args.bd_only)
     except ValueError as exc:
         print(json.dumps(dict(valid=False, reason=str(exc), declares=declare_counts(slots))), flush=True)
         return 4
@@ -280,7 +295,7 @@ def main(argv=None):
     print(json.dumps(result, allow_nan=False), flush=True)
     passes = (
         result["declare_p99_within_limit"]
-        and result["declare_close_p99_within_limit"]
+        and (args.bd_only or result["declare_close_p99_within_limit"])
         and all(arm["max_card_gap_p99_within_limit"] for arm in result["room_timing"].values())
     )
     return 0 if passes else 3

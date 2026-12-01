@@ -136,6 +136,8 @@ def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkey
                            post_fit.settings_digest(plan["fit_settings"][arm]),
                            "--init-sha256", plan["init_sha256"][arm]]
         assert plan["screen_duel_words"][arm] == [*command, "--duel-words", "--baseline-sha256", "a" * 64]
+        assert plan["screen_duels"][arm] == ["dev/s175/screen_duel.py", *command[1:],
+                                               "--baseline-sha256", "a" * 64]
 
     heldout = legs[-1][0] / "rt4-extract"
     history = heldout / "hist/manifest.json"

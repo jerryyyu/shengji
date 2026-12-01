@@ -19,6 +19,7 @@ from tests.test_unified_seq import extract_dir, synthetic_cluster, write_store
 import heldout_loss
 import post_fit
 import r55_fit_inputs
+import screen_duel
 import screen_export
 from sz2_export_arm import PARITY_REQUEST
 
@@ -46,8 +47,15 @@ def run_fit(root, arm, init, train, calibration):
                  "--init-sha256", ur.us.sha256_file(init), "--cache-sample-rows", "1000", "--device", "cpu"]
 
 
-def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch):
+@pytest.mark.parametrize("paired", (False, True), ids=("export", "paired"))
+def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, paired):
     root, (train, calibration, heldout) = inputs
+    if paired:
+        directories = os.environ.get("S175_SCREEN_PACKAGE_DIRS")
+        if not directories:
+            pytest.skip("set S175_SCREEN_PACKAGE_DIRS to the release 55 package directories")
+        root = root / "paired"
+        root.mkdir()
     checkpoints = []
     input_pin = "d" * 64
     r55_fit_inputs.bind_fit(root, input_pin)
@@ -142,6 +150,8 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch):
     assert unified.metadata["source_checkpoint_sha256"] == selections["B"]["selected_sha256"]
     assert belief.metadata["source_unified_package"] == unified.package_sha256
     assert belief.temperature == screen_export.TEMPERATURE
+    if paired:
+        check_paired_consumer(commands, directories.split(os.pathsep), env, monkeypatch, capsys)
 
     parity_file = root / "B/export/parity.json"
     original = parity_file.read_text()
@@ -200,6 +210,89 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch):
     for candidate in report["candidates"].values():
         assert all(head["deals"] >= 2 for head in candidate.values())
     assert screen_export.main(commands["B"]) == 0
+
+
+def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys):
+    manifest = screen_duel.releases.load(55)
+    calls = []
+
+    def play_mirror(seed, seed0, mirror, defender, challenger, play_cap, **kwargs):
+        assert (seed0, play_cap) == (10, screen_duel.PLAY_CAP_SECONDS)
+        calls.append((seed, mirror))
+        kind, rank, fixed = screen_duel.duel.round_plan(seed - seed0)
+        for seat in range(4):
+            treated = seat % 2 == mirror
+            side = challenger if treated else defender
+            bot = side.make(screen_duel.duel.seat_seed(seed, seat))
+            expected = export_env if treated else manifest["env"]
+            assert bot.unified_sha256 == expected["SHENGJI_PV_UNIFIED_SHA256"]
+            assert bot.belief_model.package_sha256 == expected["SHENGJI_PV_BELIEF_SHA256"]
+            assert bot.serving_budget_seconds == bot.bury_serving_budget_seconds == 3
+        assert defender.name == manifest["bot_name"]
+        assert set(screen_duel.served_config.env_diff(defender.env, challenger.env)) == {
+            *screen_duel.PAIR_KEYS, "SHENGJI_BOT",
+        }
+        banker = 0 if fixed is None else fixed
+        banking_side = "ex" if banker % 2 == mirror else "def"
+        receipt = dict(model="f4f4127e", expected_rows=64, fallback=None, value=None)
+        return dict(mirror=mirror, ex_team=mirror, round_kind=kind, trump_rank=rank, planned_banker=fixed,
+                    banker=banker, kitty_points=10, attacker_points=50, kitty_bonus=0,
+                    last_trick_winner=banker, winner_team=banker % 2, level_change=1,
+                    ex_role="banker" if banking_side == "ex" else "attacker",
+                    ex_levels=1 if banking_side == "ex" else -1,
+                    ex_attacker_points_signed=-50 if banking_side == "ex" else 50,
+                    play_cap=play_cap, play_wall=1.0, declaration={"seat": banker},
+                    declare_calls=[[i, i % 4, i >= 100, i == banker] for i in range(104)],
+                    declares=[dict(call=banker, seat=banker, side=banking_side, final=False, seconds=.1,
+                                   evaluated=True, worlds=64, completed=64, receipt=dict(receipt, stage="declare"))],
+                    bury=dict(seat=banker, side=banking_side, seconds=.1, fallback_reason=None,
+                              buried=["x"], receipt=dict(receipt, stage="bury")),
+                    plays=[[side, "search", 64, 0, .1] for side in ("ex", "def")],
+                    declare_worlds={"ex": 64, "def": 64}, names={"ex": challenger.name, "def": defender.name})
+
+    monkeypatch.setattr(screen_duel.fast, "is_active", lambda: True)
+    monkeypatch.setattr(screen_duel.duel, "play_mirror", play_mirror)
+    batch = ["--seed0", "10"]
+    for directory in directories:
+        batch.extend(["--package-dir", directory])
+    run = {arm: [word for word in command if word != "--duel-words"] + batch for arm, command in commands.items()}
+    with pytest.raises(ValueError, match="A: held-out comparison did not clear"):
+        screen_duel.main(run["A"] + ["--deals", "2"])
+    assert calls == []
+    assert screen_duel.main(run["B"] + ["--deals", "2"]) == 0
+    slots = {slot["seed"]: slot for slot in map(json.loads, capsys.readouterr().out.splitlines())}
+    assert calls == [(10, 0), (10, 1), (11, 0), (11, 1)]
+    assert all(slot["status"] == "complete" for slot in slots.values()), slots
+    kwargs = dict(arm="B", seed0=10, deals=2, package_dirs=directories, package_env=export_env)
+    validity, rows = screen_duel.validate_slots(slots, **kwargs)
+    assert validity["verdict"] == "VALID", validity["reasons"]
+    assert len(rows) == 4
+    stale = json.loads(json.dumps(list(slots.values())))
+    for slot in stale:
+        slot["names"]["ex"] = "stale-challenger"
+        for mirror in slot["mirrors"]:
+            mirror["names"]["ex"] = "stale-challenger"
+    validity, rows = screen_duel.validate_slots({slot["seed"]: slot for slot in stale}, **kwargs)
+    assert rows is None and any("side names differ" in reason for reason in validity["reasons"])
+    for decision in slots[11]["mirrors"][1]["plays"]:
+        decision[3] = 1
+        validity, rows = screen_duel.validate_slots(slots, **kwargs)
+        assert rows is None and any(f"arm '{decision[0]}' belief_fallback" in r for r in validity["reasons"])
+        decision[3] = 0
+    slots[11]["mirrors"][0]["trump_rank"] = "2"
+    with pytest.raises(ValueError, match="round differs from the paired seed plan"):
+        screen_duel.validate_slots(slots, **kwargs)
+
+    def capped(seed, seed0, mirror, *args, **kwargs):
+        assert (seed, seed0, mirror) == (11, 10, 0)
+        raise screen_duel.duel.PlayCapExceeded("fixture cap")
+
+    monkeypatch.setattr(screen_duel.duel, "play_mirror", capped)
+    assert screen_duel.main(run["B"] + ["--start-seed", "11", "--deals", "1"]) == 1
+    slots[11] = json.loads(capsys.readouterr().out)
+    assert slots[11]["status"] == "fault" and slots[11]["error"] == "PlayCapExceeded"
+    validity, rows = screen_duel.validate_slots(slots, **kwargs)
+    assert rows is None and any("seed 11: not a complete" in r for r in validity["reasons"])
 
 
 def test_refuses_incomplete_foreign_and_stale_cache(inputs):

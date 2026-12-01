@@ -171,6 +171,10 @@ def main(argv=None):
             arm: argv + ["--duel-words", "--baseline-sha256", plan["init_sha256"]["A"]]
             for arm, argv in exports.items()
         }
+        plan["screen_duels"] = {
+            arm: ["dev/s175/screen_duel.py", *argv[1:], "--baseline-sha256", plan["init_sha256"]["A"]]
+            for arm, argv in exports.items()
+        }
     print(json.dumps(plan, indent=2))
     return 0
 

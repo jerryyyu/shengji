@@ -5545,6 +5545,28 @@
    "takeaway": "DEV_INVALID: a belief-draw fault on one side (seed 2731001268, mirror 0) broke the zero ceiling; no aggregate strength estimate was produced.",
    "note": "PRIMARY UNAVAILABLE. Sealed 11-30 19:17Z; read once by Codex. Result line: verdict DEV_INVALID, reason 'seed 2731001268 m0: belief draw faults or missing exposure on a side'. The reader validates each pair as it accumulates and stopped at this pair, so no aggregate strength estimate was produced; no strength claim either way. Terminal cfe975ed4a10a7b5e2fd326d5efdffcc6cea1e0e1f37f25f0a85de9cd66fe085; result sha256 826a94b20a0fe0e8480b8a4cd9043310b74076ed3b09e2ea55c032bca98e6f9f. Lane PR #2103. Archive readouts/r55-stack-screen/.",
    "ref": "https://github.com/jerryyyu/shengji/pull/2103"
+  },
+  {
+   "status": "sealed",
+   "box": "ultra",
+   "form": "card play",
+   "instrument_kind": "matched-deals",
+   "confidence": 0.95,
+   "date": "2026-12-01",
+   "id": "bd16s",
+   "title": "BD-16 (BD with 16 declaration worlds) vs R55 (screen)",
+   "candidate": "release 55 + ubv + udv (BD) with the candidate's declaration search at 16 worlds instead of 64; play stays at 64 worlds on both sides; M5 Ultra",
+   "comparator": "release 55 as served, head to head",
+   "vs": 55,
+   "vs_group": "release 55 as served, head to head: the formal seat-swapped screen (two-stage duel bar, screen stage), not a common-control screen",
+   "instrument": "3,920 seat-swapped deal pairs from 2734000000 (1,568 first-round, 2,352 fixed-banker), 300 s play cap per mirror, on the Ultra after an 8-pair capacity window; zero fault ceilings checked before any outcome. Screen requires mean >= +0.005 levels/round and one-sided 80% lower bound > 0.",
+   "seeds": "2734000000 (ultra)",
+   "point": 0.020153061224489795,
+   "lo": 0.007525510204081633,
+   "hi": 0.03278061224489796,
+   "takeaway": "PASS: BD with 16 declaration worlds gains +0.0202 [+0.0075, +0.0328] vs release 55 as served; increment over 64-world BD unmeasured.",
+   "note": "Sealed 12-01 04:35Z (LANE DONE rc=0); read once by Codex. Attacker points +0.577 [+0.074, +1.085]. 64 worlds on all 499,540 play decisions; 12,691 candidate declarations at 16 worlds and 14,113 control declarations at 64; zero play, belief or bury fallbacks, zero declaration abandons. Ultra p99: declaration 0.1180 s (BD-16) vs 0.0557 s (R55), bury 0.2338 s vs 0.0991 s. Fly timing (#2117) and a fresh confirmation remain open; Jerry owns the Fly timing decision. Terminal b4dd5d8b6df5e91304b110cf96ba56a39f9b9a14d1f16d216aff720c5907e450; result sha256 af648bcafdee351e119f52ff0daf7c440be54fd76d260fba0681479160c8af73. Lane PR #2116. Archive readouts/codex-bd16-strength-v1/.",
+   "ref": "https://github.com/jerryyyu/shengji/pull/2116#issuecomment-7301103769"
   }
  ],
  "context_screens": [

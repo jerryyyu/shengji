@@ -1369,6 +1369,36 @@ cdef class FastWorld:
             return gain
         return gain + self.lval(ch, winner, winner, cp, 0, alpha - gain, beta - gain, raw_points - tpts)
 
+    cdef inline int _forced_terminal_single(self, uint8_t* hands, int leader,
+                                            uint8_t* plays, int nplays) except? RAISED:
+        cdef uint8_t first[1]
+        cdef uint8_t mask, lead_mask = plays[0] if nplays else hands[leader]
+        cdef int i, seat
+        cdef TState st
+        cdef MS* lead
+        if not lead_mask or lead_mask & (lead_mask - 1):
+            return NEG
+        for i in range(4):
+            seat = (leader + i) % 4
+            mask = hands[seat]
+            if i < nplays:
+                if mask or not plays[i] or plays[i] & (plays[i] - 1):
+                    return NEG
+            elif not mask or mask & (mask - 1):
+                return NEG
+        if nplays:
+            self._tprefix(leader, plays, nplays, &st)
+        else:
+            first[0] = lead_mask
+            self._tprefix(leader, first, 1, &st)
+        lead = self._ms(leader, lead_mask)
+        for i in range(max(1, nplays), 4):
+            seat = (leader + i) % 4
+            self._tstep(lead, seat, hands[seat], &st)
+        if st.winner % 2 != self.banker_parity:
+            return st.pts + self.kitty_bonus
+        return 0
+
     cdef int lval(self, uint8_t* hands, int turn, int leader, uint8_t* plays,
                   int nplays, int alpha, int beta, int raw_points) except? RAISED:
         """Fail-soft alpha-beta on attacker points still to come."""
@@ -1419,6 +1449,20 @@ cdef class FastWorld:
                 f"exact endgame exceeded max_nodes={self.max_nodes}",
                 nodes=self.nodes, cache_hits=self.cache_hits)
         self.nodes += 1
+        # The fourth play already closes the trick without another search.
+        if (nplays < 3 and hands[turn] and not (hands[turn] & (hands[turn] - 1))
+                and turn == (leader + nplays) % 4):
+            v = self._forced_terminal_single(hands, leader, plays, nplays)
+            if v != NEG:
+                if not e.key:
+                    if (self.tt_used + 1) * 2 > self.tt_cap:
+                        e = self._lslot(key)
+                    else:
+                        e.key = key
+                        self.tt_used += 1
+                e.lo = e.hi = v
+                e.best = hands[turn]
+                return v
         if alpha < lower:
             alpha = lower
         if beta > upper:

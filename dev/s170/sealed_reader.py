@@ -85,8 +85,8 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None, 
     if root != root.resolve() or not root.is_dir():
         raise ValueError("noncanonical run root")
     seed0, reserved = arms.reservation(arm, kind)
-    if arm in arms.STACK_ARMS and rehearsal != (kind == "capacity"):
-        raise ValueError("stack rehearsals require the separate capacity fixture")
+    if arm in (*arms.STACK_ARMS, arms.BD16_ARM) and rehearsal != (kind == "capacity"):
+        raise ValueError(f"{arm} rehearsals require the separate capacity fixture")
     deals = reserved if deals is None else deals
     if type(rehearsal) is not bool or (deals != reserved and not rehearsal):
         raise ValueError("a count short of the reservation is a rehearsal and must be marked as one")
@@ -111,6 +111,8 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None, 
     if (wiring["arm"] != arm or names["ex"] != terminal["exploiter_name"] or names["def"] != terminal["defender_name"]
             or wiring["unexplained_diff"] != {"defender": [], "exploiter": []}):
         raise ValueError("wiring does not match the terminal")
+    if arm == arms.BD16_ARM and wiring.get("declare_worlds") != arms.declare_worlds(arm):
+        raise ValueError("sealed wiring has the wrong declaration budgets")
     if names != arms.expected_names(arm):
         raise ValueError(f"the sides are not release 55 as served and its {arm} exploiter: {names!r:.200}")
     output = root / "readout"

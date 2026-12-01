@@ -1,6 +1,9 @@
 """Build reduced declaration budgets for an R55 comparison."""
 
-import declare_duel as dev
+if __package__:
+    from . import declare_duel as dev
+else:
+    import declare_duel as dev
 
 BUDGET_KEY = "SHENGJI_PV_VALUE_DECLARE_WORLDS"
 CANDIDATE_WORLDS = 16

@@ -3,10 +3,12 @@ from copy import deepcopy
 import pytest
 
 from dev.s178 import lead_anchor, lead_errors
+from shengji.engine import fast
 from shengji.engine.round import actual_play_after
 from shengji.harvest.legal import enumerate_legal
 
 
+@pytest.mark.skipif(not fast.is_active(), reason="R55 uses the compiled engine")
 def test_exact_loss_decomposes_over_the_recorded_ballot():
     root = lead_anchor.fixture()
     seat = root.turn

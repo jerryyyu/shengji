@@ -113,6 +113,21 @@ def test_play_row_fallback_and_forced():
     assert forced["forced"] and not forced["fallback"]
 
 
+@pytest.mark.parametrize("policy,source,played", [(None, "heuristic", "3S"), (["AS"], "policy", "AS")])
+def test_paired_fallback_witness(policy, source, played):
+    rnd, _ = _round_at(10)
+    record = dict(schema="pv-search-fallback-v1", heuristic_anchor=["3S"], policy_top=policy,
+                  fallback_source=source)
+    row = census.play_row(rnd, rnd.turn, record, [played])
+    assert (row["heuristic_anchor"], row["policy_top"], row["fallback_source"]) == (
+        "3S", policy and "AS", source)
+    with pytest.raises(ValueError):
+        census.play_row(rnd, rnd.turn, record, ["KS"])
+    del record["policy_top"]
+    with pytest.raises(ValueError):
+        census.play_row(rnd, rnd.turn, record, [played])
+
+
 def test_declare_row_sites():
     rnd, _ = _round_at(10)
     assert census.declare_row(rnd, 0, False, [["2S"]], None, None)["site"] == "unexamined"

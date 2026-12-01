@@ -15,7 +15,8 @@ def _tape(seed):
              for _ in range(25) for seat in range(4)]
     moves = declares + [["bury", 0, "3C 4C 5C 6C 7C 8C 9C TC"]]
     moves.extend(["play", row["seat"], row["played"]] for row in plays)
-    return dict(seed=seed, deal_key=f"deal-{seed}", moves=moves, declares=[],
+    return dict(schema="s171-census-deal-v1", winner_team=1, level_change=0,
+                seed=seed, deal_key=f"deck:{seed:064x}", moves=moves, declares=[],
                 bury={"seat": 0, "fallback_reason": None}, plays=plays,
                 committed=[[row["seat"], row["played"]] for row in plays])
 
@@ -95,3 +96,17 @@ def test_relabelled_pre_change_tape_refuses():
         off_identity.compare(_stream(CONTROL_HEAD, "control", [row]),
                              _stream(CONTROL_HEAD, "off", [row]),
                              CONTROL_HEAD, CONTROL_HEAD, minimum=1)
+
+@pytest.mark.parametrize("field", ["level_change", "winner_team", "deal_key"])
+def test_matching_incomplete_results_refuse(field):
+    row = _tape(8)
+    del row[field]
+    with pytest.raises(ValueError, match="round outcome"):
+        _compare([row], [row])
+
+
+def test_committed_card_must_come_from_the_requested_play():
+    row = _tape(8)
+    row["committed"][0][1] = "KS"
+    with pytest.raises(ValueError, match="absent from requested"):
+        _compare([row], [row])

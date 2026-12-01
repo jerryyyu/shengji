@@ -57,6 +57,11 @@ def _load_side(source, inputs, arm):
 def _check_tape(tape, seed):
     if tape["seed"] != seed:
         raise ValueError(f"wrong deal identity for seed {seed}")
+    if (tape.get("schema") != "s171-census-deal-v1"
+            or not re.fullmatch(r"deck:[a-f0-9]{64}", tape.get("deal_key") or "")
+            or type(tape.get("winner_team")) is not int or tape["winner_team"] not in (0, 1)
+            or type(tape.get("level_change")) is not int or tape["level_change"] < 0):
+        raise ValueError(f"seed {seed}: missing deal identity or round outcome")
     moves = tape["moves"]
     declarations = moves[:DECLARE_CALLS]
     if len(moves) <= DECLARE_CALLS + 1 or [call[:3] for call in declarations] != [
@@ -70,8 +75,11 @@ def _check_tape(tape, seed):
     if [seat for seat, _ in committed] != [play["seat"] for play in plays]:
         raise ValueError(f"seed {seed}: committed play receipts disagree")
     cards = Counter()
-    for seat, play in committed:
-        cards[seat] += len(play.split())
+    for (seat, play), request in zip(committed, plays, strict=True):
+        consumed = Counter(play.split())
+        if not consumed or consumed - Counter(request["played"].split()):
+            raise ValueError(f"seed {seed}: committed cards absent from requested play")
+        cards[seat] += consumed.total()
     if cards != {seat: CARDS_PER_SEAT for seat in range(4)}:
         raise ValueError(f"seed {seed}: incomplete play tape")
     if tape["bury"]["fallback_reason"] not in (None, "budget") or any(

@@ -213,14 +213,14 @@ DEFAULT, and while off `_select` and the played action are exactly as before):
   tie the floor keep the rule's benefit: a doomed throw tied by a non-alias
   candidate still re-selects to it at no exact cost.  When no candidate at or
   above the floor is left after the exclusions, the exact stage's selection
-  stands as selected. With ``public_forced_singleton``, the leader may instead
-  submit a publicly proven forced singleton. An admitted singleton must tie
-  the floor. A singleton outside the ballot uses the forced-component record
-  and keeps the priced selection's index. When no OTHER candidate reaches the
-  floor, the sampled doomed test is skipped. The selection over the value
-  head's means (the base pass or an ineligible, skipped or abandoned exact
-  stage) runs with no floor.  Record
-  fields, only with the guard on, on every re-selection:
+  stands as selected. ``public_forced_singleton`` allows an admitted and
+  exactly tied forced singleton with public proof. With
+  ``public_forced_singleton_off_ballot``, a publicly proven forced singleton
+  outside the ballot uses the forced-component record and keeps the priced
+  selection's index. When no OTHER candidate reaches the floor, the sampled
+  doomed test is skipped. The selection over the value head's means (the base
+  pass or an ineligible, skipped or abandoned exact stage) runs with no floor.
+  Record fields, only with the guard on, on every re-selection:
   ``doomed_throw_reselect_exact_guarded`` (the floor applied: an exact-stage
   selection) and ``doomed_throw_reselect_exact_floor_excluded`` (admitted
   candidates under the floor, 0 without one).
@@ -513,6 +513,7 @@ class PolicyValueBot(PolicyWorldBot):
     _small_joker = None
     doomed_throw_reselect = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"]
     public_forced_singleton = False
+    public_forced_singleton_off_ballot = False
     doomed_throw_reselect_exact_guard = \
         DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"]
     leaf_greedy_finish = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"]
@@ -546,6 +547,7 @@ class PolicyValueBot(PolicyWorldBot):
                  doomed_throw_reselect_exact_guard=DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS[
                      "doomed_throw_reselect_exact_guard"],
                  public_forced_singleton=False,
+                 public_forced_singleton_off_ballot=False,
                  leaf_greedy_finish=LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
                  **kwargs):
         super().__init__(predict, **kwargs)
@@ -629,6 +631,12 @@ class PolicyValueBot(PolicyWorldBot):
             if not doomed_throw_reselect_exact_guard:
                 raise ValueError('public_forced_singleton requires doomed_throw_reselect_exact_guard')
             self.public_forced_singleton = True
+        if type(public_forced_singleton_off_ballot) is not bool:
+            raise ValueError('public_forced_singleton_off_ballot must be a bool')
+        if public_forced_singleton_off_ballot:
+            if not public_forced_singleton:
+                raise ValueError('public_forced_singleton_off_ballot requires public_forced_singleton')
+            self.public_forced_singleton_off_ballot = True
         if type(leaf_greedy_finish) is not bool:
             raise ValueError('leaf_greedy_finish must be a bool')
         if leaf_greedy_finish:
@@ -876,7 +884,7 @@ class PolicyValueBot(PolicyWorldBot):
         action = list(action)
         if self.doomed_throw_reselect:
             # the exclusive re-select rule decided inside `_select` and left its
-            # record here; only its all-excluded fallback plays the forced component
+            # record here; a forced fallback plays the committed component
             record = self._doomed_throw
             if record is not None and record.get('doomed_throw_reselect_fallback_forced'):
                 return record['doomed_throw_reselect_to'].split(' ')
@@ -961,7 +969,7 @@ class PolicyValueBot(PolicyWorldBot):
             record['doomed_throw_reselect_exact_guarded'] = floor is not None
             record['doomed_throw_reselect_exact_floor_excluded'] = len(under)
             retained_at_floor = floor is not None and len(under) == len(admitted) - 1
-            if retained_at_floor and not self.public_forced_singleton:
+            if retained_at_floor and not self.public_forced_singleton_off_ballot:
                 return first
         if not worlds or not leading(rnd):
             return first
@@ -1001,21 +1009,23 @@ class PolicyValueBot(PolicyWorldBot):
                         # only eligible substitute is the same committed card.
                         stage.restore()
                         current = first
+                        if self.public_forced_singleton and len(first_forced) == 1:
+                            forced_key = tuple(first_forced)
+                            if forced_key in keys:
+                                direct = keys.index(forced_key)
+                                if (means[direct] == floor and
+                                        _public_forced_singleton(rnd, seat, admitted[first]) == first_forced):
+                                    current = direct
                         retained_at_floor = True
                         break
                 current = int(self._select_rules(rnd, seat, admitted, masked, worlds,
                                                  guard, priors))
                 stage.raise_if_tripped()
-            if retained_at_floor and self.public_forced_singleton:
+            if retained_at_floor and current == first and self.public_forced_singleton_off_ballot:
                 public = _public_forced_singleton(rnd, seat, admitted[first])
-                if public is not None and (first_forced is None or public == first_forced):
-                    forced_key = tuple(public)
-                    if forced_key not in keys:
-                        off_ballot_forced = public
-                    else:
-                        direct = keys.index(forced_key)
-                        if means[direct] == floor:
-                            current = direct
+                if (public is not None and tuple(public) not in keys
+                        and (first_forced is None or public == first_forced)):
+                    off_ballot_forced = public
             # The deadline also governs an off-ballot change to the played cards.
             stage.publish(changed=current != first or off_ballot_forced is not None)
         if stage.abandoned:

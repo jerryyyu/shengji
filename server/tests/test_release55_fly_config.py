@@ -126,25 +126,76 @@ def test_public_forced_singleton_requires_exact_guard():
         pv.recipe_payload(config)
 
 
-def test_public_forced_singleton_reaches_the_r55_factory(
-        release50_packages, release55_pair, monkeypatch, served_functions):
-    from shengji.eval.served_config import registry_name
-    from shengji.train.pv_search_policy import PUBLIC_FORCED_SINGLETON_RULE, recipe_payload
+def test_public_forced_singleton_off_ballot_requires_pfs():
+    from shengji.train import pv_search_policy as pv
+    from test_pv_admission_rules import ZeroEvaluator, predict
 
-    flag = "SHENGJI_PV_PUBLIC_FORCED_SINGLETON"
+    env = releases.load(55)["env"]
+    flag = "SHENGJI_PV_PUBLIC_FORCED_SINGLETON_OFF_BALLOT"
+    message = "public_forced_singleton_off_ballot requires public_forced_singleton"
+    assert pv.pv_env_recipe({**env, flag: "0"}) == pv.pv_env_recipe(env)
+    with pytest.raises(pv.PVSearchPolicyError, match=message):
+        pv.pv_env_recipe({**env, flag: "1"})
+    with pytest.raises(pv.PVSearchPolicyError, match=f"{flag} must be 0 or 1"):
+        pv.pv_env_recipe({**env, flag: "false"})
+    config = pv.PVSearchConfig(checkpoint_sha256="a" * 64, public_forced_singleton_off_ballot=True)
+    with pytest.raises(pv.PVSearchPolicyError, match=message):
+        pv.recipe_payload(config)
+    with pytest.raises(ValueError, match=message):
+        pv.PolicyValueBot(predict, evaluator=ZeroEvaluator(), public_forced_singleton_off_ballot=True)
+
+
+@pytest.mark.parametrize("off_ballot", [False, True])
+def test_public_forced_singleton_reaches_the_r55_factory(
+        release50_packages, release55_pair, monkeypatch, served_functions, off_ballot):
+    import numpy as np
+
+    from shengji.eval.served_config import registry_name
+    from shengji.train.pv_search_policy import PUBLIC_FORCED_SINGLETON_OFF_BALLOT_RULE, recipe_payload
+    from test_pv_public_forced_singleton import position
+
     env = releases.load(55)["env"]
     base = local_env(release50_packages, release55_pair, env)
-    assert registry_name(base) == registry_name({**base, flag: "0"}) == RELEASE55
-    variant = {**env, flag: "1"}
+    pfs_flag = "SHENGJI_PV_PUBLIC_FORCED_SINGLETON"
+    off_ballot_flag = "SHENGJI_PV_PUBLIC_FORCED_SINGLETON_OFF_BALLOT"
+    assert registry_name(base) == registry_name({**base, pfs_flag: "0"}) == RELEASE55
+    pfs_env = {**env, pfs_flag: "1"}
+    pfs_base = local_env(release50_packages, release55_pair, pfs_env)
+    pfs_name = registry_name(pfs_base)
+    assert "r39c3c8c9" in pfs_name.split("-")
+    assert registry_name({**pfs_base, off_ballot_flag: "0"}) == pfs_name
+    variant = {**pfs_env, off_ballot_flag: str(int(off_ballot))}
     name = registry_name(local_env(release50_packages, release55_pair, variant))
     built_name, bot = served_bot(release50_packages, release55_pair, monkeypatch,
                                  env={**variant, "SHENGJI_BOT": name})
     assert built_name == bot.policy_name == name
-    assert name != RELEASE55 and "pfs" in name.split("-")
-    assert recipe_payload(bot.config)["public_forced_singleton_rule"] == PUBLIC_FORCED_SINGLETON_RULE
-    assert bot.config.public_forced_singleton is True
-    assert bot.public_forced_singleton is True
-    assert bot.doomed_throw_reselect_exact_guard is True
+    tokens = name.split("-")
+    assert "pfs" in tokens and ("pfso" in tokens) is off_ballot
+    assert (name != pfs_name) is off_ballot
+    payload = recipe_payload(bot.config)
+    rule = "public_forced_singleton_off_ballot_rule"
+    if off_ballot:
+        assert payload[rule] == PUBLIC_FORCED_SINGLETON_OFF_BALLOT_RULE
+    else:
+        assert rule not in payload
+    assert bot.config.public_forced_singleton and bot.public_forced_singleton
+    assert bot.config.public_forced_singleton_off_ballot is off_ballot
+    assert bot.public_forced_singleton_off_ballot is off_ballot
+    assert bot.doomed_throw_reselect_exact_guard
+
+    rnd = position()
+    throw = ["BJ", "C7"]
+    acts = [throw, ["BJ"]]
+    worlds = [(rnd.hands, rnd.buried)]
+    chosen = bot._select(rnd, 3, acts, np.array([2.0, 1.0]), worlds, exact=True)
+    played = bot._swap_doomed_throw(rnd, 3, acts[chosen], worlds)
+    assert chosen == 0 and played == (["C7"] if off_ballot else throw)
+    assert bot._doomed_throw_record()["doomed_throw_reselect_fallback_forced"] is off_ballot
+    rnd.play(3, played)
+    if off_ballot:
+        assert rnd.notice is None
+    else:
+        assert rnd.notice["forced"] == ["C7"]
 
 
 @pytest.mark.parametrize("completed, following, cards, exact_eight, expected", [

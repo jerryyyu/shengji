@@ -32,13 +32,14 @@ def position():
     return rnd
 
 
-def select(rnd, acts, means, *, enabled=True, exact=True, check_budget=None):
-    return decision(rnd, acts, means, enabled=enabled, exact=exact, check_budget=check_budget)[1]
+def select(rnd, acts, means, *, enabled=True, off_ballot=False, exact=True):
+    return decision(rnd, acts, means, enabled=enabled, off_ballot=off_ballot, exact=exact)[1]
 
 
-def decision(rnd, acts, means, *, enabled=True, exact=True, check_budget=None):
+def decision(rnd, acts, means, *, enabled=True, off_ballot=False, exact=True, check_budget=None):
     bot = PolicyValueBot(predict, evaluator=ZeroEvaluator(), doomed_throw_reselect=True,
-                         doomed_throw_reselect_exact_guard=True, public_forced_singleton=enabled)
+                         doomed_throw_reselect_exact_guard=True, public_forced_singleton=enabled,
+                         public_forced_singleton_off_ballot=off_ballot)
     worlds = [(rnd.hands, rnd.buried)]
     i = bot._select(rnd, 3, acts, np.array(means), worlds, exact=exact, check_budget=check_budget)
     return i, bot._swap_doomed_throw(rnd, 3, acts[i], worlds), bot._doomed_throw_record()
@@ -59,10 +60,11 @@ def test_exact_alias_submits_the_committed_card_without_showing_the_big_joker():
 def test_admitted_alias_must_tie_the_exact_floor():
     rnd = position()
     throw = ["BJ", "C7"]
-    assert select(rnd, [throw, ["C7"], ["BJ"]], [2, 1.99, 1]) == throw
-    assert select(rnd, [throw, ["BJ"]], [2, 2]) == ["BJ"]
+    assert select(rnd, [throw, ["C7"], ["BJ"]], [2, 1.99, 1], off_ballot=True) == throw
+    assert select(rnd, [throw, ["BJ"]], [2, 1]) == throw
+    assert select(rnd, [throw, ["BJ"]], [2, 2], off_ballot=True) == ["BJ"]
     # An alternative that meets the floor keeps the ordinary re-selection priority.
-    assert select(rnd, [throw, ["C7"], ["BJ"]], [2, 2, 2]) == ["BJ"]
+    assert select(rnd, [throw, ["C7"], ["BJ"]], [2, 2, 2], off_ballot=True) == ["BJ"]
 
 
 @pytest.mark.parametrize("other_throw_ties", [False, True])
@@ -71,8 +73,8 @@ def test_off_ballot_singleton_replays_same_trick_without_a_notice(other_throw_ti
     revised = deepcopy(original)
     acts = [["BJ", "C7"], ["C2", "C4"], ["BJ"]]
     means = [2.0, 2.0 if other_throw_ties else 1.0, 1.0]
-    original.play(3, select(original, acts, means, enabled=False))
-    winner, played, record = decision(revised, acts, means)
+    original.play(3, select(original, acts, means))
+    winner, played, record = decision(revised, acts, means, off_ballot=True)
     revised.play(3, played)
 
     assert played == ["C7"] and played not in acts
@@ -92,7 +94,7 @@ def test_harvest_keeps_the_off_ballot_singleton_as_a_point_mass():
 
     rnd = position()
     acts = [["BJ", "C7"], ["BJ"]]
-    winner, played, reselect = decision(rnd, acts, [2, 1])
+    winner, played, reselect = decision(rnd, acts, [2, 1], off_ballot=True)
     bot = SimpleNamespace(
         last_decision_record=dict(reselect, schema="pv-search-decision-v1", admitted=acts,
                                   admitted_indices=[0, 1], selected_index=winner, played=played),
@@ -115,7 +117,7 @@ def test_off_ballot_override_respects_the_publish_deadline():
     def expire():
         raise PVSearchBudgetExceeded("expired at publication")
 
-    winner, played, record = decision(rnd, [throw, ["BJ"]], [2, 1], check_budget=expire)
+    winner, played, record = decision(rnd, [throw, ["BJ"]], [2, 1], off_ballot=True, check_budget=expire)
     assert (winner, played) == (0, throw)
     assert record["doomed_throw_reselect_abandoned"] == "budget"
     assert record["doomed_throw_reselect_fallback_forced"] is False
@@ -141,7 +143,7 @@ def test_sampled_refusal_alone_does_not_change_the_submitted_lead():
     throw = ["SQ", "SK"]
     assert _public_forced_singleton(rnd, 3, throw) is None
     assert select(rnd, [throw, ["SQ"], ["SK"]], [2, 2, 1]) == throw
-    assert select(rnd, [throw, ["SK"]], [2, 1]) == throw
+    assert select(rnd, [throw, ["SK"]], [2, 1], off_ballot=True) == throw
     rnd.play(3, throw)
     assert rnd.notice["forced"] == ["SQ"]
 
@@ -149,5 +151,5 @@ def test_sampled_refusal_alone_does_not_change_the_submitted_lead():
 def test_nonexact_reselection_is_unchanged():
     rnd = position()
     acts = [["BJ", "C7"], ["BJ"]]
-    assert select(rnd, acts, [2, 1], exact=False) == select(
+    assert select(rnd, acts, [2, 1], exact=False, off_ballot=True) == select(
         rnd, acts, [2, 1], exact=False, enabled=False)

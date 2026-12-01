@@ -12,6 +12,12 @@ sha256sum --quiet --strict --check SHA256SUMS
 (cd /app && sha256sum --quiet --strict --check /tmp/s171-fly-timing/image-source.sha256)
 candidate_worlds="$(tar -xOf bundle.tgz candidate-worlds)"
 case "$candidate_worlds" in 16|64) ;; *) exit 6 ;; esac
+set --
+if LC_ALL=C grep -q '  candidate-arms$' SHA256SUMS; then
+    test "$(tar -xOf bundle.tgz candidate-arms)" = BD
+    test "$candidate_worlds" = 16
+    set -- --bd-only
+fi
 test "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -ge 307200
 test ! -e launcher.HOLD
 # The guest is single-use. The marker survives a fault or an observer disconnect.
@@ -23,7 +29,7 @@ export SHENGJI_SEED_WINDOWS="$PWD/server/runs/seed_windows.json"
 export PYTHONPATH=/app/server:"$PWD/server"
 status=0
 timeout --kill-after=15s 1800s /app/server/.venv/bin/python -B dev/s171/fly_declare_timing.py \
-    --candidate-worlds "$candidate_worlds" --inputs "$PWD/models" --scratch "$PWD" > report.tmp || status=$?
+    --candidate-worlds "$candidate_worlds" "$@" --inputs "$PWD/models" --scratch "$PWD" > report.tmp || status=$?
 case "$status" in
     0|3|4)
         test ! -e launcher.HOLD

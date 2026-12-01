@@ -1,4 +1,4 @@
-"""Focused checks of the paired cadence probe's real room path."""
+"""Focused checks of the Fly cadence probe through the real room path."""
 import asyncio
 import os
 from pathlib import Path
@@ -89,6 +89,81 @@ def test_real_registry_rooms_feed_validated_paired_summary(monkeypatch, tmp_path
         with pytest.raises(ValueError, match="configured"):
             timing.summarize(slots, sized_names=names)
         declaration["worlds"], declaration["completed"] = old_worlds
+
+
+def test_bd_only_requires_reduced_worlds_at_the_cli(tmp_path, capsys):
+    with pytest.raises(SystemExit) as exc:
+        timing.main(["--inputs", str(tmp_path), "--scratch", str(tmp_path), "--bd-only"])
+    assert exc.value.code == 2
+    assert "--candidate-worlds 16" in capsys.readouterr().err
+
+
+def test_bd_only_registry_rooms_feed_single_arm_summary(monkeypatch, tmp_path):
+    import copy
+
+    inputs = os.environ.get("S171_FLY_TEST_PACKAGES")
+    if not inputs:
+        pytest.skip("set S171_FLY_TEST_PACKAGES to the pinned R55 package directory")
+    monkeypatch.setattr(timing.served_config, "fly_env", lambda: pytest.fail("the guest has no fly.toml"))
+    monkeypatch.setattr(timing.ultra, "DEALS", 2)
+    apply_overrides = timing.served_config.apply_overrides
+
+    def bd_overrides(env, overrides):
+        assert overrides == timing.dev.ARMS["BD"]
+        return apply_overrides(env, overrides)
+
+    monkeypatch.setattr(timing.served_config, "apply_overrides", bd_overrides)
+    baseline, variants = timing.build_arms(Path(inputs), candidate_worlds=16, bd_only=True)
+    assert set(variants) == {"BD"}
+    names = {"BD": timing.dev.names(baseline, variants["BD"])}
+    assert names["BD"] == timing.dev.s170_arms.expected_names(timing.dev.s170_arms.BD16_ARM)
+    with monkeypatch.context() as accelerated:
+        accelerated.setattr(timing.srv, "DEAL_DELAY", 0)
+        accelerated.setattr(timing.srv, "BOT_DELAY", 0)
+        slots = asyncio.run(timing.collect(baseline, variants, tmp_path, tmp_path / "HOLD"))
+
+    assert set(slots) == {"BD"}
+    report = timing.summarize(slots, sized_names=names, bd_only=True)
+    assert report["names"] == names
+    assert report["declare_worlds"] == {"def": 64, "ex": 16}
+    assert set(report["declare_p99_within_limit_by_arm"]) == {"BD"}
+    assert set(report["timing"]) == {"BD"}
+    assert set(report["room_timing"]) == {"BD"}
+    assert "declare_close_a_minus_bd" not in report
+    assert "declare_close_p99_within_limit" not in report
+    assert "candidate_fixed_gate_calls" not in report
+    assert report["declare_p99_limit"] == pytest.approx(0.6)
+    assert report["max_card_gap_p99_limit"] == pytest.approx(0.8)
+    room = report["room_timing"]["BD"]
+    assert room["card_gaps"]["n"] == 4 * 99
+    assert room["max_card_gap_per_round"]["n"] == 4
+    for side in ("def", "ex"):
+        assert report["declares"]["BD"][side]["admitted"] > 0
+        assert report["declares"]["BD"][side]["abandoned"] == 0
+
+    with pytest.raises(ValueError, match="arm|BD"):
+        timing.summarize(slots | {"A": slots["BD"]}, sized_names=names, bd_only=True)
+    with pytest.raises(ValueError, match="arm|BD"):
+        timing.summarize({"A": slots["BD"]}, sized_names=names, bd_only=True)
+
+    for side in ("def", "ex"):
+        altered = copy.deepcopy(slots)
+        declaration = next(item for mirrors in altered["BD"].values() for mirror in mirrors
+                           for item in mirror["declares"] if item["side"] == side)
+        declaration["completed"] -= 1
+        with pytest.raises(ValueError, match="complet"):
+            timing.summarize(altered, sized_names=names, bd_only=True)
+        del declaration["completed"]
+        with pytest.raises(ValueError, match="complet"):
+            timing.summarize(altered, sized_names=names, bd_only=True)
+
+    altered = copy.deepcopy(slots)
+    row = altered["BD"][timing.dev.SEED0][0]
+    row["card_gaps"][0] = 0.9
+    row["first_card_to_declare_close"] += 0.9
+    row["first_card_to_play"] += 0.9
+    report = timing.summarize(altered, sized_names=names, bd_only=True)
+    assert report["room_timing"]["BD"]["max_card_gap_p99_within_limit"] is False
 
 
 def test_paired_excess_is_computed_on_matched_mirrors(monkeypatch):

@@ -52,7 +52,9 @@ def _validated_rows(arm, slots, names, *, expected_worlds=None):
                     != (kind, rank, banker) or not dev.readout._seat(row.get("banker"))
                     or (banker is not None and row["banker"] != banker)):
                 raise ValueError(f"{where}: round does not match the paired deal plan")
-            if row.get("declare_worlds") != expected_worlds:
+            configured_worlds = row.get("declare_worlds")
+            if (configured_worlds != expected_worlds
+                    or any(type(worlds) is not int for worlds in configured_worlds.values())):
                 raise ValueError(f"{where}: wrong declaration world budget")
             issues = dev.readout._declare_accounting(where, row)
             if not issues:
@@ -79,21 +81,25 @@ def _validated_rows(arm, slots, names, *, expected_worlds=None):
     return rows
 
 
-def timing_report(slots, names, *, expected_worlds=None):
+def timing_report(slots, names, *, expected_worlds=None, bd_only=False):
     """Check all mirrors and declaration receipts before reporting any timings."""
-    if set(slots) != set(dev.DEV_ARMS):
-        raise ValueError("expected both declaration timing arms")
+    arms = ("BD",) if bd_only else dev.DEV_ARMS
+    if set(slots) != set(arms) or set(names) != set(arms):
+        raise ValueError(f"expected declaration timing arms {arms}")
     rows = {arm: _validated_rows(arm, slots[arm], names[arm], expected_worlds=expected_worlds)
-            for arm in dev.DEV_ARMS}
-    every_calls = sum(detail["expected_gate"] == "every"
-                      for _, row in rows["A"] for detail in row["declare_details"])
-    if every_calls == 0:
-        raise ValueError("the fixed-banker declaration gate never fired")
-    timing = {arm: dev._latencies(rows[arm]) for arm in dev.DEV_ARMS}
+            for arm in arms}
+    gate_counts = {}
+    if not bd_only:
+        every_calls = sum(detail["expected_gate"] == "every"
+                          for _, row in rows["A"] for detail in row["declare_details"])
+        if every_calls == 0:
+            raise ValueError("the fixed-banker declaration gate never fired")
+        gate_counts["candidate_fixed_gate_calls"] = every_calls
+    timing = {arm: dev._latencies(rows[arm]) for arm in arms}
     return dict(deals=DEALS, first_seed=dev.SEED0, names=names, executors=1,
                 round_counts={arm: dict(Counter(row["round_kind"] for _, row in rows[arm]))
-                              for arm in dev.DEV_ARMS},
-                candidate_fixed_gate_calls=every_calls, timing=timing)
+                              for arm in arms},
+                **gate_counts, timing=timing)
 
 
 def summarize(slots):

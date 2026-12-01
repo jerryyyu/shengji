@@ -490,7 +490,7 @@ def _accepted_throw_position():
     return rnd
 
 
-def test_accepted_throw_conditions_only_higher_singles_on_other_hands(monkeypatch):
+def test_accepted_throw_conditions_higher_singles_and_played_pair_twins(monkeypatch):
     from shengji.rl.encode import CARD_INDEX
 
     rnd = _accepted_throw_position()
@@ -499,8 +499,9 @@ def test_accepted_throw_conditions_only_higher_singles_on_other_hands(monkeypatc
     bn._condition_accepted_throws(mask, rnd, seat)
     for code in ("BJ", "LJ", "S2", "CA"):
         assert mask[CARD_INDEX[code]].tolist() == [False, False, True, True]
-    for code in ("H2", "CK", "CQ", "SA"):
+    for code in ("H2", "CK", "SA"):
         assert mask[CARD_INDEX[code]].all()
+    assert mask[CARD_INDEX["CQ"]].tolist() == [False, True, True, True]
 
     class BiasedBelief:
         def marginals(self, inp):
@@ -519,3 +520,66 @@ def test_accepted_throw_conditions_only_higher_singles_on_other_hands(monkeypatc
     events = HL.throw_events(rnd)
     assert all(HL.first_throw_violation(events, hands, rnd.ordering) is None
                and HL.history_legal(rnd, seat, hands) for hands, _ in worlds)
+
+
+def test_accepted_pair_conditions_the_played_twin_in_the_belief_draw(monkeypatch):
+    from r50_flag_positions import replay
+    from shengji.rl.encode import CARD_INDEX
+
+    rnd = replay("ADKY3", 11, 2)
+    seat = rnd.turn
+    events = HL.throw_events(rnd)
+    event, = events
+    assert event.seat == 2 and event.cards == ("D7", "D7", "DA")
+    assert event.later[3].count("D9") == 1
+    assert HL.first_throw_violation(events, rnd.hands, rnd.ordering) is None
+
+    invalid = [list(hand) for hand in rnd.hands]
+    left, right = invalid[2].index("D9"), invalid[3].index("H5")
+    invalid[2][left], invalid[3][right] = invalid[3][right], invalid[2][left]
+    assert HL.first_throw_violation(events, invalid, rnd.ordering) == 0
+
+    d9, dk = CARD_INDEX["D9"], CARD_INDEX["DK"]
+
+    class BiasedBelief:
+        def marginals(self, inp):
+            mass = inp["M"].astype(float)
+            mass[d9, 2] *= 10000
+            return mass
+
+    model = BiasedBelief()
+    seed = 7562344
+    unconstrained = bn.BeliefProposal(model, rnd, seat, seed=seed, batch=64, faithful=True)
+    assert unconstrained.M[d9, 2]
+    conditioned = bn.BeliefProposal(model, rnd, seat, seed=seed, batch=64, faithful=True,
+                                    condition_accepted_throws=True)
+    assert conditioned.M[d9].tolist() == [True, True, False, False]
+    np.testing.assert_array_equal(conditioned.M[dk], unconstrained.M[dk])
+    assert any("D9" in unconstrained(rnd, seat, None)[0][3] for _ in range(64))
+    assert all("D9" not in conditioned(rnd, seat, None)[0][3] for _ in range(64))
+
+    bot = served(worlds=64, world_history_legal=True, world_history_draw=True, world_history_throws=True,
+                 belief_worlds=True, belief_sha256="a" * 64, belief_faithful=True, history_valid_fill=True)
+    bot.belief_model = model
+    monkeypatch.setattr(bot.sampler.rng, "getrandbits", lambda bits: seed)
+    worlds, _, stats = bot._belief_worlds(rnd, seat, Memory(rnd, seat), [], None)
+    assert len(worlds) == stats["history_valid_worlds"] == 64
+    assert stats["belief_fallback"] == 0
+    assert all(HL.first_throw_violation(events, hands, rnd.ordering) is None for hands, _ in worlds)
+
+
+def test_accepted_pair_condition_keeps_the_kitty_and_the_thrower_eligible():
+    from r50_flag_positions import replay
+    from shengji.rl.encode import CARD_INDEX
+
+    rnd = replay("SDUS2", 4, 3)
+    seat = rnd.turn
+    event, = HL.throw_events(rnd)
+    assert event.seat == 2 and event.cards == ("SA", "SQ", "SQ")
+    assert event.later[0].count("SK") == 1
+    assert HL.first_throw_violation([event], rnd.hands, rnd.ordering) is None
+    mask = bn.decision_inputs(rnd, seat)["M"].copy()
+    sk = CARD_INDEX["SK"]
+    assert mask[sk].all()
+    bn._condition_accepted_throws(mask, rnd, seat)
+    assert mask[sk].tolist() == [True, True, False, True]

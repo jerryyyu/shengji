@@ -70,6 +70,7 @@ weighted (measured, not assumed equal).
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from ..engine import combos as _combos
@@ -143,6 +144,34 @@ def throw_events(rnd) -> list[ThrowEvent]:
             events.append(ThrowEvent(lead.seat, tuple(lead.cards), tuple(later), index))
     events.reverse()
     return events
+
+
+def accepted_throw_forbidden(rnd, seat: int, codes: Collection[str]) -> dict[int, set[str]]:
+    """Cards excluded from an opponent's current hand by accepted throws.
+
+    A higher single beats a singleton component. For a pair component, a
+    higher card played once at or after the throw excludes its remaining twin
+    from that same hand in a two-deck game. Unplayed pairs and tractors
+    still need engine replay.
+    """
+    ordering = rnd.ordering
+    forbidden = {other: set() for other in range(4) if other != seat}
+    for event in throw_events(rnd):
+        components = _combos.decompose(list(event.cards), ordering).components
+        single_floor = min((c.top for c in components if c.pair_len == 0), default=None)
+        pair_floor = min((c.top for c in components if c.pair_len == 1), default=None)
+        suit = ordering.eff_suit(event.cards[0])
+        higher_singles = {code for code in codes if single_floor is not None
+                          and ordering.eff_suit(code) == suit and ordering.level(code) > single_floor}
+        for other, excluded in forbidden.items():
+            if other == event.seat:
+                continue
+            excluded.update(higher_singles)
+            if pair_floor is not None:
+                played = Counter(event.later[other])
+                excluded.update(code for code, count in played.items() if count == 1
+                                and ordering.eff_suit(code) == suit and ordering.level(code) > pair_floor)
+    return forbidden
 
 
 def first_throw_violation(throws, hands, ordering) -> int | None:

@@ -443,22 +443,12 @@ def draw_mask(inp: Mapping[str, Any], rnd, seat: int, forbidden: Mapping | None)
 
 
 def _condition_accepted_throws(mask, rnd, seat):
-    """A higher same-suit single held outside the thrower would have beaten the throw."""
-    from ..engine.combos import decompose
-    from .history_legality import throw_events
+    from ..rl.encode import CARD_INDEX
+    from .history_legality import accepted_throw_forbidden
 
-    order = rnd.ordering
-    for event in throw_events(rnd):
-        parts = decompose(list(event.cards), order).components
-        floor = min((c.top for c in parts if c.pair_len == 0), default=None)
-        if floor is None:
-            continue
-        suit = order.eff_suit(event.cards[0])
-        higher = [i for i, code in enumerate(_codes())
-                  if order.eff_suit(code) == suit and order.level(code) > floor]
-        for receiver in range(3):
-            if (seat + receiver + 1) % 4 != event.seat:
-                mask[higher, receiver] = False
+    for other, codes in accepted_throw_forbidden(rnd, seat, _codes()).items():
+        receiver = (other - seat) % 4 - 1
+        mask[[CARD_INDEX[code] for code in codes], receiver] = False
 
 
 def _condition_single_refusals(inp, mask, rnd, seat, refusals):

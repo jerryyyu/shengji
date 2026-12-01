@@ -227,6 +227,110 @@ def test_served_bot_is_release55(release50_packages, release55_pair, monkeypatch
     assert bot.exact_lead_max_seconds == 1.6 and bot.lead_confirm == 0
 
 
+def test_greedy_lead_branch_reuse_needs_fast_unified():
+    from shengji.train import unified_serving as unified
+    from shengji.train.pv_search_policy import PVSearchPolicyError
+
+    flag = unified.LEAD_BRANCH_REUSE_KEY
+    env = releases.load(55)["env"]
+    with pytest.raises(PVSearchPolicyError, match="must be 0 or 1"):
+        unified.unified_registry_entries(environ={**env, flag: "yes"})
+    for incompatible in ({}, {**env, unified.FAST_KEY: "0"}):
+        with pytest.raises(PVSearchPolicyError, match="needs a unified package"):
+            unified.unified_registry_entries(environ={**incompatible, flag: "1"})
+
+
+@pytest.mark.parametrize("case", ["lead", "follow", "earlier", "greedy-deadline", "play-budget"])
+def test_greedy_lead_branch_reuse_preserves_r55_prices_and_fallbacks(
+        case, release50_packages, release55_pair, monkeypatch, served_functions):
+    import numpy as np
+
+    from shengji.ai import belief_numpy as bn
+    from shengji.ai.heuristic import HeuristicBot
+    from shengji.engine import fast
+    from shengji.eval.served_config import apply_overrides, registry_name
+    from shengji.train import policy_value_search as pvs, pv_search_policy as pv
+    from shengji.train.unified_serving import LEAD_BRANCH_REUSE_KEY
+
+    monkeypatch.setattr(bn, "PREP_SECONDS", 60.0)
+    env = releases.load(55)["env"]
+    base = local_env(release50_packages, release55_pair, env)
+    assert registry_name({**base, LEAD_BRANCH_REUSE_KEY: "0"}) == RELEASE55
+    variant = apply_overrides(env, ["lgfr"])
+    variant["SHENGJI_BOT"] = registry_name(local_env(release50_packages, release55_pair, variant))
+    assert variant["SHENGJI_BOT"] == RELEASE55 + "-lgfr"
+    rnd = _play_state(2)
+    heuristic = HeuristicBot()
+    tricks = 12 if case == "earlier" else 13
+    while len(rnd.history) < tricks:
+        rnd.play(rnd.turn, heuristic.decide_play(rnd, rnd.turn))
+    if case == "follow":
+        rnd.play(rnd.turn, heuristic.decide_play(rnd, rnd.turn))
+
+    def decide(recipe, reuse):
+        name, bot = served_bot(release50_packages, release55_pair, monkeypatch, env=recipe, seed=0)
+        assert name == bot.policy_name == recipe["SHENGJI_BOT"]
+        assert bot.leaf_greedy_branch_reuse is reuse
+        assert ("leaf_greedy_branch_reuse" in vars(bot)) is reuse
+        assert bot.unified_sha256 == RT4_SHA and bot.model_ids("play")["belief"] == RT4_BELIEF_SHA[:8]
+        assert bot.serving_budget_seconds == 3 and bot.leaf_greedy_deadline_ms == 2000
+        finish, score = bot._greedy_finish, bot._score_leaves
+        counts, matrix = [], []
+
+        def witness(clones, target, gate, stats, prefix=None, guard=None):
+            assert gate is not None and guard is not None
+            counts.append(len(clones))
+            if case in ("greedy-deadline", "play-budget"):
+                with monkeypatch.context() as clock:
+                    clock.setattr(pvs.time, "perf_counter", lambda: bot._leaf_greedy_deadline_at + 2)
+                    if case == "play-budget":
+                        gate()
+                    return finish(clones, target, gate, stats, prefix, guard)
+            return finish(clones, target, gate, stats, prefix, guard)
+
+        def capture(root, seat, actions, worlds, check_budget=None, capture=None, leaf=None):
+            assert capture is None
+            values = np.full((len(worlds), len(actions)), np.nan)
+            matrix.append(values)
+            return score(root, seat, actions, worlds, check_budget, values, leaf)
+
+        bot._greedy_finish = witness
+        bot._score_leaves = capture
+        rng = bot.sampler.rng.getstate()
+        root = copy.deepcopy(rnd)
+        move = bot.decide_play(root, root.turn)
+        record = bot.last_decision_record
+        if case == "play-budget":
+            assert record["schema"] == pv.FALLBACK_SCHEMA and record["reason"] == "budget"
+            assert not record["work_complete"] and not matrix
+            assert bot.sampler.rng.getstate() == rng
+        else:
+            assert record["schema"] == pv.RECORD_SCHEMA and record["work_complete"]
+            assert len(matrix) == 1 and np.isfinite(matrix[0]).all()
+        assert len(counts) == 1
+        root.play(root.turn, move)
+        return move, root.trick, record, counts[0], matrix, bot.sampler.rng.getstate()
+
+    off = decide(env, False)
+    on = decide(variant, True)
+    assert on[:2] == off[:2] and on[-1] == off[-1]
+    if fast.is_active() and case not in ("follow", "earlier"):
+        assert on[3] < off[3] == 512
+    else:
+        assert on[3] == off[3]
+    if case == "play-budget":
+        return
+    assert np.array_equal(on[4][0], off[4][0])
+    for field in ("admitted", "admitted_indices", "selected_index", "played", "value_means",
+                  "value_evaluations", "model_ids", "worlds"):
+        assert on[2][field] == off[2][field]
+    for result in (on, off):
+        record = result[2]
+        fired = case == "greedy-deadline"
+        assert record["leaf_greedy_deadline_fired"] is fired
+        assert record["leaf_greedy_deadline_cut_leaves"] == (512 if fired else 0)
+
+
 def test_served_lead_runs_on_the_rt4_slots_through_the_server_path(
         release50_packages, release55_pair, tmp_path, monkeypatch, served_functions):
     """A lead above the exact bound through ``_paced_bot_step`` / ``_commit_bot_turn``: the search

@@ -85,7 +85,7 @@ def run_reserved(root, arm, kind, directories, dispatch_sha256, *, workers, deal
     if not re.fullmatch("[0-9a-f]{64}", dispatch_sha256):
         raise ValueError("missing dispatch digest")
     seed0, reserved = arms.reservation(arm, kind)
-    if arm == arms.STACK_ARM and rehearsal != (kind == "capacity"):
+    if arm in arms.STACK_ARMS and rehearsal != (kind == "capacity"):
         raise ValueError("stack rehearsals require the separate capacity fixture")
     deals = reserved if deals is None else deals
     if type(deals) is not int or not 1 <= deals <= reserved:

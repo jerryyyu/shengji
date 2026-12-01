@@ -39,10 +39,14 @@ def _verified(path, expected):
 def _code_digests(arm=None):
     digests = dict(reader_sha256=_digest(Path(__file__).resolve().read_bytes()),
                 analysis_sha256=_digest(Path(readout.__file__).resolve().read_bytes()))
-    if arm == arms.STACK_ARM:
+    if arm in arms.STACK_ARMS:
         from dev.r55stack import stack_readout, stack_round
         for module in (stack_readout, stack_round):
             digests[module.__name__ + "_sha256"] = _digest(Path(module.__file__).read_bytes())
+    if arm == arms.REDUCED_STACK_ARM:
+        import s167_readout
+
+        digests["s167_readout_sha256"] = _digest(Path(s167_readout.__file__).read_bytes())
     return digests
 
 
@@ -81,7 +85,7 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None, 
     if root != root.resolve() or not root.is_dir():
         raise ValueError("noncanonical run root")
     seed0, reserved = arms.reservation(arm, kind)
-    if arm == arms.STACK_ARM and rehearsal != (kind == "capacity"):
+    if arm in arms.STACK_ARMS and rehearsal != (kind == "capacity"):
         raise ValueError("stack rehearsals require the separate capacity fixture")
     deals = reserved if deals is None else deals
     if type(rehearsal) is not bool or (deals != reserved and not rehearsal):
@@ -125,7 +129,7 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None, 
         raise ValueError("slot reservation mismatch")
     hold_check("before the claim")
     output.mkdir()
-    if arm == arms.STACK_ARM:
+    if arm in arms.STACK_ARMS:
         from dev.r55stack import stack_readout
 
         def records():
@@ -137,7 +141,7 @@ def read_once(root, *, arm, kind, dispatch_sha256, terminal_sha256, deals=None, 
 
         try:
             result = stack_readout.analyze(records(), first_seed=seed0, deals=deals, kind=kind,
-                                           names=names, rehearsal=rehearsal)
+                                           names=names, rehearsal=rehearsal, arm=arm)
         except (UnicodeDecodeError, json.JSONDecodeError):
             result = dict(verdict="DEV_INVALID", reason="unparseable sealed slot")
     else:

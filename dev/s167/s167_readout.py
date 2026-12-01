@@ -50,9 +50,8 @@ def _count(x):
     return type(x) is int and x >= 0
 
 
-def _play_reasons(w, j, p, side, fallbacks, repeats, faults, exposure):
-    """S167's play evidence for one row (every field typed before it is used); updates the exploiter fallbacks, the
-    per-side model faults, the per-side repeat tally and the per-side count of witnessed draws (``exposure``)."""
+def _play_reasons(w, j, p, side, fallbacks, repeats, faults, exposure, *, faithful_exploiter=True):
+    """Check play evidence against the expected sampler on this side and update the counters."""
     if not isinstance(p, list) or len(p) != ROW_LEN:
         return [f"{w} play {j}: not a {ROW_LEN}-field S167 play row"]
     status, worlds, belief, secs, proposal, proposed, error, unchecked, fill, resampled, valid, base, seat, cards = p[1:]
@@ -61,7 +60,7 @@ def _play_reasons(w, j, p, side, fallbacks, repeats, faults, exposure):
     if not r170._seat(seat) or type(cards) is not int or cards < 1:
         return [f"{w} play {j}: seat {seat!r} or cards {cards!r} is not exact"]
     if status == "fallback":
-        fallbacks["play"] += side == "ex"
+        fallbacks["play"] += side == "ex" or not faithful_exploiter
         return []
     if status != "search":
         return [f"{w} play {j}: status {status!r}"]
@@ -69,7 +68,7 @@ def _play_reasons(w, j, p, side, fallbacks, repeats, faults, exposure):
         return [f"{w} play {j}: counts {(belief, unchecked, fill, base, proposed)!r} are not typed counts"]
     if error is not None and not isinstance(error, str):
         return [f"{w} play {j}: belief_error {error!r} is not a string"]
-    treated = side == "ex"
+    treated = faithful_exploiter and side == "ex"
     if (resampled is None) != (valid is None) or (resampled is not None and not (_count(resampled) and _count(valid))):
         return [f"{w} play {j}: history-valid counts {resampled!r}/{valid!r} are not typed counts"]
     if treated != (valid is not None):
@@ -86,6 +85,8 @@ def _play_reasons(w, j, p, side, fallbacks, repeats, faults, exposure):
         return []
     if error is not None or belief == 1:
         faults[side] += 1
+        if not faithful_exploiter:
+            fallbacks["belief_error"] += error is not None
     if treated:
         fallbacks["belief"] += belief == 1
         fallbacks["belief_error"] += error is not None
@@ -106,15 +107,21 @@ def _play_reasons(w, j, p, side, fallbacks, repeats, faults, exposure):
         repeats["ex"]["decisions"] += resampled > 0
         repeats["ex"]["fill_worlds"] += fill
     else:
+        label = "the defender" if side == "def" else "the exploiter"
         if proposal is not None:
-            return [f"{w} play {j}: the defender recorded the proposal ID {proposal!r}"]
+            return [f"{w} play {j}: {label} recorded the proposal ID {proposal!r}"]
         if belief == 0:
             if proposed < 1:
-                return [f"{w} play {j}: the defender's draw proposed no worlds"]
-            exposure["def"] += 1
-        repeats["def"]["unchecked_worlds"] += unchecked
-        repeats["def"]["decisions_unchecked"] += unchecked > 0
-        repeats["def"]["fill_worlds"] += fill
+                return [f"{w} play {j}: {label}'s draw proposed no worlds"]
+            # Fill is counted across all stages, so it only upper bounds the base draw's fill.
+            if not faithful_exploiter and proposed + fill < PLAY_WORLDS:
+                return [f"{w} play {j}: {label}'s {proposed} proposals and {fill} total fill worlds "
+                        "cannot supply the base draw"]
+            if faithful_exploiter or error is None:
+                exposure[side] += 1
+        repeats[side]["unchecked_worlds"] += unchecked
+        repeats[side]["decisions_unchecked"] += unchecked > 0
+        repeats[side]["fill_worlds"] += fill
     return []
 
 

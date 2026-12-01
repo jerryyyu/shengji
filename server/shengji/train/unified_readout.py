@@ -241,10 +241,18 @@ def build(arch: Mapping[str, Any], readout_arch: Mapping[str, Any] = READOUT_ARC
     return UnifiedReadout()
 
 
-def losses(model, tb) -> dict:
+def losses(model, tb, *, bf16=False) -> dict:
     """Sums and counts of the five losses, and the outputs."""
     import torch
-    out = model(tb)
+    if bf16:
+        device = tb["X"].device.type
+        with torch.autocast(device, dtype=torch.bfloat16):
+            if not torch.is_autocast_enabled(device):
+                raise UnifiedReadoutError(f"bf16 autocast is unavailable on {device}")
+            out = model(tb)
+        out = {key: tensor.float() for key, tensor in out.items()}
+    else:
+        out = model(tb)
     logp = torch.log_softmax(out["belief"].float().masked_fill(~tb["M"], -1e9), -1)
     y = tb["Y"]
     q_ce = torch.nn.functional.cross_entropy(out["q"], tb["q_target"], reduction="none")
@@ -323,7 +331,7 @@ def _backward_batch(model, b, device, args, *, pending_stats=None):
                 micro[key] = value[rows]
         micro["rr"] -= start
         micro["leaf_row"] = np.searchsorted(rows, micro["leaf_row"])
-        loss = losses(model, us.to_device(micro, device))
+        loss = losses(model, us.to_device(micro, device), bf16=getattr(args, "bf16", False))
         objective({**loss, **totals}, args).backward()
         vectors.append(_loss_vector(loss))
         del loss
@@ -468,6 +476,8 @@ def _run_identity(args) -> dict:
             "exclude_seed_window")
     if getattr(args, "microbatch_rounds", None) is not None:
         keys += ("microbatch_rounds",)
+    if getattr(args, "bf16", False):
+        keys += ("bf16",)
     if getattr(args, "corpus_weight", None):
         keys += ("corpus_weight",)
     run = {k: getattr(args, k) for k in keys}
@@ -592,7 +602,7 @@ def _train(args, out: Path, status: str) -> int:
             opt.param_groups[0]["lr"] = 0.0             # the new readout fits a frozen trunk first
             opt.param_groups[1]["lr"] = 0.0
         if getattr(args, "microbatch_rounds", None) is None:
-            loss = losses(model, us.to_device(b, device))
+            loss = losses(model, us.to_device(b, device), bf16=args.bf16)
             opt.zero_grad()
             objective(loss, args).backward()
             pending_stats.append(_loss_vector(loss))
@@ -1453,6 +1463,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="PREFIX=head:w[,head:w...]: loss weights of the rows of data dirs under PREFIX "
                         f"(heads {','.join(CORPUS_HEADS)}; default 1)")
     t.add_argument("--device", choices=("cpu", "mps"), default="cpu", help="where the model runs; batches are built on the CPU")
+    t.add_argument("--bf16", action="store_true", help="autocast the training forward; evaluate and reduce losses in float32")
     t.add_argument("--fused-adamw", action="store_true", help="use fused AdamW for MPS train comparisons")
     c = sub.add_parser("cache")
     c.add_argument("--ckpt", required=True)

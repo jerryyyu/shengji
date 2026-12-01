@@ -235,19 +235,22 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
         banker = 0 if fixed is None else fixed
         banking_side = "ex" if banker % 2 == mirror else "def"
         receipt = dict(model="f4f4127e", expected_rows=64, fallback=None, value=None)
+        points = 120 if seed == 10 and banking_side == "def" else 50
+        winner = (1 - banker % 2) if points == 120 else banker % 2
         return dict(mirror=mirror, ex_team=mirror, round_kind=kind, trump_rank=rank, planned_banker=fixed,
-                    banker=banker, kitty_points=10, attacker_points=50, kitty_bonus=0,
-                    last_trick_winner=banker, winner_team=banker % 2, level_change=1,
+                    banker=banker, kitty_points=10, attacker_points=points, kitty_bonus=0,
+                    last_trick_winner=banker, winner_team=winner, level_change=1,
                     ex_role="banker" if banking_side == "ex" else "attacker",
-                    ex_levels=1 if banking_side == "ex" else -1,
-                    ex_attacker_points_signed=-50 if banking_side == "ex" else 50,
+                    ex_levels=1 if winner == mirror else -1,
+                    ex_attacker_points_signed=-points if banking_side == "ex" else points,
                     play_cap=play_cap, play_wall=1.0, declaration={"seat": banker},
                     declare_calls=[[i, i % 4, i >= 100, i == banker] for i in range(104)],
                     declares=[dict(call=banker, seat=banker, side=banking_side, final=False, seconds=.1,
-                                   evaluated=True, worlds=64, completed=64, receipt=dict(receipt, stage="declare"))],
+                                   evaluated=True, worlds=64, completed=64, fallback_reason=None,
+                                   receipt=dict(receipt, stage="declare"))],
                     bury=dict(seat=banker, side=banking_side, seconds=.1, fallback_reason=None,
                               buried=["x"], receipt=dict(receipt, stage="bury")),
-                    plays=[[side, "search", 64, 0, .1] for side in ("ex", "def")],
+                    plays=[[side, "search", 64, 0, .1] for side in ("ex", "def", "ex", "def")],
                     declare_worlds={"ex": 64, "def": 64}, names={"ex": challenger.name, "def": defender.name})
 
     monkeypatch.setattr(screen_duel.fast, "is_active", lambda: True)
@@ -264,24 +267,81 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
     assert calls == [(10, 0), (10, 1), (11, 0), (11, 1)]
     assert all(slot["status"] == "complete" for slot in slots.values()), slots
     kwargs = dict(arm="B", seed0=10, deals=2, package_dirs=directories, package_env=export_env)
-    validity, rows = screen_duel.validate_slots(slots, **kwargs)
-    assert validity["verdict"] == "VALID", validity["reasons"]
-    assert len(rows) == 4
-    stale = json.loads(json.dumps(list(slots.values())))
-    for slot in stale:
-        slot["names"]["ex"] = "stale-challenger"
-        for mirror in slot["mirrors"]:
-            mirror["names"]["ex"] = "stale-challenger"
-    validity, rows = screen_duel.validate_slots({slot["seed"]: slot for slot in stale}, **kwargs)
-    assert rows is None and any("side names differ" in reason for reason in validity["reasons"])
-    for decision in slots[11]["mirrors"][1]["plays"]:
+    rehearsal = screen_duel.analyze(slots, rehearsal=True, **kwargs)
+    assert rehearsal["verdict"] == "REHEARSAL_VALID", rehearsal["validity"]["reasons"]
+    assert rehearsal["names"] == slots[10]["names"]
+    assert rehearsal["outcome"]["levels"]["n"] == rehearsal["outcome"]["points"]["n"] == 2
+    assert rehearsal["outcome"]["levels"]["mean"] == 0.5
+    assert rehearsal["outcome"]["points"]["mean"] == 17.5
+    assert "bar" not in rehearsal
+    with pytest.raises(ValueError, match="requires all 3920"):
+        screen_duel.analyze(slots, rehearsal=False, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(screen_duel, "SCREEN_DEALS", 2)
+        below = screen_duel.analyze(slots, rehearsal=False, **kwargs)
+        assert below["bar"] == {"mean": 0.005, "lb80": 0.0}
+        assert below["outcome"]["levels"]["lb80"] == 0.0
+        assert below["verdict"] == "FAIL"
+        qualifying = json.loads(json.dumps(slots[11]))
+        attack = next(m for m in qualifying["mirrors"] if m["ex_role"] == "attacker")
+        attack.update(ex_levels=1, attacker_points=120, ex_attacker_points_signed=120,
+                      winner_team=attack["ex_team"])
+        above = screen_duel.analyze({**slots, 11: qualifying}, rehearsal=False, **kwargs)
+        assert above["outcome"]["levels"]["mean"] == above["outcome"]["levels"]["lb80"] == 1.0
+        assert above["verdict"] == "PASS"
+
+    def no_bootstrap(*args, **kwargs):
+        pytest.fail("invalid slots must fail before paired inference")
+
+    monkeypatch.setattr(screen_duel.readout, "boot", no_bootstrap)
+
+    def expect_invalid(candidate, reason):
+        result = screen_duel.analyze(candidate, rehearsal=True, **kwargs)
+        assert result["verdict"] == "DEV_INVALID"
+        assert "outcome" not in result
+        assert any(reason in text for text in result["validity"]["reasons"]), result["validity"]
+
+    expect_invalid({10: slots[10]}, "not the 2 reserved seeds")
+    expect_invalid({**slots, 11: dict(slots[11], mirrors=slots[11]["mirrors"][:1])}, "mirrors are not 0 and 1")
+    stale = json.loads(json.dumps(slots[11]))
+    stale["names"]["ex"] = "stale-challenger"
+    for mirror in stale["mirrors"]:
+        mirror["names"]["ex"] = "stale-challenger"
+    expect_invalid({**slots, 11: stale}, "side names differ")
+    for decision in slots[11]["mirrors"][1]["plays"][:2]:
         decision[3] = 1
-        validity, rows = screen_duel.validate_slots(slots, **kwargs)
-        assert rows is None and any(f"arm '{decision[0]}' belief_fallback" in r for r in validity["reasons"])
+        expect_invalid(slots, f"arm '{decision[0]}' belief_fallback")
         decision[3] = 0
-    slots[11]["mirrors"][0]["trump_rank"] = "2"
-    with pytest.raises(ValueError, match="round differs from the paired seed plan"):
-        screen_duel.validate_slots(slots, **kwargs)
+
+    mirror = slots[11]["mirrors"][0]
+    with monkeypatch.context() as patch:
+        patch.setitem(mirror["declares"][0], "completed", 63)
+        expect_invalid(slots, "evaluated with 63 of 64 worlds")
+    with monkeypatch.context() as patch:
+        patch.setitem(mirror, "ex_levels", True)
+        expect_invalid(slots, "ex_levels")
+    ex_bury = next(m["bury"] for m in slots[11]["mirrors"] if m["bury"]["side"] == "ex")
+    with monkeypatch.context() as patch:
+        patch.setitem(ex_bury["receipt"], "value", {"error": "fixture fault"})
+        expect_invalid(slots, "unified_error")
+    for plays in ([], mirror["plays"][:-1], [["ex", "search", 64]] * 4):
+        with monkeypatch.context() as patch:
+            patch.setitem(mirror, "plays", plays)
+            with pytest.raises(ValueError, match="malformed or incomplete play records"):
+                screen_duel.analyze(slots, rehearsal=True, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setitem(mirror, "plays", [mirror["plays"][0]] * 4)
+        with pytest.raises(ValueError, match="play sides do not alternate"):
+            screen_duel.analyze(slots, rehearsal=True, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setitem(mirror["declares"][0], "fallback_reason", "budget")
+        with pytest.raises(ValueError, match="declaration fallback"):
+            screen_duel.analyze(slots, rehearsal=True, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setitem(mirror, "trump_rank", "2")
+        with pytest.raises(ValueError, match="round differs from the paired seed plan"):
+            screen_duel.analyze(slots, rehearsal=True, **kwargs)
 
     def capped(seed, seed0, mirror, *args, **kwargs):
         assert (seed, seed0, mirror) == (11, 10, 0)
@@ -291,8 +351,7 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
     assert screen_duel.main(run["B"] + ["--start-seed", "11", "--deals", "1"]) == 1
     slots[11] = json.loads(capsys.readouterr().out)
     assert slots[11]["status"] == "fault" and slots[11]["error"] == "PlayCapExceeded"
-    validity, rows = screen_duel.validate_slots(slots, **kwargs)
-    assert rows is None and any("seed 11: not a complete" in r for r in validity["reasons"])
+    expect_invalid(slots, "seed 11: not a complete")
 
 
 def test_refuses_incomplete_foreign_and_stale_cache(inputs):

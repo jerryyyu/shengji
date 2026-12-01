@@ -515,6 +515,11 @@ def _train(args, out: Path, status: str) -> int:
     capture_capacity = getattr(args, "capacity_stats", False)
     require_finite_grad = getattr(args, "require_finite_grad", False)
     ck = out / "checkpoint.pt"
+    window = getattr(args, "capacity_window_seconds", None)
+    if window is not None and (not math.isfinite(window) or window <= 0 or not capture_capacity
+                               or args.max_steps is not None or args.epochs != 1 or ck.exists()
+                               or pause_at_report or getattr(args, "recover_checkpoint_sha256", None) is not None):
+        raise UnifiedReadoutError("a timed capacity window requires one fresh capacity epoch without a step cap")
     if expect_resume_buffer is not None and (expect_resume_buffer < 0 or not ck.is_file()):
         raise UnifiedReadoutError("--expect-resume-buffer requires a nonnegative cursor and an existing checkpoint")
     if pause_at_report and report_buffer is None:
@@ -759,6 +764,8 @@ def _train(args, out: Path, status: str) -> int:
                     driver_bytes = max(driver_bytes, torch.mps.driver_allocated_memory())
             steps += 1
             if args.max_steps and steps >= args.max_steps:
+                break
+            if window is not None and time.monotonic() - train_start >= window:
                 break
         if pending_stats:
             sums += _buffer_totals(pending_stats)
@@ -1452,6 +1459,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--microbatch-rounds", type=int, help="maximum rounds per backward pass within a logical batch")
     t.add_argument("--rounds-per-batch", type=int, default=16)
     t.add_argument("--max-train-rows", type=int, default=None)
+    t.add_argument("--capacity-window-seconds", type=float, help="measure a fresh training prefix, then calibrate")
     t.add_argument("--capacity-stats", action="store_true",
                    help="report throughput and post-step MPS allocations for each completed training leg")
     t.add_argument("--max-steps", type=int, default=None)

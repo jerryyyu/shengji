@@ -29,3 +29,13 @@ found in the true hands. A violation names its first decision reference and exit
 covers the implemented accepted-throw component of S176's truth bar. The
 remaining feasibility rules, sampler fallback frequency and controlled duel
 faults each require their own evidence.
+
+Add `--check-refusals` to check refused throws in the same replay. At every
+decision the public refusal ledger must match all earlier attempts reduced to
+a different committed play in that mirror. For each outstanding refusal the
+sampler's engine checker reconstructs the throw-time hands from the true
+current hands and replays the attempt. The nested report counts refused throws,
+decisions with refusals, engine checks and failed checks. A missing notice
+refuses the audit even if the remaining checks all pass. This checks the
+engine predicate and its event inputs. Proposal pins and solver fallback
+rates need separate evidence.

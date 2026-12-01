@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from shengji.ai.history_legality import accepted_throw_forbidden
+from shengji.ai.refusal import refusal_consistent
 from shengji.engine.cards import make_deck
 from shengji.engine.legal import IllegalPlay
 from shengji.harvest.common import sha256_bytes
@@ -50,7 +51,26 @@ def _check_plays(records, run_id, cluster, seed, policy):
     return mirrors
 
 
-def audit_store(store, manifest_sha256):
+def _check_refusals(decision, expected, report):
+    rnd, record = decision.rnd, decision.record
+    ledger = [(r.trick_index, r.seat, sorted(r.attempted), sorted(r.forced))
+              for r in decision.refusals]
+    if ledger != expected:
+        raise ValueError(f"{record['source_ref']}: refusal ledger differs from committed plays")
+    if ledger:
+        report["decisions_with_refusals"] += 1
+        report["engine_checks"] += len(ledger)
+        failures = sum(not refusal_consistent(rnd, rnd.hands, r) for r in decision.refusals)
+        report["failed_engine_checks"] += failures
+        if failures and report["first_violation"] is None:
+            report["first_violation"] = record["source_ref"]
+    forced = record.get("engine_play")
+    if forced is not None and sorted(forced) != sorted(record["action"]):
+        expected.append((len(rnd.history), decision.seat, sorted(record["action"]), sorted(forced)))
+        report["refused_throws"] += 1
+
+
+def audit_store(store, manifest_sha256, *, check_refusals=False):
     """Read one pinned trajectory leg and replay every play in both mirrors."""
     manifest = json.loads(_verified(store / "manifest.json", manifest_sha256))
     if (manifest["schema"] != MANIFEST_SCHEMA or manifest["record_schema"] != SCHEMA
@@ -65,6 +85,9 @@ def audit_store(store, manifest_sha256):
                   run_id=manifest["run_id"], policy=policy, rounds=0, play_decisions=0,
                   play_decisions_with_exclusions=0, truth_violating_decisions=0,
                   truth_forbidden_assignments=0, first_violation=None)
+    if check_refusals:
+        report["refusal_replay"] = dict(refused_throws=0, decisions_with_refusals=0,
+                                        engine_checks=0, failed_engine_checks=0, first_violation=None)
     for cluster, shard in enumerate(manifest["shards"]):
         path, _ = shard_paths(store, cluster)
         seed = manifest["seed0"] + cluster
@@ -76,8 +99,11 @@ def audit_store(store, manifest_sha256):
         if len(records) != shard["records"]:
             raise ValueError(f"cluster {cluster}: missing records")
         for plays in _check_plays(records, manifest["run_id"], cluster, seed, policy):
+            expected_refusals = []
             for decision in iter_decisions(plays, ordered=True):
                 rnd = decision.rnd
+                if check_refusals:
+                    _check_refusals(decision, expected_refusals, report["refusal_replay"])
                 exclusions = accepted_throw_forbidden(rnd, decision.seat, CARD_CODES)
                 violations = sum(len(codes.intersection(rnd.hands[seat]))
                                  for seat, codes in exclusions.items())
@@ -102,13 +128,16 @@ def main(argv=None):
     parser.add_argument("store", type=Path)
     parser.add_argument("--manifest-sha256", required=True,
                         help="manifest digest from the accepted trajectory leg seal")
+    parser.add_argument("--check-refusals", action="store_true",
+                        help="also validate the refusal ledger and replay its engine constraints")
     args = parser.parse_args(argv)
     try:
-        report = audit_store(args.store, args.manifest_sha256)
+        report = audit_store(args.store, args.manifest_sha256, check_refusals=args.check_refusals)
     except (IllegalPlay, KeyError, OSError, TypeError, ValueError) as exc:
         parser.exit(2, f"REFUSED: {exc}\n")
     print(json.dumps(report, sort_keys=True))
-    return int(report["truth_violating_decisions"] != 0)
+    return int(bool(report["truth_violating_decisions"] or
+                    report.get("refusal_replay", {}).get("failed_engine_checks")))
 
 
 if __name__ == "__main__":

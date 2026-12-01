@@ -873,9 +873,39 @@ def test_anytime_eight_env_registry_reaches_factory(pinned_production_package):
     bot = factory(seed=7)
     assert name != baseline and "-xf8any" in name
     assert bot.exact_follow_anytime_eight and bot.exact_follow_max_cards == 7
+    env["SHENGJI_PV_EXACT_FOLLOW_EIGHT_WALL"] = "1"
+    wall_name, wall_factory = next(iter(pv.pv_registry_entries(**pv.pv_env_recipe(env)).items()))
+    assert wall_name != name and "-xf8any-wall350w50-" in wall_name
+    assert wall_factory(seed=7).exact_follow_eight_wall
+    assert not bot.exact_follow_eight_wall
+    env["SHENGJI_PV_EXACT_FOLLOW_ANYTIME_EIGHT"] = "0"
+    with pytest.raises(pv.PVSearchPolicyError, match="requires anytime eight"):
+        pv.pv_env_recipe(env)
+    env["SHENGJI_PV_EXACT_FOLLOW_ANYTIME_EIGHT"] = "1"
     env["SHENGJI_PV_WORLDS"] = "12"
     with pytest.raises(pv.PVSearchPolicyError, match="all 64 worlds"):
         pv.pv_env_recipe(env)
+
+
+def test_eight_wall_follow_preserves_ballot_after_play_allowance():
+    rnd = eight_card_last_seat()
+    seat = rnd.turn
+    worlds = [(rnd.hands, [])] * 64
+    policy = pv.PVSearchBot(predict, evaluator=ZeroEvaluator(), version=2, checkpoint="/dev/null", seed=7,
+        config=pv.PVSearchConfig(checkpoint_sha256="f" * 64, worlds=64, candidates=8, cap=4000,
+                                 exact_follow=True, exact_follow_max_cards=7, exact_follow_solver="compact-level",
+                                 exact_follow_anytime_eight=True, exact_follow_eight_wall=True,
+                                 serving_budget_seconds=3))
+    policy._worlds = lambda *args: (worlds, 64)
+    policy.scores = lambda r, s, actions, w: np.zeros((len(w), len(actions)))
+    policy._value_means = lambda r, s, actions, w, check: (np.arange(len(actions)), 1)
+    anchor = exhaustive_legal_actions(rnd, seat, max_hand_cards=8)[0]
+    played = policy._search(rnd, seat, anchor, time.perf_counter() - 2.5)
+    rec = policy.last_decision_record
+    assert rec["exact_follow_completed_count"] == 0
+    assert rec["exact_follow_abandoned"] == "soft_budget"
+    assert played == rec["admitted"][rec["exact_follow_baseline_index"]]
+    rnd.play(seat, played)
 
 
 def test_anytime_eight_hard_deadline_invalidates_completed_worlds(monkeypatch):

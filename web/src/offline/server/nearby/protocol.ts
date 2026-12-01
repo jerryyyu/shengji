@@ -55,6 +55,7 @@ export const LIMITS = {
   cardIds: 33,
   token: 64,
   name: 1000,
+  look: 64,
 } as const;
 
 type Json = Record<string, unknown>;
@@ -90,6 +91,9 @@ export interface NearbyHello {
   /** With a token: the player picked `seat`, so a seat the token holds
    *  moves there when it is free, rather than being resumed in place. */
   chosen?: boolean;
+  /** The joiner's companion look, "<companion>/<colour>"; an older build
+   *  sends none, and the host shows the default for its seat. */
+  look?: string;
 }
 
 const isInt = (v: unknown, lo: number, hi: number): v is number =>
@@ -136,7 +140,8 @@ export function cleanHello(msg: Json): NearbyHello | null {
   if (tok !== null && tok !== undefined && (typeof tok !== "string" || tok.length > LIMITS.token)) return null;
   const seat = isInt(msg.seat, 0, 3) ? msg.seat : null;
   return { type: "nearby_hello", nearby_v: msg.nearby_v, name, token: typeof tok === "string" && tok ? tok : null,
-           peek: msg.peek === true, seat, ...(msg.chosen === true ? { chosen: true } : {}) };
+           peek: msg.peek === true, seat, ...(msg.chosen === true ? { chosen: true } : {}),
+           ...(typeof msg.look === "string" && msg.look.length <= LIMITS.look ? { look: msg.look } : {}) };
 }
 
 export function utf8Bytes(text: string): number {

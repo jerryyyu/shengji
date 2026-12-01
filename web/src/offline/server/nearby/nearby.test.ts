@@ -9,11 +9,15 @@ import { NEARBY_ALPHABET, NEARBY_CODE_LEN, isNearbyCode, newNearbyCode } from ".
 import { NEARBY_COPY } from "./copy";
 import { setNearbyForTests, nearbyEnabled } from "./flag";
 import { nearbyName, validNearbyName } from "./names";
-import { LIMITS, NEARBY_V } from "./protocol";
+import { LIMITS, NEARBY_V, cleanHello } from "./protocol";
 import { NearbySocket } from "./socket";
 import { NearbyTable, type Frame, type Player } from "./testkit";
 import { nearbyRoomModel } from "../../../queue/nearbyModel";
 import type { RoomMsg } from "../../../protocol";
+import { COMPANIONS, DEFAULT_LOOK } from "../../../companion/look";
+import { VirtualClock } from "../clock";
+import { LocalServer } from "../server";
+import { LocalSocket } from "../socket";
 
 beforeEach(() => setNearbyForTests(true));
 afterEach(() => setNearbyForTests(null));
@@ -554,5 +558,73 @@ describe("a nearby table's Bots", () => {
     const { server, frames } = await create({ bot_level: "expert" });
     expect(frames).toEqual([{ type: "error", code: "bad_setting", message: "Bots is Beginner, Standard or Advanced." }]);
     expect(server.rooms.size).toBe(0);
+  });
+});
+
+describe("each seat's companion look", () => {
+  const BUN = `bun/${COMPANIONS.bun[1]}`;
+  const CHICK = `chick/${COMPANIONS.chick[0]}`;
+  type LookJson = { seat: number; is_bot: boolean; look: string | null };
+  const looks = (f: Frame | undefined) => ((f?.players ?? []) as LookJson[]).map((p) => [p.seat, p.look]);
+
+  async function solo(ownLook?: () => string): Promise<Frame[]> {
+    const clock = new VirtualClock();
+    const server = new LocalServer({ clock, seed: () => 11, ...(ownLook ? { ownLook } : {}) });
+    const frames: Frame[] = [];
+    const sock = new LocalSocket(server);
+    sock.onmessage = (ev) => frames.push(JSON.parse(ev.data as string) as Frame);
+    sock.onopen = () => sock.send(JSON.stringify({ type: "create_room", name: "Me", start: true }));
+    await clock.run(() => frames.some((f) => f.type === "state"), 50_000);
+    return frames;
+  }
+
+  it("shows the device's equipped look on the solo player's seat, a bot's as none", async () => {
+    const frames = await solo(() => BUN);
+    const state = frames.find((f) => f.type === "state");
+    expect(looks(state)).toEqual([[0, BUN], [1, null], [2, null], [3, null]]);
+    expect(looks(frames.find((f) => f.type === "room"))[0]).toEqual([0, BUN]);
+  });
+
+  it("shows the default with no account look", async () => {
+    expect(looks((await solo()).find((f) => f.type === "state"))[0]).toEqual([0, DEFAULT_LOOK]);
+  });
+
+  it("shows each nearby phone's own look; an unknown one, or none from an older build, is the default", async () => {
+    const t = new NearbyTable(11, 1);
+    await t.open(false, "Host", undefined, BUN);
+    await t.join("Ann", { look: CHICK });
+    await t.join("Bo", { look: "dragon/gold" });
+    // an older build's join names no look, and its hello carries none
+    await t.join("Cy");
+    expect(t.fake.wire.some((w) => w.from !== "host" && w.text.includes("nearby_hello") && w.text.includes("dragon/gold")))
+      .toBe(true);
+    const lobbyLooks = looks(lastRoom(t.host));
+    expect(lobbyLooks).toEqual([[0, BUN], [1, CHICK], [2, DEFAULT_LOOK], [3, DEFAULT_LOOK]]);
+    t.send(t.host, { type: "table_start_bots" });
+    await t.settle(() => t.players().every((p) => t.lastState(p) !== undefined));
+    for (const p of t.players()) {
+      expect(looks(t.lastState(p))).toEqual([[0, BUN], [1, CHICK], [2, DEFAULT_LOOK], [3, DEFAULT_LOOK]]);
+    }
+  });
+
+  it("gives a newcomer who takes a bot's seat mid-game its own look", async () => {
+    const t = await started(2);
+    t.send(t.host, { type: "table_allow_joiners", on: true });
+    await t.advance(0.5);
+    const dee = await t.join("Dee", { look: CHICK, seat: 2 });
+    await t.settle(() => t.lastState(dee) !== undefined);
+    expect(looks(t.lastState(dee)).find(([s]) => s === 2)).toEqual([2, CHICK]);
+  });
+
+  it("carries a join's look in the hello, never a peek's, and drops an oversized one at the host", () => {
+    const hello = JSON.parse(NearbySocket.outbound(JSON.stringify({ type: "table_join", code: "K7Q2M", name: "Ann", look: CHICK }))!);
+    expect(hello.look).toBe(CHICK);
+    // the page's socket names this phone's look on a join that names none
+    const filled = JSON.parse(NearbySocket.outbound(JSON.stringify({ type: "table_join", code: "K7Q2M", name: "Ann" }), () => BUN)!);
+    expect(filled.look).toBe(BUN);
+    const peek = JSON.parse(NearbySocket.outbound(JSON.stringify({ type: "table_peek", code: "K7Q2M", look: CHICK }))!);
+    expect("look" in peek).toBe(false);
+    expect(cleanHello({ type: "nearby_hello", nearby_v: NEARBY_V, name: "A", look: "x".repeat(LIMITS.look + 1) })).not.toHaveProperty("look");
+    expect(cleanHello({ type: "nearby_hello", nearby_v: NEARBY_V, name: "A" })).not.toHaveProperty("look");
   });
 });

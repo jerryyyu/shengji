@@ -14,6 +14,7 @@ import { conn } from "./ws";
 import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
 import { COMPANION_MODES } from "./companion/look";
+import { rememberOwnLook } from "./companion/own";
 import type { CompanionMode, LookEntry } from "./companion/look";
 
 export interface AuthUser {
@@ -821,6 +822,7 @@ class AuthStore {
 
 export const auth = new AuthStore();
 onServerCollection((on) => auth.setCollection(on));
+auth.subscribe(rememberOwnLook);
 
 export function useAuth(): AuthState {
   const [state, setState] = useState<AuthState>(auth.state);

@@ -171,11 +171,14 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
     for (const t of f.timers) window.clearTimeout(t);
     flight.current = null;
   };
-  /** End a walk in flight where the figure is drawn now, so what follows starts from there, not from the walk's goal. */
-  const halt = (): Spot => {
+  /** End a walk in flight where the figure is drawn now, so what follows starts from there, not from the walk's goal;
+   *  `stand` (it is left there, as out of view) puts a roaming figure on the nearest place it may stand instead. */
+  const halt = (stand = false): Spot => {
     const h = here();
-    // a roaming figure stops where it is (any point of its walk is clear); one on a line, to a tenth of a px
-    const p = roamer.current ? h : { x: Math.round(h.x * 10) / 10, y: 0 };
+    // a roaming figure stops where it is (any point of its walk is clear), or where it may stand; one on a line,
+    // to a tenth of a px
+    const r = roamer.current;
+    const p = r ? (stand ? r.near(h) : h) : { x: Math.round(h.x * 10) / 10, y: 0 };
     stop();
     at.current = p.x;
     atY.current = p.y;
@@ -237,7 +240,8 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
   // forgotten and what is in the air is taken off, so nothing is painted out of sight
   useEffect(() => {
     if (!paused) return;
-    halt();
+    // it is left where it stops until it is seen again, so it stops where it may stand, never on the cards
+    halt(true);
     settle();
     layer?.clear();
     // an entrance cut short as the stage left view (a tile tapped further down the page is out of view before
@@ -378,7 +382,7 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
     const timer = window.setInterval(() => {
       const now = performance.now();
       const last = lastMoment.current;
-      // a roaming figure stopped short of a walk's end where it may not stand (the page hidden mid-walk, its special)
+      // a roaming figure stopped short of a walk's end where it may not stand (its special)
       // sets off back at once, whatever pose it is in, unless a walk or a lunge is already moving it
       if (shortOfGround() && flight.current === null && lunging.current?.playState !== "running") {
         lastMoment.current = now; back.current({ x: home.current, y: homeY.current }, false); return;

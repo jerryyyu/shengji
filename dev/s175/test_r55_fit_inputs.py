@@ -93,6 +93,7 @@ def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkey
         _seal_leg(root, number, seed, materialize=(idx == 0))
     # Training CLI dispatches the actual loader boundary without fitting a model.
     fit_calls = []
+    precision = []
 
     def inspect_fit(args):
         new_inputs = [p for p in args.data if Path(p).is_relative_to(fleet)]
@@ -102,6 +103,7 @@ def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkey
         part = unified_seq.load_unified_part(entry, belief_seq._Verified(), index)
         assert len(part["X"]) == entry["rows"]
         fit_calls.append(args.out)
+        precision.append(args.bf16)
         return 3
 
     monkeypatch.setattr(unified_readout, "train", inspect_fit)
@@ -162,7 +164,13 @@ def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkey
     assert matched_recipe.main(runs["A"]) == 3
     assert matched_recipe.main(runs["B"]) == 3
     assert fit_calls == [str(out / "A"), str(out / "B")]
-
+    assert precision == [False, False]
+    assert matched_recipe.main([*plan_args, "--bf16"]) == 0
+    trial = json.loads(capsys.readouterr().out)
+    for arm, command in trial["fit_commands"].items():
+        assert trial["fit_settings"][arm] == dict(plan["fit_settings"][arm], bf16=True)
+        assert matched_recipe.main(command[1:]) == 3
+    assert precision == [False, False, True, True]
 
     history.write_bytes(original + b"\n")
     with pytest.raises(ValueError, match="differ from captured manifests"):
@@ -172,7 +180,7 @@ def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkey
     refill = [r55_fit_inputs.digest(new_pins) if token == pin else token for token in runs["A"]]
     with pytest.raises(ValueError, match="differs from the existing fit"):
         matched_recipe.main(refill)
-    assert fit_calls == [str(out / "A"), str(out / "B")]
+    assert fit_calls == [str(out / "A"), str(out / "B")] * 2
 
 
 def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path, monkeypatch, capsys):

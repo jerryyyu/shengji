@@ -1102,3 +1102,37 @@ def test_polish_restores_exact_epoch_and_winner(cpu_root, tmp_path, monkeypatch,
     assert " POLISH DONE best_epoch=1 " in lines[-1]
     with pytest.raises(ur.UnifiedReadoutError, match="already completed"):
         ur.main([*argv, "--out", str(stopped)])
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("mps", marks=mps)])
+@pytest.mark.parametrize("micro", [False, True])
+def test_bf16_fit_preserves_fp32_calibration_and_binds_resume(data, tmp_path, monkeypatch, device, micro):
+    seen = set()
+    build = ur.build
+
+    def observe(*args, **kwargs):
+        model = build(*args, **kwargs)
+
+        def record(module, inputs, outputs):
+            seen.add((module.training, outputs["leaf_reply"].dtype))
+
+        model.register_forward_hook(record)
+        return model
+
+    monkeypatch.setattr("shengji.train.unified_readout.build", observe)
+    args = ["train", "--data", str(data), "--out", str(tmp_path), "--scratch-arch", SCRATCH,
+            "--device", device, "--epochs", "1", "--threads", "1", "--loader-threads", "1",
+            "--rounds-per-batch", "2", "--buffer-chunks", "1", "--report-buffer", "1"]
+    if micro:
+        args.extend(["--microbatch-rounds", "1"])
+    assert ur.main([*args, "--bf16", "--pause-at-report"]) == 7
+    assert ur.main(args) == 1
+    assert "settings differ" in (tmp_path / "status.log").read_text()
+    assert ur.main([*args, "--bf16", "--expect-resume-buffer", "1"]) == 0
+    assert seen == {(True, torch.bfloat16), (False, torch.float32)}
+    saved = torch.load(tmp_path / "checkpoint.pt", weights_only=False)
+    assert saved["run"]["bf16"] is True
+    for tensor in saved["model"].values():
+        if tensor.is_floating_point():
+            assert tensor.dtype == torch.float32 and torch.isfinite(tensor).all()
+    assert all(np.isfinite(v) for v in saved["state"]["history"][-1]["calib"].values())

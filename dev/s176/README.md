@@ -1,4 +1,4 @@
-# Accepted-throw truth audit
+# S176 trajectory truth audit
 
 Use the original trajectory stores listed in the approved R55 corpus inventory.
 The data-loop paths are `codex-r55-trancheN-legNN-v1/store`, or the archived
@@ -13,7 +13,8 @@ manifest hash from its accepted leg seal.
 
 ```sh
 PYTHONPATH="$PWD/server:$PWD" SHENGJI_FAST=1 \
-  python -m dev.s176.accepted_throw_truth "$STORE" --manifest-sha256 "$MANIFEST_SHA256"
+  python -m dev.s176.accepted_throw_truth "$STORE" --manifest-sha256 "$MANIFEST_SHA256" \
+  --check-refusals --check-banker-declarations
 ```
 
 The command verifies each shard against the manifest as it is read and holds
@@ -22,13 +23,10 @@ through normal play and all play decisions to match the manifest denominator.
 Archive each leg's JSON report once and tally only the intended distinct
 manifests. The full coverage target is fixed by the authorized corpus inventory.
 
-Each report counts rounds, play decisions, decisions with nonempty accepted-throw
+The accepted-throw report counts rounds, play decisions, decisions with nonempty
 exclusions, violating decisions and distinct forbidden card-code/seat assignments
-found in the true hands. A violation names its first decision reference and exits
-1. A source integrity or replay error exits 2 without a result. This audit
-covers the implemented accepted-throw component of S176's truth bar. The
-remaining feasibility rules, sampler fallback frequency and controlled duel
-faults each require their own evidence.
+found in the true hands. A truth violation names its first decision reference and
+exits 1. A source integrity or replay error exits 2 without a result.
 
 Add `--check-refusals` to check refused throws in the same replay. At every
 decision the public refusal ledger must match all earlier attempts reduced to
@@ -39,3 +37,15 @@ decisions with refusals, engine checks and failed checks. A missing notice
 refuses the audit even if the remaining checks all pass. This checks the
 engine predicate and its event inputs. Proposal pins and solver fallback
 rates need separate evidence.
+
+Add `--check-banker-declarations` to audit the banker hand and burial bound during
+the same replay. The `banker_declaration` report counts decisions by other seats
+with an outstanding final banker declaration and counts the bound card codes at
+those decisions. The expected bound subtracts only the banker's earlier committed
+plays from the cards shown, including committed cards in the current trick. A
+mismatch with the research producer refuses the audit. The report counts false
+legacy hand-only pins and the decisions they affect, and separately counts any
+violations of the research predicate on the true hand and burial. A hand and
+burial violation yields a report and exits 1. Legacy hand-only violations are
+diagnostic. Other feasibility rules, sampler fallback frequency and controlled
+duel faults each require their own evidence.

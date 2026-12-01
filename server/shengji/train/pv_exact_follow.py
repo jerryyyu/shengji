@@ -188,8 +188,8 @@ def rerank_eight_card_follow(rnd, seat, admitted, worlds, *, baseline_index,
                             wall_deadline=None, independent_prefix=None):
     """Rerank a finalized 64-world ballot, optionally bounded by a wall deadline.
 
-    A recovery witness and its padding cannot meet the evidence floor. In
-    that case, abandon the exact stage without pricing the repeated world.
+    The optional independent prefix excludes worlds copied by valid fill.
+    When that prefix falls below the evidence floor, skip exact pricing.
     """
     if (rnd.phase != "play" or rnd.turn != seat or not rnd.trick or not rnd.trick.plays
             or max(map(len, rnd.hands)) != 8 or len(worlds) != 64 or len(admitted) < 2

@@ -812,6 +812,59 @@ def test_anytime_eight_discards_interrupted_worlds(monkeypatch, count):
     assert result.winner == int(count >= 12)
 
 
+@pytest.mark.parametrize("external_limit", [0.15, 1.0])
+@pytest.mark.parametrize("count", [11, 12])
+def test_anytime_eight_wall_budget_keeps_only_complete_worlds(monkeypatch, external_limit, count):
+    from shengji.train import pv_exact_follow as exact
+
+    started = 10.0
+    now = started
+    visited = []
+
+    def score(rnd, seat, actions, world, cards, nodes, guard, solver, attacker):
+        nonlocal now
+        visited.append(world)
+        if world == 1:
+            now += 0.06
+        elif world == count + 1:
+            now = started + min(external_limit, 0.35) + 0.001
+        else:
+            now += 0.005
+        return [1.0, 2.0], 3
+
+    monkeypatch.setattr(exact.time, "monotonic", lambda: now)
+    monkeypatch.setattr(exact, "_world_scores", score)
+    result = exact.rerank_eight_card_follow(
+        eight_card_last_seat(), 3, [["a"], ["b"]], range(64), baseline_index=0,
+        value_means=[0, 1], max_nodes=100, wall_deadline=started + external_limit)
+    assert visited == list(range(count + 2))
+    assert result.skipped == (1,)
+    assert result.completed == (0, *range(2, count + 1))
+    assert result.nodes == count * 3
+    assert result.abandoned == (count < 12)
+    assert result.winner == int(count >= 12)
+    assert result.scores == ((1.0, 2.0) if count == 12 else ())
+
+
+def test_anytime_eight_expired_wall_deadline_never_starts_scoring(monkeypatch):
+    from shengji.train import pv_exact_follow as exact
+
+    def score(*args):
+        pytest.fail("expired stage started scoring a world")
+
+    def hard_check():
+        raise pv.PVSearchBudgetExceeded("decision deadline")
+
+    monkeypatch.setattr(exact, "_world_scores", score)
+    kwargs = dict(baseline_index=0, value_means=[0, 1], max_nodes=100,
+                  clock=lambda: 10.0, wall_deadline=10.0)
+    args = (eight_card_last_seat(), 3, [["a"], ["b"]], range(64))
+    result = exact.rerank_eight_card_follow(*args, **kwargs)
+    assert result.abandoned and result.winner == 0 and result.completed == ()
+    with pytest.raises(pv.PVSearchBudgetExceeded, match="decision deadline"):
+        exact.rerank_eight_card_follow(*args, **kwargs, check_budget=hard_check)
+
+
 def test_anytime_eight_env_registry_reaches_factory(pinned_production_package):
     env = follow_env(pinned_production_package, exact_cards=7)
     baseline, = pv.pv_registry_entries(**pv.pv_env_recipe(env))

@@ -123,17 +123,24 @@ class _WorldDeadline(Exception):
 
 def _anytime_world_loop(worlds, retained, *, baseline_index, value_means,
                         score_world, check_budget=None,
-                        clock=time.process_time, drop_count=None):
+                        clock=None, drop_count=None, wall_deadline=None):
     """Average only completely priced worlds, retaining the baseline on ties."""
-    start = clock()
+    if wall_deadline is None:
+        clock = time.process_time if clock is None else clock
+        stage_deadline = clock() + 1.95
+        world_seconds = 0.25
+    else:
+        clock = time.monotonic if clock is None else clock
+        stage_deadline = min(clock() + 0.35, wall_deadline)
+        world_seconds = 0.05
 
     def world_guard():
         if check_budget is not None:
             check_budget()
         now = clock()
-        if now > start + 1.95:
+        if now > stage_deadline:
             raise _StageDeadline
-        if now > world_start + 0.25:
+        if now > world_start + world_seconds:
             raise _WorldDeadline
 
     by_value = sorted((i for i in range(len(value_means)) if i != baseline_index),
@@ -147,6 +154,8 @@ def _anytime_world_loop(worlds, retained, *, baseline_index, value_means,
     nodes = 0
     for w, world in enumerate(worlds):
         world_start = clock()
+        if wall_deadline is not None and world_start >= stage_deadline:
+            break
 
         try:
             row, solved_nodes = score_world(world, world_guard, kept)
@@ -171,8 +180,9 @@ def _anytime_world_loop(worlds, retained, *, baseline_index, value_means,
 
 
 def rerank_eight_card_follow(rnd, seat, admitted, worlds, *, baseline_index,
-                            value_means, max_nodes, check_budget=None, clock=time.process_time):
-    """Apply the frozen eight-card rule to one finalized 64-world value ballot."""
+                            value_means, max_nodes, check_budget=None, clock=None,
+                            wall_deadline=None):
+    """Rerank a finalized 64-world ballot, with an optional absolute monotonic deadline."""
     if (rnd.phase != "play" or rnd.turn != seat or not rnd.trick or not rnd.trick.plays
             or max(map(len, rnd.hands)) != 8 or len(worlds) != 64 or len(admitted) < 2
             or not 0 <= baseline_index < len(admitted) or len(value_means) != len(admitted)
@@ -189,7 +199,7 @@ def rerank_eight_card_follow(rnd, seat, admitted, worlds, *, baseline_index,
     return _anytime_world_loop(
         worlds, tuple(range(len(admitted))), baseline_index=baseline_index,
         value_means=value_means, score_world=score_world, check_budget=check_budget,
-        clock=clock)
+        clock=clock, wall_deadline=wall_deadline)
 
 
 def rerank_follow_points(primary: ExactFollowResult, rnd, seat: int, admitted,

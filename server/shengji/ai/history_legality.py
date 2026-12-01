@@ -76,12 +76,17 @@ from dataclasses import dataclass
 from ..engine import combos as _combos
 from ..engine import legal as _legal
 from ..engine.legal import IllegalPlay
+from .memory import iter_known
 from .refusal import pin_unplayed_attempt, refusal_consistent
 
 #: attempts per requested world during which the history test applies; the
 #: remaining attempts (up to the sampler's own ``SAMPLE_ATTEMPT_FACTOR``) draw
 #: without it, so a state the sampler can rarely satisfy costs a bounded amount
 HISTORY_ATTEMPT_FACTOR = 8
+
+
+class HistoryRecoveryUnavailable(ValueError):
+    """The research recovery hook cannot certify a legal world."""
 
 
 @dataclass(frozen=True)
@@ -317,7 +322,7 @@ def _current_caps_hold(world, seat, mem, ordering):
 def sample_worlds_history_legal(bot, rnd, seat: int, n: int, refusals=(), *, mem,
                                 check_budget=None, propose=None, constrain=False,
                                 complete=None, throws=False, proposal_caps=False,
-                                valid_fill=False):
+                                valid_fill=False, recover=None):
     """``n`` worlds by production's draw, each history-legal while the history
     test's attempt budget lasts and consistent with every refusal in
     ``refusals`` (`ai.refusal`, the same test and pinning as
@@ -350,9 +355,16 @@ def sample_worlds_history_legal(bot, rnd, seat: int, n: int, refusals=(), *, mem
     (`train.pv_native.world_completion`: the same hands and refusals).
 
     ``valid_fill=True`` keeps the attempt bounds but fills any shortfall by
-    cycling over copied, validated worlds, never unchecked draws. With no
-    accepted world it raises ValueError. The repeated count is reported; it
-    is not new independent evidence. Off preserves the original draw stream.
+    cycling over copied, validated worlds. Without a recovery hook, zero
+    accepted worlds raise ValueError. Repeated worlds are counted separately
+    from validated worlds. Off preserves the original draw stream.
+
+    ``recover(propose, accepts, check_budget)`` is an optional source of one
+    witness after zero validated worlds. It returns sampled hands and burial
+    in the same format as a proposal. The witness must pass completion and
+    the history checks before it can be copied. A successful witness adds
+    ``history_solver_worlds=1``. ``history_proposal_worlds`` counts accepted
+    proposal worlds only, and padding still counts as resampling.
 
     ``throws=True`` also rejects a world in which an accepted throw on record
     would have been refused (module docstring), under the same attempt budget;
@@ -360,6 +372,8 @@ def sample_worlds_history_legal(bot, rnd, seat: int, n: int, refusals=(), *, mem
     ``history_throw_rejections``.  Off, nothing about the draw or its record
     changes."""
     from .cwv_policy import sample_worlds
+    if recover is not None and not valid_fill:
+        raise ValueError("world recovery requires history-valid fill")
     events = follow_events(rnd, seat)
     checks = _world_dependent_follows(events, rnd.ordering)
     thrown = throw_events(rnd) if throws else []
@@ -422,9 +436,36 @@ def sample_worlds_history_legal(bot, rnd, seat: int, n: int, refusals=(), *, mem
         worlds.append((world, sorted(buried)))
     fill = 0
     resampled = 0
+    solved = 0
     if len(worlds) < n and valid_fill:
         if not worlds:
-            raise ValueError("history-valid fill has no validated worlds")
+            if recover is None:
+                raise ValueError("history-valid fill has no validated worlds")
+
+            known_kitty = sorted(rnd.buried) if mem.own_kitty_known else None
+            known_pins = tuple(iter_known(mem))
+            finish = bot._complete_determinized_hands if complete is None else complete
+
+            def accepted(hands, buried):
+                if check_budget is not None:
+                    check_budget()
+                candidate = finish(rnd, seat, hands, buried=buried)
+                if (known_kitty is not None and sorted(buried) != known_kitty
+                        or any(candidate[holder].count(code) < count
+                               for code, (holder, count) in known_pins)
+                        or not _current_caps_hold(candidate, seat, mem, ordering)
+                        or first_violation(events, candidate, ordering) is not None
+                        or first_throw_violation(thrown, candidate, ordering) is not None
+                        or not all(refusal_consistent(rnd, candidate, r) for r in refusals)):
+                    return None
+                return candidate
+
+            hands, buried = recover(propose, lambda h, b: accepted(h, b) is not None, check_budget)
+            world = accepted(hands, buried)
+            if world is None:
+                raise HistoryRecoveryUnavailable("world recovery returned an invalid witness")
+            worlds.append((world, sorted(buried)))
+            solved = 1
         # Reuse only worlds that passed every enabled validator. Copy each
         # hand and kitty so consumers cannot mutate another returned world.
         validated = list(worlds)
@@ -459,4 +500,8 @@ def sample_worlds_history_legal(bot, rnd, seat: int, n: int, refusals=(), *, mem
     if valid_fill:
         stats["history_resampled_worlds"] = resampled
         stats["history_valid_worlds"] = len(worlds) - resampled
+        if recover is not None:
+            stats["history_solver_worlds"] = solved
+            stats["history_proposal_worlds"] = (
+                len(worlds) - resampled - solved if propose is not None else 0)
     return worlds, attempts, stats

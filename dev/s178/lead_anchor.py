@@ -241,7 +241,27 @@ def _validate_replay(recorded, actual, recorded_commit, committed):
     }
 
 
-def _logged_root(log, round_no, ply):
+def _prefix_attempt(plays, index, stop):
+    event = plays[index]
+    if event.get("attempted_cards") or index % 4 or event.get("bot") is not False:
+        return event.get("attempted_cards") or event["cards"]
+    # Older human play events kept only the forced cards. A bot following that
+    # same trick can independently witness the original public throw.
+    attempts = set()
+    for reply in plays[index + 1:min(index + 4, stop)]:
+        if reply.get("bot") is not True:
+            continue
+        for seat, attempted, forced, trick in (reply.get("decision") or {}).get("belief_refusals", []):
+            if trick == index // 4:
+                if seat != event["seat"] or _action(forced) != _action(event["cards"]):
+                    raise ValueError("same-trick refusal disagrees with the committed lead")
+                attempts.add(tuple(attempted))
+    if len(attempts) > 1:
+        raise ValueError("same-trick refusal witnesses disagree")
+    return next(iter(attempts), event["cards"])
+
+
+def _logged_root(log, round_no, ply, *, singleton=False):
     events = group_rounds(log).get(round_no, [])
     if any(sum(e["e"] == kind for e in events) != 1 for kind in ("round_start", "trump", "bury")):
         raise ValueError("expected an unambiguous logged round and setup")
@@ -250,9 +270,9 @@ def _logged_root(log, round_no, ply):
     plays = [event for event in events if event["e"] == "play"]
     if not 0 <= ply < len(plays):
         raise ValueError("no such logged play")
-    for event in plays[:ply]:
+    for index, event in enumerate(plays[:ply]):
         seat, previous = event["seat"], root.last_trick
-        root.play(seat, list(event.get("attempted_cards") or event["cards"]))
+        root.play(seat, list(_prefix_attempt(plays, index, ply)))
         if _action(actual_play_after(root, seat, previous)) != _action(event["cards"]):
             raise ValueError("logged prefix does not reproduce committed cards")
         ledger.observe(root)
@@ -260,7 +280,12 @@ def _logged_root(log, round_no, ply):
     record = event.get("decision") or {}
     if (event.get("bot") is not True or event["seat"] != root.turn
             or record.get("policy") != releases.load(census.RELEASE)["bot_name"]
-            or record.get("work_complete") is not True or record.get("lead_anchor_source") != "pair"):
+            or record.get("work_complete") is not True):
+        raise ValueError("expected a completed logged R55 decision")
+    if singleton:
+        if record.get("singleton_challenger_applied") is not True:
+            raise ValueError("expected a logged singleton replacement")
+    elif record.get("lead_anchor_source") != "pair":
         raise ValueError("expected a completed logged R55 pair-source decision")
     if (record.get("legal_complete") is not True
             or record.get("actions") != len(record.get("policy_log_odds_listing") or ())):

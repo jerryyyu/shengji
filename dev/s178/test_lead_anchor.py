@@ -137,3 +137,34 @@ def test_historical_cli_reconstructs_one_draw_and_refuses_drift(
     publish()
     with pytest.raises(ValueError, match="logged refusal history does not match"):
         lead_anchor.main(argv)
+
+
+def test_historical_human_throw_requires_a_same_trick_witness():
+    lead = dict(bot=False, seat=0, cards=["S5"])
+    notice = [0, ["S5", "SA"], ["S5"], 0]
+    witness = dict(bot=True, decision={"belief_refusals": [notice]})
+    plays = [lead, {}, witness, {}, witness]
+    assert lead_anchor._prefix_attempt(plays, 0, 2) == ["S5"]
+    assert list(lead_anchor._prefix_attempt(plays, 0, 3)) == ["S5", "SA"]
+    plays[2] = {}
+    assert lead_anchor._prefix_attempt(plays, 0, 5) == ["S5"]
+    plays[2] = dict(bot=True, decision={"belief_refusals": [[0, ["SK", "SA"], ["SK"], 0]]})
+    with pytest.raises(ValueError, match="committed lead"):
+        lead_anchor._prefix_attempt(plays, 0, 3)
+
+
+def test_singleton_replay_restores_the_displaced_slot(r55_side, monkeypatch):
+    from dev.s178.singleton_replay import compare
+    from shengji.ai.refusal import RefusalLedger
+
+    monkeypatch.setattr(lead_anchor, "FIXTURE_SEED", 28)
+    root = lead_anchor.fixture()
+    _, committed, record, _, _ = lead_anchor._decision(r55_side, root, 0, False)
+    historical = (record, RefusalLedger(), committed)
+    result = compare(r55_side, root, historical)
+    assert result["added"] == ["LJ"] and result["removed"] == ["CK"]
+    assert result["served"] == result["without"] == ("H8", "H9")
+    assert result["worlds"] == 64
+    record["singleton_challenger_removed"] = ["CA"]
+    with pytest.raises(ValueError, match="singleton_challenger_removed"):
+        compare(r55_side, root, historical)

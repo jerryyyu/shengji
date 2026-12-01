@@ -62,6 +62,7 @@ NAMED_OVERRIDES: dict[str, dict[str, str]] = {
     # the belief proposal keeps the plain batch whose mean receiver counts best match the
     # projection (`belief_seq.select_matching`), for play and bury belief worlds; off in fly.toml
     "bwf": {"SHENGJI_PV_BELIEF_FAITHFUL": "1"},
+    "bwpt": {"SHENGJI_PV_BELIEF_PREP_TELEMETRY": "1"},
     # once the history attempt budget is spent the draw fills with copies of worlds that
     # passed every history check instead of unchecked draws; off in fly.toml
     "hvf": {"SHENGJI_PV_HISTORY_VALID_FILL": "1"},

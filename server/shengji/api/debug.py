@@ -167,6 +167,10 @@ def _bury_belief(raw):
     for name in _BURY_BELIEF_FIELDS:
         value = _scalar(raw.get(name))
         out[name] = None if value is _OMIT else value
+    for name in ("bury_belief_prep_ms", "bury_belief_prep_slow", "bury_belief_error_stage"):
+        value = _scalar(raw.get(name))
+        if name in raw and value is not _OMIT:
+            out[name] = value
     return out
 
 

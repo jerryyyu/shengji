@@ -412,8 +412,8 @@ PROPOSAL_CAPACITY = "s17-marginals-sinkhorn-hall-capacity-v1"
 #: receiver frequencies track the projection instead of drifting on the copies
 #: placed last
 PROPOSAL_FAITHFUL = "s17-marginals-sinkhorn-hall-faithful-v1"
-#: the per-decision preparation (featurize + forward + projection) must finish
-#: within this many seconds, else the caller falls back to its own draw
+#: the slow-preparation threshold for featurization, forward and projection;
+#: the legacy proposal treats this threshold as a fallback trigger
 PREP_SECONDS = 0.25
 
 _CODES: list[str] | None = None
@@ -542,7 +542,7 @@ class BeliefProposal:
                  check_budget=None, capacity: bool = False, native: bool = False,
                  declarations: bool = False, faithful: bool = False,
                  condition_single_refusals: bool = False, condition_accepted_throws: bool = False,
-                 replay_receiver_exclusions: list | None = None):
+                 replay_receiver_exclusions: list | None = None, prep_telemetry: bool = False):
         from ..train.belief_seq import project_sizes
         import time
         t0 = time.perf_counter()
@@ -589,8 +589,14 @@ class BeliefProposal:
         self.queue: list = []
         self.drawn = 0
         self.prep_seconds = time.perf_counter() - t0
-        if self.prep_seconds > PREP_SECONDS:
+        if self.prep_seconds > PREP_SECONDS and not prep_telemetry:
             raise BeliefPreparationTimeout(f"belief preparation took {self.prep_seconds:.3f}s")
+        if prep_telemetry and check_budget is not None:
+            check_budget()
+
+    def preparation_fields(self, prefix="belief"):
+        return {f"{prefix}_prep_ms": round(1e3 * self.prep_seconds, 3),
+                f"{prefix}_prep_slow": int(self.prep_seconds > PREP_SECONDS)}
 
     def _draw_inputs(self, inp, mask):
         """Residual draw inputs after the model has read the visible position."""

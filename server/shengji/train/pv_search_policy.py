@@ -207,6 +207,11 @@ of the decision, ``belief_fallback_by_stage`` (draws that fell back, by stage
 as ``world_draws_by_stage``), ``belief_fallback_all_draws`` (their sum) and
 ``belief_fallback_any`` (1 when any draw fell back); off, every existing name,
 digest, sampled world and record is unchanged.
+``SHENGJI_PV_BELIEF_PREP_TELEMETRY=1`` requires belief worlds and adds the
+``-bwpt`` recipe token. A completed proposal is kept after the preparation
+threshold. The decision records total ``belief_prep_ms`` over completed
+preparations and ``belief_prep_slow=1`` if any crossed the threshold. The
+serving budget continues to govern the decision.
 Its capacity-aware draw (board row S34), OFF BY DEFAULT:
 ``SHENGJI_PV_BELIEF_CAPACITY=1`` (requires the proposal; name token ``-bwc``
 after ``-bw``) makes the proposal draw each copy with its receiver weights
@@ -955,19 +960,21 @@ SAMPLER_RULES = {"REFUSAL_CONSTRAINTS": "refusal_constraints",
                  "BELIEF_WORLDS": "belief_worlds",
                  "BELIEF_CAPACITY": "belief_capacity", "BELIEF_FAITHFUL": "belief_faithful",
                  "BELIEF_DECLARATIONS": "belief_declarations",
+                 "BELIEF_PREP_TELEMETRY": "belief_prep_telemetry",
                  "PROPOSAL_CAPS": "proposal_caps",
                  "HISTORY_VALID_FILL": "history_valid_fill"}
 SAMPLER_DEFAULTS = dict(refusal_constraints=False, refusal_event_complete=False,
                         world_history_legal=False, world_history_draw=False,
                         world_history_throws=False, belief_worlds=False, belief_capacity=False,
-                        belief_faithful=False, belief_declarations=False, proposal_caps=False,
-                        history_valid_fill=False)
+                        belief_faithful=False, belief_declarations=False, belief_prep_telemetry=False,
+                        proposal_caps=False, history_valid_fill=False)
 #: name tokens, in name order, for the rules that are on
 SAMPLER_TOKENS = (("refusal_constraints", "rc"), ("refusal_event_complete", "rcec"),
                   ("world_history_legal", "whl"), ("world_history_draw", "whd"),
                   ("world_history_throws", "wht"),
                   ("belief_worlds", "bw"), ("belief_capacity", "bwc"),
                   ("belief_faithful", "bwf"), ("belief_declarations", "bwdcl"),
+                  ("belief_prep_telemetry", "bwpt"),
                   ("proposal_caps", "pcaps"),
                   ("history_valid_fill", "hvf"))
 #: the optional selection rule (`policy_value_search`): env flag -> recipe key
@@ -1424,6 +1431,8 @@ _BELIEF_FAITHFUL_REQUIRES = ("belief_faithful requires belief_worlds and exclude
                              "SHENGJI_PV_BELIEF_WORLDS=1 and SHENGJI_PV_BELIEF_CAPACITY unset)")
 _BELIEF_DECLARATIONS_REQUIRES = ("belief_declarations requires belief_worlds "
                                  "(SHENGJI_PV_BELIEF_DECLARATIONS=1 needs SHENGJI_PV_BELIEF_WORLDS=1)")
+_BELIEF_PREP_TELEMETRY_REQUIRES = ("belief_prep_telemetry requires belief_worlds "
+                                   "(SHENGJI_PV_BELIEF_PREP_TELEMETRY=1 needs SHENGJI_PV_BELIEF_WORLDS=1)")
 #: the belief proposal's log flag: ``0`` or ``1``, unset (or empty) is the default
 BELIEF_LOG_ENV = "SHENGJI_PV_BELIEF_LOG"
 BELIEF_LOG_DEFAULT = True
@@ -1736,6 +1745,7 @@ class PVSearchConfig:
     belief_sha256: str | None = None
     belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"]
     early_follow_k12: bool = False
+    belief_prep_telemetry: bool = SAMPLER_DEFAULTS["belief_prep_telemetry"]
 
 
 # Keep configuration validation independent of the optional exact-follow
@@ -2121,6 +2131,8 @@ def recipe_payload(config: PVSearchConfig) -> dict:
     belief_sha = payload.pop("belief_sha256")
     if config.belief_capacity and not config.belief_worlds:
         raise PVSearchPolicyError(_BELIEF_CAPACITY_REQUIRES)
+    if config.belief_prep_telemetry and not config.belief_worlds:
+        raise PVSearchPolicyError(_BELIEF_PREP_TELEMETRY_REQUIRES)
     if config.belief_declarations and not config.belief_worlds:
         raise PVSearchPolicyError(_BELIEF_DECLARATIONS_REQUIRES)
     if config.belief_faithful and (config.belief_capacity or not config.belief_worlds):
@@ -2132,9 +2144,10 @@ def recipe_payload(config: PVSearchConfig) -> dict:
                 or any(c not in "0123456789abcdef" for c in belief_sha)):
             raise PVSearchPolicyError("belief_worlds needs the belief package's full sha256 "
                                       "(SHENGJI_PV_BELIEF_SHA256)")
+        prep_limit = "prep_slow_seconds" if config.belief_prep_telemetry else "prep_seconds"
         payload["belief_worlds_package"] = {"schema": BELIEF_SCHEMA, "sha256": belief_sha,
                                             "proposal": belief_proposal_id(config),
-                                            "prep_seconds": BELIEF_PREP_SECONDS,
+                                            prep_limit: BELIEF_PREP_SECONDS,
                                             "fallback": "history-legal-production-draw"}
     elif belief_sha is not None:
         raise PVSearchPolicyError("belief_sha256 needs belief_worlds (SHENGJI_PV_BELIEF_WORLDS=1)")
@@ -2638,6 +2651,7 @@ class PVSearchBot(PolicyValueBot):
     belief_log = BELIEF_LOG_DEFAULT
     belief_declarations = SAMPLER_DEFAULTS["belief_declarations"]
     belief_faithful = SAMPLER_DEFAULTS["belief_faithful"]
+    belief_prep_telemetry = SAMPLER_DEFAULTS["belief_prep_telemetry"]
     #: the latency switches (module docstring), OFF by default; like the
     #: belief log they enter no name or digest, and none changes a decision
     #: (``leaf_greedy_stream`` is declared on `PolicyValueBot`).
@@ -2743,6 +2757,12 @@ class PVSearchBot(PolicyValueBot):
         self.belief_capacity = bool(config.belief_capacity)
         if self.belief_capacity and not self.belief_worlds:
             raise PVSearchPolicyError(_BELIEF_CAPACITY_REQUIRES)
+        if type(config.belief_prep_telemetry) is not bool:
+            raise PVSearchPolicyError("belief_prep_telemetry must be a bool")
+        if config.belief_prep_telemetry:
+            if not self.belief_worlds:
+                raise PVSearchPolicyError(_BELIEF_PREP_TELEMETRY_REQUIRES)
+            self.belief_prep_telemetry = True
         if type(config.belief_faithful) is not bool:
             raise PVSearchPolicyError("belief_faithful must be a bool")
         if config.belief_faithful:
@@ -3768,13 +3788,12 @@ class PVSearchBot(PolicyValueBot):
     def _belief_worlds(self, rnd, seat, mem, refusals, check_budget):
         """The history-legal draw with the S17 belief proposal as its source
         (`ai.belief_numpy.BeliefProposal`).  Any error other than the serving
-        budget -- no package, a featurizer or model failure, a preparation over
-        ``BELIEF_PREP_SECONDS``, an infeasible state -- falls back to the
-        history-legal production draw for this decision, recorded as
-        ``belief_fallback`` with the error's type."""
+        budget falls back to the history-legal production draw for this decision,
+        recorded with its error type."""
         from ..ai.belief_numpy import BeliefNumpyError, log_fields
         t0 = time.perf_counter()
         seed = None
+        propose = None
         declarations = self.belief_declarations
         try:
             if check_budget is not None:
@@ -3791,6 +3810,7 @@ class PVSearchBot(PolicyValueBot):
                 batch=self.worlds, forbidden=constraints, check_budget=check_budget,
                 capacity=getattr(self, "belief_capacity", False),
                 **({"faithful": True} if self.belief_faithful else {}),
+                **({"prep_telemetry": True} if self.belief_prep_telemetry else {}),
                 **({"condition_single_refusals": True}
                    if self.belief_faithful and getattr(self, "history_valid_fill", False) else {}),
                 **({"condition_accepted_throws": True}
@@ -3813,6 +3833,8 @@ class PVSearchBot(PolicyValueBot):
                          history_draw_forbidden=sum(sum(c.values()) for c in constraints.values()),
                          belief_fallback=0, belief_proposed=int(propose.drawn),
                          belief_ms=round(1e3 * (time.perf_counter() - t0), 3))
+            if self.belief_prep_telemetry:
+                stats.update(propose.preparation_fields())
             if self.belief_log:
                 stats.update(self._belief_log_seed(seed, refusals))
                 # the log never decides: a failure here is recorded, and the
@@ -3838,6 +3860,10 @@ class PVSearchBot(PolicyValueBot):
             stats.update(belief_fallback=1, belief_proposed=0,
                          belief_ms=round(1e3 * (time.perf_counter() - t0), 3),
                          belief_error=type(exc).__name__)
+            if self.belief_prep_telemetry:
+                stats["belief_error_stage"] = "preparation" if propose is None else "draw"
+                if propose is not None:
+                    stats.update(propose.preparation_fields())
             if recovery_enabled:
                 stats.update(history_solver_worlds=0, history_proposal_worlds=0)
             if self.belief_log and seed is not None:
@@ -4957,6 +4983,10 @@ class PVSearchBot(PolicyValueBot):
         row["history_fill_worlds"] += int(stats.get("history_fill_worlds", 0))
         row["history_unchecked_worlds"] += int(stats.get("history_unchecked_worlds", 0))
 
+        if "belief_prep_ms" in stats:
+            row["belief_prep_ms"] = row.get("belief_prep_ms", 0.0) + stats["belief_prep_ms"]
+            row["belief_prep_slow"] = max(row.get("belief_prep_slow", 0), stats["belief_prep_slow"])
+
         if "history_solver_worlds" in stats:
             row["history_solver_worlds"] = row.get("history_solver_worlds", 0) + stats["history_solver_worlds"]
 
@@ -4977,6 +5007,11 @@ class PVSearchBot(PolicyValueBot):
         if any("history_solver_worlds" in tally[stage] for stage in DRAW_STAGES):
             out["history_solver_worlds_all_draws"] = sum(
                 tally[stage].get("history_solver_worlds", 0) for stage in DRAW_STAGES)
+        if self.belief_prep_telemetry:
+            prep_rows = [row for row in tally.values() if "belief_prep_ms" in row]
+            if prep_rows:
+                out.update(belief_prep_ms=round(sum(row["belief_prep_ms"] for row in prep_rows), 3),
+                           belief_prep_slow=max(row["belief_prep_slow"] for row in prep_rows))
         if getattr(self, "belief_worlds", False):
             fallback = by_stage("belief_fallback")
             total = sum(fallback.values())
@@ -5378,6 +5413,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        belief_worlds: bool = SAMPLER_DEFAULTS["belief_worlds"],
                        belief_capacity: bool = SAMPLER_DEFAULTS["belief_capacity"],
                        belief_faithful: bool = SAMPLER_DEFAULTS["belief_faithful"],
+                       belief_prep_telemetry: bool = SAMPLER_DEFAULTS["belief_prep_telemetry"],
                        belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"],
                        belief_checkpoint: str | None = None,
                        belief_sha256: str | None = None,
@@ -5484,6 +5520,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             belief_worlds=belief_worlds, belief_sha256=belief_sha256,
                             belief_capacity=belief_capacity,
                             belief_faithful=belief_faithful,
+                            belief_prep_telemetry=belief_prep_telemetry,
                             belief_declarations=belief_declarations,
                             admission_diversity=admission_diversity,
                             admit_forced_single=admit_forced_single,
@@ -5635,6 +5672,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         belief_worlds: bool = SAMPLER_DEFAULTS["belief_worlds"],
                         belief_capacity: bool = SAMPLER_DEFAULTS["belief_capacity"],
                         belief_faithful: bool = SAMPLER_DEFAULTS["belief_faithful"],
+                        belief_prep_telemetry: bool = SAMPLER_DEFAULTS["belief_prep_telemetry"],
                         belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"],
                         belief_checkpoint: str | None = None,
                         belief_sha256: str | None = None,
@@ -5722,6 +5760,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             belief_worlds=belief_worlds, belief_sha256=belief_sha256,
                             belief_capacity=belief_capacity,
                             belief_faithful=belief_faithful,
+                            belief_prep_telemetry=belief_prep_telemetry,
                             belief_declarations=belief_declarations,
                             admission_diversity=admission_diversity,
                             admit_forced_single=admit_forced_single,
@@ -5865,6 +5904,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                belief_worlds=config.belief_worlds,
                                belief_capacity=config.belief_capacity,
                                belief_faithful=config.belief_faithful,
+                               belief_prep_telemetry=config.belief_prep_telemetry,
                                belief_declarations=config.belief_declarations,
                                belief_checkpoint=belief_checkpoint,
                                belief_sha256=config.belief_sha256,
@@ -6040,6 +6080,8 @@ def pv_env_recipe(environ=None) -> dict:
         raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_REQUIRES)
     if recipe.get("public_forced_singleton_off_ballot") and not recipe.get("public_forced_singleton"):
         raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_OFF_BALLOT_REQUIRES)
+    if recipe.get("belief_prep_telemetry") and not recipe.get("belief_worlds"):
+        raise PVSearchPolicyError(_BELIEF_PREP_TELEMETRY_REQUIRES)
     if recipe.get("belief_declarations") and not recipe.get("belief_worlds"):
         raise PVSearchPolicyError(_BELIEF_DECLARATIONS_REQUIRES)
     if recipe.get("belief_faithful") and (recipe.get("belief_capacity")

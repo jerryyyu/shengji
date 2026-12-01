@@ -5591,6 +5591,27 @@
    "ref": "https://github.com/jerryyyu/shengji/pull/2116#issuecomment-7301103769"
   },
   {
+   "box": "ultra",
+   "form": "card play",
+   "instrument_kind": "matched-deals",
+   "confidence": 0.95,
+   "comparator": "release 55 as served (fly.toml + server/releases/r55.json packages), head to head",
+   "vs": 55,
+   "vs_group": "release 55 as served, head to head: the formal seat-swapped duel (two-stage duel bar, confirmation stage on fresh seeds), not a common-control screen",
+   "id": "bd16c",
+   "date": "2026-12-01",
+   "status": "unavailable",
+   "title": "BD-16 (BD with 16 declaration worlds) vs R55 (confirmation)",
+   "instrument": "7,840 fresh seat-swapped deal pairs on the Ultra, 300 s play cap per mirror; symmetric zero fault ceilings checked before any outcome. Confirmation requires mean >= +0.005 levels/round and two-sided 95% lower bound > 0.",
+   "seeds": "2736000000 (ultra)",
+   "point": null,
+   "lo": null,
+   "hi": null,
+   "takeaway": "INVALID (1 belief fallback); informational read flat at -0.0007 [-0.0095, +0.0081], so the screen +0.0202 did not replicate.",
+   "note": "Sealed DEV_INVALID: the candidate arm had 1 belief fallback (seed 2736006324, mirror 1, play 38), the control 0, breaching the zero-fault ceiling. Jerry authorized one informational read (12-01, reviewed reader #2160, sha 5bffc83a...). It is not a confirmation: all 7,840 pairs gave mean -0.00070, CI95 [-0.00950, +0.00810], LB80 -0.00446; excluding the faulted pair (7,839) gave -0.00070 [-0.00944, +0.00816]. The fault pair has no influence. The informational result sha256 is fe1e88fcc093bac23c67e7be8e3c713afb64654c73efc291c40ae2372078d958; the invalid result sha is b412a975.... Archive readouts/bd16-confirm-informational/ (also readouts/bd16-confirm/).",
+   "ref": "https://github.com/jerryyyu/shengji/pull/2131#issuecomment-7314155720"
+  },
+  {
    "status": "sealed",
    "box": "ultra",
    "form": "card play",

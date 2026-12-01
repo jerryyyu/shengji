@@ -672,3 +672,20 @@ def test_a_www_page_load_and_its_sounds_together(www_site):
         assert r.history == [] and r.status_code == 200 and r.content == b"ID3 clip"
     bare = www_site.get("/?code=ABCD", headers={**HTML_ONLY, **WWW}, follow_redirects=True)
     assert [h.status_code for h in bare.history] == [301] and bare.status_code == 200
+
+
+@pytest.mark.parametrize("url, ct", [
+    ("/app", "app-link"), ("/app/", "app-link"), ("/app?ct=qr", "qr"),
+    ("/app?ct=reddit-1201", "reddit-1201"), ("/app?ct=QR", "app-link"),
+    ("/app?ct=a%20b", "app-link"), ("/app?ct=" + "x" * 41, "app-link"),
+    ("/app?ct=https://evil.example", "app-link"),
+    ("/ios", "ios-link"), ("/ios/", "ios-link"), ("/tt", "tiktok"), ("/xhs", "xhs"),
+    ("/xhs?ct=bad%2Fslash", "xhs"), ("/tt?ct=slides%0A", "tiktok"), ("/app?ct=qr%0A", "app-link"),
+])
+def test_app_link_redirects_to_the_app_store_with_a_campaign_tag(tmp_path, url, ct):
+    c = _page_client(tmp_path)
+    r = c.get(url, follow_redirects=False)
+    assert r.status_code == 302
+    assert r.headers["location"] == f"https://apps.apple.com/app/id6833598710?pt=129785150&ct={ct}"
+    assert r.headers["cache-control"] == "no-store"
+    assert c.head(url, follow_redirects=False).status_code == 302

@@ -353,7 +353,7 @@ def exact_follow_summary(shards):
                    abort_progress_known=0, aborted_worlds_completed=0, aborted_worlds_requested=0)
         for side in ('arm', 'baseline')
     }
-    reasons = {None, 'soft_budget', 'hard_budget', 'error'}
+    reasons = {None, 'soft_budget', 'hard_budget', 'error', 'insufficient_evidence'}
 
     def finite_score_list(value):
         return (isinstance(value, list) and bool(value)
@@ -410,6 +410,12 @@ def exact_follow_summary(shards):
                              and 'exact_follow_nodes' not in row
                              and 'exact_follow_scores' not in row
                              and 'exact_follow_scores__len' not in row)
+                    if abandoned == 'insufficient_evidence':
+                        completed = row.get('exact_follow_completed_count')
+                        witnesses = row.get('history_solver_worlds')
+                        valid = (valid and row.get('exact_follow_error') == 'InsufficientIndependentWorlds'
+                                 and type(completed) is int and completed == 0
+                                 and type(witnesses) is int and witnesses == 1)
                     if not valid:
                         counts['invalid'] += 1
                         continue
@@ -419,6 +425,8 @@ def exact_follow_summary(shards):
                         counts['aborted_worlds_requested'] += target
                     if abandoned in ('soft_budget', 'hard_budget'):
                         counts[abandoned] += 1
+                    elif abandoned == 'insufficient_evidence':
+                        counts[abandoned] = counts.get(abandoned, 0) + 1
                     else:
                         if row.get('exact_follow_error') == 'ExactFollowRefusal':
                             counts['refusal'] += 1

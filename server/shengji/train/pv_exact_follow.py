@@ -24,6 +24,7 @@ from .cwv_prior_admission import root_clone
 #: compiled level-mode ``CompactWorldSession`` (alpha-beta, values resolved to
 #: the signed-level steps, which is all the scores use, so the scores are equal)
 SOLVERS = ("reference", "compact-level")
+EIGHT_MIN_COMPLETED_WORLDS = 12
 EIGHT_WALL_STAGE_MS = 350
 EIGHT_WALL_WORLD_MS = 50
 EIGHT_WALL_PLAY_FRACTION = 0.8
@@ -172,7 +173,7 @@ def _anytime_world_loop(worlds, retained, *, baseline_index, value_means,
             totals[index] += value
         nodes += solved_nodes
         completed.append(w)
-    abandoned = len(completed) < 12
+    abandoned = len(completed) < EIGHT_MIN_COMPLETED_WORLDS
     best = max(kept, key=totals.__getitem__)
     winner = baseline_index if abandoned or totals[best] <= totals[baseline_index] else best
     if check_budget is not None:
@@ -184,13 +185,22 @@ def _anytime_world_loop(worlds, retained, *, baseline_index, value_means,
 
 def rerank_eight_card_follow(rnd, seat, admitted, worlds, *, baseline_index,
                             value_means, max_nodes, check_budget=None, clock=None,
-                            wall_deadline=None):
-    """Rerank a finalized 64-world ballot, with an optional absolute monotonic deadline."""
+                            wall_deadline=None, independent_prefix=None):
+    """Rerank a finalized 64-world ballot, optionally bounded by a wall deadline.
+
+    A recovery witness and its padding cannot meet the evidence floor. In
+    that case, abandon the exact stage without pricing the repeated world.
+    """
     if (rnd.phase != "play" or rnd.turn != seat or not rnd.trick or not rnd.trick.plays
             or max(map(len, rnd.hands)) != 8 or len(worlds) != 64 or len(admitted) < 2
             or not 0 <= baseline_index < len(admitted) or len(value_means) != len(admitted)
             or not all(math.isfinite(x) for x in value_means)):
         raise ExactFollowRefusal("expected an eight-card follow with a finalized 64-world ballot")
+    if independent_prefix is not None:
+        if type(independent_prefix) is not int or not 1 <= independent_prefix <= len(worlds):
+            raise ExactFollowRefusal("independent evidence prefix is outside the ballot")
+        worlds = (worlds[:independent_prefix]
+                  if independent_prefix >= EIGHT_MIN_COMPLETED_WORLDS else ())
 
     attacker = bool(rnd.is_attacker(seat))
 

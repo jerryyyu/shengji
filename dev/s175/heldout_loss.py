@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+import sys
 import re
 from statistics import NormalDist
 import tempfile
@@ -24,6 +25,7 @@ from shengji.train import unified_seq as us
 if __package__:
     from . import post_fit, r55_fit_inputs
 else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     import post_fit
     import r55_fit_inputs
 

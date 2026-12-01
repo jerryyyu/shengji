@@ -1,4 +1,7 @@
+import os
 from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
@@ -7,6 +10,15 @@ from shengji.train import unified_readout as ur
 import matched_recipe
 from post_fit import settings_digest
 from warm_start import initialize
+
+
+@pytest.mark.parametrize("script", ["matched_recipe", "heldout_loss", "post_fit", "screen_export", "screen_duel"])
+def test_planned_scripts_start_with_safe_path(script, tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    path = root / "dev/s175" / f"{script}.py"
+    env = dict(os.environ, PYTHONPATH=str(root / "server"), PYTHONSAFEPATH="1")
+    subprocess.run([sys.executable, "-B", str(path), "--help"], env=env, cwd=tmp_path,
+                   capture_output=True, text=True, check=True)
 
 
 @pytest.fixture(scope="module")

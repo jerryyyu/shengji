@@ -61,7 +61,7 @@ def test_fit_plan_binds_source_transfer_and_checkpoint(tmp_path):
     torch = pytest.importorskip("torch")
     init_sha = releases.load(55)["env"]["SHENGJI_PV_BELIEF_SHA256"]
     checkpoint = tmp_path / "best.pt"
-    saved = dict(args=dict(belief_head_only=True, eval_rows="all", init_sha256=init_sha,
+    saved = dict(args=dict(row_frac=1.0, exclude_seed_window=[], belief_head_only=True, eval_rows="all", init_sha256=init_sha,
                            data=[str(data / fit._leg(i) / "rt4-extract") for i in fit.LEGS]),
                  init=dict(sha256=init_sha), refresh_inputs=pins)
     torch.save(saved, checkpoint)

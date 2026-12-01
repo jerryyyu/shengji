@@ -50,12 +50,22 @@ def _seal_leg(root, number, seed, *, materialize=False):
     source.update(run_id=run_id, seed0=seed, rounds=2, clusters=1, counts={"decisions": rows},
                   seed_window={"span": [seed, seed + 1]})
     source_sha = _write(store / "manifest.json", source)
-    spec_sha = _write(root / f"leg{number:02}.json", {"output": str(store), "seed": seed, "rounds": 2})
+    spec_path = root / f"leg{number:02}.json"
+    witness_path = root / "extract.out"
+    if root.name == "codex-r55-tranche1-leg02-v1":
+        _write(spec_path, {"original": True})
+        spec_path = root / "leg02.merged.json"
+    if root.name == "codex-r55-tranche1-leg09-v1":
+        _write(spec_path, {"original": True})
+        witness_path.touch()
+        spec_path = root / "leg09-resume1.json"
+        witness_path = root / "post1/extract.out"
+    spec_sha = _write(spec_path, {"output": str(store), "seed": seed, "rounds": 2})
     terminal_pin = _write(root / "store.terminal.2.json", {
         "status": "completed", "returncode": 0, "lock_retained": False, "spec_sha256": spec_sha,
         "leg_seal": {"manifest_sha256": source_sha, "run_id": run_id, "seed0": seed, "rounds": 2},
     })
-    _write(root / "extract.out", {
+    _write(witness_path, {
         "status": "PASS", "terminal_sha256": terminal_pin, "store": str(store), "out": str(extract),
         "cluster_stride": 1, "cluster_offset": 0, "required_eval_rows": "all", "excluded_clusters": 0,
         "consumer_rows": rows, "split_rows": r55_fit_inputs._split_coverage(labels, history),

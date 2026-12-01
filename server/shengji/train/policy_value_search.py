@@ -485,8 +485,8 @@ def _greedy_state():
     return {'cache': {}, 'stats': greedy_stats(), 'uncached': 0, 'deadline_cut': 0}
 
 
-def _group_greedy_leads(clones, width):
-    unique, expanded = [], []
+def _greedy_lead_aliases(clones, width):
+    aliases = {}
     # The finisher gets clones from one root, ordered by world and then by request.
     # In that world, the ordered committed lead determines the remaining hands
     # and the trick. Trusted rollouts suppress throw notices. The first reply
@@ -495,11 +495,12 @@ def _group_greedy_leads(clones, width):
         by_play = {}
         for clone in clones[start:start + width]:
             cards = tuple(clone.trick.plays[0].cards)
-            if cards not in by_play:
-                by_play[cards] = clone
-                unique.append(clone)
-            expanded.append(by_play[cards])
-    return unique, expanded
+            identity = id(clone)
+            representative = by_play.setdefault(cards, identity)
+            if identity != representative:
+                aliases[representative] = representative
+                aliases[identity] = representative
+    return aliases
 
 
 class PolicyValueBot(PolicyWorldBot):
@@ -694,7 +695,7 @@ class PolicyValueBot(PolicyWorldBot):
             def guard():
                 if time.perf_counter() >= deadline:
                     raise LeafGreedyDeadline
-        branches, expanded = clones, clones
+        aliases = None
         if (self.leaf_greedy_branch_reuse and fast_clones and leading(rnd)
                 and len(actions) == 8 and len(worlds) == 64
                 and all(len(hand) == 8 for hand in rnd.hands)
@@ -703,15 +704,20 @@ class PolicyValueBot(PolicyWorldBot):
             from ..engine.round import Round
             if (fast.is_active() and Round.play is fast._fast.round_play
                     and pv_tree_search._round_default_copy(rnd) and "play" not in vars(rnd)):
-                branches, expanded = _group_greedy_leads(clones, len(actions))
+                aliases = _greedy_lead_aliases(clones, len(actions))
+                if aliases:
+                    state["branch_aliases"] = aliases
         try:
-            self._greedy_finish(branches, len(rnd.history) + 1, check_budget, state['stats'],
+            self._greedy_finish(clones, len(rnd.history) + 1, check_budget, state['stats'],
                                 prefix, guard)
         except LeafGreedyDeadline:
             # the remaining work is dropped whole: every leaf takes `_leaf`
             state['deadline_cut'] = len(clones)
             return
-        leaves = iter(expanded)
+        finally:
+            if aliases:
+                del state["branch_aliases"]
+        leaves = iter(clones)
         for world_index in range(len(worlds)):
             for action in actions:
                 state['cache'][(tuple(action), world_index)] = next(leaves)

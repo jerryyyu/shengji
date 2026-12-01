@@ -27,8 +27,9 @@ declaration) and refuses otherwise.
 
 ``SHENGJI_PV_UNIFIED_LEAD_BRANCH_REUSE=1`` adds ``-lgfr`` to the fast unified recipe. At
 an eight-card open lead with the 64-world, eight-request ballot, equivalent
-committed leads in a world share the greedy continuation. The value pass still scores
-the original ballot in order, and the ordinary deadlines still govern the decision.
+committed leads in a world share construction of greedy reply children. The model
+receives the original reply and value batches, and the ordinary deadlines govern
+the decision.
 
 The belief package (``SHENGJI_PV_BELIEF_CKPT`` / ``_SHA256``, the served words) must carry the
 unified package's trunk: registration loads both, hash-checked, and refuses a pair whose trunk

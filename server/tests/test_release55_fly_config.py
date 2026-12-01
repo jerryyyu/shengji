@@ -249,7 +249,7 @@ def test_greedy_lead_branch_reuse_preserves_r55_prices_and_fallbacks(
     from shengji.ai.heuristic import HeuristicBot
     from shengji.engine import fast
     from shengji.eval.served_config import apply_overrides, registry_name
-    from shengji.train import policy_value_search as pvs, pv_search_policy as pv
+    from shengji.train import policy_value_search as pvs, pv_search_policy as pv, unified_slots
     from shengji.train.unified_serving import LEAD_BRANCH_REUSE_KEY
 
     monkeypatch.setattr(bn, "PREP_SECONDS", 60.0)
@@ -275,8 +275,9 @@ def test_greedy_lead_branch_reuse_preserves_r55_prices_and_fallbacks(
         assert bot.unified_sha256 == RT4_SHA and bot.model_ids("play")["belief"] == RT4_BELIEF_SHA[:8]
         assert bot.serving_budget_seconds == 3 and bot.leaf_greedy_deadline_ms == 2000
         finish, score = bot._greedy_finish, bot._score_leaves
-        counts, matrix, worlds_seen = [], [], []
+        counts, matrix, worlds_seen, model_batches = [], [], [], []
         finished_leaves = {}
+        child_counts = dict(requested=0, built=0)
 
         def witness(clones, target, gate, stats, prefix=None, guard=None):
             assert gate is not None and guard is not None
@@ -308,11 +309,41 @@ def test_greedy_lead_branch_reuse_preserves_r55_prices_and_fallbacks(
                     )
             return score(root, seat, actions, worlds, check_budget, values, leaf)
 
+        def traced_model(method, name):
+            def call(fused, planes, scalars):
+                model_batches.append((
+                    name, planes.shape, planes.dtype, hashlib.sha256(planes.tobytes()).digest(),
+                    scalars.shape, scalars.dtype, hashlib.sha256(scalars.tobytes()).digest(),
+                ))
+                return method(fused, planes, scalars)
+            return call
+
+        memo_children = unified_slots._memo_reply_children
+
+        def traced_children(build, aliases):
+            def counted_build(*args):
+                child_counts["built"] += 1
+                return build(*args)
+
+            cached = memo_children(counted_build, aliases)
+
+            def request(*args):
+                child_counts["requested"] += 1
+                return cached(*args)
+
+            return request
+
         bot._greedy_finish = witness
         bot._score_leaves = capture
         rng = bot.sampler.rng.getstate()
         root = copy.deepcopy(rnd)
-        move = bot.decide_play(root, root.turn)
+        with monkeypatch.context() as trace:
+            if case == "lead":
+                model = bot.unified_value_model
+                for method in ("leaf_value_probs_fused", "leaf_reply_logits_fused"):
+                    trace.setattr(model, method, traced_model(getattr(model, method), method))
+                trace.setattr(unified_slots, "_memo_reply_children", traced_children)
+            move = bot.decide_play(root, root.turn)
         record = bot.last_decision_record
         if case == "play-budget":
             assert record["schema"] == pv.FALLBACK_SCHEMA and record["reason"] == "budget"
@@ -325,15 +356,13 @@ def test_greedy_lead_branch_reuse_preserves_r55_prices_and_fallbacks(
         root.play(root.turn, move)
         return SimpleNamespace(move=move, trick=root.trick, record=record, branches=counts[0],
                                matrix=matrix, worlds=worlds_seen, leaves=finished_leaves,
-                               rng=bot.sampler.rng.getstate())
+                               rng=bot.sampler.rng.getstate(), model_batches=model_batches,
+                               child_counts=child_counts)
 
     off = decide(env, False)
     on = decide(variant, True)
     assert (on.move, on.trick, on.rng, on.worlds) == (off.move, off.trick, off.rng, off.worlds)
-    if fast.is_active() and case not in ("follow", "earlier"):
-        assert on.branches < off.branches == 512
-    else:
-        assert on.branches == off.branches
+    assert on.branches == off.branches
     if case == "play-budget":
         return
     cuts = {arm: run.record["leaf_greedy_deadline_cut_leaves"]
@@ -346,10 +375,16 @@ def test_greedy_lead_branch_reuse_preserves_r55_prices_and_fallbacks(
     assert on.record["leaf_greedy_deadline_fired"] is off.record["leaf_greedy_deadline_fired"] is fired
     if case == "lead":
         expected = {(tuple(action), world) for action in off.record["admitted"] for world in range(64)}
-        assert len(expected) == 512
+        assert len(expected) == on.branches == 512
         assert on.leaves.keys() == off.leaves.keys() == expected, cuts
         changed = [key for key in sorted(expected) if on.leaves[key] != off.leaves[key]]
         assert not changed, f"{len(changed)} changed rollout states, first {changed[:5]}, cuts {cuts}"
+        assert on.model_batches and on.model_batches == off.model_batches
+        assert off.child_counts == dict(requested=0, built=0)
+        if fast.is_active():
+            assert on.child_counts["requested"] > on.child_counts["built"] > 0
+        else:
+            assert on.child_counts == off.child_counts
     np.testing.assert_array_equal(on.matrix[0], off.matrix[0], err_msg=f"greedy deadline cuts {cuts}")
     np.testing.assert_array_equal(on.record["value_means"], off.record["value_means"],
                                   err_msg=f"greedy deadline cuts {cuts}")

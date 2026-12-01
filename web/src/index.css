@@ -711,19 +711,20 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   position: absolute;
   left: 0;
   top: 0;
-  translate: -50% -50%;
+  /* centred on its point inside the one transform: the minifier drops a
+     separate translate that sits beside a transform */
   font-size: max(8px, calc(var(--u) * 13));
   padding: max(2px, calc(var(--u) * 4)) max(6px, calc(var(--u) * 12));
   white-space: nowrap;
   box-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 12) rgba(0, 0, 0, 0.3);
   opacity: 0;
-  transform: scale(0.5);
+  transform: translate(-50%, -50%) scale(0.5);
   transition: opacity var(--dur-fast) ease-in, transform var(--dur-fast) ease-in;
 }
 
 .lp-chip .win-tag.shown {
   opacity: 1;
-  transform: scale(1);
+  transform: translate(-50%, -50%) scale(1);
   transition: opacity var(--dur-reflow) var(--ease-back) 80ms, transform var(--dur-reflow) var(--ease-back) 80ms;
 }
 

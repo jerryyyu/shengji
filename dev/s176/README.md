@@ -1,0 +1,31 @@
+# Accepted-throw truth audit
+
+Use the original trajectory stores listed in the approved R55 corpus inventory.
+The data-loop paths are `codex-r55-trancheN-legNN-v1/store`, or the archived
+copies bound to the same sealed manifests. Each cluster shard holds two full
+mirrors. The records carry the original shuffled deck, declarations, burial,
+ply numbers, submitted actions and engine-committed cards for refused throws.
+The audit reuses the belief-label replay to reconstruct each mirror once. The
+`rt4-extract` label and history arrays are downstream inputs for training.
+
+From the reviewed checkout, audit one completed leg using the trajectory
+manifest hash from its accepted leg seal.
+
+```sh
+PYTHONPATH="$PWD/server:$PWD" SHENGJI_FAST=1 \
+  python -m dev.s176.accepted_throw_truth "$STORE" --manifest-sha256 "$MANIFEST_SHA256"
+```
+
+The command verifies each shard against the manifest as it is read and holds
+one cluster's records at a time. It requires both mirrors to end
+through normal play and all play decisions to match the manifest denominator.
+Archive each leg's JSON report once and tally only the intended distinct
+manifests. The full coverage target is fixed by the authorized corpus inventory.
+
+Each report counts rounds, play decisions, decisions with nonempty accepted-throw
+exclusions, violating decisions and distinct forbidden card-code/seat assignments
+found in the true hands. A violation names its first decision reference and exits
+1. A source integrity or replay error exits 2 without a result. This audit
+covers the implemented accepted-throw component of S176's truth bar. The
+remaining feasibility rules, sampler fallback frequency and controlled duel
+faults each require their own evidence.

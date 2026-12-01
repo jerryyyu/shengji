@@ -1,6 +1,6 @@
 import json
 from collections import Counter
-from itertools import combinations
+from itertools import combinations, product
 
 import pytest
 
@@ -78,6 +78,7 @@ def test_generated_shards_audit_complete_true_plays(store, capsys):
     assert report["play_decisions_with_exclusions"] > 0
     assert report["truth_violating_decisions"] == report["truth_forbidden_assignments"] == 0
     assert "banker_declaration" not in report
+    assert "pair_witness" not in report
 
 
 def test_unsound_exclusion_counts_as_truth_violation(store, monkeypatch, capsys):
@@ -275,3 +276,79 @@ def test_public_tractor_bound_reaches_the_store_reader(tmp_path, monkeypatch):
     counts = audit.audit_store(tmp_path, _manifest_pin(tmp_path), check_follow_bounds=True)["follow_bounds"]
     assert counts["tractor_checks"] > 0
     assert counts["truth_violating_decisions"] == 0
+
+
+def test_pair_witness_reaches_the_store_reader(tmp_path, monkeypatch, capsys):
+    class PairLead(FixtureBot):
+        def decide_play(self, rnd, seat):
+            if not rnd.trick.plays:
+                hand = rnd.hands[seat]
+                pairs = [card for card, count in Counter(hand).items() if count == 2]
+                opponents = [other for s, other in enumerate(rnd.hands) if s != seat]
+                for pair, single in product(pairs, sorted(set(hand))):
+                    if pair == single or rnd.ordering.eff_suit(pair) != rnd.ordering.eff_suit(single):
+                        continue
+                    cards = [pair, pair, single]
+                    forced, message = validate_lead(cards, hand, opponents, rnd.ordering)
+                    if message and len(forced) == 2:
+                        return cards
+                return [hand[0]]
+            return HeuristicBot.decide_play(self, rnd, seat)
+
+    monkeypatch.setattr(trajectory, "make_trajectory_bot", lambda *a, **kw: PairLead())
+    root, manifest, _ = _publish_cluster(tmp_path, seed=15)
+    args = [str(root), "--manifest-sha256", _manifest_pin(root), "--check-pair-witnesses"]
+    assert audit.main(args) == 0
+    report = json.loads(capsys.readouterr().out)
+    result = report["pair_witness"]
+    assert result["play_decisions"] == report["play_decisions"] == manifest["counts"]["decisions"]
+    assert result["pins"] >= result["decisions_with_pins"] > 0
+    assert result["excluded_receivers"] > 0
+    assert result["pair_refusal_checks"] >= result["decisions_with_pair_refusals"] > 0
+    assert result["truth_violating_decisions"] == result["truth_excluded_copies"] == 0
+    assert result["base_truth_violating_decisions"] == 0
+    assert report["refusal_replay"]["failed_engine_checks"] == 0
+
+    unique_pin = audit.pair_witness.unique_pair_pin
+
+    def wrong_holder(*args):
+        pin = unique_pin(*args)
+        if pin is not None:
+            card, receiver = pin
+            return card, (receiver + 1) % 3
+        return None
+
+    monkeypatch.setattr(audit.pair_witness, "unique_pair_pin", wrong_holder)
+    assert audit.main(args) == 1
+    failed = json.loads(capsys.readouterr().out)["pair_witness"]
+    assert failed["play_decisions"] == result["play_decisions"]
+    assert failed["base_truth_violating_decisions"] == 0
+    assert failed["truth_excluded_copies"] >= failed["truth_violating_decisions"] > 0
+    assert failed["first_violation"].startswith(manifest["run_id"] + ":0:")
+
+    monkeypatch.setattr(audit.pair_witness, "unique_pair_pin", unique_pin)
+    original_inputs = audit.belief_numpy.decision_inputs
+
+    def false_memory_pin(rnd, seat, refusals, mem):
+        inp = original_inputs(rnd, seat, refusals, mem)
+        truth = audit.belief_labels(rnd, seat, mem)
+        for row, free in enumerate(inp["n_c"]):
+            if free != 1 or inp["K"][row].any():
+                continue
+            for receiver, actual in enumerate(truth[row]):
+                if actual == 0 and inp["M"][row, receiver]:
+                    inp["K"][row, receiver] = 1
+                    inp["n_c"][row] = 0
+                    inp["sizes"][receiver] -= 1
+                    inp["M"][row] = False
+                    return inp
+        return inp
+
+    monkeypatch.setattr(audit.belief_numpy, "decision_inputs", false_memory_pin)
+    assert audit.main(args) == 1
+    failed = json.loads(capsys.readouterr().out)["pair_witness"]
+    assert failed["play_decisions"] == result["play_decisions"]
+    assert failed["base_false_pinned_copies"] > 0
+    assert failed["base_truth_excluded_copies"] > 0
+    assert failed["base_truth_violating_decisions"] > 0
+    assert failed["first_base_violation"].startswith(manifest["run_id"] + ":0:")

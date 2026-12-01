@@ -37,6 +37,19 @@ def unique_pair_pin(rnd, seat, refusal, inp, mask):
     return witness
 
 
+def condition_pair_witnesses(rnd, seat, refusals, inp, mask):
+    """Apply unique pair pins in ledger order, returning the number of pins."""
+    pins = 0
+    for refusal in refusals:
+        pin = unique_pair_pin(rnd, seat, refusal, inp, mask)
+        if pin is not None:
+            row, receiver = pin
+            mask[row] = False
+            mask[row, receiver] = True
+            pins += 1
+    return pins
+
+
 class PairWitnessProposal(BeliefProposal):
     """Apply refusal evidence after model inference and before the ordinary draw."""
 
@@ -46,10 +59,5 @@ class PairWitnessProposal(BeliefProposal):
 
     def _draw_inputs(self, inp, mask):
         mask = mask.copy()
-        for refusal in self.refusals:
-            pin = unique_pair_pin(self.rnd, self.seat, refusal, inp, mask)
-            if pin is not None:
-                row, receiver = pin
-                mask[row] = False
-                mask[row, receiver] = True
+        condition_pair_witnesses(self.rnd, self.seat, self.refusals, inp, mask)
         return inp, mask

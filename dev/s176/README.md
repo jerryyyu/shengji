@@ -14,7 +14,7 @@ manifest hash from its accepted leg seal.
 ```sh
 PYTHONPATH="$PWD/server:$PWD" SHENGJI_FAST=1 \
   python -m dev.s176.accepted_throw_truth "$STORE" --manifest-sha256 "$MANIFEST_SHA256" \
-  --check-refusals --check-banker-declarations
+  --check-refusals --check-banker-declarations --check-follow-bounds --check-pair-witnesses
 ```
 
 The command verifies each shard against the manifest as it is read and holds
@@ -56,3 +56,18 @@ For each observer, the audit checks the sampler's public void, pair-count
 and tractor-length bounds against the remaining true hands of the other
 three seats. The report counts checks and violations separately for each
 kind of bound. A missing or spurious void refuses the replay.
+
+Add `--check-pair-witnesses` to exercise the research proposal's unique
+refused-pair pins on the same replay. This option also checks the refusal
+ledger. The audit builds the public receiver mask for the faithful draw with
+history-valid fill and accepted-throw conditioning, applies the shared pair
+pin logic, and compares newly removed edges with the true residual hand
+and burial copies. The `pair_witness` report includes the full play decision
+denominator, decisions with pair refusals, individual pair refusal checks,
+pins, removed card/receiver edges, and true copies excluded. A violation
+records its first decision and exits 1. The report also counts upstream
+errors separately on decisions with pair refusals. A false public pin or
+a true copy excluded by the mask before the pair proposal also exits 1
+and records the first affected decision. This check measures truth support
+on the replay inventory. Fallback frequency and playing strength require
+their own measurements.

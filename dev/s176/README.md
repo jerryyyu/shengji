@@ -49,3 +49,10 @@ violations of the research predicate on the true hand and burial. A hand and
 burial violation yields a report and exits 1. Legacy hand-only violations are
 diagnostic. Other feasibility rules, sampler fallback frequency and controlled
 duel faults each require their own evidence.
+
+Add `--check-follow-bounds` to compare public voids against an incremental
+ledger of earlier committed off-suit follows, including the open trick.
+For each observer, the audit checks the sampler's public void, pair-count
+and tractor-length bounds against the remaining true hands of the other
+three seats. The report counts checks and violations separately for each
+kind of bound. A missing or spurious void refuses the replay.

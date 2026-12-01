@@ -1,0 +1,11 @@
+{
+ "name": "r55-served-belief-stack-confirm-2735000000",
+ "purpose": "screen",
+ "seed0": 2735000000,
+ "clusters": 7840,
+ "span": [2735000000, 2735007840],
+ "created_at": "2026-12-01T02:47:46Z",
+ "host": "ultra",
+ "git_head": "9d790b91cd9a43f4a1692b04aa1129d2e12f2c5b",
+ "note": "Reduced stack confirmation vs served R55, both mirrors, served belief on both sides. Cleared against the reduced-stack and BD-16 screens."
+}

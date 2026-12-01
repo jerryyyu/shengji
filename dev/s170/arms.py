@@ -34,6 +34,7 @@ STACK_SEED0 = 2731000000
 STACK_RESCREEN_KIND = "screen_v2"
 STACK_RESCREEN_SEED0 = 2732000000
 REDUCED_STACK_SEED0 = 2733000000
+REDUCED_STACK_CONFIRM_SEED0 = 2735000000
 STACK_CAPACITY_SEED0 = 1011399999
 STACK_CAPACITY_DEALS = 8
 RUN_ARMS = (*ARMS, *STACK_ARMS, BD16_ARM)
@@ -79,6 +80,8 @@ def reservation(arm, kind):
         if kind == "screen":
             seed0 = REDUCED_STACK_SEED0 if arm == REDUCED_STACK_ARM else STACK_SEED0
             return seed0, SCREEN_DEALS
+        if arm == REDUCED_STACK_ARM and kind == "confirmation":
+            return REDUCED_STACK_CONFIRM_SEED0, CONFIRM_DEALS
         if arm == STACK_ARM and kind == STACK_RESCREEN_KIND:
             return STACK_RESCREEN_SEED0, SCREEN_DEALS
         raise ArmError(f"the stack has no {kind!r} reservation")

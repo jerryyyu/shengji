@@ -57,7 +57,12 @@ def analyze(records, *, first_seed, deals, names, kind, rehearsal, arm=arms.STAC
     if rehearsal:
         return dict(report, verdict="REHEARSAL_VALID")
     level_result = readout.boot(levels)
-    passed = level_result["mean"] >= readout.SCREEN_BAR_MEAN and level_result["lb80"] > readout.SCREEN_BAR_LB80
+    if kind == "confirmation":
+        bar = dict(mean=readout.CONFIRM_BAR_MEAN, lb95_two_sided=readout.CONFIRM_BAR_LB95)
+        passed = level_result["mean"] >= bar["mean"] and level_result["ci95"][0] > bar["lb95_two_sided"]
+    else:
+        bar = dict(mean=readout.SCREEN_BAR_MEAN, lb80=readout.SCREEN_BAR_LB80)
+        passed = level_result["mean"] >= bar["mean"] and level_result["lb80"] > bar["lb80"]
     return dict(report, verdict="PASS" if passed else "FAIL",
                 outcome=dict(levels=level_result, points=readout.boot(points)),
-                bar=dict(mean=readout.SCREEN_BAR_MEAN, lb80=readout.SCREEN_BAR_LB80))
+                bar=bar)

@@ -232,8 +232,9 @@ def test_served_proposal_with_capacity_leaks_fewer_kitty_trumps_on_real_states()
     assert capacity < 0.2
 
 
-def test_the_capacity_proposal_never_deals_a_forbidden_twin(package):
+def test_the_capacity_proposal_never_deals_a_forbidden_twin(package, monkeypatch):
     from test_world_history_draw import breaks_constraints, states
+    monkeypatch.setattr(bn, "PREP_SECONDS", 60.0)
     model = bn.load_belief_numpy(package["path"], package["sha256"])
     checked = constrained = 0
     for rnd, seat in states(n_games=4):

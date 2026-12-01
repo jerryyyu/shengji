@@ -34,12 +34,15 @@ def _source(source, head):
 
 def _load_side(source, inputs, arm):
     from dev.s171 import census
+    from shengji.engine import legal
     from shengji.train import pv_search_policy
 
     if Path(census.__file__).resolve() != source / "dev/s171/census.py" or Path(
         pv_search_policy.__file__
     ).resolve() != source / "server/shengji/train/pv_search_policy.py":
         raise ValueError("the census and served bot must come from the selected checkout")
+    if legal.validate_follow.__module__ != "shengji.engine._fast":
+        raise ValueError("identity recording requires the compiled gameplay engine")
     env = census.served_env(inputs)
     if FLAG in env:
         raise ValueError("R55 control must omit the policy fallback flag")

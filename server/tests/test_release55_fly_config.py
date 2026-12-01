@@ -385,7 +385,9 @@ def test_greedy_lead_branch_reuse_preserves_r55_prices_and_fallbacks(
             assert on.child_counts["requested"] > on.child_counts["built"] > 0
         else:
             assert on.child_counts == off.child_counts
-    np.testing.assert_array_equal(on.matrix[0], off.matrix[0], err_msg=f"greedy deadline cuts {cuts}")
+    differing = np.argwhere(on.matrix[0] != off.matrix[0])
+    np.testing.assert_array_equal(on.matrix[0], off.matrix[0],
+                                  err_msg=f"first world/action differences {differing[:5].tolist()}, cuts {cuts}")
     np.testing.assert_array_equal(on.record["value_means"], off.record["value_means"],
                                   err_msg=f"greedy deadline cuts {cuts}")
 

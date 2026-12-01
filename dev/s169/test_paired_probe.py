@@ -139,3 +139,15 @@ def test_missing_last_trick_on_both_play_logs_fails_before_scoring(pair, monkeyp
     result = probe.analyze({SEED: deal}, "kitty", SEED)
     assert result["verdict"] == "DEV_INVALID" and "coverage" in result["reason"]
     assert "levels_per_round" not in result
+
+
+def test_pair_failure_keeps_reservation_and_mirror(monkeypatch):
+    side = type("Side", (), {"env": {}})()
+
+    def fail(*args):
+        raise probe.OracleProbeError("synthetic conditional draw failure")
+
+    monkeypatch.setattr(probe.mirrored, "play_mirror", fail)
+    with pytest.raises(probe.OracleProbeError) as error:
+        probe.play_pair(side, "opponents", SEED, SEED)
+    assert error.value.__notes__ == [f"S169 pair arm=opponents seed={SEED} mirror=0"]

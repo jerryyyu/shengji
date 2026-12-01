@@ -81,7 +81,11 @@ def play_pair(side, arm, seed, seed0):
         observed = []
         ordinary = RecordedSide(side, None, observed)
         treated = RecordedSide(side, arm, observed)
-        row = mirrored.play_mirror(seed, seed0, mirror, ordinary, treated)
+        try:
+            row = mirrored.play_mirror(seed, seed0, mirror, ordinary, treated)
+        except OracleProbeError as exc:
+            exc.add_note(f"S169 pair arm={arm} seed={seed} mirror={mirror}")
+            raise
         if ordinary.history is None or ordinary.history is not treated.history:
             raise OracleProbeError("both sides must observe the same round history")
         row["completed_tricks"] = len(ordinary.history)

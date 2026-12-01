@@ -4273,8 +4273,13 @@ class PVSearchBot(PolicyValueBot):
                     played = list(actions[confirmed])
         exact_follow_record = None
         if len(admitted) > 1 and not leading(rnd) and self._exact_follow_eight_in_range(rnd):
-            from .pv_exact_follow import EIGHT_WALL_PLAY_FRACTION, rerank_eight_card_follow
+            from .pv_exact_follow import (
+                EIGHT_MIN_COMPLETED_WORLDS, EIGHT_WALL_PLAY_FRACTION, rerank_eight_card_follow,
+            )
 
+            base_sampling = (self._draw_tally or {}).get("base", {})
+            solver_worlds = base_sampling.get("history_solver_worlds", 0)
+            evidence = {"independent_prefix": solver_worlds} if solver_worlds else {}
             stage_started = time.perf_counter()
             stage = OptionalStage(self, (), hard_check=check_budget,
                                   budget_errors=PVSearchBudgetExceeded)
@@ -4290,7 +4295,7 @@ class PVSearchBot(PolicyValueBot):
                 result = rerank_eight_card_follow(
                     rnd, seat, admitted, worlds, baseline_index=winner, value_means=means,
                     max_nodes=self.exact_follow_max_nodes, check_budget=stage.guard,
-                    wall_deadline=wall_deadline)
+                    wall_deadline=wall_deadline, **evidence)
                 stage.publish()
             exact_follow_record = {
                 "exact_follow_attempted": True,
@@ -4309,8 +4314,12 @@ class PVSearchBot(PolicyValueBot):
                     exact_follow_skipped_count=len(result.skipped),
                     exact_follow_completed_count=len(result.completed))
                 if result.abandoned:
-                    exact_follow_record.update(exact_follow_abandoned="soft_budget",
-                                               exact_follow_error="InsufficientCompletedWorlds")
+                    if 0 < solver_worlds < EIGHT_MIN_COMPLETED_WORLDS:
+                        exact_follow_record.update(exact_follow_abandoned="insufficient_evidence",
+                                                   exact_follow_error="InsufficientIndependentWorlds")
+                    else:
+                        exact_follow_record.update(exact_follow_abandoned="soft_budget",
+                                                   exact_follow_error="InsufficientCompletedWorlds")
                 else:
                     scores = [None] * len(admitted)
                     for index, score in zip(result.retained, result.scores, strict=True):

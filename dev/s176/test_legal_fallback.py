@@ -8,9 +8,11 @@ from shengji.ai.belief_numpy import BeliefProposal
 from shengji.ai.memory import Memory
 from shengji.ai.refusal import refusal_consistent
 from shengji.harvest.legal import enumerate_legal
+from shengji.train import pv_exact_follow
 from shengji.train.pv_search_policy import OracleWorldsError, PVSearchBudgetExceeded
+from shengji.train.search_screen import exact_follow_summary, trace_fields
 from test_pv_belief_faithful import _single_refusal_position
-from test_world_history_legal import served
+from test_world_history_legal import served, started
 
 
 class EmptyProposal(BeliefProposal):
@@ -31,12 +33,12 @@ def position():
     return rnd, rnd.turn, [refusal]
 
 
-def _bot(position):
+def _bot(position, *, worlds=4, **search):
     rnd, _, refusals = position
-    bot = served(worlds=4, belief_worlds=True, belief_sha256="a" * 64,
+    bot = served(worlds=worlds, belief_worlds=True, belief_sha256="a" * 64,
                  belief_faithful=True, history_valid_fill=True, refusal_constraints=True,
                  world_history_legal=True, world_history_draw=True, world_history_throws=True,
-                 proposal_caps=True)
+                 proposal_caps=True, **search)
     bot.belief_model = FlatBelief()
     bot._refusals.key = tuple(rnd.deck)
     bot._refusals.refusals = refusals
@@ -78,6 +80,46 @@ def test_exhausted_learned_draw_reaches_policy_with_one_legal_witness(position, 
             history_legality.throw_events(rnd), hands, rnd.ordering) is None
     assert len({id(hands[3]) for hands, _ in captured}) == 4
     assert len({id(buried) for _, buried in captured}) == 4
+
+
+def test_eight_card_follow_abandons_with_one_recovered_witness(monkeypatch):
+    rnd, heuristic = started(0)
+    while rnd.phase == "play":
+        seat = rnd.turn
+        if seat == rnd.banker and rnd.trick.plays and max(map(len, rnd.hands)) == 8:
+            break
+        rnd.play(seat, heuristic.decide_play(rnd, seat))
+    else:
+        pytest.fail("the fixture no longer reaches an eight-card banker follow")
+    bot = _bot((rnd, seat, []), worlds=64, exact_follow=True, exact_follow_max_cards=7,
+               exact_follow_solver="compact-level", exact_follow_anytime_eight=True)
+    legal_fallback.bind_legal_fallback(bot)
+    def unexpected(*args):
+        pytest.fail("the exact stage priced worlds below its evidence floor")
+
+    monkeypatch.setattr(pv_exact_follow, "_world_scores", unexpected)
+    cards = bot.decide_play(rnd, seat)
+    record = bot.last_decision_record
+    assert record["history_solver_worlds"] == 1
+    assert record["worlds"] == 64 and record["history_resampled_worlds"] == 63
+    assert record["exact_follow_attempted"]
+    assert record["exact_follow_completed"] == ()
+    assert record["exact_follow_completed_count"] == 0
+    assert record["exact_follow_abandoned"] == "insufficient_evidence"
+    assert record["exact_follow_error"] == "InsufficientIndependentWorlds"
+    assert not record["exact_follow_applied"]
+    assert "exact_follow_scores" not in record
+    assert cards == record["admitted"][record["exact_follow_baseline_index"]]
+
+    trace = trace_fields(record)
+    traces = [{"decision_traces": [{"side": "arm", "decisions": [trace]}]}]
+    summary = exact_follow_summary(traces)
+    assert summary["valid"]
+    counts = summary["sides"]["arm"]
+    assert counts["insufficient_evidence"] == 1
+    assert counts["complete"] == counts["soft_budget"] == counts["other_error"] == 0
+    del trace["history_solver_worlds"]
+    assert not exact_follow_summary(traces)["valid"]
 
 
 def test_impossible_completed_assignment_is_refused_by_sampler(position):

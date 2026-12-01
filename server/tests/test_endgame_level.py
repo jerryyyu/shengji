@@ -341,6 +341,35 @@ def test_eight_card_compact_matches_independent_solver(backend, attacker_wins):
     assert level.backend == backend
 
 
+@pytest.mark.skipif(not HAVE_FAST, reason="native endgame solver is unavailable")
+@pytest.mark.parametrize("nplays", range(4))
+@pytest.mark.parametrize("attacker_wins", [True, False])
+def test_forced_terminal_singleton_preserves_partial_trick_and_kitty(nplays, attacker_wins):
+    rnd = Round("7", banker=0, rng=random.Random(0))
+    rnd.phase = "play"
+    rnd.ordering = Ordering("H", "7")
+    rnd.trump_suit = "H"
+    rnd.hands = [["D5"], ["H5"], ["HK"], ["C10"]]
+    if attacker_wins:
+        rnd.hands[2], rnd.hands[3] = rnd.hands[3], rnd.hands[2]
+    rnd.buried = ["S5", "S5", "C5", "C5", "D10", "D10", "S4", "S4"]
+    rnd.attacker_points = 40
+    rnd.deck = [card for hand in rnd.hands for card in hand] + list(rnd.buried)
+    rnd.turn = (nplays + 1) % 4
+    rnd.trick = Trick(leader=rnd.turn)
+    for _ in range(nplays):
+        rnd.play(rnd.turn, rnd.hands[rnd.turn][:])
+    finished = _clone_for_play(rnd)
+    while finished.phase == "play":
+        finished.play(finished.turn, finished.hands[finished.turn][:])
+    want = 150 if attacker_wins else 40
+    assert finished.attacker_points == want
+    session = CompactWorldSession(rnd, max_hand_cards=1, max_nodes=100,
+                                  backend="compiled", level=True)
+    assert session.solve_points(rnd) == want
+    assert session.solve_level(rnd) == _expected_level_points(rnd, want)
+
+
 # -- registry identity ----------------------------------------------------------
 
 def _env(pkg, **extra):

@@ -1,4 +1,4 @@
-"""Exercise the reduced stack's sealed capacity producer and validity reader."""
+"""Exercise the reduced stack's sealed producer and validity reader."""
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -16,7 +16,8 @@ from dev.r55stack import stack_readout
 from shengji.engine import fast
 
 
-def test_served_belief_stack_capacity_uses_both_pinned_samplers(tmp_path, monkeypatch):
+@pytest.mark.parametrize("kind", ("capacity", "confirmation"))
+def test_served_belief_stack_uses_both_pinned_samplers(tmp_path, monkeypatch, kind):
     package_dirs = [part for part in os.environ.get("S170_PACKAGE_DIRS", "").split(os.pathsep) if part]
     if not package_dirs:
         if os.environ.get("SHENGJI_REQUIRE_PV_PACKAGE") == "1":
@@ -26,22 +27,32 @@ def test_served_belief_stack_capacity_uses_both_pinned_samplers(tmp_path, monkey
         pytest.skip("eight-card stack requires the compiled engine")
 
     arm = arms.REDUCED_STACK_ARM
-    seed, _ = arms.reservation(arm, "capacity")
-    root = tmp_path / "capacity"
+    rehearsal = kind == "capacity"
+    if not rehearsal:
+        # Run the full producer/reader path on two non-reserved test deals.
+        monkeypatch.setattr(arms, "REDUCED_STACK_CONFIRM_SEED0", arms.STACK_CAPACITY_SEED0)
+        monkeypatch.setattr(arms, "CONFIRM_DEALS", 2)
+    seed, _ = arms.reservation(arm, kind)
+    root = tmp_path / kind
     dispatch = "a" * 64
     monkeypatch.setattr(supervisor, "ProcessPoolExecutor",
                         lambda **kw: ThreadPoolExecutor(max_workers=kw["max_workers"]))
     monkeypatch.setattr(supervisor, "_bounded_seed", lambda write, s, slots, ctx, _: write(s, slots, ctx))
-    terminal = supervisor.run_reserved(root, arm, "capacity", package_dirs, dispatch,
-                                       workers=1, deals=2, rehearsal=True)
+    terminal = supervisor.run_reserved(root, arm, kind, package_dirs, dispatch,
+                                       workers=1, deals=2, rehearsal=rehearsal)
     assert (terminal["status"], terminal["first_seed"], terminal["arm"]) == ("LANE DONE", seed, arm)
     wiring = json.loads((root / "wiring.json").read_bytes())
     assert wiring["overrides"] == ["ubv", "udv", "vde", "xf8any", "pfs"]
-    read_args = dict(arm=arm, kind="capacity", deals=2, rehearsal=True, dispatch_sha256=dispatch,
+    read_args = dict(arm=arm, kind=kind, deals=2, rehearsal=rehearsal, dispatch_sha256=dispatch,
                      terminal_sha256=hashlib.sha256((root / "terminal.json").read_bytes()).hexdigest())
     result = sealed_reader.read_once(root, **read_args)
-    assert result["verdict"] == "REHEARSAL_VALID", result
-    assert "outcome" not in result
+    if rehearsal:
+        assert result["verdict"] == "REHEARSAL_VALID", result
+        assert "outcome" not in result
+    else:
+        assert result["verdict"] in ("PASS", "FAIL"), result
+        assert result["outcome"]["levels"]["n"] == 2
+        assert result["bar"] == {"mean": 0.005, "lb95_two_sided": 0}
     for side in ("def", "ex"):
         sampling = result["counts"][side]["belief_sampling"]
         assert sampling["model_faults"] == 0 and sampling["witnessed_draws"] > 0
@@ -59,7 +70,7 @@ def test_served_belief_stack_capacity_uses_both_pinned_samplers(tmp_path, monkey
         row["plays"][index][3] = 1
         row["play_stages"][index]["belief"][2] = "ValueError"
         invalid = stack_readout.analyze(faulted, first_seed=seed, deals=2, names=arms.expected_names(arm),
-                                        kind="capacity", rehearsal=True, arm=arm)
+                                        kind=kind, rehearsal=rehearsal, arm=arm)
         assert invalid["verdict"] == "DEV_INVALID" and "outcome" not in invalid
         assert f"{side} model_faults=1, witnessed_draws=" in invalid["reason"]
         assert f"first_error_play={index}, error_class=ValueError" in invalid["reason"]

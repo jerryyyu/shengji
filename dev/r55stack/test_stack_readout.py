@@ -49,19 +49,28 @@ def test_served_belief_stack_owns_a_fresh_screen_and_separate_rehearsal(tmp_path
     [entry] = seeds.overlaps(registry, seed0, deals)
     assert (entry["name"], entry["purpose"], entry["span"]) == (
         "r55-served-belief-stack-2733000000", "screen", [seed0, seed0 + deals])
+    confirm_seed, confirm_deals = arms.reservation(arm, "confirmation")
+    assert (confirm_seed, confirm_deals) == (2735000000, 7840)
+    assert seed0 + deals <= confirm_seed
     with pytest.raises(arms.ArmError):
         arms.reservation(arm, arms.STACK_RESCREEN_KIND)
+    with pytest.raises(arms.ArmError):
+        arms.reservation(arm, "confirmation_pilot")
     with pytest.raises(ValueError, match="separate capacity"):
         supervisor.run_reserved(tmp_path / "run", arm, "screen", [], "a" * 64, workers=1, deals=2, rehearsal=True)
     assert not (tmp_path / "run").exists()
 
 
-def test_rescreen_reservation_runs_through_sealed_producer_and_reader(tmp_path, monkeypatch):
-    kind = arms.STACK_RESCREEN_KIND
-    monkeypatch.setattr(arms, "SCREEN_DEALS", 2)
-    seed0, deals = arms.reservation("STACK", kind)
-    names = stack_round.arm_names()
-    wiring = dict(arm="STACK", defender_name=names["def"], exploiter_name=names["ex"],
+@pytest.mark.parametrize(("arm", "kind", "count_key", "bar", "verdict"), [
+    (arms.STACK_ARM, arms.STACK_RESCREEN_KIND, "SCREEN_DEALS", {"mean": 0.005, "lb80": 0}, "PASS"),
+    (arms.REDUCED_STACK_ARM, "confirmation", "CONFIRM_DEALS", {"mean": 0.005, "lb95_two_sided": 0}, "FAIL"),
+])
+def test_stack_reservation_runs_through_sealed_producer_and_reader(tmp_path, monkeypatch,
+                                                                  arm, kind, count_key, bar, verdict):
+    monkeypatch.setattr(arms, count_key, 3)
+    seed0, deals = arms.reservation(arm, kind)
+    names = stack_round.arm_names(arm)
+    wiring = dict(arm=arm, defender_name=names["def"], exploiter_name=names["ex"],
                   unexplained_diff={"defender": [], "exploiter": []})
     monkeypatch.setattr(arms, "side_envs", lambda _arm, _directories: ({}, {}, wiring))
     sides = SimpleNamespace(name=names["def"]), SimpleNamespace(name=names["ex"])
@@ -73,17 +82,18 @@ def test_rescreen_reservation_runs_through_sealed_producer_and_reader(tmp_path, 
 
     def fixture_pair(seed, first_seed, _defender, _exploiter):
         called.append((seed, first_seed))
-        rows = [_mirror(0, "BD", kind=kind), _mirror(1, "BD", attacker_points=80, kind=kind)]
+        attacker_points = 50 if seed == first_seed else 120
+        rows = [_mirror(0, "BD", kind=kind), _mirror(1, "BD", attacker_points=attacker_points, kind=kind)]
         for row in rows:
             row.update(names=names, declare_details=[dict(expected_gate="every")])
         return rows
 
     monkeypatch.setattr(stack_round, "play_pair", fixture_pair)
-    monkeypatch.setattr(stack_round, "validate_diagnostics", lambda _r, _seed, _first: {
-        side: stack_round._timing_stats() for side in ("def", "ex")})
+    monkeypatch.setattr(stack_round, "validate_diagnostics", lambda _r, _seed, _first, **_options: {
+        side: dict(stack_round._timing_stats(), belief_sampling={}) for side in ("def", "ex")})
     root = (tmp_path / "run").resolve()
     dispatch = "a" * 64
-    args = ["--arm", "STACK", "--dispatch-sha256", dispatch]
+    args = ["--arm", arm, "--dispatch-sha256", dispatch]
     supervisor.main([*args, "--root", str(root), "--kind", kind, "--workers", "1",
                      "--package-dir", str(tmp_path)])
     assert called == [(seed, seed0) for seed in range(seed0, seed0 + deals)]
@@ -100,8 +110,10 @@ def test_rescreen_reservation_runs_through_sealed_producer_and_reader(tmp_path, 
     assert not (root / "readout").exists()
     assert sealed_reader.main([*read_args, "--kind", kind]) == 0
     result = json.loads((root / "readout" / "result.json").read_bytes())
-    assert (result["kind"], result["verdict"], result["deals"]) == (kind, "PASS", deals)
-    assert result["bar"] == {"mean": 0.005, "lb80": 0}
+    assert (result["kind"], result["verdict"], result["deals"]) == (kind, verdict, deals)
+    assert result["bar"] == bar
+    levels = result["outcome"]["levels"]
+    assert levels["mean"] >= 0.005 and levels["lb80"] > 0 and levels["ci95"][0] == 0
     (root / "slots" / str(seed0) / "result.json").write_text("{}")
     assert sealed_reader.main([*read_args, "--kind", kind, "--saved-only"]) == 0
 
@@ -118,14 +130,18 @@ def test_streaming_reader_refuses_bad_round_before_emitting_strength(mirrors):
     assert "outcome_consistency" in str(result["validity"]["reasons"])
 
 
-@pytest.mark.parametrize("kind", ("screen", arms.STACK_RESCREEN_KIND))
-def test_stack_screen_refuses_a_rehearsal_before_creating_or_opening_a_root(tmp_path, kind):
+@pytest.mark.parametrize(("arm", "kind"), [
+    (arms.STACK_ARM, "screen"),
+    (arms.STACK_ARM, arms.STACK_RESCREEN_KIND),
+    (arms.REDUCED_STACK_ARM, "confirmation"),
+])
+def test_stack_strength_refuses_a_rehearsal_before_creating_or_opening_a_root(tmp_path, arm, kind):
     with pytest.raises(ValueError, match="separate capacity"):
-        supervisor.run_reserved(tmp_path / "run", "STACK", kind, [], "a" * 64,
+        supervisor.run_reserved(tmp_path / "run", arm, kind, [], "a" * 64,
                                 workers=1, deals=2, rehearsal=True)
     assert not (tmp_path / "run").exists()
     with pytest.raises(ValueError, match="separate capacity"):
-        sealed_reader.read_once(tmp_path.resolve(), arm="STACK", kind=kind, rehearsal=True,
+        sealed_reader.read_once(tmp_path.resolve(), arm=arm, kind=kind, rehearsal=True,
                                 deals=2, dispatch_sha256="a" * 64, terminal_sha256="b" * 64)
 
 

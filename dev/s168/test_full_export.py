@@ -21,7 +21,7 @@ def test_completed_fit_publishes_matching_serving_packages(tmp_path, monkeypatch
     for leg in fit_inputs.LEGS:
         root = fleet / fit_inputs._leg(leg)
         extract = root / "rt4-extract"
-        build_extract(root, sampler=False, splits=("train", "calib")).rename(extract)
+        build_extract(root, sampler=False, splits=("train", "train", "calib")).rename(extract)
         source.append(str(extract))
         names = ("manifest.json", "hist/manifest.json")
         manifests = {name: hashlib.sha256((extract / name).read_bytes()).hexdigest() for name in names}
@@ -64,6 +64,18 @@ def test_completed_fit_publishes_matching_serving_packages(tmp_path, monkeypatch
     with pytest.raises(ValueError, match="row-capped checkpoint"):
         full_export.main([*cli, "--fit", str(capacity)])
     assert not out.exists()
+
+    for name, selection in (("subsampled", ["--row-frac", "0.75"]),
+                            ("excluded", ["--exclude-seed-window", "3000:3001"])):
+        partial = tmp_path / name
+        assert belief_seq.main([*train, "--out", str(partial), *selection]) == 0
+        with pytest.raises(ValueError, match="full row selection"):
+            full_export.main([*cli, "--fit", str(partial)])
+        assert not out.exists()
+        if name == "subsampled":
+            with pytest.raises(belief_seq.BeliefSeqError, match="row fraction differs"):
+                belief_seq.main([*train, "--out", str(partial)])
+    capsys.readouterr()
 
     assert full_export.main([*cli, "--fit", str(fit)]) == 0
     pair = json.loads(capsys.readouterr().out)

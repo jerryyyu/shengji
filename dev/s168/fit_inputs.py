@@ -158,6 +158,8 @@ def check_checkpoint(plan, data, checkpoint):
     init_sha = releases.load(55)["env"]["SHENGJI_PV_BELIEF_SHA256"]
     if saved["args"].get("max_train_rows") is not None:
         raise ValueError("a row-capped checkpoint cannot supply the full fit")
+    if saved["args"].get("row_frac") != 1.0 or saved["args"].get("exclude_seed_window") != []:
+        raise ValueError("expected full row selection without seed exclusions")
     if (not saved["args"].get("belief_head_only") or saved["args"]["eval_rows"] != "all"
             or saved["args"]["init_sha256"] != init_sha or saved["init"]["sha256"] != init_sha
             or saved["refresh_inputs"] != expected or saved["args"]["data"] != [str((data / _leg(i) / "rt4-extract").resolve()) for i in LEGS]):

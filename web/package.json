@@ -46,6 +46,9 @@
     "vitest": "^4.1.10"
   },
   "overrides": {
-    "minimatch": "11.0.9"
+    "minimatch": "11.0.9",
+    "@capacitor/cli": {
+      "tar": "8.0.0"
+    }
   }
 }

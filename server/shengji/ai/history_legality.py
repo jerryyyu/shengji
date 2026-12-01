@@ -151,8 +151,9 @@ def accepted_throw_forbidden(rnd, seat: int, codes: Collection[str]) -> dict[int
 
     A higher single beats a singleton component. For a pair component, a
     higher card played once at or after the throw excludes its remaining twin
-    from that same hand in a two-deck game. Unplayed pairs and tractors
-    still need engine replay.
+    from that same hand in a two-deck game. The same twin cannot complete
+    a beating tractor with pairs the seat subsequently played. Hidden
+    combinations involving more than one unknown card still need replay.
     """
     ordering = rnd.ordering
     forbidden = {other: set() for other in range(4) if other != seat}
@@ -160,6 +161,7 @@ def accepted_throw_forbidden(rnd, seat: int, codes: Collection[str]) -> dict[int
         components = _combos.decompose(list(event.cards), ordering).components
         single_floor = min((c.top for c in components if c.pair_len == 0), default=None)
         pair_floor = min((c.top for c in components if c.pair_len == 1), default=None)
+        tractors = [c for c in components if c.pair_len > 1]
         suit = ordering.eff_suit(event.cards[0])
         higher_singles = {code for code in codes if single_floor is not None
                           and ordering.eff_suit(code) == suit and ordering.level(code) > single_floor}
@@ -167,10 +169,23 @@ def accepted_throw_forbidden(rnd, seat: int, codes: Collection[str]) -> dict[int
             if other == event.seat:
                 continue
             excluded.update(higher_singles)
-            if pair_floor is not None:
-                played = Counter(event.later[other])
-                excluded.update(code for code, count in played.items() if count == 1
-                                and ordering.eff_suit(code) == suit and ordering.level(code) > pair_floor)
+            if pair_floor is None and not tractors:
+                continue
+            public = [code for code in event.later[other] if ordering.eff_suit(code) == suit]
+            played = Counter(public)
+            known_pairs = sum(count // 2 for count in played.values())
+            possible_tractors = [c for c in tractors if c.pair_len <= known_pairs + 1]
+            for code, count in played.items():
+                if count != 1:
+                    continue
+                if pair_floor is not None and ordering.level(code) > pair_floor:
+                    excluded.add(code)
+                    continue
+                for comp in possible_tractors:
+                    runs = _combos.find_tractor_runs(public + [code], ordering, comp.pair_len)
+                    if any(ordering.level(run[-1]) > comp.top for run in runs):
+                        excluded.add(code)
+                        break
     return forbidden
 
 

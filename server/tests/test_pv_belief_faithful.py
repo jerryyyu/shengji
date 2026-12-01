@@ -583,3 +583,21 @@ def test_accepted_pair_condition_keeps_the_kitty_and_the_thrower_eligible():
     assert mask[sk].all()
     bn._condition_accepted_throws(mask, rnd, seat)
     assert mask[sk].tolist() == [True, True, False, True]
+
+
+def test_accepted_tractor_excludes_only_a_twin_completing_a_beating_run():
+    from types import SimpleNamespace
+    from shengji.engine.cards import Ordering
+    from shengji.engine.round import Trick, TrickPlay
+    from shengji.rl.encode import CARD_INDEX
+
+    lead = "D3 D3 D4 D4 DA".split()
+    plays = [TrickPlay(0, lead), TrickPlay(1, "D8 D8 D9 D5 D6".split())]
+    rnd = SimpleNamespace(ordering=Ordering("S", "2"), history=[], trick=Trick(0, plays))
+    event, = HL.throw_events(rnd)
+    mask = np.ones((54, 4), dtype=bool)
+    bn._condition_accepted_throws(mask, rnd, 2)
+    for twin, forbidden in (("D9", True), ("D5", False), ("D6", False)):
+        hands = [[], [twin], [], []]
+        assert (HL.first_throw_violation([event], hands, rnd.ordering) == 0) == forbidden
+        assert mask[CARD_INDEX[twin]].tolist() == [True, True, not forbidden, True]

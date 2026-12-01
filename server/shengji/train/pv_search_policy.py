@@ -891,7 +891,7 @@ from ..engine.legal import beats, uniform_suit
 from ..ai.heuristic import HeuristicBot
 from ..ai.memory import Memory
 from ..ai.refusal import RefusalLedger, sample_worlds_refusal_aware
-from ..ai.history_legality import draw_constraints, sample_worlds_history_legal
+from ..ai.history_legality import HistoryRecoveryUnavailable, draw_constraints, sample_worlds_history_legal
 from ..ai.belief_numpy import (PREP_SECONDS as BELIEF_PREP_SECONDS, PROPOSAL as BELIEF_PROPOSAL,
                                PROPOSAL_CAPACITY as BELIEF_PROPOSAL_CAPACITY,
                                PROPOSAL_FAITHFUL as BELIEF_PROPOSAL_FAITHFUL,
@@ -3824,13 +3824,17 @@ class PVSearchBot(PolicyValueBot):
             return worlds, attempts, stats
         except (PVSearchBudgetExceeded, _AdaptiveWorldsExpired):
             raise
+        except HistoryRecoveryUnavailable as exc:
+            raise OracleWorldsError(str(exc), stage="history_recovery") from exc
         except Exception as exc:
             fresh = Memory(rnd, seat, own_kitty=getattr(self.sampler, "BANKER_KITTY", True))
             if declarations:
                 pin_prior_declarations(fresh, rnd, seat)
+            options = self._history_throws_kw()
+            options.pop("recover", None)
             worlds, attempts, stats = sample_worlds_history_legal(
                 self.sampler, rnd, seat, self.worlds, refusals, mem=fresh,
-                check_budget=check_budget, constrain=True, **self._history_throws_kw())
+                check_budget=check_budget, constrain=True, **options)
             stats.update(belief_fallback=1, belief_proposed=0,
                          belief_ms=round(1e3 * (time.perf_counter() - t0), 3),
                          belief_error=type(exc).__name__)
@@ -4940,6 +4944,9 @@ class PVSearchBot(PolicyValueBot):
         row["history_fill_worlds"] += int(stats.get("history_fill_worlds", 0))
         row["history_unchecked_worlds"] += int(stats.get("history_unchecked_worlds", 0))
 
+        if "history_solver_worlds" in stats:
+            row["history_solver_worlds"] = row.get("history_solver_worlds", 0) + stats["history_solver_worlds"]
+
     def _draw_tally_record(self):
         """The record fields of every draw of the decision (module docstring)."""
         tally = self._draw_tally
@@ -4954,6 +4961,9 @@ class PVSearchBot(PolicyValueBot):
                "history_unchecked_worlds_by_stage": unchecked,
                "history_fill_worlds_all_draws": sum(fill.values()),
                "history_unchecked_worlds_all_draws": sum(unchecked.values())}
+        if any("history_solver_worlds" in tally[stage] for stage in DRAW_STAGES):
+            out["history_solver_worlds_all_draws"] = sum(
+                tally[stage].get("history_solver_worlds", 0) for stage in DRAW_STAGES)
         if getattr(self, "belief_worlds", False):
             fallback = by_stage("belief_fallback")
             total = sum(fallback.values())

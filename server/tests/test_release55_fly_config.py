@@ -350,7 +350,9 @@ def test_greedy_lead_branch_reuse_preserves_r55_prices_and_fallbacks(
         assert on.leaves.keys() == off.leaves.keys() == expected, cuts
         changed = [key for key in sorted(expected) if on.leaves[key] != off.leaves[key]]
         assert not changed, f"{len(changed)} changed rollout states, first {changed[:5]}, cuts {cuts}"
-    np.testing.assert_array_equal(on.matrix[0], off.matrix[0], err_msg=f"greedy deadline cuts {cuts}")
+    differing = np.argwhere(on.matrix[0] != off.matrix[0])
+    np.testing.assert_array_equal(on.matrix[0], off.matrix[0],
+                                  err_msg=f"first world/action differences {differing[:5].tolist()}, cuts {cuts}")
     np.testing.assert_array_equal(on.record["value_means"], off.record["value_means"],
                                   err_msg=f"greedy deadline cuts {cuts}")
 

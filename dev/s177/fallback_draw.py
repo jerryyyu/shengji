@@ -2,8 +2,9 @@
 
 The sampler receives the actor's information at the replayed decision. The
 ordinary R55 proposal and attempt limits apply. A short draw, belief fallback,
-unchecked world or fill refuses the entire draw. The caller supplies the seed
-and owns any cohort or statistical protocol.
+unchecked world or fill refuses the entire draw. The default seed comes from
+the logged deal, play index and seat. An explicit seed remains available for
+diagnostics.
 """
 
 from __future__ import annotations
@@ -17,10 +18,12 @@ from unittest.mock import patch
 
 from dev.s171 import census
 from dev.s177.fallback_price import _checked_worlds, price_pair
+from dev.s177.fallback_protocol import proposal_seed
 from dev.s177.fallback_replay import replay_fallback
 from shengji import releases
 from shengji.engine.cards import make_deck
 from shengji.eval.served_config import process_env
+from shengji.train.data import deal_key
 
 
 @dataclass(frozen=True)
@@ -102,7 +105,7 @@ def main(argv=None):
     parser.add_argument("--round", type=int, required=True, dest="round_no")
     parser.add_argument("--ply", type=int, required=True)
     parser.add_argument("--policy", required=True, help="exact opt-in policy name in the logged fallback")
-    parser.add_argument("--seed", type=int, required=True, help="exact R55 belief proposal seed")
+    parser.add_argument("--seed", type=int, help="override the deal-derived R55 belief proposal seed")
     parser.add_argument("--inputs", type=Path, required=True, action="append",
                         help="local directory holding R55 model packages, repeatable")
     args = parser.parse_args(argv)
@@ -110,11 +113,15 @@ def main(argv=None):
     if position.policy_top is None:
         raise ValueError("the fallback has no completed policy move to price")
     side = census.Side(census.served_env(args.inputs, overrides=("teacher-unbudgeted",)))
-    draw = draw_r55(side, position, seed=args.seed)
+    seat = position.round.turn
+    key = deal_key(position.round.deck)
+    seed = proposal_seed(key, args.ply, seat) if args.seed is None else args.seed
+    draw = draw_r55(side, position, seed=seed)
     prices = price_pair(side, position, draw.worlds)
-    print(json.dumps({"round": args.round_no, "ply": args.ply, "seat": position.round.turn,
-                      "draw_seed": draw.seed, "draw_attempts": draw.attempts,
-                      "belief_sha256": draw.belief_sha256, **prices}, allow_nan=False))
+    print(json.dumps({"deal_key": key, "round": args.round_no, "ply": args.ply, "seat": seat,
+                      "reason": position.reason, "draw_seed": draw.seed,
+                      "draw_attempts": draw.attempts, "belief_sha256": draw.belief_sha256,
+                      **prices}, allow_nan=False))
     return 0
 
 

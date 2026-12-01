@@ -1,0 +1,14 @@
+{
+ "name": "s170-bd16-screen-2734000000",
+ "purpose": "screen",
+ "seed0": 2734000000,
+ "clusters": 3920,
+ "span": [
+  2734000000,
+  2734003920
+ ],
+ "created_at": "2026-12-01T00:17:37Z",
+ "host": "ultra",
+ "git_head": "d4ac600228edd2bd582b34c4e7d0218d69e9f088",
+ "note": "BD with a 16-world declaration budget against served R55; both mirrors."
+}

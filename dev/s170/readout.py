@@ -7,7 +7,7 @@ Validity, on every side and every row, before any outcome is computed:
                `site_evidence.validate(receipt, stage, enabled)` passes with ``enabled`` from the arm
                and the seat's team; a projection fault, a fallback or an incomplete receipt fails;
   validity.py  `arm_fault_ceilings` (the same zero ceilings on both sides), `worlds_delivered`
-               (64 play worlds), `completion_shape` (64 declaration worlds), `outcome_consistency`.
+               (64 play worlds), `completion_shape` (the arm's declaration budget), `outcome_consistency`.
 The S170 fallback count (exploiter bury ``fallback_reason`` set, declaration ``evaluated`` False,
 ``unified_value.error`` set) is reported per arm; any one fails the arm.
 
@@ -21,6 +21,7 @@ import numpy as np
 
 import arms
 import site_evidence
+from duel import round_plan
 from scripts.expert_labels import validity as va
 
 PLAY_WORLDS = 64
@@ -123,8 +124,9 @@ def validate(slots, *, arm, kind, deals, names):
                       fallbacks=dict(bury=0, declare=0, unified_error=0),
                       reasons=[f"names: {names!r:.200} are not release 55 as served and its {arm} exploiter"])
         return result, None
+    suffix = None if arm == arms.BD16_ARM else arms.ARMS[arm][1]
     return validate_mirrors(slots, arm=arm, kind=kind, seed0=seed0, deals=deals, names=names,
-                            sites=arms.enabled_sites(arm), suffix=arms.ARMS[arm][1], play_cap=arms.play_cap(kind))
+                            sites=arms.enabled_sites(arm), suffix=suffix, play_cap=arms.play_cap(kind))
 
 
 _UNCHECKED = object()
@@ -139,6 +141,7 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
     counts = {s: dict(decisions=0, play_fallback=0, search=0, belief_fallback=0, buries=0, bury_fallback=0,
                       declares=0, declare_abandon=0) for s in SIDES}
     world_records, declare_records, rows = [], [], []
+    declaration_budget = arms.declare_worlds(arm)
     if suffix is not None and names["ex"] != names["def"] + suffix:
         reasons.append(f"names: exploiter {names['ex'][-40:]!r} is not the defender + {suffix!r}")
     if set(slots) != set(range(seed0, seed0 + deals)):
@@ -158,6 +161,12 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
             continue
         for m in mirrors:
             w = f"{where} m{m['mirror']}"
+            if arm == arms.BD16_ARM:
+                expected_kind, rank, banker = round_plan(seed - seed0)
+                if ((m.get("round_kind"), m.get("trump_rank"), m.get("planned_banker"))
+                        != (expected_kind, rank, banker)
+                        or (banker is not None and m.get("banker") != banker)):
+                    reasons.append(f"{w}: round differs from the paired seed plan")
             if play_cap is not _UNCHECKED and (
                     "play_cap" not in m or m["play_cap"] != play_cap or type(m["play_cap"]) is not type(play_cap)
                     or not _timing(m.get("play_wall")) or (play_cap is not None and m["play_wall"] > play_cap)):
@@ -166,9 +175,11 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
             if m.get("ex_team") != m["mirror"] or m.get("names") != dict(ex=names["ex"], **{"def": names["def"]}):
                 reasons.append(f"{w}: seats or bot names differ from the plan")
             rows.append((w, m))
-            for side in SIDES:
-                if m.get("declare_worlds", {}).get(side) != DECLARE_WORLDS:
-                    reasons.append(f"{w}: {side} declares over {m.get('declare_worlds', {}).get(side)!r} worlds")
+            configured = m.get("declare_worlds")
+            for side, expected_worlds in declaration_budget.items():
+                worlds = configured.get(side) if isinstance(configured, dict) else None
+                if worlds != expected_worlds or (arm == arms.BD16_ARM and type(worlds) is not int):
+                    reasons.append(f"{w}: {side} declares over {worlds!r} worlds, configured {expected_worlds}")
             bury = m.get("bury") or {}
             if "declaration" not in m or not isinstance(bury.get("buried"), list):
                 reasons.append(f"{w}: the declaration or the buried cards are not recorded")
@@ -198,6 +209,8 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
                     reasons.append(f"{w} declare {i}: side does not match the seat")
                     continue
                 counts[side]["declares"] += 1
+                if arm == arms.BD16_ARM and ("fallback_reason" not in d or d["fallback_reason"] is not None):
+                    reasons.append(f"{w} declare {i}: missing or failed declaration completion")
                 if d.get("evaluated") is not True:
                     counts[side]["declare_abandon"] += 1
                     fallbacks["declare"] += side == "ex"
@@ -226,7 +239,7 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
                 reasons.append(f"{w}: no play decisions")
     checks = [
         va.worlds_delivered(world_records, {s: PLAY_WORLDS for s in SIDES}),
-        va.completion_shape(declare_records, expected_worlds_by_arm={s: DECLARE_WORLDS for s in SIDES}),
+        va.completion_shape(declare_records, expected_worlds_by_arm=declaration_budget),
         va.outcome_consistency(rows, require=ROW_FIELDS),
     ]
     if cohort_counts is None:
@@ -282,6 +295,9 @@ def analyze(slots, *, arm, kind, deals, names, rehearsal):
         out["verdict"] = check["verdict"]
         return out
     out["descriptive"] = describe(slots)
+    if arm == arms.BD16_ARM and kind == "capacity":
+        out["verdict"] = "REHEARSAL_VALID"
+        return out
     if not arms.full_verdict_kind(kind):
         out["verdict"] = "PILOT_VALID"
         return out

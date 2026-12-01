@@ -20,6 +20,13 @@ ARMS = {
     "D": (("udv",), "-udv", 2717001000, 2717003020),
     "BD": (("ubv", "udv"), "-ubv-udv", 2717002000, 2717003040),
 }
+BD16_ARM = "BD16"
+BD16_SEED0 = 2734000000
+BD16_NAME = (
+    "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-"
+    "vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-r8bc6be52-bury-hybrid-bwv-bbw-37e233d392c6-"
+    "sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast-ubv-udv"
+)
 STACK_ARM = "STACK"
 REDUCED_STACK_ARM = "STACK_SERVED_BELIEF"
 STACK_ARMS = (STACK_ARM, REDUCED_STACK_ARM)
@@ -29,7 +36,7 @@ STACK_RESCREEN_SEED0 = 2732000000
 REDUCED_STACK_SEED0 = 2733000000
 STACK_CAPACITY_SEED0 = 1011399999
 STACK_CAPACITY_DEALS = 8
-RUN_ARMS = (*ARMS, *STACK_ARMS)
+RUN_ARMS = (*ARMS, *STACK_ARMS, BD16_ARM)
 ARM_DEALS = 1000
 #: the two-stage screen of the passing DEV arm: BD only, its own block (s170-screen-2718000000), its own kinds, and the
 #: 300 s per-mirror play cap every screen runs with (`PLAY_CAP_SECONDS`); DEV kinds stay uncapped
@@ -60,6 +67,12 @@ class ArmError(ValueError):
 def reservation(arm, kind):
     """``(seed0, deals)`` of an arm's DEV duel or pilot, its screen or screen pilot, or its confirmation or
     confirmation pilot reservation."""
+    if arm == BD16_ARM:
+        if kind == "capacity":
+            return STACK_CAPACITY_SEED0, STACK_CAPACITY_DEALS
+        if kind == "screen":
+            return BD16_SEED0, SCREEN_DEALS
+        raise ArmError(f"{arm} has no {kind!r} reservation")
     if arm in STACK_ARMS:
         if kind == "capacity":
             return STACK_CAPACITY_SEED0, STACK_CAPACITY_DEALS
@@ -86,15 +99,15 @@ def reservation(arm, kind):
 
 
 def expected_names(arm):
-    """``{"ex", "def"}``: release 55's served name as the defender, and that name plus the arm's exact
-    override suffix as the exploiter (the names the read binds before any claim or raw read)."""
+    """The pinned defender and exploiter names required before a reader claims a reservation."""
     if arm in STACK_ARMS:
         from dev.r55stack.stack_round import arm_names
         return arm_names(arm)
-    if arm not in ARMS:
+    if arm not in ARMS and arm != BD16_ARM:
         raise ArmError(f"unknown arm {arm!r}")
     served = releases.load(RELEASE)["bot_name"]
-    return {"ex": served + ARMS[arm][1], "def": served}
+    exploiter = BD16_NAME if arm == BD16_ARM else served + ARMS[arm][1]
+    return {"ex": exploiter, "def": served}
 
 
 def play_cap(kind):
@@ -112,7 +125,16 @@ def full_verdict_kind(kind):
 
 
 def enabled_sites(arm):
-    return frozenset(SITE_OF[o] for o in ARMS[arm][0])
+    overrides, *_ = ARMS["BD" if arm == BD16_ARM else arm]
+    return frozenset(SITE_OF[override] for override in overrides)
+
+
+def declare_worlds(arm):
+    """The full declaration budget each side must deliver on its admitted calls."""
+    if arm == BD16_ARM:
+        from dev.s171.declare_budget import EXPECTED_WORLDS
+        return dict(EXPECTED_WORLDS)
+    return {"def": 64, "ex": 64}
 
 
 def mappings(directories):
@@ -132,9 +154,10 @@ def side_envs(arm, directories):
     if arm in STACK_ARMS:
         from dev.r55stack.stack_round import side_envs as stack_envs
         return stack_envs(directories, arm=arm)
-    if arm not in ARMS:
+    reference = "BD" if arm == BD16_ARM else arm
+    if reference not in ARMS:
         raise ArmError(f"unknown arm {arm!r}")
-    overrides, suffix, _, _ = ARMS[arm]
+    overrides, suffix, _, _ = ARMS[reference]
     manifest = releases.load(RELEASE)
     if releases.fly_env() != manifest["env"]:
         raise ArmError(f"fly.toml is not release {RELEASE}'s env")
@@ -156,7 +179,15 @@ def side_envs(arm, directories):
     if served_config.registry_name(defender) != defender["SHENGJI_BOT"] \
             or served_config.registry_name(exploiter) != exploiter["SHENGJI_BOT"]:
         raise ArmError("a side's recipe does not register its name")
+    if arm == BD16_ARM:
+        from dev.s171.declare_budget import BUDGET_KEY, reduced_candidate_env
+        exploiter = reduced_candidate_env(arm, exploiter)
+        diff = served_config.env_diff(exploiter, defender)
+        if diff != sorted([*want, BUDGET_KEY]) or exploiter["SHENGJI_BOT"] != BD16_NAME:
+            raise ArmError("the reduced declaration recipe differs from the pinned BD16 arm")
     receipt = dict(arm=arm, overrides=list(overrides), defender_name=defender["SHENGJI_BOT"],
                    exploiter_name=exploiter["SHENGJI_BOT"], env_diff=diff,
                    unexplained_diff=bad, mappings=dict(sorted(maps.items())))
+    if arm == BD16_ARM:
+        receipt["declare_worlds"] = declare_worlds(arm)
     return defender, exploiter, receipt

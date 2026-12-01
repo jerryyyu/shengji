@@ -16,6 +16,41 @@ from sz2_duel_exports import verified_pair
 from sz2_export_arm import PARITY_DATA, PARITY_ROWS, TEMPERATURE, export_selected
 
 
+def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256, baseline_sha256=None):
+    if arm not in ("A", "B"):
+        raise ValueError(f"unknown matched fit arm {arm!r}")
+    r55_fit_inputs.require_bound_fit(root, r55_inputs_sha256)
+    selected = root / arm / "polish" / "selected.pt"
+    _, saved, selected_sha, epoch = heldout_loss.load_matched_candidate(selected, fit_settings_sha256, init_sha256)
+    if baseline_sha256 is not None:
+        selection = heldout_loss.selection_identity(selected, selected_sha, epoch, fit_settings_sha256, init_sha256)
+        heldout_loss.require_passing_report(root, arm, selection, r55_inputs_sha256, baseline_sha256)
+    initializer = Path(saved["run"]["init_readout_ckpt"])
+    with initializer.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != init_sha256:
+            raise ValueError("initializer differs from the pinned fit initializer")
+        stream.seek(0)
+        metadata = torch.load(stream, weights_only=True, map_location="meta").get("initialization", {})
+    if metadata.get("belief_temperature") != TEMPERATURE:
+        raise ValueError("export temperature differs from the fitted R55 initializer")
+    return selected, selected_sha, epoch
+
+
+def verified_duel_env(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256, baseline_sha256):
+    """Return the two eligible serving package pins and their paths."""
+    if not baseline_sha256:
+        raise ValueError("a paired duel requires the matched baseline pin")
+    root = root.resolve()
+    _, selected_sha, epoch = _checked_selection(
+        root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256, baseline_sha256,
+    )
+    unified, unified_sha, belief, belief_sha = verified_pair(
+        root / arm / "export", selected_sha, epoch, f"RT5-{arm}", PARITY_ROWS, root_heads=True,
+    )
+    return dict(SHENGJI_PV_UNIFIED_CKPT=unified, SHENGJI_PV_UNIFIED_SHA256=unified_sha,
+                SHENGJI_PV_BELIEF_CKPT=belief, SHENGJI_PV_BELIEF_SHA256=belief_sha)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-root", required=True, type=Path)
@@ -30,37 +65,13 @@ def main(argv=None):
         parser.error("--duel-words requires --baseline-sha256")
 
     root = args.out_root.resolve()
-    r55_fit_inputs.require_bound_fit(root, args.r55_inputs_sha256)
-    fit = root / args.arm
-    selected = fit / "polish" / "selected.pt"
-    _, saved, selected_sha, epoch = heldout_loss.load_matched_candidate(
-        selected, args.fit_settings_sha256, args.init_sha256,
-    )
-    if args.duel_words:
-        selection = heldout_loss.selection_identity(
-            selected, selected_sha, epoch, args.fit_settings_sha256, args.init_sha256,
-        )
-        heldout_loss.require_passing_report(root, args.arm, selection, args.r55_inputs_sha256, args.baseline_sha256)
-    initializer = Path(saved["run"]["init_readout_ckpt"])
-    with initializer.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != args.init_sha256:
-            raise ValueError("initializer differs from the pinned fit initializer")
-        stream.seek(0)
-        metadata = torch.load(stream, weights_only=True, map_location="meta").get("initialization", {})
-    if metadata.get("belief_temperature") != TEMPERATURE:
-        raise ValueError("export temperature differs from the fitted R55 initializer")
-
-    out = fit / "export"
-    note = f"RT5-{args.arm}"
+    identity = (root, args.arm, args.r55_inputs_sha256, args.fit_settings_sha256, args.init_sha256)
     if not args.duel_words:
-        return export_selected(selected, selected_sha, epoch, out, note,
+        selected, selected_sha, epoch = _checked_selection(*identity)
+        return export_selected(selected, selected_sha, epoch, root / args.arm / "export", f"RT5-{args.arm}",
                                PARITY_DATA, PARITY_ROWS, root_heads=True)
-
-    unified, unified_sha, belief, belief_sha = verified_pair(
-        out, selected_sha, epoch, note, PARITY_ROWS, root_heads=True,
-    )
-    words = [f"SHENGJI_PV_UNIFIED_CKPT={unified}", f"SHENGJI_PV_UNIFIED_SHA256={unified_sha}",
-             f"SHENGJI_PV_BELIEF_CKPT={belief}", f"SHENGJI_PV_BELIEF_SHA256={belief_sha}"]
+    env = verified_duel_env(*identity, args.baseline_sha256)
+    words = [f"{key}={value}" for key, value in env.items()]
     if any("," in word for word in words):
         raise ValueError("export path cannot be represented by the duel adapter")
     print(json.dumps(words))

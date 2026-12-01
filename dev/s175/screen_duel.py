@@ -12,6 +12,7 @@ import readout
 from arms import PLAY_CAP_SECONDS
 from shengji import releases
 from shengji.engine import fast
+from shengji.engine.round import HAND_SIZE
 from shengji.eval import served_config
 
 if __package__:
@@ -20,7 +21,7 @@ else:
     from screen_export import verified_duel_env
 
 
-SCHEMA = "s175-paired-deal-v1"
+SCHEMA = "s175-paired-deal-v2"
 KIND = "screen"
 SCREEN_DEALS = 3_920
 PAIR_KEYS = {f"SHENGJI_PV_{model}_{field}" for model in ("UNIFIED", "BELIEF") for field in ("CKPT", "SHA256")}
@@ -76,6 +77,10 @@ def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
             if (not isinstance(plays, list) or not plays or len(plays) % 4
                     or any(not isinstance(play, list) or len(play) != 5 for play in plays)):
                 raise ValueError(f"seed {seed}: malformed or incomplete play records")
+            sizes = mirror.get("committed_trick_sizes")
+            if (not isinstance(sizes, list) or any(type(size) is not int or size <= 0 for size in sizes)
+                    or sum(sizes) != HAND_SIZE or len(plays) != 4 * len(sizes)):
+                raise ValueError(f"seed {seed}: play coverage differs from the completed hand")
             teams = [play[0] for play in plays]
             for start in range(0, len(teams), 4):
                 first, second, third, fourth = teams[start:start + 4]
@@ -99,6 +104,8 @@ def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
     the slot bytes against seals, including the full recorded set of tricks."""
     if type(rehearsal) is not bool:
         raise ValueError("rehearsal must be a boolean")
+    if rehearsal and deals == SCREEN_DEALS:
+        raise ValueError("a full screen cannot be scored as a rehearsal")
     if not rehearsal and deals != SCREEN_DEALS:
         raise ValueError(f"the S175 screen requires all {SCREEN_DEALS} reserved deals")
     validity, rows = validate_slots(slots, arm=arm, seed0=seed0, deals=deals,
@@ -137,8 +144,8 @@ def main(argv=None):
     parser.add_argument("--deals", required=True, type=int, help="number of contiguous deal seeds in this batch")
     args = parser.parse_args(argv)
     start = args.seed0 if args.start_seed is None else args.start_seed
-    if not 0 <= args.seed0 <= start or args.deals < 1:
-        parser.error("the batch must start at or after a nonnegative --seed0 and contain at least one deal")
+    if not 0 <= args.seed0 <= start or args.deals < 1 or start + args.deals > args.seed0 + SCREEN_DEALS:
+        parser.error("the batch must be nonempty and fit inside the screen reservation at nonnegative --seed0")
 
     package_env = verified_duel_env(args.out_root, args.arm, args.r55_inputs_sha256,
                                     args.fit_settings_sha256, args.init_sha256, args.baseline_sha256)
@@ -151,7 +158,7 @@ def main(argv=None):
     for seed in range(start, start + args.deals):
         slot = dict(schema=SCHEMA, arm=args.arm, kind=KIND, seed=seed, seed0=args.seed0)
         try:
-            mirrors = duel.play_deal(seed, args.seed0, control, candidate, PLAY_CAP_SECONDS)
+            mirrors = duel.play_deal(seed, args.seed0, control, candidate, PLAY_CAP_SECONDS, record_trick_sizes=True)
             encoded = json.dumps(dict(slot, status="complete", names=names, mirrors=mirrors), allow_nan=False)
         except Exception as exc:
             faulted = True

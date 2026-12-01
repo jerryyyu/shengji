@@ -218,6 +218,7 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
 
     def play_mirror(seed, seed0, mirror, defender, challenger, play_cap, **kwargs):
         assert (seed0, play_cap) == (10, screen_duel.PLAY_CAP_SECONDS)
+        assert kwargs["record_trick_sizes"]
         calls.append((seed, mirror))
         kind, rank, fixed = screen_duel.duel.round_plan(seed - seed0)
         for seat in range(4):
@@ -250,7 +251,8 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
                                    receipt=dict(receipt, stage="declare"))],
                     bury=dict(seat=banker, side=banking_side, seconds=.1, fallback_reason=None,
                               buried=["x"], receipt=dict(receipt, stage="bury")),
-                    plays=[[side, "search", 64, 0, .1] for side in ("ex", "def", "ex", "def")],
+                    committed_trick_sizes=[1] * 25,
+                    plays=[[side, "search", 64, 0, .01] for side in ("ex", "def", "ex", "def") * 25],
                     declare_worlds={"ex": 64, "def": 64}, names={"ex": challenger.name, "def": defender.name})
 
     monkeypatch.setattr(screen_duel.fast, "is_active", lambda: True)
@@ -261,6 +263,8 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
     run = {arm: [word for word in command if word != "--duel-words"] + batch for arm, command in commands.items()}
     with pytest.raises(ValueError, match="A: held-out comparison did not clear"):
         screen_duel.main(run["A"] + ["--deals", "2"])
+    with pytest.raises(SystemExit):
+        screen_duel.main(run["B"] + ["--start-seed", "3929", "--deals", "2"])
     assert calls == []
     assert screen_duel.main(run["B"] + ["--deals", "2"]) == 0
     slots = {slot["seed"]: slot for slot in map(json.loads, capsys.readouterr().out.splitlines())}
@@ -279,6 +283,8 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
 
     with monkeypatch.context() as patch:
         patch.setattr(screen_duel, "SCREEN_DEALS", 2)
+        with pytest.raises(ValueError, match="cannot be scored as a rehearsal"):
+            screen_duel.analyze(slots, rehearsal=True, **kwargs)
         below = screen_duel.analyze(slots, rehearsal=False, **kwargs)
         assert below["bar"] == {"mean": 0.005, "lb80": 0.0}
         assert below["outcome"]["levels"]["lb80"] == 0.0
@@ -331,7 +337,14 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
             with pytest.raises(ValueError, match="malformed or incomplete play records"):
                 screen_duel.analyze(slots, rehearsal=True, **kwargs)
     with monkeypatch.context() as patch:
-        patch.setitem(mirror, "plays", [mirror["plays"][0]] * 4)
+        patch.setitem(mirror, "plays", mirror["plays"][:-4])
+        with pytest.raises(ValueError, match="play coverage"):
+            screen_duel.analyze(slots, rehearsal=True, **kwargs)
+        patch.setitem(mirror, "committed_trick_sizes", mirror["committed_trick_sizes"][:-1])
+        with pytest.raises(ValueError, match="play coverage"):
+            screen_duel.analyze(slots, rehearsal=True, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setitem(mirror, "plays", [mirror["plays"][0]] * len(mirror["plays"]))
         with pytest.raises(ValueError, match="play sides do not alternate"):
             screen_duel.analyze(slots, rehearsal=True, **kwargs)
     with monkeypatch.context() as patch:

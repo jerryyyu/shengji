@@ -141,10 +141,30 @@ def shared_trunk_belief(belief_model, model):
     if type(belief_model) is not BeliefNumpy:
         raise UnifiedSlotError("the bot's belief model is not a served BeliefNumpy")
     tw = model.trunk.w
-    if belief_model.config != model.trunk.config or belief_model.dtype != model.dtype or set(belief_model.w) != set(tw) \
-            or any(not np.array_equal(belief_model.w[k], tw[k]) for k in tw):
-        raise UnifiedSlotError("the belief package's trunk is not the unified model's trunk")
-    import copy
+    bw = belief_model.w
+    mismatch = "the belief package's trunk is not the unified model's trunk"
+    if belief_model.config != model.trunk.config or belief_model.dtype != model.dtype or bw.keys() != tw.keys():
+        raise UnifiedSlotError(mismatch)
+    aliases = {}
+    for name, unified_weight in tw.items():
+        belief_weight = bw[name]
+        if (belief_weight.dtype == unified_weight.dtype and belief_weight.shape == unified_weight.shape
+                and type(belief_weight.base) is bytes and type(unified_weight.base) is bytes
+                and belief_weight.flags.c_contiguous and unified_weight.flags.c_contiguous
+                and belief_weight.nbytes == len(belief_weight.base)
+                and unified_weight.nbytes == len(unified_weight.base)):
+            if belief_weight.base is unified_weight.base:
+                continue
+            if belief_weight.base == unified_weight.base:
+                # Keep an independent array descriptor over the shared immutable bytes.
+                aliases[name] = np.ndarray(belief_weight.shape, dtype=belief_weight.dtype,
+                                           buffer=unified_weight.base)
+                continue
+        if not np.array_equal(belief_weight, unified_weight):
+            raise UnifiedSlotError(mismatch)
+    # Loaded weights are finite and immutable. Share only byte-identical arrays
+    # so the standalone belief keeps even numerically equivalent signed zeros.
+    bw.update(aliases)
     shared = copy.copy(belief_model)
     shared.__class__ = SharedTrunkBelief
     shared.unified = model

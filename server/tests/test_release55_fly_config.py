@@ -299,7 +299,26 @@ def test_r55_early_follow_prices_twelve_through_served_search(
 
 
 def test_served_bot_is_release55(release50_packages, release55_pair, monkeypatch, served_functions):
+    import weakref
+
+    import numpy as np
+
+    from shengji.ai import registry
+    from shengji.ai.belief_numpy import decision_inputs
     from shengji.eval.singleton_challenger import SingletonChallengerBuryBot
+    from shengji.train import pv_search_policy as pv
+    from shengji.train.unified_serving import load_unified
+
+    monkeypatch.setattr(pv, "_BELIEF_MODELS", {})
+    standalone = pv._load_belief(release55_pair["belief"], RT4_BELIEF_SHA)
+    model = load_unified(release55_pair["unified"], RT4_SHA)
+    assert all(standalone.w[key] is not weight for key, weight in model.trunk.w.items())
+    previous = [weakref.ref(weight) for weight in standalone.w.values()]
+    metadata = standalone.metadata.copy()
+    temperature = standalone.temperature
+    rnd = _play_state()
+    inputs = decision_inputs(rnd, rnd.turn, ())
+    logits = standalone.logits(inputs)
 
     name, bot = served_bot(release50_packages, release55_pair, monkeypatch, env=served_env())
     assert name == bot.policy_name == RELEASE55
@@ -309,6 +328,58 @@ def test_served_bot_is_release55(release50_packages, release55_pair, monkeypatch
     assert bot.model_ids("play")["belief"] == RT4_BELIEF_SHA[:8]
     assert bot.serving_budget_seconds == 3.0 and bot.bury_serving_budget_seconds == 3.0
     assert bot.exact_lead_max_seconds == 1.6 and bot.lead_confirm == 0
+    assert pv._load_belief(release55_pair["belief"], RT4_BELIEF_SHA) is standalone
+    assert bot.unified_prior_model is model
+    assert standalone.w is not model.trunk.w
+    assert all(ref() is None for ref in previous)
+    assert all(standalone.w[key] is bot.belief_model.w[key] and standalone.w[key] is not weight
+               and standalone.w[key].base is weight.base and not weight.flags.writeable
+               for key, weight in model.trunk.w.items())
+    with pytest.raises(ValueError, match="WRITEABLE flag"):
+        standalone.w["null_kv"].setflags(write=True)
+    assert standalone.metadata == metadata and standalone.temperature == temperature
+    assert standalone.package_sha256 == RT4_BELIEF_SHA
+    np.testing.assert_array_equal(standalone.logits(inputs), logits)
+
+    another = registry.make_bot(name, seed=7)
+    bot.belief_model.logits(inputs)
+    assert bot.belief_model.shared and another.belief_model.shared == {}
+
+
+def test_trunk_sharing_preserves_distinct_weight_bytes_and_rejects_a_mismatch():
+    import numpy as np
+
+    from shengji.ai.belief_numpy import BeliefNumpy
+    from shengji.train.unified_slots import UnifiedSlotError, shared_trunk_belief
+
+    def weight(value):
+        array = np.array([value], dtype=np.float32)
+        return np.ndarray(array.shape, dtype=array.dtype, buffer=array.tobytes())
+
+    standalone = BeliefNumpy.__new__(BeliefNumpy)
+    standalone.config, standalone.dtype = {}, np.dtype(np.float32)
+    mutable = np.array([3], dtype=np.float32)
+    mutable.setflags(write=False)
+    standalone.w = {"equal": weight(1), "zero": weight(-0.0), "mutable": mutable}
+    original = standalone.w.copy()
+    trunk = SimpleNamespace(config={}, w={"equal": weight(1), "zero": weight(2), "mutable": weight(3)})
+    model = SimpleNamespace(trunk=trunk, dtype=standalone.dtype)
+    with pytest.raises(UnifiedSlotError, match="trunk is not"):
+        shared_trunk_belief(standalone, model)
+    assert all(standalone.w[key] is array for key, array in original.items())
+
+    trunk.w["zero"] = weight(0.0)
+    shared = shared_trunk_belief(standalone, model)
+    aliased = standalone.w["equal"]
+    assert aliased is shared.w["equal"] and aliased is not trunk.w["equal"]
+    assert aliased.base is trunk.w["equal"].base
+    assert standalone.w["zero"] is shared.w["zero"] is original["zero"]
+    assert np.signbit(standalone.w["zero"][0])
+    assert not np.signbit(trunk.w["zero"][0])
+    assert standalone.w["mutable"] is mutable
+    mutable.setflags(write=True)
+    mutable[0] = 4
+    assert trunk.w["mutable"][0] == 3
 
 
 def test_greedy_lead_branch_reuse_needs_fast_unified():

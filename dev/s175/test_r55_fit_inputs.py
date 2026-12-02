@@ -27,12 +27,12 @@ def _write(path, value):
     return r55_fit_inputs.digest(raw)
 
 
-def _seal_leg(root, number, seed, *, materialize=False):
+def _seal_leg(root, number, seed, *, materialize=False, deals=1):
     store, extract = root / "store", root / "rt4-extract"
     run_id = f"syn-{seed}"
     source = {"schema": "shengji-trajectory-manifest-v1"}
     if materialize:
-        write_store(store, [synthetic_cluster(seed)], seed0=seed)
+        write_store(store, [synthetic_cluster(s) for s in range(seed, seed + deals)], seed0=seed)
         source = json.loads((store / "manifest.json").read_bytes())
         extract_dir(store, extract, calib=.06, test=.04)
         labels = json.loads((extract / "manifest.json").read_bytes())
@@ -49,8 +49,8 @@ def _seal_leg(root, number, seed, *, materialize=False):
                    "store": str(store), "files": {"train-0.npz": "b" * 64}, "rows": 24, "rounds": 2}
         _write(extract / "hist/manifest.json", history)
     rows = history["rows"]
-    source.update(run_id=run_id, seed0=seed, rounds=2, clusters=1, counts={"decisions": rows},
-                  seed_window={"span": [seed, seed + 1]})
+    source.update(run_id=run_id, seed0=seed, rounds=2 * deals, clusters=deals, counts={"decisions": rows},
+                  seed_window={"span": [seed, seed + deals]})
     source_sha = _write(store / "manifest.json", source)
     spec_path = root / f"leg{number:02}.json"
     witness_path = root / "extract.out"
@@ -62,17 +62,17 @@ def _seal_leg(root, number, seed, *, materialize=False):
         witness_path.touch()
         spec_path = root / "leg09-resume1.json"
         witness_path = root / "post1/extract.out"
-    spec_sha = _write(spec_path, {"output": str(store), "seed": seed, "rounds": 2})
+    spec_sha = _write(spec_path, {"output": str(store), "seed": seed, "rounds": 2 * deals})
     terminal_pin = _write(root / "store.terminal.2.json", {
         "status": "completed", "returncode": 0, "lock_retained": False, "spec_sha256": spec_sha,
-        "leg_seal": {"manifest_sha256": source_sha, "run_id": run_id, "seed0": seed, "rounds": 2},
+        "leg_seal": {"manifest_sha256": source_sha, "run_id": run_id, "seed0": seed, "rounds": 2 * deals},
     })
     _write(witness_path, {
         "status": "PASS", "terminal_sha256": terminal_pin, "store": str(store), "out": str(extract),
         "cluster_stride": 1, "cluster_offset": 0, "required_eval_rows": "all", "excluded_clusters": 0,
         "consumer_rows": rows, "split_rows": r55_fit_inputs._split_coverage(labels, history),
         "trajectory_quality": {"status": "PASS", "terminal_sha256": terminal_pin, "run_id": run_id,
-                                  "rounds": 2, "play_rows": rows},
+                                  "rounds": 2 * deals, "play_rows": rows},
     })
 
 

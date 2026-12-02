@@ -1,14 +1,20 @@
 import json
 import subprocess
 from collections import Counter
+from dataclasses import replace
 from itertools import combinations, product
+from types import SimpleNamespace
 
 import pytest
 
 from dev.s176 import accepted_throw_truth as audit
 from dev.s176 import audit_reports
+from shengji.ai import belief_constraints
 from shengji.ai.heuristic import HeuristicBot
+from shengji.ai.refusal import Refusal, refusal_consistent
+from shengji.engine.cards import Ordering
 from shengji.engine.legal import validate_lead
+from shengji.engine.round import Trick, TrickPlay
 from shengji.harvest import trajectory
 from shengji.harvest.common import sha256_file
 
@@ -467,7 +473,8 @@ def test_pair_witness_reaches_the_store_reader(tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(trajectory, "make_trajectory_bot", lambda *a, **kw: PairLead())
     root, manifest, _ = _publish_cluster(tmp_path, seed=15)
-    args = [str(root), "--manifest-sha256", _manifest_pin(root), "--check-pair-witnesses"]
+    args = [str(root), "--manifest-sha256", _manifest_pin(root), "--check-pair-witnesses",
+            "--check-refusal-clauses"]
     assert audit.main(args) == 0
     report = json.loads(capsys.readouterr().out)
     result = report["pair_witness"]
@@ -478,6 +485,10 @@ def test_pair_witness_reaches_the_store_reader(tmp_path, monkeypatch, capsys):
     assert result["truth_violating_decisions"] == result["truth_excluded_copies"] == 0
     assert result["base_truth_violating_decisions"] == 0
     assert report["refusal_replay"]["failed_engine_checks"] == 0
+    clauses = report["refusal_clauses"]
+    assert clauses["pair_clause_checks"] == result["pair_refusal_checks"]
+    assert clauses["pair_clause_checks"] + clauses["residual_checks"] == report["refusal_replay"]["engine_checks"]
+    assert clauses["oracle_mismatches"] == clauses["truth_exclusions"] == 0
 
     unique_pin = audit.pair_witness.unique_pair_pin
 
@@ -523,11 +534,25 @@ def test_pair_witness_reaches_the_store_reader(tmp_path, monkeypatch, capsys):
     assert failed["base_truth_violating_decisions"] > 0
     assert failed["first_base_violation"].startswith(manifest["run_id"] + ":0:")
 
+    compile_refusal = audit.compile_refusal
+
+    def remove_pair_witness(rnd, refusal):
+        constraint = compile_refusal(rnd, refusal)
+        if isinstance(constraint, belief_constraints.PairRefusalConstraints):
+            return replace(constraint, witness=())
+        return constraint
+
+    monkeypatch.setattr(audit, "compile_refusal", remove_pair_witness)
+    assert audit.main([str(root), "--manifest-sha256", _manifest_pin(root),
+                       "--check-refusal-clauses"]) == 1
+    failed_clauses = json.loads(capsys.readouterr().out)["refusal_clauses"]
+    assert failed_clauses["oracle_mismatches"] == failed_clauses["truth_exclusions"] == clauses["pair_clause_checks"]
+    assert failed_clauses["first_violation"]
+
 
 @pytest.mark.parametrize("lead", ["D7 D7 DA", "D3 D5", "D3 D3 D4 D4 DA"])
 def test_copy_bounds_match_engine_on_all_small_allocations(lead):
     from shengji.ai.history_legality import ThrowEvent, first_throw_violation
-    from shengji.engine.cards import Ordering
 
     order = Ordering("S", "2")
     cards = tuple(lead.split())
@@ -574,3 +599,91 @@ def test_accepted_copy_bounds_reach_store_reader(store, capsys, monkeypatch):
     bad = json.loads(capsys.readouterr().out)["accepted_bounds"]
     assert bad["truth_exclusions"] == bad["oracle_mismatches"] == report["with_events"]
     assert bad["first_violation"]
+
+
+def _refusal_prefix(attempted, forced, later=()):
+    refusal = Refusal(0, tuple(attempted.split()), tuple(forced.split()), 0)
+    plays = [TrickPlay(0, list(refusal.forced)), *later]
+    return SimpleNamespace(ordering=Ordering("S", "2"), history=[], trick=Trick(0, plays)), refusal
+
+
+@pytest.mark.parametrize("higher_component", ["DJ", "DJ DJ"])
+def test_forced_pair_clause_matches_engine_on_small_allocations(higher_component, monkeypatch):
+    rnd, refusal = _refusal_prefix(
+        f"D7 D7 {higher_component}", "D7 D7",
+        [TrickPlay(1, ["D4", "D4"]), TrickPlay(2, ["D5", "D5"]), TrickPlay(3, ["D6", "D6"])],
+    )
+    rnd.history.append(rnd.trick)
+    rnd.trick = Trick(0, [TrickPlay(0, ["D3"]), TrickPlay(1, ["D8"])])
+    constraint = belief_constraints.compile_refusal(rnd, refusal)
+    assert isinstance(constraint, belief_constraints.PairRefusalConstraints)
+    assert belief_constraints.CopyMinimum(1, "D8", 1) in constraint.witness
+    assert belief_constraints.CopyMinimum(2, "D8", 2) in constraint.witness
+    assert all(literal.holder != 0 and literal.code != "H8" for literal in constraint.witness)
+    assert constraint.ownership == (belief_constraints.CopyMinimum(0, "DJ", len(higher_component.split())),)
+    if higher_component == "DJ":
+        assert constraint.upper[1, "DQ"] == 0
+    else:
+        assert constraint.upper == {}
+
+    def replay(*args):
+        pytest.fail("a compiled pair clause called the engine")
+
+    monkeypatch.setattr(belief_constraints, "validate_lead", replay)
+    fixed = higher_component.split()[:-1]
+    outcomes = set()
+    for holders in product(range(5), repeat=5):
+        slots = [list(fixed), [], [], [], []]
+        for holder, card in zip(holders, ("DJ", "D8", "D9", "D9", "DQ"), strict=True):
+            slots[holder].append(card)
+        hands = slots[:4]
+        expected = refusal_consistent(rnd, hands, refusal)
+        outcomes.add(expected)
+        assert constraint.accepts(hands) == expected
+    assert outcomes == {False, True}
+
+    held = higher_component.split()
+    assert constraint.accepts([held, [], ["D9", "D9"], []])
+    assert not constraint.accepts([held, [], ["D9"], ["D9"]])
+    assert constraint.accepts([held, ["D8"], [], []])
+    assert not constraint.accepts([held, [], ["D8"], []])
+    assert not constraint.accepts([[], ["D8"], [], []])
+    assert constraint.accepts([held, ["D8"], [], ["DQ"]]) == (higher_component == "DJ DJ")
+
+
+def test_forced_pair_clause_can_be_satisfied_by_public_plays_alone():
+    rnd, refusal = _refusal_prefix("D7 D7 DA", "D7 D7", [TrickPlay(1, ["D8", "D8"])])
+    constraint = belief_constraints.compile_refusal(rnd, refusal)
+    hands = [["DA"], [], [], []]
+    assert belief_constraints.CopyMinimum(1, "D8", 0) in constraint.witness
+    assert constraint.accepts(hands) == refusal_consistent(rnd, hands, refusal) is True
+
+
+def test_forced_pair_clause_uses_canonical_pair_at_tied_trump_levels():
+    rnd, refusal = _refusal_prefix("D2 D2 C2 C2", "C2 C2")
+    constraint = belief_constraints.compile_refusal(rnd, refusal)
+    assert isinstance(constraint, belief_constraints.PairRefusalConstraints)
+    assert all(literal.code != "H2" for literal in constraint.witness)
+    for code, expected in [("H2", False), ("S2", True)]:
+        hands = [["D2", "D2"], [code, code], [], []]
+        assert constraint.accepts(hands) == refusal_consistent(rnd, hands, refusal) == expected
+
+
+@pytest.mark.parametrize(("attempted", "forced", "retained", "pool"), [
+    ("D3 DA", "D3", ["DA"], ("D8",)),
+    ("D3 D3 D4 D4 DA", "D3 D3 D4 D4", ["DA"], ("D5", "D5", "D6", "D6")),
+    ("C2 C2 D2 D2", "D2 D2", ["C2", "C2"], ("S2", "S2")),
+])
+def test_unsupported_refusals_replay_engine(attempted, forced, retained, pool):
+    rnd, refusal = _refusal_prefix(attempted, forced)
+    constraint = belief_constraints.compile_refusal(rnd, refusal)
+    assert isinstance(constraint, belief_constraints.RefusalReplay)
+    outcomes = set()
+    for holders in product(range(5), repeat=len(pool)):
+        slots = [list(retained), [], [], [], []]
+        for holder, card in zip(holders, pool, strict=True):
+            slots[holder].append(card)
+        expected = refusal_consistent(rnd, slots[:4], refusal)
+        outcomes.add(expected)
+        assert constraint.accepts(slots[:4]) == expected
+    assert outcomes == ({False} if forced == "D2 D2" else {False, True})

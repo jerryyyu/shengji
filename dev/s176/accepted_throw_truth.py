@@ -10,7 +10,7 @@ from pathlib import Path
 import shengji
 from dev.s176 import banker_support, pair_witness
 from shengji.ai import belief_numpy
-from shengji.ai.belief_constraints import compile_accepted_throws
+from shengji.ai.belief_constraints import PairRefusalConstraints, compile_accepted_throws, compile_refusal
 from shengji.ai.history_legality import accepted_throw_forbidden, draw_constraints, first_throw_violation, throw_events
 from shengji.ai.memory import Memory
 from shengji.ai.refusal import refusal_consistent
@@ -60,7 +60,7 @@ def _check_plays(records, run_id, cluster, seed, policy):
     return mirrors
 
 
-def _check_refusals(decision, expected, report):
+def _check_refusals(decision, expected, report, clauses=None):
     rnd, record = decision.rnd, decision.record
     ledger = [(r.trick_index, r.seat, sorted(r.attempted), sorted(r.forced))
               for r in decision.refusals]
@@ -69,10 +69,21 @@ def _check_refusals(decision, expected, report):
     if ledger:
         report["decisions_with_refusals"] += 1
         report["engine_checks"] += len(ledger)
-        failures = sum(not refusal_consistent(rnd, rnd.hands, r) for r in decision.refusals)
-        report["failed_engine_checks"] += failures
-        if failures and report["first_violation"] is None:
-            report["first_violation"] = record["source_ref"]
+        for refusal in decision.refusals:
+            oracle = refusal_consistent(rnd, rnd.hands, refusal)
+            report["failed_engine_checks"] += not oracle
+            if not oracle and report["first_violation"] is None:
+                report["first_violation"] = record["source_ref"]
+            if clauses is not None:
+                constraint = compile_refusal(rnd, refusal)
+                feasible = constraint.accepts(rnd.hands)
+                compiled = isinstance(constraint, PairRefusalConstraints)
+                clauses["pair_clause_checks"] += compiled
+                clauses["residual_checks"] += not compiled
+                clauses["oracle_mismatches"] += feasible != oracle
+                clauses["truth_exclusions"] += not feasible
+                if (not feasible or not oracle) and clauses["first_violation"] is None:
+                    clauses["first_violation"] = record["source_ref"]
     forced = record.get("engine_play")
     if forced is not None and sorted(forced) != sorted(record["action"]):
         expected.append((len(rnd.history), decision.seat, sorted(record["action"]), sorted(forced)))
@@ -191,9 +202,10 @@ def _check_pair_witnesses(decision, report):
 
 
 def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_declarations=False,
-                check_follow_bounds=False, check_pair_witnesses=False, check_accepted_bounds=False):
+                check_follow_bounds=False, check_pair_witnesses=False, check_accepted_bounds=False,
+                check_refusal_clauses=False):
     """Read one pinned trajectory leg and replay every play in both mirrors."""
-    check_refusals = check_refusals or check_pair_witnesses
+    check_refusals = check_refusals or check_pair_witnesses or check_refusal_clauses
     manifest = json.loads(_verified(store / "manifest.json", manifest_sha256))
     if (manifest["schema"] != MANIFEST_SCHEMA or manifest["record_schema"] != SCHEMA
             or manifest["source"] != SOURCE or not manifest["shards"]
@@ -221,6 +233,9 @@ def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_de
     if check_refusals:
         report["refusal_replay"] = dict(refused_throws=0, decisions_with_refusals=0,
                                         engine_checks=0, failed_engine_checks=0, first_violation=None)
+    if check_refusal_clauses:
+        report["refusal_clauses"] = dict(pair_clause_checks=0, residual_checks=0,
+                                         oracle_mismatches=0, truth_exclusions=0, first_violation=None)
     if check_banker_declarations:
         report["banker_declaration"] = dict(
             decisions_with_bounds=0, bound_assignments=0, legacy_false_hand_pins=0,
@@ -260,7 +275,8 @@ def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_de
                     if (not feasible or not oracle) and counts["first_violation"] is None:
                         counts["first_violation"] = decision.record["source_ref"]
                 if check_refusals:
-                    _check_refusals(decision, expected_refusals, report["refusal_replay"])
+                    _check_refusals(decision, expected_refusals, report["refusal_replay"],
+                                    report.get("refusal_clauses"))
                 if check_pair_witnesses:
                     _check_pair_witnesses(decision, report["pair_witness"])
                 mem = None
@@ -320,6 +336,8 @@ def main(argv=None):
                         help="check unique refused-pair pins against the true residual copies")
     parser.add_argument("--check-accepted-bounds", action="store_true",
                         help="check accepted-throw copy bounds against the true hands and engine replay")
+    parser.add_argument("--check-refusal-clauses", action="store_true",
+                        help="check forced-pair refusal clauses against the true hands and engine replay")
     args = parser.parse_args(argv)
     try:
         if args.producer_head is not None:
@@ -328,15 +346,19 @@ def main(argv=None):
                              check_banker_declarations=args.check_banker_declarations,
                              check_follow_bounds=args.check_follow_bounds,
                              check_pair_witnesses=args.check_pair_witnesses,
-                             check_accepted_bounds=args.check_accepted_bounds)
+                             check_accepted_bounds=args.check_accepted_bounds,
+                             check_refusal_clauses=args.check_refusal_clauses)
     except (IllegalPlay, KeyError, OSError, subprocess.CalledProcessError, TypeError, ValueError) as exc:
         parser.exit(2, f"REFUSED: {exc}\n")
     if args.producer_head is not None:
         report["producer_head"] = args.producer_head
     print(json.dumps(report, sort_keys=True))
     pair_witnesses = report.get("pair_witness", {})
+    refusal_clauses = report.get("refusal_clauses", {})
     return int(bool(report.get("accepted_bounds", {}).get("oracle_mismatches") or
                     report.get("accepted_bounds", {}).get("truth_exclusions") or
+                    refusal_clauses.get("oracle_mismatches") or
+                    refusal_clauses.get("truth_exclusions") or
                     report["truth_violating_decisions"] or
                     report.get("refusal_replay", {}).get("failed_engine_checks") or
                     report.get("follow_bounds", {}).get("truth_violating_decisions") or

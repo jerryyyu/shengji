@@ -85,3 +85,77 @@ def test_r55_current_trick_finish_leaves_next_trick_unled(monkeypatch):
     assert not any(key.startswith("tree_") for key in record)
     root.play(root.turn, cards)
     assert len(root.trick.plays) == 3
+
+
+def test_deal_inventory_keeps_zero_change_and_accounts_for_every_root(monkeypatch, tmp_path, capsys):
+    import json
+    import random
+    import sys
+    from collections import Counter
+
+    from shengji.ai.heuristic import HeuristicBot
+
+    class Bot(HeuristicBot):
+        def __init__(self, seed):
+            super().__init__()
+            self.random = random.Random(seed)
+            self.observed = 0
+            self._leaf_greedy_deadline_at = 1.0
+
+        def observe_public(self, rnd):
+            self.observed += 1
+
+        def decide_play(self, rnd, seat):
+            # Consume the live stream. Each comparison must receive an isolated
+            # pre-decision snapshot with the previous public notices.
+            self.random.random()
+            assert self.observed == sum(len(t.plays) for t in rnd.history) + len(rnd.trick.plays)
+            self.last_decision_record = dict(schema="pv-search-decision-v1", work_complete=True,
+                                             worlds=64, unified={"reply_left": 0, "value_left": 0},
+                                             leaf_greedy_finish_applied=True, leaf_greedy_uncached_leaves=0)
+            flags = {1: {"leaf_greedy_finish_exact_skipped": True},
+                     2: {"single_candidate_fast": True}, 3: {"work_complete": False}}
+            self.last_decision_record.update(flags.get(len(rnd.history), {}))
+            return super().decide_play(rnd, seat)
+
+    class Side:
+        env = {}
+
+        def make(self, seed):
+            return Bot(seed)
+
+    baseline = inventory.census.play_deal(8, 8, Side(), instrument=False)
+    compared = []
+
+    def measure(side, root, make_bot, control):
+        assert len(root.trick.plays) == 2
+        bot = make_bot()
+        assert bot is not make_bot()
+        assert bot.random.getstate() == make_bot().random.getstate()
+        assert bot.serving_budget_seconds is None and bot.leaf_greedy_deadline_ms == 0
+        assert bot._leaf_greedy_deadline_at is None
+        assert tuple(bot.decide_play(root, root.turn)) == control[0]
+        compared.append(len(root.history))
+        if len(root.history) == 4:
+            raise ValueError("trace mismatch")
+        return dict(root=dict(changed=False), replies=dict(distinct_replacements=0))
+
+    monkeypatch.setattr(inventory.census, "served_env", lambda inputs: {})
+    monkeypatch.setattr(inventory.census, "Side", lambda env: Side())
+    monkeypatch.setattr(inventory, "_measure_root", measure)
+    monkeypatch.setattr(sys, "argv", ["reply_inventory", "--inputs", str(tmp_path), "--deal-seed", "8", "--seed0", "8"])
+    inventory.main()
+    deck = json.loads(capsys.readouterr().out)
+    assert deck["schema"] == inventory.DEAL_SCHEMA
+    assert deck["moves"] == baseline["moves"]
+    assert (deck["winner_team"], deck["level_change"]) == (baseline["winner_team"], baseline["level_change"])
+    rows = deck["roots"]
+    assert len(rows) == 4 * len({row["trick"] for row in rows})
+    assert [row["ply"] for row in rows] == list(range(len(rows)))
+    assert deck["coverage"] == Counter(row["status"] for row in rows)
+    assert [row["status"] for row in rows if row["prior_plays"] == 2][:5] == [
+        "measured", "skipped_exact", "skipped_single_candidate", "invalid", "invalid",
+    ]
+    assert deck["coverage"]["outside_scope"] == 3 * len({row["trick"] for row in rows})
+    assert compared == [row["trick"] - 1 for row in rows if "comparison" in row or row.get("reason") == "trace mismatch"]
+    assert all(row["comparison"]["root"]["changed"] is False for row in rows if row["status"] == "measured")

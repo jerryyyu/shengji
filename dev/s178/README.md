@@ -29,12 +29,22 @@ implementation's dense ranking. R55's package and search settings come from
 the S171 census with the existing `teacher-unbudgeted` override. Timing from
 this diagnostic cannot estimate serving budget fallbacks or host capacity.
 
-`measure_root(side, root, seed)` accepts additional legal third-seat roots in
-a serial diagnostic process. To estimate frequency over a population, sample
-roots independently of this rule and count every eligible root, including
-those with a zero numerator. Track exact-stage skips and incomplete or
-uncovered decisions explicitly. Clone counts within a deal share worlds and
-root candidates, so uncertainty belongs at the deal level.
+The same entry point can capture one complete deal using the served R55
+configuration and the S171 first/fixed-banker schedule.
+
+```sh
+SHENGJI_FAST=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  python -m dev.s178.reply_inventory --inputs /path/to/r55/packages --deal-seed 8 --seed0 8
+```
+
+Each play appears in `roots` in decision order. Only third-seat roots can
+reach `measured`; the other seats are `outside_scope`. Third-seat rows can
+also be `skipped_exact`, `skipped_single_candidate`, or `invalid`. A
+`measured` row keeps the comparison even when it has zero additions or
+changes. The comparison uses pre-decision snapshots after the served deal
+ends and checks the traced control against the recorded live move, values,
+and ballot. Its trace timings are diagnostic. Clone counts within a deal
+share worlds and root candidates, so uncertainty belongs at the deal level.
 
 ## Next-trick lead
 

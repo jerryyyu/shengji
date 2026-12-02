@@ -11,12 +11,13 @@ import copy
 import json
 import random
 import time
-from collections import deque
+from collections import Counter, deque
 from unittest.mock import patch
 
 from dev.s171 import census
 
 FIXTURE_SEED = 8
+DEAL_SCHEMA = "s178-reply-inventory-deal-v1"
 
 
 def _reply_state(clone):
@@ -117,11 +118,10 @@ class ReplyTrace:
         return ply
 
 
-def _decision(side, root, seed, swap=None):
+def _decision(side, root, bot, swap=None):
     from shengji.eval import served_config
     from shengji.train import pv_tree_search as search, unified_serving, unified_slots
 
-    bot = side.make(seed)
     rnd = copy.deepcopy(root)
     trace = None if swap is None else ReplyTrace(swap)
     covered_ply = search.greedy_reply_ply
@@ -136,9 +136,9 @@ def _decision(side, root, seed, swap=None):
         seconds = time.perf_counter() - started
     record = bot.last_decision_record or {}
     unified = record.get("unified", {})
-    if (record.get("work_complete") is not True or not record.get("leaf_greedy_finish_applied")
-            or unified.get("reply_left") != 0 or unified.get("value_left") != 0):
-        raise ValueError(f"R55 did not finish on RT4: {record.get('reason') or unified}")
+    status, reason = _coverage(record)
+    if status != "eligible" or tuple(record.get("played", ())) != tuple(cards):
+        raise ValueError(f"traced search did not finish on RT4: {reason or status}")
     if trace is not None:
         if (trace.states is None
                 or record["worlds"] * len(record["admitted"]) != len(trace.states)
@@ -151,14 +151,23 @@ def _decision(side, root, seed, swap=None):
 
 def measure_root(side, root, seed):
     """Compare the live fifth slot to RT4 rank five, keeping every clone's width."""
+    return _measure_root(side, root, lambda: side.make(seed))
+
+
+def _measure_root(side, root, make_bot, control=None):
     if root.phase != "play" or root.trick is None or len(root.trick.plays) != 2:
         raise ValueError("measure_root requires a legal third-seat play root")
-    plain, plain_record, _, _ = _decision(side, root, seed)
-    served, base, served_seconds, seen = _decision(side, root, seed, swap=False)
-    played, alt, swap_seconds, swap = _decision(side, root, seed, swap=True)
+    if control is None:
+        plain, plain_record, _, _ = _decision(side, root, make_bot())
+    else:
+        plain, plain_record = control
+    served, base, served_seconds, seen = _decision(side, root, make_bot(), swap=False)
+    played, alt, swap_seconds, swap = _decision(side, root, make_bot(), swap=True)
     stable = ("worlds", "admitted", "policy_log_odds_admitted")
     if (plain != served or plain_record["value_means"] != base["value_means"]
             or any(plain_record[key] != base[key] or base[key] != alt[key] for key in stable)
+            or any(plain_record.get(key) != base.get(key) or base.get(key) != alt.get(key)
+                   for key in ("belief_seed", "belief_fallback_any", "exact_follow_abandoned", "exact_follow_worlds"))
             or seen.states != swap.states or len(seen.rows) != len(swap.rows)):
         raise ValueError("the reply comparison did not preserve the uninstrumented control or paired inputs")
     gaps, chosen, changed, replaces = [], 0, 0, 0
@@ -216,6 +225,78 @@ def _dd_regret(root, served, played):
             "swap_regret": best - scores[tuple(sorted(played))]}
 
 
+def _coverage(record):
+    if (record.get("schema") != "pv-search-decision-v1"
+            or record.get("work_complete") is not True):
+        return "invalid", record.get("reason") or "missing completed search"
+    if record.get("leaf_greedy_finish_exact_skipped") is True:
+        return "skipped_exact", None
+    if record.get("single_candidate_fast") is True:
+        return "skipped_single_candidate", None
+    unified = record.get("unified") or {}
+    if (record.get("worlds") != 64 or record.get("leaf_greedy_finish_applied") is not True
+            or record.get("leaf_greedy_deadline_fired")
+            or record.get("leaf_greedy_uncached_leaves") != 0
+            or unified.get("reply_left") != 0 or unified.get("value_left") != 0
+            or record.get("belief_fallback_any", 0) != 0):
+        return "invalid", "incomplete greedy finish or fallback"
+    return "eligible", None
+
+
+class _InventoryBot:
+    def __init__(self, bot, rows, pending):
+        self.bot, self.rows, self.pending = bot, rows, pending
+
+    def __getattr__(self, name):
+        return getattr(self.bot, name)
+
+    def decide_play(self, rnd, seat):
+        prior_plays = len(rnd.trick.plays)
+        row = dict(ply=len(self.rows), trick=len(rnd.history) + 1, seat=seat,
+                   prior_plays=prior_plays, status="outside_scope")
+        self.rows.append(row)
+        if prior_plays != 2:
+            return self.bot.decide_play(rnd, seat)
+
+        # Preserve the serving bot's RNG cursor and public observations at this decision.
+        root, snapshot = copy.deepcopy(rnd), copy.deepcopy(self.bot)
+        cards = self.bot.decide_play(rnd, seat)
+        record = self.bot.last_decision_record or {}
+        row["status"], reason = _coverage(record)
+        if reason:
+            row["reason"] = reason
+        if row["status"] == "eligible":
+            self.pending.append((row, root, snapshot, (tuple(cards), copy.deepcopy(record))))
+        return cards
+
+
+def play_deal(deal_seed, seed0, side):
+    """Measure every eligible third-seat root on one complete served deal."""
+    rows, pending = [], []
+
+    class InventorySide:
+        env = side.env
+
+        def make(self, seed):
+            return _InventoryBot(side.make(seed), rows, pending)
+
+    deal = census.play_deal(deal_seed, seed0, InventorySide(), instrument=False)
+    # Run the alternatives after serving the whole deal. Only the snapshots
+    # receive traced candidate generation or disabled diagnostic deadlines.
+    for row, root, snapshot, control in pending:
+        snapshot.serving_budget_seconds = None
+        snapshot.leaf_greedy_deadline_ms = 0
+        snapshot._leaf_greedy_deadline_at = None
+        try:
+            row["comparison"] = _measure_root(side, root, lambda: copy.deepcopy(snapshot), control)
+        except ValueError as exc:
+            row.update(status="invalid", reason=str(exc))
+        else:
+            row["status"] = "measured"
+    return dict(deal, schema=DEAL_SCHEMA, roots=rows,
+                coverage=dict(Counter(row["status"] for row in rows)))
+
+
 def fixture():
     """Play a legal round with the heuristic to an eight-card third-seat turn."""
     from shengji.ai.heuristic import HeuristicBot
@@ -246,8 +327,19 @@ def fixture():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=str, action="append", default=None)
+    parser.add_argument("--deal-seed", type=int, help="capture one served deal, then compare its third-seat roots")
+    parser.add_argument("--seed0", type=int, help="first seed of the mixed first/fixed banker schedule")
     args = parser.parse_args()
-    side = census.Side(census.served_env(args.inputs or census.DEFAULT_INPUTS,
+    inputs = args.inputs or census.DEFAULT_INPUTS
+    if args.deal_seed is not None:
+        if args.seed0 is None or not 0 <= args.seed0 <= args.deal_seed:
+            parser.error("--deal-seed requires a nonnegative --seed0 no greater than the deal seed")
+        print(json.dumps(play_deal(args.deal_seed, args.seed0, census.Side(census.served_env(inputs))),
+                         allow_nan=False))
+        return
+    if args.seed0 is not None:
+        parser.error("--seed0 requires --deal-seed")
+    side = census.Side(census.served_env(inputs,
                                        overrides=("teacher-unbudgeted",)))
     rnd = fixture()
     report = measure_root(side, rnd, census.seat_seed(FIXTURE_SEED, rnd.turn))

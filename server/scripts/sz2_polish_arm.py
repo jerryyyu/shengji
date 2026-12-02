@@ -18,19 +18,21 @@ def polish_arm(joint, arm, cache_root, output, recipe_path, recipe_sha):
     return polish_checkpoint(checkpoint, cache, recipe, output / arm / cache.name, epochs=2, lr=3e-4)
 
 
-def polish_argv(checkpoint, cache, out, *, epochs, lr, device, epoch_checkpoint, threads=16):
+def polish_argv(checkpoint, cache, out, *, epochs, lr, device, epoch_checkpoint, threads=16, speed=()):
+    """The polish command; ``speed`` adds throughput options (``unified_readout.POLISH_SPEED_OPTIONS``),
+    which change no saved byte and stay out of the saved settings."""
     argv = ["polish", "--ckpt", str(checkpoint), "--cache", str(cache),
             "--out", str(out), "--epochs", str(epochs), "--lr", str(lr),
             "--weight-decay", "0.01", "--reply-weight", "0.2", "--batch", "4096",
             "--threads", str(threads), "--seed", "1", "--device", device]
     if epoch_checkpoint:
         argv += ["--epoch-checkpoint"]
-    return argv
+    return argv + list(speed)
 
 
 def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sample=None, expected_encode_rounds=None,
                       expected_cache_encode=None, finish_selection=False, device="cpu", epoch_checkpoint=False,
-                      placement=None, copy_initial_selection=False, threads=16):
+                      placement=None, copy_initial_selection=False, threads=16, speed=()):
     from shengji.train import unified_readout
 
     with ExitStack() as leases:
@@ -38,7 +40,7 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
             lock = leases.enter_context((cache / f"worker-{worker}.lock").open("rb"))
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         argv = polish_argv(checkpoint, cache, out, epochs=epochs, lr=lr, device=device,
-                           epoch_checkpoint=epoch_checkpoint, threads=threads)
+                           epoch_checkpoint=epoch_checkpoint, threads=threads, speed=speed)
         unified_readout.check_cache_placement(cache, placement)
         if expected_cache_encode is not None:
             binding = json.loads((cache / unified_readout.CACHE_ENCODE).read_text())
@@ -111,6 +113,8 @@ def finish_polish_selection(out, checkpoint, argv, epochs, *, copy_initial_selec
     settings = vars(unified_readout.build_parser().parse_args(argv))
     if settings["device"] == "cpu":
         del settings["device"]  # CPU polish omits its default device from saved settings.
+    for option in unified_readout.POLISH_SPEED_OPTIONS:
+        settings.pop(option, None)
     epoch = int(done[1])
     if saved["run"]["polish"] != settings or saved["calib"]["polish_epoch"] != epoch:
         raise ValueError("completed polish settings or winning epoch differ")

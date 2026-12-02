@@ -1,0 +1,108 @@
+"""The polish's throughput options leave every saved byte, status line and selection of the plain loop."""
+import json
+import re
+
+import numpy as np
+import pytest
+import torch
+
+from shengji.train import unified_readout as ur
+
+ARCH = dict(d=32, heads=4, enc_layers=1, xattn_layers=1, x_hidden=32, card_self_attn=True)
+READOUT = {"dp": 8, "dc": 12, "width": 24, "hidden": 40, "blocks": 2}
+VARIANTS = {
+    "defer": ["--defer-stats"],
+    "prefetch": ["--prefetch", "2"],
+    "prefetch_defer": ["--prefetch", "1", "--defer-stats"],
+    "resident": ["--resident-shard"],
+    "all": ["--prefetch", "2", "--defer-stats", "--resident-shard"],
+}
+DEVICES = ["cpu", pytest.param("mps", marks=pytest.mark.skipif(
+    not torch.backends.mps.is_available(), reason="MPS is not available on this host"))]
+
+
+def _part(rng, decisions, weighted):
+    row = np.repeat(np.arange(decisions, dtype=np.int32), rng.integers(1, 9, size=decisions))
+    n = len(row)
+    hand = rng.random((n, 54)) < 0.25
+    reply = (hand & (rng.random((n, 54)) < 0.2)).astype(np.uint8)
+    z = {"S": rng.standard_normal((decisions, 54, READOUT["dp"])).astype(np.float16),
+         "c": np.abs(rng.standard_normal((decisions, READOUT["dc"]))).astype(np.float16),
+         "leaf_row": row, "leaf_planes": (rng.random((n, 9, 54)) < 0.1).astype(np.uint8),
+         "leaf_scalars": rng.standard_normal((n, 12)).astype(np.float32),
+         "leaf_target": rng.integers(0, ur.OUTCOME_CLASSES, size=n).astype(np.int16),
+         "leaf_reply": reply, "leaf_reply_hand": hand, "leaf_has_reply": reply.sum(-1) > 0}
+    if weighted:
+        z["leaf_w"] = rng.choice([0.5, 1.0, 2.0], size=(n, 2)).astype(np.float32)
+    return z
+
+
+@pytest.fixture(scope="module")
+def fixture(tmp_path_factory):
+    root = tmp_path_factory.mktemp("polish_speed")
+    cache = root / "cache"
+    cache.mkdir()
+    torch.manual_seed(0)
+    m = ur.build(ARCH, READOUT)
+    torch.save({"schema": ur.CKPT_SCHEMA, "model": m.state_dict(), "config": m.config}, root / "init.pt")
+    rng = np.random.default_rng(5)
+    parts = [_part(rng, 40 + 7 * i, True) for i in range(3)]
+    for i, part in enumerate(parts):
+        np.savez(cache / f"train-{i:04d}.npz", **part)
+    # Calibrating on training leaves makes a polish epoch win, so the selection path runs.
+    np.savez(cache / "calib-0000.npz", **{k: v for k, v in parts[0].items() if k != "leaf_w"})
+    (cache / "DONE.0").write_text(json.dumps({"groups": 3, "chunks": 3}))
+    return root
+
+
+def _polish(fixture, out, device, extra=()):
+    """One run at the fixed path ``out`` (saved settings carry it), moved to ``out.<n>`` afterwards."""
+    argv = ["polish", "--ckpt", str(fixture / "init.pt"), "--cache", str(fixture / "cache"), "--out", str(out),
+            "--epochs", "3", "--lr", "3e-3", "--batch", "64", "--threads", "2", "--seed", "1", "--device", device,
+            "--epoch-checkpoint", *extra]
+    assert ur.main(argv) == 0
+    lines = [re.sub(r" \(\d+s\)$", "", line.split(" ", 1)[1]) for line in (out / "status.log").read_text().splitlines()]
+    result = {name: (out / name).read_bytes() for name in ("best.pt", ur.POLISH_CHECKPOINT)}
+    out.rename(out.with_name(f"{out.name}.{len(list(out.parent.glob(out.name + '.*')))}"))
+    return lines, result
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_speed_options_write_the_plain_loops_bytes(fixture, tmp_path, device):
+    out = tmp_path / "run"
+    lines, plain = _polish(fixture, out, device)
+    assert len([line for line in lines if line.startswith("POLISH EPOCH ")]) == 3
+    assert int(re.search(r"best_epoch=(\d+)", lines[-1])[1]) > 0       # a polish epoch was selected
+    for name, extra in VARIANTS.items():
+        assert _polish(fixture, out, device, extra) == (lines, plain), name
+    saved = torch.load(tmp_path / "run.0" / "best.pt", weights_only=False)
+    assert not set(saved["run"]["polish"]) & set(ur.POLISH_SPEED_OPTIONS)
+
+
+def test_deferred_stats_add_the_same_floats_in_the_same_order():
+    g = torch.Generator().manual_seed(3)
+    now, later = ur._PolishStats(False), ur._PolishStats(True)
+    for n in (5, 64, 17, 1):
+        v, r = torch.rand(n, generator=g) * 7, torch.rand(n, generator=g)
+        end, has = torch.rand(n, generator=g) > 0.4, torch.rand(n, generator=g) > 0.6
+        now.add(v, end, r, has)
+        later.add(v, end, r, has)
+        if n == 17:
+            later.flush()
+    later.flush()
+    assert now.sums.tobytes() == later.sums.tobytes()
+
+
+def test_prefetch_keeps_order_reraises_and_stops_early():
+    assert list(ur._Prefetch(iter(range(50)), 2)) == list(range(50))
+
+    def failing():
+        yield 1
+        raise ValueError("bad shard")
+
+    with pytest.raises(ValueError, match="bad shard"):
+        list(ur._Prefetch(failing(), 1))
+    endless = ur._Prefetch(iter(range(10**9)), 2)
+    assert next(iter(endless)) == 0
+    endless.close()
+    assert not endless._thread.is_alive()

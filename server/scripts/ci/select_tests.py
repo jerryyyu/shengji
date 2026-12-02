@@ -42,8 +42,9 @@ Changed paths then select:
 * otherwise the modules that reach the file; a file no tracked code names
   (a fixture read in a way the graph cannot see) selects everything.
 
-The Luna collector modules (``LUNA_TESTS``) are selected only when a path in
-``LUNA_PATHS`` changed.
+The Luna collector modules (``LUNA_TESTS``), unless a path in ``LUNA_PATHS``
+changed, are selected only when the change reaches them without a ``weak``
+edge (a bare file name, or a constant mapped through a computed import).
 
 Usage::
 
@@ -73,8 +74,8 @@ DOC_PREFIXES = ("docs/", "docs_archive/", "incidents/")
 # sys.path, and no directory read outside dev/ lists it: a file outside dev/
 # reaches a dev/ file only by naming its path.
 DEV_PREFIX = "dev/"
-# The Luna collector modules run only when a Luna path changes; a push to main
-# runs every module, so a regression reached from elsewhere surfaces there.
+# The Luna collector modules run when a Luna path changes or the change reaches
+# them through more than a bare name; a push to main runs every module.
 LUNA_PATHS = ("server/shengji/luna/*", "server/scripts/luna*.py", "server/tests/test_luna_*.py")
 LUNA_TESTS = "server/tests/test_luna_*.py"
 WORKFLOW_DIR = ".github/workflows/"
@@ -158,6 +159,8 @@ class Graph:
                     self.modules.setdefault(".".join(parts[k:]), []).append(path)
         self.deps: dict[str, set[str]] = {}
         self._text: dict[str, str] = {}  # file -> source, read on demand by loads()
+        # file -> targets only a bare file name or a computed-import constant names
+        self.weak: dict[str, set[str]] = {}
         self.opaque: dict[str, str] = {}  # file -> why it may load any Python file
         self.dynamic: dict[str, list[int]] = {}  # file -> lines of computed imports, mapped by constants
         self.directories = {str(parent) for path in self.files for parent in PurePosixPath(path).parents
@@ -197,7 +200,13 @@ class Graph:
         return out
 
     def resolve_path_text(self, text: str) -> set[str]:
+        spelled, by_name = self.resolve_path_text_split(text)
+        return spelled | by_name
+
+    def resolve_path_text_split(self, text: str) -> tuple[set[str], set[str]]:
+        """``(files a token names with a directory, files a bare file name matches)``."""
         out: set[str] = set()
+        bare: set[str] = set()
         for token in PATH_TOKEN.findall(text):
             token = token.strip("./") if token.startswith(("./", "../")) else token
             parts = [p for p in token.split("/") if p not in ("", ".", "..")]
@@ -209,8 +218,8 @@ class Graph:
             suffix = "/".join(parts)
             for path in self.by_name.get(name, ()):
                 if path == suffix or path.endswith("/" + suffix):
-                    out.add(path)
-        return out
+                    (out if len(parts) > 1 or path == suffix else bare).add(path)
+        return out, bare - out
 
     def _relative(self, path: str, level: int, module: str | None) -> str:
         package = list(PurePosixPath(path).parent.parts)
@@ -228,6 +237,7 @@ class Graph:
             self.opaque[path] = "does not parse"
             return
         constants: list[str] = []
+        weak: set[str] = set()  # bare file names and constants mapped through a computed import
         dynamic: list[int] = []
         reads: list[ast.Call] = []
         docstrings = {id(body[0].value) for node in ast.walk(tree)
@@ -258,8 +268,10 @@ class Graph:
                 if id(node) in docstrings or len(value) > 2000:
                     continue
                 constants.append(value)
-                named = self.resolve_path_text(value)
-                deps.update(named)
+                spelled, by_name = self.resolve_path_text_split(value)
+                named = spelled | by_name
+                deps.update(spelled)
+                weak.update(by_name)
                 if DOTTED.fullmatch(value) and not named and value.rsplit(".", 1)[-1] not in FILE_SUFFIXES:
                     deps.update(self.resolve_dotted(value))
                 elif not DOTTED.fullmatch(value):
@@ -284,7 +296,7 @@ class Graph:
             self.dynamic[path] = dynamic
             for value in constants:
                 if IDENTIFIER.fullmatch(value):
-                    deps.update(self.modules.get(value, ()))
+                    weak.update(self.modules.get(value, ()))
         if reads and (ANCHOR in source or any(v in self.directories for v in constants)):
             # Directory reads in a file that names a repository location: only
             # a read whose directory expression derives from the file's
@@ -298,6 +310,8 @@ class Graph:
                 patterns.append(_read_pattern(call))
             if patterns:
                 self.patterns[path] = patterns
+        self.weak[path] = weak - deps - {path}
+        deps.update(weak)
         deps.discard(path)
 
     def _mentions(self, node, tainted: set[str]) -> bool:
@@ -358,17 +372,22 @@ class Graph:
 
     def _shell(self, path: str) -> None:
         deps = self.deps.setdefault(path, set())
+        weak: set[str] = set()
         text = (self.root / path).read_text(encoding="utf-8", errors="replace")
         for token in SHELL_TOKEN.findall(text):
             if "." in token:
-                named = self.resolve_path_text(token)
-                deps.update(named)
+                spelled, by_name = self.resolve_path_text_split(token)
+                named = spelled | by_name
+                deps.update(spelled)
+                weak.update(by_name)
                 if DOTTED.fullmatch(token) and not named and token.rsplit(".", 1)[-1] not in FILE_SUFFIXES:
                     deps.update(self.resolve_dotted(token))
         for glob_token in re.findall(r"[A-Za-z0-9_./-]*\*[A-Za-z0-9_.*/-]*", text):
             leaf = glob_token.rsplit("/", 1)[-1]
             if leaf.strip("*") and ("." in leaf or "/" in glob_token):
                 self.patterns.setdefault(path, []).append(glob_token)
+        self.weak[path] = weak - deps - {path}
+        deps.update(weak)
         deps.discard(path)
 
     # selection --------------------------------------------------------
@@ -387,13 +406,15 @@ class Graph:
                     break
         return out
 
-    def dependents(self, seeds: set[str], named_dev_only: bool = False) -> set[str]:
+    def dependents(self, seeds: set[str], named_dev_only: bool = False, spelled_only: bool = False) -> set[str]:
         """``seeds`` plus every file that depends on one of them, transitively;
-        with ``named_dev_only``, only through edges that ``loads`` accepts."""
+        with ``named_dev_only``, only through edges that ``loads`` accepts, and
+        with ``spelled_only``, not through ``weak`` edges."""
         reverse: dict[str, set[str]] = {}
         for a, targets in self.deps.items():
+            weak = self.weak.get(a, set()) if spelled_only else set()
             for b in targets:
-                if not named_dev_only or self.loads(a, b):
+                if b not in weak and (not named_dev_only or self.loads(a, b)):
                     reverse.setdefault(b, set()).add(a)
         everything_py = [p for p in self.opaque]
         seen = set(seeds)
@@ -410,12 +431,23 @@ class Graph:
 
     def loads(self, user: str, target: str) -> bool:
         """Whether the edge ``user`` -> ``target`` can carry a change: a file
-        outside dev/ reaches a dev/ file only by naming its repository path."""
+        outside dev/ reaches a dev/ file only by spelling it from the
+        repository root, as a path or as a module (``dev.x``, ``from dev import x``)."""
         if not target.startswith(DEV_PREFIX) or user.startswith(DEV_PREFIX):
             return True
         if user not in self._text:
             self._text[user] = (self.root / user).read_text(encoding="utf-8", errors="replace")
-        return target in self._text[user]
+        text = self._text[user]
+        if target in text:
+            return True
+        if not target.endswith(".py"):
+            return False
+        module = str(PurePosixPath(target).with_suffix("")).replace("/", ".").removesuffix(".__init__")
+        if re.search(rf"(?<![A-Za-z0-9_.]){re.escape(module)}(?![A-Za-z0-9_])", text):
+            return True
+        package, _, leaf = module.rpartition(".")
+        return bool(package) and bool(re.search(
+            rf"from\s+{re.escape(package)}\s+import\s+[^\n]*\b{re.escape(leaf)}\b", text))
 
     def referenced(self, path: str) -> bool:
         return any(path in targets and self.loads(user, path) for user, targets in self.deps.items())
@@ -521,8 +553,15 @@ def select(paths: list[str], root: Path = REPO, graph: Graph | None = None,
     if not any(fnmatch.fnmatchcase(p, pattern) for p in paths for pattern in LUNA_PATHS):
         luna = {p for p in selected if fnmatch.fnmatchcase(p, LUNA_TESTS)}
         if luna:
-            selected -= luna
-            reasons.append(f"no Luna path changed: {len(luna)} Luna modules not selected")
+            # A Luna module stays when the change reaches it through imports,
+            # spelled paths or directory reads; it is dropped when only a bare
+            # file name or a computed-import constant carries the change to it.
+            spelled = graph.dependents(seeds, spelled_only=True) | graph.dependents(
+                dev_seeds, named_dev_only=True, spelled_only=True)
+            dropped = luna - spelled
+            selected -= dropped
+            if dropped:
+                reasons.append(f"no Luna path changed: {len(dropped)} Luna modules reached only by name")
     return selected, reasons
 
 
@@ -560,7 +599,7 @@ def outputs(paths: list[str] | None, root: Path = REPO, membership: set[str] | N
         reasons.append(f"job selections unreadable, running everything: {error!r}")
     every = selected is None
     out = {
-        "code": every if paths is None else any(not is_doc(p) for p in paths),
+        "code": every if paths is None else any(not is_doc(p) and not p.startswith(DEV_PREFIX) for p in paths),
         "web": paths is None or any(p.startswith(WORKFLOW_DIR) or (p.startswith("web/") and not is_doc(p))
                                     for p in paths),
         "selected": None if every else sorted(selected),

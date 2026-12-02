@@ -245,6 +245,11 @@ def test_documentation_only_runs_nothing(classify):
     assert "selected=none" in select_tests.output_lines(out)
 
 
+def test_a_dev_only_change_is_not_code(classify):
+    assert not classify("dev/example/probe.py")["code"]
+    assert classify("dev/example/probe.py", "server/shengji/engine/round.py")["code"]
+
+
 def test_any_error_runs_everything(monkeypatch):
     def broken(*args, **kwargs):
         raise ImportError("broken")

@@ -25,7 +25,7 @@ jobs:
   # run-everything path changed or the selection failed), and `jobs` says for
   # each job whether any module it runs is selected. Every pytest session
   # reads SHENGJI_CI_SELECTED and skips the modules outside it. `code` is
-  # false only when every changed path is documentation; `web` is true when a
+  # false only when every changed path is documentation or under dev/; `web` is true when a
   # path under web/ (or this workflow) changed.
   changes:
     runs-on: ubuntu-latest

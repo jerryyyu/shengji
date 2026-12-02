@@ -103,14 +103,35 @@ class UnifiedNumpy:
         """``((54, d) card states, (x_hidden,) row context)``; ``enc`` holds the plays BEFORE the
         decision only (``BeliefNumpy.encode_history`` of them)."""
         t = self.trunk
-        w = t.w
-        d, heads = t.d, t.heads
         ce = t._card_table(inp)
         g = self.row_context(inp)
         M = np.asarray(inp["M"], bool)
         rc = np.concatenate([np.asarray(inp["row_card"], self.dtype), M.astype(self.dtype)], -1)
-        q = ce + rc @ w["row_card.weight"].T + w["row_card.bias"] + (g @ w["x_to_q.weight"].T + w["x_to_q.bias"])
-        mem = np.concatenate([w["null_kv"][0], enc], 0)
+        mem = np.concatenate([t.w["null_kv"][0], enc], 0)
+        return self._card_queries(ce, rc, g, mem), g
+
+    def first_lead_card_states(self, inputs) -> tuple[np.ndarray, np.ndarray]:
+        """Batched card states and row contexts of banker views before the first lead."""
+        tables = {}
+        ce = []
+        for inp in inputs:
+            if len(inp["tok_int"]):
+                raise UnifiedNumpyError("first lead cannot have play history")
+            key = inp["card_feat"].tobytes()
+            if key not in tables:
+                tables[key] = self.trunk._card_table(inp)
+            ce.append(tables[key])
+        g = self.row_context({"X": np.stack([inp["X"] for inp in inputs])})
+        rc = np.concatenate((np.stack([inp["row_card"] for inp in inputs]).astype(self.dtype),
+                             np.stack([inp["M"] for inp in inputs]).astype(self.dtype)), axis=-1)
+        return self._card_queries(np.stack(ce), rc, g, self.trunk.w["null_kv"][0]), g
+
+    def _card_queries(self, ce, rc, g, mem) -> np.ndarray:
+        t = self.trunk
+        w = t.w
+        d, heads = t.d, t.heads
+        q = ce + rc @ w["row_card.weight"].T + w["row_card.bias"] + (
+            g @ w["x_to_q.weight"].T + w["x_to_q.bias"])[..., None, :]
         for i in range(int(t.config["xattn_layers"])):
             if len(mem) == 1 and mem.dtype == self.dtype:
                 projection = self._first_lead_attention[i]
@@ -130,7 +151,7 @@ class UnifiedNumpy:
             f = _ln(q, w["self_ff.0.weight"], w["self_ff.0.bias"])
             f = _gelu(f @ w["self_ff.1.weight"].T + w["self_ff.1.bias"])
             q = q + f @ w["self_ff.3.weight"].T + w["self_ff.3.bias"]
-        return q, g
+        return q
 
     def belief_logits(self, inp, enc=None) -> np.ndarray:
         """``(54, 4)``: equal to ``BeliefNumpy.logits`` (the served belief head)."""

@@ -720,17 +720,25 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
     bot, m = evaluator.unified_bot, evaluator.unified_model
     frames = site["frames"]
     groups: dict = {}
+    missing = {}
     for i, leaf in enumerate(positions):
         start = start_of_play(leaf)
         if start is None:
             raise UnifiedSlotError(f"{site['site']} leaf {i} is not the position after the banker's first trick")
         key = banker_view(start)
         if key not in frames:
-            inp = decision_inputs(start, start.banker, ())
-            q, g = m.card_states(inp, m.trunk.encode_history(inp))
+            missing.setdefault(key, start)
+        groups.setdefault(key, []).append(i)
+    # Bound scratch space for larger trunks without dropping or reshuffling any view.
+    batch_size = 8
+    starts = list(missing.items())
+    for i in range(0, len(starts), batch_size):
+        batch = starts[i:i + batch_size]
+        inputs = [decision_inputs(start, start.banker, ()) for _, start in batch]
+        qs, gs = m.first_lead_card_states(inputs)
+        for (key, start), q, g in zip(batch, qs, gs, strict=True):
             frames[key] = LeafFrame.at_states(bot, start, start.banker, m, q, g)
             site["trunk"] += 1
-        groups.setdefault(key, []).append(i)
     order, caches, owner, all_planes, all_scalars, sign = [], [], [], [], [], []
     for k, (key, rows) in enumerate(groups.items()):
         frame = frames[key]

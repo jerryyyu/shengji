@@ -69,18 +69,16 @@ def _softmax(z: np.ndarray) -> np.ndarray:
 
 def _attend(q: np.ndarray, k: np.ndarray, v: np.ndarray, heads: int,
             mask: np.ndarray | None) -> np.ndarray:
-    """Scaled dot-product attention; ``q`` (L, d), ``k``/``v`` (S, d); ``mask``
-    (L, S) bool, True where a key is visible."""
-    L, d = q.shape
-    S = k.shape[0]
+    """Scaled dot-product attention over the last two axes, with optional leading batch axes."""
+    L, d = q.shape[-2:]
     dh = d // heads
-    qh = q.reshape(L, heads, dh).transpose(1, 0, 2)
-    kh = k.reshape(S, heads, dh).transpose(1, 0, 2)
-    vh = v.reshape(S, heads, dh).transpose(1, 0, 2)
-    s = qh @ kh.transpose(0, 2, 1) / math.sqrt(dh)
+    qh = q.reshape(*q.shape[:-1], heads, dh).swapaxes(-3, -2)
+    kh = k.reshape(*k.shape[:-1], heads, dh).swapaxes(-3, -2)
+    vh = v.reshape(*v.shape[:-1], heads, dh).swapaxes(-3, -2)
+    s = qh @ kh.swapaxes(-1, -2) / math.sqrt(dh)
     if mask is not None:
-        s = np.where(mask[None], s, -np.inf)
-    return (_softmax(s) @ vh).transpose(1, 0, 2).reshape(L, d)
+        s = np.where(mask, s, -np.inf)
+    return (_softmax(s) @ vh).swapaxes(-3, -2).reshape(*q.shape[:-2], L, d)
 
 
 def expected_shapes(config: Mapping[str, Any], *, feature_dim: int, n_card_features: int,
@@ -174,7 +172,7 @@ class BeliefNumpy:
         w = self.w
         d = self.d
         qkv = x @ w[prefix + "in_proj_weight"].T + w[prefix + "in_proj_bias"]
-        out = _attend(qkv[:, :d], qkv[:, d:2 * d], qkv[:, 2 * d:], self.heads, mask)
+        out = _attend(qkv[..., :d], qkv[..., d:2 * d], qkv[..., 2 * d:], self.heads, mask)
         return out @ w[prefix + "out_proj.weight"].T + w[prefix + "out_proj.bias"]
 
     def encode_history(self, inp: Mapping[str, np.ndarray]) -> np.ndarray:

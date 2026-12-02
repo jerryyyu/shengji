@@ -8,6 +8,7 @@ import pytest
 
 from scripts import s11_collection_phase as controller
 from scripts.s11_collection_worker import validate_packet, main
+from shengji.eval.s11_admission_once import _manifest
 from shengji.eval.s11_input_bundle import publish_s11_input_bundle
 from shengji.eval.s11_persistence import _encode
 from shengji.eval.s11_phases import COST, FULL
@@ -37,10 +38,11 @@ def packet(tmp_path, slots, frozen):
         release_dir.mkdir()
         control = tmp_path / (phase + '-control')
         control.mkdir(mode=0o700)
+        # The sample interval also bounds each process census on a shared host.
         config['phases'][phase] = dict(release=str(release_dir / 'RELEASE'),
             control=str(control), output=str(tmp_path / (phase + '-private')),
             limits=dict(wall_seconds=120, rss_threshold_bytes=1 << 30,
-                        sample_seconds=.1, term_grace_seconds=.1))
+                        sample_seconds=1, term_grace_seconds=.1))
     path = tmp_path / 'packet.json'
     path.write_bytes(_encode(config))
     pin = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -51,21 +53,51 @@ def packet(tmp_path, slots, frozen):
 
 def invoke(packet, phase=COST, **kwargs):
     path, pin, _ = packet
+    # Keep unrelated environment values out of worker inputs and tracebacks.
+    env = {key: os.environ[key] for key in ('HOME', 'PATH', 'PYTHONPATH', 'SHENGJI_FAST')
+           if key in os.environ}
     return controller.run_collection_phase(path, pin, phase,
-        cwd=Path(__file__).resolve().parents[1], env=os.environ,
+        cwd=Path(__file__).resolve().parents[1], env=env,
         python=sys.executable, **kwargs)
 
 
+def invoke_happy_path(packet, phase, **kwargs):
+    try:
+        return invoke(packet, phase, **kwargs)
+    except ValueError:
+        pass
+
+    control = Path(packet[2]['phases'][phase]['control'])
+    try:
+        guard = json.loads(_manifest(control / 'guard.json', 65536))
+    except (OSError, ValueError, RecursionError):
+        guard = None
+
+    fields = []
+    if isinstance(guard, dict) and guard.get('schema') == 's11-input-guard-v1':
+        cause = guard.get('exit_cause')
+        if cause in ('process-exited', 'census-failed', 'wall-timeout',
+                     'rss-threshold', 'controller-interrupted'):
+            fields.append(f'exit_cause={cause}')
+        for key in ('returncode', 'peak_sampled_rss_bytes', 'sample_count'):
+            value = guard.get(key)
+            if type(value) is int:
+                fields.append(f'{key}={value}')
+
+    diagnostic = ', '.join(fields) or 'no usable guard receipt'
+    pytest.fail(f'synthetic {phase} failed ({diagnostic})', pytrace=False)
+
+
 def test_actual_guarded_model_cost_then_full(packet):
-    accepted = invoke(packet)
+    accepted = invoke_happy_path(packet, COST)
     config = packet[2]
     costpath = Path(config['phases'][COST]['control']) / 'accepted.json'
     assert json.loads(costpath.read_bytes()) == accepted
     completed = list(Path(config['directory']).glob('*/completed.json'))
     assert len(completed) == 1
     stamp = completed[0].stat()
-    result = invoke(packet, FULL, cost_path=str(costpath),
-                    cost_sha=hashlib.sha256(costpath.read_bytes()).hexdigest())
+    result = invoke_happy_path(packet, FULL, cost_path=str(costpath),
+                               cost_sha=hashlib.sha256(costpath.read_bytes()).hexdigest())
     assert result['schema'] == 's11-full-parent-accepted-v1'
     assert 'max_saved' not in json.dumps(result)
     assert len(list(Path(config['directory']).glob('*/completed.json'))) == 64
@@ -73,6 +105,33 @@ def test_actual_guarded_model_cost_then_full(packet):
                for k in ('st_ino', 'st_size', 'st_mtime_ns', 'st_ctime_ns'))
     with pytest.raises(ValueError, match='fresh'):
         invoke(packet)
+
+
+@pytest.mark.parametrize(('phase', 'guard', 'diagnostic'), [
+    (COST, None, 'no usable guard receipt'),
+    (FULL, dict(exit_cause='rss-threshold', returncode=-9,
+                peak_sampled_rss_bytes=1024, sample_count=2, pid=123, secret='private'),
+     'exit_cause=rss-threshold, returncode=-9, peak_sampled_rss_bytes=1024, sample_count=2'),
+    (COST, dict(exit_cause='private', returncode=1, peak_sampled_rss_bytes='private',
+                sample_count=True), 'returncode=1'),
+])
+def test_happy_path_failure_reports_only_guard_diagnostics(tmp_path, monkeypatch, phase,
+                                                          guard, diagnostic):
+    packet = (None, None, {'phases': {phase: {'control': str(tmp_path)}}})
+    if guard is not None:
+        (tmp_path / 'guard.json').write_bytes(_encode(dict(guard, schema='s11-input-guard-v1')))
+
+    def fail(*args, **kwargs):
+        if 'S11_TEST_CREDENTIAL' in kwargs['env']:
+            pytest.fail('synthetic worker received an unrelated environment variable', pytrace=False)
+        raise ValueError('private worker failure')
+
+    monkeypatch.setenv('S11_TEST_CREDENTIAL', 'private')
+    monkeypatch.setattr(controller, 'run_collection_phase', fail)
+    with pytest.raises(pytest.fail.Exception) as caught:
+        invoke_happy_path(packet, phase)
+    assert str(caught.value) == f'synthetic {phase} failed ({diagnostic})'
+    assert caught.value.__context__ is None
 
 
 @pytest.mark.parametrize('damage', ['hold', 'wrong-phase', 'occupied'])

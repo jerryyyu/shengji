@@ -44,7 +44,7 @@ def _ensure_commit(repo: Path, commit: str) -> None:
     if not exists:
         subprocess.run(
             ["git", "fetch", "--no-tags", "--depth=1", "origin", commit],
-            cwd=repo, check=True, capture_output=True)
+            cwd=repo, check=True)
 
 
 def _git_blob(repo: Path, commit: str, path: str) -> bytes:

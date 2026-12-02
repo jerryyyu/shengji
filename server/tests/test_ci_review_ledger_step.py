@@ -8,8 +8,8 @@ that step's exact command from the workflow against synthetic repositories.
 from __future__ import annotations
 
 import json
-import re
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -31,6 +31,25 @@ def _guard_command() -> str:
         r"        run: (python3 .+)\n", _workflow())
     assert match, "the changes job has no review-ledger guard step"
     return match.group(1)
+
+
+def _pytest_pr_checkout_depth() -> int:
+    jobs = re.split(r"^  ([a-z][a-z0-9-]*):\n", _workflow().split("\njobs:\n", 1)[1],
+                    flags=re.MULTILINE)[1:]
+    depths = set()
+    for name, job in zip(jobs[::2], jobs[1::2], strict=True):
+        code = re.sub(r"^ *#.*\n", "", job, flags=re.MULTILINE)
+        if re.search(r"\b(?:pytest|test_checkout\.py)\b", code):
+            match = re.search(
+                r"uses: actions/checkout@v4\n"
+                r"        with:\n"
+                r"          persist-credentials: false\n"
+                r"          fetch-depth: \$\{\{ github\.event_name == 'pull_request'"
+                r" && (\d+) \|\| 1 \}\}\n", code)
+            assert match, f"missing PR checkout depth for {name}"
+            depths.add(int(match.group(1)))
+    depth, = depths
+    return depth
 
 
 def _classifier() -> dict:
@@ -125,3 +144,37 @@ def test_ledger_rewrite_is_rejected(ledger_repo, tmp_path):
     result = _run_guard(repo, tmp_path, _pr_event(base, head))
     assert result.returncode != 0
     assert "rewrites merge-target bytes" in result.stderr
+
+
+@pytest.mark.parametrize("branch", ["fresh", "stale"])
+def test_shallow_pr_checkout_checks_exact_parent_ledgers_without_origin(
+        ledger_repo, tmp_path, branch):
+    origin, base, head = ledger_repo["repo"], ledger_repo["base"], ledger_repo[branch]
+    _git(origin, "checkout", "-q", "--detach", base)
+    _git(origin, "merge", "--no-ff", "-m", "synthetic PR merge", head)
+    merge = _git(origin, "rev-parse", "HEAD")
+    repo = tmp_path / "checkout"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "remote", "add", "origin", origin.as_uri())
+    _git(repo, "-c", "protocol.version=2", "fetch", "--no-tags", "--prune",
+         "--no-recurse-submodules", f"--depth={_pytest_pr_checkout_depth()}",
+         "origin", f"+{merge}:refs/remotes/pull/1/merge")
+    _git(repo, "checkout", "-q", "--detach", "refs/remotes/pull/1/merge")
+    _git(repo, "remote", "remove", "origin")
+    assert _git(repo, "rev-parse", "--is-shallow-repository") == "true"
+    assert (repo / "HANDOFF_REVIEW.md").read_text() == "REVIEW_A {}\nREVIEW_B {}\n"
+    result = _run_guard(repo, tmp_path, _pr_event(base, head))
+    if branch == "fresh":
+        assert result.returncode == 0, result.stderr
+    else:
+        assert result.returncode != 0
+        assert "PR head review ledger is shorter than base" in result.stderr
+
+
+def test_fetch_failure_reports_git_error(ledger_repo, tmp_path):
+    repo, base = ledger_repo["repo"], ledger_repo["base"]
+    _git(repo, "remote", "add", "origin", (tmp_path / "unavailable-origin").as_uri())
+    result = _run_guard(repo, tmp_path, _pr_event(base, "a" * 40))
+    assert result.returncode != 0
+    assert "fatal:" in result.stderr and "unavailable-origin" in result.stderr

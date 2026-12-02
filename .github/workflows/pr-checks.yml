@@ -1032,7 +1032,9 @@ jobs:
     if: needs.changes.outputs.web == 'true'
     # Playwright 1.58 ships no Chromium build for the newer ubuntu-latest image.
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # The suites take 23-24 min. The step's own limit ends a slow run as a
+    # warning inside the job, so the job finishes rather than being cancelled.
+    timeout-minutes: 50
     continue-on-error: true
     defaults:
       run:
@@ -1061,6 +1063,7 @@ jobs:
       - name: Interaction suites (matrix + client)
         id: e2e
         continue-on-error: true
+        timeout-minutes: 40
         run: npm run e2e
       - name: Summary
         if: always()

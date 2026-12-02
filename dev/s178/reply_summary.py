@@ -16,6 +16,7 @@ from dev.s178.reply_inventory import DEAL_SCHEMA, DD_LEGAL_INCOMPLETE, DD_OUT_OF
 INVENTORY_DEALS = 200
 LEGACY_DEAL_SCHEMA = "s178-reply-inventory-deal-v2"
 _ROOT_STATUSES = {"measured", "skipped_exact", "skipped_single_candidate", "invalid"}
+_DD_UNAVAILABLE_KINDS = ("hand_size", "legal_listing", "solver")
 _REPLY_COUNTS = (
     "total", "nonforced", "rank_five_available", "unique_heuristic_additions",
     "distinct_replacements", "heuristic_additions_chosen", "replies_changed", "evaluated_per_arm",
@@ -98,6 +99,30 @@ def _reply_counts(comparison, admitted):
     return counts
 
 
+def _dd_unavailable(dd, hand_sizes, legacy):
+    _require(isinstance(dd, dict), "invalid double-dummy result")
+    in_scope = max(hand_sizes) <= census.DD_MAX_CARDS
+    if "unavailable" not in dd:
+        _require(in_scope and {"best", "served_regret", "swap_regret"} <= dd.keys(),
+                 "invalid paired double-dummy regret")
+        return None
+
+    reason = dd["unavailable"]
+    _require(isinstance(reason, str) and reason, "invalid double-dummy availability")
+    inferred_kind = {DD_OUT_OF_SCOPE: "hand_size", DD_LEGAL_INCOMPLETE: "legal_listing"}.get(reason, "solver")
+    if legacy:
+        _require(set(dd) == {"unavailable"}, "invalid double-dummy availability")
+    else:
+        _require(set(dd) == {"unavailable", "unavailable_kind"} and dd["unavailable_kind"] == inferred_kind,
+                 "invalid double-dummy availability")
+        if inferred_kind == "solver":
+            name, separator, _ = reason.partition(": ")
+            _require(name.isidentifier() and separator, "invalid double-dummy solver error")
+    _require((inferred_kind != "hand_size") == in_scope,
+             "double-dummy hand scope differs from the replay")
+    return inferred_kind
+
+
 def _paired_root(comparison, seat, cards, hand_sizes, package, admitted_count):
     root = comparison["root"]
     served, swap = _cards(root["served"]), _cards(root["swap"])
@@ -115,28 +140,10 @@ def _paired_root(comparison, seat, cards, hand_sizes, package, admitted_count):
                  and all(_finite(value) for value in root[key]), "invalid paired root values")
     counts = _reply_counts(comparison, admitted)
     dd = root["dd"]
-    in_dd_scope = max(hand_sizes) <= census.DD_MAX_CARDS
-    if "unavailable" in dd:
-        reason = dd["unavailable"]
-        _require(isinstance(reason, str) and reason, "invalid double-dummy availability")
-        if admitted_count is None:
-            _require(set(dd) == {"unavailable"}, "invalid double-dummy availability")
-        else:
-            kind = dd.get("unavailable_kind")
-            _require(set(dd) == {"unavailable", "unavailable_kind"}
-                     and (kind == "hand_size") == (reason == DD_OUT_OF_SCOPE)
-                     and (kind == "legal_listing") == (reason == DD_LEGAL_INCOMPLETE)
-                     and kind in ("hand_size", "legal_listing", "solver"),
-                     "invalid double-dummy availability")
-            if kind == "solver":
-                name, separator, _ = reason.partition(": ")
-                _require(name.isidentifier() and separator, "invalid double-dummy solver error")
-        _require((reason != DD_OUT_OF_SCOPE) == in_dd_scope,
-                 "double-dummy hand scope differs from the replay")
-        dd_delta = None
-    else:
+    dd_delta = None
+    if "unavailable" not in dd:
         old, new = dd["served_regret"], dd["swap_regret"]
-        _require(in_dd_scope and _finite(dd["best"])
+        _require(_finite(dd["best"])
                  and _finite(old) and _finite(new) and min(old, new) >= 0
                  and (root["changed"] or old == new), "invalid paired double-dummy regret")
         dd_delta = new - old
@@ -188,6 +195,20 @@ def _validate_deal(deal, seed, seed0, exact_max_cards, legacy):
     return dict(seed=seed, coverage=coverage, invalid=invalid), measured
 
 
+def _dd_coverage(seed, measured):
+    unavailable = Counter()
+    try:
+        for comparison, _, _, hand_sizes, admitted in measured:
+            kind = _dd_unavailable(comparison["root"]["dd"], hand_sizes, legacy=admitted is None)
+            if kind is not None:
+                unavailable[kind] += 1
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(f"seed {seed}: {exc}") from exc
+    total_unavailable = sum(unavailable.values())
+    return dict(available=len(measured) - total_unavailable, unavailable=total_unavailable,
+                unavailable_by_kind={kind: unavailable[kind] for kind in _DD_UNAVAILABLE_KINDS})
+
+
 def _price_deal(deal, measured, package):
     reply_counts = Counter()
     dd_deltas, trace_deltas = [], []
@@ -203,10 +224,9 @@ def _price_deal(deal, measured, package):
                 dd_deltas.append(dd_delta)
     except (KeyError, OverflowError, TypeError, ValueError) as exc:
         raise ValueError(f"seed {deal['seed']}: {exc}") from exc
-    return dict(**deal, replies={key: reply_counts[key] for key in _REPLY_COUNTS},
+    return dict(deal, replies={key: reply_counts[key] for key in _REPLY_COUNTS},
                 root_changes=root_changes, zero_addition_roots=zero_addition_roots,
-                double_dummy=dict(available=len(dd_deltas), unavailable=len(measured) - len(dd_deltas),
-                                  regret_delta_sum=math.fsum(dd_deltas)),
+                double_dummy=dict(deal["double_dummy"], regret_delta_sum=math.fsum(dd_deltas)),
                 trace_extra_seconds_diagnostic=math.fsum(trace_deltas))
 
 
@@ -250,20 +270,30 @@ def summarize(deals, seed0, expected_deals, *, source_head=None):
     if coverage["invalid"]:
         return dict(**base, status="INVALID", per_deal=[metadata for metadata, _ in validated])
 
+    dd_unavailable = Counter()
+    dd_available = 0
+    for metadata, measured in validated:
+        dd = _dd_coverage(metadata["seed"], measured)
+        metadata["double_dummy"] = dd
+        dd_available += dd["available"]
+        dd_unavailable.update(dd["unavailable_by_kind"])
+    dd = dict(available=dd_available, unavailable=sum(dd_unavailable.values()),
+              unavailable_by_kind=dict(dd_unavailable))
+    if expected_deals >= INVENTORY_DEALS and (dd_unavailable["solver"] or dd_unavailable["legal_listing"]):
+        return dict(**base, status="INVALID", invalid_reason="in-scope double-dummy failures",
+                    double_dummy=dd, per_deal=[metadata for metadata, _ in validated])
+
     package = full_package[:8]
     per_deal = [_price_deal(metadata, measured, package) for metadata, measured in validated]
     replies = Counter()
     for deal in per_deal:
         replies.update(deal["replies"])
-    dd = [deal["double_dummy"] for deal in per_deal]
-    dd_available = sum(row["available"] for row in dd)
-    regret_delta = math.fsum(row["regret_delta_sum"] for row in dd)
+    regret_delta = math.fsum(deal["double_dummy"]["regret_delta_sum"] for deal in per_deal)
     return dict(
         **base, status="FIXTURE" if expected_deals < INVENTORY_DEALS else "COMPLETE", replies=replies,
         root_changes=sum(row["root_changes"] for row in per_deal),
         zero_addition_roots=sum(row["zero_addition_roots"] for row in per_deal),
-        double_dummy=dict(available=dd_available, unavailable=sum(row["unavailable"] for row in dd),
-                          mean_regret_delta=regret_delta / dd_available if dd_available else None),
+        double_dummy=dict(dd, mean_regret_delta=regret_delta / dd_available if dd_available else None),
         trace_extra_seconds_diagnostic=math.fsum(row["trace_extra_seconds_diagnostic"] for row in per_deal),
         per_deal=per_deal,
     )

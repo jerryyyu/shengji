@@ -2,6 +2,7 @@ import errno
 import json
 import os
 import plistlib
+import subprocess
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -21,6 +22,7 @@ from tests.test_unified_seq import extract_dir, synthetic_cluster, write_store
 
 import heldout_loss
 import post_fit
+import post_fit_plan
 import r55_fit_inputs
 import screen_duel
 import screen_export
@@ -99,18 +101,45 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
     monkeypatch.setattr(screen_export, "PARITY_ROWS", min(PARITY_REQUEST, len(rows)))
     commands, selections = {}, {}
     internal_stride = 3 if paired else 6
+    fits = {}
+    frozen = {"init_sha256": {}, "fit_settings": {}}
     for seed, arm in enumerate(("A", "B")):
         initializer = _readout_ckpt(root, seed=seed)
         saved = torch.load(initializer, weights_only=True)
         saved["initialization"] = {"belief_temperature": screen_export.TEMPERATURE}
         torch.save(saved, initializer)
-        fit, argv = run_fit(root, arm, initializer, train, calibration)
+        fit, expected_argv = run_fit(root, arm, initializer, train, calibration)
+        fits[arm] = initializer, fit, expected_argv
+        frozen["init_sha256"][arm] = us.sha256_file(initializer)
+        frozen["fit_settings"][arm] = json.loads((fit / "run.json").read_text())
+    frozen["fit_commands"] = {arm: ["--out-root", str(root / "original-fit-path")] for arm in fits}
+    fit_plan = root / "fit-plan.json"
+    fit_plan.write_text(json.dumps(frozen))
+    plan_sha = us.sha256_file(fit_plan)
+    for arm, (initializer, fit, expected_argv) in fits.items():
+        plan_args = ["--fit-plan", str(fit_plan), "--fit-plan-sha256", plan_sha,
+                     "--fit-root", str(root), "--cache-sample-rows", "2000"]
         if arm == "B":
-            argv.extend(["--compress-cache", "--split-cache", str(mount / "cache"), uuid, "2", "1"])
+            split_args = ["--compress-cache", "--split-cache", str(mount / "cache"), uuid, "2", "1"]
             if internal_stride != 3:
-                argv.extend(["--cache-internal-stride", str(internal_stride)])
+                split_args.extend(["--cache-internal-stride", str(internal_stride)])
+            plan_args.extend(split_args)
+            expected_argv.extend(split_args)
+        result = subprocess.run([sys.executable, "-BP", post_fit_plan.__file__, *plan_args],
+                                capture_output=True, text=True, check=True)
+        rendered = json.loads(result.stdout)
+        assert rendered["fit_plan_sha256"] == plan_sha == us.sha256_file(fit_plan)
+        assert rendered["cache_partitions"][arm] == [
+            ["dev/s175/post_fit.py", *expected_argv, "--cache-worker", str(worker)]
+            for worker in range(post_fit.WORKERS)
+        ]
+        polish = rendered["polish"][arm][1:]
+        assert polish == expected_argv + ["--polish"]
+        finish_selection = rendered["finish_polish_selection"][arm][1:]
+        assert finish_selection == expected_argv + ["--finish-selection"]
+        argv = polish[:-1]
         for worker in range(post_fit.WORKERS):
-            cmd = argv + ["--cache-worker", str(worker)]
+            cmd = rendered["cache_partitions"][arm][worker][1:]
             if arm == "B" and worker in (0, 2):
                 destination = fit / "cache" if worker == 0 else mount / "cache" / arm
                 previous = destination / ("calib-0000.npz" if worker == 0 else "train-0001.npz")
@@ -240,15 +269,15 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
             with monkeypatch.context() as patch:
                 patch.setattr(os, "link", interrupted_link)
                 with pytest.raises(OSError, match="interrupted selection"):
-                    post_fit.main(argv + ["--polish"])
+                    post_fit.main(polish)
             assert not selected.exists()
             status = selected.parent / "status.log"
             before = status.read_bytes()
             assert b"POLISH RESUME completed_epochs=1" in before
-            assert post_fit.main(argv + ["--finish-selection"]) == 0
+            assert post_fit.main(finish_selection) == 0
             assert status.read_bytes() == before
         else:
-            assert post_fit.main(argv + ["--polish"]) == 0
+            assert post_fit.main(polish) == 0
         polish_path = fit / "polish" / "best.pt"
         polished = torch.load(polish_path, weights_only=True)
         assert polished["run"]["polish"]["epochs"] == 8 and polished["run"]["polish"]["lr"] == 1e-3

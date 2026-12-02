@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -9,10 +10,11 @@ from shengji.train import unified_readout as ur
 
 import matched_recipe
 from post_fit import settings_digest
+import post_fit_plan
 from warm_start import initialize
 
 
-@pytest.mark.parametrize("script", ["matched_recipe", "heldout_loss", "post_fit", "screen_export", "screen_duel"])
+@pytest.mark.parametrize("script", ["matched_recipe", "heldout_loss", "post_fit", "post_fit_plan", "screen_export", "screen_duel"])
 def test_planned_scripts_start_with_safe_path(script, tmp_path):
     root = Path(__file__).resolve().parents[2]
     path = root / "dev/s175" / f"{script}.py"
@@ -94,3 +96,24 @@ def test_plan_refuses_stride_without_split_or_below_two(tmp_path):
     with pytest.raises(ValueError, match="integer at least 2"):
         matched_recipe.build_plan(*args, cache_sample_rows=500, cache_internal_stride=1,
                                   split_cache=[str(tmp_path / "external"), "2F94AE89-D930-3DA1-AD63-FFD2B87B8D9F", "3", "2"])
+
+
+def test_post_fit_plan_refuses_stale_input_and_aliased_arm_roots(tmp_path):
+    source = tmp_path / "fit-plan.json"
+    source.write_text(json.dumps({
+        "fit_settings": {arm: dict(calib_data=["calib"], init_readout_ckpt=f"{arm}.pt") for arm in ("A", "B")},
+        "init_sha256": {"A": "a" * 64, "B": "b" * 64},
+    }))
+    output = tmp_path / "actual-fit"
+    digest = ur.us.sha256_file(source)
+    with pytest.raises(ValueError, match="cache sample row cap"):
+        post_fit_plan.build_plan(source, digest, output, cache_sample_rows=0)
+    with pytest.raises(ValueError, match="pinned source"):
+        post_fit_plan.build_plan(source, "0" * 64, output, cache_sample_rows=500)
+    assert not output.exists()
+
+    output.mkdir()
+    (output / "A").mkdir()
+    (output / "B").symlink_to(output / "A")
+    with pytest.raises(ValueError, match="distinct and disjoint"):
+        post_fit_plan.build_plan(source, digest, output, cache_sample_rows=500)

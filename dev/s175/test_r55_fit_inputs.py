@@ -14,8 +14,10 @@ from tests.test_unified_readout import _readout_ckpt
 import heldout_loss
 import r55_fit_inputs
 import matched_recipe
+import screen_duel
 import screen_export
 import post_fit
+import post_fit_plan
 
 
 def _write(path, value):
@@ -221,6 +223,7 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
     legacy, calib = str(tmp_path / "legacy"), str(tmp_path / "calib")
     saved = torch.load(small, weights_only=True)
     saved["run"] = {"data": [legacy], "calib_data": [calib]}
+    saved["initialization"] = {"belief_temperature": screen_export.TEMPERATURE}
     torch.save(saved, small)
     recipe = tmp_path / "rt4.json"
     base = unified_readout.build_parser().parse_args([
@@ -233,13 +236,30 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
     raw = capsys.readouterr().out.encode()
     pins_path.write_bytes(raw)
     pin = r55_fit_inputs.digest(raw)
-    output = tmp_path / "rt5"
+    original_output = tmp_path / "rt5"
+    output = tmp_path / "rt5-recovered"
     assert matched_recipe.main([
         "--fleet", str(fleet), "--rt4-recipe", str(recipe), "--device", "cpu",
-        "--small-init", str(small), "--medium-init", str(medium), "--out-root", str(output),
+        "--small-init", str(small), "--medium-init", str(medium), "--out-root", str(original_output),
         "--r55-inputs", str(pins_path), "--r55-inputs-sha256", pin,
     ]) == 0
     plan = json.loads(capsys.readouterr().out)
+    plan_path = tmp_path / "fit-plan.json"
+    plan_pin = _write(plan_path, plan)
+    assert post_fit_plan.main([
+        "--fit-plan", str(plan_path), "--fit-plan-sha256", plan_pin,
+        "--fit-root", str(output), "--cache-sample-rows", "2000",
+    ]) == 0
+    rendered = json.loads(capsys.readouterr().out)
+    fit_paths = ("", heldout_loss.REPORT_NAME, "A/polish/selected.pt", "B/polish/selected.pt")
+    replacements = {str(original_output / path): str(output / path) for path in fit_paths}
+    assert rendered["heldout_comparison"] == [replacements.get(word, word) for word in plan["heldout_comparison"]]
+    for stage in ("screen_exports", "screen_duel_words", "screen_duels"):
+        assert rendered[stage] == {
+            arm: [replacements.get(word, word) for word in command] for arm, command in plan[stage].items()
+        }
+    assert not original_output.exists() and not output.exists()
+
     r55_fit_inputs.bind_fit(output, pin)
     for arm, init in (("A", small), ("B", medium)):
         fit = output / arm
@@ -260,7 +280,7 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
         selected.write_bytes((best if epoch else joint).read_bytes())
         _polish_status(fit, epoch)
 
-    _, *argv = plan["heldout_comparison"]
+    _, *argv = rendered["heldout_comparison"]
     fit_roots = {Path(path).parent for path in plan["r55_fit"]}
     read = Path.read_bytes
 
@@ -293,8 +313,18 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
         )
         assert all(head["deals"] == 2 for head in result["candidates"][str(selected)].values())
     assert result["offline_pass"]["A"] is False  # Equal belief loss is insufficient.
+    exports = []
+    monkeypatch.setattr(screen_export, "export_selected", lambda *args, **kwargs: exports.append(args) or 0)
+    assert screen_export.main(rendered["screen_exports"]["A"][1:]) == 0
+    [(selected, _, _, export, *_)] = exports
+    assert selected == output / "A/polish/selected.pt"
+    assert export == output / "A/export"
     with pytest.raises(ValueError, match="A: held-out comparison did not clear"):
-        screen_export.main(plan["screen_duel_words"]["A"][1:])
+        screen_export.main(rendered["screen_duel_words"]["A"][1:])
+    with pytest.raises(ValueError, match="A: held-out comparison did not clear"):
+        screen_duel.main([
+            *rendered["screen_duels"]["A"][1:], "--package-dir", str(tmp_path), "--seed0", "10", "--deals", "1",
+        ])
 
     with pytest.raises(FileExistsError):
         heldout_loss.main(argv)

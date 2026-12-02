@@ -75,6 +75,30 @@ def split_cache_settings(words, *, internal_stride=None):
     return str(path), str(UUID(uuid)).upper(), str(external_gib), str(internal_gib)
 
 
+def stage_commands(output, device, fit_pins, init_pins, *, cache_sample_rows, compress_cache, split_cache,
+                   cache_internal_stride):
+    """Render the same cache identity for workers, polish and selection recovery."""
+    common = {
+        arm: ["dev/s175/post_fit.py", "--fit", str(output / arm), "--arm", arm,
+              "--fit-settings-sha256", fit_pins[arm], "--init-sha256", init_pins[arm],
+              "--cache-sample-rows", str(cache_sample_rows), "--device", device]
+        for arm in ("A", "B")
+    }
+    for argv in common.values():
+        if compress_cache:
+            argv.append("--compress-cache")
+        if split_cache:
+            argv.extend(["--split-cache", *split_cache])
+            if cache_internal_stride not in (None, ur.CACHE_INTERNAL_STRIDE):
+                argv.extend(["--cache-internal-stride", str(cache_internal_stride)])
+    return dict(
+        cache_partitions={arm: [argv + ["--cache-worker", str(worker)] for worker in range(WORKERS)]
+                          for arm, argv in common.items()},
+        polish={arm: argv + ["--polish"] for arm, argv in common.items()},
+        finish_polish_selection={arm: argv + ["--finish-selection"] for arm, argv in common.items()},
+    )
+
+
 def polish_settings(checkpoint, recipe):
     fit = checkpoint.parent
     argv = polish_argv(checkpoint, fit / "cache", fit / "polish", epochs=POLISH_EPOCHS, lr=POLISH_LR,

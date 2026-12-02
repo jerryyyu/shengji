@@ -599,6 +599,10 @@ class BeliefProposal:
         """Residual draw inputs after the model has read the visible position."""
         return inp, mask
 
+    def draw_constraints_receipt(self) -> dict | None:
+        """Extra inputs for a versioned draw beyond the receiver mask."""
+        return None
+
     def _draw_world_counts(self) -> np.ndarray:
         """Draw batches of free-copy counts before restoring public pins."""
         from ..train import belief_seq
@@ -717,6 +721,10 @@ def log_fields(proposal: BeliefProposal) -> dict[str, Any]:
         fields["belief_proposal"] = PROPOSAL_FAITHFUL
     if proposal.declarations:
         fields["belief_declarations"] = 1
+    constraints = proposal.draw_constraints_receipt()
+    if constraints is not None:
+        fields.setdefault("belief_proposal", PROPOSAL)
+        fields["belief_draw_constraints"] = constraints
     if proposal._unconditioned_mask is not None:
         # The model snapshot precedes draw conditioning. Record even an empty
         # change so the replay can distinguish it from an unversioned draw.

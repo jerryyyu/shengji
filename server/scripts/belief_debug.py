@@ -161,12 +161,24 @@ def truth_report(P: np.ndarray, U: np.ndarray) -> dict:
             "worst": worst}
 
 
-def regenerate(model, rnd, seat: int, fields, worlds: int):
+def regenerate(model, rnd, seat: int, fields, worlds: int, *, proposal_type=None, recover=None):
     """The proposal rebuilt from the logged seed and its worlds redrawn through
-    the served loop; returns ``(proposal, worlds, stats, fill)``."""
+    the history loop; returns ``(proposal, worlds, stats, fill)``.
+
+    A versioned draw requires the caller's matching research proposal type.
+    """
     from shengji.ai.history_legality import draw_constraints, sample_worlds_history_legal
     from shengji.ai.mcbot import MCBot
     from shengji.ai.memory import Memory
+    constraints_field = "belief_draw_constraints"
+    version = getattr(proposal_type, "DRAW_CONSTRAINTS_VERSION", None)
+    constraints = fields.get(constraints_field)
+    if constraints_field in fields or version is not None:
+        if (version is None or not isinstance(constraints, dict)
+                or constraints.get("version") != version):
+            raise BeliefDebugError("unsupported belief draw constraints")
+        if "belief_receiver_exclusions" not in fields:
+            raise BeliefDebugError("versioned belief receipt is missing receiver exclusions")
     if "belief_proposal" in fields:
         proposal = fields["belief_proposal"]
         if proposal not in (bn.PROPOSAL, bn.PROPOSAL_CAPACITY, bn.PROPOSAL_FAITHFUL):
@@ -186,17 +198,21 @@ def regenerate(model, rnd, seat: int, fields, worlds: int):
     exclusion_field = "belief_receiver_exclusions"
     options = {}
     if exclusion_field in fields:
-        if not (faithful and valid_fill) or fields[exclusion_field] is None:
+        if (version is None and not (faithful and valid_fill)) or fields[exclusion_field] is None:
             raise BeliefDebugError("unexpected belief receiver exclusions")
         options["replay_receiver_exclusions"] = fields[exclusion_field]
     try:
-        propose = bn.BeliefProposal(model, rnd, seat, refusals, seed=int(fields["belief_seed"]),
-                                    batch=worlds, forbidden=draw_constraints(rnd, seat),
-                                    capacity=capacity, declarations=declarations,
-                                    prep_telemetry="belief_prep_slow" in fields,
-                                    faithful=faithful, **options)
+        factory = bn.BeliefProposal if proposal_type is None else proposal_type
+        propose = factory(model, rnd, seat, refusals, seed=int(fields["belief_seed"]),
+                          batch=worlds, forbidden=draw_constraints(rnd, seat),
+                          capacity=capacity, declarations=declarations,
+                          prep_telemetry="belief_prep_slow" in fields,
+                          faithful=faithful, **options)
     except bn.BeliefNumpyError as exc:
         raise BeliefDebugError(str(exc)) from exc
+    if version is not None and json.dumps(constraints, sort_keys=True) != json.dumps(
+            propose.draw_constraints_receipt(), sort_keys=True):
+        raise BeliefDebugError("belief draw constraints do not match public history")
     if options:
         if not propose.M[truth_counts(rnd, seat, propose.inp) > 0].all():
             raise BeliefDebugError("belief draw mask excludes the true deal")
@@ -215,7 +231,8 @@ def regenerate(model, rnd, seat: int, fields, worlds: int):
         pin_prior_declarations(mem, rnd, seat)
     drawn, _attempts, stats = sample_worlds_history_legal(
         sampler, rnd, seat, worlds, refusals, mem=mem, propose=propose, constrain=True,
-        throws=throws, proposal_caps="history_cap_rejected" in fields, valid_fill=valid_fill)
+        throws=throws, proposal_caps="history_cap_rejected" in fields, valid_fill=valid_fill,
+        **({"recover": recover} if recover is not None else {}))
     return propose, drawn, stats, int(stats["history_fill_worlds"])
 
 

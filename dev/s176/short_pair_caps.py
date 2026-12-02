@@ -100,17 +100,34 @@ def draw_capped_worlds(P, counts, mask, sizes, worlds, rng, *, caps, capacity=Fa
 class ShortPairProposal(AcceptedTractorProposal):
     """Draw within short-pair caps before validating the full history."""
 
+    DRAW_CONSTRAINTS_VERSION = "short-pair-copy-caps-v1"
+
+    def __init__(self, *args, replay_receiver_exclusions=None, **kwargs):
+        self._replay_mask = replay_receiver_exclusions is not None
+        super().__init__(*args, replay_receiver_exclusions=replay_receiver_exclusions, **kwargs)
+
     def _draw_inputs(self, inp, mask):
         self.free_copy_caps = follow_copy_caps(self.rnd, self.seat, inp)
-        if self._unconditioned_mask is None:
-            self._unconditioned_mask = mask.copy()
         blocked = (inp["n_c"][:, None] > 0) & (self.free_copy_caps == 0)
-        inp, mask = super()._draw_inputs(inp, mask & ~blocked)
-        self._needs_capped_draw = bool((mask & (self.free_copy_caps < inp["n_c"][:, None])).any())
+        if self._replay_mask:
+            if (mask & blocked).any():
+                raise BeliefNumpyError("replay receiver mask omits a zero copy cap")
+        else:
+            if self._unconditioned_mask is None:
+                self._unconditioned_mask = mask.copy()
+            inp, mask = super()._draw_inputs(inp, mask & ~blocked)
+        self._active_copy_caps = mask & (self.free_copy_caps < inp["n_c"][:, None])
         return inp, mask
 
+    def draw_constraints_receipt(self):
+        return {
+            "version": self.DRAW_CONSTRAINTS_VERSION,
+            "copy_caps": [[int(row), int(receiver), int(self.free_copy_caps[row, receiver])]
+                          for row, receiver in np.argwhere(self._active_copy_caps)],
+        }
+
     def _draw_world_counts(self):
-        if not self._needs_capped_draw:
+        if not self._active_copy_caps.any():
             return super()._draw_world_counts()
         draw = partial(draw_capped_worlds, caps=self.free_copy_caps, capacity=self.capacity)
         if self.faithful:

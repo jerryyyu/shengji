@@ -19,12 +19,12 @@ from sz2_joint_segment import joint_args
 if __package__:
     from . import r55_fit_inputs
     from .heldout_loss import REPORT_NAME
-    from .post_fit import settings_digest
+    from .post_fit import add_split_cache_arg, settings_digest, split_cache_settings
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import r55_fit_inputs
     from heldout_loss import REPORT_NAME
-    from post_fit import settings_digest
+    from post_fit import add_split_cache_arg, settings_digest, split_cache_settings
 
 
 MPS_MICROBATCH_ROUNDS = 4
@@ -48,10 +48,11 @@ def init_digest(path, medium):
 
 
 def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=None, bf16=False,
-               small_bf16_fused=False, compress_cache=False):
+               small_bf16_fused=False, compress_cache=False, split_cache=None):
     """Keep RT4's old mix and inner calibration set. New self-play has UT-GEN2 weights."""
-    if compress_cache and cache_sample_rows is None:
-        raise ValueError("compressed cache planning requires a cache sample row cap")
+    if (compress_cache or split_cache) and cache_sample_rows is None:
+        raise ValueError("configured cache planning requires a cache sample row cap")
+    split_cache = split_cache_settings(split_cache)
     if cache_sample_rows is not None and cache_sample_rows < 1:
         raise ValueError("cache sample must contain at least one row")
     if small_bf16_fused and (bf16 or device != "mps"):
@@ -106,6 +107,9 @@ def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=N
         if compress_cache:
             for argv in post_fit.values():
                 argv.append("--compress-cache")
+        if split_cache:
+            for argv in post_fit.values():
+                argv.extend(["--split-cache", *split_cache])
         plan["cache_partitions"] = {
             arm: [argv + ["--cache-worker", str(worker)] for worker in range(WORKERS)]
             for arm, argv in post_fit.items()
@@ -131,6 +135,7 @@ def main(argv=None):
     ap.add_argument("--out-root", type=Path)
     ap.add_argument("--device", choices=("cpu", "mps"))
     ap.add_argument("--compress-cache", action="store_true", help="render lossless compressed cache commands")
+    add_split_cache_arg(ap)
     ap.add_argument("--cache-sample-rows", type=int, help="also render polish-cache commands for this training-row cap")
     ap.add_argument("--bf16", action="store_true", help="use a bf16 training forward for both joint fits")
     ap.add_argument("--small-bf16-fused", action="store_true",
@@ -153,7 +158,7 @@ def main(argv=None):
         r55_fit_inputs.check(fleet, a.r55_inputs, a.r55_inputs_sha256, base["store_map"])
     plan = build_plan(base, fleet, [a.small_init, a.medium_init], a.out_root, a.device,
                       cache_sample_rows=a.cache_sample_rows, bf16=a.bf16, small_bf16_fused=a.small_bf16_fused,
-                      compress_cache=a.compress_cache)
+                      compress_cache=a.compress_cache, split_cache=a.split_cache)
     trainer_argv = plan.pop("arms")
     if a.run_arm:
         r55_fit_inputs.bind_fit(a.out_root, a.r55_inputs_sha256)

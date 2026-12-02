@@ -8,7 +8,7 @@ import re
 import sys
 from zipfile import ZipFile
 
-from sz2_cache_arm import FLEET, JOINT, RECIPE, RECIPE_SHA, WORKERS, arm_inputs
+from sz2_cache_arm import FLEET, GROUP_CHUNKS, JOINT, RECIPE, RECIPE_SHA, WORKERS, arm_inputs
 
 
 def polish_arm(joint, arm, cache_root, output, recipe_path, recipe_sha):
@@ -27,7 +27,8 @@ def polish_argv(checkpoint, cache, out, *, epochs, lr, device, epoch_checkpoint)
 
 
 def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sample=None, expected_encode_rounds=None,
-                      expected_cache_encode=None, finish_selection=False, device="cpu", epoch_checkpoint=False):
+                      expected_cache_encode=None, finish_selection=False, device="cpu", epoch_checkpoint=False,
+                      placement=None):
     from shengji.train import unified_readout
 
     with ExitStack() as leases:
@@ -36,11 +37,12 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         argv = polish_argv(checkpoint, cache, out, epochs=epochs, lr=lr, device=device,
                            epoch_checkpoint=epoch_checkpoint)
+        unified_readout.check_cache_placement(cache, placement)
         if expected_cache_encode is not None:
             binding = json.loads((cache / unified_readout.CACHE_ENCODE).read_text())
             if binding != expected_cache_encode:
                 raise ValueError("cache does not match the expected checkpoint and calibration inputs")
-        if finish_selection:
+        if finish_selection and not placement:
             return finish_polish_selection(out, checkpoint, argv, epochs)
         if json.loads((cache / unified_readout.CACHE_DEVICE).read_text()) != {"device": "cpu"}:
             raise ValueError("expected a CPU cache")
@@ -51,7 +53,7 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
         records = [json.loads((cache / f"DONE.{i}").read_text()) for i in range(WORKERS)]
         groups, chunks = records[0]["groups"], records[0]["chunks"]
         if (type(chunks) is not int or chunks <= 0 or type(groups) is not int
-                or groups != (chunks + 23) // 24 or any(r != records[0] for r in records)
+                or groups != (chunks + GROUP_CHUNKS - 1) // GROUP_CHUNKS or any(r != records[0] for r in records)
                 or records[0]["corpus_weight"] != recipe["corpus_weight"]):
             raise ValueError("inconsistent cache partition totals or weights")
         if expected_cache_encode is not None and records[0].get("calibration") != expected_cache_encode.get("calibration"):
@@ -60,15 +62,22 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
                 records[0].get("sample") != expected_sample or chunks != expected_sample["chunks"]):
             raise ValueError("cache does not match the expected sampled training set")
         expected = {f"train-{i:04d}.npz" for i in range(groups)}
-        if expected != {p.name for p in cache.glob("train-*.npz")} or not (cache / "calib-0000.npz").is_file():
+        shards = unified_readout.cache_train_shards(cache, placement)
+        calib = cache / "calib-0000.npz"
+        if expected != {path.name for path in shards} or not calib.is_file() or (placement and calib.is_symlink()):
             raise ValueError("incomplete dense cache")
-        for name in sorted(expected):
-            with ZipFile(cache / name) as shard:
+        if finish_selection:
+            return finish_polish_selection(out, checkpoint, argv, epochs)
+        for path in shards:
+            with ZipFile(path) as shard:
                 if "leaf_w.npy" not in shard.namelist():
-                    raise ValueError(f"missing corpus weights in {name}")
+                    raise ValueError(f"missing corpus weights in {path.name}")
         resume = epoch_checkpoint and (out / unified_readout.POLISH_CHECKPOINT).is_file()
         out.mkdir(parents=True, exist_ok=resume)
-        rc = unified_readout.main(argv)
+        if placement:
+            rc = unified_readout.polish(unified_readout.build_parser().parse_args(argv), placement=placement)
+        else:
+            rc = unified_readout.main(argv)
         if rc:
             return rc
         terminal = (out / "status.log").read_text().splitlines()[-1]

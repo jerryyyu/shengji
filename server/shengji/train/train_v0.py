@@ -86,6 +86,7 @@ import shutil
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Collection, Mapping, Sequence
@@ -161,6 +162,17 @@ def pick_device(name: str | None) -> torch.device:
     if name == "mps" and not torch.backends.mps.is_available():
         raise TrainError("--device mps requested but MPS is not available")
     return torch.device(name)
+
+
+@contextmanager
+def _preserve_torch_determinism():
+    """Keep the CPU run's deterministic mode from leaking to the next run."""
+    enabled = torch.are_deterministic_algorithms_enabled()
+    warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
+    try:
+        yield
+    finally:
+        torch.use_deterministic_algorithms(enabled, warn_only=warn_only)
 
 
 def seed_everything(seed: int, device: torch.device) -> dict:
@@ -852,6 +864,7 @@ def build_config(*, data: list[str], eval_luna: str | None = None,
     }
 
 
+@_preserve_torch_determinism()
 def train(*, data: list[str], out: str | os.PathLike, eval_luna: str | None = None,
           device: str | None = None, epochs: int = DEFAULTS["epochs"],
           seed: int = DEFAULTS["seed"], prior_target: str = DEFAULTS["prior_target"],
@@ -1138,6 +1151,7 @@ def train(*, data: list[str], out: str | os.PathLike, eval_luna: str | None = No
 
 # ---------------------------------------------------------------- evaluate
 
+@_preserve_torch_determinism()
 def evaluate(*, checkpoint: str, out: str | os.PathLike, data: list[str] | None = None,
              eval_luna: str | None = None, device: str | None = None, split: str = "test",
              limit_clusters: int | None = None, n_boot: int | None = None,

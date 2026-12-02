@@ -83,15 +83,18 @@ def split_cache_settings(words, *, internal_stride=None, calibration_only_intern
 
 
 def stage_commands(output, device, fit_pins, init_pins, *, cache_sample_rows, compress_cache, split_cache,
-                   cache_internal_stride, cache_calibration_only_internal=False):
+                   cache_internal_stride, cache_calibration_only_internal=False, capacity=None):
     """Render the same cache identity for workers, polish and selection recovery."""
+    arms = (capacity[0],) if capacity else ("A", "B")
     common = {
         arm: ["dev/s175/post_fit.py", "--fit", str(output / arm), "--arm", arm,
               "--fit-settings-sha256", fit_pins[arm], "--init-sha256", init_pins[arm],
               "--cache-sample-rows", str(cache_sample_rows), "--device", device]
-        for arm in ("A", "B")
+        for arm in arms
     }
     for argv in common.values():
+        if capacity:
+            argv.extend(["--capacity-out", str(capacity[1])])
         if compress_cache:
             argv.append("--compress-cache")
         if split_cache:
@@ -116,10 +119,12 @@ def polish_settings(checkpoint, recipe):
             if (key, value) != ("device", "cpu")}
 
 
-def _overlapping_directories(left, right):
+def overlapping_directories(left, right):
+    if left.is_relative_to(right) or right.is_relative_to(left):
+        return True
     # Directory identity also catches alternate spellings on case-insensitive volumes.
-    return (any(left.samefile(path) for path in (right, *right.parents))
-            or any(right.samefile(path) for path in left.parents))
+    return (left.exists() and any(path.exists() and left.samefile(path) for path in (right, *right.parents))
+            or right.exists() and any(path.exists() and right.samefile(path) for path in left.parents))
 
 
 def capacity_paths(fit, out, split):
@@ -131,9 +136,9 @@ def capacity_paths(fit, out, split):
             raise ValueError("capacity output requires pre-created absolute, unlinked directories")
     fit_root = fit.resolve().parent
     roots = (out, external.parent) if external else (out,)
-    if any(_overlapping_directories(path, fit_root) for path in roots):
+    if any(overlapping_directories(path, fit_root) for path in roots):
         raise ValueError("capacity output must be disjoint from the canonical fit root")
-    if external and _overlapping_directories(out, external.parent):
+    if external and overlapping_directories(out, external.parent):
         raise ValueError("capacity internal and external roots must be disjoint")
     for directory in (*paths, out / "cache", out / "polish"):
         if directory.is_symlink():

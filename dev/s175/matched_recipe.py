@@ -48,11 +48,12 @@ def init_digest(path, medium):
 
 def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=None, bf16=False,
                small_bf16_fused=False, compress_cache=False, split_cache=None, suit_aug=False,
-               cache_internal_stride=None):
+               cache_internal_stride=None, cache_calibration_only_internal=False):
     """Keep RT4's old mix and inner calibration set. New self-play has UT-GEN2 weights."""
     if (compress_cache or split_cache) and cache_sample_rows is None:
         raise ValueError("configured cache planning requires a cache sample row cap")
-    split_cache = split_cache_settings(split_cache, internal_stride=cache_internal_stride)
+    split_cache = split_cache_settings(split_cache, internal_stride=cache_internal_stride,
+                                       calibration_only_internal=cache_calibration_only_internal)
     if cache_sample_rows is not None and cache_sample_rows < 1:
         raise ValueError("cache sample must contain at least one row")
     if small_bf16_fused and (bf16 or device != "mps"):
@@ -103,7 +104,8 @@ def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=N
     if cache_sample_rows is not None:
         plan.update(stage_commands(output, device, fit_pins, init_pins,
                                    cache_sample_rows=cache_sample_rows, compress_cache=compress_cache,
-                                   split_cache=split_cache, cache_internal_stride=cache_internal_stride))
+                                   split_cache=split_cache, cache_internal_stride=cache_internal_stride,
+                                   cache_calibration_only_internal=cache_calibration_only_internal))
     return plan
 
 
@@ -146,7 +148,8 @@ def main(argv=None):
     plan = build_plan(base, fleet, [a.small_init, a.medium_init], a.out_root, a.device,
                       cache_sample_rows=a.cache_sample_rows, bf16=a.bf16, small_bf16_fused=a.small_bf16_fused,
                       compress_cache=a.compress_cache, split_cache=a.split_cache, suit_aug=a.suit_aug,
-                      cache_internal_stride=a.cache_internal_stride)
+                      cache_internal_stride=a.cache_internal_stride,
+                      cache_calibration_only_internal=a.cache_calibration_only_internal)
     trainer_argv = plan.pop("arms")
     if a.run_arm:
         r55_fit_inputs.bind_fit(a.out_root, a.r55_inputs_sha256)

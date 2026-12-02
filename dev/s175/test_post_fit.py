@@ -119,6 +119,11 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
     for arm, (initializer, fit, expected_argv) in fits.items():
         plan_args = ["--fit-plan", str(fit_plan), "--fit-plan-sha256", plan_sha,
                      "--fit-root", str(root), "--cache-sample-rows", "2000"]
+        if arm == "A" and paired:
+            split_args = ["--compress-cache", "--split-cache", str(mount / "cache"), uuid, "2", "1",
+                          "--cache-calibration-only-internal"]
+            plan_args.extend(split_args)
+            expected_argv.extend(split_args)
         if arm == "B":
             split_args = ["--compress-cache", "--split-cache", str(mount / "cache"), uuid, "2", "1"]
             if internal_stride != 3:
@@ -167,6 +172,10 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
         assert encode["rounds_per_batch"] == (ur.CACHE_DEFAULT_ENCODE_ROUNDS if arm == "A" else post_fit.MEDIUM_ENCODE_ROUNDS)
         assert encode["sample"]["receipt"]["cap_rows"] == 2000
         assert len(encode["calibration"]) == 64
+        if arm == "A" and paired:
+            assert encode["placement"]["layout"] == "calibration-only-internal"
+            assert sorted(path.name for path in encode_path.parent.glob("*.npz")) == ["calib-0000.npz"]
+            assert (mount / "cache" / arm / "train-0000.npz").is_file()
         if arm == "B":
             checkpoint, recipe, _ = post_fit.fit_inputs(fit, argv[argv.index("--fit-settings-sha256") + 1],
                                                         us.sha256_file(initializer))

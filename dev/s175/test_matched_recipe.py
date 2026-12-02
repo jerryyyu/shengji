@@ -93,6 +93,11 @@ def test_plan_refuses_stride_without_split_or_below_two(tmp_path):
     args = ({}, tmp_path, (), tmp_path / "out", "mps")
     with pytest.raises(ValueError, match="requires --split-cache"):
         matched_recipe.build_plan(*args, cache_sample_rows=500, cache_internal_stride=6)
+    with pytest.raises(ValueError, match="requires --split-cache"):
+        matched_recipe.build_plan(*args, cache_sample_rows=500, cache_calibration_only_internal=True)
+    with pytest.raises(ValueError, match="without a stride"):
+        matched_recipe.build_plan(*args, cache_sample_rows=500, cache_calibration_only_internal=True,
+                                  cache_internal_stride=9, split_cache=["unused"] * 4)
     with pytest.raises(ValueError, match="integer at least 2"):
         matched_recipe.build_plan(*args, cache_sample_rows=500, cache_internal_stride=1,
                                   split_cache=[str(tmp_path / "external"), "2F94AE89-D930-3DA1-AD63-FFD2B87B8D9F", "3", "2"])

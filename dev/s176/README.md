@@ -14,6 +14,7 @@ manifest hash from its accepted leg seal.
 ```sh
 PYTHONPATH="$PWD/server:$PWD" SHENGJI_FAST=1 \
   python -m dev.s176.accepted_throw_truth "$STORE" --manifest-sha256 "$MANIFEST_SHA256" \
+  --producer-head "$PRODUCER_HEAD" \
   --check-refusals --check-banker-declarations --check-follow-bounds --check-pair-witnesses
 ```
 
@@ -21,7 +22,8 @@ The command verifies each shard against the manifest as it is read and holds
 one cluster's records at a time. It requires both mirrors to end
 through normal play and all play decisions to match the manifest denominator.
 Archive each leg's JSON report once and tally only the intended distinct
-manifests. The full coverage target is fixed by the authorized corpus inventory.
+manifests. Use the same reviewed full commit as `PRODUCER_HEAD` for each leg.
+The producer checks it against the clean checkout that supplied the replay code.
 
 Combine the primary cohort's saved reports with the checked-in metadata inventory
 in `dev/s176/primary_inventory.json`. The inventory is a JSON object keyed by the reserved
@@ -32,12 +34,14 @@ and `play_decisions` from that manifest (`config.policy` and
 The inventory was verified against the successful terminal for every leg.
 
 ```sh
-python -m dev.s176.audit_reports --inventory dev/s176/primary_inventory.json \
-  --inventory-sha256 c9a2975ed4bbaaaf53d9575066d988a0369a389532e2309f7673f4aea945c309 "$REPORT_DIR"/*.json
+python -m dev.s176.audit_reports --producer-head "$PRODUCER_HEAD" "$REPORT_DIR"/*.json
 ```
 
 The aggregate requires all checks in the per-leg command above and exactly
 the 34 primary legs, totaling 340,000 rounds and 21,708,688 play decisions.
+It checks the inventory bytes against the fixed primary digest and every
+report against the provided producer commit. For saved reports which predate
+producer tagging, omit `--producer-head` to combine only untagged reports.
 Its exit codes are 0 for PASS, 1 for a truth or engine violation and 2 for
 an invalid or incomplete input. Preserve exit-1 per-leg JSON as evidence.
 The aggregate keeps failures and legacy diagnostics by check and retains a

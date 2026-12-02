@@ -1,10 +1,14 @@
 from copy import deepcopy
+from random import Random
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from dev.s178.exact_tie_price import price_reproduced_tie
-from dev.s178.lead_anchor import fixture
+from dev.s178.exact_tie_price import (
+    _CONTROL_FIELDS, _capture_control, price_reproduced_tie,
+)
+from dev.s178.lead_anchor import _DRAW_FIELDS, fixture
 from shengji.ai.heuristic import HeuristicBot
 from shengji.harvest.legal import enumerate_legal
 from shengji.train.pv_search_policy import PVSearchBot, PVSearchConfig
@@ -56,7 +60,28 @@ def test_prices_exact_tie_with_real_round_and_greedy_leaf(tied_prices, position)
         record.update(exact_follow_attempted=True, exact_follow_abandoned=None,
                       exact_follow_worlds=1, exact_follow_scores=record["value_means"],
                       value_means=[0, 1, 2])
-    result = price_reproduced_tie(bot, root, record, worlds)
+    committed = tuple(actions[0])
+    record.update(dict.fromkeys((*_DRAW_FIELDS, *_CONTROL_FIELDS), None) | record)
+    record.update(belief_seed=91, policy_log_odds_admitted=[0.0] * 3,
+                  policy_log_odds_listing=[0.0] * 5)
+    sampler_rng = Random(7)
+
+    def draw(state, acting_seat):
+        assert sampler_rng.getrandbits(63) == record["belief_seed"]
+        assert state is root and acting_seat == seat
+        return worlds, 1
+
+    control = SimpleNamespace(_worlds=draw, sampler=SimpleNamespace(rng=sampler_rng))
+
+    def decide(state, acting_seat):
+        control._worlds(state, acting_seat)
+        control.last_decision_record = deepcopy(record)
+        return actions[0]
+
+    control.decide_play = decide
+    captured = _capture_control(control, root, (record, (), committed))
+    assert captured == worlds and captured is not worlds
+    result = price_reproduced_tie(bot, root, record, captured)
     assert result["exact_tied_slots"] == (0, 1)
     assert result["selected_slot"] == (0 if tied_prices else 1)
     assert result["root_value_rows"] == 2
@@ -65,5 +90,7 @@ def test_prices_exact_tie_with_real_round_and_greedy_leaf(tied_prices, position)
     assert result["alternative_committed"] == tuple(actions[result["selected_slot"]])
     assert len(root.trick.plays) == position
     assert root.hands == worlds[0][0]
+    with pytest.raises(ValueError, match="overrides the incumbent"):
+        price_reproduced_tie(bot, root, {**record, "played": actions[1]}, worlds)
     with pytest.raises(ValueError, match="incumbent in a multiple-action exact maximum"):
         price_reproduced_tie(bot, root, {**record, "selected_index": 1}, worlds)

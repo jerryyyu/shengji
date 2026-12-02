@@ -1,11 +1,28 @@
 """Price learned finishes on the exact-max ballot of a reproduced R55 root."""
 
+import argparse
 from copy import deepcopy
+import json
 from math import isfinite
+from pathlib import Path
 from time import perf_counter
+from unittest.mock import patch
 
-from dev.s178.lead_anchor import _action
+from dev.s171 import census
+from dev.s178 import lead_anchor as replay
+from shengji import releases
 from shengji.engine.round import actual_play_after
+from shengji.eval import served_config
+from shengji.train.unified_slots import LeafFrame
+
+_CONTROL_FIELDS = (
+    "work_complete", "worlds", "actions", "admitted", "admitted_indices", "selected_index",
+    "played", "legal_count", "legal_complete", "leaf_greedy_finish_exact_skipped",
+    "leaf_greedy_finish_applied", "model_ids",
+)
+_LEAD_FIELDS = ("exact_lead_status", "exact_lead_tie_baseline_kept",
+                "exact_lead_first_trick", "exact_lead_worlds_completed")
+_FOLLOW_FIELDS = ("exact_follow_attempted", "exact_follow_abandoned", "exact_follow_worlds")
 
 
 def exact_tie_ballot(record, position):
@@ -27,7 +44,7 @@ def _committed(root, action):
     previous = cloned.last_trick
     seat = cloned.turn
     cloned.play(seat, list(action))
-    return _action(actual_play_after(cloned, seat, previous))
+    return replay._action(actual_play_after(cloned, seat, previous))
 
 
 def price_reproduced_tie(bot, root, record, worlds, check_budget=None):
@@ -58,6 +75,9 @@ def price_reproduced_tie(bot, root, record, worlds, check_budget=None):
     tied, incumbent = exact_tie_ballot(record, position)
     if len(tied) < 2 or incumbent not in tied:
         raise ValueError("expected the incumbent in a multiple-action exact maximum")
+    incumbent_request = replay._action(record["played"])
+    if incumbent_request != replay._action(record["admitted"][incumbent]):
+        raise ValueError("the served request overrides the incumbent ballot action")
     actions = [record["admitted"][index] for index in tied]
     if (not bot.leaf_greedy_finish or bot._leaf_greedy_exact_skipped
             or bot._leaf_greedy_top_applies(actions) or bot.leaf_greedy_deadline_ms
@@ -75,9 +95,8 @@ def price_reproduced_tie(bot, root, record, worlds, check_budget=None):
         raise ValueError("learned finishes did not cover the frozen ballot")
     # Preserve the incumbent when the learned prices tie.
     best = min(range(len(tied)), key=lambda i: (-values[i], tied[i] != incumbent, i))
-    incumbent_request = _action(record["played"])
     selected = tied[best]
-    request = incumbent_request if selected == incumbent else _action(actions[best])
+    request = replay._action(actions[best])
     return {
         "exact_tied_slots": tied,
         "selected_slot": selected,
@@ -91,3 +110,88 @@ def price_reproduced_tie(bot, root, record, worlds, check_budget=None):
         "alternative_requested": request,
         "alternative_committed": _committed(root, request),
     }
+
+
+def _capture_control(bot, root, historical):
+    """Replay the recorded proposal seed while retaining only the one world draw."""
+    record, ledger, committed = historical
+    bot._refusals = deepcopy(ledger)
+    draw = bot._worlds
+    worlds = None
+    requests = 0
+
+    def logged_seed(bits):
+        nonlocal requests
+        requests += 1
+        if bits != 63 or requests != 1:
+            raise ValueError("expected one historical 63-bit proposal seed request")
+        return record["belief_seed"]
+
+    def capture(*args, **kwargs):
+        nonlocal worlds
+        if worlds is not None:
+            raise ValueError("expected one historical world draw")
+        with patch.object(bot.sampler.rng, "getrandbits", logged_seed):
+            draws, attempts = draw(*args, **kwargs)
+        worlds = deepcopy(draws)
+        return draws, attempts
+
+    with patch.object(bot, "_worlds", capture):
+        played = bot.decide_play(root, root.turn)
+    if worlds is None or requests != 1 or len(worlds) != record["worlds"]:
+        raise ValueError("historical replay did not reproduce the world count and seed use")
+    actual = bot.last_decision_record
+    if replay._action(played) != replay._action(record["played"]) or _committed(root, played) != committed:
+        raise ValueError("historical replay did not reproduce the request and committed cards")
+    replay._match_draw(record, actual)
+    position = len(root.trick.plays)
+    replay._require_match(record, actual, _CONTROL_FIELDS + (_FOLLOW_FIELDS if position else _LEAD_FIELDS))
+    replay._score_gap(record, actual, "policy_log_odds_admitted", replay.POLICY_ATOL)
+    replay._score_gap(record, actual, "policy_log_odds_listing", replay.POLICY_ATOL)
+    # Exact levels use integer increments over the frozen world count.
+    replay._require_match(record, actual, ("exact_follow_scores" if position else "value_means",))
+    if position:
+        replay._score_gap(record, actual, "value_means", replay.VALUE_ATOL)
+    return worlds
+
+
+def measure_logged_tie(side, root, historical):
+    """Capture the real control once and feed its worlds to a separate RT4 consumer."""
+    control, price = side.make(0), side.make(0)
+    recorded, ledger, committed = historical
+    manifest = releases.load(census.RELEASE)
+    phase = "follow" if root.trick.plays else "lead"
+    sha = manifest["packages"][manifest["stages"][phase]["value"]]["sha256"]
+    if (control.unified_sha256 != sha or price.unified_sha256 != sha
+            or recorded["unified"]["package"] != sha[:8]):
+        raise ValueError("expected the recorded R55 unified value package")
+    with served_config.process_env(side.env):
+        worlds = _capture_control(control, root, historical)
+        price._refusals = deepcopy(ledger)
+        price.unified_frame = LeafFrame(price, root, root.turn)
+        try:
+            result = price_reproduced_tie(price, root, recorded, worlds)
+        finally:
+            price.unified_frame = None
+    if (result["control_committed"] != committed or price.unified_value_served
+            or price.unified_reply_served):
+        raise ValueError("pricing did not preserve the control and use only covered RT4 or terminal rows")
+    return result
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--log", required=True, type=Path)
+    parser.add_argument("--round", required=True, type=int, dest="round_no")
+    parser.add_argument("--ply", required=True, type=int)
+    parser.add_argument("--inputs", required=True, action="append", type=Path)
+    args = parser.parse_args(argv)
+    root, historical = replay._logged_control(str(args.log), args.round_no, args.ply)
+    side = census.Side(census.served_env(args.inputs, overrides=("teacher-unbudgeted",)))
+    report = measure_logged_tie(side, root, historical)
+    print(json.dumps(report, allow_nan=False, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

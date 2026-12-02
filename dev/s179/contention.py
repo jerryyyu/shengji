@@ -2,12 +2,16 @@
 
 For the paired host run, record the idle and loaded arms against the same
 reviewed source, pins and seed block. The supervisor supplies and verifies
-the host load. The recorder measures elapsed time inside instrumented proposal preparation.
+the host load. Use the same --host for both arms and supply the loaded arm's
+--worker-pid values and common command-line --worker-token after its load has
+stabilized. The reader requires evidence before and after each deal. The
+recorder measures elapsed time inside instrumented proposal preparation.
 A one-deal fixture substitutes 10 ms and 270 ms preparation clocks without
 creating host load.
 """
 from argparse import ArgumentParser
 from collections import Counter
+from hashlib import sha256
 from itertools import count
 import json
 import math
@@ -17,6 +21,7 @@ import subprocess
 import time
 
 from dev.s177 import off_identity
+from dev.s179 import load_witness
 from dev.s179.decision_trace import HEX_DIGEST, capture_deal, check_trace
 from dev.s179.flag_off import FLAG, MIN_DEALS, capture_modules
 
@@ -64,9 +69,18 @@ def _preparation_stats(tape):
     return stats
 
 
-def record(out, source, head, arm, seed0, deals, inputs, *, fixture=False):
+def record(out, source, head, arm, seed0, deals, inputs, *, fixture=False, host=None, worker_pids=(),
+           worker_token=None):
     if seed0 < 0 or deals < 1 or (fixture and deals != 1):
         raise ValueError("record requires a nonnegative seed and one deal in fixture mode")
+    if fixture:
+        if host is not None or worker_pids or worker_token is not None:
+            raise ValueError("fixture does not accept a physical host or load workers")
+        scope = None
+    elif not host:
+        raise ValueError("measured capture requires the expected host")
+    else:
+        scope = load_witness.describe(host, arm, worker_pids, worker_token)
     off_identity._source(source, head)
     census, pv_search_policy = capture_modules(source)
     from shengji import releases
@@ -78,17 +92,25 @@ def record(out, source, head, arm, seed0, deals, inputs, *, fixture=False):
     packages = {name: entry["sha256"] for name, entry in releases.load(census.RELEASE)["packages"].items()}
     header = dict(schema=SCHEMA, head=head, arm=arm, seed0=seed0, deals=deals, release=census.RELEASE,
                   packages=packages, policy=side.name, clock=FIXTURE_CLOCK if fixture else WALL_CLOCK)
+    if scope is not None:
+        header["load"] = scope
     clock = _fixture_clock(arm) if fixture else time.perf_counter
+    last = None
     with out.open("x") as stream:
         print(off_identity._canonical(header), file=stream, flush=True)
         for seed in range(seed0, seed0 + deals):
+            if scope is not None:
+                before = load_witness.sample(scope)
             tape = capture_deal(census, side, pv_search_policy.PVSearchBot, seed, seed0,
                                 preparation_clock=clock)
+            if scope is not None:
+                tape["load"] = {"before": before, "after": load_witness.sample(scope)}
+                last = load_witness.check_window(tape["load"], scope, arm, last)
             _preparation_stats(tape)
             print(off_identity._canonical(tape), file=stream, flush=True)
 
 
-def compare(idle, loaded, head, *, fixture=False):
+def compare(idle, loaded, head, *, fixture=False, host=None):
     if not re.fullmatch("[0-9a-f]{40}", head):
         raise ValueError("comparison requires the exact gameplay head")
     streams = (idle, loaded)
@@ -104,6 +126,19 @@ def compare(idle, loaded, head, *, fixture=False):
         if (not isinstance(packages, dict) or not packages
                 or any(not isinstance(pin, str) or not HEX_DIGEST.fullmatch(pin) for pin in packages.values())):
             raise ValueError("capture needs package pins")
+    if fixture:
+        if host is not None or any("load" in header for header in headers):
+            raise ValueError("fixture cannot carry physical host load evidence")
+        load_scopes = None
+    elif not host:
+        raise ValueError("measured comparison requires the expected host")
+    else:
+        load_scopes = {arm: header.get("load") for header, arm in zip(headers, ARMS, strict=True)}
+        for arm, load in load_scopes.items():
+            load_witness.check_scope(load, host, arm)
+        left_load, right_load = load_scopes.values()
+        if any(left_load[key] != right_load[key] for key in ("host", "boot", "cpus", "uid")):
+            raise ValueError("load captures need the same host, boot, CPU capacity and operator")
     scope = ("seed0", "deals", "policy", "packages")
     left, right = headers
     if any(left[key] != right[key] for key in scope):
@@ -117,6 +152,9 @@ def compare(idle, loaded, head, *, fixture=False):
     deal_digests = {}
     seen_decks = set()
     searches = 0
+    load_starts, load_ends = {}, {}
+    peak_load, min_load = {}, {}
+    load_digests = {arm: sha256() for arm in ARMS}
     for seed in range(start, start + deals):
         normalized = []
         for stream, arm in zip(streams, ARMS, strict=True):
@@ -134,6 +172,18 @@ def compare(idle, loaded, head, *, fixture=False):
                 else:
                     totals[arm][key] += value
             del tape["preparation"]
+            if load_scopes is None:
+                if "load" in tape:
+                    raise ValueError("fixture cannot carry a physical host load window")
+            else:
+                window = tape.pop("load", None)
+                load_ends[arm] = load_witness.check_window(window, load_scopes[arm], arm, load_ends.get(arm))
+                load_starts.setdefault(arm, window["before"]["monotonic_ns"])
+                loads = [row["load1"] for row in window.values()]
+                peak_load[arm] = max(peak_load.get(arm, 0), *loads)
+                min_load[arm] = min(min_load.get(arm, math.inf), *loads)
+                evidence = off_identity._canonical([seed, tape["deal_key"], window])
+                load_digests[arm].update(evidence.encode() + b"\n")
             normalized.append(tape)
         a, b = normalized
         if a["deal_key"] in seen_decks:
@@ -153,9 +203,17 @@ def compare(idle, loaded, head, *, fixture=False):
             raise ValueError(f"{kind}: timed-decision coverage differs by arm")
         if fixture and (totals["idle"][slow] or totals["loaded"][slow] != totals["loaded"][timed]):
             raise ValueError(f"{kind}: fixture did not exercise both sides of the slow threshold")
-    return dict(verdict="IDENTICAL", fixture=fixture, deals=deals, searched_plays=searches,
-                preparation=totals, deal_sha256=deal_digests,
-                cohort_sha256=off_identity._digest(dict(headers=headers, deal_sha256=deal_digests)))
+    result = dict(verdict="IDENTICAL", fixture=fixture, deals=deals, searched_plays=searches,
+                  preparation=totals, deal_sha256=deal_digests,
+                  cohort_sha256=off_identity._digest(dict(headers=headers, deal_sha256=deal_digests)))
+    if load_scopes is not None:
+        if all(load_starts[arm] < load_ends[other]["monotonic_ns"] for arm, other in (ARMS, ARMS[::-1])):
+            raise ValueError("idle and loaded capture windows overlap")
+        result["host_load"] = {arm: dict(host=host, cpus=load_scopes[arm]["cpus"],
+                                        workers=len(load_scopes[arm]["worker_pids"]),
+                                        load1_min=min_load[arm], load1_max=peak_load[arm],
+                                        windows_sha256=load_digests[arm].hexdigest()) for arm in ARMS}
+    return result
 
 
 def main():
@@ -169,20 +227,24 @@ def main():
     capture.add_argument("--deals", type=int, required=True)
     capture.add_argument("--inputs", type=Path, action="append", required=True)
     capture.add_argument("--out", type=Path, required=True)
+    capture.add_argument("--worker-pid", type=int, action="append", default=[])
+    capture.add_argument("--worker-token")
     check = modes.add_parser("compare")
     check.add_argument("--idle", type=Path, required=True)
     check.add_argument("--loaded", type=Path, required=True)
     check.add_argument("--head", required=True)
     for mode in (capture, check):
         mode.add_argument("--fixture", action="store_true")
+        mode.add_argument("--host")
     args = parser.parse_args()
     try:
         if args.mode == "record":
             record(args.out, args.source.resolve(), args.head, args.arm, args.seed0, args.deals, args.inputs,
-                   fixture=args.fixture)
+                   fixture=args.fixture, host=args.host, worker_pids=args.worker_pid,
+                   worker_token=args.worker_token)
         else:
             with args.idle.open() as idle, args.loaded.open() as loaded:
-                print(json.dumps(compare(idle, loaded, args.head, fixture=args.fixture)))
+                print(json.dumps(compare(idle, loaded, args.head, fixture=args.fixture, host=args.host)))
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"REFUSED: {exc}\n")
 

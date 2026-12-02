@@ -69,3 +69,54 @@ def test_fixture_refuses_missing_coverage_and_semantic_drift(fixture_tapes):
         _compare(policy, idle, loaded, fixture=False)
     with pytest.raises(ValueError, match="capture scopes disagree"):
         _compare(policy, idle, loaded, seed0=8)
+
+
+def test_measured_producer_and_reader_bind_each_deal_to_load(fixture_tapes, monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    from shengji.train.pv_search_policy import PVSearchBot
+    from dev.s179 import load_witness
+    from dev.s179.test_load_witness import load_scope, load_window
+
+    _, tapes = fixture_tapes
+    monkeypatch.setattr(contention, "MIN_DEALS", 1)
+    monkeypatch.setattr(contention.off_identity, "_source", lambda source, head: None)
+    monkeypatch.setattr(contention, "capture_modules",
+                        lambda source: (census, SimpleNamespace(PVSearchBot=PVSearchBot)))
+    monkeypatch.setattr(load_witness, "describe", lambda host, arm, pids, token: load_scope(arm))
+    models = Path(os.environ["S179_TEST_PACKAGE_DIR"])
+    paths = [tmp_path / f"{arm}.jsonl" for arm in contention.ARMS]
+    for index, (arm, path, tape) in enumerate(zip(contention.ARMS, paths, tapes, strict=True)):
+        monkeypatch.setattr(contention, "capture_deal", lambda *args, **kwargs: copy.deepcopy(tape))
+        samples = iter(load_window(arm, 100 + index * 20).values())
+        monkeypatch.setattr(load_witness, "sample", lambda scope: next(samples))
+        scope = load_scope(arm)
+        contention.record(path, tmp_path, HEAD, arm, 7, 1, (models,), host="mini",
+                          worker_pids=scope["worker_pids"], worker_token=scope["worker_token"])
+
+    def compare(loaded_rows, host="mini"):
+        with paths[0].open() as idle:
+            return contention.compare(idle, io.StringIO(loaded_rows), HEAD, host=host)
+
+    report = compare(paths[1].read_text())
+    assert report["verdict"] == "IDENTICAL" and not report["fixture"]
+    assert report["host_load"]["idle"]["workers"] == 0
+    assert report["host_load"]["loaded"]["workers"] == 3
+    assert report["host_load"]["loaded"]["load1_min"] == 3
+    assert len(report["host_load"]["loaded"]["windows_sha256"]) == 64
+    with pytest.raises(ValueError, match="wrong host"):
+        compare(paths[1].read_text(), host="other-host")
+    header, row = map(json.loads, paths[1].read_text().splitlines())
+
+    def render():
+        return json.dumps(header) + "\n" + json.dumps(row) + "\n"
+
+    row["load"]["before"]["monotonic_ns"] = 105
+    with pytest.raises(ValueError, match="capture windows overlap"):
+        compare(render())
+    del row["load"]
+    with pytest.raises(ValueError, match="missing its host load window"):
+        compare(render())
+    del header["load"]
+    with pytest.raises(ValueError, match="missing or wrong host load scope"):
+        compare(render())

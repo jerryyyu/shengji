@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import errno
 import json
@@ -193,7 +194,31 @@ LOG_DIR = Path(os.environ.get(
 # The schema and its explorer pages describe every route to anyone; they
 # are served only to a developer who asks for them.
 _API_DOCS = os.environ.get("SHENGJI_API_DOCS", "") == "1"
+# Each queued-write flush at shutdown waits at most this long; both together
+# stay inside fly.toml's kill_timeout (15 s), after which the machine is killed.
+SHUTDOWN_FLUSH_SECONDS = 6.0
+
+
+async def flush_queued_writes() -> None:
+    """Wait for the rating and saved-game writes already queued, so a
+    deploy's stop does not drop them. A flush that fails or runs out of time
+    is logged; the other still runs."""
+    for name, module in (("ratings", ratings), ("saved games", saved_games)):
+        try:
+            await asyncio.to_thread(module.flush, SHUTDOWN_FLUSH_SECONDS)
+        except Exception as exc:        # noqa: BLE001 - shutdown goes on
+            logging.getLogger(__name__).warning(
+                "shutdown flush of %s failed: %s", name, type(exc).__name__)
+
+
+@contextlib.asynccontextmanager
+async def _lifespan(_app):
+    yield
+    await flush_queued_writes()
+
+
 app = FastAPI(title="shengji",
+              lifespan=_lifespan,
               docs_url="/docs" if _API_DOCS else None,
               redoc_url="/redoc" if _API_DOCS else None,
               openapi_url="/openapi.json" if _API_DOCS else None)

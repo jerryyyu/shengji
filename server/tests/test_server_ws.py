@@ -4081,6 +4081,34 @@ def test_http_responses_carry_the_security_headers_and_the_api_schema_is_off(cli
         assert client.get(path).status_code == 404, path
 
 
+def test_shutdown_flushes_the_queued_rating_and_saved_game_writes(monkeypatch):
+    """The app's shutdown waits for both write queues, each bounded so the
+    pair fits inside fly.toml's kill_timeout, and one failing flush does not
+    skip the other."""
+    import tomllib
+    from pathlib import Path
+
+    from fastapi.testclient import TestClient
+
+    from shengji.api import ratings, saved_games, server as srv
+
+    calls = []
+
+    def failing(timeout):
+        calls.append(("ratings", timeout))
+        raise TimeoutError
+
+    monkeypatch.setattr(ratings, "flush", failing)
+    monkeypatch.setattr(saved_games, "flush", lambda timeout: calls.append(("saved", timeout)))
+    with TestClient(srv.app):
+        assert calls == []
+    assert calls == [("ratings", srv.SHUTDOWN_FLUSH_SECONDS),
+                     ("saved", srv.SHUTDOWN_FLUSH_SECONDS)]
+    fly = tomllib.loads((Path(__file__).resolve().parents[2] / "fly.toml").read_text())
+    kill = fly["kill_timeout"]
+    assert kill.endswith("s") and 2 * srv.SHUTDOWN_FLUSH_SECONDS < float(kill[:-1])
+
+
 def _body_limit_app(seen):
     """A bare app behind ``BodyLimit`` (cap 1 KiB, ``/exempt`` exempt) whose
     endpoint records every body it read."""

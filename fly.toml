@@ -5,6 +5,9 @@
 
 app = 'shengji'
 primary_region = 'ewr'
+# SIGINT to SIGKILL: room for the server's shutdown flush of queued rating
+# and saved-game writes (SHUTDOWN_FLUSH_SECONDS twice, in server.py).
+kill_timeout = '15s'
 
 [build]
   dockerfile = 'Dockerfile'

@@ -8,7 +8,9 @@ import fcntl
 from hashlib import sha256
 from itertools import count
 import json
+import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -190,7 +192,11 @@ def record(out, source, head, arm, seed0, deals, inputs, clock_mode, *, resumabl
                   policy=side.name, release=census.RELEASE, **_clock_scope(clock_mode))
     if resumable:
         header["record_source_sha256"] = sha256(Path(__file__).read_bytes()).hexdigest()
-    existing = resumable and out.exists()
+    existing = resumable and os.path.lexists(out)
+    if existing:
+        info = out.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"resume requires an unlinked regular tape: {out}")
     with out.open("r+" if existing else "x", encoding="utf-8") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         cursor = _resume_cursor(stream, header) if existing else seed0

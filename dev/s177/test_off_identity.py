@@ -253,7 +253,6 @@ def test_capture_resumes_partial_arm_and_feeds_combined_reader(tmp_path, monkeyp
 
     monkeypatch.setattr(cohort, "subprocess", SimpleNamespace(run=launch))
 
-
     def capture(resume=False):
         cohort.capture(tmp_path, tmp_path / "control", tmp_path / "off", [tmp_path / "models"], resume=resume)
 
@@ -266,11 +265,17 @@ def test_capture_resumes_partial_arm_and_feeds_combined_reader(tmp_path, monkeyp
     assert not (tmp_path / "off-short.jsonl").exists()
     with pytest.raises(ValueError, match="explicit resume"):
         capture()
+    alias = tmp_path / "alias"
+    alias.hardlink_to(partial)
+    with pytest.raises(SystemExit):
+        capture(resume=True)
+    assert alias.read_bytes() == prefix
+    alias.unlink()
     capture(resume=True)
     assert partial.read_bytes().startswith(prefix)
     assert legs == [
         ("normal", "control"), ("normal", "off"), ("normal", "control"), ("normal", "off"),
-        ("short", "control"), ("short", "off"),
+        ("normal", "control"), ("normal", "off"), ("short", "control"), ("short", "off"),
     ]
     assert len(captured) == len(set(captured)) == deals * 4
     paths = {clock: (tmp_path / f"control-{clock}.jsonl", tmp_path / f"off-{clock}.jsonl")

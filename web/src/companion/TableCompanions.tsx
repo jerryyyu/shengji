@@ -23,7 +23,7 @@
 // frames; a hidden page moves nothing, and Reduce Motion stills everything.
 // Every move is a transform of a box round a still drawing, never of the
 // drawing's parts. A bot, and a seat its owner left, has none.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, RefObject } from "react";
 import type { CompanionShare, GameState, StatePlayer } from "../protocol";
 import { useAuth } from "../auth";
@@ -253,8 +253,13 @@ const SAFE_MARGIN = 4;
  *  draws the table turned a quarter turn clockwise (`.app.rotated`), so a
  *  screen box there is turned back. */
 function framed(el: Element, b: { left: number; top: number; width: number; height: number }): Rect {
-  if (!el.closest(".app.rotated")) return { x: b.left, y: b.top, w: b.width, h: b.height };
-  const W = window.innerWidth;
+  return turnedBack(el.closest(".app.rotated") ? window.innerWidth : null, b);
+}
+
+/** `framed` with the turn already read: `W` is the window's width on a
+ *  rotated table, null on an upright one. */
+function turnedBack(W: number | null, b: { left: number; top: number; width: number; height: number }): Rect {
+  if (W === null) return { x: b.left, y: b.top, w: b.width, h: b.height };
   return { x: b.top, y: W - (b.left + b.width), w: b.height, h: b.width };
 }
 
@@ -282,20 +287,34 @@ const inFlight = (e: Element): boolean => {
 
 function measure(felt: HTMLElement, phone = false, dealing = false, insets: SafeEdges | null = null,
   seen: ((e: Element, b: DOMRect) => void) | null = null, slots: Slots | null = null): Layout {
-  const fb = felt.getBoundingClientRect();
+  // one pass writes nothing to the page, so each box is read once and its
+  // turn once for every element: the table's ancestors are the same for all
+  const W = felt.closest(".app.rotated") ? window.innerWidth : null;
+  const raws = new Map<Element, DOMRect>();
+  const box = (e: Element): DOMRect => {
+    let raw = raws.get(e);
+    if (!raw) { raw = e.getBoundingClientRect(); raws.set(e, raw); }
+    return raw;
+  };
+  const fb = box(felt);
   seen?.(felt, fb);
-  const f = framed(felt, fb);
+  const f = turnedBack(W, fb);
+  const rels = new Map<Element, Rect>();
   const rel = (e: Element): Rect => {
-    const raw = e.getBoundingClientRect();
+    const kept = rels.get(e);
+    if (kept) return { ...kept };
+    const raw = box(e);
     seen?.(e, raw);
-    const b = framed(e, raw);
+    const b = turnedBack(W, raw);
     const r = { x: b.x - f.x, y: b.y - f.y, w: b.w, h: b.h };
     // played cards (and their LEAD / WINS label) fly in as a transform of
     // their wrapper: they are measured where they land
     const flying = e.closest(".trick-play");
-    return flying ? landed(flying as HTMLElement, e === flying, r, rel0(flying)) : r;
+    const out = flying ? landed(flying as HTMLElement, e === flying, r, rel0(flying)) : r;
+    rels.set(e, out);
+    return { ...out };
   };
-  const rel0 = (e: Element): Rect => { const b = framed(e, e.getBoundingClientRect()); return { x: b.x - f.x, y: b.y - f.y, w: b.w, h: b.h }; };
+  const rel0 = (e: Element): Rect => { const b = turnedBack(W, box(e)); return { x: b.x - f.x, y: b.y - f.y, w: b.w, h: b.h }; };
   const one = (sel: string): Rect | null => { const e = felt.querySelector(sel); if (!e) return null; const r = rel(e); return r.w > 0 && r.h > 0 ? r : null; };
   const screen = felt.closest(".table-screen") ?? felt;
   const obstacles = [...felt.querySelectorAll(OBSTACLES), ...screen.querySelectorAll(OVERLAYS)]
@@ -1277,7 +1296,7 @@ export const HOME_SHARE_GAP_MS = 1100;
  *  plays that move on yours as the table plays it for a game event. */
 export interface TablePreview { cue: { move: "hop" | "cheer" | "big"; n: number } | null }
 
-export default function TableCompanions({ state, watch = null, shared, onShare, preview = null }: {
+function TableCompanions({ state, watch = null, shared, onShare, preview = null }: {
   state: GameState; watch?: { quiet: boolean; cheer?: number | null } | null;
   preview?: TablePreview | null;
   /** The other seats' shared moves (`Table.tsx` reads them off the socket). */
@@ -1616,3 +1635,8 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
     </div>
   );
 }
+
+/** Drawn again only when its props change: a table render that leaves the
+ *  state, the shared moves and the sender as they were (a card chosen, a
+ *  panel opened) leaves the figures alone. */
+export default memo(TableCompanions);

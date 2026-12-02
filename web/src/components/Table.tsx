@@ -1,6 +1,6 @@
 import { Suspense, createContext, useContext, lazy, useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
-import type { GameState, HandCard, LastTrick, ServerMsg, StatePlayer } from "../protocol";
+import type { CompanionShare, GameState, HandCard, LastTrick, ServerMsg, StatePlayer } from "../protocol";
 import { conn } from "../ws";
 import { type Receipt, receiptOf, sameSocket } from "../stateReceipt";
 import type { ConnStatus } from "../ws";
@@ -346,6 +346,9 @@ function ClockedRoundEnd(props: Omit<ComponentProps<typeof RoundEndModal>, "cloc
   const sample = useContext(PlayerClock);
   return <RoundEndModal {...props} clock={sample.left} clockEnd={sample.end} />;
 }
+
+/** Sends your companion's move to the table; one function for every render, so the figures are not drawn again for a new one. */
+const shareCompanion = (m: CompanionShare) => conn.send(m);
 
 export default function Table({ state }: { state: GameState }) {
   return <PlayerClockScope state={state}><TableContent state={state} /></PlayerClockScope>;
@@ -779,7 +782,7 @@ function TableContent({ state }: { state: GameState }) {
       <Hud state={state} />
       <PopLayer />
       <div className="felt">
-        <TableCompanions state={state} shared={shared} onShare={(m) => conn.send(m)} />
+        <TableCompanions state={state} shared={shared} onShare={shareCompanion} />
         {opponents.map((p) => (
           <OpponentPanel key={p.seat} player={p} state={state} />
         ))}

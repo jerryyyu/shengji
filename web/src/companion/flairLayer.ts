@@ -234,20 +234,30 @@ export class FlairLayer {
     this.paint(now);
     this.running = this.live.length ? this.frame(this.tick) : 0;
   };
-  /** Whether each canvas holds anything from its last paint: one left empty and with nothing to draw now is
-   *  not cleared again, so a felt whose pieces are all on one canvas repaints only that one. */
+  /** Whether each canvas holds anything from its last paint: one left empty is not cleared again, and one
+   *  with nothing to draw now is not painted at all, so a felt whose pieces are all on one canvas, or are
+   *  all still waiting to start, repaints nothing it need not. */
   private inked = { back: true, front: true };
+  /** Each canvas's 2D context, asked for once. */
+  private contexts = new Map<HTMLCanvasElement, CanvasRenderingContext2D | null>();
+  private context(canvas: HTMLCanvasElement): CanvasRenderingContext2D | null {
+    if (!this.contexts.has(canvas)) this.contexts.set(canvas, canvas.getContext?.("2d") ?? null);
+    return this.contexts.get(canvas) ?? null;
+  }
   private paint(now: number): void {
     for (const [canvas, depth] of [[this.back, "back"], [this.front, "front"]] as const) {
-      const ctx = canvas?.getContext?.("2d");
+      const ctx = canvas ? this.context(canvas) : null;
       if (!canvas || !ctx) continue;
       const due = this.live.some((l) => l.piece.depth === depth) || [...this.stills.values()].some((ps) => ps.some((p) => p.depth === depth));
       if (!due && !this.inked[depth]) continue;
-      this.inked[depth] = due;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (this.inked[depth]) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      let inked = false;
       const draw = (p: Piece, k: Key) => {
         if (k.o <= 0.004 || k.sx === 0 || k.sy === 0) return;
+        inked = true;
         const a = (k.r * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), d = this.dpr;
         ctx.setTransform(c * k.sx * d, s * k.sx * d, -s * k.sy * d, c * k.sy * d, k.x * d, k.y * d);
         ctx.globalAlpha = Math.min(1, k.o);
@@ -260,6 +270,7 @@ export class FlairLayer {
         if (t >= 0 && t < 1) draw(l.piece, stateAt(l.piece.keys, t));
       }
       ctx.globalAlpha = 1;
+      this.inked[depth] = inked;
     }
   }
 }

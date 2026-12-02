@@ -21,6 +21,7 @@ if __package__:
     from .heldout_loss import REPORT_NAME
     from .post_fit import settings_digest
 else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     import r55_fit_inputs
     from heldout_loss import REPORT_NAME
     from post_fit import settings_digest

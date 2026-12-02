@@ -18,6 +18,7 @@ from shengji.eval import served_config
 if __package__:
     from .screen_export import verified_duel_env
 else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from screen_export import verified_duel_env
 
 

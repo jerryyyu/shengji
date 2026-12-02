@@ -3,12 +3,14 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import sys
 
 import torch
 
 if __package__:
     from . import heldout_loss, r55_fit_inputs
 else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     import heldout_loss
     import r55_fit_inputs
 

@@ -1,3 +1,4 @@
+import json
 import os
 
 import pytest
@@ -44,6 +45,55 @@ def test_r55_fifth_reply_swap_reaches_the_live_consumer():
     assert report["root"]["changed"] is False
     assert report["root"]["dd"]["legal"] == report["root_legal"] == 5
     assert report["root"]["dd"]["served_regret"] == report["root"]["dd"]["swap_regret"] == 0
+
+
+def test_r55_native_gelu_reaches_shared_belief_and_policy(monkeypatch):
+    from shengji.ai import unified_numpy as un
+    from shengji.eval import served_config
+
+    paths = _r55_package_paths()
+    kernel = un._gelu_float32
+    assert kernel is not None
+    calls = []
+
+    def counted(x):
+        calls.append(x.shape)
+        return kernel(x)
+
+    monkeypatch.setattr(un, "_gelu_float32", counted)
+    census = inventory.census
+    baseline = census.Side(census.served_env(paths))
+    candidate = census.Side(census.served_env(paths, overrides=("ugelu",)))
+    root = inventory.fixture()
+    seed = census.seat_seed(inventory.FIXTURE_SEED, root.turn)
+    old, new = baseline.make(seed), candidate.make(seed)
+    assert candidate.name == baseline.name + "-ugelu"
+    assert new.unified_prior_model.trunk is old.unified_prior_model.trunk
+
+    def play(side, bot):
+        worlds = []
+        original = bot._worlds
+
+        def capture(*args, **kwargs):
+            sampled, attempts = original(*args, **kwargs)
+            worlds.extend(sampled)
+            return sampled, attempts
+
+        with monkeypatch.context() as context, served_config.process_env(side.env):
+            context.setattr(bot, "_worlds", capture)
+            action = bot.decide_play(root, root.turn)
+        record = dict(bot.last_decision_record)
+        assert record.pop("policy") == side.name
+        assert record["work_complete"] and record["worlds"] == len(worlds) == 64
+        record.pop("seconds")
+        record.pop("belief_ms")
+        return action, worlds, json.dumps(record, sort_keys=True, allow_nan=False), bot.sampler.rng.getstate()
+
+    want = play(baseline, old)
+    assert not calls
+    assert play(candidate, new) == want
+    config = new.unified_prior_model.trunk.config
+    assert len(calls) == config["xattn_layers"] + int(config["card_self_attn"]) + 1
 
 
 def test_r55_recipe_only_requests_a_current_trick_finish():

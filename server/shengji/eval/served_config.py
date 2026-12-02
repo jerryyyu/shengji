@@ -58,6 +58,7 @@ NAMED_OVERRIDES: dict[str, dict[str, str]] = {
     "vde": {"SHENGJI_PV_VALUE_DECLARE_EVERY": "1"},
     "lpft": {"SHENGJI_PV_LEAF_POLICY_FIRST_TRICK": "1"},
     "lgfr": {"SHENGJI_PV_UNIFIED_LEAD_BRANCH_REUSE": "1"},
+    "ugelu": {"SHENGJI_PV_UNIFIED_NATIVE_GELU": "1"},
     "vdsb": {"SHENGJI_PV_VALUE_DECLARE_SERVED_BURY": "1"},
     # the belief proposal keeps the plain batch whose mean receiver counts best match the
     # projection (`belief_seq.select_matching`), for play and bury belief worlds; off in fly.toml

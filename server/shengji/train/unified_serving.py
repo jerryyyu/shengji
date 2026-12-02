@@ -31,6 +31,9 @@ committed leads in a world share construction of greedy reply children. The mode
 receives the original reply and value batches, and the ordinary deadlines govern
 the decision.
 
+``SHENGJI_PV_UNIFIED_NATIVE_GELU=1`` adds ``-ugelu`` and selects the guarded float32 GELU
+for the unified belief trunk and heads in the compiled engine.
+
 The belief package (``SHENGJI_PV_BELIEF_CKPT`` / ``_SHA256``, the served words) must carry the
 unified package's trunk: registration loads both, hash-checked, and refuses a pair whose trunk
 arrays differ, so a wrong pair fails where the server imports the registry and not at a room's
@@ -69,6 +72,8 @@ FAST_KEY = ENV_PREFIX + "UNIFIED_FAST"
 FAST_TOKEN = "ufast"
 LEAD_BRANCH_REUSE_KEY = ENV_PREFIX + "UNIFIED_LEAD_BRANCH_REUSE"
 LEAD_BRANCH_REUSE_TOKEN = "lgfr"
+NATIVE_GELU_KEY = ENV_PREFIX + "UNIFIED_NATIVE_GELU"
+NATIVE_GELU_TOKEN = "ugelu"
 #: ``1`` each: the readout also scores that decision's value leaves (the position after the banker's
 #: first trick, `unified_slots.site_values`) instead of the served value package; each enters the
 #: name with its `unified_slots.SITE_TOKENS` token, after `FAST_TOKEN`
@@ -142,12 +147,13 @@ def unified_sites(environ=None) -> tuple[str, ...]:
 
 
 def unified_name(served_name: str, sha256: str, fast: bool = False, sites=(),
-                 *, lead_branch_reuse: bool = False) -> str:
+                 *, lead_branch_reuse: bool = False, native_gelu: bool = False) -> str:
     sha8 = sha256[:8]
     return (f"{served_name}-{slots.SHARED_TOKEN}{sha8}-{slots.VALUE_TOKEN}{sha8}"
             f"-{slots.REPLY_TOKEN}{sha8}" + (f"-{FAST_TOKEN}" if fast else "")
             + "".join(f"-{slots.SITE_TOKENS[name]}" for name in slots.SITE_TOKENS if name in sites)
-            + (f"-{LEAD_BRANCH_REUSE_TOKEN}" if lead_branch_reuse else ""))
+            + (f"-{LEAD_BRANCH_REUSE_TOKEN}" if lead_branch_reuse else "")
+            + (f"-{NATIVE_GELU_TOKEN}" if native_gelu else ""))
 
 
 def activate() -> None:
@@ -227,7 +233,13 @@ def unified_registry_entries(*, environ=None, **recipe) -> dict:
     fast = unified_fast(env) if pinned or reuse else False
     if reuse and (pinned is None or not fast):
         raise PVSearchPolicyError(f"{LEAD_BRANCH_REUSE_KEY} needs a unified package and {FAST_KEY}=1")
+    gelu = env.get(NATIVE_GELU_KEY)
+    if gelu not in (None, "", "0", "1"):
+        raise PVSearchPolicyError(f"{NATIVE_GELU_KEY} must be 0 or 1")
+    gelu = gelu == "1"
     if pinned is None:
+        if gelu:
+            raise PVSearchPolicyError(f"{NATIVE_GELU_KEY} needs a unified package")
         return {}
     path, sha256 = pinned
     if not recipe.get("belief_worlds") or not recipe.get("belief_checkpoint"):
@@ -253,16 +265,18 @@ def unified_registry_entries(*, environ=None, **recipe) -> dict:
             if getattr(bot, "policy_name", None) != served:
                 raise PVSearchPolicyError(f"the registry built {getattr(bot, 'policy_name', None)!r}, "
                                           f"expected {served!r}")
-            install(bot, model, fast, sites)
+            install(bot, model.with_native_gelu() if gelu else model, fast, sites)
             if reuse:
                 bot.leaf_greedy_branch_reuse = True
                 bot.policy_name = f"{bot.policy_name}-{LEAD_BRANCH_REUSE_TOKEN}"
+            if gelu:
+                bot.policy_name = f"{bot.policy_name}-{NATIVE_GELU_TOKEN}"
             if bot.policy_name != name:
                 raise PVSearchPolicyError(f"built {bot.policy_name!r}, expected {name!r}")
             return bot
         return build
     entries = {}
     for served, make in base.items():
-        name = unified_name(served, sha256, fast, sites, lead_branch_reuse=reuse)
+        name = unified_name(served, sha256, fast, sites, lead_branch_reuse=reuse, native_gelu=gelu)
         entries[name] = named(make, served, name)
     return entries

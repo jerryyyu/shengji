@@ -2716,10 +2716,14 @@ async def handle_action(room: Room, seat: int, msg: dict) -> None:
         text = chat_filter.mask(str(msg.get("text", "")).strip()[:CHAT_MAX_LEN])
         if not text:
             return
+        sender = block_key(room.seats[seat])
+        if not limits.allow(limits.ROOM_CHATS, f"{room.code}:{seat}") or (
+                sender is not None and not limits.allow(limits.ROOM_CHATS, f"id:{sender}")):
+            raise IllegalPlay("Too many messages; wait a minute.")
         room.log_event("chat", seat=seat, text=text, bot=False)
         chat_post(room, {"seat": seat, "name": room.seats[seat].name,
                          "text": text, "t": time.time(), **matchmaking.quick_phrase(msg)},
-                  sender=block_key(room.seats[seat]))
+                  sender=sender)
         return
     elif t == "allow_joiners":
         # The table's opener switches it either way, ranked or casual; a

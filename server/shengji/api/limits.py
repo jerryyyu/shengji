@@ -42,6 +42,9 @@ LOOKUP_LIMIT = (_env_int("SHENGJI_LOOKUPS_PER_IP", 120), 60.0)
 MISS_LIMIT = (_env_int("SHENGJI_MISSES_PER_IP", 30), 600.0)
 # Queue starts (which can open a table with bots) per client address.
 QUEUE_START_LIMIT = (_env_int("SHENGJI_QUEUE_STARTS_PER_IP", 60), 600.0)
+# Room chat per sender, matching the waiting table's table_chat limit:
+# every line is appended to the room log on the shared data volume.
+ROOM_CHAT_LIMIT = (_env_int("SHENGJI_ROOM_CHATS_PER_MIN", 30), 60.0)
 # Largest WebSocket message the server reads; every client message is a few
 # hundred bytes (telemetry batches stop at 2 KiB).
 WS_MAX_BYTES = 64 * 1024
@@ -91,6 +94,7 @@ CREATES = accounts.RateLimiter(*CREATE_LIMIT)
 LOOKUPS = accounts.RateLimiter(*LOOKUP_LIMIT)
 MISSES = accounts.RateLimiter(*MISS_LIMIT)
 QUEUE_STARTS = accounts.RateLimiter(*QUEUE_START_LIMIT)
+ROOM_CHATS = accounts.RateLimiter(*ROOM_CHAT_LIMIT)
 
 
 def allow(limiter: accounts.RateLimiter, ip: str) -> bool:
@@ -150,5 +154,5 @@ class GuestIds:
 def reset() -> None:
     """Forget every count (tests)."""
     SOCKETS.reset()
-    for limiter in (CREATES, LOOKUPS, MISSES, QUEUE_STARTS):
+    for limiter in (CREATES, LOOKUPS, MISSES, QUEUE_STARTS, ROOM_CHATS):
         limiter.reset()

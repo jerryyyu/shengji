@@ -408,11 +408,12 @@ def test_pinned_serving_factory_snapshot_and_commit(pinned_production_package, p
     asyncio.run(scenario())
 
 
-def test_the_proposal_never_deals_a_forbidden_twin(package):
+def test_the_proposal_never_deals_a_forbidden_twin(package, monkeypatch):
     """Every proposed hand (not only the accepted ones) honours the draw-time
     constraints, on states with follow history; the truth always does."""
     from test_world_history_draw import breaks_constraints, states
     model = bn.load_belief_numpy(package["path"], package["sha256"])
+    monkeypatch.setattr(bn, "PREP_SECONDS", float("inf"))
     checked = constrained = 0
     for rnd, seat in states(n_games=4):
         constraints = HL.draw_constraints(rnd, seat)

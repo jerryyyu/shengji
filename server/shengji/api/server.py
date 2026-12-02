@@ -1646,8 +1646,8 @@ def _log_room_closed(room: Room, reason: str) -> None:
 def _close_room(room: Room, reason: str = "other") -> None:
     """Unregister the room and cancel its tasks (caller holds the lock).
     The task running this call is left to return on its own."""
-    closing_now = rooms.get(room.code) is room
-    if closing_now:
+    if rooms.get(room.code) is room:
+        _log_room_closed(room, reason)
         del rooms[room.code]
     room.closing = False
     for seat in sorted(room.pending_joins):
@@ -1658,10 +1658,6 @@ def _close_room(room: Room, reason: str = "other") -> None:
     for task in (room.bot_task, room.deal_task, room.watchdog_task, room.cleanup_task):
         if task is not None and task is not current:
             task.cancel()
-    # recorded after the close is done, so the record can neither delay nor
-    # stop it; only the call that unregistered the room writes it
-    if closing_now:
-        _log_room_closed(room, reason)
 
 
 def _close_when_empty(room: Room, reason: str = "other") -> None:

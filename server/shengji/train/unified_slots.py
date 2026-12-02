@@ -763,8 +763,8 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
             frames[key] = LeafFrame.at_states(bot, start, start.banker, m, q, g)
             site["trunk"] += 1
     kernel = _native_leaf_counts()
-    order, caches, owner, all_planes, all_scalars, sign = [], [], [], [], [], []
-    for k, (key, rows) in enumerate(groups.items()):
+    order, caches, group_sizes, all_planes, all_scalars, sign = [], [], [], [], [], []
+    for key, rows in groups.items():
         frame = frames[key]
         leaves = [positions[i] for i in rows]
         if kernel is None:
@@ -776,11 +776,12 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
             raise UnifiedSlotError(f"{site['site']}: the readout covers {len(mine)} of {len(rows)} leaves")
         caches.append(frame.cache(m))
         order += rows
-        owner += [k] * len(rows)
+        group_sizes.append(len(rows))
         all_planes.append(planes)
         all_scalars.append(scalars)
         sign += [1.0 if (int(seats[i]) - frame.seat) % 2 == 0 else -1.0 for i in rows]
-    probs = m.leaf_value_probs_grouped(caches, np.concatenate(all_planes), np.concatenate(all_scalars), owner)
+    probs = m.leaf_value_probs_grouped(caches, np.concatenate(all_planes), np.concatenate(all_scalars),
+                                      group_sizes=group_sizes)
     values = np.empty(len(positions), dtype=np.float64)
     values[order] = np.asarray(sign) * (probs @ evaluator.support)
     if not np.isfinite(values).all():

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+from itertools import accumulate, pairwise
 import json
 import os
 from pathlib import Path
@@ -135,22 +136,31 @@ class UnifiedReadoutNumpy(UnifiedNumpy):
         return self.leaf_hidden(cache, planes, scalars) @ self._t["reply.weight"] + self.r["reply.bias"]
 
     def leaf_value_probs_grouped(self, caches, planes: np.ndarray, scalars: np.ndarray,
-                                 groups: np.ndarray) -> np.ndarray:
-        """`leaf_value_probs` of leaves that belong to different decisions: row ``i`` reads
-        ``caches[groups[i]]``.  Each cache pools only its own rows; the stem and the blocks run once
-        over all rows, so many small decisions cost one batch forward."""
+                                 groups: np.ndarray | None = None, *, group_sizes=None) -> np.ndarray:
+        """Pool each cache's rows, then run the shared stem and blocks in one batch.
+
+        With group IDs, row i reads caches[groups[i]]. With group sizes, each
+        cache owns its contiguous span of rows in cache order.
+        """
         r, t = self.r, self._t
         n = len(planes)
         planes = np.asarray(planes, self.dtype).reshape(n, N_PLANES, N_CARDS)
-        groups = np.asarray(groups, np.int64)
+        if group_sizes is None:
+            groups = np.asarray(groups, np.int64)
+            row_blocks = (np.flatnonzero(groups == k) for k in range(len(caches)))
+        else:
+            if (groups is not None or len(group_sizes) != len(caches)
+                    or any(size < 0 for size in group_sizes) or sum(group_sizes) != n):
+                raise ValueError("group sizes must partition the leaf rows in cache order")
+            row_blocks = (slice(start, stop) for start, stop in pairwise(accumulate(group_sizes, initial=0)))
         dp, dc = caches[0][0].shape[1], len(caches[0][1])
         pooled = np.empty((n, N_PLANES * dp), self.dtype)
         context = np.empty((n, dc), self.dtype)
-        for k, (S, c) in enumerate(caches):
-            rows = np.flatnonzero(groups == k)
-            if not len(rows):
+        for (S, c), rows in zip(caches, row_blocks):
+            block = planes[rows]
+            if not len(block):
                 continue
-            pooled[rows] = (planes[rows].reshape(len(rows) * N_PLANES, N_CARDS) @ S).reshape(len(rows), -1)
+            pooled[rows] = (block.reshape(len(block) * N_PLANES, N_CARDS) @ S).reshape(len(block), -1)
             context[rows] = c
         pooled *= self.dtype.type(POOL_SCALE)
         x = np.concatenate([planes.reshape(n, -1), np.asarray(scalars, self.dtype), pooled, context], 1)

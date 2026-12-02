@@ -1723,3 +1723,17 @@ def test_grouped_leaf_values_are_each_decisions_own(tmp_path):
         rows = np.flatnonzero(groups == k)
         np.testing.assert_allclose(got[rows], model.leaf_value_probs(cache, planes[rows], scalars[rows]),
                                    rtol=1e-5, atol=1e-7)
+
+    # Compare the two indexing modes on exactly the same batch, including an
+    # empty cache between nonempty row groups.
+    ordering = np.argsort(groups, kind="stable")
+    sizes = (3, 0, 1, 3)
+    blocked_caches = [caches[0], caches[0], caches[1], caches[2]]
+    blocked_planes, blocked_scalars = planes[ordering], scalars[ordering]
+    expected = model.leaf_value_probs_grouped(
+        blocked_caches, blocked_planes, blocked_scalars, np.repeat(np.arange(len(sizes)), sizes)
+    )
+    blocked_probs = model.leaf_value_probs_grouped(
+        blocked_caches, blocked_planes, blocked_scalars, group_sizes=sizes
+    )
+    np.testing.assert_array_equal(blocked_probs, expected)

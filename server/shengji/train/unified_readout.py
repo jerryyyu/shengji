@@ -1142,7 +1142,7 @@ def cache_input_binding(args):
     return entries, receipt, binding, calibration
 
 
-def cache(args, *, placement=None, write_floors=None) -> int:
+def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> int:
     """Write the polish cache of a checkpoint: ``OUT/calib-0000.npz`` (the trainer's calibration rows) and
     ``OUT/train-NNNN.npz`` (consecutive groups of ``--group-chunks`` train chunks; ``--worker I --workers N``
     takes every N-th group). Existing shards are reused when the cache producer's device, encode batch
@@ -1189,7 +1189,7 @@ def cache(args, *, placement=None, write_floors=None) -> int:
     if args.worker == 0 and not calib_path.exists():
         calib_data = getattr(args, "calib_data", None)
         calib = us.load_calib(calib_data or args.data, verified, index, max_rows=args.calib_rows, seed=args.seed,
-                              exclude_seed_windows=args.exclude_seed_window)
+                              threads=calibration_threads, exclude_seed_windows=args.exclude_seed_window)
         write(calib_path, calib)
     if entries is None:
         entries = _cache_train_entries(args)

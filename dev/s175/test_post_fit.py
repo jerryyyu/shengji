@@ -105,9 +105,31 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
         torch.save(saved, initializer)
         fit, argv = run_fit(root, arm, initializer, train, calibration)
         if arm == "B":
-            argv.extend(["--compress-cache", "--split-cache", str(mount / "cache"), uuid, "1", "1"])
+            argv.extend(["--compress-cache", "--split-cache", str(mount / "cache"), uuid, "2", "1"])
         for worker in range(post_fit.WORKERS):
-            assert post_fit.main(argv + ["--cache-worker", str(worker)]) == 0
+            cmd = argv + ["--cache-worker", str(worker)]
+            if arm == "B" and worker in (0, 2):
+                destination = fit / "cache" if worker == 0 else mount / "cache" / arm
+                previous = destination / ("calib-0000.npz" if worker == 0 else "train-0001.npz")
+                floor = 1 if worker == 0 else 2
+
+                def available(path):
+                    assert path == destination
+                    free = floor * 2**30 - int(previous.exists())
+                    return SimpleNamespace(free=free)
+
+                with monkeypatch.context() as patch:
+                    patch.setattr(ur, "shutil", SimpleNamespace(disk_usage=available))
+                    with pytest.raises(ur.UnifiedReadoutError, match=f"required {floor} GiB free"):
+                        post_fit.main(cmd)
+                assert previous.exists() and not (destination / f"train-{worker:04d}.npz").exists()
+                assert not list(destination.glob(".*.tmp.npz"))
+                assert not (fit / "cache" / f"DONE.{worker}").exists()
+                stamp = previous.stat().st_mtime_ns
+                assert post_fit.main(cmd) == 0
+                assert previous.stat().st_mtime_ns == stamp
+            else:
+                assert post_fit.main(cmd) == 0
         encode_path = fit / "cache" / ur.CACHE_ENCODE
         encode = json.loads(encode_path.read_text())
         assert encode["rounds_per_batch"] == (ur.CACHE_DEFAULT_ENCODE_ROUNDS if arm == "A" else post_fit.MEDIUM_ENCODE_ROUNDS)

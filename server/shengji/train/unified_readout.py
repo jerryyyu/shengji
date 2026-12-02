@@ -40,6 +40,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -1126,7 +1127,7 @@ def cache_input_binding(args):
     return entries, receipt, binding, calibration
 
 
-def cache(args, *, placement=None) -> int:
+def cache(args, *, placement=None, write_floors=None) -> int:
     """Write the polish cache of a checkpoint: ``OUT/calib-0000.npz`` (the trainer's calibration rows) and
     ``OUT/train-NNNN.npz`` (consecutive groups of ``--group-chunks`` train chunks; ``--worker I --workers N``
     takes every N-th group). Existing shards are reused when the cache producer's device, encode batch
@@ -1160,6 +1161,10 @@ def cache(args, *, placement=None) -> int:
         arrays = cache_arrays(model, part, rounds_per_batch=args.encode_rounds_per_batch, device=device)
         if placement and path.parent != out:
             _require_separate_cache_device(out, path.parent)
+        if placement:
+            floor = write_floors[path.parent]
+            if shutil.disk_usage(path.parent).free < floor * 2**30:
+                raise UnifiedReadoutError(f"{path.parent} has less than the required {floor} GiB free")
         save(tmp, **arrays)
         os.replace(tmp, path)
 

@@ -54,7 +54,7 @@ def fit_inputs(fit, settings_sha256, init_sha256):
 def add_split_cache_arg(parser):
     parser.add_argument("--split-cache", nargs=4, metavar=("ROOT", "UUID", "EXTERNAL_GIB", "INTERNAL_GIB"),
                         help="stripe training shards under ROOT/A or ROOT/B on the named volume, "
-                             "with minimum free GiB on both volumes at stage entry")
+                             "check free GiB at stage entry and before each destination write")
 
 
 def split_cache_settings(words):
@@ -99,18 +99,21 @@ def main(argv=None):
     checkpoint, recipe, _ = fit_inputs(args.fit, args.fit_settings_sha256, args.init_sha256)
     cache = args.fit / "cache"
     placement = None
+    write_floors = None
     split = split_cache_settings(args.split_cache)
     if split:
         root, uuid, external_gib, internal_gib = split
         external = Path(root) / args.arm
         placement = ur.cache_placement(cache, external, uuid)
+        write_floors = {cache: int(internal_gib), Path(placement["external"]): int(external_gib)}
         internal = cache if cache.exists() else args.fit
         check_cache_storage(internal, external, uuid, int(external_gib), int(internal_gib))
     cache_options = dict(sample_rows=args.cache_sample_rows, use_recipe_calibration=True,
                          compress_cache=args.compress_cache,
                          encode_rounds=MEDIUM_ENCODE_ROUNDS if args.arm == "B" else None)
     if args.cache_worker is not None:
-        return write_partition(checkpoint, cache, recipe, args.cache_worker, placement=placement, **cache_options)
+        return write_partition(checkpoint, cache, recipe, args.cache_worker, placement=placement,
+                               write_floors=write_floors, **cache_options)
 
     cache_args = ur.build_parser().parse_args(partition_args(checkpoint, cache, recipe, 0, **cache_options))
     _, receipt, binding, calibration = ur.cache_input_binding(cache_args)

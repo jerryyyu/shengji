@@ -14,6 +14,7 @@ differences being the skipped pass's own fields; (c) where it does not apply
 overridden value pass) the pass runs; (d) env, name and defaults.
 """
 import copy
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -126,7 +127,9 @@ def test_a_sole_doomed_throw_is_finalized_and_the_next_decision_is_unchanged(rul
 # ------------------------------------------------- (b) seeded rounds
 
 @pytest.mark.parametrize("seed", [17, 23])
-def test_seeded_rounds_are_the_flag_off_decisions(seed):
+def test_seeded_rounds_are_the_flag_off_decisions(seed, monkeypatch):
+    # The two searches must see the same available time to compare their records.
+    monkeypatch.setattr(pv, "time", SimpleNamespace(perf_counter=lambda: 0.0))
     off = bot(False, SERVED_RULES, CountingEvaluator(), seed=seed)
     on = bot(True, SERVED_RULES, CountingEvaluator(), seed=seed)
     decisions, skips, after_skip = 0, 0, 0

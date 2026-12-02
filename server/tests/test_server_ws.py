@@ -334,13 +334,16 @@ def test_system_lines_carry_their_kind_and_actor(client):
             assert fields(room, "left") == ("bob left", "bob", False)
 
 
-def test_chat_snapshot_rolls_over_after_more_than_fifty_messages(client):
+def test_chat_snapshot_rolls_over_after_more_than_fifty_messages(client, monkeypatch):
     """A late/rejoining socket gets one bounded, contiguous snapshot.
 
     This crosses the real wire and the queue used by production.  A unit test
     of ``room.chat[-50:]`` would miss an attach path that sent stale history,
     duplicated the live boundary, or blocked after enough fan-out messages.
     """
+    from shengji.api import accounts, limits
+
+    monkeypatch.setattr(limits, "ROOM_CHATS", accounts.RateLimiter(100, 60.0))
     with client.websocket_connect("/ws") as host:
         code = _room_with_bots(host, "host")
         for i in range(60):
@@ -439,6 +442,30 @@ def test_room_chat_is_logged_and_reaches_the_scrollback(client):
     assert {k: chats[0][k] for k in ("e", "seat", "text", "bot", "room")} == {
         "e": "chat", "seat": 0, "text": "in-game-line", "bot": False, "room": code}
     assert chats[0]["round"] == room.game.round_no
+
+
+def test_room_chat_past_the_rate_limit_is_refused_and_not_logged(client):
+    """Every room chat line lands in the room log on the shared data volume,
+    so a sender past the limit is refused before anything is written."""
+    import json
+
+    from shengji.api import limits
+    from shengji.api import server as srv
+
+    cap = limits.ROOM_CHATS.limit
+    with client.websocket_connect("/ws") as a:
+        code = _room_with_bots(a, "host")
+        room = srv.rooms[code]
+        for i in range(cap):
+            a.send_json({"type": "table_chat", "text": f"line-{i}"})
+        a.send_json({"type": "table_chat", "text": "one-too-many"})
+        err = _drain(a, "error")
+    assert "Too many messages" in err["message"]
+
+    records = [json.loads(line)
+               for line in (room.log_dir / f"{code}.jsonl").read_text().splitlines()]
+    texts = [r["text"] for r in records if r["e"] == "chat"]
+    assert texts == [f"line-{i}" for i in range(cap)]
 
 
 def test_two_clients_race_for_same_bot_seat(client):

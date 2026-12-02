@@ -569,3 +569,120 @@ def test_exact_corrects_captured_joker_lead_through_api(pinned_production_packag
         assert records[0][1] == records[1][1]
 
     asyncio.run(scenario())
+
+
+STRICT_LEAD_FLAG = "SHENGJI_PV_EXACT_LEAD_STRICT_SELECTION"
+
+
+def _strict_lead_fixture(package, *, strict, points=True, prior=False):
+    path, digest = package
+    env = {
+        "SHENGJI_PV_CKPT": path,
+        "SHENGJI_PV_SHA256": digest,
+        "SHENGJI_PV_CANDIDATES": "2",
+        "SHENGJI_PV_EXACT_LEAD_ENDGAME": "1",
+        "SHENGJI_PV_EXACT_LEAD_TIE_BASELINE": "1",
+        "SHENGJI_PV_EXACT_DEEP_CARDS": "7",
+        "SHENGJI_PV_EXACT_LEAD_FULL_MINIMAX": "1",
+        "SHENGJI_PV_LEAF_GREEDY_FINISH": "1",
+        "SHENGJI_PV_LEAF_GREEDY_FINISH_EXACT_SKIP": "1",
+        "SHENGJI_PV_DOOMED_THROW_RESELECT": "1",
+        "SHENGJI_PV_DOOMED_THROW_RESELECT_EXACT_GUARD": "1",
+        "SHENGJI_PV_TIEBREAK_POINTS": str(int(points)),
+        "SHENGJI_PV_LEAD_TIEBREAK_PRIOR": str(int(prior)),
+        STRICT_LEAD_FLAG: str(int(strict)),
+    }
+    name, = entries = pv.pv_registry_entries(**pv.pv_env_recipe(env))
+    assert ("elst" in name.split("-")) is strict
+    policy = entries[name](seed=17)
+    assert policy.exact_lead_strict_selection is strict
+    assert pv.recipe_payload(policy.config).get("exact_lead_strict_selection", False) is strict
+    return policy
+
+
+def _exact_lead_inputs(monkeypatch, policy, rnd, baseline, exact_means):
+    from shengji.train import pv_exact_deep
+
+    worlds = [(copy.deepcopy(rnd.hands), list(rnd.buried)) for _ in range(64)]
+    monkeypatch.setattr(policy, "_worlds", lambda *a: (worlds, len(worlds)))
+    monkeypatch.setattr(policy, "scores", lambda r, s, actions, w: np.tile(
+        [2.0 if a == ["SA"] else 1.0 if a == ["S9"] else 0.0 for a in actions], (len(w), 1)))
+
+    def base(r, seat, actions, worlds, guard):
+        assert actions == [["SA"], ["S9"]]
+        assert policy._leaf_greedy_exact_skipped
+        return np.array(baseline), 1
+
+    def exact(r, seat, actions, worlds, leaf, guard, **limits):
+        assert actions == [["SA"], ["S9"]]
+        assert leaf is pv._lead_only_leaf and limits["max_hand_cards"] == 7
+        if exact_means is None:
+            raise pv._AdaptiveWorldsExpired()
+        return np.array(exact_means), dict(worlds_completed=len(worlds), nodes=4, cache_hits=2)
+
+    monkeypatch.setattr(policy, "_value_means", base)
+    monkeypatch.setattr(pv_exact_deep, "exact_root_means", exact)
+    return worlds
+
+
+@pytest.mark.parametrize("point_rule,prior_rule", [(True, False), (False, True), (True, True)])
+def test_strict_exact_lead_retains_a_one_world_improvement(package, monkeypatch, point_rule, prior_rule):
+    rnd = root(5)
+    seat = rnd.turn
+    result = []
+    for strict in (False, True):
+        policy = _strict_lead_fixture(package, strict=strict, points=point_rule, prior=prior_rule)
+        means = [1.0, 1.0 + 1 / 64]
+        worlds = _exact_lead_inputs(monkeypatch, policy, rnd, [0.5, 0.4], means)
+        cards = policy.decide_play(copy.deepcopy(rnd), seat)
+        assert [policy._trick_points(rnd, seat, *worlds[0], a, 0) for a in [["SA"], ["S9"]]] == [-5, -10]
+        record = policy.last_decision_record
+        expected_ballot_index = int(strict)
+        assert record["work_complete"] and record["exact_lead_status"] == "complete"
+        assert record["exact_lead_first_trick"] == "minimax"
+        assert record["exact_lead_tie_baseline_kept"] is not strict
+        assert record["exact_lead_base_selected_index"] == 0
+        assert record["selected_index"] == record["admitted_indices"][expected_ballot_index]
+        assert record["value_means"] == means
+        assert record["exact_lead_selected_level_delta"] == (1 / 64 if strict else 0)
+        assert record["exact_lead_change_kind"] == ("higher" if strict else "unchanged")
+        assert record["played"] == record["admitted"][expected_ballot_index] == cards
+        if strict:
+            assert record["doomed_throw_reselect_exact_floor_excluded"] == 1
+            if point_rule:
+                assert record["tiebreak_near_set"] == [1] and record["tiebreak_points"] == []
+            if prior_rule:
+                assert record["lead_tiebreak_near_count"] == 1
+        result.append(cards)
+    assert result == [["SA"], ["S9"]]
+
+
+@pytest.mark.parametrize("exact_means", [[1.0, 1.0], None])
+def test_strict_exact_lead_preserves_tied_or_abandoned_baseline(package, monkeypatch, exact_means):
+    policy = _strict_lead_fixture(package, strict=True, points=True, prior=True)
+    rnd = root(5)
+    values = [0.49, 0.5] if exact_means is None else [0.4, 0.5]
+    _exact_lead_inputs(monkeypatch, policy, rnd, values, exact_means)
+    points_plays = []
+    original = policy._trick_points
+
+    def trick_points(r, seat, hands, buried, action, world_index):
+        points_plays.append(tuple(action))
+        return original(r, seat, hands, buried, action, world_index)
+
+    monkeypatch.setattr(policy, "_trick_points", trick_points)
+    expected = ["SA"] if exact_means is None else ["S9"]
+    assert policy.decide_play(rnd, rnd.turn) == expected
+    record = policy.last_decision_record
+    assert record["work_complete"]
+    assert not record["doomed_throw_reselect_exact_guarded"]
+    if exact_means is None:
+        assert record["exact_lead_status"] == "abandoned"
+        assert record["value_means"] == values and record["tiebreak_applied"]
+        assert record["tiebreak_near_set"] == [0, 1]
+    else:
+        assert record["exact_lead_status"] == "complete" and record["exact_lead_tie_baseline_kept"]
+        assert record["exact_lead_tie_baseline_exact_index"] == 0
+        assert record["value_means"] == exact_means
+        assert record["tiebreak_near_set"] == [1]
+        assert set(points_plays) == {("SA",), ("S9",)}

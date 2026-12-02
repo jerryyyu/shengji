@@ -1274,10 +1274,13 @@ _RESIDENT_KEYS = ("S", "c", "leaf_row", "leaf_planes", "leaf_scalars", "leaf_tar
 
 
 def _polish_shard_batches(shards, shard_order, rng, batch, weighted, *, resident, end_value_only=False):
-    """The epoch's work in the plain loop's order: per shard a ``("shard", ...)`` item, then one
-    ``("batch", (CPU tensors of _polish_tensors, leaf weights, skip_value))`` per minibatch.  ``rng`` draws each shard's
-    leaf order exactly where the plain loop draws it.  With ``resident`` the shard item carries the arrays,
-    the host leaf weights (or None), every minibatch's sorted picks and skip_value flags, and no batch items follow."""
+    """The epoch's work in the plain loop's order: per shard a ``("shard", ...)`` item, one
+    ``("batch", (CPU tensors of _polish_tensors, leaf weights, skip_value))`` per minibatch and an
+    ``("end", None)`` boundary, at which the consumer checks STOP before the next shard is opened.  ``rng``
+    draws each shard's leaf order exactly where the plain loop draws it.  ``skip_value`` marks a minibatch
+    without a completed trick under ``end_value_only``.  With ``resident`` the shard item carries the arrays,
+    the host leaf weights (or None), every minibatch's sorted picks and skip_value flags, and no batch items
+    follow."""
     for si in shard_order:
         z = np.load(shards[si])
         z = {k: z[k] for k in z.files}
@@ -1287,48 +1290,58 @@ def _polish_shard_batches(shards, shard_order, rng, batch, weighted, *, resident
         end_rows = z["leaf_scalars"][:, 2] > 0 if end_value_only else None
         skip_value = [end_rows is not None and not end_rows[pick].any() for pick in picks]
         if resident:
-            yield "shard", ({k: z[k] for k in _RESIDENT_KEYS}, z["leaf_w"] if weighted else None, picks, skip_value)
-            continue
-        yield "shard", None
-        for pick, skip in zip(picks, skip_value):
-            yield "batch", (_polish_tensors(z, pick), z["leaf_w"][pick] if weighted else None, skip)
+            item = ({k: z[k] for k in _RESIDENT_KEYS}, z["leaf_w"] if weighted else None, picks, skip_value)
+            z = order = picks = end_rows = None             # the payload is the only reference the generator keeps
+            yield "shard", item
+            item = None
+        else:
+            yield "shard", None
+            for pick, skip in zip(picks, skip_value):
+                yield "batch", (_polish_tensors(z, pick), z["leaf_w"][pick] if weighted else None, skip)
+            z = order = picks = end_rows = None
+        yield "end", None
 
 
 class _Prefetch:
-    """Runs a generator on one background thread, ``depth`` items ahead, and yields its items in order.
+    """Runs a generator on one background thread, at most ``depth`` items ahead, and yields its items in
+    order.  The thread takes one of ``depth`` slots before it asks the generator for an item and the
+    consumer frees the slot when it takes the item, so at most ``depth + 1`` items exist at once: ``depth``
+    built or queued and the one the consumer holds.
 
     The thread does only NumPy and CPU tensor work; device copies stay on the consuming thread.  An
-    exception in the generator is re-raised by the consumer; ``close`` stops the thread early."""
+    exception in the generator is re-raised by the consumer when it reaches it; ``close`` stops the thread
+    early."""
 
     _END = object()
 
     def __init__(self, items, depth):
         import queue
         import threading
-        self._queue = queue.Queue(maxsize=depth)
+        if depth < 1:
+            raise ValueError("prefetch depth must be at least 1")
+        self._queue = queue.SimpleQueue()
+        self._slots = threading.Semaphore(depth)
         self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, args=(items,), daemon=True)
+        self._thread = threading.Thread(target=self._run, args=(iter(items),), daemon=True)
         self._thread.start()
 
-    def _put(self, item):
-        import queue
-        while not self._stop.is_set():
-            try:
-                self._queue.put(item, timeout=0.1)
-                return True
-            except queue.Full:
-                continue
-        return False
-
     def _run(self, items):
-        try:
-            for item in items:
-                if not self._put((True, item)):
+        while True:
+            while not self._slots.acquire(timeout=0.1):
+                if self._stop.is_set():
                     return
-        except BaseException as exc:          # surfaced on the consuming thread
-            self._put((False, exc))
-            return
-        self._put((True, self._END))
+            if self._stop.is_set():
+                return
+            try:
+                item = next(items)
+            except StopIteration:
+                self._queue.put((True, self._END))
+                return
+            except BaseException as exc:      # surfaced on the consuming thread
+                self._queue.put((False, exc))
+                return
+            self._queue.put((True, item))
+            item = None
 
     def __iter__(self):
         while True:
@@ -1339,7 +1352,9 @@ class _Prefetch:
             if item is self._END:
                 self._thread.join()
                 return
+            self._slots.release()
             yield item
+            item = None
 
     def close(self):
         import queue
@@ -1411,33 +1426,35 @@ def _polish_step(readout, body, opt, stats, args, batch):
 
 def _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_i, total, stop_file):
     """One pass of the polish over ``work`` (``_polish_shard_batches``); returns the step cursor and
-    whether a STOP file ended it.  The LR, the update and the STOP check per shard are the plain loop's."""
-    import torch
-    started, shard = False, None
+    whether a STOP file ended it.  The LR, the update and the STOP check after each shard are the plain
+    loop's: STOP is honoured at the shard's end boundary, before the next shard (or its error) is taken."""
     for kind, item in work:
-        if kind == "shard":
-            if started:
-                stats.flush()
-                if stop_file.exists():
-                    return step_i, True
-            started = True
+        if kind == "end":
+            stats.flush()
+            if stop_file.exists():
+                return step_i, True
+        elif kind == "shard":
             for g in opt.param_groups:
                 g["lr"] = args.lr * 0.5 * (1 + math.cos(math.pi * step_i / total))
             step_i += 1
             if resident:
-                arrays, leaf_w, picks, skip_value = item
-                shard = {k: torch.from_numpy(a).to(device) for k, a in arrays.items()}
-                for pick, skip in zip(picks, skip_value):
-                    t = _resident_tensors(shard, pick, device)
-                    _polish_step(readout, body, opt, stats, args, (t, None if leaf_w is None else leaf_w[pick], skip))
-                shard = None
-            continue
-        t, lw, skip = item
-        if device.type != "cpu":
-            t = tuple(x.to(device) for x in t)
-        _polish_step(readout, body, opt, stats, args, (t, lw, skip))
-    stats.flush()
-    return step_i, started and stop_file.exists()
+                _polish_resident_shard(readout, body, opt, stats, args, device, item)
+        else:
+            t, lw, skip = item
+            if device.type != "cpu":
+                t = tuple(x.to(device) for x in t)
+            _polish_step(readout, body, opt, stats, args, (t, lw, skip))
+        item = None
+    return step_i, False
+
+
+def _polish_resident_shard(readout, body, opt, stats, args, device, item):
+    import torch
+    arrays, leaf_w, picks, skip_value = item
+    shard = {k: torch.from_numpy(a).to(device) for k, a in arrays.items()}
+    for pick, skip in zip(picks, skip_value):
+        t = _resident_tensors(shard, pick, device)
+        _polish_step(readout, body, opt, stats, args, (t, None if leaf_w is None else leaf_w[pick], skip))
 
 
 def _polish_cache_identity(shards, calib, done, cache):

@@ -106,3 +106,69 @@ def test_prefetch_keeps_order_reraises_and_stops_early():
     assert next(iter(endless)) == 0
     endless.close()
     assert not endless._thread.is_alive()
+
+
+@pytest.mark.parametrize("extra", [[], ["--prefetch", "1"], ["--prefetch", "2", "--resident-shard"]],
+                         ids=["plain", "prefetch", "prefetch_resident"])
+def test_stop_after_a_shard_returns_before_the_next_shard_is_opened(fixture, tmp_path, monkeypatch, extra):
+    """STOP set during the first shard ends the epoch at that shard's end, even when the next shard is
+    unreadable (a producer that read ahead holds the error, which is never surfaced)."""
+    out = tmp_path / "run"
+    load, step, training = np.load, ur._polish_step, []
+
+    def unreadable_after_the_first_step(path, *a, **k):
+        if training and str(path).endswith(".npz") and "train-" in str(path):
+            raise FileNotFoundError(path)
+        return load(path, *a, **k)
+
+    def stop_on_first_step(*a, **k):
+        if not training:
+            training.append(True)
+            (out / "STOP").touch()
+        return step(*a, **k)
+
+    monkeypatch.setattr(ur.np, "load", unreadable_after_the_first_step)
+    monkeypatch.setattr(ur, "_polish_step", stop_on_first_step)
+    argv = ["polish", "--ckpt", str(fixture / "init.pt"), "--cache", str(fixture / "cache"), "--out", str(out),
+            "--epochs", "2", "--batch", "64", "--threads", "1", *extra]
+    assert ur.main(argv) == 3
+    assert (out / "status.log").read_text().splitlines()[-1].endswith("STOPPED (STOP file)")
+
+
+@pytest.mark.parametrize("depth", [1, 2])
+def test_prefetch_materialises_at_most_depth_plus_one_items(depth):
+    import threading
+    import time
+    built, lock = [0], threading.Lock()
+
+    def payloads():
+        for i in range(10):
+            with lock:
+                built[0] += 1
+            yield i
+
+    work = ur._Prefetch(payloads(), depth)
+    items = iter(work)
+    for taken in (1, 2):
+        next(items)                     # the consumer holds this item; the producer blocks on its slots
+        time.sleep(0.3)
+        assert built[0] == taken + depth
+    work.close()
+
+
+def test_the_polish_wrapper_takes_only_typed_speed_knobs(tmp_path):
+    import sz2_polish_arm
+    ckpt, cache, out = tmp_path / "ckpt.pt", tmp_path / "cache", tmp_path / "out"
+    plain = sz2_polish_arm.polish_argv(ckpt, cache, out, epochs=2, lr=1e-3, device="cpu", epoch_checkpoint=True)
+    fast = sz2_polish_arm.polish_argv(ckpt, cache, out, epochs=2, lr=1e-3, device="cpu", epoch_checkpoint=True,
+                                      prefetch=2, defer_stats=True, resident_shard=True)
+    assert fast == plain + ["--prefetch", "2", "--defer-stats", "--resident-shard"]
+    parsed = vars(ur.build_parser().parse_args(fast))
+    assert (parsed["ckpt"], parsed["cache"], parsed["out"], parsed["seed"]) == (str(ckpt), str(cache), str(out), 1)
+    for bad in (dict(prefetch="2 --cache other"), dict(prefetch=-1), dict(prefetch=True),
+                dict(defer_stats="--seed 8"), dict(resident_shard=1)):
+        with pytest.raises(ValueError):
+            sz2_polish_arm.polish_argv(ckpt, cache, out, epochs=2, lr=1e-3, device="cpu", epoch_checkpoint=True, **bad)
+    for override in ("speed", "cache_override", "ckpt", "recipe_path"):     # no free-form argv reaches the command
+        with pytest.raises(TypeError):
+            sz2_polish_arm.polish_checkpoint(ckpt, cache, {}, out, epochs=2, lr=1e-3, **{override: ["--cache", "x"]})

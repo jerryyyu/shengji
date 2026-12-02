@@ -18,21 +18,32 @@ def polish_arm(joint, arm, cache_root, output, recipe_path, recipe_sha):
     return polish_checkpoint(checkpoint, cache, recipe, output / arm / cache.name, epochs=2, lr=3e-4)
 
 
-def polish_argv(checkpoint, cache, out, *, epochs, lr, device, epoch_checkpoint, threads=16, speed=()):
-    """The polish command; ``speed`` adds throughput options (``unified_readout.POLISH_SPEED_OPTIONS``),
-    which change no saved byte and stay out of the saved settings."""
+def speed_argv(*, prefetch=0, defer_stats=False, resident_shard=False):
+    """The polish throughput options (``unified_readout.POLISH_SPEED_OPTIONS``) as argv words.  They change
+    no saved byte; only these typed knobs reach the command, never caller-supplied words."""
+    if type(prefetch) is not int or prefetch < 0:
+        raise ValueError("prefetch must be a non-negative int")
+    if type(defer_stats) is not bool or type(resident_shard) is not bool:
+        raise ValueError("defer_stats and resident_shard must be bools")
+    return ((["--prefetch", str(prefetch)] if prefetch else []) + (["--defer-stats"] if defer_stats else [])
+            + (["--resident-shard"] if resident_shard else []))
+
+
+def polish_argv(checkpoint, cache, out, *, epochs, lr, device, epoch_checkpoint, threads=16, prefetch=0,
+                defer_stats=False, resident_shard=False):
     argv = ["polish", "--ckpt", str(checkpoint), "--cache", str(cache),
             "--out", str(out), "--epochs", str(epochs), "--lr", str(lr),
             "--weight-decay", "0.01", "--reply-weight", "0.2", "--batch", "4096",
             "--threads", str(threads), "--seed", "1", "--device", device]
     if epoch_checkpoint:
         argv += ["--epoch-checkpoint"]
-    return argv + list(speed)
+    return argv + speed_argv(prefetch=prefetch, defer_stats=defer_stats, resident_shard=resident_shard)
 
 
 def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sample=None, expected_encode_rounds=None,
                       expected_cache_encode=None, finish_selection=False, device="cpu", epoch_checkpoint=False,
-                      placement=None, copy_initial_selection=False, threads=16, speed=()):
+                      placement=None, copy_initial_selection=False, threads=16, prefetch=0, defer_stats=False,
+                      resident_shard=False):
     from shengji.train import unified_readout
 
     with ExitStack() as leases:
@@ -40,7 +51,8 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
             lock = leases.enter_context((cache / f"worker-{worker}.lock").open("rb"))
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         argv = polish_argv(checkpoint, cache, out, epochs=epochs, lr=lr, device=device,
-                           epoch_checkpoint=epoch_checkpoint, threads=threads, speed=speed)
+                           epoch_checkpoint=epoch_checkpoint, threads=threads, prefetch=prefetch,
+                           defer_stats=defer_stats, resident_shard=resident_shard)
         unified_readout.check_cache_placement(cache, placement)
         if expected_cache_encode is not None:
             binding = json.loads((cache / unified_readout.CACHE_ENCODE).read_text())

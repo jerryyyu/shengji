@@ -10,7 +10,8 @@ from pathlib import Path
 import shengji
 from dev.s176 import banker_support, pair_witness
 from shengji.ai import belief_numpy
-from shengji.ai.history_legality import accepted_throw_forbidden, draw_constraints
+from shengji.ai.belief_constraints import compile_accepted_throws
+from shengji.ai.history_legality import accepted_throw_forbidden, draw_constraints, first_throw_violation, throw_events
 from shengji.ai.memory import Memory
 from shengji.ai.refusal import refusal_consistent
 from shengji.engine.cards import make_deck
@@ -190,7 +191,7 @@ def _check_pair_witnesses(decision, report):
 
 
 def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_declarations=False,
-                check_follow_bounds=False, check_pair_witnesses=False):
+                check_follow_bounds=False, check_pair_witnesses=False, check_accepted_bounds=False):
     """Read one pinned trajectory leg and replay every play in both mirrors."""
     check_refusals = check_refusals or check_pair_witnesses
     manifest = json.loads(_verified(store / "manifest.json", manifest_sha256))
@@ -206,6 +207,10 @@ def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_de
                   run_id=manifest["run_id"], policy=policy, rounds=0, play_decisions=0,
                   play_decisions_with_exclusions=0, truth_violating_decisions=0,
                   truth_forbidden_assignments=0, first_violation=None)
+    if check_accepted_bounds:
+        report["accepted_bounds"] = dict(decisions=0, with_events=0, with_copy_caps=0,
+                                         with_tractor_residual=0, oracle_mismatches=0,
+                                         truth_exclusions=0, first_violation=None)
     if check_pair_witnesses:
         report["pair_witness"] = dict(
             play_decisions=0, decisions_with_pair_refusals=0, pair_refusal_checks=0,
@@ -240,6 +245,20 @@ def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_de
             banker_plays = Counter() if check_banker_declarations else None
             for decision in iter_decisions(plays, ordered=True):
                 rnd = decision.rnd
+                if check_accepted_bounds:
+                    counts = report["accepted_bounds"]
+                    events = throw_events(rnd)
+                    constraints = compile_accepted_throws(events, rnd.ordering)
+                    feasible = constraints.accepts(rnd.hands)
+                    oracle = first_throw_violation(events, rnd.hands, rnd.ordering) is None
+                    counts["decisions"] += 1
+                    counts["with_events"] += bool(events)
+                    counts["with_copy_caps"] += bool(constraints.upper)
+                    counts["with_tractor_residual"] += bool(constraints.residual)
+                    counts["oracle_mismatches"] += feasible != oracle
+                    counts["truth_exclusions"] += not feasible
+                    if (not feasible or not oracle) and counts["first_violation"] is None:
+                        counts["first_violation"] = decision.record["source_ref"]
                 if check_refusals:
                     _check_refusals(decision, expected_refusals, report["refusal_replay"])
                 if check_pair_witnesses:
@@ -299,6 +318,8 @@ def main(argv=None):
                         help="check public void, pair and tractor bounds against true opponent hands")
     parser.add_argument("--check-pair-witnesses", action="store_true",
                         help="check unique refused-pair pins against the true residual copies")
+    parser.add_argument("--check-accepted-bounds", action="store_true",
+                        help="check accepted-throw copy bounds against the true hands and engine replay")
     args = parser.parse_args(argv)
     try:
         if args.producer_head is not None:
@@ -306,14 +327,17 @@ def main(argv=None):
         report = audit_store(args.store, args.manifest_sha256, check_refusals=args.check_refusals,
                              check_banker_declarations=args.check_banker_declarations,
                              check_follow_bounds=args.check_follow_bounds,
-                             check_pair_witnesses=args.check_pair_witnesses)
+                             check_pair_witnesses=args.check_pair_witnesses,
+                             check_accepted_bounds=args.check_accepted_bounds)
     except (IllegalPlay, KeyError, OSError, subprocess.CalledProcessError, TypeError, ValueError) as exc:
         parser.exit(2, f"REFUSED: {exc}\n")
     if args.producer_head is not None:
         report["producer_head"] = args.producer_head
     print(json.dumps(report, sort_keys=True))
     pair_witnesses = report.get("pair_witness", {})
-    return int(bool(report["truth_violating_decisions"] or
+    return int(bool(report.get("accepted_bounds", {}).get("oracle_mismatches") or
+                    report.get("accepted_bounds", {}).get("truth_exclusions") or
+                    report["truth_violating_decisions"] or
                     report.get("refusal_replay", {}).get("failed_engine_checks") or
                     report.get("follow_bounds", {}).get("truth_violating_decisions") or
                     pair_witnesses.get("truth_violating_decisions") or

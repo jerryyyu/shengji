@@ -271,7 +271,9 @@ export default function Lobby({ status, room = null }: LobbyProps) {
         ) : offline ? (
           <OfflineControls local status={status} room={room}
                            code={roomCode} onCode={typeCode} onJoinCode={join} />
-        ) : offlineUp && !room ? <OfflineControls local={false} status={status} /> : (
+        ) : offlineUp && !room ? (
+          <OfflineControls local={false} status={status} code={roomCode} onCode={typeCode} onJoinCode={join} />
+        ) : (
           <>
             {joinUp ? (
               <JoinCodePanel join={codeView}

@@ -4,7 +4,8 @@ import type { GameState, HandCard, LastTrick, ServerMsg, StatePlayer } from "../
 import { conn } from "../ws";
 import { type Receipt, receiptOf, sameSocket } from "../stateReceipt";
 import type { ConnStatus } from "../ws";
-import { NEARBY_SESSION, useOffline } from "../offlineMode";
+import { NEARBY_SESSION, useNearbySession, useOffline } from "../offlineMode";
+import { tapHandlers } from "../tap";
 import Card, { shortLabel } from "./Card";
 import Hand from "./Hand";
 import type { HandRects } from "./Hand";
@@ -369,6 +370,11 @@ function TableContent({ state }: { state: GameState }) {
   // console); toggled with the "x" key. See XrayPanel.tsx.
   const [xrayOpen, setXrayOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  // a table on this device or over the local network has no chat: the
+  // nearby link carries no joiner's line, so a chat box there would drop them
+  const offlineTable = useOffline();
+  const nearbyTable = useNearbySession();
+  const chatHere = !offlineTable && !nearbyTable && state.players.filter((p) => !p.is_bot).length > 1;
   // Seed from the connection's buffer: scrollback for a joiner arrives before
   // this component exists, so subscribing alone loses it.
   const [chat, setChat] = useState<ChatMsg[]>(() => conn.chatHistory() as ChatMsg[]);
@@ -685,7 +691,7 @@ function TableContent({ state }: { state: GameState }) {
           <button
             key={ids.join("-")}
             className="btn gold"
-            onClick={() => conn.send({ type: "declare", card_ids: ids })}
+            {...tapHandlers(() => conn.send({ type: "declare", card_ids: ids }))}
           >
             {declareLabel(ids, state.hand)}
           </button>
@@ -694,7 +700,7 @@ function TableContent({ state }: { state: GameState }) {
           <button
             className="btn"
             disabled={iPassed}
-            onClick={() => conn.send({ type: "pass_declare" })}
+            {...tapHandlers(() => conn.send({ type: "pass_declare" }))}
           >
             {iPassed ? t("table.passed") : t("table.pass")}
           </button>
@@ -830,16 +836,18 @@ function TableContent({ state }: { state: GameState }) {
           <XrayPanel state={state} onClose={() => setXrayOpen(false)} />
         </Suspense>
       ) : null}
-      {state.players.filter((p) => !p.is_bot).length > 1 && (
+      {chatHere && (
         <button className="chat-launch" onClick={() => setChatOpen((o) => !o)}
                 aria-label={t("table.chat")}>
           💬{unread > 0 && <span className="chat-badge">{unread}</span>}
         </button>
       )}
       <ChatBubbles state={state} open={chatOpen} onOpen={() => setChatOpen(true)} />
-      <ChatPanel messages={chat} you={state.you} open={chatOpen}
-                 lookOf={(seat) => state.players.find((p) => p.seat === seat)?.look}
-                 onClose={() => setChatOpen(false)} />
+      {chatHere ? (
+        <ChatPanel messages={chat} you={state.you} open={chatOpen}
+                   lookOf={(seat) => state.players.find((p) => p.seat === seat)?.look}
+                   onClose={() => setChatOpen(false)} />
+      ) : null}
       {watching ? (
         <div className="away-pill join-pill" role="status">
           <span className="away-pill-text">

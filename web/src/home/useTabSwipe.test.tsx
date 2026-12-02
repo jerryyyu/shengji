@@ -9,6 +9,7 @@ import HomeShell, { TAB_FADE_MS } from "./HomeShell";
 import { WIDE, useHomeRoute } from "./route";
 import { forgetHomeSession } from "./session";
 import { SWIPE_SETTLE_MS, edgeBand } from "./useTabSwipe";
+import RatingSparkline from "../components/RatingSparkline";
 
 vi.mock("../ws", () => ({ conn: { send: () => {}, reconnect: () => {} } }));
 
@@ -30,6 +31,7 @@ function Harness() {
         <div className="segmented"><button type="button" className="seg">A</button></div>
         <div className="lobby-preview"><span className="lp">table</span></div>
         <div data-no-tab-swipe=""><span className="marked">x</span></div>
+        <RatingSparkline history={[1000, 1020, 1012]} />
         <div className="strip" style={{ overflowX: "auto" }}><button type="button" className="chip">c</button></div>
       </div>
     </HomeShell>
@@ -173,9 +175,9 @@ it("leaves a vertical-first gesture to the scroller", async () => {
   expect(window.location.hash).toBe("");
 });
 
-it("ignores swipes that start on inputs, segments, the table preview, side scrollers or marked elements", async () => {
+it("ignores swipes that start on inputs, segments, the table preview, side scrollers, marked elements or the rating chart's scrub", async () => {
   await render();
-  for (const on of [".field", ".seg", ".lp", ".marked", ".chip"]) {
+  for (const on of [".field", ".seg", ".lp", ".marked", ".chip", ".me-spark svg"]) {
     const moves = swipe(-200, { on });
     expect(moves[9].defaultPrevented, on).toBe(false);
   }

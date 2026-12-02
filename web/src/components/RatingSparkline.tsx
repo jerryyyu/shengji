@@ -113,6 +113,7 @@ export default function RatingSparkline({ history, at }: { history: readonly num
           politely as it changes, outside the chart so its name stays */}
       <div className="me-spark-read" aria-live="polite">{readout}</div>
       <div className={`me-spark${active === null ? "" : " scrubbing"}`} role="img" aria-label={label} tabIndex={0}
+           data-no-tab-swipe=""
            onPointerDown={down} onPointerMove={move} onPointerUp={release} onPointerCancel={release}
            onLostPointerCapture={release} onKeyDown={key} onBlur={() => setActive(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">

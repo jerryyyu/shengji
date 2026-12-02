@@ -52,6 +52,7 @@ const { default: Table, SENDING_AFTER_MS } = await import("./Table");
 const { noteReceipt } = await import("../stateReceipt");
 const { default: Hand } = await import("./Hand");
 const { telemetry } = await import("../telemetry");
+const { setNearbySession, setOffline } = await import("../offlineMode");
 
 function player(seat: number, over: Partial<StatePlayer> = {}): StatePlayer {
   return { seat, name: seat ? `Bot ${seat}` : "You", is_bot: seat !== 0, connected: true,
@@ -1127,5 +1128,66 @@ describe("player countdown rendering", () => {
     expect(host.querySelector(".action-bar .timer-ring")?.getAttribute("aria-label")).toBe("4 seconds left");
     expect(tableRenders.hud - buryBefore).toBe(0);
     expect(haptics).toEqual(["clock"]);
+  });
+});
+
+/** A tap as iOS WebKit delivers it mid-deal: the touch, and no click. */
+function touchOnly(el: Element) {
+  const touch = { identifier: 1, clientX: 10, clientY: 10, target: el };
+  const fire = (type: string, touches: unknown[]) => {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "touches", { value: touches });
+    Object.defineProperty(e, "changedTouches", { value: [touch] });
+    Object.defineProperty(e, "targetTouches", { value: touches });
+    el.dispatchEvent(e);
+    return e;
+  };
+  let end: Event | null = null;
+  act(() => {
+    fire("touchstart", [touch]);
+    end = fire("touchend", []);
+  });
+  return end!;
+}
+
+describe("declaring by touch alone", () => {
+  it("Declare during the deal and Pass in the window answer a touch with no click, once each", () => {
+    render(state({ phase: "deal", turn: null, hand: cards(12), declare_options: [[1]] }));
+    const declare = host.querySelector<HTMLButtonElement>(".action-bar .btn.gold")!;
+    const end = touchOnly(declare);
+    // the touch acted and cancelled its click, so no late click sends it twice
+    expect(end.defaultPrevented).toBe(true);
+    expect(sent).toEqual([{ type: "declare", card_ids: [1] }]);
+    sent.length = 0;
+    render(state({ phase: "declare", turn: null, hand: cards(25), declare_options: [], declare_deadline: 4 }));
+    const pass = [...host.querySelectorAll<HTMLButtonElement>(".action-bar .btn")].find((b) => b.textContent === "Pass")!;
+    touchOnly(pass);
+    expect(sent).toEqual([{ type: "pass_declare" }]);
+    // a mouse or keyboard still arrives as the click
+    sent.length = 0;
+    render(state({ phase: "deal", turn: null, hand: cards(13), declare_options: [[1]] }));
+    act(() => host.querySelector<HTMLButtonElement>(".action-bar .btn.gold")!.click());
+    expect(sent).toEqual([{ type: "declare", card_ids: [1] }]);
+  });
+});
+
+describe("chat at a table with people", () => {
+  const people = () => [player(0), player(1, { is_bot: false, name: "Mei", controller: "human" }), player(2), player(3)];
+  afterEach(() => { setNearbySession(false); setOffline(false); });
+
+  it("has the chat launcher and panel online", () => {
+    render(state({ players: people() }));
+    expect(host.querySelector(".chat-launch")).not.toBeNull();
+  });
+
+  it("has no chat at a nearby table or on the device", () => {
+    act(() => setNearbySession(true));
+    render(state({ players: people() }));
+    expect(host.querySelector(".chat-launch")).toBeNull();
+    expect(host.querySelector(".chat-panel")).toBeNull();
+    act(() => { setNearbySession(false); setOffline(true); });
+    render(state({ players: people() }));
+    expect(host.querySelector(".chat-launch")).toBeNull();
+    expect(host.querySelector(".chat-panel")).toBeNull();
   });
 });

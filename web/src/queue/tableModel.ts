@@ -151,8 +151,8 @@ export interface TableModel {
    *  glows where it was tapped. */
   layout?: number;
   /** The table these seats are at, whatever controls show (a shared
-   *  table's id, else its code): the columns stay drawn around the seat
-   *  you first had there while you move. */
+   *  table's id, else its code; a peeked code): the
+   *  columns stay drawn around the seat you first had there while you move. */
   table?: string;
   rows: TableRows | null;
   /** The leader's Wait for people on your own table. */
@@ -459,6 +459,8 @@ export function fromCode(j: CodeJoin, busy: boolean): TableModel {
     status: j.full ? { text: t("queue.status.full") } : undefined,
     seats: room ? roomSeats(room, j.seat, busy) : queued ? queuedSeats(queued, j.seat) : null,
     you: j.seat ?? 0,
+    // held from the first seat Join would take, so a tap does not redraw the seats
+    table: j.peek !== null && j.seat !== null ? j.code : undefined,
     rows: null, waitSwitch: null, chat: null,
     primary: { label: t(busy ? "queue.btn.joining" : "queue.btn.join"), disabled: !canJoin, act: { type: "code_join" } },
     secondary: { label: t("queue.btn.notNow"), disabled: false, act: { type: "code_cancel" } },

@@ -229,6 +229,7 @@ from .train_v0 import (
     SELECTION_SPLIT,
     SPLIT_ROLES,
     TrainError,
+    _preserve_torch_determinism,
     _resident_budget,
     _write_json,
     check_receipt,
@@ -2070,6 +2071,7 @@ def _training_data_receipt(prepared: Prepared) -> list[dict]:
 
 # ------------------------------------------------------------------- train
 
+@_preserve_torch_determinism()
 def train(*, data: Sequence[str], out: str | os.PathLike, eval_luna: str | None = None,
           target: str = "realised", search_mean_sidecar: str | None = None,
           arch: str = "mlp", device: str | None = None, epochs: int = DEFAULTS["epochs"],
@@ -3406,6 +3408,7 @@ def _say_final(say: Callable[[str], None], final: Mapping[str, Any], wall: float
 
 # ---------------------------------------------------------------- evaluate
 
+@_preserve_torch_determinism()
 def evaluate(*, checkpoint: str, out: str | os.PathLike, data: Sequence[str] | None = None,
              eval_luna: str | None = None, device: str | None = None, split: str = "test",
              limit_clusters: int | None = None, n_boot: int | None = None,

@@ -3,52 +3,13 @@ from collections import Counter
 from dataclasses import dataclass
 
 from ..engine.cards import Ordering, make_deck
-from ..engine.combos import decompose
+from ..engine.combos import decompose, find_tractor_runs
 from ..engine.legal import IllegalPlay, uniform_suit, validate_lead
 from .history_legality import ThrowEvent, first_throw_violation
 from .refusal import Refusal, plays_since
 
 
 _CODES = tuple(sorted(set(make_deck())))
-
-
-@dataclass
-class AcceptedThrowConstraints:
-    upper: dict[tuple[int, str], int]
-    residual: tuple[ThrowEvent, ...]
-    ordering: Ordering
-
-    def accepts(self, hands) -> bool:
-        """Test complete candidate hands against the public accepted throws."""
-        counts = [Counter(hand) for hand in hands]
-        return (all(counts[holder][code] <= maximum
-                    for (holder, code), maximum in self.upper.items())
-                and first_throw_violation(self.residual, hands, self.ordering) is None)
-
-
-def compile_accepted_throws(events, ordering):
-    """Express singleton and pair witnesses as per-holder bounds; replay tractor events."""
-    upper = {}
-    residual = []
-    for event in events:
-        components = decompose(list(event.cards), ordering).components
-        if any(component.pair_len > 1 for component in components):
-            residual.append(event)
-        suit = ordering.eff_suit(event.cards[0])
-        later = [Counter(cards) for cards in event.later]
-        for component in components:
-            if component.pair_len > 1:
-                continue
-            for code in _CODES:
-                if ordering.eff_suit(code) != suit or ordering.level(code) <= component.top:
-                    continue
-                for holder in range(4):
-                    if holder != event.seat:
-                        # One higher copy beats a single; two copies in the same hand beat a pair.
-                        cap = component.pair_len - later[holder][code]
-                        key = holder, code
-                        upper[key] = min(upper.get(key, cap), cap)
-    return AcceptedThrowConstraints(upper, tuple(residual), ordering)
 
 
 @dataclass(frozen=True)
@@ -59,6 +20,66 @@ class CopyMinimum:
 
     def holds(self, counts: list[Counter[str]]) -> bool:
         return counts[self.holder][self.code] >= self.minimum
+
+
+@dataclass
+class AcceptedThrowConstraints:
+    upper: dict[tuple[int, str], int]
+    forbidden_tractors: tuple[tuple[CopyMinimum, ...], ...]
+    residual: tuple[ThrowEvent, ...]
+    ordering: Ordering
+
+    def accepts(self, hands) -> bool:
+        """Test complete candidate hands against the public accepted throws."""
+        counts = [Counter(hand) for hand in hands]
+        return (all(counts[holder][code] <= maximum
+                    for (holder, code), maximum in self.upper.items())
+                and not any(all(literal.holds(counts) for literal in run)
+                            for run in self.forbidden_tractors)
+                and (not self.residual or
+                     first_throw_violation(self.residual, hands, self.ordering) is None))
+
+
+def compile_accepted_throws(events, ordering):
+    """Compile copy bounds and same-holder runs that would beat an accepted lead."""
+    upper = {}
+    forbidden_tractors = {}
+    residual = []
+    for event in events:
+        cards = list(event.cards)
+        suit = uniform_suit(cards, ordering)
+        later = [Counter(cards) for cards in event.later]
+        components = decompose(cards, ordering).components if suit is not None else ()
+        if len(components) < 2 or Counter(cards) - later[event.seat]:
+            residual.append(event)
+            continue
+        opponents = [holder for holder in range(4) if holder != event.seat]
+        suited = [code for code in _CODES if ordering.eff_suit(code) == suit]
+        lowest_top = {}
+        for component in components:
+            length, top = component.pair_len, component.top
+            lowest_top[length] = min(lowest_top.get(length, top), top)
+        for length, top in lowest_top.items():
+            if length > 1:
+                # Each run uses one concrete pair per level. Played copies
+                # count toward that pair for the same holder only.
+                for run in find_tractor_runs(suited * 2, ordering, length):
+                    if ordering.level(run[-1]) <= top:
+                        continue
+                    for holder in opponents:
+                        clause = tuple(CopyMinimum(holder, code, 2 - later[holder][code])
+                                       for code in run[::2] if later[holder][code] < 2)
+                        forbidden_tractors[clause] = None
+                continue
+            for code in suited:
+                if ordering.level(code) <= top:
+                    continue
+                for holder in opponents:
+                    # One higher copy beats a single; two copies in the same hand beat a pair.
+                    cap = length - later[holder][code]
+                    key = holder, code
+                    upper[key] = min(upper.get(key, cap), cap)
+    return AcceptedThrowConstraints(upper, tuple(forbidden_tractors), tuple(residual), ordering)
 
 
 @dataclass(frozen=True)

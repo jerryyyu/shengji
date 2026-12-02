@@ -559,7 +559,8 @@ def test_copy_bounds_match_engine_on_all_small_allocations(lead):
     played = ("H8",) if cards == ("D3", "D5") else ("D8",)
     event = ThrowEvent(0, cards, (cards, played, (), ()), 0)
     bounds = audit.compile_accepted_throws([event], order)
-    assert bool(bounds.residual) == ("D4" in cards)
+    assert not bounds.residual
+    assert bool(bounds.forbidden_tractors) == ("D4" in cards)
     if cards == ("D7", "D7", "DA"):
         assert bounds.upper[1, "D8"] == 0
         assert bounds.upper[2, "D8"] == bounds.upper[3, "DJ"] == 1
@@ -574,6 +575,51 @@ def test_copy_bounds_match_engine_on_all_small_allocations(lead):
         outcomes.add(expected)
         assert bounds.accepts(hands) == expected
     assert outcomes == {False, True}
+
+
+def test_tractor_clauses_match_engine_with_alternative_trump_pairs(monkeypatch):
+    from shengji.ai.history_legality import ThrowEvent, first_throw_violation
+
+    order = Ordering("S", "2")
+    lead = ("SK", "SK", "SA", "SA", "BJ")
+    event = ThrowEvent(0, lead, (lead, ("C2", "S2"), (), ()), 0)
+    bounds = audit.compile_accepted_throws([event], order)
+    assert bounds.forbidden_tractors and not bounds.residual
+
+    def no_replay(*args):
+        pytest.fail("a compiled accepted tractor called the engine")
+
+    monkeypatch.setattr(belief_constraints, "first_throw_violation", no_replay)
+    pool = ("C2", "D2", "D2", "S2", "LJ", "LJ")
+    outcomes = set()
+    for holders in product(range(5), repeat=len(pool)):
+        slots = [[] for _ in range(5)]
+        for holder, card in zip(holders, pool, strict=True):
+            slots[holder].append(card)
+        hands = slots[:4]
+        expected = first_throw_violation([event], hands, order) is None
+        outcomes.add(expected)
+        assert bounds.accepts(hands) == expected
+    assert outcomes == {False, True}
+
+    assert not bounds.accepts([[], ["C2", "S2"], [], []])
+    assert not bounds.accepts([[], ["D2", "D2", "S2"], [], []])
+    assert bounds.accepts([[], ["C2"], ["S2"], []])
+    assert bounds.accepts([[], ["D2", "S2"], ["D2"], []])
+
+    public_run = replace(event, later=(lead, ("D2", "D2", "S2", "S2"), (), ()))
+    assert not audit.compile_accepted_throws([public_run], order).accepts([[] for _ in range(4)])
+    assert first_throw_violation([public_run], [[] for _ in range(4)], order) == 0
+
+
+def test_incomplete_lead_ownership_stays_with_replay():
+    from shengji.ai.history_legality import ThrowEvent
+
+    event = ThrowEvent(0, ("D3", "D5"), (("D3",), (), (), ()), 0)
+    bounds = audit.compile_accepted_throws([event], Ordering("S", "2"))
+    assert bounds.residual == (event,)
+    assert bounds.accepts([["D5"], [], [], []])
+    assert not bounds.accepts([[], [], [], []])
 
 
 def test_accepted_copy_bounds_reach_store_reader(store, capsys, monkeypatch):
@@ -599,6 +645,43 @@ def test_accepted_copy_bounds_reach_store_reader(store, capsys, monkeypatch):
     bad = json.loads(capsys.readouterr().out)["accepted_bounds"]
     assert bad["truth_exclusions"] == bad["oracle_mismatches"] == report["with_events"]
     assert bad["first_violation"]
+
+
+def test_accepted_tractor_clauses_reach_store_reader(tmp_path, capsys, monkeypatch):
+    lead = ["D2", "D2", "C2", "C2", "BJ"]
+
+    class TractorFixtureBot(FixtureBot):
+        def decide_play(self, rnd, seat):
+            if not rnd.trick.plays and not (Counter(lead) - Counter(rnd.hands[seat])):
+                opponents = [hand for holder, hand in enumerate(rnd.hands) if holder != seat]
+                if rnd.ordering.trump_suit == "C" and rnd.ordering.trump_rank == "2":
+                    actual, message = validate_lead(lead.copy(), rnd.hands[seat], opponents, rnd.ordering)
+                    if message is None:
+                        return actual
+            return HeuristicBot.decide_play(self, rnd, seat)
+
+    monkeypatch.setattr(trajectory, "make_trajectory_bot", lambda *args, **kwargs: TractorFixtureBot())
+    root, manifest, _ = _publish_cluster(tmp_path, seed=15)
+    args = [str(root), "--manifest-sha256", _manifest_pin(root), "--check-accepted-bounds"]
+    assert audit.main(args) == 0
+    result = json.loads(capsys.readouterr().out)["accepted_bounds"]
+    assert result["decisions"] == manifest["counts"]["decisions"]
+    assert 0 < result["with_tractor_clauses"] <= result["with_events"]
+    assert result["with_replay_fallback"] == result["truth_exclusions"] == result["oracle_mismatches"] == 0
+
+    compile_bounds = audit.compile_accepted_throws
+
+    def false_tractor(events, order):
+        constraints = compile_bounds(events, order)
+        if constraints.forbidden_tractors:
+            return replace(constraints, forbidden_tractors=((),))
+        return constraints
+
+    monkeypatch.setattr(audit, "compile_accepted_throws", false_tractor)
+    assert audit.main(args) == 1
+    mutant = json.loads(capsys.readouterr().out)["accepted_bounds"]
+    assert mutant["truth_exclusions"] == mutant["oracle_mismatches"] == result["with_tractor_clauses"]
+    assert mutant["first_violation"]
 
 
 def _refusal_prefix(attempted, forced, later=()):

@@ -14,6 +14,13 @@ else:
     import r55_fit_inputs
 
 
+def _with_fit_root(argv, output):
+    original = Path(argv[argv.index("--out-root") + 1])
+    return [str(output / Path(word).relative_to(original))
+            if index > 0 and argv[index - 1] in ("--out-root", "--candidate", "--output")
+            else word for index, word in enumerate(argv)]
+
+
 def build_plan(source, source_sha, output, *, cache_sample_rows, compress_cache=False,
                split_cache=None, cache_internal_stride=None):
     if type(cache_sample_rows) is not int or cache_sample_rows <= 0:
@@ -46,6 +53,11 @@ def build_plan(source, source_sha, output, *, cache_sample_rows, compress_cache=
     commands = post_fit.stage_commands(output, device, fit_pins, init_pins,
                                        cache_sample_rows=cache_sample_rows, compress_cache=compress_cache,
                                        split_cache=split, cache_internal_stride=cache_internal_stride)
+    downstream = ("heldout_comparison", "screen_exports", "screen_duel_words", "screen_duels")
+    if any(stage in frozen for stage in downstream):
+        commands["heldout_comparison"] = _with_fit_root(frozen["heldout_comparison"], output)
+        for stage in downstream[1:]:
+            commands[stage] = {arm: _with_fit_root(frozen[stage][arm], output) for arm in ("A", "B")}
     return {"fit_plan_sha256": digest, **commands}
 
 

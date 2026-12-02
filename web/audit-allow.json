@@ -10,5 +10,53 @@
     "package": "tar",
     "reason": "UnpackSync hang after a failing entry; tar reaches us only through @capacitor/cli at build time, extracting our own artifacts. Every patched release is in the new 8.x major (8.0.0 to 8.0.4, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; a tested scoped override to 8.0.0 exists (commit 25fd2ce1) if the waiver lapses before Capacitor updates",
     "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-mhqm-9wj8-w7r4",
+    "package": "tar",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-jmj2-9c5q-vw73",
+    "package": "tar",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-hqgx-p3r3-2cfg",
+    "package": "tar",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-gvrf-jx37-rjv5",
+    "package": "tar",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-6wwr-g865-f46r",
+    "package": "tar",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-4pf9-5fpx-xmr6",
+    "package": "tar",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-3wwj-8j6r-q339",
+    "package": "tar",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-98v3-7xjr-fg83",
+    "package": "tar",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "until": "2026-12-15"
   }
 ]

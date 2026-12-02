@@ -67,7 +67,7 @@ from concurrent.futures import ProcessPoolExecutor
 SERVER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, SERVER)
 
-from shengji.ai.env import RoundLog, play_round  # noqa: E402
+from shengji.ai.env import RoundLog, play_prepared_round, play_round  # noqa: E402
 from shengji.ai.registry import (make_bot, register_cwv_policies,  # noqa: E402
                                  register_scaled_policies, scaled_policy_name)
 from shengji.engine.cards import RANKS  # noqa: E402
@@ -199,12 +199,7 @@ def play_round_at(game: Game, policies: list, trump_rank: str) -> RoundLog:
     rnd.finalize_declare()
     assert rnd.banker is not None
     rnd.bury(rnd.banker, policies[rnd.banker].decide_bury(rnd, rnd.banker))
-    while rnd.phase == "play":
-        seat = rnd.turn
-        rnd.play(seat, policies[seat].decide_play(rnd, seat))
-    result = game.finish_round()
-    return RoundLog(rnd.trump_rank, rnd.banker, result.attacker_points,
-                    result.winner_team, result.level_change)
+    return play_prepared_round(game, policies)
 
 
 class TimedPolicy:
@@ -225,6 +220,11 @@ class TimedPolicy:
 
     def decide_bury(self, rnd, seat):
         return self.inner.decide_bury(rnd, seat)
+
+    def observe_public(self, rnd):
+        observe = getattr(self.inner, "observe_public", None)
+        if observe is not None:
+            observe(rnd)
 
     def decide_play(self, rnd, seat):
         snapshot = copy.deepcopy(rnd) if self.keep_states else None

@@ -110,6 +110,37 @@ def test_the_volume_paths_derive_the_served_name(monkeypatch):
     assert new == ["reac0a771", "e191a6461fa8", "usharee2951d35", "uvaluee2951d35", "ureplye2951d35"]
 
 
+def test_strict_exact_lead_recipe_preserves_r55_off_and_requires_the_exact_guards(
+        release50_packages, release55_pair, monkeypatch, served_functions):
+    from shengji.eval.served_config import registry_name
+    from shengji.train import pv_search_policy as pv
+
+    env = releases.load(55)["env"]
+    flag = "SHENGJI_PV_EXACT_LEAD_STRICT_SELECTION"
+    assert registry_name(local_env(release50_packages, release55_pair, {**env, flag: "0"})) == RELEASE55
+    variant = {**env, flag: "1"}
+    name = registry_name(local_env(release50_packages, release55_pair, variant))
+    built_name, bot = served_bot(release50_packages, release55_pair, monkeypatch,
+                                 env={**variant, "SHENGJI_BOT": name})
+    assert name == built_name == bot.policy_name
+    assert name != RELEASE55 and "elst" in name.split("-")
+    assert bot.exact_lead_strict_selection and bot.doomed_throw_reselect_exact_guard
+    assert pv.recipe_payload(bot.config)["exact_lead_strict_selection"] is True
+
+
+@pytest.mark.parametrize("override,reason", [
+    ({"SHENGJI_PV_EXACT_LEAD_ENDGAME": "0"}, "requires exact_lead_endgame"),
+    ({"SHENGJI_PV_DOOMED_THROW_RESELECT_EXACT_GUARD": "0"}, "requires doomed_throw_reselect_exact_guard"),
+    ({"SHENGJI_PV_EXACT_LEAD_STRICT_SELECTION": "true"}, "must be 0 or 1"),
+])
+def test_strict_exact_lead_refuses_invalid_recipes(override, reason):
+    from shengji.train import pv_search_policy as pv
+
+    env = {**releases.load(55)["env"], "SHENGJI_PV_EXACT_LEAD_STRICT_SELECTION": "1", **override}
+    with pytest.raises(pv.PVSearchPolicyError, match=reason):
+        pv.pv_env_recipe(env)
+
+
 def test_public_forced_singleton_requires_exact_guard():
     from shengji.train import pv_search_policy as pv
 

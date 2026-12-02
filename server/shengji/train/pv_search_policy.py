@@ -85,6 +85,10 @@ lead, played through the engine's validation (a throw that world refuses plays
 its forced component), so the three responses are minimax moves instead of the
 heuristic's first-trick finish.  The tie rule then keeps the baseline lead unless
 the exact mean is strictly higher.  Same stage, deadline, node cap and fallback.
+``SHENGJI_PV_EXACT_LEAD_STRICT_SELECTION=1`` (token ``elst``, off by default)
+limits the completed exact lead's points and prior rules to equal maximal
+exact means. The baseline still uses its configured near-tie margins.
+Doomed-throw re-selection requires its exact-mean guard with this rule.
 Two DEV caps exist for a ceiling measurement that lifts those limits:
 ``SHENGJI_PV_EXACT_LEAD_MAX_SECONDS`` (the stage deadline, default
 ``EXACT_LEAD_LIMITS['max_seconds']``, token ``els<ms>``) and
@@ -1311,6 +1315,7 @@ RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE, **ADAPTIVE_K_
               **LEAF_GREEDY_EXACT_SKIP_RULE,
               **FINISH_LEAD_RULE, **ORACLE_WORLDS_RULE, **EXACT_LEAD_RULE,
               **EXACT_LEAD_VARIANT_RULES, **EXACT_LEAD_FULL_MINIMAX_RULE,
+              "EXACT_LEAD_STRICT_SELECTION": "exact_lead_strict_selection",
               **EXACT_FOLLOW_RULE, **EXACT_FOLLOW_POINTS_RULE,
               "EXACT_FOLLOW_ANYTIME_EIGHT": "exact_follow_anytime_eight",
               "EXACT_FOLLOW_EIGHT_WALL": "exact_follow_eight_wall"}
@@ -1321,6 +1326,7 @@ RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("exact_lead_tie_baseline", "elt"),
                                                    ("exact_lead_policy_first", "elp"),
                                                    ("exact_lead_full_minimax", "elm"),
+                                                   ("exact_lead_strict_selection", "elst"),
                                                    ADAPTIVE_K_TOKEN,
                                                    ("wide_lead_admission", "wla"),
                                                    ("early_follow_k12", "efk12"),
@@ -1659,6 +1665,7 @@ class PVSearchConfig:
     exact_deep_cards: int = 0
     # its full-trick variant (module docstring); needs it and the tie rule
     exact_lead_full_minimax: bool = False
+    exact_lead_strict_selection: bool = False
     # DEV caps of the exact lead stage (``EXACT_LEAD_CAP_PARAMS``): the stage
     # deadline (needs ``exact_lead_endgame``) and the deeper rule's per-world
     # node cap (needs ``exact_deep_cards``); at their defaults ABSENT from the payload
@@ -1844,6 +1851,17 @@ def _check_exact_lead_full_minimax(config) -> None:
             config.exact_deep_cards and config.exact_lead_tie_baseline
             and not config.exact_lead_policy_first):
         raise PVSearchPolicyError(_EXACT_LEAD_FULL_MINIMAX_REQUIRES)
+
+
+def _check_exact_lead_strict_selection(enabled, *, exact_lead_endgame, doomed_throw_reselect,
+                                       doomed_throw_reselect_exact_guard) -> None:
+    if type(enabled) is not bool:
+        raise PVSearchPolicyError("exact_lead_strict_selection must be a bool")
+    if enabled and not exact_lead_endgame:
+        raise PVSearchPolicyError("exact_lead_strict_selection requires exact_lead_endgame")
+    if enabled and doomed_throw_reselect and not doomed_throw_reselect_exact_guard:
+        raise PVSearchPolicyError(
+            "exact_lead_strict_selection requires doomed_throw_reselect_exact_guard with doomed_throw_reselect")
 
 
 def _check_exact_lead_caps(config) -> tuple[bool, bool]:
@@ -2199,6 +2217,10 @@ def recipe_payload(config: PVSearchConfig) -> dict:
     if config.exact_lead_policy_first:
         payload['exact_lead_policy_first_limits'] = EXACT_LEAD_POLICY_LIMITS
     _check_exact_lead_full_minimax(config)
+    _check_exact_lead_strict_selection(
+        config.exact_lead_strict_selection, exact_lead_endgame=config.exact_lead_endgame,
+        doomed_throw_reselect=config.doomed_throw_reselect,
+        doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard)
     if config.exact_lead_full_minimax:
         payload['exact_lead_first_trick'] = EXACT_LEAD_FIRST_TRICK_MINIMAX
     if config.finish_lead_admission:
@@ -2642,6 +2664,7 @@ class PVSearchBot(PolicyValueBot):
     exact_lead_policy_first = False
     exact_deep_cards = 0
     exact_lead_full_minimax = False
+    exact_lead_strict_selection = False
     #: the exact lead stage's DEV caps: class-level defaults, instance state only
     #: when lifted
     exact_lead_max_seconds = EXACT_LEAD_CAP_DEFAULTS["exact_lead_max_seconds"]
@@ -2828,6 +2851,12 @@ class PVSearchBot(PolicyValueBot):
         if config.exact_lead_full_minimax:
             # instance state only when on, as the variants above
             self.exact_lead_full_minimax = True
+        _check_exact_lead_strict_selection(
+            config.exact_lead_strict_selection, exact_lead_endgame=config.exact_lead_endgame,
+            doomed_throw_reselect=config.doomed_throw_reselect,
+            doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard)
+        if config.exact_lead_strict_selection:
+            self.exact_lead_strict_selection = True
         lifted_seconds, lifted_nodes = _check_exact_lead_caps(config)
         if lifted_seconds:
             self.exact_lead_max_seconds = float(config.exact_lead_max_seconds)
@@ -4773,7 +4802,13 @@ class PVSearchBot(PolicyValueBot):
             stage.guard()
             # ``exact=True``: the doomed-throw re-select's exact-stage guard
             # (`policy_value_search`) floors its replacements at this selection's mean
-            winner = self._select(rnd, seat, admitted, means, worlds=worlds,
+            selection_means = means
+            if self.exact_lead_strict_selection:
+                if not np.isfinite(means).all():
+                    raise PVSearchPolicyError("exact lead selection requires finite means")
+                # Keep the solver values for the baseline comparison and trace.
+                selection_means = np.where(means == means.max(), means, -np.inf)
+            winner = self._select(rnd, seat, admitted, selection_means, worlds=worlds,
                                   check_budget=stage.guard, priors=priors, exact=True)
             played = self._swap_doomed_throw(rnd, seat, admitted[winner], worlds, stage.guard)
             stage.guard()
@@ -5435,6 +5470,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        exact_lead_policy_first: bool = False,
                        exact_deep_cards: int = 0,
                        exact_lead_full_minimax: bool = False,
+                       exact_lead_strict_selection: bool = False,
                        exact_lead_max_seconds: float = EXACT_LEAD_CAP_DEFAULTS["exact_lead_max_seconds"],
                        exact_deep_max_nodes: int = EXACT_LEAD_CAP_DEFAULTS["exact_deep_max_nodes"],
                        exact_follow: bool = False,
@@ -5539,6 +5575,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             exact_lead_policy_first=exact_lead_policy_first,
                             exact_deep_cards=exact_deep_cards,
                             exact_lead_full_minimax=exact_lead_full_minimax,
+                            exact_lead_strict_selection=exact_lead_strict_selection,
                             exact_lead_max_seconds=exact_lead_max_seconds,
                             exact_deep_max_nodes=exact_deep_max_nodes,
                             exact_follow=exact_follow,
@@ -5694,6 +5731,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         exact_lead_policy_first: bool = False,
                         exact_deep_cards: int = 0,
                         exact_lead_full_minimax: bool = False,
+                        exact_lead_strict_selection: bool = False,
                         exact_lead_max_seconds: float = EXACT_LEAD_CAP_DEFAULTS["exact_lead_max_seconds"],
                         exact_deep_max_nodes: int = EXACT_LEAD_CAP_DEFAULTS["exact_deep_max_nodes"],
                         exact_follow: bool = False,
@@ -5779,6 +5817,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             exact_lead_policy_first=exact_lead_policy_first,
                             exact_deep_cards=exact_deep_cards,
                             exact_lead_full_minimax=exact_lead_full_minimax,
+                            exact_lead_strict_selection=exact_lead_strict_selection,
                             exact_lead_max_seconds=exact_lead_max_seconds,
                             exact_deep_max_nodes=exact_deep_max_nodes,
                             exact_follow=exact_follow,
@@ -5926,6 +5965,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                exact_lead_policy_first=config.exact_lead_policy_first,
                                exact_deep_cards=config.exact_deep_cards,
                                exact_lead_full_minimax=config.exact_lead_full_minimax,
+                               exact_lead_strict_selection=config.exact_lead_strict_selection,
                                exact_lead_max_seconds=config.exact_lead_max_seconds,
                                exact_deep_max_nodes=config.exact_deep_max_nodes,
                                exact_follow=config.exact_follow,
@@ -6076,6 +6116,10 @@ def pv_env_recipe(environ=None) -> dict:
             raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} must be 0 or 1, not {raw!r}")
         if raw == "1":
             recipe[key] = True
+    _check_exact_lead_strict_selection(
+        recipe.get("exact_lead_strict_selection", False), exact_lead_endgame=recipe.get("exact_lead_endgame"),
+        doomed_throw_reselect=recipe.get("doomed_throw_reselect"),
+        doomed_throw_reselect_exact_guard=recipe.get("doomed_throw_reselect_exact_guard"))
     if recipe.get("public_forced_singleton") and not recipe.get("doomed_throw_reselect_exact_guard"):
         raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_REQUIRES)
     if recipe.get("public_forced_singleton_off_ballot") and not recipe.get("public_forced_singleton"):

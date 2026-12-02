@@ -12,8 +12,10 @@ and the check a refusal that every run performs BEFORE it deals anything.
 Covered entry points (each calls ``check_and_register`` before it deals):
 ``shengji.harvest.trajectory.generate`` (``scripts/trajectory.py``),
 ``scripts/cwv_duel.py calibrate`` and ``run``, ``scripts/vleaf_screen.py
-calibrate`` and ``run``.  NOT wired yet: ``cwv_shortlist_screen`` and
-``oracle_screen`` -- their windows are neither checked nor registered.  The registry is a file local to this checkout /
+calibrate`` and ``run``.  NOT wired yet: ``cwv_shortlist_screen``,
+``oracle_screen`` and ``shengji.train.search_screen`` (its ``--seed0``) --
+their windows are neither checked nor registered.  The registry is a file
+local to this checkout /
 path: the check excludes overlaps within one checkout only, and the
 committed file on ``main`` is the source of truth that a cross-host
 allocation must consult (and append to, via a merged PR); this is not a

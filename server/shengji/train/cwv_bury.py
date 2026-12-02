@@ -16,7 +16,9 @@ import numpy as np
 
 from ..ai.bury import DEFAULT_MAX_CANDIDATES, structured_bury_ballot
 from ..ai.cwv_policy import sample_worlds  # re-export the canonical source
+from ..ai.heuristic import HeuristicBot
 from ..ai.mcbot import MCBot
+from ..engine.cards import Ordering
 from ..engine.round import Round
 from ..rl.value_afterstate import category_signed_level, signed_level_category
 
@@ -172,6 +174,14 @@ def score_bury_candidates(rnd: Round, candidates: Sequence[Sequence[str]],
     values = np.empty((len(worlds), len(candidates)), dtype=np.float64)
     positions: list[Round] = []
     slots: list[tuple[int, int]] = []
+    # The stateless heuristic proposes the same lead from the banker's
+    # canonical hand and fixed ordering for this candidate in every world.
+    reuse_leads = (type(first_trick_policy) is HeuristicBot
+                   and not vars(first_trick_policy)
+                   and type(rnd.ordering) is Ordering)
+    banker_leads: list[tuple[str, ...] | None] | None = (
+        [None] * len(candidates) if reuse_leads else None
+    )
 
     def flush() -> None:
         if not positions:
@@ -204,10 +214,17 @@ def score_bury_candidates(rnd: Round, candidates: Sequence[Sequence[str]],
                 check_budget()
             position = _post_bury_validated(rnd, banker, canonical, candidate)
             if first_trick_policy is not None:
-                # The frozen afterstate encoder requires at least one play.
-                # Complete exactly the first trick with the existing rollout
-                # policy; do not insert synthetic history or alter the encoder.
-                for _ in range(4):
+                cached_lead = None if banker_leads is None else banker_leads[candidate_index]
+                if cached_lead is None:
+                    lead = first_trick_policy.decide_play(position, banker)
+                    if banker_leads is not None:
+                        banker_leads[candidate_index] = tuple(lead)
+                else:
+                    lead = list(cached_lead)
+                # Replay the proposed lead in each world so an engine throw
+                # refusal and the three follows use that world's hands.
+                position.play(banker, lead)
+                for _ in range(3):
                     seat = position.turn
                     position.play(seat, first_trick_policy.decide_play(position, seat))
             positions.append(position)

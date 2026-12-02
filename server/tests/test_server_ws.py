@@ -3151,17 +3151,27 @@ def test_an_empty_room_plays_slowly_through_the_grace_then_closes(client, monkey
     assert set(closed[0]) == {"t", "room", "round", "e", "reason", "phase", "tricks_played"}
 
 
-def test_the_last_human_leaving_logs_the_close_once(client):
+def test_the_last_human_leaving_logs_the_close_once(client, monkeypatch):
     from shengji.api import server as srv
 
     with client.websocket_connect("/ws") as a:
         code, room = _start_game(client, a, to_play=True)
+        registered_at_close = []
+        log_event = room.log_event
+
+        def observe_close(kind, **data):
+            if kind == "room_closed":
+                registered_at_close.append(srv.rooms.get(code) is room)
+            return log_event(kind, **data)
+
+        monkeypatch.setattr(room, "log_event", observe_close)
         a.send_json({"type": "table_leave"})
         _drain(a, "left")
     _wait_for(lambda: code not in srv.rooms)
     _wait_for(lambda: _room_tasks_done(room))
     events = [json.loads(line) for line in (room.log_dir / f"{code}.jsonl").read_text().splitlines()]
     closed = [e for e in events if e["e"] == "room_closed"]
+    assert registered_at_close == [True]
     assert len(closed) == 1
     assert closed[0]["reason"] in ("other", "round_finished", "empty_ttl", "aborted")
     assert closed[0]["phase"] in ("lobby", "declaring", "bury", "play", "round_end")

@@ -82,10 +82,14 @@ def test_cache_rejects_unsuccessful_joint_before_any_arm_access(cache_worker, tm
     assert not (tmp_path / "cache").exists()
 
 
-@pytest.mark.parametrize(("wide", "recover"), [(False, False), (True, False), (True, True)],
-                         ids=["narrow", "wide", "wide-recovery"])
+@pytest.mark.parametrize(("wide", "end_only", "recover"), [
+    pytest.param(False, False, False, id="narrow"),
+    pytest.param(True, False, False, id="wide"),
+    pytest.param(True, False, True, id="wide-recovery"),
+    pytest.param(False, True, True, id="end-only-recovery"),
+])
 def test_joint_checkpoint_produces_weighted_cpu_cache_for_polish(cache_worker, cpu_root, data, tmp_path,
-                                                               monkeypatch, wide, recover):
+                                                               monkeypatch, wide, end_only, recover):
     import fcntl
     import os
 
@@ -127,9 +131,10 @@ def test_joint_checkpoint_produces_weighted_cpu_cache_for_polish(cache_worker, c
         assert (shard["leaf_w"][:, 1] == 2).all()
     from sz2_polish_arm import polish_arm
 
-    def polish(*, double_readout_width=wide, finish_selection=False):
+    def polish(*, double_readout_width=wide, end_of_trick_value_only=end_only, finish_selection=False):
         return polish_arm(tmp_path, "S", output, tmp_path / "polish", recipe, recipe_sha,
-                          double_readout_width=double_readout_width, finish_selection=finish_selection)
+                          double_readout_width=double_readout_width, end_of_trick_value_only=end_of_trick_value_only,
+                          finish_selection=finish_selection)
 
     done = cache / "DONE.2"
     done.rename(cache / "held")
@@ -171,13 +176,15 @@ def test_joint_checkpoint_produces_weighted_cpu_cache_for_polish(cache_worker, c
         terminal = (out / "status.log").read_bytes()
         assert not (out / "selected.pt").exists()
         with pytest.raises(ValueError, match="completed polish settings"):
-            polish(double_readout_width=False, finish_selection=True)
+            polish(double_readout_width=False, end_of_trick_value_only=False, finish_selection=True)
         assert not (out / "selected.pt").exists()
         assert polish(finish_selection=True) == 0
         assert (out / "status.log").read_bytes() == terminal
     else:
         assert polish() == 0
-    selected = torch.load(out / "best.pt", weights_only=False)["calib"]["polish_epoch"]
+    best = torch.load(out / "best.pt", weights_only=False)
+    assert best["run"]["polish"].get("end_of_trick_value_only", False) is end_only
+    selected = best["calib"]["polish_epoch"]
     if wide:
         assert selected == 0
     assert (out / "selected.pt").samefile(out / "best.pt" if selected or wide else checkpoint)

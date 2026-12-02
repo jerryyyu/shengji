@@ -439,6 +439,117 @@ def test_an_api_only_change_selects_a_strict_subset(real_graph):
     assert "server/tests/test_server_ws.py" in selected
 
 
+# dev/ paths and the Luna modules ------------------------------------------------
+
+def test_a_dev_path_reaches_only_the_files_that_name_it(tmp_path):
+    graph = make_tree(tmp_path, {
+        "server/tests/conftest.py": "",
+        "server/shengji/__init__.py": "",
+        "server/shengji/arms.py": "X = 1\n",
+        "dev/s1/conftest.py": "",
+        "dev/s1/arms.py": "import shengji.arms\n",
+        "dev/s1/README.md": "",
+        "dev/s1/reader.py": "from pathlib import Path\nFILES = list(Path(__file__).parent.glob('*.json'))\n",
+        # a computed import maps the bare name "arms" to every module called arms
+        "server/scripts/loader.py": "import importlib\nNAME = 'arms'\nimportlib.import_module(NAME)\n",
+        "server/tests/test_loader.py": "import loader\n",
+        # an anchored directory read of any *.py, and a bare README.md
+        "server/tests/test_scan.py": (
+            "from pathlib import Path\nHERE = Path(__file__).parent\n"
+            "FILES = sorted(HERE.glob('*.py'))\nDOC = 'README.md'\n"),
+        "server/tests/test_arms.py": "import shengji.arms\n",
+        "server/scripts/lanes/run.sh": "cd \"$REPO\" && python3 dev/s1/reader.py\n",
+        "server/tests/test_lane.py": "SCRIPT = 'lanes/run.sh'\n",
+        # a module import spelled from the repository root, and a bare file name
+        "dev/feature.py": "FLAG = 1\n",
+        "dev/s1/flags.py": "FLAG = 2\n",
+        "server/tests/test_feature.py": "from dev.feature import FLAG\n",
+        "server/tests/test_flags.py": "from dev.s1 import flags\n",
+        "server/tests/test_collision.py": "NAME = 'feature.py'\n",
+        "server/tests/test_feature_flags.py": "from dev.s1 import (\n    flags as feature_flags,\n)\n",
+        # a file name joined to a dev/ directory the file names
+        "dev/s1/payload.json": "{}",
+        "server/tests/test_dev_payload.py": (
+            "from pathlib import Path\nROOT = Path(__file__).resolve().parents[2]\n"
+            "DEV_ROOT = ROOT / 'dev' / 's1'\nPAYLOAD = (DEV_ROOT / 'payload.json').read_text()\n"),
+        # a directory read rooted at dev/
+        "server/tests/test_dev_scan.py": (
+            "from pathlib import Path\nROOT = Path(__file__).resolve().parents[2]\n"
+            "FILES = sorted((ROOT / 'dev').glob('*/*.json'))\n"),
+    })
+    assert chosen(graph, "dev/s1/arms.py") == []
+    assert chosen(graph, "dev/s1/README.md") == []
+    assert chosen(graph, "dev/s1/conftest.py") == []
+    # a file outside dev/ that names the path still selects its consumers,
+    # and so does a dev/ directory read that lists it
+    assert chosen(graph, "dev/s1/reader.py") == ["server/tests/test_lane.py"]
+    assert chosen(graph, "dev/s1/new.json", membership={"dev/s1/new.json"}) == [
+        "server/tests/test_dev_scan.py", "server/tests/test_lane.py"]
+    # so does a resolved module import, multiline too; a bare file name that collides does not
+    assert chosen(graph, "dev/feature.py") == ["server/tests/test_feature.py"]
+    assert chosen(graph, "dev/s1/flags.py") == ["server/tests/test_feature_flags.py", "server/tests/test_flags.py"]
+    # a bare file name counts in a file that names dev/
+    assert chosen(graph, "dev/s1/payload.json") == [
+        "server/tests/test_dev_payload.py", "server/tests/test_dev_scan.py", "server/tests/test_lane.py"]
+    # a change outside dev/ keeps every edge, through dev/ files too
+    assert chosen(graph, "server/shengji/arms.py") == [
+        "server/tests/test_arms.py", "server/tests/test_loader.py", "server/tests/test_scan.py"]
+    assert chosen(graph, "dev/s1/arms.py", "server/shengji/arms.py") == chosen(graph, "server/shengji/arms.py")
+
+
+def test_luna_modules_keep_every_edge(tmp_path):
+    graph = make_tree(tmp_path, {
+        "server/tests/conftest.py": "",
+        "server/shengji/__init__.py": "",
+        "server/shengji/engine/__init__.py": "",
+        "server/shengji/engine/round.py": "",
+        "server/shengji/luna/__init__.py": "",
+        "server/shengji/luna/game.py": "from shengji.engine import round\n",
+        "server/tests/test_luna_game.py": "import shengji.luna.game\n",
+        # an adjacent fixture read by a bare file name
+        "server/tests/luna_payload.json": "{}",
+        "server/tests/test_luna_payload.py": (
+            "from pathlib import Path\nPAYLOAD = Path(__file__).with_name('luna_payload.json').read_text()\n"),
+    })
+    assert chosen(graph, "server/shengji/engine/round.py") == ["server/tests/test_luna_game.py"]
+    assert chosen(graph, "server/tests/luna_payload.json") == ["server/tests/test_luna_payload.py"]
+
+
+SAMPLE_PATHS = json.loads((ROOT / "server/tests/ci_selection_sample_paths.json").read_text())
+
+
+@pytest.mark.parametrize("commit", sorted(SAMPLE_PATHS))
+def test_real_changes_outside_dev_select_what_they_did(real_graph, monkeypatch, commit):
+    paths = [p for p in SAMPLE_PATHS[commit] if (ROOT / p).exists()]
+    if not paths:
+        pytest.skip("every path of the sample is deleted on this tree")
+    selected, _ = select_tests.select(paths, ROOT, real_graph)
+    outside = [p for p in paths if not p.startswith("dev/")]
+    if not outside:
+        with monkeypatch.context() as m:
+            m.setattr(select_tests, "DEV_PREFIX", "\0")
+            before, _ = select_tests.select(paths, ROOT, real_graph)
+        assert selected is not None and (before is None or selected <= before)
+        return
+    with monkeypatch.context() as m:
+        m.setattr(select_tests, "DEV_PREFIX", "\0")
+        before, _ = select_tests.select(outside, ROOT, real_graph)
+    assert selected == before
+
+
+def test_real_dev_only_changes_select_a_few_modules(real_graph):
+    """A sampled dev/-only change reaches a test only through a file that
+    names dev/ (a lane script, this module): a handful at most, never a job's worth."""
+    chosen_by = {}
+    for commit, paths in SAMPLE_PATHS.items():
+        paths = [p for p in paths if (ROOT / p).exists()]
+        if paths and all(p.startswith("dev/") for p in paths):
+            selected, _ = select_tests.select(paths, ROOT, real_graph)
+            chosen_by[commit] = selected
+    assert all(selected is not None and len(selected) <= 4 for selected in chosen_by.values()), chosen_by
+    assert sum(not selected for selected in chosen_by.values()) >= len(chosen_by) // 2
+
+
 # the planner ----------------------------------------------------------------
 
 def test_the_plan_puts_every_module_in_exactly_one_piece():

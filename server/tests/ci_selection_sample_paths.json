@@ -1,0 +1,230 @@
+{
+ "12f81caea5615d990833c62e4d73a8840950fede": [
+  "server/shengji/ai/belief_numpy.py",
+  "server/shengji/ai/unified_numpy.py",
+  "server/shengji/train/unified_slots.py",
+  "server/tests/test_unified_serving.py"
+ ],
+ "138a869c514a115dcded2a6e4987dda043aa09c8": [
+  "dev/s175/capacity_report.py",
+  "dev/s175/test_post_fit.py"
+ ],
+ "2257898976fb38c4cdfcc6860b444aa19926e676": [
+  "fly.toml",
+  "server/shengji/api/limits.py",
+  "server/shengji/api/server.py",
+  "server/tests/test_ratings.py",
+  "server/tests/test_server_ws.py"
+ ],
+ "28f0f45a328068e363ff8ac58745702979134ced": [
+  "web/src/components/Lobby.test.tsx",
+  "web/src/components/Lobby.tsx",
+  "web/src/components/OfflinePlay.tsx",
+  "web/src/components/RatingSparkline.tsx",
+  "web/src/components/Table.tsx",
+  "web/src/components/TablePhone.test.tsx",
+  "web/src/home/useTabSwipe.test.tsx",
+  "web/src/queue/TablePanel.tsx",
+  "web/src/queue/__snapshots__/tableModel.test.tsx.snap",
+  "web/src/queue/seatPicker.test.tsx",
+  "web/src/queue/tableModel.ts"
+ ],
+ "35d449066a11a28dc64727dcd2958ebea9c269d2": [
+  "dev/s170/duel.py",
+  "dev/s175/screen_duel.py",
+  "dev/s175/test_post_fit.py"
+ ],
+ "3916067dca6a8bf27e61b6805cb63794fe5fa210": [
+  "server/shengji/train/cwv_bury.py",
+  "server/tests/test_cwv_bury.py"
+ ],
+ "3f260c6c4a1c3f59221ce7fa0b2e3a923a6d157d": [
+  "dev/s170/arms.py"
+ ],
+ "49c9b13ff1c38f6506d30769659c048514bff91b": [
+  "dev/s175/matched_recipe.py",
+  "dev/s175/post_fit.py",
+  "dev/s175/post_fit_plan.py",
+  "dev/s175/test_matched_recipe.py",
+  "dev/s175/test_post_fit.py",
+  "dev/s175/test_r55_fit_inputs.py"
+ ],
+ "4b7d9d199ac8b73e807b8bd0b5733d6abb99b51c": [
+  "dev/s178/README.md",
+  "dev/s178/reply_summary.py",
+  "dev/s178/test_reply_summary.py"
+ ],
+ "521fdf5afe9f9a25a41439be551c821f7cd1949a": [
+  "server/shengji/ai/_cwv_math.pyx",
+  "server/shengji/ai/unified_numpy.py",
+  "server/tests/test_cwv_native_erf.py",
+  "server/tests/test_unified_serving.py"
+ ],
+ "55edf2756f96100f98f2a000c3bab63b0c2d455b": [
+  "server/shengji/ai/unified_readout_numpy.py",
+  "server/shengji/train/unified_slots.py",
+  "server/tests/test_unified_serving.py"
+ ],
+ "571883d5cc177581b9c5fc2601deb77c843f90c8": [
+  "dev/s176/README.md",
+  "dev/s176/audit_reports.py",
+  "dev/s176/conftest.py",
+  "dev/s176/primary_inventory.json",
+  "dev/s176/test_accepted_throw_truth.py"
+ ],
+ "5ce3996ea54449aa7fa60f2370049b9bc63978ff": [
+  "server/shengji/ai/_endgame_fast.pyx",
+  "server/shengji/ai/endgame_compact.py",
+  "server/shengji/ai/heuristic.py",
+  "server/shengji/engine/_fast.pyx",
+  "server/shengji/engine/fast.py",
+  "server/shengji/engine/legal.py",
+  "server/tests/test_endgame_compact.py",
+  "server/tests/test_engine.py",
+  "server/tests/test_search_free_play.py",
+  "web/content/guides/en/pairs-tractors-throws.md",
+  "web/content/guides/zh/pairs-tractors-throws.md",
+  "web/public/guides/pairs-tractors-throws/index.html",
+  "web/public/zh/guides/pairs-tractors-throws/index.html",
+  "web/src/offline/bot/heuristic.ts",
+  "web/src/offline/engine/combos.ts",
+  "web/src/offline/engine/legal.ts",
+  "web/src/offline/engine/primitives.test.ts",
+  "web/src/offline/fixtures/primitives.json.gz"
+ ],
+ "61bc09a8f2e304e297d24717ce12a62b06e981b9": [
+  ".github/workflows/pr-checks.yml"
+ ],
+ "61c34b32a38b57c0356020ad3a906e041695e394": [
+  "server/runs/seed_windows.d/s177-mini-off-identity-2917700000.json",
+  "server/runs/seed_windows.d/s188-mini-identity-timing-2918800000.json"
+ ],
+ "696508d5c21bd6216919ed6c123f4f54b27a63e7": [
+  "dev/s178/README.md",
+  "dev/s178/reply_inventory.py",
+  "dev/s178/reply_summary.py",
+  "dev/s178/test_capture.py",
+  "dev/s178/test_reply_inventory.py",
+  "dev/s178/test_reply_summary.py"
+ ],
+ "720b4de68414c1a6374b0a60a132241870812081": [
+  "web/audit-allow.json"
+ ],
+ "72183143b24ad4eb60a7c45c8ff11f1326ce1cf3": [
+  "dev/s178/README.md",
+  "dev/s178/reply_inventory.py",
+  "dev/s178/test_reply_inventory.py"
+ ],
+ "72cee25e3ae75ec37f68b0431e3d5072810a0862": [
+  "dev/s175/heldout_loss.py",
+  "dev/s175/suit_dev_loss.py",
+  "dev/s175/test_r55_fit_inputs.py",
+  "dev/s175/test_suit_dev_loss.py"
+ ],
+ "7b59981fc9f68646e4f3ef2a91e45e80eba7fb8f": [
+  "dev/s188/conftest.py",
+  "dev/s188/test_timing.py",
+  "dev/s188/test_timing_report.py",
+  "dev/s188/timing.py",
+  "dev/s188/timing_report.py"
+ ],
+ "7d6da0a69dc27f381bcea3d56720876f27790e66": [
+  "server/tests/test_luna_transport.py"
+ ],
+ "9cdd6ba6aee399003266f915a8e6f55e99db06e8": [
+  "dev/s175/capacity_timing.py",
+  "dev/s175/test_capacity_timing.py"
+ ],
+ "9e6ada080013bb5b17bd132a59a467acc6bbf001": [
+  "dev/s175/matched_recipe.py",
+  "dev/s175/post_fit.py",
+  "dev/s175/test_matched_recipe.py",
+  "dev/s175/test_post_fit.py",
+  "server/shengji/train/unified_readout.py"
+ ],
+ "a20a08acc3021c30e185543abbb1cb3185e0d349": [
+  "web/audit-allow.json"
+ ],
+ "a5af01d4557a5d9e827c9c93be62db822d57f5fd": [
+  "dev/s188/capture.py",
+  "dev/s188/compare.py",
+  "dev/s188/conftest.py",
+  "dev/s188/test_capture.py",
+  "dev/s188/test_compare.py"
+ ],
+ "ac09e5cf3e996b3d9326348adab690fbe7d238a2": [
+  "dev/s175/post_fit.py",
+  "dev/s175/post_fit_plan.py",
+  "dev/s175/test_post_fit.py"
+ ],
+ "acd3e3492d3de9197326b6cc490b6b3e0a766c37": [
+  "dev/s175/screen_duel.py",
+  "dev/s175/test_post_fit.py"
+ ],
+ "b1623714bbeecf6cf3298a792e54dbc7a22606ec": [
+  "dev/s178/README.md",
+  "dev/s178/reply_inventory.py",
+  "dev/s178/reply_summary.py",
+  "dev/s178/test_reply_inventory.py",
+  "dev/s178/test_reply_summary.py"
+ ],
+ "bdd3c0529fbd919258ef93fb07a95869284811ce": [
+  "server/tests/test_luna_supervisor.py",
+  "server/tests/test_pv_single_candidate_fast.py"
+ ],
+ "c0f6a7a609a561d8acbce3b121b6d911b9f49d72": [
+  "dev/s175/post_fit.py",
+  "dev/s175/test_post_fit.py",
+  "server/scripts/sz2_polish_arm.py"
+ ],
+ "c6a71fa80e71538410a9658d88d81eb08930495f": [
+  "dev/s175/screen_duel.py",
+  "dev/s175/test_post_fit.py"
+ ],
+ "d4485973ffa1ff48c98a5830acd31762b120e922": [
+  "dev/s175/capacity_report.py",
+  "dev/s175/test_post_fit.py"
+ ],
+ "dc827590e98f5975c1c0bdbf729a601e07cf07de": [
+  "server/tests/test_pv_latency_switches_release46.py"
+ ],
+ "eac305d11f227406c5ad35852872f790e6c4a2e7": [
+  "server/shengji/ai/belief_numpy.py",
+  "server/shengji/train/unified_slots.py",
+  "server/tests/test_release55_fly_config.py"
+ ],
+ "ec3f4ecd65893179eb68efbc3787a3be78b32b47": [
+  "server/shengji/train/unified_slots.py",
+  "server/tests/test_unified_serving.py"
+ ],
+ "f08e3101eac97edf4ecc684631d0e0c79e9e058f": [
+  "dev/s176/audit_reports.py",
+  "dev/s176/test_accepted_throw_truth.py"
+ ],
+ "f5e3cae29042f9959d321bd344f0d36c4e7fba07": [
+  "server/shengji/train/train_cwv.py",
+  "server/shengji/train/train_v0.py",
+  "server/tests/test_cwv_train_stage_timing.py"
+ ],
+ "fa6d38b2a45456d5ae276308b7a4568bc7700530": [
+  "dev/s175/matched_recipe.py",
+  "dev/s175/post_fit.py",
+  "dev/s175/post_fit_plan.py",
+  "dev/s175/test_matched_recipe.py",
+  "dev/s175/test_post_fit.py",
+  "server/shengji/train/unified_readout.py",
+  "server/tests/test_unified_readout_device.py"
+ ],
+ "fd2adc5dfdc7e061a7d8982ce29f14600acd272e": [
+  "server/shengji/train/pv_search_policy.py",
+  "server/tests/test_pv_finish_lead.py",
+  "server/tests/test_pv_lead_tiebreak_prior.py",
+  "server/tests/test_pv_refusal_event_complete.py",
+  "server/tests/test_release55_fly_config.py"
+ ],
+ "fdb4a73b042af8f609776dc11eb52dbc9487c558": [
+  "server/shengji/api/limits.py",
+  "server/shengji/api/server.py",
+  "server/tests/test_server_ws.py"
+ ]
+}

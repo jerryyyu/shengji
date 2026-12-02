@@ -25,7 +25,7 @@ jobs:
   # run-everything path changed or the selection failed), and `jobs` says for
   # each job whether any module it runs is selected. Every pytest session
   # reads SHENGJI_CI_SELECTED and skips the modules outside it. `code` is
-  # false only when every changed path is documentation; `web` is true when a
+  # false only when every changed path is documentation or under dev/; `web` is true when a
   # path under web/ (or this workflow) changed.
   changes:
     runs-on: ubuntu-latest
@@ -137,6 +137,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # uv sync --frozen still installs exactly the lock; the cache only saves downloads.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-0.10.4-dev-${{ runner.os }}-${{ hashFiles('server/uv.lock') }}
       - name: Install locked development environment
         run: python -m pip install uv==0.10.4 && uv sync --frozen --group dev
       - name: Build compiled engine
@@ -315,6 +320,18 @@ jobs:
       # the test. A missing or wrong-hash asset FAILS the job: a required gate that
       # skips itself is indistinguishable from one that passes. The belief and
       # release-48/50 packages bind their own pins under the same rule.
+      # A restored package is used only after the fetch steps re-verify its pinned sha256.
+      - name: Key the serving-package cache on the pinned sha256 list
+        if: matrix.kind == 'compiled'
+        id: package-pins
+        working-directory: .
+        run: |
+          echo "key=$(grep -o 'PACKAGE_SHA256: [0-9a-f]\{64\}' .github/workflows/pr-checks.yml | sort -u | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        if: matrix.kind == 'compiled'
+        with:
+          path: /tmp/shengji-packages
+          key: serving-packages-${{ github.job }}-${{ steps.package-pins.outputs.key }}
       - name: Fetch the pinned production package
         if: matrix.kind == 'compiled'
         env:
@@ -323,7 +340,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/shengji-packages
-          curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/smv3out-491ee4bf.npz "$PACKAGE_URL"
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/smv3out-491ee4bf.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/smv3out-491ee4bf.npz "$PACKAGE_URL"
+          fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/smv3out-491ee4bf.npz" | sha256sum -c -
       - name: Fetch the pinned belief package
         if: matrix.kind == 'compiled'
@@ -333,7 +352,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/shengji-packages
-          curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/s17long-e2-763b5e05.npz "$PACKAGE_URL"
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/s17long-e2-763b5e05.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/s17long-e2-763b5e05.npz "$PACKAGE_URL"
+          fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/s17long-e2-763b5e05.npz" | sha256sum -c -
       - name: Fetch the pinned release-48 belief package
         if: matrix.kind == 'compiled'
@@ -343,7 +364,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/shengji-packages
-          curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/s58-e6-42444515.npz "$PACKAGE_URL"
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/s58-e6-42444515.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/s58-e6-42444515.npz "$PACKAGE_URL"
+          fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/s58-e6-42444515.npz" | sha256sum -c -
       - name: Fetch the pinned release-50 package g3a-e04-f4f4127e
         if: matrix.kind == 'compiled'
@@ -353,7 +376,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/shengji-packages
-          curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/g3a-e04-f4f4127e.npz "$PACKAGE_URL"
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/g3a-e04-f4f4127e.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/g3a-e04-f4f4127e.npz "$PACKAGE_URL"
+          fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/g3a-e04-f4f4127e.npz" | sha256sum -c -
       - name: Fetch the pinned release-50 package p0-ft1-1fa201b2
         if: matrix.kind == 'compiled'
@@ -363,7 +388,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/shengji-packages
-          curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/p0-ft1-1fa201b2.npz "$PACKAGE_URL"
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/p0-ft1-1fa201b2.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/p0-ft1-1fa201b2.npz "$PACKAGE_URL"
+          fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/p0-ft1-1fa201b2.npz" | sha256sum -c -
       - name: Fetch the pinned release-50 package b1a-028131a0
         if: matrix.kind == 'compiled'
@@ -373,7 +400,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/shengji-packages
-          curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/b1a-028131a0.npz "$PACKAGE_URL"
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/b1a-028131a0.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/b1a-028131a0.npz "$PACKAGE_URL"
+          fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/b1a-028131a0.npz" | sha256sum -c -
       - name: Fetch the pinned release-53 unified package ut-all-97c07be8
         if: matrix.kind == 'compiled'
@@ -383,7 +412,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/shengji-packages
-          curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/ut-all-97c07be8.npz "$PACKAGE_URL"
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/ut-all-97c07be8.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/ut-all-97c07be8.npz "$PACKAGE_URL"
+          fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/ut-all-97c07be8.npz" | sha256sum -c -
       - name: Fetch the pinned release-53 belief package ut-all-belief-1b1fd2de
         if: matrix.kind == 'compiled'
@@ -393,7 +424,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/shengji-packages
-          curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/ut-all-belief-1b1fd2de.npz "$PACKAGE_URL"
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/ut-all-belief-1b1fd2de.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/ut-all-belief-1b1fd2de.npz "$PACKAGE_URL"
+          fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/ut-all-belief-1b1fd2de.npz" | sha256sum -c -
       - name: Fetch the pinned release-55 unified package ut-rt4-e2951d35
         if: matrix.kind == 'compiled'
@@ -403,7 +436,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/shengji-packages
-          curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/ut-rt4-e2951d35.npz "$PACKAGE_URL"
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/ut-rt4-e2951d35.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/ut-rt4-e2951d35.npz "$PACKAGE_URL"
+          fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/ut-rt4-e2951d35.npz" | sha256sum -c -
       - name: Fetch the pinned release-55 belief package ut-rt4-belief-35e225cf
         if: matrix.kind == 'compiled'
@@ -413,7 +448,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/shengji-packages
-          curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/ut-rt4-belief-35e225cf.npz "$PACKAGE_URL"
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/ut-rt4-belief-35e225cf.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/ut-rt4-belief-35e225cf.npz "$PACKAGE_URL"
+          fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/ut-rt4-belief-35e225cf.npz" | sha256sum -c -
       - name: Fetch the pinned relaxed-bots scorer package sf-s136-516617b8
         if: matrix.kind == 'compiled'
@@ -423,7 +460,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/shengji-packages
-          curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/sf-s136-516617b8.npz "$PACKAGE_URL"
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/sf-s136-516617b8.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/sf-s136-516617b8.npz "$PACKAGE_URL"
+          fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/sf-s136-516617b8.npz" | sha256sum -c -
       # The package-load modules hold wall-clock serving budgets, so each job runs
       # its piece as one session with the runner to itself.
@@ -526,6 +565,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # uv sync --frozen still installs exactly the lock; the cache only saves downloads.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-0.10.4-dev-rl-${{ runner.os }}-${{ hashFiles('server/uv.lock') }}
       - name: Install locked development and RL environment
         run: python -m pip install uv==0.10.4 && uv sync --frozen --group dev --group rl
       - name: Build compiled engine
@@ -564,6 +608,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # uv sync --frozen still installs exactly the lock; the cache only saves downloads.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-0.10.4-dev-rl-${{ runner.os }}-${{ hashFiles('server/uv.lock') }}
       - name: Install locked development and RL environment
         run: python -m pip install uv==0.10.4 && uv sync --frozen --group dev --group rl
       - name: Build compiled engine
@@ -618,6 +667,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # uv sync --frozen still installs exactly the lock; the cache only saves downloads.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-0.10.4-dev-rl-${{ runner.os }}-${{ hashFiles('server/uv.lock') }}
       - name: Install locked development and RL environment
         run: python -m pip install uv==0.10.4 && uv sync --frozen --group dev --group rl
       - name: Build compiled engine
@@ -662,6 +716,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # uv sync --frozen still installs exactly the lock; the cache only saves downloads.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-0.10.4-dev-rl-${{ runner.os }}-${{ hashFiles('server/uv.lock') }}
       - name: Install locked development and RL environment
         run: python -m pip install uv==0.10.4 && uv sync --frozen --group dev --group rl
       - name: Build compiled engine
@@ -670,6 +729,16 @@ jobs:
       # differential (release 45, flag off vs on, byte-identical shards) runs in
       # this job: the same pinned asset and hash as the server job's gate, and
       # a skip FAILS under SHENGJI_REQUIRE_PV_PACKAGE=1.
+      # A restored package is used only after the fetch step re-verifies its pinned sha256.
+      - name: Key the serving-package cache on the pinned sha256 list
+        id: package-pins
+        working-directory: .
+        run: |
+          echo "key=$(grep -o 'PACKAGE_SHA256: [0-9a-f]\{64\}' .github/workflows/pr-checks.yml | sort -u | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/shengji-packages
+          key: serving-packages-${{ github.job }}-${{ steps.package-pins.outputs.key }}
       - name: Fetch the pinned production package
         env:
           PACKAGE_URL: https://github.com/jerryyyu/shengji/releases/download/serving-packages/smv3out-491ee4bf.npz
@@ -677,7 +746,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/shengji-packages
-          curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/smv3out-491ee4bf.npz "$PACKAGE_URL"
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/smv3out-491ee4bf.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/smv3out-491ee4bf.npz "$PACKAGE_URL"
+          fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/smv3out-491ee4bf.npz" | sha256sum -c -
       - name: Screen deadline child on the production package (differential must run)
         env:
@@ -726,6 +797,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # uv sync --frozen still installs exactly the lock; the cache only saves downloads.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-0.10.4-dev-rl-${{ runner.os }}-${{ hashFiles('server/uv.lock') }}
       - name: Install locked development and RL environment
         run: python -m pip install uv==0.10.4 && uv sync --frozen --group dev --group rl
       - name: Build compiled engine
@@ -887,9 +963,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # uv sync --frozen still installs exactly the lock; the cache only saves downloads.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-0.10.4-dev-rl-${{ runner.os }}-${{ hashFiles('server/uv.lock') }}
       - name: Install locked development and RL environment
         run: python -m pip install uv==0.10.4 && uv sync --frozen --group dev --group rl
+      # The compiled engine serves only the Luna collector step. With no
+      # tests/test_luna_* module selected that step selects nothing and runs
+      # without SHENGJI_FAST, so the build is skipped.
       - name: Build compiled engine
+        if: needs.changes.outputs.selected == 'all' || contains(needs.changes.outputs.selected, 'tests/test_luna_')
         run: uv run python setup.py build_ext --inplace
       # Run any fallback fetch before the concurrent pytest sessions.
       - name: Review ledger guard before concurrent tests
@@ -898,7 +983,7 @@ jobs:
       - parallel:
           - name: Test Luna collector prompt profiles
             env:
-              SHENGJI_FAST: "1"
+              SHENGJI_FAST: ${{ (needs.changes.outputs.selected == 'all' || contains(needs.changes.outputs.selected, 'tests/test_luna_')) && '1' || '' }}
             run: python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 2 -- uv run pytest -q -p no:cacheprovider tests/test_luna_attempt.py tests/test_luna_supervisor.py tests/test_luna_cli.py tests/test_luna_cli_reopen.py tests/test_luna_transport.py
           - name: Test observation evidence and process containment
             run: >-

@@ -207,3 +207,87 @@ def test_combined_reader_checks_reserved_window_and_deck_identity(tmp_path, monk
         path.write_text(path.read_text().replace(f"deck:{8:064x}", f"deck:{999:064x}"))
     with pytest.raises(ValueError, match="ordered_decks"):
         off_identity.compare_clocks(paths, CONTROL_HEAD, OFF_HEAD, 8, 150)
+
+
+def test_capture_resumes_partial_arm_and_feeds_combined_reader(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    from dev.s177 import capture_off_identity as cohort
+
+    monkeypatch.setattr(off_identity, "_source", lambda source, head: None)
+    monkeypatch.setattr(off_identity, "_load_side", lambda *args: (
+        SimpleNamespace(RELEASE=55), SimpleNamespace(name="R55"), None))
+    seed0, deals = cohort.SEED0, cohort.DEALS
+    legs, captured = [], []
+    active = None
+    interrupted = False
+
+    def capture_deal(census, side, bot_type, seed, base, clock):
+        nonlocal interrupted
+        assert base == seed0
+        if not interrupted and active == ("normal", "off") and seed == seed0 + 3:
+            interrupted = True
+            raise InterruptedError("prepared interruption")
+        captured.append((active, seed))
+        tape = _tape(seed)
+        if clock == "short" and seed == seed0:
+            tape["plays"][0].update(fallback=True, reason="budget")
+        return tape
+
+    monkeypatch.setattr(off_identity, "_capture", capture_deal)
+
+    def launch(command, *, env, check, pass_fds):
+        nonlocal active
+        assert command[1:4] == ["-BI", str(cohort.RECORDER), "record"]
+        assert check and pass_fds
+        assert env["SHENGJI_FAST"] == env["OMP_NUM_THREADS"] == env["OPENBLAS_NUM_THREADS"] == "1"
+        active = command[command.index("--clock-mode") + 1], command[command.index("--arm") + 1]
+        legs.append(active)
+        assert command[command.index("--head") + 1] == (
+            cohort.CONTROL_HEAD if active[1] == "control" else cohort.OFF_HEAD
+        )
+        with monkeypatch.context() as child:
+            child.setattr(sys, "argv", command[2:])
+            off_identity.main()
+
+    monkeypatch.setattr(cohort, "subprocess", SimpleNamespace(run=launch))
+
+
+    def capture(resume=False):
+        cohort.capture(tmp_path, tmp_path / "control", tmp_path / "off", [tmp_path / "models"], resume=resume)
+
+    with pytest.raises(SystemExit) as refusal:
+        capture()
+    assert refusal.value.code == 1
+    partial = tmp_path / "off-normal.jsonl"
+    prefix = partial.read_bytes()
+    assert len(prefix.splitlines()) == 4
+    assert not (tmp_path / "off-short.jsonl").exists()
+    with pytest.raises(ValueError, match="explicit resume"):
+        capture()
+    capture(resume=True)
+    assert partial.read_bytes().startswith(prefix)
+    assert legs == [
+        ("normal", "control"), ("normal", "off"), ("normal", "control"), ("normal", "off"),
+        ("short", "control"), ("short", "off"),
+    ]
+    assert len(captured) == len(set(captured)) == deals * 4
+    paths = {clock: (tmp_path / f"control-{clock}.jsonl", tmp_path / f"off-{clock}.jsonl")
+             for clock in off_identity.PLAY_BUDGET_SECONDS}
+    report = off_identity.compare_clocks(paths, cohort.CONTROL_HEAD, cohort.OFF_HEAD, seed0, deals)
+    assert report["verdict"] == "IDENTICAL" and report["deals"] == deals
+    assert report["clocks"]["short"]["play_budget_fallbacks_per_arm"] == 1
+
+
+def test_resume_preserves_a_torn_tape_and_refuses_changed_header():
+    header = dict(seed0=8, deals=2, record_source_sha256="a" * 64)
+    partial = off_identity._canonical(header) + "\n" + off_identity._canonical(_tape(8)) + "\n" + '{"seed":'
+    stream = io.StringIO(partial)
+    with pytest.raises(ValueError, match="partial row"):
+        off_identity._resume_cursor(stream, header)
+    assert stream.getvalue() == partial
+    stream.seek(0)
+    with pytest.raises(ValueError, match="exact saved tape header"):
+        off_identity._resume_cursor(stream, {**header, "record_source_sha256": "b" * 64})
+    assert stream.getvalue() == partial

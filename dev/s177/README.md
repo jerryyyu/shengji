@@ -14,25 +14,32 @@ completed competitive search on every deal. Declare and bury keep their served
 budgets in both modes, and any recorded fallback there fails the comparison.
 These clock steps are a test input. They carry no wall-time or strength claim.
 
-For an admitted cohort, set `CONTROL` and `OFF` to the two exact checkouts,
-`CONTROL_HEAD` and `OFF_HEAD` to their full reviewed heads, `MODELS` to
-the R55 packages, and `SEED0` to the reviewed window start. Build the compiled
-engine from source in both checkouts before recording. Run each arm in a
-separate Python process using the same interpreter and host settings.
+The proposed Mini cohort uses control
+`9475cf2b828d71a2696f40c59fd8319aa2bdec83`, disabled
+`58d7846855c69fe5ac7820acacd43cafc3145133` and seed interval
+`[2917700000, 2917700150)`. Set `CONTROL` and `OFF` to clean checkouts
+of those revisions and build the compiled engine from source in both.
+The lane supervisor supplies the existing reserved directory `OUT`,
+the R55 package directory `MODELS` and the selected Python interpreter.
+
+Under the admitted lane, the capture worker runs four serial recorders with
+math libraries limited to one thread. After a separately admitted resume, add
+`--resume` to continue after the validated prefix of each tape. A torn row,
+a foreign header, or a changed recorder refuses while preserving the tape.
 
 ```sh
-set -e
-export SHENGJI_FAST=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
-for mode in normal short; do
-  python dev/s177/off_identity.py record --source "$CONTROL" --head "$CONTROL_HEAD" \
-    --arm control --clock-mode "$mode" --seed0 "$SEED0" --inputs "$MODELS" --out "control-$mode.jsonl"
-  python dev/s177/off_identity.py record --source "$OFF" --head "$OFF_HEAD" \
-    --arm off --clock-mode "$mode" --seed0 "$SEED0" --inputs "$MODELS" --out "off-$mode.jsonl"
-done
-python dev/s177/off_identity.py compare-clocks --seed0 "$SEED0" --deals 150 \
-  --control-head "$CONTROL_HEAD" --off-head "$OFF_HEAD" \
-  --normal-control control-normal.jsonl --normal-off off-normal.jsonl \
-  --short-control control-short.jsonl --short-off off-short.jsonl
+python dev/s177/capture_off_identity.py --control "$CONTROL" --off "$OFF" \
+  --inputs "$MODELS" --out-dir "$OUT"
+```
+
+After sealing, the named reader uses the combined comparator.
+
+```sh
+python dev/s177/off_identity.py compare-clocks --seed0 2917700000 --deals 150 \
+  --control-head 9475cf2b828d71a2696f40c59fd8319aa2bdec83 \
+  --off-head 58d7846855c69fe5ac7820acacd43cafc3145133 \
+  --normal-control "$OUT/control-normal.jsonl" --normal-off "$OUT/off-normal.jsonl" \
+  --short-control "$OUT/control-short.jsonl" --short-off "$OUT/off-short.jsonl"
 ```
 
 The combined reader checks the reserved interval and the ordered deck identities across clocks.

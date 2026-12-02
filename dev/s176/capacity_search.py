@@ -6,12 +6,14 @@ from operator import index
 from pathlib import Path
 from random import Random
 from time import perf_counter
+from unittest.mock import patch
 
 from dev.s176.independent_worlds import CapacityWorlds
+from shengji.ai.belief_numpy import encode_snapshot
 from shengji.train.pv_search_policy import PVSearchPolicyError
 
 
-def _bind_capacity_draw(bot, *, max_attempts, first_seed=None):
+def _bind_capacity_draw(bot, *, max_attempts):
     """Bind the published snapshot law to the private bot for this replay."""
     if bot.oracle_worlds or bot.oracle_mix_k or bot.oracle_pin_q:
         raise ValueError("capacity replay requires public belief inputs")
@@ -27,8 +29,6 @@ def _bind_capacity_draw(bot, *, max_attempts, first_seed=None):
             check_budget()
         start = perf_counter()
         seed = bot.sampler.rng.getrandbits(63)
-        if first_seed is not None and not draws:
-            seed = first_seed
         sampler = CapacityWorlds(rnd, seat, refusals, declarations=bot.belief_declarations,
                                  model=bot.belief_model, check_budget=check_budget)
         rejected, by_age = Counter(), Counter()
@@ -67,7 +67,47 @@ def _bind_capacity_draw(bot, *, max_attempts, first_seed=None):
     return draws
 
 
-def replay(side, rnd, seat, recorded, *, max_attempts):
+def _checked_first_draw(bot, recorded):
+    """Match the first proposal seed and check its model output before scoring."""
+    sample = bot._belief_worlds
+    getrandbits = bot.sampler.rng.getrandbits
+    marginals = bot.belief_model.marginals
+    seen = {"seed": None, "snapshot_match": None}
+
+    def seed_once(bits):
+        fresh = getrandbits(bits)
+        if bits == 63 and seen["seed"] is None:
+            seen["seed"] = recorded["belief_seed"]
+            return seen["seed"]
+        return fresh
+
+    def observe(inputs):
+        probabilities = marginals(inputs)
+        if seen["snapshot_match"] is None:
+            seen["snapshot_match"] = encode_snapshot(probabilities) == recorded["belief_snapshot"]
+        return probabilities
+
+    def checked(*args, **kwargs):
+        if seen["seed"] is not None:
+            return sample(*args, **kwargs)
+        with (patch.object(bot.sampler.rng, "getrandbits", seed_once),
+              patch.object(bot.belief_model, "marginals", observe)):
+            try:
+                result = sample(*args, **kwargs)
+            finally:
+                if seen["snapshot_match"] is False:
+                    raise PVSearchPolicyError("replayed belief differs from the saved decision snapshot",
+                                              stage="snapshot_mismatch")
+        if seen["seed"] is None or seen["snapshot_match"] is None:
+            raise PVSearchPolicyError("first proposal produced no checkable seed and snapshot",
+                                      stage="snapshot_missing")
+        return result
+
+    bot._belief_worlds = checked
+    return seen
+
+
+def _run(side, rnd, seat, recorded, *, max_attempts=None):
     from server.scripts.belief_debug import refusals_of
     from shengji.ai.refusal import RefusalLedger
     from shengji.eval import served_config
@@ -78,13 +118,67 @@ def replay(side, rnd, seat, recorded, *, max_attempts):
     ledger = RefusalLedger()
     ledger.key, ledger.refusals = tuple(rnd.deck), refusals_of(recorded)
     bot._refusals = ledger
-    draws = _bind_capacity_draw(bot, max_attempts=max_attempts, first_seed=recorded["belief_seed"])
+    draws = [] if max_attempts is None else _bind_capacity_draw(bot, max_attempts=max_attempts)
+    first = _checked_first_draw(bot, recorded)
     with served_config.process_env(side.env):
         played = bot.decide_play(rnd, seat)
     result = bot.last_decision_record
-    if result.get("work_complete") and draws and result.get("belief_snapshot") != recorded["belief_snapshot"]:
+    if result is None:
+        raise ValueError("search produced no decision record")
+    if first["snapshot_match"] is False:
         raise ValueError("replayed belief differs from the saved decision snapshot")
+    if result.get("work_complete") and first["snapshot_match"] is not True:
+        raise ValueError("completed replay has no matched model snapshot")
+    first.update(serving_budget_seconds=bot.serving_budget_seconds,
+                 leaf_greedy_deadline_ms=bot.leaf_greedy_deadline_ms)
+    return played, result, draws, first
+
+
+def replay(side, rnd, seat, recorded, *, max_attempts):
+    played, result, draws, _ = _run(side, rnd, seat, recorded, max_attempts=max_attempts)
     return played, result, draws
+
+
+_DEADLINE_STAGES = ("exact_follow_abandoned", "exact_follow_points_abandoned", "exact_lead_abandon_reason",
+                    "lead_confirm_abandon_reason", "adaptive_worlds_abandon_reason")
+_DEADLINE_FLAGS = ("leaf_greedy_deadline_fired", "leaf_greedy_deadline_fired_lead_confirm",
+                   "leaf_greedy_deadline_fired_any")
+
+
+def _metrics(record):
+    fields = ("played", "admitted", "value_means", "exact_follow_scores", "exact_follow_worlds",
+              "exact_follow_completed_count", "exact_lead_status", "error_stage", "reason", "belief_fallback",
+              "worlds", "sample_attempts", "belief_proposed", "history_fill_worlds_all_draws")
+    deadline_reasons = {name: record[name] for name in _DEADLINE_STAGES if record.get(name) is not None}
+    deadline_hit = (record.get("reason") == "budget"
+                    or any(record.get(name) for name in _DEADLINE_FLAGS)
+                    or any(reason in ("soft_budget", "hard_budget", "leaf_deadline")
+                           for reason in deadline_reasons.values()))
+    return dict({k: record[k] for k in fields if k in record},
+                seconds=record.get("seconds", record.get("elapsed_seconds")),
+                work_complete=record.get("work_complete") is True, deadline_hit=deadline_hit,
+                deadline_reasons=deadline_reasons,
+                **{name: record.get(name) for name in _DEADLINE_FLAGS})
+
+
+def compare(side, rnd, seat, recorded, *, max_attempts):
+    """Measure two seed-matched local replays under their configured serving clocks."""
+    control_play, control, _, control_first = _run(side, rnd, seat, recorded)
+    if control.get("work_complete") and (control_play != recorded["played"]
+                                        or control.get("admitted") != recorded["admitted"]):
+        raise ValueError("served control did not reproduce the recorded play and admission")
+    if control["played"] != control_play:
+        raise ValueError("served control returned a play different from its own record")
+    _, capacity, draws, capacity_first = _run(side, rnd, seat, recorded, max_attempts=max_attempts)
+    original, control_metrics, capacity_metrics = map(_metrics, (recorded, control, capacity))
+    control_metrics.update(control_first)
+    capacity_metrics.update(capacity_first)
+    comparable = (all(stats["work_complete"] and not stats["deadline_hit"] and not stats.get("belief_fallback")
+                      for stats in (original, control_metrics, capacity_metrics))
+                  and capacity.get("admitted") == control.get("admitted"))
+    return dict(recorded=original, control=control_metrics, capacity=capacity_metrics, draws=draws,
+                comparable=comparable,
+                changed=control["played"] != capacity["played"] if comparable else None)
 
 
 def main():
@@ -99,16 +193,10 @@ def main():
     parser.add_argument("--max-attempts", required=True, type=int)
     args = parser.parse_args()
     rnd, seat, prior = room_log_decision(args.log, args.number, args.ply)
-    _, result, draws = replay(census.Side(census.served_env(args.packages)), rnd, seat, prior,
-                                   max_attempts=args.max_attempts)
-    keys = ("played", "admitted", "value_means", "exact_follow_scores", "exact_follow_worlds",
-            "exact_follow_completed_count", "exact_follow_abandoned", "work_complete", "error_stage")
+    result = compare(census.Side(census.served_env(args.packages)), rnd, seat, prior,
+                     max_attempts=args.max_attempts)
+    print(json.dumps(dict(round=args.number, ply=args.ply, **result), allow_nan=False))
 
-    def metrics(row):
-        return {k: row[k] for k in keys if k in row}
-
-    print(json.dumps(dict(round=args.number, ply=args.ply, draws=draws,
-                          recorded=metrics(prior), capacity=metrics(result)), allow_nan=False))
 
 
 if __name__ == "__main__":

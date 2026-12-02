@@ -36,8 +36,14 @@ Changed paths then select:
   modules that name the file;
 * for ``web/``, the server test modules that read web files
   (``affected_tests.web_reading_tests``) plus the modules that name the file;
+* for ``dev/``, the modules that reach the file through ``dev/`` files or
+  through a file outside ``dev/`` that names its path (``DEV_PREFIX``), and
+  nothing when none does;
 * otherwise the modules that reach the file; a file no tracked code names
   (a fixture read in a way the graph cannot see) selects everything.
+
+The Luna collector modules (``LUNA_TESTS``) are selected only when a path in
+``LUNA_PATHS`` changed.
 
 Usage::
 
@@ -63,6 +69,14 @@ REPO = HERE.parents[2]
 SCRIPTS = HERE.parent
 
 DOC_PREFIXES = ("docs/", "docs_archive/", "incidents/")
+# CI runs no test or conftest under dev/, dev/ is no package and on no CI
+# sys.path, and no directory read outside dev/ lists it: a file outside dev/
+# reaches a dev/ file only by naming its path.
+DEV_PREFIX = "dev/"
+# The Luna collector modules run only when a Luna path changes; a push to main
+# runs every module, so a regression reached from elsewhere surfaces there.
+LUNA_PATHS = ("server/shengji/luna/*", "server/scripts/luna*.py", "server/tests/test_luna_*.py")
+LUNA_TESTS = "server/tests/test_luna_*.py"
 WORKFLOW_DIR = ".github/workflows/"
 RUN_ALL = (
     "*conftest.py",
@@ -109,6 +123,8 @@ def is_test_module(path: str) -> bool:
 
 
 def runs_everything(path: str) -> bool:
+    if path.startswith(DEV_PREFIX):
+        return False
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in RUN_ALL)
 
 
@@ -141,6 +157,7 @@ class Graph:
                 for k in range(len(parts)):
                     self.modules.setdefault(".".join(parts[k:]), []).append(path)
         self.deps: dict[str, set[str]] = {}
+        self._text: dict[str, str] = {}  # file -> source, read on demand by loads()
         self.opaque: dict[str, str] = {}  # file -> why it may load any Python file
         self.dynamic: dict[str, list[int]] = {}  # file -> lines of computed imports, mapped by constants
         self.directories = {str(parent) for path in self.files for parent in PurePosixPath(path).parents
@@ -370,12 +387,14 @@ class Graph:
                     break
         return out
 
-    def dependents(self, seeds: set[str]) -> set[str]:
-        """``seeds`` plus every file that depends on one of them, transitively."""
+    def dependents(self, seeds: set[str], named_dev_only: bool = False) -> set[str]:
+        """``seeds`` plus every file that depends on one of them, transitively;
+        with ``named_dev_only``, only through edges that ``loads`` accepts."""
         reverse: dict[str, set[str]] = {}
         for a, targets in self.deps.items():
             for b in targets:
-                reverse.setdefault(b, set()).add(a)
+                if not named_dev_only or self.loads(a, b):
+                    reverse.setdefault(b, set()).add(a)
         everything_py = [p for p in self.opaque]
         seen = set(seeds)
         todo = list(seeds)
@@ -389,8 +408,17 @@ class Graph:
                 todo.append(user)
         return seen
 
+    def loads(self, user: str, target: str) -> bool:
+        """Whether the edge ``user`` -> ``target`` can carry a change: a file
+        outside dev/ reaches a dev/ file only by naming its repository path."""
+        if not target.startswith(DEV_PREFIX) or user.startswith(DEV_PREFIX):
+            return True
+        if user not in self._text:
+            self._text[user] = (self.root / user).read_text(encoding="utf-8", errors="replace")
+        return target in self._text[user]
+
     def referenced(self, path: str) -> bool:
-        return any(path in targets for targets in self.deps.values())
+        return any(path in targets and self.loads(user, path) for user, targets in self.deps.items())
 
 
 def _read_target(call: ast.Call):
@@ -455,11 +483,12 @@ def select(paths: list[str], root: Path = REPO, graph: Graph | None = None,
     if membership is None:
         membership = set(removed)
     seeds: set[str] = set()
+    dev_seeds: set[str] = set()
     for path in paths:
         named = graph.referenced(path)
         if is_doc(path) and path != "HANDOFF_REVIEW.md":
             if named:
-                seeds.add(path)
+                (dev_seeds if path.startswith(DEV_PREFIX) else seeds).add(path)
                 reasons.append(f"{path}: documentation named by code")
             continue
         if path.startswith("web/"):
@@ -467,6 +496,10 @@ def select(paths: list[str], root: Path = REPO, graph: Graph | None = None,
             seeds |= readers
             seeds.add(path)
             reasons.append(f"{path}: web readers ({len(readers)})")
+            continue
+        if path.startswith(DEV_PREFIX):
+            dev_seeds.add(path)
+            dev_seeds |= {reader for reader in graph.readers_of_directories(path) if reader.startswith(DEV_PREFIX)}
             continue
         seeds.add(path)
         # A directory read that can return the path (its content, or its
@@ -481,8 +514,16 @@ def select(paths: list[str], root: Path = REPO, graph: Graph | None = None,
         if path.endswith((".py", ".sh")) or named or listing or is_test_module(path):
             continue
         return None, [f"{path}: named by no tracked code, runs everything"]
-    reached = graph.dependents(seeds)
-    return {p for p in reached if is_test_module(p) and p in graph.present}, reasons
+    # A dev/ path follows only the edges that can carry it; every other seed
+    # keeps the full graph, so a change outside dev/ selects what it always did.
+    reached = graph.dependents(seeds) | graph.dependents(dev_seeds, named_dev_only=True)
+    selected = {p for p in reached if is_test_module(p) and p in graph.present}
+    if not any(fnmatch.fnmatchcase(p, pattern) for p in paths for pattern in LUNA_PATHS):
+        luna = {p for p in selected if fnmatch.fnmatchcase(p, LUNA_TESTS)}
+        if luna:
+            selected -= luna
+            reasons.append(f"no Luna path changed: {len(luna)} Luna modules not selected")
+    return selected, reasons
 
 
 def changed_paths(base: str, head: str, root: Path = REPO) -> tuple[list[str], set[str]]:

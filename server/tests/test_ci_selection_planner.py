@@ -442,6 +442,83 @@ def test_an_api_only_change_selects_a_strict_subset(real_graph):
     assert "server/tests/test_server_ws.py" in selected
 
 
+# dev/ paths and the Luna modules ------------------------------------------------
+
+def test_a_dev_path_reaches_only_the_files_that_name_it(tmp_path):
+    graph = make_tree(tmp_path, {
+        "server/tests/conftest.py": "",
+        "server/shengji/__init__.py": "",
+        "server/shengji/arms.py": "X = 1\n",
+        "dev/s1/conftest.py": "",
+        "dev/s1/arms.py": "import shengji.arms\n",
+        "dev/s1/README.md": "",
+        "dev/s1/reader.py": "from pathlib import Path\nFILES = list(Path(__file__).parent.glob('*.json'))\n",
+        # a computed import maps the bare name "arms" to every module called arms
+        "server/scripts/loader.py": "import importlib\nNAME = 'arms'\nimportlib.import_module(NAME)\n",
+        "server/tests/test_loader.py": "import loader\n",
+        # an anchored directory read of any *.py, and a bare README.md
+        "server/tests/test_scan.py": (
+            "from pathlib import Path\nHERE = Path(__file__).parent\n"
+            "FILES = sorted(HERE.glob('*.py'))\nDOC = 'README.md'\n"),
+        "server/tests/test_arms.py": "import shengji.arms\n",
+        "server/scripts/lanes/run.sh": "cd \"$REPO\" && python3 dev/s1/reader.py\n",
+        "server/tests/test_lane.py": "SCRIPT = 'lanes/run.sh'\n",
+    })
+    assert chosen(graph, "dev/s1/arms.py") == []
+    assert chosen(graph, "dev/s1/README.md") == []
+    assert chosen(graph, "dev/s1/conftest.py") == []
+    # a file outside dev/ that names the path still selects its consumers,
+    # and so does a dev/ directory read that lists it
+    assert chosen(graph, "dev/s1/reader.py") == ["server/tests/test_lane.py"]
+    assert chosen(graph, "dev/s1/new.json", membership={"dev/s1/new.json"}) == ["server/tests/test_lane.py"]
+    # a change outside dev/ keeps every edge, through dev/ files too
+    assert chosen(graph, "server/shengji/arms.py") == [
+        "server/tests/test_arms.py", "server/tests/test_loader.py", "server/tests/test_scan.py"]
+    assert chosen(graph, "dev/s1/arms.py", "server/shengji/arms.py") == chosen(graph, "server/shengji/arms.py")
+
+
+def test_luna_modules_need_a_luna_path(tmp_path):
+    graph = make_tree(tmp_path, {
+        "server/tests/conftest.py": "",
+        "server/shengji/__init__.py": "",
+        "server/shengji/engine.py": "",
+        "server/shengji/luna/__init__.py": "",
+        "server/shengji/luna/transport.py": "import shengji.engine\n",
+        "server/scripts/luna.py": "import shengji.luna.transport\n",
+        "server/tests/test_luna_transport.py": "import shengji.luna.transport\n",
+        "server/tests/test_s11_model.py": "import shengji.luna.transport\n",
+    })
+    assert chosen(graph, "server/shengji/engine.py") == ["server/tests/test_s11_model.py"]
+    assert chosen(graph, "server/tests/test_luna_transport.py") == ["server/tests/test_luna_transport.py"]
+    # a Luna path admits the Luna modules its change reaches, no others
+    assert chosen(graph, "server/scripts/luna.py") == []
+    assert chosen(graph, "server/shengji/luna/transport.py") == [
+        "server/tests/test_luna_transport.py", "server/tests/test_s11_model.py"]
+
+
+SAMPLE_PATHS = json.loads((ROOT / "server/tests/ci_selection_sample_paths.json").read_text())
+
+
+@pytest.mark.parametrize("commit", sorted(SAMPLE_PATHS))
+def test_real_changes_outside_dev_select_what_they_did(real_graph, monkeypatch, commit):
+    paths = [p for p in SAMPLE_PATHS[commit] if (ROOT / p).exists()]
+    if not paths:
+        pytest.skip("every path of the sample is deleted on this tree")
+    selected, _ = select_tests.select(paths, ROOT, real_graph)
+    outside = [p for p in paths if not p.startswith("dev/")]
+    if not outside:
+        assert selected == set(), f"{commit}: a dev/-only change selected {sorted(selected or ())[:5]}"
+        return
+    with monkeypatch.context() as m:
+        m.setattr(select_tests, "DEV_PREFIX", "\0")
+        m.setattr(select_tests, "LUNA_PATHS", ("*",))
+        before, _ = select_tests.select(outside, ROOT, real_graph)
+    if before is not None and not any(
+            select_tests.fnmatch.fnmatchcase(p, pattern) for p in paths for pattern in select_tests.LUNA_PATHS):
+        before = {p for p in before if not select_tests.fnmatch.fnmatchcase(p, select_tests.LUNA_TESTS)}
+    assert selected == before
+
+
 # the planner ----------------------------------------------------------------
 
 def test_the_plan_puts_every_module_in_exactly_one_piece():

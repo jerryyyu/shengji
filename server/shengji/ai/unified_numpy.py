@@ -28,10 +28,25 @@ import numpy as np
 
 from .belief_numpy import DIMS, BeliefNumpy, _attend, _gelu, _ln
 
+try:
+    from ._cwv_math import gelu_float32 as _gelu_float32
+except ImportError:
+    _gelu_float32 = None
+
+
 SCHEMA = "shengji-unified-numpy-v1"
 OUTCOME_CLASSES = 204
 N_CARDS = 54
 PACKAGE_MAX_BYTES = 96 * 1024 * 1024
+
+
+def _first_lead_gelu(x: np.ndarray) -> np.ndarray:
+    if (_gelu_float32 is not None and x.dtype == np.float32 and x.flags.c_contiguous
+            and np.geterr()["under"] == "ignore"):
+        result = _gelu_float32(x)
+        if result is not None:
+            return result
+    return _gelu(x)
 
 
 class UnifiedNumpyError(ValueError):
@@ -124,9 +139,9 @@ class UnifiedNumpy:
         g = self.row_context({"X": np.stack([inp["X"] for inp in inputs])})
         rc = np.concatenate((np.stack([inp["row_card"] for inp in inputs]).astype(self.dtype),
                              np.stack([inp["M"] for inp in inputs]).astype(self.dtype)), axis=-1)
-        return self._card_queries(np.stack(ce), rc, g, self.trunk.w["null_kv"][0]), g
+        return self._card_queries(np.stack(ce), rc, g, self.trunk.w["null_kv"][0], _first_lead_gelu), g
 
-    def _card_queries(self, ce, rc, g, mem) -> np.ndarray:
+    def _card_queries(self, ce, rc, g, mem, activation=_gelu) -> np.ndarray:
         t = self.trunk
         w = t.w
         d, heads = t.d, t.heads
@@ -143,13 +158,13 @@ class UnifiedNumpy:
                 projection = a @ w[f"xattn.{i}.o.weight"].T
             q = q + projection + w[f"xattn.{i}.o.bias"]
             f = _ln(q, w[f"ff.{i}.0.weight"], w[f"ff.{i}.0.bias"])
-            f = _gelu(f @ w[f"ff.{i}.1.weight"].T + w[f"ff.{i}.1.bias"])
+            f = activation(f @ w[f"ff.{i}.1.weight"].T + w[f"ff.{i}.1.bias"])
             q = q + f @ w[f"ff.{i}.3.weight"].T + w[f"ff.{i}.3.bias"]
         if t.config["card_self_attn"]:
             x = _ln(q, w["self_ln.weight"], w["self_ln.bias"])
             q = q + t._mha("self_attn.", x, None)
             f = _ln(q, w["self_ff.0.weight"], w["self_ff.0.bias"])
-            f = _gelu(f @ w["self_ff.1.weight"].T + w["self_ff.1.bias"])
+            f = activation(f @ w["self_ff.1.weight"].T + w["self_ff.1.bias"])
             q = q + f @ w["self_ff.3.weight"].T + w["self_ff.3.bias"]
         return q
 

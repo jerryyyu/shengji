@@ -6,7 +6,7 @@ import sys
 import numpy as np
 import pytest
 
-from shengji.ai import cwv_numpy
+from shengji.ai import cwv_numpy, unified_numpy
 from tests.test_cwv_numpy import _weights
 
 
@@ -14,7 +14,7 @@ def test_fresh_runtime_keeps_pure_fallback_when_extension_is_absent():
     code = """
 import sys, math, numpy as np
 sys.modules['shengji.ai._cwv_math'] = None
-from shengji.ai import cwv_numpy
+from shengji.ai import cwv_numpy, unified_numpy
 assert cwv_numpy._native_erf is None
 assert 'torch' not in sys.modules
 x = np.array([-3., -0., 0., 2.])
@@ -37,6 +37,54 @@ def test_native_erf_matches_stdlib_bits_and_keeps_input():
         assert actual.tobytes() == expected.tobytes()
         assert x.tobytes() == before
     assert native.erf_array(np.empty((0, 4))).shape == (0, 4)
+
+
+def test_first_lead_gelu_keeps_libc_rounding_at_intervals_and_midpoints():
+    kernel = unified_numpy._gelu_float32
+    if kernel is None:
+        pytest.skip("native GELU unavailable")
+
+    y = np.linspace(1.0 / 1024, 1.0, 2048, endpoint=False, dtype=np.float32)
+    midpoints = (y.astype(np.float64) + np.nextafter(y, np.float32(np.inf))) / 2
+    lo, hi = np.zeros(len(y)), np.full(len(y), 4.0)
+    erf = np.vectorize(math.erf, otypes=[np.float64])
+    for _ in range(48):
+        x = (lo + hi) / 2
+        below = erf(x) < midpoints
+        lo = np.where(below, x, lo)
+        hi = np.where(below, hi, x)
+
+    scaled = np.concatenate((np.arange(513) / 128, (lo + hi) / 2))
+    centers = (scaled * math.sqrt(2.0)).astype(np.float32)
+    near_zero = np.array([0.0, np.finfo(np.float32).smallest_subnormal,
+                          np.finfo(np.float32).smallest_normal], dtype=np.float32)
+    values = np.concatenate((centers, np.nextafter(centers, np.float32(-np.inf)),
+                             np.nextafter(centers, np.float32(np.inf)), near_zero,
+                             np.random.default_rng(23).uniform(0.0, 8.0, 100_000).astype(np.float32)))
+    signed = np.stack((values, -values))
+    want = unified_numpy._gelu(signed)
+    got = kernel(signed)
+    np.testing.assert_array_equal(got, want, strict=True)
+    assert got.tobytes() == want.tobytes()
+
+
+def test_first_lead_gelu_keeps_numpy_error_policy_and_fallback(monkeypatch):
+    x = np.array([0.0, -0.0, 1.5, -1.5], dtype=np.float32)
+    for values in (x, x.astype(np.float64), x[::-1]):
+        want = unified_numpy._gelu(values)
+        assert unified_numpy._first_lead_gelu(values).tobytes() == want.tobytes()
+    exceptional = np.array([np.nan, np.inf, -np.inf, np.finfo(np.float32).max], dtype=np.float32)
+    with np.errstate(invalid="ignore", over="ignore"):
+        np.testing.assert_array_equal(unified_numpy._first_lead_gelu(exceptional),
+                                      unified_numpy._gelu(exceptional), strict=True)
+    with np.errstate(over="raise"):
+        with pytest.raises(FloatingPointError):
+            unified_numpy._first_lead_gelu(exceptional[-1:])
+    with np.errstate(invalid="raise"):
+        with pytest.raises(FloatingPointError):
+            unified_numpy._first_lead_gelu(exceptional[2:3])
+    monkeypatch.setattr(unified_numpy, "_gelu_float32", None)
+    assert unified_numpy._first_lead_gelu(x).tobytes() == unified_numpy._gelu(x).tobytes()
 
 
 @pytest.mark.parametrize('version,width', [(1, 532), (2, 561)])

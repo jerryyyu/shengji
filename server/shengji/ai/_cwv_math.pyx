@@ -1,7 +1,7 @@
 """Optional array kernels for model inference."""
 import numpy as np
 cimport cython
-from libc.math cimport erf
+from libc.math cimport M_PI, erf, exp, fabs, sqrt
 
 
 @cython.boundscheck(False)
@@ -16,6 +16,84 @@ def erf_array(values):
         for i in range(n):
             dest[i] = erf(source[i])
     return result
+
+
+cdef enum:
+    _ERF_INTERVALS_PER_UNIT = 128
+    _ERF_INTERVALS = 4 * _ERF_INTERVALS_PER_UNIT
+
+cdef double[_ERF_INTERVALS][4] _erf_intervals
+
+
+cdef void _build_erf_intervals():
+    cdef double step = 1.0 / _ERF_INTERVALS_PER_UNIT
+    cdef double slope_scale = (2.0 / sqrt(M_PI)) * step
+    cdef double x, y, slope, next_y, next_slope, change
+    cdef int i
+    for i in range(_ERF_INTERVALS):
+        x = i * step
+        y = erf(x)
+        next_y = erf(x + step)
+        slope = slope_scale * exp(-x * x)
+        next_slope = slope_scale * exp(-(x + step) * (x + step))
+        change = next_y - y
+        _erf_intervals[i][0] = y
+        _erf_intervals[i][1] = slope
+        _erf_intervals[i][2] = 3 * change - 2 * slope - next_slope
+        _erf_intervals[i][3] = slope + next_slope - 2 * change
+
+
+_build_erf_intervals()
+
+
+cdef inline float _rounded_erf(float x) noexcept nogil:
+    cdef double scaled = fabs(x) * _ERF_INTERVALS_PER_UNIT
+    cdef double frac, value
+    cdef const double* coeffs
+    cdef int interval
+    cdef float lower, upper
+    if scaled >= _ERF_INTERVALS:
+        # At 4 and beyond, erfc is less than half the float32 ulp below one.
+        return -1.0 if x < 0.0 else 1.0
+    interval = <int>scaled
+    frac = scaled - interval
+    coeffs = &_erf_intervals[interval][0]
+    value = ((coeffs[3] * frac + coeffs[2]) * frac + coeffs[1]) * frac + coeffs[0]
+    # The fourth derivative is below 10 in magnitude. The 2e-10 bound
+    # covers the Hermite error 10 / (384 * 128 ** 4) and double rounding.
+    # Use libc when the bounds round to different float32 values.
+    lower = <float>(value - 2e-10)
+    upper = <float>(value + 2e-10)
+    if lower != upper:
+        return <float>erf(x)
+    return -lower if x < 0.0 else lower
+
+
+@cython.boundscheck(False)
+@cython.wraparound(False)
+def gelu_float32(values):
+    """Fuse the GELU operations with the NumPy float32 rounding order."""
+    array = np.asarray(values)
+    scaled = array / sqrt(2.0)
+    result = np.empty(array.shape, dtype=np.float32)
+    cdef const float[::1] src = array.reshape(-1)
+    cdef const float[::1] arg = scaled.reshape(-1)
+    cdef float[::1] dest = result.reshape(-1)
+    cdef Py_ssize_t i, n = src.shape[0]
+    cdef float probability, tail, product
+    cdef float overflow_bound = 2.0 ** 127
+    cdef bint needs_numpy = False
+    with nogil:
+        for i in range(n):
+            # NumPy handles invalid arithmetic and potential overflow through its error policy.
+            if not -overflow_bound < src[i] < overflow_bound:
+                needs_numpy = True
+                break
+            probability = _rounded_erf(arg[i])
+            tail = 1.0 + probability
+            product = src[i] * tail
+            dest[i] = product * 0.5
+    return None if needs_numpy else result
 
 
 @cython.boundscheck(False)

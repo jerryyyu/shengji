@@ -11,7 +11,8 @@ import { nearbyLogLines } from "../nearbyLog";
 import type { RoomSeats } from "../protocol";
 import type { ConnStatus } from "../ws";
 import { fromNearbyJoin } from "./nearbyModel";
-import { NearbyJoinPanel } from "./TablePanel";
+import { JoinCodePanel, NearbyJoinPanel } from "./TablePanel";
+import type { CodeJoin } from "../codeJoin";
 
 type Msg = Record<string, unknown> & { type: string };
 
@@ -302,3 +303,34 @@ describe("the glow at a table this phone holds a seat at", () => {
   });
 });
 
+
+describe("a code's Join panel", () => {
+  const bot = (seat: number) =>
+    ({ seat, name: `Bot ${seat}`, is_bot: true, connected: true, team: seat % 2, claimable: true, controller: "bot", reserved_secs: null });
+  // Jerry at seat 0 and Mei at seat 1 in a game; bots at seats 2 and 3 may be taken over
+  const peek = { type: "room_seats", room: "4N5Z", in_game: true,
+                 seats: [{ ...person(0, "Jerry"), claimable: false }, { ...person(1, "Mei"), claimable: false }, bot(2), bot(3)] } as RoomSeats;
+
+  it("keeps every person in place while a tap moves you between the bots' seats", () => {
+    let join: CodeJoin = { code: "4N5Z", from: "play", step: "peek", peek, full: false, seat: 2 } as CodeJoin;
+    const draw = () => act(() => root.render(
+      <JoinCodePanel join={join} busy={false} onJoin={() => {}} onCancel={() => {}}
+                     onPick={(seat) => { join = { ...join, seat }; draw(); }} />));
+    draw();
+    const picks = () => grid().flatMap((col, c) => col.flatMap((el, r): [number, number][] =>
+      el.tagName === "BUTTON" ? [[c, r]] : []));
+    const names = () => grid().map((col) => col.map((el) => el.getAttribute("aria-label")?.split(",")[0]));
+    const before = names();
+    expect(before.flat().filter((n) => n === "Jerry" || n === "Mei")).toHaveLength(2);
+    expect(picks()).toHaveLength(1);
+    const [c, r] = picks()[0];
+    tap(grid()[c][r]);
+    expect(join.seat).toBe(3);
+    expect(grid()[c][r].classList.contains("you"), "the tapped seat is yours where it was tapped").toBe(true);
+    expect(labels()[c]).toBe("Us");
+    // the people stay where they were drawn
+    before.forEach((col, ci) => col.forEach((n, ri) => {
+      if (n === "Jerry" || n === "Mei") expect(names()[ci][ri]).toBe(n);
+    }));
+  });
+});

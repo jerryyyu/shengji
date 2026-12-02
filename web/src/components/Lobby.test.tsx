@@ -47,6 +47,8 @@ import { codes } from "../codeJoin";
 import { guestName } from "../guestName";
 import { clearToast, currentToast } from "../toast";
 import { telemetry } from "../telemetry";
+import { resetNearbyGateForTests, setNearbyGateForTests } from "../nearbyGate";
+import { nearbyJoin } from "../nearbyJoin";
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -496,6 +498,33 @@ describe("no connection", () => {
       expect(sent).toHaveLength(0);
     } finally {
       start.mockRestore();
+    }
+  });
+
+  it("after the stall the app's code box still takes a nearby table's code: nearby play needs no server", async () => {
+    vi.useFakeTimers();
+    await setNearbyGateForTests({ beta: true });
+    const open = vi.spyOn(nearbyJoin, "open").mockImplementation(() => {});
+    try {
+      authState.current = { status: "in", clientId: "cid.apps", user: JERRY };
+      await renderAt("closed");
+      await act(async () => { vi.advanceTimersByTime(STALL_MS); });
+      expect(host.querySelector(".play-offline")).not.toBeNull();
+      const box = host.querySelector<HTMLInputElement>("input[aria-label='Table code']")!;
+      expect(box.disabled).toBe(false);
+      // a 4-character room code still waits for the server
+      type(box, "AB12");
+      expect(buttonNamed("Join").disabled).toBe(true);
+      type(host.querySelector<HTMLInputElement>("input[aria-label='Table code']")!, "K7Q2M");
+      const join = buttonNamed("Join");
+      expect(join.disabled).toBe(false);
+      act(() => join.click());
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(open.mock.calls[0][0]).toBe("K7Q2M");
+      expect(sent).toHaveLength(0);
+    } finally {
+      open.mockRestore();
+      resetNearbyGateForTests();
     }
   });
 

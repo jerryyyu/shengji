@@ -147,7 +147,9 @@ export function OfflineControls({ local, status, room: roomMsg = null, code = ""
         <>
           <PlayRow label={t("nearby.play")} disabled={false} duoDisabled onPlay={() => offlineGame.startFromPlay()} />
           <PresenceLine q={null} online={false} offline />
-          <CodeRow disabled code={code} onCode={onCode} onJoin={onJoinCode} nearby={nb}
+          {/* a nearby code needs only the local network, so the box takes
+              one while the game server cannot be reached */}
+          <CodeRow disabled code={code} onCode={onCode} onJoin={onJoinCode} nearby={nbUi}
                    nearbyJoinView={joinView} />
         </>
       )}

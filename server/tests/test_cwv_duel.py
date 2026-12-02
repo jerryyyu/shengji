@@ -16,6 +16,8 @@ from pathlib import Path
 import pytest
 
 from shengji import evaluation
+from shengji.ai.heuristic import HeuristicBot
+from shengji.ai.refusal import Refusal, RefusalLedger
 from shengji.ai.registry import REGISTRY
 
 
@@ -414,3 +416,43 @@ def test_explicit_rank_2_deals_are_the_canonical_deals(duel):
     with pytest.raises(ValueError):
         duel.parse_budgets("3x,1x")
     assert duel.shards(5, 2) == [[0, 2, 4], [1, 3]]
+
+
+@pytest.mark.parametrize(("rank", "forced"), [(None, "C5"), ("A", "HA")])
+def test_duel_observes_committed_refusal_before_next_decision(duel, monkeypatch, rank, forced):
+    attempted = ("CJ", "CJ", forced)
+    expected = Refusal(0, attempted, (forced,), 0)
+    bots = []
+
+    class Observer(HeuristicBot):
+        def __init__(self):
+            self.ledger = RefusalLedger()
+            self.commits = 0
+
+        def decide_declare(self, rnd, seat, final=False):
+            return []
+
+        def observe_public(self, rnd):
+            self.commits += 1
+            self.ledger.observe(rnd)
+
+        def decide_play(self, rnd, seat):
+            if not rnd.history:
+                if not rnd.trick.plays:
+                    assert seat == 0
+                    return list(attempted)
+                if len(rnd.trick.plays) == 1:
+                    assert [bot.ledger.refusals for bot in bots] == [[expected]] * 4
+            return super().decide_play(rnd, seat)
+
+    def make_observer(name, *, seed):
+        bot = Observer()
+        bots.append(bot)
+        return bot
+
+    monkeypatch.setattr(duel, "make_bot", make_observer)
+    _, _, _, timers = duel.play_pair("observer", "observer", 2718, 0, trump_rank=rank)
+    plays = sum(len(timer.walls) for timer in timers)
+    assert plays > 4
+    assert [bot.commits for bot in bots] == [plays] * 4
+    assert [bot.ledger.refusals for bot in bots] == [[expected]] * 4

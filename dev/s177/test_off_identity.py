@@ -175,3 +175,35 @@ def test_declare_and_bury_must_not_fall_back(stage):
         row["bury"].update(fault)
     with pytest.raises(ValueError, match="declare or bury fallback"):
         _compare([row], [row])
+
+
+def test_combined_reader_checks_reserved_window_and_deck_identity(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(off_identity, "_source", lambda source, head: None)
+    monkeypatch.setattr(off_identity, "_load_side", lambda *args: (
+        SimpleNamespace(RELEASE=55), SimpleNamespace(name="R55"), None))
+
+    def capture(census, side, bot_type, seed, seed0, clock):
+        tape = _tape(seed)
+        if clock == "short" and seed == seed0:
+            tape["plays"][0].update(fallback=True, reason="budget")
+        return tape
+
+    monkeypatch.setattr(off_identity, "_capture", capture)
+    paths = {}
+    for clock in off_identity.PLAY_BUDGET_SECONDS:
+        paths[clock] = []
+        for arm, head in [("control", CONTROL_HEAD), ("off", OFF_HEAD)]:
+            path = tmp_path / f"{clock}-{arm}"
+            off_identity.record(path, tmp_path, head, arm, 8, 150, (), clock)
+            paths[clock].append(path)
+    report = off_identity.compare_clocks(paths, CONTROL_HEAD, OFF_HEAD, 8, 150)
+    assert report["verdict"] == "IDENTICAL"
+    assert [report["clocks"][clock]["play_budget_fallbacks_per_arm"] for clock in paths] == [0, 1]
+    with pytest.raises(ValueError, match="reserved seed interval"):
+        off_identity.compare_clocks(paths, CONTROL_HEAD, OFF_HEAD, 9, 150)
+    for path in paths["short"]:
+        path.write_text(path.read_text().replace(f"deck:{8:064x}", f"deck:{999:064x}"))
+    with pytest.raises(ValueError, match="ordered_decks"):
+        off_identity.compare_clocks(paths, CONTROL_HEAD, OFF_HEAD, 8, 150)

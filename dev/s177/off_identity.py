@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from contextlib import ExitStack
 from hashlib import sha256
 from itertools import count
 import json
@@ -177,7 +178,7 @@ def record(out, source, head, arm, seed0, deals, inputs, clock_mode):
             print(_canonical(tape), file=stream, flush=True)
 
 
-def compare(control, candidate, control_head, off_head, *, clock_mode, minimum=MIN_DEALS):
+def compare(control, candidate, control_head, off_head, *, clock_mode, minimum=MIN_DEALS, expected_window=None):
     """Return a positive identity witness only for an exact, complete paired cohort."""
     left = json.loads(control.readline())
     right = json.loads(candidate.readline())
@@ -192,9 +193,12 @@ def compare(control, candidate, control_head, off_head, *, clock_mode, minimum=M
         raise ValueError("capture scopes disagree")
     if type(left["deals"]) is not int or left["deals"] < minimum:
         raise ValueError(f"identity requires at least {minimum} complete deals")
+    if expected_window is not None and (left["seed0"], left["deals"]) != expected_window:
+        raise ValueError("capture differs from the reserved seed interval")
     clocks = _clock_scope(clock_mode)
     if any(header.get(key) != value for header in (left, right) for key, value in clocks.items()):
         raise ValueError("capture clock mode or budget differs from the requested recipe")
+    ordered_keys = []
     keys = set()
     deal_digests = {}
     searches = 0
@@ -209,6 +213,7 @@ def compare(control, candidate, control_head, off_head, *, clock_mode, minimum=M
         if a["deal_key"] in keys:
             raise ValueError(f"duplicate deal key at seed {seed}")
         keys.add(a["deal_key"])
+        ordered_keys.append(a["deal_key"])
         differences = a.keys() ^ b.keys()
         differences.update(key for key in a.keys() & b.keys() if a[key] != b[key])
         if differences:
@@ -227,7 +232,24 @@ def compare(control, candidate, control_head, off_head, *, clock_mode, minimum=M
     cohort = dict(control=left, off=right, deal_sha256=deal_digests)
     return {"verdict": "IDENTICAL", "deals": len(keys), "searched_plays": searches,
             "play_budget_fallbacks_per_arm": play_fallbacks, **clocks,
+            "ordered_decks_sha256": _digest(ordered_keys), "policy": left["policy"],
             "deal_sha256": deal_digests, "cohort_sha256": _digest(cohort)}
+
+
+def compare_clocks(paths, control_head, off_head, seed0, deals):
+    """Read each tape once, binding both clock verdicts to the same reserved deals."""
+    if seed0 < 0 or deals < MIN_DEALS:
+        raise ValueError(f"cohort needs a nonnegative seed and at least {MIN_DEALS} deals")
+    reports = {}
+    for clock_mode in PLAY_BUDGET_SECONDS:
+        with ExitStack() as files:
+            control, off = [files.enter_context(path.open()) for path in paths[clock_mode]]
+            reports[clock_mode] = compare(control, off, control_head, off_head, clock_mode=clock_mode,
+                                          expected_window=(seed0, deals))
+    for field in ("ordered_decks_sha256", "policy"):
+        if reports["normal"][field] != reports["short"][field]:
+            raise ValueError(f"clock cohorts disagree on {field}")
+    return dict(verdict="IDENTICAL", seed0=seed0, deals=deals, clocks=reports)
 
 
 def main():
@@ -248,6 +270,14 @@ def main():
     check.add_argument("--clock-mode", choices=PLAY_BUDGET_SECONDS, required=True)
     check.add_argument("--control-head", required=True)
     check.add_argument("--off-head", required=True)
+    cohort = mode.add_parser("compare-clocks")
+    for clock in PLAY_BUDGET_SECONDS:
+        for arm in ("control", "off"):
+            cohort.add_argument(f"--{clock}-{arm}", required=True, type=Path)
+    cohort.add_argument("--control-head", required=True)
+    cohort.add_argument("--off-head", required=True)
+    cohort.add_argument("--seed0", type=int, required=True)
+    cohort.add_argument("--deals", type=int, default=MIN_DEALS)
     args = parser.parse_args()
     try:
         if args.mode == "record":
@@ -255,6 +285,10 @@ def main():
                 parser.error("record requires a nonnegative seed and a positive size")
             record(args.out, args.source.resolve(), args.head, args.arm,
                    args.seed0, args.deals, args.inputs, args.clock_mode)
+        elif args.mode == "compare-clocks":
+            paths = {clock: (getattr(args, f"{clock}_control"), getattr(args, f"{clock}_off"))
+                     for clock in PLAY_BUDGET_SECONDS}
+            print(json.dumps(compare_clocks(paths, args.control_head, args.off_head, args.seed0, args.deals)))
         else:
             with args.control.open() as control, args.off.open() as off:
                 print(json.dumps(compare(control, off, args.control_head, args.off_head,

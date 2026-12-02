@@ -28,11 +28,14 @@ for mode in normal short; do
     --arm control --clock-mode "$mode" --seed0 "$SEED0" --inputs "$MODELS" --out "control-$mode.jsonl"
   python dev/s177/off_identity.py record --source "$OFF" --head "$OFF_HEAD" \
     --arm off --clock-mode "$mode" --seed0 "$SEED0" --inputs "$MODELS" --out "off-$mode.jsonl"
-  python dev/s177/off_identity.py compare --control "control-$mode.jsonl" --off "off-$mode.jsonl" \
-    --control-head "$CONTROL_HEAD" --off-head "$OFF_HEAD" --clock-mode "$mode"
 done
+python dev/s177/off_identity.py compare-clocks --seed0 "$SEED0" --deals 150 \
+  --control-head "$CONTROL_HEAD" --off-head "$OFF_HEAD" \
+  --normal-control control-normal.jsonl --normal-off off-normal.jsonl \
+  --short-control control-short.jsonl --short-off off-short.jsonl
 ```
 
+The combined reader checks the reserved interval and the ordered deck identities across clocks.
 Both comparisons must pass for the disabled-flag gate. Each checks at least
 150 distinct complete deals and compares the requested moves, committed cards,
 decision receipts, and round results after removing elapsed play times.

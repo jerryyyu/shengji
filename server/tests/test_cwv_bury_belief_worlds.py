@@ -25,6 +25,7 @@ import copy
 import hashlib
 import json
 import random
+import time
 from collections import Counter
 from dataclasses import replace
 
@@ -266,7 +267,39 @@ def test_a_failed_draw_falls_back_to_the_flag_off_worlds_and_is_counted(index, b
     assert bot.sampler.rng.getstate() == before
 
 
-def test_a_budget_expiry_inside_the_draw_is_the_heuristic_fallback(jumping_clock, monkeypatch):
+def test_slow_bury_preparation_keeps_the_same_worlds_and_choice(monkeypatch):
+    clock = 100.0
+    delay = 0.0
+    original = bn.BeliefNumpy.marginals
+
+    def delayed(self, inputs):
+        nonlocal clock
+        result = original(self, inputs)
+        clock += delay
+        return result
+
+    monkeypatch.setattr(time, "perf_counter", lambda: clock)
+    monkeypatch.setattr(bn.BeliefNumpy, "marginals", delayed)
+    observed_worlds = spy_worlds(monkeypatch)
+    idle, idle_record = decide(bbw(belief_prep_telemetry=True), 63)
+    assert idle_record["bury_belief_prep_slow"] == 0
+    delay = 0.26
+    slow, slow_record = decide(bbw(belief_prep_telemetry=True), 63)
+    idle_worlds, slow_worlds = observed_worlds
+    assert len(slow_worlds) == BURY.model_worlds and slow_worlds == idle_worlds
+    assert slow == idle and slow_record["model_means"] == idle_record["model_means"]
+    assert slow_record["bury_belief_prep_slow"] == 1
+    assert slow_record["bury_belief_prep_ms"] == pytest.approx(260)
+    assert slow_record["bury_belief_fallbacks"] == 0
+
+    _, legacy_record = decide(bbw(), 63)
+    assert legacy_record["bury_belief_fallbacks"] == 1
+    assert legacy_record["bury_belief_error"] == "BeliefPreparationTimeout"
+    assert {"bury_belief_prep_slow", "bury_belief_prep_ms"}.isdisjoint(legacy_record)
+
+
+@pytest.mark.parametrize("telemetry", [False, True])
+def test_a_budget_expiry_inside_the_draw_is_the_heuristic_fallback(jumping_clock, monkeypatch, telemetry):
     real = bn.BeliefProposal
 
     class Expiring(real):
@@ -275,7 +308,7 @@ def test_a_budget_expiry_inside_the_draw_is_the_heuristic_fallback(jumping_clock
             super().__init__(*a, **k)
     monkeypatch.setattr(bn, "BeliefProposal", Expiring)
     monkeypatch.setattr(bwv, "_worlds", lambda *a, **k: pytest.fail("fell back to the sampler"))
-    bot = bbw(bury_budget=2.0)
+    bot = bbw(bury_budget=2.0, belief_prep_telemetry=telemetry)
     before = bot.sampler.rng.getstate()
     rnd = bury_state(61)
     incumbent = list(super(bury_policy.CWVBuryMixin, bot).decide_bury(copy.deepcopy(rnd),
@@ -410,7 +443,7 @@ def test_the_served_recipe_with_the_flag_buries_on_belief_worlds(
 
 # ------------------------------------------------------------ (f) the room log
 
-@pytest.mark.parametrize("mode", ["off", "clean", "fallback"])
+@pytest.mark.parametrize("mode", ["off", "clean", "fallback", "telemetry"])
 def test_the_room_log_carries_the_fallback_count_only_for_a_bbw_bury(tmp_path, mode):
     """Through the server's own snapshot, commit and timing log: a ``bbw`` bury
     that fell back (no package bound) logs ``bury_belief_fallbacks`` 1; any
@@ -419,8 +452,9 @@ def test_the_room_log_carries_the_fallback_count_only_for_a_bbw_bury(tmp_path, m
         rnd = bury_state(65)
         game = Game(random.Random(7))
         game.round = rnd
-        player = (bbw(model=None) if mode == "fallback" else bbw() if mode == "clean" else
-                  served_bury(bury_wide_value=True, bury_wide_k=64))
+        player = (served_bury(bury_wide_value=True, bury_wide_k=64) if mode == "off" else
+                  bbw(model=None if mode == "fallback" else MODEL,
+                      belief_prep_telemetry=mode == "telemetry"))
         room = server.Room(code="BBWTEST", game=game, bot=player,
                            seats=[server.Seat(str(i), is_bot=True) for i in range(4)],
                            log_dir=tmp_path)
@@ -444,6 +478,11 @@ def test_the_room_log_carries_the_fallback_count_only_for_a_bbw_bury(tmp_path, m
         assert timing["bury_belief_fallbacks"] == int(mode == "fallback")
     else:
         assert "bury_belief_fallbacks" not in timing
+    if mode == "telemetry":
+        assert timing["bury_belief_prep_ms"] >= 0
+        assert timing["bury_belief_prep_slow"] in (0, 1)
+    else:
+        assert {"bury_belief_prep_ms", "bury_belief_prep_slow"}.isdisjoint(timing)
     assert measured["failures"] == (["bury_belief_fallback_or_missing"]
                                     if mode == "fallback" else [])
 

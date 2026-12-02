@@ -1729,7 +1729,8 @@ def _bury_fields(base: dict, run_id: str, cluster: int, mirror: int,
     belief_fields = ({
         key: raw[key]
         for key in ("bury_belief_worlds", "bury_belief_fallbacks",
-                    "bury_belief_error", "bury_belief_ms")
+                    "bury_belief_error", "bury_belief_ms", "bury_belief_error_stage",
+                    "bury_belief_prep_ms", "bury_belief_prep_slow")
         if key in raw
     } if capture_served_budget else {})
     if raw.get("schema") == "cwv-bury-fallback-v1":

@@ -110,7 +110,8 @@ def _allocation_from_decision(decision: dict) -> dict[str, Any]:
     # Missing telemetry stays unknown; later draws can degrade independently of base draws.
     for key in (
         "belief_fallback", "world_draws_by_stage", "belief_fallback_by_stage",
-        "belief_fallback_all_draws", "belief_fallback_any",
+        "belief_fallback_all_draws", "belief_fallback_any", "belief_error_stage",
+        "belief_prep_ms", "belief_prep_slow",
         "history_fill_worlds_by_stage", "history_unchecked_worlds_by_stage",
         "history_fill_worlds_all_draws", "history_unchecked_worlds_all_draws",
         "history_fallback_worlds", "leaf_greedy_deadline_fired",

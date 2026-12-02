@@ -93,7 +93,7 @@ PV_STAGES = {
     "belief": (
         "belief_fallback", "belief_proposed", "belief_ms", "belief_entropy_bits",
         "belief_top_mass", "belief_hidden_copies", "belief_fallback_all_draws",
-        "belief_fallback_any"),
+        "belief_fallback_any", "belief_prep_ms", "belief_prep_slow", "belief_error_stage"),
 }
 #: the per-stage draw tallies (`PVSearchBot._draw_tally_record`): small dicts of
 #: counts keyed by the draw stage, shown as counts only

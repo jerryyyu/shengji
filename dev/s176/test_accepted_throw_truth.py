@@ -522,3 +522,55 @@ def test_pair_witness_reaches_the_store_reader(tmp_path, monkeypatch, capsys):
     assert failed["base_truth_excluded_copies"] > 0
     assert failed["base_truth_violating_decisions"] > 0
     assert failed["first_base_violation"].startswith(manifest["run_id"] + ":0:")
+
+
+@pytest.mark.parametrize("lead", ["D7 D7 DA", "D3 D5", "D3 D3 D4 D4 DA"])
+def test_copy_bounds_match_engine_on_all_small_allocations(lead):
+    from shengji.ai.history_legality import ThrowEvent, first_throw_violation
+    from shengji.engine.cards import Ordering
+
+    order = Ordering("S", "2")
+    cards = tuple(lead.split())
+    played = ("H8",) if cards == ("D3", "D5") else ("D8",)
+    event = ThrowEvent(0, cards, (cards, played, (), ()), 0)
+    bounds = audit.compile_accepted_throws([event], order)
+    assert bool(bounds.residual) == ("D4" in cards)
+    if cards == ("D7", "D7", "DA"):
+        assert bounds.upper[1, "D8"] == 0
+        assert bounds.upper[2, "D8"] == bounds.upper[3, "DJ"] == 1
+        assert (0, "DJ") not in bounds.upper
+    outcomes = set()
+    for holders in product(range(5), repeat=4):
+        slots = [[] for _ in range(5)]
+        for holder, card in zip(holders, ("D8", "D9", "D9", "H9"), strict=True):
+            slots[holder].append(card)
+        hands = slots[:4]
+        expected = first_throw_violation([event], hands, order) is None
+        outcomes.add(expected)
+        assert bounds.accepts(hands) == expected
+    assert outcomes == {False, True}
+
+
+def test_accepted_copy_bounds_reach_store_reader(store, capsys, monkeypatch):
+    root, manifest, _ = store
+    assert audit.main([str(root), "--manifest-sha256", _manifest_pin(root),
+                       "--check-accepted-bounds"]) == 0
+    report = json.loads(capsys.readouterr().out)["accepted_bounds"]
+    assert report["decisions"] == manifest["counts"]["decisions"]
+    assert report["with_events"] >= report["with_copy_caps"] > 0
+    assert report["truth_exclusions"] == report["oracle_mismatches"] == 0
+
+    compile_bounds = audit.compile_accepted_throws
+
+    def exclude_true_assignment(events, order):
+        constraints = compile_bounds(events, order)
+        if events:
+            constraints.upper[0, "SJ"] = -1
+        return constraints
+
+    monkeypatch.setattr(audit, "compile_accepted_throws", exclude_true_assignment)
+    assert audit.main([str(root), "--manifest-sha256", _manifest_pin(root),
+                       "--check-accepted-bounds"]) == 1
+    bad = json.loads(capsys.readouterr().out)["accepted_bounds"]
+    assert bad["truth_exclusions"] == bad["oracle_mismatches"] == report["with_events"]
+    assert bad["first_violation"]

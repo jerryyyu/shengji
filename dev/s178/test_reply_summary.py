@@ -19,6 +19,10 @@ def side(monkeypatch):
             )
             return cards
 
+    from shengji import releases
+    pin = releases.load(55)["env"]["SHENGJI_PV_UNIFIED_SHA256"]
+    monkeypatch.setattr(inventory, "_capture_source", lambda env: dict(git_head="a" * 40, clean=True, unified_sha256=pin))
+
     class Side:
         env = {}
 
@@ -150,6 +154,30 @@ def test_invalid_coverage_withholds_comparison_metrics(fixture, tmp_path, capsys
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "INVALID"
     assert result["coverage"]["invalid"] == 1
-    assert set(result) == {"schema", "seed0", "deals", "status", "coverage", "per_deal"}
+    assert set(result) == {"schema", "seed0", "deals", "status", "coverage", "per_deal", "source"}
     assert result["per_deal"][1]["invalid"] == [{"ply": row["ply"], "reason": "trace mismatch"}]
-    assert all(set(deal) == {"seed", "coverage", "invalid"} for deal in result["per_deal"])
+    assert all(set(deal) == {"seed", "coverage", "invalid", "capture_seconds"} for deal in result["per_deal"])
+
+@pytest.mark.parametrize("key,value", [("git_head", "b" * 40), ("clean", False), ("unified_sha256", "0" * 64)])
+def test_refuses_different_source_even_without_measured_roots(fixture, key, value):
+    second = fixture[1]
+    for row in second["roots"]:
+        if row["status"] == "measured":
+            row.pop("comparison")
+            row["status"] = "skipped_single_candidate"
+    second["coverage"]["skipped_single_candidate"] = second["coverage"].pop("measured")
+    second["source"][key] = value
+    with pytest.raises(ValueError, match="source"):
+        summary.summarize(fixture, 8, 2)
+
+
+def test_illegal_bury_is_corruption(fixture, tmp_path, monkeypatch, capsys):
+    deal = fixture[0]
+    next(move for move in deal["moves"] if move[0] == "bury")[-1] = "H2"
+    path = tmp_path / "8.json"
+    path.write_text(json.dumps(deal))
+    monkeypatch.setattr("sys.argv", ["summary", "--seed0", "8", "--deals", "1", str(path)])
+    with pytest.raises(SystemExit) as failure:
+        summary.main()
+    assert failure.value.code == 2
+    assert "REFUSED: seed 8:" in capsys.readouterr().err

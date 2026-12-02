@@ -11,6 +11,7 @@ import copy
 import json
 import os
 import random
+import subprocess
 import time
 from collections import Counter, deque
 from pathlib import Path
@@ -20,7 +21,7 @@ from unittest.mock import patch
 from dev.s171 import census
 
 FIXTURE_SEED = 8
-DEAL_SCHEMA = "s178-reply-inventory-deal-v1"
+DEAL_SCHEMA = "s178-reply-inventory-deal-v2"
 
 
 def _reply_state(clone):
@@ -273,8 +274,19 @@ class _InventoryBot:
         return cards
 
 
+def _capture_source(env):
+    git = ["git", "-C", str(Path(__file__).resolve().parents[2])]
+    head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    dirty = subprocess.check_output([*git, "status", "--porcelain"], text=True)
+    if dirty:
+        raise ValueError("reply inventory capture checkout has local changes")
+    return dict(git_head=head, clean=True, unified_sha256=env["SHENGJI_PV_UNIFIED_SHA256"])
+
+
 def play_deal(deal_seed, seed0, side):
     """Measure every eligible third-seat root on one complete served deal."""
+    source = _capture_source(side.env)
+    started = time.perf_counter()
     rows, pending = [], []
 
     class InventorySide:
@@ -298,7 +310,7 @@ def play_deal(deal_seed, seed0, side):
             row.update(status="invalid", reason=str(exc))
         else:
             row["status"] = "measured"
-    return dict(deal, schema=DEAL_SCHEMA, roots=rows,
+    return dict(deal, schema=DEAL_SCHEMA, source=source, capture_seconds=time.perf_counter() - started, roots=rows,
                 coverage=dict(Counter(row["status"] for row in rows)))
 
 

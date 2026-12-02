@@ -5,6 +5,7 @@ import argparse
 import json
 import math
 import random
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -176,26 +177,38 @@ def _price_deal(deal, measured, package):
                 trace_extra_seconds_diagnostic=math.fsum(trace_deltas))
 
 
-def summarize(deals, seed0, expected_deals):
+def summarize(deals, seed0, expected_deals, *, source_head=None):
     from shengji import releases
+    from shengji.engine.legal import IllegalPlay
 
     _require(type(seed0) is int and seed0 >= 0 and type(expected_deals) is int and expected_deals > 0,
              "expected a nonnegative first seed and positive deal count")
+    full_package = releases.load(census.RELEASE)["env"]["SHENGJI_PV_UNIFIED_SHA256"]
+    source = None
     validated = []
     coverage = Counter()
     for seed, deal in zip(range(seed0, seed0 + expected_deals), deals, strict=True):
         try:
+            stamp = deal["source"]
+            _require(isinstance(stamp, dict) and stamp.get("clean") is True
+                     and re.fullmatch("[a-f0-9]{40}", stamp.get("git_head", ""))
+                     and stamp.get("unified_sha256") == full_package, "unverified deal source or package")
+            _require(source_head is None or stamp["git_head"] == source_head, "unexpected capture source")
+            _require(source is None or stamp == source, "mixed capture sources")
+            source = stamp
+            seconds = deal["capture_seconds"]
+            _require(_finite(seconds) and seconds > 0, "invalid deal capture time")
             metadata, measured = _validate_deal(deal, seed, seed0)
-        except (AssertionError, KeyError, TypeError, ValueError) as exc:
+            metadata["capture_seconds"] = seconds
+        except (AssertionError, IllegalPlay, KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"seed {seed}: {exc}") from exc
         coverage.update(metadata["coverage"])
         validated.append((metadata, measured))
-    base = dict(schema="s178-reply-inventory-summary-v1", seed0=seed0, deals=expected_deals, coverage=coverage)
+    base = dict(schema="s178-reply-inventory-summary-v1", seed0=seed0, deals=expected_deals, coverage=coverage, source=source)
     if coverage["invalid"]:
         return dict(**base, status="INVALID", per_deal=[metadata for metadata, _ in validated])
 
-    manifest = releases.load(census.RELEASE)
-    package = manifest["env"]["SHENGJI_PV_UNIFIED_SHA256"][:8]
+    package = full_package[:8]
     per_deal = [_price_deal(metadata, measured, package) for metadata, measured in validated]
     replies = Counter()
     for deal in per_deal:
@@ -218,12 +231,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed0", type=int, required=True)
     parser.add_argument("--deals", type=int, required=True)
+    parser.add_argument("--source-head", help="expected full capture checkout revision")
     parser.add_argument("tapes", type=Path, nargs="+", help="one JSON file per deal in ascending seed order")
     args = parser.parse_args()
     if len(args.tapes) != args.deals:
         parser.error("expected one JSON file per deal")
     try:
-        result = summarize((json.loads(path.read_text()) for path in args.tapes), args.seed0, args.deals)
+        result = summarize((json.loads(path.read_text()) for path in args.tapes), args.seed0, args.deals,
+                           source_head=args.source_head)
     except (OSError, ValueError) as exc:
         parser.exit(2, f"REFUSED: {exc}\n")
     print(json.dumps(result, allow_nan=False, indent=2))

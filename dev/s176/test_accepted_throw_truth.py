@@ -454,23 +454,25 @@ def test_public_tractor_bound_reaches_the_store_reader(tmp_path, monkeypatch):
     assert counts["truth_violating_decisions"] == 0
 
 
-def test_pair_witness_reaches_the_store_reader(tmp_path, monkeypatch, capsys):
-    class PairLead(FixtureBot):
-        def decide_play(self, rnd, seat):
-            if not rnd.trick.plays:
-                hand = rnd.hands[seat]
-                pairs = [card for card, count in Counter(hand).items() if count == 2]
-                opponents = [other for s, other in enumerate(rnd.hands) if s != seat]
-                for pair, single in product(pairs, sorted(set(hand))):
-                    if pair == single or rnd.ordering.eff_suit(pair) != rnd.ordering.eff_suit(single):
-                        continue
-                    cards = [pair, pair, single]
-                    forced, message = validate_lead(cards, hand, opponents, rnd.ordering)
-                    if message and len(forced) == 2:
-                        return cards
-                return [hand[0]]
-            return HeuristicBot.decide_play(self, rnd, seat)
+class PairLead(FixtureBot):
+    def decide_play(self, rnd, seat):
+        if not rnd.trick.plays:
+            hand = rnd.hands[seat]
+            pairs = [card for card, count in Counter(hand).items() if count == 2]
+            opponents = [other for s, other in enumerate(rnd.hands) if s != seat]
+            for pair, single in product(pairs, sorted(set(hand))):
+                if pair == single or rnd.ordering.eff_suit(pair) != rnd.ordering.eff_suit(single):
+                    continue
+                cards = [pair, pair, single]
+                forced, message = validate_lead(cards, hand, opponents, rnd.ordering)
+                if message and len(forced) == 2:
+                    return cards
+            return [hand[0]]
+        return HeuristicBot.decide_play(self, rnd, seat)
 
+
+
+def test_pair_witness_reaches_the_store_reader(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(trajectory, "make_trajectory_bot", lambda *a, **kw: PairLead())
     root, manifest, _ = _publish_cluster(tmp_path, seed=15)
     args = [str(root), "--manifest-sha256", _manifest_pin(root), "--check-pair-witnesses",
@@ -647,10 +649,10 @@ def test_accepted_copy_bounds_reach_store_reader(store, capsys, monkeypatch):
     assert bad["first_violation"]
 
 
-def test_accepted_tractor_clauses_reach_store_reader(tmp_path, capsys, monkeypatch):
+def test_accepted_and_refusal_clauses_reach_cohort_merger(tmp_path, capsys, monkeypatch):
     lead = ["D2", "D2", "C2", "C2", "BJ"]
 
-    class TractorFixtureBot(FixtureBot):
+    class TractorFixtureBot(PairLead):
         def decide_play(self, rnd, seat):
             if not rnd.trick.plays and not (Counter(lead) - Counter(rnd.hands[seat])):
                 opponents = [hand for holder, hand in enumerate(rnd.hands) if holder != seat]
@@ -658,16 +660,79 @@ def test_accepted_tractor_clauses_reach_store_reader(tmp_path, capsys, monkeypat
                     actual, message = validate_lead(lead.copy(), rnd.hands[seat], opponents, rnd.ordering)
                     if message is None:
                         return actual
-            return HeuristicBot.decide_play(self, rnd, seat)
+            return super().decide_play(rnd, seat)
 
     monkeypatch.setattr(trajectory, "make_trajectory_bot", lambda *args, **kwargs: TractorFixtureBot())
     root, manifest, _ = _publish_cluster(tmp_path, seed=15)
-    args = [str(root), "--manifest-sha256", _manifest_pin(root), "--check-accepted-bounds"]
-    assert audit.main(args) == 0
-    result = json.loads(capsys.readouterr().out)["accepted_bounds"]
-    assert result["decisions"] == manifest["counts"]["decisions"]
-    assert 0 < result["with_tractor_clauses"] <= result["with_events"]
-    assert result["with_replay_fallback"] == result["truth_exclusions"] == result["oracle_mismatches"] == 0
+    manifest_pin = _manifest_pin(root)
+    decisions = manifest["counts"]["decisions"]
+    inventory = {"full": dict(manifest_sha256=manifest_pin, run_id=manifest["run_id"],
+                              policy=manifest["config"]["policy"], rounds=2, play_decisions=decisions)}
+    inventory_path = tmp_path / "inventory.json"
+    inventory_path.write_text(json.dumps(inventory))
+    inventory_pin = sha256_file(inventory_path)
+    monkeypatch.setattr(audit_reports, "PRIMARY_LEGS", set(inventory))
+    monkeypatch.setattr(audit_reports, "LEG_ROUNDS", 2)
+    monkeypatch.setattr(audit_reports, "PRIMARY_DECISIONS", decisions)
+    monkeypatch.setattr(audit_reports, "PRIMARY_INVENTORY_SHA256", inventory_pin)
+    producer_head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    # Head provenance enforcement itself is exercised by the full producer test.
+    monkeypatch.setattr(audit, "_verify_producer_head", lambda expected: None)
+    produce = [str(root), "--manifest-sha256", manifest_pin, "--producer-head", producer_head,
+               "--check-accepted-bounds", "--check-refusal-clauses", "--check-pair-witnesses",
+               "--check-banker-declarations", "--check-follow-bounds"]
+    report_path = tmp_path / "leg-report.json"
+    merge = ["--inventory", str(inventory_path), "--inventory-sha256", inventory_pin,
+             "--require-s180", "--producer-head", producer_head, str(report_path)]
+    assert audit.main(produce) == 0
+    report_path.write_text(capsys.readouterr().out)
+    report = json.loads(report_path.read_text())
+    accepted = report["accepted_bounds"]
+    assert accepted["decisions"] == decisions
+    assert 0 < accepted["with_tractor_clauses"] <= accepted["with_events"]
+    assert report["refusal_clauses"]["pair_clause_checks"] > 0
+    assert audit_reports.main(merge) == 0
+    result = json.loads(capsys.readouterr().out)
+    for section in ("accepted_bounds", "refusal_clauses"):
+        assert result["checks"][section] == report[section]
+
+    accepted_fallback = report | {"accepted_bounds": accepted | {"with_replay_fallback": 1}}
+    report_path.write_text(json.dumps(accepted_fallback))
+    assert audit_reports.main(merge) == 0
+    assert json.loads(capsys.readouterr().out)["checks"]["accepted_bounds"]["with_replay_fallback"] == 1
+
+    clauses = report["refusal_clauses"]
+    replay_only = report | {
+        "accepted_bounds": accepted | {"with_tractor_clauses": 0},
+        "refusal_clauses": clauses | {"pair_clause_checks": 0,
+                                      "residual_checks": report["refusal_replay"]["engine_checks"]},
+    }
+    report_path.write_text(json.dumps(replay_only))
+    assert audit_reports.main(merge) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["checks"]["accepted_bounds"]["with_tractor_clauses"] == 0
+    assert result["checks"]["refusal_clauses"]["pair_clause_checks"] == 0
+
+    def refuse(corrupted, message):
+        report_path.write_text(json.dumps(corrupted))
+        with pytest.raises(SystemExit) as exc:
+            audit_reports.main(merge)
+        assert exc.value.code == 2
+        captured = capsys.readouterr()
+        assert not captured.out and message in captured.err
+
+    for section in ("accepted_bounds", "refusal_clauses"):
+        refuse({key: value for key, value in report.items() if key != section}, section)
+    refuse(report | {"accepted_bounds": accepted | {"decisions": decisions - 1}},
+           "decision denominator differs")
+    refuse(report | {"accepted_bounds": accepted | {"with_tractor_clauses": decisions + 1}},
+           "with_tractor_clauses exceeds with_events")
+    incomplete = {key: value for key, value in accepted.items() if key != "with_tractor_clauses"}
+    refuse(report | {"accepted_bounds": incomplete}, "with_tractor_clauses")
+    refuse(report | {"refusal_clauses": clauses | {"pair_clause_checks": 0}},
+           "checks do not cover refusal replay")
+    refuse(report | {"refusal_clauses": clauses | {"truth_exclusions": 1}},
+           "invalid first_violation")
 
     compile_bounds = audit.compile_accepted_throws
 
@@ -678,9 +743,31 @@ def test_accepted_tractor_clauses_reach_store_reader(tmp_path, capsys, monkeypat
         return constraints
 
     monkeypatch.setattr(audit, "compile_accepted_throws", false_tractor)
-    assert audit.main(args) == 1
-    mutant = json.loads(capsys.readouterr().out)["accepted_bounds"]
-    assert mutant["truth_exclusions"] == mutant["oracle_mismatches"] == result["with_tractor_clauses"]
+    assert audit.main(produce) == 1
+    report_path.write_text(capsys.readouterr().out)
+    assert audit_reports.main(merge) == 1
+    corrupted = json.loads(capsys.readouterr().out)
+    assert corrupted["status"] == "FAIL"
+    mutant = corrupted["checks"]["accepted_bounds"]
+    assert mutant["truth_exclusions"] == mutant["oracle_mismatches"] == accepted["with_tractor_clauses"]
+    assert mutant["first_violation"]
+    monkeypatch.setattr(audit, "compile_accepted_throws", compile_bounds)
+    compile_refusal = audit.compile_refusal
+
+    def missing_pair(rnd, refusal):
+        constraint = compile_refusal(rnd, refusal)
+        if isinstance(constraint, belief_constraints.PairRefusalConstraints):
+            return replace(constraint, witness=())
+        return constraint
+
+    monkeypatch.setattr(audit, "compile_refusal", missing_pair)
+    assert audit.main(produce) == 1
+    report_path.write_text(capsys.readouterr().out)
+    assert audit_reports.main(merge) == 1
+    corrupted = json.loads(capsys.readouterr().out)
+    assert corrupted["status"] == "FAIL"
+    mutant = corrupted["checks"]["refusal_clauses"]
+    assert mutant["truth_exclusions"] == mutant["oracle_mismatches"] == clauses["pair_clause_checks"]
     assert mutant["first_violation"]
 
 

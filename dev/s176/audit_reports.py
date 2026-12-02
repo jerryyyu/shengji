@@ -1,4 +1,4 @@
-"""Combine S176 truth-audit reports for the fixed primary R55 cohort."""
+"""Combine truth-audit reports for the fixed primary R55 cohort."""
 
 import argparse
 import hashlib
@@ -34,7 +34,14 @@ COUNT_FIELDS = {
                      "base_truth_violating_decisions", "base_false_pinned_copies",
                      "base_truth_excluded_copies"),
 }
+S180_COUNT_FIELDS = {
+    "accepted_bounds": ("decisions", "with_events", "with_copy_caps", "with_tractor_clauses",
+                        "with_replay_fallback", "oracle_mismatches", "truth_exclusions"),
+    "refusal_clauses": ("pair_clause_checks", "residual_checks", "oracle_mismatches", "truth_exclusions"),
+}
 FAILURE_COUNTS = {
+    **{section: {"first_violation": ("oracle_mismatches", "truth_exclusions")}
+       for section in S180_COUNT_FIELDS},
     SCOPE: {"first_violation": ("truth_violating_decisions", "truth_forbidden_assignments")},
     "refusal_replay": {"first_violation": ("failed_engine_checks",)},
     "banker_declaration": {"first_violation": ("truth_violating_decisions",)},
@@ -47,6 +54,18 @@ FAILURE_COUNTS = {
     },
 }
 COUNT_LIMITS = {
+    "accepted_bounds": (
+        ("with_events", "decisions"),
+        ("with_copy_caps", "with_events"),
+        ("with_tractor_clauses", "with_events"),
+        ("with_replay_fallback", "with_events"),
+        ("oracle_mismatches", "with_events"),
+        ("truth_exclusions", "with_events"),
+    ),
+    "refusal_clauses": (
+        ("oracle_mismatches", "engine_checks"),
+        ("truth_exclusions", "engine_checks"),
+    ),
     SCOPE: (
         ("play_decisions_with_exclusions", "play_decisions"),
         ("truth_violating_decisions", "play_decisions_with_exclusions"),
@@ -150,7 +169,7 @@ def _index_inventory(inventory):
     return indexed
 
 
-def _leg_counts(report, entry):
+def _leg_counts(report, entry, fields_by_section):
     if report["scope"] != SCOPE or any(report[key] != entry[key] for key in IDENTITY):
         raise ValueError("report identity or denominator differs from inventory")
     decisions = _count(report, "play_decisions")
@@ -158,16 +177,18 @@ def _leg_counts(report, entry):
     if _count(report["pair_witness"], "play_decisions") != decisions:
         raise ValueError("pair witness decision denominator differs from inventory")
     counts = {}
-    for section, fields in COUNT_FIELDS.items():
+    for section, fields in fields_by_section.items():
         source = report if section == SCOPE else report[section]
         if not isinstance(source, dict):
             raise ValueError(f"{section}: expected check results")
         values = {field: _count(source, field) for field in fields}
         denominators = {"play_decisions": decisions, **values}
+        if section == "refusal_clauses":
+            denominators["engine_checks"] = counts["refusal_replay"]["engine_checks"]
         for field, limit in COUNT_LIMITS[section]:
             if values[field] > denominators[limit]:
                 raise ValueError(f"{section}: {field} exceeds {limit}")
-        for field, events in EVENT_TOTALS[section]:
+        for field, events in EVENT_TOTALS.get(section, ()):
             event_count = sum(values[event] for event in events)
             if values[field] > event_count or bool(values[field]) != bool(event_count):
                 raise ValueError(f"{section}: {field} disagrees with {' + '.join(events)}")
@@ -186,12 +207,21 @@ def _leg_counts(report, entry):
     if (pair["decisions_with_pair_refusals"] > refusal["decisions_with_refusals"]
             or pair["pair_refusal_checks"] > refusal["engine_checks"]):
         raise ValueError("pair_witness: pair refusal counts exceed refusal_replay counts")
+    if "accepted_bounds" in counts:
+        accepted, clauses = counts["accepted_bounds"], counts["refusal_clauses"]
+        if accepted["decisions"] != decisions:
+            raise ValueError("accepted_bounds: decision denominator differs from inventory")
+        if clauses["pair_clause_checks"] + clauses["residual_checks"] != refusal["engine_checks"]:
+            raise ValueError("refusal_clauses: checks do not cover refusal replay")
     return counts
 
 
-def summarize(inventory, report_paths, *, producer_head=None):
+def summarize(inventory, report_paths, *, producer_head=None, require_s180=False):
     if producer_head is not None and re.fullmatch(r"[0-9a-f]{40}", producer_head) is None:
         raise ValueError("expected a full producer head")
+    if require_s180 and producer_head is None:
+        raise ValueError("S180 requires a full producer head")
+    fields_by_section = COUNT_FIELDS | S180_COUNT_FIELDS if require_s180 else COUNT_FIELDS
     expected = _index_inventory(inventory)
     by_leg = {}
     for path in report_paths:
@@ -204,7 +234,7 @@ def summarize(inventory, report_paths, *, producer_head=None):
             leg, entry = expected[report["manifest_sha256"]]
             if leg in by_leg:
                 raise ValueError(f"duplicate report for {leg}")
-            by_leg[leg] = _leg_counts(report, entry)
+            by_leg[leg] = _leg_counts(report, entry, fields_by_section)
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"{path}: invalid or unapproved leg report ({exc})") from exc
     if missing := sorted(inventory.keys() - by_leg.keys()):
@@ -212,7 +242,7 @@ def summarize(inventory, report_paths, *, producer_head=None):
 
     totals = {}
     failed = False
-    for section, fields in COUNT_FIELDS.items():
+    for section, fields in fields_by_section.items():
         legs = [by_leg[leg][section] for leg in sorted(by_leg)]
         counts = {field: sum(row[field] for row in legs) for field in fields}
         for field in FAILURE_COUNTS[section]:
@@ -230,13 +260,16 @@ def main(argv=None):
     parser.add_argument("--inventory-sha256", default=PRIMARY_INVENTORY_SHA256,
                         help="must match the fixed primary inventory digest")
     parser.add_argument("--producer-head", help="full Git commit required on every input report")
+    parser.add_argument("--require-s180", action="store_true",
+                        help="require accepted bounds and refusal clause coverage from every leg")
     parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args(argv)
     try:
         if args.inventory_sha256 != PRIMARY_INVENTORY_SHA256:
             raise ValueError("supplied inventory digest differs from the fixed primary inventory pin")
         inventory = _read(args.inventory, PRIMARY_INVENTORY_SHA256)
-        result = summarize(inventory, args.reports, producer_head=args.producer_head)
+        result = summarize(inventory, args.reports, producer_head=args.producer_head,
+                           require_s180=args.require_s180)
     except (OSError, ValueError) as exc:
         parser.exit(2, f"REFUSED: {exc}\n")
     result["inventory_sha256"] = PRIMARY_INVENTORY_SHA256

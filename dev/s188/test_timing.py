@@ -68,10 +68,20 @@ def timing_path(monkeypatch):
     monkeypatch.setitem(sys.modules, "site_evidence", site_evidence)
     events = []
     ticks = count(step=50)
+    wall_ticks = iter([1_000_000, 2_000_000])
+    loads = iter([(1.0, 2.0, 3.0), (2.0, 2.5, 3.5)])
 
     def clock():
         events.append("clock")
         return next(ticks)
+
+    def wall_clock():
+        events.append("wall")
+        return next(wall_ticks)
+
+    def load_average():
+        events.append("load")
+        return next(loads)
 
     validate = timing._check_receipt
 
@@ -80,15 +90,19 @@ def timing_path(monkeypatch):
         return validate(*args)
 
     monkeypatch.setattr(timing, "perf_counter_ns", clock)
+    monkeypatch.setattr(timing, "time_ns", wall_clock)
+    monkeypatch.setattr(timing.os, "getloadavg", load_average)
     monkeypatch.setattr(timing, "_check_receipt", check)
     return events
 
 
 @pytest.mark.parametrize("index", [0, 1])
 def test_timing_covers_actual_round_path_with_checks_outside_the_clock(timing_path, index):
-    row = timing.time_deal(Side(timing_path), seed0=5, index=index, source_head="a" * 40)
+    row = timing.time_deal(Side(timing_path), seed0=5, index=index, source_head="a" * 40, run_id="fixture")
     calls = row["decisions"]
-    assert row["schema"] == timing.SCHEMA
+    assert row["schema"] == timing.SCHEMA and row["run_id"] == "fixture"
+    assert (row["start_ns"], row["end_ns"]) == (1_000_000, 2_000_000)
+    assert row["load_start"] == [1.0, 2.0, 3.0] and row["load_end"] == [2.0, 2.5, 3.5]
     assert row["seed"] == 5 + index and row["index"] == index
     assert len(calls) == 105
     assert [call["seat"] for call in calls[:-1]] == list(range(4)) * 26
@@ -99,9 +113,10 @@ def test_timing_covers_actual_round_path_with_checks_outside_the_clock(timing_pa
     bury = calls[-1]
     assert bury["site"] == "bury" and bury["seat"] == row["outcome"]["banker"]
     assert len(bury["choice"]) == 8 and row["outcome"]["kitty"] == bury["choice"]
-    assert timing_path == ["gate", "clock", "declare", "clock", "receipt"] * 104 + [
-        "clock", "bury", "clock", "receipt",
-    ]
+    assert timing_path == (
+        ["wall", "load"] + ["gate", "clock", "declare", "clock", "receipt"] * 104
+        + ["clock", "bury", "clock", "receipt", "load", "wall"]
+    )
 
 
 @pytest.mark.parametrize(("fault", "reason"), [
@@ -111,4 +126,11 @@ def test_timing_covers_actual_round_path_with_checks_outside_the_clock(timing_pa
 ])
 def test_timing_refuses_incomplete_fallback_or_inconsistent_decisions(timing_path, fault, reason):
     with pytest.raises(ValueError, match=reason):
-        timing.time_deal(Side(timing_path, **fault), seed0=5, index=0, source_head="a" * 40)
+        timing.time_deal(Side(timing_path, **fault), seed0=5, index=0, source_head="a" * 40, run_id="fixture")
+
+
+@pytest.mark.parametrize("run_args", [[], ["--run-id", ""]])
+def test_timing_cli_requires_run_id(run_args):
+    with pytest.raises(SystemExit, match="2"):
+        timing.main(["--checkout", ".", "--head", "a" * 40, "--inputs", ".", "--seed0", "5",
+                     "--index", "0", *run_args])

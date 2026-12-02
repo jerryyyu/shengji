@@ -2,10 +2,11 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import random
 import socket
-from time import perf_counter_ns
+from time import perf_counter_ns, time_ns
 
 if __package__:
     from .capture import _activate_checkout, _check_receipt
@@ -15,7 +16,7 @@ else:
 SCHEMA = "s188-site-timing-v1"
 
 
-def time_deal(side, *, seed0, index, source_head):
+def time_deal(side, *, seed0, index, source_head, run_id):
     """Run the same mixed schedule as the identity capture without a scorer hook."""
     import duel
     from shengji.eval import served_config
@@ -23,6 +24,8 @@ def time_deal(side, *, seed0, index, source_head):
 
     if index < 0:
         raise ValueError("deal index must be nonnegative")
+    start_ns = time_ns()
+    load_start = list(os.getloadavg())
     seed = seed0 + index
     kind, rank, banker = duel.round_plan(index)
     game = _game_factory_for(rank, banker)(random.Random(seed))
@@ -64,11 +67,14 @@ def time_deal(side, *, seed0, index, source_head):
         rnd.finalize_declare()
         rnd.bury(rnd.banker, decide("bury", rnd.banker))
 
+    load_end = list(os.getloadavg())
+    end_ns = time_ns()
     if rnd.phase != "play":
         raise ValueError("deal did not reach play after bury")
     outcome = dict(banker=rnd.banker, trump_suit=rnd.trump_suit, trump_rank=rnd.trump_rank,
                    kitty=list(rnd.buried))
     return dict(schema=SCHEMA, seed=seed, index=index, source_head=source_head, host=socket.gethostname(),
+                run_id=run_id, start_ns=start_ns, end_ns=end_ns, load_start=load_start, load_end=load_end,
                 decisions=decisions, outcome=outcome)
 
 
@@ -76,6 +82,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkout", type=Path, required=True)
     parser.add_argument("--head", required=True)
+    parser.add_argument("--run-id", required=True)
     parser.add_argument("--inputs", type=Path, action="append", required=True)
     parser.add_argument("--seed0", type=int, required=True)
     parser.add_argument("--index", type=int, required=True)
@@ -83,6 +90,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.index < 0 or args.deals < 1:
         parser.error("index must be nonnegative and deals must be positive")
+    if not args.run_id.strip():
+        parser.error("--run-id must be nonempty")
     _activate_checkout(args.checkout.resolve(), args.head)
 
     import duel
@@ -91,7 +100,7 @@ def main(argv=None):
     _, env, _ = stack_round.side_envs(args.inputs, arm=stack_round.arms.REDUCED_STACK_ARM)
     side = duel.Side(env)
     for index in range(args.index, args.index + args.deals):
-        row = time_deal(side, seed0=args.seed0, index=index, source_head=args.head)
+        row = time_deal(side, seed0=args.seed0, index=index, source_head=args.head, run_id=args.run_id)
         print(json.dumps(row, separators=(",", ":"), allow_nan=False), flush=True)
 
 

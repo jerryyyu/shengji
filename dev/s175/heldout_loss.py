@@ -275,11 +275,10 @@ def _head_result(baseline, candidate, counts, head):
                 delta_ci95=_paired_interval(delta, se))
 
 
-def compare(baseline, candidates, parts, *, rounds_per_batch=16):
-    """Pool losses and compute paired intervals over distinct deal hashes."""
-    if rounds_per_batch < 1 or not candidates:
+def clustered_losses(models, parts, *, rounds_per_batch):
+    """Return paired model loss totals and target counts in deal order."""
+    if rounds_per_batch < 1 or len(models) < 2:
         raise ValueError("expected positive rounds per batch and at least one candidate")
-    models = [baseline, *candidates.values()]
     for model in models:
         model.eval()
     sums_by_deal, counts_by_deal = {}, {}
@@ -309,6 +308,12 @@ def compare(baseline, candidates, parts, *, rounds_per_batch=16):
     counts = np.stack(tuple(counts_by_deal.values()))
     if not np.isfinite(sums).all():
         raise ValueError("nonfinite pooled loss")
+    return tuple(sums_by_deal), sums, counts
+
+
+def compare(baseline, candidates, parts, *, rounds_per_batch=16):
+    """Pool losses and compute paired intervals over distinct deal hashes."""
+    _, sums, counts = clustered_losses([baseline, *candidates.values()], parts, rounds_per_batch=rounds_per_batch)
     return {
         name: {
             head: _head_result(sums[:, 0, head_index], sums[:, model_index, head_index],

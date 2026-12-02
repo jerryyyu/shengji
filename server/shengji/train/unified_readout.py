@@ -1291,10 +1291,38 @@ def _save_polish_checkpoint(path, payload):
         Path(tmp).unlink(missing_ok=True)
 
 
+def _double_readout_width(model):
+    """Duplicate the residual stream, preserving its LayerNorm statistics and initial logits."""
+    import torch
+
+    config = model.config
+    width = config["readout"]["width"]
+    wide = build(config["trunk"], dict(config["readout"], width=2 * width),
+                 outcome_history_width=config["heads"].get("outcome_history_width"))
+    state, initialized = model.state_dict(), wide.state_dict()
+    duplicate = ["stem", "out_ln"]
+    split = ["value", "reply"]
+    for i in range(config["readout"]["blocks"]):
+        duplicate.extend([f"ln.{i}", f"down.{i}"])
+        split.append(f"up.{i}")
+    for layer in duplicate:
+        for param in ("weight", "bias"):
+            key = f"readout.{layer}.{param}"
+            state[key] = torch.cat((state[key], state[key]), dim=0)
+    for layer in split:
+        key = f"readout.{layer}.weight"
+        weight = state[key]
+        # Complementary splits preserve each preactivation while giving the copies different gradients.
+        first = weight * 0.5 + initialized[key][:, :width] * 0.125
+        state[key] = torch.cat((first, weight - first), dim=1)
+    wide.load_state_dict(state)
+    return wide
+
+
 def polish(args, *, placement=None) -> int:
     """Train the readout's per-leaf body on a cache (the trunk, the other heads and the per-decision
     projections stay the checkpoint's); ``OUT/best.pt`` is the checkpoint with the body of the pass that
-    scored the lowest calibration trick-end NLL, or the input checkpoint when no pass beats it."""
+    scored the lowest calibration trick-end NLL, or the initialization when no pass beats it."""
     import torch
     torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
@@ -1338,6 +1366,10 @@ def polish(args, *, placement=None) -> int:
 
     device = _device(args.device, status)
     model, saved = load_checkpoint(args.ckpt)
+    state = saved["model"]
+    if getattr(args, "double_readout_width", False):
+        model = _double_readout_width(model)
+        state = {k: v.clone() for k, v in model.state_dict().items()}
     if device.type != "cpu":
         model.to(device)
     readout = model.readout
@@ -1354,7 +1386,7 @@ def polish(args, *, placement=None) -> int:
     opt = torch.optim.AdamW(body, lr=args.lr, weight_decay=args.weight_decay)
     total = args.epochs * len(shards)
     rng = np.random.default_rng(args.seed)
-    start, state = 0, saved["model"]
+    start = 0
     if progress is not None:
         start = progress["epoch"]
         if not 0 <= progress["best"]["epoch"] <= start <= args.epochs:
@@ -1635,6 +1667,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="as train's: stores each leaf's value and reply weights in the cache (the polish uses them)")
     c.add_argument("--device", choices=("cpu", "mps"), default="cpu")
     p = sub.add_parser("polish")
+    p.add_argument("--double-readout-width", action="store_true", default=argparse.SUPPRESS,
+                   help="initialize a double-width readout body from the checkpoint, keeping the cached projections")
     p.add_argument("--ckpt", required=True)
     p.add_argument("--cache", required=True)
     p.add_argument("--out", required=True)

@@ -603,6 +603,53 @@ def test_sampled_cache_workers_resume_and_feed_the_real_polisher(cpu_root, tmp_p
     assert " POLISH DONE " in (polish / "status.log").read_text().splitlines()[-1]
 
 
+def test_calibration_only_internal_cache_resumes_and_feeds_polish(data, cpu_root, tmp_path, monkeypatch):
+    local, external, polished = (tmp_path / name for name in ("local", "external", "polished"))
+    uuid = "test-volume"
+    with pytest.raises(ur.UnifiedReadoutError, match="mutually exclusive"):
+        ur.cache_placement(local, external, uuid, internal_stride=9, calibration_only_internal=True)
+    placement = ur.cache_placement(local, external, uuid, calibration_only_internal=True)
+    legacy = ur.cache_placement(local, external, uuid)
+
+    def separate_devices(cache, remote):
+        assert (cache, remote) == (local, external)
+
+    monkeypatch.setattr(ur, "_require_separate_cache_device", separate_devices)
+    parser = ur.build_parser()
+    args = parser.parse_args(_cache_argv(data, cpu_root, local, "--sample-train-rows", "100000",
+                                        "--compress-cache", "--workers", "2", "--worker", "1"))
+    floors = {local: 0, external: 0}
+    assert ur.cache(args, placement=placement, write_floors=floors) == 0
+    partial = _shard_bytes(external)
+    assert set(partial) == {"train-0001.npz"}
+    assert not _shard_bytes(local)
+
+    args.worker = 0
+    with pytest.raises(ur.UnifiedReadoutError, match="shard placement differs"):
+        ur.cache(args, placement=legacy, write_floors=floors)
+    assert ur.cache(args, placement=placement, write_floors=floors) == 0
+    args.worker = 1
+    assert ur.cache(args, placement=placement, write_floors=floors) == 0
+    assert set(_shard_bytes(local)) == {"calib-0000.npz"}
+    assert set(_shard_bytes(external)) == {"train-0000.npz", "train-0001.npz"}
+    assert _shard_bytes(external)["train-0001.npz"] == partial["train-0001.npz"]
+    binding = json.loads((external / ur.CACHE_ENCODE).read_text())
+    assert binding == json.loads((local / ur.CACHE_ENCODE).read_text())
+    assert binding["placement"]["layout"] == "calibration-only-internal"
+
+    polish = parser.parse_args(["polish", "--ckpt", args.ckpt, "--cache", str(local), "--out", str(polished),
+                                "--epochs", "2", "--batch", "32", "--lr", "3e-4", "--threads", "1"])
+    with pytest.raises(ur.UnifiedReadoutError, match="shard placement differs"):
+        ur.polish(polish, placement=legacy)
+    misplaced = local / "train-0000.npz"
+    os.link(external / misplaced.name, misplaced)
+    with pytest.raises(ur.UnifiedReadoutError, match="invalid striped cache shard placement"):
+        ur.polish(polish, placement=placement)
+    misplaced.unlink()
+    assert ur.polish(polish, placement=placement) == 0
+    assert _digest(polished / "best.pt") == cpu_root[1]["digest"]["polish"]
+
+
 @pytest.mark.parametrize("arm", ["M", "RT4-M-A"])
 def test_medium_cache_bounds_encode_rounds_for_calibration_and_training(cpu_root, tmp_path, monkeypatch, arm):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))

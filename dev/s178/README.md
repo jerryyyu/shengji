@@ -46,11 +46,16 @@ ends and checks the traced control against the recorded live move, values,
 and ballot. Its trace timings are diagnostic. Clone counts within a deal
 share worlds and root candidates, so uncertainty belongs at the deal level.
 
-Every v2 deal records the clean capture checkout's HEAD, the full unified
+Every v3 deal records the clean capture checkout's HEAD, the full unified
 package SHA used by the served environment and the wall seconds spent in the
 deal and its replay. The reader verifies source equality across all deals.
-Use `--source-head` to bind the cohort to an admitted revision. Older tapes
-lack these fields. Their saved fixture reports remain historical evidence.
+Use `--source-head` to bind the cohort to an admitted revision. It also checks
+the recorded skip flags and admitted count against each measured or skipped
+root. An exact skip requires multiple candidates and replayed hands within
+the R55 exact-follow limit. Double-dummy unavailability records whether the
+hand cap, incomplete legal enumeration or solver prevented the read. Only a
+hand above the DD cap can use the hand-size reason. A historical v2 capture
+can still be read as a fixture. Population summaries require v3 throughout.
 For a population capture, fix worker count and host contention at admission.
 Count each failed or interrupted seed in the denominator and preserve its
 attempt. Replaying it under a different wall-clock load can change the deal.

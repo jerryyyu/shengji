@@ -21,7 +21,9 @@ from unittest.mock import patch
 from dev.s171 import census
 
 FIXTURE_SEED = 8
-DEAL_SCHEMA = "s178-reply-inventory-deal-v2"
+DEAL_SCHEMA = "s178-reply-inventory-deal-v3"
+DD_OUT_OF_SCOPE = "hand size exceeds census DD scope"
+DD_LEGAL_INCOMPLETE = "legal listing is incomplete"
 
 
 def _reply_state(clone):
@@ -214,14 +216,14 @@ def _dd_regret(root, served, played):
     from shengji.harvest.legal import enumerate_legal
 
     if max(map(len, root.hands)) > census.DD_MAX_CARDS:
-        return {"unavailable": "hand size exceeds census DD scope"}
+        return {"unavailable": DD_OUT_OF_SCOPE, "unavailable_kind": "hand_size"}
     legal = enumerate_legal(root, root.turn, cap=4000)
     if not legal.complete:
-        return {"unavailable": "legal listing is incomplete"}
+        return {"unavailable": DD_LEGAL_INCOMPLETE, "unavailable_kind": "legal_listing"}
     moves = {tuple(sorted(a)): list(a) for a in legal.actions}
     scores = census.dd_scores(root, root.turn, moves)
     if "error" in scores:
-        return {"unavailable": scores["error"]}
+        return {"unavailable": scores["error"], "unavailable_kind": "solver"}
     nodes = scores.pop("nodes")
     best = max(scores.values())
     return {"best": best, "legal": len(moves), "nodes": nodes,
@@ -269,6 +271,12 @@ class _InventoryBot:
         row["status"], reason = _coverage(record)
         if reason:
             row["reason"] = reason
+        else:
+            row["selection"] = dict(
+                exact_skipped=record.get("leaf_greedy_finish_exact_skipped") is True,
+                single_candidate_fast=record.get("single_candidate_fast") is True,
+                admitted=len(record["admitted"]),
+            )
         if row["status"] == "eligible":
             self.pending.append((row, root, snapshot, (tuple(cards), copy.deepcopy(record))))
         return cards

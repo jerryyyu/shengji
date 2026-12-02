@@ -1077,16 +1077,79 @@ def test_scratch_matches_warm_medium_layout_and_refuses_stock_resume(data, tmp_p
     assert set(parity["max_abs_diff"]) == {"belief", "value", "reply", "outcome", "policy"}
 
 
+def test_wide_polish_pass_zero_preserves_torch_and_exported_logits(cpu_root, tmp_path, monkeypatch):
+    from shengji.ai import unified_readout_numpy as rn
+
+    base = cpu_root[0]
+    source, cache = base / "train/best.pt", base / "cache"
+    out = tmp_path / "wide"
+    evaluate = ur.polish_eval
+
+    def keep_initial_selection(*args, **kwargs):
+        scores = evaluate(*args, **kwargs)
+        if (out / ur.POLISH_CHECKPOINT).is_file():
+            scores["leaf_value_end"] += 100
+        return scores
+
+    monkeypatch.setattr(ur, "polish_eval", keep_initial_selection)
+    assert ur.main(["polish", "--ckpt", str(source), "--cache", str(cache), "--out", str(out),
+                    "--double-readout-width", "--epochs", "1", "--threads", "1", "--batch", "32",
+                    "--epoch-checkpoint"]) == 0
+    selected = out / "best.pt"
+    old, _ = ur.load_checkpoint(source)
+    wide, saved = ur.load_checkpoint(selected)
+    arch = old.config["readout"]
+    assert wide.config == dict(old.config, readout=dict(arch, width=2 * arch["width"]))
+    assert saved["calib"]["polish_epoch"] == 0
+    old_state, wide_state = old.state_dict(), wide.state_dict()
+    trained = torch.load(out / ur.POLISH_CHECKPOINT, weights_only=True)["model"]
+    first, second = trained["readout.stem.weight"].chunk(2, dim=0)
+    assert (first - second).abs().max() > 1e-4
+    body = tuple("readout." + prefix for prefix in ur.BODY_PREFIXES)
+    for key in old_state:
+        if not key.startswith(body):
+            assert torch.equal(old_state[key], wide_state[key]), key
+            assert torch.equal(old_state[key], trained[key]), key
+
+    with np.load(cache / "calib-0000.npz") as z, torch.no_grad():
+        inputs = ur._polish_tensors(z)[:4]
+        torch.testing.assert_close(wide.readout.body(*inputs), old.readout.body(*inputs), rtol=0, atol=2e-5)
+        row = z["leaf_row"][0]
+        leaves = z["leaf_row"] == row
+        planes, scalars = z["leaf_planes"][leaves], z["leaf_scalars"][leaves]
+        decision = z["S"][row].astype(np.float32), z["c"][row].astype(np.float32)
+
+    models = []
+    for ckpt, name in ((source, "old"), (selected, "wide")):
+        package = tmp_path / f"{name}.npz"
+        assert ur.main(["export", "--ckpt", str(ckpt), "--out", str(package), "--temperature", "1"]) == 0
+        models.append(rn.load_unified_readout_numpy(package))
+    old_np, wide_np = models
+    for method in ("leaf_value_logits", "leaf_reply_logits"):
+        expected = getattr(old_np, method)(decision, planes, scalars)
+        actual = getattr(wide_np, method)(decision, planes, scalars)
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=2e-5)
+    flat = planes.reshape(len(planes), -1)
+    for method in ("leaf_value_probs_fused", "leaf_reply_logits_fused"):
+        expected = getattr(old_np, method)(old_np.fused_stem(decision), flat, scalars)
+        actual = getattr(wide_np, method)(wide_np.fused_stem(decision), flat, scalars)
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=2e-5)
+
+
+@pytest.mark.parametrize("wide", [False, True], ids=["fixed-width", "double-width"])
 @pytest.mark.parametrize("device", [
     "cpu",
     pytest.param("mps", marks=mps),
 ])
-def test_polish_restores_exact_epoch_and_winner(cpu_root, tmp_path, monkeypatch, device):
+def test_polish_restores_exact_epoch_and_winner(cpu_root, tmp_path, monkeypatch, device, wide):
     base = cpu_root[0]
     cache, source = base / "cache", base / "train/best.pt"
     stopped, uninterrupted = tmp_path / "stopped", tmp_path / "whole"
     argv = ["polish", "--ckpt", str(source), "--cache", str(cache), "--epochs", "4",
             "--batch", "32", "--threads", "1", "--device", device, "--epoch-checkpoint"]
+    width_flag = "--double-readout-width"
+    if wide:
+        argv.append(width_flag)
 
     evaluate = ur.polish_eval
     call = 0
@@ -1120,6 +1183,9 @@ def test_polish_restores_exact_epoch_and_winner(cpu_root, tmp_path, monkeypatch,
     assert not (stopped / "best.pt").exists()
 
     before = (stopped / "status.log").read_bytes()
+    other_width = argv[:-1] if wide else [*argv, width_flag]
+    with pytest.raises(ur.UnifiedReadoutError, match="settings differ"):
+        ur.main([*other_width, "--out", str(stopped)])
     with pytest.raises(ur.UnifiedReadoutError, match="settings differ"):
         ur.main([*argv, "--out", str(stopped), "--seed", "2"])
     extra_marker = cache / "DONE.unexpected"

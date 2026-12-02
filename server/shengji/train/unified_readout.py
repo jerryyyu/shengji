@@ -478,6 +478,8 @@ def _run_identity(args) -> dict:
             "exclude_seed_window")
     if getattr(args, "microbatch_rounds", None) is not None:
         keys += ("microbatch_rounds",)
+    if getattr(args, "suit_aug", False):
+        keys += ("suit_aug",)
     if getattr(args, "bf16", False):
         keys += ("bf16",)
     if getattr(args, "require_finite_grad", False):
@@ -582,7 +584,7 @@ def _train(args, out: Path, status: str) -> int:
     if device.type != "cpu":
         model.to(device)
 
-    stream = us.Stream(entries, index=index, suit_aug=False, verified=verified, threads=args.loader_threads,
+    stream = us.Stream(entries, index=index, suit_aug=getattr(args, "suit_aug", False), verified=verified, threads=args.loader_threads,
                        buffer_chunks=args.buffer_chunks, rounds_per_batch=args.rounds_per_batch,
                        row_frac=1.0, batch_builder=make_batch)
     calib = us.load_calib(args.calib_data or args.data, verified, index, max_rows=args.calib_rows, seed=args.seed,
@@ -1563,6 +1565,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--threads", type=int, default=12)
     t.add_argument("--loader-threads", type=int, default=3)
     t.add_argument("--buffer-chunks", type=int, default=24)
+    t.add_argument("--suit-aug", action="store_true", help="uniformly relabel suits in each training batch")
     t.add_argument("--microbatch-rounds", type=int, help="maximum rounds per backward pass within a logical batch")
     t.add_argument("--rounds-per-batch", type=int, default=16)
     t.add_argument("--max-train-rows", type=int, default=None)

@@ -340,6 +340,36 @@ def _train_run(data, init, out, *extra):
     return torch.load(out / "best.pt", weights_only=False)["model"]
 
 
+def test_joint_fit_relabels_training_targets_and_preserves_calibration(world, tmp_path, monkeypatch):
+    from tests.test_unified_seq import extract_dir
+    from shengji.train import suit_perm
+
+    data = extract_dir(world["store"], tmp_path / "data", calib=0.5)
+    original = ur.make_batch
+    seen = set()
+
+    def check_batch(part, round_ids, rows, *, perm=None):
+        batch = original(part, round_ids, rows, perm=perm)
+        seen.add(perm)
+        if perm is not None:
+            plain = original(part, round_ids, rows)
+            cards = suit_perm.card_gather(perm)
+            for key in ("pol_target", "leaf_planes", "leaf_reply", "leaf_reply_hand"):
+                np.testing.assert_array_equal(batch[key], plain[key][..., cards])
+            for key in ("leaf_scalars", "leaf_row", "q_target"):
+                np.testing.assert_array_equal(batch[key], plain[key])
+        return batch
+
+    monkeypatch.setattr(ur, "make_batch", check_batch)
+    out = tmp_path / "augmented"
+    init = _readout_ckpt(tmp_path)
+    _train_run([data], init, out, "--suit-aug")
+    assert None in seen and seen.difference({None, suit_perm.PERMS[0]})
+    checkpoint = torch.load(out / "checkpoint.pt", weights_only=False)
+    assert checkpoint["run"]["suit_aug"] is True
+    assert json.loads((out / "run.json").read_text())["suit_aug"] is True
+
+
 def test_corpus_weights_are_per_row_loss_multipliers_and_ones_change_nothing(world, tmp_path):
     from tests.test_unified_seq import extract_dir
     data = extract_dir(world["store"], tmp_path / "xw", calib=0.5, task_clusters=1)

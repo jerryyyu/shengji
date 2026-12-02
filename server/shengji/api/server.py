@@ -2877,7 +2877,8 @@ async def _start_created_room(room: Room, me: Seat) -> None:
             return
         enqueue(me, refusal)
         enqueue(me, {"type": "left"})
-        if rooms.pop(room.code, None) is not None:
+        if rooms.get(room.code) is room:
+            del rooms[room.code]
             MATCHMAKER.room_closed(room.code)
         # the socket returns to the lobby on its next frame, as a displaced
         # seat's does, and the seat's token resumes nothing

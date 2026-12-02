@@ -3918,6 +3918,39 @@ def test_a_refused_created_start_discards_the_room(client, monkeypatch, kind):
         assert again != code and srv.rooms[again].game is not None
 
 
+def test_a_refused_created_start_leaves_a_replacement_under_its_code(client, monkeypatch):
+    """A refused create discards only its own room: a different room registered
+    under the same code meanwhile, and that room's bars, stay."""
+    from shengji.api import server as srv
+
+    replacement = object()
+    seen = []
+    real = srv._start_game
+
+    def start(room):
+        if not seen:
+            seen.append(room.code)
+            srv.rooms[room.code] = replacement
+            srv.MATCHMAKER.barred[987654] = {room.code}
+            raise srv.IllegalPlay("Refused for the test.")
+        return real(room)
+
+    monkeypatch.setattr(srv, "_start_game", start)
+    try:
+        with client.websocket_connect("/ws") as ws:
+            ws.send_json({"type": "create_room", "name": "P"})
+            code = _drain(ws, "room")["room"]
+            assert _next(ws, "error")["message"] == "Refused for the test."
+            assert _next(ws, "left") == {"type": "left"}
+            assert seen == [code]
+            assert srv.rooms.get(code) is replacement
+            assert srv.MATCHMAKER.barred.get(987654) == {code}
+    finally:
+        if seen and srv.rooms.get(seen[0]) is replacement:
+            del srv.rooms[seen[0]]
+        srv.MATCHMAKER.barred.pop(987654, None)
+
+
 def test_create_room_start_true_seats_bots_and_starts(client):
     from shengji.api import server as srv
 

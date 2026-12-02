@@ -1265,6 +1265,196 @@ def polish_eval(readout, z, batch: int = 16384, device="cpu") -> dict[str, float
 
 
 POLISH_CHECKPOINT = "polish-checkpoint.pt"
+#: Throughput options of ``polish``.  Each leaves every loss, gradient, selection and saved byte equal to the
+#: plain loop's, so they stay out of the saved settings and the resume identity (as a launcher choice may
+#: change across a resume).
+POLISH_SPEED_OPTIONS = ("prefetch", "defer_stats", "resident_shard")
+_RESIDENT_KEYS = ("S", "c", "leaf_row", "leaf_planes", "leaf_scalars", "leaf_target", "leaf_reply",
+                  "leaf_reply_hand", "leaf_has_reply")
+
+
+def _polish_shard_batches(shards, shard_order, rng, batch, weighted, *, resident, end_value_only=False):
+    """The epoch's work in the plain loop's order: per shard a ``("shard", ...)`` item, one
+    ``("batch", (CPU tensors of _polish_tensors, leaf weights, skip_value))`` per minibatch and an
+    ``("end", None)`` boundary, at which the consumer checks STOP before the next shard is opened.  ``rng``
+    draws each shard's leaf order exactly where the plain loop draws it.  ``skip_value`` marks a minibatch
+    without a completed trick under ``end_value_only``.  With ``resident`` the shard item carries the arrays,
+    the host leaf weights (or None), every minibatch's sorted picks and skip_value flags, and no batch items
+    follow."""
+    for si in shard_order:
+        z = np.load(shards[si])
+        z = {k: z[k] for k in z.files}
+        order = rng.permutation(len(z["leaf_row"]))
+        picks = [np.sort(order[i:i + batch]) for i in range(0, len(order), batch)]
+        # A reply-only batch must not advance AdamW state or decay the value head.
+        end_rows = z["leaf_scalars"][:, 2] > 0 if end_value_only else None
+        skip_value = [end_rows is not None and not end_rows[pick].any() for pick in picks]
+        if resident:
+            item = ({k: z[k] for k in _RESIDENT_KEYS}, z["leaf_w"] if weighted else None, picks, skip_value)
+            z = order = picks = end_rows = None             # the payload is the only reference the generator keeps
+            yield "shard", item
+            item = None
+        else:
+            yield "shard", None
+            for pick, skip in zip(picks, skip_value):
+                yield "batch", (_polish_tensors(z, pick), z["leaf_w"][pick] if weighted else None, skip)
+            z = order = picks = end_rows = None
+        yield "end", None
+
+
+class _Prefetch:
+    """Runs a generator on one background thread, at most ``depth`` items ahead, and yields its items in
+    order.  The thread takes one of ``depth`` slots before it asks the generator for an item and the
+    consumer frees the slot when it takes the item, so at most ``depth + 1`` items exist at once: ``depth``
+    built or queued and the one the consumer holds.
+
+    The thread does only NumPy and CPU tensor work; device copies stay on the consuming thread.  An
+    exception in the generator is re-raised by the consumer when it reaches it; ``close`` stops the thread
+    early."""
+
+    _END = object()
+
+    def __init__(self, items, depth):
+        import queue
+        import threading
+        if depth < 1:
+            raise ValueError("prefetch depth must be at least 1")
+        self._queue = queue.SimpleQueue()
+        self._slots = threading.Semaphore(depth)
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, args=(iter(items),), daemon=True)
+        self._thread.start()
+
+    def _run(self, items):
+        while True:
+            while not self._slots.acquire(timeout=0.1):
+                if self._stop.is_set():
+                    return
+            if self._stop.is_set():
+                return
+            try:
+                item = next(items)
+            except StopIteration:
+                self._queue.put((True, self._END))
+                return
+            except BaseException as exc:      # surfaced on the consuming thread
+                self._queue.put((False, exc))
+                return
+            self._queue.put((True, item))
+            item = None
+
+    def __iter__(self):
+        while True:
+            ok, item = self._queue.get()
+            if not ok:
+                self._thread.join()
+                raise item
+            if item is self._END:
+                self._thread.join()
+                return
+            self._slots.release()
+            yield item
+            item = None
+
+    def close(self):
+        import queue
+        self._stop.set()
+        while self._thread.is_alive():
+            try:
+                self._queue.get(timeout=0.1)
+            except queue.Empty:
+                pass
+        self._thread.join()
+
+
+class _PolishStats:
+    """The epoch's training sums.  Each minibatch's sums are read to the host at once, or with ``defer``
+    kept on the device and read once per shard; either way they are added to the float64 totals as Python
+    floats in minibatch order, so the totals are the same bytes."""
+
+    def __init__(self, defer):
+        self.sums = np.zeros(6)
+        self.defer = defer
+        self._pending = []
+
+    def add(self, v, end, r, has):
+        import torch
+        if not self.defer:
+            self.sums += [float(v.sum().detach()), len(v), float((v * end).sum().detach()), float(end.sum()),
+                          float(r.sum().detach()), float(has.sum())]
+            return
+        with torch.no_grad():
+            self._pending.append((torch.stack([v.sum(), (v * end).sum(), r.sum()]),
+                                  torch.stack([end.sum(), has.sum()]), len(v)))
+
+    def flush(self):
+        import torch
+        if not self._pending:
+            return
+        losses = torch.stack([p[0] for p in self._pending]).cpu().numpy()
+        counts = torch.stack([p[1] for p in self._pending]).cpu().numpy()
+        for (v, v_end, r), (end, has), n in zip(losses, counts, (p[2] for p in self._pending)):
+            self.sums += [float(v), n, float(v_end), float(end), float(r), float(has)]
+        self._pending = []
+
+
+def _resident_tensors(dz, pick, device):
+    """``_polish_tensors`` of ``pick`` gathered from a shard already on ``device``: the same values (the
+    float16, uint8 and int16 casts are exact)."""
+    import torch
+    p = torch.from_numpy(pick).to(device)
+    row = dz["leaf_row"][p].long()
+    t = (dz["S"][row].float(), dz["c"][row].float(), dz["leaf_planes"][p].float(), dz["leaf_scalars"][p],
+         dz["leaf_target"][p].long(), dz["leaf_reply"][p].float(), dz["leaf_reply_hand"][p], dz["leaf_has_reply"][p])
+    return t
+
+
+def _polish_step(readout, body, opt, stats, args, batch):
+    import torch
+    t, lw, skip_value = batch
+    v, r, end, has = polish_losses(readout, t)
+    loss = polish_objective(v, r, has, args.reply_weight, lw,
+                            end=end if getattr(args, "end_of_trick_value_only", False) else None)
+    opt.zero_grad()
+    loss.backward()
+    if skip_value:
+        readout.value.zero_grad(set_to_none=True)
+    torch.nn.utils.clip_grad_norm_(body, 1.0)
+    opt.step()
+    stats.add(v, end, r, has)
+
+
+def _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_i, total, stop_file):
+    """One pass of the polish over ``work`` (``_polish_shard_batches``); returns the step cursor and
+    whether a STOP file ended it.  The LR, the update and the STOP check after each shard are the plain
+    loop's: STOP is honoured at the shard's end boundary, before the next shard (or its error) is taken."""
+    for kind, item in work:
+        if kind == "end":
+            stats.flush()
+            if stop_file.exists():
+                return step_i, True
+        elif kind == "shard":
+            for g in opt.param_groups:
+                g["lr"] = args.lr * 0.5 * (1 + math.cos(math.pi * step_i / total))
+            step_i += 1
+            if resident:
+                _polish_resident_shard(readout, body, opt, stats, args, device, item)
+        else:
+            t, lw, skip = item
+            if device.type != "cpu":
+                t = tuple(x.to(device) for x in t)
+            _polish_step(readout, body, opt, stats, args, (t, lw, skip))
+        item = None
+    return step_i, False
+
+
+def _polish_resident_shard(readout, body, opt, stats, args, device, item):
+    import torch
+    arrays, leaf_w, picks, skip_value = item
+    shard = {k: torch.from_numpy(a).to(device) for k, a in arrays.items()}
+    for pick, skip in zip(picks, skip_value):
+        t = _resident_tensors(shard, pick, device)
+        _polish_step(readout, body, opt, stats, args, (t, None if leaf_w is None else leaf_w[pick], skip))
 
 
 def _polish_cache_identity(shards, calib, done, cache):
@@ -1352,6 +1542,12 @@ def polish(args, *, placement=None) -> int:
     calib_path = cache_dir / "calib-0000.npz"
     polish_args = {k: v for k, v in vars(args).items()
                    if (k, v) not in (("device", "cpu"), ("end_of_trick_value_only", False))}
+    polish_args = {k: v for k, v in polish_args.items() if k not in POLISH_SPEED_OPTIONS}
+    prefetch = getattr(args, "prefetch", 0)
+    defer_stats = getattr(args, "defer_stats", False)
+    resident = getattr(args, "resident_shard", False)
+    if prefetch < 0:
+        raise UnifiedReadoutError("--prefetch takes a queue depth of 0 or more")
     digest = us.sha256_file(args.ckpt)
     identity = progress = None
     if checkpoint_epochs:
@@ -1424,32 +1620,21 @@ def polish(args, *, placement=None) -> int:
         if checkpoint_epochs and (out / "STOP").exists():
             _status(status, "STOPPED (STOP file)")
             return 3
-        sums = np.zeros(6)
-        for si in rng.permutation(len(shards)):
-            for g in opt.param_groups:
-                g["lr"] = args.lr * 0.5 * (1 + math.cos(math.pi * step_i / total))
-            step_i += 1
-            z = np.load(shards[si])
-            z = {k: z[k] for k in z.files}
-            order = rng.permutation(len(z["leaf_row"]))
-            end_rows = z["leaf_scalars"][:, 2] > 0 if end_value_only else None
-            for i in range(0, len(order), args.batch):
-                pick = np.sort(order[i:i + args.batch])
-                v, r, end, has = polish_losses(readout, _polish_tensors(z, pick, device))
-                loss = polish_objective(v, r, has, args.reply_weight, z["leaf_w"][pick] if weighted else None,
-                                        end=end if end_value_only else None)
-                opt.zero_grad()
-                loss.backward()
-                if end_rows is not None and not end_rows[pick].any():
-                    # A reply-only batch must not advance AdamW state or decay the value head.
-                    readout.value.zero_grad(set_to_none=True)
-                torch.nn.utils.clip_grad_norm_(body, 1.0)
-                opt.step()
-                sums += [float(v.sum().detach()), len(v), float((v * end).sum().detach()), float(end.sum()),
-                         float(r.sum().detach()), float(has.sum())]
-            if (out / "STOP").exists():
-                _status(status, "STOPPED (STOP file)")
-                return 3
+        stats = _PolishStats(defer_stats)
+        work = _polish_shard_batches(shards, rng.permutation(len(shards)), rng, args.batch, weighted,
+                                     resident=resident, end_value_only=end_value_only)
+        if prefetch:
+            work = _Prefetch(work, prefetch)
+        try:
+            step_i, stopped = _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_i,
+                                            total, out / "STOP")
+        finally:
+            if prefetch:
+                work.close()
+        if stopped:
+            _status(status, "STOPPED (STOP file)")
+            return 3
+        sums = stats.sums
         cm = polish_eval(readout, calib, device=device)
         train = {"leaf_value": sums[0] / max(sums[1], 1), "leaf_value_end": sums[2] / max(sums[3], 1), "reply": sums[4] / max(sums[5], 1)}
         if cm["leaf_value_end"] < best["score"]:
@@ -1684,6 +1869,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="average value loss over completed tricks only; train replies on all eligible leaves")
     p.add_argument("--epoch-checkpoint", action="store_true", default=argparse.SUPPRESS,
                    help="save completed epochs and resume an interrupted run on the same cache and device")
+    p.add_argument("--prefetch", type=int, default=argparse.SUPPRESS, metavar="DEPTH",
+                   help="prepare up to DEPTH minibatches (or, with --resident-shard, shards) ahead on one thread")
+    p.add_argument("--defer-stats", action="store_true", default=argparse.SUPPRESS,
+                   help="read the training sums to the host once per shard instead of every minibatch")
+    p.add_argument("--resident-shard", action="store_true", default=argparse.SUPPRESS,
+                   help="copy each shard to the device once and gather its minibatches there")
     m = sub.add_parser("mixpolish")
     m.add_argument("--ckpt", required=True)
     m.add_argument("--mix", required=True, help="sampled-world shards: train-*.npz and calib-*.npz")

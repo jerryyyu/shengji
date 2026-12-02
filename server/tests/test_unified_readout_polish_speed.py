@@ -47,6 +47,7 @@ def fixture(tmp_path_factory):
     torch.save({"schema": ur.CKPT_SCHEMA, "model": m.state_dict(), "config": m.config}, root / "init.pt")
     rng = np.random.default_rng(5)
     parts = [_part(rng, 40 + 7 * i, True) for i in range(3)]
+    parts[2]["leaf_scalars"][:, 2] = -np.abs(parts[2]["leaf_scalars"][:, 2])   # reply-only minibatches
     for i, part in enumerate(parts):
         np.savez(cache / f"train-{i:04d}.npz", **part)
     # Calibrating on training leaves makes a polish epoch win, so the selection path runs.
@@ -77,6 +78,15 @@ def test_speed_options_write_the_plain_loops_bytes(fixture, tmp_path, device):
         assert _polish(fixture, out, device, extra) == (lines, plain), name
     saved = torch.load(tmp_path / "run.0" / "best.pt", weights_only=False)
     assert not set(saved["run"]["polish"]) & set(ur.POLISH_SPEED_OPTIONS)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_speed_options_keep_the_value_only_and_widened_polish(fixture, tmp_path, device):
+    out = tmp_path / "run"
+    options = ["--end-of-trick-value-only", "--double-readout-width"]
+    plain = _polish(fixture, out, device, options)
+    for name, extra in VARIANTS.items():
+        assert _polish(fixture, out, device, options + extra) == plain, name
 
 
 def test_deferred_stats_add_the_same_floats_in_the_same_order():

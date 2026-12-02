@@ -1529,6 +1529,49 @@ def test_on_the_readout_scores_every_bury_and_declaration_leaf(release50_package
     assert bot.unified_site is None
 
 
+def test_batched_first_lead_frames_preserve_bury_and_declare_choices_and_values(
+        release50_packages, pair, monkeypatch, served_functions):
+    from shengji.train import unified_slots as us
+
+    env = unified_env(release50_packages, pair, {**release52_fly_env(), **SITES_ON})
+    reference = registry_bot(monkeypatch, env, P.SEED)
+    candidate = registry_bot(monkeypatch, env, P.SEED)
+    model = reference.unified_value_model
+    assert model is candidate.unified_value_model
+    score = us.site_values
+    scores = []
+    batch_sizes = []
+    batch_states = model.first_lead_card_states
+
+    def capture(*args):
+        values = score(*args)
+        scores.append(values)
+        return values
+
+    def scalar_states(inputs):
+        states = [model.card_states(inp, model.trunk.encode_history(inp)) for inp in inputs]
+        q, g = zip(*states)
+        return np.stack(q), np.stack(g)
+
+    def batched_states(inputs):
+        batch_sizes.append(len(inputs))
+        return batch_states(inputs)
+
+    monkeypatch.setattr(us, "site_values", capture)
+    with monkeypatch.context() as control:
+        control.setattr(model, "first_lead_card_states", scalar_states)
+        want = site_decisions(reference, SITE_SEEDS[0])
+    reference_scores, scores = scores, []
+    monkeypatch.setattr(model, "first_lead_card_states", batched_states)
+    got = site_decisions(candidate, SITE_SEEDS[0])
+    assert max(batch_sizes) > 1
+    for name in ("bury", "declare"):
+        assert got[name] == want[name]
+        assert got[f"{name}_record"]["unified_value"] == want[f"{name}_record"]["unified_value"]
+    for expected, values in zip(reference_scores, scores, strict=True):
+        np.testing.assert_allclose(values, expected, atol=1e-5, rtol=0)
+
+
 def test_a_readout_error_falls_back_to_the_heuristic_and_says_so(release50_packages, pair, monkeypatch,
                                                                 served_functions):
     from shengji.ai.heuristic import HeuristicBot

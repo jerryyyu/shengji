@@ -3,8 +3,8 @@
 // first-occurrence order, stable sorts, first-wins min/max, tuple order with
 // strings compared by code point), so it makes the same decision as Python.
 import { type Card, type EffSuit, type Ordering, TRUMP, cardRank, isJoker, points } from "../engine/cards";
-import { type Decomposition, counter, decompose, decomposeMatching, findTractorRuns, pairCount } from "../engine/combos";
-import { EngineAssertion, IllegalPlay, beats, suitCards, uniformSuit, validateFollow } from "../engine/legal";
+import { type Decomposition, counter, decompose, findTractorRuns, pairCount } from "../engine/combos";
+import { EngineAssertion, IllegalPlay, beats, matchingTrickTop, suitCards, uniformSuit, validateFollow } from "../engine/legal";
 import { type TrickPlay, trickWinner } from "../engine/round";
 import { type BotView, viewOrdering } from "./view";
 
@@ -341,9 +341,8 @@ export class HeuristicBot {
       if (used.length * 2 < pairCardsNeeded || nFillers < 0 || nFillers > fillerCodes.length - used.length) continue;
       const pairs = used.flatMap((card) => [card, card]);
       const fillers = fillerCodes.filter((card) => !used.includes(card)).slice(0, nFillers);
-      const match = decomposeMatching([...pairs, ...fillers], o, shape);
-      // A spare duplicate can change the engine's first matching decomposition.
-      if (match !== null) consider(pairs, fillers, match.topLevel());
+      const top = matchingTrickTop([...pairs, ...fillers], o, shape);
+      if (top !== null) consider(pairs, fillers, top);
     }
     return best;
   }

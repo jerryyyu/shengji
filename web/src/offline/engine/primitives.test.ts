@@ -7,9 +7,10 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type Card, type EffSuit, type TrumpSuit, Ordering } from "./cards";
+import { type Card, type EffSuit, type TrumpSuit, Ordering, makeDeck } from "./cards";
 import { type Decomposition, type Shape, decompose, decomposeMatching, findTractorRuns, pairCount } from "./combos";
-import { EngineAssertion, IllegalPlay, beats, checkInHand, uniformSuit, validateFollow, validateLead } from "./legal";
+import { EngineAssertion, IllegalPlay, beats, checkInHand, matchingTrickTop, uniformSuit, validateFollow, validateLead } from "./legal";
+import { applyPlay, newRound } from "./round";
 
 const DIR = process.env.OFFLINE_ENGINE_FIXTURES ?? fileURLToPath(new URL("../fixtures", import.meta.url));
 
@@ -48,6 +49,41 @@ function diffs<T>(rows: T[], check: (row: T) => unknown | null): unknown[] {
   }
   return out;
 }
+
+describe("trump overruffs", () => {
+  it.each([
+    { plays: ["CA CA CK CQ", "D2 D3 D4 D6", "H6 H6 HJ HA", "H2 H2 H8 H8"], winner: 3, points: 10 },
+    { plays: ["CA CA CK CQ", "H2 H2 H8 H8", "H5 H5 H3 H4", "D2 D3 D4 D6"], winner: 1, points: 20 },
+    { plays: ["C9 C9 C10 C10 CJ CQ CK CA", "D2 D3 D4 D5 D6 D8 D9 D10",
+              "H5 H5 H6 H6 HJ HQ HK HA", "H2 H2 H3 H3 H8 H8 H9 H9"], winner: 3, points: 65 },
+  ])("gives seat $winner the matching throw and the next lead", ({ plays, winner, points }) => {
+    const rnd = newRound(makeDeck(), "7", 0);
+    rnd.phase = "play";
+    rnd.turn = 0;
+    rnd.trumpSuit = "H";
+    rnd.trick = { leader: 0, plays: [], winner: null, points: 0 };
+    const cards = plays.map((play) => play.split(" ") as Card[]);
+    const fillers = ["S2", "S3", "S4", "S5"] as const;
+    rnd.hands = cards.map((play, seat) => [...play, fillers[seat]]);
+    for (const [seat, play] of cards.entries()) expect(applyPlay(rnd, seat, play)).toEqual(play);
+    expect(rnd.lastTrick).toMatchObject({ winner, points });
+    expect(rnd.turn).toBe(winner);
+    expect(rnd.attackerPoints).toBe(points);
+  });
+
+  it("matches the highest window when a longer tractor also fits", () => {
+    const cards = ["H3", "H3", "H4", "H4", "H5", "H5"] as const;
+    const ordering = new Ordering("H", "7");
+    const shape: Shape = [[2], 2];
+    expect(matchingTrickTop(cards, ordering, shape)).toBe(ordering.level("H5"));
+    expect(decomposeMatching(cards, ordering, shape)?.components[0].cards).toEqual(["H3", "H3", "H4", "H4"]);
+  });
+  it("rejects higher windows that cannot match the rest of the shape", () => {
+    const ordering = new Ordering("H", "7");
+    const cards = ["HQ", "HQ", "HK", "HK", "HA", "HA", "S7", "S7", "C7", "C7", "H7", "H7", "LJ", "LJ"] as const;
+    expect(matchingTrickTop(cards, ordering, [[4, 3], 0])).toBe(ordering.level("S7"));
+  });
+});
 
 describe("offline engine primitives vs the Python engine", () => {
   it("decompose and tractor runs", () => {

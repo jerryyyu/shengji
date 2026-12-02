@@ -116,7 +116,7 @@ notes: pair + single | ruffs | | overruffs
 caption: ♥3♥3♥5 matches the shape and beats the spades. ♥6♥6♥4 beats it, because its pair is higher.
 ```
 
-Three trumps with no pair, ♥3♥5♥9, would not win this trick. It doesn't match the shape. When two trump plays match, the one with the higher top card in its largest part wins: here the pair.
+Three trumps with no pair, ♥3♥5♥9, would not win this trick. It doesn't match the shape. When two trump plays match, the one with the higher top card in its largest part wins. If a play can match the shape in several ways, use the highest card that can top a largest part while still matching the whole shape.
 
 ## Quick reference
 

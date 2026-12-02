@@ -8,7 +8,7 @@ backends:
 
 * ``"compiled"`` -- ``ai/_endgame_fast.pyx``: per-world card-slot bitmasks, a
   C transposition table, and rule facts (decomposition, shape, tractor runs,
-  ``decompose_matching``) computed once per card multiset by the engine's own
+  ``matching_trick_top``) computed once per card multiset by the engine's own
   functions and shared by every world of a decision.  Selected when the
   engine runs compiled (``SHENGJI_FAST=1``) and the extension is built.
 * ``"python"`` -- :class:`_CompactSolver` below, the fallback: tuple states

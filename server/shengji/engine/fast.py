@@ -88,6 +88,7 @@ if HAVE_FAST:
     suit_cards = _fast.suit_cards                  # legal.suit_cards
     decompose_matching = _fast.decompose_matching  # combos.decompose_matching
     pair_count = _fast.pair_count                  # combos.pair_count
+    matching_trick_top = _fast.matching_trick_top
     beats = _fast.beats                            # legal.beats
     uniform_suit = _fast.uniform_suit              # legal.uniform_suit
     check_in_hand = _fast.check_in_hand            # legal.check_in_hand
@@ -105,6 +106,7 @@ else:  # pure-Python fallbacks
     suit_cards = legal.suit_cards
     decompose_matching = combos.decompose_matching
     pair_count = combos.pair_count
+    matching_trick_top = legal.matching_trick_top
     beats = legal.beats
     uniform_suit = legal.uniform_suit
     check_in_hand = legal.check_in_hand
@@ -147,6 +149,7 @@ _ROUTED = (
     ("decompose_matching", combos, "decompose_matching"),
     ("pair_count", combos, "pair_count"),
     ("suit_cards", legal, "suit_cards"),
+    ("matching_trick_top", legal, "matching_trick_top"),
     ("beats", legal, "beats"),
     ("uniform_suit", legal, "uniform_suit"),
     ("check_in_hand", legal, "check_in_hand"),

@@ -1,8 +1,47 @@
+import random
+
 import pytest
 
 from shengji.engine.cards import BJ, LJ, Ordering, make_deck, points, total_points
-from shengji.engine.combos import decompose, find_tractor_runs, has_tractor
-from shengji.engine.legal import IllegalPlay, beats, validate_follow, validate_lead
+from shengji.engine.combos import decompose, decompose_matching, find_tractor_runs, has_tractor
+from shengji.engine.legal import IllegalPlay, beats, matching_trick_top, validate_follow, validate_lead
+from shengji.engine.round import Round, Trick
+
+
+@pytest.mark.parametrize("trusted", [False, True])
+@pytest.mark.parametrize(("plays", "winner", "points"), [
+    (("CA CA CK CQ", "D2 D3 D4 D6", "H6 H6 HJ HA", "H2 H2 H8 H8"), 3, 10),
+    (("CA CA CK CQ", "H2 H2 H8 H8", "H5 H5 H3 H4", "D2 D3 D4 D6"), 1, 20),
+    (("C9 C9 C10 C10 CJ CQ CK CA", "D2 D3 D4 D5 D6 D8 D9 D10",
+      "H5 H5 H6 H6 HJ HQ HK HA", "H2 H2 H3 H3 H8 H8 H9 H9"), 3, 65),
+])
+def test_throw_ruff_scores_the_strongest_matching_component(trusted, plays, winner, points):
+    rnd = Round("7", 0, random.Random(11))
+    rnd.phase, rnd.turn, rnd.trump_suit = "play", 0, "H"
+    rnd.ordering, rnd.trick = Ordering("H", "7"), Trick(leader=0)
+    rnd._trusted_rollout = trusted
+    cards = [play.split() for play in plays]
+    rnd.hands = [play + [f"S{rank}"] for play, rank in zip(cards, range(2, 6))]
+    for seat, play in enumerate(cards):
+        rnd.play(seat, play)
+    assert [tp.cards for tp in rnd.last_trick.plays] == cards
+    assert rnd.last_trick.winner == rnd.turn == winner
+    assert rnd.last_trick.points == rnd.attacker_points == points
+
+
+def test_matching_a_short_tractor_uses_its_higher_feasible_window():
+    ordering = Ordering("H", "7")
+    cards = "H3 H3 H4 H4 H5 H5".split()
+    shape = ((2,), 2)
+    assert matching_trick_top(cards, ordering, shape) == ordering.level("H5")
+    geometric_match = decompose_matching(cards, ordering, shape)
+    assert geometric_match.components[0].cards == "H3 H3 H4 H4".split()
+
+
+def test_strongest_trick_match_backtracks_when_a_higher_window_breaks_the_shape():
+    ordering = Ordering("H", "7")
+    cards = "HQ HQ HK HK HA HA S7 S7 C7 C7 H7 H7 LJ LJ".split()
+    assert matching_trick_top(cards, ordering, ((4, 3), 0)) == ordering.level("S7")
 
 
 def test_uniform_singleton_matches_set_reference_across_all_orderings():
@@ -89,7 +128,7 @@ def test_single_beats_specialization_matches_legacy(monkeypatch):
     try:
         pure_uniform_suit = legal.uniform_suit
         pure_decompose = legal.decompose
-        pure_decompose_matching = legal.decompose_matching
+        pure_decompose_matching = decompose_matching
 
         def legacy(challenger, lead, incumbent_suit, incumbent_top, ordering):
             eff = pure_uniform_suit(challenger, ordering)
@@ -107,7 +146,7 @@ def test_single_beats_specialization_matches_legacy(monkeypatch):
                 return True, top
             return False, 0
 
-        # The non-singleton route remains decomposition-based.
+        # A play with a unique match agrees with the historical comparison.
         ordering = Ordering("H", "7")
         lead = ["S5", "S5"]
         challenger = ["SK", "SK"]
@@ -119,7 +158,7 @@ def test_single_beats_specialization_matches_legacy(monkeypatch):
 
         with monkeypatch.context() as patch:
             patch.setattr(legal, "decompose", forbidden)
-            patch.setattr(legal, "decompose_matching", forbidden)
+            patch.setattr(legal, "matching_trick_top", forbidden)
 
             cards = sorted(set(make_deck()))
             incumbent_suits = ("S", "H", "D", "C", TRUMP)

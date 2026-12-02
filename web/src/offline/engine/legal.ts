@@ -7,7 +7,7 @@
 // length when one is held. Holding some but not enough, play them all and
 // fill freely. Void, play anything; an all-trump shape match contends.
 import { type Card, type EffSuit, type Ordering, TRUMP, sortedCodes } from "./cards";
-import { type Component, counter, decompose, decomposeMatching, findTractorRuns, hasTractor, pairCount } from "./combos";
+import { type Component, type Shape, counter, decompose, decomposeMatching, findTractorRuns, hasTractor, pairCount } from "./combos";
 
 export class IllegalPlay extends Error {
   constructor(message: string) {
@@ -131,6 +131,11 @@ export function validateFollow(
   }
 }
 
+/** Highest top of a largest component in any complete match to a lead shape. */
+export function matchingTrickTop(cards: readonly Card[], ordering: Ordering, shape: Shape): number | null {
+  return decomposeMatching(cards, ordering, shape, true)?.topLevel() ?? null;
+}
+
 /**
  * Does `challenger` beat the current best play? Returns [wins, top]. It must be
  * one suit and match the lead's shape; then it wins by a higher top in the
@@ -149,9 +154,9 @@ export function beats(
   if (challenger.length === 1 && lead.length === 1) {
     top = ordering.level(challenger[0]);
   } else {
-    const chDec = decomposeMatching(challenger, ordering, decompose(lead, ordering).shape());
-    if (chDec === null) return [false, 0];
-    top = chDec.topLevel();
+    const matched = matchingTrickTop(challenger, ordering, decompose(lead, ordering).shape());
+    if (matched === null) return [false, 0];
+    top = matched;
   }
   if (eff === incumbentSuit) return [top > incumbentTop, top];
   if (eff === TRUMP) return [true, top];

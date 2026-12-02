@@ -13,9 +13,14 @@ from zipfile import ZipFile
 from sz2_cache_arm import FLEET, GROUP_CHUNKS, JOINT, RECIPE, RECIPE_SHA, WORKERS, arm_inputs
 
 
-def polish_arm(joint, arm, cache_root, output, recipe_path, recipe_sha):
+def polish_arm(joint, arm, cache_root, output, recipe_path, recipe_sha, *,
+               double_readout_width=False, end_of_trick_value_only=False, finish_selection=False,
+               prefetch=0, defer_stats=False, resident_shard=False):
     checkpoint, cache, recipe = arm_inputs(joint, arm, cache_root, recipe_path, recipe_sha)
-    return polish_checkpoint(checkpoint, cache, recipe, output / arm / cache.name, epochs=2, lr=3e-4)
+    return polish_checkpoint(checkpoint, cache, recipe, output / arm / cache.name, epochs=2, lr=3e-4,
+                             double_readout_width=double_readout_width, end_of_trick_value_only=end_of_trick_value_only,
+                             finish_selection=finish_selection, prefetch=prefetch,
+                             defer_stats=defer_stats, resident_shard=resident_shard)
 
 
 def speed_argv(*, prefetch=0, defer_stats=False, resident_shard=False):
@@ -29,21 +34,26 @@ def speed_argv(*, prefetch=0, defer_stats=False, resident_shard=False):
             + (["--resident-shard"] if resident_shard else []))
 
 
-def polish_argv(checkpoint, cache, out, *, epochs, lr, device, epoch_checkpoint, threads=16, prefetch=0,
-                defer_stats=False, resident_shard=False):
+def polish_argv(checkpoint, cache, out, *, epochs, lr, device, epoch_checkpoint, threads=16,
+                double_readout_width=False, end_of_trick_value_only=False,
+                prefetch=0, defer_stats=False, resident_shard=False):
     argv = ["polish", "--ckpt", str(checkpoint), "--cache", str(cache),
             "--out", str(out), "--epochs", str(epochs), "--lr", str(lr),
             "--weight-decay", "0.01", "--reply-weight", "0.2", "--batch", "4096",
             "--threads", str(threads), "--seed", "1", "--device", device]
     if epoch_checkpoint:
         argv += ["--epoch-checkpoint"]
+    if double_readout_width:
+        argv += ["--double-readout-width"]
+    if end_of_trick_value_only:
+        argv += ["--end-of-trick-value-only"]
     return argv + speed_argv(prefetch=prefetch, defer_stats=defer_stats, resident_shard=resident_shard)
 
 
 def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sample=None, expected_encode_rounds=None,
                       expected_cache_encode=None, finish_selection=False, device="cpu", epoch_checkpoint=False,
-                      placement=None, copy_initial_selection=False, threads=16, prefetch=0, defer_stats=False,
-                      resident_shard=False):
+                      placement=None, copy_initial_selection=False, threads=16, double_readout_width=False,
+                      end_of_trick_value_only=False, prefetch=0, defer_stats=False, resident_shard=False):
     from shengji.train import unified_readout
 
     with ExitStack() as leases:
@@ -51,8 +61,9 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
             lock = leases.enter_context((cache / f"worker-{worker}.lock").open("rb"))
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         argv = polish_argv(checkpoint, cache, out, epochs=epochs, lr=lr, device=device,
-                           epoch_checkpoint=epoch_checkpoint, threads=threads, prefetch=prefetch,
-                           defer_stats=defer_stats, resident_shard=resident_shard)
+                           epoch_checkpoint=epoch_checkpoint, threads=threads,
+                           double_readout_width=double_readout_width, end_of_trick_value_only=end_of_trick_value_only,
+                           prefetch=prefetch, defer_stats=defer_stats, resident_shard=resident_shard)
         unified_readout.check_cache_placement(cache, placement)
         if expected_cache_encode is not None:
             binding = json.loads((cache / unified_readout.CACHE_ENCODE).read_text())
@@ -100,8 +111,8 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
         result = re.fullmatch(r"\S+ POLISH DONE best_epoch=([0-9]+) calib .+ sha256=[0-9a-f]{64}", terminal)
         if not result or int(result[1]) > epochs:
             raise ValueError("missing polish selection")
-        # The joint checkpoint is the selected model when no polish epoch improved it.
-        _publish_selection(out, checkpoint, int(result[1]), copy_initial_selection)
+        _publish_selection(out, checkpoint, int(result[1]), copy_initial_selection,
+                           double_readout_width=double_readout_width)
         return 0
 
 
@@ -130,14 +141,19 @@ def finish_polish_selection(out, checkpoint, argv, epochs, *, copy_initial_selec
     epoch = int(done[1])
     if saved["run"]["polish"] != settings or saved["calib"]["polish_epoch"] != epoch:
         raise ValueError("completed polish settings or winning epoch differ")
-    _publish_selection(out, checkpoint, epoch, copy_initial_selection)
+    _publish_selection(out, checkpoint, epoch, copy_initial_selection,
+                       double_readout_width=settings.get("double_readout_width", False))
     return 0
 
 
-def _publish_selection(out, checkpoint, epoch, copy_initial_selection):
+def _publish_selection(out, checkpoint, epoch, copy_initial_selection, *, double_readout_width):
     selected = out / "selected.pt"
-    if epoch or not copy_initial_selection:
-        os.link(out / "best.pt" if epoch else checkpoint, selected)
+    # The wide initialization lives in best.pt even when pass zero wins.
+    if epoch or double_readout_width:
+        os.link(out / "best.pt", selected)
+        return
+    if not copy_initial_selection:
+        os.link(checkpoint, selected)
         return
     with checkpoint.open("rb") as source, tempfile.NamedTemporaryFile(dir=out) as pending:
         shutil.copyfileobj(source, pending)
@@ -149,8 +165,16 @@ def _publish_selection(out, checkpoint, epoch, copy_initial_selection):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arm", choices=("S", "M"))
+    parser.add_argument("--double-readout-width", action="store_true")
+    parser.add_argument("--end-of-trick-value-only", action="store_true")
+    parser.add_argument("--finish-selection", action="store_true",
+                        help="publish the winner of a completed polish")
+    args = parser.parse_args()
     try:
-        sys.exit(polish_arm(JOINT, parser.parse_args().arm, FLEET / "codex-sz2-cache-v1",
-                            FLEET / "codex-sz2-polish-v1", RECIPE, RECIPE_SHA))
+        sys.exit(polish_arm(JOINT, args.arm, FLEET / "codex-sz2-cache-v1",
+                            FLEET / "codex-sz2-polish-v1", RECIPE, RECIPE_SHA,
+                            double_readout_width=args.double_readout_width,
+                            end_of_trick_value_only=args.end_of_trick_value_only,
+                            finish_selection=args.finish_selection))
     except (ValueError, KeyError, OSError) as exc:
         sys.exit(f"polish refused: {exc}")

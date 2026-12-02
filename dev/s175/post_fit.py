@@ -62,6 +62,7 @@ def main(argv=None):
     parser.add_argument("--fit", required=True, type=Path)
     parser.add_argument("--fit-settings-sha256", required=True)
     parser.add_argument("--init-sha256", required=True)
+    parser.add_argument("--compress-cache", action="store_true")
     parser.add_argument("--cache-sample-rows", required=True, type=int)
     parser.add_argument("--arm", required=True, choices=("A", "B"))
     parser.add_argument("--device", required=True, choices=("cpu", "mps"))
@@ -77,7 +78,7 @@ def main(argv=None):
 
     checkpoint, recipe, _ = fit_inputs(args.fit, args.fit_settings_sha256, args.init_sha256)
     cache = args.fit / "cache"
-    cache_options = dict(sample_rows=args.cache_sample_rows, use_recipe_calibration=True,
+    cache_options = dict(sample_rows=args.cache_sample_rows, use_recipe_calibration=True, compress_cache=args.compress_cache,
                          encode_rounds=MEDIUM_ENCODE_ROUNDS if args.arm == "B" else None)
     if args.cache_worker is not None:
         return write_partition(checkpoint, cache, recipe, args.cache_worker, **cache_options)
@@ -85,6 +86,8 @@ def main(argv=None):
     cache_args = ur.build_parser().parse_args(partition_args(checkpoint, cache, recipe, 0, **cache_options))
     _, receipt, binding, calibration = ur.cache_input_binding(cache_args)
     encode = dict(rounds_per_batch=cache_args.encode_rounds_per_batch, sample=binding, calibration=calibration)
+    if args.compress_cache:
+        encode["compression"] = "deflate"
     return polish_checkpoint(checkpoint, cache, recipe, args.fit / "polish", epochs=POLISH_EPOCHS, lr=POLISH_LR,
                              expected_sample=receipt, expected_cache_encode=encode, epoch_checkpoint=True,
                              device=args.device, finish_selection=args.finish_selection)

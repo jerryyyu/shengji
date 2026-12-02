@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import numpy as np
 import pytest
@@ -71,6 +72,8 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
         saved["initialization"] = {"belief_temperature": screen_export.TEMPERATURE}
         torch.save(saved, initializer)
         fit, argv = run_fit(root, arm, initializer, train, calibration)
+        if arm == "B":
+            argv.append("--compress-cache")
         for worker in range(post_fit.WORKERS):
             assert post_fit.main(argv + ["--cache-worker", str(worker)]) == 0
         encode_path = fit / "cache" / ur.CACHE_ENCODE
@@ -78,6 +81,26 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
         assert encode["rounds_per_batch"] == (ur.CACHE_DEFAULT_ENCODE_ROUNDS if arm == "A" else post_fit.MEDIUM_ENCODE_ROUNDS)
         assert encode["sample"]["receipt"]["cap_rows"] == 1000
         assert len(encode["calibration"]) == 64
+        if arm == "B":
+            checkpoint, recipe, _ = post_fit.fit_inputs(fit, argv[argv.index("--fit-settings-sha256") + 1],
+                                                        us.sha256_file(initializer))
+            reference = root / "raw-reference"
+            for worker in range(post_fit.WORKERS):
+                assert post_fit.write_partition(checkpoint, reference, recipe, worker, sample_rows=1000,
+                                                use_recipe_calibration=True,
+                                                encode_rounds=post_fit.MEDIUM_ENCODE_ROUNDS) == 0
+            shards = sorted(path.name for path in reference.glob("*.npz"))
+            assert "calib-0000.npz" in shards and "train-0000.npz" in shards
+            assert sorted(path.name for path in encode_path.parent.glob("*.npz")) == shards
+            for name in shards:
+                with ZipFile(reference / name) as raw, ZipFile(encode_path.parent / name) as packed:
+                    assert raw.namelist() == packed.namelist()
+                    for member in raw.namelist():
+                        assert raw.getinfo(member).compress_type == ZIP_STORED
+                        assert packed.getinfo(member).compress_type == ZIP_DEFLATED
+                        assert raw.read(member) == packed.read(member)
+            with pytest.raises(ur.UnifiedReadoutError, match="compression differs"):
+                post_fit.main(argv[:-1] + ["--cache-worker", "0"])
         selected = fit / "polish" / "selected.pt"
         if arm == "B":
             original_link = os.link

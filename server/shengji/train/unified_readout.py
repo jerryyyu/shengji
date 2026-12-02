@@ -948,10 +948,12 @@ def bind_cache_device(out: Path, device: str) -> None:
 CACHE_ENCODE = "cache_encode.json"
 
 
-def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration=None) -> None:
+def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration=None, compress=False) -> None:
     """Bind the cache encoder, sampled shard layout and explicit calibration inputs."""
     marker = out / CACHE_ENCODE
     if not marker.exists() and _cache_has_output(out) and not marker.exists():
+        if compress:
+            raise UnifiedReadoutError(f"cache {out}: existing shards lack a compression binding")
         if rounds != CACHE_DEFAULT_ENCODE_ROUNDS:
             raise UnifiedReadoutError(f"cache {out}: existing shards have the default encode batch size")
         if sample is not None:
@@ -972,7 +974,11 @@ def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration
         expected["sample"] = sample
     if calibration is not None:
         expected["calibration"] = calibration
+    if compress:
+        expected["compression"] = "deflate"
     record = _cache_marker(out, CACHE_ENCODE, expected)
+    if record.get("compression") != expected.get("compression"):
+        raise UnifiedReadoutError(f"cache {out}: shard compression differs")
     if record.get("rounds_per_batch") != rounds:
         raise UnifiedReadoutError(f"cache {out}: shards use --encode-rounds-per-batch "
                                   f"{record.get('rounds_per_batch')}, not {rounds}")
@@ -1058,7 +1064,9 @@ def cache(args) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     bind_cache_device(out, args.device)
-    bind_cache_encode_rounds(out, args.encode_rounds_per_batch, sample=binding, calibration=calibration)
+    compress = getattr(args, "compress_cache", False)
+    bind_cache_encode_rounds(out, args.encode_rounds_per_batch, sample=binding, calibration=calibration,
+                             compress=compress)
     model, _ = load_checkpoint(args.ckpt)
     if device.type != "cpu":
         model.to(device)
@@ -1067,7 +1075,8 @@ def cache(args) -> int:
 
     def write(name, part):
         tmp = out / (name + ".tmp.npz")
-        np.savez(tmp, **cache_arrays(model, part, rounds_per_batch=args.encode_rounds_per_batch, device=device))
+        save = np.savez_compressed if compress else np.savez
+        save(tmp, **cache_arrays(model, part, rounds_per_batch=args.encode_rounds_per_batch, device=device))
         os.replace(tmp, out / (name + ".npz"))
     if args.worker == 0 and not (out / "calib-0000.npz").exists():
         calib_data = getattr(args, "calib_data", None)
@@ -1495,6 +1504,7 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--encode-rounds-per-batch", type=int, default=CACHE_DEFAULT_ENCODE_ROUNDS,
                    help="maximum rounds per trunk forward for cache training and calibration shards")
     c.add_argument("--max-groups", type=int, default=None, help="only the first groups (smoke)")
+    c.add_argument("--compress-cache", action="store_true", help="losslessly deflate NPZ members on disk")
     c.add_argument("--sample-train-rows", type=int,
                    help="cache a seeded sample of whole train chunks within this manifest row cap")
     c.add_argument("--worker", type=int, default=0)

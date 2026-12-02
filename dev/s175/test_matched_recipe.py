@@ -48,7 +48,8 @@ def test_both_trainer_commands_share_mix_and_exclude_final_legs(
                                               "--rounds-per-batch", "16",
                                               "--corpus-weight", f"{legacy}=q:0.5"])
     base = ur._run_identity(base_args)
-    plan = matched_recipe.build_plan(base, tmp_path, initializers, tmp_path / "out", device, cache_sample_rows=500)
+    plan = matched_recipe.build_plan(base, tmp_path, initializers, tmp_path / "out", device, cache_sample_rows=500,
+                                     compress_cache=device == "mps")
     assert len(plan["r55_fit"]) == 48 and len(set(plan["r55_fit"] + plan["r55_heldout"])) == 50
     assert len(set(plan["init_sha256"].values())) == 2
     assert "heldout_comparison" not in plan
@@ -67,6 +68,8 @@ def test_both_trainer_commands_share_mix_and_exclude_final_legs(
         post = ["dev/s175/post_fit.py", "--fit", str(tmp_path / "out" / label), "--arm", label,
                 "--fit-settings-sha256", fit_digest, "--init-sha256", plan["init_sha256"][label],
                 "--cache-sample-rows", "500", "--device", device]
+        if device == "mps":
+            post.append("--compress-cache")
         assert plan["cache_partitions"][label] == [post + ["--cache-worker", str(i)] for i in range(3)]
         assert plan["polish"][label] == post + ["--polish"]
         assert plan["finish_polish_selection"][label] == post + ["--finish-selection"]

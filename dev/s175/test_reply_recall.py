@@ -112,3 +112,53 @@ def test_mixed_suit_reply_counts_use_enumerator_card_order():
     actions, _, target = recall._legal_reply(["S3", "HA", "H3"], ["S4", "S4"], observed,
                                              Ordering("D", "9"), SimpleNamespace(cap=5))
     assert observed == actions[target] == ["HA", "S3"]
+
+
+def test_end_value_joins_pinned_sidecars_and_matches_training_loss(tmp_path, capsys):
+    import hashlib
+    from statistics import NormalDist
+    from shengji.train import unified_readout as ur
+
+    store = write_store(tmp_path / "store", [synthetic_cluster(seed) for seed in range(1000, 1005)])
+    extract = extract_dir(store, tmp_path / "extract", calib=.2, test=.2, task_clusters=2)
+    manifest = hashlib.sha256((store / "manifest.json").read_bytes()).hexdigest()
+    paths = [_readout_ckpt(tmp_path, seed=i) for i in (0, 1)]
+    for path in paths:
+        state = torch.load(path, weights_only=True)
+        state["run"] = {"data": [str(tmp_path / "fit")], "calib_data": None}
+        torch.save(state, path)
+    args = ["--baseline", str(paths[0]), "--candidate", str(paths[1]), "--data", str(extract),
+            "--reply-cap", "8", "--max-rows", "2000", "--end-value-store", str(store)]
+    with pytest.raises(ValueError, match="differs from the matched fit pin"):
+        recall.main([*args, "0" * 64])
+    recall.main([*args, manifest])
+    report = json.loads(capsys.readouterr().out)
+    stats = report["candidates"][str(paths[1])]["trick_end_value"]
+    assert report["outcome_manifest_sha256"] == {str(store): manifest}
+
+    entries, _ = recall.held._entries([str(extract)])
+    index, verified = recall.us.OutcomeIndex(), recall.bs._Verified()
+    part = recall.bs.concat_parts([recall.us.load_unified_part(entry, verified, index) for entry in entries])
+    totals = []
+    for path in paths:
+        model, _ = ur.load_checkpoint(path)
+        model.eval()
+        per_deal = []
+        with torch.inference_mode():
+            for deal in np.unique(part["deal"]):
+                rows = np.flatnonzero(part["deal"] == deal)
+                rounds = np.unique(part["row_round"][rows])
+                batch = recall.us.to_device(ur.make_batch(part, rounds, rows), "cpu")
+                terms = ur.losses(model, batch)
+                per_deal.append((float(terms["ve_sum"]), int(terms["ends"])))
+        totals.append(np.array(per_deal))
+    counts = totals[0][:, 1]
+    base, cand = (arm[:, 0].sum() / counts.sum() for arm in totals)
+    gain = base - cand
+    residual = totals[0][:, 0] - totals[1][:, 0] - gain * counts
+    se = residual.std(ddof=1) * np.sqrt(len(counts)) / counts.sum()
+    assert stats["leaves"] == counts.sum() and stats["deals"] == len(counts)
+    assert stats["baseline_nll"] == pytest.approx(base, abs=1e-6)
+    assert stats["candidate_nll"] == pytest.approx(cand, abs=1e-6)
+    assert stats["relative_improvement"] == pytest.approx(gain / base, abs=1e-6)
+    assert stats["absolute_improvement_lower80"] == pytest.approx(gain - NormalDist().inv_cdf(.8) * se, abs=2e-6)

@@ -6,6 +6,8 @@ from hashlib import sha256
 import json
 import math
 import re
+import sys
+import time
 from unittest.mock import patch
 
 import numpy as np
@@ -13,10 +15,8 @@ import numpy as np
 from dev.s177 import off_identity
 
 
-PREPARATION_FIELDS = {
-    "belief_prep_ms", "belief_prep_slow", "belief_error_stage",
-    "bury_belief_prep_ms", "bury_belief_prep_slow", "bury_belief_error_stage",
-}
+PREPARATION_TIMINGS = {"belief_prep_ms", "belief_prep_slow", "bury_belief_prep_ms", "bury_belief_prep_slow"}
+PREPARATION_FIELDS = PREPARATION_TIMINGS | {"belief_error_stage", "bury_belief_error_stage"}
 HEX_DIGEST = re.compile("[0-9a-f]{64}")
 
 
@@ -45,9 +45,11 @@ def _digest(value):
 class DecisionTrace:
     """Capture calls in a single-threaded replay process."""
 
-    def __init__(self, *, flag_off=False):
+    def __init__(self, *, flag_off=False, collect_preparation=False):
         self.flag_off = flag_off
+        self.collect_preparation = collect_preparation
         self.rows = []
+        self.preparation = []
         self._events = None
         self._error = None
 
@@ -110,6 +112,8 @@ class DecisionTrace:
                 receipt = getattr(bot, record, None)
                 if isinstance(receipt, dict) and self.flag_off and PREPARATION_FIELDS.intersection(receipt):
                     raise ValueError(f"{kind}: the disabled preparation telemetry emitted fields")
+                if self.collect_preparation:
+                    receipt = self._record_preparation(kind, receipt)
                 counts = Counter(f"{group}.{name}" for group, name, *_ in self._events)
                 self.rows.append({"kind": kind, "seat": seat, "calls": dict(counts),
                                   "calls_sha256": _digest(self._events),
@@ -119,6 +123,21 @@ class DecisionTrace:
                 self._events = None
 
         return observe
+
+    def _record_preparation(self, kind, receipt):
+        sample = None
+        if isinstance(receipt, dict):
+            if any(receipt.get(key) for key in ("belief_fallback", "belief_fallback_any", "bury_belief_fallbacks")):
+                raise ValueError(f"{kind}: the proposal fell back during the preparation comparison")
+            if kind in ("play", "bury"):
+                prefix = "belief" if kind == "play" else "bury_belief"
+                milliseconds = receipt.get(f"{prefix}_prep_ms")
+                slow = receipt.get(f"{prefix}_prep_slow")
+                if milliseconds is not None or slow is not None:
+                    sample = {"ms": milliseconds, "slow": slow}
+            receipt = {key: value for key, value in receipt.items() if key not in PREPARATION_TIMINGS}
+        self.preparation.append(sample)
+        return receipt
 
     def instrument(self, stack):
         from shengji.ai.belief_numpy import BeliefNumpy
@@ -147,15 +166,39 @@ class DecisionTrace:
             stack.enter_context(patch.object(target, name, self._worlds(getattr(target, name), name, worlds)))
 
 
-def capture_deal(census, side, bot_type, seed, seed0, *, flag_off=False):
+def _isolate_preparation(play_deal, preparation_clock):
+    from shengji.ai.belief_numpy import BeliefProposal
+
+    preparation_code = BeliefProposal.__init__.__code__
+
+    def clock():
+        # The proposal imports time locally. Give only its direct clock reads the preparation time.
+        if sys._getframe(1).f_code is preparation_code:
+            return preparation_clock()
+        return 0.0
+
+    def play(*args, **kwargs):
+        with patch.object(time, "perf_counter", clock):
+            return play_deal(*args, **kwargs)
+
+    return play
+
+
+def capture_deal(census, side, bot_type, seed, seed0, *, flag_off=False, preparation_clock=None):
     """Attach the model/world trace to the existing deterministic full-deal producer."""
-    trace = DecisionTrace(flag_off=flag_off)
+    trace = DecisionTrace(flag_off=flag_off, collect_preparation=preparation_clock is not None)
     make = side.make
 
     def make_observed(seed):
         return trace.observe_bot(make(seed))
 
     with ExitStack() as stack:
+        if preparation_clock is not None:
+            # All decision deadlines see a stationary clock. Only proposal preparation sees wall time.
+            stack.enter_context(patch.object(off_identity, "CLOCK_STEP_SECONDS", 0))
+            stack.enter_context(patch.object(time, "thread_time", lambda: 0))
+            play = _isolate_preparation(census.play_deal, preparation_clock)
+            stack.enter_context(patch.object(census, "play_deal", play))
         trace.instrument(stack)
         stack.enter_context(patch.object(side, "make", make_observed))
         tape = off_identity._capture(census, side, bot_type, seed, seed0, "normal")
@@ -163,6 +206,8 @@ def capture_deal(census, side, bot_type, seed, seed0, *, flag_off=False):
         play.pop("seconds", None)
     off_identity._check_tape(tape, seed)
     tape["decision_trace"] = trace.rows
+    if preparation_clock is not None:
+        tape["preparation"] = trace.preparation
     check_trace(tape)
     return tape
 

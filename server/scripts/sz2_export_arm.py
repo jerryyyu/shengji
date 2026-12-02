@@ -26,7 +26,7 @@ def file_sha(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def selected_checkpoint(polish, checkpoint, joint_sha, *, epochs=2):
+def selected_checkpoint(polish, checkpoint, joint_sha, *, epochs=2, double_readout_width=False):
     status = (polish / "status.log").read_text().splitlines()
     done = re.fullmatch(r"\S+ POLISH DONE best_epoch=([0-9]+) calib .+ sha256=([0-9a-f]{64})",
                         status[-1]) if status else None
@@ -34,12 +34,27 @@ def selected_checkpoint(polish, checkpoint, joint_sha, *, epochs=2):
         raise ValueError("missing polish terminal")
     epoch = int(done[1])
     selected = polish / "selected.pt"
-    winner = polish / "best.pt" if epoch else checkpoint
+    use_best = epoch > 0 or double_readout_width
+    winner = polish / "best.pt" if use_best else checkpoint
+    if double_readout_width and (winner.is_symlink() or not winner.is_file()):
+        raise ValueError("expected a regular double-width polish winner")
     if selected.is_symlink() or not selected.is_file() or not selected.samefile(winner):
         raise ValueError("selected checkpoint does not match the polish winner")
-    expected = done[2] if epoch else joint_sha
-    if epoch and file_sha(selected) != expected:
+    expected = done[2] if use_best else joint_sha
+    if use_best and file_sha(selected) != expected:
         raise ValueError("selected checkpoint differs from the polish terminal")
+    if double_readout_width:
+        from shengji.train.unified_readout import load_checkpoint
+
+        starts = [line for line in status if " POLISH START " in line]
+        if len(starts) != 1 or f" ckpt={joint_sha} " not in starts[0]:
+            raise ValueError("wide polish started from a different joint checkpoint")
+        original, _ = load_checkpoint(checkpoint)
+        wide, saved = load_checkpoint(selected)
+        if (saved["run"]["polish"].get("double_readout_width") is not True
+                or saved["calib"]["polish_epoch"] != epoch
+                or wide.config["readout"]["width"] != 2 * original.config["readout"]["width"]):
+            raise ValueError("selected checkpoint does not match the requested double-width polish")
     return selected, expected, epoch
 
 
@@ -59,9 +74,10 @@ def check_parity(report, package_sha, rows, *, root_heads=False):
 
 
 def export_arm(joint, arm, polish_root, output, recipe_path, recipe_sha,
-               parity_data, parity_rows):
+               parity_data, parity_rows, *, double_readout_width=False):
     checkpoint, identity, _ = arm_inputs(joint, arm, polish_root, recipe_path, recipe_sha)
-    selected, selected_sha, epoch = selected_checkpoint(identity, checkpoint, identity.name.split("-", 1)[0])
+    selected, selected_sha, epoch = selected_checkpoint(
+        identity, checkpoint, identity.name.split("-", 1)[0], double_readout_width=double_readout_width)
     return export_selected(selected, selected_sha, epoch, output / arm / identity.name,
                            f"SZ2 {arm}", parity_data, parity_rows)
 
@@ -101,9 +117,11 @@ def export_selected(selected, selected_sha, epoch, out, note, parity_data, parit
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("arm", choices=("S", "M"))
+    parser.add_argument("--double-readout-width", action="store_true")
+    args = parser.parse_args()
     try:
-        return export_arm(JOINT, parser.parse_args().arm, POLISH, EXPORT, RECIPE, RECIPE_SHA,
-                          PARITY_DATA, PARITY_ROWS)
+        return export_arm(JOINT, args.arm, POLISH, EXPORT, RECIPE, RECIPE_SHA,
+                          PARITY_DATA, PARITY_ROWS, double_readout_width=args.double_readout_width)
     except (ValueError, KeyError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"export refused: {exc}", file=sys.stderr)
         return 2

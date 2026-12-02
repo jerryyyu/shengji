@@ -82,7 +82,10 @@ def test_cache_rejects_unsuccessful_joint_before_any_arm_access(cache_worker, tm
     assert not (tmp_path / "cache").exists()
 
 
-def test_joint_checkpoint_produces_weighted_cpu_cache_for_polish(cache_worker, cpu_root, data, tmp_path):
+@pytest.mark.parametrize(("wide", "recover"), [(False, False), (True, False), (True, True)],
+                         ids=["narrow", "wide", "wide-recovery"])
+def test_joint_checkpoint_produces_weighted_cpu_cache_for_polish(cache_worker, cpu_root, data, tmp_path,
+                                                               monkeypatch, wide, recover):
     import fcntl
     import os
 
@@ -124,8 +127,9 @@ def test_joint_checkpoint_produces_weighted_cpu_cache_for_polish(cache_worker, c
         assert (shard["leaf_w"][:, 1] == 2).all()
     from sz2_polish_arm import polish_arm
 
-    def polish():
-        return polish_arm(tmp_path, "S", output, tmp_path / "polish", recipe, recipe_sha)
+    def polish(*, double_readout_width=wide, finish_selection=False):
+        return polish_arm(tmp_path, "S", output, tmp_path / "polish", recipe, recipe_sha,
+                          double_readout_width=double_readout_width, finish_selection=finish_selection)
 
     done = cache / "DONE.2"
     done.rename(cache / "held")
@@ -141,20 +145,57 @@ def test_joint_checkpoint_produces_weighted_cpu_cache_for_polish(cache_worker, c
         with pytest.raises(BlockingIOError):
             polish()
     assert not (tmp_path / "polish").exists()
-    assert polish() == 0
     out = tmp_path / "polish/S" / cache.name
+    if wide:
+        evaluate = ur.polish_eval
+
+        def keep_initial(readout, *args, **kwargs):
+            scores = evaluate(readout, *args, **kwargs)
+            if (out / "status.log").is_file():
+                scores["leaf_value_end"] += 100
+            return scores
+
+        monkeypatch.setattr(ur, "polish_eval", keep_initial)
+    if recover:
+        link = os.link
+
+        def fail_selection(source, target, *args, **kwargs):
+            if Path(target) == out / "selected.pt":
+                raise OSError("fixture interrupted selection")
+            return link(source, target, *args, **kwargs)
+
+        with monkeypatch.context() as interrupted:
+            interrupted.setattr(os, "link", fail_selection)
+            with pytest.raises(OSError, match="interrupted selection"):
+                polish()
+        terminal = (out / "status.log").read_bytes()
+        assert not (out / "selected.pt").exists()
+        with pytest.raises(ValueError, match="completed polish settings"):
+            polish(double_readout_width=False, finish_selection=True)
+        assert not (out / "selected.pt").exists()
+        assert polish(finish_selection=True) == 0
+        assert (out / "status.log").read_bytes() == terminal
+    else:
+        assert polish() == 0
     selected = torch.load(out / "best.pt", weights_only=False)["calib"]["polish_epoch"]
-    assert (out / "selected.pt").samefile(out / "best.pt" if selected else checkpoint)
+    if wide:
+        assert selected == 0
+    assert (out / "selected.pt").samefile(out / "best.pt" if selected or wide else checkpoint)
     with pytest.raises(FileExistsError):
         polish()
 
     from shengji.ai.belief_numpy import load_belief_numpy
+    from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
     from sz2_export_arm import TEMPERATURE, export_arm
 
-    def export():
+    def export(*, double_readout_width=wide):
         return export_arm(tmp_path, "S", tmp_path / "polish", tmp_path / "export", recipe, recipe_sha,
-                          data, 132)
+                          data, 132, double_readout_width=double_readout_width)
 
+    if wide:
+        with pytest.raises(ValueError, match="does not match the polish winner"):
+            export(double_readout_width=False)
+        assert not (tmp_path / "export").exists()
     assert export() == 0
     exported = tmp_path / "export/S" / cache.name
     parity = json.loads((exported / "parity.json").read_text())
@@ -164,6 +205,9 @@ def test_joint_checkpoint_produces_weighted_cpu_cache_for_polish(cache_worker, c
     assert parity["best_epoch"] == selected
     assert parity["selected_checkpoint_sha256"] == hashlib.sha256((out / "selected.pt").read_bytes()).hexdigest()
     assert parity["package"] == hashlib.sha256((exported / "cand.npz").read_bytes()).hexdigest()
+    original_width = torch.load(checkpoint, weights_only=False)["config"]["readout"]["width"]
+    model = load_unified_readout_numpy(exported / "cand.npz", sha256=parity["package"])
+    assert model.config["readout"]["width"] == original_width * (2 if wide else 1)
     belief = load_belief_numpy(exported / "cand-belief.npz", sha256=parity["belief_sha256"])
     assert belief.metadata["source_unified_package"] == parity["package"]
     assert belief.metadata["temperature"] == TEMPERATURE
@@ -227,6 +271,25 @@ def test_export_checks_the_hardlinked_polish_winner(segment, tmp_path):
     polished.write_bytes(b"changed")
     with pytest.raises(ValueError, match="differs from the polish terminal"):
         selected_checkpoint(tmp_path, joint, joint_sha, epochs=8)
+
+
+def test_wide_export_rejects_narrow_winner_with_the_expected_digest(segment, cpu_root, tmp_path):
+    from sz2_export_arm import file_sha, selected_checkpoint
+
+    joint = cpu_root[0] / "train/best.pt"
+    joint_sha = file_sha(joint)
+    narrow = torch.load(joint, weights_only=False)
+    narrow["run"]["polish"] = {"double_readout_width": True}
+    narrow["calib"]["polish_epoch"] = 0
+    best = tmp_path / "best.pt"
+    torch.save(narrow, best)
+    (tmp_path / "selected.pt").hardlink_to(best)
+    (tmp_path / "status.log").write_text(
+        f"t POLISH START ckpt={joint_sha} init calib {{}}\n"
+        f"t POLISH DONE best_epoch=0 calib {{}} sha256={file_sha(best)}\n"
+    )
+    with pytest.raises(ValueError, match="does not match the requested double-width polish"):
+        selected_checkpoint(tmp_path, joint, joint_sha, double_readout_width=True)
 
 
 @pytest.mark.parametrize("override", [

@@ -54,6 +54,7 @@ PAIRS = (
     Pair(OFFLINE_SERVER_TS, "CHAT_KEEP", SERVER_PY, "CHAT_KEEP"),
     Pair(OFFLINE_SERVER_TS, "CHAT_MAX_LEN", SERVER_PY, "CHAT_MAX_LEN"),
     Pair(OFFLINE_SERVER_TS, "RETURN_MIN", SERVER_PY, "RETURN_MIN"),
+    Pair(OFFLINE_SERVER_TS, "AWAY_PAUSE_MAX", SERVER_PY, "AWAY_PAUSE_MAX"),
 )
 
 # Inline literals with no named constant on the client side.

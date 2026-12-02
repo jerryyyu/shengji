@@ -816,24 +816,44 @@ def test_post_fit_capacity_storage_isolated_from_canonical_fit(inputs, tmp_path,
     assert list(full.iterdir()) == [owner_file]
     assert owner_file.read_text() == "full run"
 
-    # A fixed calibration evaluator forces epoch zero while the real optimizer runs.
-    monkeypatch.setattr(ur, "polish_eval", lambda *args, **kwargs: dict(leaf_value_end=1.0))
+    # Run the optimizer with a deterministic epoch-zero or epoch-one selection.
+    best_epoch = 0 if stride is None else 1
+    losses = iter([2.0] * best_epoch + [1.0] * (post_fit.POLISH_EPOCHS + 1 - best_epoch))
+    monkeypatch.setattr(ur, "polish_eval", lambda *args, **kwargs: dict(leaf_value_end=next(losses)))
     assert post_fit.main(rendered["polish"][arm][1:]) == 0
-    status = scratch / "polish" / "status.log"
+    polish = scratch / "polish"
+    status = polish / "status.log"
     assert b"POLISH EPOCH 8 " in status.read_bytes()
-    assert b"POLISH DONE best_epoch=0 " in status.read_bytes()
-    selected = scratch / "polish" / "selected.pt"
-    assert selected.read_bytes() == original[fit / "best.pt"]
-    assert not selected.samefile(fit / "best.pt")
-
-    selected.unlink()
-    assert post_fit.main(rendered["finish_polish_selection"][arm][1:]) == 0
-    assert selected.read_bytes() == original[fit / "best.pt"]
-    assert not selected.samefile(fit / "best.pt")
-    capsys.readouterr()
+    assert f"POLISH DONE best_epoch={best_epoch} ".encode() in status.read_bytes()
+    selected = polish / "selected.pt"
+    best = polish / "best.pt"
     report_args = ["--fit", str(fit), "--fit-sha256", us.sha256_file(fit / "best.pt"),
                    "--capacity-out", str(scratch), "--cache-sample-rows", str(sample_cap),
                    "--split-cache", *split_args, *layout, "--compress-cache"]
+    if best_epoch:
+        assert selected.samefile(best)
+    else:
+        assert selected.read_bytes() == original[fit / "best.pt"]
+        assert not selected.samefile(fit / "best.pt")
+    selected.unlink()
+    with pytest.raises(ValueError, match="selected.pt: expected a nonempty regular file"):
+        capacity_report.main(report_args)
+    if best_epoch:
+        selected.write_bytes(best.read_bytes())
+        reason = "must hardlink the best checkpoint"
+    else:
+        selected.write_bytes(original[fit / "best.pt"][:-1])
+        reason = "must be a complete private copy"
+    with pytest.raises(ValueError, match=reason):
+        capacity_report.main(report_args)
+    selected.unlink()
+    assert post_fit.main(rendered["finish_polish_selection"][arm][1:]) == 0
+    assert selected.samefile(best) == bool(best_epoch)
+    if not best_epoch:
+        assert selected.read_bytes() == original[fit / "best.pt"]
+        assert not selected.samefile(fit / "best.pt")
+    capsys.readouterr()
+
     original_open = Path.open
     with monkeypatch.context() as patch:
         def scratch_only(path, *args, **kwargs):
@@ -845,10 +865,25 @@ def test_post_fit_capacity_storage_isolated_from_canonical_fit(inputs, tmp_path,
     report = json.loads(capsys.readouterr().out)
     assert report["arm"] == arm and report["sample"]["cap_rows"] == sample_cap
     assert report["compression"] == "deflate"
-    assert report["polish"]["completed_epochs"] == 8 and report["polish"]["best_epoch"] == 0
+    assert report["polish"]["completed_epochs"] == 8 and report["polish"]["best_epoch"] == best_epoch
     assert report["polish"]["device"] == "cpu" and report["polish"]["cpu_fallback_enabled"] is False
     assert report["polish"]["epoch_loop_seconds"] >= 0
     assert report["polish"]["wall_seconds"] is None and report["cache_wall_seconds"] is None
+    files = (polish / ur.POLISH_CHECKPOINT, best, selected, status)
+    sizes = {file.name: file.stat().st_size for file in files}
+    unique_sizes = {file.stat().st_ino: file.stat().st_size for file in files}
+    storage = report["polish"]["storage"]
+    assert storage["file_bytes"] == sizes
+    assert storage["selected_shares_best"] == bool(best_epoch)
+    assert storage["retained_bytes"] == sum(unique_sizes.values())
+    checkpoint_bytes = sizes[ur.POLISH_CHECKPOINT]
+    best_bytes = sizes["best.pt"]
+    assert storage["replacement_temp_bytes"] == {ur.POLISH_CHECKPOINT: checkpoint_bytes, "best.pt": best_bytes}
+    assert storage["estimated_peak_bytes"] == max(
+        checkpoint_bytes * 2 + sizes["status.log"],
+        checkpoint_bytes + best_bytes * 2 + sizes["status.log"],
+        sum(unique_sizes.values()),
+    )
     calib = local / "calib-0000.npz"
     with np.load(calib) as data:
         assert report["calibration"] == {"rows": len(data["c"]), "bytes": calib.stat().st_size}
@@ -861,6 +896,8 @@ def test_post_fit_capacity_storage_isolated_from_canonical_fit(inputs, tmp_path,
         assert report[name]["train_rows"] == rows
         assert report[name]["train_shards"] == len(shards)
         assert report[name]["train_bytes"] == sum(path.stat().st_size for path in shards)
+    emitted = report["internal"]["train_rows"] + report["external"]["train_rows"]
+    assert report["training_rows"] == {"nominal": emitted, "emitted": emitted, "not_emitted": 0}
     assert report["internal"]["sampled_writer_reserve_bytes"] == max(
         calib.stat().st_size, *(path.stat().st_size for path in local.glob("train-*.npz")), 0
     )

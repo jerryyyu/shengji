@@ -45,9 +45,7 @@ Changed paths then select:
 Every edge records how it was found (``Graph.kinds``): an ``import`` that
 spells the module from the repository root, an ``import-suffix`` matched by
 its tail, a ``path`` spelled with a directory, a ``bare`` file name, or a
-``computed`` import's constant.  Unless a path in ``LUNA_PATHS`` changed, the
-Luna collector modules (``LUNA_TESTS``) are selected only when the change
-reaches them through more than ``bare`` edges.
+``computed`` import's constant.
 
 Usage::
 
@@ -77,10 +75,6 @@ DOC_PREFIXES = ("docs/", "docs_archive/", "incidents/")
 # outside dev/ reaches a dev/ file only by spelling it from the repository root
 # or by naming dev/ (as a sys.path entry or a directory it reads).
 DEV_PREFIX = "dev/"
-# The Luna collector modules run when a Luna path changes or the change reaches
-# them through more than a bare file name; a push to main runs every module.
-LUNA_PATHS = ("server/shengji/luna/*", "server/scripts/luna*.py", "server/tests/test_luna_*.py")
-LUNA_TESTS = "server/tests/test_luna_*.py"
 WORKFLOW_DIR = ".github/workflows/"
 RUN_ALL = (
     "*conftest.py",
@@ -434,13 +428,13 @@ class Graph:
                     break
         return out
 
-    def dependents(self, seeds: set[str], dev_filter: bool = False, luna_filter: bool = False) -> set[str]:
+    def dependents(self, seeds: set[str], dev_filter: bool = False) -> set[str]:
         """``seeds`` plus every file that depends on one of them, transitively;
-        the filters drop the edges ``carries_dev`` and ``carries_luna`` refuse."""
+        with ``dev_filter``, only through the edges ``carries_dev`` accepts."""
         reverse: dict[str, set[str]] = {}
         for a, targets in self.deps.items():
             for b in targets:
-                if (not dev_filter or self.carries_dev(a, b)) and (not luna_filter or self.carries_luna(a, b)):
+                if not dev_filter or self.carries_dev(a, b):
                     reverse.setdefault(b, set()).add(a)
         everything_py = [p for p in self.opaque]
         seen = set(seeds)
@@ -461,19 +455,13 @@ class Graph:
     def carries_dev(self, user: str, target: str) -> bool:
         """Whether a change to ``target`` reaches ``user`` when ``target`` is in
         dev/ and ``user`` is not: through an import or a path spelled from the
-        repository root, or through a tail-matched or computed import in a file
-        that names dev/ (only such a file can put a dev/ directory on sys.path).
-        A bare file name never does."""
+        repository root, or through any edge of a file that names dev/ (only such
+        a file can put a dev/ directory on sys.path or join a file name to one).
+        A tail-matched import, computed import or bare file name in a file that
+        never names dev/ cannot reach a dev/ file."""
         if not target.startswith(DEV_PREFIX) or user.startswith(DEV_PREFIX):
             return True
-        kinds = self._kinds(user, target)
-        if kinds & {"import", "path"}:
-            return True
-        return bool(kinds & {"import-suffix", "computed"}) and user in self.spells_dev
-
-    def carries_luna(self, user: str, target: str) -> bool:
-        """A bare file name alone does not carry a change toward a Luna module."""
-        return self._kinds(user, target) != {"bare"}
+        return bool(self._kinds(user, target) & {"import", "path"}) or user in self.spells_dev
 
     def dev_readers_of(self, changed: str) -> set[str]:
         """The directory readers that can list a dev/ path: dev/ files and the
@@ -623,19 +611,7 @@ def select(paths: list[str], root: Path = REPO, graph: Graph | None = None,
     # A dev/ path follows only the edges that can carry it; every other seed
     # keeps the full graph, so a change outside dev/ selects what it always did.
     reached = graph.dependents(seeds) | graph.dependents(dev_seeds, dev_filter=True)
-    selected = {p for p in reached if is_test_module(p) and p in graph.present}
-    if not any(fnmatch.fnmatchcase(p, pattern) for p in paths for pattern in LUNA_PATHS):
-        luna = {p for p in selected if fnmatch.fnmatchcase(p, LUNA_TESTS)}
-        if luna:
-            # A Luna module stays when any route from the change reaches it
-            # through more than a bare file name.
-            spelled = graph.dependents(seeds, luna_filter=True) | graph.dependents(
-                dev_seeds, dev_filter=True, luna_filter=True)
-            dropped = luna - spelled
-            selected -= dropped
-            if dropped:
-                reasons.append(f"no Luna path changed: {len(dropped)} Luna modules reached only by name")
-    return selected, reasons
+    return {p for p in reached if is_test_module(p) and p in graph.present}, reasons
 
 
 def changed_paths(base: str, head: str, root: Path = REPO) -> tuple[list[str], set[str]]:

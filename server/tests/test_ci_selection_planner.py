@@ -470,6 +470,11 @@ def test_a_dev_path_reaches_only_the_files_that_name_it(tmp_path):
         "server/tests/test_flags.py": "from dev.s1 import flags\n",
         "server/tests/test_collision.py": "NAME = 'feature.py'\n",
         "server/tests/test_feature_flags.py": "from dev.s1 import (\n    flags as feature_flags,\n)\n",
+        # a file name joined to a dev/ directory the file names
+        "dev/s1/payload.json": "{}",
+        "server/tests/test_dev_payload.py": (
+            "from pathlib import Path\nROOT = Path(__file__).resolve().parents[2]\n"
+            "DEV_ROOT = ROOT / 'dev' / 's1'\nPAYLOAD = (DEV_ROOT / 'payload.json').read_text()\n"),
         # a directory read rooted at dev/
         "server/tests/test_dev_scan.py": (
             "from pathlib import Path\nROOT = Path(__file__).resolve().parents[2]\n"
@@ -486,51 +491,31 @@ def test_a_dev_path_reaches_only_the_files_that_name_it(tmp_path):
     # so does a resolved module import, multiline too; a bare file name that collides does not
     assert chosen(graph, "dev/feature.py") == ["server/tests/test_feature.py"]
     assert chosen(graph, "dev/s1/flags.py") == ["server/tests/test_feature_flags.py", "server/tests/test_flags.py"]
+    # a bare file name counts in a file that names dev/
+    assert chosen(graph, "dev/s1/payload.json") == [
+        "server/tests/test_dev_payload.py", "server/tests/test_dev_scan.py", "server/tests/test_lane.py"]
     # a change outside dev/ keeps every edge, through dev/ files too
     assert chosen(graph, "server/shengji/arms.py") == [
         "server/tests/test_arms.py", "server/tests/test_loader.py", "server/tests/test_scan.py"]
     assert chosen(graph, "dev/s1/arms.py", "server/shengji/arms.py") == chosen(graph, "server/shengji/arms.py")
 
 
-def test_luna_modules_follow_every_edge_but_a_bare_file_name(tmp_path):
+def test_luna_modules_keep_every_edge(tmp_path):
     graph = make_tree(tmp_path, {
         "server/tests/conftest.py": "",
         "server/shengji/__init__.py": "",
         "server/shengji/engine/__init__.py": "",
         "server/shengji/engine/round.py": "",
-        "server/shengji/helpers.json": "{}",
-        "server/scripts/plugin.py": "",
         "server/shengji/luna/__init__.py": "",
         "server/shengji/luna/game.py": "from shengji.engine import round\n",
         "server/tests/test_luna_game.py": "import shengji.luna.game\n",
-        # a computed import of a bare module name with scripts/ on sys.path
-        "server/tests/test_luna_plugin.py": (
-            "import importlib, sys\nfrom pathlib import Path\n"
-            "sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))\n"
-            "NAME = 'plugin'\nimportlib.import_module(NAME)\n"),
-        # only a bare file name
-        "server/tests/test_luna_notes.py": "NOTE = 'helpers.json'\n",
-        "server/tests/test_s11_notes.py": "NOTE = 'helpers.json'\n",
+        # an adjacent fixture read by a bare file name
+        "server/tests/luna_payload.json": "{}",
+        "server/tests/test_luna_payload.py": (
+            "from pathlib import Path\nPAYLOAD = Path(__file__).with_name('luna_payload.json').read_text()\n"),
     })
-    # a shared engine input reaches the Luna producer through imports: kept
     assert chosen(graph, "server/shengji/engine/round.py") == ["server/tests/test_luna_game.py"]
-    # a computed import the graph resolved: kept
-    assert chosen(graph, "server/scripts/plugin.py") == ["server/tests/test_luna_plugin.py"]
-    # an input only a bare file name names: the Luna module is skipped, the other kept
-    assert chosen(graph, "server/shengji/helpers.json") == ["server/tests/test_s11_notes.py"]
-    # a Luna path admits every Luna module its change reaches
-    assert chosen(graph, "server/shengji/helpers.json", "server/shengji/luna/game.py") == [
-        "server/tests/test_luna_game.py", "server/tests/test_luna_notes.py", "server/tests/test_s11_notes.py"]
-
-
-def test_a_shared_engine_change_keeps_every_luna_module_it_reaches(real_graph, monkeypatch):
-    paths = ["server/shengji/engine/round.py"]
-    selected, _ = select_tests.select(paths, ROOT, real_graph)
-    with monkeypatch.context() as m:
-        m.setattr(select_tests, "LUNA_PATHS", ("*",))
-        before, _ = select_tests.select(paths, ROOT, real_graph)
-    assert selected == before
-    assert any(select_tests.fnmatch.fnmatchcase(p, select_tests.LUNA_TESTS) for p in selected)
+    assert chosen(graph, "server/tests/luna_payload.json") == ["server/tests/test_luna_payload.py"]
 
 
 SAMPLE_PATHS = json.loads((ROOT / "server/tests/ci_selection_sample_paths.json").read_text())
@@ -546,38 +531,26 @@ def test_real_changes_outside_dev_select_what_they_did(real_graph, monkeypatch, 
     if not outside:
         with monkeypatch.context() as m:
             m.setattr(select_tests, "DEV_PREFIX", "\0")
-            m.setattr(select_tests, "LUNA_PATHS", ("*",))
             before, _ = select_tests.select(paths, ROOT, real_graph)
         assert selected is not None and (before is None or selected <= before)
         return
     with monkeypatch.context() as m:
         m.setattr(select_tests, "DEV_PREFIX", "\0")
-        m.setattr(select_tests, "LUNA_PATHS", ("*",))
         before, _ = select_tests.select(outside, ROOT, real_graph)
-    if before is None:
-        assert selected is None
-        return
-    # outside the Luna modules the selection is unchanged; a Luna module may
-    # only drop when no Luna path changed
-    luna = {p for p in before if select_tests.fnmatch.fnmatchcase(p, select_tests.LUNA_TESTS)}
-    assert selected - luna == before - luna and selected <= before
-    if any(select_tests.fnmatch.fnmatchcase(p, pattern) for p in paths for pattern in select_tests.LUNA_PATHS):
-        assert selected == before
+    assert selected == before
 
 
-def test_real_dev_only_changes_select_only_what_names_dev(real_graph):
-    """Of the sampled dev/-only changes, only dev/s170/duel.py reaches a test:
-    lanes/s160/s160_run.sh names dev/ and resolves it by module tail."""
+def test_real_dev_only_changes_select_a_few_modules(real_graph):
+    """A sampled dev/-only change reaches a test only through a file that
+    names dev/ (a lane script, this module): a handful at most, never a job's worth."""
     chosen_by = {}
     for commit, paths in SAMPLE_PATHS.items():
         paths = [p for p in paths if (ROOT / p).exists()]
         if paths and all(p.startswith("dev/") for p in paths):
             selected, _ = select_tests.select(paths, ROOT, real_graph)
-            if selected:
-                chosen_by[commit] = sorted(selected)
-    # the suffix names no file, so this module does not depend on the one it expects
-    assert all(len(modules) == 1 and modules[0].endswith("s160_rt4_attrib.py") for modules in chosen_by.values()), \
-        chosen_by
+            chosen_by[commit] = selected
+    assert all(selected is not None and len(selected) <= 4 for selected in chosen_by.values()), chosen_by
+    assert sum(not selected for selected in chosen_by.values()) >= len(chosen_by) // 2
 
 
 # the planner ----------------------------------------------------------------

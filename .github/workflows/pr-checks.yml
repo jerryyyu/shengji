@@ -970,9 +970,9 @@ jobs:
           key: uv-0.10.4-dev-rl-${{ runner.os }}-${{ hashFiles('server/uv.lock') }}
       - name: Install locked development and RL environment
         run: python -m pip install uv==0.10.4 && uv sync --frozen --group dev --group rl
-      # The compiled engine serves only the Luna collector step. With no Luna
-      # module selected (select_tests.LUNA_PATHS) that step selects nothing and
-      # runs without SHENGJI_FAST, so the build is skipped.
+      # The compiled engine serves only the Luna collector step. With no
+      # tests/test_luna_* module selected that step selects nothing and runs
+      # without SHENGJI_FAST, so the build is skipped.
       - name: Build compiled engine
         if: needs.changes.outputs.selected == 'all' || contains(needs.changes.outputs.selected, 'tests/test_luna_')
         run: uv run python setup.py build_ext --inplace

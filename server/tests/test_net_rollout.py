@@ -13,9 +13,7 @@
 5. batching == per-position scoring within 1e-6; RED when rows are
    misassigned;
 6. the LCB rule is unchanged: the recorded decision is production's rule
-   applied to the produced deltas; RED when the SE is bypassed;
-7. the calibration identity binds K / net_stage / checkpoint and refuses a
-   mismatch; RED when a binding forgets net_stage.
+   applied to the produced deltas; RED when the SE is bypassed.
 """
 from __future__ import annotations
 
@@ -34,7 +32,6 @@ from shengji.ai.registry import REGISTRY, make_bot
 from shengji.rl.value_afterstate import terminal_distribution
 from shengji.rl.value_inference import predict_round
 from shengji.train import net_rollout as NR
-from shengji.train import netroll_screen as NS
 from shengji.train.net_rollout import (
     MCNetRolloutSearch,
     NetRolloutError,
@@ -399,36 +396,7 @@ def test_lcb_decision_is_productions_rule_on_the_produced_deltas(monkeypatch):
     monkeypatch.undo()
 
 
-# ------------------------------------- 7. identity, names, registry, refusals
-
-def test_calibration_identity_binds_k_stage_and_checkpoint(checkpoint):
-    sha = NS.file_sha256(checkpoint)
-    binding = NS.calibration_binding(checkpoint_sha256=sha, net_stage="report", tricks=(1, 2),
-                                     baseline_select_worlds=30, report_worlds=300,
-                                     trump_ranks=("2",))
-    calibration = {"schema": NS.CALIBRATION_SCHEMA, "outcomes_read": False, "binding": binding,
-                   "identity_sha256": NS.calibration_identity(binding)}
-    ok = dict(checkpoint_sha256=sha, net_stage="report", net_tricks=1, baseline_select_worlds=30,
-              report_worlds=300, trump_ranks=("2",))
-    NS.require_matching_calibration(calibration, **ok)
-    for field, bad in (("net_tricks", 4), ("net_stage", "all"),
-                       ("checkpoint_sha256", "0" * 64), ("report_worlds", 30),
-                       ("trump_ranks", ("3",))):
-        with pytest.raises(NS.ScreenError, match=field.split("_")[0]):
-            NS.require_matching_calibration(calibration, **{**ok, field: bad})
-    tampered = dict(calibration, identity_sha256="f" * 64)
-    with pytest.raises(NS.ScreenError, match="identity"):
-        NS.require_matching_calibration(tampered, **ok)
-    # the identity separates the stages ...
-    other = NS.calibration_binding(checkpoint_sha256=sha, net_stage="all", tricks=(1, 2),
-                                   baseline_select_worlds=30, report_worlds=300,
-                                   trump_ranks=("2",))
-    assert NS.calibration_identity(other) != NS.calibration_identity(binding)
-    # ... RED when a binding forgets net_stage: both stages hash the same
-    forgetful = {k: v for k, v in binding.items() if k != "net_stage"}
-    forgetful_other = {k: v for k, v in other.items() if k != "net_stage"}
-    assert NS.calibration_identity(forgetful) == NS.calibration_identity(forgetful_other)
-
+# ----------------------------------------- 7. names, registry, refusals
 
 def test_registry_names_controls_and_refusals(checkpoint):
     ckpt8 = NR.checkpoint_id(checkpoint)
@@ -503,7 +471,7 @@ def test_registered_name_refuses_a_checkpoint_replaced_at_the_same_path(tmp_path
     path = tmp_path / "live.pt"
     build = _load_script("cwv_dev_checkpoint").build_dev_checkpoint
     build(str(path), rounds=2, max_epochs=1, architecture="mlp", width=16, quiet=True)
-    registered_sha = NS.file_sha256(path)
+    registered_sha = NR.file_sha256(path)
     names = register_netroll_from_env({"SHENGJI_NETROLL_CKPT": str(path),
                                        "SHENGJI_NETROLL_TRICKS": "1"})
     try:
@@ -514,7 +482,7 @@ def test_registered_name_refuses_a_checkpoint_replaced_at_the_same_path(tmp_path
         # replace the file at the SAME path with different weights (another
         # width and seed: different bytes, different size)
         build(str(path), rounds=2, max_epochs=1, architecture="mlp", width=8, seed=7, quiet=True)
-        replaced_sha = NS.file_sha256(path)
+        replaced_sha = NR.file_sha256(path)
         assert replaced_sha != registered_sha
         with pytest.raises(NetRolloutError, match="sha256 mismatch") as excinfo:
             make_bot(name, seed=2)

@@ -64,7 +64,7 @@ def test_the_changes_job_runs_the_selector():
     ("docs/atlas_v2/registry.json", False),
     ("PROTOCOL.md", False),
     ("server/shengji/train/cwv_train.py", True),
-    ("server/scripts/ci_cwv_modes.sh", True),
+    ("server/scripts/ci_example.sh", True),
     ("server/tests/conftest.py", True),
     ("server/tests/test_cwv_pack.py", True),
     ("server/tests/test_screen_deadline_child.py", True),

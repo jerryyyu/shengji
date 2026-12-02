@@ -6,9 +6,16 @@ the arm's overrides.  `side_envs` refuses unless each side's `unexplained_diff` 
 two environments differ in exactly the override keys and the re-derived ``SHENGJI_BOT``.
 """
 from pathlib import Path
+import sys
 
 from shengji import releases
 from shengji.eval import served_config
+
+if not __package__:
+    # Direct script imports need the checkout root for sibling dev packages.
+    root = str(Path(__file__).resolve().parents[2])
+    if root not in sys.path:
+        sys.path.insert(0, root)
 
 RELEASE = 55
 BLOCK_SEED0 = 2717000000

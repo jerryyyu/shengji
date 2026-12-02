@@ -4,13 +4,19 @@ Writer reserve is the sum of each worker's largest observed shard on the volume,
 including worker zero's calibration shard internally. It estimates headroom
 from this sample. The trainer logs cumulative epoch-loop seconds, excluding
 startup and publication. Cache wall time and polish wall time need a stage timer.
+
+Polish storage uses logical file sizes and counts hardlinks once. The peak
+estimate uses the final file sizes for the epoch checkpoint replacement,
+possible best checkpoint republication, and selection.
 """
 import argparse
 from contextlib import ExitStack
 import fcntl
 import json
+from os.path import samestat
 from pathlib import Path
 import re
+import stat
 import sys
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
@@ -133,6 +139,42 @@ def _polish_status(path, shards, fit_sha):
                 epoch_loop_seconds=seconds if valid_timing and not resumed else None, wall_seconds=None)
 
 
+def _sized_regular_file(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError as exc:
+        raise ValueError(f"{path}: expected a nonempty regular file") from exc
+    if not stat.S_ISREG(info.st_mode) or info.st_size <= 0:
+        raise ValueError(f"{path}: expected a nonempty regular file")
+    return info
+
+
+def _polish_storage(directory, fit, best_epoch):
+    checkpoint = ur.POLISH_CHECKPOINT
+    files = {
+        name: _sized_regular_file(directory / name)
+        for name in (checkpoint, "best.pt", "selected.pt", "status.log")
+    }
+    best, selected = files["best.pt"], files["selected.pt"]
+    selected_shares_best = samestat(best, selected)
+    if best_epoch and not selected_shares_best:
+        raise ValueError("capacity polish selection must hardlink the best checkpoint")
+    if not best_epoch and (selected.st_nlink != 1
+                           or selected.st_size != _sized_regular_file(fit / "best.pt").st_size):
+        raise ValueError("capacity polish selection must be a complete private copy of the fit checkpoint")
+
+    sizes = {name: info.st_size for name, info in files.items()}
+    retained = sum(sizes.values()) - (selected.st_size if selected_shares_best else 0)
+    # Epoch replacement precedes publication. A resumed publisher can replace
+    # an existing best before linking or copying selected.pt.
+    replacement = {checkpoint: sizes[checkpoint], "best.pt": best.st_size}
+    peak = max(retained, sizes["status.log"] + max(
+        2 * sizes[checkpoint], sizes[checkpoint] + 2 * best.st_size,
+    ))
+    return dict(file_bytes=sizes, selected_shares_best=selected_shares_best, retained_bytes=retained,
+                replacement_temp_bytes=replacement, estimated_peak_bytes=peak)
+
+
 def report(fit, fit_sha, output, split, cap, *, stride=None, calibration_only=False, compress=False):
     if not fit.is_absolute() or fit.name not in ("A", "B") or not re.fullmatch(SHA256, fit_sha):
         raise ValueError("capacity report requires an absolute fit arm path and checkpoint digest")
@@ -149,7 +191,9 @@ def report(fit, fit_sha, output, split, cap, *, stride=None, calibration_only=Fa
             lock = leases.enter_context((cache / f"worker-{worker}.lock").open("rb"))
             fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
         sample, shards, calibration = _cache_files(cache, placement, cap, fit.name, compress)
-        polish = _polish_status(internal / "polish" / "status.log", len(shards), fit_sha)
+        polish_dir = internal / "polish"
+        polish = _polish_status(polish_dir / "status.log", len(shards), fit_sha)
+        polish["storage"] = _polish_storage(polish_dir, fit, polish["best_epoch"])
         calib = _shard_totals(calibration, training=False, compress=compress)
         volumes = {path: dict(train_shards=0, train_rows=0, train_bytes=0, max_shard_bytes_by_worker={})
                    for path in (cache, external)}
@@ -164,11 +208,14 @@ def report(fit, fit_sha, output, split, cap, *, stride=None, calibration_only=Fa
             volume["train_bytes"] += totals["bytes"]
             maxima = volume["max_shard_bytes_by_worker"]
             maxima[worker] = max(maxima.get(worker, 0), totals["bytes"])
-        if sum(volume["train_rows"] for volume in volumes.values()) > sample["rows"]:
+        emitted_rows = sum(volume["train_rows"] for volume in volumes.values())
+        nominal_rows = sample["rows"]
+        if emitted_rows > nominal_rows:
             raise ValueError("emitted cache rows exceed the nominal sample")
         for volume in volumes.values():
             volume["sampled_writer_reserve_bytes"] = sum(volume["max_shard_bytes_by_worker"].values())
     return dict(arm=fit.name, fit_sha256=fit_sha, placement=placement, sample=sample,
+                training_rows=dict(nominal=nominal_rows, emitted=emitted_rows, not_emitted=nominal_rows - emitted_rows),
                 compression="deflate" if compress else "stored", calibration=calib,
                 internal=volumes[cache], external=volumes[external], cache_wall_seconds=None, polish=polish)
 

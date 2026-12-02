@@ -5,7 +5,9 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 from zipfile import ZipFile
 
 from sz2_cache_arm import FLEET, GROUP_CHUNKS, JOINT, RECIPE, RECIPE_SHA, WORKERS, arm_inputs
@@ -28,7 +30,7 @@ def polish_argv(checkpoint, cache, out, *, epochs, lr, device, epoch_checkpoint)
 
 def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sample=None, expected_encode_rounds=None,
                       expected_cache_encode=None, finish_selection=False, device="cpu", epoch_checkpoint=False,
-                      placement=None):
+                      placement=None, copy_initial_selection=False):
     from shengji.train import unified_readout
 
     with ExitStack() as leases:
@@ -43,7 +45,7 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
             if binding != expected_cache_encode:
                 raise ValueError("cache does not match the expected checkpoint and calibration inputs")
         if finish_selection and not placement:
-            return finish_polish_selection(out, checkpoint, argv, epochs)
+            return finish_polish_selection(out, checkpoint, argv, epochs, copy_initial_selection=copy_initial_selection)
         if json.loads((cache / unified_readout.CACHE_DEVICE).read_text()) != {"device": "cpu"}:
             raise ValueError("expected a CPU cache")
         if expected_encode_rounds is not None:
@@ -67,7 +69,7 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
         if expected != {path.name for path in shards} or not calib.is_file() or (placement and calib.is_symlink()):
             raise ValueError("incomplete dense cache")
         if finish_selection:
-            return finish_polish_selection(out, checkpoint, argv, epochs)
+            return finish_polish_selection(out, checkpoint, argv, epochs, copy_initial_selection=copy_initial_selection)
         for path in shards:
             with ZipFile(path) as shard:
                 if "leaf_w.npy" not in shard.namelist():
@@ -85,11 +87,11 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
         if not result or int(result[1]) > epochs:
             raise ValueError("missing polish selection")
         # The joint checkpoint is the selected model when no polish epoch improved it.
-        os.link(checkpoint if result[1] == "0" else out / "best.pt", out / "selected.pt")
+        _publish_selection(out, checkpoint, int(result[1]), copy_initial_selection)
         return 0
 
 
-def finish_polish_selection(out, checkpoint, argv, epochs):
+def finish_polish_selection(out, checkpoint, argv, epochs, *, copy_initial_selection=False):
     from shengji.train import unified_readout
     from sz2_export_arm import file_sha
 
@@ -112,9 +114,20 @@ def finish_polish_selection(out, checkpoint, argv, epochs):
     epoch = int(done[1])
     if saved["run"]["polish"] != settings or saved["calib"]["polish_epoch"] != epoch:
         raise ValueError("completed polish settings or winning epoch differ")
-    winner = best if epoch else checkpoint
-    os.link(winner, out / "selected.pt")
+    _publish_selection(out, checkpoint, epoch, copy_initial_selection)
     return 0
+
+
+def _publish_selection(out, checkpoint, epoch, copy_initial_selection):
+    selected = out / "selected.pt"
+    if epoch or not copy_initial_selection:
+        os.link(out / "best.pt" if epoch else checkpoint, selected)
+        return
+    with checkpoint.open("rb") as source, tempfile.NamedTemporaryFile(dir=out) as pending:
+        shutil.copyfileobj(source, pending)
+        pending.flush()
+        os.fsync(pending.fileno())
+        os.link(pending.name, selected)
 
 
 if __name__ == "__main__":

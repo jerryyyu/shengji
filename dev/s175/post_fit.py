@@ -1,7 +1,9 @@
 """Encode one completed RT5 fit cache partition or publish its selected checkpoint."""
 import argparse
+import fcntl
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -114,9 +116,63 @@ def polish_settings(checkpoint, recipe):
             if (key, value) != ("device", "cpu")}
 
 
+def _overlapping_directories(left, right):
+    # Directory identity also catches alternate spellings on case-insensitive volumes.
+    return (any(left.samefile(path) for path in (right, *right.parents))
+            or any(right.samefile(path) for path in left.parents))
+
+
+def capacity_paths(fit, out, split):
+    """Use dedicated directories outside the fit root for capacity measurements."""
+    external = Path(split[0]) / fit.name if split else None
+    paths = [out] + ([external] if external else [])
+    for path in paths:
+        if not path.is_absolute() or path.resolve() != path or not path.is_dir():
+            raise ValueError("capacity output requires pre-created absolute, unlinked directories")
+    fit_root = fit.resolve().parent
+    roots = (out, external.parent) if external else (out,)
+    if any(_overlapping_directories(path, fit_root) for path in roots):
+        raise ValueError("capacity output must be disjoint from the canonical fit root")
+    if external and _overlapping_directories(out, external.parent):
+        raise ValueError("capacity internal and external roots must be disjoint")
+    for directory in (*paths, out / "cache", out / "polish"):
+        if directory.is_symlink():
+            raise ValueError("capacity output directories must be unlinked")
+        if directory.exists() and any(path.is_symlink() for path in directory.iterdir()):
+            raise ValueError("capacity output directories must be unlinked")
+    return paths
+
+
+def bind_capacity_paths(paths, fit, fit_sha, placement):
+    payload = dict(fit=str(fit.resolve()), sha256=fit_sha, output=str(paths[0]), placement=placement)
+    marker = "capacity-input.json"
+    # Lock the internal directory during first-use binding so all workers agree.
+    fd = os.open(paths[0], os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        for path in paths:
+            record = path / marker
+            if record.is_symlink() or (record.exists() and not record.is_file()):
+                raise ValueError("capacity input binding must be a regular file")
+            if record.exists():
+                if json.loads(record.read_text()) != payload:
+                    raise ValueError("capacity output belongs to a different fit or placement")
+            elif any(path.iterdir()):
+                raise ValueError("capacity output directory has unbound contents")
+        # Acquire the shared external reservation before publishing the private one.
+        for path in reversed(paths):
+            if ur._cache_marker(path, marker, payload) != payload:
+                raise ValueError("capacity output belongs to a different fit or placement")
+    finally:
+        os.close(fd)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fit", required=True, type=Path)
+    parser.add_argument("--capacity-out", type=Path,
+                        help="pre-created scratch directory for capacity cache and polish; "
+                             "for split capacity storage also pre-create ROOT/ARM")
     parser.add_argument("--fit-settings-sha256", required=True)
     parser.add_argument("--init-sha256", required=True)
     parser.add_argument("--compress-cache", action="store_true")
@@ -136,8 +192,10 @@ def main(argv=None):
     split = split_cache_settings(args.split_cache, internal_stride=args.cache_internal_stride,
                                  calibration_only_internal=args.cache_calibration_only_internal)
 
-    checkpoint, recipe, _ = fit_inputs(args.fit, args.fit_settings_sha256, args.init_sha256)
-    cache = args.fit / "cache"
+    checkpoint, recipe, fit_sha = fit_inputs(args.fit, args.fit_settings_sha256, args.init_sha256)
+    paths = capacity_paths(args.fit, args.capacity_out, split) if args.capacity_out is not None else None
+    output = paths[0] if paths else args.fit
+    cache = output / "cache"
     placement = None
     write_floors = None
     if split:
@@ -147,8 +205,10 @@ def main(argv=None):
                                        internal_stride=args.cache_internal_stride or ur.CACHE_INTERNAL_STRIDE,
                                        calibration_only_internal=args.cache_calibration_only_internal)
         write_floors = {cache: int(internal_gib), Path(placement["external"]): int(external_gib)}
-        internal = cache if cache.exists() else args.fit
+        internal = cache if cache.exists() else output
         check_cache_storage(internal, external, uuid, int(external_gib), int(internal_gib))
+    if paths:
+        bind_capacity_paths(paths, args.fit, fit_sha, placement)
     cache_options = dict(sample_rows=args.cache_sample_rows, use_recipe_calibration=True,
                          compress_cache=args.compress_cache,
                          encode_rounds=MEDIUM_ENCODE_ROUNDS if args.arm == "B" else None)
@@ -160,10 +220,10 @@ def main(argv=None):
     _, receipt, binding, calibration = ur.cache_input_binding(cache_args)
     encode = ur.cache_encode_settings(cache_args.encode_rounds_per_batch, sample=binding, calibration=calibration,
                                       compress=args.compress_cache, placement=placement)
-    return polish_checkpoint(checkpoint, cache, recipe, args.fit / "polish", epochs=POLISH_EPOCHS, lr=POLISH_LR,
+    return polish_checkpoint(checkpoint, cache, recipe, output / "polish", epochs=POLISH_EPOCHS, lr=POLISH_LR,
                              expected_sample=receipt, expected_cache_encode=encode, epoch_checkpoint=True,
                              device=args.device, finish_selection=args.finish_selection,
-                             placement=placement)
+                             placement=placement, copy_initial_selection=paths is not None)
 
 
 if __name__ == "__main__":

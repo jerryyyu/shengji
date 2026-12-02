@@ -89,6 +89,9 @@ def test_inventory_output_to_cli_summary(side, tmp_path, capsys, monkeypatch):
         assert actual["trace_extra_seconds_diagnostic"] == actual["coverage"]["measured"]
         assert actual["invalid"] == []
         assert actual["double_dummy"]["available"] > 0
+        dd = actual["double_dummy"]
+        assert dd["unavailable"] == dd["unavailable_by_kind"]["hand_size"] > 0
+        assert dd["unavailable_by_kind"]["legal_listing"] == dd["unavailable_by_kind"]["solver"] == 0
     assert result["double_dummy"]["mean_regret_delta"] == 0
 
 
@@ -241,7 +244,54 @@ def test_dd_unavailability_has_a_producer_reason_and_matches_hand_scope(fixture)
 
     dd["dd"] = {"unavailable": "ExactFollowRefusal: node budget exceeded", "unavailable_kind": "solver"}
     result = summary.summarize([deal], 8, 1)
-    assert result["double_dummy"]["unavailable"] > 0
+    assert result["double_dummy"]["unavailable_by_kind"]["solver"] == 1
+    assert result["per_deal"][0]["double_dummy"]["unavailable_by_kind"]["solver"] == 1
+
+
+@pytest.mark.parametrize("kind,reason", [
+    ("solver", "NodeLimit: exceeded"),
+    ("legal_listing", inventory.DD_LEGAL_INCOMPLETE),
+])
+def test_population_dd_gate_preserves_coverage_and_withholds_prices(
+    fixture, kind, reason, monkeypatch, tmp_path, capsys,
+):
+    monkeypatch.setattr(summary, "INVENTORY_DEALS", 2)
+    complete = summary.summarize(fixture, 8, 2)
+    assert complete["status"] == "COMPLETE"
+    assert complete["double_dummy"]["unavailable_by_kind"]["hand_size"] > 0
+
+    first = fixture[0]
+    measurement = next(row["comparison"]["root"] for row in first["roots"]
+                       if row["status"] == "measured" and "served_regret" in row["comparison"]["root"]["dd"])
+    measurement["dd"] = dict(unavailable=reason, unavailable_kind=kind)
+    paths = []
+    for deal in fixture:
+        path = tmp_path / f"{deal['seed']}.json"
+        path.write_text(json.dumps(deal))
+        paths.append(str(path))
+
+    def unexpected_pricing(*args):
+        pytest.fail("population pricing ran before the DD coverage gate")
+
+    monkeypatch.setattr(summary, "_price_deal", unexpected_pricing)
+    monkeypatch.setattr("sys.argv", ["summary", "--seed0", "8", "--deals", "2", *paths])
+    assert summary.main() == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "INVALID"
+    assert result["invalid_reason"] == "in-scope double-dummy failures"
+    assert result["coverage"] == complete["coverage"]
+    assert result["double_dummy"] == {
+        "available": complete["double_dummy"]["available"] - 1,
+        "unavailable": complete["double_dummy"]["unavailable"] + 1,
+        "unavailable_by_kind": {**complete["double_dummy"]["unavailable_by_kind"], kind: 1},
+    }
+    assert set(result) == {
+        "schema", "seed0", "deals", "coverage", "source", "status", "invalid_reason", "double_dummy", "per_deal",
+    }
+    assert [deal["double_dummy"]["unavailable_by_kind"][kind] for deal in result["per_deal"]] == [1, 0]
+    for deal in result["per_deal"]:
+        assert set(deal) == {"seed", "coverage", "invalid", "capture_seconds", "double_dummy"}
+        assert set(deal["double_dummy"]) == {"available", "unavailable", "unavailable_by_kind"}
 
 
 def test_historical_v2_reads_only_as_fixture(fixture):
@@ -251,7 +301,9 @@ def test_historical_v2_reads_only_as_fixture(fixture):
         row.pop("selection", None)
         if row["status"] == "measured":
             row["comparison"]["root"]["dd"].pop("unavailable_kind", None)
-    assert summary.summarize([deal], 8, 1)["status"] == "FIXTURE"
+    result = summary.summarize([deal], 8, 1)
+    assert result["status"] == "FIXTURE"
+    assert result["double_dummy"]["unavailable_by_kind"]["hand_size"] > 0
     with pytest.raises(ValueError, match="population read requires selection witnesses"):
         summary.summarize([deal], 8, 200)
     with pytest.raises(ValueError, match="mixed capture schemas"):

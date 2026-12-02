@@ -71,8 +71,12 @@ The summary replays the recorded moves to verify the banker schedule, outcome
 and root coverage. Any invalid root returns `INVALID` and emits coverage and
 failure locations only. Valid input below 200 deals returns `FIXTURE`. The
 summary preserves zero-addition and unchanged roots. Double-dummy reporting
-includes paired swap-minus-served regret and availability per deal. Traced
-timings include instrumentation and are diagnostic.
+includes paired swap-minus-served regret and availability by kind per deal
+and overall. Population pricing requires zero solver or legal-listing
+failures among in-scope measured roots. If any occur, the summary returns
+`INVALID` with coverage and availability counts only. Roots over the DD
+hand-size cap remain valid exclusions. Traced timings include instrumentation
+and are diagnostic.
 
 ## Next-trick lead
 

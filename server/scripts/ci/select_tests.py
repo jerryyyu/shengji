@@ -36,15 +36,18 @@ Changed paths then select:
   modules that name the file;
 * for ``web/``, the server test modules that read web files
   (``affected_tests.web_reading_tests``) plus the modules that name the file;
-* for ``dev/``, the modules that reach the file through ``dev/`` files or
-  through a file outside ``dev/`` that names its path (``DEV_PREFIX``), and
-  nothing when none does;
+* for ``dev/``, the modules that reach the file through edges that can
+  carry a ``dev/`` file (``Graph.carries_dev``) or through a directory read
+  in ``dev/`` or in a file that names ``dev/``, and nothing when none does;
 * otherwise the modules that reach the file; a file no tracked code names
   (a fixture read in a way the graph cannot see) selects everything.
 
-The Luna collector modules (``LUNA_TESTS``), unless a path in ``LUNA_PATHS``
-changed, are selected only when the change reaches them without a ``weak``
-edge (a bare file name, or a constant mapped through a computed import).
+Every edge records how it was found (``Graph.kinds``): an ``import`` that
+spells the module from the repository root, an ``import-suffix`` matched by
+its tail, a ``path`` spelled with a directory, a ``bare`` file name, or a
+``computed`` import's constant.  Unless a path in ``LUNA_PATHS`` changed, the
+Luna collector modules (``LUNA_TESTS``) are selected only when the change
+reaches them through more than ``bare`` edges.
 
 Usage::
 
@@ -70,12 +73,12 @@ REPO = HERE.parents[2]
 SCRIPTS = HERE.parent
 
 DOC_PREFIXES = ("docs/", "docs_archive/", "incidents/")
-# CI runs no test or conftest under dev/, dev/ is no package and on no CI
-# sys.path, and no directory read outside dev/ lists it: a file outside dev/
-# reaches a dev/ file only by naming its path.
+# CI runs no test or conftest under dev/, and dev/ is on no CI sys.path: a file
+# outside dev/ reaches a dev/ file only by spelling it from the repository root
+# or by naming dev/ (as a sys.path entry or a directory it reads).
 DEV_PREFIX = "dev/"
 # The Luna collector modules run when a Luna path changes or the change reaches
-# them through more than a bare name; a push to main runs every module.
+# them through more than a bare file name; a push to main runs every module.
 LUNA_PATHS = ("server/shengji/luna/*", "server/scripts/luna*.py", "server/tests/test_luna_*.py")
 LUNA_TESTS = "server/tests/test_luna_*.py"
 WORKFLOW_DIR = ".github/workflows/"
@@ -158,9 +161,12 @@ class Graph:
                 for k in range(len(parts)):
                     self.modules.setdefault(".".join(parts[k:]), []).append(path)
         self.deps: dict[str, set[str]] = {}
-        self._text: dict[str, str] = {}  # file -> source, read on demand by loads()
-        # file -> targets only a bare file name or a computed-import constant names
-        self.weak: dict[str, set[str]] = {}
+        # file -> target -> how the edge was found (EDGE_KINDS); an edge with no
+        # recorded kind is treated as an import
+        self.kinds: dict[str, dict[str, set[str]]] = {}
+        self.spells_dev: set[str] = set()  # files that name dev/ as a path or a module
+        self.dev_reads: set[str] = set()  # files with a directory read rooted at dev/
+        self.full_module = {path: _module_name(path) for path in self.file_set if path.endswith(".py")}
         self.opaque: dict[str, str] = {}  # file -> why it may load any Python file
         self.dynamic: dict[str, list[int]] = {}  # file -> lines of computed imports, mapped by constants
         self.directories = {str(parent) for path in self.files for parent in PurePosixPath(path).parents
@@ -177,7 +183,7 @@ class Graph:
             targets.difference_update({t for t in targets if runs_everything(t)})
         for path in self.files:
             if path.startswith("server/tests/") and path.endswith(".py") and path != "server/tests/conftest.py":
-                self.deps.setdefault(path, set()).add("server/tests/conftest.py")
+                self._add(path, {"server/tests/conftest.py"}, "import")
 
     # resolution -------------------------------------------------------
     def resolve_dotted(self, name: str) -> set[str]:
@@ -187,6 +193,23 @@ class Graph:
         for k in range(len(parts), 0, -1):
             out.update(self.modules.get(".".join(parts[:k]), ()))
         return out
+
+    def _add(self, path: str, targets, kind: str) -> None:
+        self.deps.setdefault(path, set()).update(targets)
+        kinds = self.kinds.setdefault(path, {})
+        for target in targets:
+            kinds.setdefault(target, set()).add(kind)
+
+    def _add_dotted(self, path: str, name: str) -> None:
+        """Edges for an import of ``name``: ``import`` where the name spells the
+        module from the repository root, ``import-suffix`` where only its tail matches."""
+        parts = name.split(".")
+        for k in range(len(parts), 0, -1):
+            self._add_module(path, ".".join(parts[:k]))
+
+    def _add_module(self, path: str, key: str) -> None:
+        for target in self.modules.get(key, ()):
+            self._add(path, {target}, "import" if self.full_module.get(target) == key else "import-suffix")
 
     def packages_of(self, path: str) -> set[str]:
         """The ``__init__.py`` files of the packages enclosing ``path``."""
@@ -229,7 +252,7 @@ class Graph:
     # file kinds -------------------------------------------------------
     def _python(self, path: str) -> None:
         deps = self.deps.setdefault(path, set())
-        deps.update(self.packages_of(path))
+        self._add(path, self.packages_of(path), "import")
         source = (self.root / path).read_text(encoding="utf-8", errors="replace")
         try:
             tree = ast.parse(source)
@@ -237,7 +260,6 @@ class Graph:
             self.opaque[path] = "does not parse"
             return
         constants: list[str] = []
-        weak: set[str] = set()  # bare file names and constants mapped through a computed import
         dynamic: list[int] = []
         reads: list[ast.Call] = []
         docstrings = {id(body[0].value) for node in ast.walk(tree)
@@ -247,7 +269,9 @@ class Graph:
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    deps.update(self.resolve_dotted(alias.name))
+                    self._add_dotted(path, alias.name)
+                    if alias.name.split(".")[0] == "dev":
+                        self.spells_dev.add(path)
             elif isinstance(node, ast.ImportFrom):
                 if node.level:
                     absolute = self._relative(path, node.level, node.module)
@@ -256,30 +280,33 @@ class Graph:
                         target = name.replace(".", "/")
                         for candidate in (f"{target}.py", f"{target}/__init__.py"):
                             if candidate in self.file_set:
-                                deps.add(candidate)
-                                deps.update(self.packages_of(candidate))
+                                self._add(path, {candidate} | self.packages_of(candidate), "import")
                 else:
                     module = node.module or ""
-                    deps.update(self.resolve_dotted(module))
+                    if module.split(".")[0] == "dev":
+                        self.spells_dev.add(path)
+                    self._add_dotted(path, module)
                     for alias in node.names:
-                        deps.update(self.modules.get(f"{module}.{alias.name}", ()))
+                        self._add_module(path, f"{module}.{alias.name}")
             elif isinstance(node, ast.Constant) and isinstance(node.value, str):
                 value = node.value
                 if id(node) in docstrings or len(value) > 2000:
                     continue
                 constants.append(value)
+                if _names_dev(value):
+                    self.spells_dev.add(path)
                 spelled, by_name = self.resolve_path_text_split(value)
                 named = spelled | by_name
-                deps.update(spelled)
-                weak.update(by_name)
+                self._add(path, spelled, "path")
+                self._add(path, by_name, "bare")
                 if DOTTED.fullmatch(value) and not named and value.rsplit(".", 1)[-1] not in FILE_SUFFIXES:
-                    deps.update(self.resolve_dotted(value))
+                    self._add_dotted(path, value)
                 elif not DOTTED.fullmatch(value):
                     # code in a string (``python -c "import m"``, a heredoc)
                     for module in CODE_IMPORT.findall(value):
-                        deps.update(self.resolve_dotted(module))
+                        self._add_dotted(path, module)
                     for module in PACKAGE_NAME.findall(value):
-                        deps.update(self.resolve_dotted(module))
+                        self._add_dotted(path, module)
             elif isinstance(node, ast.Call):
                 func = node.func
                 name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
@@ -296,22 +323,23 @@ class Graph:
             self.dynamic[path] = dynamic
             for value in constants:
                 if IDENTIFIER.fullmatch(value):
-                    weak.update(self.modules.get(value, ()))
+                    self._add(path, self.modules.get(value, ()), "computed")
         if reads and (ANCHOR in source or any(v in self.directories for v in constants)):
             # Directory reads in a file that names a repository location: only
             # a read whose directory expression derives from the file's
             # location or a tracked directory name counts (a pytest tmp_path,
             # a journal root or /proc is not a repository input).
             tainted = self._tainted(tree)
+            from_dev = _dev_rooted_names(tree)
             patterns = []
             for call in reads:
                 if tainted is not None and not self._mentions(_read_target(call), tainted):
                     continue
                 patterns.append(_read_pattern(call))
+                if any(_derives_from_dev(node, from_dev) for node in (_read_target(call), *call.args)):
+                    self.dev_reads.add(path)
             if patterns:
                 self.patterns[path] = patterns
-        self.weak[path] = weak - deps - {path}
-        deps.update(weak)
         deps.discard(path)
 
     def _mentions(self, node, tainted: set[str]) -> bool:
@@ -372,22 +400,22 @@ class Graph:
 
     def _shell(self, path: str) -> None:
         deps = self.deps.setdefault(path, set())
-        weak: set[str] = set()
         text = (self.root / path).read_text(encoding="utf-8", errors="replace")
+        if "dev/" in text or "dev." in text:
+            self.spells_dev.add(path)
+            self.dev_reads.add(path)
         for token in SHELL_TOKEN.findall(text):
             if "." in token:
                 spelled, by_name = self.resolve_path_text_split(token)
                 named = spelled | by_name
-                deps.update(spelled)
-                weak.update(by_name)
+                self._add(path, spelled, "path")
+                self._add(path, by_name, "bare")
                 if DOTTED.fullmatch(token) and not named and token.rsplit(".", 1)[-1] not in FILE_SUFFIXES:
-                    deps.update(self.resolve_dotted(token))
+                    self._add_dotted(path, token)
         for glob_token in re.findall(r"[A-Za-z0-9_./-]*\*[A-Za-z0-9_.*/-]*", text):
             leaf = glob_token.rsplit("/", 1)[-1]
             if leaf.strip("*") and ("." in leaf or "/" in glob_token):
                 self.patterns.setdefault(path, []).append(glob_token)
-        self.weak[path] = weak - deps - {path}
-        deps.update(weak)
         deps.discard(path)
 
     # selection --------------------------------------------------------
@@ -406,15 +434,13 @@ class Graph:
                     break
         return out
 
-    def dependents(self, seeds: set[str], named_dev_only: bool = False, spelled_only: bool = False) -> set[str]:
+    def dependents(self, seeds: set[str], dev_filter: bool = False, luna_filter: bool = False) -> set[str]:
         """``seeds`` plus every file that depends on one of them, transitively;
-        with ``named_dev_only``, only through edges that ``loads`` accepts, and
-        with ``spelled_only``, not through ``weak`` edges."""
+        the filters drop the edges ``carries_dev`` and ``carries_luna`` refuse."""
         reverse: dict[str, set[str]] = {}
         for a, targets in self.deps.items():
-            weak = self.weak.get(a, set()) if spelled_only else set()
             for b in targets:
-                if b not in weak and (not named_dev_only or self.loads(a, b)):
+                if (not dev_filter or self.carries_dev(a, b)) and (not luna_filter or self.carries_luna(a, b)):
                     reverse.setdefault(b, set()).add(a)
         everything_py = [p for p in self.opaque]
         seen = set(seeds)
@@ -429,28 +455,76 @@ class Graph:
                 todo.append(user)
         return seen
 
-    def loads(self, user: str, target: str) -> bool:
-        """Whether the edge ``user`` -> ``target`` can carry a change: a file
-        outside dev/ reaches a dev/ file only by spelling it from the
-        repository root, as a path or as a module (``dev.x``, ``from dev import x``)."""
+    def _kinds(self, user: str, target: str) -> set[str]:
+        return self.kinds.get(user, {}).get(target) or {"import"}
+
+    def carries_dev(self, user: str, target: str) -> bool:
+        """Whether a change to ``target`` reaches ``user`` when ``target`` is in
+        dev/ and ``user`` is not: through an import or a path spelled from the
+        repository root, or through a tail-matched or computed import in a file
+        that names dev/ (only such a file can put a dev/ directory on sys.path).
+        A bare file name never does."""
         if not target.startswith(DEV_PREFIX) or user.startswith(DEV_PREFIX):
             return True
-        if user not in self._text:
-            self._text[user] = (self.root / user).read_text(encoding="utf-8", errors="replace")
-        text = self._text[user]
-        if target in text:
+        kinds = self._kinds(user, target)
+        if kinds & {"import", "path"}:
             return True
-        if not target.endswith(".py"):
-            return False
-        module = str(PurePosixPath(target).with_suffix("")).replace("/", ".").removesuffix(".__init__")
-        if re.search(rf"(?<![A-Za-z0-9_.]){re.escape(module)}(?![A-Za-z0-9_])", text):
-            return True
-        package, _, leaf = module.rpartition(".")
-        return bool(package) and bool(re.search(
-            rf"from\s+{re.escape(package)}\s+import\s+[^\n]*\b{re.escape(leaf)}\b", text))
+        return bool(kinds & {"import-suffix", "computed"}) and user in self.spells_dev
+
+    def carries_luna(self, user: str, target: str) -> bool:
+        """A bare file name alone does not carry a change toward a Luna module."""
+        return self._kinds(user, target) != {"bare"}
+
+    def dev_readers_of(self, changed: str) -> set[str]:
+        """The directory readers that can list a dev/ path: dev/ files and the
+        files with a read whose directory or pattern derives from dev/."""
+        return {reader for reader in self.readers_of_directories(changed)
+                if reader.startswith(DEV_PREFIX) or reader in self.dev_reads}
 
     def referenced(self, path: str) -> bool:
-        return any(path in targets and self.loads(user, path) for user, targets in self.deps.items())
+        return any(path in targets and self.carries_dev(user, path) for user, targets in self.deps.items())
+
+
+def _module_name(path: str) -> str:
+    return str(PurePosixPath(path).with_suffix("")).replace("/", ".").removesuffix(".__init__")
+
+
+def _dev_rooted_names(tree) -> set[str]:
+    """Names (variables and attributes) whose assigned value derives from a
+    constant that names dev/."""
+    names: set[str] = set()
+    while True:
+        before = len(names)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and node.value is not None:
+                if _derives_from_dev(node.value, names):
+                    targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                    for target in targets:
+                        for sub in ast.walk(target):
+                            if isinstance(sub, ast.Name):
+                                names.add(sub.id)
+                            elif isinstance(sub, ast.Attribute):
+                                names.add(sub.attr)
+        if len(names) == before:
+            return names
+
+
+def _derives_from_dev(node, names: set[str]) -> bool:
+    if node is None:
+        return False
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and _names_dev(sub.value):
+            return True
+        if isinstance(sub, ast.Name) and sub.id in names or isinstance(sub, ast.Attribute) and sub.attr in names:
+            return True
+    return False
+
+
+def _names_dev(value: str) -> bool:
+    """Whether a string constant names the repository's dev/ directory or a module under it."""
+    if value.startswith("/dev/"):  # a device path such as /dev/null
+        return False
+    return value == "dev" or value.startswith(("dev/", "dev.", "./dev/")) or "/dev/" in value
 
 
 def _read_target(call: ast.Call):
@@ -531,7 +605,7 @@ def select(paths: list[str], root: Path = REPO, graph: Graph | None = None,
             continue
         if path.startswith(DEV_PREFIX):
             dev_seeds.add(path)
-            dev_seeds |= {reader for reader in graph.readers_of_directories(path) if reader.startswith(DEV_PREFIX)}
+            dev_seeds |= graph.dev_readers_of(path)
             continue
         seeds.add(path)
         # A directory read that can return the path (its content, or its
@@ -548,16 +622,15 @@ def select(paths: list[str], root: Path = REPO, graph: Graph | None = None,
         return None, [f"{path}: named by no tracked code, runs everything"]
     # A dev/ path follows only the edges that can carry it; every other seed
     # keeps the full graph, so a change outside dev/ selects what it always did.
-    reached = graph.dependents(seeds) | graph.dependents(dev_seeds, named_dev_only=True)
+    reached = graph.dependents(seeds) | graph.dependents(dev_seeds, dev_filter=True)
     selected = {p for p in reached if is_test_module(p) and p in graph.present}
     if not any(fnmatch.fnmatchcase(p, pattern) for p in paths for pattern in LUNA_PATHS):
         luna = {p for p in selected if fnmatch.fnmatchcase(p, LUNA_TESTS)}
         if luna:
-            # A Luna module stays when the change reaches it through imports,
-            # spelled paths or directory reads; it is dropped when only a bare
-            # file name or a computed-import constant carries the change to it.
-            spelled = graph.dependents(seeds, spelled_only=True) | graph.dependents(
-                dev_seeds, named_dev_only=True, spelled_only=True)
+            # A Luna module stays when any route from the change reaches it
+            # through more than a bare file name.
+            spelled = graph.dependents(seeds, luna_filter=True) | graph.dependents(
+                dev_seeds, dev_filter=True, luna_filter=True)
             dropped = luna - spelled
             selected -= dropped
             if dropped:

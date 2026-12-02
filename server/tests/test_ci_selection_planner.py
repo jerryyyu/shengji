@@ -469,6 +469,11 @@ def test_a_dev_path_reaches_only_the_files_that_name_it(tmp_path):
         "server/tests/test_feature.py": "from dev.feature import FLAG\n",
         "server/tests/test_flags.py": "from dev.s1 import flags\n",
         "server/tests/test_collision.py": "NAME = 'feature.py'\n",
+        "server/tests/test_feature_flags.py": "from dev.s1 import (\n    flags as feature_flags,\n)\n",
+        # a directory read rooted at dev/
+        "server/tests/test_dev_scan.py": (
+            "from pathlib import Path\nROOT = Path(__file__).resolve().parents[2]\n"
+            "FILES = sorted((ROOT / 'dev').glob('*/*.json'))\n"),
     })
     assert chosen(graph, "dev/s1/arms.py") == []
     assert chosen(graph, "dev/s1/README.md") == []
@@ -476,37 +481,46 @@ def test_a_dev_path_reaches_only_the_files_that_name_it(tmp_path):
     # a file outside dev/ that names the path still selects its consumers,
     # and so does a dev/ directory read that lists it
     assert chosen(graph, "dev/s1/reader.py") == ["server/tests/test_lane.py"]
-    assert chosen(graph, "dev/s1/new.json", membership={"dev/s1/new.json"}) == ["server/tests/test_lane.py"]
-    # so does a resolved module import; a bare file name that collides does not
+    assert chosen(graph, "dev/s1/new.json", membership={"dev/s1/new.json"}) == [
+        "server/tests/test_dev_scan.py", "server/tests/test_lane.py"]
+    # so does a resolved module import, multiline too; a bare file name that collides does not
     assert chosen(graph, "dev/feature.py") == ["server/tests/test_feature.py"]
-    assert chosen(graph, "dev/s1/flags.py") == ["server/tests/test_flags.py"]
+    assert chosen(graph, "dev/s1/flags.py") == ["server/tests/test_feature_flags.py", "server/tests/test_flags.py"]
     # a change outside dev/ keeps every edge, through dev/ files too
     assert chosen(graph, "server/shengji/arms.py") == [
         "server/tests/test_arms.py", "server/tests/test_loader.py", "server/tests/test_scan.py"]
     assert chosen(graph, "dev/s1/arms.py", "server/shengji/arms.py") == chosen(graph, "server/shengji/arms.py")
 
 
-def test_luna_modules_follow_imports_not_bare_names(tmp_path):
+def test_luna_modules_follow_every_edge_but_a_bare_file_name(tmp_path):
     graph = make_tree(tmp_path, {
         "server/tests/conftest.py": "",
         "server/shengji/__init__.py": "",
         "server/shengji/engine/__init__.py": "",
         "server/shengji/engine/round.py": "",
-        "server/shengji/helpers.py": "",
+        "server/shengji/helpers.json": "{}",
+        "server/scripts/plugin.py": "",
         "server/shengji/luna/__init__.py": "",
         "server/shengji/luna/game.py": "from shengji.engine import round\n",
         "server/tests/test_luna_game.py": "import shengji.luna.game\n",
-        # a computed import whose constants happen to name helpers
-        "server/tests/test_luna_loader.py": "import importlib\nNAME = 'helpers'\nimportlib.import_module(NAME)\n",
-        "server/tests/test_s11_loader.py": "import importlib\nNAME = 'helpers'\nimportlib.import_module(NAME)\n",
+        # a computed import of a bare module name with scripts/ on sys.path
+        "server/tests/test_luna_plugin.py": (
+            "import importlib, sys\nfrom pathlib import Path\n"
+            "sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))\n"
+            "NAME = 'plugin'\nimportlib.import_module(NAME)\n"),
+        # only a bare file name
+        "server/tests/test_luna_notes.py": "NOTE = 'helpers.json'\n",
+        "server/tests/test_s11_notes.py": "NOTE = 'helpers.json'\n",
     })
     # a shared engine input reaches the Luna producer through imports: kept
     assert chosen(graph, "server/shengji/engine/round.py") == ["server/tests/test_luna_game.py"]
-    # an input only a bare constant names: the Luna module is skipped, the other kept
-    assert chosen(graph, "server/shengji/helpers.py") == ["server/tests/test_s11_loader.py"]
+    # a computed import the graph resolved: kept
+    assert chosen(graph, "server/scripts/plugin.py") == ["server/tests/test_luna_plugin.py"]
+    # an input only a bare file name names: the Luna module is skipped, the other kept
+    assert chosen(graph, "server/shengji/helpers.json") == ["server/tests/test_s11_notes.py"]
     # a Luna path admits every Luna module its change reaches
-    assert chosen(graph, "server/shengji/helpers.py", "server/shengji/luna/game.py") == [
-        "server/tests/test_luna_game.py", "server/tests/test_luna_loader.py", "server/tests/test_s11_loader.py"]
+    assert chosen(graph, "server/shengji/helpers.json", "server/shengji/luna/game.py") == [
+        "server/tests/test_luna_game.py", "server/tests/test_luna_notes.py", "server/tests/test_s11_notes.py"]
 
 
 def test_a_shared_engine_change_keeps_every_luna_module_it_reaches(real_graph, monkeypatch):
@@ -530,7 +544,11 @@ def test_real_changes_outside_dev_select_what_they_did(real_graph, monkeypatch, 
     selected, _ = select_tests.select(paths, ROOT, real_graph)
     outside = [p for p in paths if not p.startswith("dev/")]
     if not outside:
-        assert selected == set(), f"{commit}: a dev/-only change selected {sorted(selected or ())[:5]}"
+        with monkeypatch.context() as m:
+            m.setattr(select_tests, "DEV_PREFIX", "\0")
+            m.setattr(select_tests, "LUNA_PATHS", ("*",))
+            before, _ = select_tests.select(paths, ROOT, real_graph)
+        assert selected is not None and (before is None or selected <= before)
         return
     with monkeypatch.context() as m:
         m.setattr(select_tests, "DEV_PREFIX", "\0")
@@ -545,6 +563,21 @@ def test_real_changes_outside_dev_select_what_they_did(real_graph, monkeypatch, 
     assert selected - luna == before - luna and selected <= before
     if any(select_tests.fnmatch.fnmatchcase(p, pattern) for p in paths for pattern in select_tests.LUNA_PATHS):
         assert selected == before
+
+
+def test_real_dev_only_changes_select_only_what_names_dev(real_graph):
+    """Of the sampled dev/-only changes, only dev/s170/duel.py reaches a test:
+    lanes/s160/s160_run.sh names dev/ and resolves it by module tail."""
+    chosen_by = {}
+    for commit, paths in SAMPLE_PATHS.items():
+        paths = [p for p in paths if (ROOT / p).exists()]
+        if paths and all(p.startswith("dev/") for p in paths):
+            selected, _ = select_tests.select(paths, ROOT, real_graph)
+            if selected:
+                chosen_by[commit] = sorted(selected)
+    # the suffix names no file, so this module does not depend on the one it expects
+    assert all(len(modules) == 1 and modules[0].endswith("s160_rt4_attrib.py") for modules in chosen_by.values()), \
+        chosen_by
 
 
 # the planner ----------------------------------------------------------------

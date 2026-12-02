@@ -83,6 +83,17 @@ def compile_accepted_throws(events, ordering):
 
 
 @dataclass(frozen=True)
+class SingleRefusalConstraints:
+    witness: tuple[CopyMinimum, ...]
+    ownership: tuple[CopyMinimum, ...]
+
+    def accepts(self, hands) -> bool:
+        counts = [Counter(hand) for hand in hands]
+        return (any(literal.holds(counts) for literal in self.witness)
+                and all(literal.holds(counts) for literal in self.ownership))
+
+
+@dataclass(frozen=True)
 class PairRefusalConstraints:
     witness: tuple[CopyMinimum, ...]
     ownership: tuple[CopyMinimum, ...]
@@ -115,28 +126,33 @@ class RefusalReplay:
         return message is not None and Counter(actual) == Counter(self.refusal.forced)
 
 
-def compile_refusal(rnd, refusal: Refusal) -> PairRefusalConstraints | RefusalReplay:
-    """Compile a canonical forced pair using only the notice and public plays."""
+def compile_refusal(rnd, refusal: Refusal) -> SingleRefusalConstraints | PairRefusalConstraints | RefusalReplay:
+    """Compile a canonical forced single or pair using the notice and public plays."""
     ordering = rnd.ordering
     later = plays_since(rnd, refusal.trick_index)
     attempted = list(refusal.attempted)
     suit = uniform_suit(attempted, ordering)
     components = decompose(attempted, ordering).components if suit is not None else ()
-    pair = min((c for c in components if c.pair_len == 1), key=lambda c: c.top, default=None)
-    if len(components) < 2 or pair is None or tuple(pair.cards) != refusal.forced:
+    copies = len(refusal.forced)
+    pair_len = copies - 1
+    component = min((c for c in components if c.pair_len == pair_len), key=lambda c: c.top, default=None)
+    if (copies not in (1, 2) or len(components) < 2
+            or component is None or tuple(component.cards) != refusal.forced):
         return RefusalReplay(refusal, tuple(tuple(later[s].elements()) for s in range(4)), ordering)
 
-    # The engine checks the lowest single before the lowest pair. Longer
-    # components cannot change which pair is forced.
-    single_top = min((c.top for c in components if c.pair_len == 0), default=None)
     opponents = [holder for holder in range(4) if holder != refusal.seat]
     suited = [code for code in _CODES if ordering.eff_suit(code) == suit]
-    witness = tuple(CopyMinimum(holder, code, max(0, 2 - later[holder][code]))
-                    for code in suited if ordering.level(code) > pair.top
+    witness = tuple(CopyMinimum(holder, code, max(0, copies - later[holder][code]))
+                    for code in suited if ordering.level(code) > component.top
                     for holder in opponents)
     ownership = tuple(CopyMinimum(refusal.seat, code, n - later[refusal.seat][code])
                       for code, n in Counter(attempted).items() if n > later[refusal.seat][code])
+    if pair_len == 0:
+        return SingleRefusalConstraints(witness, ownership)
+
+    # The lowest single takes priority over the lowest pair.
+    single = min((c for c in components if c.pair_len == 0), key=lambda c: c.top, default=None)
     upper = {(holder, code): -later[holder][code]
-             for code in suited if single_top is not None and ordering.level(code) > single_top
+             for code in suited if single is not None and ordering.level(code) > single.top
              for holder in opponents}
     return PairRefusalConstraints(witness, ownership, upper)

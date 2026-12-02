@@ -37,7 +37,7 @@ COUNT_FIELDS = {
 S180_COUNT_FIELDS = {
     "accepted_bounds": ("decisions", "with_events", "with_copy_caps", "with_tractor_clauses",
                         "with_replay_fallback", "oracle_mismatches", "truth_exclusions"),
-    "refusal_clauses": ("pair_clause_checks", "residual_checks", "oracle_mismatches", "truth_exclusions"),
+    "refusal_clauses": ("single_clause_checks", "pair_clause_checks", "residual_checks", "oracle_mismatches", "truth_exclusions"),
 }
 FAILURE_COUNTS = {
     **{section: {"first_violation": ("oracle_mismatches", "truth_exclusions")}
@@ -181,6 +181,9 @@ def _leg_counts(report, entry, fields_by_section):
         source = report if section == SCOPE else report[section]
         if not isinstance(source, dict):
             raise ValueError(f"{section}: expected check results")
+        if section == "refusal_clauses":
+            # Older producers accounted for single refusals in residual_checks.
+            source = {"single_clause_checks": 0, **source}
         values = {field: _count(source, field) for field in fields}
         denominators = {"play_decisions": decisions, **values}
         if section == "refusal_clauses":
@@ -211,7 +214,8 @@ def _leg_counts(report, entry, fields_by_section):
         accepted, clauses = counts["accepted_bounds"], counts["refusal_clauses"]
         if accepted["decisions"] != decisions:
             raise ValueError("accepted_bounds: decision denominator differs from inventory")
-        if clauses["pair_clause_checks"] + clauses["residual_checks"] != refusal["engine_checks"]:
+        covered = clauses["single_clause_checks"] + clauses["pair_clause_checks"] + clauses["residual_checks"]
+        if covered != refusal["engine_checks"]:
             raise ValueError("refusal_clauses: checks do not cover refusal replay")
     return counts
 

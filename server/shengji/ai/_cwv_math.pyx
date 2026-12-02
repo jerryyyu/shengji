@@ -74,13 +74,12 @@ cdef inline float _rounded_erf(float x) noexcept nogil:
 def gelu_float32(values):
     """Fuse the GELU operations with the NumPy float32 rounding order."""
     array = np.asarray(values)
-    scaled = array / sqrt(2.0)
     result = np.empty(array.shape, dtype=np.float32)
     cdef const float[::1] src = array.reshape(-1)
-    cdef const float[::1] arg = scaled.reshape(-1)
     cdef float[::1] dest = result.reshape(-1)
     cdef Py_ssize_t i, n = src.shape[0]
-    cdef float probability, tail, product
+    cdef float argument, probability, tail, product
+    cdef float sqrt_two = <float>sqrt(2.0)
     cdef float overflow_bound = 2.0 ** 127
     cdef bint needs_numpy = False
     with nogil:
@@ -89,7 +88,10 @@ def gelu_float32(values):
             if not -overflow_bound < src[i] < overflow_bound:
                 needs_numpy = True
                 break
-            probability = _rounded_erf(arg[i])
+            # Array/scalar division rounds the divisor and the quotient to float32.
+            with cython.cdivision(True):
+                argument = src[i] / sqrt_two
+            probability = _rounded_erf(argument)
             tail = 1.0 + probability
             product = src[i] * tail
             dest[i] = product * 0.5

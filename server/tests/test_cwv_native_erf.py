@@ -68,9 +68,32 @@ def test_first_lead_gelu_keeps_libc_rounding_at_intervals_and_midpoints():
     assert got.tobytes() == want.tobytes()
 
 
+def test_fused_scaling_matches_array_division_across_exponents_and_axes():
+    kernel = unified_numpy._gelu_float32
+    if kernel is None:
+        pytest.skip("native GELU unavailable")
+
+    # Sweep every supported exponent with shared edge and randomly chosen
+    # significands. This includes both signs, signed zero and subnormals.
+    mantissas = np.concatenate((
+        np.array([0, 1, 2, (1 << 23) - 2, (1 << 23) - 1], dtype=np.uint32),
+        np.random.default_rng(52).integers(0, 1 << 23, size=123, dtype=np.uint32),
+    ))
+    exponents = np.arange(254, dtype=np.uint32)
+    magnitude = (exponents[:, None] << 23) | mantissas
+    values = np.stack((magnitude, magnitude | (1 << 31))).view(np.float32)
+    for array in (values, values.reshape(-1), np.empty((2, 0, 3), dtype=np.float32)):
+        before = array.tobytes()
+        expected = unified_numpy._gelu(array)
+        actual = kernel(array)
+        assert actual.shape == array.shape and actual.dtype == np.float32
+        assert actual.tobytes() == expected.tobytes()
+        assert array.tobytes() == before
+
+
 def test_first_lead_gelu_keeps_numpy_error_policy_and_fallback(monkeypatch):
     x = np.array([0.0, -0.0, 1.5, -1.5], dtype=np.float32)
-    for values in (x, x.astype(np.float64), x[::-1]):
+    for values in (x, x.astype(np.float64), x[::-1], np.array(-0.0, dtype=np.float32)):
         want = unified_numpy._gelu(values)
         assert unified_numpy._first_lead_gelu(values).tobytes() == want.tobytes()
     exceptional = np.array([np.nan, np.inf, -np.inf, np.finfo(np.float32).max], dtype=np.float32)

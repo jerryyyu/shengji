@@ -67,7 +67,7 @@ const draw = async (node: React.ReactNode) => {
 describe("the free companions", () => {
   it("are the Tractor, the Bun, the Chick and the Sparrow, four colours each beside the Tractor's eight", () => {
     expect(FREE_KINDS).toEqual(["tractor", "bun", "chick", "sparrow"]);
-    expect(COMPANION_KINDS).toEqual(["tractor", "bun", "chick", "sparrow", "lamb", "panda"]);
+    expect(COMPANION_KINDS).toEqual(["tractor", "bun", "chick", "sparrow", "lamb", "panda", "cat", "lion"]);
     expect(COMPANIONS.bun).toEqual(["plain", "custard", "taro", "peach"]);
     expect(COMPANIONS.chick).toEqual(["yellow", "cream", "cocoa", "ink"]);
     expect(COMPANIONS.sparrow).toEqual(["tree", "java", "snow", "oriole"]);

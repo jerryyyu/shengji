@@ -28,6 +28,8 @@ export const COMPANIONS: Record<CompanionKind, readonly Colour[]> = {
   sparrow: Object.keys(SPARROW_COLOURS) as Colour[],
   lamb: Object.keys(SOLD_COLOURS.lamb) as Colour[],
   panda: Object.keys(SOLD_COLOURS.panda) as Colour[],
+  cat: Object.keys(SOLD_COLOURS.cat) as Colour[],
+  lion: Object.keys(SOLD_COLOURS.lion) as Colour[],
 };
 
 /** The companions sold in the app, each one App Store product with every

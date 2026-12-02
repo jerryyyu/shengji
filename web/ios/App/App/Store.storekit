@@ -43,6 +43,46 @@
       "productID" : "com.jerryyu.shengji.companion.panda",
       "referenceName" : "Baby Panda",
       "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : false,
+      "internalID" : "C4A8E3F1-6B2D-4F7C-8E19-3D5A7B0C2E64",
+      "localizations" : [
+        {
+          "description" : "A companion for the table.",
+          "displayName" : "Lucky Cat",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "牌桌上的伙伴。",
+          "displayName" : "招财猫",
+          "locale" : "zh_Hans"
+        }
+      ],
+      "productID" : "com.jerryyu.shengji.companion.cat",
+      "referenceName" : "Lucky Cat",
+      "type" : "NonConsumable"
+    },
+    {
+      "displayPrice" : "3.99",
+      "familyShareable" : false,
+      "internalID" : "D9F2B6A4-3E7C-4A1D-B85E-6C0F2A9D7B13",
+      "localizations" : [
+        {
+          "description" : "A companion for the table.",
+          "displayName" : "Dancing Lion",
+          "locale" : "en_US"
+        },
+        {
+          "description" : "牌桌上的伙伴。",
+          "displayName" : "醒狮",
+          "locale" : "zh_Hans"
+        }
+      ],
+      "productID" : "com.jerryyu.shengji.companion.lion",
+      "referenceName" : "Dancing Lion",
+      "type" : "NonConsumable"
     }
   ],
   "settings" : {

@@ -23,7 +23,7 @@ export const CAPS: Record<Tier, { own: Caps; other: Caps; felt: number }> = {
 };
 
 /** What the minimal tier still paints besides your own trail: a character's mark and its glint, never its pieces. */
-export const MINIMAL_SHAPES: ReadonlySet<string> = new Set(["blossom", "ripple", "spark"]);
+export const MINIMAL_SHAPES: ReadonlySet<string> = new Set(["blossom", "ripple", "suits", "rays", "spark"]);
 /** Frames watched before the tier is weighed again, and the shares of slow
  *  ones that step it down. */
 export const TIER_WINDOW = 180;
@@ -93,6 +93,30 @@ export function stateAt(keys: readonly Key[], t: number): Key {
   return keys[keys.length - 1];
 }
 
+/** Add one suit's pip, `r` from its middle at (`x`, `y`), to the current path. */
+function pip(ctx: CanvasRenderingContext2D, suit: "h" | "s" | "d" | "c", x: number, y: number, r: number): void {
+  if (suit === "d") {
+    ctx.moveTo(x, y - r); ctx.lineTo(x + r * 0.72, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r * 0.72, y); ctx.closePath();
+  } else if (suit === "h") {
+    ctx.moveTo(x, y + r);
+    ctx.bezierCurveTo(x - r * 1.25, y - r * 0.05, x - r * 0.6, y - r * 1.1, x, y - r * 0.4);
+    ctx.bezierCurveTo(x + r * 0.6, y - r * 1.1, x + r * 1.25, y - r * 0.05, x, y + r);
+    ctx.closePath();
+  } else if (suit === "s") {
+    ctx.moveTo(x, y - r);
+    ctx.bezierCurveTo(x + r * 1.25, y + r * 0.05, x + r * 0.6, y + r * 0.85, x, y + r * 0.35);
+    ctx.bezierCurveTo(x - r * 0.6, y + r * 0.85, x - r * 1.25, y + r * 0.05, x, y - r);
+    ctx.closePath();
+    ctx.moveTo(x, y + r * 0.2); ctx.lineTo(x + r * 0.35, y + r); ctx.lineTo(x - r * 0.35, y + r); ctx.closePath();
+  } else {
+    for (const [dx, dy] of [[0, -0.45], [-0.47, 0.12], [0.47, 0.12]] as const) {
+      ctx.moveTo(x + dx * r + r * 0.42, y + dy * r);
+      ctx.arc(x + dx * r, y + dy * r, r * 0.42, 0, Math.PI * 2);
+    }
+    ctx.moveTo(x, y + r * 0.1); ctx.lineTo(x + r * 0.32, y + r); ctx.lineTo(x - r * 0.32, y + r); ctx.closePath();
+  }
+}
+
 /** Draw one piece's shape round the origin, `w` by `h`. */
 function shape(ctx: CanvasRenderingContext2D, p: Piece): void {
   const w = p.w / 2, h = p.h / 2;
@@ -134,6 +158,45 @@ function shape(ctx: CanvasRenderingContext2D, p: Piece): void {
     ctx.lineWidth = Math.max(1.5, w * 0.12);
     ctx.arc(0, 0, w * 0.9, 0, Math.PI * 2);
     ctx.stroke();
+  } else if (p.shape === "coin") {
+    // a round coin with its square hole
+    ctx.fillStyle = p.c1;
+    ctx.arc(0, 0, w * 0.9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.strokeStyle = p.c2;
+    ctx.lineWidth = Math.max(0.75, w * 0.12);
+    ctx.arc(0, 0, w * 0.78, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = p.c2;
+    ctx.fillRect(-w * 0.24, -w * 0.24, w * 0.48, w * 0.48);
+  } else if (p.shape === "scrap") {
+    // a scrap of firecracker paper, one face over the other
+    ctx.fillStyle = p.c1;
+    ctx.fillRect(-w, -h, w * 2, h);
+    ctx.fillStyle = p.c2;
+    ctx.fillRect(-w, 0, w * 2, h);
+  } else if (p.shape === "suits") {
+    // the four suits round the middle: heart, spade, diamond, club
+    ctx.fillStyle = p.c1;
+    const r = w * 0.26, d = w * 0.62;
+    pip(ctx, "h", 0, -d, r);
+    pip(ctx, "s", d, 0, r);
+    pip(ctx, "d", 0, d, r);
+    pip(ctx, "c", -d, 0, r);
+    ctx.fill();
+  } else if (p.shape === "rays") {
+    // eight short rays out from the middle
+    ctx.strokeStyle = p.c1;
+    ctx.lineWidth = Math.max(1.5, w * 0.12);
+    ctx.lineCap = "round";
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4, c = Math.cos(a), s = Math.sin(a);
+      ctx.moveTo(c * w * 0.45, s * w * 0.45);
+      ctx.lineTo(c * w * 0.9, s * w * 0.9);
+    }
+    ctx.stroke();
+    ctx.lineCap = "butt";
   } else {
     ctx.fillStyle = p.c1;
     ctx.arc(0, 0, w * 0.8, 0, Math.PI * 2);

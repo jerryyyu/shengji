@@ -3,7 +3,7 @@
 // habit at rest and a way in. Each is a transform of a box the figure
 // already has, in the beats' grammar, so the table fits it to the room.
 // Material is a store character's only: pieces of its own (petals, bamboo
-// leaves), one mark and one cue, painted on the table's two canvases
+// leaves, coins, firecracker paper), one mark and one cue, painted on the table's two canvases
 // (`flairLayer.ts`). Here are the tables and the pure builders that turn a
 // moment into pieces; nothing here touches the page.
 import type { Beat } from "./beats";
@@ -30,13 +30,16 @@ export const GAITS: Record<CompanionKind, Gait> = {
   sparrow: { step: 520, steps: [[0, 0, 1, 1], [-11, -5, 0.97, 1.04, 0.45], [0, 0, 1.03, 0.96, 0.9], [0, 0, 1, 1]] },
   lamb: { step: 520, steps: [[0, 0, 1, 1], [-12, 4, 0.98, 1.03, 0.45], [0, 0, 1.03, 0.97, 0.9], [0, 0, 1, 1]] },
   panda: { step: 1040, steps: [[0, 0, 1, 1], [-4, -5, 1, 1, 0.25], [0, 0, 1, 1, 0.5], [-4, 5, 1, 1, 0.75], [0, 0, 1, 1]] },
+  cat: { step: 520, steps: [[0, 0, 1, 1], [-6, -2, 1.02, 0.98, 0.4], [-3, 2, 1, 1, 0.7], [0, 0, 1, 1]] },
+  lion: { step: 520, steps: [[0, 0, 1, 1], [-8, -4, 1.02, 0.98, 0.3], [0, 0, 1, 1, 0.5], [-8, 4, 1.02, 0.98, 0.8], [0, 0, 1, 1]] },
 };
 /** A gait's keyframes for the face box, facing `dir`. */
 export const gaitFrames = (gait: Gait, dir: 1 | -1): Keyframe[] => gait.steps.map(([y, r, sx, sy, offset]) =>
   ({ transform: `scaleX(${dir}) translateY(${y}%) rotate(${r}deg) scale(${sx}, ${sy})`, ...(offset === undefined ? {} : { offset }) }));
 
 /** Each companion's habit at rest, one of its fidgets: an engine rumble, a
- *  deep breath, a peck, a head tilt, a wool shake, a slow rock. */
+ *  deep breath, a peck, a head tilt, a wool shake, a slow rock, a beckoning
+ *  nod, a mane toss. */
 export const QUIRKS: Record<CompanionKind, Beat> = {
   tractor: { name: "rumble", ms: 700, easing: "linear", frames: [f(0, 0, 1, 1), f(-1.5, -1.5, 1.01, 0.99, 0.15), f(0, 1.5, 1, 1, 0.3), f(-1.5, -1, 1.01, 0.99, 0.45), f(0, 1, 1, 1, 0.6), f(-1, 0, 1, 1, 0.8), f(0, 0, 1, 1)] },
   bun: { name: "breath", ms: 1100, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(0, 0, 1.1, 0.88, 0.3), f(0, 0, 0.96, 1.06, 0.6), f(0, 0, 1.03, 0.98, 0.8), f(0, 0, 1, 1)] },
@@ -44,6 +47,8 @@ export const QUIRKS: Record<CompanionKind, Beat> = {
   sparrow: { name: "tilt", ms: 1300, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(0, -7, 1, 1, 0.2), f(0, -7, 1, 1, 0.45), f(0, 6, 1, 1, 0.65), f(0, 6, 1, 1, 0.85), f(0, 0, 1, 1)] },
   lamb: { name: "shake", ms: 620, easing: "linear", frames: [f(0, 0, 1, 1), f(0, -5, 1.03, 1.02, 0.15), f(0, 5, 1.03, 1.02, 0.35), f(0, -4, 1.02, 1.01, 0.55), f(0, 3, 1.01, 1, 0.75), f(0, 0, 1, 1)] },
   panda: { name: "rock", ms: 1600, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(0, -6, 1, 1, 0.25), f(0, 6, 1, 1, 0.6), f(0, -3, 1, 1, 0.85), f(0, 0, 1, 1)] },
+  cat: { name: "beckon", ms: 900, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(0, 4, 1, 1, 0.2), f(0, -2, 1, 1, 0.4), f(0, 4, 1, 1, 0.6), f(0, 0, 1, 1)] },
+  lion: { name: "toss", ms: 900, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(-2, -8, 1.02, 1.02, 0.2), f(0, 8, 1, 1, 0.4), f(-2, -6, 1.02, 1.02, 0.6), f(0, 4, 1, 1, 0.8), f(0, 0, 1, 1)] },
 };
 
 /** Each companion's way in, the fullest first: the table plays the first
@@ -57,12 +62,14 @@ export const ARRIVES: Record<CompanionKind, readonly Beat[]> = {
   sparrow: [...[[-70, -14], [-35, -8]].map(([y, r]): Beat => ({ name: `swoop${-y}`, ms: 700, easing: "ease-out", frames: [f(y, r, 0.9, 0.9, 0, 0), f(0, -r / 3, 1, 1, 0.75, 1), f(0, 0, 1, 1)] })), FADE],
   lamb: [...[[-26, -13], [-14, -7]].map(([a, b]): Beat => ({ name: `prance${-a}`, ms: 800, easing: "linear", frames: [f(0, 0, 0.8, 0.8, 0, 0), f(a, 0, 1, 1, 0.3, 1), f(0, 0, 1.04, 0.96, 0.55), f(b, 0, 1, 1, 0.78), f(0, 0, 1, 1)] })), FADE],
   panda: [{ name: "waddle", ms: 900, easing: "ease-out", frames: [f(0, -5, 0.9, 0.9, 0, 0), f(0, 5, 1, 1, 0.3, 1), f(0, -4, 1, 1, 0.62), f(0, 0, 1, 1)] }, FADE],
+  cat: [{ name: "pounce", ms: 620, easing: SPRING, frames: [f(0, 0, 0.9, 0.9, 0, 0), f(-16, 0, 1.02, 0.97, 0.4, 1), f(0, 0, 1.06, 0.94, 0.7), f(0, 0, 1, 1)] }, FADE],
+  lion: [...[[-40, -10], [-20, -6]].map(([y, r]): Beat => ({ name: `leap${-y}`, ms: 760, easing: "ease-out", frames: [f(y, r, 0.9, 0.9, 0, 0), f(0, -r / 2, 1.08, 0.92, 0.55, 1), f(-4, 0, 0.98, 1.03, 0.78), f(0, 0, 1, 1)] })), FADE],
 };
 
 // Material: a store character's own.
 
 /** What a piece is drawn as. */
-export type Shape = "petal" | "leaf" | "spark" | "blossom" | "ripple" | "ink";
+export type Shape = "petal" | "leaf" | "coin" | "scrap" | "spark" | "blossom" | "ripple" | "suits" | "rays" | "ink";
 /** Which canvas a piece is painted on: `back` under the figures, `front` over them. */
 export type Depth = "back" | "front";
 /** One state of a piece: where its middle is, its turn, its size and how solid it is, at `t` of its life (0 to 1). */
@@ -71,12 +78,12 @@ export interface Key { t: number; x: number; y: number; r: number; sx: number; s
 export interface Piece { shape: Shape; depth: Depth; w: number; h: number; c1: string; c2: string; ms: number; delay: number; keys: readonly Key[] }
 
 export interface Material {
-  shape: "petal" | "leaf";
+  shape: "petal" | "leaf" | "coin" | "scrap";
   /** A piece's size at a phone's table figure, in px. */
   size: readonly [number, number];
   /** Each colourway's two tints; the first is drawn for a colour not listed. */
   tints: Record<string, readonly [string, string]>;
-  mark: "blossom" | "ripple";
+  mark: "blossom" | "ripple" | "suits" | "rays";
   /** The mark's ink for a colour not listed in `markInks`. */
   markInk: string;
   /** Each colourway's mark ink, so the mark follows the colourway as the trail does. */
@@ -94,6 +101,12 @@ export const MATERIALS: Partial<Record<CompanionKind, Material>> = {
   panda: { shape: "leaf", size: [15, 6], mark: "ripple", markInk: "#0c1712", markInks: { classic: "#164a2c", russet: "#164a2c", ink: "#232f2c", gilded: "#0f4a3c" }, cue: { type: "mark" },
     tints: { classic: ["#a3e38f", "#4fa862"], russet: ["#a3e38f", "#4fa862"], ink: ["#d6ddd5", "#4d5c52"], gilded: ["#bfeed9", "#4fae93"] },
     accent: { at: [1, 0.58], deg: 20, spread: 0, n: 1, times: [780, 1200] } },
+  cat: { shape: "coin", size: [9, 9], mark: "suits", markInk: "#e4504a", markInks: { white: "#e4504a", black: "#f2c14e", gold: "#e4504a", calico: "#49a797" }, cue: { type: "mark" },
+    tints: { white: ["#f8d670", "#a86a1a"], black: ["#fff3c0", "#c4852a"], gold: ["#f4f6f8", "#8f98a6"], calico: ["#f8d670", "#a86a1a"] },
+    accent: { at: [0.95, 0.4], deg: -30, spread: 40, n: 2, times: [310, 750] } },
+  lion: { shape: "scrap", size: [9, 6], mark: "rays", markInk: "#f2c25a", markInks: { red: "#f2c25a", yellow: "#da3e43", black: "#da3e43", green: "#f2c25a" }, cue: { type: "mark" },
+    tints: { red: ["#e2474a", "#f2c25a"], yellow: ["#f9d150", "#da3e43"], black: ["#da3e43", "#fff6e6"], green: ["#38a973", "#f2c25a"] },
+    accent: { at: [1, 0.88], deg: -20, spread: 50, n: 2, times: [825, 950] } },
 };
 export const materialOf = (kind: string): Material | null => (MATERIALS as Record<string, Material | undefined>)[kind] ?? null;
 /** The store characters whose special charges: the table lunges the figure (`lungeFor`). */
@@ -143,20 +156,28 @@ export function trailPieces(m: Material, s: Stance, u: Spot, n: number, first: n
 }
 
 /** The character's mark, in its own motion, round the figure: the Lamb's
- *  blossom ring opens and turns behind it; the Panda's ink ripple spreads
- *  flat under its feet, twice. */
+ *  blossom ring opens and turns behind it, the Lucky Cat's ring of the four
+ *  suits too; the Dancing Lion's firecracker rays pop behind its head, twice;
+ *  the Panda's ink ripple spreads flat under its feet, twice. */
 export function markPieces(m: Material, s: Stance, delay: number, scale = 1, twice = true): Piece[] {
   const w = s.px * 1.2 * scale, ink = markInkOf(m, s.colour);
-  if (m.mark === "blossom") {
-    const y = s.y - s.px * 0.45;
-    return [{ shape: "blossom", depth: "back", w, h: w, c1: ink, c2: ink, ms: 750, delay, keys: [key(0, s.x, y, 0, 0.6, 0.85), key(1, s.x, y, 70, 1.5, 0)] }];
+  if (m.mark === "blossom" || m.mark === "suits") {
+    const y = s.y - s.px * 0.45, turn = m.mark === "blossom" ? 70 : 45;
+    return [{ shape: m.mark, depth: "back", w, h: w, c1: ink, c2: ink, ms: 750, delay, keys: [key(0, s.x, y, 0, 0.6, 0.85), key(1, s.x, y, turn, 1.5, 0)] }];
+  }
+  if (m.mark === "rays") {
+    const y = s.y - s.px * 0.55;
+    const pop = (d: number, r: number): Piece => ({ shape: "rays", depth: "back", w, h: w, c1: ink, c2: ink, ms: 600, delay: d,
+      keys: [key(0, s.x, y, r, 0.5, 0.9), key(1, s.x, y, r, 1.5, 0)] });
+    return twice ? [pop(delay, 0), pop(delay + 160, 22.5)] : [pop(delay, 0)];
   }
   const ring = (d: number): Piece => ({ shape: "ripple", depth: "back", w, h: w, c1: ink, c2: ink, ms: 900, delay: d,
     keys: [key(0, s.x, s.y - 2, 0, 0.3, 0.6, 0.11), key(1, s.x, s.y - 2, 0, 1.7, 0, 0.62)] });
   return twice ? [ring(delay), ring(delay + 220)] : [ring(delay)];
 }
 
-/** The idle cue: the Lamb's gold glint on its horn; the Panda's ink ripple under its feet. */
+/** The idle cue: the Lamb's gold glint on its horn; the Panda's ink ripple under its feet; the Lucky Cat's
+ *  suits turning behind it; the Dancing Lion's rays popping behind its head. */
 export function cuePieces(m: Material, s: Stance): Piece[] {
   if (m.cue.type === "mark") return markPieces(m, s, 0, 0.75, true);
   const { at, ink } = m.cue;
@@ -263,15 +284,17 @@ export function reachOfPiece(p: Piece): number {
   const box = p.shape === "petal" || p.shape === "leaf" ? Math.hypot(p.w / 2, p.h) : p.shape === "spark" ? p.w / 2 : Math.hypot(p.w / 2, p.h / 2);
   return box * most + 1;
 }
-const MARKS: ReadonlySet<string> = new Set(["blossom", "ripple", "ink"]);
+const MARKS: ReadonlySet<string> = new Set(["blossom", "ripple", "suits", "rays", "ink"]);
 /** How far to either side of its middle a mark is ever painted: its ring or blot at its widest, with the
  *  line it is drawn in (`flairLayer.ts` draws a blossom to 0.9 of its half-width in a line 0.06 of it wide, a
- *  ripple's ring at 0.9 in a line 0.12 wide, an ink blot to 0.8), at its largest scale. A blossom turns, so its
- *  taller scale counts too. */
+ *  ripple's ring and the rays' tips at 0.9 in a line 0.12 wide, the suits' pips to 0.9, an ink blot to 0.8), at
+ *  its largest scale. A blossom and the suits turn, so their taller scale counts too. */
 export function reachOfMark(p: Piece): number {
   const half = p.w / 2;
-  const drawn = p.shape === "blossom" ? half * 0.9 + Math.max(1, half * 0.06) / 2 : p.shape === "ripple" ? half * 0.9 + Math.max(1.5, half * 0.12) / 2 : half * 0.8;
-  return drawn * Math.max(...p.keys.map((k) => (p.shape === "blossom" ? Math.max(Math.abs(k.sx), Math.abs(k.sy)) : Math.abs(k.sx)))) + 1;
+  const drawn = p.shape === "blossom" ? half * 0.9 + Math.max(1, half * 0.06) / 2
+    : p.shape === "ripple" || p.shape === "rays" ? half * 0.9 + Math.max(1.5, half * 0.12) / 2 : p.shape === "suits" ? half * 0.9 : half * 0.8;
+  const turns = p.shape === "blossom" || p.shape === "suits";
+  return drawn * Math.max(...p.keys.map((k) => (turns ? Math.max(Math.abs(k.sx), Math.abs(k.sy)) : Math.abs(k.sx)))) + 1;
 }
 
 /** `pieces` with every one painted between `x0` and `x1` (a felt's edges) through its whole life: its path is

@@ -64,7 +64,7 @@ describe("a store character's material", () => {
   });
 
   it("a mark is drawn in its colourway's ink, and in the material's own for a colour not listed", () => {
-    const MARKS = new Set(["blossom", "ripple", "ink"]);
+    const MARKS = new Set(["blossom", "ripple", "suits", "rays", "ink"]);
     const marksOf = (k: string, colour: string) => {
       const m = materialOf(k)!, s = stance({ colour });
       return [...cuePieces(m, s), ...burstPieces(m, s, 7, 0, seeded()), ...showerPieces(m, s, 4, seeded()), ...entrancePieces(m, s, 8, seeded())]
@@ -413,7 +413,9 @@ describe("the layer that paints the pieces", () => {
     // the cue stays: the horn's glint, the ripple under the Panda
     expect(fill("0", "cue", cuePieces(lamb, s))).toBe(2);
     expect(fill("0", "cue", cuePieces(panda, s))).toBe(2);
-    for (const shape of ["petal", "leaf", "ink"]) expect(MINIMAL_SHAPES.has(shape)).toBe(false);
+    for (const shape of ["petal", "leaf", "coin", "scrap", "ink"]) expect(MINIMAL_SHAPES.has(shape)).toBe(false);
+    // every store character's mark is one the minimal tier keeps, so its cue still shows there
+    for (const k of paid) expect(MINIMAL_SHAPES.has(materialOf(k)!.mark), k).toBe(true);
   });
 
   it("a piece's state between its keys is a straight line between them", () => {

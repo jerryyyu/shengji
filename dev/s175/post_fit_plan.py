@@ -22,12 +22,13 @@ def _with_fit_root(argv, output):
 
 
 def build_plan(source, source_sha, output, *, cache_sample_rows, compress_cache=False,
-               split_cache=None, cache_internal_stride=None):
+               split_cache=None, cache_internal_stride=None, cache_calibration_only_internal=False):
     if type(cache_sample_rows) is not int or cache_sample_rows <= 0:
         raise ValueError("cache sample row cap must be a positive integer")
     if not output.is_absolute():
         raise ValueError("fit root must be absolute")
-    split = post_fit.split_cache_settings(split_cache, internal_stride=cache_internal_stride)
+    split = post_fit.split_cache_settings(split_cache, internal_stride=cache_internal_stride,
+                                          calibration_only_internal=cache_calibration_only_internal)
     roots = [output / arm for arm in ("A", "B")]
     if split:
         roots.extend(Path(split[0]) / arm for arm in ("A", "B"))
@@ -52,7 +53,8 @@ def build_plan(source, source_sha, output, *, cache_sample_rows, compress_cache=
     fit_pins = {arm: post_fit.settings_digest(recipe) for arm, recipe in settings.items()}
     commands = post_fit.stage_commands(output, device, fit_pins, init_pins,
                                        cache_sample_rows=cache_sample_rows, compress_cache=compress_cache,
-                                       split_cache=split, cache_internal_stride=cache_internal_stride)
+                                       split_cache=split, cache_internal_stride=cache_internal_stride,
+                                       cache_calibration_only_internal=cache_calibration_only_internal)
     downstream = ("heldout_comparison", "screen_exports", "screen_duel_words", "screen_duels")
     if any(stage in frozen for stage in downstream):
         commands["heldout_comparison"] = _with_fit_root(frozen["heldout_comparison"], output)
@@ -72,7 +74,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     plan = build_plan(args.fit_plan, args.fit_plan_sha256, args.fit_root,
                       cache_sample_rows=args.cache_sample_rows, compress_cache=args.compress_cache,
-                      split_cache=args.split_cache, cache_internal_stride=args.cache_internal_stride)
+                      split_cache=args.split_cache, cache_internal_stride=args.cache_internal_stride,
+                      cache_calibration_only_internal=args.cache_calibration_only_internal)
     print(json.dumps(plan, indent=2))
     return 0
 

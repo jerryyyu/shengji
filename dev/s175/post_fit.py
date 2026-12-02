@@ -55,11 +55,16 @@ def add_split_cache_arg(parser):
     parser.add_argument("--split-cache", nargs=4, metavar=("ROOT", "UUID", "EXTERNAL_GIB", "INTERNAL_GIB"),
                         help="stripe training shards under ROOT/A or ROOT/B on the named volume, "
                              "check free GiB at stage entry and before each destination write")
-    parser.add_argument("--cache-internal-stride", type=int,
+    layout = parser.add_mutually_exclusive_group()
+    layout.add_argument("--cache-calibration-only-internal", action="store_true",
+                        help="keep calibration internal and write every training shard to the external volume")
+    layout.add_argument("--cache-internal-stride", type=int,
                         help="keep every Nth training shard internally starting at zero (default 3, minimum 2)")
 
 
-def split_cache_settings(words, *, internal_stride=None):
+def split_cache_settings(words, *, internal_stride=None, calibration_only_internal=False):
+    if calibration_only_internal and (words is None or internal_stride is not None):
+        raise ValueError("calibration-only internal placement requires --split-cache without a stride")
     if internal_stride is not None:
         if words is None:
             raise ValueError("cache internal stride requires --split-cache")
@@ -76,7 +81,7 @@ def split_cache_settings(words, *, internal_stride=None):
 
 
 def stage_commands(output, device, fit_pins, init_pins, *, cache_sample_rows, compress_cache, split_cache,
-                   cache_internal_stride):
+                   cache_internal_stride, cache_calibration_only_internal=False):
     """Render the same cache identity for workers, polish and selection recovery."""
     common = {
         arm: ["dev/s175/post_fit.py", "--fit", str(output / arm), "--arm", arm,
@@ -89,7 +94,9 @@ def stage_commands(output, device, fit_pins, init_pins, *, cache_sample_rows, co
             argv.append("--compress-cache")
         if split_cache:
             argv.extend(["--split-cache", *split_cache])
-            if cache_internal_stride not in (None, ur.CACHE_INTERNAL_STRIDE):
+            if cache_calibration_only_internal:
+                argv.append("--cache-calibration-only-internal")
+            elif cache_internal_stride not in (None, ur.CACHE_INTERNAL_STRIDE):
                 argv.extend(["--cache-internal-stride", str(cache_internal_stride)])
     return dict(
         cache_partitions={arm: [argv + ["--cache-worker", str(worker)] for worker in range(WORKERS)]
@@ -126,7 +133,8 @@ def main(argv=None):
         parser.error("--cache-sample-rows must be positive")
     if args.fit.name != args.arm:
         parser.error("--fit must name the selected arm's directory")
-    split = split_cache_settings(args.split_cache, internal_stride=args.cache_internal_stride)
+    split = split_cache_settings(args.split_cache, internal_stride=args.cache_internal_stride,
+                                 calibration_only_internal=args.cache_calibration_only_internal)
 
     checkpoint, recipe, _ = fit_inputs(args.fit, args.fit_settings_sha256, args.init_sha256)
     cache = args.fit / "cache"
@@ -136,7 +144,8 @@ def main(argv=None):
         root, uuid, external_gib, internal_gib = split
         external = Path(root) / args.arm
         placement = ur.cache_placement(cache, external, uuid,
-                                       internal_stride=args.cache_internal_stride or ur.CACHE_INTERNAL_STRIDE)
+                                       internal_stride=args.cache_internal_stride or ur.CACHE_INTERNAL_STRIDE,
+                                       calibration_only_internal=args.cache_calibration_only_internal)
         write_floors = {cache: int(internal_gib), Path(placement["external"]): int(external_gib)}
         internal = cache if cache.exists() else args.fit
         check_cache_storage(internal, external, uuid, int(external_gib), int(internal_gib))

@@ -5,25 +5,32 @@ decision's recorded trick-end row is repeated to form the requested batch
 sizes. This controls the amount of fused leaf work and avoids differences
 in candidate search, memo hits, and deadline handling. Measure once-per-decision
 stem fusion separately. Loading and feature encoding are outside the timings.
+Each timing sample totals the work over all selected frames for one arm.
 """
 import argparse
 import hashlib
 import json
+import math
+import os
 from pathlib import Path
+import platform
 import re
+import socket
 import sys
 from time import perf_counter_ns
 
-import numpy as np
 
-from shengji.ai.unified_readout_numpy import (
-    N_CARDS, N_PLANES, N_SCALARS, load_unified_readout_numpy,
+THREAD_ENV = (
+    "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "VECLIB_MAXIMUM_THREADS",
+    "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS",
 )
-from shengji.rl.value_afterstate import OUTCOME_CLASSES, category_signed_level
-from shengji.train.unified_slots import READOUT_BATCH
 
 
 def _cache_rows(cache, digest, frames, *, dp, dc):
+    import numpy as np
+
+    from shengji.ai.unified_readout_numpy import N_CARDS, N_PLANES, N_SCALARS
+
     with cache.open("rb") as source:
         if hashlib.file_digest(source, "sha256").hexdigest() != digest:
             raise ValueError("cache shard digest differs from its pin")
@@ -54,6 +61,8 @@ def _cache_rows(cache, digest, frames, *, dp, dc):
 
 
 def _paired_timings(work, repeats):
+    import numpy as np
+
     samples = np.zeros((repeats, 2), np.int64)
     for i in range(repeats):
         for arm in (i % 2, 1 - i % 2):
@@ -63,16 +72,23 @@ def _paired_timings(work, repeats):
     if np.any(samples <= 0):
         raise ValueError("invalid timer sample")
     median = np.median(samples, axis=0)
-    p90 = np.quantile(samples, 0.9, axis=0)
+    p90, p99 = np.quantile(samples, [0.9, 0.99], axis=0)
     return {
         "baseline_median_ns": float(median[0]), "candidate_median_ns": float(median[1]),
         "candidate_over_baseline_median": float(median[1] / median[0]),
+        "median_paired_candidate_over_baseline": float(np.median(samples[:, 1] / samples[:, 0])),
         "baseline_p90_ns": float(p90[0]), "candidate_p90_ns": float(p90[1]),
+        "baseline_p99_ns": float(p99[0]), "candidate_p99_ns": float(p99[1]),
         "paired_ns": samples.tolist(),
     }
 
 
 def compare(baseline, candidate, cache, cache_sha, *, frames, repeats, batch_sizes):
+    import numpy as np
+
+    from shengji.rl.value_afterstate import OUTCOME_CLASSES, category_signed_level
+    from shengji.train.unified_slots import READOUT_BATCH
+
     if (frames < 1 or repeats < 2 or repeats % 2 or not batch_sizes
             or len(set(batch_sizes)) != len(batch_sizes)
             or any(not 1 <= size <= READOUT_BATCH for size in batch_sizes)):
@@ -108,10 +124,32 @@ def compare(baseline, candidate, cache, cache_sha, *, frames, repeats, batch_siz
                 raise ValueError("serving leaf scorer returned missing or nonfinite values")
         timings[size] = _paired_timings(score, repeats)
     return {"status": "DIAGNOSTIC", "metric": "fused_trick_end_value_forward",
-            "frames": frames, "leaves_per_frame": "one recording repeated to batch size",
+            "frames": frames, "repeats": repeats, "sample_unit": "total over all frames per arm and repeat",
+            "leaves_per_frame": "one recording repeated to batch size",
             "baseline_sha256": baseline.package_sha256, "candidate_sha256": candidate.package_sha256,
             "cache_sha256": cache_sha, "stem_setup_timings": stem_timings,
             "timings_by_batch_size": timings}
+
+
+def _guard_load5(ceiling, phase):
+    load5 = os.getloadavg()[1]
+    if not math.isfinite(load5) or not 0 <= load5 <= ceiling:
+        raise ValueError(f"{phase} load5 {load5:g} exceeds ceiling {ceiling:g} or is invalid")
+    return load5
+
+
+def _run(args):
+    before = _guard_load5(args.max_load5, "starting")
+    from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
+
+    report = compare(load_unified_readout_numpy(*args.baseline),
+                     load_unified_readout_numpy(*args.candidate),
+                     Path(args.cache_shard[0]), args.cache_shard[1],
+                     frames=args.frames, repeats=args.repeats, batch_sizes=args.batch_size)
+    after = _guard_load5(args.max_load5, "ending")
+    return dict(report, load5=[before, after], max_load5=args.max_load5, threads=args.threads,
+                host=socket.gethostname(), python_version=platform.python_version(),
+                thread_env={name: os.environ[name] for name in THREAD_ENV})
 
 
 def main(argv=None):
@@ -121,15 +159,21 @@ def main(argv=None):
     parser.add_argument("--cache-shard", nargs=2, required=True, metavar=("NPZ", "SHA256"))
     parser.add_argument("--batch-size", action="append", type=int, required=True)
     parser.add_argument("--frames", type=int, default=12)
-    parser.add_argument("--repeats", type=int, default=6)
+    parser.add_argument("--repeats", type=int, default=100)
+    parser.add_argument("--threads", type=int, default=1)
+    parser.add_argument("--max-load5", type=float, required=True)
     args = parser.parse_args(argv)
     if any(not re.fullmatch(r"[0-9a-f]{64}", pin) for _, pin in (args.baseline, args.candidate, args.cache_shard)):
         parser.error("each input requires a lowercase SHA256 pin")
+    if args.threads < 1:
+        parser.error("--threads must be positive")
+    if not math.isfinite(args.max_load5) or args.max_load5 < 0:
+        parser.error("--max-load5 must be finite and nonnegative")
     try:
-        report = compare(load_unified_readout_numpy(*args.baseline),
-                         load_unified_readout_numpy(*args.candidate),
-                         Path(args.cache_shard[0]), args.cache_shard[1],
-                         frames=args.frames, repeats=args.repeats, batch_sizes=args.batch_size)
+        if "numpy" in sys.modules:
+            raise ValueError("run in a fresh interpreter before NumPy is imported")
+        os.environ.update(dict.fromkeys(THREAD_ENV, str(args.threads)))
+        report = _run(args)
     except (KeyError, OSError, ValueError) as exc:
         print(f"leaf timing refused: {exc}", file=sys.stderr)
         return 2

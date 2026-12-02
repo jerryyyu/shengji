@@ -166,7 +166,10 @@ def test_prefetch_materialises_at_most_depth_plus_one_items(depth):
     work.close()
 
 
-def test_the_polish_wrapper_takes_only_typed_speed_knobs(tmp_path):
+def test_the_polish_wrapper_takes_only_typed_speed_knobs(tmp_path, monkeypatch):
+    from pathlib import Path
+    # the wrapper imports its sibling scripts by bare name, as it does when run
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
     import sz2_polish_arm
     ckpt, cache, out = tmp_path / "ckpt.pt", tmp_path / "cache", tmp_path / "out"
     plain = sz2_polish_arm.polish_argv(ckpt, cache, out, epochs=2, lr=1e-3, device="cpu", epoch_checkpoint=True)

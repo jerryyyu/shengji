@@ -154,6 +154,38 @@ def test_null_attention_matches_the_full_trunk_for_first_leads_and_follows(model
                 rnd.play(rnd.turn, [rnd.hands[rnd.turn][0]])
 
 
+def test_unified_native_gelu_preserves_output_bits_and_engine_isolation(model, monkeypatch):
+    from shengji.engine import fast
+
+    kernel = un._gelu_float32
+    calls = []
+
+    def counted(x):
+        calls.append(x.shape)
+        return un._gelu(x) if kernel is None else kernel(x)
+
+    monkeypatch.setattr(un, "_gelu_float32", counted)
+    candidate = model.with_native_gelu()
+    assert candidate.trunk is model.trunk and candidate.h is model.h
+    rnd = _play_state()
+    seat = rnd.turn
+    rnd.play(seat, [rnd.hands[seat][0]])
+    inp = bn.decision_inputs(rnd, seat, ())
+    methods = ("belief_logits", "policy_logits", "q_logits_at")
+    control = [getattr(model, name)(inp).tobytes() for name in methods]
+    assert not calls
+    assert [getattr(candidate, name)(inp).tobytes() for name in methods] == control
+    assert len(calls) == (7 if fast.is_active() else 0)
+
+    calls.clear()
+    values = np.array([-0.0, 0.0, -1.5, 1.5], dtype=np.float32)
+    for x in (values[::-2], values.astype(np.float64)):
+        assert candidate._activation(x).tobytes() == un._gelu(x).tobytes()
+    with np.errstate(under="raise"):
+        assert candidate._activation(values).tobytes() == un._gelu(values).tobytes()
+    assert not calls
+
+
 def _record(bot):
     return {k: v for k, v in bot.last_decision_record.items() if "seconds" not in k and not k.endswith("_ms") and k != "policy"}
 

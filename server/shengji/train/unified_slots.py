@@ -86,11 +86,7 @@ def install_root_prior(bot, model):
 
 def policy_from_states(model, q: np.ndarray) -> np.ndarray:
     """``UnifiedNumpy.policy_logits`` from card states already computed (the same operations)."""
-    from ..ai.unified_numpy import _gelu, _ln
-    h = model.h
-    x = _ln(q, h["p_head.0.weight"], h["p_head.0.bias"])
-    x = _gelu(x @ h["p_head.1.weight"].T + h["p_head.1.bias"])
-    return (x @ h["p_head.3.weight"].T + h["p_head.3.bias"])[:, 0]
+    return model.policy_from_states(q)
 
 
 def _preferences(logits, actions) -> np.ndarray:

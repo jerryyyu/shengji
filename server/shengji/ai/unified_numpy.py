@@ -16,6 +16,7 @@ under ``h:``, the config and metadata as JSON, schema ``shengji-unified-numpy-v1
 """
 from __future__ import annotations
 
+from copy import copy
 from functools import cached_property
 import hashlib
 import io
@@ -71,6 +72,8 @@ def head_shapes(config: Mapping[str, Any]) -> dict[str, tuple[int, ...]]:
 class UnifiedNumpy:
     """A validated, read-only unified model."""
 
+    _activation = staticmethod(_gelu)
+
     def __init__(self, config: Mapping[str, Any], trunk_weights: Mapping[str, np.ndarray],
                  head_weights: Mapping[str, np.ndarray], metadata: Mapping[str, Any], dtype=np.float32):
         self.config = {"trunk": dict(config["trunk"]), "heads": dict(config["heads"])}
@@ -93,6 +96,16 @@ class UnifiedNumpy:
 
     def __deepcopy__(self, memo):
         return self
+
+    def with_native_gelu(self):
+        """Bind the guarded activation on a view of the same immutable weights."""
+        from ..engine import fast
+
+        if not fast.is_active():
+            return self
+        model = copy(self)
+        model._activation = _first_lead_gelu
+        return model
 
     # ---------------------------------------------------------------- trunk internals
     def row_context(self, inp) -> np.ndarray:
@@ -123,7 +136,7 @@ class UnifiedNumpy:
         M = np.asarray(inp["M"], bool)
         rc = np.concatenate([np.asarray(inp["row_card"], self.dtype), M.astype(self.dtype)], -1)
         mem = np.concatenate([t.w["null_kv"][0], enc], 0)
-        return self._card_queries(ce, rc, g, mem), g
+        return self._card_queries(ce, rc, g, mem, self._activation), g
 
     def first_lead_card_states(self, inputs) -> tuple[np.ndarray, np.ndarray]:
         """Batched card states and row contexts of banker views before the first lead."""
@@ -141,7 +154,7 @@ class UnifiedNumpy:
                              np.stack([inp["M"] for inp in inputs]).astype(self.dtype)), axis=-1)
         return self._card_queries(np.stack(ce), rc, g, self.trunk.w["null_kv"][0], _first_lead_gelu), g
 
-    def _card_queries(self, ce, rc, g, mem, activation=_gelu) -> np.ndarray:
+    def _card_queries(self, ce, rc, g, mem, activation) -> np.ndarray:
         t = self.trunk
         w = t.w
         d, heads = t.d, t.heads
@@ -181,12 +194,16 @@ class UnifiedNumpy:
     # ---------------------------------------------------------------- heads
     def policy_logits(self, inp, enc=None) -> np.ndarray:
         """``(54,)`` card log-odds before the play."""
-        h = self.h
         if enc is None:
             enc = self.trunk.encode_history(inp)
         q, _ = self.card_states(inp, enc)
+        return self.policy_from_states(q)
+
+    def policy_from_states(self, q: np.ndarray) -> np.ndarray:
+        """Score the policy head from already-computed card states."""
+        h = self.h
         x = _ln(q, h["p_head.0.weight"], h["p_head.0.bias"])
-        x = _gelu(x @ h["p_head.1.weight"].T + h["p_head.1.bias"])
+        x = self._activation(x @ h["p_head.1.weight"].T + h["p_head.1.bias"])
         return (x @ h["p_head.3.weight"].T + h["p_head.3.bias"])[:, 0]
 
     def q_logits_at(self, inp_with_play) -> np.ndarray:
@@ -199,8 +216,8 @@ class UnifiedNumpy:
         history = self.config["heads"].get("outcome_history_width")
         x = np.concatenate([enc[-1, :history], g])
         x = _ln(x, h["q_head.0.weight"], h["q_head.0.bias"])
-        x = _gelu(x @ h["q_head.1.weight"].T + h["q_head.1.bias"])
-        x = _gelu(x @ h["q_head.3.weight"].T + h["q_head.3.bias"])
+        x = self._activation(x @ h["q_head.1.weight"].T + h["q_head.1.bias"])
+        x = self._activation(x @ h["q_head.3.weight"].T + h["q_head.3.bias"])
         return x @ h["q_head.5.weight"].T + h["q_head.5.bias"]
 
     def q_probs(self, inp_with_play) -> np.ndarray:

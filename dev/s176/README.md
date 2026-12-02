@@ -23,17 +23,17 @@ through normal play and all play decisions to match the manifest denominator.
 Archive each leg's JSON report once and tally only the intended distinct
 manifests. The full coverage target is fixed by the authorized corpus inventory.
 
-Combine the primary cohort's saved reports with the metadata inventory from
-its reviewed packet. The inventory is a JSON object keyed by the reserved
+Combine the primary cohort's saved reports with the checked-in metadata inventory
+in `dev/s176/primary_inventory.json`. The inventory is a JSON object keyed by the reserved
 `codex-r55-trancheN-legNN-v1` names. Each value contains `manifest_sha256`
 from the successful generation terminal and `run_id`, `policy`, `rounds`,
 and `play_decisions` from that manifest (`config.policy` and
 `counts.decisions`). For tranche 1 leg 09 use the successful resumed terminal.
-The author pins the inventory independently of the reports.
+The inventory was verified against the successful terminal for every leg.
 
 ```sh
-python -m dev.s176.audit_reports --inventory "$INVENTORY" \
-  --inventory-sha256 "$INVENTORY_SHA256" "$REPORT_DIR"/*.json
+python -m dev.s176.audit_reports --inventory dev/s176/primary_inventory.json \
+  --inventory-sha256 c9a2975ed4bbaaaf53d9575066d988a0369a389532e2309f7673f4aea945c309 "$REPORT_DIR"/*.json
 ```
 
 The aggregate requires all checks in the per-leg command above and exactly

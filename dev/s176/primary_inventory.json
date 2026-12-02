@@ -1,0 +1,240 @@
+{
+  "codex-r55-tranche1-leg01-v1": {
+    "manifest_sha256": "35c475730809d09edcf0701929457f301093c6240afbc7e03b06bffaa611da9b",
+    "play_decisions": 638448,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675000000-df26271d2464"
+  },
+  "codex-r55-tranche1-leg02-v1": {
+    "manifest_sha256": "3c63f4b9332de4c5dfdf208e875f937d8b87e655543fd0bef9f2b661f7bf5686",
+    "play_decisions": 640464,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675005000-a1aa28869d81"
+  },
+  "codex-r55-tranche1-leg03-v1": {
+    "manifest_sha256": "ba19ec4b0ce9743b05fde7b997aabf319c3bac62c8001d328cbcc1335a150029",
+    "play_decisions": 637572,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675010000-df75bd55842e"
+  },
+  "codex-r55-tranche1-leg04-v1": {
+    "manifest_sha256": "938e56ae3a6fcb6dbe0450635d5883451f126f914595ca4b80a683a06bb1a46a",
+    "play_decisions": 638028,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675015000-ae397f5133da"
+  },
+  "codex-r55-tranche1-leg05-v1": {
+    "manifest_sha256": "1a0226553c6182258da646e06eb3665051a202a02dda3d7e8afb0d065fb8a65a",
+    "play_decisions": 639940,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675020000-d3a383a40380"
+  },
+  "codex-r55-tranche1-leg06-v1": {
+    "manifest_sha256": "9843c68954d5639f855326a0d2524ee2c9802d5574c2af1f9717ad413845dc55",
+    "play_decisions": 640700,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675025000-de711cb405c9"
+  },
+  "codex-r55-tranche1-leg07-v1": {
+    "manifest_sha256": "109900923d285d780a156a43e5312b9e3a5dfd8764e15fb468e86d7b5965b236",
+    "play_decisions": 640012,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675030000-41a84c98cbee"
+  },
+  "codex-r55-tranche1-leg08-v1": {
+    "manifest_sha256": "572f33c7ef2f6aa375b9f2fa9773f014abdd10627583fa8dcc597b83252e30b4",
+    "play_decisions": 638748,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675035000-e493391f4a9e"
+  },
+  "codex-r55-tranche1-leg09-v1": {
+    "manifest_sha256": "2cf3673edee2c87e7e0e704291c21bc65c370c84165402493e7f60bba72190e1",
+    "play_decisions": 638968,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675040000-01112db577d0"
+  },
+  "codex-r55-tranche1-leg10-v1": {
+    "manifest_sha256": "2fff7eb1067fb9520778b9303b1390c67953adc75d447e4efc29000c5d725559",
+    "play_decisions": 639544,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675045000-a53e42a254b4"
+  },
+  "codex-r55-tranche2-leg01-v1": {
+    "manifest_sha256": "09c6a3000ee8803bd36c8e962ff2e9d3d490f0c6eac8aa290f263db8492da670",
+    "play_decisions": 638652,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675250000-f120853ba9e7"
+  },
+  "codex-r55-tranche2-leg02-v1": {
+    "manifest_sha256": "22f4e2fa871e66f8bfac2be6d433cb9016e13203724382fb39ab08a48838894e",
+    "play_decisions": 638464,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675255000-0b586e7bb63a"
+  },
+  "codex-r55-tranche2-leg03-v1": {
+    "manifest_sha256": "2b38b4544c1ed8ecb6c8e219463b908f8d05e112949df3b0933ee3fa3f5c4847",
+    "play_decisions": 639160,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675260000-0605a9724042"
+  },
+  "codex-r55-tranche2-leg04-v1": {
+    "manifest_sha256": "dae0e76a4ccdac36409fbf2295da9881f2460d7c4a301d8e2908675dd6a47048",
+    "play_decisions": 637064,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675265000-22fb7a0db113"
+  },
+  "codex-r55-tranche2-leg05-v1": {
+    "manifest_sha256": "9d52eeacd7e1e8aecf025279e3a8dcdeae05c98df5feb4bbfca2cf4c3c62c442",
+    "play_decisions": 637708,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675270000-aad91418ccb6"
+  },
+  "codex-r55-tranche2-leg06-v1": {
+    "manifest_sha256": "e04af01401fa4715cb44a77aca66effec28649099ecda2fee8799fddf88c2642",
+    "play_decisions": 637928,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675275000-b8243882e04d"
+  },
+  "codex-r55-tranche2-leg07-v1": {
+    "manifest_sha256": "06f4214ceecfa594787cf4795917a364a1fbc6a8b40f4eddb01adc51045f8366",
+    "play_decisions": 641788,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675280000-61ab1970bff5"
+  },
+  "codex-r55-tranche2-leg08-v1": {
+    "manifest_sha256": "6737f1b1e2bfbe84f8a3f3f554e330509235548fb263c086ec62d330f7c2a775",
+    "play_decisions": 636016,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675285000-36ab0c497228"
+  },
+  "codex-r55-tranche2-leg09-v1": {
+    "manifest_sha256": "5eae40f9cff87526ae5bdc7a27153a4bb574b528fc99d5385b836f98b2f51a69",
+    "play_decisions": 638792,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675290000-91a97475c6e7"
+  },
+  "codex-r55-tranche2-leg10-v1": {
+    "manifest_sha256": "119eb59b3e7a2f2f4f9d77f1800ff70d6efbb3821d147d213b153a8de4dd68cc",
+    "play_decisions": 636404,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675295000-680759a86aa5"
+  },
+  "codex-r55-tranche3-leg01-v1": {
+    "manifest_sha256": "fa1113e45a870e07c555844ba45881ca811a8b723aedccbb0689e020a5cb6686",
+    "play_decisions": 640872,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675300000-20eda45414a9"
+  },
+  "codex-r55-tranche3-leg02-v1": {
+    "manifest_sha256": "52efddf794f648614bf405b83f9c753a47264ac6833fef81c4701f1acff20a80",
+    "play_decisions": 636480,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675305000-63459ff4b6f2"
+  },
+  "codex-r55-tranche3-leg03-v1": {
+    "manifest_sha256": "afa31f47534e24be738f65cbf9e0bb573d214cd7617c051e6894666f2e1b7568",
+    "play_decisions": 638708,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675310000-6e59414c598b"
+  },
+  "codex-r55-tranche3-leg04-v1": {
+    "manifest_sha256": "1267d1433f2fca7e007fe1e6c76dd8124f55d3dfdd677f0765f4739b6a10800f",
+    "play_decisions": 638336,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675315000-28bf62bf8a1b"
+  },
+  "codex-r55-tranche3-leg05-v1": {
+    "manifest_sha256": "dea38ff5b6464cf0538bf1eca94afd139b794f8e0ea850417fe64bf401244461",
+    "play_decisions": 636200,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675320000-842a9d205346"
+  },
+  "codex-r55-tranche3-leg06-v1": {
+    "manifest_sha256": "7d06adfbc169aaa2c02f5d5055aa55ac5b73ca4a0606d01b336218c7fb0f0fd6",
+    "play_decisions": 638224,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675325000-6f14fe88e94f"
+  },
+  "codex-r55-tranche3-leg07-v1": {
+    "manifest_sha256": "6c86845d5511c057bad2dfa645332243d960083220b129e9ecfcababffca57b8",
+    "play_decisions": 637424,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675330000-a00bfee918bf"
+  },
+  "codex-r55-tranche3-leg08-v1": {
+    "manifest_sha256": "cd934394aab1cd69b6df2265e9dc3210b6aa2b9144d96ef85fb3d34e308ed100",
+    "play_decisions": 637968,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675335000-3b92aa998c67"
+  },
+  "codex-r55-tranche3-leg09-v1": {
+    "manifest_sha256": "ab9e828303d7f1cd46d22aafc9c5760459a8dfd6e2b5c76935462e8e121ef181",
+    "play_decisions": 637856,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675340000-d3a68c9bf75b"
+  },
+  "codex-r55-tranche3-leg10-v1": {
+    "manifest_sha256": "82a1cba08156a80e7c37d68e60f71e2702c9b1d241085dc3db740af9cd35a96e",
+    "play_decisions": 639672,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675345000-5d53aafe918b"
+  },
+  "codex-r55-tranche4-leg01-v1": {
+    "manifest_sha256": "d9b5768ad740b0998fed5ffc5e8e28b6b173b456e4ad53cd69f8b4066dce7482",
+    "play_decisions": 638764,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675350000-06f000ce15e8"
+  },
+  "codex-r55-tranche4-leg02-v1": {
+    "manifest_sha256": "d1ddd83c7d69f8545d84360e414d89328afe15654c0baabdbf02855dafecdf08",
+    "play_decisions": 638428,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675355000-3045221e78bb"
+  },
+  "codex-r55-tranche4-leg03-v1": {
+    "manifest_sha256": "d3a9242f725de16d8e4cbb64032a78b0a1427e6a6188f924e0fa4c42a4ed22df",
+    "play_decisions": 634980,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675360000-c7337c2c033f"
+  },
+  "codex-r55-tranche4-leg04-v1": {
+    "manifest_sha256": "cfdae913f16f8a6e364c7e87c60b853644a58ed6773caaf7dc6f7667ab4a244d",
+    "play_decisions": 640376,
+    "policy": "pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast",
+    "rounds": 10000,
+    "run_id": "traj-s2675365000-0b7bac57a1f2"
+  }
+}

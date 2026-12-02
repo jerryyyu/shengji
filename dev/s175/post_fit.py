@@ -5,12 +5,14 @@ import json
 from pathlib import Path
 import re
 import sys
+from uuid import UUID
 
 import torch
 
 from shengji.train import unified_readout as ur
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server" / "scripts"))
+from rt4m_cache import check_cache_storage
 from sz2_cache_arm import MEDIUM_ENCODE_ROUNDS, WORKERS, partition_args, write_partition
 from sz2_polish_arm import polish_argv, polish_checkpoint
 
@@ -49,6 +51,23 @@ def fit_inputs(fit, settings_sha256, init_sha256):
     return checkpoint, recipe, terminal[2]
 
 
+def add_split_cache_arg(parser):
+    parser.add_argument("--split-cache", nargs=4, metavar=("ROOT", "UUID", "EXTERNAL_GIB", "INTERNAL_GIB"),
+                        help="stripe training shards under ROOT/A or ROOT/B on the named volume, "
+                             "with minimum free GiB on both volumes at stage entry")
+
+
+def split_cache_settings(words):
+    if words is None:
+        return None
+    root, uuid, external_gib, internal_gib = words
+    path = Path(root)
+    external_gib, internal_gib = int(external_gib), int(internal_gib)
+    if not path.is_absolute() or min(external_gib, internal_gib) < 1:
+        raise ValueError("split cache requires an absolute root and positive free-space floors")
+    return str(path), str(UUID(uuid)).upper(), str(external_gib), str(internal_gib)
+
+
 def polish_settings(checkpoint, recipe):
     fit = checkpoint.parent
     argv = polish_argv(checkpoint, fit / "cache", fit / "polish", epochs=POLISH_EPOCHS, lr=POLISH_LR,
@@ -63,6 +82,7 @@ def main(argv=None):
     parser.add_argument("--fit-settings-sha256", required=True)
     parser.add_argument("--init-sha256", required=True)
     parser.add_argument("--compress-cache", action="store_true")
+    add_split_cache_arg(parser)
     parser.add_argument("--cache-sample-rows", required=True, type=int)
     parser.add_argument("--arm", required=True, choices=("A", "B"))
     parser.add_argument("--device", required=True, choices=("cpu", "mps"))
@@ -78,19 +98,28 @@ def main(argv=None):
 
     checkpoint, recipe, _ = fit_inputs(args.fit, args.fit_settings_sha256, args.init_sha256)
     cache = args.fit / "cache"
-    cache_options = dict(sample_rows=args.cache_sample_rows, use_recipe_calibration=True, compress_cache=args.compress_cache,
+    placement = None
+    split = split_cache_settings(args.split_cache)
+    if split:
+        root, uuid, external_gib, internal_gib = split
+        external = Path(root) / args.arm
+        placement = ur.cache_placement(cache, external, uuid)
+        internal = cache if cache.exists() else args.fit
+        check_cache_storage(internal, external, uuid, int(external_gib), int(internal_gib))
+    cache_options = dict(sample_rows=args.cache_sample_rows, use_recipe_calibration=True,
+                         compress_cache=args.compress_cache,
                          encode_rounds=MEDIUM_ENCODE_ROUNDS if args.arm == "B" else None)
     if args.cache_worker is not None:
-        return write_partition(checkpoint, cache, recipe, args.cache_worker, **cache_options)
+        return write_partition(checkpoint, cache, recipe, args.cache_worker, placement=placement, **cache_options)
 
     cache_args = ur.build_parser().parse_args(partition_args(checkpoint, cache, recipe, 0, **cache_options))
     _, receipt, binding, calibration = ur.cache_input_binding(cache_args)
-    encode = dict(rounds_per_batch=cache_args.encode_rounds_per_batch, sample=binding, calibration=calibration)
-    if args.compress_cache:
-        encode["compression"] = "deflate"
+    encode = ur.cache_encode_settings(cache_args.encode_rounds_per_batch, sample=binding, calibration=calibration,
+                                      compress=args.compress_cache, placement=placement)
     return polish_checkpoint(checkpoint, cache, recipe, args.fit / "polish", epochs=POLISH_EPOCHS, lr=POLISH_LR,
                              expected_sample=receipt, expected_cache_encode=encode, epoch_checkpoint=True,
-                             device=args.device, finish_selection=args.finish_selection)
+                             device=args.device, finish_selection=args.finish_selection,
+                             placement=placement)
 
 
 if __name__ == "__main__":

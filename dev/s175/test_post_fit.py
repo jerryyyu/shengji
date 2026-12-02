@@ -1,8 +1,10 @@
 import errno
 import json
 import os
+import plistlib
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import numpy as np
@@ -22,12 +24,15 @@ import post_fit
 import r55_fit_inputs
 import screen_duel
 import screen_export
+import rt4m_cache
+import sz2_cache_arm
+import sz2_polish_arm
 from sz2_export_arm import PARITY_REQUEST
 
 
 def extract(root, name, start):
     store = write_store(root / f"{name}-store", [synthetic_cluster(seed) for seed in range(start, start + 6)])
-    return str(extract_dir(store, root / name, calib=.5, test=0, task_clusters=1))
+    return str(extract_dir(store, root / name, calib=.33 if name == "fit" else .5, test=0, task_clusters=1))
 
 
 @pytest.fixture(scope="module")
@@ -48,6 +53,29 @@ def run_fit(root, arm, init, train, calibration):
                  "--init-sha256", ur.us.sha256_file(init), "--cache-sample-rows", "1000", "--device", "cpu"]
 
 
+def emulate_external_volume(monkeypatch, mount):
+    uuid = "2F94AE89-D930-3DA1-AD63-FFD2B87B8D9F"
+    mount.mkdir()
+    stat = Path.stat
+    is_mount = Path.is_mount
+
+    def external_stat(path, **kwargs):
+        st = stat(path, **kwargs)
+        if path == mount or path.is_relative_to(mount):
+            data = {key: getattr(st, key) for key in dir(st) if key.startswith("st_")}
+            return SimpleNamespace(**dict(data, st_dev=st.st_dev + 1))
+        return st
+
+    def diskutil(command, **kwargs):
+        assert command == ["/usr/sbin/diskutil", "info", "-plist", uuid]
+        return SimpleNamespace(returncode=0, stdout=plistlib.dumps(dict(VolumeUUID=uuid, MountPoint=str(mount))))
+
+    monkeypatch.setattr(Path, "stat", external_stat)
+    monkeypatch.setattr(Path, "is_mount", lambda path: path == mount or is_mount(path))
+    monkeypatch.setattr(rt4m_cache, "subprocess", SimpleNamespace(run=diskutil))
+    return uuid
+
+
 @pytest.mark.parametrize("paired", (False, True), ids=("export", "paired"))
 def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, paired):
     root, (train, calibration, heldout) = inputs
@@ -57,6 +85,10 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
             pytest.skip("set S175_SCREEN_PACKAGE_DIRS to the release 55 package directories")
         root = root / "paired"
         root.mkdir()
+    mount = root / "test-volume"
+    uuid = emulate_external_volume(monkeypatch, mount)
+    monkeypatch.setattr(sz2_cache_arm, "GROUP_CHUNKS", 1)
+    monkeypatch.setattr(sz2_polish_arm, "GROUP_CHUNKS", 1)
     checkpoints = []
     input_pin = "d" * 64
     r55_fit_inputs.bind_fit(root, input_pin)
@@ -73,7 +105,7 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
         torch.save(saved, initializer)
         fit, argv = run_fit(root, arm, initializer, train, calibration)
         if arm == "B":
-            argv.append("--compress-cache")
+            argv.extend(["--compress-cache", "--split-cache", str(mount / "cache"), uuid, "1", "1"])
         for worker in range(post_fit.WORKERS):
             assert post_fit.main(argv + ["--cache-worker", str(worker)]) == 0
         encode_path = fit / "cache" / ur.CACHE_ENCODE
@@ -90,19 +122,71 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
                                                 use_recipe_calibration=True,
                                                 encode_rounds=post_fit.MEDIUM_ENCODE_ROUNDS) == 0
             shards = sorted(path.name for path in reference.glob("*.npz"))
-            assert "calib-0000.npz" in shards and "train-0000.npz" in shards
-            assert sorted(path.name for path in encode_path.parent.glob("*.npz")) == shards
+            local, external = encode_path.parent, mount / "cache" / arm
+            assert {"calib-0000.npz", "train-0000.npz"} <= {path.name for path in local.glob("*.npz")}
+            assert {"train-0001.npz", "train-0002.npz"} <= {path.name for path in external.glob("*.npz")}
+            assert shards == sorted(path.name for directory in (local, external) for path in directory.glob("*.npz"))
+            assert json.loads((external / ur.CACHE_ENCODE).read_text()) == encode
+            assert encode["placement"]["volume_uuid"] == uuid
             for name in shards:
-                with ZipFile(reference / name) as raw, ZipFile(encode_path.parent / name) as packed:
+                parent = local if (local / name).is_file() else external
+                with ZipFile(reference / name) as raw, ZipFile(parent / name) as packed:
                     assert raw.namelist() == packed.namelist()
                     for member in raw.namelist():
                         assert raw.getinfo(member).compress_type == ZIP_STORED
                         assert packed.getinfo(member).compress_type == ZIP_DEFLATED
                         assert raw.read(member) == packed.read(member)
+            cache_command = argv + ["--cache-worker", "1"]
+            no_codec = [word for word in argv if word != "--compress-cache"]
             with pytest.raises(ur.UnifiedReadoutError, match="compression differs"):
-                post_fit.main(argv[:-1] + ["--cache-worker", "0"])
+                post_fit.main(no_codec + ["--cache-worker", "0"])
+            with pytest.raises(ur.UnifiedReadoutError, match="shard placement differs"):
+                post_fit.main(argv[:-5] + ["--cache-worker", "1"])
+            foreign = argv.copy()
+            foreign[foreign.index("--split-cache") + 1] = str(mount / "other-cache")
+            with pytest.raises(ur.UnifiedReadoutError, match="shard placement differs"):
+                post_fit.main(foreign + ["--cache-worker", "1"])
+            with monkeypatch.context() as patch:
+                def refuse_reencode(*args, **kwargs):
+                    pytest.fail("a completed cache worker re-encoded a shard")
+
+                patch.setattr(ur, "cache_arrays", refuse_reencode)
+                assert post_fit.main(cache_command) == 0
+
+            source = external / "train-0001.npz"
+            moved = local / source.name
+            os.link(source, moved)
+            with pytest.raises(ur.UnifiedReadoutError, match="invalid striped cache shard placement"):
+                post_fit.main(argv + ["--polish"])
+            moved.unlink()
+            source.rename(moved)
+            with pytest.raises(ur.UnifiedReadoutError, match="invalid striped cache shard placement"):
+                post_fit.main(cache_command)
+            unavailable = external / "unavailable.npz"
+            moved.rename(unavailable)
+            with pytest.raises(ValueError, match="incomplete dense cache"):
+                post_fit.main(argv + ["--polish"])
+            unavailable.rename(source)
+            without_stripes = post_fit.polish_argv(checkpoint, local, root / "direct-polish",
+                                                  epochs=post_fit.POLISH_EPOCHS, lr=post_fit.POLISH_LR,
+                                                  device="cpu", epoch_checkpoint=True)
+            with pytest.raises(ur.UnifiedReadoutError, match="shard placement differs"):
+                ur.main(without_stripes)
         selected = fit / "polish" / "selected.pt"
         if arm == "B":
+            original_save = ur._save_polish_checkpoint
+
+            def interrupted_epoch(path, payload):
+                original_save(path, payload)
+                if payload["epoch"] == 1:
+                    assert payload["identity"]["cache"]["files"]["train-0001.npz"][0] == external.stat().st_dev
+                    raise InterruptedError("after first polish epoch")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(ur, "_save_polish_checkpoint", interrupted_epoch)
+                with pytest.raises(InterruptedError, match="after first polish epoch"):
+                    post_fit.main(argv + ["--polish"])
+
             original_link = os.link
 
             def interrupted_link(source, target, *args, **kwargs):
@@ -117,6 +201,7 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
             assert not selected.exists()
             status = selected.parent / "status.log"
             before = status.read_bytes()
+            assert b"POLISH RESUME completed_epochs=1" in before
             assert post_fit.main(argv + ["--finish-selection"]) == 0
             assert status.read_bytes() == before
         else:
@@ -124,6 +209,15 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
         polish_path = fit / "polish" / "best.pt"
         polished = torch.load(polish_path, weights_only=True)
         assert polished["run"]["polish"]["epochs"] == 8 and polished["run"]["polish"]["lr"] == 1e-3
+        if arm == "B":
+            reference_polish = root / "raw-reference-polish"
+            assert sz2_polish_arm.polish_checkpoint(checkpoint, reference, recipe, reference_polish,
+                                                   epochs=post_fit.POLISH_EPOCHS, lr=post_fit.POLISH_LR,
+                                                   epoch_checkpoint=True) == 0
+            reference_model = torch.load(reference_polish / "best.pt", weights_only=True)
+            assert reference_model["calib"] == polished["calib"]
+            for key, tensor in reference_model["model"].items():
+                assert torch.equal(tensor, polished["model"][key])
         winner = polish_path if polished["calib"]["polish_epoch"] else fit / "best.pt"
         assert selected.samefile(winner)
         consumed, payload, digest, epoch = heldout_loss.load_matched_candidate(

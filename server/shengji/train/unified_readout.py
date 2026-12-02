@@ -39,6 +39,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 import time
@@ -948,10 +949,77 @@ def bind_cache_device(out: Path, device: str) -> None:
 CACHE_ENCODE = "cache_encode.json"
 
 
-def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration=None, compress=False) -> None:
+def cache_placement(cache: Path, external: Path, volume_uuid: str) -> dict:
+    local, remote = cache.resolve(), external.resolve()
+    if (cache.is_symlink() or external.is_symlink()
+            or local.is_relative_to(remote) or remote.is_relative_to(local)):
+        raise UnifiedReadoutError("striped cache needs two separate, unlinked directories")
+    return dict(layout="two-of-three-external", local=str(local), external=str(remote),
+                volume_uuid=volume_uuid)
+
+
+def cache_shard_path(cache: Path, placement, name: str) -> Path:
+    if placement and name.startswith("train-") and int(name[6:-4]) % 3:
+        return Path(placement["external"]) / name
+    return cache / name
+
+
+def cache_train_shards(cache: Path, placement) -> list[Path]:
+    shards = list(cache.glob("train-*.npz"))
+    if placement:
+        external = Path(placement["external"])
+        if any(external.glob("calib-*.npz")):
+            raise UnifiedReadoutError("striped cache calibration shards must be internal")
+        shards.extend(external.glob("train-*.npz"))
+        for shard in shards:
+            if (not re.fullmatch(r"train-\d{4,}\.npz", shard.name)
+                    or shard != cache_shard_path(cache, placement, shard.name)
+                    or shard.is_symlink() or not shard.is_file()):
+                raise UnifiedReadoutError(f"invalid striped cache shard placement: {shard}")
+    return sorted(shards, key=lambda path: path.name)
+
+
+def cache_encode_settings(rounds, *, sample=None, calibration=None, compress=False, placement=None):
+    settings = {"rounds_per_batch": rounds}
+    if sample is not None:
+        settings["sample"] = sample
+    if calibration is not None:
+        settings["calibration"] = calibration
+    if compress:
+        settings["compression"] = "deflate"
+    if placement:
+        settings["placement"] = placement
+    return settings
+
+
+def _require_separate_cache_device(cache: Path, external: Path) -> None:
+    if external.stat().st_dev == cache.stat().st_dev:
+        raise UnifiedReadoutError("external cache and internal cache share a device")
+
+
+def check_cache_placement(cache: Path, placement) -> None:
+    marker = cache / CACHE_ENCODE
+    if not os.path.lexists(marker) and placement is None:
+        return
+    if placement and marker.is_symlink():
+        raise UnifiedReadoutError(f"cache {cache}: linked placement binding")
+    record = json.loads(marker.read_text())
+    if not isinstance(record, dict) or record.get("placement") != placement:
+        raise UnifiedReadoutError(f"cache {cache}: shard placement differs")
+    if placement:
+        external = Path(placement["external"]) / CACHE_ENCODE
+        if external.is_symlink() or not external.is_file() or json.loads(external.read_text()) != record:
+            raise UnifiedReadoutError("external cache lacks the matching placement and producer binding")
+        _require_separate_cache_device(cache, external.parent)
+
+
+def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration=None, compress=False,
+                             placement=None) -> None:
     """Bind the cache encoder, sampled shard layout and explicit calibration inputs."""
     marker = out / CACHE_ENCODE
     if not marker.exists() and _cache_has_output(out) and not marker.exists():
+        if placement:
+            raise UnifiedReadoutError(f"cache {out}: existing shards lack a placement binding")
         if compress:
             raise UnifiedReadoutError(f"cache {out}: existing shards lack a compression binding")
         if rounds != CACHE_DEFAULT_ENCODE_ROUNDS:
@@ -969,14 +1037,13 @@ def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration
                 raise UnifiedReadoutError(f"cache {out}: existing shards have lost their calibration binding")
             if isinstance(record, dict) and "sample" in record:
                 raise UnifiedReadoutError(f"cache {out}: existing shards come from an unbound sampled cache")
-    expected = {"rounds_per_batch": rounds}
-    if sample is not None:
-        expected["sample"] = sample
-    if calibration is not None:
-        expected["calibration"] = calibration
-    if compress:
-        expected["compression"] = "deflate"
+    expected = cache_encode_settings(rounds, sample=sample, calibration=calibration, compress=compress,
+                                     placement=placement)
+    if placement and marker.is_symlink():
+        raise UnifiedReadoutError(f"cache {out}: linked placement binding")
     record = _cache_marker(out, CACHE_ENCODE, expected)
+    if record.get("placement") != placement:
+        raise UnifiedReadoutError(f"cache {out}: shard placement differs")
     if record.get("compression") != expected.get("compression"):
         raise UnifiedReadoutError(f"cache {out}: shard compression differs")
     if record.get("rounds_per_batch") != rounds:
@@ -986,6 +1053,15 @@ def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration
         raise UnifiedReadoutError(f"cache {out}: sampled selection or worker layout differs")
     if record.get("calibration") != calibration:
         raise UnifiedReadoutError(f"cache {out}: explicit calibration selection differs")
+    if placement:
+        external = Path(placement["external"])
+        external.mkdir(parents=True, exist_ok=True)
+        _require_separate_cache_device(out, external)
+        marker = external / CACHE_ENCODE
+        if marker.is_symlink() or (not marker.exists() and _cache_has_output(external) and not marker.exists()):
+            raise UnifiedReadoutError("external cache has linked or unbound output")
+        if _cache_marker(external, CACHE_ENCODE, expected) != record:
+            raise UnifiedReadoutError("external cache belongs to a different producer or placement")
 
 
 def sample_entries(entries, cap, seed):
@@ -1050,11 +1126,11 @@ def cache_input_binding(args):
     return entries, receipt, binding, calibration
 
 
-def cache(args) -> int:
+def cache(args, *, placement=None) -> int:
     """Write the polish cache of a checkpoint: ``OUT/calib-0000.npz`` (the trainer's calibration rows) and
     ``OUT/train-NNNN.npz`` (consecutive groups of ``--group-chunks`` train chunks; ``--worker I --workers N``
     takes every N-th group). Existing shards are reused when the cache producer's device, encode batch
-    size, sampled selection, and explicit calibration inputs match this run."""
+    size, sampled selection, explicit calibration inputs and placement match this run."""
     import torch
     if args.encode_rounds_per_batch <= 0:
         raise UnifiedReadoutError("--encode-rounds-per-batch must be positive")
@@ -1062,41 +1138,53 @@ def cache(args) -> int:
     torch.set_num_threads(args.threads)
     device = _device(args.device)
     out = Path(args.out)
+    if placement and binding is None:
+        raise UnifiedReadoutError("striped cache requires a sampled training set")
     out.mkdir(parents=True, exist_ok=True)
     bind_cache_device(out, args.device)
     compress = getattr(args, "compress_cache", False)
     bind_cache_encode_rounds(out, args.encode_rounds_per_batch, sample=binding, calibration=calibration,
-                             compress=compress)
+                             compress=compress, placement=placement)
+    if placement:
+        cache_train_shards(out, placement)
     model, _ = load_checkpoint(args.ckpt)
     if device.type != "cpu":
         model.to(device)
     verified = bs._Verified()
     index = us.OutcomeIndex(us.parse_store_map(args.store_map))
 
-    def write(name, part):
-        tmp = out / (name + ".tmp.npz")
+    def write(path, part):
+        prefix = "." if placement else ""
+        tmp = path.with_name(f"{prefix}{path.stem}.tmp.npz")
         save = np.savez_compressed if compress else np.savez
-        save(tmp, **cache_arrays(model, part, rounds_per_batch=args.encode_rounds_per_batch, device=device))
-        os.replace(tmp, out / (name + ".npz"))
-    if args.worker == 0 and not (out / "calib-0000.npz").exists():
+        arrays = cache_arrays(model, part, rounds_per_batch=args.encode_rounds_per_batch, device=device)
+        if placement and path.parent != out:
+            _require_separate_cache_device(out, path.parent)
+        save(tmp, **arrays)
+        os.replace(tmp, path)
+
+    calib_path = out / "calib-0000.npz"
+    if placement and os.path.lexists(calib_path) and (calib_path.is_symlink() or not calib_path.is_file()):
+        raise UnifiedReadoutError("striped cache calibration must be a regular file")
+    if args.worker == 0 and not calib_path.exists():
         calib_data = getattr(args, "calib_data", None)
         calib = us.load_calib(calib_data or args.data, verified, index, max_rows=args.calib_rows, seed=args.seed,
                               exclude_seed_windows=args.exclude_seed_window)
-        write("calib-0000", calib)
+        write(calib_path, calib)
     if entries is None:
         entries = _cache_train_entries(args)
     groups = [entries[i:i + args.group_chunks] for i in range(0, len(entries), args.group_chunks)]
     if args.max_groups:
         groups = groups[:args.max_groups]
     for gi in range(args.worker, len(groups), args.workers):
-        name = f"train-{gi:04d}"
-        if (out / (name + ".npz")).exists():
+        path = cache_shard_path(out, placement, f"train-{gi:04d}.npz")
+        if path.exists():
             continue
         parts = [us.load_unified_part(e, verified, index) for e in groups[gi]]
         parts = [p for p in parts if len(p["X"])]
         if parts:
-            write(name, bs.concat_parts(parts))
-        print(f"[cache] {name} of {len(groups)}", flush=True)
+            write(path, bs.concat_parts(parts))
+        print(f"[cache] {path.stem} of {len(groups)}", flush=True)
     done = {"groups": len(groups), "chunks": len(entries)}
     if calibration is not None:
         done["calibration"] = calibration
@@ -1181,7 +1269,7 @@ def _save_polish_checkpoint(path, payload):
         Path(tmp).unlink(missing_ok=True)
 
 
-def polish(args) -> int:
+def polish(args, *, placement=None) -> int:
     """Train the readout's per-leaf body on a cache (the trunk, the other heads and the per-decision
     projections stay the checkpoint's); ``OUT/best.pt`` is the checkpoint with the body of the pass that
     scored the lowest calibration trick-end NLL, or the input checkpoint when no pass beats it."""
@@ -1205,7 +1293,8 @@ def polish(args) -> int:
         raise UnifiedReadoutError("polish selection already exists")
 
     cache_dir = Path(args.cache)
-    shards = sorted(cache_dir.glob("train-*.npz"))
+    check_cache_placement(cache_dir, placement)
+    shards = cache_train_shards(cache_dir, placement)
     done = sorted(cache_dir.glob("DONE.*"))
     if not shards or not done:
         raise UnifiedReadoutError("the cache is incomplete")
@@ -1385,7 +1474,9 @@ def mixpolish(args) -> int:
     body = [p for n, p in readout.named_parameters() if n.startswith(BODY_PREFIXES)]
     mix = sorted(Path(args.mix).glob("train-*.npz"))
     calib = sorted(Path(args.mix).glob("calib-*.npz"))
-    cache = sorted(Path(args.cache).glob("train-*.npz"))
+    cache_dir = Path(args.cache)
+    check_cache_placement(cache_dir, None)
+    cache = sorted(cache_dir.glob("train-*.npz"))
     if not mix or not calib or not cache:
         raise UnifiedReadoutError("mixpolish needs train and calib sampled-world shards and the polish cache")
     readout.train()

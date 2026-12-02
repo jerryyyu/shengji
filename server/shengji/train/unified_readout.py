@@ -1163,7 +1163,7 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
                              compress=compress, placement=placement)
     if placement:
         cache_train_shards(out, placement)
-    model, _ = load_checkpoint(args.ckpt)
+    model = load_checkpoint(args.ckpt)[0]
     if device.type != "cpu":
         model.to(device)
     verified = bs._Verified()
@@ -1191,6 +1191,7 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
         calib = us.load_calib(calib_data or args.data, verified, index, max_rows=args.calib_rows, seed=args.seed,
                               threads=calibration_threads, exclude_seed_windows=args.exclude_seed_window)
         write(calib_path, calib)
+        del calib
     if entries is None:
         entries = _cache_train_entries(args)
     groups = [entries[i:i + args.group_chunks] for i in range(0, len(entries), args.group_chunks)]
@@ -1203,7 +1204,10 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
         parts = [us.load_unified_part(e, verified, index) for e in groups[gi]]
         parts = [p for p in parts if len(p["X"])]
         if parts:
-            write(path, bs.concat_parts(parts))
+            group = bs.concat_parts(parts)
+            del parts
+            write(path, group)
+            del group
         print(f"[cache] {path.stem} of {len(groups)}", flush=True)
     done = {"groups": len(groups), "chunks": len(entries)}
     if calibration is not None:

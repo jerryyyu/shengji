@@ -1,5 +1,6 @@
 """Play both mirrors of caller-supplied deals with an eligible RT5 arm and served R55."""
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import sys
@@ -12,7 +13,8 @@ import readout
 from arms import PLAY_CAP_SECONDS
 from shengji import releases
 from shengji.engine import fast
-from shengji.engine.round import HAND_SIZE
+from shengji.engine.cards import make_deck, total_points
+from shengji.engine.round import HAND_SIZE, KITTY_MULTIPLIER, KITTY_SIZE
 from shengji.eval import served_config
 
 if __package__:
@@ -25,6 +27,7 @@ else:
 SCHEMA = "s175-paired-deal-v2"
 KIND = "screen"
 SCREEN_DEALS = 3_920
+DECK_COUNTS = Counter(make_deck())
 PAIR_KEYS = {f"SHENGJI_PV_{model}_{field}" for model in ("UNIFIED", "BELIEF") for field in ("CKPT", "SHA256")}
 
 
@@ -44,6 +47,22 @@ def side_envs(directories, package_env):
         raise ValueError("the challenger and release 55 registered the same policy name")
     challenger["SHENGJI_BOT"] = name
     return control, challenger
+
+
+def _validate_kitty(mirror, buried, last_trick_size, where):
+    if (not isinstance(buried, list) or len(buried) != KITTY_SIZE
+            or any(not isinstance(card, str) for card in buried)
+            or not Counter(buried) <= DECK_COUNTS):
+        raise ValueError(f"{where}: invalid buried cards")
+    points = total_points(buried)
+    if type(mirror.get("kitty_points")) is not int or mirror["kitty_points"] != points:
+        raise ValueError(f"{where}: kitty points disagree with buried cards")
+    banker, winner = mirror.get("banker"), mirror.get("last_trick_winner")
+    if any(type(seat) is not int or not 0 <= seat < 4 for seat in (banker, winner)):
+        raise ValueError(f"{where}: invalid banker or last-trick winner")
+    bonus = points * KITTY_MULTIPLIER * last_trick_size if winner % 2 != banker % 2 else 0
+    if type(mirror.get("kitty_bonus")) is not int or mirror["kitty_bonus"] != bonus:
+        raise ValueError(f"{where}: kitty bonus disagrees with the final trick")
 
 
 def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
@@ -93,6 +112,7 @@ def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
                 raise ValueError(f"seed {seed}: missing bury or declaration completion evidence")
             if any(d["fallback_reason"] is not None for d in declares):
                 raise ValueError(f"seed {seed}: declaration fallback")
+            _validate_kitty(mirror, bury.get("buried"), sizes[-1], f"seed {seed} mirror {mirror['mirror']}")
     return readout.validate_mirrors(
         slots, arm=arm, kind=KIND, seed0=seed0, deals=deals,
         names={"def": control["SHENGJI_BOT"], "ex": challenger["SHENGJI_BOT"]}, sites=(), suffix=None,

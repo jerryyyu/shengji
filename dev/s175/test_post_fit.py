@@ -436,9 +436,12 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
         receipt = dict(model="f4f4127e", expected_rows=64, fallback=None, value=None)
         points = 120 if seed == 10 and banking_side == "def" else 50
         winner = (1 - banker % 2) if points == 120 else banker % 2
+        attackers_last = points == 120
+        trick_sizes = [1] * 23 + [2]
         return dict(mirror=mirror, ex_team=mirror, round_kind=kind, trump_rank=rank, planned_banker=fixed,
-                    banker=banker, kitty_points=10, attacker_points=points, kitty_bonus=0,
-                    last_trick_winner=banker, winner_team=winner, level_change=1,
+                    banker=banker, kitty_points=10, attacker_points=points, kitty_bonus=40 if attackers_last else 0,
+                    last_trick_winner=(banker + 1) % 4 if attackers_last else banker,
+                    winner_team=winner, level_change=1,
                     ex_role="banker" if banking_side == "ex" else "attacker",
                     ex_levels=1 if winner == mirror else -1,
                     ex_attacker_points_signed=-points if banking_side == "ex" else points,
@@ -448,9 +451,10 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
                                    evaluated=True, worlds=64, completed=64, fallback_reason=None,
                                    receipt=dict(receipt, stage="declare"))],
                     bury=dict(seat=banker, side=banking_side, seconds=.1, fallback_reason=None,
-                              buried=["x"], receipt=dict(receipt, stage="bury")),
-                    committed_trick_sizes=[1] * 25,
-                    plays=[[side, "search", 64, 0, .01] for side in ("ex", "def", "ex", "def") * 25],
+                              buried=["SK", "D2", "D2", "D3", "D4", "D6", "D7", "D8"],
+                              receipt=dict(receipt, stage="bury")),
+                    committed_trick_sizes=trick_sizes,
+                    plays=[[side, "search", 64, 0, .01] for side in ("ex", "def", "ex", "def") * len(trick_sizes)],
                     declare_worlds={"ex": 64, "def": 64}, names={"ex": challenger.name, "def": defender.name})
 
     monkeypatch.setattr(screen_duel.fast, "is_active", lambda: True)
@@ -476,6 +480,25 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
     assert rehearsal["outcome"]["levels"]["mean"] == 0.5
     assert rehearsal["outcome"]["points"]["mean"] == 17.5
     assert "bar" not in rehearsal
+    bad_bonus = json.loads(json.dumps(slots[10]))
+    attack = next(m for m in bad_bonus["mirrors"] if m["ex_role"] == "attacker")
+    # Keeping 80 trick points but awarding a single-card bonus drops the level gain from one to zero.
+    attack.update(kitty_bonus=20, attacker_points=100, ex_attacker_points_signed=100, level_change=0, ex_levels=0)
+    with pytest.raises(ValueError, match="kitty bonus disagrees"):
+        screen_duel.analyze({**slots, 10: bad_bonus}, rehearsal=True, **kwargs)
+
+    banking_mirror = slots[11]["mirrors"][0]
+    buried = banking_mirror["bury"]["buried"]
+    for bad_cards in (buried[:-1], ["x", *buried[1:]], [*buried[:3], "D2", *buried[4:]]):
+        with monkeypatch.context() as patch:
+            patch.setitem(banking_mirror["bury"], "buried", bad_cards)
+            with pytest.raises(ValueError, match="invalid buried cards"):
+                screen_duel.analyze(slots, rehearsal=True, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setitem(banking_mirror, "kitty_points", 15)
+        with pytest.raises(ValueError, match="kitty points disagree"):
+            screen_duel.analyze(slots, rehearsal=True, **kwargs)
+
     with pytest.raises(ValueError, match="requires all 3920"):
         screen_duel.analyze(slots, rehearsal=False, **kwargs)
 

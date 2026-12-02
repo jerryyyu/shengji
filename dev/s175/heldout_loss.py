@@ -3,11 +3,14 @@
 Belief is the unscaled per-copy training loss, independent of served temperature.
 """
 import argparse
+import fcntl
 import hashlib
 import io
 import json
 import math
 import os
+import platform
+import stat
 from pathlib import Path
 import sys
 import re
@@ -278,32 +281,32 @@ def _head_result(baseline, candidate, counts, head):
                 delta_ci95=_paired_interval(delta, se))
 
 
-def clustered_losses(models, parts, *, rounds_per_batch):
-    """Return paired model loss totals and target counts in deal order."""
-    if rounds_per_batch < 1 or len(models) < 2:
-        raise ValueError("expected positive rounds per batch and at least one candidate")
-    for model in models:
-        model.eval()
+def _part_losses(models, part, rounds_per_batch):
+    for rounds, rows in bs.round_batches(part, rounds_per_batch, None):
+        batch = us.to_device(ur.make_batch(part, rounds, rows), "cpu")
+        clusters = list(_clusters(part["deal"][rows], batch))
+        paired = []
+        for model_index, model in enumerate(models):
+            outputs = model(batch)
+            for group, (deal, row_ids, leaf_ids, targets) in enumerate(clusters):
+                sums, counts = _cluster_totals(outputs, row_ids, leaf_ids, targets)
+                if model_index == 0:
+                    paired.append((deal, [sums], counts))
+                else:
+                    if counts != paired[group][2]:
+                        raise ValueError("unpaired target counts")
+                    paired[group][1].append(sums)
+        yield from paired
+
+
+def _pooled_losses(increments, model_count):
     sums_by_deal, counts_by_deal = {}, {}
-    with torch.inference_mode():
-        for part in parts:
-            for rounds, rows in bs.round_batches(part, rounds_per_batch, None):
-                batch = us.to_device(ur.make_batch(part, rounds, rows), "cpu")
-                clusters = list(_clusters(part["deal"][rows], batch))
-                reference = {}
-                for model_index, model in enumerate(models):
-                    outputs = model(batch)
-                    for deal, row_ids, leaf_ids, targets in clusters:
-                        sums, counts = _cluster_totals(outputs, row_ids, leaf_ids, targets)
-                        if model_index == 0:
-                            reference[deal] = counts
-                            if deal not in sums_by_deal:
-                                sums_by_deal[deal] = np.zeros((len(models), len(LOSSES)))
-                                counts_by_deal[deal] = np.zeros(len(LOSSES), dtype=np.int64)
-                            counts_by_deal[deal] += counts
-                        elif counts != reference[deal]:
-                            raise ValueError("unpaired target counts")
-                        sums_by_deal[deal][model_index] += sums
+    for deal, sums, counts in increments:
+        if deal not in sums_by_deal:
+            sums_by_deal[deal] = np.zeros((model_count, len(LOSSES)))
+            counts_by_deal[deal] = np.zeros(len(LOSSES), dtype=np.int64)
+        sums_by_deal[deal] += sums
+        counts_by_deal[deal] += counts
 
     if not sums_by_deal:
         raise ValueError("no scored targets")
@@ -314,9 +317,22 @@ def clustered_losses(models, parts, *, rounds_per_batch):
     return tuple(sums_by_deal), sums, counts
 
 
-def compare(baseline, candidates, parts, *, rounds_per_batch=16):
-    """Pool losses and compute paired intervals over distinct deal hashes."""
-    _, sums, counts = clustered_losses([baseline, *candidates.values()], parts, rounds_per_batch=rounds_per_batch)
+def _eval_models(models, rounds_per_batch):
+    if rounds_per_batch < 1 or len(models) < 2:
+        raise ValueError("expected positive rounds per batch and at least one candidate")
+    for model in models:
+        model.eval()
+
+
+def clustered_losses(models, parts, *, rounds_per_batch):
+    """Return paired model loss totals and target counts in deal order."""
+    _eval_models(models, rounds_per_batch)
+    with torch.inference_mode():
+        increments = (record for part in parts for record in _part_losses(models, part, rounds_per_batch))
+        return _pooled_losses(increments, len(models))
+
+
+def _comparison(sums, counts, candidates):
     return {
         name: {
             head: _head_result(sums[:, 0, head_index], sums[:, model_index, head_index],
@@ -325,6 +341,164 @@ def compare(baseline, candidates, parts, *, rounds_per_batch=16):
         }
         for model_index, name in enumerate(candidates, start=1)
     }
+
+
+def compare(baseline, candidates, parts, *, rounds_per_batch=16):
+    """Pool losses and compute paired intervals over distinct deal hashes."""
+    _, sums, counts = clustered_losses([baseline, *candidates.values()], parts, rounds_per_batch=rounds_per_batch)
+    return _comparison(sums, counts, candidates)
+
+
+def _stable_json(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def _source_identity():
+    package = Path(ur.__file__).resolve().parents[1]
+    # These files govern decoded features/history, the three networks, leaves,
+    # outcome targets, or the paired estimator. Unrelated checkout changes do not
+    # invalidate completed scoring.
+    dependencies = (
+        "train/belief_seq.py", "train/unified_seq.py", "train/unified_readout.py",
+        "train/belief_eval.py", "train/belief_labels.py", "train/belief_history.py",
+        "engine/cards.py", "rl/encode.py", "rl/value_afterstate.py", "teacher_v1.py",
+    )
+    sources = {name: r55_fit_inputs.digest((package / name).read_bytes()) for name in dependencies}
+    sources["heldout_loss.py"] = r55_fit_inputs.digest(Path(__file__).read_bytes())
+    fast = sys.modules.get("shengji.engine._fast")
+    if fast is not None:
+        native = Path(fast.__file__)
+        sources[native.name] = r55_fit_inputs.digest(native.read_bytes())
+    return dict(sources=sources, python=sys.version, torch=str(torch.__version__),
+                numpy=np.__version__, cpu=platform.machine(), system=platform.system(),
+                interop_threads=torch.get_num_interop_threads(),
+                deterministic=torch.are_deterministic_algorithms_enabled(),
+                float32_matmul=torch.get_float32_matmul_precision(),
+                mkldnn=torch.backends.mkldnn.enabled)
+
+
+def _resume_path(path, args, roots):
+    path = path.absolute()
+    if path.resolve() != path:
+        raise ValueError("--resume-dir requires an unlinked path")
+    fit = args.out_root.resolve()
+    if path == fit or not path.is_relative_to(fit):
+        raise ValueError("--resume-dir must be inside the matched output root")
+    protected = [*roots, *[leg for leg, *_ in r55_fit_inputs.legs(args.fleet.resolve())],
+                 Path(args.baseline).resolve(), args.output.absolute(), args.r55_inputs.resolve(),
+                 *(fit / arm for arm in ("A", "B"))]
+    if any(path.is_relative_to(root) or root.is_relative_to(path) for root in protected):
+        raise ValueError("--resume-dir overlaps reserved inputs or matched outputs")
+    return path
+
+
+def _resume_key(args, sealed, entries, selections, store_map):
+    return dict(schema="rt5-heldout-resume-v1", source=_source_identity(), baseline_sha256=args.baseline_sha256,
+                arms=selections, r55_inputs_sha256=args.r55_inputs_sha256, sealed=sealed,
+                entries_sha256=r55_fit_inputs.digest(_stable_json(entries)),
+                loss_heads=list(LOSSES), store_map=store_map, rounds_per_batch=args.rounds_per_batch,
+                threads=args.threads)
+
+
+def _resume_read(path, max_bytes):
+    if not path.is_file() or path.is_symlink():
+        raise ValueError(f"{path}: expected regular resume file")
+    with path.open("rb") as saved:
+        raw = saved.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError(f"{path}: oversized resume record")
+    return json.loads(raw)
+
+
+def _validate_part(records, rows, model_count):
+    if not isinstance(records, list) or len(records) > rows:
+        raise ValueError("invalid paired shard record count")
+    row_sum = 0
+    for item in records:
+        if not isinstance(item, list) or len(item) != 3:
+            raise ValueError("invalid paired shard record")
+        deal, sums, counts = item
+        if (type(deal) is not int or not 0 <= deal < 2**64
+                or not isinstance(counts, list) or len(counts) != len(LOSSES)
+                or not all(type(count) is int and 0 <= count <= 108 * rows for count in counts)):
+            raise ValueError("invalid paired shard deal or counts")
+        belief, q, policy, leaves, replies = counts
+        if not 0 < q == policy <= rows or not belief <= 108 * q or not replies <= leaves <= 4 * q:
+            raise ValueError("inconsistent paired shard target counts")
+        if (not isinstance(sums, list) or len(sums) != model_count
+                or any(not isinstance(totals, list) or len(totals) != len(LOSSES)
+                       or any(type(value) not in (float, int) or not math.isfinite(value) or value < 0
+                              or (count == 0 and value != 0)
+                              for value, count in zip(totals, counts, strict=True))
+                       for totals in sums)):
+            raise ValueError("invalid paired shard loss totals")
+        row_sum += q
+    if row_sum != rows:
+        raise ValueError("paired shard records do not cover manifest rows")
+    return records
+
+
+def _resume_increments(path, identity_sha, entries, load, models, rounds_per_batch):
+    for offset, entry in enumerate(entries):
+        target = path / f"part-{offset:06d}.json"
+        binding = dict(identity_sha256=identity_sha, offset=offset,
+                       entry_sha256=r55_fit_inputs.digest(_stable_json(entry)))
+        rows = entry["rows"]
+        if os.path.lexists(target):
+            saved = _resume_read(target, 4096 + 1024 * rows)
+            records = saved.get("records") if isinstance(saved, dict) else None
+            if (not isinstance(saved, dict) or saved.keys() != (binding.keys() | {"records", "sha256"})
+                    or any(saved[key] != value for key, value in binding.items())
+                    or saved["sha256"] != r55_fit_inputs.digest(_stable_json(records))):
+                raise ValueError(f"{target}: resume part binding or digest differs")
+            _validate_part(records, rows, len(models))
+        else:
+            # Persist each batch/deal increment, preserving the addition order across shards.
+            records = [[deal, [values.tolist() for values in sums], counts]
+                       for deal, sums, counts in _part_losses(models, load(entry), rounds_per_batch)]
+            _validate_part(records, rows, len(models))
+            _publish(target, _stable_json(dict(binding, records=records,
+                                               sha256=r55_fit_inputs.digest(_stable_json(records)))).decode(),
+                     durable=True)
+        yield from records
+
+
+def _compare_resumable(baseline, candidates, entries, load, *, path, identity, rounds_per_batch):
+    encoded = _stable_json(identity)
+    path.mkdir(parents=True, exist_ok=True)
+    with _resume_lock(path) as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError("resume directory is already in use") from error
+        parts = {part.name for part in path.glob("part-*.json")}
+        if parts - {f"part-{offset:06d}.json" for offset in range(len(entries))}:
+            raise ValueError("resume directory contains parts outside the matched comparison")
+        identity_path = path / "identity.json"
+        if os.path.lexists(identity_path):
+            if _stable_json(_resume_read(identity_path, len(encoded) + 1)) != encoded:
+                raise ValueError("resume identity differs from this matched comparison")
+        else:
+            if parts:
+                raise ValueError("resume directory has parts without an identity")
+            _publish(identity_path, encoded.decode(), durable=True)
+
+        models = [baseline, *candidates.values()]
+        _eval_models(models, rounds_per_batch)
+        with torch.inference_mode():
+            increments = _resume_increments(path, r55_fit_inputs.digest(encoded), entries, load,
+                                            models, rounds_per_batch)
+            _, sums, counts = _pooled_losses(increments, len(models))
+    return _comparison(sums, counts, candidates)
+
+
+def _resume_lock(path):
+    fd = os.open(path / ".lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    lock = os.fdopen(fd, "wb")
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        lock.close()
+        raise ValueError(f"{path}: expected a regular resume lock")
+    return lock
 
 
 def _clears_offline_bar(losses):
@@ -373,11 +547,19 @@ def require_passing_report(root, arm, selection, corpus_pin, baseline_pin):
         raise ValueError(f"{arm}: held-out comparison did not clear the offline bar")
 
 
-def _publish(path, result):
+def _publish(path, result, *, durable=False):
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent) as pending:
         pending.write(result + "\n")
         pending.flush()
+        if durable:
+            os.fsync(pending.fileno())
         os.link(pending.name, path)
+    if durable:
+        parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(parent)
+        finally:
+            os.close(parent)
 
 
 def main(argv=None):
@@ -397,6 +579,7 @@ def main(argv=None):
     parser.add_argument("--medium-init-sha256")
     parser.add_argument("--cpu-corun", action="store_true", help="compare only the bounded CPU arm A selection")
     parser.add_argument("--output", type=Path, help="publish the matched comparison")
+    parser.add_argument("--resume-dir", type=Path, help="retain matched A/B per-part paired statistics")
     args = parser.parse_args(argv)
     if args.threads < 1 or args.rounds_per_batch < 1:
         parser.error("threads and rounds per batch must be positive")
@@ -438,6 +621,10 @@ def main(argv=None):
             parser.error(f"--output must name {report_name} in the matched output root")
         if args.output.exists() or args.output.is_symlink():
             raise FileExistsError(args.output)
+    if args.resume_dir is not None:
+        if sealed is None or args.cpu_corun or args.output is None:
+            parser.error("--resume-dir requires a sealed matched A/B comparison with --output")
+        resume_path = _resume_path(args.resume_dir, args, roots)
     torch.set_num_threads(args.threads)
     if args.cpu_corun:
         torch.set_num_interop_threads(1)
@@ -470,8 +657,15 @@ def main(argv=None):
         })
         entries, coverage = _entries(args.data, sealed=sealed, index=index)
     verified = bs._Verified()
-    parts = (us.load_unified_part(entry, verified, index) for entry in entries)
-    comparisons = compare(baseline, candidates, parts, rounds_per_batch=args.rounds_per_batch)
+    def load(entry):
+        return us.load_unified_part(entry, verified, index)
+
+    if args.resume_dir is None:
+        comparisons = compare(baseline, candidates, map(load, entries), rounds_per_batch=args.rounds_per_batch)
+    else:
+        identity = _resume_key(args, sealed, entries, selections, store_map)
+        comparisons = _compare_resumable(baseline, candidates, entries, load, path=resume_path,
+                                         identity=identity, rounds_per_batch=args.rounds_per_batch)
     result = dict(rows_by_extract=coverage, cluster_unit="deal", candidates=comparisons)
     if sealed is not None:
         result.update(schema=report_schema, r55_inputs_sha256=args.r55_inputs_sha256,

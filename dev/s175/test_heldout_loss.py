@@ -189,3 +189,114 @@ def test_refuses_invalid_head_totals(fixture, monkeypatch, fault):
     monkeypatch.setattr(ur, "losses", invalid_loss)
     with pytest.raises(ValueError, match="reply: (no scored targets|nonfinite batch loss)"):
         held.compare(model, {"candidate": model}, parts)
+
+
+def _resume_fixture(fixture, tmp_path):
+    paths, baseline, candidate = fixture
+    entries = held._entries(paths)[0][:3]
+    assert len(entries) == 3
+    index, verified = us.OutcomeIndex(), bs._Verified()
+    base, _ = ur.load_checkpoint(baseline)
+    changed, _ = ur.load_checkpoint(candidate)
+    models = {"a": changed, "b": base}
+    work = tmp_path / "progress"
+
+    def load(entry):
+        return us.load_unified_part(entry, verified, index)
+
+    def resume(load_part, identity=None):
+        return held._compare_resumable(base, models, entries, load_part, path=work, rounds_per_batch=1,
+                                       identity=identity or {"cohort": "test", "baseline": "one"})
+
+    return entries, load, resume, work, base, models
+
+
+def test_resumed_totals_preserve_repeated_deals_and_exact_addition(fixture, tmp_path):
+    entries, load, resume, work, base, models = _resume_fixture(fixture, tmp_path)
+    target = [load(entry) for entry in entries]
+    repeated = target[0]["deal"][0]
+    target[-1]["deal"][:] = repeated
+    by_path = dict(zip((entry["path"] for entry in entries), target, strict=True))
+    expected = held.compare(base, models, target, rounds_per_batch=1)
+    seen = []
+
+    def interrupted(entry):
+        path = entry["path"]
+        seen.append(path)
+        if path == entries[-1]["path"]:
+            raise InterruptedError("stop after two completed parts")
+        return by_path[path]
+
+    with pytest.raises(InterruptedError):
+        resume(interrupted)
+    assert sorted(part.name for part in work.glob("part-*.json")) == ["part-000000.json", "part-000001.json"]
+    seen.clear()
+
+    def remaining(entry):
+        seen.append(entry["path"])
+        return by_path[entry["path"]]
+
+    assert resume(remaining) == expected
+    assert seen == [entries[-1]["path"]]
+    assert resume(lambda _: pytest.fail("completed part was reopened")) == expected
+
+
+@pytest.mark.parametrize("fault", ["identity", "digest", "wrong-rows", "cross-shard", "unexpected-part"])
+def test_resume_integrity_refuses_before_reopening_a_shard(fixture, tmp_path, fault):
+    entries, load, resume, work, _, _ = _resume_fixture(fixture, tmp_path)
+    resume(load)
+    identity = None
+    first = work / "part-000000.json"
+    record = json.loads(first.read_bytes())
+    if fault == "identity":
+        identity = {"cohort": "test", "baseline": "another"}
+    if fault == "digest":
+        record["records"][0][1][0][0] += 1
+        first.write_text(json.dumps(record))
+    if fault == "wrong-rows":
+        record["records"].pop()
+        record["sha256"] = held.r55_fit_inputs.digest(held._stable_json(record["records"]))
+        first.write_text(json.dumps(record))
+    if fault == "cross-shard":
+        first.write_bytes((work / "part-000001.json").read_bytes())
+    if fault == "unexpected-part":
+        (work / "part-999999.json").touch()
+
+    with pytest.raises(ValueError, match="resume|shard records do not cover"):
+        resume(lambda _: pytest.fail("reopened a shard with stale progress"), identity)
+
+
+def test_resume_refuses_unsealed_cli_before_loading_checkpoints(fixture, tmp_path, monkeypatch, capsys):
+    paths, baseline, candidate = fixture
+    monkeypatch.setattr(held.ur, "load_checkpoint", lambda *_: pytest.fail("unsealed checkpoint loaded"))
+    with pytest.raises(SystemExit):
+        held.main(["--data", *paths, "--baseline", str(baseline), "--candidate", str(candidate),
+                   "--resume-dir", str(tmp_path / "saved")])
+    assert "--resume-dir requires a sealed matched A/B comparison" in capsys.readouterr().err
+    assert not (tmp_path / "saved").exists()
+
+
+def test_resume_does_not_compete_with_active_writer(fixture, tmp_path):
+    _, load, resume, work, _, _ = _resume_fixture(fixture, tmp_path)
+    work.mkdir()
+    with held._resume_lock(work) as lock:
+        held.fcntl.flock(lock, held.fcntl.LOCK_EX | held.fcntl.LOCK_NB)
+        with pytest.raises(ValueError, match="already in use"):
+            resume(lambda _: pytest.fail("loaded a shard during another writer's lock"))
+        assert not (work / "identity.json").exists()
+    assert resume(load)
+
+
+def test_resume_path_protects_checkpoint_and_final_output(tmp_path):
+    from types import SimpleNamespace
+
+    fit = tmp_path / "fit"
+    args = SimpleNamespace(out_root=fit, fleet=tmp_path / "fleet", baseline=tmp_path / "baseline.pt",
+                           output=fit / held.REPORT_NAME, r55_inputs=tmp_path / "pins.json")
+    assert held._resume_path(fit / "heldout-parts", args, []) == fit / "heldout-parts"
+    for path in (fit, args.fleet / "out"):
+        with pytest.raises(ValueError, match="inside the matched output root"):
+            held._resume_path(path, args, [])
+    for path in (fit / "A", fit / "B" / "partial", args.output):
+        with pytest.raises(ValueError, match="overlaps reserved inputs or matched outputs"):
+            held._resume_path(path, args, [])

@@ -10,10 +10,11 @@ from collections import Counter
 from pathlib import Path
 
 from dev.s171 import census
-from dev.s178.reply_inventory import DEAL_SCHEMA
+from dev.s178.reply_inventory import DEAL_SCHEMA, DD_LEGAL_INCOMPLETE, DD_OUT_OF_SCOPE
 
 
 INVENTORY_DEALS = 200
+LEGACY_DEAL_SCHEMA = "s178-reply-inventory-deal-v2"
 _ROOT_STATUSES = {"measured", "skipped_exact", "skipped_single_candidate", "invalid"}
 _REPLY_COUNTS = (
     "total", "nonforced", "rank_five_available", "unique_heuristic_additions",
@@ -97,7 +98,7 @@ def _reply_counts(comparison, admitted):
     return counts
 
 
-def _paired_root(comparison, seat, cards, hand_sizes, package):
+def _paired_root(comparison, seat, cards, hand_sizes, package, admitted_count):
     root = comparison["root"]
     served, swap = _cards(root["served"]), _cards(root["swap"])
     admitted = [_cards(action) for action in comparison["admitted"]]
@@ -105,6 +106,7 @@ def _paired_root(comparison, seat, cards, hand_sizes, package):
              and comparison["seat"] == seat
              and comparison["hand_sizes"] == hand_sizes and comparison["worlds"] == 64
              and type(comparison["root_legal"]) is int and comparison["root_legal"] >= len(admitted)
+             and (admitted_count is None or admitted_count == len(admitted))
              and len(set(admitted)) == len(admitted) and served == cards and served in admitted and swap in admitted
              and type(root["changed"]) is bool and root["changed"] == (served != swap),
              "root comparison differs from the served decision")
@@ -113,13 +115,28 @@ def _paired_root(comparison, seat, cards, hand_sizes, package):
                  and all(_finite(value) for value in root[key]), "invalid paired root values")
     counts = _reply_counts(comparison, admitted)
     dd = root["dd"]
+    in_dd_scope = max(hand_sizes) <= census.DD_MAX_CARDS
     if "unavailable" in dd:
-        _require(set(dd) == {"unavailable"} and isinstance(dd["unavailable"], str) and dd["unavailable"],
-                 "invalid double-dummy availability")
+        reason = dd["unavailable"]
+        _require(isinstance(reason, str) and reason, "invalid double-dummy availability")
+        if admitted_count is None:
+            _require(set(dd) == {"unavailable"}, "invalid double-dummy availability")
+        else:
+            kind = dd.get("unavailable_kind")
+            _require(set(dd) == {"unavailable", "unavailable_kind"}
+                     and (kind == "hand_size") == (reason == DD_OUT_OF_SCOPE)
+                     and (kind == "legal_listing") == (reason == DD_LEGAL_INCOMPLETE)
+                     and kind in ("hand_size", "legal_listing", "solver"),
+                     "invalid double-dummy availability")
+            if kind == "solver":
+                name, separator, _ = reason.partition(": ")
+                _require(name.isidentifier() and separator, "invalid double-dummy solver error")
+        _require((reason != DD_OUT_OF_SCOPE) == in_dd_scope,
+                 "double-dummy hand scope differs from the replay")
         dd_delta = None
     else:
         old, new = dd["served_regret"], dd["swap_regret"]
-        _require(max(hand_sizes) <= census.DD_MAX_CARDS and _finite(dd["best"])
+        _require(in_dd_scope and _finite(dd["best"])
                  and _finite(old) and _finite(new) and min(old, new) >= 0
                  and (root["changed"] or old == new), "invalid paired double-dummy regret")
         dd_delta = new - old
@@ -133,9 +150,22 @@ def _paired_root(comparison, seat, cards, hand_sizes, package):
     return counts, root["changed"], dd_delta, delta
 
 
-def _validate_deal(deal, seed, seed0):
-    _require(deal["schema"] == DEAL_SCHEMA and type(deal["seed"]) is int and deal["seed"] == seed,
-             "unexpected deal schema or seed")
+def _selection_count(row, hand_sizes, exact_max_cards):
+    selection = row.get("selection")
+    _require(isinstance(selection, dict), "missing selection witness")
+    exact, single, admitted = (selection.get(k) for k in ("exact_skipped", "single_candidate_fast", "admitted"))
+    _require(type(exact) is bool and type(single) is bool and type(admitted) is int and admitted > 0,
+             "invalid selection witness")
+    _require(not exact or (admitted > 1 and max(hand_sizes) <= exact_max_cards),
+             "exact skip disagrees with the replayed hand bound or admitted count")
+    _require(not single or admitted == 1, "single-candidate skip requires one admitted action")
+    observed = "skipped_exact" if exact else "skipped_single_candidate" if single else "measured"
+    _require(row["status"] == observed, "root status disagrees with the selection witness")
+    return admitted
+
+
+def _validate_deal(deal, seed, seed0, exact_max_cards, legacy):
+    _require(type(deal["seed"]) is int and deal["seed"] == seed, "unexpected deal schema or seed")
     coverage = Counter()
     measured, invalid = [], []
     for ply, (play, row) in enumerate(zip(_replay(deal, seed, seed0), deal["roots"], strict=True)):
@@ -146,8 +176,11 @@ def _validate_deal(deal, seed, seed0):
                  f"root coverage differs at ply {ply}")
         _require(("comparison" in row) == (status == "measured"), f"unexpected comparison at ply {ply}")
         coverage[status] += 1
+        admitted = None
+        if not legacy and prior == 2 and status != "invalid":
+            admitted = _selection_count(row, hand_sizes, exact_max_cards)
         if status == "measured":
-            measured.append((row["comparison"], seat, cards, hand_sizes))
+            measured.append((row["comparison"], seat, cards, hand_sizes, admitted))
         elif status == "invalid":
             _require(isinstance(row["reason"], str) and row["reason"], f"missing invalid reason at ply {ply}")
             invalid.append(dict(ply=ply, reason=row["reason"]))
@@ -160,8 +193,8 @@ def _price_deal(deal, measured, package):
     dd_deltas, trace_deltas = [], []
     root_changes = zero_addition_roots = 0
     try:
-        for comparison, seat, cards, hand_sizes in measured:
-            counts, changed, dd_delta, seconds = _paired_root(comparison, seat, cards, hand_sizes, package)
+        for comparison, seat, cards, hand_sizes, admitted in measured:
+            counts, changed, dd_delta, seconds = _paired_root(comparison, seat, cards, hand_sizes, package, admitted)
             reply_counts.update(counts)
             root_changes += changed
             zero_addition_roots += counts["unique_heuristic_additions"] == 0
@@ -183,12 +216,21 @@ def summarize(deals, seed0, expected_deals, *, source_head=None):
 
     _require(type(seed0) is int and seed0 >= 0 and type(expected_deals) is int and expected_deals > 0,
              "expected a nonnegative first seed and positive deal count")
-    full_package = releases.load(census.RELEASE)["env"]["SHENGJI_PV_UNIFIED_SHA256"]
+    env = releases.load(census.RELEASE)["env"]
+    full_package = env["SHENGJI_PV_UNIFIED_SHA256"]
+    exact_max_cards = int(env["SHENGJI_PV_EXACT_FOLLOW_MAX_CARDS"])
     source = None
+    deal_schema = None
     validated = []
     coverage = Counter()
     for seed, deal in zip(range(seed0, seed0 + expected_deals), deals, strict=True):
         try:
+            schema = deal["schema"]
+            _require(schema in (DEAL_SCHEMA, LEGACY_DEAL_SCHEMA), "unexpected deal schema or seed")
+            _require(deal_schema is None or schema == deal_schema, "mixed capture schemas")
+            deal_schema = schema
+            legacy = schema == LEGACY_DEAL_SCHEMA
+            _require(not legacy or expected_deals < INVENTORY_DEALS, "population read requires selection witnesses")
             stamp = deal["source"]
             _require(isinstance(stamp, dict) and stamp.get("clean") is True
                      and re.fullmatch("[a-f0-9]{40}", stamp.get("git_head", ""))
@@ -198,7 +240,7 @@ def summarize(deals, seed0, expected_deals, *, source_head=None):
             source = stamp
             seconds = deal["capture_seconds"]
             _require(_finite(seconds) and seconds > 0, "invalid deal capture time")
-            metadata, measured = _validate_deal(deal, seed, seed0)
+            metadata, measured = _validate_deal(deal, seed, seed0, exact_max_cards, legacy)
             metadata["capture_seconds"] = seconds
         except (AssertionError, IllegalPlay, KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"seed {seed}: {exc}") from exc

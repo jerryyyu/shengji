@@ -110,13 +110,14 @@ def test_deal_inventory_keeps_zero_change_and_accounts_for_every_root(monkeypatc
             # pre-decision snapshot with the previous public notices.
             self.random.random()
             assert self.observed == sum(len(t.plays) for t in rnd.history) + len(rnd.trick.plays)
-            self.last_decision_record = dict(schema="pv-search-decision-v1", work_complete=True,
+            cards = super().decide_play(rnd, seat)
+            self.last_decision_record = dict(schema="pv-search-decision-v1", work_complete=True, admitted=[cards],
                                              worlds=64, unified={"reply_left": 0, "value_left": 0},
                                              leaf_greedy_finish_applied=True, leaf_greedy_uncached_leaves=0)
             flags = {1: {"leaf_greedy_finish_exact_skipped": True},
                      2: {"single_candidate_fast": True}, 3: {"work_complete": False}}
             self.last_decision_record.update(flags.get(len(rnd.history), {}))
-            return super().decide_play(rnd, seat)
+            return cards
 
     class Side:
         env = {}

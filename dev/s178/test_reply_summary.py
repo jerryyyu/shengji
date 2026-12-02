@@ -6,17 +6,27 @@ from dev.s178 import reply_inventory as inventory, reply_summary as summary
 
 
 @pytest.fixture
-def side(monkeypatch):
+def side(monkeypatch, request):
     from shengji.ai.heuristic import HeuristicBot
+    from shengji.harvest.legal import enumerate_legal
 
     class Bot(HeuristicBot):
         def decide_play(self, rnd, seat):
             cards = super().decide_play(rnd, seat)
             self.last_decision_record = dict(
-                schema="pv-search-decision-v1", played=cards, work_complete=True, worlds=64,
+                schema="pv-search-decision-v1", played=cards, work_complete=True, worlds=64, admitted=[cards],
                 leaf_greedy_finish_applied=True, leaf_greedy_uncached_leaves=0,
                 unified={"reply_left": 0, "value_left": 0},
             )
+            if getattr(request, "param", None) == "skips" and len(rnd.trick.plays) == 2:
+                record = self.last_decision_record
+                if len(rnd.history) == 1:
+                    record["single_candidate_fast"] = True
+                if max(map(len, rnd.hands)) <= 7:
+                    legal = enumerate_legal(rnd, seat, cap=4000)
+                    other = next((action for action in legal.actions if sorted(action) != sorted(cards)), None)
+                    if other is not None:
+                        record.update(leaf_greedy_finish_exact_skipped=True, admitted=[cards, other])
             return cards
 
     from shengji import releases
@@ -31,7 +41,7 @@ def side(monkeypatch):
 
     def measure(side, rnd, make_bot, control):
         hand_sizes = [len(hand) for hand in rnd.hands]
-        dd = dict(unavailable="hand size exceeds census DD scope")
+        dd = dict(unavailable=inventory.DD_OUT_OF_SCOPE, unavailable_kind="hand_size")
         if max(hand_sizes) <= inventory.census.DD_MAX_CARDS:
             dd = dict(best=1, legal=1, nodes=1, served_regret=0, swap_regret=0)
         served = list(control[0])
@@ -181,3 +191,68 @@ def test_illegal_bury_is_corruption(fixture, tmp_path, monkeypatch, capsys):
         summary.main()
     assert failure.value.code == 2
     assert "REFUSED: seed 8:" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("side", ["skips"], indirect=True)
+def test_skip_witness_rejects_relabelled_and_impossible_roots(fixture):
+    import copy
+
+    deal = fixture[0]
+    clean = summary.summarize([deal], 8, 1)
+    assert clean["coverage"]["skipped_exact"] > 0
+    assert clean["coverage"]["skipped_single_candidate"] == 1
+
+    def relabel(tape, row, status):
+        tape["coverage"][row["status"]] -= 1
+        if tape["coverage"][row["status"]] == 0:
+            del tape["coverage"][row["status"]]
+        tape["coverage"][status] += 1
+        row["status"] = status
+
+    relabelled = copy.deepcopy(deal)
+    root = next(row for row in relabelled["roots"] if row["status"] == "skipped_exact")
+    relabel(relabelled, root, "skipped_single_candidate")
+    with pytest.raises(ValueError, match="status disagrees with the selection witness"):
+        summary.summarize([relabelled], 8, 1)
+
+    demoted = copy.deepcopy(deal)
+    root = next(row for row in demoted["roots"] if row["status"] == "measured")
+    relabel(demoted, root, "skipped_exact")
+    root.pop("comparison")
+    with pytest.raises(ValueError, match="status disagrees with the selection witness"):
+        summary.summarize([demoted], 8, 1)
+
+    root["selection"].update(exact_skipped=True, admitted=2)
+    with pytest.raises(ValueError, match="replayed hand bound"):
+        summary.summarize([demoted], 8, 1)
+
+
+def test_dd_unavailability_has_a_producer_reason_and_matches_hand_scope(fixture):
+    deal = fixture[0]
+    dd = next(row["comparison"]["root"] for row in deal["roots"]
+              if row["status"] == "measured" and "served_regret" in row["comparison"]["root"]["dd"])
+    dd["dd"] = {"unavailable": "missing result"}
+    with pytest.raises(ValueError, match="invalid double-dummy availability"):
+        summary.summarize([deal], 8, 1)
+
+    dd["dd"] = {"unavailable": inventory.DD_OUT_OF_SCOPE, "unavailable_kind": "hand_size"}
+    with pytest.raises(ValueError, match="hand scope differs"):
+        summary.summarize([deal], 8, 1)
+
+    dd["dd"] = {"unavailable": "ExactFollowRefusal: node budget exceeded", "unavailable_kind": "solver"}
+    result = summary.summarize([deal], 8, 1)
+    assert result["double_dummy"]["unavailable"] > 0
+
+
+def test_historical_v2_reads_only_as_fixture(fixture):
+    deal = fixture[0]
+    deal["schema"] = summary.LEGACY_DEAL_SCHEMA
+    for row in deal["roots"]:
+        row.pop("selection", None)
+        if row["status"] == "measured":
+            row["comparison"]["root"]["dd"].pop("unavailable_kind", None)
+    assert summary.summarize([deal], 8, 1)["status"] == "FIXTURE"
+    with pytest.raises(ValueError, match="population read requires selection witnesses"):
+        summary.summarize([deal], 8, 200)
+    with pytest.raises(ValueError, match="mixed capture schemas"):
+        summary.summarize(fixture, 8, 2)

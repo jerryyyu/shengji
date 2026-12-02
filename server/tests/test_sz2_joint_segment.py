@@ -82,14 +82,15 @@ def test_cache_rejects_unsuccessful_joint_before_any_arm_access(cache_worker, tm
     assert not (tmp_path / "cache").exists()
 
 
-@pytest.mark.parametrize(("wide", "end_only", "recover"), [
-    pytest.param(False, False, False, id="narrow"),
-    pytest.param(True, False, False, id="wide"),
-    pytest.param(True, False, True, id="wide-recovery"),
-    pytest.param(False, True, True, id="end-only-recovery"),
+@pytest.mark.parametrize(("wide", "end_only", "recover", "speed"), [
+    pytest.param(False, False, False, False, id="narrow"),
+    pytest.param(True, False, False, False, id="wide"),
+    pytest.param(True, False, True, False, id="wide-recovery"),
+    pytest.param(False, True, True, False, id="end-only-recovery"),
+    pytest.param(True, True, True, True, id="wide-end-only-speed-recovery"),
 ])
 def test_joint_checkpoint_produces_weighted_cpu_cache_for_polish(cache_worker, cpu_root, data, tmp_path,
-                                                               monkeypatch, wide, end_only, recover):
+                                                               monkeypatch, wide, end_only, recover, speed):
     import fcntl
     import os
 
@@ -131,10 +132,12 @@ def test_joint_checkpoint_produces_weighted_cpu_cache_for_polish(cache_worker, c
         assert (shard["leaf_w"][:, 1] == 2).all()
     from sz2_polish_arm import polish_arm
 
-    def polish(*, double_readout_width=wide, end_of_trick_value_only=end_only, finish_selection=False):
+    def polish(*, double_readout_width=wide, end_of_trick_value_only=end_only,
+               finish_selection=False, use_speed=speed):
+        speed_options = dict(prefetch=2, defer_stats=True, resident_shard=True) if use_speed else {}
         return polish_arm(tmp_path, "S", output, tmp_path / "polish", recipe, recipe_sha,
                           double_readout_width=double_readout_width, end_of_trick_value_only=end_of_trick_value_only,
-                          finish_selection=finish_selection)
+                          finish_selection=finish_selection, **speed_options)
 
     done = cache / "DONE.2"
     done.rename(cache / "held")
@@ -162,6 +165,18 @@ def test_joint_checkpoint_produces_weighted_cpu_cache_for_polish(cache_worker, c
 
         monkeypatch.setattr(ur, "polish_eval", keep_initial)
     if recover:
+        run_polish = ur.main
+
+        def check_combined_argv(argv):
+            assert argv == [
+                "polish", "--ckpt", str(checkpoint), "--cache", str(cache), "--out", str(out),
+                "--epochs", "2", "--lr", "0.0003", "--weight-decay", "0.01",
+                "--reply-weight", "0.2", "--batch", "4096", "--threads", "16",
+                "--seed", "1", "--device", "cpu", "--double-readout-width",
+                "--end-of-trick-value-only", "--prefetch", "2", "--defer-stats", "--resident-shard",
+            ]
+            return run_polish(argv)
+
         link = os.link
 
         def fail_selection(source, target, *args, **kwargs):
@@ -171,6 +186,8 @@ def test_joint_checkpoint_produces_weighted_cpu_cache_for_polish(cache_worker, c
 
         with monkeypatch.context() as interrupted:
             interrupted.setattr(os, "link", fail_selection)
+            if speed:
+                interrupted.setattr(ur, "main", check_combined_argv)
             with pytest.raises(OSError, match="interrupted selection"):
                 polish()
         terminal = (out / "status.log").read_bytes()
@@ -178,11 +195,12 @@ def test_joint_checkpoint_produces_weighted_cpu_cache_for_polish(cache_worker, c
         with pytest.raises(ValueError, match="completed polish settings"):
             polish(double_readout_width=False, end_of_trick_value_only=False, finish_selection=True)
         assert not (out / "selected.pt").exists()
-        assert polish(finish_selection=True) == 0
+        assert polish(finish_selection=True, use_speed=False) == 0
         assert (out / "status.log").read_bytes() == terminal
     else:
         assert polish() == 0
     best = torch.load(out / "best.pt", weights_only=False)
+    assert not set(ur.POLISH_SPEED_OPTIONS) & best["run"]["polish"].keys()
     assert best["run"]["polish"].get("end_of_trick_value_only", False) is end_only
     selected = best["calib"]["polish_epoch"]
     if wide:

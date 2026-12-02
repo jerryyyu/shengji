@@ -436,6 +436,12 @@ def test_the_cache_carries_leaf_weights_and_the_polish_uses_them(world, tmp_path
     assert torch.isclose(ur.polish_objective(v, r, has, 0.2), torch.tensor(2.0 + 0.2 * 2.0 / 2))
     assert torch.isclose(ur.polish_objective(v, r, has, 0.2, np.ones((3, 2))), ur.polish_objective(v, r, has, 0.2))
     assert torch.isclose(ur.polish_objective(v, r, has, 0.2, [[0.5, 2], [0.5, 2], [0.5, 2]]), torch.tensor(1.0 + 0.2 * 4.0 / 2))
+    end = torch.tensor([False, True, True])
+    weights = [[9, 2], [0.5, 2], [1.5, 2]]
+    end_only = ur.polish_objective(v, r, has, 0.2, weights, end=end)
+    assert torch.isclose(end_only, torch.tensor((2 * 0.5 + 3 * 1.5) / 2 + 0.2 * 4.0 / 2))
+    reply_only = ur.polish_objective(v, r, has, 0.2, weights, end=torch.zeros_like(end))
+    assert torch.isclose(reply_only, torch.tensor(0.2 * 4.0 / 2))
     pol = ["polish", "--ckpt", str(init), "--epochs", "1", "--threads", "1", "--batch", "64"]
     assert ur.main(pol + ["--cache", str(tmp_path / "c1"), "--out", str(tmp_path / "p1")]) == 0
     assert "corpus_weighted=True" in (tmp_path / "p1" / "status.log").read_text()

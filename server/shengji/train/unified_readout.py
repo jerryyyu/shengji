@@ -1238,16 +1238,18 @@ def polish_losses(readout, t):
     return v_ce, r_ce, scalars[:, 2] > 0, has
 
 
-def polish_objective(v, r, has, reply_weight, leaf_w=None):
+def polish_objective(v, r, has, reply_weight, leaf_w=None, *, end=None):
     """Mean outcome CE + reply_weight x reply CE per leaf with a reply; ``leaf_w`` (L, 2) weighs each
-    leaf's two losses by its corpus (the counts stay unweighted)."""
+    leaf's two losses by its corpus (the counts stay unweighted). With an ``end`` mask, value CE
+    averages only completed tricks and is zero for a batch with none."""
     import torch
     if leaf_w is not None:
         lw = torch.from_numpy(np.asarray(leaf_w, np.float32))
         if v.device.type != "cpu":
             lw = lw.to(v.device)
         v, r = v * lw[:, 0], r * lw[:, 1]
-    return v.mean() + reply_weight * r.sum() / has.float().sum().clamp_min(1.0)
+    value = v.mean() if end is None else (v * end).sum() / end.sum().clamp_min(1)
+    return value + reply_weight * r.sum() / has.float().sum().clamp_min(1.0)
 
 
 def polish_eval(readout, z, batch: int = 16384, device="cpu") -> dict[str, float]:
@@ -1301,6 +1303,7 @@ def polish(args, *, placement=None) -> int:
     status = str(out / "status.log")
     checkpoint = out / POLISH_CHECKPOINT
     checkpoint_epochs = getattr(args, "epoch_checkpoint", False)
+    end_value_only = getattr(args, "end_of_trick_value_only", False)
     if checkpoint_epochs and (out.is_symlink() or checkpoint.is_symlink() or Path(status).is_symlink()):
         raise UnifiedReadoutError("polish refuses linked output or state")
     if checkpoint_epochs and Path(status).is_file():
@@ -1319,7 +1322,8 @@ def polish(args, *, placement=None) -> int:
     if not shards or not done:
         raise UnifiedReadoutError("the cache is incomplete")
     calib_path = cache_dir / "calib-0000.npz"
-    polish_args = {k: v for k, v in vars(args).items() if not (k == "device" and v == "cpu")}
+    polish_args = {k: v for k, v in vars(args).items()
+                   if (k, v) not in (("device", "cpu"), ("end_of_trick_value_only", False))}
     digest = us.sha256_file(args.ckpt)
     identity = progress = None
     if checkpoint_epochs:
@@ -1396,12 +1400,17 @@ def polish(args, *, placement=None) -> int:
             z = np.load(shards[si])
             z = {k: z[k] for k in z.files}
             order = rng.permutation(len(z["leaf_row"]))
+            end_rows = z["leaf_scalars"][:, 2] > 0 if end_value_only else None
             for i in range(0, len(order), args.batch):
                 pick = np.sort(order[i:i + args.batch])
                 v, r, end, has = polish_losses(readout, _polish_tensors(z, pick, device))
-                loss = polish_objective(v, r, has, args.reply_weight, z["leaf_w"][pick] if weighted else None)
+                loss = polish_objective(v, r, has, args.reply_weight, z["leaf_w"][pick] if weighted else None,
+                                        end=end if end_value_only else None)
                 opt.zero_grad()
                 loss.backward()
+                if end_rows is not None and not end_rows[pick].any():
+                    # A reply-only batch must not advance AdamW state or decay the value head.
+                    readout.value.zero_grad(set_to_none=True)
                 torch.nn.utils.clip_grad_norm_(body, 1.0)
                 opt.step()
                 sums += [float(v.sum().detach()), len(v), float((v * end).sum().detach()), float(end.sum()),
@@ -1637,6 +1646,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--threads", type=int, default=16)
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--device", choices=("cpu", "mps"), default="cpu")
+    p.add_argument("--end-of-trick-value-only", action="store_true", default=argparse.SUPPRESS,
+                   help="average value loss over completed tricks only; train replies on all eligible leaves")
     p.add_argument("--epoch-checkpoint", action="store_true", default=argparse.SUPPRESS,
                    help="save completed epochs and resume an interrupted run on the same cache and device")
     m = sub.add_parser("mixpolish")

@@ -1672,7 +1672,8 @@ describe("the table", () => {
       expect(spotOf(1)).toEqual(home);
     });
 
-    it("50 tricks at 844×390: the left seat's figure steps off at most once in 10 tricks and never walks back within 1 s", async () => {
+    // The motion uses a fake clock. Rendering every play in 50 tricks still takes wall time.
+    it("50 tricks at 844×390: the left seat's figure steps off at most once in 10 tricks and never walks back within 1 s", { timeout: 15_000 }, async () => {
       measured();
       const order = [1, 2, 3, 0];
       await show(state2());

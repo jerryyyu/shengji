@@ -1572,6 +1572,44 @@ def test_batched_first_lead_frames_preserve_bury_and_declare_choices_and_values(
         np.testing.assert_allclose(values, expected, atol=1e-5, rtol=0)
 
 
+def test_native_site_features_preserve_bury_and_declare_choices_and_values(
+        release50_packages, pair, monkeypatch, served_functions):
+    from shengji.train import unified_slots as us
+
+    if us._native_leaf_counts() is None:
+        pytest.skip("native leaf counts unavailable")
+    env = unified_env(release50_packages, pair, {**release52_fly_env(), **SITES_ON})
+    score = us.site_values
+    scores = []
+    native_calls = []
+
+    def capture(evaluator, positions, seats, site):
+        values = score(evaluator, positions, seats, site)
+        scores.append(values)
+        return values
+
+    counts = us._leaf_counts_native
+
+    def native(frame, leaves, width, kernel):
+        native_calls.append(len(leaves))
+        return counts(frame, leaves, width, kernel)
+
+    monkeypatch.setattr(us, "site_values", capture)
+    monkeypatch.setattr(us, "_leaf_counts_native", native)
+    with monkeypatch.context() as control:
+        control.setattr(us, "_native_leaf_counts", lambda: None)
+        want = site_decisions(registry_bot(monkeypatch, env, P.SEED), SITE_SEEDS[0])
+    reference_scores, scores = scores, []
+    assert not native_calls
+    got = site_decisions(registry_bot(monkeypatch, env, P.SEED), SITE_SEEDS[0])
+    assert sum(native_calls) == sum(len(values) for values in scores) > 0
+    for name in ("bury", "declare"):
+        assert got[name] == want[name]
+        assert got[f"{name}_record"]["unified_value"] == want[f"{name}_record"]["unified_value"]
+    for expected, values in zip(reference_scores, scores, strict=True):
+        np.testing.assert_array_equal(values, expected)
+
+
 def test_a_readout_error_falls_back_to_the_heuristic_and_says_so(release50_packages, pair, monkeypatch,
                                                                 served_functions):
     from shengji.ai.heuristic import HeuristicBot

@@ -430,6 +430,11 @@ def _leaf_counts_python(frame: LeafFrame, leaves, tables, width):
     return mine, counts, np.asarray(meta, np.int64)
 
 
+def _leaf_counts_native(frame: LeafFrame, leaves, width, kernel):
+    planes, pts, combos, legal = _fast_tables()
+    return kernel(frame.seat, frame.tricks, frame.pos, leaves, width, planes, pts, _winner_fast, combos, legal)
+
+
 def leaf_features_fast(frame: LeafFrame, leaves, native=True):
     """``(covered indices, (n, 9 * 54) uint8 planes, (n, 12) scalars, n row keys)``: `leaf_features_batch`'s
     rows with the planes flat, and each row's bytes as its memo key (equal rows, equal keys).  The counts
@@ -437,15 +442,12 @@ def leaf_features_fast(frame: LeafFrame, leaves, native=True):
     else from `_leaf_entries_fast`; both give the same rows, keys and order. Count planes stay compact
     through memo lookup; the fused forward converts only rows it actually scores to the model dtype."""
     from ..ai.unified_readout_numpy import N_PLANES, N_SCALARS
-    tables = _fast_tables()
     width = N_PLANES * N_CARDS
     kernel = _native_leaf_counts() if native else None
     if kernel is not None:
-        planes, pts, combos, legal = tables
-        mine, counts, m = kernel(frame.seat, frame.tricks, frame.pos, leaves, width, planes, pts,
-                                 _winner_fast, combos, legal)
+        mine, counts, m = _leaf_counts_native(frame, leaves, width, kernel)
     else:
-        mine, counts, m = _leaf_counts_python(frame, leaves, tables, width)
+        mine, counts, m = _leaf_counts_python(frame, leaves, _fast_tables(), width)
     if not mine:
         return mine, np.zeros((0, width), np.uint8), np.zeros((0, N_SCALARS), np.float32), []
     return _feature_rows(mine, counts, m)
@@ -717,6 +719,7 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
     or any model error, raises: the decision then falls back to its heuristic incumbent as on any
     other search error, so no decision mixes readout and served values."""
     from ..ai.belief_numpy import decision_inputs
+    from ..ai.unified_readout_numpy import N_PLANES, leaf_scalars
     bot, m = evaluator.unified_bot, evaluator.unified_model
     frames = site["frames"]
     groups: dict = {}
@@ -739,10 +742,16 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
         for (key, start), q, g in zip(batch, qs, gs, strict=True):
             frames[key] = LeafFrame.at_states(bot, start, start.banker, m, q, g)
             site["trunk"] += 1
+    kernel = _native_leaf_counts()
     order, caches, owner, all_planes, all_scalars, sign = [], [], [], [], [], []
     for k, (key, rows) in enumerate(groups.items()):
         frame = frames[key]
-        mine, planes, scalars = leaf_features_batch(frame, [positions[i] for i in rows])
+        leaves = [positions[i] for i in rows]
+        if kernel is None:
+            mine, planes, scalars = leaf_features_batch(frame, leaves)
+        else:
+            mine, planes, meta = _leaf_counts_native(frame, leaves, N_PLANES * N_CARDS, kernel)
+            scalars = leaf_scalars(*meta.T)
         if len(mine) != len(rows):
             raise UnifiedSlotError(f"{site['site']}: the readout covers {len(mine)} of {len(rows)} leaves")
         caches.append(frame.cache(m))

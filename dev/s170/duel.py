@@ -14,7 +14,7 @@ from contextlib import ExitStack
 from unittest.mock import patch
 
 from shengji.ai.env import observe_committed_play
-from shengji.engine.cards import points
+from shengji.engine.cards import points, total_points
 from shengji.engine.game import Game
 from shengji.eval import served_config
 from shengji.train.leaf_screen import RANKS, _game_factory_for
@@ -116,7 +116,7 @@ class PlayCapExceeded(RuntimeError):
 
 
 def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
-                declare_details=False, declaration_only=False, record_trick_sizes=False):
+                declare_details=False, declaration_only=False, record_tricks=False):
     index = deal_seed - seed0
     kind, rank, fixed = round_plan(index)
     ex_team = mirror
@@ -207,14 +207,17 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
                 declare_worlds={side: getattr(b, "value_declare_worlds", None) for side, b in
                                 (("ex", bots[ex_team]), ("def", bots[1 - ex_team]))},
                 names={"ex": bots[ex_team].policy_name, "def": bots[1 - ex_team].policy_name})
-    if record_trick_sizes:
-        row["committed_trick_sizes"] = [len(trick.plays[0].cards) for trick in rnd.history]
+    if record_tricks:
+        row["committed_tricks"] = [
+            [len(trick.plays[0].cards), trick.winner, total_points(card for play in trick.plays for card in play.cards)]
+            for trick in rnd.history
+        ]
     if declare_details:
         row["declare_details"] = details
     return row
 
 
 def play_deal(deal_seed, seed0, defender, exploiter, play_cap=None, *,
-              declare_details=False, record_trick_sizes=False):
+              declare_details=False, record_tricks=False):
     return [play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap,
-                        declare_details=declare_details, record_trick_sizes=record_trick_sizes) for mirror in (0, 1)]
+                        declare_details=declare_details, record_tricks=record_tricks) for mirror in (0, 1)]

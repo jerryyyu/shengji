@@ -15,6 +15,7 @@ import torch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server" / "tests"))
 
 from shengji.ai.belief_numpy import load_belief_numpy
+from shengji.ai.heuristic import HeuristicBot
 from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
 from shengji.train import belief_seq as bs, unified_readout as ur, unified_seq as us
 from tests.test_unified_readout import _readout_ckpt
@@ -437,13 +438,71 @@ runpy.run_path(sys.argv[0], run_name="__main__")
     assert result.stdout == ""
 
 
+def test_screen_scores_committed_engine_tricks(monkeypatch, capsys, tmp_path):
+    class FixtureBot(HeuristicBot):
+        value_declare_worlds = 64
+        last_decision_record = dict(worlds=64, belief_fallback=False)
+        last_bury_record = dict(candidate_count=1, model_worlds=64, model_positions=64,
+                                model_ids={"value": "f4f4127e"}, fallback_reason=None)
+        last_declare_record = None
+
+        def __init__(self, name):
+            self.policy_name = name
+
+        def declare_gate(self, rnd, seat, final=False):
+            return None, final
+
+        def decide_declare(self, rnd, seat, final=False):
+            self.last_declare_record = (dict(evaluated=True, worlds=64, worlds_completed=64,
+                                             outcome_means=[0], model_ids={"value": "f4f4127e"},
+                                             fallback_reason=None) if final else None)
+            return super().decide_declare(rnd, seat, final=final)
+
+    control = {"SHENGJI_BOT": "fixture-control"}
+    challenger = {"SHENGJI_BOT": "fixture-challenger"}
+    monkeypatch.setattr(screen_duel, "side_envs", lambda *args: (control, challenger))
+    monkeypatch.setattr(screen_duel, "verified_duel_env", lambda *args: {})
+    monkeypatch.setattr(screen_duel.fast, "is_active", lambda: True)
+
+    def side(env):
+        name = env["SHENGJI_BOT"]
+        return SimpleNamespace(name=name, env=env, make=lambda seed: FixtureBot(name))
+
+    monkeypatch.setattr(screen_duel.duel, "Side", side)
+    digest = "0" * 64
+    argv = ["--out-root", str(tmp_path), "--arm", "A", "--r55-inputs-sha256", digest,
+            "--fit-settings-sha256", digest, "--init-sha256", digest, "--baseline-sha256", digest,
+            "--package-dir", str(tmp_path), "--seed0", "10", "--deals", "2"]
+    assert screen_duel.main(argv) == 0
+    slots = {slot["seed"]: slot for slot in map(json.loads, capsys.readouterr().out.splitlines())}
+    result = screen_duel.analyze(slots, arm="A", seed0=10, deals=2, package_dirs=[], package_env={}, rehearsal=True)
+    assert result["verdict"] == "REHEARSAL_VALID", result["validity"]
+    assert result["outcome"]["levels"]["n"] == 2
+
+    legacy = screen_duel.duel.play_deal(10, 10, side(control), side(challenger))
+    assert all("committed_tricks" not in mirror for mirror in legacy)
+
+
+def fixture_tricks(banker, mirror, attackers_last):
+    attacker = (banker + 1) % 4
+    trick_winners = [attacker] * 2 + [banker] * 21 + [attacker if attackers_last else banker]
+    trick_points = [40, 40, 40, 40, 30] if attackers_last else [40, 10, 40, 40, 40, 20]
+    tricks = [[1, winner, points] for winner, points in zip(trick_winners, trick_points + [0] * 24)]
+    tricks[-1][0] = 2
+    plays = []
+    for leader in [banker, *trick_winners[:-1]]:
+        sides = ("ex", "def") if leader % 2 == mirror else ("def", "ex")
+        plays.extend([side, "search", 64, 0, .01] for side in sides * 2)
+    return dict(committed_tricks=tricks, plays=plays, last_trick_winner=trick_winners[-1])
+
+
 def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys):
     manifest = screen_duel.releases.load(55)
     calls = []
 
     def play_mirror(seed, seed0, mirror, defender, challenger, play_cap, **kwargs):
         assert (seed0, play_cap) == (10, screen_duel.PLAY_CAP_SECONDS)
-        assert kwargs["record_trick_sizes"]
+        assert kwargs["record_tricks"]
         calls.append((seed, mirror))
         kind, rank, fixed = screen_duel.duel.round_plan(seed - seed0)
         for seat in range(4):
@@ -464,10 +523,8 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
         points = 120 if seed == 10 and banking_side == "def" else 50
         winner = (1 - banker % 2) if points == 120 else banker % 2
         attackers_last = points == 120
-        trick_sizes = [1] * 23 + [2]
         return dict(mirror=mirror, ex_team=mirror, round_kind=kind, trump_rank=rank, planned_banker=fixed,
                     banker=banker, kitty_points=10, attacker_points=points, kitty_bonus=40 if attackers_last else 0,
-                    last_trick_winner=(banker + 1) % 4 if attackers_last else banker,
                     winner_team=winner, level_change=1,
                     ex_role="banker" if banking_side == "ex" else "attacker",
                     ex_levels=1 if winner == mirror else -1,
@@ -480,9 +537,8 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
                     bury=dict(seat=banker, side=banking_side, seconds=.1, fallback_reason=None,
                               buried=["SK", "D2", "D2", "D3", "D4", "D6", "D7", "D8"],
                               receipt=dict(receipt, stage="bury")),
-                    committed_trick_sizes=trick_sizes,
-                    plays=[[side, "search", 64, 0, .01] for side in ("ex", "def", "ex", "def") * len(trick_sizes)],
-                    declare_worlds={"ex": 64, "def": 64}, names={"ex": challenger.name, "def": defender.name})
+                    declare_worlds={"ex": 64, "def": 64}, names={"ex": challenger.name, "def": defender.name},
+                    **fixture_tricks(banker, mirror, attackers_last))
 
     monkeypatch.setattr(screen_duel.fast, "is_active", lambda: True)
     monkeypatch.setattr(screen_duel.duel, "play_mirror", play_mirror)
@@ -514,6 +570,17 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
     with pytest.raises(ValueError, match="kitty bonus disagrees"):
         screen_duel.analyze({**slots, 10: bad_bonus}, rehearsal=True, **kwargs)
 
+    bad_score = json.loads(json.dumps(slots[10]))
+    attack = next(m for m in bad_score["mirrors"] if m["ex_role"] == "attacker")
+    attack.update(attacker_points=100, ex_attacker_points_signed=100, level_change=0, ex_levels=0)
+    with pytest.raises(ValueError, match="attacker points disagree"):
+        screen_duel.analyze({**slots, 10: bad_score}, rehearsal=True, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setitem(attack, "last_trick_winner", (attack["last_trick_winner"] + 2) % 4)
+        with pytest.raises(ValueError, match="last winner disagrees"):
+            screen_duel.analyze({**slots, 10: bad_score}, rehearsal=True, **kwargs)
+
     banking_mirror = slots[11]["mirrors"][0]
     buried = banking_mirror["bury"]["buried"]
     for bad_cards in (buried[:-1], ["x", *buried[1:]], [*buried[:3], "D2", *buried[4:]]):
@@ -539,8 +606,9 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
         assert below["verdict"] == "FAIL"
         qualifying = json.loads(json.dumps(slots[11]))
         attack = next(m for m in qualifying["mirrors"] if m["ex_role"] == "attacker")
-        attack.update(ex_levels=1, attacker_points=120, ex_attacker_points_signed=120,
-                      winner_team=attack["ex_team"])
+        attack.update(ex_levels=1, attacker_points=120, ex_attacker_points_signed=120, kitty_bonus=40,
+                      winner_team=attack["ex_team"],
+                      **fixture_tricks(attack["banker"], attack["mirror"], True))
         above = screen_duel.analyze({**slots, 11: qualifying}, rehearsal=False, **kwargs)
         assert above["outcome"]["levels"]["mean"] == above["outcome"]["levels"]["lb80"] == 1.0
         assert above["verdict"] == "PASS"
@@ -588,12 +656,12 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
         patch.setitem(mirror, "plays", mirror["plays"][:-4])
         with pytest.raises(ValueError, match="play coverage"):
             screen_duel.analyze(slots, rehearsal=True, **kwargs)
-        patch.setitem(mirror, "committed_trick_sizes", mirror["committed_trick_sizes"][:-1])
+        patch.setitem(mirror, "committed_tricks", mirror["committed_tricks"][:-1])
         with pytest.raises(ValueError, match="play coverage"):
             screen_duel.analyze(slots, rehearsal=True, **kwargs)
     with monkeypatch.context() as patch:
         patch.setitem(mirror, "plays", [mirror["plays"][0]] * len(mirror["plays"]))
-        with pytest.raises(ValueError, match="play sides do not alternate"):
+        with pytest.raises(ValueError, match="play sides disagree"):
             screen_duel.analyze(slots, rehearsal=True, **kwargs)
     with monkeypatch.context() as patch:
         patch.setitem(mirror["declares"][0], "fallback_reason", "budget")

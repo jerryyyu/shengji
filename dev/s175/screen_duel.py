@@ -24,10 +24,11 @@ else:
     from screen_export import verified_duel_env
 
 
-SCHEMA = "s175-paired-deal-v2"
+SCHEMA = "s175-paired-deal-v3"
 KIND = "screen"
 SCREEN_DEALS = 3_920
 DECK_COUNTS = Counter(make_deck())
+DECK_POINTS = total_points(DECK_COUNTS.elements())
 PAIR_KEYS = {f"SHENGJI_PV_{model}_{field}" for model in ("UNIFIED", "BELIEF") for field in ("CKPT", "SHA256")}
 
 
@@ -49,20 +50,52 @@ def side_envs(directories, package_env):
     return control, challenger
 
 
-def _validate_kitty(mirror, buried, last_trick_size, where):
+def _validate_score(mirror, where):
+    banker, ex_team = mirror.get("banker"), mirror.get("ex_team")
+    if type(banker) is not int or banker not in range(4) or type(ex_team) is not int or ex_team not in (0, 1):
+        raise ValueError(f"{where}: invalid banker or exploiter team")
+    plays, tricks = mirror.get("plays"), mirror.get("committed_tricks")
+    if (not isinstance(plays, list) or not plays or len(plays) % 4
+            or any(not isinstance(play, list) or len(play) != 5 for play in plays)):
+        raise ValueError(f"{where}: malformed or incomplete play records")
+    if (not isinstance(tricks, list) or len(plays) != 4 * len(tricks)
+            or any(not isinstance(trick, list) or len(trick) != 3
+                   or any(type(value) is not int for value in trick)
+                   or not 1 <= trick[0] <= HAND_SIZE or not 0 <= trick[1] < 4
+                   or not 0 <= trick[2] <= 40 * trick[0] or trick[2] % 5
+                   for trick in tricks)
+            or sum(size for size, _, _ in tricks) != HAND_SIZE):
+        raise ValueError(f"{where}: play coverage differs from the completed hand")
+
+    leader = banker
+    attacker_trick_points = 0
+    for index, (_, winner, points) in enumerate(tricks):
+        side = "ex" if leader % 2 == ex_team else "def"
+        opponent = "def" if side == "ex" else "ex"
+        if [play[0] for play in plays[4 * index:4 * (index + 1)]] != [side, opponent, side, opponent]:
+            raise ValueError(f"{where}: play sides disagree with the committed trick order")
+        if winner % 2 != banker % 2:
+            attacker_trick_points += points
+        leader = winner
+    if type(mirror.get("last_trick_winner")) is not int or mirror["last_trick_winner"] != leader:
+        raise ValueError(f"{where}: last winner disagrees with the committed final trick")
+
+    buried = mirror["bury"].get("buried")
     if (not isinstance(buried, list) or len(buried) != KITTY_SIZE
             or any(not isinstance(card, str) for card in buried)
             or not Counter(buried) <= DECK_COUNTS):
         raise ValueError(f"{where}: invalid buried cards")
-    points = total_points(buried)
-    if type(mirror.get("kitty_points")) is not int or mirror["kitty_points"] != points:
+    kitty_points = total_points(buried)
+    if type(mirror.get("kitty_points")) is not int or mirror["kitty_points"] != kitty_points:
         raise ValueError(f"{where}: kitty points disagree with buried cards")
-    banker, winner = mirror.get("banker"), mirror.get("last_trick_winner")
-    if any(type(seat) is not int or not 0 <= seat < 4 for seat in (banker, winner)):
-        raise ValueError(f"{where}: invalid banker or last-trick winner")
-    bonus = points * KITTY_MULTIPLIER * last_trick_size if winner % 2 != banker % 2 else 0
+    if sum(points for _, _, points in tricks) + kitty_points != DECK_POINTS:
+        raise ValueError(f"{where}: committed tricks and kitty do not account for all deck points")
+    bonus = kitty_points * KITTY_MULTIPLIER * tricks[-1][0] if leader % 2 != banker % 2 else 0
     if type(mirror.get("kitty_bonus")) is not int or mirror["kitty_bonus"] != bonus:
         raise ValueError(f"{where}: kitty bonus disagrees with the final trick")
+    if (type(mirror.get("attacker_points")) is not int
+            or mirror["attacker_points"] != attacker_trick_points + bonus):
+        raise ValueError(f"{where}: attacker points disagree with committed tricks and kitty")
 
 
 def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
@@ -93,26 +126,14 @@ def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
                     != (kind, rank, banker) or type(mirror["planned_banker"]) is not type(banker)
                     or (banker is not None and mirror.get("banker") != banker)):
                 raise ValueError(f"seed {seed}: round differs from the paired seed plan")
-            plays, bury, declares = mirror.get("plays"), mirror.get("bury"), mirror.get("declares")
-            if (not isinstance(plays, list) or not plays or len(plays) % 4
-                    or any(not isinstance(play, list) or len(play) != 5 for play in plays)):
-                raise ValueError(f"seed {seed}: malformed or incomplete play records")
-            sizes = mirror.get("committed_trick_sizes")
-            if (not isinstance(sizes, list) or any(type(size) is not int or size <= 0 for size in sizes)
-                    or sum(sizes) != HAND_SIZE or len(plays) != 4 * len(sizes)):
-                raise ValueError(f"seed {seed}: play coverage differs from the completed hand")
-            teams = [play[0] for play in plays]
-            for start in range(0, len(teams), 4):
-                first, second, third, fourth = teams[start:start + 4]
-                if first != third or second != fourth or first == second:
-                    raise ValueError(f"seed {seed}: play sides do not alternate within a trick")
+            bury, declares = mirror.get("bury"), mirror.get("declares")
             if (not isinstance(bury, dict) or "fallback_reason" not in bury
                     or not isinstance(declares, list)
                     or any(not isinstance(d, dict) or "fallback_reason" not in d for d in declares)):
                 raise ValueError(f"seed {seed}: missing bury or declaration completion evidence")
             if any(d["fallback_reason"] is not None for d in declares):
                 raise ValueError(f"seed {seed}: declaration fallback")
-            _validate_kitty(mirror, bury.get("buried"), sizes[-1], f"seed {seed} mirror {mirror['mirror']}")
+            _validate_score(mirror, f"seed {seed} mirror {mirror['mirror']}")
     return readout.validate_mirrors(
         slots, arm=arm, kind=KIND, seed0=seed0, deals=deals,
         names={"def": control["SHENGJI_BOT"], "ex": challenger["SHENGJI_BOT"]}, sites=(), suffix=None,
@@ -182,7 +203,7 @@ def main(argv=None):
     for seed in range(start, start + args.deals):
         slot = dict(schema=SCHEMA, arm=args.arm, kind=KIND, seed=seed, seed0=args.seed0)
         try:
-            mirrors = duel.play_deal(seed, args.seed0, control, candidate, PLAY_CAP_SECONDS, record_trick_sizes=True)
+            mirrors = duel.play_deal(seed, args.seed0, control, candidate, PLAY_CAP_SECONDS, record_tricks=True)
             encoded = json.dumps(dict(slot, status="complete", names=names, mirrors=mirrors), allow_nan=False)
         except Exception as exc:
             faulted = True

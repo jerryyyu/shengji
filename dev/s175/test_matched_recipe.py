@@ -51,7 +51,8 @@ def test_both_trainer_commands_share_mix_and_exclude_final_legs(
     split_cache = [str(tmp_path / "external"), "2F94AE89-D930-3DA1-AD63-FFD2B87B8D9F", "3", "2"]
     plan = matched_recipe.build_plan(base, tmp_path, initializers, tmp_path / "out", device, cache_sample_rows=500,
                                      suit_aug=device == "mps", compress_cache=device == "mps",
-                                     split_cache=split_cache if device == "mps" else None)
+                                     split_cache=split_cache if device == "mps" else None,
+                                     cache_internal_stride=6 if device == "mps" else None)
     assert len(plan["r55_fit"]) == 48 and len(set(plan["r55_fit"] + plan["r55_heldout"])) == 50
     assert len(set(plan["init_sha256"].values())) == 2
     assert "heldout_comparison" not in plan
@@ -72,7 +73,7 @@ def test_both_trainer_commands_share_mix_and_exclude_final_legs(
                 "--fit-settings-sha256", fit_digest, "--init-sha256", plan["init_sha256"][label],
                 "--cache-sample-rows", "500", "--device", device]
         if device == "mps":
-            post.extend(["--compress-cache", "--split-cache", *split_cache])
+            post.extend(["--compress-cache", "--split-cache", *split_cache, "--cache-internal-stride", "6"])
         assert plan["cache_partitions"][label] == [post + ["--cache-worker", str(i)] for i in range(3)]
         assert plan["polish"][label] == post + ["--polish"]
         assert plan["finish_polish_selection"][label] == post + ["--finish-selection"]
@@ -84,3 +85,12 @@ def test_both_trainer_commands_share_mix_and_exclude_final_legs(
     assert identities[0] == identities[1]
     with pytest.raises(ValueError, match="wrong production initializer"):
         matched_recipe.build_plan(base, tmp_path, [medium, small], tmp_path / "out", "cpu")
+
+
+def test_plan_refuses_stride_without_split_or_below_two(tmp_path):
+    args = ({}, tmp_path, (), tmp_path / "out", "mps")
+    with pytest.raises(ValueError, match="requires --split-cache"):
+        matched_recipe.build_plan(*args, cache_sample_rows=500, cache_internal_stride=6)
+    with pytest.raises(ValueError, match="integer at least 2"):
+        matched_recipe.build_plan(*args, cache_sample_rows=500, cache_internal_stride=1,
+                                  split_cache=[str(tmp_path / "external"), "2F94AE89-D930-3DA1-AD63-FFD2B87B8D9F", "3", "2"])

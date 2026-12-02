@@ -950,20 +950,28 @@ def bind_cache_device(out: Path, device: str) -> None:
 
 
 CACHE_ENCODE = "cache_encode.json"
+CACHE_INTERNAL_STRIDE = 3
 
 
-def cache_placement(cache: Path, external: Path, volume_uuid: str) -> dict:
+def cache_placement(cache: Path, external: Path, volume_uuid: str, *, internal_stride=CACHE_INTERNAL_STRIDE) -> dict:
+    if type(internal_stride) is not int or internal_stride < 2:
+        raise UnifiedReadoutError("cache internal stride must be an integer at least 2")
     local, remote = cache.resolve(), external.resolve()
     if (cache.is_symlink() or external.is_symlink()
             or local.is_relative_to(remote) or remote.is_relative_to(local)):
         raise UnifiedReadoutError("striped cache needs two separate, unlinked directories")
-    return dict(layout="two-of-three-external", local=str(local), external=str(remote),
-                volume_uuid=volume_uuid)
+    placement = dict(layout="two-of-three-external", local=str(local), external=str(remote),
+                     volume_uuid=volume_uuid)
+    if internal_stride != CACHE_INTERNAL_STRIDE:
+        placement.update(layout="stride-internal", internal_stride=internal_stride)
+    return placement
 
 
 def cache_shard_path(cache: Path, placement, name: str) -> Path:
-    if placement and name.startswith("train-") and int(name[6:-4]) % 3:
-        return Path(placement["external"]) / name
+    if placement and name.startswith("train-"):
+        stride = placement.get("internal_stride", CACHE_INTERNAL_STRIDE)
+        if int(name[6:-4]) % stride:
+            return Path(placement["external"]) / name
     return cache / name
 
 

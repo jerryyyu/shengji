@@ -55,9 +55,16 @@ def add_split_cache_arg(parser):
     parser.add_argument("--split-cache", nargs=4, metavar=("ROOT", "UUID", "EXTERNAL_GIB", "INTERNAL_GIB"),
                         help="stripe training shards under ROOT/A or ROOT/B on the named volume, "
                              "check free GiB at stage entry and before each destination write")
+    parser.add_argument("--cache-internal-stride", type=int,
+                        help="keep every Nth training shard internally starting at zero (default 3, minimum 2)")
 
 
-def split_cache_settings(words):
+def split_cache_settings(words, *, internal_stride=None):
+    if internal_stride is not None:
+        if words is None:
+            raise ValueError("cache internal stride requires --split-cache")
+        if type(internal_stride) is not int or internal_stride < 2:
+            raise ValueError("cache internal stride must be an integer at least 2")
     if words is None:
         return None
     root, uuid, external_gib, internal_gib = words
@@ -95,16 +102,17 @@ def main(argv=None):
         parser.error("--cache-sample-rows must be positive")
     if args.fit.name != args.arm:
         parser.error("--fit must name the selected arm's directory")
+    split = split_cache_settings(args.split_cache, internal_stride=args.cache_internal_stride)
 
     checkpoint, recipe, _ = fit_inputs(args.fit, args.fit_settings_sha256, args.init_sha256)
     cache = args.fit / "cache"
     placement = None
     write_floors = None
-    split = split_cache_settings(args.split_cache)
     if split:
         root, uuid, external_gib, internal_gib = split
         external = Path(root) / args.arm
-        placement = ur.cache_placement(cache, external, uuid)
+        placement = ur.cache_placement(cache, external, uuid,
+                                       internal_stride=args.cache_internal_stride or ur.CACHE_INTERNAL_STRIDE)
         write_floors = {cache: int(internal_gib), Path(placement["external"]): int(external_gib)}
         internal = cache if cache.exists() else args.fit
         check_cache_storage(internal, external, uuid, int(external_gib), int(internal_gib))

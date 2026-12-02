@@ -13,18 +13,17 @@ from shengji.train import unified_readout as ur
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server" / "scripts"))
 from rt4m_joint import RECIPE_SHA256
-from sz2_cache_arm import WORKERS
 from sz2_joint_segment import joint_args
 
 if __package__:
     from . import r55_fit_inputs
     from .heldout_loss import REPORT_NAME
-    from .post_fit import add_split_cache_arg, settings_digest, split_cache_settings
+    from .post_fit import add_split_cache_arg, settings_digest, split_cache_settings, stage_commands
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import r55_fit_inputs
     from heldout_loss import REPORT_NAME
-    from post_fit import add_split_cache_arg, settings_digest, split_cache_settings
+    from post_fit import add_split_cache_arg, settings_digest, split_cache_settings, stage_commands
 
 
 MPS_MICROBATCH_ROUNDS = 4
@@ -102,28 +101,9 @@ def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=N
         fit_pins[arm] = settings_digest(parsed)
     plan = dict(arms=arms, init_sha256=init_pins, r55_fit=fit, r55_heldout=heldout)
     if cache_sample_rows is not None:
-        post_fit = {
-            arm: ["dev/s175/post_fit.py", "--fit", str(output / arm), "--arm", arm,
-                  "--fit-settings-sha256", fit_pins[arm], "--init-sha256", init_pins[arm],
-                  "--cache-sample-rows", str(cache_sample_rows), "--device", device]
-            for arm in arms
-        }
-        if compress_cache:
-            for argv in post_fit.values():
-                argv.append("--compress-cache")
-        if split_cache:
-            for argv in post_fit.values():
-                argv.extend(["--split-cache", *split_cache])
-                if cache_internal_stride not in (None, ur.CACHE_INTERNAL_STRIDE):
-                    argv.extend(["--cache-internal-stride", str(cache_internal_stride)])
-        plan["cache_partitions"] = {
-            arm: [argv + ["--cache-worker", str(worker)] for worker in range(WORKERS)]
-            for arm, argv in post_fit.items()
-        }
-        plan["polish"] = {arm: argv + ["--polish"] for arm, argv in post_fit.items()}
-        plan["finish_polish_selection"] = {
-            arm: argv + ["--finish-selection"] for arm, argv in post_fit.items()
-        }
+        plan.update(stage_commands(output, device, fit_pins, init_pins,
+                                   cache_sample_rows=cache_sample_rows, compress_cache=compress_cache,
+                                   split_cache=split_cache, cache_internal_stride=cache_internal_stride))
     return plan
 
 

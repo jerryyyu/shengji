@@ -10,7 +10,8 @@ from pathlib import Path
 import shengji
 from dev.s176 import banker_support, pair_witness
 from shengji.ai import belief_numpy
-from shengji.ai.belief_constraints import PairRefusalConstraints, compile_accepted_throws, compile_refusal
+from shengji.ai.belief_constraints import (PairRefusalConstraints, RefusalReplay, SingleRefusalConstraints,
+                                            compile_accepted_throws, compile_refusal)
 from shengji.ai.history_legality import accepted_throw_forbidden, draw_constraints, first_throw_violation, throw_events
 from shengji.ai.memory import Memory
 from shengji.ai.refusal import refusal_consistent
@@ -77,9 +78,9 @@ def _check_refusals(decision, expected, report, clauses=None):
             if clauses is not None:
                 constraint = compile_refusal(rnd, refusal)
                 feasible = constraint.accepts(rnd.hands)
-                compiled = isinstance(constraint, PairRefusalConstraints)
-                clauses["pair_clause_checks"] += compiled
-                clauses["residual_checks"] += not compiled
+                clauses["single_clause_checks"] += isinstance(constraint, SingleRefusalConstraints)
+                clauses["pair_clause_checks"] += isinstance(constraint, PairRefusalConstraints)
+                clauses["residual_checks"] += isinstance(constraint, RefusalReplay)
                 clauses["oracle_mismatches"] += feasible != oracle
                 clauses["truth_exclusions"] += not feasible
                 if (not feasible or not oracle) and clauses["first_violation"] is None:
@@ -234,7 +235,7 @@ def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_de
         report["refusal_replay"] = dict(refused_throws=0, decisions_with_refusals=0,
                                         engine_checks=0, failed_engine_checks=0, first_violation=None)
     if check_refusal_clauses:
-        report["refusal_clauses"] = dict(pair_clause_checks=0, residual_checks=0,
+        report["refusal_clauses"] = dict(single_clause_checks=0, pair_clause_checks=0, residual_checks=0,
                                          oracle_mismatches=0, truth_exclusions=0, first_violation=None)
     if check_banker_declarations:
         report["banker_declaration"] = dict(
@@ -338,7 +339,7 @@ def main(argv=None):
     parser.add_argument("--check-accepted-bounds", action="store_true",
                         help="check accepted-throw copy bounds and tractor clauses against true hands and replay")
     parser.add_argument("--check-refusal-clauses", action="store_true",
-                        help="check forced-pair refusal clauses against the true hands and engine replay")
+                        help="check forced-single and forced-pair clauses against true hands and engine replay")
     args = parser.parse_args(argv)
     try:
         if args.producer_head is not None:

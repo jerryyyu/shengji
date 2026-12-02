@@ -489,7 +489,9 @@ def test_pair_witness_reaches_the_store_reader(tmp_path, monkeypatch, capsys):
     assert report["refusal_replay"]["failed_engine_checks"] == 0
     clauses = report["refusal_clauses"]
     assert clauses["pair_clause_checks"] == result["pair_refusal_checks"]
-    assert clauses["pair_clause_checks"] + clauses["residual_checks"] == report["refusal_replay"]["engine_checks"]
+    assert sum(clauses[key] for key in ("single_clause_checks", "pair_clause_checks", "residual_checks")) == (
+        report["refusal_replay"]["engine_checks"]
+    )
     assert clauses["oracle_mismatches"] == clauses["truth_exclusions"] == 0
 
     unique_pin = audit.pair_witness.unique_pair_pin
@@ -660,7 +662,17 @@ def test_accepted_and_refusal_clauses_reach_cohort_merger(tmp_path, capsys, monk
                     actual, message = validate_lead(lead.copy(), rnd.hands[seat], opponents, rnd.ordering)
                     if message is None:
                         return actual
-            return super().decide_play(rnd, seat)
+            proposed = super().decide_play(rnd, seat)
+            if not rnd.trick.plays and len(proposed) == 1:
+                hand = rnd.hands[seat]
+                opponents = [other for holder, other in enumerate(rnd.hands) if holder != seat]
+                for first, second in combinations(sorted(set(hand)), 2):
+                    if rnd.ordering.eff_suit(first) == rnd.ordering.eff_suit(second):
+                        cards = [first, second]
+                        _, message = validate_lead(cards, hand, opponents, rnd.ordering)
+                        if message:
+                            return cards
+            return proposed
 
     monkeypatch.setattr(trajectory, "make_trajectory_bot", lambda *args, **kwargs: TractorFixtureBot())
     root, manifest, _ = _publish_cluster(tmp_path, seed=15)
@@ -691,6 +703,7 @@ def test_accepted_and_refusal_clauses_reach_cohort_merger(tmp_path, capsys, monk
     assert accepted["decisions"] == decisions
     assert 0 < accepted["with_tractor_clauses"] <= accepted["with_events"]
     assert report["refusal_clauses"]["pair_clause_checks"] > 0
+    assert report["refusal_clauses"]["single_clause_checks"] > 0
     assert audit_reports.main(merge) == 0
     result = json.loads(capsys.readouterr().out)
     for section in ("accepted_bounds", "refusal_clauses"):
@@ -704,7 +717,7 @@ def test_accepted_and_refusal_clauses_reach_cohort_merger(tmp_path, capsys, monk
     clauses = report["refusal_clauses"]
     replay_only = report | {
         "accepted_bounds": accepted | {"with_tractor_clauses": 0},
-        "refusal_clauses": clauses | {"pair_clause_checks": 0,
+        "refusal_clauses": clauses | {"single_clause_checks": 0, "pair_clause_checks": 0,
                                       "residual_checks": report["refusal_replay"]["engine_checks"]},
     }
     report_path.write_text(json.dumps(replay_only))
@@ -712,6 +725,11 @@ def test_accepted_and_refusal_clauses_reach_cohort_merger(tmp_path, capsys, monk
     result = json.loads(capsys.readouterr().out)
     assert result["checks"]["accepted_bounds"]["with_tractor_clauses"] == 0
     assert result["checks"]["refusal_clauses"]["pair_clause_checks"] == 0
+    # Old producer reports counted every single in replay.
+    del replay_only["refusal_clauses"]["single_clause_checks"]
+    report_path.write_text(json.dumps(replay_only))
+    assert audit_reports.main(merge) == 0
+    assert json.loads(capsys.readouterr().out)["checks"]["refusal_clauses"]["single_clause_checks"] == 0
 
     def refuse(corrupted, message):
         report_path.write_text(json.dumps(corrupted))
@@ -729,8 +747,10 @@ def test_accepted_and_refusal_clauses_reach_cohort_merger(tmp_path, capsys, monk
            "with_tractor_clauses exceeds with_events")
     incomplete = {key: value for key, value in accepted.items() if key != "with_tractor_clauses"}
     refuse(report | {"accepted_bounds": incomplete}, "with_tractor_clauses")
-    refuse(report | {"refusal_clauses": clauses | {"pair_clause_checks": 0}},
-           "checks do not cover refusal replay")
+    for field in ("pair_clause_checks", "single_clause_checks"):
+        refuse(report | {"refusal_clauses": clauses | {field: 0}}, "checks do not cover refusal replay")
+    omitted_single = {key: value for key, value in clauses.items() if key != "single_clause_checks"}
+    refuse(report | {"refusal_clauses": omitted_single}, "checks do not cover refusal replay")
     refuse(report | {"refusal_clauses": clauses | {"truth_exclusions": 1}},
            "invalid first_violation")
 
@@ -754,21 +774,25 @@ def test_accepted_and_refusal_clauses_reach_cohort_merger(tmp_path, capsys, monk
     monkeypatch.setattr(audit, "compile_accepted_throws", compile_bounds)
     compile_refusal = audit.compile_refusal
 
-    def missing_pair(rnd, refusal):
-        constraint = compile_refusal(rnd, refusal)
-        if isinstance(constraint, belief_constraints.PairRefusalConstraints):
-            return replace(constraint, witness=())
-        return constraint
+    for compiled_type, count in (
+        (belief_constraints.PairRefusalConstraints, "pair_clause_checks"),
+        (belief_constraints.SingleRefusalConstraints, "single_clause_checks"),
+    ):
+        def missing_witness(rnd, refusal):
+            constraint = compile_refusal(rnd, refusal)
+            if isinstance(constraint, compiled_type):
+                return replace(constraint, witness=())
+            return constraint
 
-    monkeypatch.setattr(audit, "compile_refusal", missing_pair)
-    assert audit.main(produce) == 1
-    report_path.write_text(capsys.readouterr().out)
-    assert audit_reports.main(merge) == 1
-    corrupted = json.loads(capsys.readouterr().out)
-    assert corrupted["status"] == "FAIL"
-    mutant = corrupted["checks"]["refusal_clauses"]
-    assert mutant["truth_exclusions"] == mutant["oracle_mismatches"] == clauses["pair_clause_checks"]
-    assert mutant["first_violation"]
+        monkeypatch.setattr(audit, "compile_refusal", missing_witness)
+        assert audit.main(produce) == 1
+        report_path.write_text(capsys.readouterr().out)
+        assert audit_reports.main(merge) == 1
+        corrupted = json.loads(capsys.readouterr().out)
+        assert corrupted["status"] == "FAIL"
+        mutant = corrupted["checks"]["refusal_clauses"]
+        assert mutant["truth_exclusions"] == mutant["oracle_mismatches"] == clauses[count]
+        assert mutant["first_violation"]
 
 
 def _refusal_prefix(attempted, forced, later=()):
@@ -840,7 +864,7 @@ def test_forced_pair_clause_uses_canonical_pair_at_tied_trump_levels():
 
 
 @pytest.mark.parametrize(("attempted", "forced", "retained", "pool"), [
-    ("D3 DA", "D3", ["DA"], ("D8",)),
+    ("D3 DA", "DA", ["D3"], ("D8",)),
     ("D3 D3 D4 D4 DA", "D3 D3 D4 D4", ["DA"], ("D5", "D5", "D6", "D6")),
     ("C2 C2 D2 D2", "D2 D2", ["C2", "C2"], ("S2", "S2")),
 ])
@@ -856,4 +880,47 @@ def test_unsupported_refusals_replay_engine(attempted, forced, retained, pool):
         expected = refusal_consistent(rnd, slots[:4], refusal)
         outcomes.add(expected)
         assert constraint.accepts(slots[:4]) == expected
-    assert outcomes == ({False} if forced == "D2 D2" else {False, True})
+    assert outcomes == ({False, True} if forced.startswith("D3 D3") else {False})
+
+
+def test_forced_single_clause_matches_engine_with_later_plays_and_alternative_witnesses(monkeypatch):
+    rnd, refusal = _refusal_prefix("D7 DJ DA DA", "D7")
+    rnd.history.append(rnd.trick)
+    rnd.trick = Trick(0, [TrickPlay(0, ["DA"])])
+    clause = belief_constraints.compile_refusal(rnd, refusal)
+    assert isinstance(clause, belief_constraints.SingleRefusalConstraints)
+    assert clause.ownership == (
+        belief_constraints.CopyMinimum(0, "DJ", 1),
+        belief_constraints.CopyMinimum(0, "DA", 1),
+    )
+
+    def replay(*args):
+        pytest.fail("a compiled single clause called the engine")
+
+    monkeypatch.setattr(belief_constraints, "validate_lead", replay)
+    outcomes = set()
+    for holders in product(range(5), repeat=5):
+        slots = [[], [], [], [], []]
+        for holder, card in zip(holders, ("DJ", "DA", "D8", "D9", "H8"), strict=True):
+            slots[holder].append(card)
+        hands = slots[:4]
+        expected = refusal_consistent(rnd, hands, refusal)
+        outcomes.add(expected)
+        assert clause.accepts(hands) == expected
+    assert outcomes == {False, True}
+
+    rnd.trick.plays.append(TrickPlay(1, ["D8"]))
+    clause = belief_constraints.compile_refusal(rnd, refusal)
+    assert belief_constraints.CopyMinimum(1, "D8", 0) in clause.witness
+    hands = [["DJ", "DA"], [], [], []]
+    assert clause.accepts(hands) == refusal_consistent(rnd, hands, refusal) is True
+    assert not clause.accepts([["DJ"], [], [], []])
+
+
+def test_forced_single_uses_canonical_tied_trump_component():
+    rnd, refusal = _refusal_prefix("D2 C2", "C2")
+    clause = belief_constraints.compile_refusal(rnd, refusal)
+    assert isinstance(clause, belief_constraints.SingleRefusalConstraints)
+    for card, expected in (("H2", False), ("S2", True)):
+        hands = [["D2"], [card], [], []]
+        assert clause.accepts(hands) == refusal_consistent(rnd, hands, refusal) == expected

@@ -480,6 +480,8 @@ def _run_identity(args) -> dict:
         keys += ("bf16",)
     if getattr(args, "require_finite_grad", False):
         keys += ("require_finite_grad",)
+    if getattr(args, "bind_optimizer_mode", False):
+        keys += ("fused_adamw",)
     if getattr(args, "corpus_weight", None):
         keys += ("corpus_weight",)
     run = {k: getattr(args, k) for k in keys}
@@ -1478,6 +1480,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--device", choices=("cpu", "mps"), default="cpu", help="where the model runs; batches are built on the CPU")
     t.add_argument("--bf16", action="store_true", help="autocast the training forward; evaluate and reduce losses in float32")
     t.add_argument("--require-finite-grad", action="store_true", help="abort before an optimizer update if the gradient norm is non-finite")
+    t.add_argument("--bind-optimizer-mode", action="store_true", help="require the same AdamW mode on resume")
     t.add_argument("--fused-adamw", action="store_true", help="use fused AdamW for MPS train comparisons")
     c = sub.add_parser("cache")
     c.add_argument("--ckpt", required=True)

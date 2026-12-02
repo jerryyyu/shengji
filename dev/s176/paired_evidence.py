@@ -6,9 +6,11 @@ exits before writing one needs a separate execution receipt.
 
 import argparse
 from collections import Counter
+from hashlib import sha256
 import json
 from math import isfinite
 from pathlib import Path
+import re
 
 from dev.s176.capacity_search import _DEADLINE_FLAGS, _DEADLINE_STAGES, _FORCED_PLAYS
 
@@ -248,10 +250,15 @@ def summarize(rows):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rows", type=Path, help="JSON Lines from the paired capacity-search CLI")
+    parser.add_argument("--rows-sha256", required=True, help="pinned SHA-256 of the JSON Lines bytes")
     args = parser.parse_args(argv)
-    with args.rows.open() as stream:
-        result = summarize(json.loads(line) for line in stream if line.strip())
-    print(json.dumps(result, sort_keys=True, allow_nan=False))
+    if re.fullmatch(r"[0-9a-f]{64}", args.rows_sha256) is None:
+        parser.error("--rows-sha256 must be a lowercase SHA-256 digest")
+    raw = args.rows.read_bytes()
+    if sha256(raw).hexdigest() != args.rows_sha256:
+        raise ValueError("comparison rows SHA-256 mismatch")
+    result = summarize(json.loads(line) for line in raw.splitlines() if line.strip())
+    print(json.dumps(dict(result, rows_sha256=args.rows_sha256), sort_keys=True, allow_nan=False))
 
 
 if __name__ == "__main__":

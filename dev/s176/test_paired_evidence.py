@@ -1,4 +1,5 @@
 from copy import deepcopy
+from hashlib import sha256
 import json
 from pathlib import Path
 import sys
@@ -134,10 +135,45 @@ def test_real_producer_output_through_json_lines_reader(side, tmp_path, capsys, 
         saved.append(capsys.readouterr().out)
     receipt = tmp_path / "paired.jsonl"
     receipt.write_text("".join(saved))
-    paired_evidence.main([str(receipt)])
+    pin = sha256(receipt.read_bytes()).hexdigest()
+    paired_evidence.main([str(receipt), "--rows-sha256", pin])
     summary = json.loads(capsys.readouterr().out)
+    assert summary["rows_sha256"] == pin
     assert summary["attempted"] == 2
     assert summary["comparisons"] == dict(control_matches=2, comparable=1, changed=1, ineligible=1, capacity_shortfall_roots=1)
     assert summary["capacity_draws"]["accepted"] == 71
     assert summary["capacity_draws"]["shortfall"] == 57
     assert summary["arms"]["control"]["legacy_filled_worlds"] == 41
+
+
+def test_requires_receipt_pin_before_opening_input(tmp_path, capsys):
+    receipt = tmp_path / "absent.jsonl"
+    with pytest.raises(SystemExit) as exc:
+        paired_evidence.main([str(receipt)])
+    assert exc.value.code == 2
+    assert "--rows-sha256" in capsys.readouterr().err
+
+
+def test_checks_pinned_bytes_before_parsing_and_reports_pin(tmp_path, capsys):
+    receipt = tmp_path / "paired.jsonl"
+    original = json.dumps(_row()).encode() + b"\n"
+    receipt.write_bytes(original)
+    pin = sha256(original).hexdigest()
+    args = [str(receipt), "--rows-sha256", pin]
+    paired_evidence.main(args)
+    assert json.loads(capsys.readouterr().out)["rows_sha256"] == pin
+
+    for edited in (json.dumps(_row(ply=6)).encode() + b"\n", original.rstrip(b"\n") + b" \n"):
+        assert paired_evidence.summarize([json.loads(edited)])["attempted"] == 1
+        receipt.write_bytes(edited)
+        with pytest.raises(ValueError, match="SHA-256 mismatch"):
+            paired_evidence.main(args)
+        assert not capsys.readouterr().out
+
+    malformed = b"not JSON\n"
+    receipt.write_bytes(malformed)
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        paired_evidence.main(args)
+    assert not capsys.readouterr().out
+    with pytest.raises(json.JSONDecodeError):
+        paired_evidence.main([str(receipt), "--rows-sha256", sha256(malformed).hexdigest()])

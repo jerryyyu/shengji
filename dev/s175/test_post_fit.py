@@ -30,15 +30,15 @@ import sz2_polish_arm
 from sz2_export_arm import PARITY_REQUEST
 
 
-def extract(root, name, start):
-    store = write_store(root / f"{name}-store", [synthetic_cluster(seed) for seed in range(start, start + 6)])
+def extract(root, name, start, deals=6):
+    store = write_store(root / f"{name}-store", [synthetic_cluster(seed) for seed in range(start, start + deals)])
     return str(extract_dir(store, root / name, calib=.33 if name == "fit" else .5, test=0, task_clusters=1))
 
 
 @pytest.fixture(scope="module")
 def inputs(tmp_path_factory):
     root = tmp_path_factory.mktemp("post-fit")
-    return root, [extract(root, name, start) for name, start in [("fit", 500), ("calib", 506), ("holdout", 512)]]
+    return root, [extract(root, "fit", 500, deals=12), extract(root, "calib", 512), extract(root, "holdout", 518)]
 
 
 def run_fit(root, arm, init, train, calibration):
@@ -50,7 +50,7 @@ def run_fit(root, arm, init, train, calibration):
     assert ur.main(argv) == 0
     return fit, ["--fit", str(fit), "--arm", arm, "--fit-settings-sha256",
                  post_fit.settings_digest(ur._run_identity(ur.build_parser().parse_args(argv))),
-                 "--init-sha256", ur.us.sha256_file(init), "--cache-sample-rows", "1000", "--device", "cpu"]
+                 "--init-sha256", ur.us.sha256_file(init), "--cache-sample-rows", "2000", "--device", "cpu"]
 
 
 def emulate_external_volume(monkeypatch, mount):
@@ -98,6 +98,7 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
     monkeypatch.setattr(screen_export, "PARITY_DATA", Path(calibration))
     monkeypatch.setattr(screen_export, "PARITY_ROWS", min(PARITY_REQUEST, len(rows)))
     commands, selections = {}, {}
+    internal_stride = 3 if paired else 6
     for seed, arm in enumerate(("A", "B")):
         initializer = _readout_ckpt(root, seed=seed)
         saved = torch.load(initializer, weights_only=True)
@@ -106,6 +107,8 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
         fit, argv = run_fit(root, arm, initializer, train, calibration)
         if arm == "B":
             argv.extend(["--compress-cache", "--split-cache", str(mount / "cache"), uuid, "2", "1"])
+            if internal_stride != 3:
+                argv.extend(["--cache-internal-stride", str(internal_stride)])
         for worker in range(post_fit.WORKERS):
             cmd = argv + ["--cache-worker", str(worker)]
             if arm == "B" and worker in (0, 2):
@@ -133,23 +136,31 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
         encode_path = fit / "cache" / ur.CACHE_ENCODE
         encode = json.loads(encode_path.read_text())
         assert encode["rounds_per_batch"] == (ur.CACHE_DEFAULT_ENCODE_ROUNDS if arm == "A" else post_fit.MEDIUM_ENCODE_ROUNDS)
-        assert encode["sample"]["receipt"]["cap_rows"] == 1000
+        assert encode["sample"]["receipt"]["cap_rows"] == 2000
         assert len(encode["calibration"]) == 64
         if arm == "B":
             checkpoint, recipe, _ = post_fit.fit_inputs(fit, argv[argv.index("--fit-settings-sha256") + 1],
                                                         us.sha256_file(initializer))
             reference = root / "raw-reference"
             for worker in range(post_fit.WORKERS):
-                assert post_fit.write_partition(checkpoint, reference, recipe, worker, sample_rows=1000,
+                assert post_fit.write_partition(checkpoint, reference, recipe, worker, sample_rows=2000,
                                                 use_recipe_calibration=True,
                                                 encode_rounds=post_fit.MEDIUM_ENCODE_ROUNDS) == 0
             shards = sorted(path.name for path in reference.glob("*.npz"))
             local, external = encode_path.parent, mount / "cache" / arm
-            assert {"calib-0000.npz", "train-0000.npz"} <= {path.name for path in local.glob("*.npz")}
+            assert "train-0006.npz" in shards
+            local_shards = {path.name for path in local.glob("*.npz")}
+            assert {"calib-0000.npz", "train-0000.npz", "train-0006.npz"} <= local_shards
+            assert ("train-0003.npz" in local_shards) is (internal_stride == 3)
             assert {"train-0001.npz", "train-0002.npz"} <= {path.name for path in external.glob("*.npz")}
             assert shards == sorted(path.name for directory in (local, external) for path in directory.glob("*.npz"))
             assert json.loads((external / ur.CACHE_ENCODE).read_text()) == encode
             assert encode["placement"]["volume_uuid"] == uuid
+            if internal_stride == 3:
+                assert encode["placement"] == dict(layout="two-of-three-external", local=str(local),
+                                                   external=str(external), volume_uuid=uuid)
+            else:
+                assert encode["placement"]["internal_stride"] == 6
             for name in shards:
                 parent = local if (local / name).is_file() else external
                 with ZipFile(reference / name) as raw, ZipFile(parent / name) as packed:
@@ -163,7 +174,15 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
             with pytest.raises(ur.UnifiedReadoutError, match="compression differs"):
                 post_fit.main(no_codec + ["--cache-worker", "0"])
             with pytest.raises(ur.UnifiedReadoutError, match="shard placement differs"):
-                post_fit.main(argv[:-5] + ["--cache-worker", "1"])
+                post_fit.main(argv[:argv.index("--split-cache")] + ["--cache-worker", "1"])
+            changed_stride = argv.copy()
+            if internal_stride == 3:
+                changed_stride.extend(["--cache-internal-stride", "6"])
+            else:
+                changed_stride[changed_stride.index("--cache-internal-stride") + 1] = "3"
+            for stage in (["--cache-worker", "1"], ["--polish"]):
+                with pytest.raises(ur.UnifiedReadoutError, match="shard placement differs"):
+                    post_fit.main(changed_stride + stage)
             foreign = argv.copy()
             foreign[foreign.index("--split-cache") + 1] = str(mount / "other-cache")
             with pytest.raises(ur.UnifiedReadoutError, match="shard placement differs"):
@@ -174,6 +193,8 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
 
                 patch.setattr(ur, "cache_arrays", refuse_reencode)
                 assert post_fit.main(cache_command) == 0
+                if internal_stride == 3:
+                    assert post_fit.main(cache_command + ["--cache-internal-stride", "3"]) == 0
 
             source = external / "train-0001.npz"
             moved = local / source.name

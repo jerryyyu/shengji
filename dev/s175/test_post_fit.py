@@ -642,22 +642,31 @@ def test_refuses_incomplete_foreign_and_stale_cache(inputs):
     assert not (fit / "polish").exists()
 
 
-def test_post_fit_capacity_storage_isolated_from_canonical_fit(inputs, tmp_path, monkeypatch):
+@pytest.mark.parametrize("stride", (None, 9), ids=("calibration-only", "stride-9"))
+def test_post_fit_capacity_storage_isolated_from_canonical_fit(inputs, tmp_path, monkeypatch, stride):
     _, (train, calibration, _) = inputs
     root = tmp_path / "canonical"
     root.mkdir()
     initializer = _readout_ckpt(root, seed=23)
-    fit, command = run_fit(root, "A", initializer, train, calibration)
-    sibling = root / "B"
+    arm = "A" if stride is None else "B"
+    if stride is not None:
+        train = extract(tmp_path, "fit", 540, deals=20)
+    fit, command = run_fit(root, arm, initializer, train, calibration)
+    sibling = root / ("B" if arm == "A" else "A")
     sibling.mkdir()
     volume = tmp_path / "external-device"
     uuid = emulate_external_volume(monkeypatch, volume)
-    remote = volume / "capacity" / "A"
+    remote = volume / "capacity" / arm
     remote.mkdir(parents=True)
+    full = volume / "full"
+    full.mkdir()
+    owner_file = full / "owner"
+    owner_file.write_text("full run")
     scratch = tmp_path / "capacity"
     scratch.mkdir()
-    split = ["--split-cache", str(remote.parent), uuid, "2", "1",
-             "--compress-cache", "--cache-calibration-only-internal"]
+    layout = ["--cache-calibration-only-internal"] if stride is None else ["--cache-internal-stride", str(stride)]
+    split_args = [str(remote.parent), uuid, "2", "1"]
+    split = ["--split-cache", *split_args, "--compress-cache", *layout]
     original = {p: p.read_bytes() for p in fit.iterdir() if p.is_file()}
 
     wrong = [*command, "--capacity-out", str(sibling), "--cache-worker", "0"]
@@ -692,17 +701,55 @@ def test_post_fit_capacity_storage_isolated_from_canonical_fit(inputs, tmp_path,
         post_fit.main([*capacity, "--cache-worker", "0"])
     child.unlink()
 
+    # The frozen plan also has scientific stages which capacity rendering must omit.
+    recipe = json.loads((fit / "run.json").read_text())
+    frozen = dict(init_sha256=dict.fromkeys(("A", "B"), us.sha256_file(initializer)),
+                  fit_settings=dict.fromkeys(("A", "B"), recipe),
+                  heldout_comparison=["would run heldout"], screen_exports=["would export"],
+                  screen_duel_words=["would render duel"], screen_duels=["would run duel"])
+    plan = tmp_path / "fit-plan.json"
+    plan.write_text(json.dumps(frozen))
+    plan_sha = us.sha256_file(plan)
+    sample_cap = 4_000
+    capacity_args = ["--fit-plan", str(plan), "--fit-plan-sha256", plan_sha, "--fit-root", str(root),
+                     "--cache-sample-rows", str(sample_cap), "--capacity-arm", arm,
+                     "--capacity-out", str(scratch), "--full-external-root", str(full), *split]
+    out = subprocess.run([sys.executable, "-BP", post_fit_plan.__file__, *capacity_args],
+                         capture_output=True, text=True, check=True)
+    rendered = json.loads(out.stdout)
+    expected_stages = {"cache_partitions", "polish", "finish_polish_selection"}
+    assert rendered.pop("fit_plan_sha256") == plan_sha
+    assert set(rendered) == expected_stages
+    assert all(set(rendered[stage]) == {arm} for stage in expected_stages)
+    invalid = dict(cache_sample_rows=sample_cap, capacity_arm=arm, capacity_out=scratch, split_cache=split_args,
+                   full_external_root=remote.parent / "nested")
+    with pytest.raises(ValueError, match="full external root must be disjoint"):
+        post_fit_plan.build_plan(plan, plan_sha, root, **invalid)
+    invalid["full_external_root"] = full
+    with pytest.raises(ValueError, match="fit plan differs from the pinned source"):
+        post_fit_plan.build_plan(plan, "0" * 64, root, **invalid)
+    assert list(scratch.iterdir()) == []
+
     monkeypatch.setattr(sz2_cache_arm, "GROUP_CHUNKS", 1)
     monkeypatch.setattr(sz2_polish_arm, "GROUP_CHUNKS", 1)
-    for worker in range(post_fit.WORKERS):
-        assert post_fit.main([*capacity, "--cache-worker", str(worker)]) == 0
-    assert (scratch / "cache" / "calib-0000.npz").is_file()
-    assert not list((scratch / "cache").glob("train-*.npz"))
-    assert len(list(remote.glob("train-*.npz"))) > 1
+    assert len(rendered["cache_partitions"][arm]) == post_fit.WORKERS
+    for worker in rendered["cache_partitions"][arm]:
+        assert worker[0] == "dev/s175/post_fit.py"
+        assert post_fit.main(worker[1:]) == 0
+    local = scratch / "cache"
+    assert (local / "calib-0000.npz").is_file()
+    if stride is None:
+        assert not list(local.glob("train-*.npz"))
+        assert (remote / "train-0000.npz").is_file()
+    else:
+        assert {path.name for path in local.glob("train-*.npz")} == {"train-0000.npz", "train-0009.npz"}
+    assert (remote / "train-0001.npz").is_file()
+    assert list(full.iterdir()) == [owner_file]
+    assert owner_file.read_text() == "full run"
 
     # A fixed calibration evaluator forces epoch zero while the real optimizer runs.
     monkeypatch.setattr(ur, "polish_eval", lambda *args, **kwargs: dict(leaf_value_end=1.0))
-    assert post_fit.main([*capacity, "--polish"]) == 0
+    assert post_fit.main(rendered["polish"][arm][1:]) == 0
     status = scratch / "polish" / "status.log"
     assert b"POLISH EPOCH 8 " in status.read_bytes()
     assert b"POLISH DONE best_epoch=0 " in status.read_bytes()
@@ -711,7 +758,7 @@ def test_post_fit_capacity_storage_isolated_from_canonical_fit(inputs, tmp_path,
     assert not selected.samefile(fit / "best.pt")
 
     selected.unlink()
-    assert post_fit.main([*capacity, "--finish-selection"]) == 0
+    assert post_fit.main(rendered["finish_polish_selection"][arm][1:]) == 0
     assert selected.read_bytes() == original[fit / "best.pt"]
     assert not selected.samefile(fit / "best.pt")
     assert {p: p.read_bytes() for p in fit.iterdir()} == original

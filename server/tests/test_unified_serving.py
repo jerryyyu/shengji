@@ -1529,6 +1529,42 @@ def test_on_the_readout_scores_every_bury_and_declaration_leaf(release50_package
     assert bot.unified_site is None
 
 
+def test_native_first_lead_gelu_preserves_site_leaf_values(
+        release50_packages, pair, monkeypatch, served_functions):
+    from shengji.ai import unified_numpy as un
+    from shengji.train import unified_slots as us
+
+    kernel = un._gelu_float32
+    if kernel is None:
+        pytest.skip("native GELU unavailable")
+    env = unified_env(release50_packages, pair, {**release52_fly_env(), **SITES_ON})
+    site_values = us.site_values
+    scores, shapes = [], []
+
+    def capture(*args):
+        values = site_values(*args)
+        scores.append(values)
+        return values
+
+    def counted(x):
+        shapes.append(x.shape)
+        return kernel(x)
+
+    monkeypatch.setattr(us, "site_values", capture)
+    monkeypatch.setattr(un, "_gelu_float32", counted)
+    with monkeypatch.context() as control:
+        control.setattr(un, "_gelu_float32", None)
+        want = site_decisions(registry_bot(monkeypatch, env, P.SEED), SITE_SEEDS[0])
+    reference_scores, scores = scores, []
+    got = site_decisions(registry_bot(monkeypatch, env, P.SEED), SITE_SEEDS[0])
+    assert reference_scores and scores and shapes
+    for name in ("bury", "declare"):
+        assert got[name] == want[name]
+        assert got[f"{name}_record"]["unified_value"] == want[f"{name}_record"]["unified_value"]
+    for expected, values in zip(reference_scores, scores, strict=True):
+        np.testing.assert_array_equal(values, expected)
+
+
 def test_batched_first_lead_frames_preserve_bury_and_declare_choices_and_values(
         release50_packages, pair, monkeypatch, served_functions):
     from shengji.train import unified_slots as us

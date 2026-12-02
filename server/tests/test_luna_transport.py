@@ -48,16 +48,23 @@ PARENT_BASELINE_PROMPT_SHA256 = (
     "934d466b9cfbdc5ad153ea9fc5716fa987f8171b1236277e8a661a10d6b3f066")
 
 
-def test_parent_death_watchdog_kills_provider_process(tmp_path):
-    pid_path = tmp_path / "provider.pid"
-    command = (
+def _fake_provider_command(pid_path):
+    # The reader treats the PID path's existence as provider readiness.
+    return (
         sys.executable, "-c",
         "import os,pathlib,sys,time; "
-        "pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); "
+        "pid_path = pathlib.Path(sys.argv[1]); "
+        "staged = pid_path.with_suffix('.tmp'); "
+        "staged.write_text(str(os.getpid())); "
+        "staged.replace(pid_path); "
         "time.sleep(60)", str(pid_path))
+
+
+def test_parent_death_watchdog_kills_provider_process(tmp_path):
+    pid_path = tmp_path / "provider.pid"
     manager = transport_module.ActiveCallManager()
     process, controller_fd = transport_module._start_contained_process(
-        command, workspace=tmp_path, env=dict(os.environ),
+        _fake_provider_command(pid_path), workspace=tmp_path, env=dict(os.environ),
         active_calls=manager)
     provider_pid = None
     try:
@@ -160,13 +167,8 @@ def test_active_call_manager_kills_concurrent_groups_and_helper_orphan(
     manager = transport_module.ActiveCallManager()
     for index in range(2):
         pid_path = tmp_path / f"provider-{index}.pid"
-        command = (
-            sys.executable, "-c",
-            "import os,pathlib,sys,time; "
-            "pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); "
-            "time.sleep(60)", str(pid_path))
         process, watchdog_fd = transport_module._start_contained_process(
-            command, workspace=tmp_path, env=dict(os.environ),
+            _fake_provider_command(pid_path), workspace=tmp_path, env=dict(os.environ),
             active_calls=manager)
         processes.append((process, watchdog_fd))
     try:

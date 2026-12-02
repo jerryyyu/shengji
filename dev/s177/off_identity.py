@@ -4,10 +4,13 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from contextlib import ExitStack
+import fcntl
 from hashlib import sha256
 from itertools import count
 import json
+import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -163,14 +166,43 @@ def _digest(value):
     return sha256(_canonical(value).encode("utf-8")).hexdigest()
 
 
-def record(out, source, head, arm, seed0, deals, inputs, clock_mode):
+def _resume_cursor(stream, header):
+    first = stream.readline()
+    if not first.endswith("\n") or json.loads(first) != header:
+        raise ValueError("resume requires the exact saved tape header")
+    start = header["seed0"]
+    end = start + header["deals"]
+    keys = set()
+    for seed, line in enumerate(stream, start):
+        if seed >= end or not line.endswith("\n"):
+            raise ValueError("extra or partial row in saved identity tape")
+        tape = json.loads(line)
+        _check_tape(tape, seed)
+        key = tape["deal_key"]
+        if key in keys:
+            raise ValueError(f"duplicate deal key at seed {seed}")
+        keys.add(key)
+    return start + len(keys)
+
+
+def record(out, source, head, arm, seed0, deals, inputs, clock_mode, *, resumable=False):
     _source(source, head)
     census, side, bot_type = _load_side(source, inputs, arm)
-    with out.open("x") as stream:
-        header = dict(schema=SCHEMA, head=head, arm=arm, seed0=seed0, deals=deals,
-                      policy=side.name, release=census.RELEASE, **_clock_scope(clock_mode))
-        print(_canonical(header), file=stream, flush=True)
-        for seed in range(seed0, seed0 + deals):
+    header = dict(schema=SCHEMA, head=head, arm=arm, seed0=seed0, deals=deals,
+                  policy=side.name, release=census.RELEASE, **_clock_scope(clock_mode))
+    if resumable:
+        header["record_source_sha256"] = sha256(Path(__file__).read_bytes()).hexdigest()
+    existing = resumable and os.path.lexists(out)
+    if existing:
+        info = out.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError(f"resume requires an unlinked regular tape: {out}")
+    with out.open("r+" if existing else "x", encoding="utf-8") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        cursor = _resume_cursor(stream, header) if existing else seed0
+        if not existing:
+            print(_canonical(header), file=stream, flush=True)
+        for seed in range(cursor, seed0 + deals):
             tape = _capture(census, side, bot_type, seed, seed0, clock_mode)
             for play in tape["plays"]:
                 play.pop("seconds", None)
@@ -264,6 +296,7 @@ def main():
     capture.add_argument("--deals", type=int, default=MIN_DEALS)
     capture.add_argument("--inputs", action="append", required=True)
     capture.add_argument("--out", type=Path, required=True)
+    capture.add_argument("--resumable", action="store_true")
     check = mode.add_parser("compare")
     check.add_argument("--control", type=Path, required=True)
     check.add_argument("--off", type=Path, required=True)
@@ -284,7 +317,7 @@ def main():
             if args.deals < 1 or args.seed0 < 0:
                 parser.error("record requires a nonnegative seed and a positive size")
             record(args.out, args.source.resolve(), args.head, args.arm,
-                   args.seed0, args.deals, args.inputs, args.clock_mode)
+                   args.seed0, args.deals, args.inputs, args.clock_mode, resumable=args.resumable)
         elif args.mode == "compare-clocks":
             paths = {clock: (getattr(args, f"{clock}_control"), getattr(args, f"{clock}_off"))
                      for clock in PLAY_BUDGET_SECONDS}

@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 
 import numpy as np
 
+from dev.s176.legal_fallback import MAX_NODES
 from dev.s176.short_pair_caps import follow_copy_caps
 from shengji.ai.belief_constraints import RefusalReplay, compile_accepted_throws, compile_refusal
 from shengji.ai.history_legality import throw_events
@@ -27,7 +28,7 @@ def _feasible(counts, sizes, lower, upper):
     return bool((demand @ _SUBSET_CAPACITY <= np.minimum(supply[:, None], capacity).sum(0)).all())
 
 
-def refusal_cases(rnd, seat, refusals, inp, mask):
+def refusal_cases(rnd, seat, refusals, inp, mask, *, max_nodes=MAX_NODES):
     """Yield disjoint feasible (lower, upper) free-copy bounds in notice order.
 
     The input mask describes admissible receivers and K describes known copies.
@@ -87,7 +88,13 @@ def refusal_cases(rnd, seat, refusals, inp, mask):
         else:
             clauses.append(alternatives)
 
+    visited = 0
+
     def partition(index, low, high):
+        nonlocal visited
+        visited += 1
+        if visited > max_nodes:
+            raise ValueError("refusal partition exceeded its node limit")
         if not _feasible(counts, sizes, low, high):
             return
         if index == len(clauses):

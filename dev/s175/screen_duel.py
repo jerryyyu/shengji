@@ -12,7 +12,7 @@ import duel
 import readout
 from arms import PLAY_CAP_SECONDS
 from shengji import releases
-from shengji.engine import fast
+from shengji.engine import fast, rules_profile
 from shengji.engine.cards import make_deck, total_points
 from shengji.engine.round import HAND_SIZE, KITTY_MULTIPLIER, KITTY_SIZE
 from shengji.eval import served_config
@@ -168,6 +168,9 @@ def main(argv=None):
     if not 0 <= args.seed0 <= start or args.deals < 1 or start + args.deals > args.seed0 + SCREEN_DEALS:
         parser.error("the batch must be nonempty and fit inside the screen reservation at nonnegative --seed0")
 
+    # A profile installed at package import can outlive the environment setting.
+    if rules_profile.active() != rules_profile.DEFAULT or rules_profile.requested() != rules_profile.DEFAULT:
+        parser.error("RT5 screen requires the default R55 rules")
     package_env = verified_duel_env(args.out_root, args.arm, args.r55_inputs_sha256,
                                     args.fit_settings_sha256, args.init_sha256, args.baseline_sha256)
     defender, challenger = side_envs(args.package_dir, package_env)

@@ -410,6 +410,33 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
     assert screen_export.main(commands["B"]) == 0
 
 
+@pytest.mark.parametrize("scrub_after_import", [False, True], ids=["ambient", "installed"])
+def test_paired_cli_rejects_non_r55_rules(tmp_path, scrub_after_import):
+    script = screen_duel.__file__
+    command = [sys.executable, "-BP"]
+    if scrub_after_import:
+        command.extend(["-c", """
+import os
+import runpy
+import sys
+from shengji.engine import rules_profile
+
+assert rules_profile.active() == rules_profile.SHENGJIORG
+os.environ.pop(rules_profile.ENV)
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""])
+    digest = "0" * 64
+    command.extend([script, "--out-root", str(tmp_path), "--arm", "A", "--r55-inputs-sha256", digest,
+                    "--fit-settings-sha256", digest, "--init-sha256", digest, "--baseline-sha256", digest,
+                    "--package-dir", str(tmp_path), "--seed0", "10", "--deals", "1"])
+    result = subprocess.run(command, env=dict(os.environ, SHENGJI_RULES_PROFILE="shengjiorg"),
+                            capture_output=True, text=True)
+    assert result.returncode == 2, result.stderr
+    assert "RT5 screen requires the default R55 rules" in result.stderr
+    assert result.stdout == ""
+
+
 def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys):
     manifest = screen_duel.releases.load(55)
     calls = []

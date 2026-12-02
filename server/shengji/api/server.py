@@ -1649,6 +1649,7 @@ def _close_room(room: Room, reason: str = "other") -> None:
     closing_now = rooms.get(room.code) is room
     if closing_now:
         del rooms[room.code]
+        MATCHMAKER.room_closed(room.code)
     room.closing = False
     for seat in sorted(room.pending_joins):
         if seat in room.pending_joins:
@@ -2876,7 +2877,8 @@ async def _start_created_room(room: Room, me: Seat) -> None:
             return
         enqueue(me, refusal)
         enqueue(me, {"type": "left"})
-        rooms.pop(room.code, None)
+        if rooms.pop(room.code, None) is not None:
+            MATCHMAKER.room_closed(room.code)
         # the socket returns to the lobby on its next frame, as a displaced
         # seat's does, and the seat's token resumes nothing
         me.removed = True
@@ -3921,6 +3923,7 @@ def _unwind_matched_room(room: Room, attached: list, conns) -> None:
         room.ratings = None
     if rooms.get(room.code) is room:
         del rooms[room.code]
+        MATCHMAKER.room_closed(room.code)
     for task in (room.bot_task, room.deal_task, room.watchdog_task, room.cleanup_task):
         if task is not None:
             task.cancel()

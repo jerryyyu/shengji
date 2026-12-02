@@ -1136,11 +1136,19 @@ class Matchmaker:
             if c is not None and not c.in_room and uid not in self.entry_of:
                 c.push(self._idle_state(uid))
 
+    def room_closed(self, code: str) -> None:
+        """The server unregistered room ``code``: its bars go now, before
+        the code can be drawn again, so the next room with that code is a
+        new table to everyone."""
+        for uid, codes in list(self.barred.items()):
+            codes.discard(code)
+            if not codes:
+                del self.barred[uid]
+
     def _prune_bars(self, now: float) -> None:
-        """A bar holds only while its room is live: codes are reused, so a
-        closed room's code would otherwise bar the next room to draw it. An
-        open table counts as live too, since it is a room. A cooldown past
-        its end reads as no cooldown, so it is dropped."""
+        """A backstop for ``room_closed``: a bar holds only while its room is
+        live (an open table counts, since it is a room). A cooldown past its
+        end reads as no cooldown, so it is dropped."""
         if self.barred:
             open_codes: set[str] | None = None
             for uid, codes in list(self.barred.items()):

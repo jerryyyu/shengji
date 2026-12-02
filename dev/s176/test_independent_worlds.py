@@ -105,3 +105,33 @@ def test_named_previous_fill_root_supplies_64_independent_worlds():
     assert batch.independent_draws == batch.attempts == 64 and batch.shortfall == 0
     assert all(hands[2].count("LJ") == 1 and hands[3].count("BJ") == 2
                for hands, kitty in batch.worlds)
+
+
+def test_capacity_cases_match_reference_and_deliver_independent_draws():
+    from dev.s176.independent_worlds import CapacityWorlds
+
+    rnd, seat, record, options = _position("WBGH", 5, 56)
+    notices = refusals_of(record)
+    options["marginals"] = decode_snapshot(record["belief_snapshot"])
+    ref = IndependentWorldReference(rnd, seat, notices, **options)
+    sampler = CapacityWorlds(rnd, seat, notices, **options)
+    predicted = np.exp(sampler.case_logs - np.logaddexp.reduce(sampler.case_logs))
+    assert predicted == pytest.approx([m / ref.mass for m in ref.case_masses])
+    with pytest.raises(ValueError, match="cell budget"):
+        CapacityWorlds(rnd, seat, notices, max_cells=sampler.cells - 1, **options)
+    batch = sampler.draw(Random(record["belief_seed"]), worlds=1024, max_attempts=1024)
+    assert (batch.independent_draws, batch.attempts, batch.shortfall) == (1024, 1024, 0)
+    observed = sum("DA" in hands[1] for hands, kitty in batch.worlds) / 1024
+    assert abs(observed - predicted[0]) < 0.035
+
+
+def test_capacity_draw_reaches_early_position_beyond_reference_limit():
+    from dev.s176.independent_worlds import CapacityWorlds
+
+    rnd, seat, record, options = _position("WBGH", 5, 0)
+    sampler = CapacityWorlds(rnd, seat, refusals_of(record),
+                             marginals=decode_snapshot(record["belief_snapshot"]), **options)
+    assert sampler.position.counts.sum() == 74
+    batch = sampler.draw(Random(record["belief_seed"]), worlds=64, max_attempts=64)
+    assert (batch.independent_draws, batch.attempts, batch.shortfall) == (64, 64, 0)
+    assert all(hands[seat] == rnd.hands[seat] and kitty == rnd.buried for hands, kitty in batch.worlds)

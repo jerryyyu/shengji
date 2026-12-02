@@ -2,11 +2,12 @@
 from bisect import bisect_right
 from dataclasses import dataclass
 from itertools import accumulate
-from math import gcd
+from math import exp, gcd, isfinite
 from operator import index
 
 import numpy as np
 
+from dev.s176.capacity_mass import CapacityMass
 from dev.s176.case_mass import BoundedDeals
 from dev.s176.legal_fallback import MAX_RESIDUAL_COPIES
 from dev.s176.refusal_cases import refusal_cases
@@ -50,10 +51,10 @@ def _integer_rows(probabilities):
     return result
 
 
-class IndependentWorldReference:
-    """Count physical deals once; draw with replacement and reject by engine replay."""
+class _WorldPosition:
+    """Shared public bounds, projected prior and final history checks for both draws."""
 
-    def __init__(self, rnd, seat, refusals, *, declarations, marginals=None, max_states=100_000):
+    def __init__(self, rnd, seat, refusals, declarations, marginals):
         self._ordering = rnd.ordering
         self._own_hand = tuple(rnd.hands[seat])
         self.seat = seat
@@ -62,8 +63,6 @@ class IndependentWorldReference:
         self._memory = memory
         inputs = decision_inputs(rnd, seat, refusals, mem=memory)
         counts = inputs["n_c"]
-        if counts.sum() > MAX_RESIDUAL_COPIES:
-            raise ValueError("position exceeds the small-deal reference limit")
         self._follows = follow_events(rnd, seat)
         self._throws = throw_events(rnd)
         self._replays = []
@@ -75,38 +74,19 @@ class IndependentWorldReference:
         self._known = inputs["K"]
         hidden_kitty = inputs["M"][:, 3].any() or inputs["sizes"][3]
         self._own_kitty = None if hidden_kitty else tuple(rnd.buried)
-        weights = None
+        self.projected = None
         if marginals is not None:
             probabilities = np.asarray(marginals, dtype=float)
             if (probabilities.shape != mask.shape or not np.isfinite(probabilities).all()
                     or (probabilities < 0).any()):
                 raise ValueError("invalid copy marginals")
-            projected = project_sizes(probabilities, counts, inputs["sizes"], mask)
-            weights = _integer_rows(projected)
-        states_left = index(max_states)
+            self.projected = project_sizes(probabilities, counts, inputs["sizes"], mask)
+        self.counts = counts
+        self.sizes = inputs["sizes"]
+        self.cases = refusal_cases(rnd, seat, refusals, inputs, mask)
 
-        def charge_state():
-            nonlocal states_left
-            if states_left <= 0:
-                raise ValueError("reference exceeded its exact completion state limit")
-            states_left -= 1
-
-        self._cases = tuple(
-            BoundedDeals(counts, inputs["sizes"], low, high, copy_weights=weights, charge_state=charge_state)
-            for low, high in refusal_cases(rnd, seat, refusals, inputs, mask)
-        )
-        self.case_masses = tuple(case.mass for case in self._cases)
-        self._ends = tuple(accumulate(self.case_masses))
-        self.mass = sum(self.case_masses)
-
-    def world_at(self, ticket):
-        """Decode one unit of physical-deal mass; return None if the full history rejects it."""
-        ticket = index(ticket)
-        if not 0 <= ticket < self.mass:
-            raise IndexError("ticket outside the bounded physical-deal mass")
-        i = bisect_right(self._ends, ticket)
-        start = self._ends[i - 1] if i else 0
-        held = self._known + self._cases[i].allocation_at(ticket - start)
+    def world(self, allocation):
+        held = self._known + allocation
         codes = _codes()
         receivers = [np.repeat(codes, counts).tolist() for counts in held.T]
         hands = [None] * 4
@@ -121,20 +101,93 @@ class IndependentWorldReference:
         kitty = receivers[3] if self._own_kitty is None else list(self._own_kitty)
         return hands, kitty
 
+
+class IndependentWorldReference:
+    """Count physical deals once; draw with replacement and reject by engine replay."""
+
+    def __init__(self, rnd, seat, refusals, *, declarations, marginals=None, max_states=100_000):
+        position = _WorldPosition(rnd, seat, refusals, declarations, marginals)
+        if position.counts.sum() > MAX_RESIDUAL_COPIES:
+            raise ValueError("position exceeds the small-deal reference limit")
+        self._position = position
+        weights = None if position.projected is None else _integer_rows(position.projected)
+        states_left = index(max_states)
+
+        def charge_state():
+            nonlocal states_left
+            if states_left <= 0:
+                raise ValueError("reference exceeded its exact completion state limit")
+            states_left -= 1
+
+        self._cases = tuple(
+            BoundedDeals(position.counts, position.sizes, low, high, copy_weights=weights, charge_state=charge_state)
+            for low, high in position.cases
+        )
+        self.case_masses = tuple(case.mass for case in self._cases)
+        self._ends = tuple(accumulate(self.case_masses))
+        self.mass = sum(self.case_masses)
+
+    def world_at(self, ticket):
+        """Decode one unit of physical-deal mass; return None if the full history rejects it."""
+        ticket = index(ticket)
+        if not 0 <= ticket < self.mass:
+            raise IndexError("ticket outside the bounded physical-deal mass")
+        i = bisect_right(self._ends, ticket)
+        start = self._ends[i - 1] if i else 0
+        return self._position.world(self._cases[i].allocation_at(ticket - start))
+
     def draw(self, rng, *, worlds, max_attempts):
         """Spend one fresh global ticket per attempt, including after a rejection."""
-        worlds, max_attempts = index(worlds), index(max_attempts)
-        if worlds < 0 or max_attempts < 0:
-            raise ValueError("world count and attempt limit must be nonnegative")
         if not self.mass:
             raise ValueError("no physical deal satisfies the compiled bounds")
-        batch = ReferenceBatch([], worlds, 0)
-        while batch.independent_draws < worlds and batch.attempts < max_attempts:
-            batch.attempts += 1
-            world = self.world_at(rng.randrange(self.mass))
-            if world is not None:
-                batch.worlds.append(world)
-        return batch
+        return _draw_batch(lambda: self.world_at(rng.randrange(self.mass)), worlds, max_attempts)
+
+
+def _draw_batch(propose, worlds, max_attempts):
+    worlds, max_attempts = index(worlds), index(max_attempts)
+    if worlds < 0 or max_attempts < 0:
+        raise ValueError("world count and attempt limit must be nonnegative")
+    batch = ReferenceBatch([], worlds, 0)
+    while batch.independent_draws < worlds and batch.attempts < max_attempts:
+        batch.attempts += 1
+        world = propose()
+        if world is not None:
+            batch.worlds.append(world)
+    return batch
+
+
+class CapacityWorlds:
+    """Draw from disjoint bounded cases using floating-point completion masses."""
+
+    def __init__(self, rnd, seat, refusals, *, declarations, marginals=None, max_cells=4_000_000):
+        self.position = position = _WorldPosition(rnd, seat, refusals, declarations, marginals)
+        self.cells = 0
+        max_cells = index(max_cells)
+
+        def charge_cells(count):
+            if self.cells + count > max_cells:
+                raise ValueError("capacity tables exceed the cell budget")
+            self.cells += count
+
+        self._cases = [
+            CapacityMass(position.counts, position.sizes, low, high,
+                         probabilities=position.projected, charge_cells=charge_cells)
+            for low, high in position.cases
+        ]
+        self.case_logs = [case.log_mass for case in self._cases]
+        peak = max(self.case_logs, default=float("-inf"))
+        if not isfinite(peak):
+            raise ValueError("no positive-mass deal satisfies the compiled bounds")
+        positive = [(case, exp(case.log_mass - peak)) for case in self._cases]
+        self._choices = [case for case, weight in positive if weight > 0]
+        self._ends = list(accumulate(weight for _, weight in positive if weight > 0))
+
+    def draw(self, rng, *, worlds, max_attempts):
+        def propose():
+            case = rng.choices(self._choices, cum_weights=self._ends, k=1)[0]
+            return self.position.world(case.draw(rng))
+
+        return _draw_batch(propose, worlds, max_attempts)
 
 
 def main():
@@ -151,17 +204,21 @@ def main():
     parser.add_argument("--round", required=True, type=int, dest="round_number")
     parser.add_argument("--ply", required=True, type=int)
     parser.add_argument("--prior", choices=("snapshot", "flat"), required=True)
+    parser.add_argument("--method", choices=("reference", "capacity"), default="reference")
     parser.add_argument("--worlds", required=True, type=int)
     parser.add_argument("--max-attempts", required=True, type=int)
     args = parser.parse_args()
     rnd, seat, record = room_log_decision(args.log, args.round_number, args.ply)
     p = decode_snapshot(record["belief_snapshot"]) if args.prior == "snapshot" else None
-    reference = IndependentWorldReference(rnd, seat, refusals_of(record), marginals=p,
-                                          declarations=record.get("belief_declarations") == 1)
-    batch = reference.draw(Random(record["belief_seed"]), worlds=args.worlds,
-                           max_attempts=args.max_attempts)
+    cls = CapacityWorlds if args.method == "capacity" else IndependentWorldReference
+    sampler = cls(rnd, seat, refusals_of(record), marginals=p,
+                  declarations=record.get("belief_declarations") == 1)
+    batch = sampler.draw(Random(record["belief_seed"]), worlds=args.worlds, max_attempts=args.max_attempts)
+    masses = ({"bounded_case_log_masses": [x if isfinite(x) else None for x in sampler.case_logs],
+               "cells": sampler.cells}
+              if args.method == "capacity" else {"bounded_case_masses": sampler.case_masses})
     print(json.dumps({"round": args.round_number, "ply": args.ply, "seat": seat,
-                      "prior": args.prior, "bounded_case_masses": reference.case_masses,
+                      "prior": args.prior, **masses,
                       "requested": batch.requested, "attempts": batch.attempts,
                       "independent_draws": batch.independent_draws, "shortfall": batch.shortfall}))
 

@@ -13,9 +13,12 @@ world subset as wide as the drawn worlds, changes the served name.  Package
 tests fail, never skip, under ``SHENGJI_REQUIRE_PV_PACKAGE=1``.
 """
 import copy
+from itertools import count
+from types import SimpleNamespace
 
 import pytest
 
+from shengji.train import policy_value_search, pv_search_policy
 from test_encoder_round_compat import pinned_production_package  # noqa: F401
 from test_pv_search_serving import _play_state
 from test_release46_fly_config import RELEASE46, pinned_belief_package, served_entries  # noqa: F401
@@ -23,6 +26,7 @@ from test_release46_fly_config import RELEASE46, pinned_belief_package, served_e
 PREFIX = "SHENGJI_PV_ENCODE_PREFIX_CACHE"
 SINGLE = "SHENGJI_PV_SINGLE_CANDIDATE_FAST"
 SKIPPED = ("value_means", "value_batches", "value_evaluations", "single_candidate_fast")
+CLOCK_STEP_SECONDS = 2.0 ** -15
 
 
 def comparable(record, skipped=False):
@@ -57,7 +61,17 @@ def test_the_switched_release46_bot_decides_exactly_as_the_plain_one(
     fast = build(monkeypatch, factory, switches)
     assert fast.encode_prefix_cache and fast.single_candidate_fast == (SINGLE in switches)
     assert "encode_prefix_cache" not in vars(plain)
-    decisions = skipped_count = rows = 0
+    # Each arm gets the same logical time budget, including for exact search.
+    clock = SimpleNamespace(perf_counter=None)
+    monkeypatch.setattr(pv_search_policy, "time", clock)
+    monkeypatch.setattr(policy_value_search, "time", clock)
+
+    def decide(bot, rnd, seat):
+        ticks = count()
+        clock.perf_counter = lambda: next(ticks) * CLOCK_STEP_SECONDS
+        return bot.decide_play(copy.deepcopy(rnd), seat)
+
+    decisions = skipped_count = rows = completed_exact = 0
     card_counts = set()
     for seed in (17, 23):
         rnd = _play_state(seed)
@@ -65,14 +79,15 @@ def test_the_switched_release46_bot_decides_exactly_as_the_plain_one(
             seat = rnd.turn
             card_counts.add(len(rnd.hands[seat]))
             before = counters(plain.evaluator)
-            a = plain.decide_play(copy.deepcopy(rnd), seat)
+            a = decide(plain, rnd, seat)
             delta_plain = [x - y for x, y in zip(counters(plain.evaluator), before)]
             before = counters(fast.evaluator)
-            b = fast.decide_play(copy.deepcopy(rnd), seat)
+            b = decide(fast, rnd, seat)
             delta_fast = [x - y for x, y in zip(counters(fast.evaluator), before)]
             assert a == b, (seed, len(rnd.history))
             skipped = bool(fast.last_decision_record.get("single_candidate_fast"))
             skipped_count += skipped
+            completed_exact += fast.last_decision_record.get("exact_follow_worlds", 0)
             assert comparable(plain.last_decision_record, skipped) \
                 == comparable(fast.last_decision_record, skipped), (seed, len(rnd.history))
             assert plain.sampler.rng.getstate() == fast.sampler.rng.getstate()
@@ -82,6 +97,7 @@ def test_the_switched_release46_bot_decides_exactly_as_the_plain_one(
             rnd.play(seat, a)
             decisions += 1
     assert decisions > 100 and len(card_counts) >= 20
+    assert completed_exact > 0
     assert (skipped_count > 0) == (SINGLE in switches)
     assert (rows > 0) == (SINGLE not in switches)
 

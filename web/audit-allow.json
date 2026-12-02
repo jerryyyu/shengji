@@ -8,55 +8,103 @@
   {
     "id": "GHSA-25mm-r35j-6hgm",
     "package": "tar",
-    "reason": "UnpackSync hang after a failing entry; tar reaches us only through @capacitor/cli at build time, extracting our own artifacts. Every patched release is in the new 8.x major (8.0.0 to 8.0.4, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; a tested scoped override to 8.0.0 exists (commit 25fd2ce1) if the waiver lapses before Capacitor updates",
+    "reason": "UnpackSync hang after a failing entry; tar reaches us only through @capacitor/cli at build time, extracting our own artifacts. Every patched release is in the new 8.x major (8.0.0 to 8.0.4, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
     "until": "2026-12-15"
   },
   {
     "id": "GHSA-mhqm-9wj8-w7r4",
     "package": "tar",
-    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
     "until": "2026-12-15"
   },
   {
     "id": "GHSA-jmj2-9c5q-vw73",
     "package": "tar",
-    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
     "until": "2026-12-15"
   },
   {
     "id": "GHSA-hqgx-p3r3-2cfg",
     "package": "tar",
-    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
     "until": "2026-12-15"
   },
   {
     "id": "GHSA-gvrf-jx37-rjv5",
     "package": "tar",
-    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
     "until": "2026-12-15"
   },
   {
     "id": "GHSA-6wwr-g865-f46r",
     "package": "tar",
-    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
     "until": "2026-12-15"
   },
   {
     "id": "GHSA-4pf9-5fpx-xmr6",
     "package": "tar",
-    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
     "until": "2026-12-15"
   },
   {
     "id": "GHSA-3wwj-8j6r-q339",
     "package": "tar",
-    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
     "until": "2026-12-15"
   },
   {
     "id": "GHSA-98v3-7xjr-fg83",
     "package": "tar",
-    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the scoped override to 8.0.0 (commit 25fd2ce1) is the fallback if the waiver lapses before Capacitor updates",
+    "reason": "Symlink and linkpath extraction-containment flaws (and one async linkpath deadlock) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. Every patched release is in the new 8.x major (8.0.0 to 8.0.5, all published 2026-11-28 or later), which @capacitor/cli 8.6.0 does not declare; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-wpwg-r92p-fjjh",
+    "package": "tar",
+    "reason": "PAX/ustar header parsing, archive framing and zstd-input flaws (crash or memory exhaustion on a crafted archive) in tar's extractor; tar reaches us only through @capacitor/cli at build time, extracting its own bundled templates, never untrusted archives. Fixes are in tar 7.5.24 (one advisory) and 8.0.0 to 8.0.2 (the rest), all published 2026-11-26 or later, under the two-week rule; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-rgjp-p5j7-w36x",
+    "package": "tar",
+    "reason": "PAX/ustar header parsing, archive framing and zstd-input flaws (crash or memory exhaustion on a crafted archive) in tar's extractor; tar reaches us only through @capacitor/cli at build time, extracting its own bundled templates, never untrusted archives. Fixes are in tar 7.5.24 (one advisory) and 8.0.0 to 8.0.2 (the rest), all published 2026-11-26 or later, under the two-week rule; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-qv2w-fc3h-pm27",
+    "package": "tar",
+    "reason": "PAX/ustar header parsing, archive framing and zstd-input flaws (crash or memory exhaustion on a crafted archive) in tar's extractor; tar reaches us only through @capacitor/cli at build time, extracting its own bundled templates, never untrusted archives. Fixes are in tar 7.5.24 (one advisory) and 8.0.0 to 8.0.2 (the rest), all published 2026-11-26 or later, under the two-week rule; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-mpg7-vg3p-wc3m",
+    "package": "tar",
+    "reason": "PAX/ustar header parsing, archive framing and zstd-input flaws (crash or memory exhaustion on a crafted archive) in tar's extractor; tar reaches us only through @capacitor/cli at build time, extracting its own bundled templates, never untrusted archives. Fixes are in tar 7.5.24 (one advisory) and 8.0.0 to 8.0.2 (the rest), all published 2026-11-26 or later, under the two-week rule; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-ffhw-4r4q-5cwv",
+    "package": "tar",
+    "reason": "PAX/ustar header parsing, archive framing and zstd-input flaws (crash or memory exhaustion on a crafted archive) in tar's extractor; tar reaches us only through @capacitor/cli at build time, extracting its own bundled templates, never untrusted archives. Fixes are in tar 7.5.24 (one advisory) and 8.0.0 to 8.0.2 (the rest), all published 2026-11-26 or later, under the two-week rule; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-7c32-79xj-j3jp",
+    "package": "tar",
+    "reason": "PAX/ustar header parsing, archive framing and zstd-input flaws (crash or memory exhaustion on a crafted archive) in tar's extractor; tar reaches us only through @capacitor/cli at build time, extracting its own bundled templates, never untrusted archives. Fixes are in tar 7.5.24 (one advisory) and 8.0.0 to 8.0.2 (the rest), all published 2026-11-26 or later, under the two-week rule; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-72fp-85cc-g945",
+    "package": "tar",
+    "reason": "PAX/ustar header parsing, archive framing and zstd-input flaws (crash or memory exhaustion on a crafted archive) in tar's extractor; tar reaches us only through @capacitor/cli at build time, extracting its own bundled templates, never untrusted archives. Fixes are in tar 7.5.24 (one advisory) and 8.0.0 to 8.0.2 (the rest), all published 2026-11-26 or later, under the two-week rule; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-ph3c-p786-j4rp",
+    "package": "tar",
+    "reason": "PAX/ustar header parsing, archive framing and zstd-input flaws (crash or memory exhaustion on a crafted archive) in tar's extractor; tar reaches us only through @capacitor/cli at build time, extracting its own bundled templates, never untrusted archives. Fixes are in tar 7.5.24 (one advisory) and 8.0.0 to 8.0.2 (the rest), all published 2026-11-26 or later, under the two-week rule; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
     "until": "2026-12-15"
   }
 ]

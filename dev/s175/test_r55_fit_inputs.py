@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 import pytest
@@ -94,6 +95,103 @@ def _polish_status(fit, best_epoch, *, epochs=post_fit.POLISH_EPOCHS):
         "corpus_weighted=True init calib {}\n"
         f"{timestamp} POLISH DONE best_epoch={best_epoch} calib {{}} sha256={polish_sha}\n"
     )
+
+
+CPU_A_READER_FIXTURE = """
+from pathlib import Path
+import runpy
+import sys
+
+script, prohibited, *argv = sys.argv[1:]
+prohibited = Path(prohibited)
+
+def watch(method):
+    def guarded(path, *args, **kwargs):
+        assert not path.is_relative_to(prohibited), "reader accessed arm B"
+        return method(path, *args, **kwargs)
+    return guarded
+
+for name in ("open", "stat", "lstat"):
+    setattr(Path, name, watch(getattr(Path, name)))
+sys.argv = [script, *argv]
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+@pytest.mark.parametrize("epoch", [0, 4])
+def test_sealed_cpu_arm_a_heldout_cli_excludes_arm_b(tmp_path, monkeypatch, epoch):
+    monkeypatch.setattr(r55_fit_inputs, "LEG_DEALS", 1)
+    monkeypatch.setattr(r55_fit_inputs, "LEG_ROUNDS", 2)
+    seeds = r55_fit_inputs.TRANCHE_SEEDS
+    monkeypatch.setattr(r55_fit_inputs, "TRANCHE_SEEDS", (*seeds[:-1], seeds[-1] + 1))
+    fleet = tmp_path / "fleet"
+    legs = list(r55_fit_inputs.legs(fleet))
+    holdouts = [str(root / "rt4-extract") for root, _, _, heldout in legs if heldout]
+    for root, number, seed, heldout in legs:
+        _seal_leg(root, number, seed, materialize=heldout)
+    pins = tmp_path / "pins.json"
+    corpus_sha = _write(pins, r55_fit_inputs.capture(fleet))
+    output = tmp_path / "fit"
+    r55_fit_inputs.bind_fit(output, corpus_sha)
+
+    baseline = _readout_ckpt(tmp_path, seed=31)
+    saved = torch.load(baseline, weights_only=True)
+    saved["run"] = {"data": [str(tmp_path / "legacy")], "calib_data": [str(tmp_path / "calib")]}
+    torch.save(saved, baseline)
+    init_sha = unified_seq.sha256_file(baseline)
+    fit = output / "A"
+    joint = fit / "best.pt"
+    recipe = dict(saved["run"], device="mps")
+    _write(fit / "run.json", recipe)
+    saved["run"] = recipe
+    torch.save(saved, joint)
+    _fit_status(fit, init_sha)
+    fit_sha = post_fit.settings_digest(recipe)
+
+    selected = fit / "polish/selected.pt"
+    selected.parent.mkdir()
+    best = selected.parent / "best.pt"
+
+    def seal_polish(*, cpu_corun):
+        saved["run"] = dict(recipe, polish=post_fit.polish_settings(joint, recipe, cpu_corun=cpu_corun))
+        saved["calib"] = {"polish_epoch": epoch}
+        torch.save(saved, best)
+        selected.write_bytes((best if epoch else joint).read_bytes())
+        _polish_status(fit, epoch)
+
+    seal_polish(cpu_corun=True)
+    report = output / heldout_loss.CPU_A_REPORT_NAME
+    argv = [
+        "--cpu-corun", "--baseline", str(baseline), "--baseline-sha256", init_sha,
+        "--candidate", str(selected), "--fit-settings-sha256", fit_sha, "--data", *holdouts,
+        "--fleet", str(fleet), "--out-root", str(output), "--r55-inputs", str(pins),
+        "--r55-inputs-sha256", corpus_sha, "--output", str(report),
+    ]
+    entry = [sys.executable, "-BP", "-c", CPU_A_READER_FIXTURE, heldout_loss.__file__, str(output / "B")]
+    if epoch:
+        wrong_arm = [str(output / "B/polish/selected.pt") if word == str(selected) else word for word in argv]
+        invalid = subprocess.run([*entry, *wrong_arm], capture_output=True, text=True)
+        assert invalid.returncode and "requires the local arm A selection" in invalid.stderr
+        seal_polish(cpu_corun=False)
+        invalid = subprocess.run([*entry, *argv], capture_output=True, text=True)
+        assert invalid.returncode and "completed polish settings or winning epoch differ" in invalid.stderr
+        assert not report.exists()
+        seal_polish(cpu_corun=True)
+    run = subprocess.run([*entry, *argv], capture_output=True, text=True, check=True)
+    result = json.loads(run.stdout)
+    assert report.read_text() == run.stdout
+    assert result["schema"] == heldout_loss.CPU_A_REPORT_SCHEMA
+    assert result["r55_inputs_sha256"] == corpus_sha and result["baseline_sha256"] == init_sha
+    assert list(result["rows_by_extract"]) == holdouts
+    identity = heldout_loss.selection_identity(selected, unified_seq.sha256_file(selected), epoch, fit_sha, init_sha)
+    assert result["arms"] == {"A": identity}
+    assert all(head["deals"] == 2 for head in result["candidates"][str(selected)].values())
+    assert result["offline_pass"] == {"A": False}
+    joint_report = output / heldout_loss.REPORT_NAME
+    assert not joint_report.exists()
+    joint_report.write_text(run.stdout)
+    with pytest.raises(ValueError, match="differs from the matched corpus or baseline"):
+        heldout_loss.require_passing_report(output, "A", identity, corpus_sha, init_sha)
 
 
 def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkeypatch, capsys):

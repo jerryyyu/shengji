@@ -39,6 +39,8 @@ LOSSES = {
 }
 REPORT_NAME = "heldout_comparison.json"
 REPORT_SCHEMA = "shengji-rt5-heldout-comparison-v1"
+CPU_A_REPORT_NAME = "heldout_comparison_a_cpu.json"
+CPU_A_REPORT_SCHEMA = "shengji-rt5-heldout-a-cpu-comparison-v1"
 SPLITS = ("train", "calib", "test")
 Z95 = NormalDist().inv_cdf(.975)
 ROW_TARGETS = ("X", "M", "Y", "q_target", "pol_target")
@@ -147,16 +149,16 @@ def _entries(data, *, sealed=None, index=None):
     return entries, coverage
 
 
-def _matched_binding(args, roots, candidates):
-    """Verify the shared corpus pin and the planned A/B fit identities before reading data."""
+def _matched_binding(args, roots, candidates, arms):
+    """Verify the shared corpus pin and planned fit identities before reading data."""
     fleet, output = args.fleet.resolve(), args.out_root.resolve()
     reserved = {root.name: root for root, _, _, heldout in r55_fit_inputs.legs(fleet) if heldout}
     holdouts = [root / "rt4-extract" for root in reserved.values()]
     if roots != holdouts:
         raise ValueError("matched comparison requires both reserved R55 held-out extracts in plan order")
-    arm_roots = [output / arm for arm in ("A", "B")]
+    arm_roots = [output / arm for arm in arms]
     if candidates != [fit / "polish/selected.pt" for fit in arm_roots]:
-        raise ValueError("matched comparison requires the planned A/B selected checkpoints")
+        raise ValueError(f"matched comparison requires the planned {'/'.join(arms)} selected checkpoints")
     pins, actual = r55_fit_inputs._read(args.r55_inputs)
     if actual != args.r55_inputs_sha256:
         raise ValueError("held-out input pins differ from the matched fits")
@@ -192,7 +194,7 @@ def _load_pinned_checkpoint(path, pin, mismatch):
     return ur.load_checkpoint(io.BytesIO(raw))
 
 
-def load_matched_candidate(selected, settings_sha, init_sha):
+def load_matched_candidate(selected, settings_sha, init_sha, *, cpu_corun=False):
     """Verify the planned fit and polish selection, then return its loaded model and identity."""
     checkpoint, recipe, joint_sha = post_fit.fit_inputs(selected.parent.parent, settings_sha, init_sha)
     epoch, polished_sha = _polish_selection(selected, joint_sha)
@@ -205,7 +207,7 @@ def load_matched_candidate(selected, settings_sha, init_sha):
     else:
         # Epoch zero selects the joint weights. The polish checkpoint still records the completed recipe.
         best = selected.parent / "best.pt"
-        if best.is_symlink():
+        if best.is_symlink() or not best.is_file():
             raise ValueError(f"{best}: expected a local polish checkpoint")
         with best.open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != polished_sha:
@@ -213,8 +215,9 @@ def load_matched_candidate(selected, settings_sha, init_sha):
             stream.seek(0)
             polished = torch.load(stream, weights_only=True, map_location="meta")
     winning_epoch = (polished.get("calib") or {}).get("polish_epoch")
+    expected_polish = post_fit.polish_settings(checkpoint, recipe, cpu_corun=cpu_corun)
     if (polished.get("schema") != ur.CKPT_SCHEMA
-            or polished.get("run") != dict(recipe, polish=post_fit.polish_settings(checkpoint, recipe))
+            or polished.get("run") != dict(recipe, polish=expected_polish)
             or type(winning_epoch) is not int or winning_epoch != epoch):
         raise ValueError(f"{selected}: completed polish settings or winning epoch differ from the matched plan")
     return model, saved, selected_sha, epoch
@@ -389,35 +392,55 @@ def main(argv=None):
     parser.add_argument("--out-root", type=Path)
     parser.add_argument("--r55-inputs", type=Path)
     parser.add_argument("--r55-inputs-sha256")
-    parser.add_argument("--fit-settings-sha256", nargs=2, metavar=("A", "B"))
+    parser.add_argument("--fit-settings-sha256", nargs="+", metavar="SHA256")
     parser.add_argument("--baseline-sha256")
     parser.add_argument("--medium-init-sha256")
-    parser.add_argument("--output", type=Path, help="save a matched comparison for screen admission")
+    parser.add_argument("--cpu-corun", action="store_true", help="compare only the bounded CPU arm A selection")
+    parser.add_argument("--output", type=Path, help="publish the matched comparison")
     args = parser.parse_args(argv)
     if args.threads < 1 or args.rounds_per_batch < 1:
         parser.error("threads and rounds per batch must be positive")
+    arms = ("A",) if args.cpu_corun else ("A", "B")
+    report_name = CPU_A_REPORT_NAME if args.cpu_corun else REPORT_NAME
+    report_schema = CPU_A_REPORT_SCHEMA if args.cpu_corun else REPORT_SCHEMA
+    common_pins = (args.fleet, args.out_root, args.r55_inputs, args.r55_inputs_sha256,
+                   args.fit_settings_sha256, args.baseline_sha256)
+    if args.cpu_corun:
+        if not all(common_pins) or args.medium_init_sha256 is not None or len(args.candidate) != 1:
+            parser.error("--cpu-corun requires sealed pins for only arm A")
+        if args.threads != 1 or args.output is None:
+            parser.error("--cpu-corun requires one thread and a separate report output")
+        output = args.out_root.resolve()
+        arm_root = output / "A"
+        expected = arm_root / "polish/selected.pt"
+        if Path(args.candidate[0]).absolute() != expected or any(
+                path.is_symlink() for path in (arm_root, expected.parent, expected)) or not expected.is_file():
+            raise ValueError("CPU co-run requires the local arm A selection")
     checkpoint_paths = [Path(path).resolve(strict=True) for path in args.candidate]
     if len(set(checkpoint_paths)) != len(args.candidate):
         parser.error("candidate paths must be distinct")
     roots = [Path(path).resolve() for path in args.data]
-    binding_args = (args.fleet, args.out_root, args.r55_inputs, args.r55_inputs_sha256,
-                    args.fit_settings_sha256, args.baseline_sha256, args.medium_init_sha256)
+    binding_args = common_pins if args.cpu_corun else (*common_pins, args.medium_init_sha256)
     sealed = None
     if any(binding_args):
         if not all(binding_args):
             parser.error("matched comparison requires the fleet, fit root, input pins, fit settings and initializer digests")
+        if len(args.fit_settings_sha256) != len(arms):
+            parser.error(f"matched comparison requires one fit settings digest for each of {' and '.join(arms)}")
         if [Path(path).absolute() for path in args.data] != roots or [
                 Path(path).absolute() for path in args.candidate] != checkpoint_paths:
             raise ValueError("matched comparison requires canonical data and checkpoint paths")
-        sealed = _matched_binding(args, roots, checkpoint_paths)
+        sealed = _matched_binding(args, roots, checkpoint_paths, arms)
         args.data = [str(root) for root in roots]
         args.candidate = [str(path) for path in checkpoint_paths]
     if args.output is not None:
-        if sealed is None or args.output.absolute() != args.out_root.resolve() / REPORT_NAME:
-            parser.error(f"--output must name {REPORT_NAME} in the matched output root")
+        if sealed is None or args.output.absolute() != args.out_root.resolve() / report_name:
+            parser.error(f"--output must name {report_name} in the matched output root")
         if args.output.exists() or args.output.is_symlink():
             raise FileExistsError(args.output)
     torch.set_num_threads(args.threads)
+    if args.cpu_corun:
+        torch.set_num_interop_threads(1)
     if sealed is None:
         baseline, saved = ur.load_checkpoint(args.baseline)
     else:
@@ -431,8 +454,10 @@ def main(argv=None):
             candidates[path], saved = ur.load_checkpoint(path)
         else:
             fit_pin, init_pin = args.fit_settings_sha256[position], init_pins[position]
-            candidates[path], saved, digest, epoch = load_matched_candidate(Path(path), fit_pin, init_pin)
-            selections[("A", "B")[position]] = selection_identity(path, digest, epoch, fit_pin, init_pin)
+            candidates[path], saved, digest, epoch = load_matched_candidate(
+                Path(path), fit_pin, init_pin, cpu_corun=args.cpu_corun,
+            )
+            selections[arms[position]] = selection_identity(path, digest, epoch, fit_pin, init_pin)
         _check_exposure(path, saved, roots)
 
     store_map = us.parse_store_map(args.store_map)
@@ -449,7 +474,7 @@ def main(argv=None):
     comparisons = compare(baseline, candidates, parts, rounds_per_batch=args.rounds_per_batch)
     result = dict(rows_by_extract=coverage, cluster_unit="deal", candidates=comparisons)
     if sealed is not None:
-        result.update(schema=REPORT_SCHEMA, r55_inputs_sha256=args.r55_inputs_sha256,
+        result.update(schema=report_schema, r55_inputs_sha256=args.r55_inputs_sha256,
                       baseline_sha256=args.baseline_sha256, arms=selections,
                       offline_pass={arm: _clears_offline_bar(comparisons[entry["selected"]])
                                     for arm, entry in selections.items()})

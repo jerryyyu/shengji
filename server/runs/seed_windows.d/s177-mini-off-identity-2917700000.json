@@ -1,0 +1,14 @@
+{
+  "name": "s177-mini-off-identity-2917700000",
+  "purpose": "screen",
+  "seed0": 2917700000,
+  "clusters": 150,
+  "span": [
+    2917700000,
+    2917700150
+  ],
+  "created_at": "2026-12-01T22:21:01-0500",
+  "host": "mini",
+  "git_head": "72183143b24ad4eb60a7c45c8ff11f1326ce1cf3",
+  "note": "Paired R55 fallback-off decision identity on Mini. Both revisions and both deterministic clocks use the same mixed first/fixed-banker deals."
+}

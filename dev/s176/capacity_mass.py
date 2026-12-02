@@ -10,7 +10,7 @@ import numpy as np
 class CapacityMass:
     """Weight each labelled physical deal by its product of copy weights."""
 
-    def __init__(self, counts, sizes, lower, upper, *, probabilities, charge_cells):
+    def __init__(self, counts, sizes, lower, upper, *, probabilities, charge_cells, check_budget=None):
         self._counts = tuple(map(index, counts))
         self._sizes = tuple(map(index, sizes))
         shape = (len(self._counts), 4)
@@ -63,6 +63,8 @@ class CapacityMass:
         tracked_total = axes[0] + axes[1] + axes[2]
         suffix_copies = 0
         for layer in reversed(range(len(self._active))):
+            if check_budget is not None:
+                check_budget()
             suffix_copies += self._counts[self._active[layer]]
             table = self._tables[layer]
             successor = self._tables[layer + 1]

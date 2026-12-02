@@ -5,6 +5,7 @@ from itertools import combinations, product
 import pytest
 
 from dev.s176 import accepted_throw_truth as audit
+from dev.s176 import audit_reports
 from shengji.ai.heuristic import HeuristicBot
 from shengji.engine.legal import validate_lead
 from shengji.harvest import trajectory
@@ -67,6 +68,87 @@ def _publish_cluster(tmp_path, seed):
 
 def _manifest_pin(root):
     return sha256_file(root / "manifest.json")
+
+
+def test_aggregate_consumes_full_producer_report(store, tmp_path, capsys, monkeypatch):
+    root, manifest, _ = store
+    leg = "fixture"
+    inventory_path = tmp_path / "inventory.json"
+    report_path = tmp_path / "report.json"
+    decisions = manifest["counts"]["decisions"]
+    inventory = {leg: {"manifest_sha256": _manifest_pin(root), "run_id": manifest["run_id"],
+                       "policy": manifest["config"]["policy"], "rounds": manifest["rounds"],
+                       "play_decisions": decisions}}
+    inventory_path.write_text(json.dumps(inventory))
+    monkeypatch.setattr(audit_reports, "PRIMARY_LEGS", {leg})
+    monkeypatch.setattr(audit_reports, "LEG_ROUNDS", 2)
+    monkeypatch.setattr(audit_reports, "PRIMARY_DECISIONS", decisions)
+    producer = [str(root), "--manifest-sha256", _manifest_pin(root), "--check-pair-witnesses",
+                "--check-banker-declarations", "--check-follow-bounds"]
+    reader = ["--inventory", str(inventory_path), "--inventory-sha256", sha256_file(inventory_path)]
+
+    assert audit.main(producer) == 0
+    report_path.write_text(capsys.readouterr().out)
+    report = json.loads(report_path.read_text())
+    assert audit_reports.main([*reader, str(report_path)]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert (result["status"], result["rounds"], result["play_decisions"]) == ("PASS", 2, decisions)
+    for section in ("refusal_replay", "banker_declaration", "follow_bounds", "pair_witness"):
+        assert result["checks"][section] == report[section]
+    assert result["checks"]["banker_declaration"]["legacy_false_hand_pins"] > 0
+
+    for patch, message in (
+        ({"manifest_sha256": "0" * 64}, "unapproved leg report"),
+        ({"play_decisions": decisions - 1}, "denominator differs"),
+        ({"follow_bounds": {}}, "invalid or unapproved leg report"),
+        ({"pair_witness": {"play_decisions": 0}}, "pair witness decision denominator"),
+    ):
+        report_path.write_text(json.dumps(report | patch))
+        with pytest.raises(SystemExit) as exc:
+            audit_reports.main([*reader, str(report_path)])
+        assert exc.value.code == 2
+        captured = capsys.readouterr()
+        assert not captured.out and message in captured.err
+
+    report_path.write_text(json.dumps(report))
+    with pytest.raises(ValueError, match="duplicate report"):
+        audit_reports.summarize(inventory, [report_path, report_path])
+    with pytest.raises(ValueError, match="missing leg reports"):
+        audit_reports.summarize(inventory, [])
+    inventory_path.write_text(json.dumps(inventory, indent=2))
+    with pytest.raises(SystemExit) as exc:
+        audit_reports.main([*reader, str(report_path)])
+    assert exc.value.code == 2
+    assert "inventory differs" in capsys.readouterr().err
+
+    reader[-1] = sha256_file(inventory_path)
+    monkeypatch.setattr(audit, "refusal_consistent", lambda *args: False)
+    assert audit.main(producer) == 1
+    report_path.write_text(capsys.readouterr().out)
+    assert audit_reports.main([*reader, str(report_path)]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "FAIL" and result["play_decisions"] == decisions
+    assert result["checks"]["refusal_replay"]["failed_engine_checks"] > 0
+    assert result["checks"]["refusal_replay"]["first_violation"].startswith(manifest["run_id"] + ":")
+
+
+def test_primary_leg_inventory_checks_scope_and_denominator():
+    inventory = {leg: {"manifest_sha256": f"{index:064x}", "run_id": leg, "policy": "fixture",
+                       "rounds": 10_000, "play_decisions": 630_000}
+                 for index, leg in enumerate(sorted(audit_reports.PRIMARY_LEGS))}
+    first, second = list(inventory)[:2]
+    inventory[first]["play_decisions"] += 21_708_688 - 34 * 630_000
+    assert len(audit_reports._index_inventory(inventory)) == 34
+    extra = "codex-r55-tranche4-leg05-v1"
+    with pytest.raises(ValueError, match="wrong primary leg inventory"):
+        audit_reports._index_inventory(inventory | {extra: inventory[first]})
+    with pytest.raises(ValueError, match="wrong primary leg inventory"):
+        audit_reports._index_inventory({leg: row for leg, row in inventory.items() if leg != first})
+    with pytest.raises(ValueError, match="duplicate manifest or run"):
+        audit_reports._index_inventory(inventory | {second: inventory[first]})
+    inventory[first]["play_decisions"] -= 1
+    with pytest.raises(ValueError, match="wrong primary play decision denominator"):
+        audit_reports._index_inventory(inventory)
 
 
 def test_generated_shards_audit_complete_true_plays(store, capsys):

@@ -21,6 +21,7 @@ from shengji.train import belief_seq as bs, unified_readout as ur, unified_seq a
 from tests.test_unified_readout import _readout_ckpt
 from tests.test_unified_seq import extract_dir, synthetic_cluster, write_store
 
+import capacity_report
 import heldout_loss
 import post_fit
 import post_fit_plan
@@ -711,7 +712,7 @@ def test_refuses_incomplete_foreign_and_stale_cache(inputs):
 
 
 @pytest.mark.parametrize("stride", (None, 9), ids=("calibration-only", "stride-9"))
-def test_post_fit_capacity_storage_isolated_from_canonical_fit(inputs, tmp_path, monkeypatch, stride):
+def test_post_fit_capacity_storage_isolated_from_canonical_fit(inputs, tmp_path, monkeypatch, capsys, stride):
     _, (train, calibration, _) = inputs
     root = tmp_path / "canonical"
     root.mkdir()
@@ -829,5 +830,83 @@ def test_post_fit_capacity_storage_isolated_from_canonical_fit(inputs, tmp_path,
     assert post_fit.main(rendered["finish_polish_selection"][arm][1:]) == 0
     assert selected.read_bytes() == original[fit / "best.pt"]
     assert not selected.samefile(fit / "best.pt")
+    capsys.readouterr()
+    report_args = ["--fit", str(fit), "--fit-sha256", us.sha256_file(fit / "best.pt"),
+                   "--capacity-out", str(scratch), "--cache-sample-rows", str(sample_cap),
+                   "--split-cache", *split_args, *layout, "--compress-cache"]
+    original_open = Path.open
+    with monkeypatch.context() as patch:
+        def scratch_only(path, *args, **kwargs):
+            assert path.is_relative_to(scratch) or path.is_relative_to(remote)
+            return original_open(path, *args, **kwargs)
+
+        patch.setattr(Path, "open", scratch_only)
+        assert capacity_report.main(report_args) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["arm"] == arm and report["sample"]["cap_rows"] == sample_cap
+    assert report["compression"] == "deflate"
+    assert report["polish"]["completed_epochs"] == 8 and report["polish"]["best_epoch"] == 0
+    assert report["polish"]["device"] == "cpu" and report["polish"]["cpu_fallback_enabled"] is False
+    assert report["polish"]["epoch_loop_seconds"] >= 0
+    assert report["polish"]["wall_seconds"] is None and report["cache_wall_seconds"] is None
+    calib = local / "calib-0000.npz"
+    with np.load(calib) as data:
+        assert report["calibration"] == {"rows": len(data["c"]), "bytes": calib.stat().st_size}
+    for name, directory in (("internal", local), ("external", remote)):
+        shards = list(directory.glob("train-*.npz"))
+        rows = 0
+        for shard in shards:
+            with np.load(shard) as data:
+                rows += len(data["c"])
+        assert report[name]["train_rows"] == rows
+        assert report[name]["train_shards"] == len(shards)
+        assert report[name]["train_bytes"] == sum(path.stat().st_size for path in shards)
+    assert report["internal"]["sampled_writer_reserve_bytes"] == max(
+        calib.stat().st_size, *(path.stat().st_size for path in local.glob("train-*.npz")), 0
+    )
+    assert set(report["external"]["max_shard_bytes_by_worker"]) == {"0", "1", "2"}
+
+    with pytest.raises(ValueError, match="cache compression differs"):
+        capacity_report.main(report_args[:-1])
+    training = remote / "train-0001.npz"
+    original_shard = training.read_bytes()
+    with ZipFile(training) as archive:
+        members = {member.filename: archive.read(member) for member in archive.infolist()}
+    with ZipFile(training, "w", compression=ZIP_DEFLATED) as archive:
+        for name, data in members.items():
+            archive.writestr(name, data, compress_type=ZIP_STORED if name == "c.npy" else ZIP_DEFLATED)
+    with pytest.raises(ValueError, match="shard compression differs"):
+        capacity_report.main(report_args)
+    training.write_bytes(original_shard)
+
+    lines = status.read_text().splitlines(keepends=True)
+    epoch_four = next(i for i, line in enumerate(lines) if " POLISH EPOCH 4 " in line)
+    resume = "2026-01-01T00:00:00Z POLISH RESUME completed_epochs=4\n"
+    # The checkpoint can be saved before the epoch status reaches disk.
+    status.write_text("".join([*lines[:epoch_four], resume, *lines[epoch_four + 1:]]))
+    assert capacity_report.main(report_args) == 0
+    resumed = json.loads(capsys.readouterr().out)
+    assert resumed["polish"]["resumed"] and resumed["polish"]["epoch_loop_seconds"] is None
+    status.write_text("".join(line for line in lines if " POLISH EPOCH 8 " not in line))
+    with pytest.raises(ValueError, match="did not finish all epochs"):
+        capacity_report.main(report_args)
+    status.write_text("".join(lines))
+
+    if stride is None:
+        fallback = ("2026-01-01T00:00:00Z DEVICE mps with PYTORCH_ENABLE_MPS_FALLBACK=1: "
+                    "ops the MPS backend lacks run on the CPU\n")
+        status.write_text(fallback + "".join(line.removesuffix("\n") + " device=mps\n"
+                                              if " POLISH START " in line else line for line in lines))
+        assert capacity_report.main(report_args) == 0
+        result = json.loads(capsys.readouterr().out)["polish"]
+        assert result["device"] == "mps" and result["cpu_fallback_enabled"] is True
+        status.write_text("".join(lines))
+
+    receipt = local / "DONE.2"
+    record = json.loads(receipt.read_text())
+    receipt.write_text(json.dumps(dict(record, chunks=record["chunks"] + 1)))
+    with pytest.raises(ValueError, match="worker receipts differ"):
+        capacity_report.main(report_args)
+    receipt.write_text(json.dumps(record))
     assert {p: p.read_bytes() for p in fit.iterdir()} == original
     assert list(sibling.iterdir()) == []

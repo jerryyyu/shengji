@@ -640,3 +640,79 @@ def test_refuses_incomplete_foreign_and_stale_cache(inputs):
     with pytest.raises(ValueError, match="trainer terminal"):
         post_fit.main(argv + ["--polish"])
     assert not (fit / "polish").exists()
+
+
+def test_post_fit_capacity_storage_isolated_from_canonical_fit(inputs, tmp_path, monkeypatch):
+    _, (train, calibration, _) = inputs
+    root = tmp_path / "canonical"
+    root.mkdir()
+    initializer = _readout_ckpt(root, seed=23)
+    fit, command = run_fit(root, "A", initializer, train, calibration)
+    sibling = root / "B"
+    sibling.mkdir()
+    volume = tmp_path / "external-device"
+    uuid = emulate_external_volume(monkeypatch, volume)
+    remote = volume / "capacity" / "A"
+    remote.mkdir(parents=True)
+    scratch = tmp_path / "capacity"
+    scratch.mkdir()
+    split = ["--split-cache", str(remote.parent), uuid, "2", "1",
+             "--compress-cache", "--cache-calibration-only-internal"]
+    original = {p: p.read_bytes() for p in fit.iterdir() if p.is_file()}
+
+    wrong = [*command, "--capacity-out", str(sibling), "--cache-worker", "0"]
+    with pytest.raises(ValueError, match="disjoint from the canonical fit root"):
+        post_fit.main(wrong)
+    alias = tmp_path / "alias"
+    alias.symlink_to(scratch, target_is_directory=True)
+    with pytest.raises(ValueError, match="unlinked directories"):
+        post_fit.main([*command, "--capacity-out", str(alias), "--cache-worker", "0"])
+    nested = remote.parent / "nested"
+    nested.mkdir()
+    with pytest.raises(ValueError, match="internal and external roots must be disjoint"):
+        post_fit.main([*command, *split, "--capacity-out", str(nested), "--cache-worker", "0"])
+    unexpected = remote / "unrelated"
+    unexpected.write_text("owner data")
+    capacity = [*command, *split, "--capacity-out", str(scratch)]
+    with pytest.raises(ValueError, match="unbound contents"):
+        post_fit.main([*capacity, "--cache-worker", "0"])
+    assert unexpected.read_text() == "owner data"
+    assert list(scratch.iterdir()) == []
+    unexpected.unlink()
+    foreign_binding = remote / "capacity-input.json"
+    foreign_binding.write_text("{}")
+    with pytest.raises(ValueError, match="different fit or placement"):
+        post_fit.main([*capacity, "--cache-worker", "0"])
+    assert list(scratch.iterdir()) == []
+    assert foreign_binding.read_text() == "{}"
+    foreign_binding.unlink()
+    child = scratch / "cache"
+    child.symlink_to(sibling, target_is_directory=True)
+    with pytest.raises(ValueError, match="directories must be unlinked"):
+        post_fit.main([*capacity, "--cache-worker", "0"])
+    child.unlink()
+
+    monkeypatch.setattr(sz2_cache_arm, "GROUP_CHUNKS", 1)
+    monkeypatch.setattr(sz2_polish_arm, "GROUP_CHUNKS", 1)
+    for worker in range(post_fit.WORKERS):
+        assert post_fit.main([*capacity, "--cache-worker", str(worker)]) == 0
+    assert (scratch / "cache" / "calib-0000.npz").is_file()
+    assert not list((scratch / "cache").glob("train-*.npz"))
+    assert len(list(remote.glob("train-*.npz"))) > 1
+
+    # A fixed calibration evaluator forces epoch zero while the real optimizer runs.
+    monkeypatch.setattr(ur, "polish_eval", lambda *args, **kwargs: dict(leaf_value_end=1.0))
+    assert post_fit.main([*capacity, "--polish"]) == 0
+    status = scratch / "polish" / "status.log"
+    assert b"POLISH EPOCH 8 " in status.read_bytes()
+    assert b"POLISH DONE best_epoch=0 " in status.read_bytes()
+    selected = scratch / "polish" / "selected.pt"
+    assert selected.read_bytes() == original[fit / "best.pt"]
+    assert not selected.samefile(fit / "best.pt")
+
+    selected.unlink()
+    assert post_fit.main([*capacity, "--finish-selection"]) == 0
+    assert selected.read_bytes() == original[fit / "best.pt"]
+    assert not selected.samefile(fit / "best.pt")
+    assert {p: p.read_bytes() for p in fit.iterdir()} == original
+    assert list(sibling.iterdir()) == []

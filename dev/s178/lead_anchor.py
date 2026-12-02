@@ -262,6 +262,17 @@ def _prefix_attempt(plays, index, stop):
 
 
 def _logged_root(log, round_no, ply, *, singleton=False):
+    root, historical = _logged_control(log, round_no, ply)
+    record = historical[0]
+    if singleton:
+        if record.get("singleton_challenger_applied") is not True:
+            raise ValueError("expected a logged singleton replacement")
+    elif record.get("lead_anchor_source") != "pair":
+        raise ValueError("expected a completed logged R55 pair-source decision")
+    return root, historical
+
+
+def _logged_control(log, round_no, ply):
     events = group_rounds(log).get(round_no, [])
     if any(sum(e["e"] == kind for e in events) != 1 for kind in ("round_start", "trump", "bury")):
         raise ValueError("expected an unambiguous logged round and setup")
@@ -282,11 +293,6 @@ def _logged_root(log, round_no, ply, *, singleton=False):
             or record.get("policy") != releases.load(census.RELEASE)["bot_name"]
             or record.get("work_complete") is not True):
         raise ValueError("expected a completed logged R55 decision")
-    if singleton:
-        if record.get("singleton_challenger_applied") is not True:
-            raise ValueError("expected a logged singleton replacement")
-    elif record.get("lead_anchor_source") != "pair":
-        raise ValueError("expected a completed logged R55 pair-source decision")
     if (record.get("legal_complete") is not True
             or record.get("actions") != len(record.get("policy_log_odds_listing") or ())):
         raise ValueError("expected a complete logged legal action inventory and policy scores")

@@ -20,7 +20,7 @@ Rules
 -----
 Every fact that depends on the trump context -- effective suit and level per
 code, decomposition into components, shape, ``top_level``,
-``max_pair_run``, tractor runs, ``decompose_matching`` -- is computed by the
+``max_pair_run``, tractor runs, ``matching_trick_top`` -- is computed by the
 engine's own functions, once per card multiset per ``Ordering`` (so shared by
 every world of a decision), and stored as plain integers.  The control flow
 of ``legal.validate_follow``, ``legal.validate_lead`` (the throw penalty) and
@@ -36,7 +36,7 @@ from libc.string cimport memset
 import threading
 import weakref
 
-from shengji.engine import combos as _combos
+from shengji.engine import combos as _combos, legal as _legal
 from shengji.engine.cards import TRUMP, Ordering, make_deck, points as _card_points
 from shengji.engine.round import KITTY_MULTIPLIER
 
@@ -120,7 +120,7 @@ cdef struct MS:
     int comp_top[MAXCOMP]
     int comp_ncards[MAXCOMP]
     uint8_t comp_codes[MAXCOMP][MAXSLOT]
-    int32_t match[MAXSHAPE]   # decompose_matching top + 2; 1 = None; 0 = unknown
+    int32_t match[MAXSHAPE]   # matching_trick_top + 2; 1 = None; 0 = unknown
     uint64_t lo               # the multiset's 2-bit code counts
     uint64_t hi
 
@@ -376,7 +376,7 @@ cdef class Tables:
         return self.n_ms - 1
 
     cdef int match_top(self, int idx, int shape_id) except RAISED:
-        """``decompose_matching(P, shape).top_level()`` for record ``idx``;
+        """``matching_trick_top(P, shape)`` for record ``idx``;
         NEG for None."""
         cdef MS* m = self.at(idx)
         cdef int top
@@ -386,8 +386,8 @@ cdef class Tables:
         if shape_id >= MAXSHAPE and key in self.match_overflow:
             return self.match_overflow[key]
         cards = self._codes(m.lo, m.hi)
-        dm = _combos.decompose_matching(cards, self.ordering, self.shape_list[shape_id])
-        top = NEG if dm is None else dm.top_level()
+        decisive = _legal.matching_trick_top(cards, self.ordering, self.shape_list[shape_id])
+        top = NEG if decisive is None else decisive
         m = self.at(idx)
         if shape_id < MAXSHAPE:
             m.match[shape_id] = 1 if top == NEG else top + 2

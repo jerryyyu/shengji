@@ -16,7 +16,7 @@ from __future__ import annotations
 from collections import Counter, OrderedDict
 
 from .cards import Ordering, TRUMP
-from .combos import Decomposition, decompose, decompose_matching, has_tractor, pair_count
+from .combos import Decomposition, decompose, has_tractor, pair_count
 
 
 class IllegalPlay(Exception):
@@ -246,12 +246,45 @@ def validate_follow(play: list[str], hand: list[str], lead: list[str],
             raise IllegalPlay("You must play all your cards of the led suit.")
 
 
+def matching_trick_top(cards: list[str], ordering: Ordering,
+                       shape: tuple[tuple[int, ...], int]) -> int | None:
+    """Highest top of a largest component in any complete match to a lead shape."""
+    runs, singles = shape
+    if len(cards) != 2 * sum(runs) + singles:
+        return None
+    if not runs:
+        return max(map(ordering.level, cards), default=None)
+
+    pairs = Counter(ordering.level(card) for card, count in Counter(cards).items() if count >= 2)
+    starts = sorted(pairs)
+
+    def match(index: int) -> int | None:
+        if index == len(runs):
+            return 0
+        length = runs[index]
+        # Shape orders runs by length. The highest feasible first run decides.
+        for start in starts if index else reversed(starts):
+            window = range(start, start + length)
+            if not all(pairs[level] for level in window):
+                continue
+            for level in window:
+                pairs[level] -= 1
+            if match(index + 1) is not None:
+                return window.stop - 1
+            for level in window:
+                pairs[level] += 1
+        return None
+
+    return match(0)
+
+
 def beats(challenger: list[str], lead: list[str], incumbent_suit: str,
           incumbent_top: int, ordering: Ordering) -> tuple[bool, int]:
     """Does ``challenger`` beat the current best play? Returns (wins, top).
 
-    Challenger must be one suit and match the lead's shape; then it wins by
-    higher top in the same suit, or by being trump over non-trump.
+    A challenger must play one effective suit and match the lead's shape.
+    Within the same suit, compare the highest feasible tops of the largest
+    matched components. A matching trump play beats a non-trump incumbent.
     """
     eff = uniform_suit(challenger, ordering)
     if eff is None:
@@ -260,10 +293,9 @@ def beats(challenger: list[str], lead: list[str], incumbent_suit: str,
         top = ordering.level(challenger[0])
     else:
         lead_dec = decompose(lead, ordering)
-        ch_dec = decompose_matching(challenger, ordering, lead_dec.shape())
-        if ch_dec is None:
+        top = matching_trick_top(challenger, ordering, lead_dec.shape())
+        if top is None:
             return False, 0
-        top = ch_dec.top_level()
     if eff == incumbent_suit:
         return top > incumbent_top, top
     if eff == TRUMP:

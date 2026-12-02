@@ -11,8 +11,8 @@ from collections import Counter
 from itertools import combinations
 
 from ..engine.cards import BJ, LJ, TRUMP, Ordering, card_rank, is_joker, points
-from ..engine.combos import decompose, decompose_matching, find_tractor_runs, pair_count
-from ..engine.legal import IllegalPlay, beats, suit_cards, uniform_suit, validate_follow
+from ..engine.combos import decompose, find_tractor_runs, pair_count
+from ..engine.legal import IllegalPlay, beats, matching_trick_top, suit_cards, uniform_suit, validate_follow
 from ..engine.round import Round
 
 PLAIN_SUITS = "SHDC"
@@ -322,11 +322,8 @@ class HeuristicBot:
                 used = set(doubled)
                 fillers = [card for card in cheap if card not in used][:width - 2 * n]
                 reply = [card for card in doubled for _ in range(2)] + sorted(fillers, key=order)
-                match = decompose_matching(reply, o, (runs, singles))
-                if match is None:
-                    continue
-                top = match.top_level()
-                if top <= incumbent:
+                top = matching_trick_top(reply, o, (runs, singles))
+                if top is None or top <= incumbent:
                     continue
                 cost = (top, sum(map(points, reply)),
                         tuple(sorted((levels[c] for c in reply), reverse=True)), tuple(sorted(reply)))

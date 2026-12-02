@@ -356,8 +356,8 @@ def test_mixed_throw_overruff_reaches_ballot_and_wins(trusted, lead, ruff, low, 
 
 
 @pytest.mark.parametrize("trusted", [False, True])
-@pytest.mark.parametrize("spare,winner", [("H3", 3), ("S3", 2)])
-def test_pair_throw_overruff_avoids_a_lower_filler_pair(trusted, spare, winner):
+@pytest.mark.parametrize("spare", ["H3", "S3"])
+def test_pair_throw_overruff_can_use_a_lower_filler_pair(trusted, spare):
     from shengji.engine.cards import Ordering
     from shengji.engine.round import Round, Trick
 
@@ -377,9 +377,8 @@ def test_pair_throw_overruff_avoids_a_lower_filler_pair(trusted, spare, winner):
     assert is_legal(rnd, 3, anchor)
     proposal = sf.propose(rnd, 3, anchor, np.zeros(54))
     rnd.play(3, proposal["actions"][0])
-    assert rnd.last_trick.winner == winner
-    if winner == 3:
-        assert Counter(anchor) == Counter(["H8", "H8", "H2", "H3"])
+    assert rnd.last_trick.winner == 3
+    assert Counter(anchor) == Counter(["H8", "H8", "H2", "H2"])
 
 
 def test_overruff_matches_cheapest_engine_winner_for_every_throw_shape():

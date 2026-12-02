@@ -118,7 +118,9 @@ export function decompose(input: readonly Card[], ordering: Ordering): Decomposi
  * the greedy `decompose` this searches: runs may split longer tractors and
  * spare pairs may break into singles.
  */
-export function decomposeMatching(cards: readonly Card[], ordering: Ordering, shape: Shape): Decomposition | null {
+export function decomposeMatching(
+  cards: readonly Card[], ordering: Ordering, shape: Shape, strongestFirst = false,
+): Decomposition | null {
   const [runsNeeded, nSingles] = shape;
   if (cards.length !== 2 * runsNeeded.reduce((s, k) => s + k, 0) + nSingles) return null;
   const cnt = counter(cards);
@@ -134,7 +136,9 @@ export function decomposeMatching(cards: readonly Card[], ordering: Ordering, sh
   const backtrack = (i: number, avail: Map<number, Card[]>): Component[] | null => {
     if (i === runsNeeded.length) return [];
     const k = runsNeeded[i];
-    for (const start of numericKeys(avail)) {
+    const starts = numericKeys(avail);
+    if (strongestFirst && i === 0) starts.reverse();
+    for (const start of starts) {
       let ok = true;
       for (let d = 0; d < k; d++) if (!avail.has(start + d)) ok = false;
       if (!ok) continue;

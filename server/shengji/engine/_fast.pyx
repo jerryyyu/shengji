@@ -351,21 +351,20 @@ def find_tractor_runs_uncached(list cards, ordering, int k):
 # ---------------------------------------------- rules: matching / beats / follow
 
 cdef bint _bt(const int *runs, int n_runs, const int *offs, int i,
-              int *lev_n, int *lev_codes, int *chosen, int *tops) noexcept:
-    """Port of decompose_matching's backtrack: for run i, try window starts
-    over currently-available levels ASCENDING; pop the LAST code (list.pop())
-    at each window level; first full assignment wins. Undo-based instead of
-    dict copies — codes above lev_n are never overwritten, so incrementing
-    lev_n restores exactly."""
+              int *lev_n, int *lev_codes, int *chosen, int *tops,
+              bint strongest_first) noexcept:
+    """Match each run in shape order. Trick adjudication tries the first
+    (largest) run's windows from highest to lowest. Geometry-only decomposition
+    visits all windows in ascending order. The first complete assignment wins."""
     if i == n_runs:
         return True
     cdef int k = runs[i]
-    cdef int start, d, lv, ok
-    for start in range(MAX_LEVEL):
+    cdef int start, step, d, lv, ok
+    cdef int high = MAX_LEVEL - k
+    for step in range(high + 1):
+        start = high - step if strongest_first else step
         if lev_n[start] == 0:
             continue
-        if start + k > MAX_LEVEL:
-            break               # no higher start can fit either
         ok = 1
         for d in range(1, k):
             if lev_n[start + d] == 0:
@@ -378,7 +377,7 @@ cdef bint _bt(const int *runs, int n_runs, const int *offs, int i,
             lev_n[lv] -= 1
             chosen[offs[i] + d] = lev_codes[lv * MAX_PER_LEVEL + lev_n[lv]]
         tops[i] = start + k - 1
-        if _bt(runs, n_runs, offs, i + 1, lev_n, lev_codes, chosen, tops):
+        if _bt(runs, n_runs, offs, i + 1, lev_n, lev_codes, chosen, tops, False):
             return True
         for d in range(k):
             lev_n[start + d] += 1
@@ -389,7 +388,7 @@ cdef int _match_solve(list cards, const unsigned char *lvl, dict code2id,
                       tuple runs_needed, Py_ssize_t n_singles,
                       int *cnt, int *order, int *n_order, list objmap,
                       int *runs, int *n_runs, int *chosen,
-                      int *tops) except -1:
+                      int *tops, bint strongest_first) except -1:
     """Setup + search for combos.decompose_matching. Returns 1 solved /
     0 impossible (-> None). Caller provides cnt[N_CODES], order[N_CODES],
     objmap (54-slot list), runs[MAX_RUNS], chosen[MAX_PAIRS], tops[MAX_RUNS].
@@ -432,7 +431,7 @@ cdef int _match_solve(list cards, const unsigned char *lvl, dict code2id,
     for j in range(nr):
         offs[j] = pos
         pos += runs[j]
-    return 1 if _bt(runs, nr, offs, 0, lev_n, lev_codes, chosen, tops) else 0
+    return 1 if _bt(runs, nr, offs, 0, lev_n, lev_codes, chosen, tops, strongest_first) else 0
 
 
 def decompose_matching(list cards, ordering, shape):
@@ -453,7 +452,7 @@ def decompose_matching(list cards, ordering, shape):
     cdef list objmap = [None] * N_CODES
     cdef int solved = _match_solve(cards, lvl, code2id, tuple(runs_needed),
                                    n_singles, cnt, order, &n_order, objmap,
-                                   runs, &n_runs, chosen, tops)
+                                   runs, &n_runs, chosen, tops, False)
     if not solved:
         return None
     # Rebuild pure's component order exactly: run comps in solve order,
@@ -497,12 +496,38 @@ cdef inline tuple _beats_top(int e0, int top, incumbent_suit, long incumbent_top
     return (False, 0)
 
 
+cdef int _matching_trick_top(list cards, ctx, tuple runs, Py_ssize_t singles) except -2:
+    cdef dict code2id = <dict>ctx[4]
+    cdef const unsigned char *lvl = <const unsigned char *>PyBytes_AS_STRING(ctx[2])
+    cdef int cnt[N_CODES]
+    cdef int order[N_CODES]
+    cdef int run_lengths[MAX_RUNS]
+    cdef int chosen[MAX_PAIRS]
+    cdef int tops[MAX_RUNS]
+    cdef int n_order = 0, n_runs = 0
+    cdef list objmap = [None] * N_CODES
+    if not _match_solve(cards, lvl, code2id, runs, singles, cnt, order, &n_order,
+                        objmap, run_lengths, &n_runs, chosen, tops, True):
+        return -1
+    if n_runs > 0:
+        # No later run of the same length can have a higher feasible top.
+        return tops[0]
+    cdef int top = -1, j
+    for j in range(n_order):
+        if lvl[order[j]] > top:
+            top = lvl[order[j]]
+    return top
+
+
+def matching_trick_top(list cards, ordering, shape):
+    """legal.matching_trick_top drop-in for the memoizing solver and bot."""
+    runs, singles = shape
+    cdef int top = _matching_trick_top(cards, _get_ctx(ordering), tuple(runs), singles)
+    return None if top == -1 else top
+
+
 def beats(list challenger, list lead, incumbent_suit, incumbent_top, ordering):
-    """legal.beats drop-in. Runs the same matching search as
-    decompose_matching but skips building the Decomposition: with the shape's
-    runs sorted descending, pure's ``ch_dec.top_level()`` == max top among
-    solved runs of maximal length (or max card level when the shape is all
-    singles) — value-identical, object-free."""
+    """Compare the highest feasible top of the lead's largest matched component."""
     cdef tuple ctx = _get_ctx(ordering)
     cdef dict code2id = <dict>ctx[4]
     cdef const unsigned char *efftab = \
@@ -531,28 +556,9 @@ def beats(list challenger, list lead, incumbent_suit, incumbent_top, ordering):
         else:
             n_singles += 1
     runs_list.sort(reverse=True)
-    cdef int cnt[N_CODES]
-    cdef int order[N_CODES]
-    cdef int runs[MAX_RUNS]
-    cdef int chosen[MAX_PAIRS]
-    cdef int tops[MAX_RUNS]
-    cdef int n_order = 0, n_runs = 0
-    cdef list objmap = [None] * N_CODES
-    cdef int solved = _match_solve(challenger, lvl, code2id, tuple(runs_list),
-                                   n_singles, cnt, order, &n_order, objmap,
-                                   runs, &n_runs, chosen, tops)
-    if not solved:
+    cdef int top = _matching_trick_top(challenger, ctx, tuple(runs_list), n_singles)
+    if top == -1:
         return (False, 0)
-    cdef int top = -1, j, kmax
-    if n_runs > 0:
-        kmax = runs[0]                           # runs sorted desc
-        for j in range(n_runs):
-            if runs[j] == kmax and tops[j] > top:
-                top = tops[j]
-    else:
-        for j in range(n_order):
-            if lvl[order[j]] > top:
-                top = lvl[order[j]]
     return _beats_top(e0, top, incumbent_suit, incumbent_top)
 
 

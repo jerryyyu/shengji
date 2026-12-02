@@ -69,6 +69,17 @@ def _play_round(trump_suit, trump_rank, banker, hands, buried, *, leader,
     return rnd
 
 
+@pytest.mark.parametrize("backend", ["reference", *BACKENDS])
+def test_exact_endgame_scores_the_stronger_pair_inside_a_ruff(backend):
+    hands = [play.split() for play in ("CA CA CK CQ", "D2 D3 D4 D6", "H6 H6 HJ HA", "H2 H2 H8 H8")]
+    rnd = _play_round("H", "7", 0, hands, "S2 S3 S4 S6 S8 S9 SJ SQ".split(), leader=0, attacker_points=0)
+    for seat, play in enumerate(hands[:3]):
+        rnd.play(seat, play)
+    result = _session(backend)(rnd).solve(rnd)
+    assert sorted(result.action) == sorted(hands[3])
+    assert result.attacker_points == 10
+
+
 def _random_position(rng: random.Random) -> Round:
     """A legal bounded position, dense in pairs, tractors and trump."""
     trump_rank = rng.choice(RANKS)

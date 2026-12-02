@@ -99,6 +99,11 @@ time.perf_counter_ns = count(0, 100).__next__
     assert report["selected_sha256"] == {"baseline": baseline_sha, "wide": wide_sha}
     assert report["selected_epochs"] == {"baseline": 0, "wide": 0}
     assert timed == [(report["baseline_sha256"], report["candidate_sha256"])]
+    for arm, package in zip(("baseline", "wide"), timed[0]):
+        proof = report["leaf_parity"][arm]
+        assert proof["parity"] == "OK" and proof["rows"] == 2 and proof["package"] == package
+        assert set(proof["max_abs_diff"]) == {"value_probs", "reply_logits"}
+        assert all(0 <= diff < proof["tolerance"] for diff in proof["max_abs_diff"].values())
     assert report["cache_sha256"] == pin
     assert report["thread_env"] == dict.fromkeys(timing.THREAD_ENV, "1")
     for size in ("1", "4"):
@@ -116,6 +121,29 @@ time.perf_counter_ns = count(0, 100).__next__
     wrong[wrong.index("--cache-shard") + 1] = str(off_cache)
     assert leaf_timing.main(wrong) == 2
     assert "timed shard is outside the matched B cache" in capsys.readouterr().err
+
+    from shengji.ai import unified_readout_numpy as rn
+
+    export = leaf_timing._package
+
+    def corrupt_wide_export(*args):
+        package, digest = export(*args)
+        if args[3] != "wide":
+            return package, digest
+        model = rn.load_unified_readout_numpy(package, digest)
+        weights = dict(model.r)
+        bias = weights[f"{head}.bias"].copy()
+        bias[0] += 10
+        weights[f"{head}.bias"] = bias
+        altered = package.with_name("altered.npz")
+        return altered, rn.save_package(altered, model.config, model.trunk.w, model.h,
+                                        weights, model.metadata)
+
+    monkeypatch.setattr(leaf_timing, "_package", corrupt_wide_export)
+    for head, metric in (("value", "value_probs"), ("reply", "reply_logits")):
+        assert leaf_timing.main(args) == 2
+        captured = capsys.readouterr()
+        assert not captured.out and f"leaf parity exceeds tolerance for {metric}" in captured.err
     assert len(timed) == 1
     assert _hash(shard) == pin
     assert {path.name for path in scratch.iterdir()} == {"baseline", "wide"}

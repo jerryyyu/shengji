@@ -26,9 +26,55 @@ def _package(source, selected_sha, directory, name, temperature, ur, selected_re
     return package, digest
 
 
+def _check_leaf_parity(model, package, digest, selected_sha, rows):
+    """Check the projected leaf heads on the nonterminal decisions used by the timer."""
+    import numpy as np
+    import torch
+
+    from shengji.ai import unified_readout_numpy as rn
+    from sz2_export_parity import TOLERANCE
+
+    exported = rn.load_unified_readout_numpy(package, digest)
+    if exported.metadata.get("source_checkpoint_sha256") != selected_sha:
+        raise ValueError("leaf parity package differs from the selected checkpoint")
+    cards, context = zip(*(projected for projected, _, _ in rows))
+    planes = np.stack([planes for _, planes, _ in rows])
+    scalars = np.stack([scalars for _, _, scalars in rows])
+    with torch.no_grad():
+        value, reply = model.readout.body(
+            torch.from_numpy(np.stack(cards)), torch.from_numpy(np.stack(context)),
+            torch.from_numpy(planes.reshape(-1, rn.N_PLANES, rn.N_CARDS).astype(np.float32)),
+            torch.from_numpy(scalars),
+        )
+        expected = {"value_probs": value.double().softmax(-1).numpy(), "reply_logits": reply.numpy()}
+    fused = [exported.fused_stem(projected) for projected, _, _ in rows]
+    actual = {
+        "value_probs": np.concatenate([
+            exported.leaf_value_probs_fused(stem, plane[None], scalar[None])
+            for stem, plane, scalar in zip(fused, planes, scalars)
+        ]),
+        "reply_logits": np.concatenate([
+            exported.leaf_reply_logits_fused(stem, plane[None], scalar[None])
+            for stem, plane, scalar in zip(fused, planes, scalars)
+        ]),
+    }
+    worst = {}
+    for head, target in expected.items():
+        observed = actual[head]
+        if observed.shape != target.shape or not observed.size:
+            raise ValueError(f"leaf parity shape mismatch or empty outputs for {head}")
+        error = np.abs(observed - target)
+        if not np.isfinite(error).all() or (delta := float(error.max())) >= TOLERANCE:
+            raise ValueError(f"leaf parity exceeds tolerance for {head}")
+        worst[head] = delta
+    return {"parity": "OK", "package": digest, "rows": len(rows), "max_abs_diff": worst,
+            "tolerance": TOLERANCE, "scope": "timed nonterminal trick-end projections"}
+
+
 def _run(args):
     import torch
 
+    from dev.s175.leaf_timing import _cache_rows
     from dev.s190 import selected_readout
     from shengji.train import unified_readout as ur
 
@@ -57,13 +103,13 @@ def _run(args):
     width = fit_meta["config"]["readout"]["width"]
 
     selected = {"baseline": args.baseline_sha256, args.variant: args.candidate_sha256}
-    identities, epochs = {}, {}
+    models, identities, epochs = {}, {}, {}
     for arm, digest in selected.items():
         directory = scratch / arm
         if directory.is_symlink() or not directory.is_dir():
             raise ValueError(f"{directory}: expected a local polish directory")
         wide, end_only = selected_readout.VARIANTS[arm]
-        _, _, identities[arm], epochs[arm] = selected_readout._selected(
+        models[arm], _, identities[arm], epochs[arm] = selected_readout._selected(
             directory, fit, recipe, fit_sha, width, digest, wide=wide, end_only=end_only,
         )
     if identities["baseline"] != identities[args.variant]:
@@ -80,10 +126,17 @@ def _run(args):
     if identities["baseline"][1]["files"].get(shard.name) != file_identity:
         raise ValueError("timed shard differs from the polish input inventory")
 
+    arch = models["baseline"].config["readout"]
+    rows = _cache_rows(shard, shard_sha, args.frames, dp=arch["dp"], dc=arch["dc"])
+    parity = {}
     with tempfile.TemporaryDirectory(prefix="leaf-timing-", dir=scratch) as directory:
-        baseline, candidate = (_package(scratch / arm / "selected.pt", digest, Path(directory),
-                                        arm, args.temperature, ur, selected_readout)
-                               for arm, digest in selected.items())
+        packages = {}
+        for arm, digest in selected.items():
+            package, package_sha = _package(scratch / arm / "selected.pt", digest, Path(directory),
+                                            arm, args.temperature, ur, selected_readout)
+            parity[arm] = _check_leaf_parity(models[arm], package, package_sha, digest, rows)
+            packages[arm] = package, package_sha
+        baseline, candidate = packages["baseline"], packages[args.variant]
         # Selection and export import NumPy. Start the timer in a fresh process
         # so its normal CLI controls BLAS threads before NumPy initializes.
         command = [
@@ -101,7 +154,7 @@ def _run(args):
         if result.returncode:
             raise ValueError(result.stderr.strip() or "serving leaf timer failed")
         report = json.loads(result.stdout)
-    return dict(report, fit_sha256=fit_sha, candidate_variant=args.variant,
+    return dict(report, fit_sha256=fit_sha, candidate_variant=args.variant, leaf_parity=parity,
                 selected_sha256=selected, selected_epochs=epochs, temperature=args.temperature)
 
 
@@ -129,6 +182,8 @@ def main(argv=None):
         parser.error("each input requires a lowercase SHA-256 pin")
     if not math.isfinite(args.temperature) or args.temperature <= 0:
         parser.error("temperature must be finite and positive")
+    if args.frames < 1:
+        parser.error("frames must be positive")
     try:
         print(json.dumps(_run(args), allow_nan=False))
     except (KeyError, OSError, ValueError) as exc:

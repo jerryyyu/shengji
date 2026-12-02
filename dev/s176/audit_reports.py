@@ -14,6 +14,8 @@ PRIMARY_LEGS = frozenset(
 )
 LEG_ROUNDS = 10_000
 PRIMARY_DECISIONS = 21_708_688
+PRIMARY_INVENTORY = Path(__file__).with_name("primary_inventory.json")
+PRIMARY_INVENTORY_SHA256 = "c9a2975ed4bbaaaf53d9575066d988a0369a389532e2309f7673f4aea945c309"
 IDENTITY = ("manifest_sha256", "run_id", "policy", "rounds", "play_decisions")
 SCOPE = "accepted_throw_forbidden"
 COUNT_FIELDS = {
@@ -179,18 +181,26 @@ def _leg_counts(report, entry):
             values[field] = ref
         counts[section] = values
     pair, refusal = counts["pair_witness"], counts["refusal_replay"]
+    if refusal["decisions_with_refusals"] and not refusal["refused_throws"]:
+        raise ValueError("refusal_replay: refusal ledger without any refused throws")
     if (pair["decisions_with_pair_refusals"] > refusal["decisions_with_refusals"]
             or pair["pair_refusal_checks"] > refusal["engine_checks"]):
         raise ValueError("pair_witness: pair refusal counts exceed refusal_replay counts")
     return counts
 
 
-def summarize(inventory, report_paths):
+def summarize(inventory, report_paths, *, producer_head=None):
+    if producer_head is not None and re.fullmatch(r"[0-9a-f]{40}", producer_head) is None:
+        raise ValueError("expected a full producer head")
     expected = _index_inventory(inventory)
     by_leg = {}
     for path in report_paths:
         try:
             report = _read(path)
+            if producer_head is None and "producer_head" in report:
+                raise ValueError("a tagged report requires an expected producer head")
+            if producer_head is not None and report.get("producer_head") != producer_head:
+                raise ValueError("report producer head differs from the expected head")
             leg, entry = expected[report["manifest_sha256"]]
             if leg in by_leg:
                 raise ValueError(f"duplicate report for {leg}")
@@ -216,16 +226,23 @@ def summarize(inventory, report_paths):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--inventory", type=Path, required=True)
-    parser.add_argument("--inventory-sha256", required=True)
+    parser.add_argument("--inventory", type=Path, default=PRIMARY_INVENTORY)
+    parser.add_argument("--inventory-sha256", default=PRIMARY_INVENTORY_SHA256,
+                        help="must match the fixed primary inventory digest")
+    parser.add_argument("--producer-head", help="full Git commit required on every input report")
     parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args(argv)
     try:
-        inventory = _read(args.inventory, args.inventory_sha256)
-        result = summarize(inventory, args.reports)
+        if args.inventory_sha256 != PRIMARY_INVENTORY_SHA256:
+            raise ValueError("supplied inventory digest differs from the fixed primary inventory pin")
+        inventory = _read(args.inventory, PRIMARY_INVENTORY_SHA256)
+        result = summarize(inventory, args.reports, producer_head=args.producer_head)
     except (OSError, ValueError) as exc:
         parser.exit(2, f"REFUSED: {exc}\n")
-    print(json.dumps({**result, "inventory_sha256": args.inventory_sha256}, sort_keys=True))
+    result["inventory_sha256"] = PRIMARY_INVENTORY_SHA256
+    if args.producer_head is not None:
+        result["producer_head"] = args.producer_head
+    print(json.dumps(result, sort_keys=True))
     return int(result["status"] == "FAIL")
 
 

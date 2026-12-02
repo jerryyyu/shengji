@@ -1,4 +1,5 @@
 import json
+import subprocess
 from collections import Counter
 from itertools import combinations, product
 
@@ -83,22 +84,63 @@ def test_aggregate_consumes_full_producer_report(store, tmp_path, capsys, monkey
     monkeypatch.setattr(audit_reports, "PRIMARY_LEGS", {leg})
     monkeypatch.setattr(audit_reports, "LEG_ROUNDS", 2)
     monkeypatch.setattr(audit_reports, "PRIMARY_DECISIONS", decisions)
+    monkeypatch.setattr(audit_reports, "PRIMARY_INVENTORY_SHA256", sha256_file(inventory_path))
+    real_git = subprocess.check_output
+    producer_head = real_git(["git", "rev-parse", "HEAD"], text=True).strip()
+    dirty = False
+
+    def git_output(cmd, **kwargs):
+        if cmd[-2:] == ["status", "--porcelain"]:
+            return " M dev/s176/accepted_throw_truth.py\n" if dirty else ""
+        return real_git(cmd, **kwargs)
+
+    monkeypatch.setattr(audit.subprocess, "check_output", git_output)
     producer = [str(root), "--manifest-sha256", _manifest_pin(root), "--check-pair-witnesses",
                 "--check-banker-declarations", "--check-follow-bounds"]
     reader = ["--inventory", str(inventory_path), "--inventory-sha256", sha256_file(inventory_path)]
 
     assert audit.main(producer) == 0
+    legacy = capsys.readouterr().out
+    report_path.write_text(legacy)
+    assert audit_reports.main([*reader, str(report_path)]) == 0
+    assert "producer_head" not in json.loads(capsys.readouterr().out)
+    reader += ["--producer-head", producer_head]
+    with pytest.raises(SystemExit) as exc:
+        audit_reports.main([*reader, str(report_path)])
+    assert exc.value.code == 2
+    assert "report producer head differs" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as exc:
+        audit.main([*producer, "--producer-head", "0" * 40])
+    assert exc.value.code == 2
+    assert "audit checkout differs" in capsys.readouterr().err
+    producer += ["--producer-head", producer_head]
+    dirty = True
+    with pytest.raises(SystemExit) as exc:
+        audit.main(producer)
+    assert exc.value.code == 2
+    assert "audit checkout has local changes" in capsys.readouterr().err
+    dirty = False
+
+    assert audit.main(producer) == 0
     report_path.write_text(capsys.readouterr().out)
     report = json.loads(report_path.read_text())
+    assert report["producer_head"] == producer_head
+    with pytest.raises(SystemExit) as exc:
+        audit_reports.main([*reader[:-2], str(report_path)])
+    assert exc.value.code == 2
+    assert "tagged report requires an expected producer head" in capsys.readouterr().err
     assert audit_reports.main([*reader, str(report_path)]) == 0
     result = json.loads(capsys.readouterr().out)
     assert (result["status"], result["rounds"], result["play_decisions"]) == ("PASS", 2, decisions)
     for section in ("refusal_replay", "banker_declaration", "follow_bounds", "pair_witness"):
         assert result["checks"][section] == report[section]
     assert result["checks"]["banker_declaration"]["legacy_false_hand_pins"] > 0
+    assert result["producer_head"] == producer_head
 
     for patch, message in (
         ({"manifest_sha256": "0" * 64}, "unapproved leg report"),
+        ({"producer_head": "0" * 40}, "report producer head differs"),
         ({"play_decisions": decisions - 1}, "denominator differs"),
         ({"follow_bounds": {}}, "invalid or unapproved leg report"),
         ({"pair_witness": {"play_decisions": 0}}, "pair witness decision denominator"),
@@ -121,6 +163,7 @@ def test_aggregate_consumes_full_producer_report(store, tmp_path, capsys, monkey
         ("refusal_replay",
          {"failed_engine_checks": report["refusal_replay"]["engine_checks"] + 1, "first_violation": ref},
          "failed_engine_checks exceeds engine_checks"),
+        ("refusal_replay", {"refused_throws": 0}, "refusal ledger without any refused throws"),
         ("banker_declaration", {"decisions_with_bounds": decisions + 1},
          "decisions_with_bounds exceeds play_decisions"),
         ("follow_bounds", {"pair_violations": report["follow_bounds"]["pair_checks"] + 1,
@@ -145,7 +188,7 @@ def test_aggregate_consumes_full_producer_report(store, tmp_path, capsys, monkey
 
     report_path.write_text(json.dumps(report))
     with pytest.raises(ValueError, match="duplicate report"):
-        audit_reports.summarize(inventory, [report_path, report_path])
+        audit_reports.summarize(inventory, [report_path, report_path], producer_head=producer_head)
     with pytest.raises(ValueError, match="missing leg reports"):
         audit_reports.summarize(inventory, [])
     inventory_path.write_text(json.dumps(inventory, indent=2))
@@ -154,7 +197,13 @@ def test_aggregate_consumes_full_producer_report(store, tmp_path, capsys, monkey
     assert exc.value.code == 2
     assert "inventory differs" in capsys.readouterr().err
 
-    reader[-1] = sha256_file(inventory_path)
+    with pytest.raises(SystemExit) as exc:
+        audit_reports.main(["--inventory", str(inventory_path), "--inventory-sha256",
+                            sha256_file(inventory_path), *reader[-2:], str(report_path)])
+    assert exc.value.code == 2
+    assert "fixed primary inventory pin" in capsys.readouterr().err
+    inventory_path.write_text(json.dumps(inventory))
+
     monkeypatch.setattr(audit, "refusal_consistent", lambda *args: False)
     assert audit.main(producer) == 1
     report_path.write_text(capsys.readouterr().out)
@@ -163,6 +212,12 @@ def test_aggregate_consumes_full_producer_report(store, tmp_path, capsys, monkey
     assert result["status"] == "FAIL" and result["play_decisions"] == decisions
     assert result["checks"]["refusal_replay"]["failed_engine_checks"] > 0
     assert result["checks"]["refusal_replay"]["first_violation"].startswith(manifest["run_id"] + ":")
+
+
+def test_checked_in_primary_inventory_matches_scope_and_pin():
+    inventory = audit_reports._read(audit_reports.PRIMARY_INVENTORY,
+                                    audit_reports.PRIMARY_INVENTORY_SHA256)
+    assert len(audit_reports._index_inventory(inventory)) == 34
 
 
 def test_primary_leg_inventory_checks_scope_and_denominator():

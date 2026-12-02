@@ -2,9 +2,12 @@
 
 import argparse
 import json
+import re
+import subprocess
 from collections import Counter
 from pathlib import Path
 
+import shengji
 from dev.s176 import banker_support, pair_witness
 from shengji.ai import belief_numpy
 from shengji.ai.history_legality import accepted_throw_forbidden, draw_constraints
@@ -269,11 +272,25 @@ def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_de
     return report
 
 
+def _verify_producer_head(expected):
+    checkout = Path(__file__).resolve().parents[2]
+    if Path(shengji.__file__).resolve() != checkout / "server/shengji/__init__.py":
+        raise ValueError("audit and replay code must come from the same checkout")
+    git = ["git", "-C", str(checkout)]
+    if re.fullmatch(r"[0-9a-f]{40}", expected) is None or subprocess.check_output(
+        [*git, "rev-parse", "HEAD"], text=True
+    ).strip() != expected:
+        raise ValueError("audit checkout differs from the expected producer head")
+    if subprocess.check_output([*git, "status", "--porcelain"], text=True):
+        raise ValueError("audit checkout has local changes")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("store", type=Path)
     parser.add_argument("--manifest-sha256", required=True,
                         help="manifest digest from the accepted trajectory leg seal")
+    parser.add_argument("--producer-head", help="full Git commit of the reviewed audit checkout")
     parser.add_argument("--check-refusals", action="store_true",
                         help="also validate the refusal ledger and replay its engine constraints")
     parser.add_argument("--check-banker-declarations", action="store_true",
@@ -284,12 +301,16 @@ def main(argv=None):
                         help="check unique refused-pair pins against the true residual copies")
     args = parser.parse_args(argv)
     try:
+        if args.producer_head is not None:
+            _verify_producer_head(args.producer_head)
         report = audit_store(args.store, args.manifest_sha256, check_refusals=args.check_refusals,
                              check_banker_declarations=args.check_banker_declarations,
                              check_follow_bounds=args.check_follow_bounds,
                              check_pair_witnesses=args.check_pair_witnesses)
-    except (IllegalPlay, KeyError, OSError, TypeError, ValueError) as exc:
+    except (IllegalPlay, KeyError, OSError, subprocess.CalledProcessError, TypeError, ValueError) as exc:
         parser.exit(2, f"REFUSED: {exc}\n")
+    if args.producer_head is not None:
+        report["producer_head"] = args.producer_head
     print(json.dumps(report, sort_keys=True))
     pair_witnesses = report.get("pair_witness", {})
     return int(bool(report["truth_violating_decisions"] or

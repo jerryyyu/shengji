@@ -124,6 +124,7 @@ def test_deal_inventory_keeps_zero_change_and_accounts_for_every_root(monkeypatc
         def make(self, seed):
             return Bot(seed)
 
+    monkeypatch.setattr(inventory, "_capture_source", lambda env: {"git_head": "a" * 40})
     baseline = inventory.census.play_deal(8, 8, Side(), instrument=False)
     compared = []
 

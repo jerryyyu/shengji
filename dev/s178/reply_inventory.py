@@ -9,15 +9,19 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import random
+import subprocess
 import time
 from collections import Counter, deque
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from unittest.mock import patch
 
 from dev.s171 import census
 
 FIXTURE_SEED = 8
-DEAL_SCHEMA = "s178-reply-inventory-deal-v1"
+DEAL_SCHEMA = "s178-reply-inventory-deal-v2"
 
 
 def _reply_state(clone):
@@ -270,8 +274,19 @@ class _InventoryBot:
         return cards
 
 
+def _capture_source(env):
+    git = ["git", "-C", str(Path(__file__).resolve().parents[2])]
+    head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    dirty = subprocess.check_output([*git, "status", "--porcelain"], text=True)
+    if dirty:
+        raise ValueError("reply inventory capture checkout has local changes")
+    return dict(git_head=head, clean=True, unified_sha256=env["SHENGJI_PV_UNIFIED_SHA256"])
+
+
 def play_deal(deal_seed, seed0, side):
     """Measure every eligible third-seat root on one complete served deal."""
+    source = _capture_source(side.env)
+    started = time.perf_counter()
     rows, pending = [], []
 
     class InventorySide:
@@ -281,6 +296,8 @@ def play_deal(deal_seed, seed0, side):
             return _InventoryBot(side.make(seed), rows, pending)
 
     deal = census.play_deal(deal_seed, seed0, InventorySide(), instrument=False)
+    if len(rows) != sum(move[0] == "play" for move in deal["moves"]):
+        raise ValueError("inventory does not cover every served play")
     # Run the alternatives after serving the whole deal. Only the snapshots
     # receive traced candidate generation or disabled diagnostic deadlines.
     for row, root, snapshot, control in pending:
@@ -293,7 +310,7 @@ def play_deal(deal_seed, seed0, side):
             row.update(status="invalid", reason=str(exc))
         else:
             row["status"] = "measured"
-    return dict(deal, schema=DEAL_SCHEMA, roots=rows,
+    return dict(deal, schema=DEAL_SCHEMA, source=source, capture_seconds=time.perf_counter() - started, roots=rows,
                 coverage=dict(Counter(row["status"] for row in rows)))
 
 
@@ -329,16 +346,27 @@ def main():
     parser.add_argument("--inputs", type=str, action="append", default=None)
     parser.add_argument("--deal-seed", type=int, help="capture one served deal, then compare its third-seat roots")
     parser.add_argument("--seed0", type=int, help="first seed of the mixed first/fixed banker schedule")
+    parser.add_argument("--output", type=Path, help="publish one complete deal to a new JSON file")
     args = parser.parse_args()
     inputs = args.inputs or census.DEFAULT_INPUTS
     if args.deal_seed is not None:
         if args.seed0 is None or not 0 <= args.seed0 <= args.deal_seed:
             parser.error("--deal-seed requires a nonnegative --seed0 no greater than the deal seed")
-        print(json.dumps(play_deal(args.deal_seed, args.seed0, census.Side(census.served_env(inputs))),
-                         allow_nan=False))
+        if args.output is not None and os.path.lexists(args.output):
+            parser.error("deal output already exists")
+        deal = play_deal(args.deal_seed, args.seed0, census.Side(census.served_env(inputs)))
+        encoded = json.dumps(deal, allow_nan=False)
+        if args.output is None:
+            print(encoded)
+        else:
+            with NamedTemporaryFile(mode="w", dir=args.output.parent) as pending:
+                pending.write(encoded + "\n")
+                pending.flush()
+                os.fsync(pending.fileno())
+                os.link(pending.name, args.output)
         return
-    if args.seed0 is not None:
-        parser.error("--seed0 requires --deal-seed")
+    if args.seed0 is not None or args.output is not None:
+        parser.error("--seed0 and --output require --deal-seed")
     side = census.Side(census.served_env(inputs,
                                        overrides=("teacher-unbudgeted",)))
     rnd = fixture()

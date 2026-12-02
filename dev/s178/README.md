@@ -46,6 +46,29 @@ ends and checks the traced control against the recorded live move, values,
 and ballot. Its trace timings are diagnostic. Clone counts within a deal
 share worlds and root candidates, so uncertainty belongs at the deal level.
 
+Every v2 deal records the clean capture checkout's HEAD, the full unified
+package SHA used by the served environment and the wall seconds spent in the
+deal and its replay. The reader verifies source equality across all deals.
+Use `--source-head` to bind the cohort to an admitted revision. Older tapes
+lack these fields. Their saved fixture reports remain historical evidence.
+For a population capture, fix worker count and host contention at admission.
+Count each failed or interrupted seed in the denominator and preserve its
+attempt. Replaying it under a different wall-clock load can change the deal.
+
+A capture can publish a new file with `--output /path/to/8.json`. Pass the
+completed files in ascending seed order to the summary entry point.
+
+```sh
+python -m dev.s178.reply_summary --seed0 8 --deals 1 /path/to/8.json
+```
+
+The summary replays the recorded moves to verify the banker schedule, outcome
+and root coverage. Any invalid root returns `INVALID` and emits coverage and
+failure locations only. Valid input below 200 deals returns `FIXTURE`. The
+summary preserves zero-addition and unchanged roots. Double-dummy reporting
+includes paired swap-minus-served regret and availability per deal. Traced
+timings include instrumentation and are diagnostic.
+
 ## Next-trick lead
 
 The next-trick heuristic lead belongs to the optional PV tree continuation

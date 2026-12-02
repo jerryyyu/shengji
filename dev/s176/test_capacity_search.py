@@ -172,3 +172,17 @@ def test_paired_control_timeout_cannot_attribute_a_difference(side, monkeypatch)
     assert not report["control"]["work_complete"]
     assert report["capacity"]["work_complete"] and not report["capacity"]["deadline_hit"]
     assert not report["comparable"] and report["changed"] is None
+
+
+@pytest.mark.parametrize("timing", [
+    {"exact_follow_completed_count": 16, "exact_follow_skipped_count": 0, "worlds": 64},
+    {"exact_follow_skipped_count": 2},
+    {"adaptive_worlds_skipped_budget": True},
+    {"lead_confirm_status": "skipped_budget"},
+    {"exact_lead_status": "skipped_budget"},
+])
+def test_completed_play_can_still_have_clock_limited_evidence(timing):
+    from dev.s176.capacity_search import _metrics
+
+    metrics = _metrics({"work_complete": True, **timing})
+    assert metrics["work_complete"] and metrics["deadline_hit"]

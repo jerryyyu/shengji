@@ -142,15 +142,21 @@ def replay(side, rnd, seat, recorded, *, max_attempts):
 _DEADLINE_STAGES = ("exact_follow_abandoned", "exact_follow_points_abandoned", "exact_lead_abandon_reason",
                     "lead_confirm_abandon_reason", "adaptive_worlds_abandon_reason")
 _DEADLINE_FLAGS = ("leaf_greedy_deadline_fired", "leaf_greedy_deadline_fired_lead_confirm",
-                   "leaf_greedy_deadline_fired_any")
+                   "leaf_greedy_deadline_fired_any", "adaptive_worlds_skipped_budget")
 
 
 def _metrics(record):
     fields = ("played", "admitted", "value_means", "exact_follow_scores", "exact_follow_worlds",
-              "exact_follow_completed_count", "exact_lead_status", "error_stage", "reason", "belief_fallback",
-              "worlds", "sample_attempts", "belief_proposed", "history_fill_worlds_all_draws")
+              "exact_follow_completed_count", "exact_follow_skipped_count", "lead_confirm_status", "exact_lead_status", "error_stage", "reason", "belief_fallback",
+              "belief_fallback_any", "worlds", "sample_attempts", "belief_proposed", "history_fill_worlds_all_draws")
     deadline_reasons = {name: record[name] for name in _DEADLINE_STAGES if record.get(name) is not None}
-    deadline_hit = (record.get("reason") == "budget"
+    completed = record.get("exact_follow_completed_count")
+    available = (record.get("history_valid_worlds") if "history_solver_worlds" in record else record.get("worlds"))
+    timed_partial = (type(completed) is int and type(available) is int and completed < available
+                     and not record.get("exact_follow_abandoned"))
+    deadline_hit = (timed_partial or bool(record.get("exact_follow_skipped_count"))
+                    or "skipped_budget" in (record.get("exact_lead_status"), record.get("lead_confirm_status"))
+                    or record.get("reason") == "budget"
                     or any(record.get(name) for name in _DEADLINE_FLAGS)
                     or any(reason in ("soft_budget", "hard_budget", "leaf_deadline")
                            for reason in deadline_reasons.values()))
@@ -164,20 +170,22 @@ def _metrics(record):
 def compare(side, rnd, seat, recorded, *, max_attempts):
     """Measure two seed-matched local replays under their configured serving clocks."""
     control_play, control, _, control_first = _run(side, rnd, seat, recorded)
-    if control.get("work_complete") and (control_play != recorded["played"]
-                                        or control.get("admitted") != recorded["admitted"]):
+    original, control_metrics = map(_metrics, (recorded, control))
+    control_matches = control_play == recorded["played"] and control.get("admitted") == recorded.get("admitted")
+    if all(m["work_complete"] and not m["deadline_hit"] for m in (original, control_metrics)) and not control_matches:
         raise ValueError("served control did not reproduce the recorded play and admission")
     if control["played"] != control_play:
         raise ValueError("served control returned a play different from its own record")
     _, capacity, draws, capacity_first = _run(side, rnd, seat, recorded, max_attempts=max_attempts)
-    original, control_metrics, capacity_metrics = map(_metrics, (recorded, control, capacity))
+    capacity_metrics = _metrics(capacity)
     control_metrics.update(control_first)
     capacity_metrics.update(capacity_first)
-    comparable = (all(stats["work_complete"] and not stats["deadline_hit"] and not stats.get("belief_fallback")
+    comparable = (all(stats["work_complete"] and not stats["deadline_hit"] and not stats["deadline_reasons"]
+                      and not (stats.get("belief_fallback") or stats.get("belief_fallback_any"))
                       for stats in (original, control_metrics, capacity_metrics))
                   and capacity.get("admitted") == control.get("admitted"))
     return dict(recorded=original, control=control_metrics, capacity=capacity_metrics, draws=draws,
-                comparable=comparable,
+                control_matches_recorded=control_matches, comparable=comparable,
                 changed=control["played"] != capacity["played"] if comparable else None)
 
 

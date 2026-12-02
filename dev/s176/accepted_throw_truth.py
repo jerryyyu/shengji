@@ -221,7 +221,7 @@ def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_de
                   truth_forbidden_assignments=0, first_violation=None)
     if check_accepted_bounds:
         report["accepted_bounds"] = dict(decisions=0, with_events=0, with_copy_caps=0,
-                                         with_tractor_residual=0, oracle_mismatches=0,
+                                         with_tractor_clauses=0, with_replay_fallback=0, oracle_mismatches=0,
                                          truth_exclusions=0, first_violation=None)
     if check_pair_witnesses:
         report["pair_witness"] = dict(
@@ -269,7 +269,8 @@ def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_de
                     counts["decisions"] += 1
                     counts["with_events"] += bool(events)
                     counts["with_copy_caps"] += bool(constraints.upper)
-                    counts["with_tractor_residual"] += bool(constraints.residual)
+                    counts["with_tractor_clauses"] += bool(constraints.forbidden_tractors)
+                    counts["with_replay_fallback"] += bool(constraints.residual)
                     counts["oracle_mismatches"] += feasible != oracle
                     counts["truth_exclusions"] += not feasible
                     if (not feasible or not oracle) and counts["first_violation"] is None:
@@ -335,7 +336,7 @@ def main(argv=None):
     parser.add_argument("--check-pair-witnesses", action="store_true",
                         help="check unique refused-pair pins against the true residual copies")
     parser.add_argument("--check-accepted-bounds", action="store_true",
-                        help="check accepted-throw copy bounds against the true hands and engine replay")
+                        help="check accepted-throw copy bounds and tractor clauses against true hands and replay")
     parser.add_argument("--check-refusal-clauses", action="store_true",
                         help="check forced-pair refusal clauses against the true hands and engine replay")
     args = parser.parse_args(argv)

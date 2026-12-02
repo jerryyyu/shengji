@@ -971,6 +971,71 @@ def test_polish_exports_input_weights_when_pass_zero_wins(cpu_root, tmp_path):
                 np.testing.assert_array_equal(selected[key], expected[key], err_msg=key)
 
 
+def test_polish_end_trick_value_only_masks_cached_labels_and_binds_resume(cpu_root, tmp_path):
+    source = cpu_root[0] / "train" / "best.pt"
+    cached = cpu_root[0] / "cache"
+    with np.load(next(cached.glob("train-*.npz"))) as saved:
+        z = dict(saved)
+    end = z["leaf_scalars"][:, 2] > 0
+    partial, = np.flatnonzero(~end & z["leaf_has_reply"])[:1]
+    complete, = np.flatnonzero(end & ~z["leaf_has_reply"])[:1]
+    selected = [partial, complete]
+    z = {key: value[selected] if key.startswith("leaf_") else value for key, value in z.items()}
+    z["leaf_w"] = np.asarray([[2.0, 0.5], [0.75, 1.0]], np.float32)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    train = cache / "train-0000.npz"
+    np.savez(train, **z)
+    shutil.copyfile(cached / "calib-0000.npz", cache / "calib-0000.npz")
+    (cache / "DONE.0").write_text("{}")
+    opts = ["polish", "--ckpt", str(source), "--cache", str(cache), "--epochs", "2",
+            "--batch", "1", "--threads", "1", "--epoch-checkpoint"]
+    flag = "--end-of-trick-value-only"
+
+    def argv(label, end_only):
+        return [*opts, "--out", str(tmp_path / label), *([flag] if end_only else [])]
+
+    for label, end_only in (("default", False), ("end", True)):
+        out = tmp_path / label
+        out.mkdir()
+        stop = out / "STOP"
+        stop.touch()
+        assert ur.main(argv(label, end_only)) == 3
+        state = torch.load(out / ur.POLISH_CHECKPOINT, weights_only=True)
+        settings = state["identity"]["settings"]
+        assert set(settings) - {"end_of_trick_value_only"} == {
+            "cmd", "ckpt", "cache", "out", "epochs", "lr", "weight_decay",
+            "reply_weight", "batch", "threads", "seed", "epoch_checkpoint",
+        }
+        assert ("end_of_trick_value_only" in settings) is end_only
+        before = (out / ur.POLISH_CHECKPOINT).read_bytes()
+        stop.unlink()
+        with pytest.raises(ur.UnifiedReadoutError, match="settings differ"):
+            ur.main(argv(label, not end_only))
+        assert (out / ur.POLISH_CHECKPOINT).read_bytes() == before
+        assert ur.main(argv(label, end_only)) == 0
+
+    end_state = torch.load(tmp_path / "end" / ur.POLISH_CHECKPOINT, weights_only=True)
+    assert end_state["epoch"] == 2
+    assert all(torch.isfinite(t).all() for t in end_state["model"].values())
+    model, initial = ur.load_checkpoint(source)
+    body_names = [n for n, _ in model.readout.named_parameters() if n.startswith(ur.BODY_PREFIXES)]
+    for from_head, steps in (("value.weight", 2), ("reply.weight", 4)):
+        observed = end_state["optimizer"]["state"][body_names.index(from_head)]
+        assert observed["step"].item() == steps
+        key = f"readout.{from_head}"
+        assert not torch.equal(end_state["model"][key], initial["model"][key])
+
+    z["leaf_target"][0] = (int(z["leaf_target"][0]) + 1) % ur.OUTCOME_CLASSES
+    np.savez(train, **z)
+    assert ur.main(argv("relabelled", True)) == 0
+    relabelled = torch.load(tmp_path / "relabelled" / ur.POLISH_CHECKPOINT, weights_only=True)
+    for key in ("model", "selected", "optimizer"):
+        torch.testing.assert_close(relabelled[key], end_state[key], rtol=0, atol=0)
+    _, winner = ur.load_checkpoint(tmp_path / "end" / "best.pt")
+    assert winner["run"]["polish"]["end_of_trick_value_only"] is True
+
+
 @pytest.mark.parametrize("device", ["mps", "cpu"])
 def test_a_marker_published_after_the_first_look_is_read_before_the_output_is_classified(tmp_path, monkeypatch,
                                                                                         device):

@@ -771,6 +771,89 @@ def test_a_bot_takeover_after_a_disconnect_is_an_abandon(env, monkeypatch):
     assert event["abandoned"] == 1 and event["actual"] == 0.5    # a 2-level win, capped
 
 
+def _to_the_final_card(table):
+    """Play with the bot until one card is left in the round: the turn seat's
+    last play ends it."""
+    srv, room = table.srv, table.room
+    while True:
+        rnd = room.round
+        seat = rnd.banker if rnd.phase == "bury" else rnd.turn
+        if rnd.phase == "play" and sum(len(h) for h in rnd.hands) == len(rnd.hands[seat]):
+            if all(not h for i, h in enumerate(rnd.hands) if i != seat):
+                return seat
+        assert srv.bot_step(room, seat)
+
+
+@pytest.mark.parametrize("ranked", [True, False], ids=["ranked", "casual"])
+def test_a_watchdog_takeover_of_the_final_card_is_an_abandon(env, monkeypatch, ranked):
+    """The hold runs out on the round's last card: the bot's cover ends the
+    round, and the round end rates the absence as an abandon. The table
+    still hears the cover once."""
+    srv, store, client = env
+    uids = [_user(store, f"final{i}")[0] for i in range(4)]
+    _force_outcome(monkeypatch, 30)
+    t = {"v": 5000.0}
+    monkeypatch.setattr(srv, "now", lambda: t["v"])
+    monkeypatch.setattr(srv, "BOT_DELAY", 0.0)
+    monkeypatch.setattr(srv, "kick_bots", lambda room: None)
+    table = Table(srv, uids, code="FINL", ranked=ranked)
+    table.start_round(banker=0)
+    seat = _to_the_final_card(table)
+    owner = table.room.seats[seat]
+    owner.connected = False
+    owner.left_at = t["v"] - srv.TAKEOVER_AFTER - 0.1
+    srv.rooms[table.room.code] = table.room
+    try:
+        assert client.portal.call(srv.watchdog_tick, table.room) is True
+    finally:
+        srv.rooms.pop(table.room.code, None)
+    assert table.room.round.phase == "round_end"
+    assert owner.bot_announced is True
+    assert sum("bot is playing for" in (m.get("text") or "")
+               for m in table.room.chat) == 1
+    if ranked:
+        from shengji.api import ratings
+        ratings.flush()
+        events = {e["user_id"]: e for e in _events(store)}
+        assert events[uids[seat]]["abandoned"] == 1
+        assert all(events[u]["abandoned"] == 0 for u in uids if u != uids[seat])
+
+
+def test_a_final_card_whose_clock_ran_out_while_away_is_an_abandon(env, monkeypatch):
+    """A timed table: the seat drops with 5 s left on the round's last card,
+    its clock runs out inside the hold, and the bot's move ends the round.
+    The round end rates that absence as an abandon."""
+    srv, store, client = env
+    uids = [_user(store, f"clock{i}")[0] for i in range(4)]
+    _force_outcome(monkeypatch, 30)
+    t = {"v": 5000.0}
+    monkeypatch.setattr(srv, "now", lambda: t["v"])
+    monkeypatch.setattr(srv, "BOT_DELAY", 0.0)
+    monkeypatch.setattr(srv, "kick_bots", lambda room: None)
+    table = Table(srv, uids, code="FINT")
+    table.room.move_timer = True
+    table.start_round(banker=0)
+    seat = _to_the_final_card(table)
+    srv._sync_move_timer(table.room)
+    owner = table.room.seats[seat]
+    owner.turn_started = t["v"] - 55.0
+    owner.connected = False
+    owner.left_at = t["v"]
+    t["v"] += srv.AWAY_PAUSE_MAX + 5.5
+    srv.rooms[table.room.code] = table.room
+    try:
+        assert client.portal.call(srv.move_timer_tick, table.room) is True
+    finally:
+        srv.rooms.pop(table.room.code, None)
+    assert table.room.round.phase == "round_end"
+    assert owner.timeouts_in_row == 0
+    from shengji.api import ratings
+    ratings.flush()
+    events = {e["user_id"]: e for e in _events(store)}
+    assert events[uids[seat]]["abandoned"] == 1
+    assert all(events[u]["abandoned"] == 0 for u in uids if u != uids[seat])
+
+
 def test_a_partner_disconnected_at_the_start_counts_their_own_rating(env, monkeypatch):
     """A person, not a bot: the partner's seat counts their 1300, not 1000."""
     srv, store, _ = env

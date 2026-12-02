@@ -45,6 +45,11 @@ QUEUE_START_LIMIT = (_env_int("SHENGJI_QUEUE_STARTS_PER_IP", 60), 600.0)
 # Largest WebSocket message the server reads; every client message is a few
 # hundred bytes (telemetry batches stop at 2 KiB).
 WS_MAX_BYTES = 64 * 1024
+# Largest HTTP request body the server reads. The largest legitimate one is
+# an App Store notification or receipt (a JWS of at most 64 KiB in a small
+# JSON wrapper); a path that reads its own body under its own cap (the
+# Nearby log upload) is exempt from this one.
+HTTP_BODY_MAX = 256 * 1024
 # Guest device keys remembered (each names a guest queue id); the least
 # recently seen is forgotten first.
 MAX_GUEST_IDS = _env_int("SHENGJI_MAX_GUEST_IDS", 50_000)
@@ -152,3 +157,72 @@ def reset() -> None:
     SOCKETS.reset()
     for limiter in (CREATES, LOOKUPS, MISSES, QUEUE_STARTS):
         limiter.reset()
+
+
+_TOO_LARGE_BODY = b'{"detail":"body_too_large"}'
+
+
+class BodyLimit:
+    """Pure ASGI: an HTTP request whose body is over ``max_bytes`` gets a 413
+    before any endpoint holds it. A declared ``Content-Length`` over the cap
+    is refused unread; a streamed body stops at the first chunk past it, the
+    endpoint sees the client gone and its answer is replaced by the 413.
+    WebSockets and the ``exempt`` paths pass through untouched."""
+
+    def __init__(self, inner, max_bytes: int = HTTP_BODY_MAX,
+                 exempt: frozenset[str] = frozenset()):
+        self.inner = inner
+        self.max_bytes = max_bytes
+        self.exempt = exempt
+
+    async def _refuse(self, send_) -> None:
+        await send_({"type": "http.response.start", "status": 413,
+                     "headers": [(b"content-type", b"application/json"),
+                                 (b"content-length", str(len(_TOO_LARGE_BODY)).encode()),
+                                 (b"connection", b"close")]})
+        await send_({"type": "http.response.body", "body": _TOO_LARGE_BODY})
+
+    async def __call__(self, scope, receive, send_):
+        if scope["type"] != "http" or scope.get("path") in self.exempt:
+            await self.inner(scope, receive, send_)
+            return
+        for k, v in scope.get("headers", []):
+            if k.lower() == b"content-length":
+                try:
+                    declared = int(v)
+                except ValueError:
+                    continue
+                if declared > self.max_bytes:
+                    await self._refuse(send_)
+                    return
+        received = 0
+        over = False
+        started = False
+
+        async def capped_receive():
+            nonlocal received, over
+            if over:
+                return {"type": "http.disconnect"}
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    over = True
+                    return {"type": "http.disconnect"}
+            return message
+
+        async def guarded_send(message):
+            nonlocal started
+            if over and not started:
+                return
+            if message["type"] == "http.response.start":
+                started = True
+            await send_(message)
+
+        try:
+            await self.inner(scope, capped_receive, guarded_send)
+        except Exception:
+            if not over:
+                raise
+        if over and not started:
+            await self._refuse(send_)

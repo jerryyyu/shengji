@@ -169,6 +169,9 @@ TAKEOVER_AFTER = 30.0
 # the decision it owes; after that it runs on from where it stood, so the
 # decision ends by the move clock or by TAKEOVER_AFTER, whichever is first.
 # Back within it, the seat finds its clock as it left it (RETURN_MIN applies).
+# Both are budgets per decision, not per drop: the pauses of every drop add
+# up to at most AWAY_PAUSE_MAX and the RETURN_MIN floor lifts a clock once,
+# so cycling the connection cannot hold one decision open.
 AWAY_PAUSE_MAX = 20.0
 # A seat that confirmed the round end keeps its confirmation through an
 # absence up to this long, so a brief network drop does not undo it.
@@ -295,7 +298,9 @@ class WwwRedirect:
         await send_({"type": "http.response.body", "body": b""})
 
 
-# Added first so it sits inside SecurityHeaders: a redirect carries the headers too.
+# Added first so it sits inside SecurityHeaders: a refusal carries the headers too.
+app.add_middleware(limits.BodyLimit, exempt=frozenset((nearby_logs.PATH,)))
+# Added before SecurityHeaders so it sits inside it: a redirect carries the headers too.
 app.add_middleware(WwwRedirect)
 app.add_middleware(SecurityHeaders)
 
@@ -468,6 +473,11 @@ class Seat:
     # is back before that move commits. Cleared by the player's own move and
     # when a new decision starts.
     expired_away: tuple | None = None
+    # The current decision's grace already spent across drops: seconds its
+    # move clock stood still while away, and whether a return was already
+    # lifted to RETURN_MIN. Reset whenever the seat's move clock (re)starts.
+    pause_used: float = 0.0
+    floor_used: bool = False
     # The last ``table`` frame this seat's socket was sent: a broadcast
     # sends it again only when it changed. Cleared on every attach.
     table_sent: dict | None = field(default=None, repr=False, compare=False)
@@ -889,7 +899,7 @@ def _sync_move_timer(room: Room) -> None:
         room.timer_key = None
         for sd in room.seats:
             if sd is not None:
-                sd.turn_started = None
+                _clear_move_clock(sd)
         return
     key = _decision_key(room)
     owing = _owing_seats(room)
@@ -901,32 +911,50 @@ def _sync_move_timer(room: Room) -> None:
         if fresh:
             sd.expired_away = None
         if i not in owing:
-            sd.turn_started = None
+            _clear_move_clock(sd)
         elif fresh or sd.turn_started is None:
+            _clear_move_clock(sd)
             sd.turn_started = now()
 
 
-def _away_clock(seat: Seat) -> tuple[float, float]:
+def _clear_move_clock(seat: Seat) -> None:
+    """No clock for this seat, and a full grace budget for its next one."""
+    seat.turn_started = None
+    seat.pause_used = 0.0
+    seat.floor_used = False
+
+
+def _away_clock(seat: Seat) -> tuple[float, float, float]:
     """For a dropped seat that owes a decision: the clock it had used when it
-    paused (the drop, or the decision's start if that came later), and how
-    far past AWAY_PAUSE_MAX its time away runs (0 within it)."""
+    paused (the drop, or the decision's start if that came later), how far
+    its time away runs past the pause this decision still has (0 within
+    it), and the seconds of that time away the pause covers."""
     paused_at = max(seat.left_at, seat.turn_started)
-    over = max(0.0, now() - paused_at - AWAY_PAUSE_MAX)
-    return paused_at - seat.turn_started, over
+    away = max(0.0, now() - paused_at)
+    pause_left = max(0.0, AWAY_PAUSE_MAX - seat.pause_used)
+    over = max(0.0, away - pause_left)
+    return paused_at - seat.turn_started, over, away - over
 
 
 def _resume_move_clock(room: Room, seat: Seat) -> None:
     """A seat back from a drop while it owes a decision (caller holds the
-    lock). Back within AWAY_PAUSE_MAX, its clock takes up where it stood at
-    the drop, with at least RETURN_MIN left; later, the time away past
-    AWAY_PAUSE_MAX has run on that clock, with no floor. A decision that
-    changed while it was away starts a fresh clock in ``_sync_move_timer``."""
+    lock). Back within the pause the decision has left (AWAY_PAUSE_MAX in
+    all), its clock takes up where it stood at the drop, with at least
+    RETURN_MIN left the first time that floor is needed for this decision
+    and no floor after; later, the time away past the pause has run on that
+    clock, with no floor. A decision that changed while it was away starts
+    a fresh clock in ``_sync_move_timer``."""
     if (not room.move_timer or seat.connected or seat.left_at is None
             or seat.turn_started is None):
         return
-    used, over = _away_clock(seat)
+    used, over, paused = _away_clock(seat)
+    seat.pause_used += paused
     if over <= 0.0:
-        left = min(MOVE_TIMER, max(RETURN_MIN, MOVE_TIMER - used))
+        left = MOVE_TIMER - used
+        if left < RETURN_MIN and not seat.floor_used:
+            seat.floor_used = True
+            left = RETURN_MIN
+        left = min(MOVE_TIMER, left)
     else:
         left = max(0.0, MOVE_TIMER - used - over)
         if left <= 0.0:
@@ -944,7 +972,7 @@ def _away_timed_out(room: Room, seat: int) -> bool:
             or sd.left_at is None or sd.turn_started is None
             or sd.bot_announced or sd.left_by_choice):
         return False
-    used, over = _away_clock(sd)
+    used, over, _ = _away_clock(sd)
     if MOVE_TIMER - used - over > 0.0:
         return False
     sd.expired_away = room.timer_key
@@ -2143,6 +2171,12 @@ def _commit_bot_turn(room: Room, prepared: _PreparedBotTurn) -> bool:
         if snapshot.mode == "close":
             # the bot played for an absent player: rated as a takeover
             room.seats[seat].bot_announced = True
+        if (rnd.phase == "round_end" and not room.seats[seat].connected
+                and snapshot.mode in ("takeover", "timeout")):
+            # The bot covered a dropped player's final card, after the hold
+            # or after their clock ran out while away: the round end below
+            # reads this flag when it rates the absence.
+            room.seats[seat].bot_announced = True
         if snapshot.mode == "timeout" and not expired_away:
             # A clock that ran out while the seat was away is not a strike,
             # whether or not the seat is back by now: its absence is rated by
@@ -2294,12 +2328,14 @@ async def _watchdog_body(room: Room) -> bool:
     async with room.lock:
         if rooms.get(room.code) is not room:
             return False
+        owner = room.seats[seat]
+        # read before the commit, which announces a final-card cover itself
+        was_announced = owner.bot_announced
         acted = _commit_bot_turn(room, prepared)
         _log_bot_timing(room, prepared, acted=acted)
         if not acted:
             return False
-        owner = room.seats[seat]
-        if not owner.bot_announced:
+        if not was_announced:
             owner.bot_announced = True
             chat_system(room, f"bot is playing for {owner.name} "
                               f"(disconnected)",
@@ -4323,7 +4359,7 @@ def _seat_newcomer(room: Room, seat: int, pj: PendingJoin) -> None:
     me.bot_announced = False
     me.away, me.away_since = False, None
     me.timeouts_in_row = me.timeouts_in_round = 0
-    me.turn_started = None
+    _clear_move_clock(me)
     me.joined_round = None if at_round_end else room.game.round_no
     me.took_from = None if at_round_end else (took, took_bot, room.game.round_no)
     if at_round_end:
@@ -4396,7 +4432,7 @@ def _revert_to_bot(room: Room, seat: int) -> None:
     sd.away, sd.away_since = False, None
     sd.bot_announced = False
     sd.timeouts_in_row = sd.timeouts_in_round = 0
-    sd.turn_started = None
+    _clear_move_clock(sd)
     sd.left_at = None
     sd.left_by_choice = False
     saved_games.seat_changed(room, seat)

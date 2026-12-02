@@ -2766,6 +2766,85 @@ def test_a_seat_back_after_the_away_pause_finds_its_clock_run_down(
             back.__exit__(None, None, None)
 
 
+@pytest.mark.parametrize("connected_for,away_for", [
+    (14.0, 1.0),     # back for most of each RETURN_MIN, away briefly
+    (1.0, 19.0),     # away for most of each pause, back briefly
+], ids=["short-drops", "long-drops"])
+def test_drop_and_return_cycles_cannot_hold_one_decision_open(
+        client, clock, monkeypatch, connected_for, away_for):
+    """The pause and the RETURN_MIN floor are one budget per decision: a seat
+    that keeps dropping and coming back is out of grace after AWAY_PAUSE_MAX
+    away and one floor, and the bot then makes that decision on the move
+    clock. The next decision starts with the whole budget again."""
+    from shengji.api import server as srv
+
+    with client.websocket_connect("/ws") as b:
+        a_ctx = client.websocket_connect("/ws")
+        a = a_ctx.__enter__()
+        code, room = _timer_game(client, a, monkeypatch)
+        b.send_json({"type": "table_join", "expect": "room", "code": code, "name": "bee", "seat": 1})
+        _drain(b, "state")
+        assert _tick(client, room) is False          # starts the clock
+        seat = room.seats[0]
+        started = seat.turn_started
+        before = _plays_by(room, 0)
+        clock["v"] = started + 55.0                  # 5 s left at the first drop
+        live = a_ctx
+        played_at = None
+        for _ in range(40):
+            live.__exit__(None, None, None)
+            _wait_for(lambda: not seat.connected)
+            clock["v"] += away_for
+            live = _rejoin(client, code, seat)
+            if _tick(client, room) or _plays_by(room, 0) > before:
+                played_at = clock["v"]
+                break
+            for _ in range(int(connected_for * 2)):
+                clock["v"] += 0.5
+                if _tick(client, room):
+                    played_at = clock["v"]
+                    break
+            if played_at is not None:
+                break
+        try:
+            assert played_at is not None, "the decision was held open"
+            assert _plays_by(room, 0) == before + 1
+            limit = srv.MOVE_TIMER + srv.AWAY_PAUSE_MAX + srv.RETURN_MIN
+            assert played_at - started <= limit + 1.0
+            # a new decision for the seat starts with a whole budget
+            assert (seat.pause_used, seat.floor_used) == (0.0, False)
+        finally:
+            live.__exit__(None, None, None)
+
+
+def test_one_drop_and_return_keeps_the_whole_floor_and_pause(client, clock, monkeypatch):
+    """A single short drop late in the clock still gets RETURN_MIN; a second
+    drop on the same decision finds its clock as it left it, with no new
+    floor."""
+    from shengji.api import server as srv
+
+    with client.websocket_connect("/ws") as b:
+        a_ctx = client.websocket_connect("/ws")
+        a = a_ctx.__enter__()
+        code, room = _timer_game(client, a, monkeypatch)
+        b.send_json({"type": "table_join", "expect": "room", "code": code, "name": "bee", "seat": 1})
+        _drain(b, "state")
+        assert _tick(client, room) is False          # starts the clock
+        back, ws = _drop_and_return(client, a_ctx, b, code, room, clock, 55.0, 56.0)
+        seat = room.seats[0]
+        assert srv._turn_deadline(room, 0) == srv.RETURN_MIN
+        clock["v"] += 10.0                           # 5 s left
+        back.__exit__(None, None, None)
+        _wait_for(lambda: not seat.connected)
+        clock["v"] += 1.0
+        back = _rejoin(client, code, seat)
+        try:
+            assert srv._turn_deadline(room, 0) == 5.0
+            assert seat.pause_used == 2.0 and seat.floor_used is True
+        finally:
+            back.__exit__(None, None, None)
+
+
 def test_a_dropped_seat_whose_clock_runs_out_inside_the_hold_is_played_for(
         client, clock, monkeypatch):
     """5 s left at the drop: the clock stands still 20 s, runs on for 5 s,
@@ -4000,6 +4079,82 @@ def test_http_responses_carry_the_security_headers_and_the_api_schema_is_off(cli
     assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
     for path in ("/docs", "/redoc", "/openapi.json"):
         assert client.get(path).status_code == 404, path
+
+
+def _body_limit_app(seen):
+    """A bare app behind ``BodyLimit`` (cap 1 KiB, ``/exempt`` exempt) whose
+    endpoint records every body it read."""
+    from fastapi.testclient import TestClient
+    from starlette.applications import Starlette
+    from starlette.middleware import Middleware
+    from starlette.responses import JSONResponse
+    from starlette.routing import Route
+
+    from shengji.api import limits
+
+    async def echo(request):
+        body = await request.body()
+        seen.append(len(body))
+        return JSONResponse({"n": len(body)})
+
+    app = Starlette(
+        routes=[Route("/echo", echo, methods=["POST"]),
+                Route("/exempt", echo, methods=["POST"])],
+        middleware=[Middleware(limits.BodyLimit, max_bytes=1024,
+                               exempt=frozenset(("/exempt",)))])
+    return TestClient(app)
+
+
+def test_a_request_body_over_the_cap_is_refused_before_the_endpoint_reads_it():
+    seen = []
+    c = _body_limit_app(seen)
+    assert c.post("/echo", content=b"x" * 1024).json() == {"n": 1024}
+    r = c.post("/echo", content=b"x" * 1025)
+    assert r.status_code == 413 and r.json() == {"detail": "body_too_large"}
+    assert seen == [1024]
+
+
+def test_a_chunked_request_body_streamed_past_the_cap_is_a_413():
+    seen = []
+    c = _body_limit_app(seen)
+
+    def chunks(n):
+        for _ in range(n):
+            yield b"x" * 300
+
+    r = c.post("/echo", content=chunks(3))           # 900 bytes, no length
+    assert r.status_code == 200 and r.json() == {"n": 900}
+    r = c.post("/echo", content=chunks(5))           # 1500 bytes, no length
+    assert r.status_code == 413 and r.json() == {"detail": "body_too_large"}
+    assert seen == [900]
+
+
+def test_an_exempt_path_reads_its_own_body_past_the_cap():
+    seen = []
+    c = _body_limit_app(seen)
+    assert c.post("/exempt", content=b"x" * 4096).json() == {"n": 4096}
+
+
+def test_the_server_refuses_an_oversize_api_body_and_lets_the_nearby_log_cap_its_own(client):
+    from shengji.api import limits, nearby_logs
+
+    big = b"{" + b" " * limits.HTTP_BODY_MAX + b"}"
+    for path in ("/api/support", "/api/store/notify", "/api/auth/device"):
+        r = client.post(path, content=big, headers={"content-type": "application/json"})
+        assert r.status_code == 413, path
+        assert r.headers["x-content-type-options"] == "nosniff"
+
+    def streamed():
+        yield b"{" + b" " * (limits.HTTP_BODY_MAX // 2)
+        yield b" " * (limits.HTTP_BODY_MAX // 2) + b"}"
+
+    r = client.post("/api/store/notify", content=streamed(),
+                    headers={"content-type": "application/json"})
+    assert r.status_code == 413 and r.json() == {"detail": "body_too_large"}
+    assert limits.HTTP_BODY_MAX < nearby_logs.MAX_BODY
+    r = client.post(nearby_logs.PATH, content=big, headers={"x-nearby-device": "!"})
+    assert r.status_code == 400 and r.json() == {"detail": "bad_device"}
+    assert limits.HTTP_BODY_MAX > 2 * 64 * 1024     # an App Store JWS fits
 
 
 def test_a_live_table_deals_and_names_itself_from_the_os_generator(client):

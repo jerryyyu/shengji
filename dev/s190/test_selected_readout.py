@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -9,8 +10,8 @@ import torch
 root = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(root), str(root / "dev" / "s175")]
 
-from dev.s190 import selected_readout as readout
-from test_post_fit import extract, run_fit
+from dev.s190 import scratch_polish, selected_readout as readout
+from test_post_fit import emulate_external_volume, extract, run_fit
 from tests.test_unified_readout import _readout_ckpt
 from tests.test_unified_seq import extract_dir, synthetic_cluster, write_store
 
@@ -20,7 +21,8 @@ def _hash(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def test_b_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, monkeypatch):
+@pytest.mark.parametrize("striped", [False, True], ids=["local-cache", "striped-cache"])
+def test_b_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, monkeypatch, striped):
     fit_root, scratch = tmp_path / "fit", tmp_path / "scratch"
     fit_root.mkdir()
     scratch.mkdir()
@@ -29,18 +31,42 @@ def test_b_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, m
     init = _readout_ckpt(fit_root)
     fit, fit_argv = run_fit(fit_root, "B", init, train, calib)
     post_fit, ur = readout.post_fit, readout.ur
+    if striped:
+        mount = tmp_path / "mount"
+        volume_uuid = emulate_external_volume(monkeypatch, mount)
+        fit_argv += ["--split-cache", str(mount), volume_uuid, "1", "1", "--compress-cache"]
     for worker in range(post_fit.WORKERS):
         assert post_fit.main([*fit_argv, "--cache-worker", str(worker)]) == 0
     checkpoint = fit / "best.pt"
+    fit_files = {path: _hash(path) for path in (checkpoint, fit / "status.log", fit / "run.json")}
     fit_sha, settings_sha = _hash(checkpoint), post_fit.settings_digest(json.loads((fit / "run.json").read_text()))
-    recipe = json.loads((fit / "run.json").read_text())
+    cache = fit / "cache"
+    cache_files = {file: _hash(file) for file in cache.iterdir() if file.is_file()}
+    if striped:
+        cache_files.update({file: _hash(file) for file in (mount / "B").iterdir() if file.is_file()})
+    cache_encode_sha = cache_files[cache / ur.CACHE_ENCODE]
 
     epochs = {"baseline": 0, "wide": 0, "end-only": 1}
-    args = ["--fit-b", str(fit), "--fit-sha256", fit_sha, "--fit-settings-sha256", settings_sha,
-            "--init-sha256", _hash(init), "--scratch", str(scratch), "--max-rows", "2000", "--reply-cap", "16"]
+    common = ["--fit-b", str(fit), "--fit-sha256", fit_sha, "--fit-settings-sha256", settings_sha,
+              "--init-sha256", _hash(init)]
+    args = [*common, "--scratch", str(scratch), "--max-rows", "2000", "--reply-cap", "16"]
+    producer = [*common, "--cache-encode-sha256", cache_encode_sha, "--device", "cpu", "--threads", "1"]
+    produce_args = [*producer, "--scratch", str(scratch)]
+    with pytest.raises(ValueError, match="separate S190 scratch root"):
+        scratch_polish.main([*producer, "--scratch", str(fit / "cache"), "--variant", "baseline"])
+    with pytest.raises(ValueError, match="overlaps a fit or calibration input"):
+        scratch_polish.main([*producer, "--scratch", train, "--variant", "baseline"])
+    if striped:
+        with pytest.raises(ValueError, match="overlaps the external B cache"):
+            scratch_polish.main([*producer, "--scratch", str(mount / "B"), "--variant", "baseline"])
+    wrong_cache = produce_args.copy()
+    wrong_cache[wrong_cache.index("--cache-encode-sha256") + 1] = "0" * 64
+    with pytest.raises(ValueError, match="differs from its reserved digest"):
+        scratch_polish.main([*wrong_cache, "--variant", "baseline"])
+    assert not any(scratch.iterdir())
 
     original_eval = ur.polish_eval
-    for name, (wide, end_only) in readout.VARIANTS.items():
+    for name in readout.VARIANTS:
         # Force the selection branches while leaving the trainer and saved weights real.
         scores = iter(float(abs(i - epochs[name])) for i in range(post_fit.POLISH_EPOCHS + 1))
 
@@ -49,13 +75,29 @@ def test_b_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, m
 
         monkeypatch.setattr(ur, "polish_eval", select_epoch)
         out = scratch / name
-        assert post_fit.polish_checkpoint(checkpoint, fit / "cache", recipe, out,
-                                          epochs=post_fit.POLISH_EPOCHS, lr=post_fit.POLISH_LR,
-                                          threads=1, epoch_checkpoint=True, copy_initial_selection=True,
-                                          double_readout_width=wide,
-                                          end_of_trick_value_only=end_only) == 0
-        args.extend((f"--{name}-sha256", _hash(out / "selected.pt")))
+        if name == "wide":
+            link = os.link
 
+            def fail_selected(source, target, *link_args, **kwargs):
+                if Path(target) == out / "selected.pt":
+                    raise OSError("interrupted selection fixture")
+                return link(source, target, *link_args, **kwargs)
+
+            with monkeypatch.context() as interrupted:
+                interrupted.setattr(os, "link", fail_selected)
+                with pytest.raises(OSError, match="interrupted selection"):
+                    scratch_polish.main([*produce_args, "--variant", name])
+            assert not (out / "selected.pt").exists()
+            assert scratch_polish.main([*produce_args, "--variant", name, "--finish-selection"]) == 0
+        else:
+            assert scratch_polish.main([*produce_args, "--variant", name]) == 0
+        selection = json.loads(capsys.readouterr().out.splitlines()[-1])
+        assert selection == dict(variant=name, fit_sha256=fit_sha, cache_encode_sha256=cache_encode_sha,
+                                 selected_sha256=_hash(out / "selected.pt"), selected_epoch=epochs[name])
+        args.extend((f"--{name}-sha256", selection["selected_sha256"]))
+
+    assert {path: _hash(path) for path in fit_files} == fit_files
+    assert {path: _hash(path) for path in cache_files} == cache_files
     assert not (scratch / "baseline/selected.pt").samefile(checkpoint)
 
     held = tmp_path / "leg09"

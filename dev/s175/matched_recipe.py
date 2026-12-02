@@ -48,7 +48,7 @@ def init_digest(path, medium):
 
 
 def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=None, bf16=False,
-               small_bf16_fused=False, compress_cache=False, split_cache=None):
+               small_bf16_fused=False, compress_cache=False, split_cache=None, suit_aug=False):
     """Keep RT4's old mix and inner calibration set. New self-play has UT-GEN2 weights."""
     if (compress_cache or split_cache) and cache_sample_rows is None:
         raise ValueError("configured cache planning requires a cache sample row cap")
@@ -85,6 +85,9 @@ def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=N
             # Bound training and calibration forwards while preserving the logical optimizer batch.
             args.extend(["--microbatch-rounds", str(MPS_MICROBATCH_ROUNDS)])
             expected["microbatch_rounds"] = MPS_MICROBATCH_ROUNDS
+        if suit_aug:
+            args.append("--suit-aug")
+            expected["suit_aug"] = True
         if bf16 or (arm == "A" and small_bf16_fused):
             args.append("--bf16")
             expected["bf16"] = True
@@ -137,6 +140,7 @@ def main(argv=None):
     ap.add_argument("--compress-cache", action="store_true", help="render lossless compressed cache commands")
     add_split_cache_arg(ap)
     ap.add_argument("--cache-sample-rows", type=int, help="also render polish-cache commands for this training-row cap")
+    ap.add_argument("--suit-aug", action="store_true", help="augment joint training batches with suit permutations")
     ap.add_argument("--bf16", action="store_true", help="use a bf16 training forward for both joint fits")
     ap.add_argument("--small-bf16-fused", action="store_true",
                     help="use the precision qualification treatment for the small MPS arm and fp32 for medium")
@@ -158,7 +162,7 @@ def main(argv=None):
         r55_fit_inputs.check(fleet, a.r55_inputs, a.r55_inputs_sha256, base["store_map"])
     plan = build_plan(base, fleet, [a.small_init, a.medium_init], a.out_root, a.device,
                       cache_sample_rows=a.cache_sample_rows, bf16=a.bf16, small_bf16_fused=a.small_bf16_fused,
-                      compress_cache=a.compress_cache, split_cache=a.split_cache)
+                      compress_cache=a.compress_cache, split_cache=a.split_cache, suit_aug=a.suit_aug)
     trainer_argv = plan.pop("arms")
     if a.run_arm:
         r55_fit_inputs.bind_fit(a.out_root, a.r55_inputs_sha256)
@@ -171,6 +175,8 @@ def main(argv=None):
                   "--medium-init", str(a.medium_init), "--out-root", str(a.out_root),
                   "--device", a.device, "--r55-inputs", str(a.r55_inputs),
                   "--r55-inputs-sha256", a.r55_inputs_sha256]
+        if a.suit_aug:
+            common.append("--suit-aug")
         if a.bf16:
             common.append("--bf16")
         if a.small_bf16_fused:

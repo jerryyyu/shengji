@@ -50,7 +50,8 @@ def test_both_trainer_commands_share_mix_and_exclude_final_legs(
     base = ur._run_identity(base_args)
     split_cache = [str(tmp_path / "external"), "2F94AE89-D930-3DA1-AD63-FFD2B87B8D9F", "3", "2"]
     plan = matched_recipe.build_plan(base, tmp_path, initializers, tmp_path / "out", device, cache_sample_rows=500,
-                                     compress_cache=device == "mps", split_cache=split_cache if device == "mps" else None)
+                                     suit_aug=device == "mps", compress_cache=device == "mps",
+                                     split_cache=split_cache if device == "mps" else None)
     assert len(plan["r55_fit"]) == 48 and len(set(plan["r55_fit"] + plan["r55_heldout"])) == 50
     assert len(set(plan["init_sha256"].values())) == 2
     assert "heldout_comparison" not in plan
@@ -63,6 +64,7 @@ def test_both_trainer_commands_share_mix_and_exclude_final_legs(
         assert parsed.rounds_per_batch == identity["rounds_per_batch"] == 16
         assert parsed.microbatch_rounds == identity.get("microbatch_rounds") == microbatch_rounds
         assert ("microbatch_rounds" in identity) is (device == "mps")
+        assert identity.get("suit_aug") is (True if device == "mps" else None)
         fit_digest = settings_digest(identity)
         assert identity.pop("init_readout_ckpt") == str(small if label == "A" else medium)
         assert not set(plan["r55_heldout"]) & set(parsed.data + parsed.calib_data)

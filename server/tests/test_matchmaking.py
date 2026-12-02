@@ -3737,6 +3737,94 @@ def test_keep_looking_is_forgotten_on_the_next_play_but_a_table_left_stays_barre
     run(go())
 
 
+def test_a_bar_stands_while_its_room_is_live_even_with_no_seat_open():
+    async def go():
+        env = Env()
+        tables = Tables(env)
+        live = {"LEFT"}
+        env.mm.room_live = live.__contains__
+        tables.add("LEFT", [60, "bot", "bot", "bot"])
+        env.mm.left_open_table(1, "LEFT")
+        env.clock.advance(mm.JOIN_COOLDOWN_SECS + 1)
+        for s in range(1, 4):                # full: live, but not an open table
+            tables.take("LEFT", s, 70 + s)
+        await env.mm.pump()
+        assert env.mm.barred[1] == {"LEFT"}
+        tables.add("LEFT", [60, "bot", "bot", "bot"])
+        await env.join(1)
+        assert env.conns[1].last("queue_state")["offer"] is None
+        await env.send(1, "queue_leave")
+        await env.mm.pump()
+        await env.join(1)                    # a fresh Play keeps the bar
+        assert env.conns[1].last("queue_state")["offer"] is None
+        assert env.mm.barred[1] == {"LEFT"}
+    run(go())
+
+
+def test_a_bar_is_dropped_when_its_room_closes_and_a_new_room_with_its_code_is_offered():
+    async def go():
+        env = Env()
+        tables = Tables(env)
+        live = {"LEFT"}
+        env.mm.room_live = live.__contains__
+        tables.add("LEFT", [60, "bot", "bot", "bot"])
+        env.mm.left_open_table(1, "LEFT")
+        env.mm.left_open_table(2, "LEFT")
+        env.mm.barred[2].add("KEEP")
+        live.add("KEEP")
+        env.clock.advance(mm.JOIN_COOLDOWN_SECS + 1)
+        tables.tables.pop("LEFT")
+        live.discard("LEFT")
+        await env.mm.pump()
+        assert 1 not in env.mm.barred and env.mm.barred[2] == {"KEEP"}
+        tables.add("LEFT", [80, "bot", "bot", "bot"])
+        live.add("LEFT")
+        await env.join(1)
+        assert env.conns[1].last("queue_state")["offer"]["room"] == "LEFT"
+    run(go())
+
+
+def test_a_code_reused_right_after_its_room_closes_is_offered_to_the_one_barred_before():
+    async def go():
+        env = Env()
+        tables = Tables(env)
+        live = {"LEFT"}
+        env.mm.room_live = live.__contains__
+        tables.add("LEFT", [60, "bot", "bot", "bot"])
+        env.mm.left_open_table(1, "LEFT")
+        env.mm.left_open_table(2, "LEFT")
+        env.mm.barred[2].add("KEEP")
+        live.add("KEEP")
+        env.clock.advance(mm.JOIN_COOLDOWN_SECS + 1)
+        # the server unregisters LEFT and draws the same code for a new room,
+        # with no pump between
+        tables.tables.pop("LEFT")
+        live.discard("LEFT")
+        env.mm.room_closed("LEFT")
+        assert not env.mm.has_code("LEFT") and not env.mm.room_live("LEFT")
+        tables.add("LEFT", [80, "bot", "bot", "bot"])
+        live.add("LEFT")
+        await env.mm.pump()
+        assert 1 not in env.mm.barred and env.mm.barred[2] == {"KEEP"}
+        await env.join(1)
+        assert env.conns[1].last("queue_state")["offer"]["room"] == "LEFT"
+    run(go())
+
+
+def test_an_expired_cooldown_is_pruned_and_a_running_one_is_kept():
+    async def go():
+        env = Env()
+        env.mm.left_open_table(1, "GONE")
+        until = env.mm.cooldowns[1]
+        env.clock.advance(mm.JOIN_COOLDOWN_SECS - 1)
+        await env.mm.pump()
+        assert env.mm.cooldowns == {1: until}
+        env.clock.advance(1)
+        await env.mm.pump()
+        assert env.mm.cooldowns == {} and env.mm.barred == {}
+    run(go())
+
+
 def test_alone_with_wait_for_people_on_a_closed_socket_keeps_its_place_a_minute():
     async def go():
         env = Env()
@@ -4470,6 +4558,15 @@ def test_ws_leaving_a_casual_table_one_joined_is_free_but_the_table_stays_barred
         a.send_json({"type": "queue_join", "mode": "casual"})
         state = _drain(a, "queue_state")
         assert state["queued"] and state["offer"] is None
+
+        # the close itself drops the bar, with no pump between, so a new room
+        # that draws the code at once is not barred
+        async def close_and_read():
+            async with room.lock:
+                srv._close_room(room)
+                return code in srv.rooms, srv.MATCHMAKER.barred.get(alice, set())
+
+        assert client.portal.call(close_and_read) == (False, set())
 
 
 def test_leaving_a_casual_table_before_the_handover_is_free(otenv):

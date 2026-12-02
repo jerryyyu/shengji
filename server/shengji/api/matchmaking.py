@@ -140,10 +140,10 @@ the bar while it is joinable; a fresh ``queue_join`` forgets those. The
 entry's bot timer is paused only while an offer is up, and runs on after
 Wait. Leaving a table it joined, before its
 first full round there, means that table is never offered to it again
-(``barred``, which a fresh ``queue_join`` keeps), and at a ranked table also
-costs a ``JOIN_COOLDOWN_SECS`` queue cooldown. A game started alone stays an open table; the server
-tells its people once when the first newcomer's Join lands
-(``first_joiner``).
+(``barred``, which a fresh ``queue_join`` keeps while that room is live), and
+at a ranked table also costs a ``JOIN_COOLDOWN_SECS`` queue cooldown. A game
+started alone stays an open table; the server tells its people once when the
+first newcomer's Join lands (``first_joiner``).
 """
 
 from __future__ import annotations
@@ -1135,6 +1135,35 @@ class Matchmaker:
             c = self._live(uid)
             if c is not None and not c.in_room and uid not in self.entry_of:
                 c.push(self._idle_state(uid))
+
+    def room_closed(self, code: str) -> None:
+        """The server unregistered room ``code``: its bars go now, before
+        the code can be drawn again, so the next room with that code is a
+        new table to everyone."""
+        for uid, codes in list(self.barred.items()):
+            codes.discard(code)
+            if not codes:
+                del self.barred[uid]
+
+    def _prune_bars(self, now: float) -> None:
+        """A backstop for ``room_closed``: a bar holds only while its room is
+        live (an open table counts, since it is a room). A cooldown past its
+        end reads as no cooldown, so it is dropped."""
+        if self.barred:
+            open_codes: set[str] | None = None
+            for uid, codes in list(self.barred.items()):
+                for code in list(codes):
+                    if self.room_live(code):
+                        continue
+                    if open_codes is None:
+                        open_codes = {t["code"] for t in self.open_tables()}
+                    if code not in open_codes:
+                        codes.discard(code)
+                if not codes:
+                    del self.barred[uid]
+        for uid, until in list(self.cooldowns.items()):
+            if until <= now:
+                del self.cooldowns[uid]
 
     def queue_state(self, uid: int) -> dict:
         e = self._entry(uid)
@@ -2852,6 +2881,7 @@ class Matchmaker:
         self._drop_away(now)
         self._drop_idle(now)
         self._expire_kept(now)
+        self._prune_bars(now)
         self._revalidate_kept()
         self._lapse_offers(now)
         for p in list(self.parties.values()):

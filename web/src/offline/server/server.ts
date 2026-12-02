@@ -56,6 +56,13 @@ export const MOVE_TIMER = 60.0;
  *  had nearly run out before the drop gets enough for a decision, but no
  *  more, so dropping and coming back never buys a whole new clock. */
 export const RETURN_MIN = 15.0;
+/** server.py AWAY_PAUSE_MAX, a budget per decision rather than per drop: a
+ *  decision's first drop still stands its clock still for the whole time
+ *  away (one stuck peer-to-peer link can take over 20 s to recover), but the
+ *  drops after it share what is left of this much pause, and only the first
+ *  return gets the RETURN_MIN floor, so cycling the link cannot hold one
+ *  decision open. */
+export const AWAY_PAUSE_MAX = 20.0;
 /** server.py AWAY_IN_A_ROW and AWAY_PER_ROUND: this many timeouts mark the
  *  seat away, and the bot plays every decision for it until its player is back. */
 export const AWAY_IN_A_ROW = 2;
@@ -155,6 +162,13 @@ export class Seat {
   /** Clock time this seat's move clock started for the decision it owes;
    *  null when it owes none or no clock runs (server.py turn_started). */
   turnStarted: number | null = null;
+  /** The current decision's grace spent across drops: seconds its clock
+   *  stood still while away, whether a return was already lifted to
+   *  RETURN_MIN, and whether a drop was already resumed. Reset whenever the
+   *  seat's move clock (re)starts (server.py pause_used, floor_used). */
+  pauseUsed = 0;
+  floorUsed = false;
+  resumed = false;
   /** The move timer marked this present player away: the bot plays for them. */
   away = false;
   timeoutsInRow = 0;
@@ -429,6 +443,15 @@ export function owingSeats(room: LocalRoom): number[] {
  *  of its seats are people's. Nobody waits on a lone player. */
 export function moveTimerLive(room: LocalRoom): boolean {
   return room.nearby && room.game !== null && room.seats.filter((s) => !s.isBot).length >= 2;
+}
+
+/** server.py _clear_move_clock: no clock for this seat, and a full grace
+ *  budget for its next one. */
+function clearMoveClock(sd: Seat): void {
+  sd.turnStarted = null;
+  sd.pauseUsed = 0;
+  sd.floorUsed = false;
+  sd.resumed = false;
 }
 
 /** server.py _timed: whether `sd`'s move clock is running. */
@@ -706,7 +729,9 @@ export class LocalServer {
     if (!room.nearby) return false;
     // a present player: away, or this one decision ran out of time
     if (sd.connected) return sd.away || this.timedOutTurn(room, seat);
-    return sd.botAnnounced || sd.leftByChoice;
+    // a decision whose clock ran out stays the bot's through a drop, so a
+    // drop cannot take back the move the bot is making
+    return sd.botAnnounced || sd.leftByChoice || this.timedOutTurn(room, seat);
   }
 
   /** The bot makes `seat`'s current decision because its clock ran out. */
@@ -721,7 +746,7 @@ export class LocalServer {
     if (!room.nearby || room.game === null) return;
     if (!moveTimerLive(room)) {
       room.timerKey = null;
-      for (const sd of room.seats) sd.turnStarted = null;
+      for (const sd of room.seats) clearMoveClock(sd);
       return;
     }
     const key = decisionKey(room);
@@ -730,8 +755,9 @@ export class LocalServer {
     room.timerKey = key;
     let started = false;
     room.seats.forEach((sd, i) => {
-      if (!owing.has(i)) sd.turnStarted = null;
+      if (!owing.has(i)) clearMoveClock(sd);
       else if (fresh || sd.turnStarted === null) {
+        clearMoveClock(sd);
         sd.turnStarted = this.clock.now();
         started = true;
       }
@@ -744,13 +770,32 @@ export class LocalServer {
   }
 
   /** A nearby seat back from a drop while it owes a decision: its clock
-   *  takes up where it stood at the drop (no time away counts, so no strike
-   *  comes of it), with at least RETURN_MIN left, and is checked again then. */
+   *  takes up where it stood at the drop, less any time away past the pause
+   *  this decision still has (none is past it on the decision's first drop,
+   *  so no strike comes of that one), with at least RETURN_MIN left the
+   *  first time that floor is needed for this decision and no floor after,
+   *  and is checked again then. */
   private resumeMoveClock(room: LocalRoom, seat: Seat): void {
     if (!room.nearby || room.game === null || seat.connected || seat.leftAt === null || seat.turnStarted === null) return;
     const now = this.clock.now();
-    const used = Math.max(0, seat.leftAt - seat.turnStarted);
-    const left = Math.min(MOVE_TIMER, Math.max(RETURN_MIN, MOVE_TIMER - used));
+    const pausedAt = Math.max(seat.leftAt, seat.turnStarted);
+    const used = pausedAt - seat.turnStarted;
+    const away = Math.max(0, now - pausedAt);
+    const pauseLeft = seat.resumed ? Math.max(0, AWAY_PAUSE_MAX - seat.pauseUsed) : Infinity;
+    const over = Math.max(0, away - pauseLeft);
+    seat.pauseUsed += away - over;
+    seat.resumed = true;
+    let left: number;
+    if (over <= 0) {
+      left = MOVE_TIMER - used;
+      if (left < RETURN_MIN && !seat.floorUsed) {
+        seat.floorUsed = true;
+        left = RETURN_MIN;
+      }
+      left = Math.min(MOVE_TIMER, left);
+    } else {
+      left = Math.max(0, MOVE_TIMER - used - over);
+    }
     seat.turnStarted = now - (MOVE_TIMER - left);
     this.moveCheckIn(room, left);
   }
@@ -1717,7 +1762,7 @@ export class LocalConnection {
     seat.away = false;
     seat.timeoutsInRow = 0;
     seat.timeoutsInRound = 0;
-    seat.turnStarted = null;
+    clearMoveClock(seat);
     const game = room.game;
     seat.tookFrom = game && game.round && game.round.phase !== "round_end" && !game.gameOver
       ? { name: took, isBot: !fromPerson, roundNo: game.roundNo } : null;

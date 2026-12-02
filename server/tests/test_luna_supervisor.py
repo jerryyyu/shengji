@@ -31,6 +31,19 @@ RUNTIME = {"schema": "pt-luna-turn-rpc-runtime-v2",
            "boot_identity_sha256": "b" * 64}
 COMPLETE = supervisor.COMPLETE_STATE_SOURCE_ACQUISITION
 INCOMPLETE = supervisor.INCOMPLETE_STATE_SOURCE_ACQUISITION
+_SLEEPING_PROVIDER = """
+import os
+from pathlib import Path
+import sys
+import time
+
+pid_path = Path(sys.argv[1])
+staged_pid = pid_path.with_suffix(".tmp")
+staged_pid.write_text(str(os.getpid()))
+# The controller can interrupt as soon as it observes pid_path.
+staged_pid.replace(pid_path)
+time.sleep(int(sys.argv[2]))
+"""
 
 
 class FakeRunner:
@@ -728,10 +741,8 @@ def test_global_budget_boundary_stops_inflight_and_queued_population(
             raise collection.ResourceBoundaryError(
                 "scientific budget crossed")
         result = rpc_transport._default_run(
-            (sys.executable, "-c",
-             "import os,pathlib,sys,time; "
-             "pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); "
-             "time.sleep(8)", str(provider_pid_path)),
+            (sys.executable, "-c", _SLEEPING_PROVIDER,
+             str(provider_pid_path), "8"),
             b"", tmp_path, 10, _active_call_manager=manager)
         (path / "manifest.json").write_text("incomplete")
         raise collection.ResourceBoundaryError(
@@ -775,10 +786,7 @@ def test_main_interrupt_kills_a_real_active_provider_group(
     def active_call(self, _coordinate, _mirror):
         self.calls += 1
         result = rpc_transport._default_run(
-            (sys.executable, "-c",
-             "import os,pathlib,sys,time; "
-             "pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); "
-             "time.sleep(60)", str(pid_path)),
+            (sys.executable, "-c", _SLEEPING_PROVIDER, str(pid_path), "60"),
             b"", tmp_path, 60, _active_call_manager=manager)
         raise RuntimeError(f"provider stopped {result.returncode}")
     monkeypatch.setattr(FakeRunner, "__call__", active_call)

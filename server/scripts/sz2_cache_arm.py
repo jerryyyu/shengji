@@ -51,11 +51,11 @@ def cache_partition(joint, arm, worker, output, recipe_path, recipe_sha):
 
 
 def partition_args(checkpoint, cache, recipe, worker, *, encode_rounds=None, sample_rows=None,
-                   use_recipe_calibration=False, compress_cache=False):
+                   use_recipe_calibration=False, compress_cache=False, threads=8):
     if worker not in range(WORKERS):
         raise ValueError("invalid cache partition")
     args = ["cache", "--ckpt", str(checkpoint), "--data", *recipe["data"], "--out", str(cache),
-            "--seed", str(recipe["seed"]), "--device", "cpu", "--threads", "8",
+            "--seed", str(recipe["seed"]), "--device", "cpu", "--threads", str(threads),
             "--worker", str(worker), "--workers", str(WORKERS), "--group-chunks", str(GROUP_CHUNKS),
             "--calib-rows", str(recipe["calib_rows"]) if use_recipe_calibration else "180000"]
     if compress_cache:
@@ -75,17 +75,18 @@ def partition_args(checkpoint, cache, recipe, worker, *, encode_rounds=None, sam
 
 
 def write_partition(checkpoint, cache, recipe, worker, *, encode_rounds=None, sample_rows=None,
-                    use_recipe_calibration=False, compress_cache=False, placement=None, write_floors=None):
+                    use_recipe_calibration=False, compress_cache=False, placement=None, write_floors=None,
+                    threads=8, calibration_threads=4):
     from shengji.train import unified_readout
 
     args = partition_args(checkpoint, cache, recipe, worker, encode_rounds=encode_rounds, sample_rows=sample_rows,
-                          use_recipe_calibration=use_recipe_calibration, compress_cache=compress_cache)
+                          use_recipe_calibration=use_recipe_calibration, compress_cache=compress_cache, threads=threads)
     cache.mkdir(parents=True, exist_ok=True)
     with (cache / f"worker-{worker}.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if placement:
+        if placement or calibration_threads != 4:
             return unified_readout.cache(unified_readout.build_parser().parse_args(args), placement=placement,
-                                         write_floors=write_floors)
+                                         write_floors=write_floors, calibration_threads=calibration_threads)
         return unified_readout.main(args)
 
 

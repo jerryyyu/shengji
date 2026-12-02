@@ -37,7 +37,7 @@ def _run_stage(argv):
 
 def measure(fit_plan, fit_plan_sha256, fit_root, *, arm, capacity_out, full_external_root,
             cache_sample_rows, split_cache, compress_cache=False, internal_stride=None,
-            calibration_only_internal=False):
+            calibration_only_internal=False, cpu_corun=False):
     """Run and validate the capacity stages, then report observed wall times."""
     split = post_fit.split_cache_settings(split_cache, internal_stride=internal_stride,
                                          calibration_only_internal=calibration_only_internal)
@@ -45,7 +45,7 @@ def measure(fit_plan, fit_plan_sha256, fit_root, *, arm, capacity_out, full_exte
         fit_plan, fit_plan_sha256, fit_root, capacity_arm=arm, capacity_out=capacity_out,
         full_external_root=full_external_root, cache_sample_rows=cache_sample_rows,
         split_cache=split, compress_cache=compress_cache, cache_internal_stride=internal_stride,
-        cache_calibration_only_internal=calibration_only_internal,
+        cache_calibration_only_internal=calibration_only_internal, cpu_corun=cpu_corun,
     )
     internal, external = post_fit.capacity_paths(fit_root / arm, capacity_out, split)
     if any(next(directory.iterdir(), None) is not None for directory in (internal, external)):
@@ -75,6 +75,8 @@ def measure(fit_plan, fit_plan_sha256, fit_root, *, arm, capacity_out, full_exte
     )
     if result["polish"]["resumed"]:
         raise ValueError("fresh capacity timing requires an uninterrupted polish")
+    if cpu_corun and result["polish"]["device"] != "cpu":
+        raise ValueError("CPU co-run requires CPU polish")
     result["polish"]["wall_seconds"] = polish_seconds
     return dict(result, fit_plan_sha256=plan["fit_plan_sha256"], capacity_out=str(internal),
                 cache_wall_seconds=cache_seconds, selection_recovery_seconds=recovery_seconds)
@@ -90,6 +92,7 @@ def main(argv=None):
     parser.add_argument("--full-external-root", required=True, type=Path)
     parser.add_argument("--cache-sample-rows", required=True, type=int)
     parser.add_argument("--compress-cache", action="store_true")
+    parser.add_argument("--cpu-corun", action="store_true", help="time the bounded CPU arm A stages only")
     post_fit.add_split_cache_arg(parser)
     args = parser.parse_args(argv)
     if not args.split_cache:
@@ -99,6 +102,7 @@ def main(argv=None):
         arm=args.capacity_arm, capacity_out=args.capacity_out, full_external_root=args.full_external_root,
         cache_sample_rows=args.cache_sample_rows, split_cache=args.split_cache, compress_cache=args.compress_cache,
         internal_stride=args.cache_internal_stride, calibration_only_internal=args.cache_calibration_only_internal,
+        cpu_corun=args.cpu_corun,
     )
     print(json.dumps(result, indent=2, allow_nan=False))
     return 0

@@ -21,6 +21,7 @@ from sz2_polish_arm import polish_argv, polish_checkpoint
 
 POLISH_EPOCHS = 8
 POLISH_LR = 1e-3
+CPU_CORUN_THREADS = 2
 
 
 def settings_digest(recipe):
@@ -83,9 +84,14 @@ def split_cache_settings(words, *, internal_stride=None, calibration_only_intern
 
 
 def stage_commands(output, device, fit_pins, init_pins, *, cache_sample_rows, compress_cache, split_cache,
-                   cache_internal_stride, cache_calibration_only_internal=False, capacity=None):
+                   cache_internal_stride, cache_calibration_only_internal=False, capacity=None, cpu_corun=False):
     """Render the same cache identity for workers, polish and selection recovery."""
     arms = (capacity[0],) if capacity else ("A", "B")
+    if cpu_corun:
+        if (capacity and capacity[0] != "A") or not (split_cache and cache_calibration_only_internal):
+            raise ValueError("CPU co-run requires arm A and calibration-only internal split cache")
+        arms = ("A",)
+        device = "cpu"
     common = {
         arm: ["dev/s175/post_fit.py", "--fit", str(output / arm), "--arm", arm,
               "--fit-settings-sha256", fit_pins[arm], "--init-sha256", init_pins[arm],
@@ -93,6 +99,8 @@ def stage_commands(output, device, fit_pins, init_pins, *, cache_sample_rows, co
         for arm in arms
     }
     for argv in common.values():
+        if cpu_corun:
+            argv.append("--cpu-corun")
         if capacity:
             argv.extend(["--capacity-out", str(capacity[1])])
         if compress_cache:
@@ -111,10 +119,13 @@ def stage_commands(output, device, fit_pins, init_pins, *, cache_sample_rows, co
     )
 
 
-def polish_settings(checkpoint, recipe):
+def polish_settings(checkpoint, recipe, *, cpu_corun=False):
     fit = checkpoint.parent
+    settings = dict(device="cpu", threads=CPU_CORUN_THREADS) if cpu_corun else dict(
+        device=recipe.get("device", "cpu"),
+    )
     argv = polish_argv(checkpoint, fit / "cache", fit / "polish", epochs=POLISH_EPOCHS, lr=POLISH_LR,
-                       device=recipe.get("device", "cpu"), epoch_checkpoint=True)
+                       epoch_checkpoint=True, **settings)
     return {key: value for key, value in vars(ur.build_parser().parse_args(argv)).items()
             if (key, value) != ("device", "cpu")}
 
@@ -185,6 +196,7 @@ def main(argv=None):
     parser.add_argument("--cache-sample-rows", required=True, type=int)
     parser.add_argument("--arm", required=True, choices=("A", "B"))
     parser.add_argument("--device", required=True, choices=("cpu", "mps"))
+    parser.add_argument("--cpu-corun", action="store_true", help="bound CPU usage for arm A post-fit")
     stage = parser.add_mutually_exclusive_group(required=True)
     stage.add_argument("--cache-worker", type=int, choices=range(WORKERS))
     stage.add_argument("--polish", action="store_true")
@@ -196,6 +208,11 @@ def main(argv=None):
         parser.error("--fit must name the selected arm's directory")
     split = split_cache_settings(args.split_cache, internal_stride=args.cache_internal_stride,
                                  calibration_only_internal=args.cache_calibration_only_internal)
+    if args.cpu_corun:
+        if args.arm != "A" or args.device != "cpu" or not (split and args.cache_calibration_only_internal):
+            parser.error("--cpu-corun requires CPU arm A and calibration-only internal split cache")
+        torch.set_num_threads(CPU_CORUN_THREADS)
+        torch.set_num_interop_threads(1)
 
     checkpoint, recipe, fit_sha = fit_inputs(args.fit, args.fit_settings_sha256, args.init_sha256)
     paths = capacity_paths(args.fit, args.capacity_out, split) if args.capacity_out is not None else None
@@ -217,18 +234,22 @@ def main(argv=None):
     cache_options = dict(sample_rows=args.cache_sample_rows, use_recipe_calibration=True,
                          compress_cache=args.compress_cache,
                          encode_rounds=MEDIUM_ENCODE_ROUNDS if args.arm == "B" else None)
+    if args.cpu_corun:
+        cache_options["threads"] = CPU_CORUN_THREADS
     if args.cache_worker is not None:
+        calibration_options = dict(calibration_threads=1) if args.cpu_corun else {}
         return write_partition(checkpoint, cache, recipe, args.cache_worker, placement=placement,
-                               write_floors=write_floors, **cache_options)
+                               write_floors=write_floors, **cache_options, **calibration_options)
 
     cache_args = ur.build_parser().parse_args(partition_args(checkpoint, cache, recipe, 0, **cache_options))
     _, receipt, binding, calibration = ur.cache_input_binding(cache_args)
     encode = ur.cache_encode_settings(cache_args.encode_rounds_per_batch, sample=binding, calibration=calibration,
                                       compress=args.compress_cache, placement=placement)
+    polish_options = dict(threads=CPU_CORUN_THREADS) if args.cpu_corun else {}
     return polish_checkpoint(checkpoint, cache, recipe, output / "polish", epochs=POLISH_EPOCHS, lr=POLISH_LR,
                              expected_sample=receipt, expected_cache_encode=encode, epoch_checkpoint=True,
                              device=args.device, finish_selection=args.finish_selection,
-                             placement=placement, copy_initial_selection=paths is not None)
+                             placement=placement, copy_initial_selection=paths is not None, **polish_options)
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ def _with_fit_root(argv, output):
 
 def build_plan(source, source_sha, output, *, cache_sample_rows, compress_cache=False,
                split_cache=None, cache_internal_stride=None, cache_calibration_only_internal=False,
-               capacity_arm=None, capacity_out=None, full_external_root=None):
+               capacity_arm=None, capacity_out=None, full_external_root=None, cpu_corun=False):
     if type(cache_sample_rows) is not int or cache_sample_rows <= 0:
         raise ValueError("cache sample row cap must be a positive integer")
     if not output.is_absolute():
@@ -68,9 +68,9 @@ def build_plan(source, source_sha, output, *, cache_sample_rows, compress_cache=
                                        cache_sample_rows=cache_sample_rows, compress_cache=compress_cache,
                                        split_cache=split, cache_internal_stride=cache_internal_stride,
                                        cache_calibration_only_internal=cache_calibration_only_internal,
-                                       capacity=capacity)
+                                       capacity=capacity, cpu_corun=cpu_corun)
     downstream = ("heldout_comparison", "screen_exports", "screen_duel_words", "screen_duels")
-    if capacity is None and any(stage in frozen for stage in downstream):
+    if capacity is None and not cpu_corun and any(stage in frozen for stage in downstream):
         commands["heldout_comparison"] = _with_fit_root(frozen["heldout_comparison"], output)
         for stage in downstream[1:]:
             commands[stage] = {arm: _with_fit_root(frozen[stage][arm], output) for arm in ("A", "B")}
@@ -84,6 +84,7 @@ def main(argv=None):
     parser.add_argument("--fit-root", required=True, type=Path, help="root used by the actual fit commands")
     parser.add_argument("--cache-sample-rows", required=True, type=int)
     parser.add_argument("--compress-cache", action="store_true")
+    parser.add_argument("--cpu-corun", action="store_true", help="render the bounded CPU arm A stages only")
     parser.add_argument("--capacity-arm", choices=("A", "B"), help="render capacity commands for this arm only")
     parser.add_argument("--capacity-out", type=Path, help="pre-created internal scratch directory")
     parser.add_argument("--full-external-root", type=Path,
@@ -95,7 +96,7 @@ def main(argv=None):
                       split_cache=args.split_cache, cache_internal_stride=args.cache_internal_stride,
                       cache_calibration_only_internal=args.cache_calibration_only_internal,
                       capacity_arm=args.capacity_arm, capacity_out=args.capacity_out,
-                      full_external_root=args.full_external_root)
+                      full_external_root=args.full_external_root, cpu_corun=args.cpu_corun)
     print(json.dumps(plan, indent=2))
     return 0
 

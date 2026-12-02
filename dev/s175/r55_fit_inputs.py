@@ -58,8 +58,17 @@ def _leg_pins(root, number, seed, outcome_index):
     for directory in (root, store, extract, extract / "hist"):
         if directory.is_symlink():
             raise ValueError(f"{directory}: linked leg directory")
-    spec, spec_sha = _read(root / f"leg{number:02}.json")
-    witness, _ = _read(root / "extract.out")
+    spec_path = root / f"leg{number:02}.json"
+    witness_path = root / "extract.out"
+    if root.name == "codex-r55-tranche1-leg02-v1":
+        spec_path = root / "leg02.merged.json"
+    elif root.name == "codex-r55-tranche1-leg09-v1":
+        spec_path = root / "leg09-resume1.json"
+        witness_path = root / "post1/extract.out"
+        if witness_path.parent.is_symlink():
+            raise ValueError(f"{witness_path.parent}: linked postprocessor directory")
+    spec, spec_sha = _read(spec_path)
+    witness, _ = _read(witness_path)
     terminal_pin = witness["terminal_sha256"]
     sealed = []
     for path in root.glob("store.terminal.*.json"):

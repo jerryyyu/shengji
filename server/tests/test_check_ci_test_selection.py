@@ -593,7 +593,7 @@ def test_engine_matrix_with_shell_branch_runs_both(tmp_path):
 
 
 def test_script_inherits_and_overrides_engine_mode(tmp_path):
-    """The ci_cwv_modes.sh shape, plus a script invoked from a compiled step."""
+    """A two-engine wrapper script, plus a script invoked from a compiled step."""
     scripts = {
         "scripts/modes.sh": "(env -u SHENGJI_FAST uv run python -m pytest tests/test_b.py 2>&1 | sed 's/^/x/') &\n"
                             "(SHENGJI_FAST=1 uv run python -m pytest tests/test_b.py 2>&1 | sed 's/^/y/') &\n",

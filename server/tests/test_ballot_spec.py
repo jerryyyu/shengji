@@ -219,17 +219,3 @@ def test_digest_covers_self_method_helpers():
                 stack.append(o)
     assert {"_lead", "_follow"} <= seen, \
         f"generator helpers missing from the identity: {sorted(seen)}"
-
-
-def test_stamped_checkpoint_round_trips(tmp_path):
-    from shengji.ai.mcbot import MCBot
-    from shengji.rl.provenance import ballot_of, record_ballot, require_ballot
-
-    ck = tmp_path / "w.pt"
-    ck.write_bytes(b"weights")
-    spec = mc_ballot(MCBot(seed=1))
-    record_ballot(str(ck), spec)
-    assert ballot_of(str(ck)).digest == spec.digest
-    require_ballot(str(ck), spec)           # matching pair passes
-    with pytest.raises(BallotMismatch):
-        require_ballot(str(ck), rl_ballot())

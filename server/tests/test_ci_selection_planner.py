@@ -110,7 +110,7 @@ def test_computed_imports_map_through_the_files_constants(tmp_path):
 @pytest.mark.parametrize("path", [
     "server/tests/conftest.py", "server/pyproject.toml", "server/uv.lock", "server/setup.py",
     "server/shengji/engine/_fast.pyx", ".github/workflows/pr-checks.yml", "server/scripts/ci/shard_plan.py",
-    "server/scripts/ci/test_durations.json", "server/scripts/ci_cwv_modes.sh", "server/scripts/test_checkout.py",
+    "server/scripts/ci/test_durations.json", "server/scripts/ci_example.sh", "server/scripts/test_checkout.py",
 ])
 def test_environment_and_ci_paths_run_everything(tmp_path, path):
     graph = make_tree(tmp_path, {"server/tests/conftest.py": "", "server/tests/test_a.py": ""})
@@ -275,9 +275,6 @@ RECENT_DIFFS = {
     "1565": [
         "server/shengji/api/ratings.py",
         "server/tests/test_matchmaking_golden.py",
-    ],
-    "1564": [
-        "server/tests/test_ci_cwv_modes.py",
     ],
     "1561": [
         "server/shengji/api/server.py",

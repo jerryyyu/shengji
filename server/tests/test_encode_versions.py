@@ -176,20 +176,13 @@ def test_the_v2_columns_state_the_trick_the_v1_vector_never_did():
     assert after[:531] == encode_obs(rnd, follower, version=1)
 
 
-def test_the_torch_nets_and_arch_route_by_their_own_width():
-    torch = pytest.importorskip("torch")
-    from shengji.rl.model import PolicyValueNet, QNet, QNetDueling
+def test_the_torch_arch_routes_by_its_own_width():
+    pytest.importorskip("torch")
     from shengji.train.model import DEFAULT_ARCH, ValuePriorNet
 
     assert DEFAULT_ARCH["obs_dim"] == 531
     assert ValuePriorNet().enc_version == 1
     assert ValuePriorNet({"obs_dim": 560, "trunk": [8, 4]}).enc_version == 2
-    for factory in (QNet, QNetDueling, PolicyValueNet):
-        assert factory(hidden=8).enc_version == 1
-        assert factory(hidden=8, obs_dim=560).enc_version == 2
-    net = QNetDueling(hidden=8, obs_dim=560)
-    out = net.score_candidates([0.0] * 560, [[0.0] * 60, [0.0] * 60])
-    assert out.shape == (2,) and torch.isfinite(out).all()
 
 
 # ------------------------------------------------------------ D. cache keys

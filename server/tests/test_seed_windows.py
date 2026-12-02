@@ -254,9 +254,9 @@ def test_cwv_calibrate_registers_a_calibration_window(registry, tmp_path):
                                              "checkpoint": "/nonexistent"}))
 
 
-# ------------------------------------------ vleaf / netroll screen wiring
+# ---------------------------------------------------- vleaf screen wiring
 
-@pytest.mark.parametrize("script", ["vleaf_screen", "netroll_screen"])
+@pytest.mark.parametrize("script", ["vleaf_screen"])
 def test_screen_scripts_refuse_before_any_arm(registry, tmp_path, script):
     cli = _load_script(script)
     out = tmp_path / "screen"

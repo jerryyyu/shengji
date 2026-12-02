@@ -53,6 +53,12 @@ def test_later_play_and_hidden_twin_explain_throw_time_pair(case):
     assert unique_pair_pin(rnd, 1, refusal, inp, mask) == (row, 0)
 
 
+def test_noncanonical_forced_pair_stays_with_replay(case):
+    rnd, _, _, inp, mask = case
+    refusal = Refusal(0, ("S3", "S3", "LJ", "LJ"), ("LJ", "LJ"), 0)
+    assert unique_pair_pin(rnd, 1, refusal, inp, mask) is None
+
+
 def test_production_pair_refusals_feed_exact_follow(monkeypatch):
     """Fixed production hand; the replay needs the local log and R55 assets."""
     from pathlib import Path
@@ -116,3 +122,47 @@ def test_production_pair_refusals_feed_exact_follow(monkeypatch):
     assert result["exact_follow_attempted"] and result["admitted"] == record["admitted"]
     chosen = result["admitted"].index(played)
     assert result["exact_follow_scores"][chosen] == max(result["exact_follow_scores"]) == -1.5
+
+
+def test_compiled_witness_changes_only_the_conditioned_proposal(monkeypatch):
+    from dev.s176.pair_witness import PairWitnessProposal
+    from shengji.ai import belief_numpy
+    from shengji.engine.legal import validate_lead
+
+    hands = [["S3", "S3", "S5", "S5"], ["D3"], ["H4"], ["S8", "S8"]]
+    ordering = Ordering("S", "2")
+    attempted = hands[0]
+    forced, notice = validate_lead(attempted, hands[0], hands[1:], ordering)
+    assert forced == ["S3", "S3"] and notice
+    refusal = Refusal(0, tuple(attempted), tuple(forced), 0)
+    rnd = SimpleNamespace(ordering=ordering, history=[], trick=None, hands=hands)
+    pair_row, other_row = CARD_INDEX["S8"], CARD_INDEX["H4"]
+    inp = dict(n_c=np.zeros(54, dtype=int), sizes=np.array([1, 1, 0, 0]),
+               K=np.zeros((54, 4), dtype=int), M=np.zeros((54, 4), dtype=bool))
+    inp["K"][pair_row, 1] = 1
+    inp["n_c"][[pair_row, other_row]] = 1
+    inp["M"][[pair_row, other_row], :2] = True
+    raw = np.where(inp["M"], 0.5, 0.0).astype(np.float32)
+    model = SimpleNamespace(marginals=lambda _: raw)
+    monkeypatch.setattr(belief_numpy, "belief_memory", lambda *args, **kwargs: None)
+    monkeypatch.setattr(belief_numpy, "decision_inputs", lambda *args, **kwargs: inp)
+
+    base = belief_numpy.BeliefProposal(model, rnd, 1, [refusal], seed=1, batch=1, prep_telemetry=True)
+    conditioned = PairWitnessProposal(model, rnd, 1, [refusal], seed=1, batch=1, prep_telemetry=True)
+
+    assert base.P is conditioned.P is raw
+    assert base.M[pair_row].tolist() == [True, True, False, False]
+    assert conditioned.M[pair_row].tolist() == [False, True, False, False]
+    assert conditioned.Q[pair_row].tolist() == [0.0, 1.0, 0.0, 0.0]
+    assert inp["M"][pair_row].tolist() == [True, True, False, False]
+
+    # A one-slot receiver cannot supply the pair without a prior pin.
+    inp["K"][pair_row, 1] = 0
+    inp["n_c"][pair_row] = 2
+    inp["sizes"][:2] = [2, 1]
+    assert unique_pair_pin(rnd, 1, refusal, inp, inp["M"]) == (pair_row, 0)
+    # Once both holders can supply a pair, the proposal must leave their options open.
+    inp["n_c"][other_row] = 2
+    inp["sizes"][1] = 2
+    ambiguous = PairWitnessProposal(model, rnd, 1, [refusal], seed=1, batch=1, prep_telemetry=True)
+    np.testing.assert_array_equal(ambiguous.M, inp["M"])

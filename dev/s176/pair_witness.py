@@ -1,39 +1,34 @@
 """Research proposal conditioning on a public, forced pair with a unique witness."""
 from shengji.ai.belief_numpy import BeliefProposal
-from shengji.ai.refusal import plays_since
+from shengji.ai.belief_constraints import PairRefusalConstraints, compile_refusal
 from shengji.rl.encode import CARD_INDEX
 
 
 def unique_pair_pin(rnd, seat, refusal, inp, mask):
     """Return a required (card row, receiver) only if it needs every free copy."""
-    if len(refusal.forced) != 2 or refusal.forced[0] != refusal.forced[1]:
+    if len(refusal.forced) != 2:
         return None
-    forced = refusal.forced[0]
-    order = rnd.ordering
-    suit, floor = order.eff_suit(forced), order.level(forced)
-    since = plays_since(rnd, refusal.trick_index)
+    constraint = compile_refusal(rnd, refusal)
+    if not isinstance(constraint, PairRefusalConstraints):
+        return None
+
     witness = None
-    for code, row in CARD_INDEX.items():
-        if order.eff_suit(code) != suit or order.level(code) <= floor:
+    for literal in constraint.witness:
+        if literal.holder == seat:
+            if rnd.hands[seat].count(literal.code) >= literal.minimum:
+                return None
             continue
+        row = CARD_INDEX[literal.code]
+        receiver = (literal.holder - seat) % 4 - 1
+        need = literal.minimum - inp["K"][row, receiver]
+        if need <= 0:
+            return None
         free = inp["n_c"][row]
-        for other in range(4):
-            if other == refusal.seat:
-                continue
-            seen = since[other][code]
-            if other == seat:
-                if seen + rnd.hands[seat].count(code) >= 2:
-                    return None
-                continue
-            receiver = (other - seat) % 4 - 1
-            need = 2 - seen - inp["K"][row, receiver]
-            if need <= 0:
-                return None
-            if not mask[row, receiver] or need > min(free, inp["sizes"][receiver]):
-                continue
-            if witness is not None or need != free:
-                return None
-            witness = row, receiver
+        if not mask[row, receiver] or need > min(free, inp["sizes"][receiver]):
+            continue
+        if witness is not None or need != free:
+            return None
+        witness = row, receiver
     return witness
 
 

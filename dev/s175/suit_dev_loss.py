@@ -12,6 +12,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import sys
 
 import numpy as np
 import torch
@@ -19,8 +20,14 @@ import torch
 from shengji.train import belief_seq as bs
 from shengji.train import unified_seq as us
 
-from . import heldout_loss as held
-from . import post_fit, r55_fit_inputs
+if __package__:
+    from . import heldout_loss as held
+    from . import post_fit, r55_fit_inputs
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import heldout_loss as held
+    import post_fit
+    import r55_fit_inputs
 
 HEADS = ("policy", "reply")
 BOOTSTRAP_DRAWS = 4096

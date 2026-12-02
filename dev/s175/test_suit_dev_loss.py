@@ -4,7 +4,10 @@ import numpy as np
 import pytest
 import torch
 
-from dev.s175 import heldout_loss, post_fit, r55_fit_inputs, suit_dev_loss
+import heldout_loss
+import post_fit
+import r55_fit_inputs
+import suit_dev_loss
 from test_r55_fit_inputs import _fit_status, _readout_ckpt, _seal_leg, _write
 
 

@@ -44,6 +44,55 @@ FAILURE_COUNTS = {
                                  "base_truth_excluded_copies"),
     },
 }
+COUNT_LIMITS = {
+    SCOPE: (
+        ("play_decisions_with_exclusions", "play_decisions"),
+        ("truth_violating_decisions", "play_decisions_with_exclusions"),
+    ),
+    "refusal_replay": (
+        ("refused_throws", "play_decisions"),
+        ("decisions_with_refusals", "play_decisions"),
+        ("failed_engine_checks", "engine_checks"),
+    ),
+    "banker_declaration": (
+        ("decisions_with_bounds", "play_decisions"),
+        ("decisions_with_legacy_false_hand_pins", "decisions_with_bounds"),
+        ("legacy_false_hand_pins", "bound_assignments"),
+        ("truth_violating_decisions", "decisions_with_bounds"),
+    ),
+    "follow_bounds": (
+        ("void_violations", "void_checks"),
+        ("pair_violations", "pair_checks"),
+        ("tractor_violations", "tractor_checks"),
+        ("truth_violating_decisions", "play_decisions"),
+    ),
+    "pair_witness": (
+        ("decisions_with_pair_refusals", "play_decisions"),
+        ("decisions_with_pins", "decisions_with_pair_refusals"),
+        ("pins", "pair_refusal_checks"),
+        ("truth_violating_decisions", "decisions_with_pins"),
+        ("truth_violating_decisions", "excluded_receivers"),
+        ("base_truth_violating_decisions", "decisions_with_pair_refusals"),
+    ),
+}
+# Decisions counted here contribute at least one event to the corresponding totals.
+EVENT_TOTALS = {
+    SCOPE: (("truth_violating_decisions", ("truth_forbidden_assignments",)),),
+    "refusal_replay": (("decisions_with_refusals", ("engine_checks",)),),
+    "banker_declaration": (
+        ("decisions_with_bounds", ("bound_assignments",)),
+        ("decisions_with_legacy_false_hand_pins", ("legacy_false_hand_pins",)),
+    ),
+    "follow_bounds": (
+        ("truth_violating_decisions", ("void_violations", "pair_violations", "tractor_violations")),
+    ),
+    "pair_witness": (
+        ("decisions_with_pair_refusals", ("pair_refusal_checks",)),
+        ("decisions_with_pins", ("pins",)),
+        ("truth_violating_decisions", ("truth_excluded_copies",)),
+        ("base_truth_violating_decisions", ("base_false_pinned_copies", "base_truth_excluded_copies")),
+    ),
+}
 
 
 def _unique_object(pairs):
@@ -112,6 +161,14 @@ def _leg_counts(report, entry):
         if not isinstance(source, dict):
             raise ValueError(f"{section}: expected check results")
         values = {field: _count(source, field) for field in fields}
+        denominators = {"play_decisions": decisions, **values}
+        for field, limit in COUNT_LIMITS[section]:
+            if values[field] > denominators[limit]:
+                raise ValueError(f"{section}: {field} exceeds {limit}")
+        for field, events in EVENT_TOTALS[section]:
+            event_count = sum(values[event] for event in events)
+            if values[field] > event_count or bool(values[field]) != bool(event_count):
+                raise ValueError(f"{section}: {field} disagrees with {' + '.join(events)}")
         for field, counters in FAILURE_COUNTS[section].items():
             ref = source[field]
             if any(values[key] for key in counters):
@@ -121,6 +178,10 @@ def _leg_counts(report, entry):
                 raise ValueError(f"{section}: unexpected {field} with zero violations")
             values[field] = ref
         counts[section] = values
+    pair, refusal = counts["pair_witness"], counts["refusal_replay"]
+    if (pair["decisions_with_pair_refusals"] > refusal["decisions_with_refusals"]
+            or pair["pair_refusal_checks"] > refusal["engine_checks"]):
+        raise ValueError("pair_witness: pair refusal counts exceed refusal_replay counts")
     return counts
 
 

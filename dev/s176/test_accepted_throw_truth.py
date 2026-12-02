@@ -71,7 +71,7 @@ def _manifest_pin(root):
 
 
 def test_aggregate_consumes_full_producer_report(store, tmp_path, capsys, monkeypatch):
-    root, manifest, _ = store
+    root, manifest, records = store
     leg = "fixture"
     inventory_path = tmp_path / "inventory.json"
     report_path = tmp_path / "report.json"
@@ -104,6 +104,39 @@ def test_aggregate_consumes_full_producer_report(store, tmp_path, capsys, monkey
         ({"pair_witness": {"play_decisions": 0}}, "pair witness decision denominator"),
     ):
         report_path.write_text(json.dumps(report | patch))
+        with pytest.raises(SystemExit) as exc:
+            audit_reports.main([*reader, str(report_path)])
+        assert exc.value.code == 2
+        captured = capsys.readouterr()
+        assert not captured.out and message in captured.err
+
+    ref = next(record["source_ref"] for record in records if record.get("ply") == 0)
+    for section, patch, message in (
+        (audit_reports.SCOPE, {"play_decisions_with_exclusions": decisions + 1},
+         "play_decisions_with_exclusions exceeds play_decisions"),
+        (audit_reports.SCOPE, {"truth_forbidden_assignments": 1, "first_violation": ref},
+         "truth_violating_decisions disagrees with truth_forbidden_assignments"),
+        (audit_reports.SCOPE, {"truth_violating_decisions": 1, "first_violation": ref},
+         "truth_violating_decisions disagrees with truth_forbidden_assignments"),
+        ("refusal_replay",
+         {"failed_engine_checks": report["refusal_replay"]["engine_checks"] + 1, "first_violation": ref},
+         "failed_engine_checks exceeds engine_checks"),
+        ("banker_declaration", {"decisions_with_bounds": decisions + 1},
+         "decisions_with_bounds exceeds play_decisions"),
+        ("follow_bounds", {"pair_violations": report["follow_bounds"]["pair_checks"] + 1,
+                           "truth_violating_decisions": 1, "first_violation": ref},
+         "pair_violations exceeds pair_checks"),
+        ("follow_bounds", {"void_violations": 1, "first_violation": ref},
+         "truth_violating_decisions disagrees with void_violations"),
+        ("pair_witness", {"base_truth_excluded_copies": 1, "first_base_violation": ref},
+         "base_truth_violating_decisions disagrees with base_false_pinned_copies"),
+        ("pair_witness", {"decisions_with_pair_refusals": 1,
+                          "pair_refusal_checks": report["refusal_replay"]["engine_checks"] + 1},
+         "pair refusal counts exceed refusal_replay counts"),
+    ):
+        corrupted = (report | patch if section == audit_reports.SCOPE
+                     else report | {section: report[section] | patch})
+        report_path.write_text(json.dumps(corrupted))
         with pytest.raises(SystemExit) as exc:
             audit_reports.main([*reader, str(report_path)])
         assert exc.value.code == 2

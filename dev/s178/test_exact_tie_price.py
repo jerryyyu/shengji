@@ -1,0 +1,69 @@
+from copy import deepcopy
+
+import numpy as np
+import pytest
+
+from dev.s178.exact_tie_price import price_reproduced_tie
+from dev.s178.lead_anchor import fixture
+from shengji.ai.heuristic import HeuristicBot
+from shengji.harvest.legal import enumerate_legal
+from shengji.train.pv_search_policy import PVSearchBot, PVSearchConfig
+
+
+class RootCardEvaluator:
+    def __init__(self, root_seat, preferred):
+        self.root_seat = root_seat
+        self.preferred = preferred
+
+    def score(self, leaves, seat):
+        return np.array([
+            float(self.preferred in next(play.cards for play in leaf.history[-1].plays
+                                         if play.seat == self.root_seat))
+            if seat == self.root_seat else 0.0 for leaf in leaves
+        ])
+
+
+@pytest.mark.parametrize("position", [0, 1])
+@pytest.mark.parametrize("tied_prices", [False, True])
+def test_prices_exact_tie_with_real_round_and_greedy_leaf(tied_prices, position):
+    root = fixture()
+    if position:
+        root.play(root.turn, HeuristicBot().decide_play(root, root.turn))
+    seat = root.turn
+    actions = [list(action) for action in enumerate_legal(root, seat).actions if len(action) == 1][:3]
+    worlds = [(deepcopy(root.hands), list(root.buried))]
+    config = PVSearchConfig(checkpoint_sha256="f" * 64, leaf_greedy_finish=True)
+    value = None if tied_prices else actions[1][0]
+    bot = PVSearchBot(lambda positions: np.zeros((len(positions), 54)),
+                      evaluator=RootCardEvaluator(seat, value),
+                      version=2, config=config, checkpoint="/dev/null", seed=0)
+    bot.unified_frame = object()
+    record = {
+        "work_complete": True,
+        "leaf_greedy_finish_exact_skipped": True,
+        "exact_lead_status": "complete",
+        "exact_lead_tie_baseline_kept": True,
+        "exact_lead_first_trick": "minimax",
+        "exact_lead_worlds_completed": 1,
+        "worlds": 1,
+        "admitted": actions,
+        "admitted_indices": [2, 4, 1],
+        "selected_index": 2,
+        "played": actions[0],
+        "value_means": [0.5, 0.5, 0.484375],
+    }
+    if position:
+        record.update(exact_follow_attempted=True, exact_follow_abandoned=None,
+                      exact_follow_worlds=1, exact_follow_scores=record["value_means"],
+                      value_means=[0, 1, 2])
+    result = price_reproduced_tie(bot, root, record, worlds)
+    assert result["exact_tied_slots"] == (0, 1)
+    assert result["selected_slot"] == (0 if tied_prices else 1)
+    assert result["root_value_rows"] == 2
+    assert result["reply_plays"] == 2 * (3 - position)
+    assert result["control_committed"] == tuple(actions[0])
+    assert result["alternative_committed"] == tuple(actions[result["selected_slot"]])
+    assert len(root.trick.plays) == position
+    assert root.hands == worlds[0][0]
+    with pytest.raises(ValueError, match="incumbent in a multiple-action exact maximum"):
+        price_reproduced_tie(bot, root, {**record, "selected_index": 1}, worlds)

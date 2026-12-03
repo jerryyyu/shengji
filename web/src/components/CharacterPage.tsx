@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { AuthUser } from "../auth";
-import { Companion, Portrait } from "../companion/Companion";
+import { Companion, Portrait, Room } from "../companion/Companion";
 import TableCompanions, { SEAT_SIZE, levelIndex } from "../companion/TableCompanions";
 import type { TablePreview } from "../companion/TableCompanions";
 import { companionSize } from "../companion/rig";
@@ -342,8 +342,10 @@ function StageFelt({ kind, colour, size, label, cheer = 0, moves = false, arrive
           <span className="char-face" ref={faceBox}>
             <button type="button" className="coll-figure" aria-label={label} onClick={() => playPose("react")}>
               <span className="char-box" ref={moveBox}>
-                <Companion key={live.key} kind={kind} colour={colour} size={size} state={live.pose}
-                           onPoseEnd={live.onPoseEnd} />
+                <Room size={size}>
+                  <Companion key={live.key} kind={kind} colour={colour} size={size} state={live.pose}
+                             onPoseEnd={live.onPoseEnd} />
+                </Room>
               </span>
             </button>
           </span>

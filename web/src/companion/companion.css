@@ -2,6 +2,11 @@
    compositor. Every moving part sets its own transform origin on its own
    box. Reduce Motion stills them all. */
 .cmp { display: block; overflow: visible; }
+/* the room past a moving figure's square (Room in Companion.tsx): drawn into, never tapped, so a tap
+   just above a figure is still the felt's; the figure itself keeps the taps it had. Its parent move box is a
+   flow root, so the room's negative margins stay inside it rather than collapsing through and moving the box */
+.cmp-room { display: block; line-height: 0; pointer-events: none; }
+.tc-mine .cmp-room > .cmp, .coll-figure .cmp-room > .cmp { pointer-events: auto; }
 .cmp .cmp-body,
 .cmp .cmp-eye,
 .cmp .cmp-puff,

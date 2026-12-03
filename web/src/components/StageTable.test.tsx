@@ -24,6 +24,8 @@ vi.mock("../auth", async (importOriginal) => {
 });
 
 import { Stage, ViewSwitch, useStageView } from "./CharacterPage";
+import { COMPANIONS, COMPANION_PRODUCTS } from "../companion/look";
+import type { Colour } from "../companion/look";
 import type { DrawnKind } from "../companion/kinds";
 import TableCompanions, { HOP_PEAKS, hopFrames } from "../companion/TableCompanions";
 import { TABLES } from "../companion/seatZones.fixtures";
@@ -40,6 +42,8 @@ let spy: ReturnType<typeof vi.spyOn>;
 let anims: { box: string; frames: Keyframe[] }[];
 let had: unknown;
 let tablet = false;
+// how far the page is scrolled past the stage: every box drawn that much higher
+let scrolled = 0;
 const realMatch = window.matchMedia;
 const proto = Element.prototype as unknown as { animate?: unknown };
 
@@ -60,7 +64,8 @@ beforeEach(() => {
     const inView = this.closest(".char-seat") !== null;
     const k = Object.keys(rects).find((c) => this.classList.contains(c));
     const r = k ? (inView && viewRects[k] ? viewRects[k] : rects[k]) : { x: 0, y: 0, w: 0, h: 0 };
-    return { left: r.x, top: r.y, width: r.w, height: r.h, right: r.x + r.w, bottom: r.y + r.h, x: r.x, y: r.y, toJSON: () => ({}) } as DOMRect;
+    const y = r.y - scrolled;
+    return { left: r.x, top: y, width: r.w, height: r.h, right: r.x + r.w, bottom: y + r.h, x: r.x, y, toJSON: () => ({}) } as DOMRect;
   });
   vi.useFakeTimers();
   anims = [];
@@ -72,6 +77,7 @@ beforeEach(() => {
     return { finished, cancel: () => window.clearTimeout(timer) };
   };
   tablet = false;
+  scrolled = 0;
   counts.walks = 0; counts.specials = 0; counts.nudges = 0;
   window.matchMedia = ((q: string) => ({ matches: q === TABLET_SCREEN ? tablet : false, media: q,
     addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
@@ -92,12 +98,12 @@ const flush = async (ms = 50) => {
   await act(async () => { vi.advanceTimersByTime(ms); for (let i = 0; i < 6; i++) await Promise.resolve(); });
 };
 /** The stage as the Collection page draws it: the page holds the view and draws the switch over the stage. */
-function Host({ arrives = 0, kind = "bun" }: { arrives?: number; kind?: DrawnKind }) {
+function Host({ arrives = 0, kind = "bun", colour }: { arrives?: number; kind?: DrawnKind; colour?: Colour }) {
   const [view, setView] = useStageView();
   return (
     <div className="coll-stage-host">
       <ViewSwitch view={view} onView={setView} />
-      <div key={kind}><Stage kind={kind} colour={kind === "bun" ? "plain" : "yellow"} size={176} label="Look" moves arrives={arrives} view={view} /></div>
+      <div key={kind}><Stage kind={kind} colour={colour ?? (kind === "bun" ? "plain" : "yellow")} size={176} label="Look" moves arrives={arrives} view={view} /></div>
     </div>
   );
 }
@@ -297,6 +303,73 @@ describe("the Table view", () => {
     expect(host.querySelectorAll(".tc-seat")).toHaveLength(0);
     await flush(100);
     expect(host.querySelectorAll(".tc-seat")).toHaveLength(1);
+  });
+});
+
+/** An iPhone's safe areas (the Dynamic Island's status bar, the home indicator), as the table's probe reads them. */
+function iPhoneInsets() {
+  const real = window.getComputedStyle.bind(window);
+  vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element, pseudo?: string | null) =>
+    el.classList.contains("tc-safe-probe")
+      ? ({ paddingTop: "59px", paddingBottom: "34px", paddingLeft: "0px", paddingRight: "0px" } as CSSStyleDeclaration)
+      : real(el, pseudo));
+}
+/** Where yours stands on the Table view's felt, or null when it is not drawn. */
+const standing = () => {
+  const walk = host.querySelector<HTMLElement>(".char-seat .tc-walk.tc-mine");
+  const at = walk && /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(walk.style.transform);
+  const px = Number(host.querySelector(".char-seat .tc-move svg.cmp")?.getAttribute("width"));
+  return at ? { x: Number(at[1]), y: Number(at[2]), px } : null;
+};
+
+describe("the Table view inside the scrolling Collection", () => {
+  // every companion and colour the Collection sells or gives; the view takes only the look, so an
+  // owned and an unowned one draw alike (the browser suite taps both from the page)
+  const looks = Object.entries(COMPANIONS).flatMap(([k, cs]) => cs.map((c) => [k, c, k in COMPANION_PRODUCTS ? "sold" : "free"] as const));
+
+  it.each(looks)("draws the %s in %s (%s) on the felt, tapped with the page scrolled under the status bar", async (kind, colour) => {
+    iPhoneInsets();
+    // the tile tapped far down the page: the stage is 700 px above the screen as the table measures
+    scrolled = 700;
+    await act(async () => { root.render(<Host kind={kind as DrawnKind} colour={colour} />); });
+    await flush();
+    await toTable();
+    const s = standing();
+    expect(s, `${kind}/${colour} not drawn`).not.toBeNull();
+    // wholly on the seat's felt (326 x 180)
+    expect(s!.x).toBeGreaterThanOrEqual(0);
+    expect(s!.y).toBeGreaterThanOrEqual(0);
+    expect(s!.x + s!.px).toBeLessThanOrEqual(326);
+    expect(s!.y + s!.px).toBeLessThanOrEqual(180);
+  });
+
+  it("a tap on the felt walks yours there, then back to its place: a preview keeps no tapped home", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.999);
+    await stage();
+    await toTable();
+    const home = standing()!;
+    const seat = host.querySelector(".char-seat")!;
+    await act(async () => { seat.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 290, clientY: 40 })); });
+    await flush(1500);
+    const away = standing()!;
+    expect(Math.hypot(away.x - home.x, away.y - home.y)).toBeGreaterThan(40);
+    await flush(6000);
+    const back = standing()!;
+    expect(Math.hypot(back.x - home.x, back.y - home.y)).toBeLessThan(1);
+  });
+
+  it("a moving figure has room past its square, so a special drawn above its head is never cut at its box", async () => {
+    await stage();
+    await toTable();
+    const room = host.querySelector<HTMLElement>(".char-seat .tc-move > .cmp-room")!;
+    expect(room.querySelector(":scope > svg.cmp")).not.toBeNull();
+    // 25% of the 44 px figure above it, 15% each side, its margins taking it back
+    expect(room.style.padding).toBe("11px 7px 3px");
+    expect(room.style.margin).toBe("-11px -7px -3px");
+    await act(async () => { option("Stage").click(); });
+    await flush();
+    const stageRoom = host.querySelector<HTMLElement>(".char-box > .cmp-room")!;
+    expect(stageRoom.style.padding).toBe("44px 27px 9px");
   });
 });
 

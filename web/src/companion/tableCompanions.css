@@ -6,7 +6,7 @@
    in TableCompanions.tsx) round a still drawing. It is its own layer from
    the start, so a move repaints nothing as it starts or ends; a jump and its
    confetti may leave the box, so nothing clips it. */
-.tc-move { display: block; line-height: 0; transform-origin: 50% 100%; will-change: transform; }
+.tc-move { display: flow-root; line-height: 0; transform-origin: 50% 100%; will-change: transform; }
 
 /* By each player: a figure is placed by the transform of its walk box
    (TableCompanions.tsx `Walker`), so every walk is the compositor's. */

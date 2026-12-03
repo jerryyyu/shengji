@@ -4,7 +4,7 @@
 // drawn characters and the Tractor's rider); under Reduce Motion each pose
 // is drawn still, at its peak.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { prefersReducedMotion } from "../motion";
 import { parseArt, renderArt } from "./Tractor";
 import { DRAWINGS } from "./kinds";
@@ -25,6 +25,19 @@ const STILL_MS = 1000;
 /** The suit the Lucky Cat's card turns up on one play: a joker about one
  *  play in twelve, else one of the four suits. */
 export const pickSuit = (r: number): string => (r < 1 / 12 ? "j" : "shcd"[Math.min(3, Math.floor(((r - 1 / 12) / (11 / 12)) * 4))]);
+
+/** How far a drawing may reach past its square in any pose, in shares of its size: a head thrown up, a
+ *  card fanned over it, a horn or a paw out to the side. The svg draws it there (overflow visible), but
+ *  WebKit paints a composited box (a figure's move box, as it scales) only as far as its descendants'
+ *  boxes reach, so the svg's overflow is cut flat at its edge. `Room` puts boxes there for it. */
+export const ROOM = { top: 0.25, side: 0.15, bottom: 0.05 } as const;
+
+/** The room round a `size`-pixel figure: a box that reaches `ROOM` past it, its margins taking the same back,
+ *  so the figure lays out, measures and scales about its feet as it would without it. */
+export function Room({ size, children }: { size: number; children: ReactNode }) {
+  const [t, x, b] = [ROOM.top, ROOM.side, ROOM.bottom].map((k) => Math.ceil(k * size));
+  return <span className="cmp-room" style={{ padding: `${t}px ${x}px ${b}px`, margin: `-${t}px -${x}px -${b}px` }}>{children}</span>;
+}
 
 /** The whole companion in a `size`-pixel square. `hop`, `cheer` and `react`
  *  play once and then call `onPoseEnd`, so the owner returns it to `idle`.

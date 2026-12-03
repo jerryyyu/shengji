@@ -186,7 +186,7 @@ describe("a store character's material", () => {
   });
 
   it.each([1, -1] as const)("facing %i, the special's accent fans away from the body, ahead of where it faces, further on by the lunge", (dir) => {
-    for (const k of paid) {
+    for (const k of paid.filter((q) => !materialOf(q)!.accent.both)) {
       const s = stance({ dir }), m = materialOf(k)!;
       for (const reach of [0, 22]) for (const at of m.accent.times) {
         const pieces = accentPieces(m, s, reach, at, true, seeded());
@@ -195,6 +195,27 @@ describe("a store character's material", () => {
         expect(pieces[0].delay).toBe(at);
       }
       expect(accentPieces(m, s, 0, 0, false).length).toBe(Math.ceil(m.accent.n / 2));
+    }
+  });
+
+  it("the Lucky Cat's cards, the Panda's leaves and the Lion's balls fly to both sides, as many as before, clear of the body", () => {
+    expect(paid.filter((k) => materialOf(k)!.accent.both).sort()).toEqual(["cat", "lion", "panda"]);
+    for (const k of ["cat", "panda", "lion"]) for (const dir of [1, -1] as const) for (const own of [true, false]) {
+      const s = stance({ dir }), m = materialOf(k)!;
+      const sides = { ahead: 0, behind: 0 };
+      for (const at of m.accent.times) {
+        const pieces = accentPieces(m, s, 0, at, own, seeded());
+        // the same count a beat as one-sided, so the layer's per-tier caps hold as they did
+        expect(pieces, k).toHaveLength(own ? m.accent.n : Math.ceil(m.accent.n / 2));
+        for (const p of pieces) {
+          const side = Math.sign((p.keys[0].x - s.x) * dir);
+          sides[side > 0 ? "ahead" : "behind"] += 1;
+          // every key of a piece on its own side, away from the body
+          for (const key of p.keys) expect((key.x - s.x) * dir * side, k).toBeGreaterThan(s.px * 0.4);
+        }
+      }
+      expect(sides.ahead, `${k} ahead`).toBeGreaterThan(0);
+      expect(sides.behind, `${k} behind`).toBeGreaterThan(0);
     }
   });
 

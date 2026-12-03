@@ -420,10 +420,15 @@ export function useStageFlair(kind: string, colour: string, size: number, pose: 
       const back = Math.min(LUNGE_BACK * size, behind);
       if (reach > 0) lunge = lunging.current = walk.animate(lungeFrames(from, dir.current, { reach, back }), { duration: DRAWINGS[kind as DrawnKind].reactMs });
     }
-    // the accent fans ahead of the figure: its flight is the felt left ahead of where it starts
+    // the accent fans ahead of the figure (a two-sided one to both sides): its flight is the felt left
+    // where it starts, on the narrower side it flies to
     const ahead = (s: Stance) => {
-      const x = s.x + s.dir * ((material!.accent.at[0] - 0.5) * s.px + reach);
-      return { ...s, fly: Math.max(LEAST_FLY, Math.min(size, ((s.dir > 0 ? (felt?.clientWidth ?? 0) - x : x) - s.px * 0.12) / 1.05)) };
+      const room = (dir: number) => {
+        const x = s.x + dir * ((material!.accent.at[0] - 0.5) * s.px + reach);
+        return (dir > 0 ? (felt?.clientWidth ?? 0) - x : x) - s.px * 0.12;
+      };
+      const left = material!.accent.both ? Math.min(room(1), room(-1)) : room(s.dir);
+      return { ...s, fly: Math.max(LEAST_FLY, Math.min(size, left / 1.05)) };
     };
     if (material) for (const t of material.accent.times) emit("burst", (s) => accentPieces(material, ahead(s), reach, t));
     return () => lunge?.cancel();

@@ -148,7 +148,7 @@
 /* the figure's area: one height (the figure's size), the figure at its foot */
 .char-figures { display: flex; justify-content: center; align-items: flex-end; }
 /* the figure's move box: the table's moves turn and scale it about its feet */
-.char-box { display: block; line-height: 0; transform-origin: 50% 100%; }
+.char-box { display: flow-root; line-height: 0; transform-origin: 50% 100%; }
 /* the figure's walk across the stage and the way it faces: transforms of their own boxes, as at the table */
 .char-walk { display: block; line-height: 0; will-change: transform; }
 .char-face { display: block; line-height: 0; transform-origin: 50% 100%; will-change: transform; }

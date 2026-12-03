@@ -6,10 +6,10 @@ import { PROMPT_DELAY_MS, reviewPrompt, type ReviewPrompt, type WinKind } from "
  *  a round your team won, played in your seat from its deal and arriving
  *  live, counts as a ranked win at a matched table that ranked you, else a
  *  casual one; a round you joined mid-way counts as neither. The table tells
- *  the prompt of each deal it sees and each round's end, so only a round that
- *  went right from its deal asks. An ask it earns goes PROMPT_DELAY_MS after
- *  the round-end card appears, and not at all once the card is gone (Next
- *  dealt, or the table closed). */
+ *  the prompt of each deal it sees, each round's end and its own unmount, so
+ *  only a round watched from its deal that went right throughout asks. An
+ *  ask it earns goes PROMPT_DELAY_MS after the round-end card appears, and
+ *  not at all once the card is gone (Next dealt, or the table closed). */
 export function useReviewPrompt(state: GameState, live: boolean, prompt: ReviewPrompt = reviewPrompt) {
   const result = state.round_result;
   const showing = state.phase === "round_end" && result !== null;
@@ -21,6 +21,12 @@ export function useReviewPrompt(state: GameState, live: boolean, prompt: ReviewP
   const dealing = state.phase === "deal";
   const wasDealing = useRef(false);
   const room = state.room;
+  // the deal witnessed here dies with this table: a round it did not see
+  // through (the player left for another screen) asks nothing
+  useEffect(() => () => {
+    wasDealing.current = false;
+    prompt.roundOver();
+  }, [prompt]);
   useEffect(() => {
     if (dealing && !wasDealing.current) prompt.dealt(room);
     wasDealing.current = dealing;

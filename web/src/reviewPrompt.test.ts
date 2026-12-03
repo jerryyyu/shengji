@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createElement } from "react";
+import { StrictMode, act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import {
   CASUAL_WINS, FRESH, PROMPT_DELAY_MS, RANKED_WINS, REVIEW_KEY, SESSION_GAP_MS, TROUBLE_GRACE_MS, ReviewPrompt,
@@ -204,22 +204,37 @@ describe("review prompt rules", () => {
     expect(h.reports).toEqual([["casual3", "1.0.3"]]);
   });
 
-  it("a TestFlight build's request marks no version asked and is not reported", async () => {
-    let result: unknown = { requested: true, testflight: true };
+  it("only a production build's request marks the version asked; sandbox and unknown mark nothing", async () => {
+    let result: unknown = { requested: true, environment: "sandbox" };
     const h = harness({ result: async () => result });
+    await secondSession(h);
+    for (let i = 0; i < CASUAL_WINS - 1; i++) await win(h.prompt, "casual");
+    for (const environment of ["sandbox", "unknown", "", 1, null]) {
+      result = { requested: true, environment };
+      expect(await win(h.prompt, "casual")).toBe("casual3");
+      expect(await h.prompt.ask("casual3")).toBe(true);
+      expect(await state(h)).toMatchObject({ prompted: null, trigger: null });
+      expect(h.reports).toEqual([]);
+    }
+    expect(h.asked).toBe(5);
+    // the App Store build's request marks the version and is reported, once
+    result = { requested: true, environment: "production" };
+    expect(await win(h.prompt, "casual")).toBe("casual3");
+    expect(await h.prompt.ask("casual3")).toBe(true);
+    expect(await state(h)).toMatchObject({ prompted: "1.0.3", trigger: "casual3" });
+    expect(h.reports).toEqual([["casual3", "1.0.3"]]);
+    expect(await win(h.prompt, "casual")).toBeNull();
+    expect(h.asked).toBe(6);
+  });
+
+  it("a shell that predates the environment field marks as before", async () => {
+    const h = harness({ result: async () => ({ requested: true }) });
     await secondSession(h);
     for (let i = 0; i < CASUAL_WINS - 1; i++) await win(h.prompt, "casual");
     expect(await win(h.prompt, "casual")).toBe("casual3");
     expect(await h.prompt.ask("casual3")).toBe(true);
-    expect(await state(h)).toMatchObject({ prompted: null, trigger: null });
-    expect(h.reports).toEqual([]);
-    // the next clean win asks again; the App Store build's ask marks the version
-    expect(await win(h.prompt, "casual")).toBe("casual3");
-    result = { requested: true };
-    expect(await h.prompt.ask("casual3")).toBe(true);
     expect(await state(h)).toMatchObject({ prompted: "1.0.3", trigger: "casual3" });
     expect(h.reports).toEqual([["casual3", "1.0.3"]]);
-    expect(h.asked).toBe(2);
   });
 
   it("an ask made offline is reported from the next online page, once", async () => {
@@ -537,6 +552,33 @@ describe("useReviewPrompt at the table", () => {
     await settle(PROMPT_DELAY_MS * 2);
     expect(h.asked).toBe(0);
     expect((await state(h)).casual).toBe(CASUAL_WINS);
+  });
+
+  it("a deal seen before leaving the table does not vouch for the round found on the return", async () => {
+    deal();
+    // another tab: round A ends and round B is dealt while no table is shown
+    act(() => root.render(null));
+    // back at the same room during B's play
+    show(gameState());
+    show(gameState({ winner: 0 }));
+    await settle(PROMPT_DELAY_MS * 2);
+    expect(h.asked).toBe(0);
+    expect((await state(h)).casual).toBe(CASUAL_WINS);
+    // the next round watched from its deal asks
+    deal();
+    show(gameState({ winner: 0 }));
+    await settle(PROMPT_DELAY_MS);
+    expect(h.asked).toBe(1);
+  });
+
+  it("a strict-mode remount during the deal keeps the round witnessed", async () => {
+    const strict = (state: GameState) =>
+      act(() => root.render(createElement(StrictMode, null, createElement(Probe, { state, live: true }))));
+    strict(gameState({ phase: "deal" }));
+    strict(gameState());
+    strict(gameState({ winner: 0 }));
+    await settle(PROMPT_DELAY_MS);
+    expect(h.asked).toBe(1);
   });
 
   it("never after a loss", async () => {

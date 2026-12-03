@@ -21,8 +21,9 @@
 // view). Its win counts either way, and a later clean win may ask. Trouble
 // outside a round (in the lobby, between rounds) asks nothing of the next.
 //
-// A TestFlight build's request (Apple never shows the sheet there) marks no
-// version asked and is not reported. An ask is reported as one
+// Only a request from a build the shell identifies as the App Store's marks
+// the version asked and is reported: a TestFlight build's (Apple never shows
+// the sheet there), or one the shell cannot place, marks nothing. An ask is reported as one
 // `review_prompt` telemetry event (its trigger and the app version, no ids);
 // one made offline, where telemetry is off, goes from the next online page.
 import { isNative } from "./native";
@@ -225,11 +226,13 @@ export class ReviewPrompt {
   }
 
   /** Asks the shell for the sheet when this version has not been asked;
-   *  only a request the shell made (`{requested: true}`) from an App Store
-   *  build marks the version asked and is reported. A TestFlight build's
-   *  (`testflight: true`) is made and marks nothing, so a tester leaves the
-   *  version's ask to the App Store build. One ask at a time: a call while
-   *  one is in flight does nothing. */
+   *  only a request the shell made (`{requested: true}`) from a production
+   *  build marks the version asked and is reported. One with `environment`
+   *  "sandbox" (TestFlight) or anything but "production" is made and marks
+   *  nothing, so a tester leaves the version's ask to the App Store build.
+   *  A shell that predates the field (1.0.3, App Store only) says none and
+   *  marks as before. One ask at a time: a call while one is in flight does
+   *  nothing. */
   async ask(trigger: Trigger): Promise<boolean> {
     if (this.asking) return false;
     const version = this.deps.version();
@@ -240,16 +243,16 @@ export class ReviewPrompt {
       const skip = await this.run((s) => ({ state: null, out: s.prompted === version }), true);
       if (skip) return false;
       let made = false;
-      let testflight = false;
+      let production = false;
       try {
-        const r = await request() as { requested?: unknown; testflight?: unknown } | undefined;
+        const r = await request() as { requested?: unknown; environment?: unknown } | undefined;
         made = r?.requested === true;
-        testflight = r?.testflight === true;
+        production = r?.environment === undefined || r.environment === "production";
       } catch {
         made = false;
       }
       if (!made) return false;
-      if (testflight) return true;
+      if (!production) return true;
       return await this.run((s) => (s.prompted === version
         ? { state: null, out: false }
         : { state: this.flushed({ ...s, prompted: version, trigger, reported: false }), out: true }), false);

@@ -101,7 +101,9 @@ Games become a switch inside Me. The Leaderboard is the phone's column at every 
 Me; your own row keeps "(you)" in view when a long name truncates (Jerry 11-15). Every row, your own
 included, ends its name with the day streak, a gold "🔥N" and no word (the same in Chinese), when N is 2 or
 more: consecutive US Eastern days with at least one finished online round, today or yesterday the latest,
-computed on the server (Jerry 12-02). Offline and Nearby rounds do not count.
+computed on the server (Jerry 12-02). Offline and Nearby rounds do not count. Me's header shows the
+viewer's own streak the same way after the name, the same server number (`day_streak` on the stats call), and
+nothing under 2; no tile, label or line is added.
 The wide layout (700px and up) has no top bar strip: the tabs float as the glass pill group centred at the top
 and the account chip at the top right, over the page background, and no tab shows a corner wordmark (Play's page
 carries the 升级 SHENG JI title). Jerry 2026-11-26: "can we just remove the top bar entirely? and we can keep the pills".

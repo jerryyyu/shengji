@@ -6361,8 +6361,9 @@ button.grp-row:disabled { cursor: default; }
   font-size: var(--fs-11);
   font-weight: 600;
 }
-/* the day streak: a gold flame and count after the name's tags, never wrapping */
-.lb-streak {
+/* the day streak (DayStreak): a gold flame and count after the name and its
+   tags, never wrapping and never shrinking, so a long name truncates first */
+.streak-chip {
   flex: none;
   margin-left: 6px;
   color: var(--gold);
@@ -6377,7 +6378,7 @@ button.grp-row:disabled { cursor: default; }
    streak still fit and the name keeps its first letter */
 @media (max-width: 359px) {
   .lb-list .lb-row { gap: 8px; padding: 0 12px; }
-  .lb-name .lb-new, .lb-name .lb-streak { margin-left: 4px; }
+  .lb-name .lb-new, .lb-name .streak-chip { margin-left: 4px; }
 }
 .lb-pin {
   position: sticky;
@@ -6418,6 +6419,9 @@ button.me-who .grp-value.chev { flex: none; }
   min-width: 0; font-size: clamp(22px, calc(22 * var(--tu)), 28px); font-weight: 700; line-height: 1.15; color: #fff;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* the name and its day streak on one line; the name truncates before it */
+.me-name-line { display: flex; align-items: baseline; min-width: 0; }
+.me-name-line .streak-chip { margin-left: 8px; font-size: var(--fs-17); }
 .me-sub { margin-top: 2px; font-size: var(--fs-15); color: #9aa3b2; font-variant-numeric: tabular-nums; }
 .me-sub b { font-weight: 600; }
 .me-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }

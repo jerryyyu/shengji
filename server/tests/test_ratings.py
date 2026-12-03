@@ -2207,6 +2207,9 @@ def test_the_leaderboard_row_carries_the_day_streak(env):
     assert {r["name"]: r["streak"] for r in board["players"]} == {
         "Streaky": 4, "Lapsed": 0, "Fresh": 1}
     assert board["me"]["streak"] == 1
+    # Me shows the same number as the viewer's row
+    assert ratings.stats(store, ids["s1"], now=now)["day_streak"] == 4
+    assert ratings.stats(store, ids["s3"], now=now)["day_streak"] == 1
     # past Eastern midnight Streaky has a day to play before it ends
     tomorrow = ratings.leaderboard(store, "all", None, now=now + 86400)
     assert {r["name"]: r["streak"] for r in tomorrow["players"]}["Streaky"] == 0

@@ -138,19 +138,19 @@ it("marks provisional players with a new chip", async () => {
 
 it("shows a day streak of 2 or more as a flame and the number, after the name's tags", async () => {
   await render();
-  const streaks = [...host.querySelectorAll(".lb-streak")];
+  const streaks = [...host.querySelectorAll(".lb-row .streak-chip")];
   // one day (sk) and no number (Quiet, an older server) show nothing
   expect(streaks.map((s) => [s.closest(".lb-row")!.querySelector(".lb-name-text")!.textContent, s.textContent]))
     .toEqual([["Shrewd", "🔥5"], ["Bold", "🔥2"]]);
   // the flame follows the new chip and the you label, so a long name truncates first
   expect([...streaks[1].parentElement!.children].map((c) => c.className))
-    .toEqual(["lb-name-text", "lb-new", "lb-streak"]);
+    .toEqual(["lb-name-text", "lb-new", "streak-chip"]);
   const own = document.createElement("ul");
   host.appendChild(own);
   const ownRoot = createRoot(own);
   act(() => ownRoot.render(<Row row={row({ name: "Jerry", you: true, provisional: true, streak: 12 })} />));
   expect([...own.querySelector(".lb-name")!.children].map((c) => [c.className, c.textContent]))
-    .toEqual([["lb-name-text", "Jerry"], ["lb-you", " (you)"], ["lb-new", "new"], ["lb-streak", "🔥12"]]);
+    .toEqual([["lb-name-text", "Jerry"], ["lb-you", " (you)"], ["lb-new", "new"], ["streak-chip", "🔥12"]]);
   act(() => ownRoot.unmount());
 });
 

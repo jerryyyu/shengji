@@ -22,6 +22,13 @@ export function ratingText(rating: number): string {
 /** A day streak shows from this many days on; one day is not yet a streak. */
 export const STREAK_MIN = 2;
 
+/** The day streak as a gold flame and the number, no words; nothing below
+ *  ``STREAK_MIN`` or from an older server. The leaderboard rows and Me's
+ *  header show the same server number. */
+export function DayStreak({ n }: { n: number | undefined }) {
+  return n !== undefined && n >= STREAK_MIN ? <span className="streak-chip">🔥{n}</span> : null;
+}
+
 /** One player. The top three's ranks sit on gold, silver and bronze discs. */
 export function Row({ row }: { row: LeaderRow }) {
   const t = useT();
@@ -38,7 +45,7 @@ export function Row({ row }: { row: LeaderRow }) {
         {/* its own box, so a long name truncates before it */}
         {row.you ? <span className="lb-you">{t("me.board.you")}</span> : null}
         {row.provisional ? <span className="lb-new" title={t("me.board.newTitle")}>{t("me.board.new")}</span> : null}
-        {row.streak !== undefined && row.streak >= STREAK_MIN ? <span className="lb-streak">🔥{row.streak}</span> : null}
+        <DayStreak n={row.streak} />
       </span>
       <span className="lb-rating">{ratingText(row.rating)}</span>
     </li>

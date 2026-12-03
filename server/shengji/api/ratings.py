@@ -561,6 +561,7 @@ def stats(store: accounts.Store, user_id: int, now: float | None = None) -> dict
         events = [dict(r) for r in conn.execute(
             "SELECT * FROM rating_events WHERE user_id = ? ORDER BY created_at, id", (user_id,))]
         players = _player_rows(conn, t - WEEK_SECONDS)
+        day_streak_now = _streaks(conn, [user_id], accounts.et_day(t))[user_id]
     n = len(events)
     wins = sum(e["won"] for e in events)
     defending = [e for e in events if e["banker_team"]]
@@ -613,6 +614,8 @@ def stats(store: accounts.Store, user_id: int, now: float | None = None) -> dict
         "defender_won_pct": _pct(sum(e["won"] for e in defending), len(defending)),
         "attacker_won_pct": _pct(sum(e["won"] for e in attacking), len(attacking)),
         "best_streak": best,
+        # the leaderboard row's ``streak``: the same number on Me
+        "day_streak": day_streak_now,
         "games_won": sum(e["game_won"] for e in events),
         # rated rounds the account's team won, as ``Store.ranked_wins`` counts them
         "rounds_won": wins,

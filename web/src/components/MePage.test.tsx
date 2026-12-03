@@ -137,6 +137,21 @@ describe("signed in", () => {
     expect(host.querySelector(".segmented-btn[aria-pressed=true]")?.textContent).toBe("Stats");
   });
 
+  it("the day streak follows the name as a flame and the number, from 2 days on", async () => {
+    STATS_BODY = { ...STATS, day_streak: 6 } as Partial<typeof STATS>;
+    await render();
+    const line = host.querySelector(".me-name-line")!;
+    expect([...line.children].map((c) => [c.className, c.textContent])).toEqual([["me-name", "Jerry"], ["streak-chip", "🔥6"]]);
+    expect(host.querySelector(".me-sub")?.textContent).toBe("1,532 · #12 all time · ▲ 8 this week");
+  });
+
+  it.each([1, 0, undefined])("a day streak of %s shows nothing", async (n) => {
+    STATS_BODY = { ...STATS, day_streak: n } as Partial<typeof STATS>;
+    await render();
+    expect(host.querySelector(".me-name")?.textContent).toBe("Jerry");
+    expect(host.querySelector(".streak-chip")).toBeNull();
+  });
+
   it("the first count is the rated rounds won, and a dash from a server that does not send it", async () => {
     await render();
     const value = (label: string) => [...host.querySelectorAll(".grp-row")]

@@ -20,6 +20,7 @@ import { SavedGames } from "./GamesList";
 import { useScreen } from "../telemetry";
 import { SettingsGroup } from "./SettingsList";
 import RatingSparkline from "./RatingSparkline";
+import { DayStreak } from "./Leaderboard";
 import { guestName, useGuestName } from "../guestName";
 import { randomName } from "../randomName";
 import { tx, useT } from "../i18n";
@@ -73,7 +74,10 @@ function Identity({ user, stats }: { user: AuthUser; stats: Stats | null }) {
     <div className="me-who">
       <Avatar user={user} size="lg" />
       <div className="me-who-text">
-        <div className="me-name">{effectiveName(user) || user.email}</div>
+        <div className="me-name-line">
+          <div className="me-name">{effectiveName(user) || user.email}</div>
+          {stats && !isUnlinkedDevice(user) ? <DayStreak n={stats.day_streak} /> : null}
+        </div>
         <div className="me-sub">{sub}</div>
       </div>
     </div>

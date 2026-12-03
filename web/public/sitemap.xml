@@ -100,6 +100,20 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/counting-cards" />
   </url>
   <url>
+    <loc>https://playshengji.com/guides/how-to-win</loc>
+    <lastmod>2026-12-03</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/how-to-win" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/how-to-win" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/how-to-win" />
+  </url>
+  <url>
+    <loc>https://playshengji.com/guides/bad-hand</loc>
+    <lastmod>2026-12-03</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/bad-hand" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/bad-hand" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/bad-hand" />
+  </url>
+  <url>
     <loc>https://playshengji.com/guides/toughest-decisions</loc>
     <lastmod>2026-11-25</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/toughest-decisions" />
@@ -164,6 +178,13 @@
     <lastmod>2026-11-29</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/card-games-around-the-world" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/card-games-around-the-world" />
+  </url>
+  <url>
+    <loc>https://playshengji.com/guides/card-games-for-4-players</loc>
+    <lastmod>2026-12-03</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/card-games-for-4-players" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/card-games-for-4-players" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/card-games-for-4-players" />
   </url>
   <url>
     <loc>https://playshengji.com/zh/guides</loc>
@@ -242,6 +263,20 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/counting-cards" />
   </url>
   <url>
+    <loc>https://playshengji.com/zh/guides/how-to-win</loc>
+    <lastmod>2026-12-03</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/how-to-win" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/how-to-win" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/how-to-win" />
+  </url>
+  <url>
+    <loc>https://playshengji.com/zh/guides/bad-hand</loc>
+    <lastmod>2026-12-03</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/bad-hand" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/bad-hand" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/bad-hand" />
+  </url>
+  <url>
     <loc>https://playshengji.com/zh/guides/toughest-decisions</loc>
     <lastmod>2026-11-25</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/toughest-decisions" />
@@ -282,6 +317,13 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/tough-last-trick-throw" />
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/tough-last-trick-throw" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/tough-last-trick-throw" />
+  </url>
+  <url>
+    <loc>https://playshengji.com/zh/guides/card-games-for-4-players</loc>
+    <lastmod>2026-12-03</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/card-games-for-4-players" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/card-games-for-4-players" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/card-games-for-4-players" />
   </url>
   <!-- /guides -->
 </urlset>

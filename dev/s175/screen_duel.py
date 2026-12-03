@@ -98,58 +98,79 @@ def _validate_score(mirror, where):
         raise ValueError(f"{where}: attacker points disagree with committed tricks and kitty")
 
 
-def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
-    """Check both sides against R55 and the matched export before returning outcome rows."""
+def _reservation(arm, seed0, deals, rehearsal):
     if arm not in ("A", "B"):
         raise ValueError(f"unknown matched fit arm {arm!r}")
     if type(seed0) is not int or seed0 < 0 or type(deals) is not int or not 1 <= deals <= SCREEN_DEALS:
         raise ValueError("invalid S175 screen seed reservation")
-    if not isinstance(slots, dict):
-        raise ValueError("S175 slots must be keyed by deal seed")
-    control, challenger = side_envs(package_dirs, package_env)
-    for seed, slot in slots.items():
-        if (type(seed) is not int or not isinstance(slot, dict) or slot.get("schema") != SCHEMA
-                or type(slot.get("seed")) is not int
-                or type(slot.get("seed0")) is not int or slot["seed0"] != seed0):
-            raise ValueError("wrong S175 slot identity")
-        if slot.get("status") != "complete":
-            continue
-        mirrors = slot.get("mirrors")
-        if not isinstance(mirrors, list):
-            raise ValueError(f"seed {seed}: malformed S175 mirrors")
-        kind, rank, banker = duel.round_plan(seed - seed0)
-        for mirror in mirrors:
-            if not isinstance(mirror, dict) or type(mirror.get("mirror")) is not int:
-                raise ValueError(f"seed {seed}: malformed S175 mirror")
-            if ("planned_banker" not in mirror
-                    or (mirror.get("round_kind"), mirror.get("trump_rank"), mirror["planned_banker"])
-                    != (kind, rank, banker) or type(mirror["planned_banker"]) is not type(banker)
-                    or (banker is not None and mirror.get("banker") != banker)):
-                raise ValueError(f"seed {seed}: round differs from the paired seed plan")
-            bury, declares = mirror.get("bury"), mirror.get("declares")
-            if (not isinstance(bury, dict) or "fallback_reason" not in bury
-                    or not isinstance(declares, list)
-                    or any(not isinstance(d, dict) or "fallback_reason" not in d for d in declares)):
-                raise ValueError(f"seed {seed}: missing bury or declaration completion evidence")
-            if any(d["fallback_reason"] is not None for d in declares):
-                raise ValueError(f"seed {seed}: declaration fallback")
-            _validate_score(mirror, f"seed {seed} mirror {mirror['mirror']}")
-    return readout.validate_mirrors(
-        slots, arm=arm, kind=KIND, seed0=seed0, deals=deals,
-        names={"def": control["SHENGJI_BOT"], "ex": challenger["SHENGJI_BOT"]}, sites=(), suffix=None,
-        play_cap=PLAY_CAP_SECONDS,
-    )
-
-
-def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
-    """Score one reservation after validity checks. The caller authenticates
-    the slot bytes against seals, including the full recorded set of tricks."""
     if type(rehearsal) is not bool:
         raise ValueError("rehearsal must be a boolean")
     if rehearsal and deals == SCREEN_DEALS:
         raise ValueError("a full screen cannot be scored as a rehearsal")
     if not rehearsal and deals != SCREEN_DEALS:
         raise ValueError(f"the S175 screen requires all {SCREEN_DEALS} reserved deals")
+
+
+def _validate_slot(seed, slot, seed0):
+    if (type(seed) is not int or not isinstance(slot, dict) or slot.get("schema") != SCHEMA
+            or type(slot.get("seed")) is not int or type(slot.get("seed0")) is not int or slot["seed0"] != seed0):
+        raise ValueError("wrong S175 slot identity")
+    if slot.get("status") != "complete":
+        return
+    mirrors = slot.get("mirrors")
+    if not isinstance(mirrors, list):
+        raise ValueError(f"seed {seed}: malformed S175 mirrors")
+    kind, rank, banker = duel.round_plan(seed - seed0)
+    for mirror in mirrors:
+        if not isinstance(mirror, dict) or type(mirror.get("mirror")) is not int:
+            raise ValueError(f"seed {seed}: malformed S175 mirror")
+        if ("planned_banker" not in mirror
+                or (mirror.get("round_kind"), mirror.get("trump_rank"), mirror["planned_banker"])
+                != (kind, rank, banker) or type(mirror["planned_banker"]) is not type(banker)
+                or (banker is not None and mirror.get("banker") != banker)):
+            raise ValueError(f"seed {seed}: round differs from the paired seed plan")
+        bury, declares = mirror.get("bury"), mirror.get("declares")
+        if (not isinstance(bury, dict) or "fallback_reason" not in bury
+                or not isinstance(declares, list)
+                or any(not isinstance(d, dict) or "fallback_reason" not in d for d in declares)):
+            raise ValueError(f"seed {seed}: missing bury or declaration completion evidence")
+        if any(d["fallback_reason"] is not None for d in declares):
+            raise ValueError(f"seed {seed}: declaration fallback")
+        _validate_score(mirror, f"seed {seed} mirror {mirror['mirror']}")
+
+
+def _names(package_dirs, package_env):
+    control, challenger = side_envs(package_dirs, package_env)
+    return {"def": control["SHENGJI_BOT"], "ex": challenger["SHENGJI_BOT"]}
+
+
+def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
+    """Check both sides against R55 and the matched export before returning outcome rows."""
+    _reservation(arm, seed0, deals, deals != SCREEN_DEALS)
+    if not isinstance(slots, dict):
+        raise ValueError("S175 slots must be keyed by deal seed")
+    names = _names(package_dirs, package_env)
+    for seed, slot in slots.items():
+        _validate_slot(seed, slot, seed0)
+    return readout.validate_mirrors(
+        slots, arm=arm, kind=KIND, seed0=seed0, deals=deals, names=names,
+        sites=(), suffix=None, play_cap=PLAY_CAP_SECONDS,
+    )
+
+
+def _score(result, names, levels, points):
+    levels, points = readout.boot(levels), readout.boot(points)
+    result.update(names=names, outcome=dict(levels=levels, points=points))
+    if result["rehearsal"]:
+        return dict(result, verdict="REHEARSAL_VALID")
+    passed = levels["mean"] >= readout.SCREEN_BAR_MEAN and levels["lb80"] > readout.SCREEN_BAR_LB80
+    return dict(result, verdict="PASS" if passed else "FAIL",
+                bar=dict(mean=readout.SCREEN_BAR_MEAN, lb80=readout.SCREEN_BAR_LB80))
+
+
+def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
+    """Score one reservation after the caller authenticates the slot bytes."""
+    _reservation(arm, seed0, deals, rehearsal)
     validity, rows = validate_slots(slots, arm=arm, seed0=seed0, deals=deals,
                                     package_dirs=package_dirs, package_env=package_env)
     result = dict(schema="s175-screen-result-v1", arm=arm, seed0=seed0, deals=deals,
@@ -158,17 +179,36 @@ def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
         return dict(result, verdict=validity["verdict"])
 
     pairs = [slot["mirrors"] for _, slot in sorted(slots.items())]
-    levels = readout.boot([(m0["ex_levels"] + m1["ex_levels"]) / 2 for m0, m1 in pairs])
-    points = readout.boot([
-        (m0["ex_attacker_points_signed"] + m1["ex_attacker_points_signed"]) / 2 for m0, m1 in pairs
-    ])
-    outcome = dict(levels=levels, points=points)
-    result["names"] = slots[seed0]["names"]
-    if rehearsal:
-        return dict(result, verdict="REHEARSAL_VALID", outcome=outcome)
-    passed = levels["mean"] >= readout.SCREEN_BAR_MEAN and levels["lb80"] > readout.SCREEN_BAR_LB80
-    return dict(result, verdict="PASS" if passed else "FAIL", outcome=outcome,
-                bar=dict(mean=readout.SCREEN_BAR_MEAN, lb80=readout.SCREEN_BAR_LB80))
+    return _score(result, slots[seed0]["names"],
+                  [(m0["ex_levels"] + m1["ex_levels"]) / 2 for m0, m1 in pairs],
+                  [(m0["ex_attacker_points_signed"] + m1["ex_attacker_points_signed"]) / 2 for m0, m1 in pairs])
+
+
+def analyze_records(records, *, arm, seed0, deals, names, rehearsal):
+    """Validate one authenticated slot at a time and retain only paired scalars."""
+    _reservation(arm, seed0, deals, rehearsal)
+    result = dict(schema="s175-screen-result-v1", arm=arm, seed0=seed0, deals=deals, rehearsal=rehearsal)
+    cohort = {side: Counter() for side in readout.SIDES}
+    levels, points = [], []
+    for seed, slot in records:
+        if seed != seed0 + len(levels) or len(levels) >= deals:
+            raise ValueError("duplicate, out-of-order or unreserved S175 seed")
+        _validate_slot(seed, slot, seed0)
+        validity, rows = readout.validate_mirrors(
+            {seed: slot}, arm=arm, kind=KIND, seed0=seed, deals=1, names=names,
+            sites=(), suffix=None, play_cap=PLAY_CAP_SECONDS, cohort_counts=cohort,
+        )
+        if rows is None:
+            return dict(result, verdict=validity["verdict"], validity=validity, invalid_seed=seed)
+        levels.append(sum(row["ex_levels"] for _, row in rows) / 2)
+        points.append(sum(row["ex_attacker_points_signed"] for _, row in rows) / 2)
+    if len(levels) != deals:
+        raise ValueError(f"incomplete S175 reservation: {len(levels)} of {deals} slots")
+    validity = readout.va.arm_fault_ceilings(cohort, readout.CEILINGS, arms=readout.SIDES)
+    result.update(validity=validity, validated_deals=deals)
+    if validity["verdict"] != readout.va.VALID:
+        return dict(result, verdict=validity["verdict"])
+    return _score(result, dict(ex=names["ex"], defender=names["def"]), levels, points)
 
 
 def main(argv=None):

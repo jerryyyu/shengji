@@ -1,0 +1,199 @@
+import copy
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+import screen_duel as duel
+import screen_readout as reader
+from shengji.ai.heuristic import HeuristicBot
+
+
+@pytest.fixture
+def produced(tmp_path, capsys, monkeypatch):
+    """Capture the real paired producer, using a small fixture bot on the real engine."""
+    class FixtureBot(HeuristicBot):
+        value_declare_worlds = 64
+        last_decision_record = dict(worlds=64, belief_fallback=False)
+        last_bury_record = dict(candidate_count=1, model_worlds=64, model_positions=64,
+                                model_ids={"value": "f4f4127e"}, fallback_reason=None)
+        last_declare_record = None
+
+        def __init__(self, name):
+            self.policy_name = name
+
+        def declare_gate(self, rnd, seat, final=False):
+            return None, final
+
+        def decide_declare(self, rnd, seat, final=False):
+            self.last_declare_record = (dict(evaluated=True, worlds=64, worlds_completed=64,
+                                             outcome_means=[0], model_ids={"value": "f4f4127e"},
+                                             fallback_reason=None) if final else None)
+            return super().decide_declare(rnd, seat, final=final)
+
+    control, challenger = ({"SHENGJI_BOT": name} for name in ("fixture-control", "fixture-challenger"))
+    monkeypatch.setattr(duel, "side_envs", lambda *args: (control, challenger))
+    monkeypatch.setattr(duel, "verified_duel_env", lambda *args: {})
+    if not duel.fast.is_active():
+        monkeypatch.setattr(duel.fast, "is_active", lambda: True)
+
+    def side(env):
+        name = env["SHENGJI_BOT"]
+        return SimpleNamespace(name=name, env=env, make=lambda _: FixtureBot(name))
+
+    monkeypatch.setattr(duel.duel, "Side", side)
+    root = tmp_path.resolve()
+    argv = ["--out-root", str(root), "--arm", "A", "--r55-inputs-sha256", "0"*64,
+            "--fit-settings-sha256", "0"*64, "--init-sha256", "0"*64, "--baseline-sha256", "0"*64,
+            "--package-dir", str(root), "--seed0", "10", "--deals", "2"]
+    assert duel.main(argv) == 0
+    raw = capsys.readouterr().out.encode()
+    slots = [json.loads(line) for line in raw.splitlines()]
+    assert len(slots) == 2
+    return root, raw, slots
+
+
+def sealed(root, raw, *, reservation_change=None, terminal_change=None, rehearsal=True):
+    path = Path(reader.__file__).resolve()
+    reservation = dict(schema=reader.RESERVATION_SCHEMA, root=str(root), arm="A",
+                       reader=dict(name="codex", path=str(path), sha256=reader._sha(path.read_bytes())),
+                       source_head="a"*40, source_sha256=reader.source_digests(),
+                       seed0=10, deals=2, rehearsal=rehearsal, package_dirs=[str(root)],
+                       package_env={key: "c"*64 if key.endswith("_SHA256") else str(root / key)
+                                    for key in duel.PAIR_KEYS})
+    if reservation_change:
+        reservation_change(reservation)
+    contents = json.dumps(reservation).encode()
+    reservation_sha = reader._sha(contents)
+    (root / "reservation.json").write_bytes(contents)
+    terminal = dict(schema=reader.TERMINAL_SCHEMA, status="LANE DONE", root=str(root), arm=reservation["arm"],
+                    source_head=reservation["source_head"], seed0=reservation["seed0"], deals=reservation["deals"],
+                    rehearsal=reservation["rehearsal"], reservation_sha256=reservation_sha,
+                    slots_sha256=reader._sha(raw), slots_bytes=len(raw),
+                    max_slot_bytes=max(map(len, raw.splitlines(keepends=True))))
+    if terminal_change:
+        terminal_change(terminal)
+    contents = json.dumps(terminal).encode()
+    terminal_sha = reader._sha(contents)
+    (root / "terminal.json").write_bytes(contents)
+    (root / reader.SLOT_NAME).write_bytes(raw)
+    return dict(arm="A", reader="codex", reservation_sha256=reservation_sha, terminal_sha256=terminal_sha)
+
+
+def test_exact_producer_to_cli_and_saved_reuse(produced, capsys, monkeypatch):
+    root, raw, slots = produced
+    pins = sealed(root, raw)
+    argv = [str(root), *(word for key, value in pins.items() for word in ("--" + key.replace("_", "-"), value))]
+    # Force disk spooling without increasing the fixture size.
+    monkeypatch.setattr(reader, "SPOOL_BYTES", 64)
+    assert reader.main(argv) == 0
+    assert json.loads(capsys.readouterr().out)["verdict"] == "REHEARSAL_VALID"
+    result = json.loads((root / "readout/result.json").read_bytes())
+    direct = duel.analyze({slot["seed"]: slot for slot in slots}, arm="A", seed0=10, deals=2,
+                          package_dirs=[], package_env={}, rehearsal=True)
+    assert result["outcome"] == direct["outcome"]
+    assert result["validated_deals"] == 2
+    assert result["slots_sha256"] == reader._sha(raw)
+    assert "bar" not in result
+
+    (root / reader.SLOT_NAME).unlink()
+    monkeypatch.setattr(reader, "_sealed_snapshot", lambda *_: pytest.fail("saved result reopened raw slots"))
+    assert reader.read_once(root, **pins) == result
+    assert reader.main([*argv, "--saved-only"]) == 0
+    assert json.loads(capsys.readouterr().out)["verdict"] == "REHEARSAL_VALID"
+
+
+@pytest.mark.parametrize("defect,reason", [
+    ("arm", "root and arm"), ("reader", "named reader"), ("source", "reserved screen source"),
+    ("terminal", "completed reservation"), ("reservation-seal", "reservation.json seal differs"),
+    ("hold", "readout HOLD"), ("symlink", "expected canonical directory"),
+])
+def test_refuses_before_raw_or_claim(produced, monkeypatch, defect, reason):
+    root, raw, _ = produced
+
+    def wrong_reservation(record):
+        if defect == "reader":
+            record["reader"]["path"] = "/another/screen_readout.py"
+        elif defect == "source":
+            key = next(iter(record["source_sha256"]))
+            record["source_sha256"][key] = "0"*64
+
+    def wrong_terminal(record):
+        if defect == "terminal":
+            record["status"] = "LANE PAUSED"
+
+    pins = sealed(root, raw, reservation_change=wrong_reservation, terminal_change=wrong_terminal)
+    if defect == "arm":
+        pins["arm"] = "B"
+    if defect == "reservation-seal":
+        pins["reservation_sha256"] = "0"*64
+    if defect == "hold":
+        (root / "READOUT.HOLD").touch()
+    actual = root
+    if defect == "symlink":
+        actual = root / "link"
+        actual.symlink_to(root, target_is_directory=True)
+
+    monkeypatch.setattr(reader, "_sealed_snapshot", lambda *_: pytest.fail("raw slots opened before authorization"))
+    with pytest.raises(ValueError, match=reason):
+        reader.read_once(actual, **pins)
+    assert not (root / "readout").exists()
+
+
+@pytest.mark.parametrize("defect,reason", [
+    ("hash", "slot content seal"), ("duplicate", "duplicate, out-of-order"),
+    ("missing", "incomplete S175 reservation"), ("bad-json", "malformed producer slot"),
+    ("overflow", "nonfinite JSON number"),
+])
+def test_sealed_but_bad_input_never_bootstraps(produced, monkeypatch, defect, reason):
+    root, raw, slots = produced
+    if defect == "duplicate":
+        raw = raw.splitlines(keepends=True)[0] * 2
+    elif defect == "missing":
+        raw = raw.splitlines(keepends=True)[0]
+    elif defect == "bad-json":
+        raw = raw.splitlines(keepends=True)[0] + b"{\n"
+    elif defect == "overflow":
+        first, later = raw.splitlines(keepends=True)
+        raw = first + later.rstrip()[:-1] + b', "overflow": 1e999}\n'
+    pins = sealed(root, raw)
+    if defect == "hash":
+        (root / reader.SLOT_NAME).write_bytes(raw.replace(b"fixture-control", b"mutated-control"))
+    monkeypatch.setattr(duel.readout, "boot", lambda _: pytest.fail("invalid reservation reached bootstrap"))
+    with pytest.raises(ValueError, match=reason):
+        reader.read_once(root, **pins)
+    assert not (root / "readout/receipt.json").exists()
+    assert (root / "readout/refusal.json").is_file()
+    monkeypatch.setattr(reader, "_sealed_snapshot", lambda *_: pytest.fail("claimed reservation was retried"))
+    with pytest.raises(FileNotFoundError):
+        reader.read_once(root, **pins)
+
+
+@pytest.mark.parametrize("fault", ["producer", "belief"])
+def test_faults_suppress_all_outcomes(produced, monkeypatch, fault):
+    root, _, slots = produced
+    slots = copy.deepcopy(slots)
+    if fault == "producer":
+        slots[1]["status"] = "fault"
+    else:
+        slots[1]["mirrors"][0]["plays"][0][3] = 1
+    raw = b"".join(json.dumps(slot).encode() + b"\n" for slot in slots)
+    pins = sealed(root, raw)
+    monkeypatch.setattr(duel.readout, "boot", lambda _: pytest.fail("faulted reservation reached bootstrap"))
+    result = reader.read_once(root, **pins)
+    assert result["verdict"] == "DEV_INVALID"
+    assert "outcome" not in result
+
+
+def test_official_path_uses_the_same_paired_bar(produced, monkeypatch):
+    root, raw, slots = produced
+    monkeypatch.setattr(duel, "SCREEN_DEALS", 2)
+    pins = sealed(root, raw, rehearsal=False)
+    direct = duel.analyze({slot["seed"]: slot for slot in slots}, arm="A", seed0=10, deals=2,
+                          package_dirs=[], package_env={}, rehearsal=False)
+    result = reader.read_once(root, **pins)
+    assert result["verdict"] in ("PASS", "FAIL")
+    assert result["verdict"] == direct["verdict"]
+    assert result["outcome"] == direct["outcome"]
+    assert result["bar"] == direct["bar"] == {"mean": 0.005, "lb80": 0.0}

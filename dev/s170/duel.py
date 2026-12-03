@@ -17,6 +17,7 @@ from shengji.ai.env import observe_committed_play
 from shengji.engine.cards import points, total_points
 from shengji.engine.game import Game
 from shengji.eval import served_config
+from shengji.train.data import deal_key
 from shengji.train.leaf_screen import RANKS, _game_factory_for
 
 import site_evidence
@@ -116,7 +117,7 @@ class PlayCapExceeded(RuntimeError):
 
 
 def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
-                declare_details=False, declaration_only=False, record_tricks=False):
+                declare_details=False, declaration_only=False, record_tricks=False, record_deal=False):
     index = deal_seed - seed0
     kind, rank, fixed = round_plan(index)
     ex_team = mirror
@@ -139,6 +140,7 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
         if rnd.trump_rank != rank or bool(rnd.first_round) != (kind == "first") \
                 or (fixed is not None and rnd.banker != fixed):
             raise ValueError(f"round plan {kind, rank, fixed} not realized")
+        dealt_key = deal_key(rnd.deck) if record_deal else None
         while rnd.phase == "deal":
             seat, _, _ = rnd.deal_next()
             cards = bots[seat].decide_declare(rnd, seat)
@@ -207,6 +209,8 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
                 declare_worlds={side: getattr(b, "value_declare_worlds", None) for side, b in
                                 (("ex", bots[ex_team]), ("def", bots[1 - ex_team]))},
                 names={"ex": bots[ex_team].policy_name, "def": bots[1 - ex_team].policy_name})
+    if record_deal:
+        row["deal_key"] = dealt_key
     if record_tricks:
         row["committed_tricks"] = [
             [len(trick.plays[0].cards), trick.winner, total_points(card for play in trick.plays for card in play.cards)]
@@ -218,6 +222,7 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
 
 
 def play_deal(deal_seed, seed0, defender, exploiter, play_cap=None, *,
-              declare_details=False, record_tricks=False):
+              declare_details=False, record_tricks=False, record_deal=False):
     return [play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap,
-                        declare_details=declare_details, record_tricks=record_tricks) for mirror in (0, 1)]
+                        declare_details=declare_details, record_tricks=record_tricks,
+                        record_deal=record_deal) for mirror in (0, 1)]

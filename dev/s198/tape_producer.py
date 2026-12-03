@@ -61,7 +61,8 @@ def main(argv=None):
         slot = dict(common, seed=seed)
         try:
             mirrors = reader.screen_duel.duel.play_deal(
-                seed, seed0, defender, challenger, reader.screen_duel.PLAY_CAP_SECONDS, record_tricks=True,
+                seed, seed0, defender, challenger, reader.screen_duel.PLAY_CAP_SECONDS,
+                record_tricks=True, record_deal=True,
             )
             encoded = json.dumps(dict(slot, status="complete", mirrors=mirrors), allow_nan=False)
         except Exception as exc:

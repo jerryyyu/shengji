@@ -3,6 +3,7 @@ from copy import deepcopy
 from hashlib import sha256
 from io import StringIO
 import json
+from random import Random
 from statistics import mean
 
 import pytest
@@ -11,6 +12,8 @@ from dev.s198 import role_replacements as reader, tape_producer
 
 from shengji import releases, seeds
 from shengji.ai.heuristic import HeuristicBot
+from shengji.engine.game import Game
+from shengji.train.data import deal_key
 
 
 class FixtureBot(HeuristicBot):
@@ -106,6 +109,9 @@ def write_tape(path, rows):
 def test_cli_reuses_real_paired_producer_and_keeps_only_fixed_roles(slots, tmp_path, capsys):
     historical, baseline = slots
     seed0 = historical[0]["seed0"]
+    expected_deal = deal_key(Game(Random(seed0)).start_round().deck)
+    assert {mirror["deal_key"] for tape in (historical, baseline)
+            for mirror in tape[0]["mirrors"]} == {expected_deal}
     reg = registered(tmp_path / "seeds.json", seed0, len(historical))
     hist, base = tmp_path / "r49.jsonl", tmp_path / "r55.jsonl"
     hist_sha, base_sha = write_tape(hist, historical), write_tape(base, baseline)
@@ -124,6 +130,25 @@ def test_cli_reuses_real_paired_producer_and_keeps_only_fixed_roles(slots, tmp_p
         want = mean(historical[j]["mirrors"][i]["ex_levels"] - baseline[j]["mirrors"][i]["ex_levels"]
                     for i, j in zip(positions, (1, 2, 4), strict=True))
         assert band["n"] == 3 and band["mean"] == want
+
+
+@pytest.mark.parametrize("fault", ["different-deal", "different-mirror", "missing", "malformed"])
+def test_requires_same_dealt_cards_across_both_tapes_and_mirrors(slots, fault):
+    historical, baseline = deepcopy(slots)
+    seed0 = historical[0]["seed0"]
+    if fault == "different-deal":
+        for mirror in baseline[0]["mirrors"]:
+            mirror["deal_key"] = "deck:" + "0" * 64
+    elif fault == "different-mirror":
+        historical[1]["mirrors"][1]["deal_key"] = "deck:" + "0" * 64
+    elif fault == "missing":
+        baseline[1]["mirrors"][0].pop("deal_key", None)
+    else:
+        historical[1]["mirrors"][0]["deal_key"] = "same-seed"
+    with pytest.raises(ValueError, match="deal identity"):
+        reader.analyze(historical, baseline, seed0=seed0, deals=len(baseline),
+                       historical_policy=reader.load_policy(49), baseline_policy=reader.load_policy(55),
+                       historical_arm="r49", baseline_arm="r55")
 
 
 @pytest.mark.parametrize("fault, message", [

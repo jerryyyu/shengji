@@ -15,6 +15,9 @@ export interface LeaderRow {
   visible?: boolean;
   /** The player's companion, `"<companion>/<colour>"`; absent from older servers. */
   look?: string;
+  /** Consecutive US Eastern days the player finished an online round, ending
+   *  today or yesterday; absent from older servers. */
+  streak?: number;
 }
 
 export type Period = "week" | "all";

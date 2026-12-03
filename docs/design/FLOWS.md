@@ -98,7 +98,10 @@ so the bot covers the seat at once instead of after a dropped seat's 30 s and a 
 **Section 5, tabs.** The same three tabs (Play / Leaderboard / Me) on phone, iPad and desktop; a viewer the
 Collection is shown to has four, Collection third (Jerry 2026-11-26, below). Stats and
 Games become a switch inside Me. The Leaderboard is the phone's column at every width, centred and capped like
-Me; your own row keeps "(you)" in view when a long name truncates (Jerry 11-15).
+Me; your own row keeps "(you)" in view when a long name truncates (Jerry 11-15). Every row, your own
+included, ends its name with the day streak, a gold "🔥N" and no word (the same in Chinese), when N is 2 or
+more: consecutive US Eastern days with at least one finished online round, today or yesterday the latest,
+computed on the server (Jerry 12-02). Offline and Nearby rounds do not count.
 The wide layout (700px and up) has no top bar strip: the tabs float as the glass pill group centred at the top
 and the account chip at the top right, over the page background, and no tab shows a corner wordmark (Play's page
 carries the 升级 SHENG JI title). Jerry 2026-11-26: "can we just remove the top bar entirely? and we can keep the pills".

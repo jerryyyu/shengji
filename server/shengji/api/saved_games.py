@@ -291,6 +291,9 @@ def round_ended(room: Any, result: Any) -> None:
     link.last_result = (link.game_round(room), list(result.new_levels), list(result.games_won))
     if link.stored:
         _submit("record_round_end", link.id, *link.last_result)
+    if link.open:
+        # every account seated at the round's end finished it (rated or not)
+        _submit("record_play_days", list(link.open.values()), time.time())
 
 
 @_guarded

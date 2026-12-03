@@ -6361,8 +6361,24 @@ button.grp-row:disabled { cursor: default; }
   font-size: var(--fs-11);
   font-weight: 600;
 }
+/* the day streak: a gold flame and count after the name's tags, never wrapping */
+.lb-streak {
+  flex: none;
+  margin-left: 6px;
+  color: var(--gold);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .lb-rating { flex: none; min-width: 46px; white-space: nowrap; text-align: right; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
 .lb-list .lb-row.me { background: #2d3a2f; box-shadow: inset 3px 0 0 var(--gold); }
+/* below 360px a row tighter by 20px, so your own row's "(you)", "new" and
+   streak still fit and the name keeps its first letter */
+@media (max-width: 359px) {
+  .lb-list .lb-row { gap: 8px; padding: 0 12px; }
+  .lb-name .lb-new, .lb-name .lb-streak { margin-left: 4px; }
+}
 .lb-pin {
   position: sticky;
   bottom: 0;

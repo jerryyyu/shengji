@@ -83,7 +83,7 @@ import asyncio
 import logging
 import secrets
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -358,6 +358,9 @@ def apply_round(store: accounts.Store, rec: RoundRecord,
                 conn.execute(
                     "UPDATE users SET rating = ?, rated_rounds = rated_rounds + 1 WHERE id = ?",
                     (after, p.user_id))
+                if not p.abandoned:
+                    conn.execute("INSERT OR IGNORE INTO play_days(user_id, day) VALUES (?, ?)",
+                                 (p.user_id, accounts.et_day(t)))
                 out[p.user_id] = {"rating": after, "delta": delta}
             conn.execute("COMMIT")
         except Exception:
@@ -420,12 +423,47 @@ def _week_rank_moves(players: list[dict]) -> dict[int, int]:
     return moves
 
 
+def day_streak(days_desc: Iterable[int], today: int) -> int:
+    """Consecutive play days ending today or yesterday (``today`` and the
+    days are ``accounts.et_day`` numbers, ``days_desc`` distinct and newest
+    first). A day with no finished round ends the streak; a streak not yet
+    extended today still counts until today is over."""
+    streak = 0
+    expect = None
+    for day in days_desc:
+        if day > today:
+            continue
+        if expect is None:
+            if day < today - 1:
+                return 0
+            expect = day
+        if day != expect:
+            break
+        streak += 1
+        expect = day - 1
+    return streak
+
+
+def _streaks(conn, user_ids: Iterable[int], today: int) -> dict[int, int]:
+    """``day_streak`` of each account, reading each one's play days newest
+    first only until the first gap."""
+    out = {}
+    for uid in set(user_ids):
+        days = (r[0] for r in conn.execute(
+            "SELECT day FROM play_days WHERE user_id = ? AND day <= ? ORDER BY day DESC",
+            (uid, today)))
+        out[uid] = day_streak(days, today)
+    return out
+
+
 def _public_row(row: Mapping[str, Any], rank: int | None, you: bool,
                 moves: Mapping[int, int] | None = None,
-                owned: Mapping[int, frozenset[str]] | None = None) -> dict:
+                owned: Mapping[int, frozenset[str]] | None = None,
+                streaks: Mapping[int, int] | None = None) -> dict:
     """One leaderboard row: the display name, the look (``accounts.shown_look``
     held to the account's products in ``owned``) and numbers only, never the
-    account id or email."""
+    account id or email. ``streak`` is the account's day streak
+    (``day_streak``) over its online rounds."""
     return {
         "rank": rank,
         "name": accounts.effective_name(row) or "Player",
@@ -436,6 +474,7 @@ def _public_row(row: Mapping[str, Any], rank: int | None, you: bool,
         "provisional": int(row["rated_rounds"]) < PROVISIONAL_ROUNDS,
         "you": you,
         "look": accounts.shown_look(row, (owned or {}).get(row["id"], frozenset())),
+        "streak": (streaks or {}).get(row["id"], 0),
     }
 
 
@@ -480,22 +519,25 @@ def leaderboard(store: accounts.Store, period: str, viewer: int | None,
     everyone with a rated round ("all") or a rated round in the last seven
     days ("week"), plus the viewer's own row wherever it ranks. A week row
     carries ``week_rank_move`` (``_week_rank_moves``); an all-time row's is
-    None."""
+    None. Every row carries ``streak`` (``day_streak``), read only for the
+    rows returned."""
     t = int(now if now is not None else time.time())
     with closing(store._open()) as conn:
         players = _player_rows(conn, t - WEEK_SECONDS)
-    players, moves = _period_rows(players, period)
-    shown = _shown(players)
-    mine = next((r for r in players if r["id"] == viewer), None) if viewer is not None else None
+        players, moves = _period_rows(players, period)
+        shown = _shown(players)
+        mine = next((r for r in players if r["id"] == viewer), None) if viewer is not None else None
+        streaks = _streaks(conn, [r["id"] for r in [*shown, *([mine] if mine else [])]],
+                           accounts.et_day(t))
     # a sold companion shows only while its account still owns it
     sold = [r["id"] for r in [*shown, *([mine] if mine else [])] if accounts.sold_look(r)]
     owned = store.owned_by(sold) if sold else {}
-    top = [_public_row(r, i + 1, r["id"] == viewer, moves, owned)
+    top = [_public_row(r, i + 1, r["id"] == viewer, moves, owned, streaks)
            for i, r in enumerate(shown)]
     me = None
     if viewer is not None:
         if mine is not None:
-            me = _public_row(mine, _rank_of(players, viewer), True, moves, owned)
+            me = _public_row(mine, _rank_of(players, viewer), True, moves, owned, streaks)
             me["visible"] = bool(mine["leaderboard_visible"])
     # ``anchor`` is the served bot, which plays every partner seat; the
     # relaxed levels' anchors are listed by level

@@ -43,7 +43,8 @@ import uuid
 import urllib.request
 from collections import deque
 from contextlib import closing
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -966,6 +967,76 @@ _LOOK_USES_V13 = """
 """
 
 
+# Calendar days are US Eastern for every player: a play day (``play_days``)
+# and the leaderboard's day streak (``ratings.day_streak``) count Eastern
+# dates. The offset follows the US rule in force since 2007 (daylight time
+# from 02:00 on March's second Sunday to 02:00 on November's first Sunday),
+# computed here so the server needs no time zone database.
+EST_OFFSET = -5 * 3600
+EDT_OFFSET = -4 * 3600
+
+
+def _nth_sunday(year: int, month: int, n: int) -> date:
+    first = date(year, month, 1)
+    return first + timedelta(days=(6 - first.weekday()) % 7 + 7 * (n - 1))
+
+
+def et_offset(t: float) -> int:
+    """US Eastern's offset from UTC in seconds at unix time ``t``."""
+    utc = datetime.fromtimestamp(int(t), timezone.utc)
+    start = datetime(*_nth_sunday(utc.year, 3, 2).timetuple()[:3], 7, tzinfo=timezone.utc)
+    end = datetime(*_nth_sunday(utc.year, 11, 1).timetuple()[:3], 6, tzinfo=timezone.utc)
+    return EDT_OFFSET if start <= utc < end else EST_OFFSET
+
+
+def et_day(t: float) -> int:
+    """The US Eastern calendar date at unix time ``t``, as days since
+    1970-01-01."""
+    return (int(t) + et_offset(t)) // 86400
+
+
+# The US Eastern days (``et_day``) on which an account finished at least one
+# online round, rated or not: one row per account and day, written at every
+# round end (``Store.record_play_days``). Only the day is kept, never the
+# round or the room.
+_PLAY_DAYS_V14 = """
+    CREATE TABLE IF NOT EXISTS play_days (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        day INTEGER NOT NULL,
+        PRIMARY KEY (user_id, day)
+    ) WITHOUT ROWID
+"""
+
+
+def _backfill_play_days(conn: sqlite3.Connection) -> Iterable[tuple[int, int]]:
+    """The play days the stored history shows. A rated round has its own
+    time (``rating_events.created_at``). An unrated round has none: a game
+    keeps only its start and its latest round end, so a link still open at
+    that end counts the end's day, and a link that played on past round 1
+    counts the game's start day (round 1 ended before round 2 started)."""
+    for row in conn.execute("SELECT user_id, created_at FROM rating_events"):
+        yield int(row["user_id"]), et_day(row["created_at"])
+    for row in conn.execute(
+            """SELECT p.user_id, p.from_round, p.to_round, g.started_at, g.ended_at,
+                      g.last_round
+               FROM game_players p JOIN games g ON g.id = p.game_id
+               WHERE g.ended_at IS NOT NULL"""):
+        if row["to_round"] is None:
+            yield int(row["user_id"]), et_day(row["ended_at"])
+        if (row["from_round"] == 1 and row["last_round"] > 1
+                and (row["to_round"] is None or row["to_round"] >= 2)):
+            yield int(row["user_id"]), et_day(row["started_at"])
+
+
+def _migrate_v14(conn: sqlite3.Connection) -> None:
+    """Add ``play_days`` and fill it from the stored history
+    (``_backfill_play_days``), so a player's day streak starts from the days
+    they already played. A re-run adds only missing rows."""
+    conn.execute(_PLAY_DAYS_V14.strip())
+    conn.executemany("INSERT OR IGNORE INTO play_days(user_id, day) VALUES (?, ?)",
+                     set(_backfill_play_days(conn)))
+
+
 # Each entry is one version: SQL statements separated by ';', or a callable
 # taking the connection. Entry i brings the database to version i + 1.
 SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
@@ -1015,6 +1086,8 @@ SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
     _migrate_v12,
     # version 13: when each look was last put in use.
     _LOOK_USES_V13,
+    # version 14: the days each account finished an online round.
+    _migrate_v14,
 ]
 
 # Saved games: kept for twelve months; the history list shows the latest
@@ -2060,6 +2133,17 @@ class Store:
                    FROM game_players p JOIN games g ON g.id = p.game_id
                    WHERE p.user_id = ?""", (user_id,)).fetchone()
         return max(int(rated["rated_rounds"]) if rated else 0, int(linked["n"]))
+
+    def record_play_days(self, user_ids: Iterable[int], now: float | None = None) -> None:
+        """Mark today (US Eastern, ``et_day``) as a play day of each account
+        that finished a round now; an account that no longer exists is
+        skipped."""
+        day = et_day(now if now is not None else time.time())
+        with closing(self._open()) as conn:
+            conn.executemany(
+                """INSERT OR IGNORE INTO play_days(user_id, day)
+                   SELECT id, ? FROM users WHERE id = ?""",
+                [(day, int(uid)) for uid in set(user_ids)])
 
     def record_round_start(self, game_id: str, round_no: int) -> None:
         with closing(self._open()) as conn:

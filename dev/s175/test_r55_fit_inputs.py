@@ -1,4 +1,5 @@
 import json
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -131,7 +132,7 @@ def test_sealed_cpu_arm_a_heldout_cli_excludes_arm_b(tmp_path, monkeypatch, epoc
         _seal_leg(root, number, seed, materialize=heldout)
     pins = tmp_path / "pins.json"
     corpus_sha = _write(pins, r55_fit_inputs.capture(fleet))
-    output = tmp_path / "fit"
+    output = fleet / "fit"
     r55_fit_inputs.bind_fit(output, corpus_sha)
 
     baseline = _readout_ckpt(tmp_path, seed=31)
@@ -192,6 +193,46 @@ def test_sealed_cpu_arm_a_heldout_cli_excludes_arm_b(tmp_path, monkeypatch, epoc
     joint_report.write_text(run.stdout)
     with pytest.raises(ValueError, match="differs from the matched corpus or baseline"):
         heldout_loss.require_passing_report(output, "A", identity, corpus_sha, init_sha)
+
+    seal_polish(cpu_corun=False)
+    local_fleet = tmp_path / "mini-fleet"
+    relocated = local_fleet / "fit"
+    for holdout in holdouts:
+        leg = Path(holdout).parent
+        copy = local_fleet / leg.name
+        shutil.copytree(leg, copy)
+        for shard in (copy / "store" / "shards").glob("cluster-*.jsonl"):
+            shard.unlink()
+    shutil.copytree(output / "A", relocated / "A")
+    shutil.copyfile(output / "r55-fit-inputs.sha256", relocated / "r55-fit-inputs.sha256")
+    a_report = relocated / heldout_loss.A_REPORT_NAME
+    relocated_selected = relocated / "A/polish/selected.pt"
+    replacements = {
+        "--cpu-corun": "--arm-a-only",
+        str(output): str(relocated),
+        str(report): str(a_report),
+        str(selected): str(relocated_selected),
+        str(fleet): str(local_fleet),
+        **{path: str(local_fleet / Path(path).parent.name / "rt4-extract") for path in holdouts},
+    }
+    a_argv = [replacements.get(word, word) for word in argv]
+    a_entry = [*entry[:-1], str(relocated / "B")]
+    invalid = subprocess.run([*a_entry, *a_argv, "--source-root", str(tmp_path / "wrong")],
+                             capture_output=True, text=True)
+    assert invalid.returncode and "expected a completed fit from the pinned initializer" in invalid.stderr
+    run = subprocess.run([*a_entry, *a_argv, "--source-root", str(output)],
+                         capture_output=True, text=True, check=True)
+    rt5_a = json.loads(run.stdout)
+    assert rt5_a["schema"] == heldout_loss.A_REPORT_SCHEMA
+    assert set(rt5_a["arms"]) == {"A"} and rt5_a["offline_pass"] == {"A": False}
+    with pytest.raises(ValueError, match="did not clear the offline bar"):
+        heldout_loss.require_passing_report(
+            relocated, "A", rt5_a["arms"]["A"], corpus_sha, init_sha, arm_a_only=True,
+        )
+    with pytest.raises(ValueError, match="cannot qualify arm B"):
+        heldout_loss.require_passing_report(
+            relocated, "B", rt5_a["arms"]["A"], corpus_sha, init_sha, arm_a_only=True,
+        )
 
 
 def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkeypatch, capsys):

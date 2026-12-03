@@ -219,6 +219,9 @@ def main(argv=None):
     parser.add_argument("--fit-settings-sha256", required=True)
     parser.add_argument("--init-sha256", required=True)
     parser.add_argument("--baseline-sha256", required=True)
+    parser.add_argument("--source-root", type=Path)
+    parser.add_argument("--initializer-path", type=Path)
+    parser.add_argument("--arm-a-only", action="store_true")
     parser.add_argument("--package-dir", action="append", type=Path, required=True,
                         help="directory with R55 packages by their manifest basenames, repeatable")
     parser.add_argument("--seed0", required=True, type=int, help="first deal seed in the caller's reservation")
@@ -232,8 +235,15 @@ def main(argv=None):
     # A profile installed at package import can outlive the environment setting.
     if rules_profile.active() != rules_profile.DEFAULT or rules_profile.requested() != rules_profile.DEFAULT:
         parser.error("RT5 screen requires the default R55 rules")
+    options = {}
+    if args.source_root is not None:
+        options["source_root"] = args.source_root
+    if args.initializer_path is not None:
+        options["initializer_path"] = args.initializer_path
+    if args.arm_a_only:
+        options["arm_a_only"] = True
     package_env = verified_duel_env(args.out_root, args.arm, args.r55_inputs_sha256,
-                                    args.fit_settings_sha256, args.init_sha256, args.baseline_sha256)
+                                    args.fit_settings_sha256, args.init_sha256, args.baseline_sha256, **options)
     defender, challenger = side_envs(args.package_dir, package_env)
     if not fast.is_active():
         raise ValueError("the paired producer requires the compiled R55 engine (SHENGJI_FAST=1)")

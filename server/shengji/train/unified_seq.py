@@ -112,8 +112,9 @@ class OutcomeIndex:
     checked against the manifest's ``sidecar_sha256``.  ``manifests`` records each store used (local
     path -> manifest sha256, run id, seed0, shard count)."""
 
-    def __init__(self, store_map: Sequence[tuple[str, str, str]] = ()):
+    def __init__(self, store_map: Sequence[tuple[str, str, str]] = (), *, pinned_manifests=None):
         self.store_map = [tuple(r) if len(r) == 3 else ("",) + tuple(r) for r in store_map]
+        self.pinned_manifests = dict(pinned_manifests or {})
         self.lock = threading.Lock()
         self._stores: dict[str, dict] = {}
         self.manifests: dict[str, dict] = {}
@@ -133,17 +134,27 @@ class OutcomeIndex:
         if not mpath.is_file():
             raise UnifiedSeqError(f"store {local}: no manifest.json")
         raw = mpath.read_bytes()
+        manifest_sha = hashlib.sha256(raw).hexdigest()
+        manifest_pin = self.pinned_manifests.get(local)
+        if manifest_pin is not None and manifest_sha != manifest_pin:
+            raise UnifiedSeqError(f"store {local}: outcome manifest differs from its pin")
         man = json.loads(raw)
         from .belief_labels import cluster_paths
-        paths = cluster_paths(local)
         by_name = {Path(s["path"]).name: s for s in man["shards"]}
-        names = [p.name for p in paths]
-        if set(names) != set(by_name):
-            raise UnifiedSeqError(f"store {local}: shard files differ from its manifest")
+        if manifest_pin is not None:
+            # The outcome path reads authenticated sidecars only. For a copied
+            # store with a reviewed manifest pin, shard order comes from that manifest.
+            if not by_name or len(by_name) != len(man["shards"]):
+                raise UnifiedSeqError(f"store {local}: invalid outcome manifest shard inventory")
+            names = sorted(by_name)
+        else:
+            names = [p.name for p in cluster_paths(local)]
+            if set(names) != set(by_name):
+                raise UnifiedSeqError(f"store {local}: shard files differ from its manifest")
         got = {"local": local, "names": names, "by_name": by_name, "seed0": int(man["seed0"])}
         with self.lock:
             self._stores[local] = got
-            self.manifests[local] = {"manifest_sha256": hashlib.sha256(raw).hexdigest(), "run_id": man.get("run_id"),
+            self.manifests[local] = {"manifest_sha256": manifest_sha, "run_id": man.get("run_id"),
                                      "seed0": int(man["seed0"]), "shards": len(man["shards"])}
         return got
 

@@ -1,13 +1,15 @@
+from contextlib import redirect_stdout
 from copy import deepcopy
 from hashlib import sha256
+from io import StringIO
 import json
 from statistics import mean
 
 import pytest
 
-from dev.s198 import role_replacements as reader
+from dev.s198 import role_replacements as reader, tape_producer
 
-from shengji import seeds
+from shengji import releases, seeds
 from shengji.ai.heuristic import HeuristicBot
 
 
@@ -62,21 +64,27 @@ class Side:
 
 
 @pytest.fixture(scope="module")
-def slots():
-    seeds0 = range(1_912_000_000, 1_912_000_006)
-    baseline, historical = Side(55, FixtureBot), Side(49, NoDeclare)
+def slots(tmp_path_factory):
+    path = tmp_path_factory.mktemp("s198")
+    seed0 = 1_912_000_000
+    registry = registered(path / "seeds.json", seed0, 6)
+    common = ["--window", "s198-fixture", "--registry", str(registry), "--package-dir", str(path)]
 
-    def produce(candidate, arm):
-        return [
-            dict(schema=reader.screen_duel.SCHEMA, kind="screen", status="complete", arm=arm,
-                 seed=seed, seed0=seeds0.start, names=dict(ex=candidate.name, defender=baseline.name),
-                 mirrors=reader.screen_duel.duel.play_deal(seed, seeds0.start, baseline, candidate,
-                                                           reader.screen_duel.PLAY_CAP_SECONDS,
-                                                           record_tricks=True))
-            for seed in seeds0
-        ]
+    def produce(release, *batch):
+        with redirect_stdout(StringIO()) as output:
+            assert tape_producer.main([*common, "--release", str(release), *batch]) == 0
+        return [json.loads(line) for line in output.getvalue().splitlines()]
 
-    return produce(historical, "r49"), produce(baseline, "r55")
+    def fixture_side(manifest, directories):
+        release = manifest["release"]
+        return Side(release, FixtureBot if release == 55 else NoDeclare)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(tape_producer.fast, "is_active", lambda: True)
+        patch.setattr(tape_producer, "_build_side", fixture_side)
+        historical = produce(49)
+        baseline = produce(55, "--deals", "2") + produce(55, "--start-seed", str(seed0 + 2))
+    return historical, baseline
 
 
 def registered(path, seed0, n, *, contaminated=False):
@@ -126,6 +134,9 @@ def test_cli_reuses_real_paired_producer_and_keeps_only_fixed_roles(slots, tmp_p
     ("mirror", "mirror, sides or banker"),
     ("planned_banker", "mirror, sides or banker"),
     ("wrong_baseline", "incompatible"),
+    ("foreign_schema", "incompatible"),
+    ("wrong_release", "incompatible"),
+    ("wrong_manifest", "incompatible"),
 ])
 def test_incompatible_pair_refuses_before_aggregation(slots, fault, message):
     historical, baseline = deepcopy(slots)
@@ -144,6 +155,12 @@ def test_incompatible_pair_refuses_before_aggregation(slots, fault, message):
         historical[1]["mirrors"][0]["planned_banker"] = True
     elif fault == "wrong_baseline":
         baseline[1]["names"]["ex"] = historical[1]["names"]["ex"]
+    elif fault == "foreign_schema":
+        historical[1].update(schema=reader.screen_duel.SCHEMA, kind=reader.screen_duel.KIND)
+    elif fault == "wrong_release":
+        historical[1]["policies"]["ex"]["release"] = 48
+    elif fault == "wrong_manifest":
+        baseline[1]["policies"]["def"]["manifest_sha256"] = "0" * 64
     with pytest.raises(ValueError, match=message):
         reader.analyze(historical, baseline, seed0=historical[0]["seed0"], deals=6, historical_arm="r49",
                        baseline_arm="r55", historical_policy=reader.load_policy(49),
@@ -214,3 +231,59 @@ def test_execution_fault_refuses_either_side_of_either_tape(slots, tape, side, f
         reader.analyze(historical, baseline, seed0=historical[0]["seed0"], deals=6, historical_arm="r49",
                        baseline_arm="r55", historical_policy=reader.load_policy(49),
                        baseline_policy=reader.load_policy(55))
+
+
+def test_side_build_uses_complete_digest_checked_release_packages(tmp_path, monkeypatch):
+    manifest, _ = reader.load_manifest(49)
+    for name, package in manifest["packages"].items():
+        raw = name.encode()
+        path = tmp_path / package["basename"]
+        path.write_bytes(raw)
+        package["sha256"] = sha256(raw).hexdigest()
+        for key in package["env_sha256"]:
+            manifest["env"][key] = package["sha256"]
+    releases.validate(manifest)
+    monkeypatch.setattr(reader.screen_duel.duel, "Side", dict)
+    env = tape_producer._build_side(manifest, [tmp_path])
+    assert env["SHENGJI_BOT"] == manifest["bot_name"]
+    for package in manifest["packages"].values():
+        for key in package["env_path"]:
+            assert env[key] == str(tmp_path / package["basename"])
+    path.write_bytes(b"corrupt")
+    with pytest.raises(ValueError, match="sha mismatch"):
+        tape_producer._build_side(manifest, [tmp_path])
+    path.unlink()
+    with pytest.raises(ValueError, match="missing local packages"):
+        tape_producer._build_side(manifest, [tmp_path])
+
+
+def test_producer_refuses_outside_window_before_building_bots(tmp_path):
+    registry = registered(tmp_path / "seeds.json", 100, 6)
+    with pytest.raises(SystemExit) as error:
+        tape_producer.main(["--release", "49", "--package-dir", str(tmp_path),
+                            "--window", "s198-fixture", "--registry", str(registry),
+                            "--start-seed", "105", "--deals", "2"])
+    assert error.value.code == 2
+
+
+def test_producer_keeps_a_fault_with_its_seed_and_release(tmp_path, capsys, monkeypatch):
+    seed0 = 100
+    registry = registered(tmp_path / "seeds.json", seed0, 2)
+    duel = reader.screen_duel.duel
+    play_deal = duel.play_deal
+
+    def fault_then_play(seed, *args, **kwargs):
+        if seed == seed0:
+            raise duel.PlayCapExceeded("fixture cap exceeded")
+        return play_deal(seed, *args, **kwargs)
+
+    monkeypatch.setattr(duel, "play_deal", fault_then_play)
+    monkeypatch.setattr(tape_producer, "_build_side", lambda manifest, _: Side(manifest["release"], FixtureBot))
+    monkeypatch.setattr(tape_producer.fast, "is_active", lambda: True)
+    assert tape_producer.main(["--release", "55", "--package-dir", str(tmp_path),
+                               "--window", "s198-fixture", "--registry", str(registry)]) == 1
+    fault, complete = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert fault["seed"] == seed0 and fault["status"] == "fault"
+    assert fault["error"] == "PlayCapExceeded" and "mirrors" not in fault
+    assert complete["seed"] == seed0 + 1 and complete["status"] == "complete"
+    assert fault["policies"] == complete["policies"]

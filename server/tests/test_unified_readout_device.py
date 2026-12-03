@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import time
+import weakref
 from pathlib import Path
 
 import numpy as np
@@ -537,6 +538,41 @@ def test_cache_uses_trainer_calibration_for_polish(data, cpu_root, tmp_path, sam
     (cache / ur.CACHE_ENCODE).unlink()
     with pytest.raises(ur.UnifiedReadoutError, match="calibration"):
         ur.main(_cache_argv(data, cpu_root, cache))
+
+
+def test_cache_releases_source_arrays_before_encoding_the_next_group(data, cpu_root, tmp_path, monkeypatch):
+    calibration = []
+    chunks = []
+    encoded = []
+    observations = []
+    load_calib = ur.us.load_calib
+    load_part = ur.us.load_unified_part
+    encode = ur.cache_arrays
+
+    def observed_calib(*args, **kwargs):
+        part = load_calib(*args, **kwargs)
+        calibration.append(weakref.ref(part["X"]))
+        return part
+
+    def observed_part(*args, **kwargs):
+        part = load_part(*args, **kwargs)
+        chunks.append(weakref.ref(part["X"]))
+        return part
+
+    def observed_encode(model, part, **kwargs):
+        if encoded:
+            observations.append(tuple(sum(ref() is not None for ref in refs)
+                                      for refs in (calibration, chunks, encoded)))
+        encoded.append(weakref.ref(part["X"]))
+        return encode(model, part, **kwargs)
+
+    monkeypatch.setattr(ur.us, "load_calib", observed_calib)
+    monkeypatch.setattr(ur.us, "load_unified_part", observed_part)
+    monkeypatch.setattr(ur, "cache_arrays", observed_encode)
+    output = tmp_path / "cache"
+    assert ur.main(_cache_argv(data, cpu_root, output)) == 0
+    assert observations and all(counts == (0, 0, 0) for counts in observations), observations
+    assert (output / "DONE.0").is_file()
 
 
 def test_sampled_cache_keeps_historical_chunk_selection():

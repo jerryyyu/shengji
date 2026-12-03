@@ -258,6 +258,23 @@ def score(records, selected, baseline, candidate):
     }
 
 
+def _recall_gate(report):
+    overall, singles = report["all"], report["single_card_pick"]
+    gain = overall["delta_pp"]
+    interval = overall["delta_ci95_pp"]
+    single_gain = singles["delta_pp"]
+    checks = {
+        "gain_at_least_one_point": None if gain is None else gain >= 1.0,
+        "positive_ci95_lower_bound": None if interval is None else interval[0] > 0.0,
+        "singles_not_worse": None if single_gain is None else single_gain >= 0.0,
+    }
+    if any(value is None for value in checks.values()):
+        verdict = "INSUFFICIENT_EVIDENCE"
+    else:
+        verdict = "PASS" if all(checks.values()) else "FAIL"
+    return {"verdict": verdict, "checks": checks}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--records", type=Path, required=True,
@@ -284,6 +301,7 @@ def main(argv=None):
         parser.error("trajectory JSONL sha256 mismatch")
     results = score([json.loads(line) for line in raw.splitlines() if line.strip()],
                     None, baseline, candidate)
+    results["recall_gate"] = _recall_gate(results)
     results["records_sha256"] = records_sha256
     results["baseline_sha256"] = baseline.package_sha256
     results["candidate_sha256"] = candidate.package_sha256

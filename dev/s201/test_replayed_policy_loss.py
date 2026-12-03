@@ -123,3 +123,58 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys):
     with pytest.raises(SystemExit):
         fit_policy_head.main(args)
     assert sha256(out.read_bytes()).hexdigest() == report["candidate_sha256"]
+
+
+def test_fitted_package_is_installed_in_the_actual_served_root_prior(capture, tmp_path):
+    from pathlib import Path
+    import os
+
+    from dev.s201.duel_policy import paired_environments
+    from shengji import releases
+    from shengji.ai import unified_readout_numpy as runtime
+    from shengji.eval import served_config
+    from shengji.train.unified_slots import root_prior_preferences
+    from shengji.harvest.rebuild import state_for_record
+
+    package_dirs = os.environ.get("S171_PACKAGE_DIRS")
+    if not package_dirs:
+        pytest.skip("requires local release 55 packages")
+    manifest = releases.load(55)
+    paths = {}
+    for directory in package_dirs.split(os.pathsep):
+        paths.update(releases.package_paths(manifest, Path(directory)))
+    assert paths.keys() == manifest["packages"].keys()
+    served = releases.local_env(manifest, paths)
+
+    import torch
+    from shengji.train import unified_readout
+
+    baseline_path, baseline_sha = (served["SHENGJI_PV_UNIFIED_CKPT"], served["SHENGJI_PV_UNIFIED_SHA256"])
+    baseline = runtime.load_unified_readout_numpy(baseline_path, baseline_sha)
+    config = baseline.config
+    model = unified_readout.build(config["trunk"], config["readout"],
+                                  outcome_history_width=config["heads"].get("outcome_history_width"))
+    records, ref = capture
+    fit = PolicyHeadFit(model, baseline, learning_rate=0.05, temperature=0.025)
+    fit.step(records, [ref])
+    path = tmp_path / "trial.npz"
+    digest = fit.export(path, fit_recipe={"baseline_sha256": baseline_sha})
+    control, trial = paired_environments(served, path, digest)
+    assert {key for key in control if control[key] != trial[key]} == {
+        "SHENGJI_PV_UNIFIED_CKPT", "SHENGJI_PV_UNIFIED_SHA256", "SHENGJI_BOT",
+    }
+    state = state_for_record(records[-1])
+    expected_scores = []
+    for env in (control, trial):
+        _, bot = served_config.build_served_bot(env, expected_name=env["SHENGJI_BOT"])
+        installed = bot.unified_prior_model
+        assert installed.package_sha256 == env["SHENGJI_PV_UNIFIED_SHA256"]
+        actions = records[-1]["legal_actions"]
+        expected = root_prior_preferences(installed, state, state.turn, actions)
+        # The installed standalone scores path is also used when no shared card
+        # states are available. A single placeholder world suffices for this prior.
+        np.testing.assert_allclose(bot.scores(state, state.turn, actions, [None])[0], expected)
+        expected_scores.append(expected)
+    assert not np.allclose(*expected_scores)
+    with pytest.raises(ValueError, match="paired baseline"):
+        paired_environments(trial, path, digest)

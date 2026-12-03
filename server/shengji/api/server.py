@@ -147,6 +147,9 @@ CHAT_MAX_LEN = 300    # per-message cap
 DEAL_DELAY = 0.2           # seconds between dealt cards (~20s full deal)
 DECLARE_GRACE = 5.0        # window after the deal; extended on new declarations
 DECLARE_EXTEND = 3.0
+# When enabled, mid-deal gated bot declare searches run in per-seat background tasks
+# so slow value-declare evaluations never delay the DEAL_DELAY card cadence.
+ASYNC_DEAL_DECLARES = os.environ.get("SHENGJI_ASYNC_DEAL_DECLARES", "").strip() == "1"
 ROOM_TTL = 300.0           # grace before deleting a room with no humans connected
 EMPTY_ROOM_BOT_DELAY = 10.0  # least seconds per bot move while no human is connected
 EMPTY_ROOM_POLL = 0.25     # how often a long empty-room wait re-checks for a human
@@ -2571,6 +2574,126 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
     return complete
 
 
+async def _run_async_mid_deal_declare(
+    room: Room,
+    original_round: Any,
+    game: Any,
+    owner: Any,
+    bot: Any,
+    bot_copy: Any,
+    round_copy: Any,
+    seat: int,
+    declaration: Any,
+) -> None:
+    """Run one mid-deal gated bot declaration off the deal loop and commit if still valid."""
+    def emit(kind, **fields):
+        room.log_event("model_search", seat=seat, mode="bot", phase="declare",
+                       policy=getattr(bot_copy, "policy_name", "W32"),
+                       event=kind, **fields)
+
+    cards = await run_model_search(
+        lambda: asyncio.to_thread(bot_copy.decide_declare, round_copy, seat, final=False),
+        emit,
+    )
+    async with room.lock:
+        rnd = room.round
+        if (room.game is not game or rnd is not original_round or rnd is None
+                or _acting_bot(room) is not bot
+                or rnd.phase not in ("deal", "declare")
+                or rnd.declaration is not declaration
+                or seat >= len(room.seats) or room.seats[seat] is not owner
+                or not owner.is_bot):
+            return
+        if cards:
+            try:
+                rnd.declare(seat, cards)
+                room.log_event("declare", seat=seat, cards=cards, bot=True)
+            except IllegalPlay:
+                return
+        record = getattr(bot_copy, "last_declare_record", None)
+        if record is not None:
+            room.log_event("declare_decision", seat=seat, record=record, bot=True)
+        if cards:
+            await broadcast(room)
+
+
+async def _schedule_async_mid_deal_declare(
+    room: Room,
+    original_round: Any,
+    seat: int,
+    in_flight: dict[int, asyncio.Task],
+) -> None:
+    """Handle one dealt card's bot declare without blocking the card-dealing loop.
+
+    Cheap/ungated checks stay inline; gated value-declare searches spawn at most
+    one background task per bot seat at a time (coalescing cards dealt while an
+    earlier search for that seat is still running).
+    """
+    async with room.lock:
+        rnd = room.round
+        if rnd is not original_round or rnd is None or rnd.phase not in ("deal", "declare"):
+            return
+        if seat >= len(room.seats) or not room.seats[seat].is_bot:
+            return
+        bot = _acting_bot(room)
+        value_declare = getattr(bot, "value_declare", False)
+        gate = getattr(bot, "declare_gate", None)
+        gated = value_declare and (not callable(gate) or gate(rnd, seat, False)[1])
+        if not gated:
+            cards = bot.decide_declare(rnd, seat, final=False)
+            if cards:
+                try:
+                    rnd.declare(seat, cards)
+                    room.log_event("declare", seat=seat, cards=cards, bot=True)
+                except IllegalPlay:
+                    pass
+                else:
+                    await broadcast(room)
+            return
+        active = in_flight.get(seat)
+        if active is not None and not active.done():
+            return
+        game, owner = room.game, room.seats[seat]
+        declaration = rnd.declaration
+        round_copy, bot_copy = copy.deepcopy(rnd), copy.deepcopy(bot)
+        task = asyncio.create_task(
+            _run_async_mid_deal_declare(
+                room, rnd, game, owner, bot, bot_copy, round_copy, seat, declaration,
+            )
+        )
+        in_flight[seat] = task
+
+
+async def _drain_async_declares(in_flight: dict[int, asyncio.Task]) -> None:
+    """Cancel and fully drain all in-flight mid-deal bot declare tasks."""
+    pending: list[asyncio.Task] = []
+    for task in in_flight.values():
+        if task.done():
+            if not task.cancelled():
+                exc = task.exception()
+                if exc is not None:
+                    logging.warning("async mid-deal declare failed: %s: %s", type(exc).__name__, exc)
+        else:
+            task.cancel()
+            pending.append(task)
+    in_flight.clear()
+    cancelled = False
+    for task in pending:
+        while not task.done():
+            try:
+                await task
+            except asyncio.CancelledError:
+                if not task.done():
+                    cancelled = True
+                else:
+                    break
+            except Exception as exc:
+                logging.warning("async mid-deal declare failed: %s: %s", type(exc).__name__, exc)
+                break
+    if cancelled:
+        raise asyncio.CancelledError
+
+
 async def run_deal(room: Room) -> None:
     """Stream the deal card by card, then run the declare grace window."""
     rnd = room.round
@@ -2578,6 +2701,7 @@ async def run_deal(room: Room) -> None:
     room.declare_until = None
     loop = asyncio.get_event_loop()
     published = None
+    in_flight: dict[int, asyncio.Task] = {}
 
     async def pace() -> None:
         # The next frame is due DEAL_DELAY after the last one; a bot's
@@ -2589,27 +2713,34 @@ async def run_deal(room: Room) -> None:
             if wait > 0:
                 await asyncio.sleep(wait)
 
-    while True:
-        await pace()
-        async with room.lock:
-            if room.round is not rnd:
-                return
-            if rnd.phase != "deal":
-                break
-            seat, idx, code = rnd.deal_next()
-            room.ids[seat][idx] = code
-            if rnd.phase == "declare":
-                # provisional, so the frames before the window opens (the
-                # last card, the bots' last declarations) already count down
-                room.declare_until = asyncio.get_running_loop().time() + DECLARE_GRACE
-            # The card shows at once; the bots decide on it inside its gap,
-            # and each declaration they make publishes as it commits.
-            await broadcast(room)
-            published = loop.time()
-        await _bot_declares(room, [seat])
-        async with room.lock:
-            if room.round is not rnd:
-                return
+    try:
+        while True:
+            await pace()
+            async with room.lock:
+                if room.round is not rnd:
+                    return
+                if rnd.phase != "deal":
+                    break
+                seat, idx, code = rnd.deal_next()
+                room.ids[seat][idx] = code
+                if rnd.phase == "declare":
+                    # provisional, so the frames before the window opens (the
+                    # last card, the bots' last declarations) already count down
+                    room.declare_until = asyncio.get_running_loop().time() + DECLARE_GRACE
+                # The card shows at once; the bots decide on it inside its gap,
+                # and each declaration they make publishes as it commits.
+                await broadcast(room)
+                published = loop.time()
+            if ASYNC_DEAL_DECLARES:
+                await _schedule_async_mid_deal_declare(room, rnd, seat, in_flight)
+            else:
+                await _bot_declares(room, [seat])
+            async with room.lock:
+                if room.round is not rnd:
+                    return
+    finally:
+        if in_flight:
+            await _drain_async_declares(in_flight)
 
     # a ranked game's bot level, read while the cards were dealt; card play
     # starts only after the declare window this task closes

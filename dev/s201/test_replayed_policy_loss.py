@@ -132,6 +132,7 @@ def test_fitted_package_is_installed_in_the_actual_served_root_prior(capture, tm
     from dev.s201.duel_policy import paired_environments
     from shengji import releases
     from shengji.ai import unified_readout_numpy as runtime
+    from shengji.engine import fast
     from shengji.eval import served_config
     from shengji.train.unified_slots import root_prior_preferences
     from shengji.harvest.rebuild import state_for_record
@@ -176,5 +177,23 @@ def test_fitted_package_is_installed_in_the_actual_served_root_prior(capture, tm
         np.testing.assert_allclose(bot.scores(state, state.turn, actions, [None])[0], expected)
         expected_scores.append(expected)
     assert not np.allclose(*expected_scores)
+    if fast.is_active():
+        searches = []
+        for env in (control, trial):
+            _, bot = served_config.build_served_bot(env, seed=13, expected_name=env["SHENGJI_BOT"])
+            position = state_for_record(records[-1])
+            played = bot.decide_play(position, position.turn)
+            decision = bot.last_decision_record
+            assert decision["work_complete"] is True, decision
+            assert decision["legal_complete"] is True
+            assert decision["worlds"] == int(env["SHENGJI_PV_WORLDS"])
+            legal = bot._legal(position, position.turn, [played]).actions
+            assert {tuple(sorted(a)) for a in legal} == {tuple(sorted(a)) for a in actions}
+            assert sorted(played) in [sorted(a) for a in decision["admitted"]]
+            assert len(decision["admitted"]) < len(legal)
+            prior = root_prior_preferences(bot.unified_prior_model, position, position.turn, decision["admitted"])
+            np.testing.assert_allclose(decision["policy_log_odds_admitted"], prior, rtol=1e-5, atol=1e-5)
+            searches.append({tuple(sorted(action)) for action in decision["admitted"]})
+        assert searches[0] != searches[1]
     with pytest.raises(ValueError, match="paired baseline"):
         paired_environments(trial, path, digest)

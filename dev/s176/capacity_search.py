@@ -140,7 +140,10 @@ def replay(side, rnd, seat, recorded, *, max_attempts):
 
 
 _DEADLINE_STAGES = ("exact_follow_abandoned", "exact_follow_points_abandoned", "exact_lead_abandon_reason",
-                    "lead_confirm_abandon_reason", "adaptive_worlds_abandon_reason")
+                    "lead_confirm_abandon_reason", "adaptive_worlds_abandon_reason", "tiebreak_abandoned",
+                    "doomed_throw_reselect_abandoned", "doomed_throw_swap_abandoned")
+_FORCED_PLAYS = (("doomed_throw_reselect_fallback_forced", "doomed_throw_reselect_from", "doomed_throw_reselect_to"),
+                 ("doomed_throw_swap_applied", "doomed_throw_swap_from", "doomed_throw_swap_to"))
 _DEADLINE_FLAGS = ("leaf_greedy_deadline_fired", "leaf_greedy_deadline_fired_lead_confirm",
                    "leaf_greedy_deadline_fired_any", "adaptive_worlds_skipped_budget")
 
@@ -148,7 +151,10 @@ _DEADLINE_FLAGS = ("leaf_greedy_deadline_fired", "leaf_greedy_deadline_fired_lea
 def _metrics(record):
     fields = ("played", "admitted", "value_means", "exact_follow_scores", "exact_follow_worlds",
               "exact_follow_completed_count", "exact_follow_skipped_count", "lead_confirm_status", "exact_lead_status", "error_stage", "reason", "belief_fallback",
-              "belief_fallback_any", "worlds", "sample_attempts", "belief_proposed", "history_fill_worlds_all_draws")
+              "belief_fallback_any", "worlds", "sample_attempts", "belief_seed", "belief_proposed",
+              "history_fill_worlds_all_draws", "history_unchecked_worlds_all_draws",
+              "history_solver_worlds", "history_solver_worlds_all_draws", "history_valid_worlds", "history_proposal_worlds",
+              "history_resampled_worlds", *(field for rule in _FORCED_PLAYS for field in rule))
     deadline_reasons = {name: record[name] for name in _DEADLINE_STAGES if record.get(name) is not None}
     completed = record.get("exact_follow_completed_count")
     available = (record.get("history_valid_worlds") if "history_solver_worlds" in record else record.get("worlds"))
@@ -158,7 +164,7 @@ def _metrics(record):
                     or "skipped_budget" in (record.get("exact_lead_status"), record.get("lead_confirm_status"))
                     or record.get("reason") == "budget"
                     or any(record.get(name) for name in _DEADLINE_FLAGS)
-                    or any(reason in ("soft_budget", "hard_budget", "leaf_deadline")
+                    or any(reason in ("budget", "soft_budget", "hard_budget", "leaf_deadline")
                            for reason in deadline_reasons.values()))
     return dict({k: record[k] for k in fields if k in record},
                 seconds=record.get("seconds", record.get("elapsed_seconds")),
@@ -176,7 +182,9 @@ def compare(side, rnd, seat, recorded, *, max_attempts):
         raise ValueError("served control did not reproduce the recorded play and admission")
     if control["played"] != control_play:
         raise ValueError("served control returned a play different from its own record")
-    _, capacity, draws, capacity_first = _run(side, rnd, seat, recorded, max_attempts=max_attempts)
+    capacity_play, capacity, draws, capacity_first = _run(side, rnd, seat, recorded, max_attempts=max_attempts)
+    if capacity["played"] != capacity_play:
+        raise ValueError("capacity returned a play different from its own record")
     capacity_metrics = _metrics(capacity)
     control_metrics.update(control_first)
     capacity_metrics.update(capacity_first)
@@ -186,7 +194,7 @@ def compare(side, rnd, seat, recorded, *, max_attempts):
                   and capacity.get("admitted") == control.get("admitted"))
     return dict(recorded=original, control=control_metrics, capacity=capacity_metrics, draws=draws,
                 control_matches_recorded=control_matches, comparable=comparable,
-                changed=control["played"] != capacity["played"] if comparable else None)
+                changed=sorted(control_play) != sorted(capacity_play) if comparable else None)
 
 
 def main():
@@ -203,7 +211,8 @@ def main():
     rnd, seat, prior = room_log_decision(args.log, args.number, args.ply)
     result = compare(census.Side(census.served_env(args.packages)), rnd, seat, prior,
                      max_attempts=args.max_attempts)
-    print(json.dumps(dict(round=args.number, ply=args.ply, **result), allow_nan=False))
+    print(json.dumps(dict(room=args.log.stem, round=args.number, ply=args.ply,
+                          max_attempts=args.max_attempts, **result), allow_nan=False))
 
 
 

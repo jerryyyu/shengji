@@ -263,10 +263,8 @@ def main(argv=None):
     parser.add_argument("--records", type=Path, required=True,
                         help="Immutable trajectory JSONL including all earlier plays of selected rounds")
     parser.add_argument("--records-sha256", required=True)
-    cohort = parser.add_mutually_exclusive_group(required=True)
-    cohort.add_argument("--all-eligible", action="store_true", help="Score every eligible play in this pinned cohort")
-    cohort.add_argument("--decision", action="append",
-                        help="Named harvest source_ref; repeat for each predeclared decision")
+    parser.add_argument("--all-eligible", action="store_true", required=True,
+                        help="Score every eligible play in this pinned cohort")
     for arm in ("baseline", "candidate"):
         parser.add_argument(f"--{arm}", type=Path, required=True)
         parser.add_argument(f"--{arm}-sha256", required=True)
@@ -274,17 +272,18 @@ def main(argv=None):
     baseline = load_unified_readout_numpy(args.baseline, args.baseline_sha256)
     candidate = load_unified_readout_numpy(args.candidate, args.candidate_sha256)
     recipe = candidate.metadata.get("s201_fit_recipe")
-    if recipe is not None:
-        if recipe["baseline_sha256"] != baseline.package_sha256:
-            parser.error("baseline differs from the policy fit")
-        if recipe["heldout_sha256"] != args.records_sha256 or not args.all_eligible:
-            parser.error("policy fit recall requires --all-eligible on its pinned held-out cohort")
+    if not isinstance(recipe, dict) or not recipe.get("heldout_sha256"):
+        parser.error("candidate must carry a fit recipe with a pinned held-out cohort")
+    if recipe.get("baseline_sha256") != baseline.package_sha256:
+        parser.error("baseline differs from the policy fit")
+    if recipe["heldout_sha256"] != args.records_sha256:
+        parser.error("held-out cohort differs from the policy fit")
     raw = args.records.read_bytes()
     records_sha256 = hashlib.sha256(raw).hexdigest()
     if records_sha256 != args.records_sha256:
         parser.error("trajectory JSONL sha256 mismatch")
     results = score([json.loads(line) for line in raw.splitlines() if line.strip()],
-                    args.decision, baseline, candidate)
+                    None, baseline, candidate)
     results["records_sha256"] = records_sha256
     results["baseline_sha256"] = baseline.package_sha256
     results["candidate_sha256"] = candidate.package_sha256

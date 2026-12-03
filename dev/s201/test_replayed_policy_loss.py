@@ -119,7 +119,10 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys):
     with pytest.raises(ValueError, match="baseline differs"):
         policy_recall.score(fresh, None, candidate, candidate)
     policy_recall.main(recall_args)
-    assert json.loads(capsys.readouterr().out)["all"]["decisions"] == 1
+    recall = json.loads(capsys.readouterr().out)
+    assert recall["all"]["decisions"] == 1
+    assert recall["recall_gate"]["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert recall["recall_gate"]["checks"]["positive_ci95_lower_bound"] is None
     with pytest.raises(SystemExit):
         fit_policy_head.main(args)
     assert sha256(out.read_bytes()).hexdigest() == report["candidate_sha256"]

@@ -142,6 +142,24 @@ def test_summary_clusters_same_deal_and_preserves_pairing():
     }
 
 
+@pytest.mark.parametrize(("gain", "lower_bound", "singles", "verdict"), [
+    (1.0, 0.1, 0.0, "PASS"),
+    (0.99, 0.1, 0.0, "FAIL"),
+    (2.0, 0.0, 1.0, "FAIL"),
+    (2.0, 0.1, -0.1, "FAIL"),
+    (2.0, None, 0.0, "INSUFFICIENT_EVIDENCE"),
+    (2.0, 0.1, None, "INSUFFICIENT_EVIDENCE"),
+    (None, None, None, "INSUFFICIENT_EVIDENCE"),
+])
+def test_recall_gate_applies_the_registered_bar(gain, lower_bound, singles, verdict):
+    interval = None if lower_bound is None else [lower_bound, gain + 1]
+    result = recall._recall_gate({
+        "all": {"delta_pp": gain, "delta_ci95_pp": interval},
+        "single_card_pick": {"delta_pp": singles},
+    })
+    assert result["verdict"] == verdict
+
+
 def test_refused_throw_keeps_attempted_target(models):
     for seed in range(1000, 1005):
         records = sorted(

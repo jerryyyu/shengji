@@ -1,5 +1,6 @@
 """Play both mirrors of caller-supplied deals with an eligible RT5 arm and served R55."""
 import argparse
+from array import array
 from collections import Counter
 import json
 from pathlib import Path
@@ -136,6 +137,10 @@ def _validate_slot(seed, slot, seed0):
             raise ValueError(f"seed {seed}: missing bury or declaration completion evidence")
         if any(d["fallback_reason"] is not None for d in declares):
             raise ValueError(f"seed {seed}: declaration fallback")
+        plays = mirror.get("plays")
+        if (not isinstance(plays, list) or not plays
+                or any(not isinstance(p, list) or len(p) != 5 or not readout._timing(p[4]) for p in plays)):
+            raise ValueError(f"seed {seed}: incomplete play timing")
         _validate_score(mirror, f"seed {seed} mirror {mirror['mirror']}")
 
 
@@ -158,9 +163,18 @@ def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
     )
 
 
-def _score(result, names, levels, points):
+def _record_play_times(samples, rows):
+    for _, row in rows:
+        for side, _, _, _, seconds in row["plays"]:
+            samples[side].append(seconds)
+
+
+def _score(result, names, levels, points, samples):
     levels, points = readout.boot(levels), readout.boot(points)
-    result.update(names=names, outcome=dict(levels=levels, points=points))
+    timing = {side: readout.latency(values) for side, values in samples.items()}
+    result.update(names=names, outcome=dict(levels=levels, points=points),
+                  play_timing=dict(R55=timing["def"], candidate=timing["ex"],
+                                   p90_delta_seconds=timing["ex"]["p90"] - timing["def"]["p90"]))
     if result["rehearsal"]:
         return dict(result, verdict="REHEARSAL_VALID")
     passed = levels["mean"] >= readout.SCREEN_BAR_MEAN and levels["lb80"] > readout.SCREEN_BAR_LB80
@@ -179,9 +193,11 @@ def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
         return dict(result, verdict=validity["verdict"])
 
     pairs = [slot["mirrors"] for _, slot in sorted(slots.items())]
+    samples = {side: array("d") for side in readout.SIDES}
+    _record_play_times(samples, rows)
     return _score(result, slots[seed0]["names"],
                   [(m0["ex_levels"] + m1["ex_levels"]) / 2 for m0, m1 in pairs],
-                  [(m0["ex_attacker_points_signed"] + m1["ex_attacker_points_signed"]) / 2 for m0, m1 in pairs])
+                  [(m0["ex_attacker_points_signed"] + m1["ex_attacker_points_signed"]) / 2 for m0, m1 in pairs], samples)
 
 
 def analyze_records(records, *, arm, seed0, deals, names, rehearsal):
@@ -190,6 +206,7 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal):
     result = dict(schema="s175-screen-result-v1", arm=arm, seed0=seed0, deals=deals, rehearsal=rehearsal)
     cohort = {side: Counter() for side in readout.SIDES}
     levels, points = [], []
+    samples = {side: array("d") for side in readout.SIDES}
     for seed, slot in records:
         if seed != seed0 + len(levels) or len(levels) >= deals:
             raise ValueError("duplicate, out-of-order or unreserved S175 seed")
@@ -200,6 +217,7 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal):
         )
         if rows is None:
             return dict(result, verdict=validity["verdict"], validity=validity, invalid_seed=seed)
+        _record_play_times(samples, rows)
         levels.append(sum(row["ex_levels"] for _, row in rows) / 2)
         points.append(sum(row["ex_attacker_points_signed"] for _, row in rows) / 2)
     if len(levels) != deals:
@@ -208,7 +226,7 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal):
     result.update(validity=validity, validated_deals=deals)
     if validity["verdict"] != readout.va.VALID:
         return dict(result, verdict=validity["verdict"])
-    return _score(result, dict(ex=names["ex"], defender=names["def"]), levels, points)
+    return _score(result, dict(ex=names["ex"], defender=names["def"]), levels, points, samples)
 
 
 def main(argv=None):

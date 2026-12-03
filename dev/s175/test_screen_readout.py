@@ -108,6 +108,15 @@ def test_exact_producer_to_cli_and_saved_reuse(produced, capsys, monkeypatch):
     direct = duel.analyze({slot["seed"]: slot for slot in slots}, arm="A", seed0=10, deals=2,
                           package_dirs=[], package_env={}, rehearsal=True)
     assert result["outcome"] == direct["outcome"]
+    assert result["play_timing"] == direct["play_timing"]
+    rows = [play for slot in slots for mirror in slot["mirrors"] for play in mirror["plays"]]
+    for policy, side in (("R55", "def"), ("candidate", "ex")):
+        assert result["play_timing"][policy] == duel.readout.latency(
+            [p[4] for p in rows if p[0] == side]
+        )
+    assert result["play_timing"]["p90_delta_seconds"] == (
+        result["play_timing"]["candidate"]["p90"] - result["play_timing"]["R55"]["p90"]
+    )
     assert result["validated_deals"] == 2
     assert result["slots_sha256"] == reader._sha(raw)
     assert "bar" not in result
@@ -199,6 +208,17 @@ def test_faults_suppress_all_outcomes(produced, monkeypatch, fault):
     result = reader.read_once(root, **pins)
     assert result["verdict"] == "DEV_INVALID"
     assert "outcome" not in result
+
+
+def test_missing_play_timing_refuses_without_a_strength_verdict(produced, monkeypatch):
+    root, _, slots = produced
+    slots[0]["mirrors"][0]["plays"][0].pop()
+    raw = b"".join(json.dumps(slot).encode() + b"\n" for slot in slots)
+    pins = sealed(root, raw)
+    monkeypatch.setattr(duel.readout, "boot", lambda _: pytest.fail("untimed reservation reached bootstrap"))
+    with pytest.raises(ValueError, match="incomplete play timing"):
+        reader.read_once(root, **pins)
+
 
 
 def test_official_path_uses_the_same_paired_bar(produced, monkeypatch):

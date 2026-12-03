@@ -98,7 +98,7 @@ export function BuyFoot({ product, shop, onOwned, onStatus }: {
   return (
     <div className="coll-use-row">
       <button type="button" className="btn big coll-use gold" disabled={busy || !token || !price} onClick={purchase}>
-        {price ? t("home.buyPrice", { price }) : ""}
+        {price ? t("home.buyPrice", { price }) : t("common.loading")}
       </button>
     </div>
   );

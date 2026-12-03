@@ -465,7 +465,8 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
   ranked table under the queue's rules: rated rounds and the round-end rating line, the move timer, the
   leaver rules and the bot anchor, joins through the queue, the same Ranked chip; it is refused while the
   account plays another ranked game or waits out a queue cooldown. A casual game continues casual. A game
-  still being played at a table, its own or a continuation, cannot be continued. No new surface or string.
+  still being played at a table, its own or a continuation, cannot be continued. Continue waits while you sit at
+  any table or queue, a waiting table or a Duo included, so a tap never leaves one. No new surface or string.
 - **A guest's Me: one row for who you are.** The row is the name with a chevron and opens the identity sheet
   (the name, and Sign in where it works); it replaces the separate Edit name and Sign in rows. The settings stay
   where they are (Jerry: "keep settings under game"); a signed-in Me is unchanged. The iOS app's own account
@@ -701,7 +702,9 @@ keeps the table on screen.
   for testing purchases before launch, the accounts listed in the `STORE_ACCOUNTS` secret):
   More companions and Restore purchases show only in an app build with the StoreKit plugin, to an account the
   store is on for, off the China mainland storefront; elsewhere the grid is Yours then Coming soon, and a guest on
-  the website also gets one Get the app row (the App Store link) under it. Buying and restoring need an Apple or Google
+  the website also gets one Get the app row (the App Store link) under it. More companions waits for StoreKit's
+  prices: a store character StoreKit did not price sits under Coming soon (never a Buy with no price), with no price
+  at all the grid is Yours then Coming soon, and a pull to refresh asks StoreKit again. Buying and restoring need an Apple or Google
   sign-in (Jerry 2026-11-26): for the app's own device account a selected store character shows the price and a
   gold Sign in to buy in the button's place, and Restore purchases opens the same identity sheet; signing in links
   the device account (its rounds and looks carry over) and leaves the player on the same page, the same character selected, where Buy now buys.

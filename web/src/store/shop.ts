@@ -267,6 +267,14 @@ export function useSignInFirst(): boolean {
   return account.status === "in" && account.user?.linked === false;
 }
 
+const priceListeners = new Set<() => void>();
+
+/** Ask StoreKit again for any sold product the shown store has no price
+ *  for (a pull to refresh on the Collection). */
+export function reloadShopPrices(): void {
+  priceListeners.forEach((f) => f());
+}
+
 export interface ShopState {
   /** The store may be shown. */
   shown: boolean;
@@ -286,13 +294,35 @@ export function useShop(): ShopState {
   const user = account.status === "in" ? account.user : null;
   const allowed = shopAllowed(user);
   const [state, setState] = useState<ShopState>({ shown: false, prices: {}, settled: false });
+  // the storefront sells: purchases the App Store holds are handed over
+  // whether or not StoreKit has priced anything yet
+  const [selling, setSelling] = useState(false);
   useEffect(() => {
+    setSelling(false);
     if (!allowed) {
       setState({ shown: false, prices: {}, settled: false });
       return;
     }
     setState({ shown: false, prices: {}, settled: false });
     let live = true;
+    // The store is shown once StoreKit has priced at least one product; a
+    // product it did not price is not sold here (Coming soon), never a Buy
+    // with no price. A pull to refresh asks again for what is still unpriced.
+    let ready = false;
+    let loading = false;
+    let prices: Record<string, string> = {};
+    const loadPrices = async () => {
+      if (loading) return;
+      loading = true;
+      const found = await storeProducts(SOLD_PRODUCTS).catch(() => []).finally(() => { loading = false; });
+      if (!live) return;
+      prices = { ...prices, ...Object.fromEntries(found.filter((p) => p.displayPrice).map((p) => [p.id, p.displayPrice])) };
+      setState({ shown: Object.keys(prices).length > 0, prices, settled: true });
+    };
+    const retry = () => {
+      if (ready && SOLD_PRODUCTS.some((id) => !prices[id])) void loadPrices();
+    };
+    priceListeners.add(retry);
     void (async () => {
       storefront = await storeStorefront();
       if (!live) return;
@@ -300,12 +330,12 @@ export function useShop(): ShopState {
         setState({ shown: false, prices: {}, settled: true });
         return;
       }
-      setState((s) => ({ ...s, shown: true, settled: true }));
-      const found = await storeProducts(SOLD_PRODUCTS).catch(() => []);
-      if (live) setState({ shown: true, prices: Object.fromEntries(found.map((p) => [p.id, p.displayPrice])), settled: true });
+      ready = true;
+      setSelling(true);
+      await loadPrices();
     })();
     const off = onStoreTransaction((t) => { void deliver(t).catch(() => null); });
-    return () => { live = false; off(); };
+    return () => { live = false; off(); priceListeners.delete(retry); };
   }, [allowed]);
   // The App Store's unfinished transactions go to the server whenever the
   // account that would receive them changes while the store is shown: on
@@ -319,15 +349,15 @@ export function useShop(): ShopState {
     if (deliveriesFor !== undefined && deliveriesFor !== who) forgetDeliveries();
     deliveriesFor = who;
   }, [who]);
-  const eligible = state.shown && !!user && user.linked !== false;
+  const eligible = selling && !!user && user.linked !== false;
   const payer = eligible ? `${user?.email ?? ""}|${user?.store_token ?? ""}` : null;
   useEffect(() => {
-    if (state.shown) void recoverPending();
-  }, [state.shown, payer]);
+    if (selling) void recoverPending();
+  }, [selling, payer]);
   // A received purchase is handed over again on a doubling wait while the
   // store is shown, and at once when the network comes back.
   useEffect(() => {
-    if (!state.shown) return;
+    if (!selling) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let wait = RETRY_FIRST_MS;
@@ -362,7 +392,7 @@ export function useShop(): ShopState {
       awaitingListeners.delete(schedule);
       window.removeEventListener("online", now);
     };
-  }, [state.shown]);
+  }, [selling]);
   // an account the store is never shown to is settled at once
   return allowed ? state : { shown: false, prices: {}, settled: true };
 }

@@ -187,6 +187,19 @@ describe("the auth store", () => {
     await auth.init();
     expect(auth.state.status).toBe("error");
   });
+  it("a failed read is asked again by the next init, which reaches out", async () => {
+    routes.set("GET /api/auth/config", { status: 503 });
+    await auth.init();
+    expect(auth.state.status).toBe("error");
+    routes.set("GET /api/auth/config", { status: 200, body: { google_client_id: "cid" } });
+    routes.set("GET /api/me", { status: 401 });
+    await auth.init();
+    expect(auth.state).toEqual({ status: "out", clientId: "cid", user: null });
+    // once answered, init is idempotent again
+    const n = calls.length;
+    await auth.init();
+    expect(calls.length).toBe(n);
+  });
   it("feature on, signed out, then a sign-in and a sign-out", async () => {
     routes.set("GET /api/auth/config", { status: 200, body: { google_client_id: "cid" } });
     routes.set("GET /api/me", { status: 401 });

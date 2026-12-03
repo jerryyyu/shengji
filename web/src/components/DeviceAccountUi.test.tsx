@@ -297,6 +297,35 @@ describe("Me", () => {
   });
 });
 
+describe("a guest's Sign in to buy", () => {
+  it("opens the guest sheet at its sign-in buttons, with no keyboard; the chip still opens it at the name", async () => {
+    iosShell(true);
+    authState.current = { status: "out", clientId: "cid", user: null };
+    await render(null);
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    const focused = vi.spyOn(HTMLInputElement.prototype, "focus");
+    try {
+      act(() => guestName.open("shop"));
+      await settle();
+      const s = sheet()!;
+      expect(s.querySelector("[data-testid='google-signin']")).not.toBeNull();
+      expect(focused).not.toHaveBeenCalled();
+      expect(document.activeElement?.tagName).not.toBe("INPUT");
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      expect(scrolled.mock.instances[0]).toBe(s.querySelector(".identity-signin"));
+      act(() => guestName.close());
+      await settle();
+      act(() => guestName.open());
+      await settle();
+      expect(focused.mock.instances).toContain(sheet()!.querySelector("input"));
+    } finally {
+      focused.mockRestore();
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+});
+
 describe("before the first Play", () => {
   const pending = (on: boolean): AuthState => ({ status: "out", clientId: "cid", user: null, ...(on ? { deviceAccounts: true as const } : {}) });
 

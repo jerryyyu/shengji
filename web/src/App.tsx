@@ -334,6 +334,18 @@ export default function App() {
   useEffect(() => { rounds.observe(game); companionUsage.observe(game); }, [game]);
   const q = useQueue();
   const account = useAuth();
+  // A sign-in config read that failed is asked again when the socket opens
+  // and when the app comes back to the foreground: once per event, never in
+  // a loop, so ranked Play and sign-in return without a relaunch.
+  useEffect(() => {
+    if (!offline && status === "open" && account.status === "error") void auth.init();
+  }, [offline, status, account.status]);
+  useEffect(() => {
+    if (offline || account.status !== "error") return;
+    const back = () => { if (document.visibilityState === "visible") void auth.init(); };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [offline, account.status]);
   const seatedAnywhere = inRoom || q.queued;
   // a newer page build loads only off every table and queue: a closed
   // socket at a round's end leaves the ready quorum, and the next round can
@@ -347,16 +359,16 @@ export default function App() {
   const hostLeft = useNearbyHostLeft();
   const linkPrompt = link?.step === "ask" ? link.code : null;
   // Continue on a saved game: a new room with bots in the other seats, which
-  // the server starts at once. Only from outside a room, so no game in
-  // progress is left by a tap.
+  // the server starts at once. Only from outside every table and queue, so
+  // no game in progress, waiting table or Duo is left by a tap.
   useEffect(() => {
     setContinueHandler((gameId) => {
       rounds.noteEntry("friend");
       conn.send({ type: "create_room", name: getSavedName(), resume_from: gameId, start: true });
       openTab("play");
-    }, status === "open" && !inRoom && !offline);
+    }, status === "open" && !seatedAnywhere && !offline);
     return () => setContinueHandler(null, false);
-  }, [status, inRoom, offline]);
+  }, [status, seatedAnywhere, offline]);
   // How to play's last step deals a practice round: a created room against
   // Beginner bots, as Play offline's Start makes one (casual, no move
   // timer). Only from outside every table and queue, so nothing is left by

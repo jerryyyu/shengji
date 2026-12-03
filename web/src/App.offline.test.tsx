@@ -397,8 +397,9 @@ it("an offline game never reaches the server, so Me's stats (server-only) do not
   await leaveGame();
   await until(() => FakeWS.all.length === 2);
   // stats, saved games and telemetry all go through /api or the game server's
-  // socket; the offline game reached neither
-  expect(fetched.slice(fetchedBefore).filter((u) => u.includes("/api/"))).toEqual([]);
+  // socket; the offline game reached neither. The sign-in config, unread on
+  // this networkless page, is asked again when the game server's socket opens.
+  expect(fetched.slice(fetchedBefore).filter((u) => u.includes("/api/") && u !== "/api/auth/config")).toEqual([]);
   expect(network.sent.map((m) => m.type)).not.toContain("create_room");
   expect(latestWS().sent).toEqual([]);
 });

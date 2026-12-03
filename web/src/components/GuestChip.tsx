@@ -130,7 +130,7 @@ function NameField({ name, onChange, onDone, error, focus = true }: {
 
 function GuestSheet({ account }: { account: AuthState }) {
   const t = useT();
-  const { name } = useGuestName();
+  const { name, toSignIn } = useGuestName();
   const done = () => {
     guestName.keep(name);
     guestName.close();
@@ -138,8 +138,8 @@ function GuestSheet({ account }: { account: AuthState }) {
   return (
     <Sheet title={t("home.nameSheetTitle")} onClose={done} cancel={null} className="identity-sheet">
       <div className="q-sheet-pad guest-name-sheet">
-        <NameField name={name} onChange={(n) => guestName.setName(n)} onDone={done} />
-        <SignInBlock account={account} done={done} />
+        <NameField name={name} onChange={(n) => guestName.setName(n)} onDone={done} focus={!toSignIn} />
+        <SignInBlock account={account} done={done} toSignIn={toSignIn} />
         <button type="button" className="btn secondary" onClick={done}>{t("common.done")}</button>
       </div>
     </Sheet>

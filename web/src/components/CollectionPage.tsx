@@ -18,7 +18,7 @@ import { isNative } from "../native";
 import { prefersReducedMotion } from "../motion";
 import { useMediaQuery } from "../phoneLayout";
 import { guestName } from "../guestName";
-import { clearDelivery, refusalMessage, useDelivery, useShop } from "../store/shop";
+import { clearDelivery, refusalMessage, reloadShopPrices, useDelivery, useShop } from "../store/shop";
 import { showToast } from "../toast";
 import { telemetry, useScreen } from "../telemetry";
 import CharacterPage, { SHORT_SCREEN, Stage, Tick, ViewSwitch, kindName, stageSize, useStageView } from "./CharacterPage";
@@ -126,9 +126,12 @@ export default function CollectionPage() {
   // the stage back to the one in use.
   // Where the store cannot sell, its characters show as Coming soon instead:
   // a tile and the stage, with no price and no button.
+  // A store character StoreKit did not price is not sold here either.
   const comingSoon = !shop.shown && shop.settled;
+  const unpriced = (k: Selected): boolean =>
+    shop.shown && !isSoon(k) && !!COMPANION_PRODUCTS[k] && !owns(k) && !shop.prices[COMPANION_PRODUCTS[k]!];
   const previewed = (k: Selected): boolean =>
-    comingSoon && (isSoon(k) || (!!COMPANION_PRODUCTS[k] && !owns(k)));
+    (comingSoon && (isSoon(k) || (!!COMPANION_PRODUCTS[k] && !owns(k)))) || unpriced(k);
   const available = (k: Selected): boolean => {
     if (previewed(k)) return true;
     if (isSoon(k)) return shop.shown;
@@ -344,13 +347,14 @@ export default function CollectionPage() {
 
   const yours = yoursOrder(COMPANION_KINDS.filter((k) => (FREE_KINDS as readonly string[]).includes(k) || owns(k)),
                            worn.kind, user?.recent_looks);
-  const forSale = COMPANION_KINDS.filter((k) => COMPANION_PRODUCTS[k] && !owns(k) && entriesOf(k).length > 0);
-  const soon: Selected[] = comingSoon ? [...COMPANION_KINDS.filter((k) => COMPANION_PRODUCTS[k] && !owns(k)), ...SOON] : [];
+  const forSale = COMPANION_KINDS.filter((k) => COMPANION_PRODUCTS[k] && !owns(k) && entriesOf(k).length > 0 && !unpriced(k));
+  const soon: Selected[] = comingSoon ? [...COMPANION_KINDS.filter((k) => COMPANION_PRODUCTS[k] && !owns(k)), ...SOON]
+    : COMPANION_KINDS.filter(unpriced);
   const getApp = !isNative() && user === null;
 
   return (
     <LargeTitlePage className="coll-page" scroller={scroller} title={t("home.tabCollection")} phone={phone}
-                   onRefresh={() => refreshAccount()}>
+                   onRefresh={() => { reloadShopPrices(); return refreshAccount(); }}>
       {/* the Stage · Table switch rides over the stage, outside the stage each tile swaps in, so it stays put */}
       <div className="coll-stage-host">
         {switchable ? <ViewSwitch view={view} onView={setView} /> : null}

@@ -1,16 +1,16 @@
-"""Seat-swapped paired DEV duel runner: Paired-Ensemble Gumbel-PUCT vs served baseline.
+"""True-deal regret yardstick (Step-1 gate) and seat-swapped paired DEV duel runner.
 
-Runs matched deal pairs (each seed played twice with teams swapped) so deal luck
-cancels exactly, and reports paired signed level delta, standard error, 95% CI,
-LB80, override rate, and latency/evaluation telemetry.
+Provides two clean, fail-closed evaluation entrypoints for Paired-Ensemble
+Gumbel-PUCT:
 
-Example (using a local copy of the served R55 packages):
-
-    python -m dev.gumbel_puct.eval_duel \\
-        --deals 40 --seed-start 2990000000 \\
-        --map /app/models/pv.npz=/path/to/pv.npz \\
-        --initial-k 16 --world-stages 16,16,32 --keep-counts 8,4,2 \\
-        --depth2-worlds 32 --out /tmp/gumbel_puct_dev.json
+1. ``evaluate_true_deal_regret`` (the predeclared first gate): compares a
+   baseline policy and Gumbel-PUCT on the exact same cached decision roots
+   against a true-deal action-value yardstick, reporting paired regret drop,
+   95% CI, info-set coverage, fault counts, and full evaluation cost (halving +
+   depth-2 + policy own-view rows).
+2. ``run_paired_duel``: plays seat-swapped paired deals using the actual served
+   configuration by default (no unbudgeted override unless explicitly asked),
+   refusing to publish an aggregate delta if any depth-2 fault occurred.
 """
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ import numpy as np
 
 from shengji.ai.env import play_prepared_round, play_round, prepare_round
 from shengji.engine.game import Game
+from shengji.engine.round import Round
 from shengji.eval import served_config
 from shengji.rl.value_afterstate import category_signed_level, signed_level_category
 
@@ -48,6 +49,85 @@ def _round_signed_level_for_seat(rnd, seat: int) -> float:
     return float(category_signed_level(cat))
 
 
+def evaluate_true_deal_regret(
+    roots: Sequence[tuple[Round, int]],
+    baseline_fn: Callable[[Round, int], Sequence[str]],
+    candidate_fn: Callable[[Round, int], tuple[Sequence[str], dict]],
+    true_value_fn: Callable[[Round, int, Sequence[str]], float],
+) -> dict:
+    """Compare ``candidate_fn`` vs ``baseline_fn`` against ``true_value_fn`` on paired roots.
+
+    ``regret_drop = true_value(cand) - true_value(base)`` (positive means
+    candidate has lower regret than baseline). Refuses to publish an aggregate
+    if any candidate decision reports an error fault.
+    """
+    regret_drops: list[float] = []
+    rows: list[dict] = []
+    faults = 0
+    halving_evals = 0
+    depth2_evals = 0
+    total_evals = 0
+    policy_view_rows = 0
+    infoset_groups = 0
+    infoset_shared = 0
+    overrides = 0
+    changed = 0
+
+    for idx, (rnd, seat) in enumerate(roots):
+        base_act = list(baseline_fn(copy.deepcopy(rnd), seat))
+        cand_act, fields = candidate_fn(copy.deepcopy(rnd), seat)
+        cand_act = list(cand_act)
+        if fields.get("gumbel_depth2_skipped", "").startswith("error:"):
+            faults += 1
+        base_val = float(true_value_fn(rnd, seat, base_act))
+        cand_val = float(true_value_fn(rnd, seat, cand_act))
+        drop = cand_val - base_val
+        regret_drops.append(drop)
+        if sorted(base_act) != sorted(cand_act):
+            changed += 1
+        halving_evals += int(fields.get("gumbel_halving_evals", 0))
+        depth2_evals += int(fields.get("gumbel_depth2_evals", 0))
+        total_evals += int(fields.get("gumbel_total_evals", 0))
+        policy_view_rows += int(fields.get("gumbel_policy_view_rows", 0))
+        infoset_groups += int(fields.get("gumbel_infoset_groups", 0))
+        infoset_shared += int(fields.get("gumbel_infoset_shared_decisions", 0))
+        overrides += int(bool(fields.get("gumbel_depth2_override")))
+        rows.append({
+            "index": idx,
+            "seat": int(seat),
+            "baseline_action": base_act,
+            "candidate_action": cand_act,
+            "baseline_true_value": base_val,
+            "candidate_true_value": cand_val,
+            "regret_drop": drop,
+        })
+
+    if faults > 0:
+        raise RuntimeError(f"refusing to publish regret summary with {faults} candidate faults")
+
+    arr = np.asarray(regret_drops, dtype=np.float64)
+    n = len(arr)
+    mean = float(arr.mean()) if n else 0.0
+    se = float(arr.std(ddof=1) / math.sqrt(n)) if n >= 2 else math.inf
+    ci95 = [mean - 1.96 * se, mean + 1.96 * se] if math.isfinite(se) else [math.nan, math.nan]
+    return {
+        "decisions": n,
+        "faults": faults,
+        "mean_regret_drop": mean,
+        "se": se,
+        "ci95": ci95,
+        "changed_decisions": changed,
+        "depth2_overrides": overrides,
+        "halving_evals": halving_evals,
+        "depth2_evals": depth2_evals,
+        "total_evals": total_evals,
+        "policy_view_rows": policy_view_rows,
+        "infoset_groups": infoset_groups,
+        "infoset_shared_decisions": infoset_shared,
+        "rows": rows,
+    }
+
+
 def run_paired_duel(
     make_baseline: Callable[[int], object],
     make_candidate: Callable[[int], object],
@@ -57,18 +137,19 @@ def run_paired_duel(
 ) -> dict:
     """Run seat-swapped paired deals comparing ``make_candidate`` against ``make_baseline``.
 
-    For each seed, plays one round with candidate on seats ``(0, 2)`` and one
-    round with candidate on seats ``(1, 3)`` using identical cards, dealer, and
-    team levels.  When ``shared_prepare`` is True, declare and bury run once
-    with the baseline policies so play-search differences are isolated cleanly.
+    Refuses to publish an aggregate delta if any candidate decision records an
+    unexpected depth-2 fault.
     """
     paired_deltas: list[float] = []
     deal_rows: list[dict] = []
     cand_decisions = 0
     cand_overrides = 0
     cand_depth2_applied = 0
-    cand_leaf_evals = 0
+    cand_depth2_errors = 0
+    cand_halving_evals = 0
     cand_depth2_evals = 0
+    cand_total_evals = 0
+    cand_policy_view_rows = 0
     cand_seconds = 0.0
     total_seconds = 0.0
 
@@ -106,8 +187,11 @@ def run_paired_duel(
                     cand_decisions += int(totals.get("applied", 0))
                     cand_overrides += int(totals.get("depth2_overrides", 0))
                     cand_depth2_applied += int(totals.get("depth2_applied", 0))
-                    cand_leaf_evals += int(totals.get("leaf_evals", 0))
+                    cand_depth2_errors += int(totals.get("depth2_errors", 0))
+                    cand_halving_evals += int(totals.get("halving_evals", 0))
                     cand_depth2_evals += int(totals.get("depth2_evals", 0))
+                    cand_total_evals += int(totals.get("total_evals", 0))
+                    cand_policy_view_rows += int(totals.get("policy_view_rows", 0))
                     cand_seconds += float(totals.get("seconds", 0.0))
 
         deal_delta = 0.5 * (pair_scores[0] + pair_scores[1])
@@ -119,6 +203,11 @@ def run_paired_duel(
             "paired_delta": deal_delta,
         })
 
+    if cand_depth2_errors > 0:
+        raise RuntimeError(
+            f"refusing to publish paired duel summary with {cand_depth2_errors} depth-2 faults"
+        )
+
     arr = np.asarray(paired_deltas, dtype=np.float64)
     n = len(arr)
     mean = float(arr.mean()) if n else 0.0
@@ -129,6 +218,7 @@ def run_paired_duel(
     return {
         "deals": n,
         "rounds": 2 * n,
+        "faults": cand_depth2_errors,
         "mean_paired_delta": mean,
         "se": se,
         "ci95": [ci95_lo, ci95_hi],
@@ -136,8 +226,10 @@ def run_paired_duel(
         "cand_decisions_sampled": cand_decisions,
         "cand_depth2_applied": cand_depth2_applied,
         "cand_depth2_overrides": cand_overrides,
-        "cand_leaf_evals": cand_leaf_evals,
+        "cand_halving_evals": cand_halving_evals,
         "cand_depth2_evals": cand_depth2_evals,
+        "cand_total_evals": cand_total_evals,
+        "cand_policy_view_rows": cand_policy_view_rows,
         "cand_seconds": cand_seconds,
         "total_wall_seconds": total_seconds,
         "deal_rows": deal_rows,
@@ -173,13 +265,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--seed-start", type=int, default=2990000000, help="Starting deal seed")
     parser.add_argument("--fly-toml", type=str, default=None, help="Path to fly.toml")
     parser.add_argument("--map", action="append", default=[], help="Volume mapping VOLUME=LOCAL")
-    parser.add_argument("--override", action="append", default=["teacher-unbudgeted"],
-                        help="Named served_config overrides")
+    parser.add_argument("--override", action="append", default=[],
+                        help="Optional named served_config overrides (default: served fly.toml budgets)")
     parser.add_argument("--initial-k", type=int, default=16)
     parser.add_argument("--world-stages", type=_parse_int_tuple, default=(16, 16, 32))
     parser.add_argument("--keep-counts", type=_parse_int_tuple, default=(8, 4, 2))
     parser.add_argument("--depth2-worlds", type=int, default=32)
     parser.add_argument("--depth2-root-k", type=int, default=4)
+    parser.add_argument("--depth2-view-worlds", type=int, default=4)
     parser.add_argument("--no-depth2", action="store_true")
     parser.add_argument("--no-shared-prepare", action="store_true")
     parser.add_argument("--zmin", type=float, default=0.0)
@@ -193,7 +286,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         depth2_enabled=not args.no_depth2,
         depth2_worlds=args.depth2_worlds,
         depth2_root_k=args.depth2_root_k,
+        depth2_view_worlds=args.depth2_view_worlds,
         zmin=args.zmin,
+        fail_closed=True,
     )
     make_base, make_cand = _build_served_factories(args, cfg)
     seeds = [args.seed_start + i for i in range(args.deals)]
@@ -210,12 +305,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         "depth2_enabled": cfg.depth2_enabled,
         "depth2_worlds": cfg.depth2_worlds,
         "depth2_root_k": cfg.depth2_root_k,
+        "depth2_view_worlds": cfg.depth2_view_worlds,
         "zmin": cfg.zmin,
+        "overrides": list(args.override),
     }
     print(
         f"Paired Gumbel-PUCT vs baseline ({result['deals']} deals / {result['rounds']} rounds): "
         f"delta={result['mean_paired_delta']:+.4f} +/- {result['se']:.4f} "
-        f"(LB80={result['lb80']:+.4f}, 95% CI=[{result['ci95'][0]:+.4f}, {result['ci95'][1]:+.4f}])"
+        f"(LB80={result['lb80']:+.4f}, 95% CI=[{result['ci95'][0]:+.4f}, {result['ci95'][1]:+.4f}], "
+        f"evals={result['cand_total_evals']} [halving={result['cand_halving_evals']}, "
+        f"depth2={result['cand_depth2_evals']}], view_rows={result['cand_policy_view_rows']})"
     )
     if args.out is not None:
         args.out.parent.mkdir(parents=True, exist_ok=True)

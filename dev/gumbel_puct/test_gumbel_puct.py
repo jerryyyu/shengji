@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from dev.gumbel_puct.bot import GumbelPUCTMixin
-from dev.gumbel_puct.eval_duel import run_paired_duel
+from dev.gumbel_puct.bot import GumbelPUCTMixin, actor_information_key
+from dev.gumbel_puct.eval_duel import evaluate_true_deal_regret, run_paired_duel
 from dev.gumbel_puct.search import (
     GumbelPUCTConfig,
     completed_q_values,
@@ -408,3 +408,192 @@ def test_paired_duel_runner_executes_seat_swapped_deals():
     assert len(res["deal_rows"]) == 2
     assert np.isfinite(res["mean_paired_delta"])
     assert res["cand_decisions_sampled"] > 0
+    assert res["faults"] == 0
+    assert res["cand_total_evals"] == res["cand_halving_evals"] + res["cand_depth2_evals"]
+
+
+def test_halving_stages_and_consecutive_roots_do_not_reuse_stale_greedy_cache():
+    """Through the real PVSearchBot._score_leaves / _leaf_greedy cache contract,
+    Stage 1 must score world[1] (marker 22) rather than reusing Stage 0's cached
+    world_index=0 leaf (marker 11), and consecutive roots must not leak caches."""
+    from shengji.train.pv_search_policy import PVSearchBot
+
+    rnd = _make_live_round(seed=23, tricks_played=5)
+    seat = rnd.turn
+    hand = list(rnd.hands[seat])
+    assert len(hand) >= 4
+
+    # Construct two distinct sampled worlds tagged by their buried marker card,
+    # plus a third world for a consecutive root decision.
+    marker_to_value = {"HA": 11.0, "DA": 22.0, "CA": 33.0}
+
+    def tagged_world(marker: str):
+        return ([list(h) for h in rnd.hands], [marker] + list(rnd.buried[1:]))
+
+    class _MarkerEval:
+        def score(self, leaves, _seat):
+            return np.array([marker_to_value[leaf.buried[0]] for leaf in leaves], dtype=np.float64)
+
+    class _GreedyCacheBot(GumbelPUCTMixin, PolicyValueBot):
+        leaf_greedy_finish = True
+        encode_prefix_cache = False
+        _two_trick = None
+        _leaf_greedy = None
+        _leaf_greedy_exact_skipped = False
+        _leaf_greedy_plain_pass = False
+        _leaf_greedy_pruned = frozenset()
+
+        def _greedy_prefill(self, r, s, actions, worlds, check_budget=None):
+            cache = {}
+            for w_idx, (hands, buried) in enumerate(worlds):
+                for act in actions:
+                    cache[(tuple(act), w_idx)] = self._leaf(r, s, hands, buried, act, w_idx)
+            self._leaf_greedy = {"cache": cache}
+
+        def _scored_leaf(self, r, s, hands, buried, action, world_index):
+            if self._leaf_greedy is not None:
+                hit = self._leaf_greedy["cache"].get((tuple(action), world_index))
+                if hit is not None:
+                    return hit
+            return self._leaf(r, s, hands, buried, action, world_index)
+
+        # Bind the REAL served PVSearchBot._score_leaves loop.
+        _score_leaves = PVSearchBot._score_leaves
+
+    def _stub_predict(rows):
+        arr = np.asarray(rows, dtype=np.float32)
+        return np.zeros((len(arr), N_CARDS), dtype=np.float32)
+
+    cfg = GumbelPUCTConfig(
+        initial_k=4,
+        world_stages=(1, 1),
+        keep_counts=(2, 2),
+        depth2_enabled=False,
+        prior_weight=0.0,
+    )
+    bot = _GreedyCacheBot(
+        predict=_stub_predict, evaluator=_MarkerEval(), worlds=2, candidates=4, seed=7
+    )
+    bot.version = 5
+    bot.gumbel_config = cfg
+
+    # Decision 1: Stage 0 has marker 11, Stage 1 has marker 22.
+    _, _ = bot.decide_play_gumbel(rnd, seat, worlds=[tagged_world("HA"), tagged_world("DA")])
+    halving1 = bot._gumbel_halving
+    assert halving1 is not None
+    kept = halving1.finalists
+    assert np.allclose(halving1.v0_matrix[0, kept], 11.0)
+    assert np.allclose(halving1.v0_matrix[1, kept], 22.0)
+
+    # Consecutive Decision 2: marker 33 must never hit Decision 1's cache.
+    _, _ = bot.decide_play_gumbel(rnd, seat, worlds=[tagged_world("CA"), tagged_world("CA")])
+    halving2 = bot._gumbel_halving
+    assert halving2 is not None
+    assert np.allclose(halving2.v0_matrix[:, halving2.finalists], 33.0)
+
+
+def test_depth2_private_policy_invariant_to_hidden_swap():
+    """Depth-2 policy inputs and actions (both rollout replies and root shortlist)
+    must be bit-invariant to any swap of hidden opponent hands and non-banker kitty."""
+    rnd = _make_live_round(seed=31, tricks_played=6)
+    # Pick a non-banker acting seat so both opponent hands AND kitty are hidden.
+    while rnd.phase == "play" and rnd.turn == rnd.banker:
+        rnd.play(rnd.turn, HeuristicBot().decide_play(rnd, rnd.turn))
+    assert rnd.phase == "play"
+    actor = rnd.turn
+    assert actor != rnd.banker
+
+    # Build a second clone identical in actor hand + public history, with hidden
+    # opponent hands and buried kitty permuted.
+    clone_a = copy.deepcopy(rnd)
+    clone_b = copy.deepcopy(rnd)
+    others = [s for s in range(4) if s != actor]
+    # Rotate hidden cards across the 3 other hands + buried while preserving exact lengths.
+    pool = [c for s in others for c in clone_b.hands[s]] + list(clone_b.buried)
+    pool = pool[5:] + pool[:5]
+    pos = 0
+    for s in others:
+        n = len(clone_b.hands[s])
+        clone_b.hands[s] = pool[pos:pos + n]
+        pos += n
+    clone_b.buried = pool[pos:]
+    assert actor_information_key(clone_a, actor) == actor_information_key(clone_b, actor)
+
+    seen_inputs_a: list[np.ndarray] = []
+    seen_inputs_b: list[np.ndarray] = []
+
+    def make_recording_bot(sink: list[np.ndarray]):
+        cfg = GumbelPUCTConfig(depth2_view_worlds=4, seed=19)
+        bot = _make_stub_bot(cfg, seed=19)
+
+        def rec_predict(rows):
+            arr = np.asarray(rows, dtype=np.float32).copy()
+            sink.append(arr)
+            # Use a non-trivial deterministic weight vector sensitive to EVERY input cell.
+            w = np.linspace(-1.0, 1.0, arr.shape[1], dtype=np.float64)
+            proj = arr.astype(np.float64) @ w
+            return np.outer(proj, np.linspace(-0.5, 0.5, N_CARDS))
+
+        bot.predict = rec_predict
+        return bot
+
+    bot_a = make_recording_bot(seen_inputs_a)
+    bot_b = make_recording_bot(seen_inputs_b)
+
+    # 1. Rollout private policy action invariance.
+    act_a = bot_a._private_policy_actions([clone_a])[0]
+    act_b = bot_b._private_policy_actions([clone_b])[0]
+    assert act_a == act_b
+    assert len(seen_inputs_a) == len(seen_inputs_b) >= 1
+    for xa, xb in zip(seen_inputs_a, seen_inputs_b):
+        assert np.array_equal(xa, xb)
+
+    # 2. Root depth-2 shortlist candidate invariance (fresh caches).
+    seen_inputs_a.clear()
+    seen_inputs_b.clear()
+    bot_a._gumbel_view_cache = {}
+    bot_b._gumbel_view_cache = {}
+    cands_a = bot_a._root_infoset_candidates(clone_a, actor, 4)
+    cands_b = bot_b._root_infoset_candidates(clone_b, actor, 4)
+    assert cands_a == cands_b
+    assert len(seen_inputs_a) == len(seen_inputs_b) >= 1
+    for xa, xb in zip(seen_inputs_a, seen_inputs_b):
+        assert np.array_equal(xa, xb)
+
+
+def test_true_deal_regret_yardstick_and_fail_closed_fault_gate():
+    rnd = _make_live_round(seed=41, tricks_played=5)
+    seat = rnd.turn
+    cfg = GumbelPUCTConfig(
+        initial_k=8,
+        world_stages=(2, 2),
+        keep_counts=(4, 2),
+        depth2_enabled=True,
+        depth2_worlds=4,
+        depth2_root_k=2,
+        depth2_view_worlds=2,
+    )
+    bot = _make_stub_bot(cfg, seed=11)
+
+    res = evaluate_true_deal_regret(
+        roots=[(rnd, seat), (rnd, seat)],
+        baseline_fn=lambda r, s: HeuristicBot().decide_play(r, s),
+        candidate_fn=lambda r, s: bot.decide_play_gumbel(r, s),
+        true_value_fn=lambda _r, _s, act: float(len(act)) * 0.1,
+    )
+    assert res["decisions"] == 2
+    assert res["faults"] == 0
+    assert res["total_evals"] == res["halving_evals"] + res["depth2_evals"]
+    assert res["policy_view_rows"] > 0
+
+    # Fault gate refuses to publish an aggregate if any decision reported an error.
+    with pytest.raises(RuntimeError, match="refusing to publish regret summary"):
+        evaluate_true_deal_regret(
+            roots=[(rnd, seat)],
+            baseline_fn=lambda r, s: HeuristicBot().decide_play(r, s),
+            candidate_fn=lambda r, s: (
+                HeuristicBot().decide_play(r, s),
+                {"gumbel_depth2_skipped": "error:ValueError"},
+            ),
+            true_value_fn=lambda _r, _s, _a: 0.0,
+        )

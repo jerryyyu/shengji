@@ -53,8 +53,12 @@ class GumbelPUCTConfig:
     depth2_worlds: int = 32
     #: Maximum shared root candidates considered inside each depth-2 info-set.
     depth2_root_k: int = 4
+    #: Number of own-view sampled worlds used to encode each actor's private policy in depth-2.
+    depth2_view_worlds: int = 4
     #: Also enforce a shared info-set decision when root follows in trick t+1.
     depth2_follow_infoset: bool = True
+    #: When True, unexpected depth-2 exceptions propagate instead of silently falling back.
+    fail_closed: bool = True
     #: Scale of root Gumbel(0, 1) noise: 0.0 for deterministic evaluation, 1.0 for self-play.
     gumbel_scale: float = 0.0
     #: Gumbel MuZero sigma transform visit constant.
@@ -84,8 +88,8 @@ class GumbelPUCTConfig:
             raise ValueError("every keep count must be >= 1")
         if list(self.keep_counts) != sorted(self.keep_counts, reverse=True):
             raise ValueError("keep_counts must be non-increasing")
-        if self.depth2_worlds < 1 or self.depth2_root_k < 1:
-            raise ValueError("depth2_worlds and depth2_root_k must be >= 1")
+        if self.depth2_worlds < 1 or self.depth2_root_k < 1 or self.depth2_view_worlds < 1:
+            raise ValueError("depth2_worlds, depth2_root_k and depth2_view_worlds must be >= 1")
         if not math.isfinite(self.gumbel_scale) or self.gumbel_scale < 0:
             raise ValueError("gumbel_scale must be finite and >= 0")
         if not math.isfinite(self.c_visit) or self.c_visit < 0:

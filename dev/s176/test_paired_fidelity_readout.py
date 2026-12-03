@@ -1,0 +1,85 @@
+from copy import deepcopy
+from hashlib import sha256
+import json
+from random import Random
+
+import numpy as np
+import pytest
+
+from dev.s176 import paired_fidelity as producer, paired_fidelity_readout as reader
+from shengji.ai import belief_numpy as bn
+from shengji.ai.env import prepare_round
+from shengji.ai.heuristic import HeuristicBot
+from shengji.engine.game import Game
+
+
+def produce(seed, *, cap=64):
+    rnd = prepare_round(Game(rng=Random(seed)), [HeuristicBot() for _ in range(4)])
+    snapshot = bn.encode_snapshot(np.full((54, 4), 0.25))
+    row = producer.compare(rnd, rnd.turn, dict(belief_seed=seed, belief_snapshot=snapshot), cap)
+    return dict(row, room=f"FX{seed:02}", round=1, ply=0, log_sha256=f"{seed:064x}")
+
+
+def schedule(rows):
+    return dict(schema=reader.SCHEDULE_SCHEMA,
+                roots=[{key: row[key] for key in reader.ROOT_FIELDS} for row in rows])
+
+
+@pytest.fixture
+def cohort():
+    rows = [produce(11), produce(12), produce(13, cap=1)]
+    return schedule(rows), rows
+
+
+def test_real_producers_reach_pinned_cohort_reader(cohort, tmp_path, capsys):
+    cohort_file, tape = tmp_path / "schedule.json", tmp_path / "rows.jsonl"
+    spec, rows = cohort
+    cohort_file.write_text(json.dumps(spec))
+    tape.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    args = ["--schedule", str(cohort_file), "--tape", str(tape),
+            "--schedule-sha256", sha256(cohort_file.read_bytes()).hexdigest(), "--tape-sha256"]
+    with pytest.raises(ValueError, match="pinned input"):
+        reader.main(args + ["0" * 64])
+    assert capsys.readouterr().out == ""
+    assert reader.main(args + [sha256(tape.read_bytes()).hexdigest()]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["scheduled_roots"] == report["scheduled_deals"] == 3
+    assert report["unavailable_pairs"] == 1
+    assert report["arm_worlds"]["capacity"]["short_roots"] == 1
+    assert report["arm_worlds"]["capacity"]["independent"] == 129
+    paired = report["paired_tv_on_complete_roots"]
+    assert paired["decisions"] == paired["deals"] == 2
+    deltas = [row["faithful_minus_capacity_copy_weighted_tv"] for row in rows[:2]]
+    assert paired["decision_mean"] == pytest.approx(sum(deltas) / 2)
+    assert paired["ci95"] == pytest.approx(sorted(deltas))
+
+
+@pytest.mark.parametrize("fault", ["missing", "duplicate", "other_deck", "changed_target", "short_with_delta",
+                                    "attempts", "fake_delta"])
+def test_bad_rows_refuse_before_summary(cohort, fault):
+    spec, saved = cohort
+    rows = deepcopy(saved)
+    if fault == "missing":
+        rows.pop()
+    elif fault == "duplicate":
+        rows[1] = rows[0]
+    elif fault == "other_deck":
+        rows[0]["deal_key"] = "deck:" + "0" * 64
+    elif fault == "changed_target":
+        rows[0]["capacity"]["metrics"]["projected_true_mass"] = 0.999
+    elif fault == "short_with_delta":
+        rows[2]["faithful_minus_capacity_copy_weighted_tv"] = 0.0
+    elif fault == "attempts":
+        rows[2]["capacity"]["attempts"] = 64
+    else:
+        rows[0]["faithful_minus_capacity_copy_weighted_tv"] = -10.0
+    with pytest.raises(ValueError):
+        reader.summarize(spec, rows)
+
+
+def test_repeated_deal_is_one_bootstrap_cluster():
+    rows = [produce(11), produce(11)]
+    rows[1]["ply"] = 1
+    report = reader.summarize(schedule(rows), rows)
+    assert report["scheduled_deals"] == 1 and report["scheduled_roots"] == 2
+    assert report["paired_tv_on_complete_roots"] is None

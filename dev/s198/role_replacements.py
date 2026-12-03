@@ -12,7 +12,7 @@ from shengji import releases, seeds
 
 
 SCHEMA = "s198-role-replacements-v1"
-TAPE_SCHEMA = "s198-matched-deal-v1"
+TAPE_SCHEMA = "s198-matched-deal-v2"
 TAPE_KIND = "historical-replacement"
 BASELINE_RELEASE = 55
 HISTORICAL_RELEASES = (46, 48, 49, 50, 51, 52, 53, 54)
@@ -119,6 +119,11 @@ def _validate_pair(slot, seed, seed0, policies, arm):
     mirrors = slot.get("mirrors")
     if not isinstance(mirrors, list) or len(mirrors) != 2:
         raise ValueError(f"seed {seed}: expected two ordered mirrors")
+    deal_keys = [mirror.get("deal_key") if isinstance(mirror, dict) else None for mirror in mirrors]
+    if any(not isinstance(key, str) or not re.fullmatch(r"deck:[0-9a-f]{64}", key) for key in deal_keys):
+        raise ValueError(f"seed {seed}: missing or malformed deal identity")
+    if deal_keys[0] != deal_keys[1]:
+        raise ValueError(f"seed {seed}: deal identity differs between mirrors")
     kind, rank, fixed = screen_duel.duel.round_plan(seed - seed0)
     for index, mirror in enumerate(mirrors):
         where = f"seed {seed} mirror {index}"
@@ -163,6 +168,8 @@ def analyze(historical, baseline, *, seed0, deals, historical_policy, baseline_p
         seed = seed0 + offset
         matched = _validate_pair(replacement, seed, seed0, {"ex": historical_policy, "def": baseline_policy}, historical_arm)
         same_deal = _validate_pair(control, seed, seed0, {"ex": baseline_policy, "def": baseline_policy}, baseline_arm)
+        if matched[0]["deal_key"] != same_deal[0]["deal_key"]:
+            raise ValueError(f"seed {seed}: deal identity differs between tapes")
         for index, (trial, reference) in enumerate(zip(matched, same_deal, strict=True)):
             if trial["play_cap"] != reference["play_cap"]:
                 raise ValueError(f"seed {seed} mirror {index}: play caps differ between tapes")

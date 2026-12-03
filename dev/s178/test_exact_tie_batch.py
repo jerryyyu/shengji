@@ -18,11 +18,17 @@ from shengji.harvest.legal import enumerate_legal
 from shengji.train.pv_search_policy import PVSearchBot, PVSearchConfig
 
 
-def _publish(base, manifest):
-    path = base / "schedule.json"
+def _publish(base, manifest, name="schedule.json"):
+    path = base / name
     data = json.dumps(manifest).encode()
     path.write_bytes(data)
     return path, sha256(data).hexdigest()
+
+
+
+def _publish_index(base, rooms):
+    return _publish(base, {"schema": batch.INDEX_SCHEMA, "min_round_started_at": 100,
+                           "rooms": rooms}, "room-index.json")
 
 
 @pytest.fixture
@@ -75,7 +81,7 @@ def cohort(tmp_path):
     return schedule, row, payload, actions, decision, seat, value_sha
 
 
-def test_cli_accounts_for_priced_refused_and_missing_roots(
+def test_cli_accounts_for_priced_and_refused_census_roots(
         cohort, tmp_path, monkeypatch, capsys):
     schedule, row, payload, actions, decision, seat, value_sha = cohort
     other = b"".join(line.replace(b'"round": 1', b'"round": 2')
@@ -84,9 +90,9 @@ def test_cli_accounts_for_priced_refused_and_missing_roots(
     payload += other
     (tmp_path / "SYNTH.jsonl").write_bytes(payload)
     schedule["rooms"][0]["sha256"] = sha256(payload).hexdigest()
-    schedule["rooms"].append({"room": "ABSENT", "log": "ABSENT.jsonl", "sha256": "a" * 64})
-    schedule["targets"] += [dict(row, round=2), dict(row, round=3, ply=row["ply"] + 1),
-                            dict(row, room="ABSENT")]
+    index_path, index_sha = _publish_index(tmp_path, schedule["rooms"])
+    schedule = batch.build_manifest(index_path, index_sha, tmp_path)
+    assert schedule["targets"] == [row, dict(row, round=2)]
     manifest, digest = _publish(tmp_path, schedule)
     sampler_rng = Random(7)
 
@@ -122,32 +128,34 @@ def test_cli_accounts_for_priced_refused_and_missing_roots(
     monkeypatch.setattr(batch.price.census, "Side", lambda env: side)
     monkeypatch.setattr(batch.price, "LeafFrame", lambda *args: object())
     args = ["--manifest", str(manifest), "--manifest-sha256", digest,
-            "--log-dir", str(tmp_path), "--inputs", str(tmp_path)]
+            "--log-dir", str(tmp_path), "--inputs", str(tmp_path),
+            "--room-index", str(index_path), "--room-index-sha256", index_sha]
     assert batch.main(args) == 2
     report = json.loads(capsys.readouterr().out)
     assert report["status"] == "INCOMPLETE" and report["manifest_sha256"] == digest
-    assert [r["status"] for r in report["rows"]] == ["priced", "refused", "missing", "missing"]
+    assert report["room_index_sha256"] == index_sha
+    assert [r["status"] for r in report["rows"]] == ["priced", "refused"]
     assert report["counts"] == {
-        "scheduled": 4, "priced": 1, "refused": 1, "missing": 2,
+        "scheduled": 2, "priced": 1, "refused": 1, "missing": 0,
         "requested_changes": 1, "committed_changes": 1,
         "priced_work": {"seconds": report["rows"][0]["price"]["seconds"],
                         "root_value_rows": 2, "reply_plays": 6},
     }
     assert [(g["room"], g["round"], g["scheduled"]) for g in report["by_room_round"]] == [
-        ("ABSENT", 1, 1), ("SYNTH", 1, 1), ("SYNTH", 2, 1), ("SYNTH", 3, 1)]
-    assert report["by_site"]["lead"]["scheduled"] == 3
-    assert report["by_site"]["follow"]["missing"] == 1
+        ("SYNTH", 1, 1), ("SYNTH", 2, 1)]
+    assert report["by_site"]["lead"]["scheduled"] == 2
+    assert report["by_site"]["follow"]["scheduled"] == 0
     assert "complete logged legal action inventory" in report["rows"][1]["reason"]
 
     (tmp_path / "SYNTH.jsonl").write_bytes(cohort[2])
-    index = {"schema": batch.INDEX_SCHEMA, "min_round_started_at": 100,
-             "rooms": [dict(schedule["rooms"][0], sha256=sha256(cohort[2]).hexdigest())]}
-    index_path, digest = _publish(tmp_path, index)
-    assert batch.main(["--room-index", str(index_path), "--room-index-sha256", digest,
+    index_path, index_sha = _publish_index(
+        tmp_path, [dict(schedule["rooms"][0], sha256=sha256(cohort[2]).hexdigest())])
+    assert batch.main(["--room-index", str(index_path), "--room-index-sha256", index_sha,
                        "--log-dir", str(tmp_path)]) == 0
     produced = json.loads(capsys.readouterr().out)
     assert produced["targets"] == [row]
     _, args[3] = _publish(tmp_path, produced)
+    args[-1] = index_sha
     assert batch.main(args) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "COMPLETE"
 
@@ -165,27 +173,69 @@ def test_rejects_duplicate_targets_and_log_aliases_before_replay(cohort, tmp_pat
         batch.load_manifest(path, digest)
 
 
-def test_rejects_manifest_room_and_census_identity_drift(cohort, tmp_path, monkeypatch):
+def test_rejects_manifest_room_and_census_identity_drift(cohort, tmp_path):
     schedule, row, payload, *_ = cohort
+    sources = schedule["rooms"]
+    index, index_sha = _publish_index(tmp_path, sources)
+    schedule["room_index_sha256"] = index_sha
     path, digest = _publish(tmp_path, schedule)
+
+    def price(schedule_sha):
+        return batch.price_batch(path, schedule_sha, tmp_path, lambda: pytest.fail("priced unverified census"),
+                                 index=index, index_sha=index_sha)
+
     with pytest.raises(ValueError, match="manifest SHA-256 differs"):
-        batch.price_batch(path, "0" * 64, tmp_path, lambda: pytest.fail("priced a changed manifest"))
+        price("0" * 64)
     (tmp_path / "SYNTH.jsonl").write_bytes(payload.replace(b'"SYNTH"', b'"OTHER"'))
     with pytest.raises(ValueError, match="log SHA-256 differs"):
-        batch.price_batch(path, digest, tmp_path, lambda: pytest.fail("priced a changed log"))
-    schedule["rooms"][0]["sha256"] = sha256((tmp_path / "SYNTH.jsonl").read_bytes()).hexdigest()
+        price(digest)
+    sources[0]["sha256"] = sha256((tmp_path / "SYNTH.jsonl").read_bytes()).hexdigest()
+    index, index_sha = _publish_index(tmp_path, sources)
+    schedule["room_index_sha256"] = index_sha
     path, digest = _publish(tmp_path, schedule)
     with pytest.raises(ValueError, match="log event identity differs"):
-        batch.price_batch(path, digest, tmp_path, lambda: pytest.fail("priced another room"))
+        price(digest)
     (tmp_path / "SYNTH.jsonl").write_bytes(payload)
-    schedule["rooms"][0]["sha256"] = sha256(payload).hexdigest()
-    monkeypatch.setattr(batch.price, "measure_logged_tie",
-                        lambda *args: pytest.fail("priced a changed census target"))
-    for key, message in (("worlds", "world count differs"), ("tie_width", "tie width differs")):
+    sources[0]["sha256"] = sha256(payload).hexdigest()
+    index, index_sha = _publish_index(tmp_path, sources)
+    schedule["room_index_sha256"] = index_sha
+    for key in ("worlds", "tie_width"):
         schedule["targets"] = [dict(row, **{key: row[key] + 1})]
         path, digest = _publish(tmp_path, schedule)
-        with pytest.raises(ValueError, match=message):
-            batch.price_batch(path, digest, tmp_path, object)
+        with pytest.raises(ValueError, match="schedule differs from the full pinned census"):
+            price(digest)
+
+
+def test_pricing_refuses_rehashed_subset_of_the_pinned_census(cohort, tmp_path):
+    schedule, row, payload, *_ = cohort
+    other = payload.replace(b'"round": 1,', b'"round": 2,')
+    raw = payload + other
+    (tmp_path / "SYNTH.jsonl").write_bytes(raw)
+    index, index_sha = _publish_index(tmp_path, [dict(schedule["rooms"][0], sha256=sha256(raw).hexdigest())])
+    complete = batch.build_manifest(index, index_sha, tmp_path)
+    assert complete["targets"] == [row, dict(row, round=2)]
+    trimmed, trimmed_sha = _publish(tmp_path, dict(complete, targets=[row]))
+    with pytest.raises(ValueError, match="schedule differs from the full pinned census"):
+        batch.price_batch(trimmed, trimmed_sha, tmp_path, lambda: pytest.fail("priced a trimmed census"),
+                          index=index, index_sha=index_sha)
+
+
+def test_pricing_verifies_logs_that_contributed_no_targets(cohort, tmp_path):
+    schedule, _, payload, *_ = cohort
+    # This room started outside the admitted time range, so its log contributes no targets.
+    skipped = payload.replace(b'"SYNTH"', b'"OLD"').replace(b'"t": 100', b'"t": 99')
+    old = tmp_path / "OLD.jsonl"
+    old.write_bytes(skipped)
+    rooms = [*schedule["rooms"], {"room": "OLD", "log": old.name, "sha256": sha256(skipped).hexdigest()}]
+    index, index_sha = _publish_index(tmp_path, rooms)
+    complete = batch.build_manifest(index, index_sha, tmp_path)
+    assert complete["rooms"] == schedule["rooms"]
+    manifest, digest = _publish(tmp_path, complete)
+    old.rename(tmp_path / "moved-old.jsonl")
+    with pytest.raises(ValueError, match="indexed room OLD log absent"):
+        batch.price_batch(manifest, digest, tmp_path, lambda: pytest.fail("priced an incomplete census"),
+                          index=index, index_sha=index_sha)
+
 
 def test_census_excludes_noncomparative_and_ineligible_rounds(cohort, tmp_path):
     schedule, target, payload, *_ = cohort

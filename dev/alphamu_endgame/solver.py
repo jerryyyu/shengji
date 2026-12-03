@@ -5,22 +5,23 @@ and suffers from strategy fusion), AlphaMu searches all ``W`` sampled worlds
 jointly:
 
 - At ``root_seat`` (MAX) nodes inside a public information set of worlds
-  sharing the same public trick history, MAX commits to ONE shared legal action
-  across every world in that information set.
+  sharing the same public trick history and public refused-throw events, MAX
+  commits to ONE shared legal action across every world in that information set.
 - At partner nodes, partner may condition its own action on its own private
   hand, after which ALL successor worlds rejoin and partition strictly by
-  publicly observed plays before root's next turn (zero hidden partner-hand
-  signaling when partner plays identical visible cards).
+  publicly observed plays and refused-throw events before root's next turn.
 - At opponent (MIN) nodes, defenders choose per-world best responses combined
   via component-wise Pareto min product over the joint world set.
-- Exact mode (``exact=True``, default) refuses silent legal-action or
+- Exact mode (``exact=True``, default) validates caller-supplied root actions
+  with full engine rules before trusted rollout, refuses silent legal-action or
   Pareto-front truncation, uses bound-tagged alpha-beta transposition entries
   (``EXACT`` / ``LOWER`` / ``UPPER``), disables the transposition cache for
-  custom history-dependent leaf callbacks, and never drops a root/parent
-  candidate on subgroup-only projection dominance.
+  custom history-dependent leaf callbacks, and never drops a candidate on
+  subgroup-only projection dominance.
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from itertools import product
 from typing import Callable, Sequence
@@ -36,6 +37,8 @@ _TT_EXACT = 0
 _TT_LOWER = 1
 _TT_UPPER = 2
 _UNBOUNDED_LEGAL_CAP = 100_000
+
+PublicEvent = tuple[int, int, tuple[str, ...], tuple[str, ...]]
 
 
 class AlphaMuBudgetExceeded(RuntimeError):
@@ -97,8 +100,54 @@ def terminal_signed_level(rnd: Round, root_seat: int) -> float:
     return float(category_signed_level(cat))
 
 
-def _public_state_key(clone: Round, base_history_len: int) -> tuple:
-    """Public plays observed since ``base_history_len`` plus current trick plays."""
+def _validate_root_actions(rnd: Round, root_seat: int, acts: Sequence[tuple[str, ...]]) -> None:
+    """Validate every caller-supplied root action with full untrusted engine rules."""
+    if not acts:
+        raise ValueError("no legal root actions")
+    for act in acts:
+        probe = copy.deepcopy(rnd)
+        probe._trusted_rollout = False
+        probe.play(root_seat, list(act))
+
+
+def _advance_with_public_event(
+    clone: Round,
+    seat: int,
+    attempted: Sequence[str],
+    events: tuple[PublicEvent, ...],
+    *,
+    is_root_afterstate: bool = False,
+    hands: Sequence[Sequence[str]] | None = None,
+    buried: Sequence[str] | None = None,
+) -> tuple[Round, tuple[PublicEvent, ...]]:
+    """Advance ``clone`` by ``seat`` playing ``attempted`` and record any public
+    refused-throw downgrade ``(trick_idx, seat, attempted_sorted, forced_sorted)``."""
+    was_lead = clone.trick is not None and not clone.trick.plays
+    trick_idx = len(clone.history)
+    if is_root_afterstate:
+        assert hands is not None and buried is not None
+        child = afterstate(clone, seat, hands, buried, list(attempted), finish_trick=False)
+    else:
+        child = child_position(clone, seat, list(attempted))
+    if was_lead:
+        if len(child.history) > trick_idx:
+            forced = tuple(sorted(child.history[trick_idx].plays[0].cards))
+        elif child.trick is not None and child.trick.plays:
+            forced = tuple(sorted(child.trick.plays[0].cards))
+        else:
+            forced = tuple(sorted(attempted))
+        att_sorted = tuple(sorted(attempted))
+        if forced != att_sorted:
+            events = events + ((trick_idx, int(seat), att_sorted, forced),)
+    return child, events
+
+
+def _public_state_key(
+    clone: Round,
+    events: tuple[PublicEvent, ...],
+    base_history_len: int,
+) -> tuple:
+    """Public plays AND public refused-throw events observed since ``base_history_len``."""
     new_tricks = tuple(
         (
             int(t.leader),
@@ -112,7 +161,13 @@ def _public_state_key(clone: Round, base_history_len: int) -> tuple:
         if clone.trick is not None
         else ()
     )
-    return (clone.phase, int(clone.turn) if clone.turn is not None else -1, new_tricks, curr)
+    return (
+        clone.phase,
+        int(clone.turn) if clone.turn is not None else -1,
+        new_tricks,
+        curr,
+        events,
+    )
 
 
 def _legal_actions(
@@ -276,11 +331,13 @@ def solve_pimc_baseline(
     if rnd.phase != "play" or rnd.turn != root_seat:
         raise ValueError("solve_pimc_baseline requires an active play state at root_seat")
     truncated = [False]
-    acts = (
-        [tuple(a) for a in root_actions]
-        if root_actions is not None
-        else _legal_actions(rnd, root_seat, cfg.root_action_cap, exact=cfg.exact, truncation_flag=truncated)
-    )
+    if root_actions is not None:
+        acts = [tuple(a) for a in root_actions]
+        _validate_root_actions(rnd, root_seat, acts)
+    else:
+        acts = _legal_actions(
+            rnd, root_seat, cfg.root_action_cap, exact=cfg.exact, truncation_flag=truncated
+        )
     if not acts:
         raise ValueError("no legal root actions")
     target_history = (
@@ -336,11 +393,13 @@ def solve_alphamu(
         raise ValueError("weights length must match worlds length")
 
     truncated = [False]
-    acts = (
-        [tuple(a) for a in root_actions]
-        if root_actions is not None
-        else _legal_actions(rnd, root_seat, cfg.root_action_cap, exact=cfg.exact, truncation_flag=truncated)
-    )
+    if root_actions is not None:
+        acts = [tuple(a) for a in root_actions]
+        _validate_root_actions(rnd, root_seat, acts)
+    else:
+        acts = _legal_actions(
+            rnd, root_seat, cfg.root_action_cap, exact=cfg.exact, truncation_flag=truncated
+        )
     if not acts:
         raise ValueError("no legal root actions")
 
@@ -366,6 +425,7 @@ def solve_alphamu(
     def _search_group(
         clones: list[Round],
         world_ids: list[int],
+        events_list: list[tuple[PublicEvent, ...]],
         alpha_front: list[OutcomeVector],
     ) -> list[OutcomeVector]:
         """Return the Pareto front of outcome vectors achievable over ``clones``."""
@@ -373,18 +433,16 @@ def solve_alphamu(
         if counters["nodes"] > cfg.max_nodes:
             raise AlphaMuBudgetExceeded(f"exceeded max_nodes={cfg.max_nodes}")
 
-        # Full-vector AlphaMu α-cut: sound because ``ub`` and ``alpha_front``
-        # cover the exact same world coordinates before any public split.
         if cfg.enable_pareto_pruning and alpha_front:
             ub = _dd_upper_bound(clones, world_ids)
             if is_pruned_by_front(ub, alpha_front):
                 counters["pruned"] += 1
                 return []
 
-        # Partition strictly by public plays observed since the root.
+        # Partition strictly by public plays AND public refused-throw events since root.
         groups: dict[tuple, list[int]] = {}
-        for pos, c in enumerate(clones):
-            groups.setdefault(_public_state_key(c, base_history), []).append(pos)
+        for pos, (c, ev) in enumerate(zip(clones, events_list)):
+            groups.setdefault(_public_state_key(c, ev, base_history), []).append(pos)
 
         if len(groups) > 1:
             counters["infoset_splits"] += 1
@@ -392,13 +450,11 @@ def solve_alphamu(
             for positions in groups.values():
                 sub_clones = [clones[p] for p in positions]
                 sub_wids = [world_ids[p] for p in positions]
-                # Never prune a subgroup against a projected full-vector rival:
-                # losing on one coordinate can still win on the remaining ones.
-                sf = _search_group(sub_clones, sub_wids, [])
+                sub_events = [events_list[p] for p in positions]
+                sf = _search_group(sub_clones, sub_wids, sub_events, [])
                 if not sf:
                     return []
                 sub_fronts.append((positions, sf))
-            # Reconstruct full-coordinate Pareto vectors across all public subgroups.
             merged: list[list[float]] = [[0.0] * len(clones)]
             for positions, sf in sub_fronts:
                 next_merged: list[list[float]] = []
@@ -423,15 +479,19 @@ def solve_alphamu(
 
         seat = int(rep.turn)
         if seat == root_seat:
-            # Root MAX node: commit to ONE shared legal action across all clones.
             cands = _legal_actions(
                 rep, root_seat, cfg.action_cap, exact=cfg.exact, truncation_flag=truncated
             )
             best_front = list(alpha_front)
             found: list[OutcomeVector] = []
             for act in cands:
-                children = [child_position(c, root_seat, list(act)) for c in clones]
-                child_front = _search_group(children, world_ids, best_front)
+                children: list[Round] = []
+                next_events: list[tuple[PublicEvent, ...]] = []
+                for c, ev in zip(clones, events_list):
+                    ch, nev = _advance_with_public_event(c, root_seat, act, ev)
+                    children.append(ch)
+                    next_events.append(nev)
+                child_front = _search_group(children, world_ids, next_events, best_front)
                 if child_front:
                     found.extend(child_front)
                     best_front = pareto_max(best_front + child_front)
@@ -443,9 +503,6 @@ def solve_alphamu(
 
         same_team = (seat % 2) == (root_seat % 2)
         if same_team:
-            # Partner MAX node: partner chooses ONE action per distinct partner
-            # private hand, then ALL resulting worlds rejoin and continue jointly
-            # so worlds with identical visible partner plays stay coupled for root.
             hand_groups_map: dict[tuple[str, ...], list[int]] = {}
             for pos, c in enumerate(clones):
                 hand_groups_map.setdefault(tuple(sorted(c.hands[seat])), []).append(pos)
@@ -467,12 +524,18 @@ def solve_alphamu(
             best_front = list(alpha_front)
             found: list[OutcomeVector] = []
             for profile in product(*group_cands):
-                children: list[Round | None] = [None] * len(clones)
+                children_opt: list[Round | None] = [None] * len(clones)
+                next_events_opt: list[tuple[PublicEvent, ...] | None] = [None] * len(clones)
                 for positions, act in zip(group_positions, profile):
                     for pos in positions:
-                        children[pos] = child_position(clones[pos], seat, list(act))
+                        ch, nev = _advance_with_public_event(clones[pos], seat, act, events_list[pos])
+                        children_opt[pos] = ch
+                        next_events_opt[pos] = nev
                 child_front = _search_group(
-                    [c for c in children if c is not None], world_ids, best_front
+                    [c for c in children_opt if c is not None],
+                    world_ids,
+                    [e for e in next_events_opt if e is not None],
+                    best_front,
                 )
                 if child_front:
                     found.extend(child_front)
@@ -483,7 +546,6 @@ def solve_alphamu(
             res = pareto_max(found)
             return _cap_front(res, cfg.front_cap, exact=cfg.exact, truncation_flag=truncated)
 
-        # Opponent MIN node: joint opponent reply profiles combined via Pareto min product.
         per_world_cands = [
             _legal_actions(c, seat, cfg.action_cap, exact=cfg.exact, truncation_flag=truncated)
             for c in clones
@@ -497,8 +559,13 @@ def solve_alphamu(
                 )
         profile_fronts: list[list[OutcomeVector]] = []
         for profile in product(*per_world_cands):
-            children = [child_position(c, seat, list(act)) for c, act in zip(clones, profile)]
-            sub_front = _search_group(children, world_ids, [])
+            children = []
+            next_events = []
+            for c, act, ev in zip(clones, profile, events_list):
+                ch, nev = _advance_with_public_event(c, seat, act, ev)
+                children.append(ch)
+                next_events.append(nev)
+            sub_front = _search_group(children, world_ids, next_events, [])
             if not sub_front:
                 return []
             profile_fronts.append(sub_front)
@@ -511,11 +578,15 @@ def solve_alphamu(
     all_wids = list(range(len(worlds)))
 
     for act in acts:
-        children = [
-            afterstate(rnd, root_seat, hands, buried, list(act), finish_trick=False)
-            for hands, buried in worlds
-        ]
-        front = _search_group(children, all_wids, root_alpha)
+        children = []
+        init_events: list[tuple[PublicEvent, ...]] = []
+        for hands, buried in worlds:
+            ch, nev = _advance_with_public_event(
+                rnd, root_seat, act, (), is_root_afterstate=True, hands=hands, buried=buried
+            )
+            children.append(ch)
+            init_events.append(nev)
+        front = _search_group(children, all_wids, init_events, root_alpha)
         if not front:
             continue
         best_vec = max(front, key=lambda v: vector_mean(v, w_weights))

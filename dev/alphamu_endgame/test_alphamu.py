@@ -15,11 +15,13 @@ from dev.alphamu_endgame.pareto import (
 from dev.alphamu_endgame.solver import (
     AlphaMuBudgetExceeded,
     AlphaMuConfig,
+    _advance_with_public_event,
+    _public_state_key,
     solve_alphamu,
     solve_pimc_baseline,
 )
 from shengji.engine.cards import BJ, LJ, Ordering
-from shengji.engine.round import Round, Trick
+from shengji.engine.round import Round, Trick, TrickPlay
 
 
 def _minimal_round(hands: list[list[str]], buried: list[str] | None = None) -> Round:
@@ -298,3 +300,83 @@ def test_alphamu_budget_cap_fails_closed():
     cfg = AlphaMuConfig(max_tricks=None, max_nodes=3)
     with pytest.raises(AlphaMuBudgetExceeded):
         solve_alphamu(r, 0, [(hw, list(r.buried))], config=cfg)
+
+
+def test_illegal_supplied_root_follow_is_rejected_by_both_solvers():
+    """Following H6 with HA and DA in hand must reject an illegal DA root action
+    in both solve_alphamu and solve_pimc_baseline before trusted rollout."""
+    hw = [
+        ["H6", "D3"],
+        ["HA", "DA"],
+        ["H3", "D4"],
+        ["H4", "D5"],
+    ]
+    r = _minimal_round(hw)
+    r.play(0, ["H6"])
+    assert r.turn == 1
+    worlds = [([list(h) for h in r.hands], list(r.buried))]
+
+    with pytest.raises(Exception):
+        solve_alphamu(r, 1, worlds, root_actions=[["DA"]])
+    with pytest.raises(Exception):
+        solve_pimc_baseline(r, 1, worlds, root_actions=[["DA"]])
+
+
+def test_refused_throw_public_events_distinguish_direct_lead_and_distinct_downgraded_throws():
+    """Direct H5 lead and distinct refused H5/H8 and H5/H9 throws (all forced to H5)
+    must produce strictly distinct public continuation keys."""
+    hw_direct = [
+        ["H5", "H8", "H9"],
+        ["HA", "D3", "C3"],
+        ["D4", "C4", "D5"],
+        ["D6", "C6", "D7"],
+    ]
+    r = _minimal_round(hw_direct)
+    c_direct, ev_direct = _advance_with_public_event(
+        r, 0, ["H5"], (), is_root_afterstate=True, hands=hw_direct, buried=r.buried
+    )
+    c_h5h8, ev_h5h8 = _advance_with_public_event(
+        r, 0, ["H5", "H8"], (), is_root_afterstate=True, hands=hw_direct, buried=r.buried
+    )
+    c_h5h9, ev_h5h9 = _advance_with_public_event(
+        r, 0, ["H5", "H9"], (), is_root_afterstate=True, hands=hw_direct, buried=r.buried
+    )
+    # All three forced H5 onto the table, yet their public keys must all differ.
+    assert c_direct.trick.plays[0].cards == ["H5"]
+    assert c_h5h8.trick.plays[0].cards == ["H5"]
+    assert c_h5h9.trick.plays[0].cards == ["H5"]
+    k_direct = _public_state_key(c_direct, ev_direct, 0)
+    k_h5h8 = _public_state_key(c_h5h8, ev_h5h8, 0)
+    k_h5h9 = _public_state_key(c_h5h9, ev_h5h9, 0)
+    assert len({k_direct, k_h5h8, k_h5h9}) == 3
+
+
+def test_benchmark_rejects_approximate_capped_outputs_unless_explicitly_labeled():
+    """evaluate_alphamu_vs_pimc refuses approximate/capped solver outputs by default,
+    and explicitly labels exact=False when allow_approximate=True."""
+    hw = [
+        [BJ, "HA", "DA"],
+        ["S3", "H5", "D5"],
+        ["S4", "H3", "D3"],
+        ["S6", "H4", "D4"],
+    ]
+    r = _minimal_round(hw)
+    worlds = [(hw, list(r.buried))]
+    approx_cfg = AlphaMuConfig(max_tricks=None, action_cap=1, root_action_cap=1, exact=False)
+
+    with pytest.raises(ValueError, match="approximate/capped"):
+        evaluate_alphamu_vs_pimc(
+            [(r, 0, worlds)],
+            true_value_fn=lambda _r, _s, _a: 0.0,
+            config=approx_cfg,
+        )
+
+    labeled = evaluate_alphamu_vs_pimc(
+        [(r, 0, worlds)],
+        true_value_fn=lambda _r, _s, _a: 0.0,
+        config=approx_cfg,
+        allow_approximate=True,
+    )
+    assert labeled["exact"] is False
+    assert labeled["approximate_cases"] == 1
+    assert labeled["rows"][0]["exact"] is False

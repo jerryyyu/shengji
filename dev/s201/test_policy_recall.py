@@ -1,0 +1,213 @@
+from collections import Counter
+import copy
+import hashlib
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from shengji.ai import belief_numpy as bn
+from shengji.ai import unified_numpy as un
+from shengji.ai import unified_readout_numpy as rn
+from shengji.harvest import trajectory
+from shengji.harvest.legal import enumerate_legal
+from shengji.harvest.rebuild import state_for_record
+from tests.test_belief_labels import synthetic_cluster
+
+import policy_recall as recall
+
+
+@pytest.fixture(scope="module")
+def capture():
+    records = sorted(
+        (record for record in synthetic_cluster(1001, throw_rate=0.0)
+         if record["source_ref"].split(":")[2] == "0"),
+        key=lambda record: len(record["plays_prefix"]),
+    )
+    for record in records:
+        record.update(source="trajectory", ply=len(record["plays_prefix"]))
+    # Use a real follow inventory beyond K8 with a single-card target absent
+    # from the first eight equally ranked candidates.
+    for record in records:
+        rnd = state_for_record(record)
+        if not rnd.trick.plays or len(rnd.trick.plays[0].cards) != 1:
+            continue
+        legal = enumerate_legal(rnd, rnd.turn)
+        if legal.complete and len(legal.actions) > 8:
+            break
+    else:
+        pytest.fail("no nontrivial single-card follow")
+    action = legal.actions[8]
+    admitted = [legal.actions[0], action]
+    bot = SimpleNamespace(
+        last_legal=legal, last_ballot=admitted, last_exploration=None, last_widening=None,
+        production_probe=None, WIDEN=False, _capture_served_budget=True,
+        last_decision_record={
+            "schema": "pv-search-decision-v1", "admitted": admitted, "admitted_indices": [0, 8],
+            "selected_index": 8, "played": action, "value_means": [0.0, 1.0],
+            "worlds": 10, "work_complete": True, "legal_complete": legal.complete, "legal_count": legal.count,
+        },
+    )
+    base = {key: record[key] for key in ("source", "deck", "setup", "round_seed")}
+    from shengji.harvest.schema import SCHEMA
+    base["schema"] = SCHEMA
+    row = trajectory._play_fields(
+        base, "syn", 1001, 0, rnd, rnd.turn, record["plays_prefix"], action, bot, 256, Counter(),
+    )
+    return records[:record["ply"]] + [row], row["source_ref"]
+
+
+@pytest.fixture(scope="module")
+def models(tmp_path_factory):
+    path = tmp_path_factory.mktemp("policy")
+    trunk = {"d": 16, "heads": 4, "enc_layers": 1, "xattn_layers": 1, "x_hidden": 16,
+             "card_self_attn": True}
+    config = {"trunk": trunk, "heads": {"q_hidden": 8, "policy_hidden": 8},
+              "readout": {"dp": 8, "dc": 12, "width": 24, "hidden": 40, "blocks": 2}}
+    rng = np.random.default_rng(5)
+    weights = {key: rng.standard_normal(shape).astype(np.float32) * 0.2
+               for key, shape in bn.expected_shapes(trunk, **bn.DIMS).items()}
+    heads = {key: np.zeros(shape, np.float32) for key, shape in un.head_shapes(config).items()}
+    base = path / "base.npz"
+    candidate = path / "candidate.npz"
+    readout = {key: np.zeros(shape, np.float32) for key, shape in rn.readout_shapes(config).items()}
+    base_sha = rn.save_package(base, config, weights, heads, readout, {"temperature": 1.2})
+    heads["p_head.0.weight"].fill(1)
+    heads["p_head.1.weight"][:] = rng.standard_normal(heads["p_head.1.weight"].shape)
+    heads["p_head.3.weight"][:] = rng.standard_normal(heads["p_head.3.weight"].shape)
+    candidate_sha = rn.save_package(candidate, config, weights, heads, readout, {"temperature": 1.2})
+    return base, base_sha, candidate, candidate_sha
+
+
+def test_cli_scores_entire_captured_inventory(tmp_path, capsys, capture, models):
+    records, ref = capture
+    path = tmp_path / "harvest.jsonl"
+    raw = "".join(json.dumps(record) + "\n" for record in reversed(records)).encode()
+    path.write_bytes(raw)
+    base, base_sha, candidate, candidate_sha = models
+    recall.main([
+        "--records", str(path), "--records-sha256", hashlib.sha256(raw).hexdigest(),
+        "--decision", ref, "--baseline", str(base), "--baseline-sha256", base_sha,
+        "--candidate", str(candidate), "--candidate-sha256", candidate_sha,
+    ])
+    report = json.loads(capsys.readouterr().out)
+    assert report["baseline_sha256"] == base_sha and report["candidate_sha256"] == candidate_sha
+    assert report["all"] == report["single_card_pick"] == report["legal_count_gt_k"]
+    assert report["all"]["decisions"] == 1
+    assert report["all"]["baseline_hits"] == 0
+    assert report["all"]["delta_ci95_pp"] is None
+    assert report["decisions"][0]["baseline_rank"] == 9
+    assert report["decisions"][0]["attempted"] == records[-1]["ballot"][1]
+    assert len(records[-1]["ballot"]) == 2 and report["decisions"][0]["legal_count"] > 8
+
+
+@pytest.mark.parametrize("defect,message", [
+    ("incomplete", "complete captured"),
+    ("missing", "complete captured"),
+    ("false_count", "full engine replay"),
+    ("misaligned", "attempted action disagrees"),
+    ("ref", "reference disagrees"),
+    ("prefix", "prefix drift"),
+])
+def test_refuses_invalid_boundaries(capture, models, defect, message):
+    records, ref = capture
+    records = copy.deepcopy(records)
+    row = records[-1]
+    if defect == "incomplete":
+        row["legal_actions_complete"] = False
+    elif defect == "missing":
+        del row["legal_actions"]
+    elif defect == "false_count":
+        row["legal_actions"].pop()
+        row["legal_actions_count"] -= 1
+    elif defect == "misaligned":
+        row["allocation"]["played_index"] = 0
+    elif defect == "ref":
+        row["ply"] += 1
+    elif defect == "prefix":
+        row["plays_prefix"][0]["seat"] = 3
+    base, base_sha, candidate, candidate_sha = models
+    with pytest.raises(ValueError, match=message):
+        recall.score(records, [ref], rn.load_unified_readout_numpy(base, base_sha),
+                     rn.load_unified_readout_numpy(candidate, candidate_sha))
+
+
+def test_summary_clusters_same_deal_and_preserves_pairing():
+    rows = [
+        {"deal": "one", "baseline_rank": 9, "candidate_rank": 8},
+        {"deal": "one", "baseline_rank": 8, "candidate_rank": 8},
+        {"deal": "two", "baseline_rank": 9, "candidate_rank": 8},
+    ]
+    result = recall._summary(rows)
+    assert result == {
+        "decisions": 3, "deals": 2, "baseline_hits": 1, "candidate_hits": 3,
+        "delta_pp": 200 / 3, "delta_ci95_pp": [50, 100],
+    }
+
+
+def test_refused_throw_keeps_attempted_target(models):
+    for seed in range(1000, 1005):
+        records = sorted(
+            (row for row in synthetic_cluster(seed)
+             if row["source_ref"].split(":")[2] == "0"),
+            key=lambda row: len(row["plays_prefix"]),
+        )
+        for record in records:
+            if "engine_play" not in record:
+                continue
+            rnd = state_for_record(record)
+            legal = enumerate_legal(rnd, rnd.turn)
+            if legal.complete:
+                break
+        else:
+            continue
+        break
+    else:
+        pytest.fail("no refused throw with a complete inventory")
+    ply = len(record["plays_prefix"])
+    attempted = record["action"]
+    committed = record["engine_play"]
+    admitted = [committed, attempted]
+    bot = SimpleNamespace(
+        last_legal=legal, last_ballot=admitted, last_exploration=None, last_widening=None,
+        production_probe=None, WIDEN=False,
+        last_decision_record={
+            "schema": "pv-search-decision-v1", "admitted": admitted, "admitted_indices": [0, 1],
+            "selected_index": 1, "played": attempted, "value_means": [0.0, 1.0],
+            "worlds": 10, "work_complete": True,
+        },
+    )
+    base_fields = {key: record[key] for key in ("deck", "setup", "round_seed")}
+    base_fields["source"] = "trajectory"
+    row = trajectory._play_fields(base_fields, "syn", seed, 0, rnd, rnd.turn,
+                                  record["plays_prefix"], attempted, bot, 256, Counter())
+    row["engine_play"] = committed
+    for i, previous in enumerate(records[:ply]):
+        previous.update(source="trajectory", ply=i)
+    base, base_sha, candidate, candidate_sha = models
+    result = recall.score(records[:ply] + [row], [row["source_ref"]],
+                          rn.load_unified_readout_numpy(base, base_sha),
+                          rn.load_unified_readout_numpy(candidate, candidate_sha))
+    assert result["decisions"][0]["attempted"] == attempted
+    assert result["all"]["decisions"] == 1
+    assert result["single_card_pick"]["decisions"] == 0
+
+
+@pytest.mark.parametrize("defect,message", [
+    ("outcome", "outside the policy head"),
+    ("readout", "outside the policy head"),
+    ("temperature", "serving temperatures"),
+])
+def test_rejects_nonpolicy_changes(models, defect, message):
+    base, base_sha, candidate, candidate_sha = models
+    baseline = rn.load_unified_readout_numpy(base, base_sha)
+    trial = rn.load_unified_readout_numpy(candidate, candidate_sha)
+    if defect == "outcome":
+        trial.h["q_head.0.weight"] = np.ones_like(trial.h["q_head.0.weight"])
+    elif defect == "readout":
+        trial.r["value.bias"] = np.ones_like(trial.r["value.bias"])
+    else:
+        trial.metadata["temperature"] *= 2
+    with pytest.raises(ValueError, match=message):
+        recall._check_frozen_pair(baseline, trial)

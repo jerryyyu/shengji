@@ -391,7 +391,11 @@ def trunk_forward(m, b):
             q = q + m.ff[i](q)
     if hasattr(m, "self_attn"):
         x = m.self_ln(q)
-        q = q + m.self_attn(x, x, x, need_weights=False)[0]
+        if hasattr(m, "smolgen_out"):
+            bias = m._smolgen_bias(x).reshape(B * heads, N_CARDS, N_CARDS).to(x.dtype)
+            q = q + m.self_attn(x, x, x, attn_mask=bias, need_weights=False)[0]
+        else:
+            q = q + m.self_attn(x, x, x, need_weights=False)[0]
         q = q + m.self_ff(q)
     logits = m.x_logits(g.float()).view(B, N_CARDS, N_RECV) + m.out(q.float())
     return logits, enc, q, g

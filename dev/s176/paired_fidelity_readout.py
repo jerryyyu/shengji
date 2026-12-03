@@ -79,15 +79,33 @@ def _interval(by_deal):
                 deals=len(sums), decisions=int(sizes.sum()))
 
 
-def summarize(schedule, rows):
+def schedule_roots(schedule):
     if not isinstance(schedule, dict) or schedule.get("schema") != SCHEDULE_SCHEMA:
         raise ValueError("invalid fidelity schedule")
     roots = schedule.get("roots")
     if not isinstance(roots, list) or not roots:
         raise ValueError("expected nonempty fidelity schedule")
+    if any(not isinstance(root, dict) for root in roots):
+        raise ValueError("expected scheduled root objects")
     expected = [_root(root) for root in roots]
     if len({root[:3] for root in expected}) != len(expected):
         raise ValueError("duplicate scheduled root")
+    by_room = {}
+    for room, _, _, digest, _, _ in expected:
+        if by_room.setdefault(room, digest) != digest:
+            raise ValueError("one scheduled room names multiple snapshot digests")
+    return expected
+
+
+def read_schedule(path, digest):
+    raw = path.read_bytes()
+    if sha256(raw).hexdigest() != digest:
+        raise ValueError("schedule differs from the pinned input")
+    return strict_json(raw)
+
+
+def summarize(schedule, rows):
+    expected = schedule_roots(schedule)
     totals = {name: dict(requested=0, delivered=0, independent=0, invalid=0, padding=0,
                          short_roots=0, no_world_roots=0)
               for name in ARMS}
@@ -140,10 +158,7 @@ def main(argv=None):
     parser.add_argument("--tape", required=True, type=Path)
     parser.add_argument("--tape-sha256", required=True)
     args = parser.parse_args(argv)
-    raw = args.schedule.read_bytes()
-    if sha256(raw).hexdigest() != args.schedule_sha256:
-        raise ValueError("schedule differs from the pinned input")
-    schedule = strict_json(raw)
+    schedule = read_schedule(args.schedule, args.schedule_sha256)
     with args.tape.open("rb") as tape:
         stamp = args.tape.stat()
         if file_digest(tape, "sha256").hexdigest() != args.tape_sha256:

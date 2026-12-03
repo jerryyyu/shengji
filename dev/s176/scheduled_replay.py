@@ -1,4 +1,9 @@
-"""Write one terminal tape line per scheduled capacity-search replay."""
+"""Write one terminal tape line per scheduled capacity-search replay.
+
+An independently pinned prefix from a stopped execution can seed a new tape
+under the same reviewed execution identity. Authorization and producer/input
+compatibility are properties of the external run packet.
+"""
 
 import argparse
 from hashlib import sha256
@@ -15,6 +20,8 @@ ROOT_FIELDS = ("room", "round", "ply", "max_attempts")
 _ROOM = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _CHECKOUT = Path(__file__).resolve().parents[2]
+if not __package__:
+    sys.path[:0] = [str(_CHECKOUT), str(_CHECKOUT / "server")]
 _ROW_TYPES = {"recorded": dict, "control": dict, "capacity": dict, "draws": list,
               "control_matches_recorded": bool, "comparable": bool, "changed": (bool, type(None))}
 
@@ -105,18 +112,52 @@ def _run_root(root, log_dir, packages, timeout_seconds):
     return dict(status="invalid_output", returncode=0)
 
 
-def run_schedule(schedule_path, schedule_sha256, log_dir, packages, output, timeout_seconds):
+def _verified_prefix(path, digest, schedule, schedule_sha256, execution_sha256):
+    from dev.s176.paired_evidence import summarize_schedule
+
+    if not _DIGEST.fullmatch(digest):
+        raise ValueError("expected a lowercase prefix SHA256")
+    raw = path.read_bytes()
+    if sha256(raw).hexdigest() != digest:
+        raise ValueError("prefix SHA256 differs")
+    lines = raw.splitlines(keepends=True)
+    if not 0 < len(lines) < len(schedule) or not all(line.endswith(b"\n") for line in lines):
+        raise ValueError("expected a nonempty, complete-line prefix shorter than the schedule")
+    terminals = [strict_json(line) for line in lines]
+    for terminal, root in zip(terminals, schedule):
+        if (not isinstance(terminal, dict) or terminal.get("execution_sha256") != execution_sha256
+                or any(type(terminal.get(field)) is not type(value) or terminal[field] != value
+                       for field, value in root.items())):
+            raise ValueError("prefix differs from the execution pin or ordered schedule")
+    summarize_schedule(schedule[:len(lines)], schedule_sha256, terminals)
+    return raw, len(lines)
+
+
+def run_schedule(schedule_path, schedule_sha256, log_dir, packages, output, timeout_seconds, *,
+                 execution_sha256=None, prefix=None, prefix_sha256=None):
     if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
         raise ValueError("per-root timeout must be finite and positive")
     if not log_dir.is_dir() or not packages or any(not package.is_dir() for package in packages):
         raise ValueError("log and package inputs must be directories")
+    if execution_sha256 is not None and not _DIGEST.fullmatch(execution_sha256):
+        raise ValueError("expected a lowercase execution SHA256")
+    if (prefix is None) != (prefix_sha256 is None) or (prefix is not None and execution_sha256 is None):
+        raise ValueError("prefix continuation requires its SHA256 and the original execution SHA256")
     schedule = load_schedule(schedule_path, schedule_sha256)
+    preserved, completed = (b"", 0) if prefix is None else _verified_prefix(
+        prefix, prefix_sha256, schedule, schedule_sha256, execution_sha256)
     log_dir, packages = log_dir.absolute(), [package.absolute() for package in packages]
-    with output.open("x", encoding="utf-8", newline="\n") as tape:
-        for root in schedule:
+    with output.open("xb") as tape:
+        if preserved:
+            tape.write(preserved)
+            tape.flush()
+            os.fsync(tape.fileno())
+        for root in schedule[completed:]:
             terminal = _run_root(root, log_dir, packages, timeout_seconds)
             envelope = dict(schedule_sha256=schedule_sha256, **root, **terminal)
-            tape.write(json.dumps(envelope, separators=(",", ":"), allow_nan=False) + "\n")
+            if execution_sha256 is not None:
+                envelope["execution_sha256"] = execution_sha256
+            tape.write((json.dumps(envelope, separators=(",", ":"), allow_nan=False) + "\n").encode())
             tape.flush()
             os.fsync(tape.fileno())
 
@@ -129,10 +170,14 @@ def main():
     parser.add_argument("--packages", required=True, type=Path, nargs="+")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--timeout-seconds", required=True, type=float)
+    parser.add_argument("--execution-sha256", help="pin of the reviewed execution inputs and settings")
+    parser.add_argument("--prefix", type=Path, help="completed lines from a stopped execution with the same pin")
+    parser.add_argument("--prefix-sha256")
     args = parser.parse_args()
     try:
         run_schedule(args.schedule, args.schedule_sha256, args.log_dir, args.packages, args.output,
-                     args.timeout_seconds)
+                     args.timeout_seconds, execution_sha256=args.execution_sha256,
+                     prefix=args.prefix, prefix_sha256=args.prefix_sha256)
     except (OSError, ValueError, RecursionError) as exc:
         parser.exit(2, f"scheduled replay refused: {exc}\n")
 

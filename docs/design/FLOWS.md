@@ -736,18 +736,18 @@ keeps the table on screen.
   while the hand is dealt is simply there). Each is a transform of a box the figure
   already has. **A store character** adds its material on top, and nothing else changes for it: the turn, the watch,
   the droop, the step aside and the pace are the same for everyone, so a bought figure tells nobody more about the
-  game. Its pieces are its own (the Lamb's blossom petals, the Panda's bamboo leaves, the Cat's square-holed coins, the
-  Lion's firecracker paper, each colour's own tints), and no
+  game. Its pieces are its own (the Lamb's blossom petals, the Panda's bamboo leaves, the Cat's gold-edged playing cards, one
+  pip each through the four suits, the Lion's embroidered balls 绣球 with their two ribbons, each colour's own tints), and no
   two store characters share a mark or a cue: a **trail** of two or three pieces as each hop lands (one for another
   seat's figure), behind it only (Jerry 2026-11-27: "For walking trail, the particles shouldn't be in front": every
   piece starts and lands behind the figure's middle along the way it walks, and the trail is drawn on a layer under
   the figures), part gold from team level 6, where the figures stop growing; an **idle cue** every 5 to 8 s at rest
-  (a gold glint on the Lamb's horn, an ink ripple under the Panda, the four suits turning behind the Cat, firecracker
-  rays popping behind the Lion's head); a **burst** with its mark as a big play's jump
-  leaves the ground (a turning blossom ring, a double ink ripple, a turning ring of the four suits, a double pop of rays) and one piece falling beside it when the big trick
+  (a gold glint on the Lamb's horn, an ink ripple under the Panda, a card flicked up off the Cat's beckoning paw that turns over and glints, the
+  Lion's mane ring pulsing twice behind its head, on the drum's two beats); a **burst** with its mark as a big play's jump
+  leaves the ground (a turning blossom ring, a double ink ripple, a hand of five cards fanning open over the Cat's head with the joker in the middle, a double pulse of the Lion's scalloped mane ring) and one piece falling beside it when the big trick
   is lost; a **shower** with its special once a won round's sheet has closed; an **entrance** with its way in (petals,
-  coins or paper spiral in round it, ink blooms open under it); and a small **accent** on its special (three petals ahead of the
-  horn butt, a leaf fleck off the stalk at each bite, a coin flicked off the paw at each beckon, paper kicked up at each
+  cards or balls spiral in round it, ink blooms open under it); and a small **accent** on its special (three petals ahead of the
+  horn butt, a leaf fleck off the stalk at each bite, a card dealt off the paw at each beckon, a ball kicked up at each
   of the Lion's stomps), which never takes the special's place. Pieces keep off the
   figure (Jerry 2026-11-27: "when particles bunch up like lamb special, it's harder to see"): a burst starts on a
   ring outside it and flies out in two lobes clear of its jump, a shower falls either side of it, an accent fans away

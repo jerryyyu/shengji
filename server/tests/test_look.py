@@ -149,6 +149,13 @@ def test_the_web_client_draws_the_same_default(accounts_on):
     for kind in ("bun", "chick", "sparrow"):
         table = re.search(rf"^export const {kind.upper()}_COLOURS = \{{\n(.*?)^\}} as const", store, re.M | re.S)
         assert tuple(re.findall(r"^  ([a-z]+): \{", table.group(1), re.M)) == accounts_on.LOOKS[kind]
+    # the store's characters on sale: the same colours and the same App Store product
+    for kind in ("lamb", "panda", "cat", "lion"):
+        table = re.search(rf"^export const {kind.upper()}_COLOURS = \{{\n(.*?)^\}} as const", store, re.M | re.S)
+        assert tuple(re.findall(r"^  ([a-z]+): \{", table.group(1), re.M)) == accounts_on.LOOKS[kind]
+    characters = (Path(__file__).resolve().parents[2] / "web" / "src" / "companion" / "characters.ts").read_text()
+    sold = re.search(r"^export const SOLD_PRODUCTS: [^=]+= \{\n(.*?)^\};", characters, re.M | re.S)
+    assert dict(re.findall(r'^  ([a-z]+): "([a-z.]+)",$', sold.group(1), re.M)) == accounts_on.COMPANION_PRODUCTS
     modes = re.search(r"^export const COMPANION_MODES = \[([^\]]*)\] as const;", text, re.M)
     assert tuple(re.findall(r'"([a-z]+)"', modes.group(1))) == accounts_on.COMPANION_MODES
 

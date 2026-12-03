@@ -288,12 +288,12 @@ try {
     // its two canvases, its entrance, and a stroll by itself that leaves its trail under the figure
     await scenario(rep, `${device} a store character's stage`, page, async () => {
       const foil = await page.evaluate(() => ({
-        foil: [...document.querySelectorAll(".coll-tile.foil svg.cmp")].map((s) => [...s.classList].find((c) => /^cmp-(lamb|panda)$/.test(c)) ?? "other").sort(),
+        foil: [...document.querySelectorAll(".coll-tile.foil svg.cmp")].map((s) => [...s.classList].find((c) => /^cmp-(lamb|panda|cat|lion)$/.test(c)) ?? "other").sort(),
         plain: document.querySelectorAll(".coll-yours .coll-tile.foil").length,
         edge: getComputedStyle(document.querySelector(".coll-tile.foil")).borderTopWidth,
       }));
       await rep.check(`${device} the store characters' tiles wear the foil edge, and no free one does`,
-        foil.foil.join() === "cmp-lamb,cmp-panda" && foil.plain === 0 && foil.edge === "2px" ? null : JSON.stringify(foil), page);
+        foil.foil.join() === "cmp-cat,cmp-lamb,cmp-lion,cmp-panda" && foil.plain === 0 && foil.edge === "2px" ? null : JSON.stringify(foil), page);
       await page.locator(".coll-soon .coll-tile.foil", { hasText: "Spring Lamb" }).tap();
       await until(page, () => document.querySelector(".char-stage svg.cmp-lamb") !== null, { timeout: 5000 });
       const drawn = await page.evaluate(() => {
@@ -381,14 +381,15 @@ try {
   // language, for every look of every companion owned: a won count, a purchase, a gift, a locked colour
   if (!only || only.test("phone-320")) {
     const LAMB = "com.jerryyu.shengji.companion.lamb", PANDA = "com.jerryyu.shengji.companion.panda";
+    const CAT = "com.jerryyu.shengji.companion.cat", LION = "com.jerryyu.shengji.companion.lion";
     const COLOURS = { tractor: ["red", "green", "blue", "yellow", "orange", "jade", "porcelain", "ink"], bun: ["plain", "custard", "taro", "peach"],
       chick: ["yellow", "cream", "cocoa", "ink"], sparrow: ["tree", "java", "snow", "oriole"], lamb: ["newyear", "jade", "ink", "lacquer"],
-      panda: ["classic", "russet", "ink", "gilded"] };
+      panda: ["classic", "russet", "ink", "gilded"], cat: ["white", "black", "gold", "calico"], lion: ["red", "yellow", "black", "green"] };
     const me = (locked) => ({ name: "J", email: "j@x", picture: null, display_name: null, name_shown: "J", rounds_played: 1200, ranked_wins: locked ? 999 : 2000,
-      ranked_games: 300, look: "tractor/red", companions: "individual", products: [LAMB, PANDA], features: { collection: true },
-      purchased_on: { [LAMB]: "2025-11-27" }, gifts: [PANDA],
+      ranked_games: 300, look: "tractor/red", companions: "individual", products: [LAMB, PANDA, CAT, LION], features: { collection: true },
+      purchased_on: { [LAMB]: "2025-11-27", [CAT]: "2025-11-27" }, gifts: [PANDA, LION],
       looks: Object.entries(COLOURS).flatMap(([k, cs]) => cs.map((c, i) => {
-        const product = k === "lamb" ? LAMB : k === "panda" ? PANDA : null;
+        const product = { lamb: LAMB, panda: PANDA, cat: CAT, lion: LION }[k] ?? null;
         const earned = k === "tractor" && i > 0;
         return { id: `${k}/${c}`, unlocked: !(earned && locked), needs: earned ? { count: "ranked_wins", of: 1000 } : null, product };
       })) });

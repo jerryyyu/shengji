@@ -1,5 +1,5 @@
-// The store's characters drawn in their own art: the two on sale and the
-// five coming. Every colour draws every pose with one body, the signature
+// The store's characters drawn in their own art: the four on sale and the
+// three coming. Every colour draws every pose with one body, the signature
 // reaction carries its own moment, a team marks its figures, the coming
 // ones have no look id, and the Lucky Cat's card turns up a suit per play.
 import { act } from "react";
@@ -9,13 +9,14 @@ import { Stage } from "../components/CharacterPage";
 import { Companion, pickSuit } from "./Companion";
 import { DRAWINGS } from "./kinds";
 import type { DrawnKind } from "./kinds";
-import { SOLD_COLOURS, SOON, SOON_COLOURS, soonColour } from "./characters";
+import { SOLD_COLOURS, SOLD_PRODUCTS, SOON, SOON_COLOURS, soonColour } from "./characters";
 import { COMPANIONS, isKind, lookCatalogue, parseLook } from "./look";
 import { parseArt } from "./Tractor";
 import { readFileSync } from "node:fs";
 
 const STORE: Record<string, readonly string[]> = {
   lamb: Object.keys(SOLD_COLOURS.lamb), panda: Object.keys(SOLD_COLOURS.panda),
+  cat: Object.keys(SOLD_COLOURS.cat), lion: Object.keys(SOLD_COLOURS.lion),
   ...Object.fromEntries(SOON.map((k) => [k, Object.keys(SOON_COLOURS[k])])),
 };
 const KINDS = Object.keys(STORE) as DrawnKind[];
@@ -76,9 +77,16 @@ describe("the store characters' drawings", () => {
     }
   });
 
-  it("the sold two are looks with every colour; the coming five are not looks at all", () => {
+  it("the sold four are looks with every colour; the coming three are not looks at all", () => {
     expect(COMPANIONS.lamb).toEqual(["newyear", "jade", "ink", "lacquer"]);
     expect(COMPANIONS.panda).toEqual(["classic", "russet", "ink", "gilded"]);
+    expect(COMPANIONS.cat).toEqual(["white", "black", "gold", "calico"]);
+    expect(COMPANIONS.lion).toEqual(["red", "yellow", "black", "green"]);
+    expect(SOLD_PRODUCTS).toEqual({
+      lamb: "com.jerryyu.shengji.companion.lamb", panda: "com.jerryyu.shengji.companion.panda",
+      cat: "com.jerryyu.shengji.companion.cat", lion: "com.jerryyu.shengji.companion.lion",
+    });
+    expect([...SOON]).toEqual(["rabbit", "fox", "dragon"]);
     for (const kind of SOON) {
       expect(isKind(kind)).toBe(false);
       expect(parseLook(`${kind}/${soonColour(kind)}`)).toEqual({ kind: "tractor", colour: "red" });

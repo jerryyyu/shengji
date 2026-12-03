@@ -141,6 +141,8 @@ LOOKS: dict[str, tuple[str, ...]] = {
     "sparrow": ("tree", "java", "snow", "oriole"),
     "lamb": ("newyear", "jade", "ink", "lacquer"),
     "panda": ("classic", "russet", "ink", "gilded"),
+    "cat": ("white", "black", "gold", "calico"),
+    "lion": ("red", "yellow", "black", "green"),
 }
 # The app's bundle id; every App Store product id starts with it.
 STORE_BUNDLE_ID = "com.jerryyu.shengji"
@@ -150,6 +152,8 @@ STORE_BUNDLE_ID = "com.jerryyu.shengji"
 COMPANION_PRODUCTS: dict[str, str] = {
     "lamb": f"{STORE_BUNDLE_ID}.companion.lamb",
     "panda": f"{STORE_BUNDLE_ID}.companion.panda",
+    "cat": f"{STORE_BUNDLE_ID}.companion.cat",
+    "lion": f"{STORE_BUNDLE_ID}.companion.lion",
 }
 # The Shop is shown, and purchases are verified, only for an account the
 # Collection is on for (``collection_for``) and only while

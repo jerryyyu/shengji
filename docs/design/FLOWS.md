@@ -712,12 +712,13 @@ keeps the table on screen.
   again when the Collection opens or the account signs in.
 - **The store's characters**, each in its own art with four colours and its own signature reaction: on sale, the
   Spring Lamb 小羊 (the horn butt: it crouches and backs off, charges and butts head-down in one big star, its spring petals fanning out ahead of its horns, and bounces back, 1.5 s) and the Baby Panda 熊猫宝宝 / 熊貓寶寶
-  (the bamboo bite); coming, shown as Soon tiles and, selected, on the stage in their idle art with no look id, so they cannot be put
-  in use or bought, the Jade Rabbit 玉兔 (breaks a mooncake and holds half out), the Lucky Cat 招财猫 / 招財貓 (beckons
+  (the bamboo bite), the Lucky Cat 招财猫 / 招財貓 (beckons
   and holds a big card up over its head that turns to a suit in a flash, a new suit each time and the joker about one
-  time in twelve), the Fortune Fox 福狐 (tosses its red envelope overhead; three big coins burst out), the Dancing
-  Lion 醒狮 / 醒獅 (its dance costume appears only for the dance) and the Little Dragon 小龙 / 小龍 (flies a loop and
-  breathes fire). Jerry 2026-11-27 approved reworking the five that were faint or painted outside a special's room
+  time in twelve) and the Dancing Lion 醒狮 / 醒獅 (its dance costume appears only for the dance), the Cat and the Lion
+  on sale from 1.0.4 for Chinese New Year (Jerry 2026-12-02); coming, shown as Soon tiles and, selected, on the stage in
+  their idle art with no look id, so they cannot be put in use or bought, the Jade Rabbit 玉兔 (breaks a mooncake and
+  holds half out), the Fortune Fox 福狐 (tosses its red envelope overhead; three big coins burst out) and the Little
+  Dragon 小龙 / 小龍 (flies a loop and breathes fire). Jerry 2026-11-27 approved reworking the five that were faint or painted outside a special's room
   at the table: all seven now paint inside it, and the Lion's dance runs 2.5 s. The stage plays each reaction to its end. At the
   table they are drawn as the free companions are: still drawings on their team's pads that walk, hop, cheer and
   grow.
@@ -725,24 +726,29 @@ keeps the table on screen.
   companions to have that \"premium\" feel to make it worth the money- how about like trail of petals when walking";
   then "yea for TFT- we can apply to free companions too"; "The new premium animations are good - can we ship it").
   **Every companion**, free or bought, has its own gait at the one walking pace (the Tractor rolls, the Bun squishes,
-  the Chick takes quick little steps, the Sparrow flutter-hops, the Lamb prances, the Panda waddles: a whole number of
+  the Chick takes quick little steps, the Sparrow flutter-hops, the Lamb prances, the Panda waddles, the Cat prowls, the
+  Lion dance-steps: a whole number of
   steps fitted to the walk, so the pace never changes; a quick step aside keeps the plain hop), a habit of its own as
-  one of its fidgets (an engine rumble, a deep breath, a peck, a head tilt, a wool shake, a slow rock; the sway where
+  one of its fidgets (an engine rumble, a deep breath, a peck, a head tilt, a wool shake, a slow rock, a beckoning nod,
+  a mane toss; the sway where
   the habit has no room), and its own way in, once, as it is drawn onto a table already shown, its person sitting down (the fullest that
   stays clear where it stands; a table opened or reconnected into draws everyone settled, and a figure first drawn
   while the hand is dealt is simply there). Each is a transform of a box the figure
   already has. **A store character** adds its material on top, and nothing else changes for it: the turn, the watch,
   the droop, the step aside and the pace are the same for everyone, so a bought figure tells nobody more about the
-  game. Its pieces are its own (the Lamb's blossom petals, the Panda's bamboo leaves, each colour's own tints), and no
+  game. Its pieces are its own (the Lamb's blossom petals, the Panda's bamboo leaves, the Cat's gold-edged playing cards, one
+  pip each through the four suits, the Lion's embroidered balls 绣球 with their two ribbons, each colour's own tints), and no
   two store characters share a mark or a cue: a **trail** of two or three pieces as each hop lands (one for another
   seat's figure), behind it only (Jerry 2026-11-27: "For walking trail, the particles shouldn't be in front": every
   piece starts and lands behind the figure's middle along the way it walks, and the trail is drawn on a layer under
   the figures), part gold from team level 6, where the figures stop growing; an **idle cue** every 5 to 8 s at rest
-  (a gold glint on the Lamb's horn, an ink ripple under the Panda); a **burst** with its mark as a big play's jump
-  leaves the ground (a turning blossom ring, a double ink ripple) and one piece falling beside it when the big trick
-  is lost; a **shower** with its special once a won round's sheet has closed; an **entrance** with its way in (petals
-  spiral in round it, ink blooms open under it); and a small **accent** on its special (three petals ahead of the
-  horn butt, a leaf fleck off the stalk at each bite), which never takes the special's place. Pieces keep off the
+  (a gold glint on the Lamb's horn, an ink ripple under the Panda, a card flicked up off the Cat's beckoning paw that turns over and glints, the
+  Lion's mane ring pulsing twice behind its head, on the drum's two beats); a **burst** with its mark as a big play's jump
+  leaves the ground (a turning blossom ring, a double ink ripple, a hand of five cards fanning open over the Cat's head with the joker in the middle, a double pulse of the Lion's scalloped mane ring) and one piece falling beside it when the big trick
+  is lost; a **shower** with its special once a won round's sheet has closed; an **entrance** with its way in (petals,
+  cards or balls spiral in round it, ink blooms open under it); and a small **accent** on its special (three petals ahead of the
+  horn butt, a leaf fleck off the stalk at each bite, a card dealt off the paw at each beckon, a ball kicked up at each
+  of the Lion's stomps), which never takes the special's place. Pieces keep off the
   figure (Jerry 2026-11-27: "when particles bunch up like lamb special, it's harder to see"): a burst starts on a
   ring outside it and flies out in two lobes clear of its jump, a shower falls either side of it, an accent fans away
   from the body, and pieces leave one at a time. They are painted on two canvases, one under the figures and one

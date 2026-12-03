@@ -7,27 +7,27 @@
 import { CAT_COLOURS, DRAGON_COLOURS, FOX_COLOURS, LAMB_COLOURS, LION_COLOURS, PANDA_COLOURS, RABBIT_COLOURS } from "./storePalette";
 import type { CatColourId, DragonColourId, FoxColourId, LambColourId, LionColourId, PandaColourId, RabbitColourId } from "./storePalette";
 
-export type SoldKind = "lamb" | "panda";
+export type SoldKind = "lamb" | "panda" | "cat" | "lion";
 
-export const SOLD_COLOURS = { lamb: LAMB_COLOURS, panda: PANDA_COLOURS } as const;
+export const SOLD_COLOURS = { lamb: LAMB_COLOURS, panda: PANDA_COLOURS, cat: CAT_COLOURS, lion: LION_COLOURS } as const;
 
-export type SoldColourId = LambColourId | PandaColourId;
+export type SoldColourId = LambColourId | PandaColourId | CatColourId | LionColourId;
 
 /** The App Store product of each character on sale. */
 export const SOLD_PRODUCTS: Record<SoldKind, string> = {
   lamb: "com.jerryyu.shengji.companion.lamb",
   panda: "com.jerryyu.shengji.companion.panda",
+  cat: "com.jerryyu.shengji.companion.cat",
+  lion: "com.jerryyu.shengji.companion.lion",
 };
 
 /** Characters coming to the store: a tile and a page reading Soon, no product. */
-export const SOON = ["rabbit", "cat", "fox", "lion", "dragon"] as const;
+export const SOON = ["rabbit", "fox", "dragon"] as const;
 export type SoonKind = (typeof SOON)[number];
 
-export type SoonColourId = RabbitColourId | CatColourId | FoxColourId | LionColourId | DragonColourId;
+export type SoonColourId = RabbitColourId | FoxColourId | DragonColourId;
 
-export const SOON_COLOURS = {
-  rabbit: RABBIT_COLOURS, cat: CAT_COLOURS, fox: FOX_COLOURS, lion: LION_COLOURS, dragon: DRAGON_COLOURS,
-} as const;
+export const SOON_COLOURS = { rabbit: RABBIT_COLOURS, fox: FOX_COLOURS, dragon: DRAGON_COLOURS } as const;
 
 /** Each store character's own name. */
 export const STORE_NAMES: Record<SoldKind | SoonKind, { en: string; zh: string; hant: string }> = {

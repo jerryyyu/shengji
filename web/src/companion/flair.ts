@@ -3,7 +3,7 @@
 // habit at rest and a way in. Each is a transform of a box the figure
 // already has, in the beats' grammar, so the table fits it to the room.
 // Material is a store character's only: pieces of its own (petals, bamboo
-// leaves), one mark and one cue, painted on the table's two canvases
+// leaves, playing cards, embroidered balls), one mark and one cue, painted on the table's two canvases
 // (`flairLayer.ts`). Here are the tables and the pure builders that turn a
 // moment into pieces; nothing here touches the page.
 import type { Beat } from "./beats";
@@ -30,13 +30,16 @@ export const GAITS: Record<CompanionKind, Gait> = {
   sparrow: { step: 520, steps: [[0, 0, 1, 1], [-11, -5, 0.97, 1.04, 0.45], [0, 0, 1.03, 0.96, 0.9], [0, 0, 1, 1]] },
   lamb: { step: 520, steps: [[0, 0, 1, 1], [-12, 4, 0.98, 1.03, 0.45], [0, 0, 1.03, 0.97, 0.9], [0, 0, 1, 1]] },
   panda: { step: 1040, steps: [[0, 0, 1, 1], [-4, -5, 1, 1, 0.25], [0, 0, 1, 1, 0.5], [-4, 5, 1, 1, 0.75], [0, 0, 1, 1]] },
+  cat: { step: 520, steps: [[0, 0, 1, 1], [-6, -2, 1.02, 0.98, 0.4], [-3, 2, 1, 1, 0.7], [0, 0, 1, 1]] },
+  lion: { step: 520, steps: [[0, 0, 1, 1], [-8, -4, 1.02, 0.98, 0.3], [0, 0, 1, 1, 0.5], [-8, 4, 1.02, 0.98, 0.8], [0, 0, 1, 1]] },
 };
 /** A gait's keyframes for the face box, facing `dir`. */
 export const gaitFrames = (gait: Gait, dir: 1 | -1): Keyframe[] => gait.steps.map(([y, r, sx, sy, offset]) =>
   ({ transform: `scaleX(${dir}) translateY(${y}%) rotate(${r}deg) scale(${sx}, ${sy})`, ...(offset === undefined ? {} : { offset }) }));
 
 /** Each companion's habit at rest, one of its fidgets: an engine rumble, a
- *  deep breath, a peck, a head tilt, a wool shake, a slow rock. */
+ *  deep breath, a peck, a head tilt, a wool shake, a slow rock, a beckoning
+ *  nod, a mane toss. */
 export const QUIRKS: Record<CompanionKind, Beat> = {
   tractor: { name: "rumble", ms: 700, easing: "linear", frames: [f(0, 0, 1, 1), f(-1.5, -1.5, 1.01, 0.99, 0.15), f(0, 1.5, 1, 1, 0.3), f(-1.5, -1, 1.01, 0.99, 0.45), f(0, 1, 1, 1, 0.6), f(-1, 0, 1, 1, 0.8), f(0, 0, 1, 1)] },
   bun: { name: "breath", ms: 1100, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(0, 0, 1.1, 0.88, 0.3), f(0, 0, 0.96, 1.06, 0.6), f(0, 0, 1.03, 0.98, 0.8), f(0, 0, 1, 1)] },
@@ -44,6 +47,8 @@ export const QUIRKS: Record<CompanionKind, Beat> = {
   sparrow: { name: "tilt", ms: 1300, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(0, -7, 1, 1, 0.2), f(0, -7, 1, 1, 0.45), f(0, 6, 1, 1, 0.65), f(0, 6, 1, 1, 0.85), f(0, 0, 1, 1)] },
   lamb: { name: "shake", ms: 620, easing: "linear", frames: [f(0, 0, 1, 1), f(0, -5, 1.03, 1.02, 0.15), f(0, 5, 1.03, 1.02, 0.35), f(0, -4, 1.02, 1.01, 0.55), f(0, 3, 1.01, 1, 0.75), f(0, 0, 1, 1)] },
   panda: { name: "rock", ms: 1600, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(0, -6, 1, 1, 0.25), f(0, 6, 1, 1, 0.6), f(0, -3, 1, 1, 0.85), f(0, 0, 1, 1)] },
+  cat: { name: "beckon", ms: 900, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(0, 4, 1, 1, 0.2), f(0, -2, 1, 1, 0.4), f(0, 4, 1, 1, 0.6), f(0, 0, 1, 1)] },
+  lion: { name: "toss", ms: 900, easing: "ease-in-out", frames: [f(0, 0, 1, 1), f(-2, -8, 1.02, 1.02, 0.2), f(0, 8, 1, 1, 0.4), f(-2, -6, 1.02, 1.02, 0.6), f(0, 4, 1, 1, 0.8), f(0, 0, 1, 1)] },
 };
 
 /** Each companion's way in, the fullest first: the table plays the first
@@ -57,32 +62,36 @@ export const ARRIVES: Record<CompanionKind, readonly Beat[]> = {
   sparrow: [...[[-70, -14], [-35, -8]].map(([y, r]): Beat => ({ name: `swoop${-y}`, ms: 700, easing: "ease-out", frames: [f(y, r, 0.9, 0.9, 0, 0), f(0, -r / 3, 1, 1, 0.75, 1), f(0, 0, 1, 1)] })), FADE],
   lamb: [...[[-26, -13], [-14, -7]].map(([a, b]): Beat => ({ name: `prance${-a}`, ms: 800, easing: "linear", frames: [f(0, 0, 0.8, 0.8, 0, 0), f(a, 0, 1, 1, 0.3, 1), f(0, 0, 1.04, 0.96, 0.55), f(b, 0, 1, 1, 0.78), f(0, 0, 1, 1)] })), FADE],
   panda: [{ name: "waddle", ms: 900, easing: "ease-out", frames: [f(0, -5, 0.9, 0.9, 0, 0), f(0, 5, 1, 1, 0.3, 1), f(0, -4, 1, 1, 0.62), f(0, 0, 1, 1)] }, FADE],
+  cat: [{ name: "pounce", ms: 620, easing: SPRING, frames: [f(0, 0, 0.9, 0.9, 0, 0), f(-16, 0, 1.02, 0.97, 0.4, 1), f(0, 0, 1.06, 0.94, 0.7), f(0, 0, 1, 1)] }, FADE],
+  lion: [...[[-40, -10], [-20, -6]].map(([y, r]): Beat => ({ name: `leap${-y}`, ms: 760, easing: "ease-out", frames: [f(y, r, 0.9, 0.9, 0, 0), f(0, -r / 2, 1.08, 0.92, 0.55, 1), f(-4, 0, 0.98, 1.03, 0.78), f(0, 0, 1, 1)] })), FADE],
 };
 
 // Material: a store character's own.
 
 /** What a piece is drawn as. */
-export type Shape = "petal" | "leaf" | "spark" | "blossom" | "ripple" | "ink";
+export type Shape = "petal" | "leaf" | "card" | "ball" | "spark" | "blossom" | "ripple" | "fan" | "mane" | "ink";
 /** Which canvas a piece is painted on: `back` under the figures, `front` over them. */
 export type Depth = "back" | "front";
 /** One state of a piece: where its middle is, its turn, its size and how solid it is, at `t` of its life (0 to 1). */
 export interface Key { t: number; x: number; y: number; r: number; sx: number; sy: number; o: number }
-/** A piece: a shape in two tints, its life and the delay before it, and its keys in order. */
-export interface Piece { shape: Shape; depth: Depth; w: number; h: number; c1: string; c2: string; ms: number; delay: number; keys: readonly Key[] }
+/** A piece: a shape in two tints, its life and the delay before it, and its keys in order. `face` picks which of
+ *  a shape's faces it shows where the shape has several (a card's suit). */
+export interface Piece { shape: Shape; depth: Depth; w: number; h: number; c1: string; c2: string; ms: number; delay: number; keys: readonly Key[]; face?: number }
 
 export interface Material {
-  shape: "petal" | "leaf";
+  shape: "petal" | "leaf" | "card" | "ball";
   /** A piece's size at a phone's table figure, in px. */
   size: readonly [number, number];
   /** Each colourway's two tints; the first is drawn for a colour not listed. */
   tints: Record<string, readonly [string, string]>;
-  mark: "blossom" | "ripple";
+  mark: "blossom" | "ripple" | "fan" | "mane";
   /** The mark's ink for a colour not listed in `markInks`. */
   markInk: string;
   /** Each colourway's mark ink, so the mark follows the colourway as the trail does. */
   markInks?: Record<string, string>;
-  /** The idle cue: a glint at a point of the figure (shares of its box), or its mark under its feet. */
-  cue: { type: "spark"; at: readonly [number, number]; ink: string } | { type: "mark" };
+  /** The idle cue: a glint at a point of the figure (shares of its box), one piece flicked up from such a point
+   *  that turns over and glints, or its mark. */
+  cue: { type: "spark" | "flick"; at: readonly [number, number]; ink: string } | { type: "mark" };
   /** The special's accent: where it starts (shares of the figure's box), the way it opens (deg, 0 the way it faces), its spread, and when (ms). */
   accent: { at: readonly [number, number]; deg: number; spread: number; n: number; times: readonly number[] };
 }
@@ -94,6 +103,14 @@ export const MATERIALS: Partial<Record<CompanionKind, Material>> = {
   panda: { shape: "leaf", size: [15, 6], mark: "ripple", markInk: "#0c1712", markInks: { classic: "#164a2c", russet: "#164a2c", ink: "#232f2c", gilded: "#0f4a3c" }, cue: { type: "mark" },
     tints: { classic: ["#a3e38f", "#4fa862"], russet: ["#a3e38f", "#4fa862"], ink: ["#d6ddd5", "#4d5c52"], gilded: ["#bfeed9", "#4fae93"] },
     accent: { at: [1, 0.58], deg: 20, spread: 0, n: 1, times: [780, 1200] } },
+  // a card's tints are its face and its red suits' ink
+  cat: { shape: "card", size: [8, 11], mark: "fan", markInk: "#e4504a", markInks: { white: "#e4504a", black: "#f2c14e", gold: "#e4504a", calico: "#49a797" }, cue: { type: "flick", at: [0.88, 0.34], ink: "#fff3c0" },
+    tints: { white: ["#fffaf2", "#d8323c"], black: ["#fff1c9", "#c9283a"], gold: ["#ffffff", "#d8323c"], calico: ["#fffaf2", "#e2622f"] },
+    accent: { at: [0.95, 0.4], deg: -30, spread: 40, n: 2, times: [310, 750] } },
+  // an embroidered ball's tints are its silk, and its stitching and ribbons
+  lion: { shape: "ball", size: [9, 14], mark: "mane", markInk: "#f2c25a", markInks: { red: "#f2c25a", yellow: "#da3e43", black: "#da3e43", green: "#f2c25a" }, cue: { type: "mark" },
+    tints: { red: ["#e2474a", "#f2c25a"], yellow: ["#f9d150", "#da3e43"], black: ["#da3e43", "#fff6e6"], green: ["#38a973", "#f2c25a"] },
+    accent: { at: [1, 0.88], deg: -20, spread: 50, n: 2, times: [825, 950] } },
 };
 export const materialOf = (kind: string): Material | null => (MATERIALS as Record<string, Material | undefined>)[kind] ?? null;
 /** The store characters whose special charges: the table lunges the figure (`lungeFor`). */
@@ -136,39 +153,64 @@ export function trailPieces(m: Material, s: Stance, u: Spot, n: number, first: n
     const far = rnd(6, 26, rand) * k, x1 = x0 - u.x * far, y1 = y0 - u.y * far, lift = s.px * rnd(0.2, 0.55, rand);
     const sc = rnd(0.9, 1.5, rand), o = rnd(0.75, 0.95, rand), r0 = rnd(0, 360, rand), r1 = r0 + rnd(140, 360, rand) * (rand() < 0.5 ? -1 : 1);
     const [c1, c2] = tintOf(m, s, first + i);
-    return { shape: m.shape, depth: "back", w: m.size[0] * k, h: m.size[1] * k, c1, c2, ms: rnd(1900, 2400, rand), delay: i * 90, keys: [
+    return { shape: m.shape, depth: "back", w: m.size[0] * k, h: m.size[1] * k, c1, c2, face: first + i, ms: rnd(1900, 2400, rand), delay: i * 90, keys: [
       key(0, x0, y0 - lift, r0, 0.4 * sc, 0), key(0.12, x0 + (x1 - x0) * 0.35, y0 - lift * 0.6, r0 + (r1 - r0) * 0.4, sc, o),
       key(0.5, x1, y1, r1, sc, o * 0.9), key(1, x1, y1, r1 + 15, sc * 0.95, 0)] };
   });
 }
 
 /** The character's mark, in its own motion, round the figure: the Lamb's
- *  blossom ring opens and turns behind it; the Panda's ink ripple spreads
- *  flat under its feet, twice. */
+ *  blossom ring opens and turns behind it; the Lucky Cat's hand of five cards
+ *  fans open behind it, holds and goes; the Dancing Lion's mane ring pulses out
+ *  from behind its head, twice, on the drum's two beats; the Panda's ink
+ *  ripple spreads flat under its feet, twice. */
 export function markPieces(m: Material, s: Stance, delay: number, scale = 1, twice = true): Piece[] {
   const w = s.px * 1.2 * scale, ink = markInkOf(m, s.colour);
   if (m.mark === "blossom") {
     const y = s.y - s.px * 0.45;
-    return [{ shape: "blossom", depth: "back", w, h: w, c1: ink, c2: ink, ms: 750, delay, keys: [key(0, s.x, y, 0, 0.6, 0.85), key(1, s.x, y, 70, 1.5, 0)] }];
+    return [{ shape: m.mark, depth: "back", w, h: w, c1: ink, c2: ink, ms: 750, delay, keys: [key(0, s.x, y, 0, 0.6, 0.85), key(1, s.x, y, 70, 1.5, 0)] }];
+  }
+  if (m.mark === "fan") {
+    // it opens from a closed deck: narrow, then its full width, its cards standing over the figure's head and
+    // shoulders; its top card stays within 1.2 of the figure's height from its feet, the room the Collection's stage has
+    const y = s.y - s.px * 0.66;
+    return [{ shape: "fan", depth: "back", w, h: w, c1: ink, c2: ink, ms: 950, delay,
+      keys: [key(0, s.x, y, 0, 0.15, 0, 0.9), key(0.22, s.x, y, 0, 1.38, 0.95, 1.3), key(0.32, s.x, y, 0, 1.3, 0.95), key(0.72, s.x, y, 0, 1.3, 0.9), key(1, s.x, y, 0, 1.3, 0)] }];
+  }
+  if (m.mark === "mane") {
+    const y = s.y - s.px * 0.55;
+    const beat = (d: number, r: number, to: number): Piece => ({ shape: "mane", depth: "back", w, h: w, c1: ink, c2: ink, ms: 620, delay: d,
+      keys: [key(0, s.x, y, r, 0.55, 0.95), key(0.3, s.x, y, r, 0.55 + (to - 0.55) * 0.6, 0.85), key(1, s.x, y, r, to, 0)] });
+    return twice ? [beat(delay, 0, 1.2), beat(delay + 190, 18, 1.45)] : [beat(delay, 0, 1.4)];
   }
   const ring = (d: number): Piece => ({ shape: "ripple", depth: "back", w, h: w, c1: ink, c2: ink, ms: 900, delay: d,
     keys: [key(0, s.x, s.y - 2, 0, 0.3, 0.6, 0.11), key(1, s.x, s.y - 2, 0, 1.7, 0, 0.62)] });
   return twice ? [ring(delay), ring(delay + 220)] : [ring(delay)];
 }
 
-/** The idle cue: the Lamb's gold glint on its horn; the Panda's ink ripple under its feet. */
+/** The idle cue: the Lamb's gold glint on its horn; the Panda's ink ripple under its feet; a card flicked up off
+ *  the Lucky Cat's beckoning paw, which turns over and glints; the Dancing Lion's mane ring pulsing behind its head. */
 export function cuePieces(m: Material, s: Stance): Piece[] {
   if (m.cue.type === "mark") return markPieces(m, s, 0, 0.75, true);
   const { at, ink } = m.cue;
   const x = s.x + s.dir * (at[0] - 0.5) * s.px, y = s.y - (1 - at[1]) * s.px;
   const spark = (sx: number, sy: number, w: number, delay: number): Piece => ({ shape: "spark", depth: "front", w, h: w, c1: ink, c2: ink, ms: 750, delay,
     keys: [key(0, sx, sy, 0, 0, 0), key(0.4, sx, sy, 45, 1, 0.95), key(1, sx, sy, 90, 0, 0)] });
+  if (m.cue.type === "flick") {
+    // up and a little outward from the point, turning over once on its long axis
+    const k = grow(s.px), [c1, c2] = tintOf(m, s, 0), up = s.px * 0.36, out = s.dir * s.px * 0.2, lean = s.dir * 12;
+    const card: Piece = { shape: m.shape, depth: "front", w: m.size[0] * 1.4 * k, h: m.size[1] * 1.4 * k, c1, c2, face: 0, ms: 1100, delay: 0, keys: [
+      key(0, x, y, -lean, 0.4, 0), key(0.18, x + out * 0.4, y - up * 0.5, 0, 1, 1), key(0.36, x + out * 0.7, y - up * 0.85, lean * 0.5, 0.08, 1, 1),
+      key(0.54, x + out, y - up, lean, 1, 1), key(0.82, x + out, y - up, lean, 1, 1), key(1, x + out, y - up * 0.9, lean, 1, 0)] };
+    return [card, spark(x + out + s.dir * s.px * 0.16, y - up - s.px * 0.2, s.px * 0.24, 560)];
+  }
   return [spark(x, y, s.px * 0.3, 0), spark(x + s.dir * s.px * 0.16, y - s.px * 0.12, s.px * 0.16, 180)];
 }
 
 /** A burst: its mark, and `n` pieces that start on a ring outside the
  *  figure and fly out in two lobes, up left and up right, clear of the path
- *  of its jump, one at a time. */
+ *  of its jump, one at a time. A lobe's faces are mixed: the pieces go right
+ *  and left in turn, so each lobe's step through the faces is odd. */
 export function burstPieces(m: Material, s: Stance, n: number, delay: number, rand: () => number = Math.random): Piece[] {
   const k = grow(s.px), ox = s.x, oy = s.y - s.px * 0.5, half = Math.max(1, Math.ceil(n / 2));
   const out: Piece[] = markPieces(m, s, delay, 1, n > 3);
@@ -178,7 +220,7 @@ export function burstPieces(m: Material, s: Stance, n: number, delay: number, ra
     const r0 = s.px * 0.6, r1 = s.px * 0.6 + flyOf(s) * 0.7 * rnd(0.8, 1.15, rand);
     const ax = ox + Math.cos(a) * r1, ay = oy + Math.sin(a) * r1, ex = ax + Math.cos(a) * flyOf(s) * 0.25, ey = s.y - rnd(0, 6, rand), r = rnd(0, 360, rand);
     const [c1, c2] = tintOf(m, s, i);
-    out.push({ shape: m.shape, depth: "front", w: m.size[0] * 1.5 * k, h: m.size[1] * 1.5 * k, c1, c2, ms: rnd(1150, 1450, rand), delay: delay + i * 35, keys: [
+    out.push({ shape: m.shape, depth: "front", w: m.size[0] * 1.5 * k, h: m.size[1] * 1.5 * k, c1, c2, face: i + (i >> 1), ms: rnd(1150, 1450, rand), delay: delay + i * 35, keys: [
       key(0, ox + Math.cos(a) * r0, oy + Math.sin(a) * r0, r, 0.3, 0), key(0.34, ax, ay, r + 140, 1, 1), key(0.86, ex, ey, r + 330, 0.9, 0.85), key(1, ex, ey, r + 330, 0.9, 0)] });
   }
   return out;
@@ -191,7 +233,7 @@ export function showerPieces(m: Material, s: Stance, n: number, rand: () => numb
     const side = i % 2 ? -1 : 1, x0 = s.x + side * (0.5 * s.px + rnd(0.2, 0.8, rand) * flyOf(s)), y0 = s.y - s.px * rnd(1.7, 2.1, rand);
     const sway = side * rnd(4, 16, rand) * k * (flyOf(s) / s.px), y1 = s.y - rnd(0, 8, rand), r = rnd(0, 360, rand);
     const [c1, c2] = tintOf(m, s, i);
-    out.push({ shape: m.shape, depth: "front", w: m.size[0] * 1.5 * k, h: m.size[1] * 1.5 * k, c1, c2, ms: 1350, delay: 150 + i * 110, keys: [
+    out.push({ shape: m.shape, depth: "front", w: m.size[0] * 1.5 * k, h: m.size[1] * 1.5 * k, c1, c2, face: i, ms: 1350, delay: 150 + i * 110, keys: [
       key(0, x0, y0, r, 0.8, 0), key(0.2, x0 + sway, y0 + (y1 - y0) * 0.3, r + 120, 1, 1), key(0.85, x0 + sway * 1.5, y1, r + 400, 1, 0.9), key(1, x0 + sway * 1.5, y1, r + 400, 1, 0)] });
   }
   return out;
@@ -219,7 +261,7 @@ export function entrancePieces(m: Material, s: Stance, n: number, rand: () => nu
     };
     const [c1, c2] = tintOf(m, s, i);
     const p = [at(0, 1.3), at(1.2, 1.05), at(2.6, 0.78), at(3.4, 0.68)];
-    out.push({ shape: m.shape, depth: "front", w: m.size[0] * 1.25 * k, h: m.size[1] * 1.25 * k, c1, c2, ms: 900, delay: i * 40, keys: [
+    out.push({ shape: m.shape, depth: "front", w: m.size[0] * 1.25 * k, h: m.size[1] * 1.25 * k, c1, c2, face: i, ms: 900, delay: i * 40, keys: [
       key(0, p[0][0], p[0][1], 0, 0.6, 0), key(0.3, p[1][0], p[1][1], 120, 1, 1), key(0.7, p[2][0], p[2][1], 260, 1, 1), key(1, p[3][0], p[3][1], 340, 0.8, 0)] });
   }
   return [...out, ...markPieces(m, s, 760, 1, false)];
@@ -235,7 +277,7 @@ export function accentPieces(m: Material, s: Stance, reach: number, at: number, 
     const a = (c.deg + (c.n > 1 ? (i / (c.n - 1) - 0.5) * c.spread : 0)) * Math.PI / 180, ux = Math.cos(a) * s.dir, uy = Math.sin(a);
     const r0 = s.px * 0.12, r1 = flyOf(s) * rnd(0.5, 0.8, rand), r = rnd(0, 360, rand), ey = s.y - rnd(0, 5, rand);
     const [c1, c2] = tintOf(m, s, i);
-    return { shape: m.shape, depth: "front", w: m.size[0] * 1.5 * k, h: m.size[1] * 1.5 * k, c1, c2, ms: 950, delay: at + i * 60, keys: [
+    return { shape: m.shape, depth: "front", w: m.size[0] * 1.5 * k, h: m.size[1] * 1.5 * k, c1, c2, face: i, ms: 950, delay: at + i * 60, keys: [
       key(0, x + ux * r0, y + uy * r0, r, 0.4, 0), key(0.35, x + ux * r1, y + uy * r1, r + 120, 1, 1),
       key(0.85, x + ux * r1 * 1.25, ey, r + 260, 0.9, 0.85), key(1, x + ux * r1 * 1.25, ey, r + 260, 0.9, 0)] };
   });
@@ -252,8 +294,8 @@ export function droopPiece(m: Material, s: Stance): Piece[] {
 /** Under Reduce Motion: three pieces lying still at its feet, and nothing else. */
 export function restPieces(m: Material, s: Stance): Piece[] {
   const k = grow(s.px), [c1, c2] = tintOf(m, s, 0);
-  return ([[-0.38, -18], [-0.06, 24], [0.3, -8]] as const).map(([dx, r]) =>
-    ({ shape: m.shape, depth: "back" as const, w: m.size[0] * k, h: m.size[1] * k, c1, c2, ms: 0, delay: 0, keys: [key(0, s.x + dx * s.px, s.y + 2, r, 1, 0.85)] }));
+  return ([[-0.38, -18], [-0.06, 24], [0.3, -8]] as const).map(([dx, r], i) =>
+    ({ shape: m.shape, depth: "back" as const, w: m.size[0] * k, h: m.size[1] * k, c1, c2, face: i, ms: 0, delay: 0, keys: [key(0, s.x + dx * s.px, s.y + 2, r, 1, 0.85)] }));
 }
 
 /** The furthest a piece is ever painted from its middle: half the diagonal of the box its shape is drawn in
@@ -263,15 +305,19 @@ export function reachOfPiece(p: Piece): number {
   const box = p.shape === "petal" || p.shape === "leaf" ? Math.hypot(p.w / 2, p.h) : p.shape === "spark" ? p.w / 2 : Math.hypot(p.w / 2, p.h / 2);
   return box * most + 1;
 }
-const MARKS: ReadonlySet<string> = new Set(["blossom", "ripple", "ink"]);
+const MARKS: ReadonlySet<string> = new Set(["blossom", "ripple", "fan", "mane", "ink"]);
 /** How far to either side of its middle a mark is ever painted: its ring or blot at its widest, with the
  *  line it is drawn in (`flairLayer.ts` draws a blossom to 0.9 of its half-width in a line 0.06 of it wide, a
- *  ripple's ring at 0.9 in a line 0.12 wide, an ink blot to 0.8), at its largest scale. A blossom turns, so its
- *  taller scale counts too. */
+ *  ripple's ring at 0.9 in a line 0.12 wide, the fan's outer cards' corners to 0.94 in a line 0.05 wide, the
+ *  mane's scallops to 0.84 in a line 0.1 wide, an ink blot to 0.8), at its largest scale. A blossom and the mane
+ *  turn, so their taller scale counts too. */
 export function reachOfMark(p: Piece): number {
   const half = p.w / 2;
-  const drawn = p.shape === "blossom" ? half * 0.9 + Math.max(1, half * 0.06) / 2 : p.shape === "ripple" ? half * 0.9 + Math.max(1.5, half * 0.12) / 2 : half * 0.8;
-  return drawn * Math.max(...p.keys.map((k) => (p.shape === "blossom" ? Math.max(Math.abs(k.sx), Math.abs(k.sy)) : Math.abs(k.sx)))) + 1;
+  const drawn = p.shape === "blossom" ? half * 0.9 + Math.max(1, half * 0.06) / 2
+    : p.shape === "ripple" ? half * 0.9 + Math.max(1.5, half * 0.12) / 2 : p.shape === "fan" ? half * 0.94 + Math.max(1, half * 0.05) / 2
+    : p.shape === "mane" ? half * 0.84 + Math.max(1.5, half * 0.1) / 2 : half * 0.8;
+  const turns = p.shape === "blossom" || p.shape === "mane";
+  return drawn * Math.max(...p.keys.map((k) => (turns ? Math.max(Math.abs(k.sx), Math.abs(k.sy)) : Math.abs(k.sx)))) + 1;
 }
 
 /** `pieces` with every one painted between `x0` and `x1` (a felt's edges) through its whole life: its path is

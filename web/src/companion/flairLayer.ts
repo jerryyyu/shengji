@@ -23,7 +23,7 @@ export const CAPS: Record<Tier, { own: Caps; other: Caps; felt: number }> = {
 };
 
 /** What the minimal tier still paints besides your own trail: a character's mark and its glint, never its pieces. */
-export const MINIMAL_SHAPES: ReadonlySet<string> = new Set(["blossom", "ripple", "spark"]);
+export const MINIMAL_SHAPES: ReadonlySet<string> = new Set(["blossom", "ripple", "fan", "mane", "spark"]);
 /** Frames watched before the tier is weighed again, and the shares of slow
  *  ones that step it down. */
 export const TIER_WINDOW = 180;
@@ -93,6 +93,40 @@ export function stateAt(keys: readonly Key[], t: number): Key {
   return keys[keys.length - 1];
 }
 
+type Suit = "h" | "s" | "d" | "c";
+const SUITS: readonly Suit[] = ["h", "s", "d", "c"];
+/** A card's gold edge, the ink of its black suits, and the face of a card in the fanned hand. */
+const CARD_EDGE = "#e2ac45";
+const CARD_FACE = "#fffaf2";
+const CARD_INK = "#1d1f26";
+/** Add one suit's pip, `r` from its middle at (`x`, `y`) and turned by `a` (rad), to the current path. */
+function pip(ctx: CanvasRenderingContext2D, suit: Suit, x: number, y: number, r: number, a = 0): void {
+  const c = Math.cos(a), s = Math.sin(a);
+  const X = (dx: number, dy: number) => x + (dx * c - dy * s) * r, Y = (dx: number, dy: number) => y + (dx * s + dy * c) * r;
+  const to = (dx: number, dy: number) => ctx.moveTo(X(dx, dy), Y(dx, dy)), line = (dx: number, dy: number) => ctx.lineTo(X(dx, dy), Y(dx, dy));
+  const curve = (ax: number, ay: number, bx: number, by: number, ex: number, ey: number) => ctx.bezierCurveTo(X(ax, ay), Y(ax, ay), X(bx, by), Y(bx, by), X(ex, ey), Y(ex, ey));
+  if (suit === "d") {
+    to(0, -1); line(0.72, 0); line(0, 1); line(-0.72, 0); ctx.closePath();
+  } else if (suit === "h") {
+    to(0, 1);
+    curve(-1.25, -0.05, -0.6, -1.1, 0, -0.4);
+    curve(0.6, -1.1, 1.25, -0.05, 0, 1);
+    ctx.closePath();
+  } else if (suit === "s") {
+    to(0, -1);
+    curve(1.25, 0.05, 0.6, 0.85, 0, 0.35);
+    curve(-0.6, 0.85, -1.25, 0.05, 0, -1);
+    ctx.closePath();
+    to(0, 0.2); line(0.35, 1); line(-0.35, 1); ctx.closePath();
+  } else {
+    for (const [dx, dy] of [[0, -0.45], [-0.47, 0.12], [0.47, 0.12]] as const) {
+      ctx.moveTo(X(dx, dy) + r * 0.42, Y(dx, dy));
+      ctx.arc(X(dx, dy), Y(dx, dy), r * 0.42, 0, Math.PI * 2);
+    }
+    to(0, 0.1); line(0.32, 1); line(-0.32, 1); ctx.closePath();
+  }
+}
+
 /** Draw one piece's shape round the origin, `w` by `h`. */
 function shape(ctx: CanvasRenderingContext2D, p: Piece): void {
   const w = p.w / 2, h = p.h / 2;
@@ -134,6 +168,88 @@ function shape(ctx: CanvasRenderingContext2D, p: Piece): void {
     ctx.lineWidth = Math.max(1.5, w * 0.12);
     ctx.arc(0, 0, w * 0.9, 0, Math.PI * 2);
     ctx.stroke();
+  } else if (p.shape === "card") {
+    // a playing card: its face, its gold edge and one pip, red suits in its second tint
+    const q = w * 0.3, e = Math.max(0.75, w * 0.14) / 2, x = w - e, y = h - e;
+    ctx.moveTo(-x + q, -y); ctx.lineTo(x - q, -y); ctx.quadraticCurveTo(x, -y, x, -y + q); ctx.lineTo(x, y - q); ctx.quadraticCurveTo(x, y, x - q, y);
+    ctx.lineTo(-x + q, y); ctx.quadraticCurveTo(-x, y, -x, y - q); ctx.lineTo(-x, -y + q); ctx.quadraticCurveTo(-x, -y, -x + q, -y);
+    ctx.closePath();
+    ctx.fillStyle = p.c1;
+    ctx.fill();
+    ctx.strokeStyle = CARD_EDGE;
+    ctx.lineWidth = e * 2;
+    ctx.stroke();
+    const suit = SUITS[(p.face ?? 0) % 4];
+    ctx.beginPath();
+    pip(ctx, suit, 0, 0, w * 0.56);
+    ctx.fillStyle = suit === "h" || suit === "d" ? p.c2 : CARD_INK;
+    ctx.fill();
+  } else if (p.shape === "ball") {
+    // an embroidered ball at the top of its box, its two ribbons trailing to the bottom: silk, four stitched petals crossing at its middle, and its shine
+    const r = w * 0.92, cy = -h + w, e = r * Math.SQRT1_2, q = r * 0.42;
+    ctx.strokeStyle = p.c2;
+    ctx.lineWidth = Math.max(1, w * 0.26);
+    ctx.lineCap = "round";
+    for (const d of [1, -1]) { ctx.moveTo(d * w * 0.2, cy + r * 0.7); ctx.quadraticCurveTo(d * w * 0.75, cy + r * 1.3, d * w * 0.5, h - w * 0.13); }
+    ctx.stroke();
+    ctx.lineCap = "butt";
+    ctx.beginPath();
+    ctx.fillStyle = p.c1;
+    ctx.arc(0, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.lineWidth = Math.max(0.75, w * 0.15);
+    for (const d of [1, -1]) {
+      ctx.moveTo(-e, cy - e * d); ctx.quadraticCurveTo(q, cy - q * d, e, cy + e * d);
+      ctx.moveTo(-e, cy - e * d); ctx.quadraticCurveTo(-q, cy + q * d, e, cy + e * d);
+    }
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
+    ctx.arc(-r * 0.36, cy - r * 0.4, r * 0.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.shape === "fan") {
+    // a hand of five cards fanned up from below the middle: its face, its edge and a pip on each in the mark's ink, the joker's star in the middle
+    const cw = w * 0.17, ch = w * 0.24, d = w * 1.25, py = w * 0.8;
+    ctx.strokeStyle = p.c1;
+    ctx.lineWidth = Math.max(1, w * 0.05);
+    ctx.lineJoin = "round";
+    for (const i of [-2, 2, -1, 1, 0]) {
+      const a = (i * 16 * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), cx = s * d, cy = py - c * d;
+      ctx.beginPath();
+      ctx.moveTo(cx + (-cw * c + ch * s), cy + (-cw * s - ch * c));
+      ctx.lineTo(cx + (cw * c + ch * s), cy + (cw * s - ch * c));
+      ctx.lineTo(cx + (cw * c - ch * s), cy + (cw * s + ch * c));
+      ctx.lineTo(cx + (-cw * c - ch * s), cy + (-cw * s + ch * c));
+      ctx.closePath();
+      ctx.fillStyle = CARD_FACE;
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      if (i === 0) {
+        const r = cw * 0.8;
+        for (let j = 0; j < 8; j++) {
+          const b = (j * Math.PI) / 4, rr = j % 2 ? r * 0.3 : r, x = cx + Math.sin(b) * rr, y = cy - Math.cos(b) * rr;
+          if (j) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+        }
+        ctx.closePath();
+      } else pip(ctx, SUITS[i < 0 ? i + 2 : i + 1], cx, cy, cw * 0.62, a);
+      ctx.fillStyle = p.c1;
+      ctx.fill();
+    }
+    ctx.lineJoin = "miter";
+  } else if (p.shape === "mane") {
+    // the mane's edge: ten scallops round the middle, in outline
+    ctx.strokeStyle = p.c1;
+    ctx.lineWidth = Math.max(1.5, w * 0.1);
+    ctx.lineCap = "round";
+    for (let i = 0; i < 10; i++) {
+      const a = (i * Math.PI) / 5, x = Math.cos(a) * w * 0.64, y = Math.sin(a) * w * 0.64;
+      ctx.moveTo(x + Math.cos(a - Math.PI / 2) * w * 0.2, y + Math.sin(a - Math.PI / 2) * w * 0.2);
+      ctx.arc(x, y, w * 0.2, a - Math.PI / 2, a + Math.PI / 2);
+    }
+    ctx.stroke();
+    ctx.lineCap = "butt";
   } else {
     ctx.fillStyle = p.c1;
     ctx.arc(0, 0, w * 0.8, 0, Math.PI * 2);

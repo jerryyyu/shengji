@@ -64,7 +64,7 @@ describe("a store character's material", () => {
   });
 
   it("a mark is drawn in its colourway's ink, and in the material's own for a colour not listed", () => {
-    const MARKS = new Set(["blossom", "ripple", "ink"]);
+    const MARKS = new Set(["blossom", "ripple", "fan", "mane", "ink"]);
     const marksOf = (k: string, colour: string) => {
       const m = materialOf(k)!, s = stance({ colour });
       return [...cuePieces(m, s), ...burstPieces(m, s, 7, 0, seeded()), ...showerPieces(m, s, 4, seeded()), ...entrancePieces(m, s, 8, seeded())]
@@ -94,6 +94,40 @@ describe("a store character's material", () => {
     const marks = paid.map((k) => materialOf(k)!.mark), cues = paid.map((k) => cuePieces(materialOf(k)!, stance()).map((p) => p.shape).join());
     expect(new Set(marks).size).toBe(paid.length);
     expect(new Set(cues).size).toBe(paid.length);
+  });
+
+  it("the Lucky Cat's pieces are playing cards that cycle the four suits, and its mark a fanned hand; the Dancing Lion's are embroidered balls, and its mark its mane", () => {
+    const cat = materialOf("cat")!, lion = materialOf("lion")!, s = stance({ colour: "white" });
+    expect([cat.shape, cat.mark, lion.shape, lion.mark]).toEqual(["card", "fan", "ball", "mane"]);
+    expect(burstPieces(cat, s, 7, 0, seeded()).filter((p) => p.shape === "card").map((p) => p.face! % 4)).toEqual([0, 1, 3, 0, 2, 3, 1]);
+    // a trail's suits carry on from hop to hop
+    expect([0, 3].flatMap((first) => trailPieces(cat, s, { x: 1, y: 0 }, 3, first, seeded()).map((p) => p.face))).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(restPieces(cat, s).map((p) => p.face)).toEqual([0, 1, 2]);
+    // the hand opens from a closed deck and is gone at its end; it never turns
+    const [fan] = burstPieces(cat, s, 7, 0, seeded()).filter((p) => p.shape === "fan");
+    expect(fan.keys[0].sx).toBeLessThan(0.2);
+    expect(Math.max(...fan.keys.map((k) => k.sx))).toBeGreaterThan(1.25);
+    // its top card (drawn to 0.69 of its half-width over its middle) stays within 1.2 of the figure's height from its feet
+    for (const k of fan.keys) expect(s.y - k.y + 0.69 * (fan.w / 2) * k.sy).toBeLessThanOrEqual(s.px * 1.2);
+    expect(fan.keys[fan.keys.length - 1].o).toBe(0);
+    expect(new Set(fan.keys.map((k) => k.r))).toEqual(new Set([0]));
+    // the mane pulses twice on a big play, the second beat wider, and once on a small burst
+    const beats = burstPieces(lion, s, 7, 0, seeded()).filter((p) => p.shape === "mane");
+    expect(beats.map((p) => p.delay)).toEqual([0, 190]);
+    expect(beats[1].keys[2].sx).toBeGreaterThan(beats[0].keys[2].sx);
+    expect(burstPieces(lion, s, 3, 0, seeded()).filter((p) => p.shape === "mane")).toHaveLength(1);
+  });
+
+  it.each([1, -1] as const)("facing %i, the Lucky Cat's idle cue is one card flicked up off its raised paw, turning over once, then a glint", (dir) => {
+    const s = stance({ dir, colour: "white" }), [card, glint] = cuePieces(materialOf("cat")!, s);
+    expect([card.shape, glint.shape, card.depth]).toEqual(["card", "spark", "front"]);
+    // from the paw's side of the figure, upward, never over its face
+    for (const key of card.keys) expect((key.x - s.x) * dir).toBeGreaterThan(s.px * 0.3);
+    expect(card.keys[card.keys.length - 1].y).toBeLessThan(card.keys[0].y - s.px * 0.3);
+    // edge on in the middle of its rise, whole at both ends of the turn
+    expect(Math.min(...card.keys.map((k) => k.sx))).toBeLessThan(0.1);
+    expect(card.keys.filter((k) => k.sx === 1).length).toBeGreaterThanOrEqual(2);
+    expect(glint.delay).toBeGreaterThan(card.ms * 0.5);
   });
 
   it.each([[1, 0], [-1, 0], [0, 1], [0, -1], [0.6, 0.8], [-0.6, -0.8]])(
@@ -410,10 +444,14 @@ describe("the layer that paints the pieces", () => {
     for (const m of [lamb, panda]) for (const at of m.accent.times) expect(fill("0", "burst", accentPieces(m, s, 0, at, true, seeded()))).toBe(0);
     expect(make(least).layer.spawn("1", false, "trail", trailPieces(lamb, s, { x: 1, y: 0 }, 3, 0, seeded()))).toBe(0);
     expect(fill("0", "shower", showerPieces(lamb, s, 6, seeded()))).toBe(0);
-    // the cue stays: the horn's glint, the ripple under the Panda
+    // the cue stays: the horn's glint, the ripple under the Panda, the glint over the Cat's paw (not its card), the Lion's mane
     expect(fill("0", "cue", cuePieces(lamb, s))).toBe(2);
     expect(fill("0", "cue", cuePieces(panda, s))).toBe(2);
-    for (const shape of ["petal", "leaf", "ink"]) expect(MINIMAL_SHAPES.has(shape)).toBe(false);
+    expect(fill("0", "cue", cuePieces(materialOf("cat")!, s))).toBe(1);
+    expect(fill("0", "cue", cuePieces(materialOf("lion")!, s))).toBe(2);
+    for (const shape of ["petal", "leaf", "card", "ball", "ink"]) expect(MINIMAL_SHAPES.has(shape)).toBe(false);
+    // every store character's mark is one the minimal tier keeps, so its cue still shows there
+    for (const k of paid) expect(MINIMAL_SHAPES.has(materialOf(k)!.mark), k).toBe(true);
   });
 
   it("a piece's state between its keys is a straight line between them", () => {

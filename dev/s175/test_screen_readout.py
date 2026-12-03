@@ -12,8 +12,10 @@ from shengji.ai.heuristic import HeuristicBot
 
 
 @pytest.fixture
-def produced(tmp_path, capsys, monkeypatch):
+def produced(tmp_path, capsys, monkeypatch, request):
     """Capture the real paired producer, using a small fixture bot on the real engine."""
+    arm = getattr(request, "param", "A")
+
     class FixtureBot(HeuristicBot):
         value_declare_worlds = 64
         last_decision_record = dict(worlds=64, belief_fallback=False)
@@ -23,6 +25,9 @@ def produced(tmp_path, capsys, monkeypatch):
 
         def __init__(self, name):
             self.policy_name = name
+            if name == "fixture-challenger" and arm == duel.UNIFIED_BURY_ARM:
+                self.last_bury_record = dict(self.last_bury_record, model_ids={"value": "c"*8},
+                                             unified_value=dict(package="c"*8, rows=64, trunk_forwards=1, error=None))
 
         def declare_gate(self, rnd, seat, final=False):
             return None, final
@@ -35,7 +40,7 @@ def produced(tmp_path, capsys, monkeypatch):
 
     control, challenger = ({"SHENGJI_BOT": name} for name in ("fixture-control", "fixture-challenger"))
     monkeypatch.setattr(duel, "side_envs", lambda *args: (control, challenger))
-    monkeypatch.setattr(duel, "verified_duel_env", lambda *args: {})
+    monkeypatch.setattr(duel, "verified_duel_env", lambda *args, **kwargs: {})
     if not duel.fast.is_active():
         monkeypatch.setattr(duel.fast, "is_active", lambda: True)
 
@@ -45,7 +50,7 @@ def produced(tmp_path, capsys, monkeypatch):
 
     monkeypatch.setattr(duel.duel, "Side", side)
     root = tmp_path.resolve()
-    argv = ["--out-root", str(root), "--arm", "A", "--r55-inputs-sha256", "0"*64,
+    argv = ["--out-root", str(root), "--arm", arm, "--r55-inputs-sha256", "0"*64,
             "--fit-settings-sha256", "0"*64, "--init-sha256", "0"*64, "--baseline-sha256", "0"*64,
             "--package-dir", str(root), "--seed0", "10", "--deals", "1"]
     for seed in ("10", "11"):
@@ -257,3 +262,38 @@ def test_unfinished_or_wrong_producer_data_cannot_publish_done(produced, defect,
                          max_slot_bytes=1 if defect == "oversized" else len(raw))
     assert not (root / "terminal.json").exists()
     assert (root / reader.SLOT_NAME).read_bytes() == candidate
+
+
+@pytest.mark.parametrize("produced", [duel.UNIFIED_BURY_ARM], indirect=True)
+def test_unified_bury_producer_seal_and_reader(produced, capsys):
+    root, raw, slots = produced
+    arm = duel.UNIFIED_BURY_ARM
+    _, digest = reserve(root, reservation_change=lambda row: row.update(arm=arm))
+    (root / reader.SLOT_NAME).write_bytes(raw)
+    pins = ["--arm", arm, "--reader", "codex", "--reservation-sha256", digest]
+    assert screen_seal.main([str(root), *pins, "--max-slot-bytes", str(len(raw))]) == 0
+    terminal = capsys.readouterr().out.strip()
+    assert reader.main([str(root), *pins, "--terminal-sha256", terminal]) == 0
+    assert json.loads(capsys.readouterr().out)["verdict"] == "REHEARSAL_VALID"
+    result = json.loads((root / "readout/result.json").read_bytes())
+    assert result["bury_timing"]["ex"]["p99"] >= 0
+
+    records = [(row["seed"], row) for row in slots]
+    names = {"ex": "fixture-challenger", "def": "fixture-control"}
+    wrong = duel.analyze_records(records, arm=arm, seed0=10, deals=2, names=names,
+                                 rehearsal=True, unified_model="b"*8)
+    assert wrong["verdict"] != "REHEARSAL_VALID"
+    assert "outcome" not in wrong
+
+
+def test_unified_bury_only_consumes_a_eligibility(monkeypatch):
+    monkeypatch.setattr(duel, "verified_duel_env", lambda root, arm, *pins, **kw: (arm, kw))
+    assert duel.eligible_screen_env(None, duel.UNIFIED_BURY_ARM) == ("A", {"arm_a_only": True})
+
+
+def test_unified_bury_time_gate():
+    samples = {"def": [0.1], "ex": [0.1], "bury": {"def": [0.1], "ex": [3.01]}}
+    result = {"arm": duel.UNIFIED_BURY_ARM, "rehearsal": False}
+    assert duel._score(result, {}, [0.1, 0.1], [0, 0], samples)["verdict"] == "FAIL"
+    samples["bury"]["ex"] = [3.0]
+    assert duel._score(result, {}, [0.1, 0.1], [0, 0], samples)["verdict"] == "PASS"

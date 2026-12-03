@@ -54,7 +54,7 @@ def _integer_rows(probabilities):
 class _WorldPosition:
     """Shared public bounds, projected prior and final history checks for both draws."""
 
-    def __init__(self, rnd, seat, refusals, declarations, marginals):
+    def __init__(self, rnd, seat, refusals, declarations, marginals, model=None):
         self._ordering = rnd.ordering
         self._own_hand = tuple(rnd.hands[seat])
         self.seat = seat
@@ -70,10 +70,19 @@ class _WorldPosition:
             later = plays_since(rnd, notice.trick_index)
             plays = tuple(tuple(later[s].elements()) for s in range(4))
             self._replays.append(RefusalReplay(notice, plays, self._ordering))
-        mask = draw_mask(inputs, rnd, seat, draw_constraints(rnd, seat, self._follows))
+        self.constraints = draw_constraints(rnd, seat, self._follows)
+        mask = draw_mask(inputs, rnd, seat, self.constraints)
+        self.current_trick = len(rnd.history)
         self._known = inputs["K"]
         hidden_kitty = inputs["M"][:, 3].any() or inputs["sizes"][3]
         self._own_kitty = None if hidden_kitty else tuple(rnd.buried)
+        self.snapshot = None
+        if model is not None:
+            if marginals is not None:
+                raise ValueError("choose a model or recorded marginals")
+            from shengji.ai.belief_numpy import decode_snapshot, encode_snapshot
+            self.snapshot = encode_snapshot(model.marginals(inputs))
+            marginals = decode_snapshot(self.snapshot)
         self.projected = None
         if marginals is not None:
             probabilities = np.asarray(marginals, dtype=float)
@@ -85,7 +94,7 @@ class _WorldPosition:
         self.sizes = inputs["sizes"]
         self.cases = refusal_cases(rnd, seat, refusals, inputs, mask)
 
-    def world(self, allocation):
+    def world(self, allocation, on_reject=None):
         held = self._known + allocation
         codes = _codes()
         receivers = [np.repeat(codes, counts).tolist() for counts in held.T]
@@ -93,10 +102,22 @@ class _WorldPosition:
         hands[self.seat] = list(self._own_hand)
         for rel in (1, 2, 3):
             hands[(self.seat + rel) % 4] = receivers[rel - 1]
-        if (not _current_caps_hold(hands, self.seat, self._memory, self._ordering)
-                or first_violation(self._follows, hands, self._ordering) is not None
-                or first_throw_violation(self._throws, hands, self._ordering) is not None
-                or not all(replay.accepts(hands) for replay in self._replays)):
+        if not _current_caps_hold(hands, self.seat, self._memory, self._ordering):
+            if on_reject:
+                on_reject("history_cap_rejected")
+            return None
+        bad = first_violation(self._follows, hands, self._ordering)
+        if bad is not None:
+            if on_reject:
+                on_reject("history_rejections", self.current_trick - self._follows[bad].trick)
+            return None
+        if first_throw_violation(self._throws, hands, self._ordering) is not None:
+            if on_reject:
+                on_reject("history_throw_rejections")
+            return None
+        if not all(replay.accepts(hands) for replay in self._replays):
+            if on_reject:
+                on_reject("refusal_rejections")
             return None
         kitty = receivers[3] if self._own_kitty is None else list(self._own_kitty)
         return hands, kitty
@@ -159,8 +180,9 @@ def _draw_batch(propose, worlds, max_attempts):
 class CapacityWorlds:
     """Draw from disjoint bounded cases using floating-point completion masses."""
 
-    def __init__(self, rnd, seat, refusals, *, declarations, marginals=None, max_cells=4_000_000):
-        self.position = position = _WorldPosition(rnd, seat, refusals, declarations, marginals)
+    def __init__(self, rnd, seat, refusals, *, declarations, marginals=None, max_cells=4_000_000,
+                 model=None, check_budget=None):
+        self.position = position = _WorldPosition(rnd, seat, refusals, declarations, marginals, model)
         self.cells = 0
         max_cells = index(max_cells)
 
@@ -171,7 +193,7 @@ class CapacityWorlds:
 
         self._cases = [
             CapacityMass(position.counts, position.sizes, low, high,
-                         probabilities=position.projected, charge_cells=charge_cells)
+                         probabilities=position.projected, charge_cells=charge_cells, check_budget=check_budget)
             for low, high in position.cases
         ]
         self.case_logs = [case.log_mass for case in self._cases]
@@ -182,10 +204,12 @@ class CapacityWorlds:
         self._choices = [case for case, weight in positive if weight > 0]
         self._ends = list(accumulate(weight for _, weight in positive if weight > 0))
 
-    def draw(self, rng, *, worlds, max_attempts):
+    def draw(self, rng, *, worlds, max_attempts, check_budget=None, on_reject=None):
         def propose():
+            if check_budget is not None:
+                check_budget()
             case = rng.choices(self._choices, cum_weights=self._ends, k=1)[0]
-            return self.position.world(case.draw(rng))
+            return self.position.world(case.draw(rng), on_reject)
 
         return _draw_batch(propose, worlds, max_attempts)
 

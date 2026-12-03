@@ -79,6 +79,7 @@ class UnifiedNumpy:
         self.config = {"trunk": dict(config["trunk"]), "heads": dict(config["heads"])}
         self.metadata = dict(metadata)
         self.trunk = BeliefNumpy(self.config["trunk"], trunk_weights, {"temperature": 1.0}, dtype=dtype)
+        self.config["trunk"] = dict(self.trunk.config)
         want = head_shapes(self.config)
         if set(head_weights) != set(want):
             raise UnifiedNumpyError(f"head weights differ from the config: {sorted(set(head_weights) ^ set(want))[:3]}")
@@ -175,7 +176,7 @@ class UnifiedNumpy:
             q = q + f @ w[f"ff.{i}.3.weight"].T + w[f"ff.{i}.3.bias"]
         if t.config["card_self_attn"]:
             x = _ln(q, w["self_ln.weight"], w["self_ln.bias"])
-            q = q + t._mha("self_attn.", x, None)
+            q = q + t._mha("self_attn.", x, None, attn_bias=t._smolgen_bias(x, activation=activation))
             f = _ln(q, w["self_ff.0.weight"], w["self_ff.0.bias"])
             f = activation(f @ w["self_ff.1.weight"].T + w["self_ff.1.bias"])
             q = q + f @ w["self_ff.3.weight"].T + w["self_ff.3.bias"]

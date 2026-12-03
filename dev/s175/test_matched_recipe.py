@@ -14,7 +14,7 @@ import post_fit_plan
 from warm_start import initialize
 
 
-@pytest.mark.parametrize("script", ["matched_recipe", "heldout_loss", "post_fit", "post_fit_plan", "screen_export", "screen_duel", "screen_seal"])
+@pytest.mark.parametrize("script", ["matched_recipe", "heldout_loss", "post_fit", "post_fit_plan", "screen_export", "screen_duel", "screen_seal", "smolgen_dev_loss"])
 def test_planned_scripts_start_with_safe_path(script, tmp_path):
     root = Path(__file__).resolve().parents[2]
     path = root / "dev/s175" / f"{script}.py"
@@ -52,7 +52,8 @@ def test_both_trainer_commands_share_mix_and_exclude_final_legs(
     base = ur._run_identity(base_args)
     split_cache = [str(tmp_path / "external"), "2F94AE89-D930-3DA1-AD63-FFD2B87B8D9F", "3", "2"]
     plan = matched_recipe.build_plan(base, tmp_path, initializers, tmp_path / "out", device, cache_sample_rows=500,
-                                     suit_aug=device == "mps", compress_cache=device == "mps",
+                                     suit_aug=device == "mps", smolgen_dim=32 if device == "mps" else 0,
+                                     compress_cache=device == "mps",
                                      split_cache=split_cache if device == "mps" else None,
                                      cache_internal_stride=6 if device == "mps" else None)
     assert len(plan["r55_fit"]) == 48 and len(set(plan["r55_fit"] + plan["r55_heldout"])) == 50
@@ -68,6 +69,7 @@ def test_both_trainer_commands_share_mix_and_exclude_final_legs(
         assert parsed.microbatch_rounds == identity.get("microbatch_rounds") == microbatch_rounds
         assert ("microbatch_rounds" in identity) is (device == "mps")
         assert identity.get("suit_aug") is (True if device == "mps" else None)
+        assert identity.get("smolgen_dim") == (32 if device == "mps" else None)
         fit_digest = settings_digest(identity)
         assert identity.pop("init_readout_ckpt") == str(small if label == "A" else medium)
         assert not set(plan["r55_heldout"]) & set(parsed.data + parsed.calib_data)

@@ -48,8 +48,10 @@ def init_digest(path, medium):
 
 def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=None, bf16=False,
                small_bf16_fused=False, compress_cache=False, split_cache=None, suit_aug=False,
-               cache_internal_stride=None, cache_calibration_only_internal=False):
+               smolgen_dim=0, cache_internal_stride=None, cache_calibration_only_internal=False):
     """Keep RT4's old mix and inner calibration set. New self-play has UT-GEN2 weights."""
+    if type(smolgen_dim) is not int or smolgen_dim < 0:
+        raise ValueError("smolgen_dim must be a non-negative integer")
     if (compress_cache or split_cache) and cache_sample_rows is None:
         raise ValueError("configured cache planning requires a cache sample row cap")
     split_cache = split_cache_settings(split_cache, internal_stride=cache_internal_stride,
@@ -89,6 +91,9 @@ def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=N
         if suit_aug:
             args.append("--suit-aug")
             expected["suit_aug"] = True
+        if smolgen_dim:
+            args.extend(["--smolgen-dim", str(smolgen_dim)])
+            expected["smolgen_dim"] = smolgen_dim
         if bf16 or (arm == "A" and small_bf16_fused):
             args.append("--bf16")
             expected["bf16"] = True
@@ -126,6 +131,8 @@ def main(argv=None):
     add_split_cache_arg(ap)
     ap.add_argument("--cache-sample-rows", type=int, help="also render polish-cache commands for this training-row cap")
     ap.add_argument("--suit-aug", action="store_true", help="augment joint training batches with suit permutations")
+    ap.add_argument("--smolgen-dim", type=int, default=0,
+                    help="hidden width of zero-initialized board-dependent card attention bias (0 disables)")
     ap.add_argument("--bf16", action="store_true", help="use a bf16 training forward for both joint fits")
     ap.add_argument("--small-bf16-fused", action="store_true",
                     help="use the precision qualification treatment for the small MPS arm and fp32 for medium")
@@ -148,7 +155,7 @@ def main(argv=None):
     plan = build_plan(base, fleet, [a.small_init, a.medium_init], a.out_root, a.device,
                       cache_sample_rows=a.cache_sample_rows, bf16=a.bf16, small_bf16_fused=a.small_bf16_fused,
                       compress_cache=a.compress_cache, split_cache=a.split_cache, suit_aug=a.suit_aug,
-                      cache_internal_stride=a.cache_internal_stride,
+                      smolgen_dim=a.smolgen_dim, cache_internal_stride=a.cache_internal_stride,
                       cache_calibration_only_internal=a.cache_calibration_only_internal)
     trainer_argv = plan.pop("arms")
     if a.run_arm:
@@ -164,6 +171,8 @@ def main(argv=None):
                   "--r55-inputs-sha256", a.r55_inputs_sha256]
         if a.suit_aug:
             common.append("--suit-aug")
+        if a.smolgen_dim:
+            common.extend(["--smolgen-dim", str(a.smolgen_dim)])
         if a.bf16:
             common.append("--bf16")
         if a.small_bf16_fused:

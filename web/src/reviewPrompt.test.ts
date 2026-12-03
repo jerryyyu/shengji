@@ -3,7 +3,7 @@ import { StrictMode, act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import {
   CASUAL_WINS, FRESH, PROMPT_DELAY_MS, RANKED_WINS, REVIEW_KEY, SESSION_GAP_MS, TROUBLE_GRACE_MS, ReviewPrompt,
-  appVersion, leave, nativeKv, nativeRequest, parseState, recordWin, touch, watchTrouble, type Kv, type ReviewDeps,
+  appVersion, leave, nativeKv, versionBefore, nativeRequest, parseState, recordWin, touch, watchTrouble, type Kv, type ReviewDeps,
   type Trigger,
 } from "./reviewPrompt";
 import { noteLink, setStalled } from "./link";
@@ -227,23 +227,52 @@ describe("review prompt rules", () => {
     expect(h.asked).toBe(6);
   });
 
-  for (const version of ["1.0.3", "1.0.4"]) {
-    it(`a ${version} shell that sends no environment keeps one ask per version and reports nothing`, async () => {
-      const h = harness({ version, result: async () => ({ requested: true }) });
-      await secondSession(h);
-      for (let i = 0; i < CASUAL_WINS - 1; i++) await win(h.prompt, "casual");
-      expect(await win(h.prompt, "casual")).toBe("casual3");
-      expect(await h.prompt.ask("casual3")).toBe(true);
-      expect(await state(h)).toMatchObject({ prompted: version, trigger: "casual3", reported: true });
-      expect(h.reports).toEqual([]);
-      // the version is spent: no more asks, and nothing reported on later pages
-      expect(await win(h.prompt, "casual")).toBeNull();
-      expect(await h.prompt.ask("casual3")).toBe(false);
-      await h.prompt.touch();
-      expect(h.asked).toBe(1);
-      expect(h.reports).toEqual([]);
-    });
-  }
+  it("a 1.0.3 shell, which sends no environment, keeps one ask per version and reports nothing", async () => {
+    const h = harness({ result: async () => ({ requested: true }) });
+    await secondSession(h);
+    for (let i = 0; i < CASUAL_WINS - 1; i++) await win(h.prompt, "casual");
+    expect(await win(h.prompt, "casual")).toBe("casual3");
+    expect(await h.prompt.ask("casual3")).toBe(true);
+    expect(await state(h)).toMatchObject({ prompted: "1.0.3", trigger: "casual3", reported: true });
+    expect(h.reports).toEqual([]);
+    // the version is spent: no more asks, and nothing reported on later pages
+    expect(await win(h.prompt, "casual")).toBeNull();
+    expect(await h.prompt.ask("casual3")).toBe(false);
+    await h.prompt.touch();
+    expect(h.asked).toBe(1);
+    expect(h.reports).toEqual([]);
+  });
+
+  it("a current shell's request with no environment spends nothing; a later production one asks and reports once", async () => {
+    const kv = memoryKv();
+    const clock = { now: 7_000_000 };
+    const first = harness({ kv, clock, version: "1.0.4", result: async () => ({ requested: true }) });
+    await secondSession(first);
+    for (let i = 0; i < CASUAL_WINS - 1; i++) await win(first.prompt, "casual");
+    expect(await win(first.prompt, "casual")).toBe("casual3");
+    expect(await first.prompt.ask("casual3")).toBe(true);
+    expect(await state(first)).toMatchObject({ prompted: null, trigger: null });
+    expect(first.reports).toEqual([]);
+    // a fresh page on the same store, whose shell identifies production
+    const next = harness({ kv, clock, version: "1.0.4" });
+    await next.prompt.touch();
+    expect(await win(next.prompt, "casual")).toBe("casual3");
+    expect(await next.prompt.ask("casual3")).toBe(true);
+    expect(await state(next)).toMatchObject({ prompted: "1.0.4", trigger: "casual3", reported: true });
+    expect(next.reports).toEqual([["casual3", "1.0.4"]]);
+    expect(await win(next.prompt, "casual")).toBeNull();
+    expect(first.asked + next.asked).toBe(2);
+    expect(next.reports).toHaveLength(1);
+  });
+
+  it("compares dotted versions", () => {
+    expect(versionBefore("1.0.3", "1.0.4")).toBe(true);
+    expect(versionBefore("1.0", "1.0.4")).toBe(true);
+    expect(versionBefore("1.0.4", "1.0.4")).toBe(false);
+    expect(versionBefore("1.0.10", "1.0.4")).toBe(false);
+    expect(versionBefore("1.1", "1.0.4")).toBe(false);
+    expect(versionBefore("2.0.0", "1.0.4")).toBe(false);
+  });
 
   it("an ask made offline is reported from the next online page, once", async () => {
     const h = harness();

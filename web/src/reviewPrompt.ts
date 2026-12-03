@@ -23,8 +23,9 @@
 //
 // Only a request from a build the shell identifies as the App Store's marks
 // the version asked and is reported: a TestFlight build's (Apple never shows
-// the sheet there), or one the shell cannot place, marks nothing. A shell
-// that predates the identification marks the version and reports nothing. An ask is reported as one
+// the sheet there), or one the shell cannot place, marks nothing; a shell
+// older than that identification (1.0.3) marks the version and reports
+// nothing. An ask is reported as one
 // `review_prompt` telemetry event (its trigger and the app version, no ids);
 // one made offline, where telemetry is off, goes from the next online page.
 import { isNative } from "./native";
@@ -35,6 +36,9 @@ export const REVIEW_KEY = "shengji.review";
 export const SESSION_GAP_MS = 30 * 60 * 1000;
 export const RANKED_WINS = 2;
 export const CASUAL_WINS = 3;
+/** The first app version whose shell says the build's `environment` with a
+ *  made request; an older shell (one with the plugin: 1.0.3) never does. */
+export const ENVIRONMENT_SINCE = "1.0.4";
 /** The ask waits this long after the round-end card appears. */
 export const PROMPT_DELAY_MS = 1500;
 /** Each count stops here. */
@@ -229,11 +233,12 @@ export class ReviewPrompt {
   /** Asks the shell for the sheet when this version has not been asked;
    *  only a request the shell made (`{requested: true}`) with `environment`
    *  "production" marks the version asked and is reported. One with no
-   *  `environment` (a shell that predates the field, which cannot tell
-   *  TestFlight from the App Store) marks the version asked, keeping that
-   *  shell's one ask per version, and is never reported. Any other
-   *  `environment` ("sandbox" for TestFlight, "unknown") marks nothing, so a
-   *  tester leaves the version's ask to the App Store build. One ask at a
+   *  `environment` from a shell older than ENVIRONMENT_SINCE (by the app
+   *  version in the User-Agent), which cannot tell TestFlight from the App
+   *  Store, marks the version asked, keeping that shell's one ask per
+   *  version, and is never reported. Anything else (no `environment` from a
+   *  current shell, "sandbox" for TestFlight, "unknown") marks nothing, so a
+   *  later production request may still ask. One ask at a
    *  time: a call while one is in flight does nothing. */
   async ask(trigger: Trigger): Promise<boolean> {
     if (this.asking) return false;
@@ -255,7 +260,8 @@ export class ReviewPrompt {
       }
       if (!made) return false;
       const production = environment === "production";
-      if (!production && environment !== undefined) return true;
+      const legacy = environment === undefined && versionBefore(version, ENVIRONMENT_SINCE);
+      if (!production && !legacy) return true;
       // unidentified: kept as asked here, never reported as a production ask
       return await this.run((s) => (s.prompted === version
         ? { state: null, out: false }
@@ -276,6 +282,16 @@ export class ReviewPrompt {
     }
     return sent ? { ...s, reported: true } : s;
   }
+}
+
+/** `a` is an older dotted version than `b` (missing parts read as 0). */
+export function versionBefore(a: string, b: string): boolean {
+  const x = a.split(".").map(Number), y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d < 0;
+  }
+  return false;
 }
 
 function isNativeShell(deps: ReviewDeps): boolean {

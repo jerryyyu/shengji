@@ -95,11 +95,12 @@ def source_digests():
     paths = [Path(module.__file__).resolve() for module in modules]
     paths.extend(screen_duel.ROOT / name for name in ("server/shengji/engine/cards.py",
                                                      "server/shengji/engine/round.py"))
+    paths.append(Path(__file__).with_name("screen_seal.py").resolve())
     paths.append(screen_duel.releases.manifest_path(55).resolve())
     return {str(path.relative_to(screen_duel.ROOT)): _sha(path.read_bytes()) for path in paths}
 
 
-def _binding(root, arm, reader, reservation_sha256, terminal_sha256):
+def _reserved(root, arm, reader, reservation_sha256):
     reservation = _sealed_meta(root / "reservation.json", reservation_sha256)
     required = {"schema", "root", "arm", "seed0", "deals", "rehearsal", "reader", "source_head",
                 "source_sha256", "package_dirs", "package_env"}
@@ -118,17 +119,6 @@ def _binding(root, arm, reader, reservation_sha256, terminal_sha256):
              and screen_duel.rules_profile.requested() == screen_duel.rules_profile.DEFAULT,
              "readout requires default R55 rules")
 
-    terminal = _sealed_meta(root / "terminal.json", terminal_sha256)
-    wanted = dict(schema=TERMINAL_SCHEMA, status="LANE DONE", root=str(root), arm=arm, source_head=source_head,
-                  seed0=seed0, deals=deals, rehearsal=rehearsal, reservation_sha256=reservation_sha256)
-    _require(terminal.keys() == (wanted.keys() | {"slots_sha256", "slots_bytes", "max_slot_bytes"})
-             and all(terminal[key] == value and type(terminal[key]) is type(value) for key, value in wanted.items()),
-             "terminal does not bind the completed reservation")
-    _require(isinstance(terminal["slots_sha256"], str) and HEX.fullmatch(terminal["slots_sha256"])
-             and type(terminal["slots_bytes"]) is int and type(terminal["max_slot_bytes"]) is int
-             and 0 < terminal["max_slot_bytes"] <= terminal["slots_bytes"] <= deals * terminal["max_slot_bytes"],
-             "terminal has no bounded slot seal")
-
     package_dirs, package_env = reservation["package_dirs"], reservation["package_env"]
     _require(isinstance(package_dirs, list) and package_dirs and all(isinstance(item, str) for item in package_dirs)
              and len(set(package_dirs)) == len(package_dirs), "invalid reserved control package directories")
@@ -138,6 +128,26 @@ def _binding(root, arm, reader, reservation_sha256, terminal_sha256):
              and all(Path(path).is_absolute() for key, path in package_env.items() if key.endswith("_CKPT"))
              and all(Path(path).is_absolute() for path in package_dirs),
              "invalid reserved package pins")
+
+    return reservation, reader_ref
+
+
+def terminal_identity(reservation, reservation_sha256):
+    return dict(schema=TERMINAL_SCHEMA, status="LANE DONE", reservation_sha256=reservation_sha256,
+                **{key: reservation[key] for key in ("root", "arm", "source_head", "seed0", "deals", "rehearsal")})
+
+
+def _binding(root, arm, reader, reservation_sha256, terminal_sha256):
+    reservation, reader_ref = _reserved(root, arm, reader, reservation_sha256)
+    terminal = _sealed_meta(root / "terminal.json", terminal_sha256)
+    wanted = terminal_identity(reservation, reservation_sha256)
+    _require(terminal.keys() == (wanted.keys() | {"slots_sha256", "slots_bytes", "max_slot_bytes"})
+             and all(terminal[key] == value and type(terminal[key]) is type(value) for key, value in wanted.items()),
+             "terminal does not bind the completed reservation")
+    _require(isinstance(terminal["slots_sha256"], str) and HEX.fullmatch(terminal["slots_sha256"])
+             and type(terminal["slots_bytes"]) is int and type(terminal["max_slot_bytes"]) is int
+             and 0 < terminal["max_slot_bytes"] <= terminal["slots_bytes"] <= reservation["deals"] * terminal["max_slot_bytes"],
+             "terminal has no bounded slot seal")
 
     return reservation, terminal, reader_ref
 

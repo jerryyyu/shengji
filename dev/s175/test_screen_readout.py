@@ -7,6 +7,7 @@ import pytest
 
 import screen_duel as duel
 import screen_readout as reader
+import screen_seal
 from shengji.ai.heuristic import HeuristicBot
 
 
@@ -46,15 +47,16 @@ def produced(tmp_path, capsys, monkeypatch):
     root = tmp_path.resolve()
     argv = ["--out-root", str(root), "--arm", "A", "--r55-inputs-sha256", "0"*64,
             "--fit-settings-sha256", "0"*64, "--init-sha256", "0"*64, "--baseline-sha256", "0"*64,
-            "--package-dir", str(root), "--seed0", "10", "--deals", "2"]
-    assert duel.main(argv) == 0
+            "--package-dir", str(root), "--seed0", "10", "--deals", "1"]
+    for seed in ("10", "11"):
+        assert duel.main([*argv, "--start-seed", seed]) == 0
     raw = capsys.readouterr().out.encode()
     slots = [json.loads(line) for line in raw.splitlines()]
     assert len(slots) == 2
     return root, raw, slots
 
 
-def sealed(root, raw, *, reservation_change=None, terminal_change=None, rehearsal=True):
+def reserve(root, *, reservation_change=None, rehearsal=True):
     path = Path(reader.__file__).resolve()
     reservation = dict(schema=reader.RESERVATION_SCHEMA, root=str(root), arm="A",
                        reader=dict(name="codex", path=str(path), sha256=reader._sha(path.read_bytes())),
@@ -67,6 +69,11 @@ def sealed(root, raw, *, reservation_change=None, terminal_change=None, rehearsa
     contents = json.dumps(reservation).encode()
     reservation_sha = reader._sha(contents)
     (root / "reservation.json").write_bytes(contents)
+    return reservation, reservation_sha
+
+
+def sealed(root, raw, *, reservation_change=None, terminal_change=None, rehearsal=True):
+    reservation, reservation_sha = reserve(root, reservation_change=reservation_change, rehearsal=rehearsal)
     terminal = dict(schema=reader.TERMINAL_SCHEMA, status="LANE DONE", root=str(root), arm=reservation["arm"],
                     source_head=reservation["source_head"], seed0=reservation["seed0"], deals=reservation["deals"],
                     rehearsal=reservation["rehearsal"], reservation_sha256=reservation_sha,
@@ -83,7 +90,15 @@ def sealed(root, raw, *, reservation_change=None, terminal_change=None, rehearsa
 
 def test_exact_producer_to_cli_and_saved_reuse(produced, capsys, monkeypatch):
     root, raw, slots = produced
-    pins = sealed(root, raw)
+    _, reservation_sha = reserve(root)
+    (root / reader.SLOT_NAME).write_bytes(raw)
+    pins = dict(arm="A", reader="codex", reservation_sha256=reservation_sha)
+    seal_args = [str(root), "--arm", "A", "--reader", "codex", "--reservation-sha256", reservation_sha,
+                 "--max-slot-bytes", str(len(raw))]
+    assert screen_seal.main(seal_args) == 0
+    pins["terminal_sha256"] = capsys.readouterr().out.strip()
+    assert screen_seal.main(seal_args) == 3
+    assert reader._sha((root / "terminal.json").read_bytes()) == pins["terminal_sha256"]
     argv = [str(root), *(word for key, value in pins.items() for word in ("--" + key.replace("_", "-"), value))]
     # Force disk spooling without increasing the fixture size.
     monkeypatch.setattr(reader, "SPOOL_BYTES", 64)
@@ -197,3 +212,28 @@ def test_official_path_uses_the_same_paired_bar(produced, monkeypatch):
     assert result["verdict"] == direct["verdict"]
     assert result["outcome"] == direct["outcome"]
     assert result["bar"] == direct["bar"] == {"mean": 0.005, "lb80": 0.0}
+
+
+@pytest.mark.parametrize("defect,reason", [
+    ("missing", "missing, truncated or oversized"),
+    ("torn", "missing, truncated or oversized"),
+    ("duplicate", "unexpected producer slot"),
+    ("wrong-arm", "unexpected producer slot"),
+    ("extra", "exceeds the reserved seed range"),
+    ("oversized", "missing, truncated or oversized"),
+])
+def test_unfinished_or_wrong_producer_data_cannot_publish_done(produced, defect, reason):
+    root, raw, _ = produced
+    _, reservation_sha = reserve(root)
+    first, second = raw.splitlines(keepends=True)
+    candidate = {
+        "missing": first, "torn": raw[:-1], "duplicate": first * 2,
+        "wrong-arm": first + second.replace(b'"arm": "A"', b'"arm": "B"'),
+        "extra": raw + second, "oversized": raw,
+    }[defect]
+    (root / reader.SLOT_NAME).write_bytes(candidate)
+    with pytest.raises(ValueError, match=reason):
+        screen_seal.seal(root, arm="A", reader="codex", reservation_sha256=reservation_sha,
+                         max_slot_bytes=1 if defect == "oversized" else len(raw))
+    assert not (root / "terminal.json").exists()
+    assert (root / reader.SLOT_NAME).read_bytes() == candidate

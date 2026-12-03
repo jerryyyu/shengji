@@ -148,6 +148,9 @@ def summarize(schedule, rows):
         if type(delta) not in (int, float) or not math.isclose(delta, expected_delta, rel_tol=0, abs_tol=1e-12):
             raise ValueError("reported delta differs from paired arm measurements")
         by_deal[identity[4]].append(expected_delta)
+    if any(total["invalid"] for total in totals.values()):
+        counts = ", ".join(f"{arm}={total['invalid']}" for arm, total in totals.items())
+        raise ValueError(f"invalid delivered worlds: {counts}")
     return dict(
         scheduled_roots=len(expected), scheduled_deals=len({root[4] for root in expected}),
         unavailable_pairs=unavailable, arm_worlds=totals,

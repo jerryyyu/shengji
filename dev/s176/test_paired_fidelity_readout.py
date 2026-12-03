@@ -89,3 +89,21 @@ def test_repeated_deal_is_one_bootstrap_cluster():
     report = reader.summarize(schedule(rows), rows)
     assert report["scheduled_deals"] == 1 and report["scheduled_roots"] == 2
     assert report["paired_tv_on_complete_roots"] is None
+
+
+@pytest.mark.parametrize("arm", reader.ARMS)
+def test_invalid_delivered_world_refuses_without_reporting_an_interval(cohort, arm, tmp_path, capsys):
+    _, rows = cohort
+    rows[2] = produce(13)
+    spec = schedule(rows)
+    fault = rows[0][arm]
+    fault.update(invalid=1, distinct_valid_worlds=min(fault["distinct_valid_worlds"], 63), metrics=None)
+    rows[0]["faithful_minus_capacity_copy_weighted_tv"] = None
+    schedule_path, tape = tmp_path / "schedule.json", tmp_path / "rows.jsonl"
+    schedule_path.write_text(json.dumps(spec))
+    tape.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    with pytest.raises(ValueError, match=f"invalid delivered worlds.*{arm}=1"):
+        reader.main(["--schedule", str(schedule_path), "--tape", str(tape),
+                     "--schedule-sha256", sha256(schedule_path.read_bytes()).hexdigest(),
+                     "--tape-sha256", sha256(tape.read_bytes()).hexdigest()])
+    assert capsys.readouterr().out == ""

@@ -1,11 +1,16 @@
 from pathlib import Path
+from random import Random
+from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from dev.s171 import census
-from dev.s176.capacity_search import replay
+from dev.s176.capacity_search import _checked_first_draw, compare, replay
 from server.scripts.belief_debug import room_log_decision
+from shengji.ai.belief_numpy import encode_snapshot
 from shengji.engine import fast
+from shengji.train.pv_search_policy import PVSearchBudgetExceeded, PVSearchPolicyError
 
 
 @pytest.fixture(scope="module")
@@ -68,3 +73,116 @@ def test_replay_rejection_consumes_an_attempt_without_losing_the_ballot(side, mo
     assert result["work_complete"] and result["exact_follow_worlds"] == 64
     assert result["history_rejections"] == sum(result["history_rejections_by_age"].values()) == 1
     assert draws[0]["attempts"] == 65 and draws[0]["rejections"] == {"history_rejections": 1}
+
+
+def test_first_proposal_matches_seed_and_checks_fallback_snapshot():
+    probabilities = np.full((54, 4), 0.25)
+    rng = Random(2)
+    reference = Random(2)
+    reference.getrandbits(63)
+    recorded = dict(belief_seed=53, belief_snapshot=encode_snapshot(probabilities))
+    model = SimpleNamespace(marginals=lambda inputs: probabilities)
+    calls = []
+
+    def served_sample():
+        calls.append(rng.getrandbits(63))
+        model.marginals({})
+        if len(calls) == 1:
+            raise PVSearchPolicyError("shortfall", stage="capacity_shortfall")
+        return "later draw"
+
+    bot = SimpleNamespace(_belief_worlds=served_sample, sampler=SimpleNamespace(rng=rng), belief_model=model)
+    checked = _checked_first_draw(bot, recorded)
+    with pytest.raises(PVSearchPolicyError, match="shortfall"):
+        bot._belief_worlds()
+    assert checked == dict(seed=53, snapshot_match=True)
+    assert bot._belief_worlds() == "later draw"
+    assert calls == [recorded["belief_seed"], reference.getrandbits(63)]
+
+
+def test_mismatched_first_snapshot_prevents_scoring_after_sample():
+    model = SimpleNamespace(marginals=lambda inputs: np.full((54, 4), .25))
+    rng = Random(2)
+
+    def served_fallback():
+        rng.getrandbits(63)
+        model.marginals({})
+        return "usable fallback worlds"
+
+    bot = SimpleNamespace(_belief_worlds=served_fallback, sampler=SimpleNamespace(rng=rng), belief_model=model)
+    checked = _checked_first_draw(bot, dict(belief_seed=53, belief_snapshot=encode_snapshot(np.zeros((54, 4)))))
+    with pytest.raises(PVSearchPolicyError, match="differs from the saved decision snapshot"):
+        bot._belief_worlds()
+    assert checked == dict(seed=53, snapshot_match=False)
+
+
+def test_paired_capacity_and_real_served_control(side):
+    rnd, seat, prior = position("TQDW", 9, 57)
+    report = compare(side, rnd, seat, prior, max_attempts=64)
+    assert report["comparable"] and report["changed"] is True
+    control, capacity = report["control"], report["capacity"]
+    assert control["played"] == prior["played"] == ["H10"] and capacity["played"] == ["C2"]
+    assert control["admitted"] == prior["admitted"] == capacity["admitted"]
+    for arm in (control, capacity):
+        assert arm["work_complete"] and not arm["deadline_hit"] and arm["seconds"] >= 0
+        assert arm["snapshot_match"] and arm["seed"] == prior["belief_seed"]
+        assert arm["serving_budget_seconds"] == control["serving_budget_seconds"] > 0
+        assert arm["leaf_greedy_deadline_ms"] == control["leaf_greedy_deadline_ms"] > 0
+    assert report["draws"][0]["seed"] == prior["belief_seed"]
+    with pytest.raises(ValueError, match="did not reproduce the recorded play and admission"):
+        compare(side, rnd, seat, {**prior, "admitted": list(reversed(prior["admitted"]))}, max_attempts=64)
+
+
+@pytest.mark.parametrize("expire", [False, True])
+def test_paired_capacity_fallback_reports_snapshot_and_attribution_gate(side, monkeypatch, expire):
+    from dev.s176.independent_worlds import CapacityWorlds
+
+    if expire:
+        def timeout(self, *args, **kwargs):
+            raise PVSearchBudgetExceeded("fixture expired after computing the public snapshot")
+
+        monkeypatch.setattr(CapacityWorlds, "draw", timeout)
+    rnd, seat, prior = position("9ZY7", 40, 61)
+    report = compare(side, rnd, seat, prior, max_attempts=7)
+    assert report["control"]["played"] == prior["played"]
+    assert report["control"]["admitted"] == prior["admitted"]
+    assert report["control"]["work_complete"]
+    capacity = report["capacity"]
+    assert not capacity["work_complete"] and capacity["deadline_hit"] is expire
+    assert capacity["snapshot_match"] and capacity["seed"] == prior["belief_seed"]
+    assert capacity["seconds"] >= 0
+    assert capacity["error_stage"] == (None if expire else "capacity_shortfall")
+    assert "exact_follow_scores" not in capacity
+    assert not report["comparable"] and report["changed"] is None
+
+
+def test_paired_control_timeout_cannot_attribute_a_difference(side, monkeypatch):
+    from shengji.train.pv_search_policy import PVSearchBot
+
+    original = PVSearchBot._belief_worlds
+
+    def timeout_after_served_draw(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        raise PVSearchBudgetExceeded("fixture expired after the served draw")
+
+    monkeypatch.setattr(PVSearchBot, "_belief_worlds", timeout_after_served_draw)
+    rnd, seat, prior = position("TQDW", 9, 57)
+    report = compare(side, rnd, seat, prior, max_attempts=64)
+    assert report["control"]["deadline_hit"] and report["control"]["snapshot_match"]
+    assert not report["control"]["work_complete"]
+    assert report["capacity"]["work_complete"] and not report["capacity"]["deadline_hit"]
+    assert not report["comparable"] and report["changed"] is None
+
+
+@pytest.mark.parametrize("timing", [
+    {"exact_follow_completed_count": 16, "exact_follow_skipped_count": 0, "worlds": 64},
+    {"exact_follow_skipped_count": 2},
+    {"adaptive_worlds_skipped_budget": True},
+    {"lead_confirm_status": "skipped_budget"},
+    {"exact_lead_status": "skipped_budget"},
+])
+def test_completed_play_can_still_have_clock_limited_evidence(timing):
+    from dev.s176.capacity_search import _metrics
+
+    metrics = _metrics({"work_complete": True, **timing})
+    assert metrics["work_complete"] and metrics["deadline_hit"]

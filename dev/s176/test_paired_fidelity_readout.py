@@ -55,7 +55,7 @@ def test_real_producers_reach_pinned_cohort_reader(cohort, tmp_path, capsys):
 
 
 @pytest.mark.parametrize("fault", ["missing", "duplicate", "other_deck", "changed_target", "short_with_delta",
-                                    "attempts", "fake_delta"])
+                                    "attempts", "fake_delta", "missing_metrics", "capacity_padding"])
 def test_bad_rows_refuse_before_summary(cohort, fault):
     spec, saved = cohort
     rows = deepcopy(saved)
@@ -71,6 +71,12 @@ def test_bad_rows_refuse_before_summary(cohort, fault):
         rows[2]["faithful_minus_capacity_copy_weighted_tv"] = 0.0
     elif fault == "attempts":
         rows[2]["capacity"]["attempts"] = 64
+    elif fault == "missing_metrics":
+        rows[0]["faithful"]["metrics"] = None
+        rows[0]["faithful_minus_capacity_copy_weighted_tv"] = None
+    elif fault == "capacity_padding":
+        rows[0]["capacity"].update(independent=63, padding=1, draw_status="short")
+        rows[0]["faithful_minus_capacity_copy_weighted_tv"] = None
     else:
         rows[0]["faithful_minus_capacity_copy_weighted_tv"] = -10.0
     with pytest.raises(ValueError):

@@ -56,7 +56,11 @@ def _arm(arm):
         raise ValueError("invalid draw duration")
     metrics = arm.get("metrics")
     if metrics is None:
+        if not shortfall and not invalid:
+            raise ValueError("complete valid delivery is missing fidelity metrics")
         return None
+    if not isinstance(metrics, dict):
+        raise ValueError("expected a fidelity metrics object")
     tv = metrics.get("copy_weighted_tv")
     if (shortfall or invalid or not _integer(metrics.get("hidden_copies")) or metrics["hidden_copies"] == 0
             or type(metrics.get("worlds")) is not int or metrics["worlds"] != delivered
@@ -125,6 +129,8 @@ def summarize(schedule, rows):
             total["short_roots"] += arm["draw_status"] == "short"
             total["no_world_roots"] += arm["draw_status"] == "no_worlds"
             timings[name].append(arm["draw_seconds"])
+        if row["capacity"]["padding"]:
+            raise ValueError("the capacity sampler cannot publish padding")
         attempts = row["capacity"].get("attempts")
         if not _integer(attempts) or not row["capacity"]["independent"] <= attempts <= identity[5]:
             raise ValueError("capacity attempts differ from the pinned cap or delivered count")

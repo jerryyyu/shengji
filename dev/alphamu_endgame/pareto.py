@@ -47,7 +47,7 @@ def pareto_min_product(
     fronts: Sequence[Sequence[OutcomeVector]],
     *,
     tol: float = 1e-12,
-    cap: int = 64,
+    cap: int | None = None,
 ) -> list[OutcomeVector]:
     """Combine a list of Pareto fronts under opponent minimization (MIN-node intersection).
 
@@ -55,7 +55,9 @@ def pareto_min_product(
     resulting from opponent choice ``j``, the conservative vector achievable by
     MAX regardless of which choice opponent takes is the component-wise minimum
     ``min(v_1, v_2, ...)`` across choices, pruned to the Pareto-nondominated
-    front.  When ``cap`` is hit, retains the highest-mean vectors deterministically.
+    front.  When ``cap`` is ``None`` (exact mode), no nondominated vector is
+    dropped; when an explicit ``cap`` is exceeded, retains the highest-mean
+    vectors deterministically.
     """
     if not fronts:
         return []
@@ -70,7 +72,7 @@ def pareto_min_product(
             for vb in nxt_front
         ]
         acc = pareto_max(combined, tol=tol)
-        if len(acc) > cap:
+        if cap is not None and len(acc) > cap:
             acc = acc[:cap]
     return acc
 

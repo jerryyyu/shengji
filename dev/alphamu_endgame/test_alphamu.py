@@ -130,7 +130,7 @@ def test_alphamu_beats_pimc_on_real_round_strategy_fusion_trap():
     ]
     r_small = _minimal_round(hw0_small)
     worlds_small = [(hw0_small, list(r_small.buried)), (hw1_small, list(r_small.buried))]
-    cfg = AlphaMuConfig(max_tricks=2, action_cap=2, root_action_cap=4)
+    cfg = AlphaMuConfig(max_tricks=2, action_cap=None, root_action_cap=None, exact=True)
 
     pm = solve_pimc_baseline(
         r_small, 0, worlds_small, root_actions=[[BJ], [LJ]], config=cfg, leaf_value_fn=trap_leaf_value
@@ -144,6 +144,7 @@ def test_alphamu_beats_pimc_on_real_round_strategy_fusion_trap():
     # AlphaMu rejects the fusion trap (BJ = 0.0) and selects the true optimal move LJ (+0.4).
     assert am.action == (LJ,)
     assert np.isclose(am.expected_value, 0.4)
+    assert am.exact is True
 
     # Confirm the paired subgame benchmark records positive true-value gain for AlphaMu.
     true_vals = {(BJ,): 0.0, (LJ,): 0.4}
@@ -155,6 +156,135 @@ def test_alphamu_beats_pimc_on_real_round_strategy_fusion_trap():
     )
     assert bench["disagreements"] == 1
     assert bench["mean_delta"] > 0.0
+
+
+def test_partner_hidden_cards_cannot_signal_when_visible_play_is_identical():
+    """Witness: swapping two unplayed clubs between partner (seat 2) and opponent
+    (seat 3) alongside the hidden heart swap must NOT let root branch on partner's
+    hidden hand when partner plays the exact same forced card S3 in both worlds."""
+    # After BJ (trump), seat 1 is forced to play C2 (only trump), seat 2 (partner)
+    # is forced to play S3 (only trump), seat 3 is forced to play S4 (only trump).
+    # Partner holds C5 in w0 and C8 in w1 (swapped with seat 3), so partner hands
+    # differ, yet the visible plays (C2, S3, S4) are IDENTICAL in both worlds!
+    hw0 = [
+        [BJ, LJ, "HA", "DA"],
+        ["C2", "H8", "C3"],
+        ["S3", "C5", "C6"],
+        ["S4", "H9", "C8"],
+    ]
+    hw1 = [
+        [BJ, LJ, "HA", "DA"],
+        ["C2", "H9", "C3"],
+        ["S3", "C8", "C6"],
+        ["S4", "H8", "C5"],
+    ]
+    r = _minimal_round(hw0)
+    worlds = [(hw0, list(r.buried)), (hw1, list(r.buried))]
+
+    def trap_leaf_value(clone: Round, _root_seat: int) -> float:
+        t0 = clone.history[0].plays[0].cards[0]
+        t1 = clone.history[1].plays[0].cards[0]
+        is_w0 = ("H8" in clone.hands[1]) or any(
+            p.seat == 1 and "H8" in p.cards for t in clone.history for p in t.plays
+        )
+        if t0 == BJ:
+            if t1 == "HA":
+                return 1.0 if is_w0 else -1.0
+            if t1 == "DA":
+                return -1.0 if is_w0 else 1.0
+            return -0.5
+        return 0.4 if t1 == "HA" else -0.2
+
+    for pruning in (True, False):
+        cfg = AlphaMuConfig(max_tricks=2, enable_pareto_pruning=pruning, exact=True)
+        am = solve_alphamu(
+            r, 0, worlds, root_actions=[[BJ], [LJ]], config=cfg, leaf_value_fn=trap_leaf_value
+        )
+        assert am.action == (LJ,)
+        assert np.isclose(am.expected_value, 0.4)
+        # Verify BJ's shared-choice vector has mean 0.0 (not (+1, +1)).
+        am_bj = solve_alphamu(
+            r, 0, worlds, root_actions=[[BJ]], config=cfg, leaf_value_fn=trap_leaf_value
+        )
+        assert np.isclose(am_bj.expected_value, 0.0)
+
+
+def test_subgroup_projection_does_not_unsoundly_prune_winning_candidate():
+    """Relative to (0, 0), a candidate earning (-1, +2) across two public subgroups
+    loses on subgroup 0 yet wins in mean (+0.5 > 0.0) and MUST NOT be pruned."""
+    # Seat 1 has S3 in world 0 and S4 in world 1 -> after trick 1, the two worlds
+    # split into two distinct public subgroups!
+    hw0 = [
+        [BJ, LJ, "HA"],
+        ["S3", "D3", "C3"],
+        ["D5", "C5", "H5"],
+        ["D7", "C7", "H7"],
+    ]
+    hw1 = [
+        [BJ, LJ, "HA"],
+        ["S4", "D3", "C3"],
+        ["D5", "C5", "H5"],
+        ["D7", "C7", "H7"],
+    ]
+    r = _minimal_round(hw0)
+    worlds = [(hw0, list(r.buried)), (hw1, list(r.buried))]
+
+    def asymmetric_leaf(clone: Round, _root_seat: int) -> float:
+        t0 = clone.history[0].plays[0].cards[0]
+        saw_s3 = any(p.seat == 1 and "S3" in p.cards for p in clone.history[0].plays)
+        if t0 == BJ:
+            return 0.0
+        # LJ earns -1.0 in world 0 (subgroup 0) and +2.0 in world 1 (subgroup 1).
+        return -1.0 if saw_s3 else 2.0
+
+    # Evaluate BJ first so alpha_front contains (0.0, 0.0) when LJ is searched.
+    cfg_pruned = AlphaMuConfig(max_tricks=2, enable_pareto_pruning=True, exact=True)
+    cfg_unpruned = AlphaMuConfig(max_tricks=2, enable_pareto_pruning=False, exact=True)
+    res_p = solve_alphamu(
+        r, 0, worlds, root_actions=[[BJ], [LJ]], config=cfg_pruned, leaf_value_fn=asymmetric_leaf
+    )
+    res_u = solve_alphamu(
+        r, 0, worlds, root_actions=[[BJ], [LJ]], config=cfg_unpruned, leaf_value_fn=asymmetric_leaf
+    )
+    assert res_p.action == (LJ,) == res_u.action
+    assert res_p.outcome_vector == (-1.0, 2.0) == res_u.outcome_vector
+    assert np.isclose(res_p.expected_value, 0.5)
+
+
+def test_exact_mode_refuses_truncation_and_matches_unpruned_exhaustive_oracle():
+    """Exact mode refuses silent legal/front truncation, and pruned AlphaMu matches
+    unpruned exhaustive search identically on a full-terminal 2-world endgame."""
+    hw0 = [
+        [BJ, "HA", "DA"],
+        ["S3", "H5", "D5"],
+        ["S4", "H3", "D3"],
+        ["S6", "H4", "D4"],
+    ]
+    hw1 = [
+        [BJ, "HA", "DA"],
+        ["S3", "D5", "H4"],
+        ["S4", "H3", "D3"],
+        ["S6", "H5", "D4"],
+    ]
+    r = _minimal_round(hw0)
+    worlds = [(hw0, list(r.buried)), (hw1, list(r.buried))]
+
+    # Silent action truncation under exact=True must fail closed.
+    with pytest.raises(AlphaMuBudgetExceeded, match="truncated"):
+        solve_alphamu(r, 0, worlds, config=AlphaMuConfig(action_cap=1, root_action_cap=1, exact=True))
+
+    # Full terminal exact solve: pruned vs unpruned exhaustive must match bit-for-bit.
+    res_pruned = solve_alphamu(
+        r, 0, worlds, config=AlphaMuConfig(max_tricks=None, enable_pareto_pruning=True, exact=True)
+    )
+    res_unpruned = solve_alphamu(
+        r, 0, worlds, config=AlphaMuConfig(max_tricks=None, enable_pareto_pruning=False, exact=True)
+    )
+    assert res_pruned.exact is True
+    assert res_unpruned.exact is True
+    assert np.isclose(res_pruned.expected_value, res_unpruned.expected_value)
+    assert res_pruned.outcome_vector == res_unpruned.outcome_vector
+    assert res_pruned.action == res_unpruned.action
 
 
 def test_alphamu_budget_cap_fails_closed():

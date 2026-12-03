@@ -1,28 +1,29 @@
 """AlphaMu (αμ) Pareto-Vector Endgame Solver for Sheng Ji.
 
 Unlike PIMC exact search (which solves each determinized world independently
-and suffers from strategy fusion at 8-11 cards), AlphaMu searches all ``W``
-sampled worlds jointly:
+and suffers from strategy fusion), AlphaMu searches all ``W`` sampled worlds
+jointly:
 
-- At ``root_seat`` (MAX) nodes inside an information set of worlds sharing the
-  same public trick history, MAX must commit to ONE shared legal action across
-  all worlds in that information set.
-- When worlds diverge in publicly observed plays (e.g. an opponent plays a
-  different card or ruffs in one world), the active world set partitions into
-  separate public information sets so MAX may legitimately adapt afterward.
-- At opponent (MIN) nodes, defenders choose per-world best responses (giving a
-  sound conservative bound against opponent omniscience, with Pareto-front
-  α-pruning using per-world double-dummy upper bounds).
-- Supports both exact terminal solving (to ``round_end``) and bounded-trick
-  depth cutoffs with a caller-supplied leaf evaluator (for 9-11 card subgames).
+- At ``root_seat`` (MAX) nodes inside a public information set of worlds
+  sharing the same public trick history, MAX commits to ONE shared legal action
+  across every world in that information set.
+- At partner nodes, partner may condition its own action on its own private
+  hand, after which ALL successor worlds rejoin and partition strictly by
+  publicly observed plays before root's next turn (zero hidden partner-hand
+  signaling when partner plays identical visible cards).
+- At opponent (MIN) nodes, defenders choose per-world best responses combined
+  via component-wise Pareto min product over the joint world set.
+- Exact mode (``exact=True``, default) refuses silent legal-action or
+  Pareto-front truncation, uses bound-tagged alpha-beta transposition entries
+  (``EXACT`` / ``LOWER`` / ``UPPER``), disables the transposition cache for
+  custom history-dependent leaf callbacks, and never drops a root/parent
+  candidate on subgroup-only projection dominance.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import product
 from typing import Callable, Sequence
-
-import numpy as np
 
 from shengji.ai.cwv_policy import afterstate, child_position
 from shengji.engine.round import Round
@@ -31,9 +32,14 @@ from shengji.rl.value_afterstate import category_signed_level, signed_level_cate
 
 from .pareto import OutcomeVector, is_pruned_by_front, pareto_max, pareto_min_product, vector_mean
 
+_TT_EXACT = 0
+_TT_LOWER = 1
+_TT_UPPER = 2
+_UNBOUNDED_LEGAL_CAP = 100_000
+
 
 class AlphaMuBudgetExceeded(RuntimeError):
-    """Raised when AlphaMu exceeds its predeclared node expansion cap."""
+    """Raised when AlphaMu exceeds its node cap or hits truncation under exact=True."""
 
 
 @dataclass(frozen=True)
@@ -42,16 +48,18 @@ class AlphaMuConfig:
 
     #: Maximum tricks to search before calling ``leaf_value_fn`` (None = exact terminal).
     max_tricks: int | None = None
-    #: Maximum distinct legal actions considered per non-root node (caps wide throws).
-    action_cap: int = 32
-    #: Maximum distinct legal actions considered per root/MAX node.
-    root_action_cap: int = 32
+    #: Optional cap on legal actions per non-root node (None = exhaustive).
+    action_cap: int | None = None
+    #: Optional cap on legal actions per root node (None = exhaustive).
+    root_action_cap: int | None = None
     #: Hard node expansion ceiling (raises ``AlphaMuBudgetExceeded`` if exceeded).
     max_nodes: int = 200_000
-    #: Enable Pareto α-pruning against already-found MAX strategy fronts.
+    #: Enable sound full-vector Pareto α-pruning against already-found MAX fronts.
     enable_pareto_pruning: bool = True
-    #: Maximum Pareto vectors retained per node.
-    front_cap: int = 32
+    #: Optional cap on retained Pareto vectors per node (None = exhaustive).
+    front_cap: int | None = None
+    #: When True, refuse any silent legal-action or Pareto-front truncation.
+    exact: bool = True
 
 
 @dataclass(frozen=True)
@@ -66,6 +74,7 @@ class AlphaMuResult:
     pruned: int
     infoset_splits: int
     tt_hits: int
+    exact: bool = True
 
 
 @dataclass(frozen=True)
@@ -77,6 +86,7 @@ class PIMCResult:
     action_means: dict[tuple[str, ...], float]
     per_world_scores: dict[tuple[str, ...], tuple[float, ...]]
     nodes: int
+    exact: bool = True
 
 
 def terminal_signed_level(rnd: Round, root_seat: int) -> float:
@@ -105,25 +115,64 @@ def _public_state_key(clone: Round, base_history_len: int) -> tuple:
     return (clone.phase, int(clone.turn) if clone.turn is not None else -1, new_tricks, curr)
 
 
-def _legal_actions(clone: Round, seat: int, cap: int) -> list[tuple[str, ...]]:
-    legal = enumerate_legal(clone, seat, cap=cap)
+def _legal_actions(
+    clone: Round,
+    seat: int,
+    cap: int | None,
+    *,
+    exact: bool,
+    truncation_flag: list[bool],
+) -> list[tuple[str, ...]]:
+    req_cap = _UNBOUNDED_LEGAL_CAP if cap is None else int(cap)
+    legal = enumerate_legal(clone, seat, cap=req_cap)
+    if not legal.complete:
+        if exact:
+            raise AlphaMuBudgetExceeded(
+                f"legal enumeration truncated at cap={req_cap} under exact=True"
+            )
+        truncation_flag[0] = True
     return [tuple(a) for a in legal.actions]
+
+
+def _cap_front(
+    front: list[OutcomeVector],
+    front_cap: int | None,
+    *,
+    exact: bool,
+    truncation_flag: list[bool],
+) -> list[OutcomeVector]:
+    if front_cap is None or len(front) <= front_cap:
+        return front
+    if exact:
+        raise AlphaMuBudgetExceeded(
+            f"Pareto front size {len(front)} exceeded front_cap={front_cap} under exact=True"
+        )
+    truncation_flag[0] = True
+    return front[:front_cap]
 
 
 def _single_world_minimax(
     clone: Round,
     root_seat: int,
     target_history: int | None,
-    action_cap: int,
+    action_cap: int | None,
     leaf_value_fn: Callable[[Round, int], float] | None,
     alpha: float,
     beta: float,
     counters: dict[str, int],
     max_nodes: int,
     tt: dict,
+    *,
+    exact: bool,
+    truncation_flag: list[bool],
 ) -> float:
-    """Exact alpha-beta minimax for a single determinized world (used both for
-    the PIMC baseline and for sound double-dummy upper bounds inside AlphaMu)."""
+    """Exact alpha-beta minimax for a single determinized world.
+
+    Uses bound-tagged TT entries (EXACT/LOWER/UPPER) so fail-low MAX or
+    fail-high MIN returns are never cached as exact values. Disables TT when
+    a custom ``leaf_value_fn`` is supplied so history-dependent leaf callbacks
+    cannot collide across transpositions.
+    """
     counters["nodes"] += 1
     if counters["nodes"] > max_nodes:
         raise AlphaMuBudgetExceeded(f"exceeded max_nodes={max_nodes}")
@@ -135,22 +184,42 @@ def _single_world_minimax(
             raise ValueError("leaf_value_fn is required when max_tricks stops before round_end")
         return float(leaf_value_fn(clone, root_seat))
 
+    orig_alpha = alpha
+    orig_beta = beta
+    use_tt = leaf_value_fn is None
     seat = int(clone.turn)
-    key = (
-        seat,
-        int(clone.attacker_points),
-        tuple(tuple(sorted(h)) for h in clone.hands),
-        tuple((int(p.seat), tuple(sorted(p.cards))) for p in clone.trick.plays)
-        if clone.trick is not None
-        else (),
-        len(clone.history),
-    )
-    if key in tt:
-        counters["tt_hits"] += 1
-        return tt[key]
+    key = None
+    if use_tt:
+        key = (
+            seat,
+            int(clone.attacker_points),
+            tuple(tuple(sorted(h)) for h in clone.hands),
+            tuple((int(p.seat), tuple(sorted(p.cards))) for p in clone.trick.plays)
+            if clone.trick is not None
+            else (),
+            len(clone.history),
+        )
+        entry = tt.get(key)
+        if entry is not None:
+            tt_val, tt_flag = entry
+            if tt_flag == _TT_EXACT:
+                counters["tt_hits"] += 1
+                return tt_val
+            if tt_flag == _TT_LOWER:
+                if tt_val >= beta:
+                    counters["tt_hits"] += 1
+                    return tt_val
+                if tt_val > alpha:
+                    alpha = tt_val
+            elif tt_flag == _TT_UPPER:
+                if tt_val <= alpha:
+                    counters["tt_hits"] += 1
+                    return tt_val
+                if tt_val < beta:
+                    beta = tt_val
 
     same_team = (seat % 2) == (root_seat % 2)
-    actions = _legal_actions(clone, seat, action_cap)
+    actions = _legal_actions(clone, seat, action_cap, exact=exact, truncation_flag=truncation_flag)
     if same_team:
         best = -float("inf")
         for act in actions:
@@ -158,6 +227,7 @@ def _single_world_minimax(
             val = _single_world_minimax(
                 child, root_seat, target_history, action_cap, leaf_value_fn,
                 alpha, beta, counters, max_nodes, tt,
+                exact=exact, truncation_flag=truncation_flag,
             )
             if val > best:
                 best = val
@@ -165,25 +235,29 @@ def _single_world_minimax(
                 alpha = best
             if alpha >= beta:
                 break
-        if alpha < beta:
-            tt[key] = best
-        return best
+    else:
+        best = float("inf")
+        for act in actions:
+            child = child_position(clone, seat, list(act))
+            val = _single_world_minimax(
+                child, root_seat, target_history, action_cap, leaf_value_fn,
+                alpha, beta, counters, max_nodes, tt,
+                exact=exact, truncation_flag=truncation_flag,
+            )
+            if val < best:
+                best = val
+            if best < beta:
+                beta = best
+            if alpha >= beta:
+                break
 
-    best = float("inf")
-    for act in actions:
-        child = child_position(clone, seat, list(act))
-        val = _single_world_minimax(
-            child, root_seat, target_history, action_cap, leaf_value_fn,
-            alpha, beta, counters, max_nodes, tt,
-        )
-        if val < best:
-            best = val
-        if best < beta:
-            beta = best
-        if alpha >= beta:
-            break
-    if alpha < beta:
-        tt[key] = best
+    if use_tt and key is not None:
+        if best <= orig_alpha:
+            tt[key] = (best, _TT_UPPER)
+        elif best >= orig_beta:
+            tt[key] = (best, _TT_LOWER)
+        else:
+            tt[key] = (best, _TT_EXACT)
     return best
 
 
@@ -201,10 +275,11 @@ def solve_pimc_baseline(
     cfg = config or AlphaMuConfig()
     if rnd.phase != "play" or rnd.turn != root_seat:
         raise ValueError("solve_pimc_baseline requires an active play state at root_seat")
+    truncated = [False]
     acts = (
         [tuple(a) for a in root_actions]
         if root_actions is not None
-        else _legal_actions(rnd, root_seat, cfg.root_action_cap)
+        else _legal_actions(rnd, root_seat, cfg.root_action_cap, exact=cfg.exact, truncation_flag=truncated)
     )
     if not acts:
         raise ValueError("no legal root actions")
@@ -223,6 +298,7 @@ def solve_pimc_baseline(
             val = _single_world_minimax(
                 child, root_seat, target_history, cfg.action_cap, leaf_value_fn,
                 -float("inf"), float("inf"), counters, cfg.max_nodes, tt,
+                exact=cfg.exact, truncation_flag=truncated,
             )
             scores.append(val)
         vec = tuple(scores)
@@ -236,6 +312,7 @@ def solve_pimc_baseline(
         action_means=means,
         per_world_scores=per_world,
         nodes=counters["nodes"],
+        exact=bool(cfg.exact and not truncated[0]),
     )
 
 
@@ -249,15 +326,7 @@ def solve_alphamu(
     leaf_value_fn: Callable[[Round, int], float] | None = None,
     weights: Sequence[float] | None = None,
 ) -> AlphaMuResult:
-    """Solve an imperfect-information Sheng Ji endgame with AlphaMu Pareto-vector search.
-
-    At every ``root_seat`` MAX node within a public information set (all worlds
-    that produced identical public plays since ``rnd``), MAX must play ONE
-    shared legal action across every world in that group, eliminating strategy
-    fusion.  Opponents minimize per world, and Pareto α-pruning cuts any
-    candidate whose double-dummy upper-bound vector is already dominated by a
-    found MAX strategy.
-    """
+    """Solve an imperfect-information Sheng Ji endgame with AlphaMu Pareto-vector search."""
     cfg = config or AlphaMuConfig()
     if rnd.phase != "play" or rnd.turn != root_seat:
         raise ValueError("solve_alphamu requires an active play state at root_seat")
@@ -266,10 +335,11 @@ def solve_alphamu(
     if weights is not None and len(weights) != len(worlds):
         raise ValueError("weights length must match worlds length")
 
+    truncated = [False]
     acts = (
         [tuple(a) for a in root_actions]
         if root_actions is not None
-        else _legal_actions(rnd, root_seat, cfg.root_action_cap)
+        else _legal_actions(rnd, root_seat, cfg.root_action_cap, exact=cfg.exact, truncation_flag=truncated)
     )
     if not acts:
         raise ValueError("no legal root actions")
@@ -288,6 +358,7 @@ def solve_alphamu(
                 _single_world_minimax(
                     clone, root_seat, target_history, cfg.action_cap, leaf_value_fn,
                     -float("inf"), float("inf"), counters, cfg.max_nodes, dd_tts[wid],
+                    exact=cfg.exact, truncation_flag=truncated,
                 )
             )
         return tuple(vals)
@@ -302,8 +373,15 @@ def solve_alphamu(
         if counters["nodes"] > cfg.max_nodes:
             raise AlphaMuBudgetExceeded(f"exceeded max_nodes={cfg.max_nodes}")
 
-        # Partition by public state: worlds with different public plays split into
-        # separate information sets where MAX may legitimately condition its play.
+        # Full-vector AlphaMu α-cut: sound because ``ub`` and ``alpha_front``
+        # cover the exact same world coordinates before any public split.
+        if cfg.enable_pareto_pruning and alpha_front:
+            ub = _dd_upper_bound(clones, world_ids)
+            if is_pruned_by_front(ub, alpha_front):
+                counters["pruned"] += 1
+                return []
+
+        # Partition strictly by public plays observed since the root.
         groups: dict[tuple, list[int]] = {}
         for pos, c in enumerate(clones):
             groups.setdefault(_public_state_key(c, base_history), []).append(pos)
@@ -314,13 +392,13 @@ def solve_alphamu(
             for positions in groups.values():
                 sub_clones = [clones[p] for p in positions]
                 sub_wids = [world_ids[p] for p in positions]
-                # Project alpha_front onto the subgroup's coordinates for sound cuts.
-                sub_alpha = pareto_max(
-                    tuple(v[p] for p in positions) for v in alpha_front
-                ) if alpha_front else []
-                sf = _search_group(sub_clones, sub_wids, sub_alpha)
+                # Never prune a subgroup against a projected full-vector rival:
+                # losing on one coordinate can still win on the remaining ones.
+                sf = _search_group(sub_clones, sub_wids, [])
+                if not sf:
+                    return []
                 sub_fronts.append((positions, sf))
-            # Recombine independent info-set strategies (Cartesian product, Pareto-pruned).
+            # Reconstruct full-coordinate Pareto vectors across all public subgroups.
             merged: list[list[float]] = [[0.0] * len(clones)]
             for positions, sf in sub_fronts:
                 next_merged: list[list[float]] = []
@@ -331,12 +409,10 @@ def solve_alphamu(
                             row[orig_pos] = vec[local_i]
                         next_merged.append(row)
                 pruned = pareto_max(tuple(r) for r in next_merged)
-                if len(pruned) > cfg.front_cap:
-                    pruned = pruned[:cfg.front_cap]
+                pruned = _cap_front(pruned, cfg.front_cap, exact=cfg.exact, truncation_flag=truncated)
                 merged = [list(v) for v in pruned]
             return [tuple(r) for r in merged]
 
-        # Single public information set: every clone shares phase, turn, and public plays.
         rep = clones[0]
         if rep.phase != "play":
             return [tuple(terminal_signed_level(c, root_seat) for c in clones)]
@@ -345,18 +421,12 @@ def solve_alphamu(
                 raise ValueError("leaf_value_fn required when max_tricks stops before round_end")
             return [tuple(float(leaf_value_fn(c, root_seat)) for c in clones)]
 
-        # Sound AlphaMu α-cut via double-dummy upper bound.
-        if cfg.enable_pareto_pruning and alpha_front:
-            ub = _dd_upper_bound(clones, world_ids)
-            if is_pruned_by_front(ub, alpha_front):
-                counters["pruned"] += 1
-                return []
-
         seat = int(rep.turn)
         if seat == root_seat:
-            # MAX node: root's own hand is identical across every world in the info-set,
-            # so root MUST pick ONE shared legal action across all clones.
-            cands = _legal_actions(rep, root_seat, cfg.action_cap)
+            # Root MAX node: commit to ONE shared legal action across all clones.
+            cands = _legal_actions(
+                rep, root_seat, cfg.action_cap, exact=cfg.exact, truncation_flag=truncated
+            )
             best_front = list(alpha_front)
             found: list[OutcomeVector] = []
             for act in cands:
@@ -365,46 +435,59 @@ def solve_alphamu(
                 if child_front:
                     found.extend(child_front)
                     best_front = pareto_max(best_front + child_front)
-                    if len(best_front) > cfg.front_cap:
-                        best_front = best_front[:cfg.front_cap]
+                    best_front = _cap_front(
+                        best_front, cfg.front_cap, exact=cfg.exact, truncation_flag=truncated
+                    )
             res = pareto_max(found)
-            return res[:cfg.front_cap]
+            return _cap_front(res, cfg.front_cap, exact=cfg.exact, truncation_flag=truncated)
 
-        # Non-root seat (partner or opponent): each world has its own hidden hand for `seat`.
         same_team = (seat % 2) == (root_seat % 2)
         if same_team:
-            # Partner acts from its own world's hand: partition by partner's own hand
-            # so identical-hand worlds share one action and distinct hands choose legally.
-            hand_groups: dict[tuple[str, ...], list[int]] = {}
+            # Partner MAX node: partner chooses ONE action per distinct partner
+            # private hand, then ALL resulting worlds rejoin and continue jointly
+            # so worlds with identical visible partner plays stay coupled for root.
+            hand_groups_map: dict[tuple[str, ...], list[int]] = {}
             for pos, c in enumerate(clones):
-                hand_groups.setdefault(tuple(sorted(c.hands[seat])), []).append(pos)
-            merged: list[list[float]] = [[0.0] * len(clones)]
-            for positions in hand_groups.values():
-                sub_clones = [clones[p] for p in positions]
-                sub_wids = [world_ids[p] for p in positions]
-                cands = _legal_actions(sub_clones[0], seat, cfg.action_cap)
-                sub_found: list[OutcomeVector] = []
-                for act in cands:
-                    children = [child_position(c, seat, list(act)) for c in sub_clones]
-                    sub_found.extend(_search_group(children, sub_wids, []))
-                sf = pareto_max(sub_found)[:cfg.front_cap]
-                next_merged = []
-                for partial in merged:
-                    for vec in sf:
-                        row = list(partial)
-                        for local_i, orig_pos in enumerate(positions):
-                            row[orig_pos] = vec[local_i]
-                        next_merged.append(row)
-                merged = [list(v) for v in pareto_max(tuple(r) for r in next_merged)[:cfg.front_cap]]
-            return [tuple(r) for r in merged]
+                hand_groups_map.setdefault(tuple(sorted(c.hands[seat])), []).append(pos)
+            group_positions = list(hand_groups_map.values())
+            group_cands = [
+                _legal_actions(
+                    clones[positions[0]], seat, cfg.action_cap,
+                    exact=cfg.exact, truncation_flag=truncated,
+                )
+                for positions in group_positions
+            ]
+            total_profiles = 1
+            for cands in group_cands:
+                total_profiles *= max(1, len(cands))
+                if total_profiles > cfg.max_nodes:
+                    raise AlphaMuBudgetExceeded(
+                        f"partner action product {total_profiles} exceeds max_nodes={cfg.max_nodes}"
+                    )
+            best_front = list(alpha_front)
+            found: list[OutcomeVector] = []
+            for profile in product(*group_cands):
+                children: list[Round | None] = [None] * len(clones)
+                for positions, act in zip(group_positions, profile):
+                    for pos in positions:
+                        children[pos] = child_position(clones[pos], seat, list(act))
+                child_front = _search_group(
+                    [c for c in children if c is not None], world_ids, best_front
+                )
+                if child_front:
+                    found.extend(child_front)
+                    best_front = pareto_max(best_front + child_front)
+                    best_front = _cap_front(
+                        best_front, cfg.front_cap, exact=cfg.exact, truncation_flag=truncated
+                    )
+            res = pareto_max(found)
+            return _cap_front(res, cfg.front_cap, exact=cfg.exact, truncation_flag=truncated)
 
-        # Opponent MIN node: preserve the joint world group across opponent replies so
-        # worlds that produce identical public plays remain coupled in MAX's next info-set.
-        # Each joint opponent reply profile yields a Pareto front; opponent minimization
-        # combines all profiles via component-wise Pareto min product (Cazenave & Ventos).
-        per_world_cands = [_legal_actions(c, seat, cfg.action_cap) for c in clones]
-        # Bound joint Cartesian expansion by taking all common replies when identical,
-        # or full product when bounded; otherwise fail closed with budget exceeded.
+        # Opponent MIN node: joint opponent reply profiles combined via Pareto min product.
+        per_world_cands = [
+            _legal_actions(c, seat, cfg.action_cap, exact=cfg.exact, truncation_flag=truncated)
+            for c in clones
+        ]
         total_profiles = 1
         for cands in per_world_cands:
             total_profiles *= max(1, len(cands))
@@ -416,13 +499,12 @@ def solve_alphamu(
         for profile in product(*per_world_cands):
             children = [child_position(c, seat, list(act)) for c, act in zip(clones, profile)]
             sub_front = _search_group(children, world_ids, [])
-            if sub_front:
-                profile_fronts.append(sub_front)
-        if not profile_fronts:
-            return []
-        return pareto_min_product(profile_fronts, cap=cfg.front_cap)
+            if not sub_front:
+                return []
+            profile_fronts.append(sub_front)
+        min_front = pareto_min_product(profile_fronts, cap=None)
+        return _cap_front(min_front, cfg.front_cap, exact=cfg.exact, truncation_flag=truncated)
 
-    # Root MAX loop: score every root action jointly across all W worlds.
     action_vectors: dict[tuple[str, ...], OutcomeVector] = {}
     action_means: dict[tuple[str, ...], float] = {}
     root_alpha: list[OutcomeVector] = []
@@ -433,16 +515,16 @@ def solve_alphamu(
             afterstate(rnd, root_seat, hands, buried, list(act), finish_trick=False)
             for hands, buried in worlds
         ]
-        # Evaluate without pruning the root candidate itself if we want exact vector,
-        # OR allow alpha-pruning while still recording best surviving vector.
         front = _search_group(children, all_wids, root_alpha)
         if not front:
-            # Pruned because strictly dominated by an already-evaluated root action.
             continue
         best_vec = max(front, key=lambda v: vector_mean(v, w_weights))
         action_vectors[act] = best_vec
         action_means[act] = vector_mean(best_vec, w_weights)
-        root_alpha = pareto_max(root_alpha + [best_vec])[:cfg.front_cap]
+        root_alpha = pareto_max(root_alpha + [best_vec])
+        root_alpha = _cap_front(
+            root_alpha, cfg.front_cap, exact=cfg.exact, truncation_flag=truncated
+        )
 
     best_act = max(action_vectors.keys(), key=lambda a: (action_means[a], -acts.index(a)))
     return AlphaMuResult(
@@ -454,4 +536,5 @@ def solve_alphamu(
         pruned=counters["pruned"],
         infoset_splits=counters["infoset_splits"],
         tt_hits=counters["tt_hits"],
+        exact=bool(cfg.exact and not truncated[0]),
     )

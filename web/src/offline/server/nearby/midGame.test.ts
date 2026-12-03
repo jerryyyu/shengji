@@ -107,7 +107,8 @@ describe("joining a nearby game in progress", () => {
     // the same frames through the table's hook: the joined round's win is not counted, each whole win is
     (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const roundWon = vi.fn(async () => null);
-    const prompt = { roundWon, ask: vi.fn(async () => false) } as unknown as ReviewPrompt;
+    const dealt = vi.fn();
+    const prompt = { roundWon, ask: vi.fn(async () => false), dealt, roundOver: vi.fn() } as unknown as ReviewPrompt;
     const Probe = ({ state }: { state: GameState }) => { useReviewPrompt(state, true, prompt); return null; };
     const root = createRoot(document.createElement("div"));
     for (const g of states()) act(() => root.render(createElement(Probe, { state: g })));
@@ -115,6 +116,8 @@ describe("joining a nearby game in progress", () => {
     const wholeWins = all.slice(1).filter((r) => won(r) && r.at(-1)!.phase === "round_end").length;
     expect(wholeWins).toBeGreaterThan(0);
     expect(roundWon).toHaveBeenCalledTimes(wholeWins);
+    // each whole round's deal reaches the page, so its win may ask
+    expect(dealt.mock.calls.length).toBeGreaterThanOrEqual(wholeWins);
   }, 60_000);
 
   it("the newcomer's frames carry its own hand only", async () => {

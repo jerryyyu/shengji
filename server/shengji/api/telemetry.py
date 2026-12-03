@@ -171,9 +171,10 @@ SIGNIN_STEPS = frozenset({"provider_tap", "done", "error", "closed"})
 # confirm shown, or the device's account given way to the identity's.
 DEVICE_STEPS = frozenset({"created", "restored", "fell_back_guest", "linked",
                           "conflict_shown", "switched"})
-# The iOS app asked for Apple's rating sheet: at the 2nd ranked or the 5th
-# casual round win (web/src/reviewPrompt.ts).
-REVIEW_TRIGGERS = frozenset({"ranked2", "casual5"})
+# The iOS app asked for Apple's rating sheet: at the 2nd ranked or the 3rd
+# casual round win (web/src/reviewPrompt.ts); "casual5" is the 5th casual win,
+# the bar of the pages that came before, whose stored asks still report.
+REVIEW_TRIGGERS = frozenset({"ranked2", "casual3", "casual5"})
 QUEUE_EVENTS = frozenset({"join", "leave", "start", "start_failed"})
 QUEUE_MODES = frozenset({"ranked", "casual"})
 # The client's view of a round: a ranked (matched) table, a casual queue

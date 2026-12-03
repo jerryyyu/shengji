@@ -82,7 +82,9 @@ def test_a_review_prompt_keeps_its_trigger_and_a_bare_version_only():
     assert ev == {"e": "review_prompt", "t": 400, "trigger": "ranked2", "version": "1.0.3"}
     assert telemetry.clean_event({"e": "review_prompt", "trigger": "casual5", "version": "1.0.3 beta"}) == {
         "e": "review_prompt", "trigger": "casual5"}
-    assert telemetry.clean_event({"e": "review_prompt", "trigger": "casual3", "version": "1.0.3"}) is None
+    assert telemetry.clean_event({"e": "review_prompt", "trigger": "casual3", "version": "1.0.4"}) == {
+        "e": "review_prompt", "trigger": "casual3", "version": "1.0.4"}
+    assert telemetry.clean_event({"e": "review_prompt", "trigger": "casual4", "version": "1.0.3"}) is None
     assert telemetry.clean_event({"e": "review_prompt", "version": "1.0.3"}) is None
 
 

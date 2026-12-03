@@ -9,6 +9,8 @@ import os
 ///   resolves `{requested}`: false when no scene is in the foreground, so
 ///   nothing was asked. StoreKit alone decides whether the sheet appears
 ///   (it shows it at most a few times a year, and never in TestFlight).
+///   A made request from a TestFlight build also says `testflight: true`, so
+///   the page does not spend the version's one ask on it.
 /// Nothing about the player is read or sent; the log line carries no data.
 @objc(ShengjiReviewPlugin)
 public class ShengjiReviewPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -19,6 +21,11 @@ public class ShengjiReviewPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     private static let log = Logger(subsystem: "com.jerryyu.shengji", category: "review")
+
+    /// A TestFlight (or Xcode) build: its App Store receipt is the sandbox one.
+    private static var isTestFlight: Bool {
+        Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+    }
 
     @objc func request(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
@@ -33,8 +40,9 @@ public class ShengjiReviewPlugin: CAPPlugin, CAPBridgedPlugin {
             } else {
                 SKStoreReviewController.requestReview(in: scene)
             }
-            ShengjiReviewPlugin.log.info("review requested")
-            call.resolve(["requested": true])
+            let testflight = ShengjiReviewPlugin.isTestFlight
+            ShengjiReviewPlugin.log.info("review requested (testflight: \(testflight))")
+            call.resolve(["requested": true, "testflight": testflight])
         }
     }
 }

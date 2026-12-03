@@ -1,7 +1,7 @@
 """Validate saved capacity-search comparisons for named roots.
 
-The denominator is the supplied JSON Lines records. A compare process that
-exits before writing one needs a separate execution receipt.
+With a pinned schedule, reconcile every requested root before attributing moves.
+Legacy comparison tapes describe only the rows supplied.
 """
 
 import argparse
@@ -247,17 +247,70 @@ def summarize(rows):
         raise ValueError(f"invalid comparison record: {exc}") from exc
 
 
+def summarize_schedule(schedule, digest, terminals):
+    expected = {_root(root): root["max_attempts"] for root in schedule}
+    seen = set()
+    rows, faults = [], []
+    counts = dict.fromkeys(("row", "exit", "timeout", "spawn_error", "invalid_output"), 0)
+    for terminal in terminals:
+        if not isinstance(terminal, dict):
+            raise ValueError("invalid terminal record")
+        status = terminal.get("status")
+        fields = {"schedule_sha256", "room", "round", "ply", "max_attempts", "status",
+                  "row" if status == "row" else "returncode"}
+        if not isinstance(status, str) or status not in counts or terminal.keys() != fields:
+            raise ValueError("invalid terminal fields or status")
+        root = _root(terminal)
+        cap = _count(terminal["max_attempts"], "terminal attempt cap")
+        if terminal["schedule_sha256"] != digest or expected.get(root) != cap:
+            raise ValueError(f"terminal disagrees with pinned schedule at {root}")
+        if root in seen:
+            raise ValueError(f"duplicate terminal for {root}")
+        seen.add(root)
+        counts[status] += 1
+        if status == "row":
+            row = terminal["row"]
+            if (not isinstance(row, dict) or not {"room", "round", "ply"} <= row.keys()
+                    or _root(row) != root or _count(row.get("max_attempts"), "row attempt cap") != cap):
+                raise ValueError(f"comparison row disagrees with terminal at {root}")
+            rows.append(row)
+        else:
+            rc = terminal["returncode"]
+            if status in ("exit", "invalid_output"):
+                if type(rc) is not int or (rc == 0) != (status == "invalid_output"):
+                    raise ValueError(f"invalid returncode for {status}")
+            elif rc is not None:
+                raise ValueError(f"unexpected returncode for {status}")
+            faults.append({key: terminal[key] for key in ("room", "round", "ply", "status", "returncode")})
+    missing = expected.keys() - seen
+    if missing:
+        raise ValueError(f"missing terminal for {len(missing)} scheduled roots, including {min(missing)}")
+    return dict(scope="scheduled named roots", scheduled_roots=len(expected), schedule_sha256=digest,
+                execution=counts, process_faults=len(faults), fault_roots=faults,
+                paired_evidence=summarize(rows) if rows else None)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("rows", type=Path, help="JSON Lines from the paired capacity-search CLI")
     parser.add_argument("--rows-sha256", required=True, help="pinned SHA-256 of the JSON Lines bytes")
+    parser.add_argument("--schedule", type=Path, help="scheduled roots for a supervised execution tape")
+    parser.add_argument("--schedule-sha256", help="pinned SHA-256 of the scheduled roots")
     args = parser.parse_args(argv)
+    if (args.schedule is None) != (args.schedule_sha256 is None):
+        parser.error("--schedule and --schedule-sha256 are required together")
     if re.fullmatch(r"[0-9a-f]{64}", args.rows_sha256) is None:
         parser.error("--rows-sha256 must be a lowercase SHA-256 digest")
     raw = args.rows.read_bytes()
     if sha256(raw).hexdigest() != args.rows_sha256:
         raise ValueError("comparison rows SHA-256 mismatch")
-    result = summarize(json.loads(line) for line in raw.splitlines() if line.strip())
+    lines = (line for line in raw.splitlines() if line.strip())
+    if args.schedule is None:
+        result = summarize(json.loads(line) for line in lines)
+    else:
+        from dev.s176.scheduled_replay import load_schedule, strict_json
+        schedule = load_schedule(args.schedule, args.schedule_sha256)
+        result = summarize_schedule(schedule, args.schedule_sha256, (strict_json(line) for line in lines))
     print(json.dumps(dict(result, rows_sha256=args.rows_sha256), sort_keys=True, allow_nan=False))
 
 

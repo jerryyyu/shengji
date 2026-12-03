@@ -61,7 +61,14 @@ class Side:
 def _receipt(stage, record):
     """The site receipt, or the fault that kept it from being made (kept for the reader)."""
     try:
-        return site_evidence.project(stage, record)
+        receipt = site_evidence.project(stage, record)
+        if stage == "bury" and receipt["fallback"] is None and "world_counts" in record:
+            receipt["work"] = dict(candidate_count=record["candidate_count"],
+                                   model_worlds=record["model_worlds"],
+                                   sampled_model_worlds=record["world_counts"].get("model"),
+                                   belief_fallbacks=record.get("bury_belief_fallbacks"),
+                                   leaf_fallbacks=record.get("leaf_first_trick_fallbacks"))
+        return receipt
     except Exception as exc:
         rec = record if isinstance(record, dict) else {}
         return dict(stage=stage, fault=f"{type(exc).__name__}: {exc}"[:300],
@@ -117,8 +124,7 @@ class PlayCapExceeded(RuntimeError):
 
 
 def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
-                declare_details=False, declaration_only=False, record_tricks=False, record_deal=False,
-                record_bury_work=False):
+                declare_details=False, declaration_only=False, record_tricks=False, record_deal=False):
     index = deal_seed - seed0
     kind, rank, fixed = round_plan(index)
     ex_team = mirror
@@ -168,13 +174,6 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
         bury = dict(seat=banker, side=side_of[banker], seconds=round(bury_secs, 4),
                     fallback_reason=(brec or {}).get("fallback_reason", "missing record"),
                     buried=sorted(buried), receipt=_json_safe(_receipt("bury", brec)))
-        if record_bury_work:
-            work = brec or {}
-            bury["work"] = dict(candidate_count=work.get("candidate_count"),
-                                model_worlds=work.get("model_worlds"),
-                                sampled_model_worlds=(work.get("world_counts") or {}).get("model"),
-                                belief_fallbacks=work.get("bury_belief_fallbacks"),
-                                leaf_fallbacks=work.get("leaf_first_trick_fallbacks"))
         if declare_details:
             for key in ("leaf_first_trick", "leaf_first_trick_fallbacks"):
                 if key in (brec or {}):
@@ -230,7 +229,7 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
 
 
 def play_deal(deal_seed, seed0, defender, exploiter, play_cap=None, *,
-              declare_details=False, record_tricks=False, record_deal=False, record_bury_work=False):
+              declare_details=False, record_tricks=False, record_deal=False):
     return [play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap,
                         declare_details=declare_details, record_tricks=record_tricks,
-                        record_deal=record_deal, record_bury_work=record_bury_work) for mirror in (0, 1)]
+                        record_deal=record_deal) for mirror in (0, 1)]

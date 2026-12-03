@@ -66,9 +66,9 @@ def test_reader_refuses_incomplete_evidence(captured, fault):
     rows = [json.loads(line) for line in tape.read_text().splitlines()]
     row = rows[0]["mirrors"][0]
     if fault == "worlds":
-        row["bury"]["work"]["sampled_model_worlds"] -= 1
+        row["bury"]["receipt"]["work"]["sampled_model_worlds"] -= 1
     elif fault == "belief":
-        row["bury"]["work"]["belief_fallbacks"] = 1
+        row["bury"]["receipt"]["work"]["belief_fallbacks"] = 1
     elif fault == "play":
         row["plays"][0][1] = "fallback"
     elif fault == "partial":

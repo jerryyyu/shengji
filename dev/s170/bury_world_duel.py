@@ -61,8 +61,8 @@ def _validate_work(mirrors, arm, seed, seed0):
             raise ValueError(f"seed {seed}: wrong deck or round plan")
         bury = mirror["bury"]
         worlds = WORLDS[arm] if bury["side"] == "ex" else WORLDS["B32"]
-        work = bury["work"]
-        count = work["candidate_count"]
+        work = bury["receipt"].get("work", {})
+        count = work.get("candidate_count")
         if (type(count) is not int or not 1 <= count <= MAX_CANDIDATES
                 or any(type(work[key]) is not int or work[key] != worlds
                        for key in ("model_worlds", "sampled_model_worlds"))
@@ -93,7 +93,7 @@ def capture(arm, seed0, start, count, baseline, candidate, out):
     with out.open("x") as tape:
         for seed in range(start, start + count):
             mirrors = duel.play_deal(seed, seed0, baseline, candidate, arms.PLAY_CAP_SECONDS,
-                                     record_deal=True, record_bury_work=True)
+                                     record_deal=True)
             _validate_work(mirrors, arm, seed, seed0)
             row = dict(status="complete", arm=arm, kind=KIND, seed=seed, seed0=seed0,
                        names=dict(ex=names["ex"], defender=names["def"]), mirrors=mirrors)

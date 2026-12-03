@@ -11,6 +11,7 @@ import pytest
 
 from dev.gumbel_puct.bot import GumbelPUCTMixin, _Depth2BudgetExceeded, actor_information_key, wrap_with_gumbel_puct
 from dev.gumbel_puct.eval_duel import (
+    _is_eligible_early_lead,
     deserialize_root,
     evaluate_s166_two_seed_gate,
     evaluate_true_deal_regret,
@@ -842,10 +843,17 @@ def test_step1_regret_gate_refuses_empty_nonfinite_and_runs_cached_fixture(tmp_p
 
 
 def test_s166_gate_rejects_duplicates_missing_evidence_and_requires_two_seeds():
-    """S166 gate refuses duplicate roots, missing world/eval evidence with expected_worlds=64,
-    single-seed PASS, and requires two distinct seeds with >= 600 distinct eligible early leads."""
+    """S166 gate refuses duplicate roots, missing evidence on either arm with expected_worlds=64,
+    unchecked diagnostic runs (expected_worlds=None), trick-9 leads (8 completed tricks),
+    and applies the registered disagreeing-leads 95% upper bound < 0 criterion on two seeds."""
     rnd1 = _make_live_round(seed=61, tricks_played=2)
     rnd2 = _make_live_round(seed=62, tricks_played=2)
+
+    # Seed 61 early-lead boundary: tricks 1..8 (0..7 completed tricks) eligible, trick 9 (8 completed) ineligible.
+    rnd_t8 = _make_live_round(seed=61, tricks_played=7)
+    rnd_t9 = _make_live_round(seed=61, tricks_played=8)
+    assert len(rnd_t8.history) == 7 and _is_eligible_early_lead(rnd_t8, rnd_t8.turn) is True
+    assert len(rnd_t9.history) == 8 and _is_eligible_early_lead(rnd_t9, rnd_t9.turn) is False
 
     # Duplicate root must raise ValueError.
     with pytest.raises(ValueError, match="duplicate root"):
@@ -856,8 +864,8 @@ def test_s166_gate_rejects_duplicates_missing_evidence_and_requires_two_seeds():
             lambda _r, _s, _a: 0.0,
         )
 
-    # Missing candidate evidence with expected_worlds=64 must fail closed (never faults=0).
-    with pytest.raises(RuntimeError, match="evidence_faults=2"):
+    # Missing evidence on BOTH baseline and candidate with expected_worlds=64 fails closed.
+    with pytest.raises(RuntimeError, match="baseline_evidence=2.*evidence_faults=2"):
         evaluate_true_deal_regret(
             [(rnd1, rnd1.turn), (rnd2, rnd2.turn)],
             lambda r, s: HeuristicBot().decide_play(r, s),
@@ -866,11 +874,33 @@ def test_s166_gate_rejects_duplicates_missing_evidence_and_requires_two_seeds():
             expected_worlds=64,
         )
 
-    # Two-seed gate refuses same seed, < 600 roots, or non-negative CI upper bound.
+    # Unchecked diagnostic run (expected_worlds=None) is marked diagnostic_only and cannot pass S166 gate.
+    diag = evaluate_true_deal_regret(
+        [(rnd1, rnd1.turn), (rnd2, rnd2.turn)],
+        lambda r, s: HeuristicBot().decide_play(r, s),
+        lambda r, s: (HeuristicBot().decide_play(r, s), {}),
+        lambda _r, _s, _a: 0.0,
+        seed=1,
+    )
+    assert diag["gate_eligible"] is False
+    assert diag["diagnostic_only"] is True
+    fake_unchecked_a = dict(
+        diag, seed=1, distinct_roots=600, eligible_early_leads=600,
+        disagreement_rate=0.20, disagree_regret_change_ci95=[-0.05, -0.01],
+    )
+    fake_unchecked_b = dict(fake_unchecked_a, seed=2)
+    unchecked_verdict = evaluate_s166_two_seed_gate(fake_unchecked_a, fake_unchecked_b)
+    assert unchecked_verdict["passes_s166_gate"] is False
+    assert any("gate_eligible" in r or "expected_worlds" in r for r in unchecked_verdict["reasons"])
+
+    # Two-seed gate checks registered criteria: distinct seeds, gate_eligible, matched expected_worlds,
+    # >= 600 distinct eligible early leads, >= 10% disagreement, disagreeing-leads 95% upper bound < 0.
+    # Overall regret_change_ci95 is kept in the readout without blocking a lane that clears the registered bar.
     good_a = {
-        "seed": 1, "faults": 0, "distinct_roots": 600, "eligible_early_leads": 600,
+        "seed": 1, "expected_worlds": 64, "gate_eligible": True, "total_evals": 307200,
+        "faults": 0, "distinct_roots": 600, "eligible_early_leads": 600,
         "disagreement_rate": 0.15, "disagree_regret_change_ci95": [-0.08, -0.02],
-        "regret_change_ci95": [-0.02, -0.005],
+        "regret_change_ci95": [-0.01, 0.002],
     }
     good_b = dict(good_a, seed=2)
     assert evaluate_s166_two_seed_gate(good_a, good_b)["passes_s166_gate"] is True

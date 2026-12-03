@@ -63,7 +63,7 @@ FIRST_INDICES = (0, 3, 5, 8)
 DEFAULT_PLAY_CAP_SECONDS = 300.0
 S166_MIN_DISAGREEMENT = 0.10
 S166_MIN_DISTINCT_ROOTS = 600
-S166_EARLY_LEAD_MAX_HISTORY = 8
+S166_EARLY_LEAD_MAX_COMPLETED_TRICKS = 8
 
 
 def _parse_int_tuple(raw: str) -> tuple[int, ...]:
@@ -165,13 +165,16 @@ def _root_identity_key(rnd: Round, seat: int) -> tuple:
     )
 
 
-def _is_eligible_early_lead(rnd: Round, seat: int, max_history: int = S166_EARLY_LEAD_MAX_HISTORY) -> bool:
-    """True when ``rnd`` is an early lead decision at ``seat`` with >= 2 legal actions."""
+def _is_eligible_early_lead(
+    rnd: Round, seat: int, max_completed_tricks: int = S166_EARLY_LEAD_MAX_COMPLETED_TRICKS
+) -> bool:
+    """True when ``rnd`` is a lead in tricks 1..``max_completed_tricks`` (strictly fewer
+    than ``max_completed_tricks`` completed tricks in ``rnd.history``) with >= 2 legal actions."""
     if rnd.phase != "play" or rnd.turn != seat:
         return False
     if rnd.trick is not None and rnd.trick.plays:
         return False
-    if len(rnd.history) > max_history:
+    if len(rnd.history) >= max_completed_tricks:
         return False
     legal = enumerate_legal(rnd, seat, cap=2)
     return len(legal.actions) >= 2
@@ -374,11 +377,15 @@ def evaluate_true_deal_regret(
         elif require_early_leads:
             raise ValueError(f"root {idx} is not an eligible early lead decision")
 
+    if expected_worlds is not None and (type(expected_worlds) is not int or expected_worlds < 1):
+        raise ValueError(f"expected_worlds must be a positive int, got {expected_worlds!r}")
+
     regret_drops: list[float] = []
     disagree_regret_changes: list[float] = []
     rows: list[dict] = []
     candidate_faults = 0
     baseline_faults = 0
+    baseline_evidence_faults = 0
     world_shortfalls = 0
     evidence_faults = 0
     halving_evals = 0
@@ -391,7 +398,9 @@ def evaluate_true_deal_regret(
     changed = 0
 
     for idx, (rnd, seat) in enumerate(roots):
+        is_forced = len(enumerate_legal(rnd, seat, cap=2).actions) <= 1
         base_out = baseline_fn(copy.deepcopy(rnd), seat)
+        base_rec: dict | None = None
         if isinstance(base_out, tuple) and len(base_out) == 2 and isinstance(base_out[1], dict):
             base_act, base_rec = list(base_out[0]), base_out[1]
             if base_rec.get("schema") == FALLBACK_SCHEMA or base_rec.get("fault"):
@@ -412,16 +421,16 @@ def evaluate_true_deal_regret(
         ):
             candidate_faults += 1
 
-        if expected_worlds is not None:
-            is_forced = len(enumerate_legal(rnd, seat, cap=2).actions) <= 1
+        if expected_worlds is not None and not is_forced:
+            # Verify matched world & evaluation evidence symmetrically on BOTH arms.
+            if not isinstance(base_rec, dict) or type(base_rec.get("worlds")) is not int or base_rec["worlds"] != expected_worlds:
+                baseline_evidence_faults += 1
             applied = fields.get("gumbel_applied")
             w_used = fields.get("gumbel_worlds_used")
             h_ev = fields.get("gumbel_halving_evals")
-            if is_forced:
-                pass
-            elif applied is not True:
+            if applied is not True:
                 evidence_faults += 1
-            elif type(w_used) is not int or w_used != int(expected_worlds):
+            elif type(w_used) is not int or w_used != expected_worlds:
                 world_shortfalls += 1
             elif type(h_ev) is not int or h_ev <= 0:
                 evidence_faults += 1
@@ -458,11 +467,14 @@ def evaluate_true_deal_regret(
             "regret_change": regret_change,
         })
 
-    total_faults = candidate_faults + baseline_faults + world_shortfalls + evidence_faults
+    total_faults = (
+        candidate_faults + baseline_faults + baseline_evidence_faults + world_shortfalls + evidence_faults
+    )
     if total_faults > 0:
         raise RuntimeError(
             f"refusing to publish regret summary with faults: "
             f"candidate={candidate_faults}, baseline={baseline_faults}, "
+            f"baseline_evidence={baseline_evidence_faults}, "
             f"world_shortfalls={world_shortfalls}, evidence_faults={evidence_faults}"
         )
 
@@ -475,22 +487,28 @@ def evaluate_true_deal_regret(
     )
     d_mean, d_se, d_ci95 = _mean_se_ci95(disagree_regret_changes)
     disagreement_rate = float(changed) / float(n)
+    gate_eligible = bool(expected_worlds is not None and total_faults == 0 and total_evals > 0)
+    # Registered S166 bar checks disagreement >= 10% and disagreeing-leads 95% upper bound < 0
+    # (overall regret_change_ci95 is retained in the readout as diagnostic context).
     single_seed_meets_bar = bool(
-        n >= int(min_distinct_roots)
+        gate_eligible
+        and n >= int(min_distinct_roots)
         and eligible_early_leads >= int(min_distinct_roots)
         and disagreement_rate >= float(min_disagreement)
         and math.isfinite(d_ci95[1])
         and d_ci95[1] < 0.0
-        and math.isfinite(regret_change_ci95[1])
-        and regret_change_ci95[1] < 0.0
     )
     return {
         "seed": seed,
+        "expected_worlds": expected_worlds,
+        "gate_eligible": gate_eligible,
+        "diagnostic_only": not gate_eligible,
         "decisions": n,
         "distinct_roots": len(seen_root_keys),
         "eligible_early_leads": eligible_early_leads,
         "faults": total_faults,
         "baseline_faults": baseline_faults,
+        "baseline_evidence_faults": baseline_evidence_faults,
         "candidate_faults": candidate_faults,
         "world_shortfalls": world_shortfalls,
         "evidence_faults": evidence_faults,
@@ -505,9 +523,8 @@ def evaluate_true_deal_regret(
         "disagree_se": d_se,
         "disagree_regret_change_ci95": d_ci95,
         "single_seed_meets_bar": single_seed_meets_bar,
-        # S166 requires two distinct seeds evaluated via evaluate_s166_two_seed_gate.
         "passes_s166_gate": False,
-        "s166_gate_note": "single-seed readout only; call evaluate_s166_two_seed_gate on two distinct seeds",
+        "s166_gate_note": "single-seed readout only; call evaluate_s166_two_seed_gate on two distinct gate-eligible seeds",
         "depth2_overrides": overrides,
         "halving_evals": halving_evals,
         "depth2_evals": depth2_evals,
@@ -526,19 +543,29 @@ def evaluate_s166_two_seed_gate(
     min_distinct_roots: int = S166_MIN_DISTINCT_ROOTS,
     min_disagreement: float = S166_MIN_DISAGREEMENT,
 ) -> dict:
-    """Apply the canonical S166 two-seed gate across two distinct seed readouts.
+    """Apply the registered S166 two-seed gate across two distinct gate-eligible readouts.
 
-    PASS holds iff BOTH seeds are distinct, have zero faults, >= ``min_distinct_roots``
-    (600) distinct eligible early leads, >= ``min_disagreement`` (10%) disagreement,
-    and separate 95% upper bounds < 0 on disagreeing leads (and overall).
+    PASS holds iff BOTH seeds are distinct, gate-eligible (matched ``expected_worlds``
+    verified on both arms with nonzero evaluations and zero faults), cover
+    >= ``min_distinct_roots`` (600) distinct eligible early leads (tricks 1..8),
+    have >= ``min_disagreement`` (10%) disagreement, and each achieves a
+    disagreeing-leads 95% upper bound < 0. Overall bounds remain in the readout
+    as diagnostic context without adding an extra unapproved gate criterion.
     """
     reasons: list[str] = []
     sa, sb = seed_a.get("seed"), seed_b.get("seed")
     if sa is None or sb is None or sa == sb:
         reasons.append(f"requires two distinct non-null seeds, got {sa!r} and {sb!r}")
+    wa, wb = seed_a.get("expected_worlds"), seed_b.get("expected_worlds")
+    if type(wa) is not int or wa < 1 or wa != wb:
+        reasons.append(f"requires matching positive expected_worlds on both seeds, got {wa!r} and {wb!r}")
     for label, res in (("seed_a", seed_a), ("seed_b", seed_b)):
+        if res.get("gate_eligible") is not True:
+            reasons.append(f"{label}: not gate_eligible (unchecked diagnostic-only readout)")
         if int(res.get("faults", 1)) != 0:
             reasons.append(f"{label}: nonzero faults={res.get('faults')}")
+        if int(res.get("total_evals", 0)) <= 0:
+            reasons.append(f"{label}: zero evaluations ({res.get('total_evals', 0)})")
         if int(res.get("distinct_roots", 0)) < int(min_distinct_roots):
             reasons.append(
                 f"{label}: distinct_roots={res.get('distinct_roots', 0)} < {min_distinct_roots}"
@@ -554,13 +581,11 @@ def evaluate_s166_two_seed_gate(
         d_ci = res.get("disagree_regret_change_ci95", [math.nan, math.nan])
         if not (isinstance(d_ci, list) and len(d_ci) == 2 and math.isfinite(d_ci[1]) and d_ci[1] < 0.0):
             reasons.append(f"{label}: disagree_regret_change 95% upper bound {d_ci} not < 0")
-        o_ci = res.get("regret_change_ci95", [math.nan, math.nan])
-        if not (isinstance(o_ci, list) and len(o_ci) == 2 and math.isfinite(o_ci[1]) and o_ci[1] < 0.0):
-            reasons.append(f"{label}: overall regret_change 95% upper bound {o_ci} not < 0")
     return {
         "passes_s166_gate": len(reasons) == 0,
         "reasons": reasons,
         "seeds": [sa, sb],
+        "expected_worlds": wa if wa == wb else None,
         "seed_a": seed_a,
         "seed_b": seed_b,
     }
@@ -682,6 +707,12 @@ def run_matched_root_gate(
         if getattr(cand_bot, "gumbel_config", None) and cand_bot.gumbel_config.depth2_enabled
         else "gumbel_halving_only"
     )
+    res["outer_served_stages_bypassed"] = [
+        "exact_lead_endgame",
+        "lead_confirm",
+        "exact_follow",
+        "serving_deadline",
+    ]
     return res
 
 
@@ -1026,11 +1057,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.roots_file is None:
             parser.error("--roots-file is required for --mode regret")
         items = load_cached_roots(args.roots_file)
+        regret_expected_worlds = (
+            int(args.expected_worlds)
+            if args.expected_worlds is not None
+            else sum(int(w) for w in cfg.world_stages)
+        )
         seed_a_res = run_matched_root_gate(
             items,
             make_base,
             make_cand,
-            expected_worlds=args.expected_worlds,
+            expected_worlds=regret_expected_worlds,
             seed=args.seed_start,
             require_early_leads=True,
         )
@@ -1039,7 +1075,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 items,
                 make_base,
                 make_cand,
-                expected_worlds=args.expected_worlds,
+                expected_worlds=regret_expected_worlds,
                 seed=args.seed_b,
                 require_early_leads=True,
             )

@@ -16,6 +16,16 @@ TAPE_SCHEMA = "s198-matched-deal-v2"
 TAPE_KIND = "historical-replacement"
 BASELINE_RELEASE = 55
 HISTORICAL_RELEASES = (46, 48, 49, 50, 51, 52, 53, 54)
+DEV_DEALS = 1000
+DEV_ROLE_MEAN = -0.02
+
+
+def release_dev_bar(deals, roles):
+    """Apply the point-estimate bar for one completed historical arm."""
+    qualifying = None
+    if deals == DEV_DEALS:
+        qualifying = [role for role, summary in roles.items() if summary["mean"] >= DEV_ROLE_MEAN]
+    return dict(required_deals=DEV_DEALS, minimum_role_mean=DEV_ROLE_MEAN, qualifying_roles=qualifying)
 
 
 def reservation(name, registry):
@@ -191,7 +201,7 @@ def analyze(historical, baseline, *, seed0, deals, historical_policy, baseline_p
     return dict(schema=SCHEMA, seed0=seed0, deals=deals, fixed_banker_deals=deals - first,
                 first_round_deals_excluded=first, first_round_mirrors_with_banker_change=first_banker_switches,
                 level_contrast="historical side minus same mirrored R55 side",
-                roles=summaries)
+                roles=summaries, release_dev_bar=release_dev_bar(deals, summaries))
 
 
 def _pinned_slots(path, digest):

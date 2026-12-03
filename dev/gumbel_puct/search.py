@@ -1,23 +1,24 @@
-"""Paired-Ensemble Gumbel-PUCT and strategy-fusion-free info-set depth-2 lookahead.
+"""Paired-Ensemble Sequential Halving (Gumbel-PUCT) and info-set depth-2 lookahead.
 
-This module implements three coupled building blocks designed for Sheng Ji's
-imperfect-information trick-taking structure:
+This module implements three coupled building blocks under ``dev/``:
 
 1. **Paired-Ensemble Sequential Halving (CRN-Gumbel):**
    Every active candidate in stage *r* is evaluated on the exact same slice of
-   sampled worlds, eliminating shared deal/world variance between competing
-   arms. Starting from a wider root ballot (for example ``K=16``) and halving
-   arms as world counts grow keeps total leaf evaluations matched to flat
-   ``W=64, K=8`` while expanding root coverage.
+   sampled worlds, cancelling shared deal/world variance between competing arms.
+   At ``gumbel_scale == 0.0`` (serving mode) this is deterministic paired
+   successive halving with an optional small prior tie-stabilizer; at
+   ``gumbel_scale > 0.0`` it adds Gumbel-Top-k exploration and Gumbel MuZero
+   ``sigma`` ranking.
 
-2. **Information-Set Depth-2 Lookahead:**
-   Surviving root finalists are rolled through trick *t* and trick *t+1* on the
-   paired world ensemble using private-view policy actions for other seats.
-   Worlds are partitioned by the exact public trick-*t* outcome (and, when root
-   follows in trick *t+1*, by the public prefix of trick *t+1*). At every root
-   decision node inside an information set *I*, root chooses ONE shared legal
-   action maximizing mean value across all worlds in *I* rather than a separate
-   action per determinized world, eliminating strategy fusion.
+2. **Information-Set Depth-2 Lookahead (finite-sample):**
+   Surviving finalists are rolled through trick *t* and trick *t+1* on the
+   paired world ensemble using private-view own-sample policy actions for other
+   seats. Worlds are partitioned by the public trick-*t* outcome (and, when root
+   follows in trick *t+1*, by the public prefix of trick *t+1*). To avoid
+   sparse-sample upward bias (max-of-noisy-means on singleton groups), groups
+   smaller than ``min_group_size`` skip depth-2 branching (returning zero depth
+   delta), and groups meeting ``min_group_size`` optionally use 2-fold held-out
+   cross-fitting to pick and score the shared root action on disjoint halves.
 
 3. **Gumbel Completed-Q Policy Improvement Targets:**
    Unvisited or early-pruned arms receive calibrated completed Q-values anchored
@@ -39,7 +40,7 @@ from shengji.engine.round import Round
 
 @dataclass(frozen=True)
 class GumbelPUCTConfig:
-    """Configuration for Paired-Ensemble Gumbel-PUCT."""
+    """Configuration for Paired-Ensemble Sequential Halving and Depth-2."""
 
     #: Wider root ballot size admitted before sequential halving.
     initial_k: int = 16
@@ -55,20 +56,24 @@ class GumbelPUCTConfig:
     depth2_root_k: int = 4
     #: Number of own-view sampled worlds used to encode each actor's private policy in depth-2.
     depth2_view_worlds: int = 4
+    #: Minimum sampled worlds in a public info-set required before branching in depth-2.
+    #: Smaller groups skip depth-2 branching (delta = 0) to prevent singleton upward bias.
+    depth2_min_group_size: int = 8
+    #: When True, select the shared action on one half of each info-set and score on the other.
+    depth2_heldout_split: bool = True
     #: Also enforce a shared info-set decision when root follows in trick t+1.
     depth2_follow_infoset: bool = True
     #: When True, unexpected depth-2 exceptions propagate instead of silently falling back.
     fail_closed: bool = True
-    #: Scale of root Gumbel(0, 1) noise: 0.0 for deterministic evaluation, 1.0 for self-play.
+    #: Scale of root Gumbel(0, 1) noise: 0.0 for deterministic serving, 1.0 for self-play.
     gumbel_scale: float = 0.0
     #: Gumbel MuZero sigma transform visit constant.
     c_visit: float = 50.0
     #: Gumbel MuZero sigma transform value scale.
-    c_scale: float = 1.0
-    #: Optional paired z-gate for depth-2 overrides (0.0 disables post-hoc suppression).
-    zmin: float = 0.0
-    #: Weight of root policy log-prior during halving ranking (0.0 ranks purely by paired Q
-    #: when gumbel_scale == 0; positive values add Gumbel-MuZero prior regularization).
+    c_scale: float = 0.1
+    #: Paired z-gate threshold for depth-2 overrides (1.0 default; 0.0 disables).
+    zmin: float = 1.0
+    #: Weight of root policy log-prior during deterministic halving tie-stabilization.
     prior_weight: float = 0.05
     #: Deterministic RNG seed for Gumbel exploration when ``gumbel_scale > 0``.
     seed: int = 0
@@ -88,8 +93,15 @@ class GumbelPUCTConfig:
             raise ValueError("every keep count must be >= 1")
         if list(self.keep_counts) != sorted(self.keep_counts, reverse=True):
             raise ValueError("keep_counts must be non-increasing")
-        if self.depth2_worlds < 1 or self.depth2_root_k < 1 or self.depth2_view_worlds < 1:
-            raise ValueError("depth2_worlds, depth2_root_k and depth2_view_worlds must be >= 1")
+        if (
+            self.depth2_worlds < 1
+            or self.depth2_root_k < 1
+            or self.depth2_view_worlds < 1
+            or self.depth2_min_group_size < 1
+        ):
+            raise ValueError(
+                "depth2_worlds, depth2_root_k, depth2_view_worlds and depth2_min_group_size must be >= 1"
+            )
         if not math.isfinite(self.gumbel_scale) or self.gumbel_scale < 0:
             raise ValueError("gumbel_scale must be finite and >= 0")
         if not math.isfinite(self.c_visit) or self.c_visit < 0:
@@ -147,7 +159,7 @@ def sigma_transform(
     visits: Sequence[int] | np.ndarray,
     *,
     c_visit: float = 50.0,
-    c_scale: float = 1.0,
+    c_scale: float = 0.1,
 ) -> np.ndarray:
     """Monotonic Gumbel MuZero value transform ``sigma(q)``.
 
@@ -206,7 +218,7 @@ def improved_policy_target(
     visits: Sequence[int] | np.ndarray,
     *,
     c_visit: float = 50.0,
-    c_scale: float = 1.0,
+    c_scale: float = 0.1,
     v_pi: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray, float]:
     """Return ``(pi_target, completed_q, v_mix)`` over the root ballot.
@@ -224,7 +236,7 @@ def improved_policy_target(
 
 @dataclass
 class PairedHalvingResult:
-    """Outcome and diagnostics of paired-ensemble Gumbel sequential halving."""
+    """Outcome and diagnostics of paired-ensemble sequential halving."""
 
     finalists: list[int]
     selected_index: int
@@ -250,7 +262,7 @@ def paired_sequential_halving(
     rng: np.random.Generator | None = None,
     check_budget: Callable[[], None] | None = None,
 ) -> PairedHalvingResult:
-    """Run paired-ensemble Gumbel Sequential Halving over ``actions`` and ``worlds``.
+    """Run paired-ensemble sequential halving over ``actions`` and ``worlds``.
 
     ``score_fn(subset_actions, world_slice)`` returns a finite 2D array of shape
     ``(len(world_slice), len(subset_actions))`` with root-team leaf values.
@@ -302,7 +314,6 @@ def paired_sequential_halving(
         total_evals += len(world_slice) * len(active)
         world_cursor = w_end
 
-        # Every arm in `active` shares the exact paired prefix `worlds[:world_cursor]`.
         active_means = np.array([sums[i] / visits[i] for i in active], dtype=np.float64)
         active_visits = np.array([visits[i] for i in active], dtype=np.int64)
         if config.gumbel_scale > 0.0:
@@ -314,8 +325,6 @@ def paired_sequential_halving(
                 dtype=np.float64,
             )
         else:
-            # Deterministic paired ranking: rank directly by paired CRN mean, with an
-            # optional tiny prior tie-stabilizer controlled by `prior_weight`.
             if config.prior_weight > 0.0:
                 p_span = float(np.ptp(log_pi[active]))
                 p_norm = (
@@ -344,8 +353,6 @@ def paired_sequential_halving(
     raw_means = np.where(visits > 0, sums / np.maximum(visits, 1), np.nan)
     finalists = list(active)
 
-    # Calibrate early-pruned arms onto the finalists' full-prefix baseline so
-    # cross-stage completed Q values do not drift with world-slice difficulty.
     calibrated_q = raw_means.copy()
     if finalists and world_cursor > 0:
         final_ref = np.nanmean(v0_matrix[:world_cursor, finalists], axis=1)
@@ -356,7 +363,6 @@ def paired_sequential_halving(
                 prefix_ref = float(final_ref[:n_arm].mean())
                 calibrated_q[arm] = float(raw_means[arm]) - prefix_ref + final_ref_mean
 
-    # Replace NaNs with 0 before completed_q_values masks unvisited arms to v_mix.
     q_input = np.where(visits > 0, calibrated_q, 0.0)
     pi_target, comp_q, v_mix = improved_policy_target(
         arr_logits,
@@ -383,12 +389,7 @@ def paired_sequential_halving(
 
 
 def public_trick_key(clone: Round) -> tuple:
-    """Canonical key for the publicly observed outcome of the last completed trick.
-
-    Two worlds sharing the same key presented identical public plays on trick *t*,
-    identical trick winner, and identical points, so the root player cannot
-    distinguish them when acting on trick *t+1*.
-    """
+    """Canonical key for the publicly observed outcome of the last completed trick."""
     if clone.phase != "play" or not clone.history:
         return ("terminal", clone.phase)
     last = clone.history[-1]
@@ -407,13 +408,14 @@ def public_prefix_key(clone: Round) -> tuple:
 
 @dataclass
 class Depth2Result:
-    """Paired info-set depth-2 lookahead outcome across surviving root finalists."""
+    """Paired finite-sample info-set depth-2 lookahead outcome across finalists."""
 
     deep_values: np.ndarray
     depth_deltas: np.ndarray
     q_final: np.ndarray
     infoset_groups: int
     infoset_shared_decisions: int
+    infoset_skipped_sparse_groups: int
     infoset_max_group_size: int
     depth2_evaluations: int
 
@@ -430,36 +432,39 @@ def infoset_depth2_lookahead(
     value_fn: Callable[[Sequence[Round], int], np.ndarray],
     full_v0_means: np.ndarray | None = None,
     max_root_k: int = 4,
+    min_group_size: int = 1,
+    heldout_split: bool = False,
     follow_infoset: bool = True,
     check_budget: Callable[[], None] | None = None,
+    eval_counter: list[int] | None = None,
 ) -> Depth2Result:
-    """Evaluate ``finalist_actions`` with strategy-fusion-free info-set depth-2 lookahead.
+    """Evaluate ``finalist_actions`` with finite-sample info-set depth-2 lookahead.
 
-    For each root finalist *a* across the paired worlds ``worlds[:V]``:
-    1. Apply *a* in every world and finish trick *t* with private-view policy actions.
-    2. Partition surviving non-terminal worlds by ``public_trick_key(clone)`` so
-       indistinguishable worlds form one information set *I*.
-    3. At trick *t+1*:
-       - If ``root_seat`` leads in *I*, score up to ``max_root_k`` shared legal
-         leads across all worlds in *I* and pick ONE shared lead maximizing mean
-         value over *I* (no per-world cheating / strategy fusion).
-       - If another seat leads in *I*, advance each world with private-view policy
-         actions; when worlds reach ``root_seat`` following in trick *t+1* and
-         ``follow_infoset`` is True, partition by ``public_prefix_key`` and again
-         pick ONE shared legal follow maximizing mean value over each sub-infoset.
-    4. Compute paired depth corrections ``d[w, j] = deep[w, j] - v0[w, j]``.
+    Groups with fewer than ``min_group_size`` sampled worlds skip depth-2
+    branching and keep ``deep = v0`` (zero depth delta) so sparse singleton
+    groups cannot inject max-of-noisy-means upward bias. When ``heldout_split``
+    is True and a group has at least 2 worlds, candidate selection is 2-fold
+    cross-fitted across disjoint halves of the group so the reported group
+    values are unbiased out of sample.
+
+    When ``eval_counter`` (a single-element list ``[0]``) is supplied, it is
+    incremented immediately after every ``value_fn`` call so attempted work is
+    accounted for even if a subsequent budget check interrupts execution.
     """
     n_worlds = len(worlds)
     n_arms = len(finalist_actions)
     v0 = np.asarray(v0_finalists, dtype=np.float64)
     if v0.shape != (n_worlds, n_arms):
         raise ValueError(f"v0_finalists shape {v0.shape} != {(n_worlds, n_arms)}")
+    if min_group_size < 1:
+        raise ValueError("min_group_size must be >= 1")
 
     t_after_first = len(rnd.history) + 1
     t_after_second = len(rnd.history) + 2
     deep = np.empty((n_worlds, n_arms), dtype=np.float64)
     total_groups = 0
     shared_decisions = 0
+    skipped_sparse_groups = 0
     max_group_size = 0
     eval_count = 0
 
@@ -496,14 +501,20 @@ def infoset_depth2_lookahead(
         if check_budget is not None:
             check_budget()
         scores = np.asarray(value_fn(clones, root_seat), dtype=np.float64)
+        eval_count += len(clones)
+        if eval_counter is not None:
+            eval_counter[0] += len(clones)
         if scores.shape != (len(clones),) or not np.isfinite(scores).all():
             raise ValueError("value_fn must return one finite root-team score per clone")
-        eval_count += len(clones)
         return scores
 
-    def _solve_root_infoset(group_clones: list[Round]) -> np.ndarray:
-        """Choose ONE shared action for ``root_seat`` across all worlds in ``group_clones``."""
-        nonlocal shared_decisions
+    def _solve_root_infoset(group_clones: list[Round], group_v0: np.ndarray) -> np.ndarray:
+        """Choose ONE shared action for ``root_seat`` across ``group_clones``."""
+        nonlocal shared_decisions, skipped_sparse_groups
+        n_g = len(group_clones)
+        if n_g < min_group_size:
+            skipped_sparse_groups += 1
+            return group_v0.copy()
         rep = group_clones[0]
         cands = [list(a) for a in root_candidates_fn(rep, root_seat, max_root_k)]
         if not cands:
@@ -518,8 +529,15 @@ def infoset_depth2_lookahead(
             for c in group_clones:
                 all_children.append(child_position(c, root_seat, cand))
         _finish_trick_with_policy(all_children, t_after_second)
-        scores = _eval_batch(all_children).reshape(len(cands), len(group_clones))
-        # Enforce a single shared decision across the whole information set.
+        scores = _eval_batch(all_children).reshape(len(cands), n_g)
+        if heldout_split and n_g >= 2:
+            mid = n_g // 2
+            pick_a = int(np.argmax(scores[:, :mid].mean(axis=1)))
+            pick_b = int(np.argmax(scores[:, mid:].mean(axis=1)))
+            out = np.empty(n_g, dtype=np.float64)
+            out[:mid] = scores[pick_b, :mid]
+            out[mid:] = scores[pick_a, mid:]
+            return out
         best_cand = int(np.argmax(scores.mean(axis=1)))
         return scores[best_cand]
 
@@ -532,7 +550,6 @@ def infoset_depth2_lookahead(
         ]
         _finish_trick_with_policy(clones, t_after_first)
 
-        # Separate terminal states from live trick-(t+1) worlds.
         terminal_indices: list[int] = []
         terminal_clones: list[Round] = []
         groups: dict[tuple, list[int]] = {}
@@ -553,13 +570,19 @@ def infoset_depth2_lookahead(
             if len(w_indices) > max_group_size:
                 max_group_size = len(w_indices)
             group_clones = [clones[w_idx] for w_idx in w_indices]
+            group_v0 = np.array([v0[w_idx, arm_col] for w_idx in w_indices], dtype=np.float64)
             leader = group_clones[0].turn
             if leader == root_seat:
-                vals = _solve_root_infoset(group_clones)
+                vals = _solve_root_infoset(group_clones, group_v0)
                 for w_idx, val in zip(w_indices, vals):
                     deep[w_idx, arm_col] = float(val)
             else:
                 if follow_infoset:
+                    if len(w_indices) < min_group_size:
+                        skipped_sparse_groups += 1
+                        for w_idx, val in zip(w_indices, group_v0):
+                            deep[w_idx, arm_col] = float(val)
+                        continue
                     _advance_to_root_or_end(group_clones, t_after_second)
                     done_pos: list[int] = []
                     done_clones: list[Round] = []
@@ -576,7 +599,10 @@ def infoset_depth2_lookahead(
                             deep[w_indices[local_pos], arm_col] = float(val)
                     for sub_positions in sub_groups.values():
                         sub_clones = [group_clones[p] for p in sub_positions]
-                        s_vals = _solve_root_infoset(sub_clones)
+                        sub_v0 = np.array(
+                            [v0[w_indices[p], arm_col] for p in sub_positions], dtype=np.float64
+                        )
+                        s_vals = _solve_root_infoset(sub_clones, sub_v0)
                         for local_pos, val in zip(sub_positions, s_vals):
                             deep[w_indices[local_pos], arm_col] = float(val)
                 else:
@@ -600,6 +626,7 @@ def infoset_depth2_lookahead(
         q_final=q_final,
         infoset_groups=int(total_groups),
         infoset_shared_decisions=int(shared_decisions),
+        infoset_skipped_sparse_groups=int(skipped_sparse_groups),
         infoset_max_group_size=int(max_group_size),
         depth2_evaluations=int(eval_count),
     )

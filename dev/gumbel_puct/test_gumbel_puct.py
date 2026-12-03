@@ -2,14 +2,21 @@
 from __future__ import annotations
 
 import copy
+import json
 import random
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from dev.gumbel_puct.bot import GumbelPUCTMixin, actor_information_key
-from dev.gumbel_puct.eval_duel import evaluate_true_deal_regret, run_paired_duel
+from dev.gumbel_puct.bot import GumbelPUCTMixin, _Depth2BudgetExceeded, actor_information_key, wrap_with_gumbel_puct
+from dev.gumbel_puct.eval_duel import (
+    evaluate_true_deal_regret,
+    load_cached_roots,
+    run_matched_root_gate,
+    run_paired_duel,
+    serialize_root,
+)
 from dev.gumbel_puct.search import (
     GumbelPUCTConfig,
     completed_q_values,
@@ -572,6 +579,7 @@ def test_true_deal_regret_yardstick_and_fail_closed_fault_gate():
         depth2_worlds=4,
         depth2_root_k=2,
         depth2_view_worlds=2,
+        depth2_min_group_size=1,
     )
     bot = _make_stub_bot(cfg, seed=11)
 
@@ -596,4 +604,234 @@ def test_true_deal_regret_yardstick_and_fail_closed_fault_gate():
                 {"gumbel_depth2_skipped": "error:ValueError"},
             ),
             true_value_fn=lambda _r, _s, _a: 0.0,
+        )
+
+
+def test_wrap_preserves_served_mro_and_zero_budget_falls_back_with_zero_evals():
+    """wrap_with_gumbel_puct must keep served mixins in MRO, and serving_budget_seconds=0
+    must trigger FALLBACK_SCHEMA immediately with zero halving leaves scored."""
+    from shengji.train.pv_search_policy import FALLBACK_SCHEMA, PVSearchBot
+
+    class _DummyServedMixin:
+        sentinel_mixin = True
+
+    class _DummyServedBot(_DummyServedMixin, PVSearchBot):
+        pass
+
+    base = object.__new__(_DummyServedBot)
+    wrapped = wrap_with_gumbel_puct(base, GumbelPUCTConfig(depth2_enabled=False))
+    assert isinstance(wrapped, _DummyServedMixin)
+    assert isinstance(wrapped, PVSearchBot)
+    assert getattr(wrapped, "sentinel_mixin", False) is True
+
+    # Zero-second budget on stub decide_play must immediately fall back with 0 evals.
+    cfg = GumbelPUCTConfig(
+        initial_k=8,
+        world_stages=(4, 4),
+        keep_counts=(4, 2),
+        depth2_enabled=False,
+    )
+    bot = _make_stub_bot(cfg, seed=9)
+    bot.serving_budget_seconds = 0.0
+    rnd = _make_live_round(seed=51, tricks_played=4)
+    seat = rnd.turn
+    act = bot.decide_play(rnd, seat)
+    assert act
+    assert bot.last_decision_record["schema"] == FALLBACK_SCHEMA
+    assert bot._gumbel_totals["halving_evals"] == 0
+    assert bot._gumbel_totals["fallbacks"] == 1
+
+
+def test_short_own_view_draw_fails_closed_and_truncated_depth2_counts_attempted_evals(monkeypatch):
+    """Short own-view draws fail closed, and depth-2 interrupted by budget still
+    accounts for all attempted value evaluations."""
+    import dev.gumbel_puct.bot as gbot
+
+    rnd = _make_live_round(seed=53, tricks_played=5)
+    seat = rnd.turn
+    cfg = GumbelPUCTConfig(
+        initial_k=4,
+        world_stages=(2, 2),
+        keep_counts=(2, 2),
+        depth2_enabled=True,
+        depth2_worlds=4,
+        depth2_root_k=2,
+        depth2_view_worlds=4,
+        depth2_min_group_size=1,
+    )
+    bot = _make_stub_bot(cfg, seed=13)
+
+    # 1. Short own-view draw (returns 1 of 4 requested worlds) must raise RuntimeError.
+    orig_sample = gbot.sample_worlds
+    monkeypatch.setattr(
+        gbot,
+        "sample_worlds",
+        lambda sampler, r, s, n, mem=None: (orig_sample(sampler, r, s, 1, mem=mem)[0], 1),
+    )
+    with pytest.raises(RuntimeError, match="1/4 worlds"):
+        bot._private_policy_logits_for_clones([rnd])
+    monkeypatch.setattr(gbot, "sample_worlds", orig_sample)
+
+    # 2. Truncated depth-2 cut at the final gate must still count attempted evals.
+    orig_score = bot.evaluator.score
+    scored_during_d2 = {"flag": False}
+
+    def _tracking_score(leaves, s):
+        scored_during_d2["flag"] = True
+        return orig_score(leaves, s)
+
+    orig_gate = bot._depth2_gate
+
+    def _cut_after_first_eval(hard_check=None):
+        scored_during_d2["flag"] = False
+
+        def gate():
+            if scored_during_d2["flag"]:
+                raise _Depth2BudgetExceeded("cut after depth2 value batch")
+        return gate
+
+    monkeypatch.setattr(bot.evaluator, "score", _tracking_score)
+    monkeypatch.setattr(bot, "_depth2_gate", _cut_after_first_eval)
+    _, fields = bot.decide_play_gumbel(rnd, seat)
+    monkeypatch.setattr(bot, "_depth2_gate", orig_gate)
+    monkeypatch.setattr(bot.evaluator, "score", orig_score)
+    assert fields["gumbel_depth2_skipped"] == "budget"
+    assert fields["gumbel_depth2_applied"] is False
+    assert fields["gumbel_depth2_evals"] > 0
+    assert fields["gumbel_total_evals"] == fields["gumbel_halving_evals"] + fields["gumbel_depth2_evals"]
+
+
+def test_depth2_sparse_group_skip_and_heldout_split_eliminate_upward_bias():
+    """Singleton groups skip depth-2 branching when min_group_size > 1, and
+    heldout_split eliminates max-of-noisy-means upward bias."""
+    hw0 = [
+        [BJ, "HA", "DA"],
+        ["S3", "D3", "H3"],
+        ["D5", "H5", "C3"],
+        ["D7", "H7", "C4"],
+    ]
+    hw1 = [
+        [BJ, "HA", "DA"],
+        ["S4", "D3", "H3"],
+        ["D5", "H5", "C3"],
+        ["D7", "H7", "C4"],
+    ]
+    r = _make_minimal_round(hw0)
+    worlds = [(hw0, list(r.buried)), (hw1, list(r.buried))]
+
+    def det_pol(clones):
+        out = []
+        cache = {}
+        for c in clones:
+            legal, _ = legal_replies(SimpleNamespace(cap=64), c, c.turn, cache)
+            out.append(list(sorted(legal)[0]))
+        return out
+
+    def root_cands(rep, seat, max_k):
+        return [a for a in single_component_leads(rep.hands[seat], rep.ordering) if len(a) == 1][:max_k]
+
+    # With min_group_size=2, the two singleton groups skip branching -> zero delta, zero evals.
+    res_skip = infoset_depth2_lookahead(
+        r,
+        0,
+        [[BJ]],
+        worlds,
+        np.full((2, 1), 0.25, dtype=np.float64),
+        policy_action_fn=det_pol,
+        root_candidates_fn=root_cands,
+        value_fn=lambda clones, _s: np.ones(len(clones), dtype=np.float64),
+        max_root_k=4,
+        min_group_size=2,
+    )
+    assert res_skip.infoset_skipped_sparse_groups == 2
+    assert res_skip.depth2_evaluations == 0
+    np.testing.assert_allclose(res_skip.depth_deltas, 0.0)
+
+    # Held-out split on a large shared group with zero-mean noise removes upward bias.
+    rng = np.random.default_rng(77)
+    n_w = 16
+    shared_worlds = [(hw0, list(r.buried)) for _ in range(n_w)]
+    noise_scores = rng.normal(0.0, 1.0, size=(2, n_w))
+    # Center each candidate's noise to exact zero mean across the two halves separately.
+    noise_scores[:, :8] -= noise_scores[:, :8].mean(axis=1, keepdims=True)
+    noise_scores[:, 8:] -= noise_scores[:, 8:].mean(axis=1, keepdims=True)
+    # Give half A opposite sign to half B so in-sample max overfits while cross-fit averages 0.
+    noise_scores[0, :8] += 0.5
+    noise_scores[0, 8:] -= 0.5
+    noise_scores[1, :8] -= 0.5
+    noise_scores[1, 8:] += 0.5
+
+    def noise_val(clones, _s):
+        return noise_scores.reshape(-1)[:len(clones)]
+
+    res_in = infoset_depth2_lookahead(
+        r, 0, [[BJ]], shared_worlds, np.zeros((n_w, 1)),
+        policy_action_fn=det_pol, root_candidates_fn=root_cands,
+        value_fn=noise_val, max_root_k=2, min_group_size=8, heldout_split=False,
+    )
+    res_ho = infoset_depth2_lookahead(
+        r, 0, [[BJ]], shared_worlds, np.zeros((n_w, 1)),
+        policy_action_fn=det_pol, root_candidates_fn=root_cands,
+        value_fn=noise_val, max_root_k=2, min_group_size=8, heldout_split=True,
+    )
+    assert float(res_ho.q_final[0]) < float(res_in.q_final[0])
+
+
+def test_step1_regret_gate_refuses_empty_nonfinite_and_runs_cached_fixture(tmp_path):
+    """Empty cohorts and nonfinite yardsticks fail closed; cached-root JSONL gate
+    runs matched baseline vs candidate on identical worlds; duel refuses baseline fallbacks."""
+    from shengji.train.pv_search_policy import FALLBACK_SCHEMA
+
+    rnd = _make_live_round(seed=61, tricks_played=5)
+    seat = rnd.turn
+    with pytest.raises(ValueError, match="empty root cohort"):
+        evaluate_true_deal_regret(
+            [], lambda r, s: [], lambda r, s: ([], {}), lambda r, s, a: 0.0
+        )
+    with pytest.raises(ValueError, match="nonfinite"):
+        evaluate_true_deal_regret(
+            [(rnd, seat)],
+            lambda r, s: HeuristicBot().decide_play(r, s),
+            lambda r, s: (HeuristicBot().decide_play(r, s), {}),
+            lambda _r, _s, _a: float("nan"),
+        )
+
+    # Exercise full cached-root JSONL -> load_cached_roots -> run_matched_root_gate path.
+    roots_file = tmp_path / "cached_roots.jsonl"
+    items = [serialize_root(_make_live_round(seed=61 + i, tricks_played=5), _make_live_round(seed=61 + i, tricks_played=5).turn) for i in range(3)]
+    roots_file.write_text("\n".join(json.dumps(it) for it in items) + "\n")
+    loaded = load_cached_roots(roots_file)
+
+    cfg = GumbelPUCTConfig(
+        initial_k=8,
+        world_stages=(8, 8),
+        keep_counts=(4, 2),
+        depth2_enabled=False,
+    )
+    res = run_matched_root_gate(
+        loaded,
+        make_baseline=lambda s: _make_stub_bot(cfg, seed=s),
+        make_candidate=lambda s: _make_stub_bot(cfg, seed=s),
+        true_value_fn=lambda _r, _s, act: float(len(act)) * 0.1,
+        expected_worlds=16,
+        seed=5,
+    )
+    assert res["decisions"] == 3
+    assert res["faults"] == 0
+    assert "disagreement_rate" in res and "passes_s166_gate" in res
+
+    # Symmetric validity: a baseline that emits FALLBACK_SCHEMA must fail the duel.
+    class _FailingBaseline(HeuristicBot):
+        last_decision_record = None
+        def decide_play(self, r, s):
+            act = super().decide_play(r, s)
+            self.last_decision_record = {"schema": FALLBACK_SCHEMA, "reason": "budget"}
+            return act
+
+    with pytest.raises(RuntimeError, match="DEV_INVALID"):
+        run_paired_duel(
+            make_baseline=lambda _s: _FailingBaseline(),
+            make_candidate=lambda s: _make_stub_bot(cfg, seed=s),
+            seeds=[401],
+            shared_prepare=True,
         )

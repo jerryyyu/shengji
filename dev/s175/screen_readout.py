@@ -1,0 +1,249 @@
+"""Read one named S175 screen from authenticated producer NDJSON.
+
+The reviewed handoff supplies the reservation and terminal digests, reader
+name and arm. The reservation names the root, reader path/hash, source, exact
+seed range, mode and the already verified challenger package pair. The DONE
+terminal binds the reservation to the byte count, longest row size and
+SHA-256 of slots.jsonl.
+An existing readout is verified and reused through its receipt.
+"""
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+import tempfile
+
+if __package__:
+    from . import screen_duel
+else:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import screen_duel
+
+from shengji.luna import benchmark_readout_receipt
+
+RESERVATION_SCHEMA = "s175-screen-reservation-v1"
+TERMINAL_SCHEMA = "s175-screen-terminal-v1"
+SLOT_NAME = "slots.jsonl"
+META_BYTES = 64 * 1024
+SPOOL_BYTES = 8 * 1024 * 1024
+HEX = re.compile(r"[0-9a-f]{64}")
+HEAD = re.compile(r"[0-9a-f]{40}")
+
+
+def _require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def _canonical(path, *, directory=False):
+    path = Path(path)
+    kind = stat.S_ISDIR if directory else stat.S_ISREG
+    _require(path.is_absolute() and path.resolve() == path and kind(path.lstat().st_mode),
+             f"expected canonical {'directory' if directory else 'regular file'}: {path}")
+    return path
+
+
+def _sha(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _object(raw, label):
+    def fields(pairs):
+        result = dict(pairs)
+        _require(len(result) == len(pairs), f"duplicate JSON field in {label}")
+        return result
+
+    def constant(_):
+        raise ValueError(f"nonfinite JSON constant in {label}")
+
+    def finite_float(text):
+        value = float(text)
+        _require(math.isfinite(value), f"nonfinite JSON number in {label}")
+        return value
+
+    try:
+        result = json.loads(raw, object_pairs_hook=fields, parse_constant=constant, parse_float=finite_float)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError(f"malformed {label}") from exc
+    _require(isinstance(result, dict), f"expected JSON object in {label}")
+    return result
+
+
+def _regular_bytes(path, size):
+    with _canonical(path).open("rb") as stream:
+        raw = stream.read(size + 1)
+    _require(len(raw) <= size, f"oversized readout metadata: {path.name}")
+    return raw
+
+
+def _sealed_meta(path, digest):
+    raw = _regular_bytes(path, META_BYTES)
+    _require(HEX.fullmatch(digest) and _sha(raw) == digest, f"{path.name} seal differs")
+    return _object(raw, path.name)
+
+
+def source_digests():
+    """Code to bind in the reviewed reservation before the screen starts."""
+    modules = [screen_duel, screen_duel.duel, screen_duel.readout, screen_duel.readout.arms,
+               screen_duel.readout.va, screen_duel.readout.site_evidence, screen_duel.releases,
+               screen_duel.served_config, screen_duel.rules_profile, benchmark_readout_receipt]
+    paths = [Path(module.__file__).resolve() for module in modules]
+    paths.extend(screen_duel.ROOT / name for name in ("server/shengji/engine/cards.py",
+                                                     "server/shengji/engine/round.py"))
+    paths.append(screen_duel.releases.manifest_path(55).resolve())
+    return {str(path.relative_to(screen_duel.ROOT)): _sha(path.read_bytes()) for path in paths}
+
+
+def _binding(root, arm, reader, reservation_sha256, terminal_sha256):
+    reservation = _sealed_meta(root / "reservation.json", reservation_sha256)
+    required = {"schema", "root", "arm", "seed0", "deals", "rehearsal", "reader", "source_head",
+                "source_sha256", "package_dirs", "package_env"}
+    _require(reservation.keys() == required and reservation["schema"] == RESERVATION_SCHEMA
+             and reservation["root"] == str(root) and reservation["arm"] == arm,
+             "reservation does not name this root and arm")
+    source_head = reservation["source_head"]
+    _require(isinstance(source_head, str) and HEAD.fullmatch(source_head), "missing reserved producer head")
+    reader_path = Path(__file__).absolute()
+    reader_ref = dict(name=reader, path=str(reader_path), sha256=_sha(_regular_bytes(reader_path, META_BYTES)))
+    _require(reader and reservation["reader"] == reader_ref, "named reader path or digest differs")
+    _require(reservation["source_sha256"] == source_digests(), "reserved screen source differs")
+    seed0, deals, rehearsal = (reservation[key] for key in ("seed0", "deals", "rehearsal"))
+    screen_duel._reservation(arm, seed0, deals, rehearsal)
+    _require(screen_duel.rules_profile.active() == screen_duel.rules_profile.DEFAULT
+             and screen_duel.rules_profile.requested() == screen_duel.rules_profile.DEFAULT,
+             "readout requires default R55 rules")
+
+    terminal = _sealed_meta(root / "terminal.json", terminal_sha256)
+    wanted = dict(schema=TERMINAL_SCHEMA, status="LANE DONE", root=str(root), arm=arm, source_head=source_head,
+                  seed0=seed0, deals=deals, rehearsal=rehearsal, reservation_sha256=reservation_sha256)
+    _require(terminal.keys() == (wanted.keys() | {"slots_sha256", "slots_bytes", "max_slot_bytes"})
+             and all(terminal[key] == value and type(terminal[key]) is type(value) for key, value in wanted.items()),
+             "terminal does not bind the completed reservation")
+    _require(isinstance(terminal["slots_sha256"], str) and HEX.fullmatch(terminal["slots_sha256"])
+             and type(terminal["slots_bytes"]) is int and type(terminal["max_slot_bytes"]) is int
+             and 0 < terminal["max_slot_bytes"] <= terminal["slots_bytes"] <= deals * terminal["max_slot_bytes"],
+             "terminal has no bounded slot seal")
+
+    package_dirs, package_env = reservation["package_dirs"], reservation["package_env"]
+    _require(isinstance(package_dirs, list) and package_dirs and all(isinstance(item, str) for item in package_dirs)
+             and len(set(package_dirs)) == len(package_dirs), "invalid reserved control package directories")
+    _require(isinstance(package_env, dict) and package_env.keys() == screen_duel.PAIR_KEYS
+             and all(isinstance(value, str) and value for value in package_env.values())
+             and all(HEX.fullmatch(value) for key, value in package_env.items() if key.endswith("_SHA256"))
+             and all(Path(path).is_absolute() for key, path in package_env.items() if key.endswith("_CKPT"))
+             and all(Path(path).is_absolute() for path in package_dirs),
+             "invalid reserved package pins")
+
+    return reservation, terminal, reader_ref
+
+
+def _sealed_snapshot(path, terminal, snapshot, hold_check):
+    size = terminal["slots_bytes"]
+    digest = hashlib.sha256()
+    with _canonical(path).open("rb") as stream:
+        _require(os.fstat(stream.fileno()).st_size == size, "slot byte count differs from terminal")
+        remaining = size
+        while remaining:
+            hold_check()
+            block = stream.read(min(remaining, 1 << 20))
+            _require(block, "slot file ended before its sealed length")
+            snapshot.write(block)
+            digest.update(block)
+            remaining -= len(block)
+        _require(not stream.read(1), "slot file exceeds its sealed length")
+    _require(digest.hexdigest() == terminal["slots_sha256"], "slot content seal differs")
+    snapshot.seek(0)
+
+
+def _slots(stream, max_slot_bytes, hold_check):
+    while (line := stream.readline(max_slot_bytes + 1)):
+        hold_check()
+        _require(len(line) <= max_slot_bytes and line.endswith(b"\n"), "oversized or truncated producer slot")
+        slot = _object(line, "producer slot")
+        yield slot.get("seed"), slot
+    hold_check()
+
+
+def _saved(output, identity):
+    receipt = _object(_regular_bytes(output / "receipt.json", META_BYTES), "readout receipt")
+    _require(receipt.get("status") == "complete" and receipt.get("identity") == identity,
+             "saved readout belongs to another invocation")
+    raw = _regular_bytes(output / "result.json", META_BYTES)
+    _require(_sha(raw) == receipt.get("result_sha256"), "saved result seal differs")
+    result = _object(raw, "saved result")
+    _require(result.get("schema") == "s175-screen-result-v1"
+             and all(result.get(key) == identity[key] for key in ("arm", "seed0", "deals", "rehearsal",
+                                                                 "reservation_sha256", "terminal_sha256",
+                                                                 "slots_sha256")),
+             "saved result does not name this reservation")
+    return result
+
+
+def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_only=False, holds=()):
+    """Authenticate the reservation before a one-use claim or saved-only result."""
+    root = _canonical(root, directory=True)
+    hold_paths = (root / "HOLD", root / "READOUT.HOLD", *(Path(path) for path in holds))
+
+    def hold_check():
+        for path in hold_paths:
+            _require(not os.path.lexists(path), f"readout HOLD {path}")
+
+    hold_check()
+    reservation, terminal, reader_ref = _binding(root, arm, reader, reservation_sha256, terminal_sha256)
+    identity = dict(arm=arm, root=str(root), reader=reader_ref, reservation_sha256=reservation_sha256,
+                    terminal_sha256=terminal_sha256, slots_sha256=terminal["slots_sha256"],
+                    source_head=terminal["source_head"],
+                    seed0=terminal["seed0"], deals=terminal["deals"], rehearsal=terminal["rehearsal"])
+    output = root / "readout"
+    if os.path.lexists(output):
+        result = _saved(_canonical(output, directory=True), identity)
+        hold_check()
+        return result
+    _require(not saved_only, "no completed saved readout")
+
+    names = screen_duel._names(reservation["package_dirs"], reservation["package_env"])
+    hold_check()
+
+    def read():
+        with tempfile.SpooledTemporaryFile(max_size=SPOOL_BYTES, dir=output) as snapshot:
+            hold_check()
+            _sealed_snapshot(root / SLOT_NAME, terminal, snapshot, hold_check)
+            result = screen_duel.analyze_records(_slots(snapshot, terminal["max_slot_bytes"], hold_check),
+                                                 arm=arm, names=names,
+                                                 seed0=identity["seed0"], deals=identity["deals"],
+                                                 rehearsal=identity["rehearsal"])
+        hold_check()
+        return dict(result, reservation_sha256=reservation_sha256, terminal_sha256=terminal_sha256,
+                    slots_sha256=terminal["slots_sha256"])
+
+    return benchmark_readout_receipt.run_once(output, identity, read)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--arm", required=True, choices=("A", "B"))
+    parser.add_argument("--reader", required=True)
+    parser.add_argument("--reservation-sha256", required=True)
+    parser.add_argument("--terminal-sha256", required=True)
+    parser.add_argument("--saved-only", action="store_true")
+    parser.add_argument("--hold", action="append", type=Path, default=[])
+    args = parser.parse_args(argv)
+    try:
+        result = read_once(args.root, arm=args.arm, reader=args.reader,
+                           reservation_sha256=args.reservation_sha256, terminal_sha256=args.terminal_sha256,
+                           saved_only=args.saved_only, holds=args.hold)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        print(f"S175 readout refused: {exc}", file=sys.stderr)
+        return 3
+    print(json.dumps({key: result[key] for key in ("arm", "deals", "rehearsal", "verdict")}, sort_keys=True))
+    return 0 if result["verdict"] in ("PASS", "FAIL", "REHEARSAL_VALID") else 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

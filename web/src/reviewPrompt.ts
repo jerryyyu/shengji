@@ -1,5 +1,5 @@
 // The App Store rating sheet, asked for once per app version in the iOS app
-// only: on a round your team won, from the 2nd ranked win or the 5th casual
+// only: on a round your team won, from the 2nd ranked win or the 3rd casual
 // win (online casual, offline and nearby rounds are casual), never in the
 // app's first session. The sheet is Apple's own (StoreKit through the
 // shell's ShengjiReview plugin), with no prompt of ours before it, and Apple
@@ -13,10 +13,19 @@
 // A session is one stretch of use: a new one starts only after an observed
 // absence of SESSION_GAP_MS or more, the app going to the background (or its
 // page unloading, as when the app is closed) and then coming back or being
-// launched again. Time in the foreground never starts one. A session that went
-// wrong while the app was in use (a socket lost, or an action left unanswered,
-// past TROUBLE_GRACE_MS of being in view) asks nothing; its wins still count,
-// and a later session may ask. An ask is reported as one
+// launched again. Time in the foreground never starts one.
+//
+// A won round asks only when it went right from its deal to its result: the
+// table saw it dealt, and no socket was lost and no action went unanswered
+// in between while the app was in use (past TROUBLE_GRACE_MS of being in
+// view). Its win counts either way, and a later clean win may ask. Trouble
+// outside a round (in the lobby, between rounds) asks nothing of the next.
+//
+// Only a request from a build the shell identifies as the App Store's marks
+// the version asked and is reported: a TestFlight build's (Apple never shows
+// the sheet there), or one the shell cannot place, marks nothing; a shell
+// older than that identification (1.0.3) marks the version and reports
+// nothing. An ask is reported as one
 // `review_prompt` telemetry event (its trigger and the app version, no ids);
 // one made offline, where telemetry is off, goes from the next online page.
 import { isNative } from "./native";
@@ -26,7 +35,10 @@ import { subscribeLink, subscribeStalled } from "./link";
 export const REVIEW_KEY = "shengji.review";
 export const SESSION_GAP_MS = 30 * 60 * 1000;
 export const RANKED_WINS = 2;
-export const CASUAL_WINS = 5;
+export const CASUAL_WINS = 3;
+/** The first app version whose shell says the build's `environment` with a
+ *  made request; an older shell (one with the plugin: 1.0.3) never does. */
+export const ENVIRONMENT_SINCE = "1.0.4";
 /** The ask waits this long after the round-end card appears. */
 export const PROMPT_DELAY_MS = 1500;
 /** Each count stops here. */
@@ -37,7 +49,9 @@ export const REVIEW_PLUGIN = "ShengjiReview";
 export const TROUBLE_GRACE_MS = 10_000;
 
 export type WinKind = "ranked" | "casual";
-export type Trigger = "ranked2" | "casual5";
+/** "casual5" is the 5th casual win, the bar of earlier pages: an ask one of
+ *  them stored unreported is still reported under it. */
+export type Trigger = "ranked2" | "casual3" | "casual5";
 
 export interface ReviewState {
   /** When the app was first opened (ms since the epoch); 0 before. */
@@ -49,8 +63,6 @@ export interface ReviewState {
   session: number;
   ranked: number;
   casual: number;
-  /** The session that went wrong in use; 0 for none. */
-  troubled: number;
   /** The app version last asked for, and why; null before any ask. */
   prompted: string | null;
   trigger: Trigger | null;
@@ -59,7 +71,7 @@ export interface ReviewState {
 }
 
 export const FRESH: ReviewState = {
-  first: 0, away: 0, session: 0, ranked: 0, casual: 0, troubled: 0, prompted: null, trigger: null, reported: true,
+  first: 0, away: 0, session: 0, ranked: 0, casual: 0, prompted: null, trigger: null, reported: true,
 };
 
 export interface Kv {
@@ -84,12 +96,11 @@ export function parseState(raw: string | null): ReviewState {
   } catch {
     return { ...FRESH };
   }
-  const trigger = o.trigger === "ranked2" || o.trigger === "casual5" ? o.trigger : null;
+  const trigger = o.trigger === "ranked2" || o.trigger === "casual3" || o.trigger === "casual5" ? o.trigger : null;
   return {
     first: time(o.first), away: time(o.away),
     session: Math.max(0, Math.min(1_000_000, Math.floor(Number(o.session) || 0))),
     ranked: count(o.ranked), casual: count(o.casual),
-    troubled: Math.max(0, Math.min(1_000_000, Math.floor(Number(o.troubled) || 0))),
     prompted: typeof o.prompted === "string" && o.prompted.length <= 32 ? o.prompted : null,
     trigger,
     reported: o.reported !== false,
@@ -111,23 +122,18 @@ export function leave(s: ReviewState, now: number): ReviewState {
   return s.first === 0 || s.away !== 0 ? s : { ...s, away: now };
 }
 
-/** The session in use at `now` went wrong. */
-export function markTrouble(s: ReviewState, now: number): ReviewState {
-  const t = s.first === 0 ? touch(s, now) : s;
-  return t.troubled === t.session ? t : { ...t, troubled: t.session };
-}
-
-/** A round your team won, counted; and the ask it earns, if any: a later
- *  session than the first, a count at its bar, and no ask yet for `version`. */
-export function recordWin(s: ReviewState, kind: WinKind, version: string | null, now: number):
+/** A round your team won, counted; and the ask it earns, if any: a round
+ *  `clean` from its deal, a later session than the first, a count at its
+ *  bar, and no ask yet for `version`. */
+export function recordWin(s: ReviewState, kind: WinKind, version: string | null, now: number, clean = true):
     { state: ReviewState; trigger: Trigger | null } {
   // a win is played in the foreground: it starts no session itself
   const t = s.first === 0 ? touch(s, now) : s;
   const state = kind === "ranked" ? { ...t, ranked: count(t.ranked + 1) } : { ...t, casual: count(t.casual + 1) };
-  if (version === null || state.session < 2 || state.troubled === state.session || state.prompted === version) {
+  if (version === null || !clean || state.session < 2 || state.prompted === version) {
     return { state, trigger: null };
   }
-  const trigger: Trigger | null = state.ranked >= RANKED_WINS ? "ranked2" : state.casual >= CASUAL_WINS ? "casual5" : null;
+  const trigger: Trigger | null = state.ranked >= RANKED_WINS ? "ranked2" : state.casual >= CASUAL_WINS ? "casual3" : null;
   return { state, trigger };
 }
 
@@ -149,9 +155,18 @@ export interface ReviewDeps {
   now: () => number;
 }
 
+/** The round in play at a table, from the deal the table saw: whether it has
+ *  gone wrong yet. Kept in the page only; a page that did not see a round's
+ *  deal has none, and that round asks nothing. */
+interface Round {
+  room: string;
+  troubled: boolean;
+}
+
 export class ReviewPrompt {
   private chain: Promise<unknown> = Promise.resolve();
   private asking = false;
+  private round: Round | null = null;
   private readonly deps: ReviewDeps;
 
   constructor(deps: ReviewDeps) {
@@ -184,30 +199,47 @@ export class ReviewPrompt {
     }, undefined);
   }
 
-  /** This session went wrong in use: it asks nothing more. */
-  trouble(): Promise<void> {
-    return this.run((s) => {
-      const next = markTrouble(s, this.deps.now());
-      return { state: next === s ? null : next, out: undefined };
-    }, undefined);
+  /** The table at `room` dealt a new round: it starts clean. */
+  dealt(room: string): void {
+    this.round = { room, troubled: false };
   }
 
-  /** Your team won a round you finished seated. Resolves the ask it earned,
-   *  for `ask` once the round-end card has been up PROMPT_DELAY_MS. */
-  roundWon(kind: WinKind): Promise<Trigger | null> {
+  /** The link went wrong in use: the round in play, if any, asks nothing. */
+  trouble(): void {
+    if (this.round) this.round.troubled = true;
+  }
+
+  /** The round in play ended without a win to count (a loss, a seat the bot
+   *  played, a result that did not arrive live). */
+  roundOver(): void {
+    this.round = null;
+  }
+
+  /** Your team won the round you finished seated at `room`, and that round
+   *  is over. Resolves the ask it earned, for `ask` once the round-end card
+   *  has been up PROMPT_DELAY_MS: none unless the round went right from the
+   *  deal this page saw. */
+  roundWon(kind: WinKind, room: string): Promise<Trigger | null> {
+    const clean = this.round !== null && this.round.room === room && !this.round.troubled;
+    this.round = null;
     if (!isNativeShell(this.deps)) return Promise.resolve(null);
     const version = this.deps.version();
     return this.run((s) => {
-      const { state, trigger } = recordWin(s, kind, version, this.deps.now());
+      const { state, trigger } = recordWin(s, kind, version, this.deps.now(), clean);
       return { state: this.flushed(state), out: trigger };
     }, null);
   }
 
-  /** Asks the shell for the sheet when this version has not been asked and
-   *  this session has not gone wrong;
-   *  only a request the shell made (`{requested: true}`) marks the version
-   *  asked and is reported. One ask at a time: a call while one is in flight
-   *  does nothing. */
+  /** Asks the shell for the sheet when this version has not been asked;
+   *  only a request the shell made (`{requested: true}`) with `environment`
+   *  "production" marks the version asked and is reported. One with no
+   *  `environment` from a shell older than ENVIRONMENT_SINCE (by the app
+   *  version in the User-Agent), which cannot tell TestFlight from the App
+   *  Store, marks the version asked, keeping that shell's one ask per
+   *  version, and is never reported. Anything else (no `environment` from a
+   *  current shell, "sandbox" for TestFlight, "unknown") marks nothing, so a
+   *  later production request may still ask. One ask at a
+   *  time: a call while one is in flight does nothing. */
   async ask(trigger: Trigger): Promise<boolean> {
     if (this.asking) return false;
     const version = this.deps.version();
@@ -215,19 +247,25 @@ export class ReviewPrompt {
     if (version === null || request === null) return false;
     this.asking = true;
     try {
-      // the session may have gone wrong since the win earned this ask
-      const skip = await this.run((s) => ({ state: null, out: s.prompted === version || s.troubled === s.session }), true);
+      const skip = await this.run((s) => ({ state: null, out: s.prompted === version }), true);
       if (skip) return false;
       let made = false;
+      let environment: unknown;
       try {
-        made = (await request() as { requested?: unknown } | undefined)?.requested === true;
+        const r = await request() as { requested?: unknown; environment?: unknown } | undefined;
+        made = r?.requested === true;
+        environment = r?.environment;
       } catch {
         made = false;
       }
       if (!made) return false;
+      const production = environment === "production";
+      const legacy = environment === undefined && versionBefore(version, ENVIRONMENT_SINCE);
+      if (!production && !legacy) return true;
+      // unidentified: kept as asked here, never reported as a production ask
       return await this.run((s) => (s.prompted === version
         ? { state: null, out: false }
-        : { state: this.flushed({ ...s, prompted: version, trigger, reported: false }), out: true }), false);
+        : { state: this.flushed({ ...s, prompted: version, trigger, reported: !production }), out: true }), false);
     } finally {
       this.asking = false;
     }
@@ -244,6 +282,16 @@ export class ReviewPrompt {
     }
     return sent ? { ...s, reported: true } : s;
   }
+}
+
+/** `a` is an older dotted version than `b` (missing parts read as 0). */
+export function versionBefore(a: string, b: string): boolean {
+  const x = a.split(".").map(Number), y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d !== 0) return d < 0;
+  }
+  return false;
 }
 
 function isNativeShell(deps: ReviewDeps): boolean {
@@ -309,7 +357,8 @@ export const reviewPrompt = new ReviewPrompt({
 });
 
 /** Calls `mark` when the socket is lost or an action goes unanswered while
- *  the page is in view and has been for TROUBLE_GRACE_MS; returns the
+ *  the page is in view and has been for TROUBLE_GRACE_MS (a Nearby re-link
+ *  and a late Leave answer reach it as a lost socket); returns the
  *  unsubscribe. */
 export function watchTrouble(mark: () => void, now: () => number): () => void {
   const inView = () => document.visibilityState !== "hidden";
@@ -337,7 +386,7 @@ export function startReviewSessions(): void {
       else void reviewPrompt.touch();
     });
     window.addEventListener("pagehide", () => { void reviewPrompt.away(); });
-    watchTrouble(() => { void reviewPrompt.trouble(); }, () => Date.now());
+    watchTrouble(() => { reviewPrompt.trouble(); }, () => Date.now());
   } catch {
     /* no document events */
   }

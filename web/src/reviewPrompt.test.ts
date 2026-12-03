@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createElement } from "react";
+import { StrictMode, act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import {
   CASUAL_WINS, FRESH, PROMPT_DELAY_MS, RANKED_WINS, REVIEW_KEY, SESSION_GAP_MS, TROUBLE_GRACE_MS, ReviewPrompt,
-  appVersion, leave, nativeKv, nativeRequest, parseState, recordWin, touch, watchTrouble, type Kv, type ReviewDeps,
+  appVersion, leave, nativeKv, versionBefore, nativeRequest, parseState, recordWin, touch, watchTrouble, type Kv, type ReviewDeps,
   type Trigger,
 } from "./reviewPrompt";
 import { noteLink, setStalled } from "./link";
@@ -40,7 +40,7 @@ function harness(opts: { kv?: ReturnType<typeof memoryKv>; version?: string | nu
     kv: () => kv,
     request: () => (opts.plugin === false ? null : async () => {
       h.asked += 1;
-      return opts.result ? opts.result() : { requested: true };
+      return opts.result ? opts.result() : { requested: true, environment: "production" };
     }),
     version: () => (opts.version === undefined ? "1.0.3" : opts.version),
     report: (trigger, version) => {
@@ -52,6 +52,12 @@ function harness(opts: { kv?: ReturnType<typeof memoryKv>; version?: string | nu
   };
   h.prompt = new ReviewPrompt(deps);
   return h;
+}
+
+/** A whole round, seen from its deal with nothing going wrong, won. */
+function win(prompt: ReviewPrompt, kind: "ranked" | "casual"): Promise<Trigger | null> {
+  prompt.dealt("R");
+  return prompt.roundWon(kind, "R");
 }
 
 /** First open, then a return after the gap: the second session. */
@@ -85,7 +91,7 @@ describe("review prompt rules", () => {
     expect(s.session).toBe(1);
   });
 
-  it("asks at the 2nd ranked win or the 5th casual win, whichever comes first", () => {
+  it("asks at the 2nd ranked win or the 3rd casual win, whichever comes first", () => {
     let s = touch(leave(touch(FRESH, 1), 1), 1 + SESSION_GAP_MS);
     let r = recordWin(s, "ranked", "1.0.3", 2 + SESSION_GAP_MS);
     expect(r.trigger).toBeNull();
@@ -100,47 +106,47 @@ describe("review prompt rules", () => {
       s = r.state;
     }
     r = recordWin(s, "casual", "1.0.3", 2 + SESSION_GAP_MS);
-    expect(r.trigger).toBe("casual5");
+    expect(r.trigger).toBe("casual3");
   });
 
   it("never asks in the first session; the next win in a later session does", async () => {
     const h = harness();
     await h.prompt.touch();
-    for (let i = 0; i < 6; i++) expect(await h.prompt.roundWon("casual")).toBeNull();
-    expect(await h.prompt.roundWon("ranked")).toBeNull();
-    expect(await h.prompt.roundWon("ranked")).toBeNull();
+    for (let i = 0; i < 6; i++) expect(await win(h.prompt, "casual")).toBeNull();
+    expect(await win(h.prompt, "ranked")).toBeNull();
+    expect(await win(h.prompt, "ranked")).toBeNull();
     // a return under 30 minutes is still the first session
     await h.prompt.away();
     h.clock.now += SESSION_GAP_MS - 1000;
     await h.prompt.touch();
-    expect(await h.prompt.roundWon("casual")).toBeNull();
+    expect(await win(h.prompt, "casual")).toBeNull();
     await h.prompt.away();
     h.clock.now += SESSION_GAP_MS;
     await h.prompt.touch();
     expect((await state(h)).session).toBe(2);
-    expect(await h.prompt.roundWon("casual")).toBe("ranked2");
+    expect(await win(h.prompt, "casual")).toBe("ranked2");
   });
 
   it("asks once per app version, and again for a new one", async () => {
     let version = "1.0.3";
     const h = harness();
     const prompt = new ReviewPrompt({
-      kv: () => h.kv, request: () => async () => { h.asked += 1; return { requested: true }; }, version: () => version,
+      kv: () => h.kv, request: () => async () => { h.asked += 1; return { requested: true, environment: "production" }; }, version: () => version,
       report: (t, v) => { h.reports.push([t, v]); return true; }, now: () => h.clock.now,
     });
     h.prompt = prompt;
     await secondSession(h);
-    await prompt.roundWon("ranked");
-    const trigger = await prompt.roundWon("ranked");
+    await win(prompt, "ranked");
+    const trigger = await win(prompt, "ranked");
     expect(trigger).toBe("ranked2");
     expect(await prompt.ask(trigger!)).toBe(true);
     expect(h.asked).toBe(1);
-    expect(await prompt.roundWon("ranked")).toBeNull();
+    expect(await win(prompt, "ranked")).toBeNull();
     expect(await prompt.ask("ranked2")).toBe(false);
     expect(h.asked).toBe(1);
     expect((await state(h)).prompted).toBe("1.0.3");
     version = "1.0.4";
-    expect(await prompt.roundWon("casual")).toBe("ranked2");
+    expect(await win(prompt, "casual")).toBe("ranked2");
     expect(await prompt.ask("ranked2")).toBe(true);
     expect(h.asked).toBe(2);
     expect(h.reports).toEqual([["ranked2", "1.0.3"], ["ranked2", "1.0.4"]]);
@@ -149,12 +155,12 @@ describe("review prompt rules", () => {
   it("a first session kept in the foreground for 30 minutes between ranked wins never asks", async () => {
     const h = harness();
     await h.prompt.touch();
-    expect(await h.prompt.roundWon("ranked")).toBeNull();
+    expect(await win(h.prompt, "ranked")).toBeNull();
     h.clock.now += SESSION_GAP_MS + 60_000;
     await h.prompt.touch();
-    expect(await h.prompt.roundWon("ranked")).toBeNull();
+    expect(await win(h.prompt, "ranked")).toBeNull();
     h.clock.now += SESSION_GAP_MS;
-    expect(await h.prompt.roundWon("ranked")).toBeNull();
+    expect(await win(h.prompt, "ranked")).toBeNull();
     expect((await state(h)).session).toBe(1);
     expect(h.asked).toBe(0);
   });
@@ -163,8 +169,8 @@ describe("review prompt rules", () => {
     let result: unknown = { requested: false };
     const h = harness({ result: async () => result });
     await secondSession(h);
-    await h.prompt.roundWon("ranked");
-    expect(await h.prompt.roundWon("ranked")).toBe("ranked2");
+    await win(h.prompt, "ranked");
+    expect(await win(h.prompt, "ranked")).toBe("ranked2");
     expect(await h.prompt.ask("ranked2")).toBe(false);
     expect(h.asked).toBe(1);
     expect(await state(h)).toMatchObject({ prompted: null, trigger: null });
@@ -176,8 +182,8 @@ describe("review prompt rules", () => {
     expect(await failing.prompt.ask("ranked2")).toBe(false);
     expect((await state(h)).prompted).toBeNull();
     // the next won round asks again, and this time the shell makes it
-    result = { requested: true };
-    expect(await h.prompt.roundWon("casual")).toBe("ranked2");
+    result = { requested: true, environment: "production" };
+    expect(await win(h.prompt, "casual")).toBe("ranked2");
     expect(await h.prompt.ask("ranked2")).toBe(true);
     expect(await state(h)).toMatchObject({ prompted: "1.0.3", trigger: "ranked2", reported: true });
     expect(h.reports).toEqual([["ranked2", "1.0.3"]]);
@@ -187,29 +193,99 @@ describe("review prompt rules", () => {
     let release: (v: unknown) => void = () => undefined;
     const h = harness({ result: () => new Promise((r) => { release = r; }) });
     await secondSession(h);
-    const first = h.prompt.ask("casual5");
-    const second = h.prompt.ask("casual5");
+    const first = h.prompt.ask("casual3");
+    const second = h.prompt.ask("casual3");
     expect(await second).toBe(false);
     await vi.waitFor(() => expect(h.asked).toBe(1));
-    release({ requested: true });
+    release({ requested: true, environment: "production" });
     expect(await first).toBe(true);
-    expect(await h.prompt.ask("casual5")).toBe(false);
+    expect(await h.prompt.ask("casual3")).toBe(false);
     expect(h.asked).toBe(1);
-    expect(h.reports).toEqual([["casual5", "1.0.3"]]);
+    expect(h.reports).toEqual([["casual3", "1.0.3"]]);
+  });
+
+  it("only a production build's request marks the version asked; sandbox and unknown mark nothing", async () => {
+    let result: unknown = { requested: true, environment: "sandbox" };
+    const h = harness({ result: async () => result });
+    await secondSession(h);
+    for (let i = 0; i < CASUAL_WINS - 1; i++) await win(h.prompt, "casual");
+    for (const environment of ["sandbox", "unknown", "", 1, null]) {
+      result = { requested: true, environment };
+      expect(await win(h.prompt, "casual")).toBe("casual3");
+      expect(await h.prompt.ask("casual3")).toBe(true);
+      expect(await state(h)).toMatchObject({ prompted: null, trigger: null });
+      expect(h.reports).toEqual([]);
+    }
+    expect(h.asked).toBe(5);
+    // the App Store build's request marks the version and is reported, once
+    result = { requested: true, environment: "production" };
+    expect(await win(h.prompt, "casual")).toBe("casual3");
+    expect(await h.prompt.ask("casual3")).toBe(true);
+    expect(await state(h)).toMatchObject({ prompted: "1.0.3", trigger: "casual3" });
+    expect(h.reports).toEqual([["casual3", "1.0.3"]]);
+    expect(await win(h.prompt, "casual")).toBeNull();
+    expect(h.asked).toBe(6);
+  });
+
+  it("a 1.0.3 shell, which sends no environment, keeps one ask per version and reports nothing", async () => {
+    const h = harness({ result: async () => ({ requested: true }) });
+    await secondSession(h);
+    for (let i = 0; i < CASUAL_WINS - 1; i++) await win(h.prompt, "casual");
+    expect(await win(h.prompt, "casual")).toBe("casual3");
+    expect(await h.prompt.ask("casual3")).toBe(true);
+    expect(await state(h)).toMatchObject({ prompted: "1.0.3", trigger: "casual3", reported: true });
+    expect(h.reports).toEqual([]);
+    // the version is spent: no more asks, and nothing reported on later pages
+    expect(await win(h.prompt, "casual")).toBeNull();
+    expect(await h.prompt.ask("casual3")).toBe(false);
+    await h.prompt.touch();
+    expect(h.asked).toBe(1);
+    expect(h.reports).toEqual([]);
+  });
+
+  it("a current shell's request with no environment spends nothing; a later production one asks and reports once", async () => {
+    const kv = memoryKv();
+    const clock = { now: 7_000_000 };
+    const first = harness({ kv, clock, version: "1.0.4", result: async () => ({ requested: true }) });
+    await secondSession(first);
+    for (let i = 0; i < CASUAL_WINS - 1; i++) await win(first.prompt, "casual");
+    expect(await win(first.prompt, "casual")).toBe("casual3");
+    expect(await first.prompt.ask("casual3")).toBe(true);
+    expect(await state(first)).toMatchObject({ prompted: null, trigger: null });
+    expect(first.reports).toEqual([]);
+    // a fresh page on the same store, whose shell identifies production
+    const next = harness({ kv, clock, version: "1.0.4" });
+    await next.prompt.touch();
+    expect(await win(next.prompt, "casual")).toBe("casual3");
+    expect(await next.prompt.ask("casual3")).toBe(true);
+    expect(await state(next)).toMatchObject({ prompted: "1.0.4", trigger: "casual3", reported: true });
+    expect(next.reports).toEqual([["casual3", "1.0.4"]]);
+    expect(await win(next.prompt, "casual")).toBeNull();
+    expect(first.asked + next.asked).toBe(2);
+    expect(next.reports).toHaveLength(1);
+  });
+
+  it("compares dotted versions", () => {
+    expect(versionBefore("1.0.3", "1.0.4")).toBe(true);
+    expect(versionBefore("1.0", "1.0.4")).toBe(true);
+    expect(versionBefore("1.0.4", "1.0.4")).toBe(false);
+    expect(versionBefore("1.0.10", "1.0.4")).toBe(false);
+    expect(versionBefore("1.1", "1.0.4")).toBe(false);
+    expect(versionBefore("2.0.0", "1.0.4")).toBe(false);
   });
 
   it("an ask made offline is reported from the next online page, once", async () => {
     const h = harness();
     await secondSession(h);
     h.online.on = false;
-    for (let i = 0; i < CASUAL_WINS; i++) await h.prompt.roundWon("casual");
-    expect(await h.prompt.ask("casual5")).toBe(true);
+    for (let i = 0; i < CASUAL_WINS; i++) await win(h.prompt, "casual");
+    expect(await h.prompt.ask("casual3")).toBe(true);
     expect(h.reports).toEqual([]);
     expect((await state(h)).reported).toBe(false);
     h.online.on = true;
     await h.prompt.touch();
     await h.prompt.touch();
-    expect(h.reports).toEqual([["casual5", "1.0.3"]]);
+    expect(h.reports).toEqual([["casual3", "1.0.3"]]);
     expect((await state(h)).reported).toBe(true);
   });
 
@@ -220,26 +296,24 @@ describe("review prompt rules", () => {
     const bundled = harness({ kv, clock });
     await secondSession(hosted);
     await bundled.prompt.touch();
-    expect(await bundled.prompt.roundWon("casual")).toBeNull();
-    expect(await hosted.prompt.roundWon("casual")).toBeNull();
-    expect(await bundled.prompt.roundWon("casual")).toBeNull();
-    expect(await hosted.prompt.roundWon("casual")).toBeNull();
-    expect(await bundled.prompt.roundWon("casual")).toBe("casual5");
-    expect((await state(hosted)).casual).toBe(5);
+    expect(await win(bundled.prompt, "casual")).toBeNull();
+    expect(await win(hosted.prompt, "casual")).toBeNull();
+    expect(await win(bundled.prompt, "casual")).toBe("casual3");
+    expect((await state(hosted)).casual).toBe(3);
     expect((await state(hosted)).session).toBe(2);
   });
 
   it("does nothing without the plugin or a version", async () => {
     const noPlugin = harness({ plugin: false });
     await secondSession(noPlugin);
-    for (let i = 0; i < 6; i++) expect(await noPlugin.prompt.roundWon("casual")).toBeNull();
-    expect(await noPlugin.prompt.ask("casual5")).toBe(false);
+    for (let i = 0; i < 6; i++) expect(await win(noPlugin.prompt, "casual")).toBeNull();
+    expect(await noPlugin.prompt.ask("casual3")).toBe(false);
     expect((await state(noPlugin)).casual).toBe(0);
 
     const noVersion = harness({ version: null });
     await secondSession(noVersion);
-    for (let i = 0; i < 6; i++) expect(await noVersion.prompt.roundWon("casual")).toBeNull();
-    expect(await noVersion.prompt.ask("casual5")).toBe(false);
+    for (let i = 0; i < 6; i++) expect(await win(noVersion.prompt, "casual")).toBeNull();
+    expect(await noVersion.prompt.ask("casual3")).toBe(false);
     expect(noVersion.asked).toBe(0);
   });
 
@@ -253,50 +327,56 @@ describe("review prompt rules", () => {
   it("a damaged stored value reads as fresh", () => {
     expect(parseState("not json")).toEqual(FRESH);
     expect(parseState('{"casual": 1e9, "ranked": -3, "trigger": "x"}')).toMatchObject({ casual: 99, ranked: 0, trigger: null });
+    // an earlier page's stored state: its trigger still reads, its session trouble is gone
+    expect(parseState('{"casual": 5, "trigger": "casual5", "troubled": 3}')).toEqual({ ...FRESH, casual: 5, trigger: "casual5" });
   });
 });
 
-describe("a session that went wrong", () => {
-  it("a session that saw trouble never asks; its wins still count, and the next session asks", async () => {
+describe("a round that went wrong", () => {
+  it("trouble in the round won stops its ask; the win still counts, and the next clean win asks", async () => {
     const h = harness();
     await secondSession(h);
-    await h.prompt.roundWon("ranked");
-    await h.prompt.trouble();
-    expect(await h.prompt.roundWon("ranked")).toBeNull();
-    expect(await h.prompt.roundWon("casual")).toBeNull();
-    expect(await state(h)).toMatchObject({ ranked: 2, casual: 1, troubled: 2 });
-    // a return under the gap is the same session, still troubled
-    await h.prompt.away();
-    h.clock.now += SESSION_GAP_MS - 1000;
-    await h.prompt.touch();
-    expect(await h.prompt.roundWon("casual")).toBeNull();
-    await h.prompt.away();
-    h.clock.now += SESSION_GAP_MS;
-    await h.prompt.touch();
-    expect(await h.prompt.roundWon("casual")).toBe("ranked2");
+    await win(h.prompt, "ranked");
+    h.prompt.dealt("R");
+    h.prompt.trouble();
+    expect(await h.prompt.roundWon("ranked", "R")).toBeNull();
+    expect(await state(h)).toMatchObject({ ranked: 2, prompted: null });
+    // the same session, a later round: no gap needed
+    expect(await win(h.prompt, "casual")).toBe("ranked2");
   });
 
-  it("trouble between the win and its ask stops the ask; the win stays counted", async () => {
+  it("trouble before the deal (the lobby, between rounds) does not stop the round's ask", async () => {
     const h = harness();
     await secondSession(h);
-    for (let i = 0; i < CASUAL_WINS - 1; i++) await h.prompt.roundWon("casual");
-    const trigger = await h.prompt.roundWon("casual");
-    expect(trigger).toBe("casual5");
-    await h.prompt.trouble();
-    expect(await h.prompt.ask(trigger!)).toBe(false);
-    expect(h.asked).toBe(0);
-    expect(await state(h)).toMatchObject({ casual: CASUAL_WINS, troubled: 2, prompted: null });
+    await win(h.prompt, "ranked");
+    h.prompt.trouble();
+    h.prompt.dealt("R");
+    expect(await h.prompt.roundWon("ranked", "R")).toBe("ranked2");
   });
 
-  it("trouble in the first session leaves the second free to ask", async () => {
+  it("trouble after the result does not stop the ask it earned", async () => {
     const h = harness();
-    await h.prompt.touch();
-    await h.prompt.trouble();
-    await h.prompt.away();
-    h.clock.now += SESSION_GAP_MS;
-    await h.prompt.touch();
-    await h.prompt.roundWon("ranked");
-    expect(await h.prompt.roundWon("ranked")).toBe("ranked2");
+    await secondSession(h);
+    for (let i = 0; i < CASUAL_WINS - 1; i++) await win(h.prompt, "casual");
+    const trigger = await win(h.prompt, "casual");
+    expect(trigger).toBe("casual3");
+    h.prompt.trouble();
+    expect(await h.prompt.ask(trigger!)).toBe(true);
+    expect(h.asked).toBe(1);
+  });
+
+  it("a round whose deal this page never saw, or another table's, asks nothing; its win counts", async () => {
+    const h = harness();
+    await secondSession(h);
+    await win(h.prompt, "ranked");
+    expect(await h.prompt.roundWon("ranked", "R")).toBeNull();
+    h.prompt.dealt("OTHER");
+    expect(await h.prompt.roundWon("ranked", "R")).toBeNull();
+    h.prompt.dealt("R");
+    h.prompt.roundOver();
+    expect(await h.prompt.roundWon("ranked", "R")).toBeNull();
+    expect((await state(h)).ranked).toBe(4);
+    expect(await win(h.prompt, "ranked")).toBe("ranked2");
   });
 
   describe("what counts as trouble", () => {
@@ -428,7 +508,7 @@ describe("useReviewPrompt at the table", () => {
     root = createRoot(container);
     h = harness();
     await secondSession(h);
-    for (let i = 0; i < CASUAL_WINS - 1; i++) await h.prompt.roundWon("casual");
+    for (let i = 0; i < CASUAL_WINS - 1; i++) await win(h.prompt, "casual");
   });
 
   afterEach(() => {
@@ -445,22 +525,101 @@ describe("useReviewPrompt at the table", () => {
     act(() => root.render(createElement(Probe, { state, live })));
   }
 
+  /** A round dealt and under way. */
+  function deal(over: Partial<GameState> = {}, live = true) {
+    show(gameState({ ...over, phase: "deal" }), live);
+    show(gameState(over), live);
+  }
+
   async function settle(ms: number) {
     await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
   }
 
   it("asks 1.5 s after a won round's card appears", async () => {
-    show(gameState());
+    deal();
     show(gameState({ winner: 0 }));
     await settle(PROMPT_DELAY_MS - 100);
     expect(h.asked).toBe(0);
     await settle(200);
     expect(h.asked).toBe(1);
-    expect(h.reports).toEqual([["casual5", "1.0.3"]]);
+    expect(h.reports).toEqual([["casual3", "1.0.3"]]);
+  });
+
+  it("asks at the 3rd casual win from none", async () => {
+    h = harness();
+    await secondSession(h);
+    for (let i = 0; i < 3; i++) {
+      deal();
+      show(gameState({ winner: 0 }));
+      await settle(PROMPT_DELAY_MS);
+    }
+    expect(h.asked).toBe(1);
+    expect(await state(h)).toMatchObject({ casual: 3, prompted: "1.0.3", trigger: "casual3" });
+  });
+
+  it("a socket lost in the lobby or between rounds still asks after a clean round", async () => {
+    h.prompt.trouble();
+    deal();
+    show(gameState({ winner: 1 }));
+    h.prompt.trouble();
+    deal();
+    show(gameState({ winner: 0 }));
+    await settle(PROMPT_DELAY_MS);
+    expect(h.asked).toBe(1);
+  });
+
+  it("a reconnect mid-round stops that round's ask; the win counts, and the next clean round asks", async () => {
+    deal();
+    h.prompt.trouble();
+    // the new socket's frames: the same round, still in play
+    show(gameState());
+    show(gameState({ winner: 0 }));
+    await settle(PROMPT_DELAY_MS * 2);
+    expect(h.asked).toBe(0);
+    expect((await state(h)).casual).toBe(CASUAL_WINS);
+    deal();
+    show(gameState({ winner: 0 }));
+    await settle(PROMPT_DELAY_MS);
+    expect(h.asked).toBe(1);
+  });
+
+  it("a table opened mid-round asks nothing for that round", async () => {
+    show(gameState());
+    show(gameState({ winner: 0 }));
+    await settle(PROMPT_DELAY_MS * 2);
+    expect(h.asked).toBe(0);
+    expect((await state(h)).casual).toBe(CASUAL_WINS);
+  });
+
+  it("a deal seen before leaving the table does not vouch for the round found on the return", async () => {
+    deal();
+    // another tab: round A ends and round B is dealt while no table is shown
+    act(() => root.render(null));
+    // back at the same room during B's play
+    show(gameState());
+    show(gameState({ winner: 0 }));
+    await settle(PROMPT_DELAY_MS * 2);
+    expect(h.asked).toBe(0);
+    expect((await state(h)).casual).toBe(CASUAL_WINS);
+    // the next round watched from its deal asks
+    deal();
+    show(gameState({ winner: 0 }));
+    await settle(PROMPT_DELAY_MS);
+    expect(h.asked).toBe(1);
+  });
+
+  it("a strict-mode remount during the deal keeps the round witnessed", async () => {
+    const strict = (state: GameState) =>
+      act(() => root.render(createElement(StrictMode, null, createElement(Probe, { state, live: true }))));
+    strict(gameState({ phase: "deal" }));
+    strict(gameState());
+    strict(gameState({ winner: 0 }));
+    await settle(PROMPT_DELAY_MS);
+    expect(h.asked).toBe(1);
   });
 
   it("never after a loss", async () => {
-    show(gameState());
+    deal();
     show(gameState({ winner: 1 }));
     await settle(PROMPT_DELAY_MS * 2);
     expect(h.asked).toBe(0);
@@ -468,7 +627,7 @@ describe("useReviewPrompt at the table", () => {
   });
 
   it("never mid-round: Next dealt before the delay cancels it", async () => {
-    show(gameState());
+    deal();
     show(gameState({ winner: 0 }));
     await settle(500);
     show(gameState({ phase: "deal" }));
@@ -481,10 +640,10 @@ describe("useReviewPrompt at the table", () => {
   });
 
   it("not for a table opened onto a finished round, or a seat the bot plays", async () => {
-    show(gameState());
+    deal();
     show(gameState({ winner: 0 }), false);
     await settle(PROMPT_DELAY_MS * 2);
-    show(gameState());
+    deal();
     const away = gameState({ winner: 0 });
     away.players[0] = { ...away.players[0], away: true };
     show(away);
@@ -503,13 +662,12 @@ describe("useReviewPrompt at the table", () => {
     await settle(PROMPT_DELAY_MS * 2);
     const joined = gameState({ winner: 0 });
     joined.round_result = { ...joined.round_result!, unranked: "joined" };
-    show(gameState());
+    deal();
     show(joined);
     await settle(PROMPT_DELAY_MS * 2);
     expect(h.asked).toBe(0);
     expect((await state(h)).casual).toBe(CASUAL_WINS - 1);
-    show(gameState({ phase: "deal" }));
-    show(gameState());
+    deal();
     show(gameState({ winner: 0 }));
     await settle(PROMPT_DELAY_MS);
     expect(h.asked).toBe(1);
@@ -519,7 +677,7 @@ describe("useReviewPrompt at the table", () => {
     show(gameState({ took_seat: { name: "Bot 0", is_bot: true } }));
     // the socket dropped before that round's card; the next frame is the next deal
     show(gameState({ phase: "deal" }), false);
-    show(gameState());
+    deal();
     show(gameState({ winner: 0 }));
     await settle(PROMPT_DELAY_MS);
     expect(h.asked).toBe(1);
@@ -529,16 +687,16 @@ describe("useReviewPrompt at the table", () => {
     const fresh = harness();
     h = fresh;
     await secondSession(h);
-    show(gameState({ matched: true }));
+    deal({ matched: true });
     show(gameState({ matched: true, winner: 0 }));
     await settle(PROMPT_DELAY_MS);
-    show(gameState({ matched: true }));
+    deal({ matched: true });
     const guest = gameState({ matched: true, winner: 0 });
     guest.round_result = { ...guest.round_result!, unranked: "guest" };
     show(guest);
     await settle(PROMPT_DELAY_MS);
     expect(await state(h)).toMatchObject({ ranked: 1, casual: 1 });
-    show(gameState({ matched: true }));
+    deal({ matched: true });
     show(gameState({ matched: true, winner: 0 }));
     await settle(PROMPT_DELAY_MS);
     expect(h.asked).toBe(1);

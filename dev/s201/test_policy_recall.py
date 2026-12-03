@@ -177,15 +177,16 @@ def test_refused_throw_keeps_attempted_target(models):
     admitted = [committed, attempted]
     bot = SimpleNamespace(
         last_legal=legal, last_ballot=admitted, last_exploration=None, last_widening=None,
-        production_probe=None, WIDEN=False,
+        production_probe=None, WIDEN=False, _capture_served_budget=True,
         last_decision_record={
             "schema": "pv-search-decision-v1", "admitted": admitted, "admitted_indices": [0, 1],
             "selected_index": 1, "played": attempted, "value_means": [0.0, 1.0],
-            "worlds": 10, "work_complete": True,
+            "worlds": 10, "work_complete": True, "legal_complete": True, "legal_count": legal.count,
         },
     )
     base_fields = {key: record[key] for key in ("deck", "setup", "round_seed")}
-    base_fields["source"] = "trajectory"
+    from shengji.harvest.schema import SCHEMA
+    base_fields.update(source="trajectory", schema=SCHEMA)
     row = trajectory._play_fields(base_fields, "syn", seed, 0, rnd, rnd.turn,
                                   record["plays_prefix"], attempted, bot, 256, Counter())
     row["engine_play"] = committed
@@ -217,3 +218,40 @@ def test_rejects_nonpolicy_changes(models, defect, message):
         trial.metadata["temperature"] *= 2
     with pytest.raises(ValueError, match=message):
         recall._check_frozen_pair(baseline, trial)
+
+
+def test_all_eligible_cli_accounts_for_skips_and_scores_the_full_inventory(capture, models, tmp_path, capsys):
+    from shengji.harvest.schema import SCHEMA
+
+    records, ref = copy.deepcopy(capture)
+    for previous in records[:-1]:
+        previous.update(schema=SCHEMA, allocation=trajectory.point_mass_allocation("single_candidate"))
+    # An independent mirror of the same deck can have an unpriced confirmation.
+    partial = copy.deepcopy(records[-1])
+    partial["source_ref"] = "other:" + ref
+    partial["action_values"]["means"][1] = None
+    partial["allocation"]["serving_decision"]["lead_confirm_status"] = "complete"
+    missing = dict(partial, source_ref="third:" + ref, allocation=dict(partial["allocation"]))
+    del missing["allocation"]["serving_decision"]
+    rows = [*records, partial, missing]
+    raw = b"".join((json.dumps(row) + "\n").encode() for row in rows)
+    path = tmp_path / "cohort.jsonl"
+    path.write_bytes(raw)
+    base, base_sha, candidate, candidate_sha = models
+    recall.main(["--records", str(path), "--records-sha256", hashlib.sha256(raw).hexdigest(),
+                 "--all-eligible", "--baseline", str(base), "--baseline-sha256", base_sha,
+                 "--candidate", str(candidate), "--candidate-sha256", candidate_sha])
+    report = json.loads(capsys.readouterr().out)
+    assert report["coverage"] == {
+        "all_plays": len(rows), "deals": 1, "eligible": 1, "eligible_deals": 1, "eligible_singles": 1,
+        "exclusions": {"single_candidate": len(records) - 1, "unpriced_lead_confirmation": 1,
+                       "missing_serving_decision": 1}}
+    assert report["decisions"][0]["source_ref"] == ref
+    assert report["decisions"][0]["baseline_rank"] == 9
+    # Explicitly naming a row must not bypass the same training contract.
+    records[-1]["allocation"]["serving_decision"]["belief_fallback_any"] = 1
+    with pytest.raises(ValueError, match="search or belief fault"):
+        recall.score(records, [ref], rn.load_unified_readout_numpy(base, base_sha),
+                     rn.load_unified_readout_numpy(candidate, candidate_sha))
+    selected, coverage = recall.cohort_selection(records)
+    assert selected == [] and coverage["exclusions"]["search_or_belief_fault"] == 1

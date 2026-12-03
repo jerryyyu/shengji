@@ -10,15 +10,18 @@ from collections import Counter, defaultdict
 import hashlib
 import json
 from math import isfinite
+import os
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
+from dev.s176.scheduled_replay import strict_json
 from dev.s178 import exact_tie_price as price
 from shengji.rl.replay_log import group_rounds
 
 
 SCHEMA = "s178-exact-tie-batch-v1"
+TAPE_SCHEMA = "s178-exact-tie-tape-v1"
 INDEX_SCHEMA = "s178-exact-tie-room-index-v1"
 _DIGEST = re.compile(r"[a-f0-9]{64}")
 
@@ -260,18 +263,87 @@ def _summarize(rows, *, true_deal=False):
     return result
 
 
+def _resume_prefix(path, expected_sha, identity, targets):
+    raw = path.read_bytes()
+    _require(_digest(expected_sha) and hashlib.sha256(raw).hexdigest() == expected_sha,
+             "prefix SHA-256 differs")
+    lines = raw.splitlines(keepends=True)
+    _require(0 < len(lines) <= len(targets) and all(line.endswith(b"\n") for line in lines),
+             "prefix must contain whole rows within the schedule")
+    rows = []
+    for offset, line in enumerate(lines):
+        slot = strict_json(line)
+        _require(isinstance(slot, dict) and slot.get("identity") == identity
+                 and type(slot.get("offset")) is int and slot["offset"] == offset,
+                 "prefix differs from the execution identity or order")
+        row, target = slot.get("row"), targets[offset]
+        _require(isinstance(row, dict) and all(type(row.get(k)) is type(v) and row[k] == v
+                                             for k, v in target.items()),
+                 "prefix differs from the ordered target")
+        status = row.get("status")
+        _require(status in ("priced", "missing", "refused"), "prefix row has an unknown status")
+        if status == "priced":
+            work = row.get("price")
+            _require(isinstance(work, dict)
+                     and work.get("root_value_rows") == target["tie_width"] * target["worlds"]
+                     and _integer(work.get("reply_plays"), 0, 2**63 - 1)
+                     and type(work.get("seconds")) in (float, int) and work["seconds"] >= 0
+                     and all(type(row.get(k)) is bool for k in ("requested_changed", "committed_changed")),
+                     "prefix row has invalid pricing work")
+            comparison = row.get("true_deal")
+            _require((isinstance(comparison, dict) and comparison.get("status") in
+                      ("unchanged", "outside_hand_cap", "solver_refused", "solved")
+                      and (comparison["status"] != "solved"
+                           or type(comparison.get("signed_level_delta")) in (float, int)))
+                     if identity["true_deal"] else comparison is None,
+                     "prefix row differs from the true-deal mode")
+        rows.append(row)
+    return raw, rows
+
+
+def _price_tape(path, identity, preserved, rows, targets, logs, side_factory):
+    with path.open("xb") as tape:
+        if preserved:
+            tape.write(preserved)
+            tape.flush()
+            os.fsync(tape.fileno())
+        if len(rows) == len(targets):
+            return rows
+        side = side_factory()
+        for offset in range(len(rows), len(targets)):
+            target = targets[offset]
+            row = {**target, **_target(side, target, logs, true_deal=identity["true_deal"])}
+            slot = dict(identity=identity, offset=offset, row=row)
+            tape.write((json.dumps(slot, allow_nan=False, sort_keys=True) + "\n").encode())
+            tape.flush()
+            os.fsync(tape.fileno())
+            rows.append(row)
+    return rows
+
+
 def price_batch(manifest, expected_sha, log_dir, side_factory, *, index, index_sha,
-                true_deal=False):
+                true_deal=False, tape=None, execution_sha=None, prefix=None, prefix_sha=None):
+    _require((tape is None and execution_sha is None) or (tape is not None and _digest(execution_sha)),
+             "a pricing tape requires its exact execution SHA-256")
+    _require((prefix is None and prefix_sha is None) or
+             (tape is not None and prefix is not None and _digest(prefix_sha)),
+             "continuation requires a new tape and a pinned prefix")
     schedule, indexed, targets = load_manifest(manifest, expected_sha)
     _require(_digest(index_sha) and schedule.get("room_index_sha256") == index_sha,
              "manifest room-index SHA-256 differs")
+    identity = dict(schema=TAPE_SCHEMA, execution_sha256=execution_sha, manifest_sha256=expected_sha,
+                    room_index_sha256=index_sha, true_deal=true_deal)
+    preserved, prior = (b"", []) if prefix is None else _resume_prefix(prefix, prefix_sha, identity, targets)
     with TemporaryDirectory(prefix="s178-tie-batch-") as temp:
         logs = {}
         expected = _scan_census(index, index_sha, log_dir, Path(temp), logs=logs)
         _require(indexed == _index_rooms(expected["rooms"]) and targets == expected["targets"],
                  "manifest schedule differs from the full pinned census")
-        side = side_factory()
-        rows = [{**target, **_target(side, target, logs, true_deal=true_deal)} for target in targets]
+        if tape is None:
+            side = side_factory()
+            rows = [{**target, **_target(side, target, logs, true_deal=true_deal)} for target in targets]
+        else:
+            rows = _price_tape(tape, identity, preserved, prior, targets, logs, side_factory)
     by_round = defaultdict(list)
     for row in rows:
         by_round[row["room"], row["round"]].append(row)
@@ -300,9 +372,14 @@ def main(argv=None):
     parser.add_argument("--inputs", type=Path, action="append")
     parser.add_argument("--true-deal", action="store_true",
                         help="Compare changed plays by bounded double-dummy on the recorded deal.")
+    parser.add_argument("--tape", type=Path, help="Create a new durable tape of terminal pricing rows.")
+    parser.add_argument("--execution-sha256", help="Pin of the reviewed pricing execution.")
+    parser.add_argument("--prefix", type=Path, help="Complete lines from an earlier tape with the same pin.")
+    parser.add_argument("--prefix-sha256")
     args = parser.parse_args(argv)
     if not args.manifest:
-        if args.manifest_sha256 or args.inputs or args.true_deal:
+        if (args.manifest_sha256 or args.inputs or args.true_deal or args.tape is not None
+                or args.execution_sha256 or args.prefix is not None or args.prefix_sha256):
             parser.error("room-index mode does not accept pricing inputs")
         manifest = build_manifest(args.room_index, args.room_index_sha256, args.log_dir)
         print(json.dumps(manifest, allow_nan=False, sort_keys=True))
@@ -315,7 +392,9 @@ def main(argv=None):
         return price.census.Side(env)
 
     report = price_batch(args.manifest, args.manifest_sha256, args.log_dir, make_side,
-                         index=args.room_index, index_sha=args.room_index_sha256, true_deal=args.true_deal)
+                         index=args.room_index, index_sha=args.room_index_sha256, true_deal=args.true_deal,
+                         tape=args.tape, execution_sha=args.execution_sha256,
+                         prefix=args.prefix, prefix_sha=args.prefix_sha256)
     print(json.dumps(report, allow_nan=False, sort_keys=True))
     return 0 if report["status"] == "COMPLETE" else 2
 

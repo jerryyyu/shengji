@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
+from dev.s201.fit_exposure import read_fit_deals
 from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
 from shengji.harvest.legal import enumerate_legal
 from shengji.rl.encode import CARD_INDEX
@@ -166,6 +167,12 @@ def selected_decisions(records, selected):
 
 def score(records, selected, baseline, candidate):
     _check_frozen_pair(baseline, candidate)
+    trained, manifest_sha = read_fit_deals(candidate.metadata)
+    records = list(records)
+    selected_refs = set(selected)
+    for record in records:
+        if record.get("source_ref") in selected_refs and deal_key(record["deck"]) in trained:
+            raise ValueError("selected deal was used to fit the candidate policy head")
     rows = []
     for decision in selected_decisions(records, selected):
         actions, index = verified_ballot(decision)
@@ -176,6 +183,8 @@ def score(records, selected, baseline, candidate):
             "candidate_rank": _rank(candidate, decision, actions, index),
         })
     return {
+        "fit_deals_sha256": manifest_sha,
+        "fit_deal_count": len(trained),
         "k": TOP_K,
         "all": _summary(rows),
         "single_card_pick": _summary([row for row in rows if len(row["attempted"]) == 1]),

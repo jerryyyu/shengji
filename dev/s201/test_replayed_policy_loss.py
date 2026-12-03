@@ -57,3 +57,45 @@ def test_harvest_to_frozen_trunk_to_served_policy_scores(capture, tmp_path):
     del updated.metadata["s201_fit_deals"]
     with pytest.raises(ValueError, match="missing policy fit deal manifest"):
         score(fresh, [fresh_ref], served, updated)
+
+
+def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys):
+    import copy
+    from hashlib import sha256
+    import json
+
+    from dev.s201 import fit_policy_head, policy_recall
+    from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
+    from shengji.harvest.schema import SCHEMA
+    from shengji.harvest.trajectory import point_mass_allocation
+
+    rows, ref = copy.deepcopy(capture)
+    for row in rows[:-1]:
+        row.update(schema=SCHEMA, allocation=point_mass_allocation("single_candidate"))
+    raw = b"".join((json.dumps(row) + "\n").encode() for row in rows)
+    cohort = tmp_path / "train.jsonl"
+    cohort.write_bytes(raw)
+    _, baseline = _model(tmp_path)
+    out = tmp_path / "candidate.npz"
+    digest = sha256(raw).hexdigest()
+    args = ["--records", str(cohort), "--records-sha256", digest,
+            "--baseline", str(tmp_path / "r0.npz"), "--baseline-sha256", baseline.package_sha256,
+            "--out", str(out), "--learning-rate", "0.01", "--epochs", "2"]
+    bad_args = args.copy()
+    bad_args[bad_args.index("--records-sha256") + 1] = "0" * 64
+    with pytest.raises(SystemExit):
+        fit_policy_head.main(bad_args)
+    assert not out.exists()
+    fit_policy_head.main(args)
+    report = json.loads(capsys.readouterr().out)
+    assert report["coverage"]["eligible"] == 1
+    assert report["fit"]["records_sha256"] == digest and report["fit"]["temperature"] == 0.025
+    assert report["epoch_loss"][1] < report["epoch_loss"][0]
+    candidate = load_unified_readout_numpy(out, report["candidate_sha256"])
+    with pytest.raises(ValueError, match="used to fit"):
+        policy_recall.score(rows, [ref], baseline, candidate)
+    fresh, fresh_ref = capture_deal(1010)
+    assert policy_recall.score(fresh, [fresh_ref], baseline, candidate)["all"]["decisions"] == 1
+    with pytest.raises(SystemExit):
+        fit_policy_head.main(args)
+    assert sha256(out.read_bytes()).hexdigest() == report["candidate_sha256"]

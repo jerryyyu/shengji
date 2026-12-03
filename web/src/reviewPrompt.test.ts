@@ -40,7 +40,7 @@ function harness(opts: { kv?: ReturnType<typeof memoryKv>; version?: string | nu
     kv: () => kv,
     request: () => (opts.plugin === false ? null : async () => {
       h.asked += 1;
-      return opts.result ? opts.result() : { requested: true };
+      return opts.result ? opts.result() : { requested: true, environment: "production" };
     }),
     version: () => (opts.version === undefined ? "1.0.3" : opts.version),
     report: (trigger, version) => {
@@ -131,7 +131,7 @@ describe("review prompt rules", () => {
     let version = "1.0.3";
     const h = harness();
     const prompt = new ReviewPrompt({
-      kv: () => h.kv, request: () => async () => { h.asked += 1; return { requested: true }; }, version: () => version,
+      kv: () => h.kv, request: () => async () => { h.asked += 1; return { requested: true, environment: "production" }; }, version: () => version,
       report: (t, v) => { h.reports.push([t, v]); return true; }, now: () => h.clock.now,
     });
     h.prompt = prompt;
@@ -182,7 +182,7 @@ describe("review prompt rules", () => {
     expect(await failing.prompt.ask("ranked2")).toBe(false);
     expect((await state(h)).prompted).toBeNull();
     // the next won round asks again, and this time the shell makes it
-    result = { requested: true };
+    result = { requested: true, environment: "production" };
     expect(await win(h.prompt, "casual")).toBe("ranked2");
     expect(await h.prompt.ask("ranked2")).toBe(true);
     expect(await state(h)).toMatchObject({ prompted: "1.0.3", trigger: "ranked2", reported: true });
@@ -197,7 +197,7 @@ describe("review prompt rules", () => {
     const second = h.prompt.ask("casual3");
     expect(await second).toBe(false);
     await vi.waitFor(() => expect(h.asked).toBe(1));
-    release({ requested: true });
+    release({ requested: true, environment: "production" });
     expect(await first).toBe(true);
     expect(await h.prompt.ask("casual3")).toBe(false);
     expect(h.asked).toBe(1);
@@ -227,15 +227,23 @@ describe("review prompt rules", () => {
     expect(h.asked).toBe(6);
   });
 
-  it("a shell that predates the environment field marks as before", async () => {
-    const h = harness({ result: async () => ({ requested: true }) });
-    await secondSession(h);
-    for (let i = 0; i < CASUAL_WINS - 1; i++) await win(h.prompt, "casual");
-    expect(await win(h.prompt, "casual")).toBe("casual3");
-    expect(await h.prompt.ask("casual3")).toBe(true);
-    expect(await state(h)).toMatchObject({ prompted: "1.0.3", trigger: "casual3" });
-    expect(h.reports).toEqual([["casual3", "1.0.3"]]);
-  });
+  for (const version of ["1.0.3", "1.0.4"]) {
+    it(`a ${version} shell that sends no environment keeps one ask per version and reports nothing`, async () => {
+      const h = harness({ version, result: async () => ({ requested: true }) });
+      await secondSession(h);
+      for (let i = 0; i < CASUAL_WINS - 1; i++) await win(h.prompt, "casual");
+      expect(await win(h.prompt, "casual")).toBe("casual3");
+      expect(await h.prompt.ask("casual3")).toBe(true);
+      expect(await state(h)).toMatchObject({ prompted: version, trigger: "casual3", reported: true });
+      expect(h.reports).toEqual([]);
+      // the version is spent: no more asks, and nothing reported on later pages
+      expect(await win(h.prompt, "casual")).toBeNull();
+      expect(await h.prompt.ask("casual3")).toBe(false);
+      await h.prompt.touch();
+      expect(h.asked).toBe(1);
+      expect(h.reports).toEqual([]);
+    });
+  }
 
   it("an ask made offline is reported from the next online page, once", async () => {
     const h = harness();

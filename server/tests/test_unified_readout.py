@@ -716,3 +716,104 @@ def test_medium_card_outputs_preserve_four_heads(world, grouped):
     rows = np.concatenate([np.flatnonzero(part["row_round"] == r)[::13] for r in rounds])
     batch = ur.us.to_device(ur.make_batch(part, rounds, rows), "cpu")
     assert max(_card_width_errors(model, batch, grouped).values()) < 1e-5
+
+
+def _sparse_polish_fixture(world, tmp_path):
+    from shengji.train.sparse_leaf_teacher import write_targets
+    from tests.test_unified_seq import extract_dir
+
+    data = extract_dir(world["store"], tmp_path / "extract", calib=0.5, task_clusters=1)
+    fit = tmp_path / "fit"
+    _train_run([data], _readout_ckpt(tmp_path), fit)
+    init = fit / "best.pt"
+    cache, teacher, output = (tmp_path / name for name in ("cache", "teacher", "polished"))
+    assert ur.main(["cache", "--ckpt", str(init), "--data", str(data), "--threads", "1",
+                    "--group-chunks", "1", "--out", str(cache)]) == 0
+    teacher.mkdir()
+    shards = sorted(cache.glob("train-*.npz"))
+    assert shards
+    labeled = 0
+    for shard in shards:
+        with np.load(shard) as z:
+            eligible = np.flatnonzero((z["leaf_scalars"][:, 2] == 1) & z["leaf_planes"][:, :4].any(axis=(1, 2)))
+            indices = eligible[:4] if not labeled else eligible[:0]
+            classes = (z["leaf_target"][indices] + 17) % ur.OUTCOME_CLASSES
+            labeled += len(indices)
+        write_targets(teacher, shard, indices, classes)
+    assert labeled > 0
+    argv = ["polish", "--ckpt", str(init), "--cache", str(cache), "--out", str(output),
+            "--epochs", "1", "--threads", "1", "--batch", "64", "--epoch-checkpoint"]
+    return argv, output, teacher, shards
+
+
+def test_sparse_teacher_polish_keeps_zero_weight_and_resident_cpu_exact(world, tmp_path):
+    argv, output, teacher, _ = _sparse_polish_fixture(world, tmp_path)
+
+    def train(tag, options=()):
+        assert ur.main([*argv, *options]) == 0
+        paths = [output / name for name in ("best.pt", ur.POLISH_CHECKPOINT)]
+        raw = [path.read_bytes() for path in paths]
+        saved = [torch.load(path, weights_only=True) for path in paths]
+        output.rename(output.with_name(tag))
+        return raw, saved
+
+    original, (_, baseline) = train("baseline")
+    zero, _ = train("zero", ["--teacher-weight", "0", "--teacher-dir", str(tmp_path / "absent")])
+    assert zero == original
+    use_teacher = ["--teacher-weight", "1", "--teacher-dir", str(teacher)]
+    active, (winner, trained) = train("teacher-plain", use_teacher)
+    optimized, _ = train("teacher-resident", [*use_teacher, "--prefetch", "2", "--resident-shard"])
+    assert optimized == active
+    assert not torch.equal(trained["model"]["readout.value.bias"], baseline["model"]["readout.value.bias"])
+    for key, value in baseline["model"].items():
+        if not key.startswith(tuple("readout." + prefix for prefix in ur.BODY_PREFIXES)):
+            assert torch.equal(trained["model"][key], value), key
+    assert trained["best"]["calib"].keys() == baseline["best"]["calib"].keys()
+    assert trained["identity"]["teacher_sidecars"] == {
+        path.name: ur.us.sha256_file(path) for path in teacher.glob("train-*.npz")
+    }
+    assert winner["run"]["polish_teacher_sidecars"] == trained["identity"]["teacher_sidecars"]
+    assert not (teacher / "calib-0000.npz").exists()
+
+
+def test_sparse_teacher_polish_resume_refuses_missing_or_changed_sidecar(world, tmp_path):
+    argv, output, teacher, shards = _sparse_polish_fixture(world, tmp_path)
+    options = ["--teacher-weight", "0.5", "--teacher-dir", str(teacher)]
+    output.mkdir()
+    stop = output / "STOP"
+    stop.touch()
+    assert ur.main([*argv, *options, "--prefetch", "1"]) == 3
+    stop.unlink()
+    checkpoint = output / ur.POLISH_CHECKPOINT
+    saved = checkpoint.read_bytes()
+    path = teacher / shards[0].name
+    raw = path.read_bytes()
+    complete = path.with_suffix(".saved")
+    path.rename(complete)
+    with pytest.raises(ur.UnifiedReadoutError, match="cover exactly"):
+        ur.main([*argv, *options])
+    # A byte change is meaningful even when NumPy would still read the same arrays.
+    path.write_bytes(raw + b"changed")
+    with pytest.raises(ur.UnifiedReadoutError, match="teacher sidecars differ"):
+        ur.main([*argv, *options])
+    assert checkpoint.read_bytes() == saved
+    path.write_bytes(raw)
+    assert ur.main([*argv, *options, "--prefetch", "2", "--resident-shard"]) == 0
+    assert "POLISH RESUME completed_epochs=0" in (output / "status.log").read_text()
+
+
+def test_sparse_teacher_polish_rejects_changed_sidecar_inside_prefetch(world, tmp_path, monkeypatch):
+    argv, output, teacher, shards = _sparse_polish_fixture(world, tmp_path)
+    work = ur._polish_shard_batches
+
+    def drift(*args, **kwargs):
+        sidecar = teacher / shards[0].name
+        sidecar.write_bytes(sidecar.read_bytes() + b"changed inside admitted epoch")
+        return work(*args, **kwargs)
+
+    monkeypatch.setattr(ur, "_polish_shard_batches", drift)
+    with pytest.raises(ValueError, match="teacher sidecar SHA-256 differs"):
+        ur.main([*argv, "--teacher-weight", "0.5", "--teacher-dir", str(teacher),
+                 "--prefetch", "2", "--resident-shard"])
+    assert not (output / "best.pt").exists()
+    assert torch.load(output / ur.POLISH_CHECKPOINT, weights_only=True)["epoch"] == 0

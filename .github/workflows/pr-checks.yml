@@ -905,6 +905,7 @@ jobs:
             tests/test_unified_seq.py \
             tests/test_unified_slots.py \
             tests/test_unified_readout.py \
+            tests/test_sparse_leaf_teacher.py \
             tests/test_sz2_joint_segment.py \
             tests/test_unified_readout_device.py \
             tests/test_unified_readout_polish_speed.py \

@@ -1231,15 +1231,19 @@ def _polish_tensors(z, pick=None, device="cpu"):
     return t if torch.device(device).type == "cpu" else tuple(x.to(device) for x in t)
 
 
-def polish_losses(readout, t):
-    """Per-leaf outcome CE and reply CE (zero where there is no reply) of cached leaves."""
+def _polish_terms(readout, t):
     import torch
     S, c, planes, scalars, target, reply, hand, has = t
     v, r = readout.body(S, c, planes, scalars)
     v_ce = torch.nn.functional.cross_entropy(v, target, reduction="none")
     rl = torch.log_softmax(r.masked_fill(~hand, -1e9), -1)
     r_ce = -((reply / reply.sum(-1, keepdim=True).clamp_min(1.0)) * rl).sum(-1) * has
-    return v_ce, r_ce, scalars[:, 2] > 0, has
+    return v_ce, r_ce, scalars[:, 2] > 0, has, v
+
+
+def polish_losses(readout, t):
+    """Per-leaf outcome CE and reply CE (zero where there is no reply) of cached leaves."""
+    return _polish_terms(readout, t)[:4]
 
 
 def polish_objective(v, r, has, reply_weight, leaf_w=None, *, end=None):
@@ -1277,32 +1281,44 @@ _RESIDENT_KEYS = ("S", "c", "leaf_row", "leaf_planes", "leaf_scalars", "leaf_tar
                   "leaf_reply_hand", "leaf_has_reply")
 
 
-def _polish_shard_batches(shards, shard_order, rng, batch, weighted, *, resident, end_value_only=False):
-    """The epoch's work in the plain loop's order: per shard a ``("shard", ...)`` item, one
-    ``("batch", (CPU tensors of _polish_tensors, leaf weights, skip_value))`` per minibatch and an
-    ``("end", None)`` boundary, at which the consumer checks STOP before the next shard is opened.  ``rng``
-    draws each shard's leaf order exactly where the plain loop draws it.  ``skip_value`` marks a minibatch
-    without a completed trick under ``end_value_only``.  With ``resident`` the shard item carries the arrays,
-    the host leaf weights (or None), every minibatch's sorted picks and skip_value flags, and no batch items
-    follow."""
+def _polish_shard_batches(shards, shard_order, rng, batch, weighted, *, resident, end_value_only=False,
+                          load_teacher=None):
+    """Yield the ordered training work, keeping data preparation on the CPU.
+
+    Nonresident work yields one CPU tensor minibatch at a time. Resident work
+    yields a shard with its ordered picks, weights and optional teacher labels.
+    An end marker identifies the STOP check before the next shard.
+    """
+    import torch
+    if load_teacher is not None:
+        from .sparse_leaf_teacher import cache_identity
+
     for si in shard_order:
-        z = np.load(shards[si])
-        z = {k: z[k] for k in z.files}
+        path = shards[si]
+        stamp = cache_identity(path) if load_teacher is not None else None
+        with np.load(path) as archive:
+            z = {k: archive[k] for k in archive.files}
+        teacher = load_teacher(path, z, stamp) if load_teacher is not None else None
         order = rng.permutation(len(z["leaf_row"]))
         picks = [np.sort(order[i:i + batch]) for i in range(0, len(order), batch)]
+        use_teacher = [teacher is not None and bool(np.any(teacher[pick] >= 0)) for pick in picks]
         # A reply-only batch must not advance AdamW state or decay the value head.
         end_rows = z["leaf_scalars"][:, 2] > 0 if end_value_only else None
         skip_value = [end_rows is not None and not end_rows[pick].any() for pick in picks]
         if resident:
-            item = ({k: z[k] for k in _RESIDENT_KEYS}, z["leaf_w"] if weighted else None, picks, skip_value)
-            z = order = picks = end_rows = None             # the payload is the only reference the generator keeps
+            arrays = {k: z[k] for k in _RESIDENT_KEYS}
+            if teacher is not None:
+                arrays["leaf_teacher"] = teacher
+            item = (arrays, z["leaf_w"] if weighted else None, picks, skip_value, use_teacher)
+            z = order = picks = end_rows = arrays = teacher = None
             yield "shard", item
             item = None
         else:
             yield "shard", None
-            for pick, skip in zip(picks, skip_value):
-                yield "batch", (_polish_tensors(z, pick), z["leaf_w"][pick] if weighted else None, skip)
-            z = order = picks = end_rows = None
+            for pick, skip, teach in zip(picks, skip_value, use_teacher):
+                target = torch.from_numpy(teacher[pick]) if teach else None
+                yield "batch", (_polish_tensors(z, pick), z["leaf_w"][pick] if weighted else None, skip, target)
+            z = order = picks = end_rows = teacher = target = None
         yield "end", None
 
 
@@ -1402,11 +1418,8 @@ class _PolishStats:
         self._pending = []
 
 
-def _resident_tensors(dz, pick, device):
-    """``_polish_tensors`` of ``pick`` gathered from a shard already on ``device``: the same values (the
-    float16, uint8 and int16 casts are exact)."""
-    import torch
-    p = torch.from_numpy(pick).to(device)
+def _resident_tensors(dz, p):
+    """Gather one minibatch from tensors already on the training device."""
     row = dz["leaf_row"][p].long()
     t = (dz["S"][row].float(), dz["c"][row].float(), dz["leaf_planes"][p].float(), dz["leaf_scalars"][p],
          dz["leaf_target"][p].long(), dz["leaf_reply"][p].float(), dz["leaf_reply_hand"][p], dz["leaf_has_reply"][p])
@@ -1415,10 +1428,13 @@ def _resident_tensors(dz, pick, device):
 
 def _polish_step(readout, body, opt, stats, args, batch):
     import torch
-    t, lw, skip_value = batch
-    v, r, end, has = polish_losses(readout, t)
+    t, lw, skip_value, teacher = batch
+    v, r, end, has, logits = _polish_terms(readout, t)
     loss = polish_objective(v, r, has, args.reply_weight, lw,
                             end=end if getattr(args, "end_of_trick_value_only", False) else None)
+    if teacher is not None:
+        auxiliary = torch.nn.functional.cross_entropy(logits, teacher, reduction="sum", ignore_index=-1)
+        loss = loss + args.teacher_weight * auxiliary / (teacher >= 0).sum().clamp_min(1)
     opt.zero_grad()
     loss.backward()
     if skip_value:
@@ -1444,33 +1460,56 @@ def _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_
             if resident:
                 _polish_resident_shard(readout, body, opt, stats, args, device, item)
         else:
-            t, lw, skip = item
+            t, lw, skip, teacher = item
             if device.type != "cpu":
                 t = tuple(x.to(device) for x in t)
-            _polish_step(readout, body, opt, stats, args, (t, lw, skip))
+                teacher = teacher.to(device) if teacher is not None else None
+            _polish_step(readout, body, opt, stats, args, (t, lw, skip, teacher))
         item = None
     return step_i, False
 
 
 def _polish_resident_shard(readout, body, opt, stats, args, device, item):
     import torch
-    arrays, leaf_w, picks, skip_value = item
+    arrays, leaf_w, picks, skip_value, use_teacher = item
     shard = {k: torch.from_numpy(a).to(device) for k, a in arrays.items()}
-    for pick, skip in zip(picks, skip_value):
-        t = _resident_tensors(shard, pick, device)
-        _polish_step(readout, body, opt, stats, args, (t, None if leaf_w is None else leaf_w[pick], skip))
+    for pick, skip, teach in zip(picks, skip_value, use_teacher):
+        index = torch.from_numpy(pick).to(device)
+        t = _resident_tensors(shard, index)
+        teacher = shard["leaf_teacher"][index] if teach else None
+        _polish_step(readout, body, opt, stats, args, (t, None if leaf_w is None else leaf_w[pick], skip, teacher))
+
+
+def _polish_file_stamp(path):
+    if path.is_symlink() or not path.is_file():
+        raise UnifiedReadoutError(f"polish requires local, unlinked cache files: {path}")
+    st = path.stat()
+    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns
 
 
 def _polish_cache_identity(shards, calib, done, cache):
     """Bind local, completed cache files without rereading their training payload."""
     meta = [*done, *(cache / name for name in (CACHE_DEVICE, CACHE_ENCODE) if (cache / name).exists())]
-    files = {}
-    for path in [*shards, calib, *meta]:
+    return dict(files={path.name: _polish_file_stamp(path) for path in [*shards, calib, *meta]},
+                metadata={path.name: us.sha256_file(path) for path in meta})
+
+
+def _teacher_sidecars(directory, shards):
+    if not directory.is_dir():
+        raise UnifiedReadoutError("teacher sidecars require a directory")
+    if any(directory.resolve() == shard.parent.resolve() for shard in shards):
+        raise UnifiedReadoutError("teacher sidecars must be separate from the training cache")
+    expected = {shard.name for shard in shards}
+    found = {path.name for path in directory.glob("train-*.npz")}
+    if expected != found:
+        raise UnifiedReadoutError("teacher sidecars must cover exactly the training cache shards")
+    pins = {}
+    for name in sorted(expected):
+        path = directory / name
         if path.is_symlink() or not path.is_file():
-            raise UnifiedReadoutError(f"polish checkpoint requires local, unlinked cache files: {path}")
-        st = path.stat()
-        files[path.name] = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
-    return dict(files=files, metadata={path.name: us.sha256_file(path) for path in meta})
+            raise UnifiedReadoutError(f"teacher sidecar must be a local, unlinked file: {path}")
+        pins[name] = us.sha256_file(path)
+    return pins
 
 
 def _save_polish_checkpoint(path, payload):
@@ -1526,6 +1565,12 @@ def polish(args, *, placement=None) -> int:
     checkpoint = out / POLISH_CHECKPOINT
     checkpoint_epochs = getattr(args, "epoch_checkpoint", False)
     end_value_only = getattr(args, "end_of_trick_value_only", False)
+    teacher_weight = getattr(args, "teacher_weight", 0.0)
+    teacher_dir = getattr(args, "teacher_dir", None)
+    if not math.isfinite(teacher_weight) or teacher_weight < 0:
+        raise UnifiedReadoutError("--teacher-weight must be finite and nonnegative")
+    if teacher_weight > 0 and not teacher_dir:
+        raise UnifiedReadoutError("positive --teacher-weight requires --teacher-dir")
     if checkpoint_epochs and (out.is_symlink() or checkpoint.is_symlink() or Path(status).is_symlink()):
         raise UnifiedReadoutError("polish refuses linked output or state")
     if checkpoint_epochs and Path(status).is_file():
@@ -1547,6 +1592,20 @@ def polish(args, *, placement=None) -> int:
     polish_args = {k: v for k, v in vars(args).items()
                    if (k, v) not in (("device", "cpu"), ("end_of_trick_value_only", False))}
     polish_args = {k: v for k, v in polish_args.items() if k not in POLISH_SPEED_OPTIONS}
+    teacher_pins = load_teacher = None
+    if teacher_weight > 0:
+        from .sparse_leaf_teacher import load_targets
+
+        teacher_dir = Path(teacher_dir).resolve()
+        polish_args["teacher_dir"] = str(teacher_dir)
+        teacher_pins = _teacher_sidecars(teacher_dir, shards)
+
+        def load_teacher(shard, arrays, cache_stamp):
+            return load_targets(teacher_dir, shard, arrays, expected_sha256=teacher_pins[shard.name],
+                                expected_cache_identity=cache_stamp)
+    else:
+        polish_args.pop("teacher_weight", None)
+        polish_args.pop("teacher_dir", None)
     prefetch = getattr(args, "prefetch", 0)
     defer_stats = getattr(args, "defer_stats", False)
     resident = getattr(args, "resident_shard", False)
@@ -1559,10 +1618,12 @@ def polish(args, *, placement=None) -> int:
                         torch=str(torch.__version__), numpy=np.__version__,
                         mps_fallback=os.environ.get("PYTORCH_ENABLE_MPS_FALLBACK"),
                         cache=_polish_cache_identity(shards, calib_path, done, cache_dir))
+        if teacher_pins is not None:
+            identity["teacher_sidecars"] = teacher_pins
         if checkpoint.is_file():
             progress = torch.load(checkpoint, weights_only=True, map_location="cpu")
             if progress.get("identity") != identity:
-                raise UnifiedReadoutError("polish resume: checkpoint, cache files or settings differ")
+                raise UnifiedReadoutError("polish resume: checkpoint, cache files, settings or teacher sidecars differ")
 
     device = _device(args.device, status)
     model, saved = load_checkpoint(args.ckpt)
@@ -1626,7 +1687,7 @@ def polish(args, *, placement=None) -> int:
             return 3
         stats = _PolishStats(defer_stats)
         work = _polish_shard_batches(shards, rng.permutation(len(shards)), rng, args.batch, weighted,
-                                     resident=resident, end_value_only=end_value_only)
+                                     resident=resident, end_value_only=end_value_only, load_teacher=load_teacher)
         if prefetch:
             work = _Prefetch(work, prefetch)
         try:
@@ -1656,6 +1717,8 @@ def polish(args, *, placement=None) -> int:
               "config": model.config, "epoch": saved.get("epoch"),
               "calib": dict(saved.get("calib") or {}, polish=best_calib, polish_epoch=best["epoch"]),
               "init_calib": saved.get("init_calib"), "run": dict(saved.get("run") or {}, polish=polish_args)}
+    if teacher_pins is not None:
+        winner["run"]["polish_teacher_sidecars"] = teacher_pins
     best_path = out / "best.pt"
     if checkpoint_epochs:
         _save_polish_checkpoint(best_path, winner)
@@ -1871,6 +1934,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--device", choices=("cpu", "mps"), default="cpu")
     p.add_argument("--end-of-trick-value-only", action="store_true", default=argparse.SUPPRESS,
                    help="average value loss over completed tricks only; train replies on all eligible leaves")
+    p.add_argument("--teacher-dir", default=argparse.SUPPRESS, help="directory of sparse training-leaf targets")
+    p.add_argument("--teacher-weight", type=float, default=argparse.SUPPRESS,
+                   help="auxiliary outcome CE weight on labeled training leaves (default: 0)")
     p.add_argument("--epoch-checkpoint", action="store_true", default=argparse.SUPPRESS,
                    help="save completed epochs and resume an interrupted run on the same cache and device")
     p.add_argument("--prefetch", type=int, default=argparse.SUPPRESS, metavar="DEPTH",

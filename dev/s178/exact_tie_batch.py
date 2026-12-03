@@ -1,8 +1,8 @@
 """Price a pinned census of logged exact ties without dropping unpriced roots.
 
-The manifest names indexed room logs by basename and SHA-256. Each target
-carries the census locator (room, round, ply), exact tie width and world count.
-Pass the expected manifest digest independently of the manifest itself.
+The pinned room index fixes all source logs and the round-start cutoff. The
+pricing mode regenerates the census from those logs before it prices any root.
+Each target carries its room, round, ply, exact tie width and world count.
 """
 
 import argparse
@@ -82,7 +82,7 @@ def load_manifest(path, expected_sha):
         _require(key not in seen, f"duplicate census target {key}")
         seen.add(key)
     _require({room for room, _, _ in seen} == set(by_room), "unused indexed logs")
-    return by_room, targets
+    return manifest, by_room, targets
 
 
 def _snapshot(source, dest, expected_sha, room):
@@ -147,23 +147,33 @@ def _census_targets(room, rounds, min_start, policy):
                        "tie_width": len(tied), "worlds": worlds}
 
 
-def build_manifest(index_path, expected_sha, log_dir):
+def _scan_census(index_path, expected_sha, log_dir, temp, *, logs=None):
     index = _read_pinned(index_path, expected_sha, INDEX_SCHEMA)
     indexed = _index_rooms(index.get("rooms"))
     min_start = index.get("min_round_started_at")
     _require(type(min_start) is int and min_start >= 0, "invalid round start cutoff")
     policy = price.releases.load(price.census.RELEASE)["bot_name"]
     rooms, targets = [], []
-    with TemporaryDirectory(prefix="s178-tie-census-") as temp:
-        for room, (name, sha) in sorted(indexed.items()):
-            rounds = _snapshot(log_dir / name, Path(temp) / name, sha, room)
-            selected = list(_census_targets(room, rounds, min_start, policy))
-            if selected:
-                rooms.append({"room": room, "log": name, "sha256": sha})
-                targets.extend(selected)
+    for room, (name, sha) in sorted(indexed.items()):
+        source = log_dir / name
+        try:
+            rounds = _snapshot(source, temp / name, sha, room)
+        except FileNotFoundError as exc:
+            raise ValueError(f"indexed room {room} log absent") from exc
+        selected = list(_census_targets(room, rounds, min_start, policy))
+        if selected:
+            rooms.append({"room": room, "log": name, "sha256": sha})
+            targets.extend(selected)
+            if logs is not None:
+                logs[room] = rounds
     _require(targets, "no exact ties from the pinned census")
     return {"schema": SCHEMA, "room_index_sha256": expected_sha,
             "rooms": rooms, "targets": targets}
+
+
+def build_manifest(index_path, expected_sha, log_dir):
+    with TemporaryDirectory(prefix="s178-tie-census-") as temp:
+        return _scan_census(index_path, expected_sha, log_dir, Path(temp))
 
 
 def _target(side, row, logs):
@@ -210,26 +220,23 @@ def _summarize(rows):
     }
 
 
-def price_batch(manifest, expected_sha, log_dir, side_factory):
-    indexed, targets = load_manifest(manifest, expected_sha)
-    rows = []
+def price_batch(manifest, expected_sha, log_dir, side_factory, *, index, index_sha):
+    schedule, indexed, targets = load_manifest(manifest, expected_sha)
+    _require(_digest(index_sha) and schedule.get("room_index_sha256") == index_sha,
+             "manifest room-index SHA-256 differs")
     with TemporaryDirectory(prefix="s178-tie-batch-") as temp:
         logs = {}
-        for room, (name, sha) in indexed.items():
-            source, dest = log_dir / name, Path(temp) / name
-            try:
-                logs[room] = _snapshot(source, dest, sha, room)
-            except FileNotFoundError:
-                continue
-        side = side_factory() if logs else None
-        for target in targets:
-            rows.append({**target, **_target(side, target, logs)})
+        expected = _scan_census(index, index_sha, log_dir, Path(temp), logs=logs)
+        _require(indexed == _index_rooms(expected["rooms"]) and targets == expected["targets"],
+                 "manifest schedule differs from the full pinned census")
+        side = side_factory()
+        rows = [{**target, **_target(side, target, logs)} for target in targets]
     by_round = defaultdict(list)
     for row in rows:
         by_round[row["room"], row["round"]].append(row)
     counts = _summarize(rows)
     return {
-        "schema": SCHEMA, "manifest_sha256": expected_sha,
+        "schema": SCHEMA, "manifest_sha256": expected_sha, "room_index_sha256": index_sha,
         "status": "COMPLETE" if counts["priced"] == counts["scheduled"] else "INCOMPLETE",
         "counts": counts,
         "by_site": {site: _summarize([row for row in rows if (row["ply"] % 4 == 0) == lead])
@@ -242,28 +249,29 @@ def price_batch(manifest, expected_sha, log_dir, side_factory):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--manifest", type=Path)
-    source.add_argument("--room-index", type=Path)
+    parser.add_argument("--manifest", type=Path,
+                        help="Price this census manifest. Omit to generate the manifest.")
+    parser.add_argument("--room-index", type=Path, required=True)
     parser.add_argument("--manifest-sha256")
-    parser.add_argument("--room-index-sha256")
+    parser.add_argument("--room-index-sha256", required=True)
     parser.add_argument("--log-dir", type=Path, required=True)
     parser.add_argument("--inputs", type=Path, action="append")
     args = parser.parse_args(argv)
-    if args.room_index:
-        if not args.room_index_sha256 or args.manifest_sha256 or args.inputs:
-            parser.error("room-index mode requires --room-index-sha256 and no pricing inputs")
+    if not args.manifest:
+        if args.manifest_sha256 or args.inputs:
+            parser.error("room-index mode does not accept pricing inputs")
         manifest = build_manifest(args.room_index, args.room_index_sha256, args.log_dir)
         print(json.dumps(manifest, allow_nan=False, sort_keys=True))
         return 0
-    if not args.manifest_sha256 or args.room_index_sha256 or not args.inputs:
+    if not args.manifest_sha256 or not args.inputs:
         parser.error("pricing mode requires --manifest-sha256 and --inputs")
 
     def make_side():
         env = price.census.served_env(args.inputs, overrides=("teacher-unbudgeted",))
         return price.census.Side(env)
 
-    report = price_batch(args.manifest, args.manifest_sha256, args.log_dir, make_side)
+    report = price_batch(args.manifest, args.manifest_sha256, args.log_dir, make_side,
+                         index=args.room_index, index_sha=args.room_index_sha256)
     print(json.dumps(report, allow_nan=False, sort_keys=True))
     return 0 if report["status"] == "COMPLETE" else 2
 

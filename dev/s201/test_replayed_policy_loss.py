@@ -1,9 +1,13 @@
 import numpy as np
 import torch
+import pytest
+from dev.s201.replayed_policy_loss import PolicyHeadFit
+from dev.s201.fit_exposure import read_fit_deals
+from shengji.train.data import deal_key
 
 from dev.s201.replayed_policy_loss import frozen_card_states, replay_policy_batch, replayed_policy_loss
 from tests.test_unified_readout import _model
-from test_policy_recall import capture  # noqa: F401
+from test_policy_recall import capture, capture_deal  # noqa: F401
 
 
 def test_harvest_to_frozen_trunk_to_served_policy_scores(capture, tmp_path):
@@ -17,22 +21,39 @@ def test_harvest_to_frozen_trunk_to_served_policy_scores(capture, tmp_path):
         logits = model.p_head(states)[0, :, 0].numpy()
     np.testing.assert_allclose(logits, served.policy_logits(actor), atol=1e-5, rtol=1e-5)
     loss = replayed_policy_loss(model, cluster, [ref], temperature=0.5)
-    opt = torch.optim.SGD(model.p_head.parameters(), lr=0.01)
-    loss.backward()
+    fit = PolicyHeadFit(model, served, learning_rate=0.01, temperature=0.5)
+    fit.step(cluster, [ref])
     assert all((p.grad is not None) == name.startswith("p_head.") for name, p in model.named_parameters())
-    opt.step()
     assert replayed_policy_loss(model, cluster, [ref], temperature=0.5).item() < loss.item()
 
     from dev.s201.policy_recall import score
     from shengji.ai import unified_readout_numpy as runtime
 
     path = tmp_path / "updated.npz"
-    heads = {key: value.detach().numpy() for key, value in model.state_dict().items()
-             if key.startswith(("p_head.", "q_head."))}
-    digest = runtime.save_package(path, model.config, served.trunk.w, heads, served.r,
-                                  {"temperature": served.metadata["temperature"]})
-    updated = runtime.load_unified_readout_numpy(path, digest)
-    report = score(cluster, [ref], served, updated)
-    assert report["decisions"][0]["source_ref"] == ref
-    assert report["all"]["decisions"] == report["single_card_pick"]["decisions"] == 1
+    updated = runtime.load_unified_readout_numpy(path, fit.export(path))
+    assert read_fit_deals(updated.metadata)[0] == {deal_key(cluster[-1]["deck"])}
     assert np.max(np.abs(updated.policy_logits(actor) - logits)) > 1e-6
+    with pytest.raises(ValueError, match="used to fit"):
+        score(cluster, [ref], served, updated)
+    other = dict(cluster[-1], source_ref="mirror:1:51")
+    with pytest.raises(ValueError, match="used to fit"):
+        score([other], [other["source_ref"]], served, updated)
+
+    fresh, fresh_ref = capture_deal(1010)
+    report = score(fresh, [fresh_ref], served, updated)
+    assert report["all"]["decisions"] == 1
+    assert report["fit_deal_count"] == 1
+    assert report["fit_deals_sha256"] == read_fit_deals(updated.metadata)[1]
+
+    resumed = PolicyHeadFit(model, updated, learning_rate=0.01, temperature=0.5)
+    resumed.step(fresh, [fresh_ref])
+    continued_path = tmp_path / "continued.npz"
+    continued = runtime.load_unified_readout_numpy(continued_path, resumed.export(continued_path))
+    assert read_fit_deals(continued.metadata)[0] == {deal_key(row[-1]["deck"]) for row in (cluster, fresh)}
+
+    updated.metadata["s201_fit_deals"]["sha256"] = "a" * 64
+    with pytest.raises(ValueError, match="invalid policy fit deal manifest"):
+        score(fresh, [fresh_ref], served, updated)
+    del updated.metadata["s201_fit_deals"]
+    with pytest.raises(ValueError, match="missing policy fit deal manifest"):
+        score(fresh, [fresh_ref], served, updated)

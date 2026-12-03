@@ -16,12 +16,17 @@ from shengji.harvest.rebuild import state_for_record
 from tests.test_belief_labels import synthetic_cluster
 
 import policy_recall as recall
+from dev.s201.fit_exposure import fit_metadata
 
 
 @pytest.fixture(scope="module")
 def capture():
+    return capture_deal(1001)
+
+
+def capture_deal(seed):
     records = sorted(
-        (record for record in synthetic_cluster(1001, throw_rate=0.0)
+        (record for record in synthetic_cluster(seed, throw_rate=0.0)
          if record["source_ref"].split(":")[2] == "0"),
         key=lambda record: len(record["plays_prefix"]),
     )
@@ -53,7 +58,7 @@ def capture():
     from shengji.harvest.schema import SCHEMA
     base["schema"] = SCHEMA
     row = trajectory._play_fields(
-        base, "syn", 1001, 0, rnd, rnd.turn, record["plays_prefix"], action, bot, 256, Counter(),
+        base, "syn", seed, 0, rnd, rnd.turn, record["plays_prefix"], action, bot, 256, Counter(),
     )
     return records[:record["ply"]] + [row], row["source_ref"]
 
@@ -76,7 +81,8 @@ def models(tmp_path_factory):
     heads["p_head.0.weight"].fill(1)
     heads["p_head.1.weight"][:] = rng.standard_normal(heads["p_head.1.weight"].shape)
     heads["p_head.3.weight"][:] = rng.standard_normal(heads["p_head.3.weight"].shape)
-    candidate_sha = rn.save_package(candidate, config, weights, heads, readout, {"temperature": 1.2})
+    candidate_sha = rn.save_package(candidate, config, weights, heads, readout,
+                                    {"temperature": 1.2, **fit_metadata(["deck:" + "0" * 64])})
     return base, base_sha, candidate, candidate_sha
 
 

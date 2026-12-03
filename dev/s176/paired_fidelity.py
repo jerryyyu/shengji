@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from dev.s176.independent_worlds import CapacityWorlds
+from dev.s176.proposal_truth import proposal_likelihood
 from server.scripts import belief_debug as debug
 from shengji.ai import belief_numpy as bn
 from shengji.ai.declaration_pins import pin_prior_declarations
@@ -24,7 +25,7 @@ from shengji.ai.refusal import refusal_consistent
 from shengji.train.data import deal_key
 
 WORLDS = 64
-SCHEMA = "s181-paired-fidelity-root-v1"
+SCHEMA = "s181-paired-fidelity-root-v2"
 
 
 class FrozenMarginals:
@@ -124,6 +125,14 @@ def compare(rnd, seat, recorded, max_attempts, *, worlds=WORLDS):
         0, capacity_seconds, worlds,
     )
     candidate["attempts"] = draw.attempts
+    likelihood = proposal_likelihood(capacity, truth)
+    supported = likelihood.positive_mass_case is not None
+    candidate["true_deal_pre_replay"] = dict(
+        count_log_probability=likelihood.count_log_probability if supported else None,
+        labelled_log_probability=likelihood.labelled_log_probability if supported else None,
+        hidden_copies=int(truth.sum()),
+        residual_history_passes=likelihood.residual_history_passes,
+    )
     delta = None
     if all(arm["independent"] == worlds and arm["metrics"] is not None for arm in (control, candidate)):
         delta = control["metrics"]["copy_weighted_tv"] - candidate["metrics"]["copy_weighted_tv"]

@@ -116,6 +116,9 @@ def summarize(schedule, rows):
     timings = {name: [] for name in ARMS}
     by_deal = defaultdict(list)
     unavailable = 0
+    truth_supported = truth_replays = 0
+    truth_sum = 0.0
+    truth_copies = 0
     for identity, row in zip(expected, rows, strict=True):
         if row.get("schema") != SCHEMA or _root(row) != identity or not _sha(row.get("projected_q_sha256")):
             raise ValueError("fidelity row differs from the ordered schedule or target identity is missing")
@@ -131,6 +134,28 @@ def summarize(schedule, rows):
             timings[name].append(arm["draw_seconds"])
         if row["capacity"]["padding"]:
             raise ValueError("the capacity sampler cannot publish padding")
+        truth = row["capacity"].get("true_deal_pre_replay")
+        if not isinstance(truth, dict) or truth.keys() != {
+                "labelled_log_probability", "count_log_probability", "hidden_copies", "residual_history_passes"}:
+            raise ValueError("capacity true-deal proposal likelihood is missing")
+        labelled = truth.get("labelled_log_probability")
+        count = truth.get("count_log_probability")
+        copies = truth.get("hidden_copies")
+        replay = truth.get("residual_history_passes")
+        if not _integer(copies) or type(replay) is not bool:
+            raise ValueError("invalid true-deal proposal population")
+        if any(metric is not None and row[name]["metrics"]["hidden_copies"] != copies
+               for name, metric in metrics.items()):
+            raise ValueError("true-deal copies differ from the shared target")
+        if (labelled is None) != (count is None) or (labelled is not None and
+                (type(labelled) not in (int, float) or type(count) not in (int, float) or
+                 not math.isfinite(labelled) or not math.isfinite(count) or not labelled <= count <= 0)):
+            raise ValueError("invalid true-deal proposal likelihood")
+        if labelled is not None:
+            truth_supported += 1
+            truth_sum += labelled
+            truth_copies += copies
+        truth_replays += int(replay)
         attempts = row["capacity"].get("attempts")
         if not _integer(attempts) or not row["capacity"]["independent"] <= attempts <= identity[5]:
             raise ValueError("capacity attempts differ from the pinned cap or delivered count")
@@ -154,6 +179,11 @@ def summarize(schedule, rows):
     return dict(
         scheduled_roots=len(expected), scheduled_deals=len({root[4] for root in expected}),
         unavailable_pairs=unavailable, arm_worlds=totals,
+        capacity_true_deal_pre_replay=dict(
+            supported_roots=truth_supported, residual_history_passes=truth_replays,
+            supported_hidden_copies=truth_copies,
+            mean_labelled_log_probability_per_supported_copy=(truth_sum / truth_copies if truth_copies else None),
+        ),
         draw_seconds={arm: dict(zip(("p50", "p90"), np.quantile(timings[arm], (0.5, 0.9)).tolist()))
                       for arm in ARMS},
         paired_tv_on_complete_roots=_interval(by_deal) if len(by_deal) >= 2 else None,

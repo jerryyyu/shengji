@@ -47,6 +47,9 @@ def test_real_producers_reach_pinned_cohort_reader(cohort, tmp_path, capsys):
     assert report["unavailable_pairs"] == 1
     assert report["arm_worlds"]["capacity"]["short_roots"] == 1
     assert report["arm_worlds"]["capacity"]["independent"] == 129
+    truth = report["capacity_true_deal_pre_replay"]
+    assert truth["supported_roots"] == 3
+    assert truth["mean_labelled_log_probability_per_supported_copy"] < 0
     paired = report["paired_tv_on_complete_roots"]
     assert paired["decisions"] == paired["deals"] == 2
     deltas = [row["faithful_minus_capacity_copy_weighted_tv"] for row in rows[:2]]
@@ -107,3 +110,11 @@ def test_invalid_delivered_world_refuses_without_reporting_an_interval(cohort, a
                      "--schedule-sha256", sha256(schedule_path.read_bytes()).hexdigest(),
                      "--tape-sha256", sha256(tape.read_bytes()).hexdigest()])
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("bad_value", [None, {"labelled_log_probability": -2.0}])
+def test_reader_requires_the_true_deal_evidence(cohort, bad_value):
+    spec, rows = cohort
+    rows[0]["capacity"]["true_deal_pre_replay"] = bad_value
+    with pytest.raises(ValueError, match="proposal likelihood is missing"):
+        reader.summarize(spec, rows)

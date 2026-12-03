@@ -1370,7 +1370,7 @@ describe("no Buy without StoreKit's price", () => {
     await draw();
     expect(sections()).toEqual(["Yours", "Coming soon", "More companions"]);
     expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", ...SOON_TILES]);
-    expect(names(".coll-soon")).toEqual(["Baby Panda"]);
+    expect(names(".coll-soon")).toEqual(["Baby Panda", "Lucky Cat", "Dancing Lion"]);
     await openTile(".coll-soon", 0);
     expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Coming soon");
     expect(host.querySelector(".char-page .coll-use")).toBeNull();
@@ -1389,7 +1389,7 @@ describe("no Buy without StoreKit's price", () => {
     await act(async () => { reloadShopPrices(); });
     await settle();
     expect(sections()).toEqual(["Yours", "More companions"]);
-    expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", "Baby Panda$3.99", ...SOON_TILES]);
+    expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", "Baby Panda$3.99", "Lucky Cat$3.99", "Dancing Lion$3.99", ...SOON_TILES]);
   });
 
   it("an empty product list keeps Restore purchases, which hands the owned transaction to the server", async () => {
@@ -1420,8 +1420,8 @@ describe("no Buy without StoreKit's price", () => {
     const { reloadShopPrices } = await import("./shop");
     await act(async () => { reloadShopPrices(); });
     await settle();
-    expect(plugin.products).toHaveBeenLastCalledWith({ ids: [LAMB, PANDA] });
-    expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", "Baby Panda$3.99", ...SOON_TILES]);
+    expect(plugin.products).toHaveBeenLastCalledWith({ ids: [LAMB, PANDA, CAT, LION] });
+    expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", "Baby Panda$3.99", "Lucky Cat$3.99", "Dancing Lion$3.99", ...SOON_TILES]);
     // every product priced: a refresh asks nothing more
     const n = plugin.products.mock.calls.length;
     await act(async () => { reloadShopPrices(); });

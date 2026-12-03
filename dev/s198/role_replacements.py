@@ -12,6 +12,8 @@ from shengji import releases, seeds
 
 
 SCHEMA = "s198-role-replacements-v1"
+TAPE_SCHEMA = "s198-matched-deal-v1"
+TAPE_KIND = "historical-replacement"
 BASELINE_RELEASE = 55
 HISTORICAL_RELEASES = (46, 48, 49, 50, 51, 52, 53, 54)
 
@@ -28,16 +30,21 @@ def reservation(name, registry):
     return entry["seed0"], entry["clusters"]
 
 
-def load_policy(release):
+def load_manifest(release):
     path = releases.manifest_path(release)
     raw = path.read_bytes()
     manifest = json.loads(raw)
     releases.validate(manifest)
     if manifest["release"] != release:
         raise ValueError("release manifest belongs to another release")
+    return manifest, sha256(raw).hexdigest()
+
+
+def load_policy(release):
+    manifest, digest = load_manifest(release)
     env = manifest["env"]
     return dict(
-        release=release, bot_name=manifest["bot_name"], manifest_sha256=sha256(raw).hexdigest(),
+        release=release, bot_name=manifest["bot_name"], manifest_sha256=digest,
         play_worlds=int(env["SHENGJI_PV_WORLDS"]),
         declare_worlds=int(env.get("SHENGJI_PV_VALUE_DECLARE_WORLDS", screen_duel.readout.DECLARE_WORLDS)),
         models={stage: manifest["packages"][manifest["stages"][stage]["value"]]["sha256"][:8]
@@ -93,15 +100,22 @@ def _validate_execution(mirror, where, policies):
         raise ValueError(f"{where}: {result['reasons']}")
 
 
+def policy_identity(release, manifest_sha256):
+    return dict(release=release, manifest_sha256=manifest_sha256)
+
+
 def _validate_pair(slot, seed, seed0, policies, arm):
+    identities = {side: policy_identity(policy["release"], policy["manifest_sha256"])
+                  for side, policy in policies.items()}
     names = {side: policy["bot_name"] for side, policy in policies.items()}
     if (not isinstance(slot, dict)
             or (slot.get("schema"), slot.get("kind"), slot.get("status"), slot.get("arm"))
-            != (screen_duel.SCHEMA, screen_duel.KIND, "complete", arm)
+            != (TAPE_SCHEMA, TAPE_KIND, "complete", arm)
+            or slot.get("policies") != identities
             or type(slot.get("seed")) is not int or slot["seed"] != seed
             or type(slot.get("seed0")) is not int or slot["seed0"] != seed0
             or slot.get("names") != {"defender": names["def"], "ex": names["ex"]}):
-        raise ValueError(f"seed {seed}: incompatible names, arm, seed or incomplete duel slot")
+        raise ValueError(f"seed {seed}: incompatible release, names, arm, seed or incomplete S198 slot")
     mirrors = slot.get("mirrors")
     if not isinstance(mirrors, list) or len(mirrors) != 2:
         raise ValueError(f"seed {seed}: expected two ordered mirrors")

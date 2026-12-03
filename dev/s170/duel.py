@@ -144,7 +144,7 @@ def _play_fault_fields(record):
 
 def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
                 declare_details=False, declaration_only=False, record_tricks=False, record_deal=False,
-                declare_profile=False, play_fault_observer=None):
+                declare_profile=False, play_fault_observer=None, before_play=None):
     index = deal_seed - seed0
     kind, rank, fixed = round_plan(index)
     ex_team = mirror
@@ -207,6 +207,10 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
         play_started = time.perf_counter()
         while rnd.phase == "play":
             seat = rnd.turn
+            if before_play is not None:
+                before_play(seat)
+                if play_cap is not None and time.perf_counter() - play_started > play_cap:
+                    raise PlayCapExceeded(f"seed {deal_seed} mirror {mirror}: play phase passed {play_cap} s")
             started = time.perf_counter()
             cards = bots[seat].decide_play(rnd, seat)
             secs = time.perf_counter() - started
@@ -259,7 +263,8 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
 
 
 def play_deal(deal_seed, seed0, defender, exploiter, play_cap=None, *,
-              declare_details=False, record_tricks=False, record_deal=False, play_fault_observer=None):
+              declare_details=False, record_tricks=False, record_deal=False,
+              play_fault_observer=None, before_play=None):
     return [play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap,
-                        declare_details=declare_details, record_tricks=record_tricks,
-                        record_deal=record_deal, play_fault_observer=play_fault_observer) for mirror in (0, 1)]
+                        declare_details=declare_details, record_tricks=record_tricks, record_deal=record_deal,
+                        play_fault_observer=play_fault_observer, before_play=before_play) for mirror in (0, 1)]

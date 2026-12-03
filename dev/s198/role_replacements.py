@@ -116,7 +116,12 @@ def _validate_pair(slot, seed, seed0, policies, arm):
             or type(slot.get("seed0")) is not int or slot["seed0"] != seed0
             or slot.get("names") != {"defender": names["def"], "ex": names["ex"]}):
         raise ValueError(f"seed {seed}: incompatible release, names, arm, seed or incomplete S198 slot")
-    mirrors = slot.get("mirrors")
+    return validate_mirrors(seed, seed0, slot.get("mirrors"), policies)
+
+
+def validate_mirrors(seed, seed0, mirrors, policies):
+    """Validate the rank-mixed two-seat producer's exact mirrors before scoring."""
+    names = {side: policy["bot_name"] for side, policy in policies.items()}
     if not isinstance(mirrors, list) or len(mirrors) != 2:
         raise ValueError(f"seed {seed}: expected two ordered mirrors")
     deal_keys = [mirror.get("deal_key") if isinstance(mirror, dict) else None for mirror in mirrors]

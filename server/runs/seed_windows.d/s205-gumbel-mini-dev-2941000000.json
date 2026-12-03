@@ -1,0 +1,11 @@
+{
+  "name": "s205-gumbel-mini-dev-2941000000",
+  "purpose": "screen",
+  "seed0": 2941000000,
+  "clusters": 1000,
+  "span": [2941000000, 2941001000],
+  "created_at": "2026-12-03T12:00:00-05:00",
+  "host": "mini",
+  "git_head": "ce859d4edb79bcd428b96aad40e5db5ae28164d2",
+  "note": "Shared S205 matched DEV cohort for Gumbel halving and halving plus depth-2, each against served R55. Seat swaps and all chunks use the same rank-mixed schedule."
+}

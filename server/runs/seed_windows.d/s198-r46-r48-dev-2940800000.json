@@ -1,0 +1,11 @@
+{
+  "name": "s198-r46-r48-dev-2940800000",
+  "purpose": "screen",
+  "seed0": 2940800000,
+  "clusters": 1000,
+  "span": [2940800000, 2940801000],
+  "created_at": "2026-12-03T10:17:56-05:00",
+  "host": "mini",
+  "git_head": "ce859d4edb79bcd428b96aad40e5db5ae28164d2",
+  "note": "Shared seed cohort for the R55 control and R46/R48 archived opponents, using 400 first-round and 600 fixed-banker deals. Each arm plays both seats on the same seeds."
+}

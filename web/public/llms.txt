@@ -22,7 +22,7 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 
 ## Guides (English)
 
-- [How to play Tractor (Sheng Ji): rules and one full hand](https://playshengji.com/guides/how-to-play): Tractor card game rules shown with one real hand: 4 players, 2 decks, trump, pairs, the kitty and scoring. Then play free in your browser or on iPhone.
+- [How to play Tractor (Sheng Ji): rules and one full hand](https://playshengji.com/guides/how-to-play): Tractor (Sheng Ji) rules in 60 seconds, then one real hand from deal to score: trump, pairs and tractors, burying the kitty, throws and moving up levels.
 - [Sheng Ji (Tractor) cheat sheet: card order, points and scoring](https://playshengji.com/guides/cheat-sheet): The rules of Sheng Ji (升级, Tractor) on one page: which cards are trump and in what order, the plays, how to follow, the points, the level table, declaring and burying, and ten tips for beginners.
 - [Sheng Ji, Tractor, 80 Points, Finding Friends: one game, four names](https://playshengji.com/guides/names-and-variants): What 升级, 拖拉机, 八十分 and 找朋友 mean, which parts of the game each name points at, and the house rules that differ from table to table.
 - [Declaring trump in Sheng Ji (Tractor): what beats what](https://playshengji.com/guides/declaring-trump): Show a level card to name trump. A pair beats a single and joker pairs beat both. When to call, when to wait, when to overcall, from real deals.
@@ -40,14 +40,14 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 - [Toughest decisions 5: last six cards, three diamond pairs, throw them all](https://playshengji.com/guides/tough-last-trick-throw): You're an attacker on lead with ♦3♦3 ♦6♦6 ♦8♦8 and 20 points. Lead one diamond, a pair, or all six? Count the diamonds: only ♦J♦J beats your pairs. Tested on 256 simulated deals.
 - [The best trick-taking card games, from easiest to hardest](https://playshengji.com/guides/best-trick-taking-card-games): Ten trick-taking card games in order, from the easiest to learn to the hardest: Oh Hell, Hearts, Spades, Euchre, Sueca, Belote, Pinochle, Skat, Sheng Ji and Bridge, with the players, the deck and the rule that makes each one different.
 - [Card game tier list: 40 card games ranked from S tier to D](https://playshengji.com/guides/card-game-tier-list): Our tier list of 40 card games from around the world, from Sheng Ji, Bridge and Euchre in S tier down to War and Go Fish in D, with where each game comes from.
-- [Underrated card games: 8 great games from 9 countries](https://playshengji.com/guides/underrated-card-games): Eight underrated card games worth learning: Sheng Ji, Twenty-Nine, Jass, Sueca, Cuarenta, Omi, Big Two and French Tarot, with where each is played, the deck it uses and the rule that makes it different.
+- [Underrated card games: 8 great games from 9 countries](https://playshengji.com/guides/underrated-card-games): Eight niche card games from 9 countries that most lists miss: Sheng Ji, Twenty-Nine, Jass, Sueca, Cuarenta, Omi, Big Two and French Tarot.
 - [Card games around the world: the game 8 countries play](https://playshengji.com/guides/card-games-around-the-world): One card game from each of eight countries: Sheng Ji in China, Durak in Russia, Scopa in Italy, Mus in Spain, Truco in Argentina, Skat in Germany, Koi-Koi in Japan and Spades in the United States, with the deck, the players and how each is won.
 
 ## 攻略（中文）
 
-- [升级（拖拉机、八十分）规则：怎么打，一局牌讲清楚](https://playshengji.com/zh/guides/how-to-play): 用一局真实的牌，从发牌、亮主、埋底，一直讲到最后一轮抠底和算分升级。
+- [升级（拖拉机、八十分）规则：怎么打，一局牌讲清楚](https://playshengji.com/zh/guides/how-to-play): 升级（拖拉机、80分）规则：先用一分钟看懂玩法，再用一局真实的牌，从发牌、亮主、埋底，一直讲到最后一轮抠底和算分升级。
 - [升级（拖拉机）速查表：牌的大小、分牌和计分规则](https://playshengji.com/zh/guides/cheat-sheet): 一页看完升级（拖拉机）规则：主牌从大到小的顺序、对子拖拉机和甩牌、跟牌规矩、分牌、升级计分表、亮主和埋底，外加十条新手要点。
-- [升级、拖拉机、八十分有什么区别？叫法和规矩对照](https://playshengji.com/zh/guides/names-and-variants): 升级、拖拉机、双升、八十分是同一种四人两副牌的游戏，找朋友是五人以上的变体。一张表对照各地规矩：抠底翻倍、甩牌罚分、打A，附英文叫法和掼蛋的区别。
+- [升级、拖拉机、八十分有什么区别？叫法和规矩对照](https://playshengji.com/zh/guides/names-and-variants): 升级、拖拉机、双升、八十分（80分）是同一种四人两副牌的游戏，找朋友是五人以上的变体。一张表对照各地规矩：抠底翻倍、甩牌罚分、打A，附英文叫法和掼蛋的区别。
 - [亮主怎么亮：什么时候亮、怎么反、亮哪门](https://playshengji.com/zh/guides/declaring-trump): 摸牌时怎么亮主、什么能反什么，怎么数一门值不值得亮，以及什么时候别反对家。
 - [扣底（埋底）怎么埋：该埋什么、为什么](https://playshengji.com/zh/guides/burying-the-kitty): 庄家拿底后怎么扣底、挑哪 8 张埋下去：用一手真实的 33 张牌，讲抠底的风险、做绝门和该留的牌。
 - [对子、拖拉机和甩牌：怎么出、怎么跟、甩失败怎么办](https://playshengji.com/zh/guides/pairs-tractors-throws): 什么算对子、什么算拖拉机、什么算甩牌，跟牌时必须怎么跟，甩牌失败会怎样。

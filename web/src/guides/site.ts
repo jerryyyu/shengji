@@ -277,6 +277,7 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   const zhUrl = meta.langs.includes("zh") ? SITE_ORIGIN + guidePath("zh", meta.slug) : null;
   const title = plain(meta.title);
   const description = plain(meta.description);
+  const seoTitle = meta.seotitle === undefined ? undefined : plain(meta.seotitle);
   const graph: unknown[] = [
     {
       "@type": "Article",
@@ -374,8 +375,8 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
     return `<li><a href="${guidePath(lang, slug)}">${esc(plain(g.meta.title))}</a></li>`;
   });
   return `${head({
-    lang, title: `${title}${lang === "en" ? " | Sheng Ji guides" : " | 升级攻略"}`, description, url, enUrl, zhUrl,
-    ogTitle: title, ogType: "article", ld: { "@context": "https://schema.org", "@graph": graph },
+    lang, title: seoTitle ?? `${title}${lang === "en" ? " | Sheng Ji guides" : " | 升级攻略"}`, description, url, enUrl, zhUrl,
+    ogTitle: seoTitle ?? title, ogType: "article", ld: { "@context": "https://schema.org", "@graph": graph },
   })}
 <body>
 <main>

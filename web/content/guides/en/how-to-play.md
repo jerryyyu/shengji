@@ -1,10 +1,11 @@
 ---
 title: "How to play Tractor (Sheng Ji): rules and one full hand"
-description: Tractor card game rules shown with one real hand: 4 players, 2 decks, trump, pairs, the kitty and scoring. Then play free in your browser or on iPhone.
+seotitle: "How to Play Tractor (Sheng Ji): Rules and One Full Hand"
+description: Tractor (Sheng Ji) rules in 60 seconds, then one real hand from deal to score: trump, pairs and tractors, burying the kitty, throws and moving up levels.
 slug: how-to-play
 order: 1
 related: [cheat-sheet, pairs-tractors-throws, scoring-and-levels, declaring-trump, counting-cards]
-updated: 2026-11-29
+updated: 2026-12-03
 published: 2026-11-23
 author: Jerry Yu
 lang: en

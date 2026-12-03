@@ -1,10 +1,11 @@
 ---
 title: "Underrated card games: 8 great games from 9 countries"
-description: "Eight underrated card games worth learning: Sheng Ji, Twenty-Nine, Jass, Sueca, Cuarenta, Omi, Big Two and French Tarot, with where each is played, the deck it uses and the rule that makes it different."
+seotitle: "Underrated Card Games: 8 Lesser-Known Games Worth Learning"
+description: "Eight niche card games from 9 countries that most lists miss: Sheng Ji, Twenty-Nine, Jass, Sueca, Cuarenta, Omi, Big Two and French Tarot."
 slug: underrated-card-games
 order: 22
 related: [card-game-tier-list, best-trick-taking-card-games, card-games-around-the-world, how-to-play, counting-cards]
-updated: 2026-11-29
+updated: 2026-12-03
 published: 2026-11-29
 author: Jerry Yu
 lang: en

@@ -75,11 +75,18 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys):
     raw = b"".join((json.dumps(row) + "\n").encode() for row in rows)
     cohort = tmp_path / "train.jsonl"
     cohort.write_bytes(raw)
+    fresh, _ = capture_deal(1010)
+    for row in fresh[:-1]:
+        row.update(schema=SCHEMA, allocation=point_mass_allocation("single_candidate"))
+    eval_raw = b"".join((json.dumps(row) + "\n").encode() for row in fresh)
+    heldout = tmp_path / "heldout.jsonl"
+    heldout.write_bytes(eval_raw)
+    eval_digest = sha256(eval_raw).hexdigest()
     _, baseline = _model(tmp_path)
     out = tmp_path / "candidate.npz"
     digest = sha256(raw).hexdigest()
     args = ["--records", str(cohort), "--records-sha256", digest,
-            "--baseline", str(tmp_path / "r0.npz"), "--baseline-sha256", baseline.package_sha256,
+            "--heldout-sha256", eval_digest, "--baseline", str(tmp_path / "r0.npz"), "--baseline-sha256", baseline.package_sha256,
             "--out", str(out), "--learning-rate", "0.01", "--epochs", "2"]
     bad_args = args.copy()
     bad_args[bad_args.index("--records-sha256") + 1] = "0" * 64
@@ -92,10 +99,27 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys):
     assert report["fit"]["records_sha256"] == digest and report["fit"]["temperature"] == 0.025
     assert report["epoch_loss"][1] < report["epoch_loss"][0]
     candidate = load_unified_readout_numpy(out, report["candidate_sha256"])
+    assert report["fit"]["heldout_sha256"] == eval_digest
     with pytest.raises(ValueError, match="used to fit"):
-        policy_recall.score(rows, [ref], baseline, candidate)
-    fresh, fresh_ref = capture_deal(1010)
-    assert policy_recall.score(fresh, [fresh_ref], baseline, candidate)["all"]["decisions"] == 1
+        policy_recall.score(rows, None, baseline, candidate)
+
+    # Even an excluded play can reveal that the holdout contains a training deal.
+    with pytest.raises(ValueError, match="used to fit"):
+        policy_recall.score([*fresh, rows[0]], None, baseline, candidate)
+
+    recall_args = ["--records", str(heldout), "--records-sha256", eval_digest, "--all-eligible",
+                   "--baseline", str(tmp_path / "r0.npz"), "--baseline-sha256", baseline.package_sha256,
+                   "--candidate", str(out), "--candidate-sha256", report["candidate_sha256"]]
+    wrong_eval = recall_args.copy()
+    wrong_eval[wrong_eval.index("--records-sha256") + 1] = digest
+    with pytest.raises(SystemExit):
+        policy_recall.main(wrong_eval)
+    with pytest.raises(SystemExit):
+        policy_recall.main([*recall_args[:4], "--decision", fresh[-1]["source_ref"], *recall_args[5:]])
+    with pytest.raises(ValueError, match="baseline differs"):
+        policy_recall.score(fresh, None, candidate, candidate)
+    policy_recall.main(recall_args)
+    assert json.loads(capsys.readouterr().out)["all"]["decisions"] == 1
     with pytest.raises(SystemExit):
         fit_policy_head.main(args)
     assert sha256(out.read_bytes()).hexdigest() == report["candidate_sha256"]

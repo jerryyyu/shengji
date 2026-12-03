@@ -1,38 +1,29 @@
-"""TD(lambda), exact-endgame bootstrapping, KataGo aux targets, PBS V_IS, and piKL (#2286)."""
-from __future__ import annotations
+"""S197 TD(lambda) categorical leaf-polish target producer and consumer under dev/."""
 
-from .pbs_value import (
-    PublicBeliefValueHead,
-    belief_entropy_features,
-    blend_world_and_pbs,
-    encode_pbs_action_input,
-)
-from .pikl_partner import (
-    evaluate_mixed_partner,
-    kl_divergence,
-    pikl_objective,
-    pikl_policy,
+from .polish_consumer import (
+    polish_with_td_targets,
+    verify_sidecar_compatible_with_sparse_teacher,
 )
 from .targets import (
-    AuxLossConfig,
-    AuxTargets,
-    AuxValueLoss,
+    OUTCOME_SUPPORT,
+    build_shard_td_lambda_targets,
+    compute_categorical_td_lambda_targets,
     compute_td_lambda_targets,
-    extract_dense_aux_targets,
+    flip_perspective_class,
+    flip_perspective_dist,
+    scalar_to_outcome_category,
+    write_td_sidecar,
 )
 
 __all__ = [
-    "AuxLossConfig",
-    "AuxTargets",
-    "AuxValueLoss",
-    "PublicBeliefValueHead",
-    "belief_entropy_features",
-    "blend_world_and_pbs",
+    "OUTCOME_SUPPORT",
+    "build_shard_td_lambda_targets",
+    "compute_categorical_td_lambda_targets",
     "compute_td_lambda_targets",
-    "encode_pbs_action_input",
-    "evaluate_mixed_partner",
-    "extract_dense_aux_targets",
-    "kl_divergence",
-    "pikl_objective",
-    "pikl_policy",
+    "flip_perspective_class",
+    "flip_perspective_dist",
+    "polish_with_td_targets",
+    "scalar_to_outcome_category",
+    "verify_sidecar_compatible_with_sparse_teacher",
+    "write_td_sidecar",
 ]

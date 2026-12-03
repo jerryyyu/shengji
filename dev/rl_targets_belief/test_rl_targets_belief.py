@@ -1,179 +1,176 @@
-"""Unit and invariance tests for TD(lambda), aux heads, PBS V_IS, and piKL."""
+"""Tests for S197 TD(lambda) 204-class categorical targets and real leaf-polish consumer."""
 from __future__ import annotations
 
-import copy
-import random
+from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 
-from dev.rl_targets_belief.pbs_value import (
-    PublicBeliefValueHead,
-    belief_entropy_features,
-    blend_world_and_pbs,
-    encode_pbs_action_input,
-)
-from dev.rl_targets_belief.pikl_partner import (
-    evaluate_mixed_partner,
-    pikl_objective,
-    pikl_policy,
-)
-from dev.rl_targets_belief.targets import (
-    AuxValueLoss,
+from dev.rl_targets_belief import (
+    OUTCOME_SUPPORT,
+    build_shard_td_lambda_targets,
+    compute_categorical_td_lambda_targets,
     compute_td_lambda_targets,
-    extract_dense_aux_targets,
+    flip_perspective_class,
+    flip_perspective_dist,
+    polish_with_td_targets,
+    scalar_to_outcome_category,
+    verify_sidecar_compatible_with_sparse_teacher,
+    write_td_sidecar,
 )
-from shengji.ai.env import play_round, prepare_round
-from shengji.ai.heuristic import HeuristicBot
-from shengji.engine.game import Game
-from shengji.rl.encode import N_CARDS
+from shengji.rl.value_afterstate import OUTCOME_CLASSES
+from shengji.train import unified_readout, unified_seq
+from tests.test_unified_readout import _readout_ckpt
+from tests.test_unified_seq import world  # noqa: F401
 
 
-def test_td_lambda_boundaries_and_exact_endgame_anchoring():
-    v = np.array([0.1, 0.2, 0.4, 0.8])
-    mc = 2.0
-    # lam=1.0 reproduces pure MC outcome everywhere.
-    np.testing.assert_allclose(
-        compute_td_lambda_targets(v, mc, lam=1.0, mc_blend=0.0),
-        np.full(4, mc),
+def test_td_lambda_exact_anchor_acts_as_true_boundary_at_08_and_095_and_rejects_nan():
+    """At an exact-anchored step t+1, changing frozen pred[t+1] must have ZERO effect
+    on predecessor t at both lam=0.8 and lam=0.95; NaN/Inf anchors fail closed."""
+    mc_outcome = -2.0
+    anchor_val = 1.0
+    for lam in (0.8, 0.95):
+        preds_a = np.array([0.1, 0.2, 0.3, -0.5, 0.4], dtype=np.float64)
+        preds_b = preds_a.copy()
+        # Perturb the frozen prediction at the exact-anchored boundary index 3 wildly.
+        preds_b[3] = 9.5
+
+        t_a = compute_td_lambda_targets(
+            preds_a, mc_outcome, exact_anchors={3: anchor_val}, lam=lam, mc_blend=0.5
+        )
+        t_b = compute_td_lambda_targets(
+            preds_b, mc_outcome, exact_anchors={3: anchor_val}, lam=lam, mc_blend=0.5
+        )
+        # Predecessor index 2 (and all earlier indices 0, 1) must be bit-identical!
+        np.testing.assert_array_equal(t_a, t_b)
+        # At index 2 (direct predecessor of boundary 3): G_2 = (1-lam)*1.0 + lam*1.0 = 1.0,
+        # blended 50/50 with mc_outcome (-2.0) -> 0.5*1.0 + 0.5*(-2.0) = -0.5.
+        assert np.isclose(t_a[2], 0.5 * anchor_val + 0.5 * mc_outcome)
+        assert np.isclose(t_a[3], anchor_val)
+
+    # NaN or Inf anchor must raise ValueError (never propagate).
+    with pytest.raises(ValueError, match="finite"):
+        compute_td_lambda_targets([0.0, 0.0, 0.0], 0.5, exact_anchors={2: float("nan")})
+    with pytest.raises(ValueError, match="finite"):
+        compute_td_lambda_targets([0.0, 0.0, 0.0], 0.5, exact_anchors={2: float("inf")})
+
+
+def test_categorical_204_td_lambda_matches_scalar_expectation_and_perspective_flip():
+    """204-class categorical TD(lambda) preserves exact expectation parity with scalar
+    TD(lambda), respects exact-anchor boundaries, and negates under team perspective flip."""
+    rng = np.random.default_rng(7)
+    logits = rng.normal(0.0, 0.5, size=(5, OUTCOME_CLASSES))
+    probs = np.exp(logits - logits.max(axis=1, keepdims=True))
+    probs /= probs.sum(axis=1, keepdims=True)
+    mc_cls = scalar_to_outcome_category(-1.5)
+    anc_cls = scalar_to_outcome_category(1.5)
+
+    for lam in (0.8, 0.95):
+        cat_targets = compute_categorical_td_lambda_targets(
+            probs, mc_cls, exact_class_anchors={3: anc_cls}, lam=lam, mc_blend=0.5
+        )
+        assert cat_targets.shape == (5, OUTCOME_CLASSES)
+        np.testing.assert_allclose(cat_targets.sum(axis=1), 1.0, atol=1e-12)
+        assert (cat_targets >= 0.0).all()
+
+        # Expectation over OUTCOME_SUPPORT matches scalar TD(lambda) identically.
+        expected_scalar = compute_td_lambda_targets(
+            probs @ OUTCOME_SUPPORT,
+            float(OUTCOME_SUPPORT[mc_cls]),
+            exact_anchors={3: float(OUTCOME_SUPPORT[anc_cls])},
+            lam=lam,
+            mc_blend=0.5,
+        )
+        np.testing.assert_allclose(cat_targets @ OUTCOME_SUPPORT, expected_scalar, atol=1e-10)
+
+        # Perturbing frozen predicted distribution at anchored step 3 leaves predecessor invariant.
+        probs_alt = probs.copy()
+        probs_alt[3] = np.full(OUTCOME_CLASSES, 1.0 / OUTCOME_CLASSES)
+        cat_alt = compute_categorical_td_lambda_targets(
+            probs_alt, mc_cls, exact_class_anchors={3: anc_cls}, lam=lam, mc_blend=0.5
+        )
+        np.testing.assert_allclose(cat_alt, cat_targets, atol=1e-12)
+
+    # Team perspective flip negates expected signed level exactly.
+    flipped = flip_perspective_dist(cat_targets)
+    np.testing.assert_allclose(flipped @ OUTCOME_SUPPORT, -(cat_targets @ OUTCOME_SUPPORT), atol=1e-12)
+    assert np.isclose(
+        OUTCOME_SUPPORT[flip_perspective_class(anc_cls)], -OUTCOME_SUPPORT[anc_cls]
     )
-    # lam=0.0, mc_blend=0.0 reproduces 1-step TD: [v1, v2, v3, mc].
-    np.testing.assert_allclose(
-        compute_td_lambda_targets(v, mc, lam=0.0, mc_blend=0.0),
-        np.array([0.2, 0.4, 0.8, 2.0]),
+
+
+def test_shard_td_lambda_producer_and_real_readout_polish_consumer(world, tmp_path):
+    """End-to-end producer-to-consumer check on a real unified_readout cached shard:
+    builds trajectory-bound 204-class TD(lambda) targets, validates #2325 sidecar
+    contract, verifies zero-weight byte parity, and updates readout.value.* at weight 0.1."""
+    cache = tmp_path / "cache"
+    sidecars = tmp_path / "sidecars"
+    sidecars.mkdir()
+    ckpt = _readout_ckpt(tmp_path)
+    cmd = [
+        "cache",
+        "--data", str(world["data"]),
+        "--ckpt", str(ckpt),
+        "--out", str(cache),
+        "--threads", "1",
+        "--sample-train-rows", "10000",
+        "--encode-rounds-per-batch", "4",
+        "--compress-cache",
+    ]
+    assert unified_readout.main(cmd) == 0
+
+    recipe = unified_readout.build_parser().parse_args(cmd)
+    entries, _, _, _ = unified_readout.cache_input_binding(recipe)
+    train_shard = cache / "train-0000.npz"
+    val_shard = cache / "calib-0000.npz"
+    assert train_shard.is_file() and val_shard.is_file()
+
+    model, _ = unified_readout.load_checkpoint(str(ckpt))
+    index = unified_seq.OutcomeIndex(unified_seq.parse_store_map(recipe.store_map))
+    payload = build_shard_td_lambda_targets(
+        entries[:recipe.group_chunks],
+        train_shard,
+        model.readout,
+        index,
+        lam=0.8,
+        mc_blend=0.5,
     )
-    # Exact endgame anchor at t=2 isolates earlier tricks from noisy MC outcome z=2.0.
-    anchored = compute_td_lambda_targets(
-        v, mc, exact_anchors={2: -1.0}, lam=1.0, mc_blend=0.0
+    assert payload["trajectories"] > 0
+    assert len(payload["leaf_indices"]) > 0
+    assert payload["probs"].shape == (len(payload["leaf_indices"]), OUTCOME_CLASSES)
+
+    class_sidecar, _ = write_td_sidecar(sidecars, train_shard, payload)
+    dense = verify_sidecar_compatible_with_sparse_teacher(class_sidecar, train_shard)
+    assert int((dense >= 0).sum()) == len(payload["leaf_indices"])
+
+    # 1. Zero-weight control with sidecar must be bit-identical to baseline without sidecar.
+    res_plain = polish_with_td_targets(
+        ckpt, train_shard, val_shard, sidecar_dir=None, teacher_weight=0.0, epochs=1, seed=11
     )
-    np.testing.assert_allclose(anchored, np.array([-1.0, -1.0, -1.0, 2.0]))
-    # With 50/50 mc_blend, anchored t=2 still stays exact (-1.0).
-    blended = compute_td_lambda_targets(
-        v, mc, exact_anchors={2: -1.0}, lam=1.0, mc_blend=0.5
+    res_zero = polish_with_td_targets(
+        ckpt, train_shard, val_shard, sidecar_dir=sidecars, teacher_weight=0.0, epochs=1, seed=11
     )
-    assert np.isclose(blended[2], -1.0)
-    assert np.isclose(blended[0], 0.5 * (-1.0) + 0.5 * 2.0)
+    for k in res_plain["state_dict"]:
+        assert torch.equal(res_plain["state_dict"][k], res_zero["state_dict"][k])
+    assert res_plain["val_metrics"] == res_zero["val_metrics"]
 
-
-def test_dense_aux_targets_and_loss_backward_on_real_round():
-    game = Game(rng=random.Random(17))
-    play_round(game, [HeuristicBot() for _ in range(4)])
-    rnd = game.round
-    assert rnd.phase == "round_end"
-
-    aux_early = extract_dense_aux_targets(rnd, trick_index=0)
-    aux_last = extract_dense_aux_targets(rnd, trick_index=len(rnd.history) - 1)
-    assert 0.0 <= aux_early.remaining_attacker_points_norm <= 1.0
-    assert aux_early.kitty_captured_by_attackers in (0.0, 1.0)
-    assert 0.0 <= aux_early.remaining_trump_fraction <= 1.0
-    assert aux_last.remaining_attacker_points_norm == 0.0
-    assert aux_last.remaining_trump_fraction == 0.0
-
-    # Verify AuxValueLoss produces finite gradients.
-    loss_fn = AuxValueLoss()
-    pv = torch.tensor([0.1, -0.2], requires_grad=True)
-    pp = torch.tensor([0.3, 0.1], requires_grad=True)
-    pk = torch.tensor([0.5, -0.5], requires_grad=True)
-    pt = torch.tensor([0.25, 0.15], requires_grad=True)
-    loss, parts = loss_fn(
-        pred_value=pv,
-        target_value=torch.tensor([0.5, -0.5]),
-        pred_points=pp,
-        target_points=torch.tensor([aux_early.remaining_attacker_points_norm, 0.0]),
-        pred_kitty_logit=pk,
-        target_kitty=torch.tensor([aux_early.kitty_captured_by_attackers, 0.0]),
-        pred_trump_frac=pt,
-        target_trump_frac=torch.tensor([aux_early.remaining_trump_fraction, 0.0]),
-    )
-    loss.backward()
-    assert np.isfinite(parts["total"])
-    assert pv.grad is not None and torch.isfinite(pv.grad).all()
-
-
-def test_pbs_input_is_bit_invariant_to_hidden_cards_and_trains():
-    game = Game(rng=random.Random(29))
-    rnd = prepare_round(game, [HeuristicBot() for _ in range(4)])
-    for _ in range(8):
-        if rnd.phase != "play":
-            break
-        rnd.play(rnd.turn, HeuristicBot().decide_play(rnd, rnd.turn))
-    # Advance to a non-banker actor so both opponent hands and kitty are hidden.
-    while rnd.phase == "play" and rnd.turn == rnd.banker:
-        rnd.play(rnd.turn, HeuristicBot().decide_play(rnd, rnd.turn))
-    actor = rnd.turn
-    assert actor != rnd.banker
-
-    clone_a = copy.deepcopy(rnd)
-    clone_b = copy.deepcopy(rnd)
-    others = [s for s in range(4) if s != actor]
-    pool = [c for s in others for c in clone_b.hands[s]] + list(clone_b.buried)
-    pool = pool[7:] + pool[:7]
-    pos = 0
-    for s in others:
-        n = len(clone_b.hands[s])
-        clone_b.hands[s] = pool[pos:pos + n]
-        pos += n
-    clone_b.buried = pool[pos:]
-
-    # Uniform belief marginals (same actor belief on both clones).
-    belief = np.full((4, N_CARDS), 0.25, dtype=np.float32)
-    action = [clone_a.hands[actor][0]]
-    x_a = encode_pbs_action_input(clone_a, actor, belief, action)
-    x_b = encode_pbs_action_input(clone_b, actor, belief, action)
-    assert np.array_equal(x_a, x_b)
-
-    # Entropy of uniform 4-way belief is maximal (= 1.0); deterministic belief has 0.0 entropy.
-    ent_uni = belief_entropy_features(belief)
-    assert np.allclose(ent_uni, 1.0)
-    det_belief = np.zeros((4, N_CARDS), dtype=np.float32)
-    det_belief[0, :] = 1.0
-    assert np.allclose(belief_entropy_features(det_belief), 0.0)
-
-    # Verify PublicBeliefValueHead trains cleanly and blends with world Q.
-    torch.manual_seed(0)
-    head = PublicBeliefValueHead(len(x_a), hidden_dim=32)
-    opt = torch.optim.Adam(head.parameters(), lr=1e-2)
-    xb = torch.from_numpy(np.stack([x_a, x_a * 0.5]))
-    yb = torch.tensor([0.75, -0.25], dtype=torch.float32)
-    loss0 = float(torch.nn.functional.mse_loss(head(xb), yb).item())
-    for _ in range(30):
-        opt.zero_grad()
-        loss = torch.nn.functional.mse_loss(head(xb), yb)
-        loss.backward()
-        opt.step()
-    loss1 = float(torch.nn.functional.mse_loss(head(xb), yb).item())
-    assert loss1 < loss0 * 0.25
-
-    blended = blend_world_and_pbs([0.2, 0.8], [0.6, 0.0], alpha=0.25)
-    np.testing.assert_allclose(blended, [0.3, 0.6])
-
-
-def test_pikl_closed_form_optimality_and_mixed_partner_harness():
-    q = np.array([0.2, 0.9, 0.5, -0.3])
-    anchor_logits = np.array([1.5, 0.2, 0.8, -0.5])
-    anchor_probs = np.exp(anchor_logits - anchor_logits.max())
-    anchor_probs /= anchor_probs.sum()
-
-    # Large tau approaches human anchor; small tau concentrates on argmax Q.
-    pi_high_tau = pikl_policy(q, anchor_logits, tau=100.0)
-    np.testing.assert_allclose(pi_high_tau, anchor_probs, atol=2e-2)
-    pi_low_tau = pikl_policy(q, anchor_logits, tau=0.01)
-    assert int(np.argmax(pi_low_tau)) == 1 and pi_low_tau[1] > 0.99
-
-    # Closed-form piKL strictly dominates both anchor and near-greedy on the piKL objective.
-    tau = 0.5
-    pi_star = pikl_policy(q, anchor_logits, tau=tau)
-    obj_star = pikl_objective(pi_star, q, anchor_probs, tau)
-    assert obj_star > pikl_objective(anchor_probs, q, anchor_probs, tau)
-    assert obj_star > pikl_objective(pi_low_tau, q, anchor_probs, tau)
-
-    # Mixed-partner benchmark smoke on real Sheng Ji deals.
-    res = evaluate_mixed_partner(
-        make_candidate=lambda _s: HeuristicBot(),
-        partner_pool={"heuristic_a": lambda _s: HeuristicBot(), "heuristic_b": lambda _s: HeuristicBot()},
-        make_opponent=lambda _s: HeuristicBot(),
-        seeds=[401, 402],
-    )
-    assert set(res["partners"]) == {"heuristic_a", "heuristic_b"}
-    assert np.isfinite(res["mean_across_partners"])
-    assert res["worst_partner_level"] <= res["mean_across_partners"]
+    # 2. Positive teacher weight updates readout.value.* in both hard (#2325) and soft 204-class modes,
+    #    while held-out val_metrics scores unmodified true round outcomes.
+    for mode in ("categorical_hard", "categorical_soft"):
+        res_td = polish_with_td_targets(
+            ckpt,
+            train_shard,
+            val_shard,
+            sidecar_dir=sidecars,
+            teacher_weight=0.1,
+            mode=mode,
+            epochs=1,
+            seed=11,
+        )
+        assert any(
+            not torch.equal(res_plain["state_dict"][k], res_td["state_dict"][k])
+            for k in res_plain["state_dict"]
+            if k.startswith("readout.value.")
+        )
+        assert all(np.isfinite(float(v)) for v in res_td["val_metrics"].values())

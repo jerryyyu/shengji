@@ -177,3 +177,45 @@ def test_checks_pinned_bytes_before_parsing_and_reports_pin(tmp_path, capsys):
     assert not capsys.readouterr().out
     with pytest.raises(json.JSONDecodeError):
         paired_evidence.main([str(receipt), "--rows-sha256", sha256(malformed).hexdigest()])
+
+
+def test_scheduled_denominator_includes_faults_without_attributing_moves():
+    roots = [dict(room="sample", round=2, ply=n, max_attempts=6) for n in range(5, 10)]
+    statuses = [("row", _row()), ("exit", -9), ("timeout", None),
+                ("spawn_error", None), ("invalid_output", 0)]
+    terminals = [dict(root, schedule_sha256="pin", status=status,
+                      **{"row" if status == "row" else "returncode": value})
+                 for root, (status, value) in zip(roots, statuses)]
+    report = paired_evidence.summarize_schedule(roots, "pin", reversed(terminals))
+    assert report["scheduled_roots"] == 5
+    assert report["process_faults"] == len(report["fault_roots"]) == 4
+    assert report["execution"] == dict.fromkeys(dict(statuses), 1)
+    assert report["paired_evidence"]["comparisons"]["comparable"] == 1
+    failed = paired_evidence.summarize_schedule(roots[1:], "pin", terminals[1:])
+    assert failed["paired_evidence"] is None
+    assert failed["process_faults"] == failed["scheduled_roots"]
+
+
+@pytest.mark.parametrize("edit", ["missing", "duplicate", "unexpected", "cap", "bool_cap",
+                                  "row_root", "row_cap", "digest", "exit_zero", "timeout_rc",
+                                  "bool_rc", "extra", "unknown"])
+def test_schedule_refuses_inconsistent_terminal_tapes(edit):
+    root = dict(room="sample", round=2, ply=5, max_attempts=6)
+    terminal = dict(root, schedule_sha256="pin", status="row", row=_row())
+    tape = [terminal]
+    if edit == "missing":
+        tape.clear()
+    elif edit == "duplicate":
+        tape.append(terminal)
+    elif edit in ("row_root", "row_cap"):
+        terminal["row"]["ply" if edit == "row_root" else "max_attempts"] += 1
+    elif edit in ("exit_zero", "timeout_rc", "bool_rc"):
+        del terminal["row"]
+        terminal.update(status="timeout" if edit == "timeout_rc" else "exit",
+                        returncode=True if edit == "bool_rc" else 0)
+    else:
+        terminal.update({"unexpected": {"ply": 6}, "cap": {"max_attempts": 7},
+                         "bool_cap": {"max_attempts": True}, "digest": {"schedule_sha256": "other"},
+                         "extra": {"returncode": None}, "unknown": {"status": "stopped"}}[edit])
+    with pytest.raises(ValueError):
+        paired_evidence.summarize_schedule([root], "pin", tape)

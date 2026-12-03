@@ -1,0 +1,14 @@
+{
+  "name": "s205-dev-2952050000",
+  "purpose": "screen",
+  "seed0": 2952050000,
+  "clusters": 1100,
+  "span": [
+    2952050000,
+    2952051100
+  ],
+  "created_at": "2026-12-03T17:20:00Z",
+  "host": "mini",
+  "git_head": "ce859d4edb79bcd428b96aad40e5db5ae28164d2",
+  "note": "S205 Gumbel-PUCT tier-i DEV: paired seat-swapped rank-mixed duels, arm (a) halving and arm (b) halving plus depth-2, each against release 55 as served on the same 1,000 deals [2952050000, 2952051000), read once, never used to select or release. Smoke [2952051000, 2952051020), outcomes not read; [2952051020, 2952051100) spare. Cleared against the six-node R55 lineage. This is a seed reservation only, not launch authorization."
+}

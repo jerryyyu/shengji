@@ -308,6 +308,16 @@ describe("the Markdown converter", () => {
     expect(html).toContain('<p class="sub byline">By A &lt;i&gt;writer&lt;/i&gt;</p>');
   });
 
+  it("uses a seotitle as the whole <title> and share title, keeping the title as the H1", () => {
+    const [, html] = [...buildSite([{ path: "en/test.md", text: fixture("x", "seotitle: Search & share title\n") },
+      { path: "zh/test.md", text: fixture("x").replace("lang: en", "lang: zh") }], "<urlset>\n</urlset>", LLMS_STUB)]
+      .find(([p]) => p === "guides/test/index.html")!;
+    expect(html).toContain("<title>Search &amp; share title</title>");
+    expect(html).toContain('<meta property="og:title" content="Search &amp; share title" />');
+    expect(html).toContain('<meta name="twitter:title" content="Search &amp; share title" />');
+    expect(html).toContain("<h1>A &lt;b&gt;bold&lt;/b&gt; &quot;title&quot;</h1>");
+  });
+
   it("keeps </script> out of JSON-LD", () => {
     const [, html] = [...buildSite([{ path: "en/test.md", text: fixture("x").replace("Desc & more", "</script><script>alert(1)</script>") },
       { path: "zh/test.md", text: fixture("x").replace("lang: en", "lang: zh") }], "<urlset>\n</urlset>", LLMS_STUB)]

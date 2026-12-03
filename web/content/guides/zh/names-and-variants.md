@@ -1,10 +1,11 @@
 ---
 title: 升级、拖拉机、八十分有什么区别？叫法和规矩对照
-description: 升级、拖拉机、双升、八十分是同一种四人两副牌的游戏，找朋友是五人以上的变体。一张表对照各地规矩：抠底翻倍、甩牌罚分、打A，附英文叫法和掼蛋的区别。
+seotitle: 升级、拖拉机、双升、80分是一回事吗？叫法和各地规矩对照
+description: 升级、拖拉机、双升、八十分（80分）是同一种四人两副牌的游戏，找朋友是五人以上的变体。一张表对照各地规矩：抠底翻倍、甩牌罚分、打A，附英文叫法和掼蛋的区别。
 slug: names-and-variants
 order: 2
 related: [how-to-play, scoring-and-levels, declaring-trump]
-updated: 2026-11-25
+updated: 2026-12-03
 published: 2026-11-23
 author: Jerry Yu
 lang: zh

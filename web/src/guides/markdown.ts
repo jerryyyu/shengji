@@ -13,6 +13,8 @@ import { renderFollow, renderSeats, renderSlider, renderTimeline, renderVerdicts
 
 export interface FrontMatter {
   title: string;
+  /** The whole <title> and the share title, written to the search phrasing; without it the page's is the title plus the site name. The H1 stays the title. */
+  seotitle?: string;
   description: string;
   slug: string;
   order: number;
@@ -67,7 +69,7 @@ export function parseFrontMatter(src: string, where: string): { meta: FrontMatte
   const langs: Lang[] = raw.langs === "en" ? ["en"] : ["en", "zh"];
   return {
     meta: {
-      title: raw.title, description: raw.description, slug: raw.slug, order, related,
+      title: raw.title, seotitle: raw.seotitle, description: raw.description, slug: raw.slug, order, related,
       updated: raw.updated, published: raw.published, author: raw.author, lang: raw.lang, schema: raw.schema, answer: raw.answer,
       langs, about: raw.about, toc: raw.toc === "yes", trust: raw.trust === "yes",
     },

@@ -291,6 +291,9 @@ def apply_round(store: accounts.Store, rec: RoundRecord,
     round counts that account's own rating (``seat_accounts``), and any other
     seat its anchor (``seat_anchors``, from ``seat_anchor``)."""
     t = int(now if now is not None else time.time())
+    # a round is dated by the room's finish, which its play days use too, not
+    # by when this worker reaches it
+    finished = int(rec.finish.at) if rec.finish is not None else t
     frozen = _frozen(rec.standing)
     with closing(store._open()) as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -349,7 +352,7 @@ def apply_round(store: accounts.Store, rec: RoundRecord,
                            rating_before, rating_after, delta, partner, partner_bot,
                            opponents_bots)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (rec.game_id, rec.round_no, p.user_id, t, team,
+                    (rec.game_id, rec.round_no, p.user_id, finished, team,
                      # banker_team: 1 if this player's team was the banker team, else 0 (not an index).
                      1 if team == rec.banker_team else 0,
                      1 if won and not p.abandoned else 0,

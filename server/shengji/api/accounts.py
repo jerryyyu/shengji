@@ -1010,32 +1010,14 @@ _PLAY_DAYS_V14 = """
 
 
 def _backfill_play_days(conn: sqlite3.Connection) -> Iterable[tuple[int, int]]:
-    """The play days the stored history establishes, and no others.
-
-    A rated round played out has its own time (``rating_events.created_at``);
-    an abandoned one counts nothing. An unrated round has no time of its own:
-    a game keeps its start, its latest round end (``ended_at``) and the latest
-    round started (``last_round``), and the round that ended is either
-    ``last_round`` or the one before it. So ``ended_at``'s day counts only for
-    a link still open that was seated from ``last_round - 1`` or earlier, which
-    was at the table for whichever of the two ended; a later joiner counts
-    nothing. Round 1 ended between the start and ``ended_at``, so a link that
-    held its seat from round 1 into round 2 counts that day only when both
-    fall on the same Eastern day."""
+    """The play days the stored history establishes, and no others: each
+    rated round an account played out (``rating_events`` not abandoned), on
+    the Eastern day of the room's finish (``created_at``). A saved-game link
+    alone establishes no day: it records a seat, not whether its account
+    played the round out or was away while the bot played for it, so unrated
+    rounds before ``play_days`` existed count nothing."""
     for row in conn.execute("SELECT user_id, created_at FROM rating_events WHERE abandoned = 0"):
         yield int(row["user_id"]), et_day(row["created_at"])
-    for row in conn.execute(
-            """SELECT p.user_id, p.from_round, p.to_round, g.started_at, g.ended_at,
-                      g.last_round
-               FROM game_players p JOIN games g ON g.id = p.game_id
-               WHERE g.ended_at IS NOT NULL"""):
-        end_day = et_day(row["ended_at"])
-        if row["to_round"] is None and row["from_round"] <= max(1, row["last_round"] - 1):
-            yield int(row["user_id"]), end_day
-        if (row["from_round"] == 1 and row["last_round"] >= 2
-                and (row["to_round"] is None or row["to_round"] >= 2)
-                and et_day(row["started_at"]) == end_day):
-            yield int(row["user_id"]), end_day
 
 
 @dataclasses.dataclass(frozen=True)

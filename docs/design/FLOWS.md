@@ -699,8 +699,12 @@ keeps the table on screen.
   table, start it on center"; its home, where it rests and a tap under the middle walks it back to) at the size a
   table seats yours on that screen (a phone's, or a tablet's and a desktop window's), tagged You, with no cards, no nameplate, no score
   strip and nobody else's. The chips play the table's moves (Hop, Cheer, Big play; the special's chip is a tap on
-  it), a tap on the felt walks it as at the table, and a tile tap seats it again so it comes in its own way. A
-  switch keeps the character and draws the other view settled. It is a mode of the stage, not a surface.
+  it), a tap on the felt walks it as at the table and, after 3 s there, back to its home (the preview keeps no
+  tapped home), and a tile tap seats it again so it comes in its own way. It takes no safe-area insets: the
+  felt sits inside a scrolling page, so a tile tapped with the stage scrolled under the status bar still seats it.
+  A moving figure has room past its square (a quarter of its size above, 15% each side) so a special drawn over
+  its head is never cut at its move box. A switch keeps the character and draws the other view settled. It is a
+  mode of the stage, not a surface.
 - **One rule for taps:** a tap on a companion or a colour only shows it (the gold ring is "looking at"); the one
   button puts it in use: Use, In use (inert), for a locked Tractor colour Use (inert, one size) with what unlocks
   it on the stage's status line ("Win 25 ranked rounds to unlock · 3 of 25", "Win a ranked round to unlock"), for
@@ -762,7 +766,8 @@ keeps the table on screen.
   is lost; a **shower** with its special once a won round's sheet has closed; an **entrance** with its way in (petals,
   cards or balls spiral in round it, ink blooms open under it); and a small **accent** on its special (three petals ahead of the
   horn butt, a leaf fleck off the stalk at each bite, a card dealt off the paw at each beckon, a ball kicked up at each
-  of the Lion's stomps), which never takes the special's place. Pieces keep off the
+  of the Lion's stomps; the Cat's cards, the Panda's leaves and the Lion's balls go to both sides in turn, the
+  same count as before, while the Lamb's petals stay ahead of its charge), which never takes the special's place. Pieces keep off the
   figure (Jerry 2026-11-27: "when particles bunch up like lamb special, it's harder to see"): a burst starts on a
   ring outside it and flies out in two lobes clear of its jump, a shower falls either side of it, an accent fans away
   from the body, and pieces leave one at a time. They are painted on two canvases, one under the figures and one

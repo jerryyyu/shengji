@@ -542,6 +542,102 @@ try {
       });
       await ctx.close();
     }
+    // the Table view in the iOS app's engine, with an iPhone's safe areas (the probe the table reads them by is
+    // given the status bar's and the home indicator's): each store character, the Lucky Cat and the Dancing Lion
+    // for sale and the Spring Lamb and Baby Panda owned, and a free one, tapped from far down the page with
+    // Table already on, stands wholly on the felt, centred; its special, at the table and on the stage, draws
+    // inside the room its move box gives it, so nothing of it is cut at the box; and a tap on the felt walks it
+    // there and back to the centre
+    if (!only || only.test("webkit store table")) {
+      const ids = ["lamb", "panda", "cat", "lion"].map((k) => `com.jerryyu.shengji.companion.${k}`);
+      const COLOURS = { tractor: ["red"], lamb: ["newyear", "jade", "ink", "lacquer"], panda: ["classic", "russet", "ink", "gilded"],
+        cat: ["white", "black", "gold", "calico"], lion: ["red", "yellow", "black", "green"] };
+      const owned = new Set(["lamb", "panda"]);
+      const me = { name: "J", email: "j@x", picture: null, display_name: null, name_shown: "J", rounds_played: 1200, ranked_wins: 2000,
+        ranked_games: 300, look: "tractor/red", companions: "individual", products: ids, features: { collection: true, store: true },
+        purchased_on: {}, gifts: [], looks: Object.entries(COLOURS).flatMap(([k, cs]) => cs.map((c) => ({ id: `${k}/${c}`,
+          unlocked: k === "tractor" || owned.has(k), needs: null, product: k === "tractor" ? null : `com.jerryyu.shengji.companion.${k}` }))) };
+      const ctx = await wk.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 });
+      const page = await ctx.newPage();
+      await page.addInitScript(() => { try { localStorage.setItem("shengji.coach", "off"); localStorage.setItem("shengji.muted", "1"); localStorage.setItem("shengji.automated", "1"); } catch {} });
+      await page.route("**/api/**", (r) => r.fulfill({ status: 404, json: { detail: "none" } }));
+      await page.route("**/api/auth/config", (r) => r.fulfill({ json: { google_client_id: "test.apps", device_accounts: false, collection: true } }));
+      await page.route("**/api/me", (r) => r.fulfill({ json: me }));
+      await page.addInitScript(fakeSocketScript([]));
+      // the app's StoreKit bridge, pricing every character, and an iPhone's safe areas
+      await page.addInitScript((ids) => {
+        const store = { products: async () => ({ products: ids.map((id) => ({ id, displayName: id, displayPrice: "$3.99" })) }),
+          storefront: async () => ({ countryCode: "USA" }), purchase: async () => ({}), finish: async () => ({}),
+          entitlements: async () => ({ transactions: [] }), pending: async () => ({ transactions: [] }), restore: async () => ({ transactions: [] }),
+          addListener: async () => ({ remove() {} }) };
+        window.Capacitor = { isNativePlatform: () => true, getPlatform: () => "ios",
+          registerPlugin: (n) => (n === "ShengjiStore" ? store : new Proxy({}, { get: () => () => Promise.resolve(undefined) })) };
+        const real = window.getComputedStyle.bind(window);
+        window.getComputedStyle = (el, ps) => (el?.classList?.contains("tc-safe-probe")
+          ? { paddingTop: "59px", paddingBottom: "34px", paddingLeft: "0px", paddingRight: "0px" } : real(el, ps));
+      }, ids);
+      await page.goto(new URL("#/collection", BASE).href);
+      await page.waitForSelector(".coll-tile");
+      await scenario(rep, "webkit store table", page, async () => {
+        const view = (name) => page.locator(".char-view .segmented-btn", { hasText: name }).tap();
+        const geo = () => page.evaluate(() => {
+          const f = document.querySelector(".char-table")?.getBoundingClientRect(), s = document.querySelector(".char-table svg.cmp")?.getBoundingClientRect();
+          if (!f || !s) return null;
+          return { inside: s.left >= f.left && s.right <= f.right && s.top >= f.top && s.bottom <= f.bottom, off: Math.round(s.left + s.width / 2 - (f.left + f.width / 2)) };
+        });
+        // the drawing's every part, in page px, against the room round it, sampled as the special plays
+        const spill = (sel) => page.evaluate(async (sel) => {
+          let worst = 0;
+          for (const t0 = performance.now(); performance.now() - t0 < 1800;) {
+            await new Promise((r) => requestAnimationFrame(r));
+            const svg = document.querySelector(sel), room = svg?.parentElement.getBoundingClientRect();
+            if (!svg || !svg.parentElement.classList.contains("cmp-room")) return "no room";
+            for (const e of svg.querySelectorAll("path,circle,ellipse,rect,polygon,text,line,polyline")) {
+              const b = e.getBoundingClientRect();
+              if (!b.width && !b.height) continue;
+              worst = Math.max(worst, room.left - b.left, b.right - room.right, room.top - b.top, b.bottom - room.bottom);
+            }
+          }
+          return worst;
+        }, sel);
+        await view("Table");
+        const bad = [];
+        for (const name of ["Dancing Lion", "Lucky Cat", "Spring Lamb", "Baby Panda", "Tractor"]) {
+          await page.evaluate(() => { document.querySelector(".coll-page").scrollTop = 0; });
+          await view("Table");
+          await page.locator(".coll-tile", { hasText: name }).first().scrollIntoViewIfNeeded();
+          await sleep(200);
+          await page.locator(".coll-tile", { hasText: name }).first().tap();
+          await sleep(1500);
+          const at = await geo();
+          if (!at || !at.inside || Math.abs(at.off) > 4) bad.push(`${name} drawn ${JSON.stringify(at)}`);
+          await page.locator(".char-poses .char-move").nth(3).tap();
+          const t = await spill(".char-table .tc-move svg.cmp");
+          if (t !== 0 && !(t <= 1)) bad.push(`${name} table special spills ${t} px past its room`);
+          await sleep(1500);
+          await view("Stage");
+          await sleep(600);
+          await page.locator(".char-poses .char-move").nth(3).tap();
+          const s = await spill(".char-stage .char-box svg.cmp");
+          if (s !== 0 && !(s <= 1)) bad.push(`${name} stage special spills ${s} px past its room`);
+          await sleep(1500);
+        }
+        await rep.check("webkit store table: every store character (owned and for sale) stands centred on the felt with the iPhone's safe areas, its special inside its room",
+          bad.length ? bad.join("; ") : null, page);
+        // a tap on the felt walks yours there and back to the centre
+        await view("Table");
+        await sleep(800);
+        const f = await page.evaluate(() => { const b = document.querySelector(".char-table").getBoundingClientRect(); return { x: b.right - 40, y: b.bottom - 30 }; });
+        await page.touchscreen.tap(f.x, f.y);
+        await sleep(2000);
+        const away = await geo();
+        let back = null;
+        for (const t0 = Date.now(); Date.now() - t0 < 6000; await sleep(200)) { back = await geo(); if (back && Math.abs(back.off) <= 4 && Date.now() - t0 > 1000) break; }
+        await rep.check("webkit store table: a tap walks it there and back to the centre, on the felt throughout",
+          away && away.inside && Math.abs(away.off) > 30 && back && back.inside && Math.abs(back.off) <= 4 ? null : JSON.stringify({ away, back }), page);
+      });
+      await ctx.close();
+    }
     // a tablet in either orientation and a desktop window, in Chrome and in WebKit: the stage is above the
     // grid there too, so a tap on a lower tile (a Coming soon one, the one already selected) brings it back
     // fully into view

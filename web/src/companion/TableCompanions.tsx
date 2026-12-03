@@ -29,7 +29,7 @@ import type { CompanionShare, GameState, StatePlayer } from "../protocol";
 import { useAuth } from "../auth";
 import { prefersReducedMotion } from "../motion";
 import { useMediaQuery, TABLET_SCREEN } from "../phoneLayout";
-import { Companion } from "./Companion";
+import { Companion, Room } from "./Companion";
 import { DRAWINGS } from "./kinds";
 import type { Pose } from "./Companion";
 import { useCollection } from "./feature";
@@ -208,6 +208,8 @@ const WALK_GAP: readonly [number, number] = [8000, 15000];
 /** How long the spot a figure stepped out from must stay clear before it
  *  walks back: an obstacle that comes and goes does not walk it out and back. */
 export const RETURN_MS = 1000;
+/** How long a preview's figure stands where a tap walked it before it walks back to its place (the stage's own wait). */
+export const PREVIEW_RETURN_MS = 3000;
 /** A quick hop-walk off cards that landed or a layout that moved, and its step. */
 const QUICK_MS: readonly [number, number] = [300, 500];
 const QUICK_STEP_MS = 150;
@@ -1023,9 +1025,11 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
         {up && !away ? <span className="tc-level" key={up.n}>{up.glyph}</span> : null}
         <span className="tc-face" ref={face}>
           <span className="tc-move" ref={box} data-move={up && !away ? "levelup" : playing && !away ? "react" : move}>
-            <Companion kind={kind} colour={colour} size={px} grow={false}
-                       blink={blink && drawn === "idle"} still={drawn === "react" && playing ? undefined : true} idle="rest"
-                       state={drawn === "cheer" ? "cheer" : drawn === "sleep" ? "sleep" : drawn === "react" ? "react" : "idle"} />
+            <Room size={px}>
+              <Companion kind={kind} colour={colour} size={px} grow={false}
+                         blink={blink && drawn === "idle"} still={drawn === "react" && playing ? undefined : true} idle="rest"
+                         state={drawn === "cheer" ? "cheer" : drawn === "sleep" ? "sleep" : drawn === "react" ? "react" : "idle"} />
+            </Room>
           </span>
         </span>
       </span>
@@ -1048,7 +1052,11 @@ const measured = (n: Node): boolean => n instanceof Element && !n.closest(".tabl
  *  changes size or turns. A measure asked for while one is already due
  *  this frame is the same one; a commit that touches none of them
  *  measures nothing. */
-function useLayout(root: RefObject<HTMLDivElement | null>, on: boolean, key: string, phone = false, dealing = false): Layout | null {
+/** The table's layout as measured. `safe` keeps figures out from under a notch, the Dynamic Island and the
+ *  home indicator: the insets are read against the viewport, which only a table that fills the screen sits
+ *  flush with. A preview inside a scrolling page takes none, or a page scrolled under the status bar as it
+ *  measures would cover its whole felt and leave yours nowhere to stand. */
+function useLayout(root: RefObject<HTMLDivElement | null>, on: boolean, key: string, phone = false, dealing = false, safe = true): Layout | null {
   const [layout, setLayout] = useState<Layout | null>(null);
   // what a measure reads as it runs, so a change of them only asks for one
   const opts = useRef({ phone, dealing });
@@ -1087,7 +1095,7 @@ function useLayout(root: RefObject<HTMLDivElement | null>, on: boolean, key: str
       window.cancelAnimationFrame(frame);
       frame = 0;
       mo?.takeRecords();
-      insets ??= safeEdges(felt);
+      insets ??= safe ? safeEdges(felt) : { l: 0, r: 0, t: 0, b: 0 };
       const next = measure(felt, opts.current.phone, opts.current.dealing, insets, ro ? note : null, slots);
       watch();
       const seen = JSON.stringify(next);
@@ -1129,7 +1137,7 @@ function useLayout(root: RefObject<HTMLDivElement | null>, on: boolean, key: str
       window.removeEventListener("resize", resized); window.removeEventListener("orientationchange", resized);
       ro?.disconnect(); mo?.disconnect();
     };
-  }, [root, on]);
+  }, [root, on, safe]);
   // the cards, the phase or the layout changed: measured before the frame
   // is drawn (a figure the cards will land on steps aside as they set off),
   // and while cards are flying in, once more as they land and again after
@@ -1341,7 +1349,7 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
   const played = on ? live.play : null;
   const ready = on && live.ready;
   const key = JSON.stringify([state.phase, state.trick, state.last_trick?.winner, state.players.map((p) => [p.seat, p.is_bot, p.left]), tablet, levels]);
-  const layout = useLayout(root, on, key, !tablet, state.phase === "deal");
+  const layout = useLayout(root, on, key, !tablet, state.phase === "deal", preview === null);
   const people = state.players.filter((p) => !p.is_bot && !p.left && (!watch || !!p.look));
   // a store character at the table brings its pieces: one layer for the
   // felt, none on the watch screen (its figures keep their gait and habit)
@@ -1516,14 +1524,23 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
       at.last = now;
       if (!previewing.current) countWalk();
       setGoal({ spot, n: ++at.n });
+      // a preview's walk ends back at its place, centred on the felt, once it has stood there a while
+      if (previewing.current) {
+        window.clearTimeout(homing);
+        homing = window.setTimeout(() => {
+          const h = tapState.current.mine?.home;
+          if (h) setGoal({ spot: h, n: ++tapState.current.n });
+        }, PREVIEW_RETURN_MS);
+      }
       if (!watching) sendHomeNow.current(toShared(at.layout, { x: p.x - f.x, y: p.y - f.y }));
     };
     // whether a panel was open as the tap began, before the tap closes it
     let panelAtDown = false;
+    let homing = 0;
     const down = () => { panelAtDown = document.querySelector(PANELS) !== null; };
     document.addEventListener("pointerdown", down, true);
     felt.addEventListener("click", tap);
-    return () => { document.removeEventListener("pointerdown", down, true); felt.removeEventListener("click", tap); };
+    return () => { window.clearTimeout(homing); document.removeEventListener("pointerdown", down, true); felt.removeEventListener("click", tap); };
   }, [on, size.base, watching]);
 
   // a preview's move: from rest for a frame, so the same move asked again plays again
@@ -1558,7 +1575,8 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
   const end = (seat: number) => () => setPoses((p) => ({ ...p, [seat]: "idle" }));
   // a tap's goal is cleared once yours has taken it, so no later render replays it
   const takeGoal = (n: number) => setGoal((g) => (g && g.n === n ? null : g));
-  const takeHome = (s: Spot | null) => setTapped(s ? { room: state.room, spot: s } : null);
+  // a preview keeps no tapped home: yours walks to a tap, then back to its place centred on the felt
+  const takeHome = (s: Spot | null) => { if (preview === null) setTapped(s ? { room: state.room, spot: s } : null); };
   // another seat's: its walk taken, the spot is its home for this table
   const takeRemoteGoal = (seat: number) => (n: number) => setRemoteGoals((g) => {
     if (g[seat]?.n !== n) return g;

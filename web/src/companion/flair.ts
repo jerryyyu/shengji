@@ -92,8 +92,10 @@ export interface Material {
   /** The idle cue: a glint at a point of the figure (shares of its box), one piece flicked up from such a point
    *  that turns over and glints, or its mark. */
   cue: { type: "spark" | "flick"; at: readonly [number, number]; ink: string } | { type: "mark" };
-  /** The special's accent: where it starts (shares of the figure's box), the way it opens (deg, 0 the way it faces), its spread, and when (ms). */
-  accent: { at: readonly [number, number]; deg: number; spread: number; n: number; times: readonly number[] };
+  /** The special's accent: where it starts (shares of the figure's box), the way it opens (deg, 0 the way it faces), its spread, and when (ms).
+   *  `both` throws it to both sides, each piece and each beat the other way from the one before; without it every piece flies
+   *  ahead, as a charge's does. */
+  accent: { at: readonly [number, number]; deg: number; spread: number; n: number; times: readonly number[]; both?: boolean };
 }
 /** The store characters' materials. A free companion has none. */
 export const MATERIALS: Partial<Record<CompanionKind, Material>> = {
@@ -102,15 +104,15 @@ export const MATERIALS: Partial<Record<CompanionKind, Material>> = {
     accent: { at: [0.97, 0.5], deg: -25, spread: 80, n: 3, times: [690] } },
   panda: { shape: "leaf", size: [15, 6], mark: "ripple", markInk: "#0c1712", markInks: { classic: "#164a2c", russet: "#164a2c", ink: "#232f2c", gilded: "#0f4a3c" }, cue: { type: "mark" },
     tints: { classic: ["#a3e38f", "#4fa862"], russet: ["#a3e38f", "#4fa862"], ink: ["#d6ddd5", "#4d5c52"], gilded: ["#bfeed9", "#4fae93"] },
-    accent: { at: [1, 0.58], deg: 20, spread: 0, n: 1, times: [780, 1200] } },
+    accent: { at: [1, 0.58], deg: 20, spread: 0, n: 1, times: [780, 1200], both: true } },
   // a card's tints are its face and its red suits' ink
   cat: { shape: "card", size: [8, 11], mark: "fan", markInk: "#e4504a", markInks: { white: "#e4504a", black: "#f2c14e", gold: "#e4504a", calico: "#49a797" }, cue: { type: "flick", at: [0.88, 0.34], ink: "#fff3c0" },
     tints: { white: ["#fffaf2", "#d8323c"], black: ["#fff1c9", "#c9283a"], gold: ["#ffffff", "#d8323c"], calico: ["#fffaf2", "#e2622f"] },
-    accent: { at: [0.95, 0.4], deg: -30, spread: 40, n: 2, times: [310, 750] } },
+    accent: { at: [0.95, 0.4], deg: -30, spread: 40, n: 2, times: [310, 750], both: true } },
   // an embroidered ball's tints are its silk, and its stitching and ribbons
   lion: { shape: "ball", size: [9, 14], mark: "mane", markInk: "#f2c25a", markInks: { red: "#f2c25a", yellow: "#da3e43", black: "#da3e43", green: "#f2c25a" }, cue: { type: "mark" },
     tints: { red: ["#e2474a", "#f2c25a"], yellow: ["#f9d150", "#da3e43"], black: ["#da3e43", "#fff6e6"], green: ["#38a973", "#f2c25a"] },
-    accent: { at: [1, 0.88], deg: -20, spread: 50, n: 2, times: [825, 950] } },
+    accent: { at: [1, 0.88], deg: -20, spread: 50, n: 2, times: [825, 950], both: true } },
 };
 export const materialOf = (kind: string): Material | null => (MATERIALS as Record<string, Material | undefined>)[kind] ?? null;
 /** The store characters whose special charges: the table lunges the figure (`lungeFor`). */
@@ -269,12 +271,16 @@ export function entrancePieces(m: Material, s: Stance, n: number, rand: () => nu
 
 /** The special's accent: a fan from the point of contact, away from the
  *  body (`reach` px further on where the table lunged the figure), each
- *  piece falling to the ground ahead of it. `at` is one of the accent's times. */
+ *  piece falling to the ground on its side: ahead, or for a two-sided accent
+ *  (`both`) to either side in turn. `at` is one of the accent's times. */
 export function accentPieces(m: Material, s: Stance, reach: number, at: number, own = true, rand: () => number = Math.random): Piece[] {
   const k = grow(s.px), c = { ...m.accent, n: own ? m.accent.n : Math.ceil(m.accent.n / 2) };
-  const x = s.x + s.dir * ((c.at[0] - 0.5) * s.px + reach), y = s.y - (1 - c.at[1]) * s.px;
+  const beat = Math.max(0, c.times.indexOf(at)), y = s.y - (1 - c.at[1]) * s.px;
   return Array.from({ length: c.n }, (_, i) => {
-    const a = (c.deg + (c.n > 1 ? (i / (c.n - 1) - 0.5) * c.spread : 0)) * Math.PI / 180, ux = Math.cos(a) * s.dir, uy = Math.sin(a);
+    // the side this piece flies to: ahead, or for a two-sided accent every other piece and beat behind, its start mirrored
+    const dir = c.both && (i + beat) % 2 === 1 ? -s.dir : s.dir;
+    const x = s.x + dir * ((c.at[0] - 0.5) * s.px + reach);
+    const a = (c.deg + (c.n > 1 ? (i / (c.n - 1) - 0.5) * c.spread : 0)) * Math.PI / 180, ux = Math.cos(a) * dir, uy = Math.sin(a);
     const r0 = s.px * 0.12, r1 = flyOf(s) * rnd(0.5, 0.8, rand), r = rnd(0, 360, rand), ey = s.y - rnd(0, 5, rand);
     const [c1, c2] = tintOf(m, s, i);
     return { shape: m.shape, depth: "front", w: m.size[0] * 1.5 * k, h: m.size[1] * 1.5 * k, c1, c2, face: i, ms: 950, delay: at + i * 60, keys: [

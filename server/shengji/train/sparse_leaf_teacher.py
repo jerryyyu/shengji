@@ -77,8 +77,8 @@ def write_targets(sidecar_dir, shard_path, leaf_indices, classes, *, expected_ca
 
     The directory must already exist. Empty integer arrays explicitly mark an
     unlabelled shard. Indices refer to the stored leaf order, not decision rows.
-    Pass expected_cache_identity captured before decoding the inputs used to
-    compute the labels.
+    Pass expected_cache_identity captured before decoding the inputs that
+    determine the labels.
     """
     shard_path = Path(shard_path).absolute()
     destination = Path(sidecar_dir) / shard_path.name

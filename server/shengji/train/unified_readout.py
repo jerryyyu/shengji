@@ -1623,7 +1623,9 @@ def polish(args, *, placement=None) -> int:
         if checkpoint.is_file():
             progress = torch.load(checkpoint, weights_only=True, map_location="cpu")
             if progress.get("identity") != identity:
-                raise UnifiedReadoutError("polish resume: checkpoint, cache files, settings or teacher sidecars differ")
+                raise UnifiedReadoutError(
+                    "polish resume: checkpoint, cache files or settings differ, or teacher sidecars differ"
+                )
 
     device = _device(args.device, status)
     model, saved = load_checkpoint(args.ckpt)

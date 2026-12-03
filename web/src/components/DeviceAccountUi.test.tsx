@@ -39,6 +39,8 @@ const STATS = { name: "Gentle Tractor", rating: 962, rank: 7, rounds: 12, provis
                 won_pct: 58, defender_won_pct: 61, attacker_won_pct: 54, best_streak: 7, games_won: 1,
                 week_delta: -38, history: [1000, 962], visible: true, recent_games: [] };
 
+let STATS_BODY: typeof STATS & { day_streak?: number } = STATS;
+
 beforeAll(() => {
   class SilentAudioContext { state = "running"; currentTime = 0; async resume() {} }
   (window as unknown as { AudioContext: unknown }).AudioContext = SilentAudioContext;
@@ -69,6 +71,7 @@ beforeEach(() => {
   forgetHomeSession();
   guestName.reset();
   calls = [];
+  STATS_BODY = STATS;
   patch = { status: 200, body: { ...DEVICE, display_name: "Brave Kite", name_shown: "Brave Kite" } };
   for (const f of [signOut, deleted, updated, signedIn, loginWithGoogle]) f.mockReset();
   signOut.mockImplementation(() => Promise.resolve());
@@ -78,7 +81,7 @@ beforeEach(() => {
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (method === "DELETE" && url === "/api/me") return { status: 204, json: async () => { throw new Error("no body"); } } as unknown as Response;
     if (method === "PATCH" && url === "/api/me") return { status: patch.status, json: async () => patch.body } as Response;
-    const body = url === "/api/me/stats" ? STATS : url.startsWith("/api/me/games?") ? { games: [], next_before: null } : null;
+    const body = url === "/api/me/stats" ? STATS_BODY : url.startsWith("/api/me/games?") ? { games: [], next_before: null } : null;
     return { status: body ? 200 : 404, json: async () => body ?? {} } as Response;
   }) as typeof fetch;
   authState.current = { status: "in", clientId: "cid", user: DEVICE };
@@ -222,6 +225,16 @@ describe("Me", () => {
     expect(labels).not.toContain("Edit name");
     act(() => rowNamed("Gentle Tractor").click());
     expect(sheet()).not.toBeNull();
+  });
+
+  it("in the app a signed-in device account sees the server's day streak after its name, and keeps its device line", async () => {
+    iosShell();
+    STATS_BODY = { ...STATS, day_streak: 6 };
+    await render(<MePage section="stats" />);
+    const line = host.querySelector(".me-name-line")!;
+    expect([...line.children].map((c) => [c.className, c.textContent]))
+      .toEqual([["me-name", "Gentle Tractor"], ["streak-chip", "🔥6"]]);
+    expect(host.querySelector(".me-sub")?.textContent).toBe("On this iPhone only");
   });
 
   it("Sign in opens the same identity sheet at its sign-in buttons, with no keyboard", async () => {

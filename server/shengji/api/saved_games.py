@@ -284,16 +284,19 @@ def round_started(room: Any) -> None:
 
 
 @_guarded
-def round_ended(room: Any, result: Any) -> None:
+def round_ended(room: Any, result: Any, finish: "accounts.RoundFinish | None" = None) -> None:
+    """Record the round's end; ``finish`` is the room's one record of who
+    played it out and when (``accounts.round_finish``), the same facts the
+    rating write marks play days from."""
     link: GameLink | None = getattr(room, "saved_game", None)
     if link is None or room.game is None:
         return
     link.last_result = (link.game_round(room), list(result.new_levels), list(result.games_won))
     if link.stored:
         _submit("record_round_end", link.id, *link.last_result)
-    if link.open:
-        # every account seated at the round's end finished it (rated or not)
-        _submit("record_play_days", list(link.open.values()), time.time())
+    finish = finish or accounts.round_finish(room)
+    if finish.accounts:
+        _submit("record_play_days", finish)
 
 
 @_guarded

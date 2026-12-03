@@ -249,6 +249,9 @@ class RoundRecord:
     # own rating (``standing``, else its stored one), or its anchor when the
     # account no longer exists
     seat_accounts: dict[int, int] = field(default_factory=dict)
+    # the round's end as the room saw it (``accounts.round_finish``): its play
+    # days are written from this, the same facts the saved-game writer uses
+    finish: accounts.RoundFinish | None = None
 
 
 def read_standing(store: accounts.Store, user_ids: list[int]) -> dict[int, tuple[float, int]]:
@@ -358,10 +361,9 @@ def apply_round(store: accounts.Store, rec: RoundRecord,
                 conn.execute(
                     "UPDATE users SET rating = ?, rated_rounds = rated_rounds + 1 WHERE id = ?",
                     (after, p.user_id))
-                if not p.abandoned:
-                    conn.execute("INSERT OR IGNORE INTO play_days(user_id, day) VALUES (?, ?)",
-                                 (p.user_id, accounts.et_day(t)))
                 out[p.user_id] = {"rating": after, "delta": delta}
+            if rec.finish is not None:
+                accounts.write_play_days(conn, rec.finish)
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")
@@ -833,7 +835,8 @@ def participants(room: Any, tracker: RoomRatings) -> list[Participant]:
     return [p for p in found.values() if len(teams.get(p.user_id, {p.seat % 2})) == 1]
 
 
-def build_record(room: Any, tracker: RoomRatings, result: Any) -> RoundRecord | None:
+def build_record(room: Any, tracker: RoomRatings, result: Any,
+                 finish: accounts.RoundFinish | None = None) -> RoundRecord | None:
     rnd = room.round
     if rnd is None or rnd.banker is None or room.game is None:
         return None
@@ -852,7 +855,7 @@ def build_record(room: Any, tracker: RoomRatings, result: Any) -> RoundRecord | 
         participants=parts, standing=tracker.standing,
         banker_declared=tracker.banker_declared,
         seat_anchors=list(tracker.anchors) or None,
-        seat_accounts=dict(tracker.seated))
+        seat_accounts=dict(tracker.seated), finish=finish)
 
 
 def _record_outcome(room: Any, tracker: RoomRatings, rec: RoundRecord,
@@ -876,11 +879,13 @@ async def _rebroadcast(room: Any, round_no: int) -> None:
 
 
 @_guarded
-def round_ended(room: Any, result: Any) -> None:
+def round_ended(room: Any, result: Any, finish: accounts.RoundFinish | None = None) -> None:
+    """Rate the round that just ended; ``finish`` is the room's one record of
+    who played it out and when (``accounts.round_finish``)."""
     tracker: RoomRatings | None = getattr(room, "ratings", None)
     if tracker is None:
         return
-    rec = build_record(room, tracker, result)
+    rec = build_record(room, tracker, result, finish or accounts.round_finish(room))
     game_over = bool(result.game_over)
     if result.point_scored or game_over:
         tracker.game_no += 1            # the same boundary that resets game_delta

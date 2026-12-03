@@ -76,7 +76,7 @@ function Identity({ user, stats }: { user: AuthUser; stats: Stats | null }) {
       <div className="me-who-text">
         <div className="me-name-line">
           <div className="me-name">{effectiveName(user) || user.email}</div>
-          {stats && !isUnlinkedDevice(user) ? <DayStreak n={stats.day_streak} /> : null}
+          {stats ? <DayStreak n={stats.day_streak} /> : null}
         </div>
         <div className="me-sub">{sub}</div>
       </div>

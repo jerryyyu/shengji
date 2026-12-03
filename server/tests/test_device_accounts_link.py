@@ -276,6 +276,12 @@ def test_a_confirmed_merge_moves_games_drops_the_device_rating_and_deletes_it(
     store.link_seat(_game("b", last_round=4), device, 2, 1)
     store.set_block(device, other, True)
     store.set_block(other, device, True)
+    # play days: the device's and the target's overlap on one day
+    day = 20_000 * 86400 + 18 * 3600            # 13:00 EST on Eastern day 20000
+    for uid, days in ((device, (1, 2, 4)), (target, (0, 2))):
+        for k in days:
+            store.record_play_days(
+                linking.RoundFinish(at=day + k * 86400, accounts=frozenset({uid})))
 
     resp = _google(client, keypair, cookie=cookie, confirm=True, sub="g-old")
     assert resp.status_code == 200
@@ -295,6 +301,9 @@ def test_a_confirmed_merge_moves_games_drops_the_device_rating_and_deletes_it(
         [(target, other), (other, target)])
     assert _rows(store, "SELECT COUNT(*) FROM rating_events WHERE user_id = ?", (device,)) \
         == [(0,)]
+    # The play days are the union, the shared day once; none stay on the device.
+    assert _rows(store, "SELECT user_id, day FROM play_days ORDER BY user_id, day") == [
+        (target, 20_000 + k) for k in (0, 1, 2, 4)]
     # The device credential is gone; one new credential holds the winner.
     new_token = resp.json()["device_token"]
     assert len(new_token) == 43

@@ -28,6 +28,7 @@ stall a trick. Each call is a handful of indexed statements.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import json
 import logging
@@ -1009,23 +1010,68 @@ _PLAY_DAYS_V14 = """
 
 
 def _backfill_play_days(conn: sqlite3.Connection) -> Iterable[tuple[int, int]]:
-    """The play days the stored history shows. A rated round has its own
-    time (``rating_events.created_at``). An unrated round has none: a game
-    keeps only its start and its latest round end, so a link still open at
-    that end counts the end's day, and a link that played on past round 1
-    counts the game's start day (round 1 ended before round 2 started)."""
-    for row in conn.execute("SELECT user_id, created_at FROM rating_events"):
+    """The play days the stored history establishes, and no others.
+
+    A rated round played out has its own time (``rating_events.created_at``);
+    an abandoned one counts nothing. An unrated round has no time of its own:
+    a game keeps its start, its latest round end (``ended_at``) and the latest
+    round started (``last_round``), and the round that ended is either
+    ``last_round`` or the one before it. So ``ended_at``'s day counts only for
+    a link still open that was seated from ``last_round - 1`` or earlier, which
+    was at the table for whichever of the two ended; a later joiner counts
+    nothing. Round 1 ended between the start and ``ended_at``, so a link that
+    held its seat from round 1 into round 2 counts that day only when both
+    fall on the same Eastern day."""
+    for row in conn.execute("SELECT user_id, created_at FROM rating_events WHERE abandoned = 0"):
         yield int(row["user_id"]), et_day(row["created_at"])
     for row in conn.execute(
             """SELECT p.user_id, p.from_round, p.to_round, g.started_at, g.ended_at,
                       g.last_round
                FROM game_players p JOIN games g ON g.id = p.game_id
                WHERE g.ended_at IS NOT NULL"""):
-        if row["to_round"] is None:
-            yield int(row["user_id"]), et_day(row["ended_at"])
-        if (row["from_round"] == 1 and row["last_round"] > 1
-                and (row["to_round"] is None or row["to_round"] >= 2)):
-            yield int(row["user_id"]), et_day(row["started_at"])
+        end_day = et_day(row["ended_at"])
+        if row["to_round"] is None and row["from_round"] <= max(1, row["last_round"] - 1):
+            yield int(row["user_id"]), end_day
+        if (row["from_round"] == 1 and row["last_round"] >= 2
+                and (row["to_round"] is None or row["to_round"] >= 2)
+                and et_day(row["started_at"]) == end_day):
+            yield int(row["user_id"]), end_day
+
+
+@dataclasses.dataclass(frozen=True)
+class RoundFinish:
+    """A round's end as the room saw it: when, and the accounts that played
+    it out. Captured once on the event loop (``round_finish``) and handed to
+    every writer, so each records the same day for the same accounts however
+    late its worker runs."""
+    at: float
+    accounts: frozenset[int]
+
+
+def round_finish(room: Any, now: float | None = None) -> RoundFinish:
+    """The accounts seated at the round's end that played it out: a signed-in
+    human seat, not away (the move timer handing every decision to the bot)
+    and not disconnected with the bot playing on for it, which are the
+    rating's abandons too. A guest, a bot and a deleted account count
+    nothing."""
+    out = set()
+    for seat in room.seats:
+        uid = seat.user_id
+        if seat.is_bot or uid is None or is_deleted(uid) or getattr(seat, "away", False):
+            continue
+        if not getattr(seat, "connected", True) and getattr(seat, "bot_announced", False):
+            continue
+        out.add(int(uid))
+    return RoundFinish(at=float(now if now is not None else time.time()), accounts=frozenset(out))
+
+
+def write_play_days(conn: sqlite3.Connection, finish: RoundFinish) -> None:
+    """Mark ``finish``'s Eastern day for its accounts; an account that no
+    longer exists is skipped, and a day already marked stays one row."""
+    day = et_day(finish.at)
+    conn.executemany(
+        "INSERT OR IGNORE INTO play_days(user_id, day) SELECT id, ? FROM users WHERE id = ?",
+        [(day, uid) for uid in sorted(finish.accounts)])
 
 
 def _migrate_v14(conn: sqlite3.Connection) -> None:
@@ -1793,8 +1839,8 @@ class Store:
 
     @staticmethod
     def _merge_device(conn: sqlite3.Connection, device_id: int, target_id: int) -> None:
-        """Move a device account's game links, its purchases, its looks' last
-        uses (the later of the two where both used one) and its blocks, both the ones
+        """Move a device account's game links, its play days, its purchases,
+        its looks' last uses (the later of the two where both used one) and its blocks, both the ones
         it made and the ones others placed on it, to ``target_id``, then
         delete it (caller holds the transaction). A link the target already
         has at the same game, seat and first round is kept as the target's;
@@ -1826,6 +1872,11 @@ class Store:
             (target_id, device_id))
         conn.execute("UPDATE store_tokens SET user_id = ?, status = 'merged' WHERE user_id = ? AND status != 'deleted'",
                      (target_id, device_id))
+        # the device's play days join the target's; a day both played stays one
+        conn.execute(
+            """INSERT OR IGNORE INTO play_days(user_id, day)
+               SELECT ?, day FROM play_days WHERE user_id = ?""",
+            (target_id, device_id))
         conn.execute("DELETE FROM users WHERE id = ?", (device_id,))
         conn.execute(
             """DELETE FROM games WHERE NOT EXISTS (
@@ -2134,16 +2185,11 @@ class Store:
                    WHERE p.user_id = ?""", (user_id,)).fetchone()
         return max(int(rated["rated_rounds"]) if rated else 0, int(linked["n"]))
 
-    def record_play_days(self, user_ids: Iterable[int], now: float | None = None) -> None:
-        """Mark today (US Eastern, ``et_day``) as a play day of each account
-        that finished a round now; an account that no longer exists is
-        skipped."""
-        day = et_day(now if now is not None else time.time())
+    def record_play_days(self, finish: RoundFinish) -> None:
+        """Mark the Eastern day of ``finish`` as a play day of each of its
+        accounts (``write_play_days``)."""
         with closing(self._open()) as conn:
-            conn.executemany(
-                """INSERT OR IGNORE INTO play_days(user_id, day)
-                   SELECT id, ? FROM users WHERE id = ?""",
-                [(day, int(uid)) for uid in set(user_ids)])
+            write_play_days(conn, finish)
 
     def record_round_start(self, game_id: str, round_no: int) -> None:
         with closing(self._open()) as conn:

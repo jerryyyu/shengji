@@ -124,12 +124,26 @@ def test_cli_reuses_real_paired_producer_and_keeps_only_fixed_roles(slots, tmp_p
     assert report["first_round_mirrors_with_banker_change"] == 3
     assert report["historical_policy"] == reader.load_policy(49)
     assert report["baseline_policy"] == reader.load_policy(55)
+    assert report["release_dev_bar"] == dict(required_deals=1000, minimum_role_mean=-0.02,
+                                             qualifying_roles=None)
     for role, band in report["roles"].items():
         positions = [next(i for i, row in enumerate(historical[j]["mirrors"]) if row["ex_role"] == role)
                      for j in (1, 2, 4)]
         want = mean(historical[j]["mirrors"][i]["ex_levels"] - baseline[j]["mirrors"][i]["ex_levels"]
                     for i, j in zip(positions, (1, 2, 4), strict=True))
         assert band["n"] == 3 and band["mean"] == want
+
+
+@pytest.mark.parametrize(("means", "qualifying"), [
+    ((-0.02, -0.02000001), ["banker"]),
+    ((-0.021, 0), ["attacker"]),
+    ((-0.02, -0.02), ["banker", "attacker"]),
+    ((-0.021, -0.03), []),
+])
+def test_dev_bar_is_inclusive_and_local_to_the_validated_release(means, qualifying):
+    roles = {role: {"mean": level} for role, level in zip(("banker", "attacker"), means, strict=True)}
+    assert reader.release_dev_bar(1000, roles)["qualifying_roles"] == qualifying
+    assert reader.release_dev_bar(999, roles)["qualifying_roles"] is None
 
 
 @pytest.mark.parametrize("fault", ["different-deal", "different-mirror", "missing", "malformed"])

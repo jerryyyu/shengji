@@ -252,12 +252,22 @@ def summarize_schedule(schedule, digest, terminals):
     seen = set()
     rows, faults = [], []
     counts = dict.fromkeys(("row", "exit", "timeout", "spawn_error", "invalid_output"), 0)
+    execution = None
     for terminal in terminals:
         if not isinstance(terminal, dict):
             raise ValueError("invalid terminal record")
         status = terminal.get("status")
         fields = {"schedule_sha256", "room", "round", "ply", "max_attempts", "status",
                   "row" if status == "row" else "returncode"}
+        if "execution_sha256" in terminal:
+            fields.add("execution_sha256")
+        current = terminal.get("execution_sha256")
+        if "execution_sha256" in fields and (not isinstance(current, str) or not re.fullmatch(r"[0-9a-f]{64}", current)):
+            raise ValueError("invalid execution SHA256")
+        if not seen:
+            execution = current
+        elif execution != current:
+            raise ValueError("mixed execution identities in scheduled tape")
         if not isinstance(status, str) or status not in counts or terminal.keys() != fields:
             raise ValueError("invalid terminal fields or status")
         root = _root(terminal)
@@ -285,9 +295,12 @@ def summarize_schedule(schedule, digest, terminals):
     missing = expected.keys() - seen
     if missing:
         raise ValueError(f"missing terminal for {len(missing)} scheduled roots, including {min(missing)}")
-    return dict(scope="scheduled named roots", scheduled_roots=len(expected), schedule_sha256=digest,
-                execution=counts, process_faults=len(faults), fault_roots=faults,
-                paired_evidence=summarize(rows) if rows else None)
+    report = dict(scope="scheduled named roots", scheduled_roots=len(expected), schedule_sha256=digest,
+                  execution=counts, process_faults=len(faults), fault_roots=faults,
+                  paired_evidence=summarize(rows) if rows else None)
+    if execution is not None:
+        report["execution_sha256"] = execution
+    return report
 
 
 def main(argv=None):

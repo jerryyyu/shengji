@@ -195,6 +195,17 @@ def test_faults_suppress_all_outcomes(produced, monkeypatch, fault):
     assert "outcome" not in result
 
 
+def test_missing_play_timing_refuses_without_a_strength_verdict(produced, monkeypatch):
+    root, _, slots = produced
+    slots[0]["mirrors"][0]["plays"][0].pop()
+    raw = b"".join(json.dumps(slot).encode() + b"\n" for slot in slots)
+    pins = sealed(root, raw)
+    monkeypatch.setattr(duel.readout, "boot", lambda _: pytest.fail("untimed reservation reached bootstrap"))
+    with pytest.raises(ValueError, match="incomplete play timing"):
+        reader.read_once(root, **pins)
+
+
+
 def test_official_path_uses_the_same_paired_bar(produced, monkeypatch):
     root, raw, slots = produced
     monkeypatch.setattr(duel, "SCREEN_DEALS", 2)
@@ -206,13 +217,3 @@ def test_official_path_uses_the_same_paired_bar(produced, monkeypatch):
     assert result["verdict"] == direct["verdict"]
     assert result["outcome"] == direct["outcome"]
     assert result["bar"] == direct["bar"] == {"mean": 0.005, "lb80": 0.0}
-
-
-def test_missing_play_timing_refuses_without_a_strength_verdict(produced, monkeypatch):
-    root, _, slots = produced
-    slots[0]["mirrors"][0]["plays"][0].pop()
-    raw = b"".join(json.dumps(slot).encode() + b"\n" for slot in slots)
-    pins = sealed(root, raw)
-    monkeypatch.setattr(duel.readout, "boot", lambda _: pytest.fail("untimed reservation reached bootstrap"))
-    with pytest.raises(ValueError, match="incomplete play timing"):
-        reader.read_once(root, **pins)

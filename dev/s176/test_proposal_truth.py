@@ -1,5 +1,6 @@
 from collections import Counter
 from itertools import product
+import json
 from math import log, prod
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ import pytest
 
 from dev.s176.capacity_mass import CapacityMass
 from dev.s176.independent_worlds import CapacityWorlds, IndependentWorldReference, _integer_rows
-from dev.s176.proposal_truth import proposal_likelihood
+from dev.s176.proposal_truth import main, proposal_likelihood
 from server.scripts.belief_debug import _inputs_for_fields, refusals_of, room_log_decision, truth_counts
 from shengji.ai.belief_numpy import decode_snapshot
 
@@ -77,7 +78,7 @@ def test_bad_allocations_and_overlapping_cases_refuse():
         proposal_likelihood(sampler, allocation)
 
 
-def test_wbgh_recorded_truth_matches_the_exact_small_deal_reference():
+def test_wbgh_recorded_truth_matches_the_exact_small_deal_reference(capsys):
     log_path = Path.home() / "Projects/shengji/logs/WBGH.jsonl"
     if not log_path.is_file():
         pytest.skip("requires the existing WBGH fixture")
@@ -108,3 +109,14 @@ def test_wbgh_recorded_truth_matches_the_exact_small_deal_reference():
     assert result.residual_history_passes
     assert result.count_log_probability == pytest.approx(log(truth_mass / total))
     assert result.labelled_log_probability == pytest.approx(log(label_weight(truth_key) / total))
+
+    main(["--log", str(log_path), "--round", "5", "--ply", "56", "--prior", "snapshot"])
+    report = json.loads(capsys.readouterr().out)
+    assert (report["room"], report["round"], report["ply"]) == ("WBGH", 5, 56)
+    assert report["prior"] == "snapshot" and len(report["snapshot_sha256"]) == 64
+    assert report["scope"] == "pre-residual proposal"
+    assert report["copies"] == truth.sum() and report["cases"] == report["positive_mass_cases"] == 4
+    assert report["positive_mass_case"] == result.positive_mass_case
+    assert report["positive_proposal_support"] and report["residual_history_passes"]
+    assert report["count_log_probability"] == result.count_log_probability
+    assert report["labelled_log_probability"] == result.labelled_log_probability

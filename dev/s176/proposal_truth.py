@@ -53,7 +53,53 @@ def proposal_likelihood(sampler, allocation) -> ProposalLikelihood:
             log_mass = fsum(weights)
 
     log_normalizer = float(np.logaddexp.reduce(sampler.case_logs))
-    count_log = log_mass - log_normalizer
+    # A unique allocation can differ from its normalizer by log-sum roundoff.
+    count_log = min(0.0, log_mass - log_normalizer)
     splits = sum(row.count(1) == 2 for row in rows)
     return ProposalLikelihood(count_log, count_log - splits * log(2), case_index,
                               position.world(allocation) is not None)
+
+
+def main(argv=None):
+    import argparse
+    from hashlib import sha256
+    import json
+    from pathlib import Path
+
+    from dev.s176.independent_worlds import CapacityWorlds
+    from server.scripts.belief_debug import _inputs_for_fields, refusals_of, room_log_decision, truth_counts
+    from shengji.ai.belief_numpy import decode_snapshot
+
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--log", required=True, type=Path)
+    parser.add_argument("--round", required=True, type=int, dest="round_number")
+    parser.add_argument("--ply", required=True, type=int)
+    parser.add_argument("--prior", choices=("snapshot", "flat"), default="snapshot")
+    args = parser.parse_args(argv)
+    rnd, seat, record = room_log_decision(args.log, args.round_number, args.ply)
+    snapshot_digest = None
+    marginals = None
+    if args.prior == "snapshot":
+        snapshot = record["belief_snapshot"]
+        marginals = decode_snapshot(snapshot)
+        snapshot_digest = sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":"),
+                                            allow_nan=False).encode()).hexdigest()
+    sampler = CapacityWorlds(rnd, seat, refusals_of(record), marginals=marginals,
+                             declarations=record.get("belief_declarations") == 1)
+    truth = truth_counts(rnd, seat, _inputs_for_fields(rnd, seat, record))
+    result = proposal_likelihood(sampler, truth)
+    support = result.positive_mass_case is not None
+    report = dict(
+        scope="pre-residual proposal", room=args.log.stem, round=args.round_number, ply=args.ply, seat=seat,
+        prior=args.prior, snapshot_sha256=snapshot_digest, copies=int(truth.sum()),
+        cases=len(sampler.case_logs), positive_mass_cases=sum(map(isfinite, sampler.case_logs)),
+        positive_mass_case=result.positive_mass_case, positive_proposal_support=support,
+        count_log_probability=result.count_log_probability if support else None,
+        labelled_log_probability=result.labelled_log_probability if support else None,
+        residual_history_passes=result.residual_history_passes,
+    )
+    print(json.dumps(report, sort_keys=True, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

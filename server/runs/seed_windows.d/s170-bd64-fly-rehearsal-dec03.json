@@ -1,0 +1,14 @@
+{
+  "name": "s170-bd64-fly-rehearsal-dec03",
+  "purpose": "screen",
+  "seed0": 2940900000,
+  "clusters": 4,
+  "span": [
+    2940900000,
+    2940900004
+  ],
+  "created_at": "2026-12-03T14:35:00Z",
+  "host": "fly-ewr",
+  "git_head": "311d452944d208ef051cae601524e6c4bde04604",
+  "note": "S170 matched R55/BD64 timing only, both seat mirrors. Rehearsal and timing use separate deals. Reservation carries no dispatch authorization."
+}

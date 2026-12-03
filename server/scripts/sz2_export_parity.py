@@ -15,7 +15,7 @@ _STORE_MAP = [
 ]
 
 
-def measure_parity(checkpoint, package, data, requested, *, root_heads=False):
+def measure_parity(checkpoint, package, data, requested, *, root_heads=False, store_manifest_sha256=None):
     import numpy as np
     import torch
 
@@ -30,7 +30,14 @@ def measure_parity(checkpoint, package, data, requested, *, root_heads=False):
     entries = us.entries_for([data], "calib", exclude_seed_windows=())
     if not entries:
         raise ValueError("no calibration entries for parity")
-    index = us.OutcomeIndex(us.parse_store_map(_STORE_MAP))
+    mapping = us.parse_store_map(_STORE_MAP)
+    index = us.OutcomeIndex(mapping)
+    if store_manifest_sha256 is not None:
+        stores = entries[0]["stores"]
+        if len(stores) != 1:
+            raise ValueError("a parity outcome manifest pin requires one recorded store")
+        local = index.resolve(stores[0], entries[0]["dir"])
+        index = us.OutcomeIndex(mapping, pinned_manifests={local: store_manifest_sha256})
     part = us.load_unified_part(entries[0], bs._Verified(), index)
     first = next(bs.round_batches(part, 8, None), None)
     if first is None or not len(first[1]):
@@ -82,9 +89,10 @@ def main(argv=None):
     parser.add_argument("data")
     parser.add_argument("rows", type=int)
     parser.add_argument("--root-heads", action="store_true")
+    parser.add_argument("--store-manifest-sha256")
     args = parser.parse_args(argv)
     try:
-        report = measure_parity(args.checkpoint, args.package, args.data, args.rows, root_heads=args.root_heads)
+        report = measure_parity(args.checkpoint, args.package, args.data, args.rows, root_heads=args.root_heads, store_manifest_sha256=args.store_manifest_sha256)
     except (ValueError, OSError, RuntimeError) as exc:
         print(f"parity refused: {exc}", file=sys.stderr)
         return 3

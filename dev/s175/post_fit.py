@@ -28,8 +28,13 @@ def settings_digest(recipe):
     return hashlib.sha256(json.dumps(recipe, sort_keys=True).encode()).hexdigest()
 
 
-def fit_inputs(fit, settings_sha256, init_sha256):
+def fit_inputs(fit, settings_sha256, init_sha256, *, source_fit=None):
     checkpoint = fit / "best.pt"
+    source_checkpoint = checkpoint
+    if source_fit is not None:
+        if not source_fit.is_absolute() or ".." in source_fit.parts or source_fit.name != fit.name:
+            raise ValueError("expected the original absolute fit path for this arm")
+        source_checkpoint = source_fit / "best.pt"
     status_path = fit / "status.log"
     recipe_path = fit / "run.json"
     if any(path.is_symlink() or not path.is_file() for path in (status_path, recipe_path, checkpoint)):
@@ -37,7 +42,7 @@ def fit_inputs(fit, settings_sha256, init_sha256):
     status = status_path.read_text().splitlines()
     terminal = re.fullmatch(r"\S+ UTR DONE best=(.+) sha256=([0-9a-f]{64})", status[-1]) if status else None
     starts = [line for line in status if " UTR START " in line]
-    if (not terminal or terminal[1] != str(checkpoint) or len(starts) != 1
+    if (not terminal or terminal[1] != str(source_checkpoint) or len(starts) != 1
             or f"init=readout-ckpt:{init_sha256}" not in starts[0].split()
             or not re.fullmatch(r"[0-9a-f]{64}", init_sha256)):
         raise ValueError("expected a completed fit from the pinned initializer")

@@ -44,6 +44,8 @@ REPORT_NAME = "heldout_comparison.json"
 REPORT_SCHEMA = "shengji-rt5-heldout-comparison-v1"
 CPU_A_REPORT_NAME = "heldout_comparison_a_cpu.json"
 CPU_A_REPORT_SCHEMA = "shengji-rt5-heldout-a-cpu-comparison-v1"
+A_REPORT_NAME = "heldout_comparison_a.json"
+A_REPORT_SCHEMA = "shengji-rt5-heldout-a-comparison-v1"
 SPLITS = ("train", "calib", "test")
 Z95 = NormalDist().inv_cdf(.975)
 ROW_TARGETS = ("X", "M", "Y", "q_target", "pol_target")
@@ -91,7 +93,10 @@ def _sealed_groups(root, pins, index):
     if (label_sha != pins["rt4-extract/manifest.json"]
             or history_sha != pins["rt4-extract/hist/manifest.json"]):
         raise ValueError(f"{root}: held-out manifests differ from the matched fit pins")
-    if labels["stores"] != [str(store)] or history["source_extract_manifest_sha256"] != label_sha:
+    recorded = labels["stores"]
+    if (not isinstance(recorded, list) or len(recorded) != 1 or not isinstance(recorded[0], str)
+            or index.resolve(recorded[0], str(extract)) != str(store)
+            or history["source_extract_manifest_sha256"] != label_sha):
         raise ValueError(f"{root}: mismatched held-out source or history")
     index._store(str(store))
     groups = {split: [] for split in SPLITS}
@@ -106,14 +111,14 @@ def _sealed_groups(root, pins, index):
             groups[split].append({
                 "path": str(feature_path), "hist": str(history_path),
                 "sha256": entry["sha256"], "hist_sha256": history["files"][name],
-                "rows": int(entry["rows"]), "dir": str(extract), "stores": [str(store)],
+                "rows": int(entry["rows"]), "dir": str(extract), "stores": recorded,
             })
     return groups
 
 
 class _SealedOutcomeIndex(us.OutcomeIndex):
-    def __init__(self, store_map, pins):
-        super().__init__(store_map)
+    def __init__(self, store_map, pins, *, sidecar_only=False):
+        super().__init__(store_map, pinned_manifests=pins if sidecar_only else None)
         self.pins = pins
 
     def _store(self, local):
@@ -197,9 +202,13 @@ def _load_pinned_checkpoint(path, pin, mismatch):
     return ur.load_checkpoint(io.BytesIO(raw))
 
 
-def load_matched_candidate(selected, settings_sha, init_sha, *, cpu_corun=False):
+def load_matched_candidate(selected, settings_sha, init_sha, *, cpu_corun=False, source_fit=None):
     """Verify the planned fit and polish selection, then return its loaded model and identity."""
-    checkpoint, recipe, joint_sha = post_fit.fit_inputs(selected.parent.parent, settings_sha, init_sha)
+    fit = selected.parent.parent
+    if source_fit is None:
+        checkpoint, recipe, joint_sha = post_fit.fit_inputs(fit, settings_sha, init_sha)
+    else:
+        checkpoint, recipe, joint_sha = post_fit.fit_inputs(fit, settings_sha, init_sha, source_fit=source_fit)
     epoch, polished_sha = _polish_selection(selected, joint_sha)
     selected_sha = polished_sha if epoch else joint_sha
     model, saved = _load_pinned_checkpoint(
@@ -218,7 +227,8 @@ def load_matched_candidate(selected, settings_sha, init_sha, *, cpu_corun=False)
             stream.seek(0)
             polished = torch.load(stream, weights_only=True, map_location="meta")
     winning_epoch = (polished.get("calib") or {}).get("polish_epoch")
-    expected_polish = post_fit.polish_settings(checkpoint, recipe, cpu_corun=cpu_corun)
+    recipe_checkpoint = source_fit / checkpoint.name if source_fit is not None else checkpoint
+    expected_polish = post_fit.polish_settings(recipe_checkpoint, recipe, cpu_corun=cpu_corun)
     if (polished.get("schema") != ur.CKPT_SCHEMA
             or polished.get("run") != dict(recipe, polish=expected_polish)
             or type(winning_epoch) is not int or winning_epoch != epoch):
@@ -527,14 +537,18 @@ def selection_identity(selected, digest, epoch, fit_pin, init_pin):
                 fit_settings_sha256=fit_pin, init_sha256=init_pin)
 
 
-def require_passing_report(root, arm, selection, corpus_pin, baseline_pin):
-    report, _ = r55_fit_inputs._read(root / REPORT_NAME)
-    if (report.get("schema") != REPORT_SCHEMA or report.get("cluster_unit") != "deal"
+def require_passing_report(root, arm, selection, corpus_pin, baseline_pin, *, arm_a_only=False):
+    if arm_a_only and arm != "A":
+        raise ValueError("an arm A report cannot qualify arm B")
+    report_name, schema, required_arms = ((A_REPORT_NAME, A_REPORT_SCHEMA, {"A"}) if arm_a_only
+                                          else (REPORT_NAME, REPORT_SCHEMA, {"A", "B"}))
+    report, _ = r55_fit_inputs._read(root / report_name)
+    if (report.get("schema") != schema or report.get("cluster_unit") != "deal"
             or report.get("r55_inputs_sha256") != corpus_pin
             or report.get("baseline_sha256") != baseline_pin):
         raise ValueError("held-out comparison differs from the matched corpus or baseline")
     arms = report.get("arms")
-    if not isinstance(arms, dict) or set(arms) != {"A", "B"} or arms[arm] != selection:
+    if not isinstance(arms, dict) or set(arms) != required_arms or arms[arm] != selection:
         raise ValueError(f"{arm}: held-out comparison differs from the selected fit")
     selected = selection["selected"]
     candidates, eligibility = report.get("candidates"), report.get("offline_pass")
@@ -577,33 +591,43 @@ def main(argv=None):
     parser.add_argument("--fit-settings-sha256", nargs="+", metavar="SHA256")
     parser.add_argument("--baseline-sha256")
     parser.add_argument("--medium-init-sha256")
-    parser.add_argument("--cpu-corun", action="store_true", help="compare only the bounded CPU arm A selection")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--cpu-corun", action="store_true", help="compare only the bounded CPU arm A selection")
+    mode.add_argument("--arm-a-only", action="store_true", help="apply the matched offline bar to arm A before B")
+    parser.add_argument("--source-root", type=Path, help="original fit root when arm A inputs have moved hosts")
     parser.add_argument("--output", type=Path, help="publish the matched comparison")
     parser.add_argument("--resume-dir", type=Path, help="retain matched A/B per-part paired statistics")
     args = parser.parse_args(argv)
     if args.threads < 1 or args.rounds_per_batch < 1:
         parser.error("threads and rounds per batch must be positive")
-    arms = ("A",) if args.cpu_corun else ("A", "B")
-    report_name = CPU_A_REPORT_NAME if args.cpu_corun else REPORT_NAME
-    report_schema = CPU_A_REPORT_SCHEMA if args.cpu_corun else REPORT_SCHEMA
+    single = args.cpu_corun or args.arm_a_only
+    arms = ("A",) if single else ("A", "B")
+    if args.cpu_corun:
+        report_name, report_schema = CPU_A_REPORT_NAME, CPU_A_REPORT_SCHEMA
+    elif args.arm_a_only:
+        report_name, report_schema = A_REPORT_NAME, A_REPORT_SCHEMA
+    else:
+        report_name, report_schema = REPORT_NAME, REPORT_SCHEMA
+    if args.source_root is not None and not args.arm_a_only:
+        parser.error("--source-root requires --arm-a-only")
     common_pins = (args.fleet, args.out_root, args.r55_inputs, args.r55_inputs_sha256,
                    args.fit_settings_sha256, args.baseline_sha256)
-    if args.cpu_corun:
+    if single:
         if not all(common_pins) or args.medium_init_sha256 is not None or len(args.candidate) != 1:
-            parser.error("--cpu-corun requires sealed pins for only arm A")
-        if args.threads != 1 or args.output is None:
-            parser.error("--cpu-corun requires one thread and a separate report output")
+            parser.error("single-arm comparison requires sealed pins for only arm A")
+        if (args.cpu_corun and args.threads != 1) or args.output is None:
+            parser.error("single-arm comparison requires a separate report; --cpu-corun also requires one thread")
         output = args.out_root.resolve()
         arm_root = output / "A"
         expected = arm_root / "polish/selected.pt"
         if Path(args.candidate[0]).absolute() != expected or any(
                 path.is_symlink() for path in (arm_root, expected.parent, expected)) or not expected.is_file():
-            raise ValueError("CPU co-run requires the local arm A selection")
+            raise ValueError("single-arm comparison requires the local arm A selection")
     checkpoint_paths = [Path(path).resolve(strict=True) for path in args.candidate]
     if len(set(checkpoint_paths)) != len(args.candidate):
         parser.error("candidate paths must be distinct")
     roots = [Path(path).resolve() for path in args.data]
-    binding_args = common_pins if args.cpu_corun else (*common_pins, args.medium_init_sha256)
+    binding_args = common_pins if single else (*common_pins, args.medium_init_sha256)
     sealed = None
     if any(binding_args):
         if not all(binding_args):
@@ -623,7 +647,7 @@ def main(argv=None):
             raise FileExistsError(args.output)
     if args.resume_dir is not None:
         if sealed is None or args.cpu_corun or args.output is None:
-            parser.error("--resume-dir requires a sealed matched A/B comparison with --output")
+            parser.error("--resume-dir requires a sealed matched comparison with --output and no --cpu-corun")
         resume_path = _resume_path(args.resume_dir, args, roots)
     torch.set_num_threads(args.threads)
     if args.cpu_corun:
@@ -633,7 +657,10 @@ def main(argv=None):
     else:
         baseline, saved = _load_pinned_checkpoint(args.baseline, args.baseline_sha256,
                                                   "baseline differs from the matched warm initializer")
-    _check_exposure(args.baseline, saved, roots, baseline=True)
+    exposure_roots = roots
+    if args.source_root is not None:
+        exposure_roots = [args.source_root.parent / root.parent.name / root.name for root in roots]
+    _check_exposure(args.baseline, saved, exposure_roots, baseline=True)
     candidates, selections = {}, {}
     init_pins = (args.baseline_sha256, args.medium_init_sha256)
     for position, path in enumerate(args.candidate):
@@ -641,20 +668,24 @@ def main(argv=None):
             candidates[path], saved = ur.load_checkpoint(path)
         else:
             fit_pin, init_pin = args.fit_settings_sha256[position], init_pins[position]
+            source = {} if args.source_root is None else {"source_fit": args.source_root / arms[position]}
             candidates[path], saved, digest, epoch = load_matched_candidate(
-                Path(path), fit_pin, init_pin, cpu_corun=args.cpu_corun,
+                Path(path), fit_pin, init_pin, cpu_corun=args.cpu_corun, **source,
             )
             selections[arms[position]] = selection_identity(path, digest, epoch, fit_pin, init_pin)
-        _check_exposure(path, saved, roots)
+        _check_exposure(path, saved, exposure_roots)
 
     store_map = us.parse_store_map(args.store_map)
+    if args.source_root is not None:
+        store_map.extend((str(local), str(source.parent / "store"), str(local.parent / "store"))
+                         for local, source in zip(roots, exposure_roots, strict=True))
     if sealed is None:
         entries, coverage = _entries(args.data)
         index = us.OutcomeIndex(store_map)
     else:
         index = _SealedOutcomeIndex(store_map, {
             str(Path(path).parent / "store"): pin["store/manifest.json"] for path, pin in sealed.items()
-        })
+        }, sidecar_only=args.source_root is not None)
         entries, coverage = _entries(args.data, sealed=sealed, index=index)
     verified = bs._Verified()
     def load(entry):

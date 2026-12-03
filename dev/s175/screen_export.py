@@ -18,16 +18,26 @@ from sz2_duel_exports import verified_pair
 from sz2_export_arm import PARITY_DATA, PARITY_ROWS, TEMPERATURE, export_selected
 
 
-def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256, baseline_sha256=None):
+def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256,
+                       baseline_sha256=None, *, source_root=None, initializer_path=None, arm_a_only=False):
     if arm not in ("A", "B"):
         raise ValueError(f"unknown matched fit arm {arm!r}")
     r55_fit_inputs.require_bound_fit(root, r55_inputs_sha256)
     selected = root / arm / "polish" / "selected.pt"
-    _, saved, selected_sha, epoch = heldout_loss.load_matched_candidate(selected, fit_settings_sha256, init_sha256)
+    source_fit = None if source_root is None else source_root / arm
+    if source_fit is None:
+        _, saved, selected_sha, epoch = heldout_loss.load_matched_candidate(selected, fit_settings_sha256, init_sha256)
+    else:
+        _, saved, selected_sha, epoch = heldout_loss.load_matched_candidate(
+            selected, fit_settings_sha256, init_sha256, source_fit=source_fit,
+        )
     if baseline_sha256 is not None:
         selection = heldout_loss.selection_identity(selected, selected_sha, epoch, fit_settings_sha256, init_sha256)
-        heldout_loss.require_passing_report(root, arm, selection, r55_inputs_sha256, baseline_sha256)
-    initializer = Path(saved["run"]["init_readout_ckpt"])
+        heldout_loss.require_passing_report(root, arm, selection, r55_inputs_sha256, baseline_sha256,
+                                            arm_a_only=arm_a_only)
+    initializer = Path(saved["run"]["init_readout_ckpt"]) if initializer_path is None else initializer_path
+    if initializer.is_symlink() or not initializer.is_file():
+        raise ValueError("expected a regular fit initializer")
     with initializer.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != init_sha256:
             raise ValueError("initializer differs from the pinned fit initializer")
@@ -38,13 +48,15 @@ def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_s
     return selected, selected_sha, epoch
 
 
-def verified_duel_env(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256, baseline_sha256):
+def verified_duel_env(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256,
+                      baseline_sha256, *, source_root=None, initializer_path=None, arm_a_only=False):
     """Return the two eligible serving package pins and their paths."""
     if not baseline_sha256:
         raise ValueError("a paired duel requires the matched baseline pin")
     root = root.resolve()
     _, selected_sha, epoch = _checked_selection(
         root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256, baseline_sha256,
+        source_root=source_root, initializer_path=initializer_path, arm_a_only=arm_a_only,
     )
     unified, unified_sha, belief, belief_sha = verified_pair(
         root / arm / "export", selected_sha, epoch, f"RT5-{arm}", PARITY_ROWS, root_heads=True,
@@ -60,19 +72,31 @@ def main(argv=None):
     parser.add_argument("--r55-inputs-sha256", required=True)
     parser.add_argument("--fit-settings-sha256", required=True)
     parser.add_argument("--init-sha256", required=True)
+    parser.add_argument("--source-root", type=Path, help="original arm root recorded on another host")
+    parser.add_argument("--initializer-path", type=Path, help="local byte-matched initializer checkpoint")
+    parser.add_argument("--parity-store-manifest-sha256", help="pin for a local sidecar-only parity store")
+    parser.add_argument("--arm-a-only", action="store_true", help="require a passing matched A-only report")
     parser.add_argument("--duel-words", action="store_true")
     parser.add_argument("--baseline-sha256", help="pinned RT4 checkpoint used in the held-out comparison")
     args = parser.parse_args(argv)
     if args.duel_words and not args.baseline_sha256:
         parser.error("--duel-words requires --baseline-sha256")
 
+    if args.arm_a_only and args.arm != "A":
+        parser.error("--arm-a-only requires arm A")
     root = args.out_root.resolve()
     identity = (root, args.arm, args.r55_inputs_sha256, args.fit_settings_sha256, args.init_sha256)
     if not args.duel_words:
-        selected, selected_sha, epoch = _checked_selection(*identity)
+        selected, selected_sha, epoch = _checked_selection(
+            *identity, source_root=args.source_root, initializer_path=args.initializer_path,
+        )
+        options = {} if args.parity_store_manifest_sha256 is None else {
+            "store_manifest_sha256": args.parity_store_manifest_sha256,
+        }
         return export_selected(selected, selected_sha, epoch, root / args.arm / "export", f"RT5-{args.arm}",
-                               PARITY_DATA, PARITY_ROWS, root_heads=True)
-    env = verified_duel_env(*identity, args.baseline_sha256)
+                               PARITY_DATA, PARITY_ROWS, root_heads=True, **options)
+    env = verified_duel_env(*identity, args.baseline_sha256, source_root=args.source_root,
+                            initializer_path=args.initializer_path, arm_a_only=args.arm_a_only)
     words = [f"{key}={value}" for key, value in env.items()]
     if any("," in word for word in words):
         raise ValueError("export path cannot be represented by the duel adapter")

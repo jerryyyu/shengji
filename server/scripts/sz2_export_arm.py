@@ -82,7 +82,8 @@ def export_arm(joint, arm, polish_root, output, recipe_path, recipe_sha,
                            f"SZ2 {arm}", parity_data, parity_rows)
 
 
-def export_selected(selected, selected_sha, epoch, out, note, parity_data, parity_rows, *, root_heads=False):
+def export_selected(selected, selected_sha, epoch, out, note, parity_data, parity_rows, *, root_heads=False,
+                    store_manifest_sha256=None):
     from shengji.ai import unified_readout_numpy as rn
     from shengji.train import unified_readout
 
@@ -100,9 +101,14 @@ def export_selected(selected, selected_sha, epoch, out, note, parity_data, parit
         raise ValueError("export package differs from the selected checkpoint")
     belief_sha = rn.belief_package(model, out / "cand-belief.npz")
     env = {**os.environ, "OMP_NUM_THREADS": "2"}
+    command = [sys.executable, "-B", str(PARITY_SCRIPT), str(selected), str(package),
+               str(parity_data), str(PARITY_REQUEST)]
+    if root_heads:
+        command.append("--root-heads")
+    if store_manifest_sha256 is not None:
+        command.extend(("--store-manifest-sha256", store_manifest_sha256))
     with (out / "parity.err").open("wb") as stderr:
-        result = subprocess.run([sys.executable, "-B", str(PARITY_SCRIPT), str(selected), str(package),
-                                 str(parity_data), str(PARITY_REQUEST), *(["--root-heads"] if root_heads else [])],
+        result = subprocess.run(command,
                                 cwd=out, env=env, check=True, stdout=subprocess.PIPE, stderr=stderr,
                                 timeout=600)
     parity = json.loads(result.stdout)

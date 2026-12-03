@@ -272,7 +272,7 @@ def test_resume_refuses_unsealed_cli_before_loading_checkpoints(fixture, tmp_pat
     with pytest.raises(SystemExit):
         held.main(["--data", *paths, "--baseline", str(baseline), "--candidate", str(candidate),
                    "--resume-dir", str(tmp_path / "saved")])
-    assert "--resume-dir requires a sealed matched A/B comparison" in capsys.readouterr().err
+    assert "--resume-dir requires a sealed matched comparison" in capsys.readouterr().err
     assert not (tmp_path / "saved").exists()
 
 

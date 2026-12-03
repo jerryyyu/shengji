@@ -14,12 +14,14 @@ observer inside an admitted declaration keeps its local RNG for comparison.
 
 import argparse
 import fcntl
-from collections import Counter, defaultdict
+from collections import defaultdict
 from hashlib import sha256
 import json
+from math import isfinite
 import os
 from pathlib import Path
 import random
+import re
 import socket
 from statistics import median, quantiles
 import subprocess
@@ -128,12 +130,8 @@ def _sides(inputs):
     return dict(zip(ARMS, (base, native), strict=True))
 
 
-def _deal(sides, seed, index, *, play_limit=None):
+def _start_deal(seed, index):
     from dev.s171 import census
-    from shengji.ai.env import observe_committed_play
-    from shengji.engine.round import actual_play_after
-    from shengji.eval.served_config import process_env
-    from shengji.train import value_declare
     from shengji.train.data import deal_key
     from shengji.train.leaf_screen import _game_factory_for
 
@@ -143,6 +141,40 @@ def _deal(sides, seed, index, *, play_limit=None):
     if (rnd.trump_rank, rnd.banker, rnd.first_round) != (rank, banker, kind == "first"):
         raise ValueError("round does not match the mixed schedule")
     deck = deal_key(rnd.deck)
+    return game, rnd, kind, rank, deck
+
+
+def _drive_deal(rnd, decide, observe_commit, observe_play, play_limit=None):
+    from shengji.engine.round import actual_play_after
+
+    while rnd.phase == "deal":
+        seat, _, _ = rnd.deal_next()
+        if cards := decide("declare", seat, final=False):
+            rnd.declare(seat, cards)
+    for seat in range(4):
+        if cards := decide("declare", seat, final=True):
+            rnd.declare(seat, cards)
+    rnd.finalize_declare()
+    buried = decide("bury", rnd.banker)
+    rnd.bury(rnd.banker, buried)
+    observe_commit(list(rnd.buried))
+    plays = 0
+    while rnd.phase == "play" and (play_limit is None or plays < play_limit):
+        seat = rnd.turn
+        previous = rnd.last_trick
+        rnd.play(seat, list(decide("play", seat)))
+        observe_commit(list(actual_play_after(rnd, seat, previous)))
+        observe_play()
+        plays += 1
+
+
+def _deal(sides, seed, index, *, play_limit=None):
+    from dev.s171 import census
+    from shengji.ai.env import observe_committed_play
+    from shengji.eval.served_config import process_env
+    from shengji.train import value_declare
+
+    game, rnd, kind, rank, deck = _start_deal(seed, index)
     bots = {arm: [side.make(census.seat_seed(seed, seat)) for seat in range(4)]
             for arm, side in sides.items()}
     calls = []
@@ -195,27 +227,12 @@ def _deal(sides, seed, index, *, play_limit=None):
         calls.append(call)
         return cards["base"]
 
-    while rnd.phase == "deal":
-        seat, _, _ = rnd.deal_next()
-        if cards := decide("declare", seat, final=False):
-            rnd.declare(seat, cards)
-    for seat in range(4):
-        if cards := decide("declare", seat, final=True):
-            rnd.declare(seat, cards)
-    rnd.finalize_declare()
-    buried = decide("bury", rnd.banker)
-    rnd.bury(rnd.banker, buried)
-    calls[-1]["committed"] = list(rnd.buried)
-    plays = 0
-    while rnd.phase == "play" and (play_limit is None or plays < play_limit):
-        seat = rnd.turn
-        previous = rnd.last_trick
-        rnd.play(seat, list(decide("play", seat)))
-        calls[-1]["committed"] = list(actual_play_after(rnd, seat, previous))
+    def observe_play():
         for arm, side in sides.items():
             with process_env(side.env):
                 observe_committed_play(rnd, bots[arm])
-        plays += 1
+
+    _drive_deal(rnd, decide, lambda cards: calls[-1].update(committed=cards), observe_play, play_limit)
     row = dict(seed=seed, deck=deck, kind=kind, rank=rank, banker=rnd.banker, calls=calls)
     if play_limit is None:
         result = game.finish_round()
@@ -252,6 +269,45 @@ def _summarize(rows, *, fixture):
     return report
 
 
+def _checked_load(value, ceiling):
+    if type(value) not in (float, int) or not 0 <= value <= ceiling or not isfinite(value):
+        raise ValueError(f"invalid load5 sample {value!r} for ceiling {ceiling}")
+    return value
+
+
+def _check_saved_deal(row, seed, index):
+    game, rnd, kind, rank, deck = _start_deal(seed, index)
+    if (row["seed"], row["kind"], row["rank"], row["deck"]) != (seed, kind, rank, deck):
+        raise ValueError("saved deal differs from the seeded round schedule")
+    calls = row["calls"]
+    cursor = 0
+
+    def decide(stage, seat, **kwargs):
+        nonlocal cursor
+        if cursor >= len(calls):
+            raise ValueError("incomplete saved deal")
+        call = calls[cursor]
+        order = ARMS if (index + cursor) % 2 == 0 else ARMS[::-1]
+        if (call["stage"] != stage or type(call["seat"]) is not int or call["seat"] != seat
+                or (stage == "declare" and call["final"] is not kwargs["final"])
+                or call["order"] != list(order) or type(call["covered"]) is not bool
+                or not re.fullmatch("[0-9a-f]{64}", call.get("decision_sha256") or "")
+                or any(type(call["ns"][arm]) is not int or call["ns"][arm] <= 0 for arm in ARMS)):
+            raise ValueError(f"invalid saved call {cursor} at row {index}")
+        cursor += 1
+        return call["request"]
+
+    def observe_commit(cards):
+        if calls[cursor - 1]["committed"] != cards:
+            raise ValueError("saved committed cards disagree with replay")
+
+    _drive_deal(rnd, decide, observe_commit, lambda: None)
+    result = game.finish_round()
+    if (cursor != len(calls) or (row["banker"], row["winner"], row["level_change"]) !=
+            (rnd.banker, result.winner_team, result.level_change)):
+        raise ValueError("saved terminal disagrees with replay")
+
+
 def _resume(stream, header):
     line = stream.readline()
     if not line.endswith("\n") or json.loads(line) != header:
@@ -262,22 +318,11 @@ def _resume(stream, header):
         if not line.endswith("\n") or index >= header["deals"]:
             raise ValueError("resume requires a complete prefix of deal rows")
         row = json.loads(line)
-        calls = row["calls"]
-        stages = Counter(call["stage"] for call in calls)
-        cards_played = Counter()
-        for call_index, call in enumerate(calls):
-            if call["stage"] == "play":
-                cards_played[call["seat"]] += len(call["committed"])
-            order = ARMS if (index + call_index) % 2 == 0 else ARMS[::-1]
-            if (call["order"] != list(order) or type(call["covered"]) is not bool
-                    or any(type(call["ns"][arm]) is not int or call["ns"][arm] <= 0 for arm in ARMS)):
-                raise ValueError(f"invalid call {call_index} at row {index}")
-        if (row["seed"] != header["seed0"] + index or row["winner"] not in (0, 1)
-                or row["level_change"] < 0 or len(row["load5"]) != 2
-                or max(row["load5"]) > header["max_load5"] or row["deck"] in seen
-                or stages["declare"] != 104 or stages["bury"] != 1
-                or cards_played != {seat: 25 for seat in range(4)}):
+        if not isinstance(row["load5"], list) or len(row["load5"]) != 2 or row["deck"] in seen:
             raise ValueError(f"invalid completed row at index {index}")
+        for load in row["load5"]:
+            _checked_load(load, header["max_load5"])
+        _check_saved_deal(row, header["seed0"] + index, index)
         seen.add(row["deck"])
         rows.append(row)
     stream.seek(0, os.SEEK_END)
@@ -314,10 +359,7 @@ def main(argv=None):
         return
 
     def check_load():
-        load = os.getloadavg()[1]
-        if load > args.max_load5:
-            raise ValueError(f"host load5 {load:.2f} exceeds {args.max_load5}")
-        return load
+        return _checked_load(os.getloadavg()[1], args.max_load5)
 
     from shengji.ai import _cwv_math, _endgame_fast
     from shengji.engine import _fast

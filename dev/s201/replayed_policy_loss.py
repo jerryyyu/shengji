@@ -78,10 +78,16 @@ class PolicyHeadFit:
         self.optimizer.step()
         return loss.detach()
 
-    def export(self, path):
+    def export(self, path, *, fit_recipe=None):
         baseline = self.baseline
         heads = dict(baseline.h)
-        heads.update({f"p_head.{key}": weight.detach().cpu().numpy()
-                      for key, weight in self.model.p_head.state_dict().items()})
+        for key, weight in self.model.p_head.state_dict().items():
+            values = weight.detach().cpu().numpy()
+            if not np.isfinite(values).all():
+                raise ValueError(f"nonfinite policy head parameter: {key}")
+            heads[f"p_head.{key}"] = values
         metadata = dict(baseline.metadata, **fit_metadata(self.deals))
+        metadata.pop("s201_fit_recipe", None)
+        if fit_recipe is not None:
+            metadata["s201_fit_recipe"] = fit_recipe
         return save_package(path, baseline.config, baseline.trunk.w, heads, baseline.r, metadata)

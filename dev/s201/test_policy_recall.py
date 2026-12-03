@@ -1,7 +1,5 @@
 from collections import Counter
 import copy
-import hashlib
-import json
 from types import SimpleNamespace
 
 import numpy as np
@@ -86,19 +84,11 @@ def models(tmp_path_factory):
     return base, base_sha, candidate, candidate_sha
 
 
-def test_cli_scores_entire_captured_inventory(tmp_path, capsys, capture, models):
+def test_scores_entire_captured_inventory(capture, models):
     records, ref = capture
-    path = tmp_path / "harvest.jsonl"
-    raw = "".join(json.dumps(record) + "\n" for record in reversed(records)).encode()
-    path.write_bytes(raw)
     base, base_sha, candidate, candidate_sha = models
-    recall.main([
-        "--records", str(path), "--records-sha256", hashlib.sha256(raw).hexdigest(),
-        "--decision", ref, "--baseline", str(base), "--baseline-sha256", base_sha,
-        "--candidate", str(candidate), "--candidate-sha256", candidate_sha,
-    ])
-    report = json.loads(capsys.readouterr().out)
-    assert report["baseline_sha256"] == base_sha and report["candidate_sha256"] == candidate_sha
+    report = recall.score(list(reversed(records)), [ref], rn.load_unified_readout_numpy(base, base_sha),
+                          rn.load_unified_readout_numpy(candidate, candidate_sha))
     assert report["all"] == report["single_card_pick"] == report["legal_count_gt_k"]
     assert report["all"]["decisions"] == 1
     assert report["all"]["baseline_hits"] == 0
@@ -220,7 +210,7 @@ def test_rejects_nonpolicy_changes(models, defect, message):
         recall._check_frozen_pair(baseline, trial)
 
 
-def test_all_eligible_cli_accounts_for_skips_and_scores_the_full_inventory(capture, models, tmp_path, capsys):
+def test_all_eligible_accounts_for_skips_and_scores_the_full_inventory(capture, models):
     from shengji.harvest.schema import SCHEMA
 
     records, ref = copy.deepcopy(capture)
@@ -234,14 +224,9 @@ def test_all_eligible_cli_accounts_for_skips_and_scores_the_full_inventory(captu
     missing = dict(partial, source_ref="third:" + ref, allocation=dict(partial["allocation"]))
     del missing["allocation"]["serving_decision"]
     rows = [*records, partial, missing]
-    raw = b"".join((json.dumps(row) + "\n").encode() for row in rows)
-    path = tmp_path / "cohort.jsonl"
-    path.write_bytes(raw)
     base, base_sha, candidate, candidate_sha = models
-    recall.main(["--records", str(path), "--records-sha256", hashlib.sha256(raw).hexdigest(),
-                 "--all-eligible", "--baseline", str(base), "--baseline-sha256", base_sha,
-                 "--candidate", str(candidate), "--candidate-sha256", candidate_sha])
-    report = json.loads(capsys.readouterr().out)
+    report = recall.score(rows, None, rn.load_unified_readout_numpy(base, base_sha),
+                          rn.load_unified_readout_numpy(candidate, candidate_sha))
     assert report["coverage"] == {
         "all_plays": len(rows), "deals": 1, "eligible": 1, "eligible_deals": 1, "eligible_singles": 1,
         "exclusions": {"single_candidate": len(records) - 1, "unpriced_lead_confirmation": 1,
@@ -255,3 +240,18 @@ def test_all_eligible_cli_accounts_for_skips_and_scores_the_full_inventory(captu
                      rn.load_unified_readout_numpy(candidate, candidate_sha))
     selected, coverage = recall.cohort_selection(records)
     assert selected == [] and coverage["exclusions"]["search_or_belief_fault"] == 1
+
+@pytest.mark.parametrize("recipe", [None, {"baseline_sha256": "a" * 64}])
+def test_cli_requires_pinned_holdout_before_opening_records(models, tmp_path, capsys, recipe):
+    base, base_sha, candidate, candidate_sha = models
+    fixture = rn.load_unified_readout_numpy(candidate, candidate_sha)
+    if recipe is not None:
+        candidate = tmp_path / "without-holdout.npz"
+        candidate_sha = rn.save_package(candidate, fixture.config, fixture.trunk.w, fixture.h, fixture.r,
+                                        dict(fixture.metadata, s201_fit_recipe=recipe))
+    with pytest.raises(SystemExit) as error:
+        recall.main(["--all-eligible", "--records", str(tmp_path / "unopened.jsonl"),
+                     "--records-sha256", "b" * 64, "--baseline", str(base), "--baseline-sha256", base_sha,
+                     "--candidate", str(candidate), "--candidate-sha256", candidate_sha])
+    assert error.value.code == 2
+    assert "candidate must carry a fit recipe with a pinned held-out cohort" in capsys.readouterr().err

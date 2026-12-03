@@ -14,7 +14,7 @@ import post_fit_plan
 from warm_start import initialize
 
 
-@pytest.mark.parametrize("script", ["matched_recipe", "heldout_loss", "post_fit", "post_fit_plan", "screen_export", "screen_duel"])
+@pytest.mark.parametrize("script", ["matched_recipe", "heldout_loss", "post_fit", "post_fit_plan", "screen_export", "screen_duel", "screen_seal"])
 def test_planned_scripts_start_with_safe_path(script, tmp_path):
     root = Path(__file__).resolve().parents[2]
     path = root / "dev/s175" / f"{script}.py"

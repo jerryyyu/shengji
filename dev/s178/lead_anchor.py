@@ -273,7 +273,10 @@ def _logged_root(log, round_no, ply, *, singleton=False):
 
 
 def _logged_control(log, round_no, ply):
-    events = group_rounds(log).get(round_no, [])
+    return _logged_control_events(group_rounds(log).get(round_no, []), ply)
+
+
+def _logged_control_events(events, ply):
     if any(sum(e["e"] == kind for e in events) != 1 for kind in ("round_start", "trump", "bury")):
         raise ValueError("expected an unambiguous logged round and setup")
     root = rebuild_round(events)

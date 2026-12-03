@@ -1,0 +1,272 @@
+"""Price a pinned census of logged exact ties without dropping unpriced roots.
+
+The manifest names indexed room logs by basename and SHA-256. Each target
+carries the census locator (room, round, ply), exact tie width and world count.
+Pass the expected manifest digest independently of the manifest itself.
+"""
+
+import argparse
+from collections import Counter, defaultdict
+import hashlib
+import json
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+
+from dev.s178 import exact_tie_price as price
+from shengji.rl.replay_log import group_rounds
+
+
+SCHEMA = "s178-exact-tie-batch-v1"
+INDEX_SCHEMA = "s178-exact-tie-room-index-v1"
+_DIGEST = re.compile(r"[a-f0-9]{64}")
+
+
+def _require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def _digest(value):
+    return isinstance(value, str) and _DIGEST.fullmatch(value) is not None
+
+
+def _integer(value, lower, upper):
+    return type(value) is int and lower <= value <= upper
+
+
+def _read_pinned(path, expected_sha, schema):
+    raw = path.read_bytes()
+    _require(_digest(expected_sha) and hashlib.sha256(raw).hexdigest() == expected_sha,
+             "manifest SHA-256 differs")
+    data = json.loads(raw)
+    _require(isinstance(data, dict) and data.get("schema") == schema, "invalid batch schema")
+    return data
+
+
+def _index_rooms(rooms):
+    _require(isinstance(rooms, list) and rooms, "expected a nonempty room index")
+    by_room = {}
+    names = set()
+    digests = set()
+    for row in rooms:
+        _require(isinstance(row, dict), "invalid indexed room")
+        room, name, sha = (row.get(k) for k in ("room", "log", "sha256"))
+        _require(isinstance(room, str) and bool(room) and isinstance(name, str)
+                 and Path(name).name == name and name.endswith(".jsonl") and _digest(sha),
+                 "invalid room, log basename or SHA-256")
+        _require(room not in by_room and name not in names and sha not in digests,
+                 "duplicate room or log identity")
+        by_room[room] = (name, sha)
+        names.add(name)
+        digests.add(sha)
+    return by_room
+
+
+def load_manifest(path, expected_sha):
+    manifest = _read_pinned(path, expected_sha, SCHEMA)
+    by_room = _index_rooms(manifest.get("rooms"))
+    targets = manifest.get("targets")
+    _require(isinstance(targets, list) and targets, "expected a nonempty target schedule")
+    seen = set()
+    for row in targets:
+        _require(isinstance(row, dict), "invalid census target")
+        room, round_no, ply, width, worlds = (
+            row.get(k) for k in ("room", "round", "ply", "tie_width", "worlds"))
+        _require(isinstance(room, str) and room in by_room
+                 and _integer(round_no, 1, 2 ** 31 - 1)
+                 and _integer(ply, 0, 99) and ply % 4 != 3
+                 and _integer(width, 2, 2 ** 31 - 1)
+                 and _integer(worlds, 1, 2 ** 31 - 1), "invalid census target")
+        key = room, round_no, ply
+        _require(key not in seen, f"duplicate census target {key}")
+        seen.add(key)
+    _require({room for room, _, _ in seen} == set(by_room), "unused indexed logs")
+    return by_room, targets
+
+
+def _snapshot(source, dest, expected_sha, room):
+    digest = hashlib.sha256()
+    with source.open("rb") as inp, dest.open("xb") as out:
+        for chunk in iter(lambda: inp.read(1024 * 1024), b""):
+            digest.update(chunk)
+            out.write(chunk)
+    _require(digest.hexdigest() == expected_sha, f"room {room} log SHA-256 differs")
+    rounds = group_rounds(str(dest))
+    _require(all(event.get("room") == room for events in rounds.values() for event in events),
+             f"room {room} log event identity differs")
+    return rounds
+
+
+def _census_targets(room, rounds, min_start, policy):
+    """Select completed same-level alternatives from the production census."""
+    for round_no, events in sorted(rounds.items()):
+        starts = [i for i, event in enumerate(events) if event["e"] == "round_start"]
+        _require(len(starts) <= 1, f"duplicate room-round start at {(room, round_no)}")
+        if not starts:
+            continue
+        events = events[starts[0]:]
+        if (events[0]["t"] < min_start
+                or sum(event["e"] == "round_end" for event in events) != 1
+                or any(event.get("training_excluded")
+                       or (event.get("experiment") or {}).get("training_excluded") for event in events)):
+            continue
+        plays = [event for event in events if event["e"] == "play"]
+        committed = [play for event in events if event["e"] == "trick" for play in event["plays"]]
+        def actions(rows):
+            return [(row["seat"], sorted(row["cards"])) for row in rows]
+
+        _require(actions(plays) == actions(committed), f"committed play drift at {(room, round_no)}")
+        for ply, event in enumerate(plays):
+            record = event.get("decision") or {}
+            position = ply % 4
+            if (event.get("bot") is not True or record.get("policy") != policy
+                    or not record.get("leaf_greedy_finish_exact_skipped") or position == 3):
+                continue
+            worlds = record.get("worlds")
+            key = room, round_no, ply
+            _require(record.get("work_complete") is True and type(worlds) is int and worlds > 0,
+                     f"invalid exact-skip control at {key}")
+            if position == 0:
+                if (record.get("exact_lead_status") != "complete"
+                        or not record.get("exact_lead_tie_baseline_kept")):
+                    continue
+                _require(record.get("exact_lead_first_trick") == "minimax"
+                         and worlds == record.get("exact_lead_worlds_completed"),
+                         f"invalid exact lead control at {key}")
+            else:
+                if record.get("exact_follow_abandoned"):
+                    continue
+                _require(record.get("exact_follow_attempted") is True
+                         and record["exact_follow_abandoned"] is None
+                         and worlds == record.get("exact_follow_worlds"),
+                         f"invalid exact follow control at {key}")
+            tied, incumbent = price.exact_tie_ballot(record, position)
+            if len(tied) >= 2 and incumbent in tied:
+                yield {"room": room, "round": round_no, "ply": ply,
+                       "tie_width": len(tied), "worlds": worlds}
+
+
+def build_manifest(index_path, expected_sha, log_dir):
+    index = _read_pinned(index_path, expected_sha, INDEX_SCHEMA)
+    indexed = _index_rooms(index.get("rooms"))
+    min_start = index.get("min_round_started_at")
+    _require(type(min_start) is int and min_start >= 0, "invalid round start cutoff")
+    policy = price.releases.load(price.census.RELEASE)["bot_name"]
+    rooms, targets = [], []
+    with TemporaryDirectory(prefix="s178-tie-census-") as temp:
+        for room, (name, sha) in sorted(indexed.items()):
+            rounds = _snapshot(log_dir / name, Path(temp) / name, sha, room)
+            selected = list(_census_targets(room, rounds, min_start, policy))
+            if selected:
+                rooms.append({"room": room, "log": name, "sha256": sha})
+                targets.extend(selected)
+    _require(targets, "no exact ties from the pinned census")
+    return {"schema": SCHEMA, "room_index_sha256": expected_sha,
+            "rooms": rooms, "targets": targets}
+
+
+def _target(side, row, logs):
+    room, round_no, ply = (row[k] for k in ("room", "round", "ply"))
+    if room not in logs:
+        return {"status": "missing", "reason": "room log absent"}
+    events = logs[room].get(round_no, [])
+    if ply >= sum(event["e"] == "play" for event in events):
+        return {"status": "missing", "reason": "round or play absent"}
+    try:
+        root, historical = price.replay._logged_control_events(events, ply)
+    except ValueError as exc:
+        return {"status": "refused", "reason": str(exc)}
+    position = len(root.trick.plays)
+    record = historical[0]
+    _require(position == ply % 4 and record.get("worlds") == row["worlds"],
+             f"census position or world count differs at {(room, round_no, ply)}")
+    try:
+        tied, _ = price.exact_tie_ballot(record, position)
+    except ValueError as exc:
+        return {"status": "refused", "reason": str(exc)}
+    _require(len(tied) == row["tie_width"], f"census tie width differs at {(room, round_no, ply)}")
+    try:
+        measured = price.measure_logged_tie(side, root, historical)
+    except ValueError as exc:
+        return {"status": "refused", "reason": str(exc)}
+    _require(measured["root_value_rows"] == row["tie_width"] * row["worlds"],
+             f"pricer work differs at {(room, round_no, ply)}")
+    return {"status": "priced", "price": measured,
+            "requested_changed": measured["control_requested"] != measured["alternative_requested"],
+            "committed_changed": measured["control_committed"] != measured["alternative_committed"]}
+
+
+def _summarize(rows):
+    counts = Counter(row["status"] for row in rows)
+    priced = [row for row in rows if row["status"] == "priced"]
+    return {
+        "scheduled": len(rows), "priced": counts["priced"],
+        "missing": counts["missing"], "refused": counts["refused"],
+        "requested_changes": sum(row["requested_changed"] for row in priced),
+        "committed_changes": sum(row["committed_changed"] for row in priced),
+        "priced_work": {key: sum(row["price"][key] for row in priced)
+                        for key in ("seconds", "root_value_rows", "reply_plays")},
+    }
+
+
+def price_batch(manifest, expected_sha, log_dir, side_factory):
+    indexed, targets = load_manifest(manifest, expected_sha)
+    rows = []
+    with TemporaryDirectory(prefix="s178-tie-batch-") as temp:
+        logs = {}
+        for room, (name, sha) in indexed.items():
+            source, dest = log_dir / name, Path(temp) / name
+            try:
+                logs[room] = _snapshot(source, dest, sha, room)
+            except FileNotFoundError:
+                continue
+        side = side_factory() if logs else None
+        for target in targets:
+            rows.append({**target, **_target(side, target, logs)})
+    by_round = defaultdict(list)
+    for row in rows:
+        by_round[row["room"], row["round"]].append(row)
+    counts = _summarize(rows)
+    return {
+        "schema": SCHEMA, "manifest_sha256": expected_sha,
+        "status": "COMPLETE" if counts["priced"] == counts["scheduled"] else "INCOMPLETE",
+        "counts": counts,
+        "by_site": {site: _summarize([row for row in rows if (row["ply"] % 4 == 0) == lead])
+                    for site, lead in (("lead", True), ("follow", False))},
+        "by_room_round": [{"room": room, "round": round_no, **_summarize(group)}
+                          for (room, round_no), group in sorted(by_round.items())],
+        "rows": rows,
+    }
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--manifest", type=Path)
+    source.add_argument("--room-index", type=Path)
+    parser.add_argument("--manifest-sha256")
+    parser.add_argument("--room-index-sha256")
+    parser.add_argument("--log-dir", type=Path, required=True)
+    parser.add_argument("--inputs", type=Path, action="append")
+    args = parser.parse_args(argv)
+    if args.room_index:
+        if not args.room_index_sha256 or args.manifest_sha256 or args.inputs:
+            parser.error("room-index mode requires --room-index-sha256 and no pricing inputs")
+        manifest = build_manifest(args.room_index, args.room_index_sha256, args.log_dir)
+        print(json.dumps(manifest, allow_nan=False, sort_keys=True))
+        return 0
+    if not args.manifest_sha256 or args.room_index_sha256 or not args.inputs:
+        parser.error("pricing mode requires --manifest-sha256 and --inputs")
+
+    def make_side():
+        env = price.census.served_env(args.inputs, overrides=("teacher-unbudgeted",))
+        return price.census.Side(env)
+
+    report = price_batch(args.manifest, args.manifest_sha256, args.log_dir, make_side)
+    print(json.dumps(report, allow_nan=False, sort_keys=True))
+    return 0 if report["status"] == "COMPLETE" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

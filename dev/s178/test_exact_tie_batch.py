@@ -34,6 +34,9 @@ def _publish_index(base, rooms):
 @pytest.fixture
 def cohort(tmp_path):
     root = fixture()
+    heuristic = HeuristicBot()
+    while root.trick.plays or max(map(len, root.hands)) > 6:
+        root.play(root.turn, heuristic.decide_play(root, root.turn))
     room = "SYNTH"
     events = [dict(e="round_start", deck=root.deck, banker=None, trump_rank=root.trump_rank, t=100)]
     events += [dict(e="declare", seat=d["seat"], cards=d["cards"]) for d in root.declarations]
@@ -43,7 +46,9 @@ def cohort(tmp_path):
     ply = sum(event["e"] == "play" for event in events)
     manifest = releases.load(55)
     value_sha = manifest["packages"][manifest["stages"]["lead"]["value"]]["sha256"]
-    actions = [list(a) for a in enumerate_legal(root, root.turn).actions if len(a) == 1][:3]
+    actions = [["D4"], ["BJ"], ["D7"]]
+    legal = set(map(tuple, enumerate_legal(root, root.turn).actions))
+    assert all(tuple(action) in legal for action in actions)
     decision = {
         "policy": manifest["bot_name"], "work_complete": True, "legal_complete": True,
         "actions": len(actions), "policy_log_odds_listing": [0] * len(actions),
@@ -156,8 +161,34 @@ def test_cli_accounts_for_priced_and_refused_census_roots(
     assert produced["targets"] == [row]
     _, args[3] = _publish(tmp_path, produced)
     args[-1] = index_sha
-    assert batch.main(args) == 0
-    assert json.loads(capsys.readouterr().out)["status"] == "COMPLETE"
+    assert batch.main([*args, "--true-deal"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "COMPLETE"
+    solved = report["rows"][0]["true_deal"]
+    assert solved["status"] == "solved"
+    assert solved["nodes"] > 0
+    assert (solved["control"], solved["alternative"], solved["signed_level_delta"]) == (-0.5, 1.5, 2.0)
+    counts = report["counts"]["true_deal"]
+    assert counts["improved"] == 1
+    assert counts["tied"] == counts["worsened"] == 0
+    assert counts["mean_delta_on_solved_changes"] == 2.0
+
+
+def test_true_deal_does_not_confuse_an_exclusion_with_equal_value(monkeypatch):
+    root = SimpleNamespace(hands=[[None] * 9] * 4)
+    changed = {"control_committed": ("DA",), "alternative_committed": ("CA",)}
+    assert batch._true_deal(root, changed) == {"status": "outside_hand_cap"}
+    unchanged = dict(changed, alternative_committed=("DA",))
+    assert batch._true_deal(root, unchanged) == {"status": "unchanged", "signed_level_delta": 0.0}
+    root = SimpleNamespace(hands=[[None] * 8] * 4, turn=0)
+    monkeypatch.setattr(batch.price.census, "dd_scores", lambda *args: {"error": "node cap"})
+    priced = {"status": "priced", "requested_changed": True, "committed_changed": True,
+              "price": dict.fromkeys(("seconds", "root_value_rows", "reply_plays"), 0),
+              "true_deal": batch._true_deal(root, dict(changed, control_requested=("DA",),
+                                                      alternative_requested=("CA",)))}
+    counts = batch._summarize([priced, {"status": "refused"}], true_deal=True)["true_deal"]
+    assert counts["solver_refused"] == counts["unpriced"] == 1
+    assert counts["mean_delta_on_solved_changes"] is None
 
 
 def test_rejects_duplicate_targets_and_log_aliases_before_replay(cohort, tmp_path):

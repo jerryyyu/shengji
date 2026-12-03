@@ -9,6 +9,7 @@ import argparse
 from collections import Counter, defaultdict
 import hashlib
 import json
+from math import isfinite
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
@@ -176,7 +177,26 @@ def build_manifest(index_path, expected_sha, log_dir):
         return _scan_census(index_path, expected_sha, log_dir, Path(temp))
 
 
-def _target(side, row, logs):
+def _true_deal(root, measured):
+    if measured["control_committed"] == measured["alternative_committed"]:
+        return {"status": "unchanged", "signed_level_delta": 0.0}
+    if max(map(len, root.hands)) > price.census.DD_MAX_CARDS:
+        return {"status": "outside_hand_cap"}
+    # Use the original requests so the engine applies any throw reduction.
+    scores = price.census.dd_scores(root, root.turn, {
+        "control": measured["control_requested"],
+        "alternative": measured["alternative_requested"],
+    })
+    if "error" in scores:
+        return {"status": "solver_refused", "reason": scores["error"]}
+    if not all(isfinite(scores[key]) for key in ("control", "alternative")):
+        return {"status": "solver_refused", "reason": "nonfinite signed level"}
+    return {"status": "solved", "control": scores["control"],
+            "alternative": scores["alternative"], "nodes": scores["nodes"],
+            "signed_level_delta": scores["alternative"] - scores["control"]}
+
+
+def _target(side, row, logs, *, true_deal=False):
     room, round_no, ply = (row[k] for k in ("room", "round", "ply"))
     if room not in logs:
         return {"status": "missing", "reason": "room log absent"}
@@ -202,15 +222,20 @@ def _target(side, row, logs):
         return {"status": "refused", "reason": str(exc)}
     _require(measured["root_value_rows"] == row["tie_width"] * row["worlds"],
              f"pricer work differs at {(room, round_no, ply)}")
-    return {"status": "priced", "price": measured,
-            "requested_changed": measured["control_requested"] != measured["alternative_requested"],
-            "committed_changed": measured["control_committed"] != measured["alternative_committed"]}
+    result = {
+        "status": "priced", "price": measured,
+        "requested_changed": measured["control_requested"] != measured["alternative_requested"],
+        "committed_changed": measured["control_committed"] != measured["alternative_committed"],
+    }
+    if true_deal:
+        result["true_deal"] = _true_deal(root, measured)
+    return result
 
 
-def _summarize(rows):
+def _summarize(rows, *, true_deal=False):
     counts = Counter(row["status"] for row in rows)
     priced = [row for row in rows if row["status"] == "priced"]
-    return {
+    result = {
         "scheduled": len(rows), "priced": counts["priced"],
         "missing": counts["missing"], "refused": counts["refused"],
         "requested_changes": sum(row["requested_changed"] for row in priced),
@@ -218,9 +243,25 @@ def _summarize(rows):
         "priced_work": {key: sum(row["price"][key] for row in priced)
                         for key in ("seconds", "root_value_rows", "reply_plays")},
     }
+    if true_deal:
+        comparisons = [row["true_deal"] for row in priced]
+        counts = Counter(row["status"] for row in comparisons)
+        solved = [row["signed_level_delta"] for row in comparisons if row["status"] == "solved"]
+        result["true_deal"] = {
+            "unchanged": counts["unchanged"],
+            "improved": sum(delta > 0 for delta in solved),
+            "tied": sum(delta == 0 for delta in solved),
+            "worsened": sum(delta < 0 for delta in solved),
+            "outside_hand_cap": counts["outside_hand_cap"],
+            "solver_refused": counts["solver_refused"],
+            "unpriced": len(rows) - len(priced),
+            "mean_delta_on_solved_changes": sum(solved) / len(solved) if solved else None,
+        }
+    return result
 
 
-def price_batch(manifest, expected_sha, log_dir, side_factory, *, index, index_sha):
+def price_batch(manifest, expected_sha, log_dir, side_factory, *, index, index_sha,
+                true_deal=False):
     schedule, indexed, targets = load_manifest(manifest, expected_sha)
     _require(_digest(index_sha) and schedule.get("room_index_sha256") == index_sha,
              "manifest room-index SHA-256 differs")
@@ -230,18 +271,19 @@ def price_batch(manifest, expected_sha, log_dir, side_factory, *, index, index_s
         _require(indexed == _index_rooms(expected["rooms"]) and targets == expected["targets"],
                  "manifest schedule differs from the full pinned census")
         side = side_factory()
-        rows = [{**target, **_target(side, target, logs)} for target in targets]
+        rows = [{**target, **_target(side, target, logs, true_deal=true_deal)} for target in targets]
     by_round = defaultdict(list)
     for row in rows:
         by_round[row["room"], row["round"]].append(row)
-    counts = _summarize(rows)
+    counts = _summarize(rows, true_deal=true_deal)
     return {
         "schema": SCHEMA, "manifest_sha256": expected_sha, "room_index_sha256": index_sha,
         "status": "COMPLETE" if counts["priced"] == counts["scheduled"] else "INCOMPLETE",
         "counts": counts,
-        "by_site": {site: _summarize([row for row in rows if (row["ply"] % 4 == 0) == lead])
+        "by_site": {site: _summarize([row for row in rows if (row["ply"] % 4 == 0) == lead],
+                                    true_deal=true_deal)
                     for site, lead in (("lead", True), ("follow", False))},
-        "by_room_round": [{"room": room, "round": round_no, **_summarize(group)}
+        "by_room_round": [{"room": room, "round": round_no, **_summarize(group, true_deal=true_deal)}
                           for (room, round_no), group in sorted(by_round.items())],
         "rows": rows,
     }
@@ -256,9 +298,11 @@ def main(argv=None):
     parser.add_argument("--room-index-sha256", required=True)
     parser.add_argument("--log-dir", type=Path, required=True)
     parser.add_argument("--inputs", type=Path, action="append")
+    parser.add_argument("--true-deal", action="store_true",
+                        help="Compare changed plays by bounded double-dummy on the recorded deal.")
     args = parser.parse_args(argv)
     if not args.manifest:
-        if args.manifest_sha256 or args.inputs:
+        if args.manifest_sha256 or args.inputs or args.true_deal:
             parser.error("room-index mode does not accept pricing inputs")
         manifest = build_manifest(args.room_index, args.room_index_sha256, args.log_dir)
         print(json.dumps(manifest, allow_nan=False, sort_keys=True))
@@ -271,7 +315,7 @@ def main(argv=None):
         return price.census.Side(env)
 
     report = price_batch(args.manifest, args.manifest_sha256, args.log_dir, make_side,
-                         index=args.room_index, index_sha=args.room_index_sha256)
+                         index=args.room_index, index_sha=args.room_index_sha256, true_deal=args.true_deal)
     print(json.dumps(report, allow_nan=False, sort_keys=True))
     return 0 if report["status"] == "COMPLETE" else 2
 

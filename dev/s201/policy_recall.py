@@ -217,9 +217,17 @@ def cohort_selection(records):
 
 
 def score(records, selected, baseline, candidate):
+    recipe = candidate.metadata.get("s201_fit_recipe")
+    if recipe is not None and recipe["baseline_sha256"] != baseline.package_sha256:
+        raise ValueError("baseline differs from the policy fit")
     _check_frozen_pair(baseline, candidate)
     trained, manifest_sha = read_fit_deals(candidate.metadata)
     records = list(records)
+    if recipe is not None:
+        if selected is not None:
+            raise ValueError("policy fit recall requires the complete held-out cohort")
+        if any(deal_key(row["deck"]) in trained for row in records if row["decision_kind"] == "play"):
+            raise ValueError("held-out cohort contains a deal used to fit the candidate")
     coverage = None
     if selected is None:
         selected, coverage = cohort_selection(records)
@@ -263,12 +271,18 @@ def main(argv=None):
         parser.add_argument(f"--{arm}", type=Path, required=True)
         parser.add_argument(f"--{arm}-sha256", required=True)
     args = parser.parse_args(argv)
+    baseline = load_unified_readout_numpy(args.baseline, args.baseline_sha256)
+    candidate = load_unified_readout_numpy(args.candidate, args.candidate_sha256)
+    recipe = candidate.metadata.get("s201_fit_recipe")
+    if recipe is not None:
+        if recipe["baseline_sha256"] != baseline.package_sha256:
+            parser.error("baseline differs from the policy fit")
+        if recipe["heldout_sha256"] != args.records_sha256 or not args.all_eligible:
+            parser.error("policy fit recall requires --all-eligible on its pinned held-out cohort")
     raw = args.records.read_bytes()
     records_sha256 = hashlib.sha256(raw).hexdigest()
     if records_sha256 != args.records_sha256:
         parser.error("trajectory JSONL sha256 mismatch")
-    baseline = load_unified_readout_numpy(args.baseline, args.baseline_sha256)
-    candidate = load_unified_readout_numpy(args.candidate, args.candidate_sha256)
     results = score([json.loads(line) for line in raw.splitlines() if line.strip()],
                     args.decision, baseline, candidate)
     results["records_sha256"] = records_sha256

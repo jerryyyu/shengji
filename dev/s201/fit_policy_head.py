@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 
 from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
@@ -20,6 +21,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--records", required=True, type=Path)
     parser.add_argument("--records-sha256", required=True)
+    parser.add_argument("--heldout-sha256", required=True,
+                        help="Digest of the prospectively assigned held-out cohort")
     parser.add_argument("--baseline", required=True, type=Path)
     parser.add_argument("--baseline-sha256", required=True)
     parser.add_argument("--out", required=True, type=Path)
@@ -28,6 +31,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not math.isfinite(args.learning_rate) or args.learning_rate <= 0 or args.epochs < 1:
         parser.error("require finite positive learning rate and at least one epoch")
+    if re.fullmatch(r"[0-9a-f]{64}", args.heldout_sha256) is None:
+        parser.error("expected a full held-out cohort SHA-256")
+    if args.heldout_sha256 == args.records_sha256:
+        parser.error("training and held-out inputs must differ")
     if args.out.exists():
         parser.error("output already exists")
 
@@ -71,7 +78,7 @@ def main(argv=None):
         candidate = Path(temp) / "policy.npz"
         digest = fit.export(candidate, fit_recipe={
             "records_sha256": args.records_sha256, "baseline_sha256": baseline.package_sha256,
-            "learning_rate": args.learning_rate, "epochs": args.epochs, "temperature": S201_TEMPERATURE,
+            "heldout_sha256": args.heldout_sha256, "learning_rate": args.learning_rate, "epochs": args.epochs, "temperature": S201_TEMPERATURE,
         })
         exported = load_unified_readout_numpy(candidate, digest)
         _, fit_deals_sha = read_fit_deals(exported.metadata)

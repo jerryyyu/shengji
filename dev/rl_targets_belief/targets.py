@@ -1,17 +1,9 @@
 """S197 TD(lambda) categorical target construction for 204-class leaf-readout polish.
 
 Constructs trajectory-bound, team-perspective-aligned TD(lambda) targets on the
-exact 204-class outcome support (``OUTCOME_CLASSES = 204``):
-
-- At any exact-anchored trick-end boundary ``t + 1``, the exact ground-truth
-  value/class replaces BOTH the one-step bootstrap term and the multi-step
-  continuation backed up into predecessor ``t`` so the frozen model prediction
-  at an anchored boundary never leaks backward.
-- Operates identically in scalar signed-level space and in 204-class
-  categorical distribution space (exact expectation parity by linearity), and
-  projects onto the ``#2325`` ``sparse_leaf_teacher`` sidecar schema
-  (``cache_sha256``, ``leaf_indices``, ``classes`` in ``0..203``) plus optional
-  204-class soft distributions for soft cross-entropy polishing.
+exact 204-class outcome support (``OUTCOME_CLASSES = 204``) and publishes them
+through ``shengji.train.sparse_leaf_teacher.write_targets`` for consumption by
+the canonical ``shengji.train.unified_readout`` polish CLI.
 """
 from __future__ import annotations
 
@@ -25,6 +17,7 @@ import torch
 
 from shengji.rl.value_afterstate import OUTCOME_CLASSES, category_signed_level
 from shengji.train import belief_seq, unified_readout, unified_seq
+from shengji.train.sparse_leaf_teacher import cache_identity, write_targets
 
 OUTCOME_SUPPORT = np.array(
     [float(category_signed_level(c)) for c in range(OUTCOME_CLASSES)],
@@ -34,6 +27,8 @@ OUTCOME_SUPPORT = np.array(
 
 def flip_perspective_class(category: int) -> int:
     """Flip a 204-class outcome index between attacker and banker perspectives."""
+    if isinstance(category, bool) or not isinstance(category, (int, np.integer)):
+        raise ValueError(f"outcome category must be an integer, got {category!r}")
     c = int(category)
     if not (0 <= c < OUTCOME_CLASSES):
         raise ValueError(f"outcome category {c} outside [0, {OUTCOME_CLASSES})")
@@ -66,15 +61,9 @@ def compute_td_lambda_targets(
 ) -> np.ndarray:
     """Compute scalar TD(lambda) targets blended with ``mc_outcome``.
 
-    Exact boundary semantics:
-      - Every anchor value in ``exact_anchors`` must be finite and within
-        ``[0, T)``; non-finite anchors fail closed with ``ValueError``.
-      - At any anchored step ``t + 1``, ``exact_anchors[t + 1]`` is used for
-        BOTH the one-step ``(1 - lam)`` term and the ``lam`` continuation term
-        when computing predecessor ``G_t``, so changing ``predicted_values[t + 1]``
-        has zero effect on ``G_t`` or any earlier step.
-      - Non-anchored steps return ``(1 - mc_blend) * G_t + mc_blend * mc_outcome``;
-        anchored steps retain ``exact_anchors[t]``.
+    At any anchored boundary ``t + 1``, ``exact_anchors[t + 1]`` replaces BOTH
+    the one-step ``(1 - lam)`` bootstrap term and the ``lam`` continuation term
+    backing up into predecessor ``t``. Non-finite anchors fail closed.
     """
     if not math.isfinite(lam) or not (0.0 <= lam <= 1.0):
         raise ValueError("lam must be finite and in [0, 1]")
@@ -97,7 +86,6 @@ def compute_td_lambda_targets(
             raise ValueError(f"exact anchor at index {i} must be finite, got {raw_val!r}")
         anchors[i] = val
 
-    # Effective one-step bootstrap value replaces frozen predictions at anchored boundaries.
     eff_v = v.copy()
     for i, val in anchors.items():
         eff_v[i] = val
@@ -133,16 +121,16 @@ def compute_categorical_td_lambda_targets(
 ) -> np.ndarray:
     """Compute 204-class categorical TD(lambda) target distributions.
 
-    Returns a ``(T, 204)`` float64 matrix of valid probability distributions
-    whose expected signed levels ``targets @ OUTCOME_SUPPORT`` match
-    ``compute_td_lambda_targets`` identically. At any anchored boundary
-    ``t + 1``, the one-hot exact class replaces BOTH the ``(1 - lam)`` and
-    ``lam`` terms backing up into predecessor ``t``.
+    Expectation over ``OUTCOME_SUPPORT`` matches ``compute_td_lambda_targets``
+    identically. Anchored boundaries replace both ``(1 - lam)`` and ``lam``
+    terms backing up into predecessors.
     """
     if not math.isfinite(lam) or not (0.0 <= lam <= 1.0):
         raise ValueError("lam must be finite and in [0, 1]")
     if not math.isfinite(mc_blend) or not (0.0 <= mc_blend <= 1.0):
         raise ValueError("mc_blend must be finite and in [0, 1]")
+    if isinstance(mc_class, bool) or not isinstance(mc_class, (int, np.integer)):
+        raise ValueError(f"mc_class must be an int, got {mc_class!r}")
     mc_c = int(mc_class)
     if not (0 <= mc_c < OUTCOME_CLASSES):
         raise ValueError(f"mc_class {mc_c} outside [0, {OUTCOME_CLASSES})")
@@ -161,8 +149,8 @@ def compute_categorical_td_lambda_targets(
     t_len = probs.shape[0]
     anchors: dict[int, int] = {}
     for idx, raw_cls in (exact_class_anchors or {}).items():
-        if isinstance(raw_cls, float) and not math.isfinite(raw_cls):
-            raise ValueError(f"exact class anchor at index {idx} must be a finite int")
+        if isinstance(raw_cls, bool) or not isinstance(raw_cls, (int, np.integer)):
+            raise ValueError(f"exact class anchor at index {idx} must be an int, got {raw_cls!r}")
         i = int(idx)
         c = int(raw_cls)
         if not (0 <= i < t_len):
@@ -238,34 +226,51 @@ def build_shard_td_lambda_targets(
 ) -> dict:
     """Build trajectory-bound, team-perspective-aligned TD(lambda) targets for one cache shard.
 
-    Links each non-terminal end-of-trick leaf (``leaf_scalars[:, 2] == 1``) to
-    the next trick end in the exact same ``(store, cluster, round_index)``
-    trajectory in a unified team perspective, then maps every leaf's target back
-    to its own actor's team perspective.
-
-    Returns a dict with ``leaf_indices`` (sorted int64), ``classes`` (uint8 in
-    ``0..203``, compatible with ``#2325`` ``sparse_leaf_teacher``), ``probs``
-    (float32 ``(N, 204)`` distributions), and ``trajectories`` count.
+    - Rejects any unknown, out-of-range, terminal, or non-end-of-trick anchor
+      ordinal in ``exact_anchors_by_ordinal``.
+    - Projects each trick end's hard 204-class target ONCE in canonical
+      reference team perspective and flips the opposing team via
+      ``flip_perspective_class`` (``203 - c``) so opposing teams ALWAYS receive
+      strictly complementary classes (including ``101`` / ``102`` at zero mean).
+    - Captures ``cache_identity(shard_path)`` before decoding so sidecar
+      publication verifies the exact decoded shard bytes.
     """
+    shard_path = Path(shard_path)
+    original_identity = cache_identity(shard_path)
     with np.load(shard_path, allow_pickle=False) as z:
         cached = {k: z[k] for k in z.files}
 
+    n_leaves = len(cached["leaf_row"])
     ends = np.flatnonzero(cached["leaf_scalars"][:, 2] == 1)
     rows = cached["leaf_row"][ends]
     if not np.array_equal(np.sort(rows), np.arange(len(rows))):
         raise ValueError("cache must have one completed trick leaf per decision")
     ordinal_by_row = ends[np.argsort(rows)]
     nonterminal = cached["leaf_planes"][:, :4].any(axis=(1, 2))
+    valid_ordinals = {int(o) for o in ordinal_by_row if nonterminal[int(o)]}
 
-    # Predict frozen readout 204-class distributions on all end-of-trick leaves once.
+    exact_map: dict[int, int] = {}
+    for raw_ord, raw_cls in (exact_anchors_by_ordinal or {}).items():
+        if isinstance(raw_ord, bool) or not isinstance(raw_ord, (int, np.integer)):
+            raise ValueError(f"anchor ordinal must be an int, got {raw_ord!r}")
+        if isinstance(raw_cls, bool) or not isinstance(raw_cls, (int, np.integer)):
+            raise ValueError(f"anchor class must be an int, got {raw_cls!r}")
+        ord_i = int(raw_ord)
+        cls_i = int(raw_cls)
+        if not (0 <= ord_i < n_leaves) or ord_i not in valid_ordinals:
+            raise ValueError(f"unknown or ineligible exact anchor ordinal: {ord_i}")
+        if not (0 <= cls_i < OUTCOME_CLASSES):
+            raise ValueError(f"exact anchor class {cls_i} outside [0, {OUTCOME_CLASSES})")
+        exact_map[ord_i] = cls_i
+
     end_probs = _predict_leaf_probs(readout, cached, ordinal_by_row, device=device)
     prob_by_ordinal = {int(o): end_probs[i] for i, o in enumerate(ordinal_by_row)}
-    exact_map = {int(k): int(v) for k, v in (exact_anchors_by_ordinal or {}).items()}
 
     offset = 0
     verified = belief_seq._Verified()
     out_classes: dict[int, int] = {}
     out_probs: dict[int, np.ndarray] = {}
+    consumed_anchors: set[int] = set()
     trajectories = 0
 
     for entry in entries:
@@ -276,7 +281,6 @@ def build_shard_td_lambda_targets(
             raise ValueError("cached baseline targets differ from extract")
         offset += size
 
-        # Group decisions by exact trajectory (store, cluster, round_index).
         traj_map: dict[tuple[int, int, int], list[int]] = {}
         for local_i in range(size):
             key = (int(part["store"][local_i]), int(part["cluster"][local_i]), int(part["round_index"][local_i]))
@@ -284,7 +288,6 @@ def build_shard_td_lambda_targets(
 
         for local_indices in traj_map.values():
             local_indices.sort(key=lambda idx: int(part["row_ply"][idx]))
-            # Group plays inside the round into trick-end steps by trick number (row_ply // 4).
             tricks: list[list[int]] = []
             cur_trick_id: int | None = None
             for idx in local_indices:
@@ -297,7 +300,6 @@ def build_shard_td_lambda_targets(
                 continue
             trajectories += 1
 
-            # Choose the first leaf's team as the canonical reference perspective for this round.
             ref_row = tricks[0][0]
             ref_target = int(part["q_target"][ref_row])
             ref_team = int(part["row_seat"][ref_row]) % 2
@@ -305,7 +307,6 @@ def build_shard_td_lambda_targets(
             trick_probs = np.empty((len(tricks), OUTCOME_CLASSES), dtype=np.float64)
             trick_anchors: dict[int, int] = {}
             for t_idx, trick_rows in enumerate(tricks):
-                # Average frozen predictions across seats in this trick end in canonical perspective.
                 aligned_preds = []
                 for idx in trick_rows:
                     ord_i = int(ordinals[idx])
@@ -316,6 +317,7 @@ def build_shard_td_lambda_targets(
                     p_leaf = prob_by_ordinal[ord_i]
                     aligned_preds.append(p_leaf if same_team else flip_perspective_dist(p_leaf))
                     if ord_i in exact_map:
+                        consumed_anchors.add(ord_i)
                         anc_cls = exact_map[ord_i] if same_team else flip_perspective_class(exact_map[ord_i])
                         if t_idx in trick_anchors and trick_anchors[t_idx] != anc_cls:
                             raise ValueError("conflicting exact anchors across seats in the same trick")
@@ -330,21 +332,27 @@ def build_shard_td_lambda_targets(
                 mc_blend=mc_blend,
             )
 
-            # Map back to each non-terminal leaf's exact actor-team perspective.
             for t_idx, trick_rows in enumerate(tricks):
                 dist_ref = td_dists[t_idx]
+                # Project hard class ONCE in canonical reference perspective and flip
+                # via (203 - c) for opposing team so exact-zero ties stay complementary (101/102).
+                cls_ref = scalar_to_outcome_category(float(dist_ref @ OUTCOME_SUPPORT))
+                cls_opp = flip_perspective_class(cls_ref)
                 for idx in trick_rows:
                     ord_i = int(ordinals[idx])
                     if not nonterminal[ord_i]:
                         continue
                     same_team = (int(part["row_seat"][idx]) % 2) == ref_team
-                    dist_actor = dist_ref if same_team else flip_perspective_dist(dist_ref)
-                    out_probs[ord_i] = dist_actor.astype(np.float32)
-                    expected_level = float(dist_actor @ OUTCOME_SUPPORT)
-                    out_classes[ord_i] = scalar_to_outcome_category(expected_level)
+                    out_probs[ord_i] = (
+                        dist_ref if same_team else flip_perspective_dist(dist_ref)
+                    ).astype(np.float32)
+                    out_classes[ord_i] = cls_ref if same_team else cls_opp
 
     if offset != len(rows):
         raise ValueError("cache and source have different decision counts")
+    unmatched = set(exact_map) - consumed_anchors
+    if unmatched:
+        raise ValueError(f"unmatched exact anchor ordinals: {sorted(unmatched)}")
 
     indices = np.asarray(sorted(out_classes), dtype=np.int64)
     classes = np.asarray([out_classes[int(i)] for i in indices], dtype=np.uint8)
@@ -354,6 +362,7 @@ def build_shard_td_lambda_targets(
         else np.empty((0, OUTCOME_CLASSES), dtype=np.float32)
     )
     return {
+        "cache_identity": original_identity,
         "cache_sha256": _shard_sha256(shard_path),
         "leaf_indices": indices,
         "classes": classes,
@@ -364,28 +373,27 @@ def build_shard_td_lambda_targets(
 
 
 def write_td_sidecar(sidecar_dir: Path, shard_path: Path, payload: dict) -> tuple[Path, Path]:
-    """Write a ``#2325``-compatible sparse class sidecar plus soft-distribution sidecar.
-
-    - ``<sidecar_dir>/<shard_name>`` contains the exact three ``#2325``
-      ``sparse_leaf_teacher`` arrays: ``cache_sha256`` (uint8[32]),
-      ``leaf_indices`` (int64[N]), and ``classes`` (uint8[N] in ``0..203``).
-    - ``<sidecar_dir>/<shard_stem>.td_probs.npz`` stores the matching
-      ``(N, 204)`` float32 categorical TD(lambda) distributions bound to the
-      same ``cache_sha256`` and ``leaf_indices``.
-    """
+    """Publish a canonical ``sparse_leaf_teacher`` sidecar plus matching soft-distribution sidecar."""
     sidecar_dir = Path(sidecar_dir)
     if not sidecar_dir.is_dir():
         raise ValueError(f"sidecar_dir must already exist: {sidecar_dir}")
     shard_path = Path(shard_path)
-    sha_arr = np.frombuffer(payload["cache_sha256"], dtype=np.uint8)
+    expected_identity = payload.get("cache_identity")
+
     indices = np.asarray(payload["leaf_indices"], dtype=np.int64)
     classes = np.asarray(payload["classes"], dtype=np.uint8)
     probs = np.asarray(payload["probs"], dtype=np.float32)
 
-    class_path = sidecar_dir / shard_path.name
-    probs_path = sidecar_dir / f"{shard_path.stem}.td_probs.npz"
-    if class_path.exists() or probs_path.exists():
-        raise FileExistsError(f"refusing to overwrite existing sidecar in {sidecar_dir}")
-    np.savez(class_path, cache_sha256=sha_arr, leaf_indices=indices, classes=classes)
+    class_path = write_targets(
+        sidecar_dir,
+        shard_path,
+        indices,
+        classes,
+        expected_cache_identity=expected_identity,
+    )
+    probs_path = sidecar_dir / f"td_probs_{shard_path.name}"
+    if probs_path.exists():
+        raise FileExistsError(f"refusing to overwrite existing soft sidecar: {probs_path}")
+    sha_arr = np.frombuffer(payload["cache_sha256"], dtype=np.uint8)
     np.savez(probs_path, cache_sha256=sha_arr, leaf_indices=indices, probs=probs)
     return class_path, probs_path

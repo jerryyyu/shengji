@@ -1,178 +1,170 @@
-"""204-class leaf-polish consumer for S197 TD(lambda) categorical targets.
+"""Canonical ``unified_readout`` polish consumer wrapper and strict soft-sidecar validator.
 
-Consumes the ``#2325`` ``sparse_leaf_teacher`` sidecar schema (hard 204-class
-targets ``classes``) or soft 204-class TD(lambda) distributions (``probs``)
-directly on top of ``shengji.train.unified_readout`` without modifying any
-production file under ``server/shengji/``.
-
-- Training batches add ``teacher_weight * masked_ce(value_logits, td_target)``
-  when ``teacher_weight > 0``.
-- ``teacher_weight == 0.0`` skips the auxiliary term completely, guaranteeing
-  byte-identical weights with the unmodified baseline polish loop.
-- Held-out evaluation always scores against the unmodified true round outcomes
-  (``unified_readout.polish_eval``), never against TD(lambda) targets.
+Reuses ``shengji.train.unified_readout.main(["polish", ...])`` and
+``shengji.train.sparse_leaf_teacher`` directly so zero-weight control parity is
+bit-identical to the canonical CLI across every model tensor, optimizer state,
+clipping rule, and held-out true-outcome evaluation.
 """
 from __future__ import annotations
 
 from hashlib import file_digest
+from io import BytesIO
 from pathlib import Path
+import stat
+from zipfile import BadZipFile
 
 import numpy as np
-import torch
-import torch.nn.functional as F
 
 from shengji.rl.value_afterstate import OUTCOME_CLASSES
 from shengji.train import unified_readout
+from shengji.train.sparse_leaf_teacher import cache_identity, load_targets
 
-SPARSE_TEACHER_FIELDS = frozenset({"cache_sha256", "leaf_indices", "classes"})
+_SOFT_FIELDS = frozenset({"cache_sha256", "leaf_indices", "probs"})
 
 
-def verify_sidecar_compatible_with_sparse_teacher(sidecar_path: Path, shard_path: Path) -> np.ndarray:
-    """Validate a sparse class sidecar against the exact ``#2325`` contract and return dense labels."""
+def verify_sidecar_compatible_with_sparse_teacher(sidecar_dir: Path, shard_path: Path) -> np.ndarray:
+    """Validate a sparse class sidecar through the canonical ``sparse_leaf_teacher.load_targets``."""
     shard_path = Path(shard_path)
+    stamp = cache_identity(shard_path)
+    with np.load(shard_path, allow_pickle=False) as z:
+        return load_targets(sidecar_dir, shard_path, z, expected_cache_identity=stamp)
+
+
+def load_soft_td_sidecar(
+    sidecar_dir: Path,
+    shard_path: Path,
+    z,
+    *,
+    expected_cache_identity=None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Strictly validate and load a 204-class soft TD(lambda) distribution sidecar.
+
+    Enforces:
+    - regular shard and sidecar files + decoded shard identity stability;
+    - exact SHA-256 match against the cache shard bytes;
+    - integer 1D ``leaf_indices`` that are unique and strictly inside ``[0, N)``
+      (refuses negative indices such as ``-1``);
+    - every labelled leaf is a completed-trick non-terminal leaf;
+    - finite, non-negative ``probs`` of shape ``(len(indices), 204)`` whose rows
+      each sum to ``1.0`` within ``1e-4``.
+    """
+    shard_path = Path(shard_path).absolute()
+    stamp = cache_identity(shard_path)
+    if expected_cache_identity is not None and stamp != expected_cache_identity:
+        raise ValueError("cache shard identity differs from the decoded cache")
     with shard_path.open("rb") as stream:
         expected_sha = file_digest(stream, "sha256").digest()
-    with np.load(shard_path, allow_pickle=False) as z:
-        n = len(z["leaf_row"])
-        scalars = z["leaf_scalars"]
-        planes = z["leaf_planes"]
-    with np.load(sidecar_path, allow_pickle=False) as s:
-        if set(s.files) != SPARSE_TEACHER_FIELDS:
-            raise ValueError(f"unexpected sidecar fields: {set(s.files)}")
-        cache_sha = s["cache_sha256"]
-        indices = s["leaf_indices"]
-        classes = s["classes"]
+
+    source = Path(sidecar_dir) / f"td_probs_{shard_path.name}"
+    try:
+        if not stat.S_ISREG(source.lstat().st_mode):
+            raise ValueError("expected a regular soft TD sidecar")
+        raw = source.read_bytes()
+    except FileNotFoundError as exc:
+        raise ValueError(f"missing soft TD sidecar: {source}") from exc
+
+    try:
+        data = np.load(BytesIO(raw), allow_pickle=False)
+        if not isinstance(data, np.lib.npyio.NpzFile):
+            raise ValueError("expected a numeric soft TD NPZ")
+        with data:
+            if len(data.files) != len(_SOFT_FIELDS) or set(data.files) != _SOFT_FIELDS:
+                raise ValueError(f"unexpected soft TD sidecar fields: {set(data.files)}")
+            cache_sha = data["cache_sha256"]
+            indices = data["leaf_indices"]
+            probs = data["probs"]
+    except (EOFError, BadZipFile) as exc:
+        raise ValueError(f"invalid soft TD sidecar: {source}") from exc
+
     if cache_sha.shape != (32,) or cache_sha.dtype != np.uint8 or cache_sha.tobytes() != expected_sha:
-        raise ValueError("sidecar cache_sha256 differs from shard bytes")
-    if indices.ndim != 1 or classes.shape != indices.shape:
-        raise ValueError("indices and classes must be 1D arrays of equal shape")
-    if len(np.unique(indices)) != len(indices) or (indices < 0).any() or (indices >= n).any():
-        raise ValueError("sidecar leaf_indices must be unique and inside shard bounds")
-    if (classes < 0).any() or (classes >= OUTCOME_CLASSES).any():
-        raise ValueError("sidecar classes outside [0, 204)")
+        raise ValueError(f"soft TD sidecar binds different cache shard bytes: {shard_path}")
+
+    n = len(z["leaf_row"])
+    if indices.ndim != 1 or indices.dtype.kind not in "iu":
+        raise ValueError("soft TD leaf_indices must be a 1D integer array")
+    if (
+        len(indices) > n
+        or (indices < 0).any()
+        or (indices >= n).any()
+        or len(np.unique(indices)) != len(indices)
+    ):
+        raise ValueError("soft TD leaf_indices must be unique and inside [0, N)")
+
+    if probs.ndim != 2 or probs.shape != (len(indices), OUTCOME_CLASSES):
+        raise ValueError(
+            f"soft TD probs must have shape {(len(indices), OUTCOME_CLASSES)}, got {probs.shape}"
+        )
+    if probs.dtype.kind != "f":
+        raise ValueError("soft TD probs must be floating-point")
+    if not np.isfinite(probs).all() or (probs < -1e-6).any():
+        raise ValueError("soft TD probs must be finite and non-negative")
     if len(indices):
+        row_sums = probs.sum(axis=1)
+        if not np.allclose(row_sums, 1.0, atol=1e-4):
+            raise ValueError("every soft TD probability row must sum to 1.0")
+        scalars, planes = z["leaf_scalars"], z["leaf_planes"]
         if not (scalars[indices, 2] == 1).all():
-            raise ValueError("sidecar targets require completed trick leaves")
+            raise ValueError("soft TD targets require completed trick leaves")
         if not planes[indices, :4].any(axis=(1, 2)).all():
-            raise ValueError("sidecar targets must omit terminal leaves")
-    dense = np.full(n, -1, dtype=np.int64)
-    dense[indices] = classes.astype(np.int64)
-    return dense
+            raise ValueError("soft TD targets must omit terminal leaves")
 
+    if cache_identity(shard_path) != stamp:
+        raise ValueError("cache shard changed during soft TD validation")
 
-def _load_soft_sidecar(probs_path: Path, shard_path: Path) -> tuple[np.ndarray, np.ndarray]:
-    with Path(shard_path).open("rb") as stream:
-        expected_sha = file_digest(stream, "sha256").digest()
-    with np.load(shard_path, allow_pickle=False) as z:
-        n = len(z["leaf_row"])
-    with np.load(probs_path, allow_pickle=False) as s:
-        if s["cache_sha256"].tobytes() != expected_sha:
-            raise ValueError("soft TD sidecar cache_sha256 differs from shard bytes")
-        indices = s["leaf_indices"].astype(np.int64)
-        probs = s["probs"].astype(np.float32)
     dense_probs = np.zeros((n, OUTCOME_CLASSES), dtype=np.float32)
     mask = np.zeros(n, dtype=bool)
-    dense_probs[indices] = probs
-    mask[indices] = True
+    dense_probs[indices.astype(np.int64, copy=False)] = probs.astype(np.float32, copy=False)
+    mask[indices.astype(np.int64, copy=False)] = True
     return dense_probs, mask
 
 
 def polish_with_td_targets(
+    cache_dir: Path,
     ckpt_path: Path,
-    train_shard: Path,
-    val_shard: Path,
+    out_dir: Path,
     *,
     sidecar_dir: Path | None = None,
     teacher_weight: float = 0.0,
-    mode: str = "categorical_hard",
     epochs: int = 1,
-    batch_size: int = 256,
-    lr: float = 1e-3,
-    reply_weight: float = 1.0,
     seed: int = 0,
-    device: str = "cpu",
+    threads: int = 1,
+    extra_args: list[str] | None = None,
 ) -> dict:
-    """Run deterministic 204-class leaf polish with optional TD(lambda) targets.
+    """Invoke the canonical ``unified_readout.main(["polish", ...])`` CLI directly.
 
-    - ``mode="categorical_hard"`` consumes the exact ``#2325`` sparse class
-      sidecar (``classes`` in ``0..203``) via masked cross-entropy.
-    - ``mode="categorical_soft"`` consumes the 204-class soft TD(lambda)
-      distribution sidecar via masked soft cross-entropy.
-    - When ``teacher_weight == 0.0``, the auxiliary branch is completely
-      omitted so weights and held-out true-outcome metrics are bit-identical
-      to polishing with ``sidecar_dir=None``.
+    - Fails closed if ``teacher_weight > 0.0`` and ``sidecar_dir is None``.
+    - Passes ``--teacher-dir`` and ``--teacher-weight`` straight to the
+      canonical polish CLI so ``teacher_weight == 0.0`` is guaranteed
+      bit-identical across every model tensor against the unmodified CLI.
     """
-    if mode not in ("categorical_hard", "categorical_soft"):
-        raise ValueError(f"unsupported mode: {mode!r}")
-    if teacher_weight < 0.0 or not np.isfinite(teacher_weight):
-        raise ValueError("teacher_weight must be finite and >= 0")
+    if not np.isfinite(teacher_weight) or teacher_weight < 0.0:
+        raise ValueError(f"teacher_weight must be finite and >= 0, got {teacher_weight!r}")
+    if teacher_weight > 0.0 and sidecar_dir is None:
+        raise ValueError("positive teacher_weight requires an explicit sidecar_dir")
 
-    torch.manual_seed(seed)
-    rng = np.random.default_rng(seed)
-    dev = torch.device(device)
-    model, _ = unified_readout.load_checkpoint(str(ckpt_path))
-    model = model.to(dev)
-    readout = model.readout
-    readout.train()
-    opt = torch.optim.AdamW(readout.parameters(), lr=lr)
-
-    with np.load(train_shard, allow_pickle=False) as z:
-        train_z = {k: z[k] for k in z.files}
-    with np.load(val_shard, allow_pickle=False) as z:
-        val_z = {k: z[k] for k in z.files}
-
-    dense_classes = None
-    dense_probs = None
-    soft_mask = None
+    cmd = [
+        "polish",
+        "--cache", str(cache_dir),
+        "--ckpt", str(ckpt_path),
+        "--out", str(out_dir),
+        "--epochs", str(epochs),
+        "--seed", str(seed),
+        "--threads", str(threads),
+    ]
     if sidecar_dir is not None:
-        class_path = Path(sidecar_dir) / Path(train_shard).name
-        dense_classes = verify_sidecar_compatible_with_sparse_teacher(class_path, train_shard)
-        if mode == "categorical_soft":
-            probs_path = Path(sidecar_dir) / f"{Path(train_shard).stem}.td_probs.npz"
-            dense_probs, soft_mask = _load_soft_sidecar(probs_path, train_shard)
+        cmd.extend(["--teacher-dir", str(sidecar_dir), "--teacher-weight", str(teacher_weight)])
+    if extra_args:
+        cmd.extend(extra_args)
 
-    n = len(train_z["leaf_row"])
-    steps = 0
-    for _ in range(epochs):
-        order = rng.permutation(n)
-        for start in range(0, n, batch_size):
-            pick = np.sort(order[start:start + batch_size])
-            t = unified_readout._polish_tensors(train_z, pick, device=dev)
-            S, c, planes, scalars, target, reply, hand, has = t
-            logits, r_logits = readout.body(S, c, planes, scalars)
-            v_ce = F.cross_entropy(logits, target, reduction="none")
-            rl = torch.log_softmax(r_logits.masked_fill(~hand, -1e9), -1)
-            r_ce = -((reply / reply.sum(-1, keepdim=True).clamp_min(1.0)) * rl).sum(-1) * has
-            loss = unified_readout.polish_objective(v_ce, r_ce, has, reply_weight)
-
-            if teacher_weight > 0.0 and sidecar_dir is not None:
-                if mode == "categorical_hard" and dense_classes is not None:
-                    t_cls = torch.from_numpy(dense_classes[pick]).to(dev)
-                    valid = t_cls >= 0
-                    if valid.any():
-                        aux = F.cross_entropy(logits, t_cls, reduction="sum", ignore_index=-1)
-                        loss = loss + float(teacher_weight) * aux / valid.sum().clamp_min(1)
-                elif mode == "categorical_soft" and dense_probs is not None and soft_mask is not None:
-                    valid_np = soft_mask[pick]
-                    if valid_np.any():
-                        valid_t = torch.from_numpy(valid_np).to(dev)
-                        q_soft = torch.from_numpy(dense_probs[pick][valid_np]).to(dev)
-                        log_p = F.log_softmax(logits[valid_t], dim=-1)
-                        aux = -(q_soft * log_p).sum(dim=-1).mean()
-                        loss = loss + float(teacher_weight) * aux
-
-            opt.zero_grad()
-            loss.backward()
-            opt.step()
-            steps += 1
-
-    # Always score held-out evaluation on unmodified true round outcomes.
-    readout.eval()
-    val_metrics = unified_readout.polish_eval(readout, val_z, batch=batch_size, device=dev)
+    rc = unified_readout.main(cmd)
+    if rc != 0:
+        raise RuntimeError(f"unified_readout polish exited with code {rc}")
+    best_path = Path(out_dir) / "best.pt"
+    model, saved = unified_readout.load_checkpoint(str(best_path))
     return {
-        "steps": steps,
+        "rc": rc,
+        "best_path": best_path,
         "teacher_weight": float(teacher_weight),
-        "mode": mode,
-        "val_metrics": val_metrics,
+        "calib": saved.get("calib"),
         "state_dict": {k: v.detach().cpu().clone() for k, v in model.state_dict().items()},
     }

@@ -679,10 +679,11 @@ class AuthStore {
     for (const fn of this.listeners) fn(this.state);
   }
 
-  /** Idempotent: ask the server whether sign-in exists and who we are. A
-   *  server without sign-in reads as "off"; a server that could not be
-   *  reached reads as "error", so the sign-in controls stay in place,
-   *  unavailable, instead of vanishing. */
+  /** Idempotent once it has an answer: ask the server whether sign-in
+   *  exists and who we are. A server without sign-in reads as "off"; a
+   *  server that could not be reached reads as "error", so the sign-in
+   *  controls stay in place, unavailable, instead of vanishing, and the next
+   *  init asks again. */
   init(): Promise<void> {
     if (this.initRun) return this.initRun;
     // in the app a launch's restore is a sign-in like any other: it takes its turn
@@ -716,6 +717,8 @@ class AuthStore {
       // a socket opened before the restore carries the guest handshake
       if (relaunched) this.replaceSocket();
     } catch {
+      // a later init asks again: a failed read must not hold sign-in off for the session
+      this.initRun = null;
       this.set({ status: "error", clientId: null, user: null });
     }
   }

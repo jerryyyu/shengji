@@ -89,6 +89,9 @@ beforeEach(() => {
   Object.values(plugin).forEach((f) => f.mockClear());
   plugin.storefront.mockImplementation(async () => ({ countryCode: "USA" }));
   plugin.pending.mockImplementation(async () => ({ transactions: [] }));
+  // an answer an earlier test queued and never used does not reach the next test
+  plugin.restore.mockReset();
+  plugin.restore.mockImplementation(async () => ({ transactions: [{ jws: "restored.jws.sig", productId: LAMB }] }));
   forgetHomeSession();
   forgetDeliveries();
   fetches.length = 0;
@@ -1353,5 +1356,102 @@ describe("a transaction StoreKit could not verify on the device", () => {
     await settle();
     expect(verified()).toEqual([]);
     expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Couldn't complete the purchase.");
+  });
+});
+
+describe("no Buy without StoreKit's price", () => {
+  const sections = () => [...host.querySelectorAll(".coll-section")].map((h) => h.textContent);
+  const blankBuy = () => [...host.querySelectorAll<HTMLButtonElement>(".coll-use.gold")].filter((b) => !b.textContent?.trim());
+
+  it("a product StoreKit does not price is Coming soon, never a Buy with no price", async () => {
+    nativeShell();
+    plugin.products.mockImplementationOnce(async () => ({ products: [{ id: LAMB, displayName: "Goat", displayPrice: "$3.99" }] }));
+    authState.current = { status: "in", clientId: "cid", user };
+    await draw();
+    expect(sections()).toEqual(["Yours", "Coming soon", "More companions"]);
+    expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", ...SOON_TILES]);
+    expect(names(".coll-soon")).toEqual(["Baby Panda"]);
+    await openTile(".coll-soon", 0);
+    expect(host.querySelector(".char-page .coll-status")?.textContent).toBe("Coming soon");
+    expect(host.querySelector(".char-page .coll-use")).toBeNull();
+    expect(blankBuy()).toEqual([]);
+  });
+
+  it("no price at all shows Coming soon, and asking StoreKit again on refresh brings the store back", async () => {
+    nativeShell();
+    plugin.products.mockImplementationOnce(async () => { throw new Error("offline"); });
+    authState.current = { status: "in", clientId: "cid", user };
+    await draw();
+    expect(sections()).toEqual(["Yours", "Coming soon"]);
+    expect(host.querySelector(".coll-more")).toBeNull();
+    expect(blankBuy()).toEqual([]);
+    const { reloadShopPrices } = await import("./shop");
+    await act(async () => { reloadShopPrices(); });
+    await settle();
+    expect(sections()).toEqual(["Yours", "More companions"]);
+    expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", "Baby Panda$3.99", ...SOON_TILES]);
+  });
+
+  it("an empty product list keeps Restore purchases, which hands the owned transaction to the server", async () => {
+    nativeShell();
+    plugin.products.mockImplementationOnce(async () => ({ products: [] }));
+    authState.current = { status: "in", clientId: "cid", user };
+    await draw();
+    expect(sections()).toEqual(["Yours", "Coming soon"]);
+    expect(blankBuy()).toEqual([]);
+    const restore = host.querySelector<HTMLButtonElement>(".coll-restore");
+    expect(restore?.textContent).toBe("Restore purchases");
+    await act(async () => { restore!.click(); });
+    await settle();
+    await settle();
+    expect(plugin.restore).toHaveBeenCalledTimes(1);
+    const verify = fetches.filter((f) => f.url === "/api/store/verify");
+    expect(verify.length).toBeGreaterThan(0);
+    expect(JSON.parse(String(verify[0].init?.body)).jws).toBe("restored.jws.sig");
+    await draw();
+    expect(names(".coll-yours")).toEqual([...FREE_TILES, "Spring Lamb"]);
+  });
+
+  it("refresh asks StoreKit for every sold product again while one is unpriced", async () => {
+    nativeShell();
+    plugin.products.mockImplementationOnce(async () => ({ products: [{ id: LAMB, displayName: "Goat", displayPrice: "$3.99" }] }));
+    authState.current = { status: "in", clientId: "cid", user };
+    await draw();
+    const { reloadShopPrices } = await import("./shop");
+    await act(async () => { reloadShopPrices(); });
+    await settle();
+    expect(plugin.products).toHaveBeenLastCalledWith({ ids: [LAMB, PANDA] });
+    expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", "Baby Panda$3.99", ...SOON_TILES]);
+    // every product priced: a refresh asks nothing more
+    const n = plugin.products.mock.calls.length;
+    await act(async () => { reloadShopPrices(); });
+    await settle();
+    expect(plugin.products.mock.calls.length).toBe(n);
+  });
+
+  it("shows no store until StoreKit has answered", async () => {
+    nativeShell();
+    let answer: (v: { products: unknown[] }) => void = () => {};
+    plugin.products.mockImplementationOnce(() => new Promise((r) => { answer = r; }) as never);
+    authState.current = { status: "in", clientId: "cid", user };
+    await draw();
+    expect(host.querySelector(".coll-more")).toBeNull();
+    expect(blankBuy()).toEqual([]);
+    await act(async () => { answer({ products: [{ id: LAMB, displayName: "Goat", displayPrice: "$3.99" },
+      { id: PANDA, displayName: "Panda", displayPrice: "$3.99" }] }); });
+    await settle();
+    expect(names(".coll-more")).toEqual(["Spring Lamb$3.99", "Baby Panda$3.99", ...SOON_TILES]);
+  });
+
+  it("a Buy foot with no price yet says Loading, never a blank button", async () => {
+    nativeShell();
+    authState.current = { status: "in", clientId: "cid", user };
+    const { BuyFoot } = await import("../components/StoreFoot");
+    await act(async () => {
+      root.render(<BuyFoot product={LAMB} shop={{ shown: true, prices: {}, settled: true, restore: true }} onOwned={() => {}} onStatus={() => {}} />);
+    });
+    const b = host.querySelector<HTMLButtonElement>(".coll-use.gold")!;
+    expect(b.textContent).toBe("Loading…");
+    expect(b.disabled).toBe(true);
   });
 });

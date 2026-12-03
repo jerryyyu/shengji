@@ -97,3 +97,40 @@ it("sign-in and sign-out mid-game rejoin the same seat with the resume token", a
   expect(third.sent).toEqual([{ type: "table_join", code: "ABCD", expect: "room", name: "Me", token: "tok-1" }]);
   expect(auth.state.status).toBe("out");
 });
+
+it("a sign-in config read that failed is asked again when the socket opens, once", async () => {
+  let configReads = 0;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === "/api/auth/config") {
+      configReads += 1;
+      if (configReads === 1) return { status: 503, json: async () => ({}) } as Response;
+      return { status: 200, json: async () => ({ google_client_id: "cid" }) } as Response;
+    }
+    return { status: 401, json: async () => ({}) } as Response;
+  }) as typeof fetch;
+  const { auth } = await mount();
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(auth.state.status).toBe("error");
+  expect(configReads).toBe(1);
+  await act(async () => { FakeWS.all[0].onopen?.(); await vi.advanceTimersByTimeAsync(0); });
+  expect(auth.state).toMatchObject({ status: "out", clientId: "cid" });
+  expect(configReads).toBe(2);
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(configReads).toBe(2);
+});
+
+it("a sign-in config read that keeps failing is not asked again in a loop", async () => {
+  let configReads = 0;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input) === "/api/auth/config") configReads += 1;
+    return { status: 503, json: async () => ({}) } as Response;
+  }) as typeof fetch;
+  const { auth } = await mount();
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  await act(async () => { FakeWS.all[0].onopen?.(); await vi.advanceTimersByTimeAsync(0); });
+  expect(auth.state.status).toBe("error");
+  expect(configReads).toBe(2);
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+  expect(configReads).toBe(2);
+});

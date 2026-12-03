@@ -518,6 +518,11 @@ class Connection {
    *  confirm an action (a haptic, a pending state) only for a real send. */
   send(msg: ClientMsg): boolean {
     if (msg.type === "table_leave" && this.transport === "remote") return this.sendTableLeave();
+    // a nearby table's Leave is owed until the host answers it, link down or not
+    if (msg.type === "table_leave" && this.transport === "nearby") {
+      this.leaveToLobby();
+      return true;
+    }
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
       if (ANSWERED.has(msg.type)) this.awaitAnswer?.();

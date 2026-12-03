@@ -120,3 +120,34 @@ it("a refused Continue says so and stays off the table", async () => {
   expect(host.textContent).toContain("That game can't be continued.");
   expect(host.querySelector(".table-screen")).toBeNull();
 });
+
+it("Continue waits while you sit at a waiting table, so the table is never left by a tap", async () => {
+  window.history.replaceState(null, "", "/#/games/g1");
+  const { default: App } = await import("./App");
+  const { tableFrameFor } = await import("./queue/testFrames");
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => { root.render(<App />); });
+  await settle();
+  const ws = FakeWS.all[0];
+  act(() => ws.onopen?.());
+  const cont = () => host.querySelector<HTMLButtonElement>(".games-actions .games-continue")!;
+  expect(cont().disabled).toBe(false);
+  const sitter = (name: string, you: boolean) => ({ name, you, ready: false, reconnecting: false,
+    since: Math.floor(Date.now() / 1000) - 5, sit: `sit-${name}`, pair: false, leader: true });
+  const qs = { type: "queue_state", queued: true, count: 2, since: Math.floor(Date.now() / 1000), front: false,
+               party_id: null, leader: true, mode: "casual", code: "WXYZ", opener: false,
+               table: { id: "t1", code: "WXYZ", opener: 0, you: 1, seats: [sitter("Mei", false), sitter("Jerry", true), null, null],
+                        timer: null, ready: 0, of: 2, you_ready: false, waiting_for: [] } };
+  act(() => ws.deliver(qs));
+  act(() => ws.deliver(tableFrameFor(qs as never)));
+  await settle();
+  expect(cont().disabled).toBe(true);
+  await act(async () => { cont().click(); await new Promise((r) => setTimeout(r, 0)); });
+  expect(ws.sent.filter((m) => m.type === "create_room")).toEqual([]);
+  // off the table again, Continue is back
+  act(() => ws.deliver({ type: "queue_state", queued: false, count: 1 }));
+  await settle();
+  expect(cont().disabled).toBe(false);
+});

@@ -1368,3 +1368,34 @@ describe("a nearby link's reconnect attempts", () => {
     }
   });
 });
+
+describe("a nearby table's Leave while the link is down", () => {
+  it("goes to the lobby now and is owed to the host, which gets it on the next link", async () => {
+    vi.useFakeTimers();
+    try {
+      const { conn } = await load();
+      conn.start();
+      FakeWS.last!.onopen?.();
+      conn.useNearby(() => new FakeWS("nearby") as unknown as WebSocket);
+      FakeWS.last!.onopen?.();
+      const seen: string[] = [];
+      conn.subscribe((m: { type: string }) => seen.push(m.type));
+      // the link drops; the menu's Leave is tapped before it comes back
+      const down = FakeWS.last!;
+      down.readyState = 3;
+      expect(conn.send({ type: "table_leave" })).toBe(true);
+      expect(seen).toContain("left");
+      expect(conn.nearbyLeaveOwed()).toBe(true);
+      expect(down.sent).toEqual([]);
+      down.onclose?.();
+      await vi.advanceTimersByTimeAsync(0);
+      const next = FakeWS.last!;
+      expect(next).not.toBe(down);
+      next.onopen?.();
+      expect(next.sent.filter((m) => m.type === "table_leave")).toHaveLength(1);
+      conn.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

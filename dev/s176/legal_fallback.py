@@ -33,12 +33,17 @@ def solve_world(proposal, accepts, check_budget, *, max_nodes=MAX_NODES):
         for receiver in range(4)
     ]
     rows = []
+    copy_caps = getattr(proposal, "free_copy_caps", None)
     for row, count in enumerate(inp["n_c"]):
         if not count:
             continue
         eligible = [receiver for receiver in range(4) if proposal.M[row, receiver]]
-        placements = sorted(combinations_with_replacement(eligible, count),
-                            key=lambda seats: -sum(proposal.Q[row, other] for other in seats))
+        placements = combinations_with_replacement(eligible, count)
+        if copy_caps is not None:
+            placements = (seats for seats in placements
+                          if all(copies <= copy_caps[row, receiver]
+                                 for receiver, copies in Counter(seats).items()))
+        placements = sorted(placements, key=lambda seats: -sum(proposal.Q[row, other] for other in seats))
         rows.append((codes[row], placements))
     rows.sort(key=lambda row: len(row[1]))
 

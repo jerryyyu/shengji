@@ -59,7 +59,8 @@ def test_noncanonical_forced_pair_stays_with_replay(case):
     assert unique_pair_pin(rnd, 1, refusal, inp, mask) is None
 
 
-def test_production_pair_refusals_feed_exact_follow(monkeypatch):
+@pytest.mark.parametrize("use_follow_caps", [False, True])
+def test_production_pair_refusals_feed_exact_follow(monkeypatch, use_follow_caps):
     """Fixed production hand; the replay needs the local log and R55 assets."""
     from pathlib import Path
 
@@ -70,6 +71,7 @@ def test_production_pair_refusals_feed_exact_follow(monkeypatch):
     from shengji.engine import fast
     from shengji.eval import served_config
     from dev.s176.pair_witness import PairWitnessProposal
+    from dev.s176.short_pair_caps import ShortPairProposal
 
     home = Path.home()
     log = home / "Projects/shengji/logs/9ZY7.jsonl"
@@ -84,7 +86,7 @@ def test_production_pair_refusals_feed_exact_follow(monkeypatch):
     ledger.key = tuple(rnd.deck)
     ledger.refusals = belief_debug.refusals_of(record)
     bot._refusals = ledger
-    monkeypatch.setattr(bot, "_make_belief_proposal", PairWitnessProposal)
+    monkeypatch.setattr(bot, "_make_belief_proposal", ShortPairProposal if use_follow_caps else PairWitnessProposal)
     getrandbits = bot.sampler.rng.getrandbits
     seeds = []
 

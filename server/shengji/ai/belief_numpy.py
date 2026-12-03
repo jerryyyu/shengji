@@ -599,9 +599,14 @@ class BeliefProposal:
         """Residual draw inputs after the model has read the visible position."""
         return inp, mask
 
-    def _refill(self) -> None:
+    def draw_constraints_receipt(self) -> dict | None:
+        """Extra inputs for a versioned draw beyond the receiver mask."""
+        return None
+
+    def _draw_world_counts(self) -> np.ndarray:
+        """Draw batches of free-copy counts before restoring public pins."""
         from ..train import belief_seq
-        inp, rnd, seat = self.inp, self.rnd, self.seat
+        inp = self.inp
         if self.faithful:
             draw = belief_seq.sample_worlds_faithful
             if self.native:
@@ -618,10 +623,14 @@ class BeliefProposal:
                                          self.batch, self.rng)
         if W is None:
             W = draw(self.Q, inp["n_c"], self.M, inp["sizes"], self.batch, self.rng)
+        return W
+
+    def _refill(self) -> None:
+        inp, rnd, seat = self.inp, self.rnd, self.seat
         codes = _codes()
         idx = np.arange(N_CARDS)
         K = inp["K"]
-        for w in W:
+        for w in self._draw_world_counts():
             hands = {}
             for rel in (1, 2, 3):
                 cnt = w[:, rel - 1].astype(np.int64) + K[:, rel - 1]
@@ -712,6 +721,10 @@ def log_fields(proposal: BeliefProposal) -> dict[str, Any]:
         fields["belief_proposal"] = PROPOSAL_FAITHFUL
     if proposal.declarations:
         fields["belief_declarations"] = 1
+    constraints = proposal.draw_constraints_receipt()
+    if constraints is not None:
+        fields.setdefault("belief_proposal", PROPOSAL)
+        fields["belief_draw_constraints"] = constraints
     if proposal._unconditioned_mask is not None:
         # The model snapshot precedes draw conditioning. Record even an empty
         # change so the replay can distinguish it from an unversioned draw.

@@ -1,8 +1,9 @@
 """Strict asymmetric observation/state encoders for PerfectDou-style Actor-Critic.
 
-- ``encode_actor_obs(rnd, seat)`` encodes ONLY legal deployment information
-  (actor's own hand, public history, and kitty only when ``seat == rnd.banker``).
-  Hidden opponent hands and non-banker kitty never touch the actor.
+- ``encode_actor_obs(rnd, seat)`` encodes ONLY deployment-legal information:
+  own hand + public history (``encode_obs``) plus a 54-card ``own_kitty`` block
+  populated strictly when ``seat == rnd.banker`` and zeroed for all non-banker
+  seats. Hidden opponent hands and non-banker kitty never touch the actor.
 - ``encode_critic_state(rnd, seat)`` appends the exact 4-hand + kitty world
   block used strictly during training to compute low-variance GAE advantages.
 """
@@ -20,8 +21,14 @@ CRITIC_WORLD_DIM = WORLD_RECEIVERS * N_CARDS
 
 
 def encode_actor_obs(rnd: Round, seat: int) -> np.ndarray:
-    """Strictly deployment-legal actor observation (zero hidden-card leakage)."""
-    return np.asarray(encode_obs(rnd, seat), dtype=np.float32).ravel()
+    """Strictly deployment-legal actor observation (own hand, public history,
+    and banker's own buried kitty iff ``seat == rnd.banker``)."""
+    base = np.asarray(encode_obs(rnd, seat), dtype=np.float32).ravel()
+    own_kitty = np.zeros(N_CARDS, dtype=np.float32)
+    if rnd.banker is not None and int(seat) == int(rnd.banker):
+        for card in rnd.buried:
+            own_kitty[CARD_INDEX[card]] += 0.5
+    return np.concatenate([base, own_kitty]).astype(np.float32)
 
 
 def encode_critic_state(rnd: Round, seat: int) -> np.ndarray:

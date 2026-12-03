@@ -71,7 +71,9 @@ def build_plan(source, source_sha, output, *, cache_sample_rows, compress_cache=
                                        capacity=capacity, cpu_corun=cpu_corun)
     downstream = ("heldout_comparison", "screen_exports", "screen_duel_words", "screen_duels")
     if capacity is None and not cpu_corun and any(stage in frozen for stage in downstream):
-        commands["heldout_comparison"] = _with_fit_root(frozen["heldout_comparison"], output)
+        comparison = _with_fit_root(frozen["heldout_comparison"], output)
+        commands["heldout_comparison"] = [comparison[0], "--resume-dir", str(output / "heldout-parts"),
+                                          *comparison[1:]]
         for stage in downstream[1:]:
             commands[stage] = {arm: _with_fit_root(frozen[stage][arm], output) for arm in ("A", "B")}
     return {"fit_plan_sha256": digest, **commands}

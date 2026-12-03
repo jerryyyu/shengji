@@ -351,7 +351,9 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
     rendered = json.loads(capsys.readouterr().out)
     fit_paths = ("", heldout_loss.REPORT_NAME, "A/polish/selected.pt", "B/polish/selected.pt")
     replacements = {str(original_output / path): str(output / path) for path in fit_paths}
-    assert rendered["heldout_comparison"] == [replacements.get(word, word) for word in plan["heldout_comparison"]]
+    comparison = [replacements.get(word, word) for word in plan["heldout_comparison"]]
+    resume_dir = output / "heldout-parts"
+    assert rendered["heldout_comparison"] == [comparison[0], "--resume-dir", str(resume_dir), *comparison[1:]]
     for stage in ("screen_exports", "screen_duel_words", "screen_duels"):
         assert rendered[stage] == {
             arm: [replacements.get(word, word) for word in command] for arm, command in plan[stage].items()
@@ -387,7 +389,29 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
         return read(path)
 
     monkeypatch.setattr(Path, "read_bytes", read_without_fit_legs)
+    heldout_loss.main(comparison[1:-2])
+    uninterrupted = capsys.readouterr().out
+    loaded = []
+    load_part = unified_seq.load_unified_part
+
+    def interrupt_on_second_part(entry, *args):
+        loaded.append(entry["path"])
+        if len(loaded) == 2:
+            raise InterruptedError("fixture interruption")
+        return load_part(entry, *args)
+
     with monkeypatch.context() as patch:
+        patch.setattr(unified_seq, "load_unified_part", interrupt_on_second_part)
+        with pytest.raises(InterruptedError, match="fixture interruption"):
+            heldout_loss.main(argv)
+    assert not (output / heldout_loss.REPORT_NAME).exists()
+
+    def load_remaining(entry, *args):
+        assert entry["path"] != loaded[0], "completed part was reopened"
+        return load_part(entry, *args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(unified_seq, "load_unified_part", load_remaining)
         patch.chdir(output.parent)
         relative_args = [str(Path(token).relative_to(output.parent))
                          if Path(token).is_absolute() and Path(token).is_relative_to(output) else token
@@ -395,7 +419,7 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
         heldout_loss.main(relative_args)
     result_text = capsys.readouterr().out
     report = output / heldout_loss.REPORT_NAME
-    assert report.read_text() == result_text
+    assert report.read_text() == result_text == uninterrupted
     result = json.loads(result_text)
     assert result["schema"] == heldout_loss.REPORT_SCHEMA
     assert result["r55_inputs_sha256"] == pin
@@ -428,7 +452,8 @@ def test_rendered_comparison_uses_the_same_sealed_holdouts_as_the_fits(tmp_path,
         heldout_loss.main(argv)
     assert report.read_text() == result_text
     assert argv[-2:] == ["--output", str(report)]
-    argv = argv[:-2]
+    assert resume_dir.is_dir()
+    argv = comparison[1:-2]
 
     def fail_if_scored(*args, **kwargs):
         pytest.fail("invalid input reached scoring")

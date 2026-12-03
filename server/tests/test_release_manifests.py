@@ -87,7 +87,7 @@ def test_fly_toml_check_fails_when_either_side_is_edited(tmp_path):
         releases.NON_BOT_KEYS)
 
 
-@pytest.mark.parametrize("release", [49, 50, 51, 52, 53, 54, 55])
+@pytest.mark.parametrize("release", [46, 48, 49, 50, 51, 52, 53, 54, 55])
 def test_manifests_validate_and_name_their_packages(release):
     manifest = releases.load(release)
     assert manifest["release"] == release

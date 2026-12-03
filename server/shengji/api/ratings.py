@@ -83,7 +83,7 @@ import asyncio
 import logging
 import secrets
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -249,6 +249,9 @@ class RoundRecord:
     # own rating (``standing``, else its stored one), or its anchor when the
     # account no longer exists
     seat_accounts: dict[int, int] = field(default_factory=dict)
+    # the round's end as the room saw it (``accounts.round_finish``): its play
+    # days are written from this, the same facts the saved-game writer uses
+    finish: accounts.RoundFinish | None = None
 
 
 def read_standing(store: accounts.Store, user_ids: list[int]) -> dict[int, tuple[float, int]]:
@@ -288,6 +291,9 @@ def apply_round(store: accounts.Store, rec: RoundRecord,
     round counts that account's own rating (``seat_accounts``), and any other
     seat its anchor (``seat_anchors``, from ``seat_anchor``)."""
     t = int(now if now is not None else time.time())
+    # a round is dated by the room's finish, which its play days use too, not
+    # by when this worker reaches it
+    finished = int(rec.finish.at) if rec.finish is not None else t
     frozen = _frozen(rec.standing)
     with closing(store._open()) as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -346,7 +352,7 @@ def apply_round(store: accounts.Store, rec: RoundRecord,
                            rating_before, rating_after, delta, partner, partner_bot,
                            opponents_bots)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (rec.game_id, rec.round_no, p.user_id, t, team,
+                    (rec.game_id, rec.round_no, p.user_id, finished, team,
                      # banker_team: 1 if this player's team was the banker team, else 0 (not an index).
                      1 if team == rec.banker_team else 0,
                      1 if won and not p.abandoned else 0,
@@ -359,6 +365,8 @@ def apply_round(store: accounts.Store, rec: RoundRecord,
                     "UPDATE users SET rating = ?, rated_rounds = rated_rounds + 1 WHERE id = ?",
                     (after, p.user_id))
                 out[p.user_id] = {"rating": after, "delta": delta}
+            if rec.finish is not None:
+                accounts.write_play_days(conn, rec.finish)
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")
@@ -420,12 +428,47 @@ def _week_rank_moves(players: list[dict]) -> dict[int, int]:
     return moves
 
 
+def day_streak(days_desc: Iterable[int], today: int) -> int:
+    """Consecutive play days ending today or yesterday (``today`` and the
+    days are ``accounts.et_day`` numbers, ``days_desc`` distinct and newest
+    first). A day with no finished round ends the streak; a streak not yet
+    extended today still counts until today is over."""
+    streak = 0
+    expect = None
+    for day in days_desc:
+        if day > today:
+            continue
+        if expect is None:
+            if day < today - 1:
+                return 0
+            expect = day
+        if day != expect:
+            break
+        streak += 1
+        expect = day - 1
+    return streak
+
+
+def _streaks(conn, user_ids: Iterable[int], today: int) -> dict[int, int]:
+    """``day_streak`` of each account, reading each one's play days newest
+    first only until the first gap."""
+    out = {}
+    for uid in set(user_ids):
+        days = (r[0] for r in conn.execute(
+            "SELECT day FROM play_days WHERE user_id = ? AND day <= ? ORDER BY day DESC",
+            (uid, today)))
+        out[uid] = day_streak(days, today)
+    return out
+
+
 def _public_row(row: Mapping[str, Any], rank: int | None, you: bool,
                 moves: Mapping[int, int] | None = None,
-                owned: Mapping[int, frozenset[str]] | None = None) -> dict:
+                owned: Mapping[int, frozenset[str]] | None = None,
+                streaks: Mapping[int, int] | None = None) -> dict:
     """One leaderboard row: the display name, the look (``accounts.shown_look``
     held to the account's products in ``owned``) and numbers only, never the
-    account id or email."""
+    account id or email. ``streak`` is the account's day streak
+    (``day_streak``) over its online rounds."""
     return {
         "rank": rank,
         "name": accounts.effective_name(row) or "Player",
@@ -436,6 +479,7 @@ def _public_row(row: Mapping[str, Any], rank: int | None, you: bool,
         "provisional": int(row["rated_rounds"]) < PROVISIONAL_ROUNDS,
         "you": you,
         "look": accounts.shown_look(row, (owned or {}).get(row["id"], frozenset())),
+        "streak": (streaks or {}).get(row["id"], 0),
     }
 
 
@@ -480,22 +524,25 @@ def leaderboard(store: accounts.Store, period: str, viewer: int | None,
     everyone with a rated round ("all") or a rated round in the last seven
     days ("week"), plus the viewer's own row wherever it ranks. A week row
     carries ``week_rank_move`` (``_week_rank_moves``); an all-time row's is
-    None."""
+    None. Every row carries ``streak`` (``day_streak``), read only for the
+    rows returned."""
     t = int(now if now is not None else time.time())
     with closing(store._open()) as conn:
         players = _player_rows(conn, t - WEEK_SECONDS)
-    players, moves = _period_rows(players, period)
-    shown = _shown(players)
-    mine = next((r for r in players if r["id"] == viewer), None) if viewer is not None else None
+        players, moves = _period_rows(players, period)
+        shown = _shown(players)
+        mine = next((r for r in players if r["id"] == viewer), None) if viewer is not None else None
+        streaks = _streaks(conn, [r["id"] for r in [*shown, *([mine] if mine else [])]],
+                           accounts.et_day(t))
     # a sold companion shows only while its account still owns it
     sold = [r["id"] for r in [*shown, *([mine] if mine else [])] if accounts.sold_look(r)]
     owned = store.owned_by(sold) if sold else {}
-    top = [_public_row(r, i + 1, r["id"] == viewer, moves, owned)
+    top = [_public_row(r, i + 1, r["id"] == viewer, moves, owned, streaks)
            for i, r in enumerate(shown)]
     me = None
     if viewer is not None:
         if mine is not None:
-            me = _public_row(mine, _rank_of(players, viewer), True, moves, owned)
+            me = _public_row(mine, _rank_of(players, viewer), True, moves, owned, streaks)
             me["visible"] = bool(mine["leaderboard_visible"])
     # ``anchor`` is the served bot, which plays every partner seat; the
     # relaxed levels' anchors are listed by level
@@ -519,6 +566,7 @@ def stats(store: accounts.Store, user_id: int, now: float | None = None) -> dict
         events = [dict(r) for r in conn.execute(
             "SELECT * FROM rating_events WHERE user_id = ? ORDER BY created_at, id", (user_id,))]
         players = _player_rows(conn, t - WEEK_SECONDS)
+        day_streak_now = _streaks(conn, [user_id], accounts.et_day(t))[user_id]
     n = len(events)
     wins = sum(e["won"] for e in events)
     defending = [e for e in events if e["banker_team"]]
@@ -571,6 +619,8 @@ def stats(store: accounts.Store, user_id: int, now: float | None = None) -> dict
         "defender_won_pct": _pct(sum(e["won"] for e in defending), len(defending)),
         "attacker_won_pct": _pct(sum(e["won"] for e in attacking), len(attacking)),
         "best_streak": best,
+        # the leaderboard row's ``streak``: the same number on Me
+        "day_streak": day_streak_now,
         "games_won": sum(e["game_won"] for e in events),
         # rated rounds the account's team won, as ``Store.ranked_wins`` counts them
         "rounds_won": wins,
@@ -788,7 +838,8 @@ def participants(room: Any, tracker: RoomRatings) -> list[Participant]:
     return [p for p in found.values() if len(teams.get(p.user_id, {p.seat % 2})) == 1]
 
 
-def build_record(room: Any, tracker: RoomRatings, result: Any) -> RoundRecord | None:
+def build_record(room: Any, tracker: RoomRatings, result: Any,
+                 finish: accounts.RoundFinish | None = None) -> RoundRecord | None:
     rnd = room.round
     if rnd is None or rnd.banker is None or room.game is None:
         return None
@@ -807,7 +858,7 @@ def build_record(room: Any, tracker: RoomRatings, result: Any) -> RoundRecord | 
         participants=parts, standing=tracker.standing,
         banker_declared=tracker.banker_declared,
         seat_anchors=list(tracker.anchors) or None,
-        seat_accounts=dict(tracker.seated))
+        seat_accounts=dict(tracker.seated), finish=finish)
 
 
 def _record_outcome(room: Any, tracker: RoomRatings, rec: RoundRecord,
@@ -831,11 +882,13 @@ async def _rebroadcast(room: Any, round_no: int) -> None:
 
 
 @_guarded
-def round_ended(room: Any, result: Any) -> None:
+def round_ended(room: Any, result: Any, finish: accounts.RoundFinish | None = None) -> None:
+    """Rate the round that just ended; ``finish`` is the room's one record of
+    who played it out and when (``accounts.round_finish``)."""
     tracker: RoomRatings | None = getattr(room, "ratings", None)
     if tracker is None:
         return
-    rec = build_record(room, tracker, result)
+    rec = build_record(room, tracker, result, finish or accounts.round_finish(room))
     game_over = bool(result.game_over)
     if result.point_scored or game_over:
         tracker.game_no += 1            # the same boundary that resets game_delta

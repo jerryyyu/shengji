@@ -1642,7 +1642,7 @@ def test_api_leaderboard_stats_and_visibility(env, monkeypatch):
     assert row["you"] is True and row["rounds"] == 3 and row["provisional"] is True
     assert board["me"]["rank"] == 1
     assert set(row) == {"rank", "name", "rating", "rounds", "levels_per_round",
-                        "week_rank_move", "provisional", "you", "look"}
+                        "week_rank_move", "provisional", "you", "look", "streak"}
 
     stats = client.get("/api/me/stats", headers=headers).json()
     assert stats["rounds"] == 3 and stats["rank"] == 1 and stats["won_pct"] == 100.0
@@ -2087,3 +2087,283 @@ def test_stats_with_no_rounds_sends_empty_history(env):
     uid, _ = _user(store, "fresh")
     s = ratings.stats(store, uid)
     assert s["history"] == [] and s["history_at"] == []
+
+
+# -------------------------------------------------------------- day streak
+def _ts(y, mo, d, h=12, mi=0):
+    """A unix time given as a UTC wall clock."""
+    from datetime import datetime, timezone
+
+    return int(datetime(y, mo, d, h, mi, tzinfo=timezone.utc).timestamp())
+
+
+def test_et_day_matches_the_us_eastern_calendar_date():
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+
+    from shengji.api import accounts
+
+    tz = ZoneInfo("America/New_York")
+    epoch = date(1970, 1, 1)
+    # every half hour across 2025-2031, which crosses each DST change twice
+    t, end = _ts(2025, 1, 1, 0), _ts(2031, 1, 1, 0)
+    while t < end:
+        want = (datetime.fromtimestamp(t, tz).date() - epoch).days
+        assert accounts.et_day(t) == want, t
+        t += 1800
+    # the changes themselves, to the second: 2026-03-08 07:00Z and 2026-11-01 06:00Z
+    for edge in (_ts(2026, 3, 8, 7), _ts(2026, 11, 1, 6)):
+        for s in (edge - 1, edge, edge + 1):
+            want = (datetime.fromtimestamp(s, tz).date() - epoch).days
+            assert accounts.et_day(s) == want
+
+
+@pytest.mark.parametrize("days,today,want", [
+    ([], 100, 0),
+    ([100], 100, 1),                       # played today only
+    ([99], 100, 1),                        # yesterday still counts before today is played
+    ([98], 100, 0),                        # a whole day missed
+    ([100, 99, 98, 96, 95], 100, 3),       # a gap ends it
+    ([99, 98, 97], 100, 3),                # not yet extended today
+    ([101, 100, 99], 100, 2),              # a day past today (clock skew) is ignored
+    ([97, 96, 95], 100, 0),
+])
+def test_day_streak_counts_consecutive_days_ending_today_or_yesterday(days, today, want):
+    from shengji.api import ratings
+
+    assert ratings.day_streak(days, today) == want
+
+
+def _play_days(store, uid):
+    return [r["day"] for r in _events(store, "SELECT day FROM play_days WHERE user_id = ? "
+                                             "ORDER BY day", uid)]
+
+
+def _finish(t, *uids):
+    from shengji.api import accounts
+
+    return accounts.RoundFinish(at=t, accounts=frozenset(uids))
+
+
+def test_a_round_end_at_eastern_midnight_lands_on_the_eastern_day(env):
+    from shengji.api import accounts
+
+    _, store, _ = env
+    uid, _ = _user(store, "night")
+    # 2026-12-02 04:30Z is 23:30 EST on 12-01; 05:30Z is 00:30 EST on 12-02
+    store.record_play_days(_finish(_ts(2026, 12, 2, 4, 30), uid))
+    store.record_play_days(_finish(_ts(2026, 12, 2, 5, 30), uid))
+    store.record_play_days(_finish(_ts(2026, 12, 2, 20), uid))      # same day: one row
+    store.record_play_days(_finish(_ts(2026, 12, 2, 20), 999_999))  # no such account: skipped
+    d = accounts.et_day(_ts(2026, 12, 2, 12))
+    assert _play_days(store, uid) == [d - 1, d]
+    assert _events(store, "SELECT COUNT(*) AS n FROM play_days")[0]["n"] == 2
+
+
+def test_round_finish_counts_the_seats_that_played_the_round_out():
+    from types import SimpleNamespace
+
+    from shengji.api import accounts
+
+    def seat(uid, **kw):
+        return SimpleNamespace(**{"user_id": uid, "is_bot": False, "connected": True,
+                                   "away": False, "bot_announced": False, **kw})
+
+    room = SimpleNamespace(seats=[
+        seat(1),                                       # played it out
+        seat(2, away=True),                            # the bot played for them
+        seat(3, connected=False),                      # a blip inside the takeover window
+        seat(4, connected=False, bot_announced=True),  # gone, the bot played on
+    ] + [SimpleNamespace(user_id=None, is_bot=True)])
+    finish = accounts.round_finish(room, now=123.0)
+    assert finish == accounts.RoundFinish(at=123.0, accounts=frozenset({1, 3}))
+
+
+def test_a_casual_round_end_marks_every_seat_that_played_it_out(env):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from shengji.api import accounts, saved_games
+    from tests.test_saved_games_link import _fake_room
+
+    _, store, _ = env
+    a, _ = _user(store, "casual-a")
+    b, _ = _user(store, "casual-b")
+    c, _ = _user(store, "casual-c")
+    room = _fake_room(1, "play", [a, None, b, c])
+    room.seats[3].away = True
+    saved_games.start(room, 0, Path("/logs"))
+    room.round.phase = "round_end"
+    saved_games.round_ended(room, SimpleNamespace(new_levels=["3", "2"], games_won=[0, 0]))
+    today = accounts.et_day(time.time())
+    assert _play_days(store, a) == [today] and _play_days(store, b) == [today]
+    assert _play_days(store, c) == []
+
+
+def test_a_rated_finish_across_eastern_midnight_is_one_day_from_both_writers(
+        env, monkeypatch, tmp_path):
+    """The room ends the round at 23:59 EST; the ratings worker writes at
+    00:01. Both the saved-game and the rating writers record the room's one
+    finish, so the round counts once, on the day it ended; the away player,
+    whose rated round is an abandon, counts no day from either. A casual
+    table finishing at the same moment, also with an away player, is in the
+    same database. Rebuilding ``play_days`` from that database (the v14
+    backfill) gives the rated table's live rows exactly and adds nothing the
+    live writers did not write: a casual link alone establishes no day."""
+    from shengji.api import accounts, ratings, saved_games
+
+    srv, store, _ = env
+    a, _ = _user(store, "midnight-a")
+    b, _ = _user(store, "midnight-b")
+    c, _ = _user(store, "midnight-c")
+    d, _ = _user(store, "midnight-d")
+    ended = _ts(2026, 12, 3, 4, 59)                 # 23:59 EST on 12-02
+    written = _ts(2026, 12, 3, 5, 1)                # 00:01 EST on 12-03
+    real_apply = ratings.apply_round
+    applied = []
+
+    def late_apply(store_, rec, now=None):
+        applied.append(rec)
+        return real_apply(store_, rec, now=written)
+
+    monkeypatch.setattr(ratings, "apply_round", late_apply)
+    saved_writes = []
+    real_record = accounts.Store.record_play_days
+
+    def record(self, finish):
+        saved_writes.append(finish)
+        return real_record(self, finish)
+
+    monkeypatch.setattr(accounts.Store, "record_play_days", record)
+    table = Table(srv, [a, b, "bot", "bot"])
+    table.start_round(banker=0)
+    table.room.log_dir = tmp_path
+    saved_games.start(table.room, 0, tmp_path)
+    table.room.seats[1].away = True
+    casual = Table(srv, [c, d, "bot", "bot"], code="CASU", ranked=False)
+    casual.start_round(banker=0)
+    casual.room.log_dir = tmp_path
+    saved_games.start(casual.room, 0, tmp_path)
+    casual.room.seats[1].away = True
+    monkeypatch.setattr(time, "time", lambda: ended)
+    table.finish()
+    casual.finish()
+    ratings.flush()
+    saved_games.flush()
+    assert len(applied) == 1 and len(saved_writes) == 2
+    assert applied[0].finish == saved_writes[0] == accounts.RoundFinish(ended, frozenset({a}))
+    assert saved_writes[1] == accounts.RoundFinish(ended, frozenset({c}))
+    events = {e["user_id"]: e for e in _events(store)}
+    assert set(events) == {a, b}                    # the casual table rates nobody
+    # the rating worker ran at 00:01; the round is dated by the room's finish
+    assert events[a]["created_at"] == ended and events[b]["abandoned"] == 1
+    day = accounts.et_day(ended)
+    live = _events(store, "SELECT user_id, day FROM play_days ORDER BY user_id, day")
+    assert [(r["user_id"], r["day"]) for r in live] == [(a, day), (c, day)]
+    with closing(store._open()) as conn:
+        assert ratings._streaks(conn, [a], accounts.et_day(written)) == {a: 1}
+
+    # the v14 backfill run against this same database
+    with closing(store._open()) as conn:
+        conn.execute("DROP TABLE play_days")
+        conn.execute("UPDATE schema_version SET version = 13")
+    for p in store.path.parent.glob("*.bak"):
+        p.unlink()
+    rebuilt = accounts.Store(store.path)
+    assert rebuilt.schema_version() == 14
+    migrated = _events(rebuilt, "SELECT user_id, day FROM play_days ORDER BY user_id, day")
+    migrated = [(r["user_id"], r["day"]) for r in migrated]
+    assert [r for r in migrated if r[0] in (a, b)] == [(a, day)]    # the rated table: exact
+    assert set(migrated) <= {(r["user_id"], r["day"]) for r in live}
+    assert migrated == [(a, day)]                   # the casual link alone counts nothing
+
+
+def test_a_rated_round_marks_the_rooms_finish_days(env):
+    from shengji.api import accounts, ratings
+
+    _, store, _ = env
+    a, _ = _user(store, "rated-a")
+    b, _ = _user(store, "rated-b")
+    t = _ts(2026, 12, 2, 18)
+    ratings.apply_round(store, ratings.RoundRecord(
+        game_id="g-day", round_no=1, banker_team=0, winner_team=0, level_change=1,
+        point_scored=False, start_accounts={0: a, 1: b}, seat_names=["A", "B", "C", "D"],
+        seat_bots=[False, False, True, True],
+        participants=[ratings.Participant(a, 0), ratings.Participant(b, 1, abandoned=True)],
+        finish=_finish(t, a)), now=t + 86400)
+    assert _play_days(store, a) == [accounts.et_day(t)] and _play_days(store, b) == []
+
+
+def test_the_leaderboard_row_carries_the_day_streak(env):
+    from shengji.api import accounts, ratings
+
+    _, store, _ = env
+    now = _ts(2026, 12, 2, 18)            # 13:00 EST
+    ids = _seed(store, now, [("s1", "Streaky", 1200, 3, 1, 3600, True),
+                             ("s2", "Lapsed", 1100, 3, 1, 3600, True),
+                             ("s3", "Fresh", 1000, 3, 1, 3600, True)])
+    today = accounts.et_day(now)
+    with closing(store._open()) as conn:
+        conn.execute("DELETE FROM play_days")
+        conn.executemany("INSERT INTO play_days(user_id, day) VALUES (?, ?)",
+                         [(ids["s1"], today - k) for k in (1, 2, 3, 4)]
+                         + [(ids["s2"], today - k) for k in (2, 3, 4)]
+                         + [(ids["s3"], today)])
+    board = ratings.leaderboard(store, "all", ids["s3"], now=now)
+    assert {r["name"]: r["streak"] for r in board["players"]} == {
+        "Streaky": 4, "Lapsed": 0, "Fresh": 1}
+    assert board["me"]["streak"] == 1
+    # Me shows the same number as the viewer's row
+    assert ratings.stats(store, ids["s1"], now=now)["day_streak"] == 4
+    assert ratings.stats(store, ids["s3"], now=now)["day_streak"] == 1
+    # past Eastern midnight Streaky has a day to play before it ends
+    tomorrow = ratings.leaderboard(store, "all", None, now=now + 86400)
+    assert {r["name"]: r["streak"] for r in tomorrow["players"]}["Streaky"] == 0
+    assert {r["name"]: r["streak"] for r in tomorrow["players"]}["Fresh"] == 1
+
+
+def test_the_migration_backfills_play_days_from_rated_rounds_only(accounts_on, tmp_path):
+    from shengji.api import accounts, ratings
+
+    path = tmp_path / "back" / "accounts.sqlite3"
+    store = accounts_on.Store(path)
+    a = store.upsert_user(_claims(sub="back-a"))["id"]
+    b = store.upsert_user(_claims(sub="back-b"))["id"]
+    now = _ts(2026, 12, 2, 18)                      # 13:00 EST
+
+    def day(k):
+        return now - k * 86400
+
+    with closing(store._open()) as conn:
+        # a: rated rounds two and one days ago, one at 23:30 EST four days
+        # ago, and an abandoned one three days ago, which counts nothing
+        for i, (t, abandoned) in enumerate([(day(2), 0), (day(1), 0),
+                                            (_ts(2026, 11, 29, 4, 30), 0), (day(3), 1)]):
+            conn.execute(
+                """INSERT INTO rating_events(game_id, round_no, user_id, created_at, team,
+                       banker_team, won, levels, abandoned, expected, actual, k,
+                       rating_before, rating_after, delta)
+                   VALUES ('r/0', ?, ?, ?, 0, 0, 0, -1, ?, 0.5, 0, 40, 1000, 997, -3)""",
+                (i + 1, a, t, abandoned))
+        # b sat through a casual game that ended today, and a had a link in
+        # the rated game: a link alone establishes no day for either
+        for gid, started in (("c1", day(1)), ("r", day(2))):
+            conn.execute("""INSERT INTO games(id, room_code, log_file, started_at, last_round,
+                                ended_at) VALUES (?, 'X', 'X.jsonl', ?, 4, ?)""",
+                         (gid, started, now - 600))
+        conn.execute("INSERT INTO game_players VALUES ('c1', ?, 0, 1, NULL, 0)", (b,))
+        conn.execute("INSERT INTO game_players VALUES ('r', ?, 0, 1, NULL, 0)", (a,))
+        conn.execute("DROP TABLE play_days")
+        conn.execute("UPDATE schema_version SET version = 13")
+    for p in path.parent.glob("*.bak"):
+        p.unlink()
+    store = accounts_on.Store(path)
+    assert store.schema_version() == len(accounts_on.SCHEMA) == 14
+    today = accounts.et_day(now)
+    # the 23:30 EST round counts on its Eastern day (11-28), not on 11-29
+    assert _play_days(store, a) == [today - 4, today - 2, today - 1]
+    assert _play_days(store, b) == []
+    with closing(store._open()) as conn:
+        assert ratings._streaks(conn, [a, b], today) == {a: 2, b: 0}
+    store = accounts_on.Store(path)                 # a second open changes nothing
+    assert _play_days(store, a) == [today - 4, today - 2, today - 1]

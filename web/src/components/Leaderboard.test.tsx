@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import Leaderboard from "./Leaderboard";
+import Leaderboard, { Row } from "./Leaderboard";
 import { IdentitySheet } from "./GuestChip";
 import { guestName } from "../guestName";
 import { auth } from "../auth";
@@ -20,9 +20,9 @@ function row(over: Partial<LeaderRow> & { week_rank_move?: number | null }): Lea
 const week: Board = {
   period: "week",
   players: [
-    row({ rank: 1, name: "Shrewd", rating: 1712, week_rank_move: 2 }),
-    row({ rank: 2, name: "sk", rating: 1694, week_rank_move: 0 }),
-    row({ rank: 3, name: "Bold", rating: 1540, rounds: 14, provisional: true, week_rank_move: null }),
+    row({ rank: 1, name: "Shrewd", rating: 1712, week_rank_move: 2, streak: 5 }),
+    row({ rank: 2, name: "sk", rating: 1694, week_rank_move: 0, streak: 1 }),
+    row({ rank: 3, name: "Bold", rating: 1540, rounds: 14, provisional: true, week_rank_move: null, streak: 2 }),
     row({ rank: 4, name: "Quiet", rating: 1480, levels_per_round: -0.04, week_rank_move: -3 }),
   ],
   me: row({ rank: 26, name: "Jerry", rating: 1210, rounds: 58, levels_per_round: -0.2, week_rank_move: -1, you: true }),
@@ -134,6 +134,24 @@ it("marks provisional players with a new chip", async () => {
   const chips = [...host.querySelectorAll(".lb-new")];
   expect(chips).toHaveLength(1);
   expect(chips[0].closest(".lb-row")!.textContent).toContain("Bold");
+});
+
+it("shows a day streak of 2 or more as a flame and the number, after the name's tags", async () => {
+  await render();
+  const streaks = [...host.querySelectorAll(".lb-row .streak-chip")];
+  // one day (sk) and no number (Quiet, an older server) show nothing
+  expect(streaks.map((s) => [s.closest(".lb-row")!.querySelector(".lb-name-text")!.textContent, s.textContent]))
+    .toEqual([["Shrewd", "🔥5"], ["Bold", "🔥2"]]);
+  // the flame follows the new chip and the you label, so a long name truncates first
+  expect([...streaks[1].parentElement!.children].map((c) => c.className))
+    .toEqual(["lb-name-text", "lb-new", "streak-chip"]);
+  const own = document.createElement("ul");
+  host.appendChild(own);
+  const ownRoot = createRoot(own);
+  act(() => ownRoot.render(<Row row={row({ name: "Jerry", you: true, provisional: true, streak: 12 })} />));
+  expect([...own.querySelector(".lb-name")!.children].map((c) => [c.className, c.textContent]))
+    .toEqual([["lb-name-text", "Jerry"], ["lb-you", " (you)"], ["lb-new", "new"], ["streak-chip", "🔥12"]]);
+  act(() => ownRoot.unmount());
 });
 
 it("switches to all time and does not pin a row already in the list", async () => {
@@ -344,7 +362,7 @@ describe("rows and the top three", () => {
     await render();
     const listed = [...host.querySelectorAll(".lb-list")[0].querySelectorAll(".lb-row")];
     expect(listed.map((r) => r.lastElementChild?.className)).toEqual(["lb-rating", "lb-rating", "lb-rating", "lb-rating"]);
-    expect(listed[0].textContent).toBe("1SShrewd1,712");
+    expect(listed[0].textContent).toBe("1SShrewd🔥51,712");
     expect(host.querySelector(".lb-pin .lb-row")?.lastElementChild?.className).toBe("lb-rating");
     expect(host.textContent).not.toMatch(/[\u25B2\u25BC]|places? this week/);
   });

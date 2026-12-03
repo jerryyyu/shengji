@@ -3037,7 +3037,7 @@ def test_a_returning_seat_in_a_casual_room_has_no_clock(client, clock, monkeypat
 def test_review_final_timeout_marks_away_before_rating_capture(client, clock, monkeypatch):
     from shengji.api import server as srv
     captured = []
-    monkeypatch.setattr(srv.ratings, 'round_ended', lambda room, result: captured.append([s.away for s in room.seats]))
+    monkeypatch.setattr(srv.ratings, 'round_ended', lambda room, result, finish=None: captured.append([s.away for s in room.seats]))
     with client.websocket_connect('/ws') as a:
         _, room = _timer_game(client, a, monkeypatch)
         async def prepare():

@@ -1879,8 +1879,10 @@ def _log_round_end(room: Room) -> None:
                    game_over=r.game_over, games_won=list(r.games_won),
                    point_scored=r.point_scored)
     spectate.round_ended(room, written is not None)
-    saved_games.round_ended(room, r)
-    ratings.round_ended(room, r)
+    # who played the round out, and when, captured once for both writers
+    finish = accounts.round_finish(room)
+    saved_games.round_ended(room, r, finish)
+    ratings.round_ended(room, r, finish)
     _joined_round_ended(room)
     if room.closing:
         _close_room(room, "round_finished")

@@ -15,6 +15,9 @@ export interface LeaderRow {
   visible?: boolean;
   /** The player's companion, `"<companion>/<colour>"`; absent from older servers. */
   look?: string;
+  /** Consecutive US Eastern days the player finished an online round, ending
+   *  today or yesterday; absent from older servers. */
+  streak?: number;
 }
 
 export type Period = "week" | "all";
@@ -48,6 +51,8 @@ export interface MyStats {
   defender_won_pct: number | null;
   attacker_won_pct: number | null;
   best_streak: number;
+  /** the leaderboard's day streak (`LeaderRow.streak`); absent from an older server */
+  day_streak?: number;
   games_won: number;
   /** rated rounds the account's team won; absent from an older server */
   rounds_won?: number;

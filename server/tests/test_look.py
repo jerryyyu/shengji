@@ -586,7 +586,7 @@ def test_a_v12_database_gains_look_uses_and_keeps_every_look(accounts_on, tmp_pa
     for p in path.parent.glob("*.bak"):
         p.unlink()
     store = accounts_on.Store(path)
-    assert store.schema_version() == len(accounts_on.SCHEMA) == 13
+    assert store.schema_version() == len(accounts_on.SCHEMA) == 14
     assert store.backup_path(12).exists()
     assert (store.user(1)["look_companion"], store.user(1)["look_colour"]) == ("tractor", "green")
     assert store.recent_looks(1) == []              # no use recorded before the table

@@ -793,7 +793,14 @@ def play_tab_today(u=GUEST):
     return phone(body, user=u[2])
 
 
-def lb_row(rank, name, rating, you=False, new=False):
+def streak_chip(n, size=13):
+    """The day streak as Leaderboard.tsx's DayStreak draws it: a gold flame and
+    the number, no words, only from 2 days on."""
+    return (f'<span style="flex:none;margin-left:6px;color:{GOLD};font-size:{size}px;font-weight:700">\U0001F525{n}</span>'
+            if n >= 2 else "")
+
+
+def lb_row(rank, name, rating, you=False, new=False, streak=0):
     top = rank is not None and rank <= 3
     bg = "background:#2d3a2f;box-shadow:inset 3px 0 0 #f2c14e;" if you else ""
     tag = ('<span style="flex:none;margin-left:6px;padding:0 4px;border:1px solid rgba(242,193,78,.45);border-radius:5px;'
@@ -803,7 +810,7 @@ def lb_row(rank, name, rating, you=False, new=False):
             f'<span style="width:26px;flex:none;text-align:right;color:{GOLD if top else "#9aa3b2"};font-size:15px;font-weight:600">{rank if rank is not None else "—"}</span>'
             f'<span style="width:28px;height:28px;flex:none;border-radius:50%;background:#3a4150;color:{GOLD};font-size:13px;font-weight:700;'
             f'display:inline-grid;place-items:center">{name[0].upper()}</span>'
-            f'<span style="flex:1;min-width:0;display:flex;align-items:center"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{name}</span>{me}{tag}</span>'
+            f'<span style="flex:1;min-width:0;display:flex;align-items:center"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{name}</span>{me}{tag}{streak_chip(streak)}</span>'
             f'<span style="flex:none;min-width:46px;text-align:right;font-weight:600;color:#fff">{rating}</span></div>')
 
 
@@ -819,6 +826,8 @@ def period_seg(active="This week"):
 
 
 LB_TOP = [(1, "Mei", "1,042"), (2, "Sheng Ji bot", "1,000"), (3, "Kai", "987"), (4, "Alice", "975"), (5, "Sam", "958"), (6, "Li", "931")]
+# the mock's day streaks, by name
+LB_STREAKS = {"Mei": 6, "Kai": 2, "Sam": 11}
 
 
 def leaderboard_page(me=None, listed_at=None, signin_row=False, user="G"):
@@ -828,19 +837,21 @@ def leaderboard_page(me=None, listed_at=None, signin_row=False, user="G"):
     for rk, nm, rt in LB_TOP:
         if listed_at is not None and rk == listed_at:
             rows.append(lb_row(rk, me[0], me[1], you=True))
-        rows.append(lb_row(rk + (1 if listed_at is not None and rk >= listed_at else 0), nm, rt))
+        rows.append(lb_row(rk + (1 if listed_at is not None and rk >= listed_at else 0), nm, rt,
+                           streak=LB_STREAKS.get(nm, 0)))
     body = period_seg() + lb_group(rows)
     if signin_row:
         body += '<div style="margin-top:4px">' + grp([chev("Sign in to be ranked")]) + '</div>'
     elif me is not None and listed_at is None:
         body += ('<div style="margin-top:auto;margin-bottom:96px;padding-top:12px">'
-                 + lb_group([lb_row(None, me[0], me[1], you=True, new=True)]) + '</div>')
+                 + lb_group([lb_row(None, me[0], me[1], you=True, new=True, streak=3)]) + '</div>')
     return phone(body, active="Leaderboard", title="Leaderboard", user=user)
 
 
-def me_head(u, line):
+def me_head(u, line, streak=0):
     return (f'<div style="display:flex;align-items:center;gap:12px"><span style="width:56px;height:56px;border-radius:28px;background:#2f3a4d;display:flex;'
-            f'align-items:center;justify-content:center;font-size:20px;font-weight:700">{u[2]}</span><div><div style="font-size:20px;font-weight:700">{u[0]}</div>'
+            f'align-items:center;justify-content:center;font-size:20px;font-weight:700">{u[2]}</span><div><div style="display:flex;align-items:baseline">'
+            f'<span style="font-size:20px;font-weight:700">{u[0]}</span>{streak_chip(streak, 15)}</div>'
             f'<div style="font-size:13px;color:#9aa3b2">{line}</div></div></div>')
 
 
@@ -866,7 +877,7 @@ def me_device(u=DEVICE_BACK):
 
 
 def me_linked(u=DEVICE_BACK):
-    body = (me_head(u, u[1]) + stats_block() + SETTINGS
+    body = (me_head(u, u[1], streak=5) + stats_block() + SETTINGS
             + grp([sw("Show me on the leaderboard", True), chev("Edit name", u[0]), chev("Sign out")]) + DELETE)
     return phone(body, active="Me", title="Me", user=u[2])
 

@@ -216,7 +216,7 @@ def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_o
         return result
     _require(not saved_only, "no completed saved readout")
 
-    names = screen_duel._names(reservation["package_dirs"], reservation["package_env"])
+    names = screen_duel._names(reservation["package_dirs"], reservation["package_env"], arm)
     hold_check()
 
     def read():
@@ -226,7 +226,8 @@ def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_o
             result = screen_duel.analyze_records(_slots(snapshot, terminal["max_slot_bytes"], hold_check),
                                                  arm=arm, names=names,
                                                  seed0=identity["seed0"], deals=identity["deals"],
-                                                 rehearsal=identity["rehearsal"])
+                                                 rehearsal=identity["rehearsal"],
+                                                 unified_model=screen_duel.bury_model(arm, reservation["package_env"]))
         hold_check()
         return dict(result, reservation_sha256=reservation_sha256, terminal_sha256=terminal_sha256,
                     slots_sha256=terminal["slots_sha256"])
@@ -237,7 +238,7 @@ def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_o
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("--arm", required=True, choices=("A", "B"))
+    parser.add_argument("--arm", required=True, choices=screen_duel.SCREEN_ARMS)
     parser.add_argument("--reader", required=True)
     parser.add_argument("--reservation-sha256", required=True)
     parser.add_argument("--terminal-sha256", required=True)

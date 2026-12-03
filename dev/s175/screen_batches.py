@@ -40,7 +40,7 @@ def _producer_args(plan, reservation):
             options[flag[2:].replace("-", "_")] = Path(required(flag))
     if "--arm-a-only" in flags:
         options["arm_a_only"] = True
-    packages = contract.screen_duel.verified_duel_env(
+    packages = contract.screen_duel.eligible_screen_env(
         Path(required("--out-root")), reservation["arm"], required("--r55-inputs-sha256"),
         required("--fit-settings-sha256"), required("--init-sha256"), required("--baseline-sha256"), **options,
     )
@@ -144,7 +144,7 @@ def run(root, *, arm, reader, reservation_sha, plan_path, plan_sha, workers, bat
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("root", type=Path)
-    parser.add_argument("--arm", choices=("A", "B"), required=True)
+    parser.add_argument("--arm", choices=contract.screen_duel.SCREEN_ARMS, required=True)
     parser.add_argument("--reader", required=True)
     parser.add_argument("--reservation-sha256", required=True)
     parser.add_argument("--plan", type=Path, required=True)

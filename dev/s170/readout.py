@@ -58,13 +58,13 @@ def latency(values):
                 p99=float(np.percentile(a, 99)), max=float(a.max()))
 
 
-def _site_reasons(where, stage, receipt, enabled):
+def _site_reasons(where, stage, receipt, enabled, *, unified_model=site_evidence.RT4):
     if not isinstance(receipt, dict):
         return [f"{where}: no {stage} receipt"]
     if "fault" in receipt:
         return [f"{where}: {stage} receipt fault {receipt['fault']!r}"]
     try:
-        site_evidence.validate(receipt, stage, enabled)
+        site_evidence.validate(receipt, stage, enabled, unified_model=unified_model)
     except (ValueError, KeyError, TypeError) as exc:
         return [f"{where}: {stage} receipt invalid ({exc})"]
     return []
@@ -133,7 +133,7 @@ _UNCHECKED = object()
 
 
 def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, play_cap=_UNCHECKED,
-                     cohort_counts=None):
+                     cohort_counts=None, unified_model=site_evidence.RT4):
     """Check the common paired-deal format before any experiment-specific outcome.  ``play_cap``: every
     mirror must carry exactly this cap (None: uncapped) and a play wall within it; left out, rows are not
     checked for a cap."""
@@ -199,7 +199,8 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
                 receipt = bury.get("receipt")
                 if side == "ex" and isinstance(receipt, dict) and (receipt.get("value") or {}).get("error"):
                     fallbacks["unified_error"] += 1
-                reasons += _site_reasons(f"{w} bury", "bury", receipt, side == "ex" and "bury" in sites)
+                reasons += _site_reasons(f"{w} bury", "bury", receipt, side == "ex" and "bury" in sites,
+                                         unified_model=unified_model)
             decl_reasons = _declare_accounting(w, m)
             if decl_reasons:
                 reasons += decl_reasons

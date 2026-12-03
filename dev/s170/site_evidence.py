@@ -53,21 +53,21 @@ def nested_declare_rows(nested, outcomes):
     return 2 * calls + rows
 
 
-def validate(receipt, stage, enabled):
+def validate(receipt, stage, enabled, *, unified_model=RT4):
     """Validate one persisted receipt against the side and site named by the arm."""
     if stage not in ("bury", "declare") or receipt["stage"] != stage or receipt["fallback"] is not None:
         raise ValueError("wrong stage or fallback")
     rows = receipt["expected_rows"]
     if type(rows) is not int or rows <= 0:
         raise ValueError("no complete leaf ballot")
-    if receipt["model"] != (RT4 if enabled else G3):
+    if receipt["model"] != (unified_model if enabled else G3):
         raise ValueError("wrong stage model")
     value = receipt["value"]
     if not enabled:
         if value is not None:
             raise ValueError("unexpected unified scoring")
         return
-    if (not isinstance(value, dict) or value["package"] != RT4 or value["error"] is not None
+    if (not isinstance(value, dict) or value["package"] != unified_model or value["error"] is not None
             or type(value["rows"]) is not int or value["rows"] != rows
             or type(value["trunk_forwards"]) is not int or not 0 < value["trunk_forwards"] <= rows):
         raise ValueError("incomplete unified scoring")

@@ -28,12 +28,21 @@ else:
 SCHEMA = "s175-paired-deal-v3"
 KIND = "screen"
 SCREEN_DEALS = 3_920
+UNIFIED_BURY_ARM = "A-ubv"
+SCREEN_ARMS = ("A", "B", UNIFIED_BURY_ARM)
 DECK_COUNTS = Counter(make_deck())
 DECK_POINTS = total_points(DECK_COUNTS.elements())
 PAIR_KEYS = {f"SHENGJI_PV_{model}_{field}" for model in ("UNIFIED", "BELIEF") for field in ("CKPT", "SHA256")}
 
 
-def side_envs(directories, package_env):
+def eligible_screen_env(root, arm, *pins, **options):
+    if arm == UNIFIED_BURY_ARM:
+        arm = "A"
+        options["arm_a_only"] = True
+    return verified_duel_env(root, arm, *pins, **options)
+
+
+def side_envs(directories, package_env, arm="A"):
     manifest = releases.load(55)
     if set(package_env) != PAIR_KEYS:
         raise ValueError("the challenger must supply exactly one unified and belief package pair")
@@ -44,6 +53,8 @@ def side_envs(directories, package_env):
         raise ValueError(f"missing release 55 packages: {sorted(set(manifest['packages']) - set(paths))}")
     control = releases.local_env(manifest, paths)
     challenger = dict(control, **package_env)
+    if arm == UNIFIED_BURY_ARM:
+        challenger = served_config.apply_overrides(challenger, ("ubv",))
     name = served_config.registry_name(challenger)
     if name == control["SHENGJI_BOT"]:
         raise ValueError("the challenger and release 55 registered the same policy name")
@@ -100,7 +111,7 @@ def _validate_score(mirror, where):
 
 
 def _reservation(arm, seed0, deals, rehearsal):
-    if arm not in ("A", "B"):
+    if arm not in SCREEN_ARMS:
         raise ValueError(f"unknown matched fit arm {arm!r}")
     if type(seed0) is not int or seed0 < 0 or type(deals) is not int or not 1 <= deals <= SCREEN_DEALS:
         raise ValueError("invalid S175 screen seed reservation")
@@ -144,9 +155,23 @@ def _validate_slot(seed, slot, seed0):
         _validate_score(mirror, f"seed {seed} mirror {mirror['mirror']}")
 
 
-def _names(package_dirs, package_env):
-    control, challenger = side_envs(package_dirs, package_env)
+def _names(package_dirs, package_env, arm="A"):
+    control, challenger = side_envs(package_dirs, package_env, arm)
     return {"def": control["SHENGJI_BOT"], "ex": challenger["SHENGJI_BOT"]}
+
+
+def _site_checks(arm, unified_model):
+    if arm != UNIFIED_BURY_ARM:
+        return dict(sites=())
+    if not isinstance(unified_model, str) or len(unified_model) != 8:
+        raise ValueError("missing A unified bury model identity")
+    return dict(sites=("bury",), unified_model=unified_model)
+
+
+def bury_model(arm, package_env):
+    if arm == UNIFIED_BURY_ARM:
+        return package_env["SHENGJI_PV_UNIFIED_SHA256"][:8]
+    return None
 
 
 def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
@@ -154,30 +179,41 @@ def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
     _reservation(arm, seed0, deals, deals != SCREEN_DEALS)
     if not isinstance(slots, dict):
         raise ValueError("S175 slots must be keyed by deal seed")
-    names = _names(package_dirs, package_env)
+    names = _names(package_dirs, package_env, arm)
     for seed, slot in slots.items():
         _validate_slot(seed, slot, seed0)
     return readout.validate_mirrors(
         slots, arm=arm, kind=KIND, seed0=seed0, deals=deals, names=names,
-        sites=(), suffix=None, play_cap=PLAY_CAP_SECONDS,
+        suffix=None, play_cap=PLAY_CAP_SECONDS,
+        **_site_checks(arm, bury_model(arm, package_env)),
     )
 
 
-def _record_play_times(samples, rows):
+def _record_times(samples, rows):
     for _, row in rows:
+        samples["bury"][row["bury"]["side"]].append(row["bury"]["seconds"])
         for side, _, _, _, seconds in row["plays"]:
             samples[side].append(seconds)
 
 
 def _score(result, names, levels, points, samples):
     levels, points = readout.boot(levels), readout.boot(points)
-    timing = {side: readout.latency(values) for side, values in samples.items()}
+    timing = {side: readout.latency(samples[side]) for side in readout.SIDES}
     result.update(names=names, outcome=dict(levels=levels, points=points),
                   play_timing=dict(R55=timing["def"], candidate=timing["ex"],
                                    p90_delta_seconds=timing["ex"]["p90"] - timing["def"]["p90"]))
+    if result["arm"] == UNIFIED_BURY_ARM:
+        result["bury_timing"] = {side: readout.latency(values) for side, values in samples["bury"].items()}
+        candidate_bury = result["bury_timing"]["ex"]
+        if candidate_bury is None:
+            raise ValueError("missing candidate bury timing")
+        if not result["rehearsal"]:
+            result["bury_bar"] = dict(p99_seconds=3, fallbacks=0)
     if result["rehearsal"]:
         return dict(result, verdict="REHEARSAL_VALID")
     passed = levels["mean"] >= readout.SCREEN_BAR_MEAN and levels["lb80"] > readout.SCREEN_BAR_LB80
+    if result["arm"] == UNIFIED_BURY_ARM:
+        passed = passed and candidate_bury["p99"] <= result["bury_bar"]["p99_seconds"]
     return dict(result, verdict="PASS" if passed else "FAIL",
                 bar=dict(mean=readout.SCREEN_BAR_MEAN, lb80=readout.SCREEN_BAR_LB80))
 
@@ -194,30 +230,33 @@ def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
 
     pairs = [slot["mirrors"] for _, slot in sorted(slots.items())]
     samples = {side: array("d") for side in readout.SIDES}
-    _record_play_times(samples, rows)
+    samples["bury"] = {side: array("d") for side in readout.SIDES}
+    _record_times(samples, rows)
     return _score(result, slots[seed0]["names"],
                   [(m0["ex_levels"] + m1["ex_levels"]) / 2 for m0, m1 in pairs],
                   [(m0["ex_attacker_points_signed"] + m1["ex_attacker_points_signed"]) / 2 for m0, m1 in pairs], samples)
 
 
-def analyze_records(records, *, arm, seed0, deals, names, rehearsal):
+def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_model=None):
     """Validate one authenticated slot at a time and retain only paired scalars."""
     _reservation(arm, seed0, deals, rehearsal)
     result = dict(schema="s175-screen-result-v1", arm=arm, seed0=seed0, deals=deals, rehearsal=rehearsal)
     cohort = {side: Counter() for side in readout.SIDES}
     levels, points = [], []
     samples = {side: array("d") for side in readout.SIDES}
+    samples["bury"] = {side: array("d") for side in readout.SIDES}
+    site_checks = _site_checks(arm, unified_model)
     for seed, slot in records:
         if seed != seed0 + len(levels) or len(levels) >= deals:
             raise ValueError("duplicate, out-of-order or unreserved S175 seed")
         _validate_slot(seed, slot, seed0)
         validity, rows = readout.validate_mirrors(
             {seed: slot}, arm=arm, kind=KIND, seed0=seed, deals=1, names=names,
-            sites=(), suffix=None, play_cap=PLAY_CAP_SECONDS, cohort_counts=cohort,
+            suffix=None, play_cap=PLAY_CAP_SECONDS, cohort_counts=cohort, **site_checks,
         )
         if rows is None:
             return dict(result, verdict=validity["verdict"], validity=validity, invalid_seed=seed)
-        _record_play_times(samples, rows)
+        _record_times(samples, rows)
         levels.append(sum(row["ex_levels"] for _, row in rows) / 2)
         points.append(sum(row["ex_attacker_points_signed"] for _, row in rows) / 2)
     if len(levels) != deals:
@@ -232,7 +271,7 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-root", required=True, type=Path)
-    parser.add_argument("--arm", required=True, choices=("A", "B"))
+    parser.add_argument("--arm", required=True, choices=SCREEN_ARMS)
     parser.add_argument("--r55-inputs-sha256", required=True)
     parser.add_argument("--fit-settings-sha256", required=True)
     parser.add_argument("--init-sha256", required=True)
@@ -260,9 +299,9 @@ def main(argv=None):
         options["initializer_path"] = args.initializer_path
     if args.arm_a_only:
         options["arm_a_only"] = True
-    package_env = verified_duel_env(args.out_root, args.arm, args.r55_inputs_sha256,
+    package_env = eligible_screen_env(args.out_root, args.arm, args.r55_inputs_sha256,
                                     args.fit_settings_sha256, args.init_sha256, args.baseline_sha256, **options)
-    defender, challenger = side_envs(args.package_dir, package_env)
+    defender, challenger = side_envs(args.package_dir, package_env, args.arm)
     if not fast.is_active():
         raise ValueError("the paired producer requires the compiled R55 engine (SHENGJI_FAST=1)")
     control, candidate = duel.Side(defender), duel.Side(challenger)

@@ -70,7 +70,7 @@ def seal(root, *, arm, reader, reservation_sha256, max_slot_bytes):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("--arm", required=True, choices=("A", "B"))
+    parser.add_argument("--arm", required=True, choices=contract.screen_duel.SCREEN_ARMS)
     parser.add_argument("--reader", required=True)
     parser.add_argument("--reservation-sha256", required=True)
     parser.add_argument("--max-slot-bytes", required=True, type=int)

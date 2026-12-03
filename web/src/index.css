@@ -6421,6 +6421,11 @@ button.me-who .grp-value.chev { flex: none; }
 /* the readout floats just over the chart's top edge while a round is picked,
    so the page does not shift; at rest it is empty and takes no room */
 .me-spark-read { position: relative; height: 0; z-index: 2; }
+/* the date row under the rating line: first, middle and latest round, each centred under its point except the two ends, which sit flush */
+.me-spark-axis { position: relative; height: 16px; margin: 2px 0 0; font-size: var(--fs-11); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.me-spark-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.me-spark-axis span:first-child { transform: none; }
+.me-spark-axis span:last-child { transform: translateX(-100%); }
 .me-spark-chip { position: absolute; bottom: 2px; white-space: nowrap; padding: 3px 8px; border-radius: 8px; background: var(--grp); box-shadow: 0 0 0 1px var(--grp-edge); color: var(--text); font-size: var(--fs-12); font-variant-numeric: tabular-nums; pointer-events: none; }
 .me-spark-chip b { font-weight: 700; }
 .me-spark-when { color: var(--text-dim); }

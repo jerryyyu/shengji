@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import RatingSparkline, { pointAt, sparkPath } from "./RatingSparkline";
+import RatingSparkline, { axisPoints, pointAt, sparkPath } from "./RatingSparkline";
 import { setLanguageChoice } from "../i18n";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -153,4 +153,35 @@ it("picks the nearest point and clamps outside the chart", () => {
   expect(pointAt(0.5, 4)).toBe(2);
   expect(pointAt(-1, 4)).toBe(0);
   expect(pointAt(2, 4)).toBe(3);
+});
+
+describe("date row", () => {
+  it("marks the first and latest round, and the middle one from five points", () => {
+    expect(axisPoints(1)).toEqual([]);
+    expect(axisPoints(2)).toEqual([0, 1]);
+    expect(axisPoints(4)).toEqual([0, 3]);
+    expect(axisPoints(5)).toEqual([0, 2, 4]);
+    expect(axisPoints(30)).toEqual([0, 14, 29]);
+  });
+
+  it("shows round dates under the line only when every point has one", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 10, 24, 16, 0));
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const DAY = 86400;
+    const now = Math.floor(new Date(2026, 10, 24, 15, 0).getTime() / 1000);
+    const at = [now - 30 * DAY, now - 20 * DAY, now - 10 * DAY, now - 5 * DAY, now - 60];
+    act(() => root.render(<RatingSparkline history={[1000, 1010, 990, 1005, 1020]} at={at} />));
+    const labels = [...host.querySelectorAll(".me-spark-axis span")].map((e) => e.textContent);
+    expect(labels).toHaveLength(3);
+    expect(labels[0]).toBe("Oct 25");
+    expect(labels[2]).toBe("Today");
+    act(() => root.render(<RatingSparkline history={[1000, 1010, 990, 1005, 1020]} />));
+    expect(host.querySelector(".me-spark-axis")).toBeNull();
+    act(() => root.unmount());
+    host.remove();
+    vi.useRealTimers();
+  });
 });

@@ -476,8 +476,12 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
   "levels / round", "best streak"), each a dash for now; no new words.
 - **Me's rating history (Jerry 2026-11-24, item 5):** above the stat tiles on Stats, a sparkline of the
   rating after each recent round (the stats call's `history`): one gold line, a faint fill, the latest point
-  marked. No axis or visible text; its accessible name reads "Rating over your last N rounds, from A to B".
-  Fewer than two rounds draw nothing.
+  marked. Its accessible name reads "Rating over your last N rounds, from A to B". Fewer than two rounds draw
+  nothing. Since 2026-12-02 (Jerry: "add some dates on x axis") a quiet date row sits under it when every
+  plotted rating has a timestamp: the earliest plotted rating's date on the left (it can predate the first of
+  the last 200 rounds), the latest on the right ("Today" for today), and the middle point's date centred from
+  five points. Points are spaced by round, so each date sits under its own round. Without timestamps there is
+  no date row, as before; the date labels are aria-hidden, and scrubbing still reads each round's date.
   Since 2026-11-24 (Jerry: "make it click and draggable to see it over time") a press and a horizontal drag
   scrub it: a guide and the dot follow the finger and one readout floats just above the chart with that
   round's rating, its change (▲/▼) and its short date ("Today" for today). Letting go, Escape or leaving

@@ -3,8 +3,9 @@ import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { locale, t as tr, useT } from "../i18n";
 
 /** The rating after each recent round, drawn as one gold line over a faint
- *  fill with the latest point marked. At rest it has no axis and no visible
- *  text: its accessible name says what it shows. Pressing and dragging
+ *  fill with the latest point marked. Under it, when round dates are known,
+ *  a quiet date row marks the first, middle and latest round; points are
+ *  spaced by round, so each date sits under its own round. Pressing and dragging
  *  across it (or the arrow keys, once focused) moves a guide and the dot to
  *  one round, and one readout above it gives that round's rating, its change
  *  and its date; letting go puts it back at rest. Fewer than two points draw
@@ -36,6 +37,13 @@ export function shortDate(at: number, now: Date = new Date()): string {
   return new Intl.DateTimeFormat(locale() === "en" ? "en-US" : locale(), {
     month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }),
   }).format(d);
+}
+
+/** The rounds the date row marks: the first and the latest, and the middle
+ *  one when there are enough rounds for three dates to stay apart. */
+export function axisPoints(n: number): number[] {
+  if (n < 2) return [];
+  return n >= 5 ? [0, Math.floor((n - 1) / 2), n - 1] : [0, n - 1];
 }
 
 const W = 300;
@@ -126,6 +134,13 @@ export default function RatingSparkline({ history, at }: { history: readonly num
         <span className="me-spark-dot" aria-hidden="true"
               style={{ left: `${xPct}%`, top: `${(py / H) * 100}%` }} />
       </div>
+      {at && at.length === n ? (
+        <div className="me-spark-axis" aria-hidden="true">
+          {axisPoints(n).map((i) => (
+            <span key={i} style={{ left: `${(i / (n - 1)) * 100}%` }}>{shortDate(at[i])}</span>
+          ))}
+        </div>
+      ) : null}
     </>
   );
 }

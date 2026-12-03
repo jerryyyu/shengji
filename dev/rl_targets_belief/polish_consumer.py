@@ -1,14 +1,19 @@
-"""Canonical ``unified_readout`` polish consumer wrapper and strict soft-sidecar validator.
+"""Canonical ``unified_readout`` polish consumer wrapper and diagnostic soft-sidecar validator.
 
 Reuses ``shengji.train.unified_readout.main(["polish", ...])`` and
-``shengji.train.sparse_leaf_teacher`` directly so zero-weight control parity is
-bit-identical to the canonical CLI across every model tensor, optimizer state,
-clipping rule, and held-out true-outcome evaluation.
+``shengji.train.sparse_leaf_teacher`` directly for hard 204-class labels
+(``classes`` in ``0..203``), keeping the companion soft distribution
+(``td_probs_<shard>``) strictly as validated diagnostic output.
+
+Exposes only explicit named tuning parameters (no arbitrary CLI pass-through
+that could override experiment identity) and verifies from the saved ``best.pt``
+run metadata that the consumed treatment matches the requested treatment.
 """
 from __future__ import annotations
 
 from hashlib import file_digest
 from io import BytesIO
+import math
 from pathlib import Path
 import stat
 from zipfile import BadZipFile
@@ -37,16 +42,11 @@ def load_soft_td_sidecar(
     *,
     expected_cache_identity=None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Strictly validate and load a 204-class soft TD(lambda) distribution sidecar.
+    """Strictly validate and load a diagnostic 204-class soft TD(lambda) sidecar.
 
-    Enforces:
-    - regular shard and sidecar files + decoded shard identity stability;
-    - exact SHA-256 match against the cache shard bytes;
-    - integer 1D ``leaf_indices`` that are unique and strictly inside ``[0, N)``
-      (refuses negative indices such as ``-1``);
-    - every labelled leaf is a completed-trick non-terminal leaf;
-    - finite, non-negative ``probs`` of shape ``(len(indices), 204)`` whose rows
-      each sum to ``1.0`` within ``1e-4``.
+    Enforces decoded shard identity stability, exact SHA-256 match, unique
+    integer ``leaf_indices`` strictly inside ``[0, N)``, completed non-terminal
+    leaves, and finite non-negative ``probs`` rows summing to ``1.0``.
     """
     shard_path = Path(shard_path).absolute()
     stamp = cache_identity(shard_path)
@@ -128,16 +128,20 @@ def polish_with_td_targets(
     epochs: int = 1,
     seed: int = 0,
     threads: int = 1,
-    extra_args: list[str] | None = None,
+    lr: float | None = None,
+    weight_decay: float | None = None,
+    batch: int | None = None,
+    reply_weight: float | None = None,
+    device: str | None = None,
 ) -> dict:
     """Invoke the canonical ``unified_readout.main(["polish", ...])`` CLI directly.
 
-    - Fails closed if ``teacher_weight > 0.0`` and ``sidecar_dir is None``.
-    - Passes ``--teacher-dir`` and ``--teacher-weight`` straight to the
-      canonical polish CLI so ``teacher_weight == 0.0`` is guaranteed
-      bit-identical across every model tensor against the unmodified CLI.
+    Accepts only explicit named tuning options that cannot override experiment
+    identity (``cache``, ``ckpt``, ``out``, ``teacher_dir``, ``teacher_weight``),
+    fails closed if ``teacher_weight > 0.0`` without ``sidecar_dir``, and checks
+    the saved ``best.pt`` metadata to prove consumed treatment == requested treatment.
     """
-    if not np.isfinite(teacher_weight) or teacher_weight < 0.0:
+    if not math.isfinite(teacher_weight) or teacher_weight < 0.0:
         raise ValueError(f"teacher_weight must be finite and >= 0, got {teacher_weight!r}")
     if teacher_weight > 0.0 and sidecar_dir is None:
         raise ValueError("positive teacher_weight requires an explicit sidecar_dir")
@@ -147,24 +151,65 @@ def polish_with_td_targets(
         "--cache", str(cache_dir),
         "--ckpt", str(ckpt_path),
         "--out", str(out_dir),
-        "--epochs", str(epochs),
-        "--seed", str(seed),
-        "--threads", str(threads),
+        "--epochs", str(int(epochs)),
+        "--seed", str(int(seed)),
+        "--threads", str(int(threads)),
     ]
     if sidecar_dir is not None:
-        cmd.extend(["--teacher-dir", str(sidecar_dir), "--teacher-weight", str(teacher_weight)])
-    if extra_args:
-        cmd.extend(extra_args)
+        cmd.extend(["--teacher-dir", str(sidecar_dir), "--teacher-weight", str(float(teacher_weight))])
+    if lr is not None:
+        if not math.isfinite(lr) or lr <= 0.0:
+            raise ValueError(f"lr must be finite and > 0, got {lr!r}")
+        cmd.extend(["--lr", str(float(lr))])
+    if weight_decay is not None:
+        if not math.isfinite(weight_decay) or weight_decay < 0.0:
+            raise ValueError(f"weight_decay must be finite and >= 0, got {weight_decay!r}")
+        cmd.extend(["--weight-decay", str(float(weight_decay))])
+    if batch is not None:
+        if int(batch) < 1:
+            raise ValueError(f"batch must be >= 1, got {batch!r}")
+        cmd.extend(["--batch", str(int(batch))])
+    if reply_weight is not None:
+        if not math.isfinite(reply_weight) or reply_weight < 0.0:
+            raise ValueError(f"reply_weight must be finite and >= 0, got {reply_weight!r}")
+        cmd.extend(["--reply-weight", str(float(reply_weight))])
+    if device is not None:
+        cmd.extend(["--device", str(device)])
 
     rc = unified_readout.main(cmd)
     if rc != 0:
         raise RuntimeError(f"unified_readout polish exited with code {rc}")
     best_path = Path(out_dir) / "best.pt"
     model, saved = unified_readout.load_checkpoint(str(best_path))
+
+    run_meta = saved.get("run") or {}
+    polish_meta = run_meta.get("polish") or {}
+    consumed_pins = run_meta.get("polish_teacher_sidecars")
+
+    if Path(polish_meta.get("cache", "")).resolve() != Path(cache_dir).resolve():
+        raise RuntimeError("consumed polish cache path differs from requested cache_dir")
+    if Path(polish_meta.get("ckpt", "")).resolve() != Path(ckpt_path).resolve():
+        raise RuntimeError("consumed polish ckpt path differs from requested ckpt_path")
+    if teacher_weight > 0.0:
+        if float(polish_meta.get("teacher_weight", -1.0)) != float(teacher_weight):
+            raise RuntimeError(
+                f"consumed teacher_weight {polish_meta.get('teacher_weight')!r} != requested {teacher_weight!r}"
+            )
+        assert sidecar_dir is not None
+        if Path(polish_meta.get("teacher_dir", "")).resolve() != Path(sidecar_dir).resolve():
+            raise RuntimeError("consumed teacher_dir differs from requested sidecar_dir")
+        if not consumed_pins:
+            raise RuntimeError("positive teacher_weight run recorded no consumed teacher sidecar pins")
+    else:
+        if "teacher_weight" in polish_meta or "teacher_dir" in polish_meta or consumed_pins is not None:
+            raise RuntimeError("zero-weight control unexpectedly recorded active teacher treatment")
+
     return {
         "rc": rc,
         "best_path": best_path,
         "teacher_weight": float(teacher_weight),
+        "consumed_polish_args": dict(polish_meta),
+        "consumed_teacher_sidecars": dict(consumed_pins) if consumed_pins is not None else None,
         "calib": saved.get("calib"),
         "state_dict": {k: v.detach().cpu().clone() for k, v in model.state_dict().items()},
     }

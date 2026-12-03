@@ -224,6 +224,13 @@ def test_canonical_cli_zero_weight_parity_complementary_zero_mean_and_sidecar_gu
             cache, ckpt, tmp_path / "no_sidecar", sidecar_dir=None, teacher_weight=0.1
         )
 
+    # Arbitrary extra_args pass-through must not exist (cannot override treatment flags).
+    with pytest.raises(TypeError):
+        polish_with_td_targets(
+            cache, ckpt, tmp_path / "bad_pass", sidecar_dir=sidecars,
+            teacher_weight=0.1, extra_args=["--teacher-weight", "0"],
+        )
+
     # Canonical CLI parity: raw unified_readout.main(["polish", ...]) vs teacher_weight=0.0.
     cli_out = tmp_path / "cli_plain"
     assert unified_readout.main([
@@ -241,14 +248,19 @@ def test_canonical_cli_zero_weight_parity_complementary_zero_mean_and_sidecar_gu
     res_zero = polish_with_td_targets(
         cache, ckpt, tmp_path / "td_zero", sidecar_dir=sidecars, teacher_weight=0.0, epochs=1, seed=11
     )
+    assert res_zero["consumed_teacher_sidecars"] is None
+    assert "teacher_weight" not in res_zero["consumed_polish_args"]
     assert set(cli_sd.keys()) == set(res_zero["state_dict"].keys())
     for k in cli_sd:
         assert torch.equal(cli_sd[k], res_zero["state_dict"][k]), f"tensor mismatch on {k}"
 
-    # Positive teacher_weight=0.1 through canonical CLI updates readout.value.* cleanly.
+    # Positive teacher_weight=0.1 through canonical CLI records exact consumed treatment and updates value head.
     res_pos = polish_with_td_targets(
         cache, ckpt, tmp_path / "td_pos", sidecar_dir=sidecars, teacher_weight=0.1, epochs=1, seed=11
     )
+    assert res_pos["consumed_polish_args"]["teacher_weight"] == 0.1
+    assert res_pos["consumed_teacher_sidecars"] is not None
+    assert "train-0000.npz" in res_pos["consumed_teacher_sidecars"]
     assert any(
         not torch.equal(cli_sd[k], res_pos["state_dict"][k])
         for k in cli_sd

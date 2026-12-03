@@ -111,6 +111,8 @@ class GumbelPUCTMixin:
     _gumbel_view_cache: dict | None = None
     _gumbel_admission_priors: np.ndarray | None = None
     _gumbel_decision_latencies: list[float] | None = None
+    _gumbel_attempted_halving_evals: int = 0
+    _gumbel_attempted_depth2_evals: int = 0
 
     def _reset_decision_caches(self) -> None:
         """Clear every per-decision leaf/tie-break cache owned by PVSearchBot."""
@@ -399,6 +401,7 @@ class GumbelPUCTMixin:
                 _, stage_batches = self._score_leaves(
                     rnd, seat, subset_actions, world_slice, check_budget, capture=mat
                 )
+                self._gumbel_attempted_halving_evals += len(world_slice) * len(subset_actions)
                 batches_total += int(stage_batches)
                 return mat
             finally:
@@ -498,12 +501,16 @@ class GumbelPUCTMixin:
             except _Depth2BudgetExceeded:
                 depth2_skipped = "budget"
             except PVSearchBudgetExceeded:
-                # Hard served deadline expired: propagate so PVSearchBot writes FALLBACK_SCHEMA.
+                # Preserve all incurred halving/depth-2 evals before propagating hard cutoff.
+                self._gumbel_attempted_depth2_evals = int(eval_counter[0])
                 raise
             except Exception as exc:
+                self._gumbel_attempted_depth2_evals = int(eval_counter[0])
                 if cfg.fail_closed:
                     raise
                 depth2_skipped = f"error:{type(exc).__name__}"
+            finally:
+                self._gumbel_attempted_depth2_evals = int(eval_counter[0])
 
         depth2_evals = int(eval_counter[0])
         # Build finite per-candidate means compatible with served _select / exact stages.
@@ -618,6 +625,8 @@ class GumbelPUCTMixin:
         self._gumbel_depth2 = None
         self._gumbel_view_rows = 0
         self._gumbel_view_cache = {}
+        self._gumbel_attempted_halving_evals = 0
+        self._gumbel_attempted_depth2_evals = 0
         self._reset_decision_caches()
 
         if check_budget is None:
@@ -706,6 +715,8 @@ class GumbelPUCTMixin:
         self._gumbel_view_rows = 0
         self._gumbel_view_cache = {}
         self._gumbel_admission_priors = None
+        self._gumbel_attempted_halving_evals = 0
+        self._gumbel_attempted_depth2_evals = 0
 
         if self._gumbel_decision_latencies is None:
             self._gumbel_decision_latencies = []
@@ -718,16 +729,18 @@ class GumbelPUCTMixin:
                 self._gumbel_decision_latencies.append(elapsed)
                 rec = getattr(self, "last_decision_record", None)
                 is_fallback = isinstance(rec, dict) and rec.get("schema") == FALLBACK_SCHEMA
+                h_evals = int(self._gumbel_attempted_halving_evals)
+                d2_evals = int(self._gumbel_attempted_depth2_evals)
                 fields = dict(self._gumbel_fields or {
                     "gumbel_applied": False,
                     "gumbel_skipped": "fallback" if is_fallback else "served-fast",
                     "gumbel_worlds_used": 0,
-                    "gumbel_halving_evals": 0,
-                    "gumbel_depth2_evals": 0,
-                    "gumbel_total_evals": 0,
+                    "gumbel_halving_evals": h_evals,
+                    "gumbel_depth2_evals": d2_evals,
+                    "gumbel_total_evals": h_evals + d2_evals,
                     "gumbel_policy_view_rows": int(self._gumbel_view_rows),
                     "gumbel_depth2_applied": False,
-                    "gumbel_depth2_skipped": "",
+                    "gumbel_depth2_skipped": "budget" if is_fallback and d2_evals > 0 else "",
                     "gumbel_depth2_override": False,
                 })
                 fields["gumbel_seconds"] = elapsed
@@ -751,13 +764,15 @@ class GumbelPUCTMixin:
         except PVSearchBudgetExceeded as exc:
             elapsed = time.perf_counter() - started
             self._gumbel_decision_latencies.append(elapsed)
+            h_evals = int(self._gumbel_attempted_halving_evals)
+            d2_evals = int(self._gumbel_attempted_depth2_evals)
             fields = {
                 "gumbel_applied": False,
                 "gumbel_skipped": "budget",
                 "gumbel_worlds_used": 0,
-                "gumbel_halving_evals": 0,
-                "gumbel_depth2_evals": 0,
-                "gumbel_total_evals": 0,
+                "gumbel_halving_evals": h_evals,
+                "gumbel_depth2_evals": d2_evals,
+                "gumbel_total_evals": h_evals + d2_evals,
                 "gumbel_policy_view_rows": int(self._gumbel_view_rows),
                 "gumbel_depth2_applied": False,
                 "gumbel_depth2_skipped": "budget",

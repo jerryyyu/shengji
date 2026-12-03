@@ -11,6 +11,8 @@ import pytest
 
 from dev.gumbel_puct.bot import GumbelPUCTMixin, _Depth2BudgetExceeded, actor_information_key, wrap_with_gumbel_puct
 from dev.gumbel_puct.eval_duel import (
+    deserialize_root,
+    evaluate_s166_two_seed_gate,
     evaluate_true_deal_regret,
     load_cached_roots,
     run_matched_root_gate,
@@ -569,8 +571,8 @@ def test_depth2_private_policy_invariant_to_hidden_swap():
 
 
 def test_true_deal_regret_yardstick_and_fail_closed_fault_gate():
-    rnd = _make_live_round(seed=41, tricks_played=5)
-    seat = rnd.turn
+    rnd1 = _make_live_round(seed=41, tricks_played=5)
+    rnd2 = _make_live_round(seed=42, tricks_played=5)
     cfg = GumbelPUCTConfig(
         initial_k=8,
         world_stages=(2, 2),
@@ -584,20 +586,22 @@ def test_true_deal_regret_yardstick_and_fail_closed_fault_gate():
     bot = _make_stub_bot(cfg, seed=11)
 
     res = evaluate_true_deal_regret(
-        roots=[(rnd, seat), (rnd, seat)],
+        roots=[(rnd1, rnd1.turn), (rnd2, rnd2.turn)],
         baseline_fn=lambda r, s: HeuristicBot().decide_play(r, s),
         candidate_fn=lambda r, s: bot.decide_play_gumbel(r, s),
         true_value_fn=lambda _r, _s, act: float(len(act)) * 0.1,
     )
     assert res["decisions"] == 2
+    assert res["distinct_roots"] == 2
     assert res["faults"] == 0
+    assert res["passes_s166_gate"] is False
     assert res["total_evals"] == res["halving_evals"] + res["depth2_evals"]
     assert res["policy_view_rows"] > 0
 
     # Fault gate refuses to publish an aggregate if any decision reported an error.
     with pytest.raises(RuntimeError, match="refusing to publish regret summary"):
         evaluate_true_deal_regret(
-            roots=[(rnd, seat)],
+            roots=[(rnd1, rnd1.turn)],
             baseline_fn=lambda r, s: HeuristicBot().decide_play(r, s),
             candidate_fn=lambda r, s: (
                 HeuristicBot().decide_play(r, s),
@@ -833,5 +837,134 @@ def test_step1_regret_gate_refuses_empty_nonfinite_and_runs_cached_fixture(tmp_p
             make_baseline=lambda _s: _FailingBaseline(),
             make_candidate=lambda s: _make_stub_bot(cfg, seed=s),
             seeds=[401],
+            shared_prepare=True,
+        )
+
+
+def test_s166_gate_rejects_duplicates_missing_evidence_and_requires_two_seeds():
+    """S166 gate refuses duplicate roots, missing world/eval evidence with expected_worlds=64,
+    single-seed PASS, and requires two distinct seeds with >= 600 distinct eligible early leads."""
+    rnd1 = _make_live_round(seed=61, tricks_played=2)
+    rnd2 = _make_live_round(seed=62, tricks_played=2)
+
+    # Duplicate root must raise ValueError.
+    with pytest.raises(ValueError, match="duplicate root"):
+        evaluate_true_deal_regret(
+            [(rnd1, rnd1.turn), (rnd1, rnd1.turn)],
+            lambda r, s: HeuristicBot().decide_play(r, s),
+            lambda r, s: (HeuristicBot().decide_play(r, s), {}),
+            lambda _r, _s, _a: 0.0,
+        )
+
+    # Missing candidate evidence with expected_worlds=64 must fail closed (never faults=0).
+    with pytest.raises(RuntimeError, match="evidence_faults=2"):
+        evaluate_true_deal_regret(
+            [(rnd1, rnd1.turn), (rnd2, rnd2.turn)],
+            lambda r, s: HeuristicBot().decide_play(r, s),
+            lambda r, s: (HeuristicBot().decide_play(r, s), {}),
+            lambda _r, _s, _a: 0.0,
+            expected_worlds=64,
+        )
+
+    # Two-seed gate refuses same seed, < 600 roots, or non-negative CI upper bound.
+    good_a = {
+        "seed": 1, "faults": 0, "distinct_roots": 600, "eligible_early_leads": 600,
+        "disagreement_rate": 0.15, "disagree_regret_change_ci95": [-0.08, -0.02],
+        "regret_change_ci95": [-0.02, -0.005],
+    }
+    good_b = dict(good_a, seed=2)
+    assert evaluate_s166_two_seed_gate(good_a, good_b)["passes_s166_gate"] is True
+    assert evaluate_s166_two_seed_gate(good_a, dict(good_a))["passes_s166_gate"] is False
+    assert evaluate_s166_two_seed_gate(dict(good_a, distinct_roots=599), good_b)["passes_s166_gate"] is False
+    assert evaluate_s166_two_seed_gate(
+        dict(good_a, disagree_regret_change_ci95=[-0.05, 0.01]), good_b
+    )["passes_s166_gate"] is False
+
+
+def test_serialize_deserialize_root_preserves_seed61_declarations_last_trick_and_points():
+    """Seed 61 serialize -> JSON -> deserialize must preserve public declarations,
+    last_trick, and resolved trick points losslessly."""
+    rnd = _make_live_round(seed=61, tricks_played=5)
+    seat = rnd.turn
+    payload = json.loads(json.dumps(serialize_root(rnd, seat)))
+    restored, restored_seat = deserialize_root(payload)
+    assert restored_seat == seat
+    assert restored.declarations == rnd.declarations
+    assert restored.declaration == rnd.declaration
+    assert restored.first_round == rnd.first_round
+    assert restored.last_trick == rnd.last_trick
+    assert [t.points for t in restored.history] == [t.points for t in rnd.history]
+    assert [t.winner for t in restored.history] == [t.winner for t in rnd.history]
+    assert restored.attacker_points == rnd.attacker_points
+    assert restored.hands == rnd.hands
+    assert restored.buried == rnd.buried
+    assert actor_information_key(restored, seat) == actor_information_key(rnd, seat)
+
+
+def test_hard_deadline_cutoff_preserves_incurred_evals_and_duel_rejects_missing_worlds(monkeypatch):
+    """Hard PVSearchBudgetExceeded mid-depth-2 preserves incurred halving and depth-2 evals,
+    and run_paired_duel enforces world delivery by default without dropping 0/None worlds."""
+    from shengji.train.pv_search_policy import FALLBACK_SCHEMA, PVSearchBudgetExceeded
+
+    rnd = _make_live_round(seed=53, tricks_played=5)
+    seat = rnd.turn
+    cfg = GumbelPUCTConfig(
+        initial_k=4,
+        world_stages=(2, 2),
+        keep_counts=(2, 2),
+        depth2_enabled=True,
+        depth2_worlds=4,
+        depth2_root_k=2,
+        depth2_view_worlds=2,
+        depth2_min_group_size=1,
+    )
+    bot = _make_stub_bot(cfg, seed=13)
+    orig_score = bot.evaluator.score
+    d2_scored = {"flag": False}
+
+    def _track_score(leaves, s):
+        d2_scored["flag"] = True
+        return orig_score(leaves, s)
+
+    def _hard_cut(hard_check=None):
+        d2_scored["flag"] = False
+
+        def gate():
+            if d2_scored["flag"]:
+                raise PVSearchBudgetExceeded("hard cutoff mid depth-2")
+        return gate
+
+    monkeypatch.setattr(bot.evaluator, "score", _track_score)
+    monkeypatch.setattr(bot, "_depth2_gate", _hard_cut)
+    act = bot.decide_play(rnd, seat)
+    assert act
+    assert bot.last_decision_record["schema"] == FALLBACK_SCHEMA
+    gp = bot.last_decision_record["gumbel_puct"]
+    assert gp["gumbel_halving_evals"] > 0
+    assert gp["gumbel_depth2_evals"] > 0
+    assert gp["gumbel_total_evals"] == gp["gumbel_halving_evals"] + gp["gumbel_depth2_evals"]
+
+    # run_paired_duel auto-enables worlds_delivered and rejects zero/missing worlds.
+    def _make_zero_worlds_cand(s):
+        b = _make_stub_bot(
+            GumbelPUCTConfig(initial_k=4, world_stages=(2, 2), keep_counts=(4, 2), depth2_enabled=False),
+            seed=s,
+        )
+        orig_decide = b.decide_play
+
+        def _bad_decide(r, st):
+            a = orig_decide(r, st)
+            if isinstance(b.last_decision_record, dict):
+                b.last_decision_record["gumbel_worlds_used"] = 0
+            return a
+
+        b.decide_play = _bad_decide
+        return b
+
+    with pytest.raises(RuntimeError, match="worlds_delivered"):
+        run_paired_duel(
+            make_baseline=lambda _s: HeuristicBot(),
+            make_candidate=_make_zero_worlds_cand,
+            seeds=[405],
             shared_prepare=True,
         )

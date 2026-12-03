@@ -1,19 +1,26 @@
-"""Executable S166/Step-1 true-deal regret gate and validity-guarded paired DEV duel runner.
+"""Executable S166 two-seed regret gate and validity-guarded paired DEV duel runner.
 
 Two fail-closed entrypoints:
 
-1. ``evaluate_true_deal_regret`` / ``run_matched_root_gate`` (CLI ``--mode regret``):
-   Evaluates matched flat baseline and Gumbel-PUCT on the exact same sampled world
-   draw for each cached decision root against a true-deal yardstick. Refuses empty
-   cohorts, cohort size mismatches, incomplete world delivery, nonfinite yardstick
-   values, or faults on either arm, and reports the S166 gate metrics
-   (disagreement >= 10%, regret change 95% upper bound < 0) plus full eval costs.
+1. ``evaluate_true_deal_regret`` / ``evaluate_s166_two_seed_gate`` / ``run_matched_root_gate``
+   (CLI ``--mode regret``):
+   Evaluates matched baseline and Gumbel-PUCT on the exact same sampled world
+   draw for distinct cached decision roots against a true-deal yardstick.
+   - Refuses empty cohorts, duplicate roots, cohort size mismatches, nonfinite
+     yardstick values, missing/incomplete world or evaluation evidence, or
+     faults on either arm.
+   - Single-seed runs never claim an S166 PASS; ``evaluate_s166_two_seed_gate``
+     requires two distinct seeds, >= 600 distinct eligible early leads per seed,
+     >= 10% disagreement on both seeds, and separate 95% upper bounds < 0 on
+     disagreeing leads for both seeds.
+   - Records explicit ``baseline_selection_mode`` and ``candidate_selection_mode``
+     so it is always unambiguous which policy variant was measured.
 2. ``run_paired_duel`` (CLI ``--mode duel``):
    Plays rank-mixed, seat-swapped paired deals using engine ``level_change``
-   (``validity.engine_level_outcome``), enforcing a per-round play cap and calling
-   ``server/scripts/expert_labels/validity.py`` guards symmetrically on BOTH arms
-   (``arm_fault_ceilings``, ``worlds_delivered``, ``outcome_consistency``, ``combine``)
-   before computing any aggregate outcome.
+   (``validity.engine_level_outcome``), enforcing a per-round play cap, enabling
+   ``validity.worlds_delivered`` by default for search arms (never dropping
+   missing or zero world counts), and validating ``arm_fault_ceilings`` and
+   ``outcome_consistency`` symmetrically on BOTH arms before publishing.
 """
 from __future__ import annotations
 
@@ -39,11 +46,13 @@ if _VALIDITY_DIR not in sys.path:
 import validity as va  # noqa: E402
 
 from shengji import releases  # noqa: E402
+from shengji.ai.cwv_policy import default_finisher  # noqa: E402
 from shengji.ai.env import observe_committed_play, prepare_round  # noqa: E402
 from shengji.engine.cards import Ordering, total_points  # noqa: E402
 from shengji.engine.game import Game  # noqa: E402
 from shengji.engine.round import Round, Trick, TrickPlay  # noqa: E402
 from shengji.eval import served_config  # noqa: E402
+from shengji.harvest.legal import enumerate_legal  # noqa: E402
 from shengji.train.leaf_screen import RANKS, _game_factory_for  # noqa: E402
 from shengji.train.pv_search_policy import FALLBACK_SCHEMA  # noqa: E402
 
@@ -53,6 +62,8 @@ from .search import GumbelPUCTConfig  # noqa: E402
 FIRST_INDICES = (0, 3, 5, 8)
 DEFAULT_PLAY_CAP_SECONDS = 300.0
 S166_MIN_DISAGREEMENT = 0.10
+S166_MIN_DISTINCT_ROOTS = 600
+S166_EARLY_LEAD_MAX_HISTORY = 8
 
 
 def _parse_int_tuple(raw: str) -> tuple[int, ...]:
@@ -117,15 +128,57 @@ def _round_outcome_row(rnd: Round, ex_team: int) -> dict:
     }
 
 
-def load_cached_roots(path: Path) -> list[dict]:
-    """Load cached decision roots from JSON or JSONL for the Step-1/S166 gate.
+def _root_identity_key(rnd: Round, seat: int) -> tuple:
+    """Full canonical state identity used to reject duplicate roots in a cohort."""
+    hist = tuple(
+        (
+            int(t.leader),
+            int(t.winner) if t.winner is not None else -1,
+            int(t.points),
+            tuple((int(p.seat), tuple(sorted(p.cards))) for p in t.plays),
+        )
+        for t in rnd.history
+    )
+    trick = (
+        (
+            int(rnd.trick.leader),
+            tuple((int(p.seat), tuple(sorted(p.cards))) for p in rnd.trick.plays),
+        )
+        if rnd.trick is not None
+        else None
+    )
+    decls = tuple(
+        (int(d["seat"]), tuple(sorted(d["cards"])), int(d["strength"]))
+        for d in getattr(rnd, "declarations", [])
+    )
+    return (
+        int(seat),
+        int(rnd.banker) if rnd.banker is not None else -1,
+        str(rnd.trump_suit),
+        str(rnd.trump_rank),
+        tuple(tuple(sorted(h)) for h in rnd.hands),
+        tuple(sorted(rnd.buried)),
+        int(rnd.attacker_points),
+        hist,
+        trick,
+        decls,
+    )
 
-    Each entry holds a serialized ``Round`` snapshot (``trump_suit``,
-    ``trump_rank``, ``banker``, ``turn``, ``hands``, ``buried``,
-    ``attacker_points``, ``history``, ``trick``) plus optional
-    ``true_action_values`` (mapping sorted card tuples joined by commas to
-    true-deal values) and ``seat``.
-    """
+
+def _is_eligible_early_lead(rnd: Round, seat: int, max_history: int = S166_EARLY_LEAD_MAX_HISTORY) -> bool:
+    """True when ``rnd`` is an early lead decision at ``seat`` with >= 2 legal actions."""
+    if rnd.phase != "play" or rnd.turn != seat:
+        return False
+    if rnd.trick is not None and rnd.trick.plays:
+        return False
+    if len(rnd.history) > max_history:
+        return False
+    legal = enumerate_legal(rnd, seat, cap=2)
+    return len(legal.actions) >= 2
+
+
+def load_cached_roots(path: Path) -> list[dict]:
+    """Load cached decision roots from JSON or JSONL for the S166/Step-1 gate."""
     raw = path.read_text().strip()
     if not raw:
         raise ValueError(f"cached root file is empty: {path}")
@@ -138,27 +191,73 @@ def load_cached_roots(path: Path) -> list[dict]:
     return items
 
 
+def _serialize_trick(t: Trick) -> dict:
+    return {
+        "leader": int(t.leader),
+        "winner": int(t.winner) if t.winner is not None else None,
+        "points": int(t.points),
+        "plays": [{"seat": int(p.seat), "cards": list(p.cards)} for p in t.plays],
+    }
+
+
+def _deserialize_trick(d: dict) -> Trick:
+    plays = [TrickPlay(seat=int(p["seat"]), cards=list(p["cards"])) for p in d.get("plays", [])]
+    pts = d.get("points")
+    if pts is None:
+        pts = total_points([c for p in plays for c in p.cards])
+    return Trick(
+        leader=int(d["leader"]),
+        plays=plays,
+        winner=int(d["winner"]) if d.get("winner") is not None else None,
+        points=int(pts),
+    )
+
+
 def deserialize_root(item: dict) -> tuple[Round, int]:
-    """Reconstruct a live ``Round`` and acting ``seat`` from a cached root record."""
+    """Losslessly reconstruct a live ``Round`` and acting ``seat`` from a cached root record."""
     r = Round(trump_rank=str(item["trump_rank"]), banker=int(item["banker"]))
+    if "deck" in item and item["deck"] is not None:
+        r.deck = list(item["deck"])
+    if "kitty" in item and item["kitty"] is not None:
+        r.kitty = list(item["kitty"])
+    if "first_round" in item:
+        r.first_round = bool(item["first_round"])
     r.trump_suit = item.get("trump_suit")
-    r.trump_is_nt = r.trump_suit is None
+    r.trump_is_nt = bool(item.get("trump_is_nt", r.trump_suit is None))
     r.ordering = Ordering(r.trump_suit, r.trump_rank)
-    r.phase = "play"
+    r.phase = str(item.get("phase", "play"))
     r.hands = [list(h) for h in item["hands"]]
     r.buried = list(item["buried"])
     r.attacker_points = int(item.get("attacker_points", 0))
-    r.history = []
-    for t in item.get("history", []):
-        trick = Trick(leader=int(t["leader"]))
-        trick.plays = [TrickPlay(seat=int(p["seat"]), cards=list(p["cards"])) for p in t["plays"]]
-        trick.winner = int(t["winner"]) if t.get("winner") is not None else None
-        r.history.append(trick)
+    r.kitty_bonus = int(item.get("kitty_bonus", 0))
+    r.last_trick_winner = (
+        int(item["last_trick_winner"]) if item.get("last_trick_winner") is not None else None
+    )
+    r.declarations = [
+        {"seat": int(d["seat"]), "cards": list(d["cards"]), "strength": int(d["strength"])}
+        for d in item.get("declarations", [])
+    ]
+    decl = item.get("declaration")
+    r.declaration = (
+        {"seat": int(decl["seat"]), "cards": list(decl["cards"]), "strength": int(decl["strength"])}
+        if isinstance(decl, dict)
+        else (dict(r.declarations[-1]) if r.declarations else None)
+    )
+    r.passed = {int(s) for s in item.get("passed", [])}
+    r.message = item.get("message")
+    r.notice = copy.deepcopy(item.get("notice"))
+    r._notice_plays_left = int(item.get("_notice_plays_left", 0))
+    r._notice_seq = int(item.get("_notice_seq", 0))
+    r.history = [_deserialize_trick(t) for t in item.get("history", [])]
+    if "last_trick" in item and item["last_trick"] is not None:
+        r.last_trick = _deserialize_trick(item["last_trick"])
+    elif r.history:
+        r.last_trick = r.history[-1]
+    else:
+        r.last_trick = None
     cur = item.get("trick")
     if cur is not None:
-        trick = Trick(leader=int(cur["leader"]))
-        trick.plays = [TrickPlay(seat=int(p["seat"]), cards=list(p["cards"])) for p in cur.get("plays", [])]
-        r.trick = trick
+        r.trick = _deserialize_trick(cur)
     else:
         r.trick = Trick(leader=int(item["turn"]))
     r.turn = int(item["turn"])
@@ -172,36 +271,62 @@ def serialize_root(
     *,
     true_action_values: dict[str, float] | None = None,
 ) -> dict:
-    """Serialize a live ``Round`` root for reproducible cached-root gates."""
+    """Losslessly serialize a live ``Round`` root including declarations, last trick,
+    resolved trick points, notices, and deck."""
     rec: dict = {
         "seat": int(seat),
         "turn": int(rnd.turn),
+        "phase": str(rnd.phase),
         "banker": int(rnd.banker),
+        "first_round": bool(rnd.first_round),
         "trump_suit": rnd.trump_suit,
+        "trump_is_nt": bool(rnd.trump_is_nt),
         "trump_rank": str(rnd.trump_rank),
+        "deck": list(rnd.deck),
+        "kitty": list(rnd.kitty),
         "hands": [list(h) for h in rnd.hands],
         "buried": list(rnd.buried),
         "attacker_points": int(rnd.attacker_points),
-        "history": [
-            {
-                "leader": int(t.leader),
-                "winner": int(t.winner) if t.winner is not None else None,
-                "plays": [{"seat": int(p.seat), "cards": list(p.cards)} for p in t.plays],
-            }
-            for t in rnd.history
+        "kitty_bonus": int(rnd.kitty_bonus),
+        "last_trick_winner": (
+            int(rnd.last_trick_winner) if rnd.last_trick_winner is not None else None
+        ),
+        "declarations": [
+            {"seat": int(d["seat"]), "cards": list(d["cards"]), "strength": int(d["strength"])}
+            for d in getattr(rnd, "declarations", [])
         ],
-        "trick": (
+        "declaration": (
             {
-                "leader": int(rnd.trick.leader),
-                "plays": [{"seat": int(p.seat), "cards": list(p.cards)} for p in rnd.trick.plays],
+                "seat": int(rnd.declaration["seat"]),
+                "cards": list(rnd.declaration["cards"]),
+                "strength": int(rnd.declaration["strength"]),
             }
-            if rnd.trick is not None
+            if isinstance(getattr(rnd, "declaration", None), dict)
             else None
         ),
+        "passed": sorted(int(s) for s in getattr(rnd, "passed", set())),
+        "message": rnd.message,
+        "notice": copy.deepcopy(getattr(rnd, "notice", None)),
+        "_notice_plays_left": int(getattr(rnd, "_notice_plays_left", 0)),
+        "_notice_seq": int(getattr(rnd, "_notice_seq", 0)),
+        "history": [_serialize_trick(t) for t in rnd.history],
+        "last_trick": _serialize_trick(rnd.last_trick) if rnd.last_trick is not None else None,
+        "trick": _serialize_trick(rnd.trick) if rnd.trick is not None else None,
     }
     if true_action_values is not None:
         rec["true_action_values"] = {str(k): float(v) for k, v in true_action_values.items()}
     return rec
+
+
+def _mean_se_ci95(values: Sequence[float]) -> tuple[float, float, list[float]]:
+    n = len(values)
+    if n == 0:
+        return math.nan, math.inf, [math.nan, math.nan]
+    arr = np.asarray(values, dtype=np.float64)
+    mean = float(arr.mean())
+    se = float(arr.std(ddof=1) / math.sqrt(n)) if n >= 2 else math.inf
+    ci95 = [mean - 1.96 * se, mean + 1.96 * se] if math.isfinite(se) else [math.nan, math.nan]
+    return mean, se, ci95
 
 
 def evaluate_true_deal_regret(
@@ -212,20 +337,24 @@ def evaluate_true_deal_regret(
     *,
     expected_count: int | None = None,
     expected_worlds: int | None = None,
+    min_distinct_roots: int = S166_MIN_DISTINCT_ROOTS,
     min_disagreement: float = S166_MIN_DISAGREEMENT,
+    require_early_leads: bool = False,
+    seed: int | None = None,
 ) -> dict:
-    """Compare ``candidate_fn`` vs ``baseline_fn`` against ``true_value_fn`` on paired roots.
+    """Compare ``candidate_fn`` vs ``baseline_fn`` against ``true_value_fn`` on distinct roots.
 
     Fail-closed checks (all raise before publishing any aggregate):
-    - non-empty cohort and exact match to ``expected_count`` when given;
+    - non-empty cohort, zero duplicate roots, and exact match to ``expected_count``;
+    - optional early-lead eligibility enforcement;
     - finite paired yardstick values (no NaN/Inf);
-    - zero candidate or baseline faults (including ``FALLBACK_SCHEMA``);
-    - complete delivered worlds matching ``expected_worlds`` when given.
+    - complete candidate world & evaluation evidence whenever ``expected_worlds``
+      is given (missing ``gumbel_applied`` / ``gumbel_worlds_used`` / zero evals
+      on non-forced roots are faults, never silently accepted);
+    - zero faults on BOTH baseline and candidate.
 
-    Reports S166 gate metrics: ``disagreement_rate`` (bar >= ``min_disagreement``),
-    ``mean_regret_change`` (``base - cand``, negative = lower regret) with its
-    95% CI upper bound (bar < 0), plus ``mean_regret_drop = -mean_regret_change``
-    and full halving + depth-2 + view-row counts.
+    A single seed NEVER yields ``passes_s166_gate=True`` (the S166 gate requires
+    two distinct seeds via ``evaluate_s166_two_seed_gate``).
     """
     n = len(roots)
     if n == 0:
@@ -233,11 +362,25 @@ def evaluate_true_deal_regret(
     if expected_count is not None and n != int(expected_count):
         raise ValueError(f"cohort size mismatch: got {n} roots, expected {expected_count}")
 
+    seen_root_keys: set[tuple] = set()
+    eligible_early_leads = 0
+    for idx, (rnd, seat) in enumerate(roots):
+        rk = _root_identity_key(rnd, seat)
+        if rk in seen_root_keys:
+            raise ValueError(f"duplicate root detected at index {idx}; cohort must contain distinct roots")
+        seen_root_keys.add(rk)
+        if _is_eligible_early_lead(rnd, seat):
+            eligible_early_leads += 1
+        elif require_early_leads:
+            raise ValueError(f"root {idx} is not an eligible early lead decision")
+
     regret_drops: list[float] = []
+    disagree_regret_changes: list[float] = []
     rows: list[dict] = []
     candidate_faults = 0
     baseline_faults = 0
     world_shortfalls = 0
+    evidence_faults = 0
     halving_evals = 0
     depth2_evals = 0
     total_evals = 0
@@ -258,18 +401,30 @@ def evaluate_true_deal_regret(
 
         cand_act, fields = candidate_fn(copy.deepcopy(rnd), seat)
         cand_act = list(cand_act)
+        if not isinstance(fields, dict):
+            evidence_faults += 1
+            fields = {}
+
         if (
             fields.get("schema") == FALLBACK_SCHEMA
-            or fields.get("gumbel_depth2_skipped", "").startswith("error:")
+            or str(fields.get("gumbel_depth2_skipped", "")).startswith("error:")
             or fields.get("gumbel_skipped") == "fallback"
         ):
             candidate_faults += 1
-        if (
-            expected_worlds is not None
-            and fields.get("gumbel_applied")
-            and int(fields.get("gumbel_worlds_used", 0)) != int(expected_worlds)
-        ):
-            world_shortfalls += 1
+
+        if expected_worlds is not None:
+            is_forced = len(enumerate_legal(rnd, seat, cap=2).actions) <= 1
+            applied = fields.get("gumbel_applied")
+            w_used = fields.get("gumbel_worlds_used")
+            h_ev = fields.get("gumbel_halving_evals")
+            if is_forced:
+                pass
+            elif applied is not True:
+                evidence_faults += 1
+            elif type(w_used) is not int or w_used != int(expected_worlds):
+                world_shortfalls += 1
+            elif type(h_ev) is not int or h_ev <= 0:
+                evidence_faults += 1
 
         base_val = float(true_value_fn(rnd, seat, base_act))
         cand_val = float(true_value_fn(rnd, seat, cand_act))
@@ -278,9 +433,12 @@ def evaluate_true_deal_regret(
                 f"nonfinite true-deal yardstick at root {idx}: base={base_val!r}, cand={cand_val!r}"
             )
         drop = cand_val - base_val
+        regret_change = -drop
         regret_drops.append(drop)
-        if sorted(base_act) != sorted(cand_act):
+        disagreed = sorted(base_act) != sorted(cand_act)
+        if disagreed:
             changed += 1
+            disagree_regret_changes.append(regret_change)
         halving_evals += int(fields.get("gumbel_halving_evals", 0))
         depth2_evals += int(fields.get("gumbel_depth2_evals", 0))
         total_evals += int(fields.get("gumbel_total_evals", 0))
@@ -293,41 +451,49 @@ def evaluate_true_deal_regret(
             "seat": int(seat),
             "baseline_action": base_act,
             "candidate_action": cand_act,
+            "disagreed": disagreed,
             "baseline_true_value": base_val,
             "candidate_true_value": cand_val,
             "regret_drop": drop,
-            "regret_change": -drop,
+            "regret_change": regret_change,
         })
 
-    total_faults = candidate_faults + baseline_faults + world_shortfalls
+    total_faults = candidate_faults + baseline_faults + world_shortfalls + evidence_faults
     if total_faults > 0:
         raise RuntimeError(
             f"refusing to publish regret summary with faults: "
-            f"candidate={candidate_faults}, baseline={baseline_faults}, world_shortfalls={world_shortfalls}"
+            f"candidate={candidate_faults}, baseline={baseline_faults}, "
+            f"world_shortfalls={world_shortfalls}, evidence_faults={evidence_faults}"
         )
 
-    arr = np.asarray(regret_drops, dtype=np.float64)
-    mean_drop = float(arr.mean())
-    se = float(arr.std(ddof=1) / math.sqrt(n)) if n >= 2 else math.inf
-    ci95 = [mean_drop - 1.96 * se, mean_drop + 1.96 * se] if math.isfinite(se) else [math.nan, math.nan]
+    mean_drop, se, ci95 = _mean_se_ci95(regret_drops)
     mean_regret_change = -mean_drop
     regret_change_ci95 = (
         [mean_regret_change - 1.96 * se, mean_regret_change + 1.96 * se]
         if math.isfinite(se)
         else [math.nan, math.nan]
     )
+    d_mean, d_se, d_ci95 = _mean_se_ci95(disagree_regret_changes)
     disagreement_rate = float(changed) / float(n)
-    passes_s166 = bool(
-        disagreement_rate >= float(min_disagreement)
+    single_seed_meets_bar = bool(
+        n >= int(min_distinct_roots)
+        and eligible_early_leads >= int(min_distinct_roots)
+        and disagreement_rate >= float(min_disagreement)
+        and math.isfinite(d_ci95[1])
+        and d_ci95[1] < 0.0
         and math.isfinite(regret_change_ci95[1])
         and regret_change_ci95[1] < 0.0
     )
     return {
+        "seed": seed,
         "decisions": n,
+        "distinct_roots": len(seen_root_keys),
+        "eligible_early_leads": eligible_early_leads,
         "faults": total_faults,
         "baseline_faults": baseline_faults,
         "candidate_faults": candidate_faults,
         "world_shortfalls": world_shortfalls,
+        "evidence_faults": evidence_faults,
         "disagreement_rate": disagreement_rate,
         "changed_decisions": changed,
         "mean_regret_drop": mean_drop,
@@ -335,7 +501,13 @@ def evaluate_true_deal_regret(
         "se": se,
         "ci95": ci95,
         "regret_change_ci95": regret_change_ci95,
-        "passes_s166_gate": passes_s166,
+        "disagree_mean_regret_change": d_mean,
+        "disagree_se": d_se,
+        "disagree_regret_change_ci95": d_ci95,
+        "single_seed_meets_bar": single_seed_meets_bar,
+        # S166 requires two distinct seeds evaluated via evaluate_s166_two_seed_gate.
+        "passes_s166_gate": False,
+        "s166_gate_note": "single-seed readout only; call evaluate_s166_two_seed_gate on two distinct seeds",
         "depth2_overrides": overrides,
         "halving_evals": halving_evals,
         "depth2_evals": depth2_evals,
@@ -347,6 +519,53 @@ def evaluate_true_deal_regret(
     }
 
 
+def evaluate_s166_two_seed_gate(
+    seed_a: dict,
+    seed_b: dict,
+    *,
+    min_distinct_roots: int = S166_MIN_DISTINCT_ROOTS,
+    min_disagreement: float = S166_MIN_DISAGREEMENT,
+) -> dict:
+    """Apply the canonical S166 two-seed gate across two distinct seed readouts.
+
+    PASS holds iff BOTH seeds are distinct, have zero faults, >= ``min_distinct_roots``
+    (600) distinct eligible early leads, >= ``min_disagreement`` (10%) disagreement,
+    and separate 95% upper bounds < 0 on disagreeing leads (and overall).
+    """
+    reasons: list[str] = []
+    sa, sb = seed_a.get("seed"), seed_b.get("seed")
+    if sa is None or sb is None or sa == sb:
+        reasons.append(f"requires two distinct non-null seeds, got {sa!r} and {sb!r}")
+    for label, res in (("seed_a", seed_a), ("seed_b", seed_b)):
+        if int(res.get("faults", 1)) != 0:
+            reasons.append(f"{label}: nonzero faults={res.get('faults')}")
+        if int(res.get("distinct_roots", 0)) < int(min_distinct_roots):
+            reasons.append(
+                f"{label}: distinct_roots={res.get('distinct_roots', 0)} < {min_distinct_roots}"
+            )
+        if int(res.get("eligible_early_leads", 0)) < int(min_distinct_roots):
+            reasons.append(
+                f"{label}: eligible_early_leads={res.get('eligible_early_leads', 0)} < {min_distinct_roots}"
+            )
+        if float(res.get("disagreement_rate", 0.0)) < float(min_disagreement):
+            reasons.append(
+                f"{label}: disagreement_rate={res.get('disagreement_rate', 0.0):.4f} < {min_disagreement}"
+            )
+        d_ci = res.get("disagree_regret_change_ci95", [math.nan, math.nan])
+        if not (isinstance(d_ci, list) and len(d_ci) == 2 and math.isfinite(d_ci[1]) and d_ci[1] < 0.0):
+            reasons.append(f"{label}: disagree_regret_change 95% upper bound {d_ci} not < 0")
+        o_ci = res.get("regret_change_ci95", [math.nan, math.nan])
+        if not (isinstance(o_ci, list) and len(o_ci) == 2 and math.isfinite(o_ci[1]) and o_ci[1] < 0.0):
+            reasons.append(f"{label}: overall regret_change 95% upper bound {o_ci} not < 0")
+    return {
+        "passes_s166_gate": len(reasons) == 0,
+        "reasons": reasons,
+        "seeds": [sa, sb],
+        "seed_a": seed_a,
+        "seed_b": seed_b,
+    }
+
+
 def run_matched_root_gate(
     cached_items: Sequence[dict],
     make_baseline: Callable[[int], object],
@@ -355,17 +574,23 @@ def run_matched_root_gate(
     true_value_fn: Callable[[Round, int, Sequence[str]], float] | None = None,
     expected_worlds: int | None = None,
     seed: int = 0,
+    min_distinct_roots: int = S166_MIN_DISTINCT_ROOTS,
+    require_early_leads: bool = False,
 ) -> dict:
-    """Run matched flat baseline and Gumbel candidate on the EXACT same world draw per root."""
+    """Run matched baseline and Gumbel candidate on the EXACT same world draw per root.
+
+    Uses ``base_bot._select`` + ``base_bot._swap_doomed_throw`` when available on
+    ``base_bot`` (recording ``baseline_selection_mode="served_select"``), else
+    standalone argmax (recording ``baseline_selection_mode="standalone_argmax"``).
+    """
     if not cached_items:
         raise ValueError("refusing to run matched root gate on empty cohort")
 
     roots = [deserialize_root(item) for item in cached_items]
     base_bot = make_baseline(seed)
     cand_bot = make_candidate(seed)
+    uses_served_select = hasattr(base_bot, "_select")
 
-    # Pre-draw one matched world ensemble per root from the baseline sampler so
-    # flat baseline and Gumbel halving see identical sampled worlds.
     shared_worlds: list[list] = []
     for idx, (rnd, seat) in enumerate(roots):
         w_draw, _ = base_bot._worlds(copy.deepcopy(rnd), seat)
@@ -381,12 +606,12 @@ def run_matched_root_gate(
     def _base_decide(rnd: Round, seat: int):
         idx = next(idx_iter_base)
         worlds = shared_worlds[idx]
-        anchor = list(base_bot._legal(rnd, seat, [list(rnd.hands[seat][:1])]).actions[0]) if not hasattr(base_bot, "decide_play") else None
-        # Evaluate baseline on the exact shared worlds when _value_means/_admit are available.
-        from shengji.ai.cwv_policy import default_finisher
-        from shengji.harvest.legal import enumerate_legal
         anc = list(default_finisher().decide_play(rnd, seat))
-        legal = base_bot._legal(rnd, seat, [anc]) if hasattr(base_bot, "_legal") else enumerate_legal(rnd, seat, cap=base_bot.cap, must_include=[anc])
+        legal = (
+            base_bot._legal(rnd, seat, [anc])
+            if hasattr(base_bot, "_legal")
+            else enumerate_legal(rnd, seat, cap=base_bot.cap, must_include=[anc])
+        )
         actions = list(legal.actions)
         if len(actions) == 1:
             return list(actions[0]), {"worlds": len(worlds)}
@@ -407,6 +632,17 @@ def run_matched_root_gate(
         else:
             sums, _ = base_bot._score_leaves(rnd, seat, admitted, worlds)
             means = sums / len(worlds)
+        if uses_served_select:
+            best = base_bot._select(
+                rnd, seat, admitted, means, worlds=worlds,
+                priors=[float(prefs[i]) for i in chosen],
+            )
+            played = (
+                base_bot._swap_doomed_throw(rnd, seat, admitted[best], worlds)
+                if hasattr(base_bot, "_swap_doomed_throw")
+                else admitted[best]
+            )
+            return list(played), {"worlds": len(worlds)}
         best = int(np.argmax(means))
         return admitted[best], {"worlds": len(worlds)}
 
@@ -429,14 +665,24 @@ def run_matched_root_gate(
             raise ValueError(f"missing true_action_values entry for action {key!r} at root {pos}")
         return float(table[key])
 
-    return evaluate_true_deal_regret(
+    res = evaluate_true_deal_regret(
         roots,
         _base_decide,
         _cand_decide,
         _yardstick,
         expected_count=len(roots),
         expected_worlds=expected_worlds,
+        min_distinct_roots=min_distinct_roots,
+        require_early_leads=require_early_leads,
+        seed=seed,
     )
+    res["baseline_selection_mode"] = "served_select" if uses_served_select else "standalone_argmax"
+    res["candidate_selection_mode"] = (
+        "gumbel_halving_plus_depth2"
+        if getattr(cand_bot, "gumbel_config", None) and cand_bot.gumbel_config.depth2_enabled
+        else "gumbel_halving_only"
+    )
+    return res
 
 
 def _play_prepared_with_tracking(
@@ -461,6 +707,8 @@ def _play_prepared_with_tracking(
             raise RuntimeError(f"play cap {play_cap_seconds}s exceeded")
         seat = rnd.turn
         arm = "candidate" if (seat % 2) == cand_team else "baseline"
+        is_forced = len(enumerate_legal(rnd, seat, cap=2).actions) <= 1
+
         t0 = time.perf_counter()
         cards = policies[seat].decide_play(rnd, seat)
         latencies[arm].append(time.perf_counter() - t0)
@@ -470,19 +718,35 @@ def _play_prepared_with_tracking(
         is_fallback = isinstance(rec, dict) and rec.get("schema") == FALLBACK_SCHEMA
         if is_fallback:
             arm_counts[arm]["play_fallback"] += 1
-            if expected_worlds is not None:
+            if expected_worlds is not None and arm in expected_worlds:
                 world_records.append((arm, va.FALLBACK, None))
-        elif expected_worlds is not None and isinstance(rec, dict):
-            gp = rec.get("gumbel_puct") if isinstance(rec.get("gumbel_puct"), dict) else rec
-            w_used = gp.get("gumbel_worlds_used") if arm == "candidate" else rec.get("worlds")
-            if isinstance(w_used, int) and w_used > 0:
-                world_records.append((arm, va.SEARCH, w_used))
+        elif expected_worlds is not None and arm in expected_worlds and not is_forced:
+            # Never silently drop missing or zero world evidence on non-forced decisions.
+            w_used = None
+            if isinstance(rec, dict):
+                gp = rec.get("gumbel_puct") if isinstance(rec.get("gumbel_puct"), dict) else rec
+                w_used = gp.get("gumbel_worlds_used") if arm == "candidate" else rec.get("worlds")
+            world_records.append((arm, va.SEARCH, w_used))
 
         rnd.play(seat, cards)
         observe_committed_play(rnd, policies)
 
     row = _round_outcome_row(rnd, cand_team)
     return row, arm_counts, world_records, latencies
+
+
+def _infer_expected_worlds(make_baseline, make_candidate, seed0: int) -> dict[str, int] | None:
+    """Automatically infer configured world counts for search arms so world-delivery
+    validation runs by default whenever search bots are evaluated."""
+    inferred: dict[str, int] = {}
+    for arm, factory in (("baseline", make_baseline), ("candidate", make_candidate)):
+        probe = factory(seed0 * 16 + 7)
+        w = getattr(probe, "worlds", None)
+        if type(w) is int and w >= 1:
+            if arm == "candidate" and hasattr(probe, "gumbel_config"):
+                w = min(w, sum(int(x) for x in probe.gumbel_config.world_stages))
+            inferred[arm] = int(w)
+    return inferred or None
 
 
 def run_paired_duel(
@@ -498,15 +762,20 @@ def run_paired_duel(
 ) -> dict:
     """Run rank-mixed seat-swapped paired deals with symmetric ``validity.py`` checks.
 
-    Uses engine ``level_change`` (``validity.engine_level_outcome``) and validates
-    ``arm_fault_ceilings`` (both arms), ``outcome_consistency``, and optional
-    ``worlds_delivered`` BEFORE computing any mean/CI. Refuses to publish an
-    aggregate on any validity failure or candidate depth-2 error.
+    Automatically infers ``expected_worlds`` from configured search bots when not
+    explicitly passed so ``validity.worlds_delivered`` runs by default and never
+    silently drops missing or zero world counts.
     """
     if not seeds:
         raise ValueError("refusing to run paired duel on empty seed list")
 
     seed0 = int(seeds[0])
+    resolved_expected_worlds = (
+        dict(expected_worlds)
+        if expected_worlds is not None
+        else _infer_expected_worlds(make_baseline, make_candidate, seed0)
+    )
+
     paired_deltas: list[float] = []
     deal_rows: list[dict] = []
     outcome_rows: list[dict] = []
@@ -567,7 +836,7 @@ def run_paired_duel(
                 policies,
                 swap,
                 play_cap_seconds=play_cap_seconds,
-                expected_worlds=expected_worlds,
+                expected_worlds=resolved_expected_worlds,
             )
             elapsed = time.perf_counter() - t0
             total_seconds += elapsed
@@ -603,7 +872,6 @@ def run_paired_duel(
             "paired_delta": deal_delta,
         })
 
-    # Symmetric validity checks BEFORE computing any outcome.
     ceilings = dict(play_fallback=0.001, belief_fallback=None, bury_fallback=None, declare_abandon=None)
     checks = [
         va.arm_fault_ceilings(per_arm_counts, ceilings=ceilings, arms=("baseline", "candidate"), tier=tier),
@@ -613,8 +881,8 @@ def run_paired_duel(
             require=va.CORE_OUTCOME_FIELDS + ("kitty_points", "last_trick_winner", "ex_team", "ex_levels", "ex_role"),
         ),
     ]
-    if expected_worlds is not None:
-        checks.append(va.worlds_delivered(all_world_records, expected_worlds, tier=tier))
+    if resolved_expected_worlds is not None:
+        checks.append(va.worlds_delivered(all_world_records, resolved_expected_worlds, tier=tier))
     combined = va.combine(checks, tier=tier)
 
     if cand_depth2_errors > 0 or combined["verdict"] != va.VALID:
@@ -634,6 +902,7 @@ def run_paired_duel(
     return {
         "verdict": combined["verdict"],
         "validity": combined,
+        "expected_worlds": resolved_expected_worlds,
         "deals": n,
         "rounds": 2 * n,
         "faults": cand_depth2_errors,
@@ -708,13 +977,15 @@ def _build_served_factories(args, gumbel_cfg: GumbelPUCTConfig):
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("regret", "duel"), default="regret",
-                        help="Run the Step-1/S166 cached-root regret gate or a paired DEV duel")
+                        help="Run the S166 two-seed regret gate or a paired DEV duel")
     parser.add_argument("--roots-file", type=Path, default=None,
                         help="JSON/JSONL cached root file required for --mode regret")
+    parser.add_argument("--seed-b", type=int, default=None,
+                        help="Second distinct seed for the S166 two-seed gate in --mode regret")
     parser.add_argument("--expected-worlds", type=int, default=None,
                         help="Require every search decision to deliver this exact world count")
     parser.add_argument("--deals", type=int, default=20, help="Number of paired deals (2 rounds each)")
-    parser.add_argument("--seed-start", type=int, default=2990000020, help="Starting deal seed")
+    parser.add_argument("--seed-start", type=int, default=2990000020, help="Starting deal seed / seed A")
     parser.add_argument("--release", type=int, default=None, help="Load pinned release manifest (e.g. 55)")
     parser.add_argument("--package-dir", action="append", default=[], help="Local package directory for --release")
     parser.add_argument("--fly-toml", type=str, default=None, help="Path to fly.toml")
@@ -755,19 +1026,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.roots_file is None:
             parser.error("--roots-file is required for --mode regret")
         items = load_cached_roots(args.roots_file)
-        result = run_matched_root_gate(
+        seed_a_res = run_matched_root_gate(
             items,
             make_base,
             make_cand,
             expected_worlds=args.expected_worlds,
             seed=args.seed_start,
+            require_early_leads=True,
         )
+        if args.seed_b is not None:
+            seed_b_res = run_matched_root_gate(
+                items,
+                make_base,
+                make_cand,
+                expected_worlds=args.expected_worlds,
+                seed=args.seed_b,
+                require_early_leads=True,
+            )
+            result = evaluate_s166_two_seed_gate(seed_a_res, seed_b_res)
+        else:
+            result = seed_a_res
         print(
-            f"S166/Step-1 regret gate ({result['decisions']} roots): "
-            f"disagreement={100.0 * result['disagreement_rate']:.1f}%, "
-            f"regret_change={result['mean_regret_change']:+.4f} "
-            f"(95% CI=[{result['regret_change_ci95'][0]:+.4f}, {result['regret_change_ci95'][1]:+.4f}]), "
-            f"passes_s166={result['passes_s166_gate']}, evals={result['total_evals']}"
+            f"S166 regret gate: passes_s166_gate={result['passes_s166_gate']}"
         )
     else:
         seeds = [args.seed_start + i for i in range(args.deals)]

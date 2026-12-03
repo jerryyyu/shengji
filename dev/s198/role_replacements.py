@@ -78,8 +78,7 @@ def _validate_execution(mirror, where, policies):
     _validate_receipt(where, "bury", mirror["bury"], policies[mirror["bury"]["side"]])
 
     wall, cap = mirror.get("play_wall"), mirror.get("play_cap")
-    if (not common._timing(wall) or "play_cap" not in mirror
-            or (cap is not None and (not common._timing(cap) or wall > cap))):
+    if not common._timing(wall) or not common._timing(cap) or wall > cap:
         raise ValueError(f"{where}: malformed play wall or cap")
     plays = []
     for side, status, worlds, belief, seconds in mirror["plays"]:
@@ -150,6 +149,9 @@ def analyze(historical, baseline, *, seed0, deals, historical_policy, baseline_p
         seed = seed0 + offset
         matched = _validate_pair(replacement, seed, seed0, {"ex": historical_policy, "def": baseline_policy}, historical_arm)
         same_deal = _validate_pair(control, seed, seed0, {"ex": baseline_policy, "def": baseline_policy}, baseline_arm)
+        for index, (trial, reference) in enumerate(zip(matched, same_deal, strict=True)):
+            if trial["play_cap"] != reference["play_cap"]:
+                raise ValueError(f"seed {seed} mirror {index}: play caps differ between tapes")
         total += 1
         if screen_duel.duel.round_plan(offset)[0] == "first":
             first += 1

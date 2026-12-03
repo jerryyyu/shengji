@@ -71,6 +71,7 @@ def slots():
             dict(schema=reader.screen_duel.SCHEMA, kind="screen", status="complete", arm=arm,
                  seed=seed, seed0=seeds0.start, names=dict(ex=candidate.name, defender=baseline.name),
                  mirrors=reader.screen_duel.duel.play_deal(seed, seeds0.start, baseline, candidate,
+                                                           reader.screen_duel.PLAY_CAP_SECONDS,
                                                            record_tricks=True))
             for seed in seeds0
         ]
@@ -157,6 +158,25 @@ def test_tape_digest_and_seed_registry_are_checked_before_scoring(tmp_path):
     reg = registered(tmp_path / "seeds.json", 100, 6, contaminated=True)
     with pytest.raises(ValueError, match="overlaps"):
         reader.reservation("s198-fixture", reg)
+
+
+@pytest.mark.parametrize("offset", [0, 1], ids=["first-round", "fixed-banker"])
+@pytest.mark.parametrize("fault", ["historical-uncapped", "control-uncapped", "both-uncapped", "different"])
+def test_matched_mirrors_require_same_play_cap(slots, offset, fault):
+    historical, baseline = deepcopy(slots)
+    replacement = historical[offset]["mirrors"][1]
+    control = baseline[offset]["mirrors"][1]
+    if fault in {"historical-uncapped", "both-uncapped"}:
+        replacement["play_cap"] = None
+    if fault in {"control-uncapped", "both-uncapped"}:
+        control["play_cap"] = None
+    if fault == "different":
+        control["play_cap"] += 1
+    message = "play caps differ" if fault == "different" else "malformed play wall or cap"
+    with pytest.raises(ValueError, match=message):
+        reader.analyze(historical, baseline, seed0=historical[0]["seed0"], deals=6, historical_arm="r49",
+                       baseline_arm="r55", historical_policy=reader.load_policy(49),
+                       baseline_policy=reader.load_policy(55))
 
 
 @pytest.mark.parametrize("tape", [0, 1])

@@ -190,3 +190,30 @@ def test_guest_keeps_resources_even_without_a_result(tape, tmp_path, monkeypatch
     assert report["max_rss_kib"] > 0
     assert report["wall_seconds"] > 0
     assert report["free_after_bytes"] > 0
+
+
+def test_paced_producer_and_reader_require_the_same_cadence(tmp_path, monkeypatch):
+    names = arms.expected_names("BD")
+    slept = []
+    monkeypatch.setattr(timing.time, "sleep", slept.append)
+    rows = list(timing.collect(100, 2, FixtureSide(names["def"]), FixtureSide(names["ex"], True),
+                               tmp_path / "HOLD", human_turn_seconds=0.5))
+    assert slept and set(slept) == {0.5}
+    assert [row["pacing"] for row in rows] == [
+        dict(seat=seat, human_turn_seconds=0.5) for seat in (0, 0, 1, 1)
+    ]
+    report = timing.summarize(rows, 100, 2, human_turn_seconds=0.5)
+    assert report["human_turn_seconds"] == 0.5
+    with pytest.raises(ValueError, match="reviewed cadence"):
+        timing.summarize(rows, 100, 2, human_turn_seconds=1)
+    with pytest.raises(ValueError, match="reviewed cadence"):
+        timing.summarize(rows, 100, 2)
+
+
+def test_pace_refuses_a_hold_during_the_human_turn(tmp_path, monkeypatch):
+    hold = tmp_path / "HOLD"
+    names = arms.expected_names("BD")
+    monkeypatch.setattr(timing.time, "sleep", lambda seconds: hold.touch())
+    with pytest.raises(ValueError, match="HOLD before play"):
+        list(timing.collect(100, 1, FixtureSide(names["def"]), FixtureSide(names["ex"], True),
+                            hold, human_turn_seconds=3))

@@ -1,4 +1,5 @@
 """Collect and validate BD64 timing in an isolated Fly guest."""
+import argparse
 import json
 from hashlib import file_digest
 import os
@@ -41,11 +42,12 @@ def resource_metrics(phase, seed0, tape, start, free_before):
     return metrics
 
 
-def main(phase):
+def main(phase, *, human_turn_seconds=0):
     if sys.platform != "linux" or os.environ.get("FLY_APP_NAME") != APP or not os.environ.get("FLY_MACHINE_ID"):
         raise ValueError("wrong guest identity")
     if not fast.is_active() or belief_numpy._native_erf is None:
         raise ValueError("compiled engine and native scorer are required")
+    timing._validate_cadence(human_turn_seconds)
     window, seed0, deals = WINDOWS[phase]
     entry = seeds.find(seeds.load(root / "server/runs/seed_windows.json"), window)
     if entry is None or (entry["purpose"], entry["seed0"], entry["clusters"]) != ("screen", seed0, deals):
@@ -60,16 +62,19 @@ def main(phase):
     status = "collect_failed"
     try:
         timing.main(["collect", "--seed0", str(seed0), "--deals", str(deals),
-                     "--tape", str(tape), "--hold", str(hold), "--inputs", str(root / "models")])
+                     "--tape", str(tape), "--hold", str(hold), "--inputs", str(root / "models"),
+                     "--human-turn-seconds", str(human_turn_seconds)])
         status = "validation_failed"
         tape_sha = digest(tape)
         if hold.exists() or hold.is_symlink():
             raise ValueError("HOLD before timing read")
         with tape.open() as stream:
-            result = timing.summarize((json.loads(line) for line in stream), seed0, deals)
+            result = timing.summarize((json.loads(line) for line in stream), seed0, deals,
+                                      human_turn_seconds=human_turn_seconds)
         status = "validated"
     finally:
         metrics = resource_metrics(phase, seed0, tape, start, free_before)
+        metrics["human_turn_seconds"] = human_turn_seconds
         with (root / "resources.json").open("x") as stream:
             json.dump(dict(metrics, status=status), stream, allow_nan=False, sort_keys=True)
             stream.write("\n")
@@ -81,4 +86,8 @@ def main(phase):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("phase", choices=WINDOWS)
+    parser.add_argument("--human-turn-seconds", type=float, default=0)
+    args = parser.parse_args()
+    raise SystemExit(main(args.phase, human_turn_seconds=args.human_turn_seconds))

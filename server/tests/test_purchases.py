@@ -447,7 +447,14 @@ def test_the_entitlements_migration_snapshots_first(accounts_on, tmp_path):
     with accounts_sqlite(path) as db:
         db.executescript(V1_SCHEMA)
     store = accounts_on.Store(path)
-    assert store.schema_version() == len(accounts_on.SCHEMA) == 13
+    # the upgrade runs every version: the current one, with every table a
+    # fresh database has
+    assert store.schema_version() == len(accounts_on.SCHEMA)
+    fresh = accounts_on.Store(tmp_path / "fresh" / "accounts.sqlite3")
+    assert fresh.schema_version() == len(accounts_on.SCHEMA)
+    tables = "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
+    with accounts_sqlite(path) as db, accounts_sqlite(fresh.path) as new:
+        assert [r[0] for r in db.execute(tables)] == [r[0] for r in new.execute(tables)]
     with accounts_sqlite(path) as db:
         cols = [r[1] for r in db.execute("PRAGMA table_info(entitlements)")]
     assert cols == ["id", "user_id", "product_id", "original_transaction_id", "transaction_id",

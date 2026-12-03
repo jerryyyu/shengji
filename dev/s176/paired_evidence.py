@@ -1,7 +1,9 @@
 """Validate saved capacity-search comparisons for named roots.
 
 With a pinned schedule, reconcile every requested root before attributing moves.
-Legacy comparison tapes describe only the rows supplied.
+Legacy comparison tapes describe only the rows supplied. Base belief-draw
+latencies use the same comparable roots on both arms and retain coverage
+counts when a tape omits timing. They describe the tested host and load.
 """
 
 import argparse
@@ -11,6 +13,8 @@ import json
 from math import isfinite
 from pathlib import Path
 import re
+
+import numpy as np
 
 from dev.s176.capacity_search import _DEADLINE_FLAGS, _DEADLINE_STAGES, _FORCED_PLAYS
 
@@ -67,6 +71,10 @@ def _check_arm(arm, name):
     seconds = arm["seconds"]
     if type(seconds) not in (float, int) or not isfinite(seconds) or seconds < 0:
         raise ValueError(f"{name} elapsed seconds must be finite and nonnegative")
+    if "belief_ms" in arm:
+        belief_ms = arm["belief_ms"]
+        if type(belief_ms) not in (float, int) or not isfinite(belief_ms) or belief_ms < 0:
+            raise ValueError(f"{name} belief milliseconds must be finite and nonnegative")
     if not _cards(arm["played"]):
         raise ValueError(f"{name} has an invalid played action")
     if complete or "admitted" in arm:
@@ -166,6 +174,7 @@ def _summarize(rows):
     draw_counts = Counter(dict.fromkeys(("requested", "accepted", "rejected", "attempts", "shortfall",
                                          "batches", "zero_acceptance_batches", "partial_batches"), 0))
     rejections, comparisons = Counter(), Counter()
+    belief_timings = []
     seen = set()
     for row in rows:
         root = _root(row)
@@ -232,11 +241,22 @@ def _summarize(rows):
         comparisons["changed"] += changed is True
         comparisons["ineligible"] += not comparable
         comparisons["capacity_shortfall_roots"] += short
+        if comparable and "belief_ms" in control and "belief_ms" in capacity:
+            belief_timings.append((control["belief_ms"], capacity["belief_ms"]))
 
     if not seen:
         raise ValueError("no attempted comparison records")
+    timing = dict(paired_roots=len(belief_timings),
+                  comparable_without_both_timings=comparisons["comparable"] - len(belief_timings),
+                  noncomparable_roots=comparisons["ineligible"],
+                  control=None, capacity=None)
+    if belief_timings:
+        percentiles = (50, 90, 99)
+        values = np.percentile(belief_timings, percentiles, axis=0)
+        for index, arm in enumerate(("control", "capacity")):
+            timing[arm] = dict(zip((f"p{q}" for q in percentiles), values[:, index].tolist(), strict=True))
     return dict(scope="supplied named roots", attempted=len(seen), arms=arms, comparisons=comparisons,
-                capacity_draws=draw_counts, capacity_rejections=rejections)
+                capacity_draws=draw_counts, capacity_rejections=rejections, paired_belief_ms=timing)
 
 
 def summarize(rows):

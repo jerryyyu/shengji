@@ -25,9 +25,9 @@ def _bind_capacity_draw(bot, *, max_attempts):
     draws = []
 
     def sample(rnd, seat, mem, refusals, check_budget):
+        start = perf_counter()
         if check_budget is not None:
             check_budget()
-        start = perf_counter()
         seed = bot.sampler.rng.getrandbits(63)
         sampler = CapacityWorlds(rnd, seat, refusals, declarations=bot.belief_declarations,
                                  model=bot.belief_model, check_budget=check_budget)
@@ -151,7 +151,7 @@ _DEADLINE_FLAGS = ("leaf_greedy_deadline_fired", "leaf_greedy_deadline_fired_lea
 def _metrics(record):
     fields = ("played", "admitted", "value_means", "exact_follow_scores", "exact_follow_worlds",
               "exact_follow_completed_count", "exact_follow_skipped_count", "lead_confirm_status", "exact_lead_status", "error_stage", "reason", "belief_fallback",
-              "belief_fallback_any", "worlds", "sample_attempts", "belief_seed", "belief_proposed",
+              "belief_fallback_any", "worlds", "sample_attempts", "belief_seed", "belief_proposed", "belief_ms",
               "history_fill_worlds_all_draws", "history_unchecked_worlds_all_draws",
               "history_solver_worlds", "history_solver_worlds_all_draws", "history_valid_worlds", "history_proposal_worlds",
               "history_resampled_worlds", *(field for rule in _FORCED_PLAYS for field in rule))

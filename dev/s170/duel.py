@@ -72,7 +72,7 @@ def _json_safe(value):
     return json.loads(json.dumps(value, allow_nan=False, default=str))
 
 
-def declare_observer(bot, decide, side_of, calls, declares, *, details=None):
+def declare_observer(bot, decide, side_of, calls, declares, *, details=None, profile=False):
     """``decide`` wrapped so that every declare call is logged in ``calls`` as ``[index, seat, final,
     admitted]``, ``admitted`` read from the serving gate (`declare_gate`, read-only) BEFORE the decision.
     Every admitted call, and any call that left a record, appends one ``declares`` entry carrying its
@@ -83,6 +83,9 @@ def declare_observer(bot, decide, side_of, calls, declares, *, details=None):
         if details is not None:
             has_option = bool(rnd.declare_options(s))
             expected_gate = bot._declare_gate_name(rnd, s, final, heuristic)
+        if profile:
+            options = sorted(rnd.declare_options(s))
+            public_declares = len(rnd.declarations)
         index = len(calls)
         calls.append([index, s, bool(final), bool(admitted)])
         started = time.perf_counter()
@@ -91,6 +94,9 @@ def declare_observer(bot, decide, side_of, calls, declares, *, details=None):
         if details is not None:
             details.append(dict(call=index, seat=s, side=side_of[s], final=bool(final),
                                 has_option=has_option, expected_gate=expected_gate, seconds=secs))
+            if profile:
+                details[-1].update(options=options, public_declares=public_declares,
+                                   choice=sorted(cards) if cards else None)
         rec = bot.last_declare_record
         if admitted or rec is not None:
             if admitted and rec is None:
@@ -117,7 +123,8 @@ class PlayCapExceeded(RuntimeError):
 
 
 def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
-                declare_details=False, declaration_only=False, record_tricks=False, record_deal=False):
+                declare_details=False, declaration_only=False, record_tricks=False, record_deal=False,
+                declare_profile=False):
     index = deal_seed - seed0
     kind, rank, fixed = round_plan(index)
     ex_team = mirror
@@ -128,10 +135,11 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
     else:
         game = _game_factory_for(rank, fixed)(random.Random(deal_seed))
     declares, calls = [], []
-    details = [] if declare_details or declaration_only else None
+    details = [] if declare_details or declaration_only or declare_profile else None
 
     def observer(seat):
-        return declare_observer(bots[seat], bots[seat].decide_declare, side_of, calls, declares, details=details)
+        return declare_observer(bots[seat], bots[seat].decide_declare, side_of, calls, declares,
+                                details=details, profile=declare_profile)
 
     with served_config.process_env(defender.env), ExitStack() as stack:
         for seat in range(4):
@@ -154,12 +162,15 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
         rnd.finalize_declare()
         banker = rnd.banker
         if declaration_only:
-            return dict(mirror=mirror, ex_team=ex_team, round_kind=kind, trump_rank=rnd.trump_rank,
+            row = dict(mirror=mirror, ex_team=ex_team, round_kind=kind, trump_rank=rnd.trump_rank,
                         planned_banker=fixed, banker=banker, declare_calls=calls, declares=declares,
                         declare_details=details,
                         declare_worlds={side: getattr(bot, "value_declare_worlds", None) for side, bot in
                                         (("ex", bots[ex_team]), ("def", bots[1 - ex_team]))},
                         names={"ex": bots[ex_team].policy_name, "def": bots[1 - ex_team].policy_name})
+            if record_deal:
+                row["deal_key"] = dealt_key
+            return row
         started = time.perf_counter()
         buried = bots[banker].decide_bury(rnd, banker)
         bury_secs = time.perf_counter() - started
@@ -216,7 +227,7 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
             [len(trick.plays[0].cards), trick.winner, total_points(card for play in trick.plays for card in play.cards)]
             for trick in rnd.history
         ]
-    if declare_details:
+    if declare_details or declare_profile:
         row["declare_details"] = details
     return row
 

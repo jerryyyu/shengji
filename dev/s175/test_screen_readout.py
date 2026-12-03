@@ -26,7 +26,7 @@ def produced(tmp_path, capsys, monkeypatch, request):
 
         def __init__(self, name):
             self.policy_name = name
-            if name == "fixture-challenger" and arm == duel.UNIFIED_BURY_ARM:
+            if name == "fixture-challenger" and arm in duel.BURY_ARMS:
                 self.last_bury_record = dict(self.last_bury_record, model_ids={"value": "c"*8},
                                              unified_value=dict(package="c"*8, rows=64, trunk_forwards=1, error=None))
 
@@ -267,10 +267,10 @@ def test_unfinished_or_wrong_producer_data_cannot_publish_done(produced, defect,
     assert (root / reader.SLOT_NAME).read_bytes() == candidate
 
 
-@pytest.mark.parametrize("produced", [duel.UNIFIED_BURY_ARM], indirect=True)
+@pytest.mark.parametrize("produced", list(duel.BURY_ARMS), indirect=True)
 def test_unified_bury_producer_seal_and_reader(produced, capsys):
     root, raw, slots = produced
-    arm = duel.UNIFIED_BURY_ARM
+    arm = slots[0]["arm"]
     _, digest = reserve(root, reservation_change=lambda row: row.update(arm=arm))
     (root / reader.SLOT_NAME).write_bytes(raw)
     pins = ["--arm", arm, "--reader", "codex", "--reservation-sha256", digest]
@@ -378,3 +378,14 @@ def test_arm_b_screen_binds_the_reserved_fault_policy(produced, monkeypatch):
     assert set(result["validity"]["detail"]["ceilings"].values()) == {0.0001}
     (root / reader.SLOT_NAME).unlink()
     assert reader.read_once(root, **pins, saved_only=True) == result
+
+
+def test_wide_bury_requires_full_dev_window_and_bar():
+    arm = duel.WIDE_BURY_ARM
+    duel._reservation(arm, 10, 1000, False)
+    with pytest.raises(ValueError, match="1000"):
+        duel._reservation(arm, 10, 999, False)
+    samples = {"def": [0.1], "ex": [0.1], "bury": {"def": [0.1], "ex": [2.5]}}
+    result = {"arm": arm, "rehearsal": False}
+    assert duel._score(result, {}, [0.009, 0.009], [0, 0], samples)["verdict"] == "FAIL"
+    assert duel._score(result, {}, [0.01, 0.01], [0, 0], samples)["verdict"] == "PASS"

@@ -29,7 +29,12 @@ SCHEMA = "s175-paired-deal-v3"
 KIND = "screen"
 SCREEN_DEALS = 3_920
 UNIFIED_BURY_ARM = "A-ubv"
-SCREEN_ARMS = ("A", "B", UNIFIED_BURY_ARM)
+WIDE_BURY_ARM = "A-ubv-k128"
+BURY_ARMS = (UNIFIED_BURY_ARM, WIDE_BURY_ARM)
+SCREEN_ARMS = ("A", "B", *BURY_ARMS)
+WIDE_BURY_DEALS = 1_000
+WIDE_BURY_MEAN = 0.01
+WIDE_BURY_K_ENV = "SHENGJI_PV_BURY_WIDE_K"
 DECK_COUNTS = Counter(make_deck())
 DECK_POINTS = total_points(DECK_COUNTS.elements())
 REVISED_FAULT_POLICY = "rt5-mini-fault-share-0001"
@@ -38,7 +43,7 @@ PAIR_KEYS = {f"SHENGJI_PV_{model}_{field}" for model in ("UNIFIED", "BELIEF") fo
 
 
 def eligible_screen_env(root, arm, *pins, **options):
-    if arm == UNIFIED_BURY_ARM:
+    if arm in BURY_ARMS:
         arm = "A"
         options["arm_a_only"] = True
     return verified_duel_env(root, arm, *pins, **options)
@@ -55,8 +60,10 @@ def side_envs(directories, package_env, arm="A"):
         raise ValueError(f"missing release 55 packages: {sorted(set(manifest['packages']) - set(paths))}")
     control = releases.local_env(manifest, paths)
     challenger = dict(control, **package_env)
-    if arm == UNIFIED_BURY_ARM:
+    if arm in BURY_ARMS:
         challenger = served_config.apply_overrides(challenger, ("ubv",))
+    if arm == WIDE_BURY_ARM:
+        challenger[WIDE_BURY_K_ENV] = "128"
     name = served_config.registry_name(challenger)
     if name == control["SHENGJI_BOT"]:
         raise ValueError("the challenger and release 55 registered the same policy name")
@@ -112,17 +119,22 @@ def _validate_score(mirror, where):
         raise ValueError(f"{where}: attacker points disagree with committed tricks and kitty")
 
 
+def _deal_count(arm):
+    return WIDE_BURY_DEALS if arm == WIDE_BURY_ARM else SCREEN_DEALS
+
+
 def _reservation(arm, seed0, deals, rehearsal):
     if arm not in SCREEN_ARMS:
         raise ValueError(f"unknown matched fit arm {arm!r}")
-    if type(seed0) is not int or seed0 < 0 or type(deals) is not int or not 1 <= deals <= SCREEN_DEALS:
+    expected = _deal_count(arm)
+    if type(seed0) is not int or seed0 < 0 or type(deals) is not int or not 1 <= deals <= expected:
         raise ValueError("invalid S175 screen seed reservation")
     if type(rehearsal) is not bool:
         raise ValueError("rehearsal must be a boolean")
-    if rehearsal and deals == SCREEN_DEALS:
+    if rehearsal and deals == expected:
         raise ValueError("a full screen cannot be scored as a rehearsal")
-    if not rehearsal and deals != SCREEN_DEALS:
-        raise ValueError(f"the S175 screen requires all {SCREEN_DEALS} reserved deals")
+    if not rehearsal and deals != expected:
+        raise ValueError(f"the S175 screen requires all {expected} reserved deals")
 
 
 def _validate_slot(seed, slot, seed0, *, cohort_allows_fallbacks=False):
@@ -166,7 +178,7 @@ def _names(package_dirs, package_env, arm="A"):
 
 
 def _site_checks(arm, unified_model):
-    if arm != UNIFIED_BURY_ARM:
+    if arm not in BURY_ARMS:
         return dict(sites=())
     if not isinstance(unified_model, str) or len(unified_model) != 8:
         raise ValueError("missing A unified bury model identity")
@@ -174,14 +186,14 @@ def _site_checks(arm, unified_model):
 
 
 def bury_model(arm, package_env):
-    if arm == UNIFIED_BURY_ARM:
+    if arm in BURY_ARMS:
         return package_env["SHENGJI_PV_UNIFIED_SHA256"][:8]
     return None
 
 
 def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
     """Check both sides against R55 and the matched export before returning outcome rows."""
-    _reservation(arm, seed0, deals, deals != SCREEN_DEALS)
+    _reservation(arm, seed0, deals, deals != _deal_count(arm))
     if not isinstance(slots, dict):
         raise ValueError("S175 slots must be keyed by deal seed")
     names = _names(package_dirs, package_env, arm)
@@ -207,7 +219,7 @@ def _score(result, names, levels, points, samples):
     result.update(names=names, outcome=dict(levels=levels, points=points),
                   play_timing=dict(R55=timing["def"], candidate=timing["ex"],
                                    p90_delta_seconds=timing["ex"]["p90"] - timing["def"]["p90"]))
-    if result["arm"] == UNIFIED_BURY_ARM:
+    if result["arm"] in BURY_ARMS:
         result["bury_timing"] = {side: readout.latency(values) for side, values in samples["bury"].items()}
         candidate_bury = result["bury_timing"]["ex"]
         if candidate_bury is None:
@@ -218,11 +230,12 @@ def _score(result, names, levels, points, samples):
                 result["bury_bar"] = dict(p99_seconds=3, fallback_max_share=REVISED_FAULT_SHARE)
     if result["rehearsal"]:
         return dict(result, verdict="REHEARSAL_VALID")
-    passed = levels["mean"] >= readout.SCREEN_BAR_MEAN and levels["lb80"] > readout.SCREEN_BAR_LB80
-    if result["arm"] == UNIFIED_BURY_ARM:
+    minimum_mean = WIDE_BURY_MEAN if result["arm"] == WIDE_BURY_ARM else readout.SCREEN_BAR_MEAN
+    passed = levels["mean"] >= minimum_mean and levels["lb80"] > readout.SCREEN_BAR_LB80
+    if result["arm"] in BURY_ARMS:
         passed = passed and candidate_bury["p99"] <= result["bury_bar"]["p99_seconds"]
     return dict(result, verdict="PASS" if passed else "FAIL",
-                bar=dict(mean=readout.SCREEN_BAR_MEAN, lb80=readout.SCREEN_BAR_LB80))
+                bar=dict(mean=minimum_mean, lb80=readout.SCREEN_BAR_LB80))
 
 
 def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
@@ -302,7 +315,7 @@ def main(argv=None):
     if args.arm_b_only and args.arm != "B":
         parser.error("--arm-b-only requires arm B")
     start = args.seed0 if args.start_seed is None else args.start_seed
-    if not 0 <= args.seed0 <= start or args.deals < 1 or start + args.deals > args.seed0 + SCREEN_DEALS:
+    if not 0 <= args.seed0 <= start or args.deals < 1 or start + args.deals > args.seed0 + _deal_count(args.arm):
         parser.error("the batch must be nonempty and fit inside the screen reservation at nonnegative --seed0")
 
     # A profile installed at package import can outlive the environment setting.

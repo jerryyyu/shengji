@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 import hashlib
 import json
 import math
@@ -11,6 +11,8 @@ from pathlib import Path
 import numpy as np
 
 from dev.s201.fit_exposure import read_fit_deals
+from dev.s201.search_policy_loss import IneligiblePlay, S201_TEMPERATURE, search_policy_example
+from shengji.harvest.schema import SCHEMA
 from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
 from shengji.harvest.legal import enumerate_legal
 from shengji.rl.encode import CARD_INDEX
@@ -165,17 +167,71 @@ def selected_decisions(records, selected):
                 yield decision
 
 
+def cohort_selection(records):
+    """Account for every play in a prospectively named cohort before ranking."""
+    exclusions = Counter()
+    selected = []
+    deals = set()
+    eligible_deals = set()
+    singles = 0
+    seen = set()
+    for row in records:
+        if row["decision_kind"] != "play":
+            continue
+        if row.get("source") != "trajectory" or row.get("schema") != SCHEMA:
+            raise ValueError("expected harvest trajectory play")
+        _, ref = _reference(row)
+        if ref in seen:
+            raise ValueError(f"duplicate harvest decision: {ref}")
+        seen.add(ref)
+        key = deal_key(row["deck"])
+        deals.add(key)
+        allocation = row["allocation"]
+        serving = allocation.get("serving_decision")
+        if allocation["searched"] is False:
+            reason = allocation["reason"]
+        elif not isinstance(serving, dict):
+            reason = "missing_serving_decision"
+        elif not row["legal_actions_complete"] or not allocation["work"]["complete"]:
+            reason = "incomplete_inventory_or_work"
+        elif len(row["ballot"]) < 2:
+            reason = "single_candidate"
+        elif any(mean is None for mean in row["action_values"]["means"]):
+            reason = "unpriced_lead_confirmation" if serving.get("lead_confirm_status") else "unpriced_candidate"
+        else:
+            try:
+                search_policy_example(row, temperature=S201_TEMPERATURE)
+            except IneligiblePlay as exc:
+                reason = exc.reason
+            else:
+                selected.append(ref)
+                eligible_deals.add(key)
+                singles += len(row["action"]) == 1
+                continue
+        if not isinstance(reason, str) or not reason:
+            raise ValueError(f"{ref}: missing play exclusion reason")
+        exclusions[reason] += 1
+    return selected, {"all_plays": len(seen), "deals": len(deals), "eligible": len(selected),
+                      "eligible_deals": len(eligible_deals), "eligible_singles": singles,
+                      "exclusions": dict(sorted(exclusions.items()))}
+
+
 def score(records, selected, baseline, candidate):
     _check_frozen_pair(baseline, candidate)
     trained, manifest_sha = read_fit_deals(candidate.metadata)
     records = list(records)
+    coverage = None
+    if selected is None:
+        selected, coverage = cohort_selection(records)
     selected_refs = set(selected)
     for record in records:
         if record.get("source_ref") in selected_refs and deal_key(record["deck"]) in trained:
             raise ValueError("selected deal was used to fit the candidate policy head")
     rows = []
-    for decision in selected_decisions(records, selected):
+    decisions = () if coverage is not None and not selected else selected_decisions(records, selected)
+    for decision in decisions:
         actions, index = verified_ballot(decision)
+        search_policy_example(decision.record, temperature=S201_TEMPERATURE)
         rows.append({
             "source_ref": decision.record["source_ref"], "deal": deal_key(decision.record["deck"]),
             "legal_count": len(actions), "attempted": decision.record["action"],
@@ -183,6 +239,7 @@ def score(records, selected, baseline, candidate):
             "candidate_rank": _rank(candidate, decision, actions, index),
         })
     return {
+        "coverage": coverage,
         "fit_deals_sha256": manifest_sha,
         "fit_deal_count": len(trained),
         "k": TOP_K,
@@ -198,7 +255,9 @@ def main(argv=None):
     parser.add_argument("--records", type=Path, required=True,
                         help="Immutable trajectory JSONL including all earlier plays of selected rounds")
     parser.add_argument("--records-sha256", required=True)
-    parser.add_argument("--decision", action="append", required=True,
+    cohort = parser.add_mutually_exclusive_group(required=True)
+    cohort.add_argument("--all-eligible", action="store_true", help="Score every eligible play in this pinned cohort")
+    cohort.add_argument("--decision", action="append",
                         help="Named harvest source_ref; repeat for each predeclared decision")
     for arm in ("baseline", "candidate"):
         parser.add_argument(f"--{arm}", type=Path, required=True)

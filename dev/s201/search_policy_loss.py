@@ -15,6 +15,7 @@ from shengji.harvest.schema import ROLES, SCHEMA
 from shengji.rl.encode import CARD_INDEX
 
 N_CARDS = len(CARD_INDEX)
+S201_TEMPERATURE = 0.025
 _WORK_FAULTS = ("belief_fallback", "belief_fallback_any", "belief_fallback_all_draws",
                 "history_fallback_worlds", "refusal_fallback_worlds", "history_unchecked_worlds",
                 "history_unchecked_worlds_all_draws")
@@ -27,8 +28,16 @@ class SearchPolicyExample:
     target: tuple[float, ...]
 
 
-def _require(condition, message):
+class IneligiblePlay(ValueError):
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
+
+
+def _require(condition, message, *, exclusion=None):
     if not condition:
+        if exclusion is not None:
+            raise IneligiblePlay(exclusion, message)
         raise ValueError(message)
 
 
@@ -64,19 +73,17 @@ def _fields(record):
     _require(isinstance(pref, Mapping) and pref.get("kind") == trajectory.PREFERENCE_KIND
              and "tau" in pref and pref["tau"] is None and pref.get("refined_indices") == []
              and values.get("report") is None,
-             "expected an unrefined means-only PV record")
+             "expected an unrefined means-only PV record", exclusion="refined_target")
     exact, belief = values.get("exact_search", {}), values.get("belief", {})
     _require(isinstance(exact, Mapping) and exact.get("exact_lead_status") != "abandoned"
              and exact.get("exact_follow_abandoned") is None and exact.get("exact_follow_error") is None
              and isinstance(belief, Mapping)
              and all(type(belief[key]) is int and belief[key] == 0 for key in _WORK_FAULTS if key in belief),
-             "searched row records a search or belief fault")
+             "searched row records a search or belief fault", exclusion="search_or_belief_fault")
     return allocation, values, pref
 
 
 def _check_serving(serving, actions, means, selection_worlds, played):
-    if serving is None:
-        return
     _require(isinstance(serving, Mapping) and serving.get("schema") == "pv-search-decision-v1"
              and serving.get("work_complete") is True and serving.get("legal_complete") is True,
              "expected completed PV search, not a serving fallback")
@@ -92,7 +99,7 @@ def _check_serving(serving, actions, means, selection_worlds, played):
              and serving.get("exact_follow_abandoned") is None
              and serving.get("exact_follow_error") is None
              and all(type(serving[key]) is int and serving[key] == 0 for key in _WORK_FAULTS if key in serving),
-             "serving record reports a search or belief fault")
+             "serving record reports a search or belief fault", exclusion="search_or_belief_fault")
 
 
 def search_policy_example(record, *, temperature):

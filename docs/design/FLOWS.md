@@ -704,7 +704,9 @@ keeps the table on screen.
   store is on for, off the China mainland storefront; elsewhere the grid is Yours then Coming soon, and a guest on
   the website also gets one Get the app row (the App Store link) under it. More companions waits for StoreKit's
   prices: a store character StoreKit did not price sits under Coming soon (never a Buy with no price), with no price
-  at all the grid is Yours then Coming soon, and a pull to refresh asks StoreKit again. Buying and restoring need an Apple or Google
+  at all the grid is Yours then Coming soon with Restore purchases still under it (Restore follows the storefront
+  and the account, not the prices), and while any store character is unpriced a pull to refresh asks StoreKit for
+  every price again. Buying and restoring need an Apple or Google
   sign-in (Jerry 2026-11-26): for the app's own device account a selected store character shows the price and a
   gold Sign in to buy in the button's place, and Restore purchases opens the same identity sheet; signing in links
   the device account (its rounds and looks carry over) and leaves the player on the same page, the same character selected, where Buy now buys.

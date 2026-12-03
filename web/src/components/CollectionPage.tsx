@@ -391,6 +391,11 @@ export default function CollectionPage() {
                     selected={selected === k} onOpen={() => select(k)} />
             ))}
           </div>
+        </>
+      ) : null}
+      {/* Restore follows the storefront and the account, not StoreKit's prices */}
+      {shop.restore ? (
+        <>
           <ul className="grp coll-restore-row">
             <li><RestoreRow onStatus={setRestored} /></li>
           </ul>

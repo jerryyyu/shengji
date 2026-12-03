@@ -269,8 +269,8 @@ export function useSignInFirst(): boolean {
 
 const priceListeners = new Set<() => void>();
 
-/** Ask StoreKit again for any sold product the shown store has no price
- *  for (a pull to refresh on the Collection). */
+/** Ask StoreKit again for every sold product's price while any of them
+ *  has none (a pull to refresh on the Collection). */
 export function reloadShopPrices(): void {
   priceListeners.forEach((f) => f());
 }
@@ -283,6 +283,9 @@ export interface ShopState {
   /** Whether `shown` is final: false while an account the store may be
    *  shown to waits for the App Store's storefront. */
   settled: boolean;
+  /** Restore purchases may be offered: the storefront sells to this
+   *  account, whether or not StoreKit has priced any product. */
+  restore: boolean;
 }
 
 /** The store's visibility and prices for the signed-in account; while it is
@@ -293,7 +296,7 @@ export function useShop(): ShopState {
   const account = useAuth();
   const user = account.status === "in" ? account.user : null;
   const allowed = shopAllowed(user);
-  const [state, setState] = useState<ShopState>({ shown: false, prices: {}, settled: false });
+  const [state, setState] = useState<Omit<ShopState, "restore">>({ shown: false, prices: {}, settled: false });
   // the storefront sells: purchases the App Store holds are handed over
   // whether or not StoreKit has priced anything yet
   const [selling, setSelling] = useState(false);
@@ -307,7 +310,8 @@ export function useShop(): ShopState {
     let live = true;
     // The store is shown once StoreKit has priced at least one product; a
     // product it did not price is not sold here (Coming soon), never a Buy
-    // with no price. A pull to refresh asks again for what is still unpriced.
+    // with no price. While any product is unpriced, a pull to refresh asks
+    // StoreKit again for all of them.
     let ready = false;
     let loading = false;
     let prices: Record<string, string> = {};
@@ -394,5 +398,5 @@ export function useShop(): ShopState {
     };
   }, [selling]);
   // an account the store is never shown to is settled at once
-  return allowed ? state : { shown: false, prices: {}, settled: true };
+  return allowed ? { ...state, restore: selling } : { shown: false, prices: {}, settled: true, restore: false };
 }

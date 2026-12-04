@@ -78,24 +78,24 @@ def _run(args):
     from dev.s190 import selected_readout
     from shengji.train import unified_readout as ur
 
-    fit_b, scratch = (path.resolve(strict=True) for path in (args.fit_b, args.scratch))
+    fit_root, scratch = (path.resolve(strict=True) for path in (args.fit, args.scratch))
     post_fit = selected_readout.post_fit
-    if fit_b.name != "B" or not scratch.is_dir() or post_fit.overlapping_directories(fit_b.parent, scratch):
-        raise ValueError("expected a B fit and separate S190 scratch root")
-    if args.scratch.is_symlink() or args.fit_b.is_symlink():
+    if fit_root.name not in ("A", "B") or not scratch.is_dir() or post_fit.overlapping_directories(fit_root.parent, scratch):
+        raise ValueError("expected an RT5 A or B fit and separate S190 scratch root")
+    if args.scratch.is_symlink() or args.fit.is_symlink():
         raise ValueError("expected local fit and scratch roots")
-    cache = fit_b / "cache"
+    cache = fit_root / "cache"
     marker = cache / ur.CACHE_ENCODE
     if cache.is_symlink() or marker.is_symlink() or not marker.is_file():
         raise ValueError("expected a local cache producer binding")
     placement = json.loads(marker.read_text()).get("placement")
     ur.check_cache_placement(cache, placement)
     if placement and post_fit.overlapping_directories(Path(placement["external"]).parent, scratch):
-        raise ValueError("S190 scratch overlaps the external B cache")
+        raise ValueError("S190 scratch overlaps the external RT5 cache")
 
-    fit, recipe, fit_sha = post_fit.fit_inputs(fit_b, args.fit_settings_sha256, args.init_sha256)
+    fit, recipe, fit_sha = post_fit.fit_inputs(fit_root, args.fit_settings_sha256, args.init_sha256)
     if fit_sha != args.fit_sha256:
-        raise ValueError("B fit differs from its reserved checkpoint")
+        raise ValueError("fit differs from its reserved checkpoint")
     if any(post_fit.overlapping_directories(Path(source).resolve(), scratch)
            for source in (*recipe["data"], *recipe["calib_data"])):
         raise ValueError("S190 scratch overlaps a fit or calibration input")
@@ -120,7 +120,7 @@ def _run(args):
     if (shard.is_symlink() or not shard.is_file()
             or not re.fullmatch(r"(?:train|calib)-\d{4,}\.npz", shard.name)
             or ur.cache_shard_path(cache, placement, shard.name) != shard.resolve()):
-        raise ValueError("timed shard is outside the matched B cache")
+        raise ValueError("timed shard is outside the matched RT5 cache")
     stat = shard.stat()
     file_identity = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
     if identities["baseline"][1]["files"].get(shard.name) != file_identity:
@@ -160,7 +160,7 @@ def _run(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fit-b", type=Path, required=True)
+    parser.add_argument("--fit", "--fit-b", type=Path, required=True)
     parser.add_argument("--fit-sha256", required=True)
     parser.add_argument("--fit-settings-sha256", required=True)
     parser.add_argument("--init-sha256", required=True)

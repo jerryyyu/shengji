@@ -145,6 +145,30 @@ def test_guest_receipts_to_pooled_cohort(tmp_path, monkeypatch):
     assert result["timing"]["R55"]["play"]["n"] > 100
     with pytest.raises(FileExistsError):
         cohort.read(shards, map_path, map_sha, [inputs], pair, claim=tmp_path / "read.claim")
+    last_machine = plan["spans"][-1]["machine"]
+    last = shards / last_machine
+    cpu_path = last / "cpu.json"
+    original = json.loads(cpu_path.read_bytes())
+    for machine_id, samples, match in (
+        (last_machine, [[95, *([0] * 8)], [115, 89, 0, 0, 0, 0, 0, 0, 11]], "aggregate"),
+        (last_machine, [[95, *([0] * 8)], [115, 70, 0, 0, 0, 0, 0, 0, 30]], "interval"),
+        (last_machine, [[101, *([0] * 8)], [115, 100, 0, 0, 0, 0, 0, 0, 0]], "bracket"),
+        (plan["spans"][0]["machine"], original["samples"], "another guest"),
+    ):
+        write(cpu_path, dict(machine=machine_id, samples=samples))
+        with pytest.raises(ValueError, match=match):
+            cohort.read(shards, map_path, map_sha, [inputs], pair)
+    write(cpu_path, original)
+
+    terminal_path = last / "producer.done"
+    original_terminal = terminal_path.read_text()
+    terminal = original_terminal.split()
+    terminal[4] = "0"
+    terminal_path.write_text(" ".join(terminal) + "\n")
+    with pytest.raises(ValueError, match="terminal differs"):
+        cohort.read(shards, map_path, map_sha, [inputs], pair)
+    terminal_path.write_text(original_terminal)
+
     directory = shards / plan["spans"][0]["machine"]
     with (directory / "tape.jsonl").open("ab") as stream:
         stream.write(b"{}\n")

@@ -2813,9 +2813,11 @@ async def run_deal(room: Room) -> None:
                     break
                 seat, idx, code = rnd.deal_next()
                 room.ids[seat][idx] = code
-                if rnd.phase == "declare":
+                if rnd.phase == "declare" and not ASYNC_DEAL_DECLARES:
                     # provisional, so the frames before the window opens (the
-                    # last card, the bots' last declarations) already count down
+                    # last card, the bots' last declarations) already count down.
+                    # Async declares leave it unset: the end-of-deal drain has no
+                    # bound, and a countdown must not restart upward when it ends.
                     room.declare_until = asyncio.get_running_loop().time() + DECLARE_GRACE
                 # The card shows at once; the bots decide on it inside its gap,
                 # and each declaration they make publishes as it commits.

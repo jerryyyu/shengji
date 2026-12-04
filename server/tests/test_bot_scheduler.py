@@ -1450,5 +1450,75 @@ def test_async_mid_deal_stale_discard_reevaluates_against_the_new_declaration(mo
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("async_declares", [False, True])
+def test_the_declare_countdown_never_restarts_upward_after_the_deal(monkeypatch, async_declares):
+    """Flag off, the last card already counts down from DECLARE_GRACE. Flag on,
+    the last card and every frame while the end-of-deal searches drain show no
+    countdown; it starts once, after the drain and the final bot pass, and only
+    runs down from there. A legal last-card search still commits first."""
+    async def scenario():
+        room = _declare_room()
+        rnd = room.game.start_round()
+        room.ids = [{}, {}, {}, {}]
+        code = f"S{rnd.trump_rank}"
+        j = next(i for i, c in enumerate(rnd.deck) if c == code and i < 100)
+        rnd.deck[99], rnd.deck[j] = rnd.deck[j], rnd.deck[99]
+        entered, release = threading.Event(), threading.Event()
+        final_started = []
+
+        class LastCardBot(HeuristicBot):
+            value_declare = True
+
+            def declare_gate(self, r, seat, final=False):
+                if final:
+                    return None, False
+                return None, sum(len(h) for h in r.hands) == 100 and bool(r.declare_options(seat))
+
+            def decide_declare(self, r, seat, final=False):
+                if final:
+                    final_started.append(True)
+                    return None
+                if sum(len(h) for h in r.hands) == 100 and r.declare_options(seat):
+                    entered.set()
+                    assert release.wait(5)
+                    return [code]
+                return None
+
+        room.bot = LastCardBot()
+        frames = []
+
+        async def broadcast(r):
+            frames.append((sum(len(h) for h in r.round.hands), r.round.phase,
+                           srv._declare_deadline(r, r.round.phase), bool(final_started),
+                           r.round.declaration and list(r.round.declaration["cards"])))
+
+        monkeypatch.setattr(srv, "ASYNC_DEAL_DECLARES", async_declares)
+        monkeypatch.setattr(srv, "broadcast", broadcast)
+        monkeypatch.setattr(srv, "kick_bots", lambda _: None)
+        monkeypatch.setattr(srv, "DEAL_DELAY", 0.0)
+        monkeypatch.setattr(srv, "DECLARE_GRACE", 0.6)
+        task = asyncio.create_task(srv.run_deal(room))
+        assert await asyncio.to_thread(entered.wait, 5)
+        await asyncio.sleep(0.25)          # the drain waits on the search
+        release.set()
+        await asyncio.wait_for(task, 5)
+
+        assert rnd.declaration is not None and rnd.declaration["cards"] == [code]
+        last_card = [f for f in frames if f[0] == 100]
+        running = [f[2] for f in frames if f[2] is not None]
+        if not async_declares:
+            assert last_card[0][2] == pytest.approx(srv.DECLARE_GRACE)
+            return
+        assert last_card[0][2] is None
+        first = next(i for i, f in enumerate(frames) if f[2] is not None)
+        # nothing counts down on the last card, while the drain waits, or at the commit
+        assert all(f[2] is None for f in frames[:first])
+        assert any(f[4] == [code] for f in frames[:first])
+        assert frames[first][3] and frames[first][2] == pytest.approx(srv.DECLARE_GRACE)
+        assert running == sorted(running, reverse=True)
+
+    asyncio.run(scenario())
+
+
 async def _noop_async(_room):
     return None

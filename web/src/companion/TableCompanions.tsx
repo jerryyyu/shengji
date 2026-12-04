@@ -1333,7 +1333,8 @@ function readArrived(): string[] | null {
 }
 /** Whether yours has come in at `room` in this tab. */
 export function arrivedAt(room: string): boolean {
-  return (readArrived() ?? [...arrivedHere]).includes(room);
+  // a write the store refused is kept in memory even where reads still work
+  return arrivedHere.has(room) || (readArrived() ?? []).includes(room);
 }
 /** Yours has come in at `room`, or was drawn there without its way in. */
 export function markArrived(room: string): void {

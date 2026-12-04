@@ -609,6 +609,19 @@ describe("character and material at the table", () => {
     expect(calls("entrance", "0")).toHaveLength(2);
   });
 
+  it("a tab whose session store reads but refuses writes still draws yours settled on a remount into the same table", async () => {
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    try {
+      await render(paid({ room: "Q" }));
+      await advance(3000);
+      expect(arrive(0)).toHaveLength(1);
+      await reload(paid({ room: "Q" }));
+      await advance(3000);
+      expect(arrive(0)).toHaveLength(1);
+      expect(calls("entrance", "0")).toHaveLength(1);
+    } finally { write.mockRestore(); }
+  });
+
   it("a table opened mid-deal: yours comes in once the hand is dealt and it stands at rest, never under the cards in flight", async () => {
     await render(paid({ phase: "deal", turn: null } as Partial<GameState>));
     await advance(3000);
@@ -761,11 +774,14 @@ describe("character and material at the table", () => {
   it("a tap-walk on the slowest tier still starts your trail, one piece a hop", async () => {
     const was = sessionTier.tier;
     sessionTier.tier = "minimal";
+    // the page's one sampler carries frame gaps over from earlier tests: held at minimal, so a window that
+    // happens to close mid-walk cannot step it back up
+    const held = vi.spyOn(sessionTier, "note").mockImplementation(() => sessionTier.tier);
     try {
       const least = await tapWalk();
       expect(least.started).toBeGreaterThanOrEqual(1);
       expect(least.started).toBeLessThanOrEqual(least.hops);
-    } finally { sessionTier.tier = was; }
+    } finally { held.mockRestore(); sessionTier.tier = was; }
   });
 
   it("a free companion walks in its own gait too, and drops nothing", async () => {

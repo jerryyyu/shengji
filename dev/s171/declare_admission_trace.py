@@ -29,6 +29,10 @@ class DeclareAdmissionTrace:
         allowed = {"queued": {"running", "cancelled"}, "running": {"completed", "cancelled", "error"}}
         if name not in allowed.get(previous, ()):
             raise ValueError("unexpected declare admission event order")
+        if name == "running":
+            attempt["queue_seconds"] = elapsed
+        elif name == "completed":
+            attempt["completed_at"] = perf_counter()
         attempt.update(status=name, elapsed_seconds=elapsed)
 
     def evaluated(self, seat, record, *, final):
@@ -50,9 +54,15 @@ class DeclareAdmissionTrace:
             raise ValueError("declare admission committed twice")
         attempt["commit_seconds"] = perf_counter() - attempt["queued_at"]
 
-    def finish(self):
+    def finish(self, first_card_at):
         if any(a["status"] in ("queued", "running") for a in self.attempts):
             raise ValueError("declare admission still live at the end of the deal")
         if any(a["status"] == "completed" and "receipt" not in a for a in self.attempts):
             raise ValueError("completed declare admission has no outcome receipt")
-        return [{key: value for key, value in a.items() if key != "queued_at"} for a in self.attempts]
+        rows = []
+        for attempt in self.attempts:
+            row = {key: value for key, value in attempt.items() if key not in ("queued_at", "completed_at")}
+            if "completed_at" in attempt:
+                row["completed_after_first_card"] = attempt["completed_at"] - first_card_at
+            rows.append(row)
+        return rows

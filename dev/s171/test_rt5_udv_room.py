@@ -92,6 +92,8 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
                               json.loads(Path(pair).read_bytes()))
     monkeypatch.setattr(probe.timing.srv, "DEAL_DELAY", 0)
     monkeypatch.setattr(probe.timing.srv, "BOT_DELAY", 0)
+    # Use serial rooms as a control for the reader's agreement arithmetic.
+    monkeypatch.setattr(probe.timing.srv, "ASYNC_DEAL_DECLARES", False, raising=False)
 
     async def capture():
         rows = []
@@ -134,10 +136,12 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
                and any(attempt["seat"] % 2 == record["row"]["mirror"]
                        for attempt in record["row"]["declare_admissions"]))
     attempt = next(attempt for attempt in row["declare_admissions"] if attempt["seat"] % 2 == row["mirror"])
-    row["declare_admissions"].append(dict(attempt, final=True, elapsed_seconds=10, commit_seconds=11))
+    row["declare_admissions"].append(dict(attempt, final=True, queue_seconds=3,
+                                          elapsed_seconds=10, commit_seconds=11))
+    row["committed_declare_count"] += 1
     changed = probe.summarize_async(altered, sides, 23, 1)
     assert changed["timing"]["async_full_w64"]["admitted"] == report["timing"]["async_full_w64"]["admitted"]
-    assert changed["timing"]["async_full_w64"]["final_admitted"]["max"] == 10
+    assert changed["timing"]["async_full_w64"]["final_admitted"]["max"] == 7
 
     candidate = next(entry["row"] for entry in rows if entry["arm"] == "async_full_w64"
                      and entry["row"]["declare_admissions"])
@@ -158,13 +162,61 @@ def test_async_room_pacer_uses_real_async_runtime(monkeypatch, tmp_path):
     monkeypatch.setattr(probe.timing.srv, "DEAL_DELAY", 0)
     monkeypatch.setattr(probe.timing.srv, "BOT_DELAY", 0)
     original = probe.timing.srv.ASYNC_DEAL_DECLARES
+    room_events = []
+    log_event = probe.timing.TimingRoom.log_event
+
+    def observe(room, kind, **fields):
+        result = log_event(room, kind, **fields)
+        # Publish a legal competing declaration between one result completing
+        # and the scheduler deciding whether its snapshot is still current.
+        if (probe.timing.srv.ASYNC_DEAL_DECLARES and not room_events
+                and kind == "model_search" and fields["phase"] == "declare"
+                and fields["event"] == "completed" and room.round.phase in ("deal", "declare")):
+            for seat in range(4):
+                options = room.round.declare_options(seat)
+                if seat != fields["seat"] and options:
+                    room.round.declare(seat, options[0])
+                    log_event(room, "declare", seat=seat, cards=options[0], bot=False)
+                    room_events.append(room)
+                    break
+        return result
+
+    monkeypatch.setattr(probe.timing.TimingRoom, "log_event", observe)
 
     async def capture():
         return [row async for row in probe.collect_async(sides, 23, 1, tmp_path, tmp_path / "HOLD")]
 
     rows = asyncio.run(capture())
     report = probe.summarize_async(rows, sides, 23, 1)
-    assert report["attempts"]["async_full_w64"]["completed"] > 0
+    assert room_events
+    assert sum(report["attempts"][arm]["superseded"] for arm in probe.ASYNC_ENABLED) > 0
+    for arm, counts in report["attempts"].items():
+        arm_rooms = [entry["row"] for entry in rows if entry["arm"] == arm]
+        logged_commits = sum(row["committed_declare_count"] for row in arm_rooms)
+        assert counts["committed"] == logged_commits
+        assert counts["committed"] + counts["superseded"] == counts["completed"]
+        target = [attempt for row in arm_rooms for attempt in row["declare_admissions"]
+                  if not attempt["final"] and attempt["seat"] % 2 == row["mirror"]]
+        metrics = report["timing"][arm]
+        assert metrics["admitted"]["max"] == pytest.approx(max(
+            attempt["elapsed_seconds"] - attempt["queue_seconds"] for attempt in target))
+        assert metrics["queued_to_completed"]["max"] == max(
+            attempt["elapsed_seconds"] for attempt in target)
+    drain = copy.deepcopy(rows)
+    draining_room = next(entry["row"] for entry in drain if entry["async_declare"] and any(
+        not attempt["final"] and attempt["completed_after_first_card"] > sum(entry["row"]["card_gaps"]) + 1e-9
+        for attempt in entry["row"]["declare_admissions"]))
+    draining_room["first_card_to_declare_close"] = sum(draining_room["card_gaps"]) + 1e-9
+    with pytest.raises(ValueError, match="timing exceeds the measured deal"):
+        probe.summarize_async(drain, sides, 23, 1)
+    stale = copy.deepcopy(rows)
+    stale_room = next(entry["row"] for entry in stale if any(
+        "commit_seconds" not in attempt for attempt in entry["row"]["declare_admissions"]))
+    stale_attempt = next(attempt for attempt in stale_room["declare_admissions"]
+                         if "commit_seconds" not in attempt)
+    stale_attempt["commit_seconds"] = stale_attempt["elapsed_seconds"]
+    with pytest.raises(ValueError, match="commits differ from the room log"):
+        probe.summarize_async(stale, sides, 23, 1)
     assert not report["clears_150ms"]
     assert set(report["p99_delta_vs_r55_seconds"]) == {"async_r55", "sync_full_w64", "async_full_w64"}
     assert probe.timing.srv.ASYNC_DEAL_DECLARES == original

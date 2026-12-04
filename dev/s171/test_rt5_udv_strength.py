@@ -6,6 +6,7 @@ from pathlib import Path
 import socket
 
 import pytest
+from shengji.engine import fast
 
 import rt5_udv_room as timing
 import rt5_udv_strength as strength
@@ -13,6 +14,8 @@ import rt5_udv_strength_packet as packet
 
 
 def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, tmp_path):
+    if not fast.is_active():
+        pytest.skip("the sealed strength producer requires the compiled engine")
     srv = strength.room.srv
     pair = os.environ.get("S208_RT5_PAIR")
     inputs = os.environ.get("S208_R55_INPUTS")

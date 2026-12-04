@@ -1,4 +1,5 @@
 import asyncio
+from time import perf_counter
 
 import pytest
 
@@ -31,10 +32,13 @@ def test_parallel_tasks_keep_their_own_receipt_and_only_count_committed_work():
 
         await asyncio.gather(stale(), committed())
 
+    first_card = perf_counter()
     asyncio.run(run())
-    stale, committed = trace.finish()
+    stale, committed = trace.finish(first_card)
     assert (stale["seat"], stale["receipt"]["rows"], stale["elapsed_seconds"]) == (0, 16, 0.04)
     assert stale["final"] is False
+    assert stale["queue_seconds"] == 0.01
+    assert stale["completed_after_first_card"] > committed["completed_after_first_card"] >= 0
     assert "commit_seconds" not in stale
     assert (committed["seat"], committed["receipt"]["rows"]) == (2, 64)
     assert committed["final"] is True
@@ -45,11 +49,11 @@ def test_missing_outcome_and_mismatched_commit_refuse_evidence():
     trace = DeclareAdmissionTrace(lambda stage, record: record)
     trace.event(1, "queued", 0)
     with pytest.raises(ValueError, match="still live"):
-        trace.finish()
+        trace.finish(0)
     trace.event(1, "running", 0.01)
     trace.event(1, "completed", 0.04)
     with pytest.raises(ValueError, match="no outcome"):
-        trace.finish()
+        trace.finish(0)
 
     trace.event(2, "queued", 0)
     trace.event(2, "running", 0.01)

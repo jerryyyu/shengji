@@ -184,7 +184,8 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.
                     for entry in rnd.declarations]
         if room.visible_declares != declared:
             raise ValueError("public declare events differ from the committed round")
-        row["declare_admissions"] = trace.finish()
+        row["declare_admissions"] = trace.finish(frames[0])
+        row["committed_declare_count"] = len(room.committed_declares)
         row["visible_declares"] = declared
         row["declared_contract"] = dict(banker=rnd.banker, trump_suit=rnd.trump_suit,
                                         trump_is_nt=rnd.trump_is_nt)

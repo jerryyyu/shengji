@@ -211,7 +211,8 @@ async def collect_async(sides, seed0, count, scratch, hold, *, start=0):
 def summarize_async(records, sides, seed0, count, *, start=0):
     readout = timing.dev.readout
     rooms = {arm: {} for arm in ASYNC_ARMS}
-    samples = {arm: dict(admitted=[], final_admitted=[], card_gap=[], longest_gap=[],
+    samples = {arm: dict(admitted=[], queued_to_completed=[], queued_to_commit=[],
+                         final_admitted=[], card_gap=[], longest_gap=[],
                          deal_total=[], declare_total=[])
                for arm in ASYNC_ARMS}
     counts = {arm: dict(completed=0, committed=0, superseded=0) for arm in ASYNC_ARMS}
@@ -249,6 +250,7 @@ def summarize_async(records, sides, seed0, count, *, start=0):
             raise ValueError("incomplete async deal cadence")
         values = samples[arm]
         all_declares = []
+        room_commits = 0
         for attempt in row["declare_admissions"]:
             seat, seconds = attempt["seat"], attempt["elapsed_seconds"]
             final = attempt.get("final")
@@ -257,6 +259,11 @@ def summarize_async(records, sides, seed0, count, *, start=0):
                     or type(attempt["worlds_completed"]) is not int
                     or attempt["worlds"] != 64 or attempt["worlds_completed"] != 64):
                 raise ValueError(f"{arm}: failed, cancelled, or incomplete declaration")
+            queued = attempt.get("queue_seconds")
+            completed_at = attempt.get("completed_after_first_card")
+            if (not readout._timing(queued) or queued > seconds or not readout._timing(completed_at)
+                    or completed_at > close):
+                raise ValueError(f"{arm}: declaration timing exceeds the measured deal")
             errors = readout._site_reasons(arm, "declare", attempt["receipt"],
                                            arm in W64_UDV_ARMS and seat % 2 == mirror,
                                            unified_model=model)
@@ -268,9 +275,19 @@ def summarize_async(records, sides, seed0, count, *, start=0):
                 raise ValueError("declare commit preceded its admitted search")
             counts[arm]["completed"] += 1
             counts[arm]["committed" if committed else "superseded"] += 1
-            all_declares.append(seconds)
+            room_commits += committed
+            # The permit interval includes real worker scheduling and excludes
+            # time queued before admission. Keep the player-facing wait too.
+            compute = seconds - queued
+            all_declares.append(compute)
             if seat % 2 == mirror:
-                values["final_admitted" if final else "admitted"].append(seconds)
+                values["final_admitted" if final else "admitted"].append(compute)
+                if not final:
+                    values["queued_to_completed"].append(seconds)
+                    if committed:
+                        values["queued_to_commit"].append(attempt["commit_seconds"])
+        if type(row.get("committed_declare_count")) is not int or row["committed_declare_count"] != room_commits:
+            raise ValueError(f"{arm}: declaration commits differ from the room log")
         values["card_gap"].extend(gaps)
         values["longest_gap"].append(max(gaps))
         values["deal_total"].append(close)
@@ -304,7 +321,8 @@ def summarize_async(records, sides, seed0, count, *, start=0):
                 p99_delta_vs_r55_seconds=deltas,
                 sufficient_sample=enough, clears_150ms=enough and target["p99"] <= TARGET_SECONDS,
                 keeps_r55_deal_pace=enough and all(
-                    deltas["async_full_w64"][metric] <= 0 for metric in ("card_gap", "deal_total")))
+                    deltas["async_full_w64"][metric] <= 0
+                    for metric in ("card_gap", "longest_gap", "deal_total")))
 
 
 async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start, count, seal=None):

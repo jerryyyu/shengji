@@ -375,4 +375,4 @@ def test_duel_arm_config_and_validation_guard():
         arm_config("unknown_arm")
     with pytest.raises(ValueError):
         validate_tape_identity({"schema": "wrong"}, "early_stop_w16", 0, 0, {"manifest_sha256": "abc"})
-    assert SCHEMA == "bd-declare-speed-paired-duel-v1"
+    assert SCHEMA == "bd-declare-speed-paired-duel-v2"

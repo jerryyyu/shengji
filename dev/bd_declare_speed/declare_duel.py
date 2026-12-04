@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict
 from hashlib import sha256
 import json
 import os
@@ -54,7 +55,7 @@ _TELEMETRY = (
 )
 
 
-def _bd64_baseline(directories):
+def _bd64_baseline(directories, rt5_pair=None):
     manifest = releases.load(55)
     paths = {}
     for directory in directories:
@@ -63,6 +64,11 @@ def _bd64_baseline(directories):
         missing = sorted(set(manifest["packages"]) - set(paths))
         raise ValueError(f"all pinned R55 packages must be available locally; missing {missing}")
     env = releases.local_env(manifest, paths)
+    if rt5_pair is not None:
+        pair = json.loads(rt5_pair.read_bytes())
+        if pair.keys() != screen_duel.PAIR_KEYS:
+            raise ValueError("expected the pinned RT5 unified and belief packages")
+        env.update(pair)
     env = served_config.apply_overrides(env, ("ubv", "udv"))
     env["SHENGJI_BOT"] = served_config.registry_name(env)
     side = screen_duel.duel.Side(env)
@@ -76,6 +82,10 @@ def _bd64_baseline(directories):
     return side
 
 
+def _candidate_name(baseline, arm):
+    return f"{baseline}+fd-{arm}"
+
+
 class Candidate:
     def __init__(self, baseline, arm: str):
         self.baseline = baseline
@@ -85,6 +95,7 @@ class Candidate:
 
     def make(self, seed: int):
         bot = wrap_with_fast_declare(self.baseline.make(seed), arm_config(self.arm))
+        bot.policy_name = _candidate_name(bot.policy_name, self.arm)
         self.bots.append(bot)
         return bot
 
@@ -103,6 +114,7 @@ def _row(arm: str, seed: int, start: int, baseline, policy):
     return {
         "schema": SCHEMA,
         "arm": arm,
+        "arm_config": asdict(arm_config(arm)),
         "seed": seed,
         "seed0": start,
         "mirrors": mirrors,
@@ -123,7 +135,7 @@ def _validate_mirror(mirror, where: str, arm: str, seed: int, seed0: int, policy
         or (fixed is not None and mirror.get("banker") != fixed)
     ):
         raise ValueError(f"{where}: round metadata differs from paired plan")
-    if mirror.get("names") != {"ex": policy["bot_name"], "def": policy["bot_name"]}:
+    if mirror.get("names") != {"ex": _candidate_name(policy["bot_name"], arm), "def": policy["bot_name"]}:
         raise ValueError(f"{where}: policy names differ from pinned BD64")
     if mirror.get("declare_worlds") != {"ex": policy["declare_worlds"], "def": policy["declare_worlds"]}:
         raise ValueError(f"{where}: configured declare worlds differ from BD64")
@@ -433,19 +445,24 @@ def main(argv=None):
     parser.add_argument("--out", type=Path)
     parser.add_argument("--tapes", type=Path, nargs="+")
     parser.add_argument("--require-compiled", action="store_true")
+    parser.add_argument("--rt5-pair", type=Path, help="pinned RT5 pair JSON for profile mode")
     args = parser.parse_args(argv)
 
+    if args.rt5_pair is not None and args.mode != "profile":
+        parser.error("RT5 adaptive declare currently supports profile mode only")
     if args.mode in ("profile", "capture"):
         if args.require_compiled and not fast.activate():
             raise SystemExit("compiled engine required for timing and capture")
         if rules_profile.active() != rules_profile.DEFAULT:
             raise SystemExit("default rules profile required")
-        baseline = _bd64_baseline(args.packages)
+        baseline = _bd64_baseline(args.packages, args.rt5_pair)
 
     if args.mode == "profile":
         seed0 = 0 if args.start is None else args.start
         count = 20 if args.count is None else args.count
         report = profile_deals(args.arm, seed0, count, baseline)
+        report["baseline_name"] = baseline.name
+        report["unified_sha256"] = baseline.env["SHENGJI_PV_UNIFIED_SHA256"]
         print(json.dumps(report, indent=2, sort_keys=True))
         return
 

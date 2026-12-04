@@ -1,7 +1,7 @@
 """Pure statistical screening and approximate mid-deal event-gating logic for fast BD declarations."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from hashlib import blake2b, sha256
 import json
 import math
@@ -12,7 +12,7 @@ import numpy as np
 from shengji import releases
 from shengji.engine.cards import card_rank, card_suit, is_joker
 
-SCHEMA = "bd-declare-speed-paired-duel-v1"
+SCHEMA = "bd-declare-speed-paired-duel-v2"
 ARMS = ("early_stop_w16", "early_stop_w16_gated")
 
 
@@ -74,11 +74,12 @@ def load_bd64_policy() -> dict:
 
 def validate_tape_identity(row, arm: str, seed: int, seed0: int, policy: dict) -> None:
     """Verify top-level schema, arm, seed, and release manifest identity of a duel row."""
-    arm_config(arm)
+    cfg = asdict(arm_config(arm))
     if (
         not isinstance(row, dict)
         or row.get("schema") != SCHEMA
         or row.get("arm") != arm
+        or row.get("arm_config") != cfg
         or type(row.get("seed")) is not int
         or row["seed"] != seed
         or type(row.get("seed0")) is not int

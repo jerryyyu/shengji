@@ -44,6 +44,14 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
     assert report["paired_delta"]["n"] == count
     assert report["changed_declares"]["total"] == 2 * count
     assert report["work"]["async"]["ex"]["async_declare_tasks"] > 0
+    cadence = report["cadence"]
+    assert cadence["defender_wait"]["total_async_rooms"] == 2 * count
+    assert cadence["card_gaps"]["async"]["n"] == 2 * count * (4 * strength.room.HAND_SIZE - 1)
+    assert cadence["admitted_compute"]["async"]["ex"]["n"] == report["work"]["async"]["ex"]["async_declare_tasks"]
+    bad = copy.deepcopy(records)
+    bad[0]["row"]["defender_drain_seconds"] = [0.01]
+    with pytest.raises(ValueError, match="invalid mixed-room"):
+        strength.summarize(bad, sides, 23, count)
     for mode in ("sync", "async"):
         opponent = report["work"][mode]["def"]
         assert opponent["superseded_admissions"] == opponent["older_hand_commits"] == 0

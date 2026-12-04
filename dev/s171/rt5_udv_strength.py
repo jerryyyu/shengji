@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import Counter
+from time import perf_counter
 from unittest.mock import patch
 
 import fly_declare_timing as room
@@ -73,6 +74,7 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
                     evidence = RoundEvidence()
                     seed = seed0 + index
                     async_tasks = {"def": 0, "ex": 0}
+                    defender_waits = []
                     schedule = srv._schedule_async_mid_deal_declare
                     spawn = srv._spawn_async_mid_deal_task
 
@@ -83,7 +85,11 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
                         # its snapshot. Otherwise a candidate commit can invalidate the
                         # synchronous defender while it is queued on the same permit.
                         if in_flight and active_room.bot.declare_gate(rnd, seat, False)[1]:
+                            pending = any(not task.done() for task in in_flight.values())
+                            draining_at = perf_counter()
                             await srv._drain_async_declares(in_flight, dirty, cancelling, cancel=False)
+                            if pending:
+                                defender_waits.append(perf_counter() - draining_at)
                         return await srv._bot_declares(active_room, [seat])
 
                     def record_spawn(active_room, rnd, game, owner, bot, seat, *args):
@@ -97,6 +103,7 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
                             seed, mirror, sides["incumbent"], sides[mode], scratch,
                             seed0=seed0, trace_admissions=True, continuation=evidence.event), timeout=180)
                     row["async_declare_tasks"] = async_tasks
+                    row["defender_drain_seconds"] = defender_waits
                     yield dict(seed=seed, mode=mode, row=row, deal_delay_seconds=srv.DEAL_DELAY,
                                **evidence.finish())
 
@@ -107,6 +114,10 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
     expected = {(seed, mirror) for seed in range(seed0, seed0 + count) for mirror in (0, 1)}
     rows = {mode: {} for mode in MODES}
     faults = {mode: {side: Counter() for side in readout.SIDES} for mode in MODES}
+    compute_samples = {mode: {side: [] for side in readout.SIDES} for mode in MODES}
+    deal_gaps = {mode: [] for mode in MODES}
+    defender_waits = []
+    rooms_with_defender_wait = 0
     model = sides["async"].env["SHENGJI_PV_UNIFIED_SHA256"][:8]
 
     for record in records:
@@ -120,6 +131,17 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
                 != room.dev.duel.round_plan(seed - seed0)):
             raise ValueError("strength room differs from its reserved comparison")
         rows[mode][key] = record
+        gaps = row["card_gaps"]
+        close = row["first_card_to_declare_close"]
+        drained = row.get("defender_drain_seconds")
+        if (not isinstance(drained, list) or (mode == "sync" and drained)
+                or len(gaps) != 4 * room.HAND_SIZE - 1
+                or any(not readout._timing(value) for value in (*drained, *gaps, close))
+                or sum(drained) > close):
+            raise ValueError("invalid mixed-room declaration cadence")
+        deal_gaps[mode].extend(gaps)
+        rooms_with_defender_wait += bool(drained)
+        defender_waits.extend(drained)
         mid_deal_admissions = 0
         for attempt in row["declare_admissions"]:
             seat = attempt["seat"]
@@ -140,6 +162,12 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
                 raise ValueError("invalid declaration snapshot hand size")
             if side == "ex" and not attempt["final"]:
                 mid_deal_admissions += 1
+            if not attempt["final"]:
+                elapsed = attempt.get("elapsed_seconds")
+                queued = attempt.get("queue_seconds")
+                if not readout._timing(elapsed) or not readout._timing(queued) or queued > elapsed:
+                    raise ValueError("invalid mid-deal admission timing")
+                compute_samples[mode][side].append(elapsed - queued)
             if "commit_seconds" not in attempt:
                 if committed is not None or mode != "async" or side != "ex":
                     raise ValueError("invalid superseded declaration outside the async candidate")
@@ -214,7 +242,15 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
     admitted = candidate["declare_admissions"]
     older = candidate["older_hand_commits"]
     commits = candidate["mid_deal_commits"]
+    cadence = dict(
+        admitted_compute={mode: {side: readout.latency(times) for side, times in by_side.items()}
+                          for mode, by_side in compute_samples.items()},
+        card_gaps={mode: readout.latency(gaps) for mode, gaps in deal_gaps.items()},
+        defender_wait=dict(rooms=rooms_with_defender_wait, total_async_rooms=len(expected),
+                           seconds=sum(defender_waits), duration=readout.latency(defender_waits)),
+    )
     return dict(paired_delta=readout.boot(estimates, ci80=True), work=faults,
+                cadence=cadence,
                 changed_declares=dict(rooms=changed, total=len(expected), rate=changed / len(expected)),
                 older_hand_declares=dict(commits=older, total=commits,
                                          rate=older / commits if commits else None),

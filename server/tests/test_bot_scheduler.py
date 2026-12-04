@@ -299,6 +299,13 @@ def _paced_deal(monkeypatch, searches, *, during_search=None, human=None):
             clock[0] += seconds
             await real_sleep(0)
 
+        async def to_thread(self, func, *args, **kwargs):
+            # The virtual deal and simulated worker share one clock. Yield
+            # for the worker to overlap the deal without depending on when
+            # the OS schedules a real executor thread.
+            await real_sleep(0)
+            return func(*args, **kwargs)
+
     async def broadcast(r):
         if r.round.phase in ("deal", "declare"):
             frames.append((dealt(r.round), clock[0]))

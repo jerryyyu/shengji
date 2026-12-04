@@ -83,6 +83,7 @@ def historical_checkout(tmp_path, monkeypatch):
     tree = tmp_path / "historical"
     module = tree / "server/shengji/harvest/rebuild.py"
     module.parent.mkdir(parents=True)
+    (tree / ".gitignore").write_text("__pycache__/\n")
     module.write_text(
         "from shengji.harvest.rebuild import round_from_setup as current\n"
         "calls = []\n"
@@ -92,7 +93,7 @@ def historical_checkout(tmp_path, monkeypatch):
     )
     git = ["git", "-C", str(tree)]
     subprocess.run([*git, "init", "-q"], check=True)
-    subprocess.run([*git, "add", "--", "server/shengji/harvest/rebuild.py"], check=True)
+    subprocess.run([*git, "add", "--", ".gitignore", "server/shengji/harvest/rebuild.py"], check=True)
     subprocess.run([*git, "-c", "user.email=test@example.invalid", "-c", "user.name=Fixture",
                     "commit", "-qm", "historical fixture"], check=True)
     head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()

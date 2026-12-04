@@ -297,6 +297,29 @@ def _start_round_for(seed: int, seed0: int):
     return game.start_round(), kind
 
 
+def _check_profile_declare(bot, admitted: bool, where: str, screen_worlds: int | None = None):
+    record = bot.last_declare_record
+    if not admitted:
+        if record is not None:
+            raise ValueError(f"{where}: unexpected declaration record after a skip")
+        return
+    worlds = bot.value_declare_worlds
+    if (not isinstance(record, dict) or record.get("evaluated") is not True
+            or record.get("fallback_reason") is not None or record.get("worlds") != worlds
+            or record.get("worlds_completed") not in (worlds, screen_worlds)
+            or type(record.get("worlds_completed")) is not int):
+        raise ValueError(f"{where}: incomplete declaration: {record}")
+    model = bot.unified_value_model.package_sha256[:8]
+    if screen_worlds is None:
+        site_evidence.validate(site_evidence.project("declare", record), "declare",
+                               enabled=True, unified_model=model)
+    else:
+        value = record.get("unified_value")
+        if (not isinstance(value, dict) or value.get("package") != model
+                or value.get("error") is not None):
+            raise ValueError(f"{where}: incomplete unified scoring")
+
+
 def profile_deals(arm: str, seed0: int, count: int, baseline) -> dict:
     """Measure matched-state declaration agreement, end-of-deal parity, and wall-clock speedup."""
     cfg = arm_config(arm)
@@ -326,30 +349,40 @@ def profile_deals(arm: str, seed0: int, count: int, baseline) -> dict:
             def _compare_call(seat: int, final: bool):
                 nonlocal matched_calls, matched_agreed, skipped_calls, skipped_agreed
                 nonlocal evaluated_calls, evaluated_agreed
-                _, admitted = bd_bots[seat].declare_gate(rnd, seat, final=final)
+                base = bd_bots[seat]
+                candidate = cand_shadow[seat]
+                _, admitted = base.declare_gate(rnd, seat, final=final)
                 if not admitted:
-                    return bd_bots[seat].decide_declare(rnd, seat, final=final)
+                    cards = base.decide_declare(rnd, seat, final=final)
+                    _check_profile_declare(base, False, f"baseline deal {seed} seat {seat}")
+                    return cards
+                _, candidate_admitted = candidate.declare_gate(rnd, seat, final=final)
+                if not candidate_admitted and (not cfg.event_gate or final):
+                    raise ValueError(f"matched candidate deal {seed} seat {seat}: unexpected skip")
                 cand_first = (matched_calls % 2) == 1
                 if cand_first:
                     t1 = time.perf_counter()
-                    cand_cards = cand_shadow[seat].decide_declare(rnd, seat, final=final)
+                    cand_cards = candidate.decide_declare(rnd, seat, final=final)
                     t_cand = (time.perf_counter() - t1) * 1000.0
                     t0 = time.perf_counter()
-                    bd_cards = bd_bots[seat].decide_declare(rnd, seat, final=final)
+                    bd_cards = base.decide_declare(rnd, seat, final=final)
                     t_bd = (time.perf_counter() - t0) * 1000.0
                 else:
                     t0 = time.perf_counter()
-                    bd_cards = bd_bots[seat].decide_declare(rnd, seat, final=final)
+                    bd_cards = base.decide_declare(rnd, seat, final=final)
                     t_bd = (time.perf_counter() - t0) * 1000.0
                     t1 = time.perf_counter()
-                    cand_cards = cand_shadow[seat].decide_declare(rnd, seat, final=final)
+                    cand_cards = candidate.decide_declare(rnd, seat, final=final)
                     t_cand = (time.perf_counter() - t1) * 1000.0
+                _check_profile_declare(base, True, f"baseline deal {seed} seat {seat}")
+                _check_profile_declare(candidate, candidate_admitted,
+                                       f"matched candidate deal {seed} seat {seat}", cfg.screen_worlds)
                 bd_ms.append(t_bd)
                 cand_ms.append(t_cand)
                 matched_calls += 1
                 agree = _norm_cards(bd_cards) == _norm_cards(cand_cards)
                 matched_agreed += int(agree)
-                if not final and cand_shadow[seat].last_declare_record is None:
+                if not candidate_admitted:
                     skipped_calls += 1
                     skipped_agreed += int(agree)
                 else:
@@ -377,22 +410,37 @@ def profile_deals(arm: str, seed0: int, count: int, baseline) -> dict:
             # Pass 2: run the deal end-to-end with 4 candidate bots to measure deal-level parity.
             cand_bots = [wrap_with_fast_declare(baseline.make(screen_duel.duel.seat_seed(seed, s)), cfg) for s in range(4)]
             rnd_c, _ = _start_round_for(seed, seed0)
+
+            def _candidate_call(seat: int, final: bool):
+                bot = cand_bots[seat]
+                _, admitted = bot.declare_gate(rnd_c, seat, final=final)
+                cards = bot.decide_declare(rnd_c, seat, final=final)
+                _check_profile_declare(bot, admitted, f"end-to-end candidate deal {seed} seat {seat}",
+                                       cfg.screen_worlds)
+                return cards
+
             while rnd_c.phase == "deal":
                 seat, _, _ = rnd_c.deal_next()
-                cards = cand_bots[seat].decide_declare(rnd_c, seat, final=False)
+                cards = _candidate_call(seat, False)
                 if cards:
                     rnd_c.declare(seat, cards)
             for seat in range(4):
-                cards = cand_bots[seat].decide_declare(rnd_c, seat, final=True)
+                cards = _candidate_call(seat, True)
                 if cards:
                     rnd_c.declare(seat, cards)
             rnd_c.finalize_declare()
             cand_final = (rnd_c.banker, rnd_c.trump_suit, None if rnd_c.declaration is None else tuple(sorted(rnd_c.declaration["cards"])))
             deal_banker_agreed += int(bd_final[0] == cand_final[0])
             deal_decl_agreed += int(bd_final == cand_final)
+            for bot in cand_bots:
+                telemetry = bot._fd_totals or {}
+                if telemetry.get("fallbacks") or telemetry.get("unified_errors"):
+                    raise ValueError(f"end-to-end candidate deal {seed}: declaration scorer fault")
 
     if totals["fallbacks"] or totals["unified_errors"]:
         raise ValueError(f"profile encountered faults: fallbacks={totals['fallbacks']}, unified_errors={totals['unified_errors']}")
+    if not evaluated_calls:
+        raise ValueError("profile observed no matched declaration evaluations")
 
     bd_total_ms = float(sum(bd_ms))
     cand_total_ms = float(sum(cand_ms))

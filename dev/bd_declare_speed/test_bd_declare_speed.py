@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from dev.bd_declare_speed.bot import wrap_with_fast_declare
+from dev.bd_declare_speed.declare_duel import profile_deals
 from dev.bd_declare_speed.screen import (
     ARMS,
     SCHEMA,
@@ -79,6 +80,7 @@ def _make_stub_bot(
     bot = _StubBot()
     if with_instance_site:
         bot.unified_sites = ("declare",)
+        bot.unified_value_model = types.SimpleNamespace(package_sha256="stub1234")
         base_decide = type(bot).decide_declare
 
         def _site_wrap(self, rnd, seat, *args, **kw):
@@ -96,6 +98,35 @@ def _make_stub_bot(
 
         bot.decide_declare = types.MethodType(_site_wrap, bot)
     return bot
+
+
+@pytest.mark.parametrize("fault_arm", [None, "baseline", "matched candidate", "end-to-end candidate"])
+def test_profile_validates_declaration_completion_on_every_pass(fault_arm):
+    class Baseline:
+        env = {}
+
+        def __init__(self):
+            self.built = 0
+
+        def make(self, seed):
+            arm = ("baseline", "matched candidate", "end-to-end candidate")[self.built // 4]
+            self.built += 1
+
+            def score(position, seat):
+                if arm == fault_arm:
+                    raise RuntimeError("scorer failed")
+                return 0.0
+
+            return _make_stub_bot(score_fn=score, with_instance_site=True)
+
+    if fault_arm is None:
+        report = profile_deals("early_stop_w16", 2941180000, 1, Baseline())
+        assert report["matched_calls"] > 0
+        assert report["matched_agreement_rate"] == 1.0
+        assert report["deal_final_declaration_agreement_rate"] == 1.0
+    else:
+        with pytest.raises(ValueError, match=rf"{fault_arm} deal .*: incomplete declaration"):
+            profile_deals("early_stop_w16", 2941180000, 1, Baseline())
 
 
 def _find_multi_option_state(seed: int = 17):

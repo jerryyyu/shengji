@@ -1,4 +1,5 @@
 import copy
+import json
 
 import pytest
 
@@ -85,3 +86,32 @@ def test_paired_producer_pins_candidate_arm_and_symmetric_faults(monkeypatch):
             play[index] = fault
             with pytest.raises(ValueError, match=f"fallback on side {side}"):
                 declare_duel._validate(bad_row, arm, 100, 100, policy)
+
+
+        bad_row = copy.deepcopy(row)
+        declare = next(entry for mirror in bad_row["mirrors"] for entry in mirror["declares"]
+                       if entry["side"] == side)
+        declare["fallback_reason"] = "deadline"
+        with pytest.raises(ValueError, match=f"declaration completion on side {side}"):
+            declare_duel._validate(bad_row, arm, 100, 100, policy)
+
+
+def test_profile_accepts_only_the_rt5_a_serving_pair(tmp_path):
+    from dev.bd_declare_speed import declare_duel
+
+    pair = {
+        "SHENGJI_PV_UNIFIED_CKPT": "/pinned/cand.npz",
+        "SHENGJI_PV_BELIEF_CKPT": "/pinned/cand-belief.npz",
+        "SHENGJI_PV_UNIFIED_SHA256": "d87eed7e92acc9b17ed1743a47ef282218bd10cd86e19f44c186a2e38ed8456f",
+        "SHENGJI_PV_BELIEF_SHA256": "1885595cebbb370409bbec7484e8f2690b769b26b8e9041693e72267aa89fb41",
+    }
+    path = tmp_path / "pair.json"
+    path.write_text(json.dumps(pair))
+    assert declare_duel._read_rt5_a_pair(path) == pair
+    for field, wrong in (
+        ("SHENGJI_PV_UNIFIED_SHA256", "75ab388c624a4ec9a2339aa893906f436cae0a931b80f9b4716f516fabeb97b1"),
+        ("SHENGJI_PV_BELIEF_SHA256", "a" * 64),
+    ):
+        path.write_text(json.dumps(dict(pair, **{field: wrong})))
+        with pytest.raises(ValueError, match="exact RT5 A"):
+            declare_duel._read_rt5_a_pair(path)

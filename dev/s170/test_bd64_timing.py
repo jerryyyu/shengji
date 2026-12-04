@@ -190,3 +190,67 @@ def test_guest_keeps_resources_even_without_a_result(tape, tmp_path, monkeypatch
     assert report["max_rss_kib"] > 0
     assert report["wall_seconds"] > 0
     assert report["free_after_bytes"] > 0
+
+
+def test_paced_producer_and_reader_require_the_same_cadence(tmp_path, monkeypatch):
+    names = arms.expected_names("BD")
+    slept = []
+    monkeypatch.setattr(timing.time, "sleep", slept.append)
+    rows = list(timing.collect(100, 2, FixtureSide(names["def"]), FixtureSide(names["ex"], True),
+                               tmp_path / "HOLD", human_turn_seconds=0.5))
+    assert slept and set(slept) == {0.5}
+    assert [row["pacing"] for row in rows] == [
+        dict(seat=seat, human_turn_seconds=0.5) for seat in (0, 0, 1, 1)
+    ]
+    report = timing.summarize(rows, 100, 2, human_turn_seconds=0.5)
+    assert report["human_turn_seconds"] == 0.5
+    with pytest.raises(ValueError, match="reviewed cadence"):
+        timing.summarize(rows, 100, 2, human_turn_seconds=1)
+    with pytest.raises(ValueError, match="reviewed cadence"):
+        timing.summarize(rows, 100, 2)
+
+
+def test_pace_refuses_a_hold_during_the_human_turn(tmp_path, monkeypatch):
+    hold = tmp_path / "HOLD"
+    names = arms.expected_names("BD")
+    monkeypatch.setattr(timing.time, "sleep", lambda seconds: hold.touch())
+    with pytest.raises(ValueError, match="HOLD before play"):
+        list(timing.collect(100, 1, FixtureSide(names["def"]), FixtureSide(names["ex"], True),
+                            hold, human_turn_seconds=3))
+
+
+def test_rt5_paced_rounds_bind_only_unified_bury(tmp_path, monkeypatch):
+    candidate_sha = "a" * 64
+
+    class Rt5BuryFixture(TimingFixtureBot):
+        def decide_declare(self, rnd, seat, final=False):
+            self.last_declare_record = _declare_record(False) if final else None
+            return None
+
+        def decide_bury(self, rnd, seat):
+            cards = super().decide_bury(rnd, seat)
+            record = self.last_bury_record
+            record["model_ids"]["value"] = candidate_sha[:8]
+            record["unified_value"]["package"] = candidate_sha[:8]
+            return cards
+
+    class Rt5Side(FixtureSide):
+        def make(self, seed):
+            return Rt5BuryFixture(self.name, unified=True)
+
+    paced = []
+    monkeypatch.setattr(timing.time, "sleep", paced.append)
+    envs = ({"SHENGJI_BOT": "fixture-r55"},
+            {"SHENGJI_BOT": "fixture-a-ubv", "SHENGJI_PV_UNIFIED_SHA256": candidate_sha})
+    rows = list(timing.collect(100, 2, FixtureSide("fixture-r55"), Rt5Side("fixture-a-ubv"),
+                               tmp_path / "HOLD", human_turn_seconds=0.1, rt5=True))
+    assert [(r["arm"], r["pacing"]["seat"]) for r in rows] == [
+        ("R55", 0), ("A-ubv", 0), ("A-ubv", 1), ("R55", 1)]
+    assert paced and set(paced) == {0.1}
+    result = timing.summarize(rows, 100, 2, human_turn_seconds=0.1, rt5_env=envs)
+    assert set(result["timing"]) == {"A-ubv", "R55"}
+    assert result["timing"]["A-ubv"]["declare"]["n"] > 0
+    assert result["candidate_bury_within_budget"]
+    with pytest.raises(ValueError, match="invalid"):
+        wrong = (envs[0], dict(envs[1], SHENGJI_PV_UNIFIED_SHA256="b" * 64))
+        timing.summarize(rows, 100, 2, human_turn_seconds=0.1, rt5_env=wrong)

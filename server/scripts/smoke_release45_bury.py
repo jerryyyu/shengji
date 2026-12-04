@@ -44,6 +44,7 @@ import json
 import math
 import os
 import random
+import re
 import statistics
 import sys
 import time
@@ -182,6 +183,9 @@ async def _one_round(srv, bot, deal_seed: int, plays: int, log_dir: Path,
         "trick_empty": None,
         "round_result": None,
     }
+    if "unified_value" in record:
+        row["unified_bury"] = record["unified_value"]
+        row["bury_model_positions"] = record.get("model_positions")
     for _ in range(MAX_PLAYS if full_round else plays):
         if rnd.phase != "play":
             row["play_stop"] = {"reason": "phase", "phase": rnd.phase}
@@ -258,6 +262,9 @@ def validate_receipt(bot_info: dict | None, rows: list[dict], expected: dict) ->
     k, rounds, plays = expected.get("k"), expected.get("rounds"), expected.get("plays")
     full_round = expected.get("full_round") is True
     budget = expected.get("budget_seconds")
+    unified_sha = expected.get("unified_bury_sha256")
+    if unified_sha is not None and (not isinstance(unified_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", unified_sha)):
+        fail("expected_invalid", "invalid unified bury package digest")
     if type(k) is not int or k < 2:
         fail("expected_invalid", f"k {k!r} is not an int >= 2")
     if type(rounds) is not int or rounds < 1:
@@ -282,6 +289,11 @@ def validate_receipt(bot_info: dict | None, rows: list[dict], expected: dict) ->
             fail("recipe", f"bot wide value {bot_info.get('bot_bury_wide_value')!r} K "
                            f"{bot_info.get('bot_bury_wide_k')!r} swaps {bot_info.get('bot_bury_wide_swaps')!r}")
 
+        if unified_sha:
+            package = bot_info.get("files", {}).get("SHENGJI_PV_UNIFIED_CKPT", {})
+            if package.get("sha256") != unified_sha:
+                fail("unified_bury", "loaded unified package differs from the declared digest")
+
     if len(rows) != rounds:
         fail("coverage", f"{len(rows)} rounds completed of {rounds} requested")
     seeds = [r.get("deal_seed") for r in rows]
@@ -296,6 +308,16 @@ def validate_receipt(bot_info: dict | None, rows: list[dict], expected: dict) ->
             fail("recipe", f"record schema {r.get('schema')!r}", seed)
         if r.get("wide_k") != k or r.get("wide_swaps") != EXPECTED_SWAPS:
             fail("recipe", f"record k {r.get('wide_k')!r} swaps {r.get('wide_swaps')!r}", seed)
+        if unified_sha:
+            unified = r.get("unified_bury")
+            positions = r.get("bury_model_positions")
+            if (not isinstance(unified, dict) or unified.get("package") != unified_sha[:8]
+                    or "error" not in unified or unified["error"] is not None
+                    or type(positions) is not int or positions < 1
+                    or type(unified.get("rows")) is not int or unified["rows"] != positions
+                    or type(unified.get("trunk_forwards")) is not int
+                    or not 1 <= unified["trunk_forwards"] <= positions):
+                fail("unified_bury", "snapshot lacks the complete pinned unified bury ballot", seed)
         pool, candidates = r.get("pool_size"), r.get("candidates")
         if type(pool) is not int or pool < 1:
             fail("candidates", f"pool size {pool!r} not recorded", seed)
@@ -411,6 +433,8 @@ def run(env: dict[str, str], *, rounds: int, plays: int, first_seed: int, receip
     expected = {"policy": env.get("SHENGJI_BOT"), "k": expect_k, "rounds": rounds,
                 "plays": MAX_PLAYS if full_round else plays, "full_round": full_round,
                 "first_seed": first_seed, "budget_seconds": None}
+    if env.get("SHENGJI_PV_UNIFIED_BURY_VALUE") == "1":
+        expected["unified_bury_sha256"] = env.get("SHENGJI_PV_UNIFIED_SHA256", "")
     with open(receipt_path, "x") as fh:
         def write(obj):
             fh.write(json.dumps(obj, sort_keys=True) + "\n")

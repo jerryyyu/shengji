@@ -5,8 +5,14 @@ bundle_sha=${1:?}
 phase=${2:?}
 machine=${FLY_MACHINE_ID:?}
 test "${FLY_APP_NAME:-}" = shengji-bd64-ewr-dec03
-case "$phase" in rehearsal) ceiling=3000 ;; *) exit 6 ;; esac
-test "$(cat launcher.RELEASE)" = "$bundle_sha $machine $phase"
+case "$phase" in rehearsal|rt5-rehearsal) ceiling=3000 ;; *) exit 6 ;; esac
+release="$bundle_sha $machine $phase"
+case "$#" in
+    2) set -- "$phase" ;;
+    3) release="$release $3"; set -- "$phase" --human-turn-seconds "$3" ;;
+    *) exit 6 ;;
+esac
+test "$(cat launcher.RELEASE)" = "$release"
 test ! -e launcher.HOLD && test ! -L launcher.HOLD
 test "$(sha256sum bundle.tgz | cut -d ' ' -f 1)" = "$bundle_sha"
 tar -xOf bundle.tgz SHA256SUMS | cmp -s - SHA256SUMS
@@ -19,7 +25,7 @@ export SHENGJI_FAST=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export SHENGJI_MODEL_SEARCH_CONCURRENCY=1
 export SHENGJI_DATA_DIR="$PWD" SHENGJI_LOG_DIR="$PWD/logs" SHENGJI_TELEMETRY_DIR="$PWD/telemetry"
 export SHENGJI_SEED_WINDOWS="$PWD/server/runs/seed_windows.json"
-timeout --kill-after=15s "${ceiling}s" /app/server/.venv/bin/python -IB "$PWD/guest.py" "$phase" || {
+timeout --kill-after=15s "${ceiling}s" /app/server/.venv/bin/python -IB "$PWD/guest.py" "$@" || {
     rc=$?
     (set -C; printf '%s %s %s rc=%s\n' "$bundle_sha" "$machine" "$phase" "$rc" > producer.failed)
     exit "$rc"

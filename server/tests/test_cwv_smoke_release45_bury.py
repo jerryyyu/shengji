@@ -365,3 +365,18 @@ def test_the_recorded_pool_is_the_uncapped_widened_set():
             else:
                 assert (size, exact) == (len(full), True)
                 assert len(capped) == min(k, size)
+
+
+
+def test_unified_bury_snapshot_requires_a_complete_pinned_ballot():
+    pin = "a" * 64
+    info = bot_info(files={"SHENGJI_PV_UNIFIED_CKPT": {"sha256": pin}})
+    gate = expected(full_round=True, unified_bury_sha256=pin)
+    row = full_row(bury_model_positions=2048,
+                   unified_bury=dict(package=pin[:8], rows=2048, trunk_forwards=64, error=None))
+    assert smoke.validate_receipt(info, [row], gate) == []
+    for change in ({"rows": 2047}, {"package": "b"*8}, {"trunk_forwards": 0}, {"error": "timeout"}):
+        corrupt = dict(row, unified_bury={**row["unified_bury"], **change})
+        assert types_of(smoke.validate_receipt(info, [corrupt], gate)) == {"unified_bury"}
+    assert types_of(smoke.validate_receipt(info, [full_row()], gate)) == {"unified_bury"}
+    assert types_of(smoke.validate_receipt(bot_info(), [row], gate)) == {"unified_bury"}

@@ -1,0 +1,11 @@
+{
+  "name": "s175-rt5-ubv-fly-paced-canary",
+  "purpose": "screen",
+  "seed0": 2941150000,
+  "clusters": 4,
+  "span": [2941150000, 2941150004],
+  "created_at": "2026-12-04T02:20:00Z",
+  "host": "fly",
+  "git_head": "99949bb13b001d7f6a3f3bca92e2abe57d3a2aaf",
+  "note": "Score-free human-paced A+ubv and served R55 resource canary on the isolated shared-CPU guest."
+}

@@ -72,6 +72,8 @@ class SeatBots:
 
 class TimingRoom(srv.Room):
     def log_event(self, kind, **fields):
+        if self.continuation is not None and kind in ("bury", "play", "round_end"):
+            self.continuation(kind, fields, self.bot)
         if self.trace is not None:
             if kind == "model_search" and fields.get("phase") == "declare":
                 self.trace.event(fields["seat"], fields["event"], fields["elapsed_seconds"])
@@ -91,7 +93,8 @@ class TimingRoom(srv.Room):
 
 
 async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.SEED0,
-                       receipt_for=dev.duel._receipt, compare_choices=False, trace_admissions=False):
+                       receipt_for=dev.duel._receipt, compare_choices=False, trace_admissions=False,
+                       continuation=None):
     kind, rank, fixed = dev.duel.round_plan(seed - seed0)
     game = Game(random.Random(seed), start_level=rank)
     game.banker = fixed
@@ -119,6 +122,7 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.
     room.committed_declares = []
     room.admitted_wall = []
     room.trace = trace
+    room.continuation = continuation
     room.visible_declares = []
     room.declared_at = room.first_play = None
 
@@ -136,8 +140,10 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.
                 frames.append(time.perf_counter())
 
     async def observe_paced_step(active_room, seat, **kwargs):
-        if active_room.first_play is not None:
+        if continuation is None and active_room.first_play is not None:
             return None
+        if continuation is not None:
+            kwargs["minimum_turn_seconds"] = 0.0
         active_room.bot.seat = seat
         return await paced_step(active_room, seat, **kwargs)
 
@@ -147,9 +153,12 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.
         if room.bot_task is None:
             raise ValueError("the deal did not start the first bot turn")
         await room.bot_task
-    if (len(frames) != 4 * HAND_SIZE or room.declared_at is None or room.first_play is None
-            or rnd.phase != "play" or len(rnd.trick.plays) != 1):
+    if len(frames) != 4 * HAND_SIZE or room.declared_at is None or room.first_play is None:
         raise ValueError("the room did not publish all cards, close declarations and commit one legal play")
+    if continuation is None and (rnd.phase != "play" or len(rnd.trick.plays) != 1):
+        raise ValueError("timing room did not stop after its first committed play")
+    if continuation is not None and (rnd.phase != "round_end" or game.result is None):
+        raise ValueError("strength room did not score a completed round")
     expected = [(row["seat"], row["receipt"]) for row in declarations]
     actual = [(seat, dev.duel._json_safe(receipt_for("declare", record)))
               for seat, record in room.committed_declares]

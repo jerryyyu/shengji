@@ -1,0 +1,142 @@
+"""Capture matched scored rooms for async-on versus async-off declaration."""
+
+import asyncio
+from collections import Counter
+from unittest.mock import patch
+
+import fly_declare_timing as room
+
+MODES = ("sync", "async")
+
+
+class RoundEvidence:
+    def __init__(self):
+        self.bury = None
+        self.plays = []
+        self.outcome = None
+
+    def event(self, kind, fields, bot):
+        if kind == "bury":
+            if self.bury is not None or self.plays:
+                raise ValueError("unexpected bury in strength room")
+            self.bury = dict(seat=fields["seat"], cards=fields["cards"],
+                             receipt=room.dev.duel._receipt("bury", bot.last_bury_record))
+        elif kind == "play":
+            decision = fields.get("decision")
+            if self.bury is None or self.outcome is not None or not isinstance(decision, dict):
+                raise ValueError("unexpected or unaccounted play in strength room")
+            self.plays.append(dict(
+                seat=fields["seat"], cards=fields["cards"], worlds=decision.get("worlds"),
+                fallback=decision.get("schema") in room.dev.duel.FALLBACK_SCHEMAS
+                or not decision.get("work_complete", True),
+                belief_fallback=decision.get("belief_fallback_any", decision.get("belief_fallback")),
+            ))
+        elif kind == "round_end":
+            if self.bury is None or not self.plays or self.outcome is not None:
+                raise ValueError("unexpected round end in strength room")
+            self.outcome = {key: fields[key] for key in ("winner_team", "level_change", "attacker_points",
+                                                        "kitty_points")}
+
+    def finish(self):
+        cards = [0] * 4
+        for play in self.plays:
+            cards[play["seat"]] += len(play["cards"])
+        if self.outcome is None or cards != [room.HAND_SIZE] * 4:
+            raise ValueError("strength room did not account for all played cards")
+        return dict(outcome=self.outcome, bury=self.bury, plays=self.plays)
+
+
+async def collect(sides, seed0, count, scratch, hold, *, start=0):
+    """Keep RT5 UDV and R55 seats fixed within each async-on/off contrast."""
+    srv = room.srv
+    if not hasattr(srv, "ASYNC_DEAL_DECLARES"):
+        raise ValueError("async strength requires the async declare runtime")
+    if seed0 < 0 or start < 0 or count <= 0:
+        raise ValueError("expected a nonempty strength span")
+    for index in range(start, start + count):
+        order = MODES if index % 2 == 0 else MODES[::-1]
+        for mode in order:
+            with patch.object(srv, "ASYNC_DEAL_DECLARES", mode == "async"):
+                for mirror in (0, 1):
+                    if hold.exists() or hold.is_symlink():
+                        raise ValueError("HOLD before next strength room")
+                    evidence = RoundEvidence()
+                    seed = seed0 + index
+                    row = await asyncio.wait_for(room.timed_mirror(
+                        seed, mirror, sides["incumbent"], sides["full_w64"], scratch,
+                        seed0=seed0, trace_admissions=True, continuation=evidence.event), timeout=180)
+                    yield dict(seed=seed, mode=mode, row=row, **evidence.finish())
+
+
+def summarize(records, sides, seed0, count):
+    """Report the relative RT5 UDV score shift when the room flag changes."""
+    readout = room.dev.readout
+    expected = {(seed, mirror) for seed in range(seed0, seed0 + count) for mirror in (0, 1)}
+    rows = {mode: {} for mode in MODES}
+    faults = {mode: {side: Counter() for side in readout.SIDES} for mode in MODES}
+    names = {"def": sides["incumbent"].name, "ex": sides["full_w64"].name}
+    model = sides["full_w64"].env["SHENGJI_PV_UNIFIED_SHA256"][:8]
+
+    for record in records:
+        mode, row = record["mode"], record["row"]
+        seed, mirror = record["seed"], row["mirror"]
+        key = seed, mirror
+        if (key not in expected or key in rows[mode] or row["ex_team"] != mirror
+                or row["names"] != names or row["declare_worlds"] != {"def": 64, "ex": 64}
+                or (row["round_kind"], row["trump_rank"], row["planned_banker"])
+                != room.dev.duel.round_plan(seed - seed0)):
+            raise ValueError("strength room differs from its reserved comparison")
+        rows[mode][key] = record
+        for attempt in row["declare_admissions"]:
+            seat = attempt["seat"]
+            if (not readout._seat(seat) or attempt["status"] != "completed"
+                    or attempt["worlds"] != 64 or attempt["worlds_completed"] != 64):
+                raise ValueError("incomplete declare admission in strength room")
+            side = "ex" if seat % 2 == mirror else "def"
+            errors = readout._site_reasons(mode, "declare", attempt["receipt"], side == "ex",
+                                           unified_model=model)
+            if errors:
+                raise ValueError(errors[0])
+            faults[mode][side]["declare_admissions"] += 1
+            faults[mode][side]["superseded_admissions"] += int("commit_seconds" not in attempt)
+        banker = row["banker"]
+        bury = record["bury"]
+        if not readout._seat(banker) or banker != bury["seat"]:
+            raise ValueError("strength room did not bury with its banker")
+        errors = readout._site_reasons(mode, "bury", bury["receipt"], banker % 2 == mirror,
+                                       unified_model=model)
+        if errors:
+            raise ValueError(errors[0])
+        counts = [0] * 4
+        for play in record["plays"]:
+            seat = play["seat"]
+            if (not readout._seat(seat) or type(play["fallback"]) is not bool
+                    or type(play["belief_fallback"]) not in (int, bool) or play["belief_fallback"] not in (0, 1)
+                    or (not play["fallback"] and play["worlds"] != 64)):
+                raise ValueError("unaccounted play work in strength room")
+            counts[seat] += len(play["cards"])
+            side = "ex" if seat % 2 == mirror else "def"
+            faults[mode][side]["played_turns"] += 1
+            faults[mode][side]["play_fallbacks"] += play["fallback"]
+            faults[mode][side]["belief_fallbacks"] += play["belief_fallback"]
+        outcome = record["outcome"]
+        points = outcome["attacker_points"]
+        if (counts != [room.HAND_SIZE] * 4 or type(points) is not int or points < 0 or points % 5
+                or (outcome["winner_team"], outcome["level_change"])
+                != readout.va.engine_level_outcome(points, banker)):
+            raise ValueError("strength room outcome differs from engine scoring")
+
+    if not expected or any(set(mode_rows) != expected for mode_rows in rows.values()):
+        raise ValueError("incomplete paired strength comparison")
+    for seed in range(seed0, seed0 + count):
+        keys = {rows[mode][seed, mirror]["row"]["deal_key"] for mode in MODES for mirror in (0, 1)}
+        if len(keys) != 1:
+            raise ValueError("strength rooms did not use the same deck")
+
+    def levels(mode, seed, mirror):
+        outcome = rows[mode][seed, mirror]["outcome"]
+        return outcome["level_change"] * (1 if outcome["winner_team"] == mirror else -1)
+
+    estimates = [sum(levels("async", seed, mirror) - levels("sync", seed, mirror)
+                     for mirror in (0, 1)) / 2 for seed in range(seed0, seed0 + count)]
+    return dict(paired_delta=readout.boot(estimates, ci80=True), work=faults)

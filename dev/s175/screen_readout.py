@@ -24,6 +24,7 @@ else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import screen_duel
 
+from shengji import seeds
 from shengji.luna import benchmark_readout_receipt
 
 RESERVATION_SCHEMA = "s175-screen-reservation-v1"
@@ -104,7 +105,13 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
     reservation = _sealed_meta(root / "reservation.json", reservation_sha256)
     required = {"schema", "root", "arm", "seed0", "deals", "rehearsal", "reader", "source_head",
                 "source_sha256", "package_dirs", "package_env"}
-    if "fault_policy" in reservation:
+    confirmation = "stage" in reservation
+    if confirmation:
+        _require(reservation["stage"] == "confirmation", "unknown S175 reservation stage")
+        _require(arm == screen_duel.UNIFIED_BURY_ARM and reservation.get("fault_policy") == screen_duel.REVISED_FAULT_POLICY,
+                 "A+ubv confirmation requires its reserved fault policy")
+        required.update(("stage", "window", "fault_policy"))
+    elif "fault_policy" in reservation:
         _require(arm == "B" and reservation["fault_policy"] == screen_duel.REVISED_FAULT_POLICY
                  and reservation.get("rehearsal") is False, "wrong fault policy for this screen")
         required.add("fault_policy")
@@ -133,7 +140,18 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
     else:
         _require(reservation["source_sha256"] == local, "reserved screen source differs")
     seed0, deals, rehearsal = (reservation[key] for key in ("seed0", "deals", "rehearsal"))
-    screen_duel._reservation(arm, seed0, deals, rehearsal)
+    screen_duel._reservation(arm, seed0, deals, rehearsal, confirmation=confirmation)
+    if confirmation:
+        name = reservation["window"]
+        _require(isinstance(name, str) and name, "confirmation requires a named registered window")
+        registry = seeds.load(seeds.DEFAULT_REGISTRY)
+        entry = seeds.find(registry, name)
+        _require(entry is not None and (entry["purpose"], entry["seed0"], entry["clusters"])
+                 == ("screen", seed0, deals), "confirmation does not match its registered window")
+        try:
+            seeds.require_disjoint(registry, seed0, deals, exclude_name=name, what="RT5 confirmation")
+        except seeds.SeedWindowError as exc:
+            raise ValueError(str(exc)) from exc
     _require(screen_duel.rules_profile.active() == screen_duel.rules_profile.DEFAULT
              and screen_duel.rules_profile.requested() == screen_duel.rules_profile.DEFAULT,
              "readout requires default R55 rules")
@@ -153,7 +171,9 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
 
 def terminal_identity(reservation, reservation_sha256):
     keys = ("root", "arm", "source_head", "seed0", "deals", "rehearsal")
-    if "fault_policy" in reservation:
+    if "stage" in reservation:
+        keys += ("stage", "window", "fault_policy")
+    elif "fault_policy" in reservation:
         keys += ("fault_policy",)
     return dict(schema=TERMINAL_SCHEMA, status="LANE DONE", reservation_sha256=reservation_sha256,
                 **{key: reservation[key] for key in keys})
@@ -212,7 +232,7 @@ def _saved(output, identity):
              and all(result.get(key) == identity[key] for key in ("arm", "seed0", "deals", "rehearsal",
                                                                  "reservation_sha256", "terminal_sha256",
                                                                  "slots_sha256"))
-             and result.get("fault_policy") == identity.get("fault_policy"),
+             and all(result.get(key) == identity.get(key) for key in ("stage", "window", "fault_policy")),
              "saved result does not name this reservation")
     return result
 
@@ -240,7 +260,11 @@ def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_o
                     terminal_sha256=terminal_sha256, slots_sha256=terminal["slots_sha256"],
                     source_head=terminal["source_head"],
                     seed0=terminal["seed0"], deals=terminal["deals"], rehearsal=terminal["rehearsal"])
-    if "fault_policy" in terminal:
+    confirmation = terminal.get("stage") == "confirmation"
+    if confirmation:
+        _require(not revised, "the revised allowance only applies to the two original screens")
+        identity.update(stage=terminal["stage"], window=terminal["window"], fault_policy=terminal["fault_policy"])
+    elif "fault_policy" in terminal:
         identity["fault_policy"] = terminal["fault_policy"]
     output = root / "readout"
     if revised:
@@ -275,8 +299,11 @@ def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_o
                                                  seed0=identity["seed0"], deals=identity["deals"],
                                                  rehearsal=identity["rehearsal"],
                                                  unified_model=screen_duel.bury_model(arm, reservation["package_env"]),
-                                                 fault_policy=identity.get("fault_policy"))
+                                                 fault_policy=identity.get("fault_policy"),
+                                                 confirmation=confirmation)
         hold_check()
+        if confirmation:
+            result["window"] = identity["window"]
         return dict(result, reservation_sha256=reservation_sha256, terminal_sha256=terminal_sha256,
                     slots_sha256=terminal["slots_sha256"])
 

@@ -110,7 +110,9 @@ def sealed(root, raw, *, reservation_change=None, terminal_change=None, rehearsa
                     rehearsal=reservation["rehearsal"], reservation_sha256=reservation_sha,
                     slots_sha256=reader._sha(raw), slots_bytes=len(raw),
                     max_slot_bytes=max(map(len, raw.splitlines(keepends=True))))
-    if "fault_policy" in reservation:
+    if "stage" in reservation:
+        terminal.update(stage=reservation["stage"], window=reservation["window"], fault_policy=reservation["fault_policy"])
+    elif "fault_policy" in reservation:
         terminal["fault_policy"] = reservation["fault_policy"]
     if terminal_change:
         terminal_change(terminal)

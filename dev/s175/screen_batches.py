@@ -21,7 +21,7 @@ def _producer_args(plan, reservation):
             or not all(isinstance(arg, str) for arg in prefix)):
         raise ValueError("expected the pinned S175 producer")
     flags = [word for word in prefix[1:] if word.startswith("--")]
-    if any("=" in flag or flag in ("--start-seed", "--deals") for flag in flags):
+    if any("=" in flag or flag in ("--start-seed", "--deals", "--confirmation") for flag in flags):
         raise ValueError("the reservation owns each producer chunk's start and count")
     def required(flag):
         if prefix.count(flag) != 1 or prefix.index(flag) == len(prefix) - 1:
@@ -41,7 +41,7 @@ def _producer_args(plan, reservation):
     for arm_flag in ("arm-a-only", "arm-b-only"):
         if f"--{arm_flag}" in flags:
             options[arm_flag.replace("-", "_")] = True
-    if reservation.get("fault_policy") and flags.count("--arm-b-only") != 1:
+    if reservation["arm"] == "B" and reservation.get("fault_policy") and flags.count("--arm-b-only") != 1:
         raise ValueError("the B screen requires its B-only held-out gate")
     packages = contract.screen_duel.eligible_screen_env(
         Path(required("--out-root")), reservation["arm"], required("--r55-inputs-sha256"),
@@ -49,7 +49,10 @@ def _producer_args(plan, reservation):
     )
     if packages != reservation["package_env"]:
         raise ValueError("eligible candidate package pair differs from the reservation")
-    return [sys.executable, "-IB", str(contract.screen_duel.ROOT / prefix[0]), *prefix[1:]]
+    argv = [sys.executable, "-IB", str(contract.screen_duel.ROOT / prefix[0]), *prefix[1:]]
+    if reservation.get("stage") == "confirmation":
+        argv.append("--confirmation")
+    return argv
 
 
 def _guard(root):

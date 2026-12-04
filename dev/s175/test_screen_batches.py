@@ -9,14 +9,30 @@ import screen_readout as reader
 from test_screen_readout import produced, sealed  # noqa: F401
 
 
-def wire(produced, monkeypatch, *, fault=False):
+def registry_entry(name, start, deals):
+    return dict(name=name, purpose="screen", seed0=start, clusters=deals, span=[start, start + deals],
+                created_at="fixture", host="fixture", git_head="a"*40, note="fixture")
+
+
+def wire(produced, monkeypatch, *, fault=False, confirmation=False):
     root, raw, slots = produced
-    pins = sealed(root, raw)
+    arm = slots[0]["arm"]
+    if confirmation:
+        monkeypatch.setattr(reader.screen_duel, "CONFIRM_DEALS", len(slots))
+        registry = root / "seed_windows.json"
+        entries = [registry_entry("original-screen", 8, 2), registry_entry("fresh-confirmation", 10, len(slots))]
+        registry.write_text(json.dumps(dict(schema=reader.seeds.SCHEMA, windows=entries)))
+        monkeypatch.setattr(reader.seeds, "DEFAULT_REGISTRY", registry)
+        pins = sealed(root, raw, rehearsal=False, reservation_change=lambda reservation:
+                      reservation.update(arm=arm, stage="confirmation", window="fresh-confirmation",
+                                         fault_policy=reader.screen_duel.REVISED_FAULT_POLICY))
+    else:
+        pins = sealed(root, raw)
     (root / reader.SLOT_NAME).unlink()
     (root / "terminal.json").unlink()
     reservation = json.loads((root / "reservation.json").read_text())
     plan = root / "plan.json"
-    prefix = ["dev/s175/screen_duel.py", "--arm", "A", "--seed0", "10", "--package-dir", str(root),
+    prefix = ["dev/s175/screen_duel.py", "--arm", arm, "--seed0", "10", "--package-dir", str(root),
               "--out-root", str(root), "--r55-inputs-sha256", "a"*64, "--fit-settings-sha256", "b"*64,
               "--init-sha256", "c"*64, "--baseline-sha256", "c"*64]
     plan.write_text(json.dumps({"producer_prefix": prefix}))
@@ -29,6 +45,7 @@ def wire(produced, monkeypatch, *, fault=False):
         assert Path(argv[2]).name == "screen_duel.py"
         start = int(argv[argv.index("--start-seed") + 1])
         assert argv[-2:] == ["--deals", "1"]
+        assert ("--confirmation" in argv) is confirmation
         stdout.write(json.dumps(slots[start - 10]).encode() + b"\n")
         for line in lines:
             if json.loads(line.removeprefix("S175_PLAY_FAULT "))["seed"] == start:
@@ -37,7 +54,7 @@ def wire(produced, monkeypatch, *, fault=False):
 
     monkeypatch.setattr(batches.subprocess, "run", process)
     return root, raw, dict(
-        arm="A", reader="codex", reservation_sha=pins["reservation_sha256"], plan_path=plan,
+        arm=arm, reader="codex", reservation_sha=pins["reservation_sha256"], plan_path=plan,
         plan_sha=reader._sha(plan.read_bytes()), workers=2, batch=1, max_slot_bytes=65536,
     )
 
@@ -91,3 +108,80 @@ def test_chunk_stderr_preserves_fault_reasons_and_reader_stays_strict(produced, 
                               reservation_sha256=args["reservation_sha"], terminal_sha256=terminal)
     assert result["verdict"] == "DEV_INVALID"
     assert "outcome" not in result
+
+
+
+@pytest.mark.parametrize("produced", [reader.screen_duel.UNIFIED_BURY_ARM], indirect=True)
+def test_confirmation_reservation_reaches_the_95_percent_bar(produced, monkeypatch):
+    root, _, args = wire(produced, monkeypatch, confirmation=True)
+    terminal = batches.run(root, **args)
+    assert json.loads((root / "terminal.json").read_bytes())["stage"] == "confirmation"
+    # A positive LB80 with a crossed 95% interval clears a screen only.
+    monkeypatch.setattr(reader.screen_duel.readout, "boot",
+                        lambda values: dict(mean=0.02, lb80=0.01, ci95=[-0.001, 0.03]))
+    pins = dict(arm=args["arm"], reader="codex", reservation_sha256=args["reservation_sha"], terminal_sha256=terminal)
+    result = reader.read_once(root, **pins)
+    assert result["validated_deals"] == 2
+    assert result["declare_timing"]["R55"]["n"] > 0
+    assert result["declare_timing"]["candidate"]["p99"] >= 0
+    assert result["bury_timing"]["ex"]["p99"] >= 0
+    assert result["stage"] == "confirmation" and result["verdict"] == "FAIL"
+    assert result["window"] == "fresh-confirmation"
+    assert result["fault_policy"] == reader.screen_duel.REVISED_FAULT_POLICY
+    assert set(result["validity"]["detail"]["ceilings"].values()) == {0.0001}
+    assert result["bar"] == {"mean": 0.005, "lb95_two_sided": 0.0}
+    (root / reader.SLOT_NAME).unlink()
+    assert reader.read_once(root, **pins, saved_only=True) == result
+
+
+def test_confirmation_size_needs_explicit_stage():
+    duel = reader.screen_duel
+    with pytest.raises(ValueError, match="screen requires"):
+        duel._reservation("A", 1, 7_840, False)
+    with pytest.raises(ValueError, match="confirmation requires"):
+        duel._reservation("A", 1, 3_920, False, confirmation=True)
+    duel._reservation(duel.UNIFIED_BURY_ARM, 1, 7_840, False, confirmation=True)
+    with pytest.raises(ValueError, match=r"requires A\+ubv"):
+        duel._reservation(duel.WIDE_BURY_ARM, 1, 7_840, False, confirmation=True)
+
+
+
+@pytest.mark.parametrize("produced", [reader.screen_duel.UNIFIED_BURY_ARM], indirect=True)
+@pytest.mark.parametrize("defect", ["overlap", "missing", "wrong-range"])
+def test_confirmation_refuses_wrong_registry_before_creating_chunks(produced, monkeypatch, defect):
+    root, _, args = wire(produced, monkeypatch, confirmation=True)
+    registry = reader.seeds.DEFAULT_REGISTRY
+    document = json.loads(registry.read_bytes())
+    if defect == "overlap":
+        document["windows"].append(registry_entry("used", 11, 2))
+        expected = "overlaps"
+    else:
+        document["windows"].pop()
+        if defect == "wrong-range":
+            document["windows"].append(registry_entry("fresh-confirmation", 9, 2))
+        expected = "does not match its registered window"
+    registry.write_text(json.dumps(document))
+    with pytest.raises(ValueError, match=expected):
+        batches.run(root, **args)
+    assert not (root / "chunks").exists()
+
+
+
+@pytest.mark.parametrize("produced", [reader.screen_duel.UNIFIED_BURY_ARM], indirect=True)
+@pytest.mark.parametrize("extra", [0, 1])
+def test_confirmation_belief_allowance_binds_to_both_sides(produced, monkeypatch, extra):
+    from fractions import Fraction
+
+    _, _, slots = produced
+    plays = {side: [play for slot in slots for mirror in slot["mirrors"] for play in mirror["plays"]
+                    if play[0] == side] for side in ("ex", "def")}
+    assert len(plays["ex"]) == len(plays["def"])
+    monkeypatch.setattr(reader.screen_duel, "REVISED_FAULT_SHARE", Fraction(1, len(plays["ex"])))
+    plays["ex"][0][3] = plays["def"][0][3] = 1
+    plays["def"][1][3] = extra
+    root, _, args = wire(produced, monkeypatch, confirmation=True)
+    terminal = batches.run(root, **args)
+    result = reader.read_once(root, arm=args["arm"], reader="codex", reservation_sha256=args["reservation_sha"],
+                              terminal_sha256=terminal)
+    assert ("outcome" in result) is (extra == 0)
+    assert result["validity"]["detail"]["counts"]["def/belief_fallback"][0] == 1 + extra

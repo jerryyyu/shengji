@@ -1,4 +1,4 @@
-"""Polish one S190 scratch variant from the completed, pinned RT5 B cache."""
+"""Polish one S190 scratch variant from the completed, pinned RT5 cache."""
 
 import argparse
 import hashlib
@@ -13,10 +13,10 @@ from shengji.train import unified_readout as ur
 def _cache_inputs(cache, checkpoint, recipe, encode_sha):
     marker = cache / ur.CACHE_ENCODE
     if cache.is_symlink() or marker.is_symlink() or not marker.is_file():
-        raise ValueError("expected the completed local B cache binding")
+        raise ValueError("expected the completed local RT5 cache binding")
     raw = marker.read_bytes()
     if hashlib.sha256(raw).hexdigest() != encode_sha:
-        raise ValueError("B cache binding differs from its reserved digest")
+        raise ValueError("cache binding differs from its reserved digest")
     recorded = json.loads(raw)
     placement = recorded.get("placement")
     if placement:
@@ -27,7 +27,8 @@ def _cache_inputs(cache, checkpoint, recipe, encode_sha):
         )
     compress = recorded.get("compression") == "deflate"
     cache_args = ur.build_parser().parse_args(post_fit.partition_args(
-        checkpoint, cache, recipe, 0, encode_rounds=post_fit.MEDIUM_ENCODE_ROUNDS,
+        checkpoint, cache, recipe, 0,
+        encode_rounds=post_fit.MEDIUM_ENCODE_ROUNDS if checkpoint.parent.name == "B" else None,
         sample_rows=recorded["sample"]["receipt"]["cap_rows"], use_recipe_calibration=True,
         compress_cache=compress,
     ))
@@ -35,13 +36,13 @@ def _cache_inputs(cache, checkpoint, recipe, encode_sha):
     expected = ur.cache_encode_settings(cache_args.encode_rounds_per_batch, sample=sample,
                                         calibration=calibration, compress=compress, placement=placement)
     if expected != recorded:
-        raise ValueError("B cache encoding is inconsistent with the matched fit recipe")
+        raise ValueError("cache encoding is inconsistent with the matched fit recipe")
     return receipt, expected, placement
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fit-b", required=True, type=Path)
+    parser.add_argument("--fit", "--fit-b", required=True, type=Path)
     parser.add_argument("--fit-sha256", required=True)
     parser.add_argument("--fit-settings-sha256", required=True)
     parser.add_argument("--init-sha256", required=True)
@@ -56,11 +57,11 @@ def main(argv=None):
     if args.threads < 1:
         parser.error("threads must be positive")
 
-    if args.fit_b.is_symlink() or args.scratch.is_symlink() or not args.scratch.is_dir():
+    if args.fit.is_symlink() or args.scratch.is_symlink() or not args.scratch.is_dir():
         raise ValueError("expected local fit and pre-created scratch directories")
-    fit, scratch = (path.resolve(strict=True) for path in (args.fit_b, args.scratch))
-    if fit.name != "B" or post_fit.overlapping_directories(fit.parent, scratch):
-        raise ValueError("expected a B fit and separate S190 scratch root")
+    fit, scratch = (path.resolve(strict=True) for path in (args.fit, args.scratch))
+    if fit.name not in ("A", "B") or post_fit.overlapping_directories(fit.parent, scratch):
+        raise ValueError("expected an RT5 A or B fit and separate S190 scratch root")
     out = scratch / args.variant
     status = out / "status.log"
     if out.is_symlink() or status.is_symlink() or (status.exists() and status.stat().st_nlink != 1):
@@ -68,14 +69,14 @@ def main(argv=None):
 
     checkpoint, recipe, fit_sha = post_fit.fit_inputs(fit, args.fit_settings_sha256, args.init_sha256)
     if fit_sha != args.fit_sha256:
-        raise ValueError("B fit differs from its reserved checkpoint")
+        raise ValueError("fit differs from its reserved checkpoint")
     sources = (*recipe["data"], *recipe["calib_data"])
     if any(post_fit.overlapping_directories(Path(source).resolve(), scratch) for source in sources):
         raise ValueError("S190 scratch overlaps a fit or calibration input")
     cache = fit / "cache"
     receipt, encode, placement = _cache_inputs(cache, checkpoint, recipe, args.cache_encode_sha256)
     if placement and post_fit.overlapping_directories(Path(placement["external"]).parent, scratch):
-        raise ValueError("S190 scratch overlaps the external B cache")
+        raise ValueError("S190 scratch overlaps the external RT5 cache")
 
     wide, end_only = VARIANTS[args.variant]
     rc = post_fit.polish_checkpoint(

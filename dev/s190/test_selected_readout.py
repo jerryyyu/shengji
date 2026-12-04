@@ -10,7 +10,7 @@ import torch
 root = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(root), str(root / "dev" / "s175")]
 
-from dev.s190 import scratch_polish, selected_readout as readout
+from dev.s190 import price_polish, scratch_polish, selected_readout as readout
 from test_post_fit import emulate_external_volume, extract, run_fit
 from tests.test_unified_readout import _readout_ckpt
 from tests.test_unified_seq import extract_dir, synthetic_cluster, write_store
@@ -21,20 +21,22 @@ def _hash(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-@pytest.mark.parametrize("striped", [False, True], ids=["local-cache", "striped-cache"])
-def test_b_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, monkeypatch, striped):
+@pytest.mark.parametrize(("fit_arm", "striped"), [("B", False), ("B", True), ("A", True)])
+def test_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, monkeypatch, fit_arm, striped):
     fit_root, scratch = tmp_path / "fit", tmp_path / "scratch"
     fit_root.mkdir()
     scratch.mkdir()
     train = extract(tmp_path, "training", 501)
     calib = extract(tmp_path, "calibration", 511)
     init = _readout_ckpt(fit_root)
-    fit, fit_argv = run_fit(fit_root, "B", init, train, calib)
+    fit, fit_argv = run_fit(fit_root, fit_arm, init, train, calib)
     post_fit, ur = readout.post_fit, readout.ur
     if striped:
         mount = tmp_path / "mount"
         volume_uuid = emulate_external_volume(monkeypatch, mount)
         fit_argv += ["--split-cache", str(mount), volume_uuid, "1", "1", "--compress-cache"]
+        if fit_arm == "A":
+            fit_argv.append("--cache-calibration-only-internal")
     for worker in range(post_fit.WORKERS):
         assert post_fit.main([*fit_argv, "--cache-worker", str(worker)]) == 0
     checkpoint = fit / "best.pt"
@@ -43,11 +45,11 @@ def test_b_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, m
     cache = fit / "cache"
     cache_files = {file: _hash(file) for file in cache.iterdir() if file.is_file()}
     if striped:
-        cache_files.update({file: _hash(file) for file in (mount / "B").iterdir() if file.is_file()})
+        cache_files.update({file: _hash(file) for file in (mount / fit_arm).iterdir() if file.is_file()})
     cache_encode_sha = cache_files[cache / ur.CACHE_ENCODE]
 
     epochs = {"baseline": 0, "wide": 0, "end-only": 1}
-    common = ["--fit-b", str(fit), "--fit-sha256", fit_sha, "--fit-settings-sha256", settings_sha,
+    common = ["--fit" if fit_arm == "A" else "--fit-b", str(fit), "--fit-sha256", fit_sha, "--fit-settings-sha256", settings_sha,
               "--init-sha256", _hash(init)]
     args = [*common, "--scratch", str(scratch), "--max-rows", "2000", "--reply-cap", "16"]
     producer = [*common, "--cache-encode-sha256", cache_encode_sha, "--device", "cpu", "--threads", "1"]
@@ -57,13 +59,30 @@ def test_b_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, m
     with pytest.raises(ValueError, match="overlaps a fit or calibration input"):
         scratch_polish.main([*producer, "--scratch", train, "--variant", "baseline"])
     if striped:
-        with pytest.raises(ValueError, match="overlaps the external B cache"):
-            scratch_polish.main([*producer, "--scratch", str(mount / "B"), "--variant", "baseline"])
+        with pytest.raises(ValueError, match="overlaps the external RT5 cache"):
+            scratch_polish.main([*producer, "--scratch", str(mount / fit_arm), "--variant", "baseline"])
     wrong_cache = produce_args.copy()
     wrong_cache[wrong_cache.index("--cache-encode-sha256") + 1] = "0" * 64
     with pytest.raises(ValueError, match="differs from its reserved digest"):
         scratch_polish.main([*wrong_cache, "--variant", "baseline"])
     assert not any(scratch.iterdir())
+
+    if fit_arm == "A":
+        capsys.readouterr()
+        assert not list(cache.glob("train-*.npz"))
+        prices = {}
+        for variant in readout.VARIANTS:
+            assert price_polish.main([*producer, "--variant", variant, "--shards", "1"]) == 0
+            prices[variant] = json.loads(capsys.readouterr().out)
+        baseline = prices["baseline"]
+        assert prices["wide"]["body_params"] > baseline["body_params"] == prices["end-only"]["body_params"]
+        for variant, price in prices.items():
+            sample, = price["samples"]
+            assert price["variant"] == variant and price["cache_encode_sha256"] == cache_encode_sha
+            assert sample["leaves"] == baseline["samples"][0]["leaves"] > 0
+            assert sample["shard"] == baseline["samples"][0]["shard"]
+            assert sample["seconds"] > 0 and price["calibration_s"] > 0
+        assert not any(scratch.iterdir())
 
     original_eval = ur.polish_eval
     for name in readout.VARIANTS:

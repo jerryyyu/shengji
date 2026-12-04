@@ -5,11 +5,15 @@ bundle_sha=${1:?}
 phase=${2:?}
 machine=${FLY_MACHINE_ID:?}
 test "${FLY_APP_NAME:-}" = shengji-bd64-ewr-dec03
-case "$phase" in rehearsal|rt5-rehearsal) ceiling=3000 ;; *) exit 6 ;; esac
 release="$bundle_sha $machine $phase"
-case "$#" in
-    2) set -- "$phase" ;;
-    3) release="$release $3"; set -- "$phase" --human-turn-seconds "$3" ;;
+case "$phase:$#" in
+    rehearsal:2|rt5-rehearsal:2) ceiling=3000; set -- "$phase" ;;
+    rehearsal:3|rt5-rehearsal:3)
+        ceiling=3000; release="$release $3"; set -- "$phase" --human-turn-seconds "$3" ;;
+    rt5-cohort:6)
+        ceiling=3000
+        release="$release $3 $4 $5 $6"
+        set -- "$phase" --human-turn-seconds "$3" --start-index "$4" --count "$5" --map-sha256 "$6" ;;
     *) exit 6 ;;
 esac
 test "$(cat launcher.RELEASE)" = "$release"
@@ -32,4 +36,8 @@ timeout --kill-after=15s "${ceiling}s" /app/server/.venv/bin/python -IB "$PWD/gu
 }
 test ! -e launcher.HOLD && test ! -L launcher.HOLD
 result_sha=$(sha256sum result.json | cut -d ' ' -f 1)
-(set -C; printf '%s %s %s %s rc=0\n' "$bundle_sha" "$machine" "$phase" "$result_sha" > producer.done)
+if [ "$phase" = rt5-cohort ]; then
+    (set -C; printf '%s %s rc=0\n' "$release" "$result_sha" > producer.done)
+else
+    (set -C; printf '%s %s %s %s rc=0\n' "$bundle_sha" "$machine" "$phase" "$result_sha" > producer.done)
+fi

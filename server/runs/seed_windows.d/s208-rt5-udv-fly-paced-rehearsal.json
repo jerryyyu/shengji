@@ -1,0 +1,14 @@
+{
+  "name": "s208-rt5-udv-fly-paced-rehearsal",
+  "purpose": "screen",
+  "seed0": 2941210000,
+  "clusters": 4,
+  "span": [
+    2941210000,
+    2941210004
+  ],
+  "created_at": "2026-12-04T15:57:19Z",
+  "host": "fly",
+  "git_head": "ec230f9f05878a8d01a778db0527d34bdc70a046",
+  "note": "Isolated Fly performance-1x UDV rehearsal for wall time and admitted-call yield. Full-cohort acceptance requires a separate span and admission."
+}

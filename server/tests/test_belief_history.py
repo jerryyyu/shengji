@@ -88,6 +88,30 @@ def test_card_features_follow_the_round_trump(chunk):
     assert np.allclose(cf[:, :, 1:6].sum(-1), 1.0)
 
 
+def test_live_card_features_preserve_ordering_and_isolate_callers():
+    from random import Random
+
+    from shengji.ai.belief_numpy import _live_card_features, decision_inputs
+    from shengji.engine.cards import Ordering, RANKS, SUITS
+    from shengji.engine.game import Game
+
+    for rank in RANKS:
+        for suit in (*SUITS, None):
+            expected = bh.card_features(Ordering(suit, rank)).astype(np.float16).astype(np.float32)
+            np.testing.assert_array_equal(_live_card_features(suit, rank), expected)
+
+    rnd = Game(Random(42)).start_round()
+    while rnd.phase == "deal":
+        rnd.deal_next()
+    rnd.finalize_declare()
+    rnd.bury(rnd.banker, rnd.hands[rnd.banker][:8])
+    expected = bh.card_features(rnd.ordering).astype(np.float16).astype(np.float32)
+    first = decision_inputs(rnd, rnd.banker)["card_feat"]
+    np.testing.assert_array_equal(first, expected)
+    first.fill(0)
+    np.testing.assert_array_equal(decision_inputs(rnd, rnd.banker)["card_feat"], expected)
+
+
 @pytest.mark.parametrize('field', ['seat', 'cards'])
 def test_history_replay_refuses_corrupted_prefix_contents(chunk, field):
     records = copy.deepcopy(chunk['records'][0])

@@ -289,6 +289,23 @@ def test_launcher_hold_then_guarded_resume_preserves_completed_shard(release50_p
     receipt = json.loads(subprocess.check_output([*archive_cmd, str(archive)]))
     assert receipt['verified_members'] == 7
     assert receipt['raw_member_bytes'] > receipt['compressed_bytes'] == archive.stat().st_size
+    extraction_receipt = tmp_path/'extract.receipt.json'
+    extraction_receipt.write_text(json.dumps(prepared))
+    extract_pin = launcher.sha256(extraction_receipt)
+    post_extract = tmp_path/'after-extract.tar.zst'
+    args = [*archive_cmd, str(post_extract), '--extraction-receipt', str(extraction_receipt), extract_pin]
+    retained = extract_dir/'hist'/'manifest.json'
+    saved = retained.read_bytes()
+    retained.write_bytes(saved + b' ')
+    refused = subprocess.run(args, capture_output=True, text=True)
+    assert refused.returncode and 'retained extraction manifest differs' in refused.stderr
+    assert not post_extract.exists()
+    retained.write_bytes(saved)
+    bound_archive = json.loads(subprocess.check_output(args))
+    assert bound_archive['verified_members'] == 7
+    assert bound_archive['extraction']['receipt_sha256'] == extract_pin
+    assert bound_archive['extraction']['extract_manifest_sha256'] == prepared['extract_manifest_sha256']
+    assert bound_archive['extraction']['history_manifest_sha256'] == prepared['history_manifest_sha256']
     # Exercise the same producer and consumer with a tranche-bound external mount.
     monkeypatch.syspath_prepend(str(source/'tools/y_datagen'))
     import archive_leg

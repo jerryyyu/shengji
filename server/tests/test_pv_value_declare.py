@@ -428,6 +428,31 @@ def test_sampled_worlds_keep_the_view_and_conserve_cards(seed):
             assert not Counter(rnd.declaration["cards"]) - Counter(hands[declarer])
 
 
+def test_unified_declare_reuses_the_pool_without_changing_the_decision(monkeypatch):
+    rnd, seat = state_at(*NT_CASE)
+    world_count = 64
+    reference = served(NTEvaluator(), value_declare=True, value_declare_worlds=world_count)
+    candidate = served(NTEvaluator(), value_declare=True, value_declare_worlds=world_count)
+    candidate.unified_site = {"site": "declare"}
+    exact = reference.decide_declare(rnd, seat)
+    record = reference.last_declare_record
+
+    make_deck = vdm.make_deck
+    builds = []
+
+    def tracked_deck():
+        builds.append(True)
+        return make_deck()
+
+    monkeypatch.setattr(vdm, "make_deck", tracked_deck)
+    assert candidate.decide_declare(rnd, seat) == exact
+    assert len(builds) == 1
+    assert candidate.last_declare_record["worlds_completed"] == world_count
+    assert {k: v for k, v in candidate.last_declare_record.items() if k != "seconds"} == {
+        k: v for k, v in record.items() if k != "seconds"
+    }
+
+
 def test_pass_without_a_declaration_takes_the_engine_flip():
     rnd = Round("5", None, random.Random(3))
     for _ in range(40):

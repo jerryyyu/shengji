@@ -46,6 +46,8 @@ CPU_A_REPORT_NAME = "heldout_comparison_a_cpu.json"
 CPU_A_REPORT_SCHEMA = "shengji-rt5-heldout-a-cpu-comparison-v1"
 A_REPORT_NAME = "heldout_comparison_a.json"
 A_REPORT_SCHEMA = "shengji-rt5-heldout-a-comparison-v1"
+B_REPORT_NAME = "heldout_comparison_b.json"
+B_REPORT_SCHEMA = "shengji-rt5-heldout-b-comparison-v1"
 SPLITS = ("train", "calib", "test")
 Z95 = NormalDist().inv_cdf(.975)
 ROW_TARGETS = ("X", "M", "Y", "q_target", "pol_target")
@@ -537,11 +539,16 @@ def selection_identity(selected, digest, epoch, fit_pin, init_pin):
                 fit_settings_sha256=fit_pin, init_sha256=init_pin)
 
 
-def require_passing_report(root, arm, selection, corpus_pin, baseline_pin, *, arm_a_only=False):
+def require_passing_report(root, arm, selection, corpus_pin, baseline_pin, *, arm_a_only=False, arm_b_only=False):
     if arm_a_only and arm != "A":
         raise ValueError("an arm A report cannot qualify arm B")
-    report_name, schema, required_arms = ((A_REPORT_NAME, A_REPORT_SCHEMA, {"A"}) if arm_a_only
-                                          else (REPORT_NAME, REPORT_SCHEMA, {"A", "B"}))
+    if arm_b_only and (arm != "B" or arm_a_only):
+        raise ValueError("an arm B report can qualify only arm B")
+    report_name, schema, required_arms = REPORT_NAME, REPORT_SCHEMA, {"A", "B"}
+    if arm_a_only:
+        report_name, schema, required_arms = A_REPORT_NAME, A_REPORT_SCHEMA, {"A"}
+    elif arm_b_only:
+        report_name, schema, required_arms = B_REPORT_NAME, B_REPORT_SCHEMA, {"B"}
     report, _ = r55_fit_inputs._read(root / report_name)
     if (report.get("schema") != schema or report.get("cluster_unit") != "deal"
             or report.get("r55_inputs_sha256") != corpus_pin
@@ -594,35 +601,38 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--cpu-corun", action="store_true", help="compare only the bounded CPU arm A selection")
     mode.add_argument("--arm-a-only", action="store_true", help="apply the matched offline bar to arm A before B")
-    parser.add_argument("--source-root", type=Path, help="original fit root when arm A inputs have moved hosts")
+    mode.add_argument("--arm-b-only", action="store_true", help="apply the matched offline bar to arm B")
+    parser.add_argument("--source-root", type=Path, help="original fit root when single-arm inputs have moved hosts")
     parser.add_argument("--output", type=Path, help="publish the matched comparison")
     parser.add_argument("--resume-dir", type=Path, help="retain matched A/B per-part paired statistics")
     args = parser.parse_args(argv)
     if args.threads < 1 or args.rounds_per_batch < 1:
         parser.error("threads and rounds per batch must be positive")
-    single = args.cpu_corun or args.arm_a_only
-    arms = ("A",) if single else ("A", "B")
+    single = args.cpu_corun or args.arm_a_only or args.arm_b_only
+    arms = ("B",) if args.arm_b_only else ("A",) if single else ("A", "B")
     if args.cpu_corun:
         report_name, report_schema = CPU_A_REPORT_NAME, CPU_A_REPORT_SCHEMA
     elif args.arm_a_only:
         report_name, report_schema = A_REPORT_NAME, A_REPORT_SCHEMA
+    elif args.arm_b_only:
+        report_name, report_schema = B_REPORT_NAME, B_REPORT_SCHEMA
     else:
         report_name, report_schema = REPORT_NAME, REPORT_SCHEMA
-    if args.source_root is not None and not args.arm_a_only:
-        parser.error("--source-root requires --arm-a-only")
+    if args.source_root is not None and not (args.arm_a_only or args.arm_b_only):
+        parser.error("--source-root requires a matched single-arm comparison")
     common_pins = (args.fleet, args.out_root, args.r55_inputs, args.r55_inputs_sha256,
                    args.fit_settings_sha256, args.baseline_sha256)
     if single:
-        if not all(common_pins) or args.medium_init_sha256 is not None or len(args.candidate) != 1:
-            parser.error("single-arm comparison requires sealed pins for only arm A")
+        if not all(common_pins) or bool(args.medium_init_sha256) != args.arm_b_only or len(args.candidate) != 1:
+            parser.error(f"single-arm comparison requires sealed pins for only arm {arms[0]}")
         if (args.cpu_corun and args.threads != 1) or args.output is None:
             parser.error("single-arm comparison requires a separate report; --cpu-corun also requires one thread")
         output = args.out_root.resolve()
-        arm_root = output / "A"
+        arm_root = output / arms[0]
         expected = arm_root / "polish/selected.pt"
         if Path(args.candidate[0]).absolute() != expected or any(
                 path.is_symlink() for path in (arm_root, expected.parent, expected)) or not expected.is_file():
-            raise ValueError("single-arm comparison requires the local arm A selection")
+            raise ValueError(f"single-arm comparison requires the local arm {arms[0]} selection")
     checkpoint_paths = [Path(path).resolve(strict=True) for path in args.candidate]
     if len(set(checkpoint_paths)) != len(args.candidate):
         parser.error("candidate paths must be distinct")
@@ -662,12 +672,12 @@ def main(argv=None):
         exposure_roots = [args.source_root.parent / root.parent.name / root.name for root in roots]
     _check_exposure(args.baseline, saved, exposure_roots, baseline=True)
     candidates, selections = {}, {}
-    init_pins = (args.baseline_sha256, args.medium_init_sha256)
+    init_pins = {"A": args.baseline_sha256, "B": args.medium_init_sha256}
     for position, path in enumerate(args.candidate):
         if sealed is None:
             candidates[path], saved = ur.load_checkpoint(path)
         else:
-            fit_pin, init_pin = args.fit_settings_sha256[position], init_pins[position]
+            fit_pin, init_pin = args.fit_settings_sha256[position], init_pins[arms[position]]
             source = {} if args.source_root is None else {"source_fit": args.source_root / arms[position]}
             candidates[path], saved, digest, epoch = load_matched_candidate(
                 Path(path), fit_pin, init_pin, cpu_corun=args.cpu_corun, **source,

@@ -235,6 +235,46 @@ def test_sealed_cpu_arm_a_heldout_cli_excludes_arm_b(tmp_path, monkeypatch, epoc
         )
 
 
+    if epoch:
+        b_fit = output / "B"
+        b_fit.mkdir()
+        (tmp_path / "init-b").mkdir()
+        b_init = _readout_ckpt(tmp_path / "init-b", seed=45)
+        b_pin = unified_seq.sha256_file(b_init)
+        b_recipe = dict(recipe, init_readout_ckpt=str(b_init))
+        _write(b_fit / "run.json", b_recipe)
+        saved["run"] = b_recipe
+        b_joint = b_fit / "best.pt"
+        torch.save(saved, b_joint)
+        _fit_status(b_fit, b_pin)
+        b_selected = b_fit / "polish/selected.pt"
+        b_selected.parent.mkdir()
+        b_best = b_selected.parent / "best.pt"
+        saved["run"] = dict(b_recipe, polish=post_fit.polish_settings(b_joint, b_recipe))
+        saved["calib"] = {"polish_epoch": epoch}
+        torch.save(saved, b_best)
+        b_selected.write_bytes(b_best.read_bytes())
+        _polish_status(b_fit, epoch)
+        shutil.copytree(b_fit, relocated / "B")
+        b_report = relocated / heldout_loss.B_REPORT_NAME
+        b_argv = [
+            {"--arm-a-only": "--arm-b-only", str(a_report): str(b_report), fit_sha: post_fit.settings_digest(b_recipe),
+             str(relocated_selected): str(relocated / "B/polish/selected.pt")}.get(word, word)
+            for word in a_argv
+        ]
+        b_entry = [*entry[:-1], str(relocated / "A")]
+        run = subprocess.run([*b_entry, *b_argv, "--source-root", str(output), "--medium-init-sha256", b_pin],
+                             capture_output=True, text=True, check=True)
+        rt5_b = json.loads(run.stdout)
+        assert rt5_b["schema"] == heldout_loss.B_REPORT_SCHEMA and set(rt5_b["arms"]) == {"B"}
+        assert rt5_b["arms"]["B"]["init_sha256"] == b_pin and rt5_b["baseline_sha256"] == init_sha
+        assert list(rt5_b["rows_by_extract"]) == list(rt5_a["rows_by_extract"])
+        assert rt5_b["offline_pass"] == {"B": False}
+        with pytest.raises(ValueError, match="did not clear the offline bar"):
+            heldout_loss.require_passing_report(relocated, "B", rt5_b["arms"]["B"], corpus_sha, init_sha,
+                                               arm_b_only=True)
+
+
 def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(r55_fit_inputs, "LEG_DEALS", 1)
     monkeypatch.setattr(r55_fit_inputs, "LEG_ROUNDS", 2)

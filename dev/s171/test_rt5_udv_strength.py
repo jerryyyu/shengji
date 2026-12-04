@@ -3,11 +3,13 @@ import copy
 import json
 import os
 from pathlib import Path
+import socket
 
 import pytest
 
 import rt5_udv_room as timing
 import rt5_udv_strength as strength
+import rt5_udv_strength_packet as packet
 
 
 def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, tmp_path):
@@ -42,3 +44,48 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
         strength.summarize(bad, sides, 23, 1)
     with pytest.raises(ValueError, match="incomplete paired"):
         strength.summarize(records[:-1], sides, 23, 1)
+
+
+    faulted = copy.deepcopy(records)
+    faulted[-1]["plays"][0]["belief_fallback"] = True
+    invalid = strength.summarize(faulted, sides, 23, 1, max_play_fault_share=0)
+    assert invalid["verdict"] == "DEV_INVALID"
+    assert "paired_delta" not in invalid
+
+    root = tmp_path.resolve()
+    window = "udv-strength-fixture"
+    monkeypatch.setattr(packet.seeds, "load", lambda _: {
+        "windows": [{"name": window, "purpose": "screen", "seed0": 23, "clusters": 1, "span": [23, 24]}]
+    })
+    reader = Path(packet.__file__).resolve()
+    plan = dict(root=str(root), host=socket.gethostname(), seed0=23, deals=1, window=window,
+                reader=dict(name="codex", path=str(reader), sha256=packet._sha(reader)),
+                producer_sha256=packet._sha(Path(strength.__file__)),
+                room_sha256=packet._sha(Path(strength.room.__file__)),
+                runtime_sha256=packet._sha(Path(srv.__file__)),
+                pair_path=str(Path(pair).resolve()), pair_sha256=packet._sha(Path(pair)),
+                package_dirs=inputs.split(os.pathsep), bar=dict(lb95_min=-100, max_play_fault_share=1))
+    reservation = root / "reservation.json"
+    reservation.write_text(json.dumps(plan))
+    reservation_sha = packet._sha(reservation)
+
+    async def replay(*_):
+        for row in records:
+            yield row
+
+    monkeypatch.setattr(strength, "collect", replay)
+    monkeypatch.setattr(srv, "DEAL_DELAY", 0.2)
+    terminal_sha = asyncio.run(packet.capture(root, reservation_sha))
+    with pytest.raises(ValueError, match="another reader"):
+        packet.read(root, reservation_sha, terminal_sha, "other")
+    hold = root / "READOUT.HOLD"
+    hold.touch()
+    with pytest.raises(ValueError, match="HOLD"):
+        packet.read(root, reservation_sha, terminal_sha, "codex")
+    hold.unlink()
+    assert not (root / "readout").exists()
+    pooled = packet.read(root, reservation_sha, terminal_sha, "codex")
+    assert pooled["verdict"] == "PASS"
+    assert pooled["paired_delta"] == report["paired_delta"]
+    (root / "rooms.jsonl").unlink()
+    assert packet.read(root, reservation_sha, terminal_sha, "codex") == pooled

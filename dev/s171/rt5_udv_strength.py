@@ -68,7 +68,7 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
                     yield dict(seed=seed, mode=mode, row=row, **evidence.finish())
 
 
-def summarize(records, sides, seed0, count):
+def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
     """Report the relative RT5 UDV score shift when the room flag changes."""
     readout = room.dev.readout
     expected = {(seed, mirror) for seed in range(seed0, seed0 + count) for mirror in (0, 1)}
@@ -132,6 +132,12 @@ def summarize(records, sides, seed0, count):
         keys = {rows[mode][seed, mirror]["row"]["deal_key"] for mode in MODES for mirror in (0, 1)}
         if len(keys) != 1:
             raise ValueError("strength rooms did not use the same deck")
+
+    if max_play_fault_share is not None and any(
+            counts[key] > max_play_fault_share * counts["played_turns"]
+            for sides in faults.values() for counts in sides.values()
+            for key in ("play_fallbacks", "belief_fallbacks")):
+        return dict(verdict="DEV_INVALID", work=faults)
 
     def levels(mode, seed, mirror):
         outcome = rows[mode][seed, mirror]["outcome"]

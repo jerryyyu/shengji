@@ -87,7 +87,7 @@ def test_fly_toml_check_fails_when_either_side_is_edited(tmp_path):
         releases.NON_BOT_KEYS)
 
 
-@pytest.mark.parametrize("release", [46, 48, 49, 50, 51, 52, 53, 54, 55])
+@pytest.mark.parametrize("release", [46, 48, 49, 50, 51, 52, 53, 54, 55, 56])
 def test_manifests_validate_and_name_their_packages(release):
     manifest = releases.load(release)
     assert manifest["release"] == release
@@ -198,6 +198,41 @@ def test_release55_is_release54_with_the_rt4_pairs():
         renamed = {k: (v.replace("ut-all-belief-1b1fd2de", "ut-rt4-belief-35e225cf") if k == "worlds" and v else v)
                    for k, v in swap(a["stages"][stage]).items()}
         assert renamed == {k: v for k, v in b["stages"][stage].items() if k != "why"}
+
+
+def test_release56_candidate_changes_only_the_tested_model_pair_and_bury_scorer():
+    before, candidate = releases.load(55), releases.load(56)
+    a, b = before["env"], candidate["env"]
+    assert {key for key in a.keys() | b.keys() if a.get(key) != b.get(key)} == {
+        "SHENGJI_BOT", "SHENGJI_PV_BELIEF_CKPT", "SHENGJI_PV_BELIEF_SHA256",
+        "SHENGJI_PV_UNIFIED_CKPT", "SHENGJI_PV_UNIFIED_SHA256", "SHENGJI_PV_UNIFIED_BURY_VALUE",
+    }
+    assert b["SHENGJI_PV_UNIFIED_BURY_VALUE"] == "1"
+    assert b["SHENGJI_PV_UNIFIED_SHA256"] == "d87eed7e92acc9b17ed1743a47ef282218bd10cd86e19f44c186a2e38ed8456f"
+    assert b["SHENGJI_PV_BELIEF_SHA256"] == "1885595cebbb370409bbec7484e8f2690b769b26b8e9041693e72267aa89fb41"
+    assert candidate["stages"]["declare"] == before["stages"]["declare"]
+    assert candidate["stages"]["bury"]["value"] == "ut-rt5-a-d87eed7e"
+    assert candidate["stages"]["bury"]["prior"] is None
+
+
+def test_release_witness_counts_grouped_bury_value_rows(monkeypatch):
+    from types import SimpleNamespace
+
+    from shengji.ai.unified_readout_numpy import UnifiedReadoutNumpy
+
+    def grouped(model, caches, planes, scalars, *, group_sizes):
+        return group_sizes
+
+    monkeypatch.setattr(UnifiedReadoutNumpy, "leaf_value_probs_grouped", grouped)
+    witness = releases._Witness({"test-package": "rt5"})
+    witness.stage = "bury"
+    with witness.active():
+        actual = UnifiedReadoutNumpy.leaf_value_probs_grouped(
+            SimpleNamespace(package_sha256="test-package"), [], [1, 2, 3], [], group_sizes=[2, 1],
+        )
+    assert actual == [2, 1]
+    assert witness.stage_report("bury")["counts"]["value rt5"] == 3
+    assert UnifiedReadoutNumpy.leaf_value_probs_grouped is grouped
 
 
 def _refused(manifest, match):

@@ -25,6 +25,31 @@ Google sign-in is on when `GOOGLE_CLIENT_ID` (the web client) is set; the option
 
 Sign in with Apple (`POST /api/auth/apple`, iOS app only) needs no configuration to sign people in: the identity token is checked against Apple's public keys with the bundle id `com.jerryyu.shengji` as audience. Revoking the Apple grant on account deletion, which App Review requires, needs three Fly secrets: `APPLE_SIGNIN_KEY` (the PEM text of the Sign in with Apple `.p8` key; literal `\n` escapes are accepted), `APPLE_KEY_ID` and `APPLE_TEAM_ID`. Without them sign-in still works, the authorization code is not exchanged and deletion revokes nothing, each counted in `apple_auth.COUNTERS` and logged as a warning. The App ID needs the Sign in with Apple capability enabled in the developer portal for the `App.entitlements` entry to sign.
 
+## Release 56 candidate (RT5 A+ubv)
+
+The proposed recipe in `server/releases/r56.json` uses the tested RT5 A pair with unified bury
+scoring at K=64. Declaration uses the existing G3 value model. The A+ubv confirmation gained
++0.04745 levels/round against served R55 (95% CI [+0.03737, +0.05727], 7,840 fresh paired
+deals, zero faults). The 100-deal Fly performance-1x reproduction passed all five timing
+gates. Declare p50/p90 were 1.009×/1.015× R55, bury p99 was 1.159 s, and play p90/p99 changes
+were +0.009/−0.050 s. [Confirmation](https://github.com/jerryyyu/shengji/pull/2179#issuecomment-7404586624) · [Fly timing](https://github.com/jerryyyu/shengji/issues/2202#issuecomment-7411177959)
+
+| candidate volume path | SHA-256 |
+|---|---|
+| `/data/models/ut-rt5-a-d87eed7e.npz` | `d87eed7e92acc9b17ed1743a47ef282218bd10cd86e19f44c186a2e38ed8456f` |
+| `/data/models/ut-rt5-a-belief-1885595c.npz` | `1885595cebbb370409bbec7484e8f2690b769b26b8e9041693e72267aa89fb41` |
+
+The candidate Fly environment differs from R55 in the two package paths, their SHA-256
+pins, `SHENGJI_PV_UNIFIED_BURY_VALUE=1`, and the registry-derived bot name. The compiled
+local server smoke registered the candidate and completed a gated declaration, one
+64-candidate unified bury committed exactly once, and four play turns. The per-stage
+wiring witness observed the pinned packages and no fallback. These checks use the
+candidate configuration for local validation.
+
+Before a deployment, bind the reviewed source and candidate Fly config to the package
+bytes, and record the actual serving image, machine, and rollback target. Keep the
+existing R55 package files available for rollback. Jerry owns the deployment decision.
+
 ## Current production
 
 **Release 55**: release 54 with the RT4 unified model. The unified readout package and the belief package become

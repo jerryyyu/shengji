@@ -347,7 +347,7 @@ class _Witness:
         patch(cwv_numpy.CWVNumpyMLP, "probabilities", value_forward)
         patch(cwv_numpy.CWVNumpyMLP, "policy_log_odds", prior_forward)
         patch(cwv_prior_numpy.CWVNumpyPrior, "log_odds", prior_forward)
-        for method in ("leaf_value_probs", "leaf_value_probs_fused"):
+        for method in ("leaf_value_probs", "leaf_value_probs_fused", "leaf_value_probs_grouped"):
             patch(unified_readout_numpy.UnifiedReadoutNumpy, method, unified_readout("value", "unified_value"))
         for method in ("leaf_reply_logits", "leaf_reply_logits_fused"):
             patch(unified_readout_numpy.UnifiedReadoutNumpy, method, unified_readout("prior", "unified_reply"))

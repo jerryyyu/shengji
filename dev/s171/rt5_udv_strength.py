@@ -86,9 +86,9 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
                         # synchronous defender while it is queued on the same permit.
                         if in_flight and active_room.bot.declare_gate(rnd, seat, False)[1]:
                             pending = any(not task.done() for task in in_flight.values())
-                            draining_at = perf_counter()
+                            draining_at = perf_counter() if pending else None
                             await srv._drain_async_declares(in_flight, dirty, cancelling, cancel=False)
-                            if pending:
+                            if draining_at is not None:
                                 defender_waits.append(perf_counter() - draining_at)
                         return await srv._bot_declares(active_room, [seat])
 

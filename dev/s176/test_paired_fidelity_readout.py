@@ -13,8 +13,13 @@ from shengji.ai.heuristic import HeuristicBot
 from shengji.engine.game import Game
 
 
-def produce(seed, *, cap=64):
-    rnd = prepare_round(Game(rng=Random(seed)), [HeuristicBot() for _ in range(4)])
+def produce(seed, *, cap=64, fully_known=False):
+    bots = [HeuristicBot() for _ in range(4)]
+    rnd = prepare_round(Game(rng=Random(seed)), bots)
+    if fully_known:
+        while sum(map(len, rnd.hands)) > 1:
+            seat = rnd.turn
+            rnd.play(seat, bots[seat].decide_play(rnd, seat))
     snapshot = bn.encode_snapshot(np.full((54, 4), 0.25))
     row = producer.compare(rnd, rnd.turn, dict(belief_seed=seed, belief_snapshot=snapshot), cap)
     return dict(row, room=f"FX{seed:02}", round=1, ply=0, log_sha256=f"{seed:064x}")
@@ -134,3 +139,32 @@ def test_world_identity_excludes_timing_and_binds_both_arms(cohort):
     del rows[0]["faithful"]["worlds_sha256"]
     with pytest.raises(ValueError, match="delivered-world identity"):
         reader.summarize(spec, rows)
+
+
+
+def test_fully_known_producer_row_counts_for_delivery_and_identity_only(cohort):
+    _, rows = cohort
+    known = produce(19, fully_known=True)
+    assert known["capacity"]["true_deal_pre_replay"]["hidden_copies"] == 0
+    for arm in reader.ARMS:
+        assert known[arm]["independent"] == producer.WORLDS
+        assert known[arm]["metrics"] is None
+    base = reader.summarize(schedule(rows), rows)
+    both = rows + [known]
+    report = reader.summarize(schedule(both), both)
+    assert report["fully_known_pairs"] == 1
+    assert report["unavailable_pairs"] == base["unavailable_pairs"]
+    assert report["paired_tv_on_complete_roots"] == base["paired_tv_on_complete_roots"]
+    assert report["paired_worlds_sha256"] != base["paired_worlds_sha256"]
+    for arm in reader.ARMS:
+        assert report["arm_worlds"][arm]["delivered"] == base["arm_worlds"][arm]["delivered"] + producer.WORLDS
+
+    invalid = deepcopy(known)
+    invalid["faithful"]["invalid"] = 1
+    with pytest.raises(ValueError, match="invalid delivered worlds"):
+        reader.summarize(schedule([invalid]), [invalid])
+
+    fake_metrics = deepcopy(known)
+    fake_metrics["capacity"]["metrics"] = rows[0]["capacity"]["metrics"]
+    with pytest.raises(ValueError, match="invalid delivered fidelity measurement"):
+        reader.summarize(schedule([fake_metrics]), [fake_metrics])

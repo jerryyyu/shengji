@@ -19,7 +19,8 @@ from shengji.eval import served_config
 
 APP = "shengji-bd64-ewr-dec03"
 WINDOWS = {"rehearsal": ("s170-bd64-fly-rehearsal-dec03", 2940900000, 4),
-           "timing": ("s170-bd64-fly-timing-dec03", 2940900004, 160)}
+           "timing": ("s170-bd64-fly-timing-dec03", 2940900004, 160),
+           "rt5-rehearsal": ("s175-rt5-ubv-fly-paced-canary", 2941150000, 4)}
 
 
 def digest(path):
@@ -59,18 +60,30 @@ def main(phase, *, human_turn_seconds=0):
     free_before = shutil.disk_usage(root).free
     tape = root / "tape.jsonl"
     hold = root / "launcher.HOLD"
+    rt5_pair = root / "rt5-bury-pair.json" if phase == "rt5-rehearsal" else None
+    rt5 = None
     status = "collect_failed"
     try:
-        timing.main(["collect", "--seed0", str(seed0), "--deals", str(deals),
-                     "--tape", str(tape), "--hold", str(hold), "--inputs", str(root / "models"),
-                     "--human-turn-seconds", str(human_turn_seconds)])
+        if rt5_pair:
+            if human_turn_seconds <= 0:
+                raise ValueError("RT5 canary requires a positive human pace")
+            rt5 = timing.rt5_envs([root / "models"], json.loads(rt5_pair.read_text()))
+            baseline, candidate = map(timing.duel.Side, rt5)
+            with tape.open("x") as stream:
+                for row in timing.collect(seed0, deals, baseline, candidate, hold,
+                                          human_turn_seconds=human_turn_seconds, rt5=True):
+                    print(json.dumps(row, allow_nan=False), file=stream, flush=True)
+        else:
+            timing.main(["collect", "--seed0", str(seed0), "--deals", str(deals),
+                         "--tape", str(tape), "--hold", str(hold), "--inputs", str(root / "models"),
+                         "--human-turn-seconds", str(human_turn_seconds)])
         status = "validation_failed"
         tape_sha = digest(tape)
         if hold.exists() or hold.is_symlink():
             raise ValueError("HOLD before timing read")
         with tape.open() as stream:
             result = timing.summarize((json.loads(line) for line in stream), seed0, deals,
-                                      human_turn_seconds=human_turn_seconds)
+                                      human_turn_seconds=human_turn_seconds, rt5_env=rt5)
         status = "validated"
     finally:
         metrics = resource_metrics(phase, seed0, tape, start, free_before)

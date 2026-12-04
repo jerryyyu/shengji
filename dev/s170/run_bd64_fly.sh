@@ -5,7 +5,7 @@ bundle_sha=${1:?}
 phase=${2:?}
 machine=${FLY_MACHINE_ID:?}
 test "${FLY_APP_NAME:-}" = shengji-bd64-ewr-dec03
-case "$phase" in rehearsal) ceiling=3000 ;; *) exit 6 ;; esac
+case "$phase" in rehearsal|rt5-rehearsal) ceiling=3000 ;; *) exit 6 ;; esac
 release="$bundle_sha $machine $phase"
 case "$#" in
     2) set -- "$phase" ;;

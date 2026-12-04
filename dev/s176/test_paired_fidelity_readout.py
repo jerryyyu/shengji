@@ -119,3 +119,18 @@ def test_reader_requires_the_true_deal_evidence(cohort, bad_value):
     rows[0]["capacity"]["true_deal_pre_replay"] = bad_value
     with pytest.raises(ValueError, match="proposal likelihood is missing"):
         reader.summarize(spec, rows)
+
+
+def test_world_identity_excludes_timing_and_binds_both_arms(cohort):
+    spec, rows = cohort
+    original = reader.summarize(spec, rows)["paired_worlds_sha256"]
+    rows[0]["faithful"]["draw_seconds"] += 1
+    assert reader.summarize(spec, rows)["paired_worlds_sha256"] == original
+    for arm in ("faithful", "capacity"):
+        previous = rows[0][arm]["worlds_sha256"]
+        rows[0][arm]["worlds_sha256"] = "0" * 64
+        assert reader.summarize(spec, rows)["paired_worlds_sha256"] != original
+        rows[0][arm]["worlds_sha256"] = previous
+    del rows[0]["faithful"]["worlds_sha256"]
+    with pytest.raises(ValueError, match="delivered-world identity"):
+        reader.summarize(spec, rows)

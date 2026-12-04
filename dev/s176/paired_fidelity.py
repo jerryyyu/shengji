@@ -25,7 +25,7 @@ from shengji.ai.refusal import refusal_consistent
 from shengji.train.data import deal_key
 
 WORLDS = 64
-SCHEMA = "s181-paired-fidelity-root-v2"
+SCHEMA = "s181-paired-fidelity-root-v3"
 
 
 class FrozenMarginals:
@@ -59,6 +59,11 @@ def _validity(rnd, seat, refusals, inp, worlds):
     return invalid, len(distinct)
 
 
+def _worlds_sha256(worlds):
+    ordered = [([sorted(hand) for hand in hands], sorted(buried)) for hands, buried in worlds]
+    return sha256(json.dumps(ordered, separators=(",", ":")).encode()).hexdigest()
+
+
 def _arm(rnd, seat, refusals, target, truth, worlds, independent, padding, seconds, requested):
     if independent + padding != len(worlds) or len(worlds) > requested:
         raise ValueError("draw provenance disagrees with delivered worlds")
@@ -67,7 +72,7 @@ def _arm(rnd, seat, refusals, target, truth, worlds, independent, padding, secon
     return dict(
         requested=requested, delivered=len(worlds), independent=independent,
         shortfall=requested - len(worlds), distinct_valid_worlds=distinct,
-        invalid=invalid, padding=padding, draw_seconds=seconds,
+        invalid=invalid, padding=padding, draw_seconds=seconds, worlds_sha256=_worlds_sha256(worlds),
         draw_status="no_worlds" if independent == 0 else "short" if independent < requested else "complete",
         metrics=debug.draw_fidelity(target, worlds, seat, truth) if complete else None,
     )

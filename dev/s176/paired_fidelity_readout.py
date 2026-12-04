@@ -48,6 +48,8 @@ def _arm(arm):
             or requested != WORLDS or delivered + shortfall != requested or independent + padding != delivered
             or invalid > delivered or distinct > delivered - invalid or (delivered > invalid and distinct == 0)):
         raise ValueError("inconsistent delivered-world accounting")
+    if not _sha(arm.get("worlds_sha256")):
+        raise ValueError("missing ordered delivered-world identity")
     expected = "no_worlds" if independent == 0 else "short" if independent < requested else "complete"
     if arm.get("draw_status") != expected:
         raise ValueError("draw status differs from the independent count")
@@ -116,6 +118,7 @@ def summarize(schedule, rows):
     timings = {name: [] for name in ARMS}
     by_deal = defaultdict(list)
     unavailable = 0
+    world_identity = sha256()
     truth_supported = truth_replays = 0
     truth_sum = 0.0
     truth_copies = 0
@@ -132,6 +135,12 @@ def summarize(schedule, rows):
             total["short_roots"] += arm["draw_status"] == "short"
             total["no_world_roots"] += arm["draw_status"] == "no_worlds"
             timings[name].append(arm["draw_seconds"])
+        seed, seat = row.get("seed"), row.get("seat")
+        if not _integer(seed) or not _integer(seat) or seat >= 4:
+            raise ValueError("invalid draw seed or seat")
+        witness = [identity, seed, seat, row["projected_q_sha256"]]
+        witness.extend([row[name][field] for field in ("independent", "padding", "worlds_sha256")] for name in ARMS)
+        world_identity.update(json.dumps(witness, separators=(",", ":")).encode() + b"\n")
         if row["capacity"]["padding"]:
             raise ValueError("the capacity sampler cannot publish padding")
         truth = row["capacity"].get("true_deal_pre_replay")
@@ -178,7 +187,7 @@ def summarize(schedule, rows):
         raise ValueError(f"invalid delivered worlds: {counts}")
     return dict(
         scheduled_roots=len(expected), scheduled_deals=len({root[4] for root in expected}),
-        unavailable_pairs=unavailable, arm_worlds=totals,
+        unavailable_pairs=unavailable, arm_worlds=totals, paired_worlds_sha256=world_identity.hexdigest(),
         true_deal_noninferiority=dict(status="unmeasured",
                                        missing="paired history-conditioned likelihood"),
         capacity_true_deal_pre_replay=dict(

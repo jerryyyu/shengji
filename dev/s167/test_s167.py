@@ -505,8 +505,15 @@ def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs):
     seed, _ = arms.reservation("F", "fixture")
     defender, faithful, _ = arms.side_envs("F", package_dirs)
     mirrors = reliability_census.capture_deal(seed, seed, s167_duel.Side(defender), s167_duel.Side(faithful))
-    assert len(mirrors) == 2
-    assert {row["ex_team"] for row in mirrors} == {0, 1}
+    # The consumer reads the serialized room evidence that a supervisor would seal.
+    mirrors = json.loads(json.dumps(mirrors))
+    names = dict(recovery_name=f"{EX}-legal-world-fallback", defender_name=DEF)
+    census = reliability_census.summarize_recovery(mirrors, **names)
+    assert census["draws"] == sum(row["solver_census"]["draws"] for row in mirrors)
+    with pytest.raises(ValueError, match="expected two recovery mirrors"):
+        reliability_census.summarize_recovery(mirrors[:1], **names)
+    with pytest.raises(ValueError, match="expected seats"):
+        reliability_census.summarize_recovery(mirrors[::-1], **names)
     for row in mirrors:
         counts = row["solver_census"]
         assert row["names"]["ex"] == f"{EX}-legal-world-fallback"
@@ -514,6 +521,12 @@ def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs):
         assert counts["belief_faults"] == 0
         assert counts["solver_draws"] <= counts["draws"]
         assert counts["delivered_worlds"] == counts["independent_worlds"] + counts["repeated_worlds"]
+    counts["delivered_worlds"] += 1
+    with pytest.raises(ValueError, match="do not reconcile"):
+        reliability_census.summarize_recovery(mirrors, **names)
+    counts["belief_faults"] += 1
+    counts["fault_worlds"] += 1
+    assert reliability_census.summarize_recovery(mirrors, **names)["belief_faults"] == 1
 
 
 def test_supervisor_cli_refuses_a_bad_threshold_before_claiming(tmp_path):

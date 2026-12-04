@@ -13,6 +13,36 @@ REJECTIONS = {
 }
 
 
+CENSUS_COUNTS = (
+    "draws", "delivered_worlds", "belief_faults", "fault_worlds", "solver_draws",
+    "independent_worlds", "repeated_worlds", *REJECTIONS,
+)
+
+
+def summarize_recovery(mirrors, *, recovery_name, defender_name):
+    """Reconcile the draw accounting from both completed seat mirrors."""
+    if len(mirrors) != 2:
+        raise ValueError("expected two recovery mirrors")
+    total = Counter(dict.fromkeys(CENSUS_COUNTS, 0))
+    for mirror, room in enumerate(mirrors):
+        if (room.get("mirror") != mirror or room.get("ex_team") != mirror
+                or room.get("names") != {"ex": recovery_name, "def": defender_name}):
+            raise ValueError("recovery mirror differs from the expected seats or policy identities")
+        counts = room.get("solver_census")
+        if (not isinstance(counts, dict) or counts.keys() != total.keys()
+                or any(type(value) is not int or value < 0 for value in counts.values())):
+            raise ValueError("invalid recovery counters")
+        draws, faults, solved = (counts[k] for k in ("draws", "belief_faults", "solver_draws"))
+        independent, repeated, delivered, fault_worlds = (
+            counts[k] for k in ("independent_worlds", "repeated_worlds", "delivered_worlds", "fault_worlds")
+        )
+        if (not draws or faults + solved > draws or independent < draws - faults
+                or delivered != independent + repeated + fault_worlds or (not faults and fault_worlds)):
+            raise ValueError("recovery counters do not reconcile with the delivered worlds")
+        total.update(counts)
+    return dict(total)
+
+
 def observe_recovery(bot, totals):
     bind_legal_fallback(bot)
     draw = bot._belief_worlds
@@ -28,7 +58,9 @@ def observe_recovery(bot, totals):
         solved = stats["history_solver_worlds"]
         if type(solved) is not int or solved not in (0, 1) or (faults and solved):
             raise ValueError("invalid legal-world recovery evidence")
-        if not faults:
+        if faults:
+            totals["fault_worlds"] += len(worlds)
+        else:
             proposed = stats["history_proposal_worlds"]
             repeated = stats["history_resampled_worlds"]
             if (any(type(value) is not int or value < 0 for value in (proposed, repeated))
@@ -54,9 +86,7 @@ class RecoverySide:
         self.side = side
         self.env = side.env
         self.name = f"{side.name}-{RECIPE}"
-        self.totals = Counter(dict.fromkeys(
-            ("draws", "delivered_worlds", "belief_faults", "solver_draws",
-             "independent_worlds", "repeated_worlds", *REJECTIONS), 0))
+        self.totals = Counter(dict.fromkeys(CENSUS_COUNTS, 0))
 
     def make(self, seed):
         bot = self.side.make(seed)

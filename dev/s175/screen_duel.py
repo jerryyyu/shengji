@@ -4,6 +4,7 @@ from array import array
 from collections import Counter
 import json
 from pathlib import Path
+import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,7 +35,9 @@ UNIFIED_BURY_ARM = "A-ubv"
 WIDE_BURY_ARM = "A-ubv-k128"
 PAIRED_BURY_ARM = "A-ubv-k256-vs-k64"
 PAIRED_BURY_CAPS = {"def": 64, "ex": 256}
-BURY_ARMS = (UNIFIED_BURY_ARM, WIDE_BURY_ARM, PAIRED_BURY_ARM)
+UNIFIED_DECLARE_ARM = "A-ubv-udv-vs-ubv"
+S208_WINDOW = "s208-rt5-udv-2941170000"
+BURY_ARMS = (UNIFIED_BURY_ARM, WIDE_BURY_ARM, PAIRED_BURY_ARM, UNIFIED_DECLARE_ARM)
 SCREEN_ARMS = ("A", "B", *BURY_ARMS)
 WIDE_BURY_DEALS = 1_000
 WIDE_BURY_MEAN = 0.01
@@ -77,6 +80,9 @@ def side_envs(directories, package_env, arm="A"):
             if (recipe["bury_wide_k"] != PAIRED_BURY_CAPS[side]
                     or recipe["bury_config"].model_worlds != 32):
                 raise ValueError(f"{side}: wrong paired bury width or model worlds")
+    if arm == UNIFIED_DECLARE_ARM:
+        control = dict(challenger, SHENGJI_BOT=served_config.registry_name(challenger))
+        challenger = served_config.apply_overrides(challenger, ("udv",))
     name = served_config.registry_name(challenger)
     if name == control["SHENGJI_BOT"]:
         raise ValueError("the comparison registered the same policy name for both sides")
@@ -212,8 +218,10 @@ def _site_checks(arm, unified_model):
     if not isinstance(unified_model, str) or len(unified_model) != 8:
         raise ValueError("missing A unified bury model identity")
     checks = dict(sites=("bury",), unified_model=unified_model)
-    if arm == PAIRED_BURY_ARM:
+    if arm in (PAIRED_BURY_ARM, UNIFIED_DECLARE_ARM):
         checks["unified_bury_sides"] = readout.SIDES
+    if arm == UNIFIED_DECLARE_ARM:
+        checks["sites"] = ("bury", "declare")
     return checks
 
 
@@ -249,7 +257,9 @@ def _record_times(samples, rows):
 
 
 def _score(result, names, levels, points, samples):
-    levels, points = readout.boot(levels), readout.boot(points)
+    s208 = result["arm"] == UNIFIED_DECLARE_ARM
+    bootstrap = {"ci80": True} if s208 else {}
+    levels, points = readout.boot(levels, **bootstrap), readout.boot(points, **bootstrap)
     timing = {side: readout.latency(samples[side]) for side in readout.SIDES}
     result.update(names=names, outcome=dict(levels=levels, points=points),
                   play_timing=dict(R55=timing["def"], candidate=timing["ex"],
@@ -259,7 +269,7 @@ def _score(result, names, levels, points, samples):
         candidate_bury = result["bury_timing"]["ex"]
         if candidate_bury is None:
             raise ValueError("missing candidate bury timing")
-        if not result["rehearsal"]:
+        if not result["rehearsal"] and not s208:
             result["bury_bar"] = dict(p99_seconds=3, fallbacks=0)
             if result["arm"] == PAIRED_BURY_ARM:
                 result["bury_bar"] = dict(p99_seconds=1.0, fallbacks=0)
@@ -267,6 +277,14 @@ def _score(result, names, levels, points, samples):
                 result["bury_bar"] = dict(p99_seconds=3, fallback_max_share=float(REVISED_FAULT_SHARE))
     if result["rehearsal"]:
         return dict(result, verdict="REHEARSAL_VALID")
+    if s208:
+        declare = {side: readout.latency(times) for side, times in samples["declare"].items()}
+        if any(value is None for value in declare.values()):
+            raise ValueError("missing an S208 declaration timing arm")
+        result["declare_timing"] = dict(A_ubv=declare["def"], A_ubv_udv=declare["ex"])
+        result["play_timing"]["A_ubv"] = result["play_timing"].pop("R55")
+        return dict(result, verdict="PASS" if levels["ci95"][0] > -0.010 else "FAIL",
+                    bar=dict(lb95_two_sided=-0.010))
     if result.get("stage") == "confirmation":
         declare = {side: readout.latency(times) for side, times in samples["declare"].items()}
         result["declare_timing"] = dict(R55=declare["def"], candidate=declare["ex"])
@@ -287,8 +305,8 @@ def _score(result, names, levels, points, samples):
 def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
     """Score one reservation after the caller authenticates the slot bytes."""
     _reservation(arm, seed0, deals, rehearsal)
-    if arm == PAIRED_BURY_ARM and not rehearsal:
-        raise ValueError("paired bury requires the sealed streaming reader")
+    if arm == UNIFIED_DECLARE_ARM or (arm == PAIRED_BURY_ARM and not rehearsal):
+        raise ValueError("the paired comparison requires the sealed streaming reader")
     validity, rows = validate_slots(slots, arm=arm, seed0=seed0, deals=deals,
                                     package_dirs=package_dirs, package_env=package_env)
     result = dict(schema="s175-screen-result-v1", arm=arm, seed0=seed0, deals=deals,
@@ -305,6 +323,42 @@ def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
                   [(m0["ex_attacker_points_signed"] + m1["ex_attacker_points_signed"]) / 2 for m0, m1 in pairs], samples)
 
 
+def _compare_declares(mirrors):
+    first, second = mirrors
+    usable = set(make_deck())
+    traces = []
+    for mirror in mirrors:
+        calls, choices = mirror["declare_calls"], mirror.get("declare_comparison")
+        if (not isinstance(choices, list) or len(choices) != len(calls)
+                or mirror.get("declare_worlds") != {"ex": 64, "def": 64}
+                or any(entry.get("evaluated") is not True or entry.get("fallback_reason") is not None
+                       or type(entry.get("worlds")) is not int or type(entry.get("completed")) is not int
+                       or entry["worlds"] != 64 or entry["completed"] != 64
+                       for entry in mirror["declares"])):
+            raise ValueError("incomplete S208 declaration evidence")
+        for index, (call, choice) in enumerate(zip(calls, choices, strict=True)):
+            if not isinstance(choice, list) or len(choice) != 3 or choice[0] != index:
+                raise ValueError("S208 declaration trace is not call-aligned")
+            _, view, cards = choice
+            if (view is None and (call[3] or cards is not None)
+                    or view is not None and (not isinstance(view, str) or not re.fullmatch("[a-f0-9]{64}", view))
+                    or cards is not None and (not isinstance(cards, list) or not 1 <= len(cards) <= 2
+                                               or any(not isinstance(card, str) or card not in usable
+                                                      for card in cards))):
+                raise ValueError("malformed S208 declaration comparison entry")
+        traces.append(choices)
+    count = Counter(matched=0, changed=0, unmatched=0)
+    for left, right, call, other in zip(*traces, first["declare_calls"], second["declare_calls"], strict=True):
+        if left[1] is None and right[1] is None:
+            continue
+        if call[1:3] != other[1:3] or left[1] != right[1]:
+            count["unmatched"] += 1
+        else:
+            count["matched"] += 1
+            count["changed"] += left[2] != right[2]
+    return count
+
+
 def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_model=None,
                     fault_policy=None, confirmation=False):
     """Validate one authenticated slot at a time and retain only paired scalars."""
@@ -314,13 +368,15 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_mod
         result["stage"] = "confirmation"
     cohort = {side: Counter() for side in readout.SIDES}
     levels, points = [], []
+    declare_matches = Counter(matched=0, changed=0, unmatched=0)
+    differing_levels = []
     samples = {side: array("d") for side in readout.SIDES}
     samples["bury"] = {side: array("d") for side in readout.SIDES}
-    if confirmation:
+    if confirmation or arm == UNIFIED_DECLARE_ARM:
         samples["declare"] = {side: array("d") for side in readout.SIDES}
     site_checks = _site_checks(arm, unified_model)
-    if arm == PAIRED_BURY_ARM and not rehearsal and fault_policy != REVISED_FAULT_POLICY:
-        raise ValueError("paired bury requires the reserved symmetric fault policy")
+    if arm in (PAIRED_BURY_ARM, UNIFIED_DECLARE_ARM) and not rehearsal and fault_policy != REVISED_FAULT_POLICY:
+        raise ValueError("paired comparison requires the reserved symmetric fault policy")
     if fault_policy is not None:
         if fault_policy != REVISED_FAULT_POLICY:
             raise ValueError("unknown S175 fault policy")
@@ -338,6 +394,11 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_mod
             return dict(result, verdict=validity["verdict"], validity=validity, invalid_seed=seed)
         _record_times(samples, rows)
         levels.append(sum(row["ex_levels"] for _, row in rows) / 2)
+        if arm == UNIFIED_DECLARE_ARM:
+            matched = _compare_declares([row for _, row in rows])
+            declare_matches.update(matched)
+            if matched["changed"]:
+                differing_levels.append(levels[-1])
         points.append(sum(row["ex_attacker_points_signed"] for _, row in rows) / 2)
     if len(levels) != deals:
         raise ValueError(f"incomplete S175 reservation: {len(levels)} of {deals} slots")
@@ -346,6 +407,14 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_mod
     result.update(validity=validity, validated_deals=deals)
     if validity["verdict"] != readout.va.VALID:
         return dict(result, verdict=validity["verdict"])
+    if arm == UNIFIED_DECLARE_ARM:
+        matched_n = declare_matches["matched"]
+        if not matched_n:
+            raise ValueError("no S208 matched declaration opportunities")
+        result["declare_comparison"] = dict(
+            **declare_matches, change_rate=declare_matches["changed"] / matched_n,
+            differing_deals=len(differing_levels), differing_deal_rate=len(differing_levels) / len(levels),
+            paired_levels_on_differing_deals=readout.boot(differing_levels, ci80=True) if differing_levels else None)
     return _score(result, dict(ex=names["ex"], defender=names["def"]), levels, points, samples)
 
 
@@ -408,7 +477,8 @@ def main(argv=None):
         slot = dict(schema=SCHEMA, arm=args.arm, kind=KIND, seed=seed, seed0=args.seed0)
         try:
             mirrors = duel.play_deal(seed, args.seed0, control, candidate, PLAY_CAP_SECONDS,
-                                     record_tricks=True, play_fault_observer=report_fault)
+                                     record_tricks=True, declare_compare=args.arm == UNIFIED_DECLARE_ARM,
+                                     play_fault_observer=report_fault)
             encoded = json.dumps(dict(slot, status="complete", names=names, mirrors=mirrors), allow_nan=False)
         except Exception as exc:
             faulted = True

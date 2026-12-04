@@ -42,12 +42,15 @@ ROW_FIELDS = va.CORE_OUTCOME_FIELDS + ("kitty_points", "last_trick_winner", "ex_
                                        "ex_attacker_points_signed", "ex_role")
 
 
-def boot(values, reps=REPS):
+def boot(values, reps=REPS, *, ci80=False):
     a = np.asarray(values, float)
     means = a[np.random.default_rng(1).integers(0, len(a), size=(reps, len(a)))].mean(axis=1)
-    return dict(n=len(a), mean=float(a.mean()), sd=float(a.std(ddof=1)) if len(a) > 1 else None,
+    result = dict(n=len(a), mean=float(a.mean()), sd=float(a.std(ddof=1)) if len(a) > 1 else None,
                 ci95=[float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))],
                 lb80=float(np.percentile(means, 20.0)))
+    if ci80:
+        result["ci80"] = [float(np.percentile(means, q)) for q in (10, 90)]
+    return result
 
 
 def latency(values):
@@ -218,7 +221,7 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
                     counts[side]["declare_abandon"] += 1
                     fallbacks["declare"] += side == "ex"
                 receipt = d.get("receipt")
-                if side in unified_bury_sides and isinstance(receipt, dict) and (receipt.get("value") or {}).get("error"):
+                if side == "ex" and isinstance(receipt, dict) and (receipt.get("value") or {}).get("error"):
                     fallbacks["unified_error"] += 1
                 declare_records.append(dict(arm=side, where=f"{w} declare {i}", evaluated=d.get("evaluated"),
                                             worlds=d.get("worlds"), completed=d.get("completed")))
@@ -229,7 +232,8 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
                                         fallback=d["fallback_reason"], evaluated=False)
                 )
                 if not recorded_abandon:
-                    reasons += _site_reasons(f"{w} declare {i}", "declare", receipt, side == "ex" and "declare" in sites)
+                    reasons += _site_reasons(f"{w} declare {i}", "declare", receipt, side == "ex" and "declare" in sites,
+                                             unified_model=unified_model)
             for j, p in enumerate(m.get("plays") or []):
                 side, status, worlds, belief = p[0], p[1], p[2], p[3]
                 if side not in SIDES:

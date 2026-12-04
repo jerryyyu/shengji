@@ -38,7 +38,7 @@ def produced(tmp_path, capsys, monkeypatch, request):
                     leaf_first_trick_fallbacks=0, model_ids={"value": "c"*8},
                     unified_value=dict(package="c"*8, rows=32, trunk_forwards=1, error=None),
                 )
-            elif name == "fixture-challenger" and arm in duel.BURY_ARMS:
+            elif arm == duel.UNIFIED_DECLARE_ARM or (name == "fixture-challenger" and arm in duel.BURY_ARMS):
                 self.last_bury_record = dict(self.last_bury_record, model_ids={"value": "c"*8},
                                              unified_value=dict(package="c"*8, rows=64, trunk_forwards=1, error=None))
 
@@ -67,6 +67,12 @@ def produced(tmp_path, capsys, monkeypatch, request):
             self.last_declare_record = (dict(evaluated=True, worlds=64, worlds_completed=64,
                                              outcome_means=[0], model_ids={"value": "f4f4127e"},
                                              fallback_reason=None) if final else None)
+            if (final and arm == duel.UNIFIED_DECLARE_ARM
+                    and self.policy_name == "fixture-challenger"):
+                self.last_declare_record.update(
+                    model_ids={"value": "c"*8},
+                    unified_value=dict(package="c"*8, rows=64, trunk_forwards=1, error=None),
+                )
             return super().decide_declare(rnd, seat, final=final)
 
     control, challenger = ({"SHENGJI_BOT": name} for name in ("fixture-control", "fixture-challenger"))
@@ -474,3 +480,51 @@ def test_paired_bury_producer_and_sealed_reader_require_both_arms(produced, monk
     control["receipt"]["work"]["candidate_count"] = 65
     with pytest.raises(ValueError, match="incomplete paired bury work"):
         duel.analyze_records(((row["seed"], row) for row in slots), **args)
+
+
+@pytest.mark.parametrize("produced", [duel.UNIFIED_DECLARE_ARM], indirect=True)
+def test_s208_sealed_pair_and_matched_state_report(produced, monkeypatch):
+    root, raw, slots = produced
+    arm = duel.UNIFIED_DECLARE_ARM
+    policy = duel.REVISED_FAULT_POLICY
+    monkeypatch.setattr(duel, "SCREEN_DEALS", len(slots))
+    monkeypatch.setattr(reader.seeds, "load", lambda _: {
+        "windows": [{"name": duel.S208_WINDOW, "purpose": "screen", "seed0": 10,
+                     "clusters": len(slots), "span": [10, 10 + len(slots)]}],
+    })
+    pins = sealed(root, raw, rehearsal=False,
+                  reservation_change=lambda row: row.update(arm=arm, fault_policy=policy))
+    pins["arm"] = arm
+    result = reader.read_once(root, **pins)
+    assert result["bar"] == {"lb95_two_sided": -0.010}
+    assert "ci80" in result["outcome"]["levels"]
+    assert set(result["declare_timing"]) == {"A_ubv", "A_ubv_udv"}
+    assert result["declare_comparison"]["matched"] > 0
+
+    args = dict(arm=arm, seed0=10, deals=len(slots), names=duel._names([], {}, arm),
+                rehearsal=False, unified_model="c"*8, fault_policy=policy)
+    def analyze(rows):
+        return duel.analyze_records(((row["seed"], row) for row in rows), **args)
+
+    for side in ("def", "ex"):
+        bad = copy.deepcopy(slots)
+        entry = next(entry for mirror in bad[0]["mirrors"] for entry in mirror["declares"] if entry["side"] == side)
+        entry.update(evaluated=False, fallback_reason="deadline", completed=0,
+                     receipt=dict(stage="declare", fault="ValueError: incomplete declaration",
+                                  fallback="deadline", evaluated=False))
+        with pytest.raises(ValueError, match="incomplete S208 declaration"):
+            analyze(bad)
+
+    changed = copy.deepcopy(slots)
+    traces = [mirror["declare_comparison"] for mirror in changed[0]["mirrors"]]
+    for left, right in zip(*traces, strict=True):
+        if left[1] is not None and left[1] == right[1]:
+            right[2] = ["C2"] if left[2] is None else None
+            break
+    different = analyze(changed)["declare_comparison"]
+    assert different["changed"] >= 1 and different["differing_deals"] >= 1
+    assert different["paired_levels_on_differing_deals"]["n"] >= 1
+
+    traces[0].pop()
+    with pytest.raises(ValueError, match="incomplete S208 declaration"):
+        analyze(changed)

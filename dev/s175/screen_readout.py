@@ -112,7 +112,7 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
                  "A+ubv confirmation requires its reserved fault policy")
         required.update(("stage", "window", "fault_policy"))
     elif "fault_policy" in reservation:
-        _require(arm in ("B", screen_duel.PAIRED_BURY_ARM) and reservation["fault_policy"] == screen_duel.REVISED_FAULT_POLICY
+        _require(arm in ("B", screen_duel.PAIRED_BURY_ARM, screen_duel.UNIFIED_DECLARE_ARM) and reservation["fault_policy"] == screen_duel.REVISED_FAULT_POLICY
                  and reservation.get("rehearsal") is False, "wrong fault policy for this screen")
         required.add("fault_policy")
     _require(reservation.keys() == required and reservation["schema"] == RESERVATION_SCHEMA
@@ -141,18 +141,19 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
         _require(reservation["source_sha256"] == local, "reserved screen source differs")
     seed0, deals, rehearsal = (reservation[key] for key in ("seed0", "deals", "rehearsal"))
     screen_duel._reservation(arm, seed0, deals, rehearsal, confirmation=confirmation)
-    if arm == screen_duel.PAIRED_BURY_ARM and not rehearsal:
+    if arm in (screen_duel.PAIRED_BURY_ARM, screen_duel.UNIFIED_DECLARE_ARM) and not rehearsal:
         _require(reservation.get("fault_policy") == screen_duel.REVISED_FAULT_POLICY,
-                 "paired bury requires the reserved symmetric fault policy")
-    if confirmation:
-        name = reservation["window"]
-        _require(isinstance(name, str) and name, "confirmation requires a named registered window")
+                 "paired comparison requires the reserved symmetric fault policy")
+    s208 = arm == screen_duel.UNIFIED_DECLARE_ARM and not rehearsal
+    if confirmation or s208:
+        name = screen_duel.S208_WINDOW if s208 else reservation["window"]
+        _require(isinstance(name, str) and name, "comparison requires a named registered window")
         registry = seeds.load(seeds.DEFAULT_REGISTRY)
         entry = seeds.find(registry, name)
         _require(entry is not None and (entry["purpose"], entry["seed0"], entry["clusters"])
-                 == ("screen", seed0, deals), "confirmation does not match its registered window")
+                 == ("screen", seed0, deals), "comparison does not match its registered window")
         try:
-            seeds.require_disjoint(registry, seed0, deals, exclude_name=name, what="RT5 confirmation")
+            seeds.require_disjoint(registry, seed0, deals, exclude_name=name, what=name)
         except seeds.SeedWindowError as exc:
             raise ValueError(str(exc)) from exc
     _require(screen_duel.rules_profile.active() == screen_duel.rules_profile.DEFAULT

@@ -1,0 +1,11 @@
+{
+  "name": "s208-rt5-udv-2941170000",
+  "purpose": "screen",
+  "seed0": 2941170000,
+  "clusters": 3920,
+  "span": [2941170000, 2941173920],
+  "host": "ultra",
+  "created_at": "2026-12-04T07:30:00Z",
+  "git_head": "01b8ad133a5f2bfe046b47d91ce7ce6ab705fe1e",
+  "note": "S208 RT5 A+ubv+udv vs RT5 A+ubv; separate clearance and launch review required."
+}

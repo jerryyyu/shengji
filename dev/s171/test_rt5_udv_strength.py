@@ -43,7 +43,24 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
     report = strength.summarize(records, sides, 23, count)
     assert report["paired_delta"]["n"] == count
     assert report["changed_declares"]["total"] == 2 * count
-    assert report["older_hand_declares"]["commits"] > 0
+    assert report["work"]["async"]["ex"]["async_declare_tasks"] > 0
+    for mode in ("sync", "async"):
+        opponent = report["work"][mode]["def"]
+        assert opponent["superseded_admissions"] == opponent["older_hand_commits"] == 0
+    assert all(row["row"]["async_declare_tasks"]["def"] == 0 for row in records)
+    if shards is None:
+        run_deal = srv.run_deal
+
+        async def flag_off(room):
+            with monkeypatch.context() as override:
+                override.setattr(srv, "ASYNC_DEAL_DECLARES", False)
+                return await run_deal(room)
+
+        with monkeypatch.context() as override:
+            override.setattr(srv, "run_deal", flag_off)
+            flag_off_rows = asyncio.run(capture())
+        with pytest.raises(ValueError, match="room tasks differ|no async candidate"):
+            strength.summarize(flag_off_rows, sides, 23, count)
     wrong = copy.deepcopy(records)
     wrong[0]["row"]["names"]["ex"] = sides["async"].name
     with pytest.raises(ValueError, match="reserved comparison"):

@@ -72,9 +72,31 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
                         raise ValueError("HOLD before next strength room")
                     evidence = RoundEvidence()
                     seed = seed0 + index
-                    row = await asyncio.wait_for(room.timed_mirror(
-                        seed, mirror, sides["incumbent"], sides[mode], scratch,
-                        seed0=seed0, trace_admissions=True, continuation=evidence.event), timeout=180)
+                    async_tasks = {"def": 0, "ex": 0}
+                    schedule = srv._schedule_async_mid_deal_declare
+                    spawn = srv._spawn_async_mid_deal_task
+
+                    async def schedule_candidate(active_room, rnd, seat, in_flight, dirty, cancelling):
+                        if seat % 2 == mirror:
+                            return await schedule(active_room, rnd, seat, in_flight, dirty, cancelling)
+                        # Finish older candidate work before an admitted defender search takes
+                        # its snapshot. Otherwise a candidate commit can invalidate the
+                        # synchronous defender while it is queued on the same permit.
+                        if in_flight and active_room.bot.declare_gate(rnd, seat, False)[1]:
+                            await srv._drain_async_declares(in_flight, dirty, cancelling, cancel=False)
+                        return await srv._bot_declares(active_room, [seat])
+
+                    def record_spawn(active_room, rnd, game, owner, bot, seat, *args):
+                        side = "ex" if seat % 2 == mirror else "def"
+                        async_tasks[side] += 1
+                        return spawn(active_room, rnd, game, owner, bot, seat, *args)
+
+                    with (patch.object(srv, "_schedule_async_mid_deal_declare", schedule_candidate),
+                          patch.object(srv, "_spawn_async_mid_deal_task", record_spawn)):
+                        row = await asyncio.wait_for(room.timed_mirror(
+                            seed, mirror, sides["incumbent"], sides[mode], scratch,
+                            seed0=seed0, trace_admissions=True, continuation=evidence.event), timeout=180)
+                    row["async_declare_tasks"] = async_tasks
                     yield dict(seed=seed, mode=mode, row=row, deal_delay_seconds=srv.DEAL_DELAY,
                                **evidence.finish())
 
@@ -98,6 +120,7 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
                 != room.dev.duel.round_plan(seed - seed0)):
             raise ValueError("strength room differs from its reserved comparison")
         rows[mode][key] = record
+        mid_deal_admissions = 0
         for attempt in row["declare_admissions"]:
             seat = attempt["seat"]
             if (not readout._seat(seat) or attempt["status"] != "completed"
@@ -115,16 +138,27 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
             if (type(attempt.get("final")) is not bool or type(snapshot) is not int
                     or not 0 <= snapshot <= room.HAND_SIZE):
                 raise ValueError("invalid declaration snapshot hand size")
+            if side == "ex" and not attempt["final"]:
+                mid_deal_admissions += 1
             if "commit_seconds" not in attempt:
-                if committed is not None:
-                    raise ValueError("superseded declaration has a commit hand size")
+                if committed is not None or mode != "async" or side != "ex":
+                    raise ValueError("invalid superseded declaration outside the async candidate")
                 work["superseded_admissions"] += 1
             else:
                 if type(committed) is not int or not snapshot <= committed <= room.HAND_SIZE:
                     raise ValueError("invalid declaration commit hand size")
                 if not attempt["final"]:
+                    if committed != snapshot and (mode != "async" or side != "ex"):
+                        raise ValueError("older hand commit outside the async candidate")
                     work["mid_deal_commits"] += 1
                     work["older_hand_commits"] += int(committed > snapshot)
+        tasks = row.get("async_declare_tasks")
+        expected_tasks = mid_deal_admissions if mode == "async" else 0
+        if (not isinstance(tasks, dict) or tasks.keys() != {"def", "ex"}
+                or any(type(count) is not int for count in tasks.values())
+                or tasks != {"def": 0, "ex": expected_tasks}):
+            raise ValueError("room tasks differ from the reserved async candidate admissions")
+        faults[mode]["ex"]["async_declare_tasks"] += expected_tasks
         banker = row["banker"]
         bury = record["bury"]
         if not readout._seat(banker) or banker != bury["seat"]:
@@ -154,6 +188,8 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
 
     if not expected or any(set(mode_rows) != expected for mode_rows in rows.values()):
         raise ValueError("incomplete paired strength comparison")
+    if not faults["async"]["ex"]["async_declare_tasks"]:
+        raise ValueError("no async candidate declaration task was observed")
     for seed in range(seed0, seed0 + count):
         keys = {rows[mode][seed, mirror]["row"]["deal_key"] for mode in MODES for mirror in (0, 1)}
         if keys != {key_for_seed(seed)}:

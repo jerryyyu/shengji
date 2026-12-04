@@ -330,20 +330,26 @@ def test_a_short_declare_search_runs_inside_the_card_gap(monkeypatch):
     assert before_final == pytest.approx(srv.DEAL_DELAY)
 
 
-def test_a_slow_declare_search_delays_one_frame_and_the_pace_resumes(monkeypatch):
-    """Card 50 shows on time; its search overruns the gap, so card 51 shows
-    as soon as the search ends, and the frames after it keep DEAL_DELAY, with
-    no catch-up bunching."""
+@pytest.mark.parametrize("async_declares", [False, True])
+def test_a_slow_declare_search_delays_one_frame_and_the_pace_resumes(monkeypatch, async_declares):
+    """Card 50 shows on time; with flag off its search overruns the gap so card 51
+    shows as soon as the search ends; with ASYNC_DEAL_DECLARES on, card 51 stays at
+    DEAL_DELAY without stalling."""
+    monkeypatch.setattr(srv, "ASYNC_DEAL_DECLARES", async_declares)
     gaps, _, _, _ = _paced_deal(monkeypatch, {50: 0.3})
     assert gaps[50] == pytest.approx(srv.DEAL_DELAY)
-    assert gaps[51] == pytest.approx(0.3)
+    expected_51 = srv.DEAL_DELAY if async_declares else 0.3
+    assert gaps[51] == pytest.approx(expected_51)
     assert all(gap == pytest.approx(srv.DEAL_DELAY) for n, gap in gaps.items() if n != 51)
 
 
-def test_a_human_declaration_during_a_bot_search_is_ordered_first(monkeypatch):
+@pytest.mark.parametrize("async_declares", [False, True])
+def test_a_human_declaration_during_a_bot_search_is_ordered_first(monkeypatch, async_declares):
     """The card shows, then the bots search it. A human declaration made while
     a bot searches lands first: the bot's now stale declaration is dropped,
     and its next decision sees the human's."""
+    monkeypatch.setattr(srv, "ASYNC_DEAL_DECLARES", async_declares)
+
     class Every(dict):
         def __contains__(self, n):
             return True
@@ -364,7 +370,7 @@ def test_a_human_declaration_during_a_bot_search_is_ordered_first(monkeypatch):
     assert declared_at
     assert [d for k, d in room.records if k == "declare" and d.get("bot")] == []
     assert room.round.declaration["seat"] == 0
-    later = [seen for n, seen in decisions if n > declared_at[0]]
+    later = [seen for n, seen in decisions if n >= declared_at[0] and seen is not None]
     assert later and all(seen == 0 for seen in later)
     assert set(gaps.values()) == {srv.DEAL_DELAY}
 
@@ -523,10 +529,13 @@ def _declarations_shown(sent):
     return [key for key in seen if key is not None]
 
 
+@pytest.mark.parametrize("async_declares", [False, True])
 @pytest.mark.parametrize("gated", [False, True])
-def test_a_bot_declaration_reaches_the_seated_player_before_the_next_card(monkeypatch, gated):
+def test_a_bot_declaration_reaches_the_seated_player_before_the_next_card(monkeypatch, gated, async_declares):
     """The human's last frame always shows the live declaration and its real
     options before the deal moves on, so an advertised option is valid."""
+    monkeypatch.setattr(srv, "ASYNC_DEAL_DECLARES", async_declares)
+
     class DeclaringBot(HeuristicBot):
         value_declare = gated
 
@@ -974,8 +983,6 @@ def test_review_away_manual_play_between_actor_selection_and_snapshot(monkeypatc
     assert len(room.round.hands[next_bot]) < next_count
 
 
-# ------------------------------------------------------------------ async mid-deal declares
-
 def test_async_mid_deal_slow_search_does_not_delay_card_frames(monkeypatch):
     """Under ASYNC_DEAL_DECLARES, a slow mid-deal declare search runs in the background:
     later cards keep dealing without stalling, and the bot commits its declaration once
@@ -1060,8 +1067,11 @@ def test_async_mid_deal_coalesces_overlapping_cards_for_same_seat(monkeypatch):
 
         room.bot = SlowPerSeatBot()
 
+        calls_while_blocked = [0]
+
         async def broadcast(r):
             if entered.is_set() and not release.is_set() and len(r.round.hands[0]) >= 10:
+                calls_while_blocked[0] = calls_by_seat[0]
                 release.set()
 
         monkeypatch.setattr(srv, "ASYNC_DEAL_DECLARES", True)
@@ -1071,8 +1081,8 @@ def test_async_mid_deal_coalesces_overlapping_cards_for_same_seat(monkeypatch):
         await asyncio.wait_for(srv.run_deal(room), 5)
 
         assert entered.is_set() and release.is_set()
-        # Cards 3..10 (8 cards to seat 0) coalesced into 1 search while it was blocked!
-        assert calls_by_seat[0] < 18
+        # Cards 3..10 dealt to seat 0 coalesced into exactly 1 running search while blocked.
+        assert calls_while_blocked[0] == 1
 
     asyncio.run(scenario())
 
@@ -1176,3 +1186,208 @@ def test_async_mid_deal_cancellation_and_round_replace_drain_workers(monkeypatch
         assert not any(kind == "declare_decision" for kind, _ in room.records)
 
     asyncio.run(scenario())
+
+
+def test_async_mid_deal_cancel_during_natural_end_of_deal_drain_aborts_cleanly(monkeypatch):
+    """Lifecycle #1: cancelling run_deal AFTER it enters the natural end-of-deal
+    drain shields child cleanup, cancels/drains the worker, re-raises CancelledError,
+    and never proceeds to the final declaration pass or emits a post-cancel frame."""
+    async def scenario():
+        room = _declare_room()
+        room.game.start_round()
+        room.ids = [{}, {}, {}, {}]
+        # Arrange deck so card 100 (index 99, seat 3) is a trump-rank card giving an option.
+        rnd = room.round
+        rank = rnd.trump_rank
+        j = next(i for i, c in enumerate(rnd.deck) if c == f"H{rank}" and i < 100)
+        rnd.deck[99], rnd.deck[j] = rnd.deck[j], rnd.deck[99]
+
+        entered, release = threading.Event(), threading.Event()
+        final_called = []
+        frames = []
+
+        class LastCardBlockingBot(HeuristicBot):
+            value_declare = True
+
+            def declare_gate(self, r, seat, final=False):
+                if final:
+                    return None, True
+                return None, sum(len(h) for h in r.hands) == 100 and bool(r.declare_options(seat))
+
+            def decide_declare(self, r, seat, final=False):
+                if final:
+                    final_called.append(seat)
+                    opts = r.declare_options(seat)
+                    return list(opts[0]) if opts else None
+                if sum(len(h) for h in r.hands) == 100:
+                    entered.set()
+                    assert release.wait(5)
+                    opts = r.declare_options(seat)
+                    return list(opts[0]) if opts else None
+                return None
+
+        room.bot = LastCardBlockingBot()
+        all_dealt = asyncio.Event()
+
+        async def broadcast(r):
+            frames.append((sum(len(h) for h in r.round.hands), r.round.phase, r.round.declaration))
+            if r.round.phase == "declare":
+                all_dealt.set()
+
+        monkeypatch.setattr(srv, "ASYNC_DEAL_DECLARES", True)
+        monkeypatch.setattr(srv, "broadcast", broadcast)
+        monkeypatch.setattr(srv, "kick_bots", lambda _: None)
+        monkeypatch.setattr(srv, "DEAL_DELAY", 0.0)
+        monkeypatch.setattr(srv, "DECLARE_GRACE", 0.0)
+
+        deal_task = asyncio.create_task(srv.run_deal(room))
+        await asyncio.wait_for(all_dealt.wait(), 5)
+        assert await asyncio.to_thread(entered.wait, 5)
+        # Let run_deal exit the deal loop and enter the natural end-of-deal drain.
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not deal_task.done()
+        frames_at_cancel = len(frames)
+
+        deal_task.cancel()
+        await asyncio.sleep(0)
+        assert not deal_task.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(deal_task, 5)
+
+        assert final_called == []
+        assert len(frames) == frames_at_cancel
+        assert rnd.declaration is None
+
+    asyncio.run(scenario())
+
+
+def test_async_mid_deal_last_card_search_commits_before_final_pass(monkeypatch):
+    """A gated search spawned on card 100 completes and commits before run_deal
+    enters the authoritative final=True pass instead of being cancelled at deal end."""
+    async def scenario():
+        room = _declare_room()
+        room.game.start_round()
+        room.ids = [{}, {}, {}, {}]
+        rnd = room.round
+        rank = rnd.trump_rank
+        j = next(i for i, c in enumerate(rnd.deck) if c == f"S{rank}" and i < 100)
+        rnd.deck[99], rnd.deck[j] = rnd.deck[j], rnd.deck[99]
+
+        entered, release = threading.Event(), threading.Event()
+        seen_in_final = []
+
+        class LastCardDeclaringBot(HeuristicBot):
+            value_declare = True
+
+            def declare_gate(self, r, seat, final=False):
+                if final:
+                    return None, True
+                return None, sum(len(h) for h in r.hands) == 100 and bool(r.declare_options(seat))
+
+            def decide_declare(self, r, seat, final=False):
+                if final:
+                    seen_in_final.append(None if r.declaration is None else list(r.declaration["cards"]))
+                    return None
+                if sum(len(h) for h in r.hands) == 100:
+                    entered.set()
+                    assert release.wait(5)
+                    self.last_declare_record = {"played": f"S{rank}", "final": False}
+                    return [f"S{rank}"]
+                return None
+
+        room.bot = LastCardDeclaringBot()
+        monkeypatch.setattr(srv, "ASYNC_DEAL_DECLARES", True)
+        monkeypatch.setattr(srv, "broadcast", _noop_async)
+        monkeypatch.setattr(srv, "kick_bots", lambda _: None)
+        monkeypatch.setattr(srv, "DEAL_DELAY", 0.0)
+        monkeypatch.setattr(srv, "DECLARE_GRACE", 0.0)
+
+        deal_task = asyncio.create_task(srv.run_deal(room))
+        assert await asyncio.to_thread(entered.wait, 5)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not deal_task.done()
+        release.set()
+        await asyncio.wait_for(deal_task, 5)
+
+        assert rnd.declaration is not None
+        assert rnd.declaration["cards"] == [f"S{rank}"]
+        assert seen_in_final and all(cards == [f"S{rank}"] for cards in seen_in_final)
+
+    asyncio.run(scenario())
+
+
+def test_async_mid_deal_coalesced_pair_card_is_evaluated_and_declared(monkeypatch):
+    """When a pair-completing card arrives for a seat while its earlier mid-deal
+    search is running, the seat's dirty flag triggers one fresh evaluation when
+    the running search finishes, so the pair is declared mid-deal."""
+    async def scenario():
+        room = _declare_room()
+        room.game.start_round()
+        room.ids = [{}, {}, {}, {}]
+        rnd = room.round
+        rank = rnd.trump_rank
+        pair_code = f"H{rank}"
+        # Put first H<rank> at seat 0's 2nd card (index 4) and second H<rank> at seat 0's 3rd card (index 8).
+        pair_positions = [i for i, c in enumerate(rnd.deck) if c == pair_code]
+        assert len(pair_positions) == 2
+        for target, src in zip((4, 8), pair_positions, strict=True):
+            if src != target:
+                rnd.deck[target], rnd.deck[src] = rnd.deck[src], rnd.deck[target]
+
+        entered_first, release_first = threading.Event(), threading.Event()
+        mid_deal_declared = []
+        declared_at_hand_size = []
+
+        class PairCoalesceBot(HeuristicBot):
+            value_declare = True
+
+            def declare_gate(self, r, seat, final=False):
+                if final:
+                    return None, False
+                return None, seat == 0 and bool(r.declare_options(0)) and r.declaration is None
+
+            def decide_declare(self, r, seat, final=False):
+                if final or seat != 0:
+                    return None
+                opts = r.declare_options(0)
+                if not opts or r.declaration is not None:
+                    return None
+                pairs = [o for o in opts if len(o) == 2]
+                if not pairs:
+                    entered_first.set()
+                    assert release_first.wait(5)
+                    return None
+                mid_deal_declared.append(list(pairs[0]))
+                declared_at_hand_size.append(len(r.hands[0]))
+                self.last_declare_record = {"played": " ".join(pairs[0]), "final": False}
+                return list(pairs[0])
+
+        room.bot = PairCoalesceBot()
+
+        async def broadcast(r):
+            # Release seat 0's first search right after seat 0 receives its 3rd card
+            # (index 8, completing the pair) so dirty re-eval runs before seat 0's 4th card.
+            if entered_first.is_set() and not release_first.is_set() and len(r.round.hands[0]) >= 3:
+                release_first.set()
+
+        monkeypatch.setattr(srv, "ASYNC_DEAL_DECLARES", True)
+        monkeypatch.setattr(srv, "broadcast", broadcast)
+        monkeypatch.setattr(srv, "kick_bots", lambda _: None)
+        monkeypatch.setattr(srv, "DEAL_DELAY", 0.02)
+        monkeypatch.setattr(srv, "DECLARE_GRACE", 0.0)
+        await asyncio.wait_for(srv.run_deal(room), 5)
+
+        assert entered_first.is_set() and release_first.is_set()
+        assert mid_deal_declared == [[pair_code, pair_code]]
+        assert declared_at_hand_size == [3]
+        assert rnd.declaration is not None
+        assert rnd.declaration["cards"] == [pair_code, pair_code]
+
+    asyncio.run(scenario())
+
+
+async def _noop_async(_room):
+    return None

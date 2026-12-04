@@ -89,7 +89,8 @@ def summarize(records, sides, seed0, count, *, start=0):
     """Refuse incomplete or faulted rooms before scoring timing or agreement."""
     readout = timing.dev.readout
     lanes = {arm: {} for arm in ARMS}
-    timings = {arm: dict(admitted=[], card_gap=[], longest_gap=[], declare_total=[], deal_total=[]) for arm in ARMS}
+    timings = {arm: dict(admitted=[], final_admitted=[], card_gap=[], longest_gap=[],
+                         declare_total=[], deal_total=[]) for arm in ARMS}
     incumbent = sides["incumbent"].name
     model = sides["full_w64"].env["SHENGJI_PV_UNIFIED_SHA256"][:8]
     for record in records:
@@ -119,7 +120,7 @@ def summarize(records, sides, seed0, count, *, start=0):
                                            side == "ex" and arm != "incumbent", unified_model=model)
             if errors:
                 raise ValueError(errors[0])
-            admitted.append(side)
+            admitted.append((side, entry["final"]))
         gaps, details = row["card_gaps"], row["declare_details"]
         trace = row["declare_comparison"]
         secs = [call["seconds"] for call in details]
@@ -134,8 +135,9 @@ def summarize(records, sides, seed0, count, *, start=0):
                        or detail["final"] != call[2]
                        for i, (choice, detail, call) in enumerate(zip(trace, details, calls, strict=True)))):
             raise ValueError(f"{arm}: incomplete or inconsistent paced-room timing")
-        timings[arm]["admitted"].extend(seconds for side, seconds in zip(admitted, wall, strict=True)
-                                        if side == "ex")
+        for (side, final), seconds in zip(admitted, wall, strict=True):
+            if side == "ex":
+                timings[arm]["final_admitted" if final else "admitted"].append(seconds)
         timings[arm]["card_gap"].extend(gaps)
         timings[arm]["longest_gap"].append(max(gaps))
         timings[arm]["deal_total"].append(deal_total)
@@ -202,7 +204,8 @@ async def collect_async(sides, seed0, count, scratch, hold, *, start=0):
 def summarize_async(records, sides, seed0, count, *, start=0):
     readout = timing.dev.readout
     rooms = {arm: {} for arm in ASYNC_ARMS}
-    samples = {arm: dict(admitted=[], card_gap=[], longest_gap=[], deal_total=[], declare_total=[])
+    samples = {arm: dict(admitted=[], final_admitted=[], card_gap=[], longest_gap=[],
+                         deal_total=[], declare_total=[])
                for arm in ASYNC_ARMS}
     counts = {arm: dict(completed=0, committed=0, superseded=0) for arm in ASYNC_ARMS}
     incumbent, full = sides["incumbent"], sides["full_w64"]
@@ -225,11 +228,14 @@ def summarize_async(records, sides, seed0, count, *, start=0):
         if (len(gaps) != 99 or any(not readout._timing(value) for value in (*gaps, close))
                 or sum(gaps) > close):
             raise ValueError("incomplete async deal cadence")
-        admitted, all_declares = [], []
+        values = samples[arm]
+        all_declares = []
         for attempt in row["declare_admissions"]:
             seat, seconds = attempt["seat"], attempt["elapsed_seconds"]
-            if (not readout._seat(seat) or attempt["status"] != "completed" or not readout._timing(seconds)
-                    or type(attempt["worlds"]) is not int or type(attempt["worlds_completed"]) is not int
+            final = attempt.get("final")
+            if (type(final) is not bool or not readout._seat(seat) or attempt["status"] != "completed"
+                    or not readout._timing(seconds) or type(attempt["worlds"]) is not int
+                    or type(attempt["worlds_completed"]) is not int
                     or attempt["worlds"] != 64 or attempt["worlds_completed"] != 64):
                 raise ValueError(f"{arm}: failed, cancelled, or incomplete declaration")
             errors = readout._site_reasons(arm, "declare", attempt["receipt"],
@@ -245,9 +251,7 @@ def summarize_async(records, sides, seed0, count, *, start=0):
             counts[arm]["committed" if committed else "superseded"] += 1
             all_declares.append(seconds)
             if seat % 2 == mirror:
-                admitted.append(seconds)
-        values = samples[arm]
-        values["admitted"].extend(admitted)
+                values["final_admitted" if final else "admitted"].append(seconds)
         values["card_gap"].extend(gaps)
         values["longest_gap"].append(max(gaps))
         values["deal_total"].append(close)

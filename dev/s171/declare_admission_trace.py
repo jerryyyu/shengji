@@ -31,13 +31,13 @@ class DeclareAdmissionTrace:
             raise ValueError("unexpected declare admission event order")
         attempt.update(status=name, elapsed_seconds=elapsed)
 
-    def evaluated(self, seat, record):
+    def evaluated(self, seat, record, *, final):
         attempt = self.current.get()
         if attempt is not None and attempt["status"] == "running":
             attempt = self._attempt(seat)
             if "receipt" in attempt:
                 raise ValueError("declare admission measured more than one evaluation")
-            attempt["receipt"] = self.receipt_for("declare", record)
+            attempt.update(final=final, receipt=self.receipt_for("declare", record))
             if isinstance(record, dict):
                 attempt["worlds"] = record.get("worlds")
                 attempt["worlds_completed"] = record.get("worlds_completed")

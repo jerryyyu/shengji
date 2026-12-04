@@ -17,14 +17,14 @@ def test_parallel_tasks_keep_their_own_receipt_and_only_count_committed_work():
             trace.event(0, "running", 0.01)
             first_queued.set()
             await other_committed.wait()
-            await asyncio.to_thread(trace.evaluated, 0, {"rows": 16})
+            await asyncio.to_thread(trace.evaluated, 0, {"rows": 16}, final=False)
             trace.event(0, "completed", 0.04)
 
         async def committed():
             await first_queued.wait()
             trace.event(2, "queued", 0)
             trace.event(2, "running", 0.02)
-            await asyncio.to_thread(trace.evaluated, 2, {"rows": 64})
+            await asyncio.to_thread(trace.evaluated, 2, {"rows": 64}, final=True)
             trace.event(2, "completed", 0.03)
             trace.committed(2, {"rows": 64})
             other_committed.set()
@@ -34,8 +34,10 @@ def test_parallel_tasks_keep_their_own_receipt_and_only_count_committed_work():
     asyncio.run(run())
     stale, committed = trace.finish()
     assert (stale["seat"], stale["receipt"]["rows"], stale["elapsed_seconds"]) == (0, 16, 0.04)
+    assert stale["final"] is False
     assert "commit_seconds" not in stale
     assert (committed["seat"], committed["receipt"]["rows"]) == (2, 64)
+    assert committed["final"] is True
     assert committed["commit_seconds"] >= 0
 
 
@@ -51,7 +53,7 @@ def test_missing_outcome_and_mismatched_commit_refuse_evidence():
 
     trace.event(2, "queued", 0)
     trace.event(2, "running", 0.01)
-    trace.evaluated(2, {"rows": 64})
+    trace.evaluated(2, {"rows": 64}, final=False)
     trace.event(2, "completed", 0.03)
     with pytest.raises(ValueError, match="differs"):
         trace.committed(2, {"rows": 16})

@@ -34,6 +34,20 @@ def test_pinned_room_compares_full_and_adaptive_udv(monkeypatch, tmp_path):
                for entry in record["row"]["declares"] if entry["side"] == "ex")
 
     altered = copy.deepcopy(rows)
+    row = next(record["row"] for record in altered if record["arm"] == "optimized_one"
+               and any(entry["side"] == "ex" for entry in record["row"]["declares"]))
+    entry = next(entry for entry in row["declares"] if entry["side"] == "ex")
+    call = next(call for call in row["declare_calls"] if call[1] == entry["seat"] and call[2])
+    assert not call[3]
+    call[3] = True
+    index = sum(other["call"] < call[0] for other in row["declares"])
+    row["declares"].insert(index, dict(entry, call=call[0], final=True))
+    row["admitted_wall"].insert(index, 10)
+    changed = probe.summarize(altered, sides, 5, 2)
+    assert changed["timing"]["optimized_one"]["admitted"] == report["timing"]["optimized_one"]["admitted"]
+    assert changed["timing"]["optimized_one"]["final_admitted"]["max"] == 10
+
+    altered = copy.deepcopy(rows)
     next(record["row"] for record in altered if record["arm"] == "optimized_one"
          and record["row"]["admitted_wall"])["admitted_wall"].pop()
     with pytest.raises(ValueError, match="inconsistent paced-room timing"):
@@ -71,6 +85,16 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
     report = probe.summarize_async(rows, sides, 23, 1)
     assert all(counts["committed"] for counts in report["attempts"].values())
     assert all(counts["superseded"] == 0 for counts in report["attempts"].values())
+
+    altered = copy.deepcopy(rows)
+    row = next(record["row"] for record in altered if record["arm"] == "async_full_w64"
+               and any(attempt["seat"] % 2 == record["row"]["mirror"]
+                       for attempt in record["row"]["declare_admissions"]))
+    attempt = next(attempt for attempt in row["declare_admissions"] if attempt["seat"] % 2 == row["mirror"])
+    row["declare_admissions"].append(dict(attempt, final=True, elapsed_seconds=10, commit_seconds=11))
+    changed = probe.summarize_async(altered, sides, 23, 1)
+    assert changed["timing"]["async_full_w64"]["admitted"] == report["timing"]["async_full_w64"]["admitted"]
+    assert changed["timing"]["async_full_w64"]["final_admitted"]["max"] == 10
 
     candidate = next(entry["row"] for entry in rows if entry["arm"] == "async_full_w64"
                      and entry["row"]["declare_admissions"])

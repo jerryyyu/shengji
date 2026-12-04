@@ -118,6 +118,7 @@ def summarize(schedule, rows):
     timings = {name: [] for name in ARMS}
     by_deal = defaultdict(list)
     unavailable = 0
+    faithful_mode = None
     world_identity = sha256()
     truth_supported = truth_replays = 0
     truth_sum = 0.0
@@ -125,6 +126,10 @@ def summarize(schedule, rows):
     for identity, row in zip(expected, rows, strict=True):
         if row.get("schema") != SCHEMA or _root(row) != identity or not _sha(row.get("projected_q_sha256")):
             raise ValueError("fidelity row differs from the ordered schedule or target identity is missing")
+        native = row.get("faithful_native")
+        if type(native) is not bool or (faithful_mode is not None and native != faithful_mode):
+            raise ValueError("missing or mixed faithful kernel mode")
+        faithful_mode = native
         metrics = {}
         for name in ARMS:
             arm = row[name]
@@ -188,6 +193,7 @@ def summarize(schedule, rows):
     return dict(
         scheduled_roots=len(expected), scheduled_deals=len({root[4] for root in expected}),
         unavailable_pairs=unavailable, arm_worlds=totals, paired_worlds_sha256=world_identity.hexdigest(),
+        faithful_native=faithful_mode,
         true_deal_noninferiority=dict(status="unmeasured",
                                        missing="paired history-conditioned likelihood"),
         capacity_true_deal_pre_replay=dict(

@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
+import re
 import socket
 
 import rt5_udv_room as timing
@@ -41,6 +42,12 @@ def _reservation(root, digest):
     if window is None or (window["purpose"], window["seed0"], window["clusters"]) != (
             "screen", plan["seed0"], plan["deals"]):
         raise ValueError("strength reservation differs from its registered window")
+    if "shards" in plan:
+        counts = plan["shards"]
+        if (not isinstance(counts, list) or not counts
+                or any(type(count) is not int or count <= 0 for count in counts)
+                or sum(counts) != plan["deals"]):
+            raise ValueError("strength shards must partition the reserved deal span")
     seeds.require_disjoint(registry, plan["seed0"], plan["deals"], exclude_name=plan["window"],
                            what=plan["window"])
     return plan
@@ -51,17 +58,32 @@ def _sides(plan):
     return timing.build_sides([Path(path) for path in plan["package_dirs"]], timing.validate_pair(pair))
 
 
-async def capture(root, reservation_sha256):
+def _shard(root, plan, index):
+    if type(index) is not int or not 0 <= index < len(plan.get("shards", [])):
+        raise ValueError("expected a reserved strength shard index")
+    counts = plan["shards"]
+    return root / f"shard-{index:05d}", sum(counts[:index]), counts[index]
+
+
+async def capture(root, reservation_sha256, *, index=None):
     plan = _reservation(root, reservation_sha256)
     if (socket.gethostname() != plan["host"] or not timing.fast.is_active()
             or timing._gelu_float32 is None or timing.timing.srv.DEAL_DELAY != 0.2
             or timing.rules_profile.active() != timing.rules_profile.DEFAULT):
         raise ValueError("expected the admitted host and compiled paced-room runtime")
     sides = _sides(plan)
+    if "shards" in plan:
+        directory, start, count = _shard(root, plan, index)
+        directory.mkdir(mode=0o700)
+    elif index is not None:
+        raise ValueError("strength reservation is not sharded")
+    else:
+        directory, start, count = root, 0, plan["deals"]
     digest = sha256()
     size = rooms = 0
-    with (root / "rooms.jsonl").open("xb") as stream:
-        async for row in strength.collect(sides, plan["seed0"], plan["deals"], root, root / "HOLD"):
+    with (directory / "rooms.jsonl").open("xb") as stream:
+        async for row in strength.collect(sides, plan["seed0"], count, directory, root / "HOLD",
+                                          start=start):
             _hold(root)
             line = (json.dumps(row, allow_nan=False) + "\n").encode()
             if len(line) > ROOM_BYTES:
@@ -71,13 +93,51 @@ async def capture(root, reservation_sha256):
             size += len(line)
             rooms += 1
     _hold(root)
-    if rooms != 4 * plan["deals"]:
-        raise ValueError("producer did not score all reserved rooms")
+    if rooms != 4 * count:
+        raise ValueError("producer did not score all rooms in its reserved span")
     terminal = dict(status="LANE DONE", reservation_sha256=reservation_sha256,
                     rooms=rooms, bytes=size, tape_sha256=digest.hexdigest())
-    with (root / "terminal.json").open("x") as stream:
+    if index is not None:
+        terminal.update(index=index, start=start, count=count)
+    with (directory / "terminal.json").open("x") as stream:
         print(json.dumps(terminal, sort_keys=True), file=stream)
+    return _sha(directory / "terminal.json")
+
+
+def _shard_terminals(root, plan, reservation_sha256, digests):
+    if not isinstance(digests, list) or len(digests) != len(plan["shards"]):
+        raise ValueError("expected one terminal seal per reserved strength shard")
+    for index, digest in enumerate(digests):
+        directory, start, count = _shard(root, plan, index)
+        terminal = json.loads(_sealed(directory / "terminal.json", META_BYTES, digest))
+        scope = (terminal.get("index"), terminal.get("start"), terminal.get("count"))
+        if any(type(value) is not int for value in scope) or scope != (index, start, count):
+            raise ValueError("strength shard terminal differs from its reserved span")
+        _check_terminal(terminal, reservation_sha256, 4 * count)
+        yield directory / "rooms.jsonl", start, count, terminal
+
+
+def seal_shards(root, reservation_sha256, digests):
+    plan = _reservation(root, reservation_sha256)
+    if "shards" not in plan:
+        raise ValueError("strength reservation is not sharded")
+    for path, _, _, terminal in _shard_terminals(root, plan, reservation_sha256, digests):
+        if path.resolve() != path or not path.is_file() or path.stat().st_size != terminal["bytes"]:
+            raise ValueError("strength shard tape is missing or incomplete")
+    _hold(root)
+    with (root / "terminal.json").open("x") as stream:
+        print(json.dumps(dict(status="LANE DONE", reservation_sha256=reservation_sha256,
+                              rooms=4 * plan["deals"], shards=digests), sort_keys=True), file=stream)
     return _sha(root / "terminal.json")
+
+
+def _check_terminal(terminal, reservation_sha256, rooms):
+    tape_digest = terminal.get("tape_sha256")
+    if (terminal.get("status") != "LANE DONE" or terminal.get("reservation_sha256") != reservation_sha256
+            or terminal.get("rooms") != rooms or type(terminal.get("bytes")) is not int
+            or not 0 < terminal["bytes"] <= ROOM_BYTES * rooms
+            or not isinstance(tape_digest, str) or not re.fullmatch(r"[a-f0-9]{64}", tape_digest)):
+        raise ValueError("strength terminal does not cover the reservation")
 
 
 def read(root, reservation_sha256, terminal_sha256, reader):
@@ -87,8 +147,7 @@ def read(root, reservation_sha256, terminal_sha256, reader):
     terminal = json.loads(_sealed(root / "terminal.json", META_BYTES, terminal_sha256))
     rooms = 4 * plan["deals"]
     if (terminal.get("status") != "LANE DONE" or terminal.get("reservation_sha256") != reservation_sha256
-            or terminal.get("rooms") != rooms or type(terminal.get("bytes")) is not int
-            or not 0 < terminal["bytes"] <= ROOM_BYTES * rooms):
+            or terminal.get("rooms") != rooms):
         raise ValueError("strength terminal does not cover the reservation")
     identity = dict(root=str(root), reader=plan["reader"], reservation_sha256=reservation_sha256,
                     terminal_sha256=terminal_sha256)
@@ -101,15 +160,29 @@ def read(root, reservation_sha256, terminal_sha256, reader):
         _hold(root)
         return result
     sides = _sides(plan)
+    if "shards" in plan:
+        tapes = list(_shard_terminals(root, plan, reservation_sha256, terminal.get("shards")))
+    else:
+        _check_terminal(terminal, reservation_sha256, rooms)
+        tapes = [(root / "rooms.jsonl", 0, plan["deals"], terminal)]
+
+    def records():
+        for path, start, count, shard in tapes:
+            _hold(root)
+            raw = _sealed(path, shard["bytes"], shard["tape_sha256"])
+            lines = raw.splitlines()
+            if len(raw) != shard["bytes"] or len(lines) != 4 * count or not raw.endswith(b"\n"):
+                raise ValueError("strength tape does not cover the reservation")
+            lo = plan["seed0"] + start
+            for line in lines:
+                row = json.loads(line)
+                if type(row["seed"]) is not int or not lo <= row["seed"] < lo + count:
+                    raise ValueError("strength room lies outside its producing shard")
+                yield row
 
     def analyze():
-        _hold(root)
-        raw = _sealed(root / "rooms.jsonl", terminal["bytes"], terminal["tape_sha256"])
-        lines = raw.splitlines()
-        if len(raw) != terminal["bytes"] or len(lines) != rooms or not raw.endswith(b"\n"):
-            raise ValueError("strength tape does not cover the reservation")
         bar = plan["bar"]
-        result = strength.summarize(map(json.loads, lines), sides, plan["seed0"], plan["deals"],
+        result = strength.summarize(records(), sides, plan["seed0"], plan["deals"],
                                     max_play_fault_share=bar["max_play_fault_share"])
         if "paired_delta" in result:
             result["verdict"] = "PASS" if result["paired_delta"]["ci95"][0] > bar["lb95_min"] else "FAIL"
@@ -126,10 +199,16 @@ if __name__ == "__main__":
     parser.add_argument("--reservation-sha256", required=True)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--capture", action="store_true")
+    action.add_argument("--seal-shards", nargs="+", metavar="SHARD_TERMINAL_SHA256")
     action.add_argument("--read", nargs=2, metavar=("TERMINAL_SHA256", "READER"))
+    parser.add_argument("--shard-index", type=int, help="reserved zero-based index for --capture")
     args = parser.parse_args()
+    if args.shard_index is not None and not args.capture:
+        parser.error("--shard-index requires --capture")
     root = args.root.absolute()
     if args.read:
         print(json.dumps(read(root, args.reservation_sha256, *args.read), allow_nan=False))
+    elif args.seal_shards:
+        print(seal_shards(root, args.reservation_sha256, args.seal_shards))
     else:
-        print(asyncio.run(capture(root, args.reservation_sha256)))
+        print(asyncio.run(capture(root, args.reservation_sha256, index=args.shard_index)))

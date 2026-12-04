@@ -248,7 +248,11 @@ def iter_decisions(records: Iterable[Mapping[str, Any]], *, ordered: bool = Fals
                 raise BeliefLabelError("the replayed play differs from the record's prefix")
         seat = int(rec["seat"])
         if rnd.phase != "play" or rnd.turn != seat:
-            raise BeliefLabelError("the record's seat is not the replay's turn")
+            raise BeliefLabelError(
+                f"the record's seat is not the replay's turn: "
+                f"source_ref={rec.get('source_ref')!r}, ply={played_n}, "
+                f"recorded_seat={seat}, replay_turn={rnd.turn}, phase={rnd.phase}"
+            )
         refusals = tuple(ledger.observe(rnd))
         yield Decision(rec, rnd, seat, refusals, round_index, decision_index)
         decision_index += 1

@@ -202,11 +202,7 @@ def _check_pair_witnesses(decision, report):
             report["first_violation"] = decision.record["source_ref"]
 
 
-def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_declarations=False,
-                check_follow_bounds=False, check_pair_witnesses=False, check_accepted_bounds=False,
-                check_refusal_clauses=False):
-    """Read one pinned trajectory leg and replay every play in both mirrors."""
-    check_refusals = check_refusals or check_pair_witnesses or check_refusal_clauses
+def _trajectory_manifest(store, manifest_sha256):
     manifest = json.loads(_verified(store / "manifest.json", manifest_sha256))
     if (manifest["schema"] != MANIFEST_SCHEMA or manifest["record_schema"] != SCHEMA
             or manifest["source"] != SOURCE or not manifest["shards"]
@@ -215,6 +211,43 @@ def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_de
         raise ValueError("expected a complete mirrored trajectory manifest")
     if (store / "shards").is_symlink():
         raise ValueError("expected a regular shard directory")
+    return manifest
+
+
+def _trajectory_plays(store, manifest, cluster):
+    shard = manifest["shards"][cluster]
+    path, _ = shard_paths(store, cluster)
+    seed = manifest["seed0"] + cluster
+    if (shard["cluster"] != cluster or shard["seed"] != seed
+            or shard["path"] != path.relative_to(store).as_posix()):
+        raise ValueError(f"cluster {cluster}: manifest schedule drift")
+    raw = _verified(path, shard["sha256"], size=shard["bytes"])
+    records = [json.loads(line) for line in raw.splitlines()]
+    if len(records) != shard["records"]:
+        raise ValueError(f"cluster {cluster}: missing records")
+    return _check_plays(records, manifest["run_id"], cluster, seed, manifest["config"]["policy"])
+
+
+def locate_replay_refusal(store, manifest_sha256, start, count):
+    """Check only the replay contract in an explicit cluster span."""
+    manifest = _trajectory_manifest(store, manifest_sha256)
+    if start < 0 or not 0 < count <= manifest["clusters"] - start:
+        raise ValueError("replay diagnostic span is outside the pinned manifest")
+    decisions = 0
+    for cluster in range(start, start + count):
+        for plays in _trajectory_plays(store, manifest, cluster):
+            for _ in iter_decisions(plays, ordered=True):
+                decisions += 1
+    return dict(scope="replay_only", run_id=manifest["run_id"], start=start, count=count,
+                play_decisions=decisions)
+
+
+def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_declarations=False,
+                check_follow_bounds=False, check_pair_witnesses=False, check_accepted_bounds=False,
+                check_refusal_clauses=False):
+    """Read one pinned trajectory leg and replay every play in both mirrors."""
+    check_refusals = check_refusals or check_pair_witnesses or check_refusal_clauses
+    manifest = _trajectory_manifest(store, manifest_sha256)
     policy = manifest["config"]["policy"]
     report = dict(scope="accepted_throw_forbidden", manifest_sha256=manifest_sha256,
                   run_id=manifest["run_id"], policy=policy, rounds=0, play_decisions=0,
@@ -245,17 +278,8 @@ def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_de
         report["follow_bounds"] = dict(void_checks=0, void_violations=0, pair_checks=0,
                                        pair_violations=0, tractor_checks=0, tractor_violations=0,
                                        truth_violating_decisions=0, first_violation=None)
-    for cluster, shard in enumerate(manifest["shards"]):
-        path, _ = shard_paths(store, cluster)
-        seed = manifest["seed0"] + cluster
-        if (shard["cluster"] != cluster or shard["seed"] != seed
-                or shard["path"] != path.relative_to(store).as_posix()):
-            raise ValueError(f"cluster {cluster}: manifest schedule drift")
-        raw = _verified(path, shard["sha256"], size=shard["bytes"])
-        records = [json.loads(line) for line in raw.splitlines()]
-        if len(records) != shard["records"]:
-            raise ValueError(f"cluster {cluster}: missing records")
-        for plays in _check_plays(records, manifest["run_id"], cluster, seed, policy):
+    for cluster in range(manifest["clusters"]):
+        for plays in _trajectory_plays(store, manifest, cluster):
             shown_voids = {seat: set() for seat in range(4)}
             expected_refusals = []
             banker_plays = Counter() if check_banker_declarations else None
@@ -340,10 +364,21 @@ def main(argv=None):
                         help="check accepted-throw copy bounds and tractor clauses against true hands and replay")
     parser.add_argument("--check-refusal-clauses", action="store_true",
                         help="check forced-single and forced-pair clauses against true hands and engine replay")
+    parser.add_argument("--locate-replay-refusal", nargs=2, type=int, metavar=("START", "COUNT"),
+                        help="check replay only for a pinned cluster span and report its first refusal")
     args = parser.parse_args(argv)
+    if args.locate_replay_refusal is not None and any((
+        args.check_refusals, args.check_banker_declarations, args.check_follow_bounds,
+        args.check_pair_witnesses, args.check_accepted_bounds, args.check_refusal_clauses,
+    )):
+        parser.error("replay diagnostics cannot be combined with audit checks")
     try:
         if args.producer_head is not None:
             _verify_producer_head(args.producer_head)
+        if args.locate_replay_refusal is not None:
+            result = locate_replay_refusal(args.store, args.manifest_sha256, *args.locate_replay_refusal)
+            print(json.dumps(result, sort_keys=True))
+            return 0
         report = audit_store(args.store, args.manifest_sha256, check_refusals=args.check_refusals,
                              check_banker_declarations=args.check_banker_declarations,
                              check_follow_bounds=args.check_follow_bounds,

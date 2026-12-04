@@ -39,7 +39,7 @@ def _root(row):
     return room, round_no, ply, digest, deck, cap
 
 
-def _arm(arm):
+def _arm(arm, hidden_copies):
     fields = ("requested", "delivered", "independent", "shortfall", "distinct_valid_worlds", "invalid", "padding")
     requested, delivered, independent, shortfall, distinct, invalid, padding = (
         arm.get(field) for field in fields
@@ -56,15 +56,18 @@ def _arm(arm):
     seconds = arm.get("draw_seconds")
     if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds < 0:
         raise ValueError("invalid draw duration")
-    metrics = arm.get("metrics")
+    if "metrics" not in arm:
+        raise ValueError("missing fidelity metrics field")
+    metrics = arm["metrics"]
     if metrics is None:
-        if not shortfall and not invalid:
+        if hidden_copies and not shortfall and not invalid:
             raise ValueError("complete valid delivery is missing fidelity metrics")
         return None
     if not isinstance(metrics, dict):
         raise ValueError("expected a fidelity metrics object")
     tv = metrics.get("copy_weighted_tv")
     if (shortfall or invalid or not _integer(metrics.get("hidden_copies")) or metrics["hidden_copies"] == 0
+            or metrics["hidden_copies"] != hidden_copies
             or type(metrics.get("worlds")) is not int or metrics["worlds"] != delivered
             or type(tv) not in (int, float) or not 0 <= tv <= 1):
         raise ValueError("invalid delivered fidelity measurement")
@@ -117,7 +120,7 @@ def summarize(schedule, rows):
               for name in ARMS}
     timings = {name: [] for name in ARMS}
     by_deal = defaultdict(list)
-    unavailable = 0
+    unavailable = fully_known = 0
     faithful_mode = None
     world_identity = sha256()
     truth_supported = truth_replays = 0
@@ -130,10 +133,20 @@ def summarize(schedule, rows):
         if type(native) is not bool or (faithful_mode is not None and native != faithful_mode):
             raise ValueError("missing or mixed faithful kernel mode")
         faithful_mode = native
+        truth = row["capacity"].get("true_deal_pre_replay")
+        if not isinstance(truth, dict) or truth.keys() != {
+                "labelled_log_probability", "count_log_probability", "hidden_copies", "residual_history_passes"}:
+            raise ValueError("capacity true-deal proposal likelihood is missing")
+        labelled = truth.get("labelled_log_probability")
+        count = truth.get("count_log_probability")
+        copies = truth.get("hidden_copies")
+        replay = truth.get("residual_history_passes")
+        if not _integer(copies) or type(replay) is not bool:
+            raise ValueError("invalid true-deal proposal population")
         metrics = {}
         for name in ARMS:
             arm = row[name]
-            metrics[name] = _arm(arm)
+            metrics[name] = _arm(arm, copies)
             total = totals[name]
             for field in ("requested", "delivered", "independent", "invalid", "padding"):
                 total[field] += arm[field]
@@ -148,19 +161,6 @@ def summarize(schedule, rows):
         world_identity.update(json.dumps(witness, separators=(",", ":")).encode() + b"\n")
         if row["capacity"]["padding"]:
             raise ValueError("the capacity sampler cannot publish padding")
-        truth = row["capacity"].get("true_deal_pre_replay")
-        if not isinstance(truth, dict) or truth.keys() != {
-                "labelled_log_probability", "count_log_probability", "hidden_copies", "residual_history_passes"}:
-            raise ValueError("capacity true-deal proposal likelihood is missing")
-        labelled = truth.get("labelled_log_probability")
-        count = truth.get("count_log_probability")
-        copies = truth.get("hidden_copies")
-        replay = truth.get("residual_history_passes")
-        if not _integer(copies) or type(replay) is not bool:
-            raise ValueError("invalid true-deal proposal population")
-        if any(metric is not None and row[name]["metrics"]["hidden_copies"] != copies
-               for name, metric in metrics.items()):
-            raise ValueError("true-deal copies differ from the shared target")
         if (labelled is None) != (count is None) or (labelled is not None and
                 (type(labelled) not in (int, float) or type(count) not in (int, float) or
                  not math.isfinite(labelled) or not math.isfinite(count) or not labelled <= count <= 0)):
@@ -178,7 +178,10 @@ def summarize(schedule, rows):
         if not eligible:
             if delta is not None:
                 raise ValueError("unavailable pair carries an apparent delta")
-            unavailable += 1
+            if copies == 0:
+                fully_known += 1
+            else:
+                unavailable += 1
             continue
         if any(row["faithful"]["metrics"][field] != row["capacity"]["metrics"][field]
                for field in ("hidden_copies", "projected_true_mass", "model_true_mass")):
@@ -192,7 +195,8 @@ def summarize(schedule, rows):
         raise ValueError(f"invalid delivered worlds: {counts}")
     return dict(
         scheduled_roots=len(expected), scheduled_deals=len({root[4] for root in expected}),
-        unavailable_pairs=unavailable, arm_worlds=totals, paired_worlds_sha256=world_identity.hexdigest(),
+        unavailable_pairs=unavailable, fully_known_pairs=fully_known,
+        arm_worlds=totals, paired_worlds_sha256=world_identity.hexdigest(),
         faithful_native=faithful_mode,
         true_deal_noninferiority=dict(status="unmeasured",
                                        missing="paired history-conditioned likelihood"),

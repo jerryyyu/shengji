@@ -2769,8 +2769,8 @@ async def _drain_async_declares(
                                 other.cancel()
                     elif task.done():
                         break
-                except Exception as exc:
-                    logging.warning("async mid-deal declare failed: %s: %s", type(exc).__name__, exc)
+                except Exception:
+                    # logged once below, from the finished task
                     break
             if task.done() and not task.cancelled():
                 exc = task.exception()
@@ -2832,9 +2832,11 @@ async def run_deal(room: Room) -> None:
         if in_flight:
             await _drain_async_declares(in_flight, dirty, cancelling, cancel=not normal_exit)
 
-    async with room.lock:
-        if room.round is not rnd:
-            return
+    if ASYNC_DEAL_DECLARES:
+        # the end-of-deal drain awaited searches, so the round may have been replaced
+        async with room.lock:
+            if room.round is not rnd:
+                return
 
     # a ranked game's bot level, read while the cards were dealt; card play
     # starts only after the declare window this task closes

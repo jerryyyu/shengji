@@ -370,15 +370,19 @@ def test_a_human_declaration_during_a_bot_search_is_ordered_first(monkeypatch, a
     assert declared_at
     assert [d for k, d in room.records if k == "declare" and d.get("bot")] == []
     assert room.round.declaration["seat"] == 0
-    later = [seen for n, seen in decisions if n >= declared_at[0] and seen is not None]
+    later = [seen for n, seen in decisions if n > declared_at[0]]
     assert later and all(seen == 0 for seen in later)
     assert set(gaps.values()) == {srv.DEAL_DELAY}
 
 
-def _blocking_deal_room(at_card):
+def _blocking_deal_room(at_card, legal=False):
     """A deal whose bot search on card ``at_card`` blocks until released and
     then returns a declaration; returns (room, entered, release, frames,
-    decided), ``decided`` holding the round of every declare decision."""
+    decided), ``decided`` holding the round of every declare decision.
+
+    With ``legal`` the card ``at_card`` is a trump-rank card and the search
+    returns that seat's real option, so only the lifecycle guards, not
+    ``IllegalPlay``, can keep the declaration from committing."""
     entered, release = threading.Event(), threading.Event()
     decided = []
 
@@ -394,13 +398,18 @@ def _blocking_deal_room(at_card):
         def decide_declare(self, rnd, seat, final=False):
             decided.append(room.round)
             if not final and dealt(rnd) == at_card:
+                options = rnd.declare_options(seat) if legal else None
                 entered.set()
                 assert release.wait(5)
-                return ["C2"]
+                return list(options[0]) if legal else ["C2"]
             return None
 
     room = _declare_room()
-    room.game.start_round()
+    rnd = room.game.start_round()
+    if legal:
+        code = f"H{rnd.trump_rank}"
+        j = next(i for i, c in enumerate(rnd.deck) if c == code)
+        rnd.deck[at_card - 1], rnd.deck[j] = rnd.deck[j], rnd.deck[at_card - 1]
     room.ids = [{}, {}, {}, {}]
     room.bot = BlockingBot()
     frames = []
@@ -1159,7 +1168,7 @@ def test_async_mid_deal_cancellation_and_round_replace_drain_workers(monkeypatch
     mid-deal declare is running drains the worker thread, commits nothing, and sends
     no later frames for the old round."""
     async def scenario():
-        room, entered, release, frames, _ = _blocking_deal_room(at_card=12)
+        room, entered, release, frames, _ = _blocking_deal_room(at_card=12, legal=True)
         _patch_deal(monkeypatch, frames)
         monkeypatch.setattr(srv, "ASYNC_DEAL_DECLARES", True)
         old_round = room.round
@@ -1385,6 +1394,58 @@ def test_async_mid_deal_coalesced_pair_card_is_evaluated_and_declared(monkeypatc
         assert declared_at_hand_size == [3]
         assert rnd.declaration is not None
         assert rnd.declaration["cards"] == [pair_code, pair_code]
+
+    asyncio.run(scenario())
+
+
+def test_async_mid_deal_stale_discard_reevaluates_against_the_new_declaration(monkeypatch):
+    """A search whose result is discarded because a human declared meanwhile
+    runs once more on the live round, before that seat's next card, so the bot
+    decides against the human's declaration as the inline path would."""
+    async def scenario():
+        room = _declare_room()
+        rnd = room.game.start_round()
+        room.ids = [{}, {}, {}, {}]
+        room.seats[1] = srv.Seat(name="Human", is_bot=False)
+        code = f"H{rnd.trump_rank}"
+        j = next(i for i, c in enumerate(rnd.deck) if c == code)
+        rnd.deck[1], rnd.deck[j] = rnd.deck[j], rnd.deck[1]
+        hand_size = 3
+        entered, release = threading.Event(), threading.Event()
+        seen_at_hand_size = []
+
+        class StaleBot(HeuristicBot):
+            value_declare = True
+
+            def declare_gate(self, r, seat, final=False):
+                return None, not final and seat == 0 and len(r.hands[0]) == hand_size
+
+            def decide_declare(self, r, seat, final=False):
+                if final or seat != 0 or len(r.hands[0]) != hand_size:
+                    return None
+                seen_at_hand_size.append(r.declaration and r.declaration["seat"])
+                if not entered.is_set():
+                    entered.set()
+                    assert release.wait(5)
+                return None
+
+        room.bot = StaleBot()
+
+        async def broadcast(r):
+            if entered.is_set() and not release.is_set():
+                assert len(r.round.hands[0]) == hand_size
+                r.round.declare(1, r.round.declare_options(1)[0])
+                release.set()
+
+        monkeypatch.setattr(srv, "ASYNC_DEAL_DECLARES", True)
+        monkeypatch.setattr(srv, "broadcast", broadcast)
+        monkeypatch.setattr(srv, "kick_bots", lambda _: None)
+        monkeypatch.setattr(srv, "DEAL_DELAY", 0.01)
+        monkeypatch.setattr(srv, "DECLARE_GRACE", 0.0)
+        await asyncio.wait_for(srv.run_deal(room), 5)
+
+        assert release.is_set()
+        assert seen_at_hand_size == [None, 1]
 
     asyncio.run(scenario())
 

@@ -3415,6 +3415,8 @@ class PVSearchBot(PolicyValueBot):
             "leaf_first_trick": progress["leaf_first_trick"],
             "leaf_first_trick_fallbacks": progress["leaf_first_trick_fallbacks"],
         }
+        if progress.get("world_pool_reused"):
+            record["world_pool_reused"] = True
         if self.value_declare_served_bury:
             # only with the rule on: a flag-off record's key set is unchanged
             record["served_bury"] = served
@@ -3708,16 +3710,18 @@ class PVSearchBot(PolicyValueBot):
             if check_budget is not None:
                 check_budget()
 
-        site = getattr(self, "unified_site", None)
+        reuse_pool = getattr(self, "unified_declare_reuse_world_pool", False)
         draw = None
         for world_index in range(worlds):
             if check_budget is not None:
                 check_budget()
             if self.value_declare_pass_worlds:
                 hands, kitty = declare_pass_worlds.sample_pass_world(rnd, seat, rng, pass_stats)
-            elif site is not None and site["site"] == "declare":
+            elif reuse_pool:
                 if world_index == 0:
                     draw = value_declare_model.declare_world_sampler(rnd, seat)
+                    if progress is not None:
+                        progress["world_pool_reused"] = True
                 hands, kitty = draw(rng)
             else:
                 hands, kitty = value_declare_model.sample_declare_world(rnd, seat, rng)

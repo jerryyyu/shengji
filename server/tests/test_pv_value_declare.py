@@ -433,7 +433,7 @@ def test_unified_declare_reuses_the_pool_without_changing_the_decision(monkeypat
     world_count = 64
     reference = served(NTEvaluator(), value_declare=True, value_declare_worlds=world_count)
     candidate = served(NTEvaluator(), value_declare=True, value_declare_worlds=world_count)
-    candidate.unified_site = {"site": "declare"}
+    candidate.unified_declare_reuse_world_pool = True
     exact = reference.decide_declare(rnd, seat)
     record = reference.last_declare_record
 
@@ -448,7 +448,8 @@ def test_unified_declare_reuses_the_pool_without_changing_the_decision(monkeypat
     assert candidate.decide_declare(rnd, seat) == exact
     assert len(builds) == 1
     assert candidate.last_declare_record["worlds_completed"] == world_count
-    assert {k: v for k, v in candidate.last_declare_record.items() if k != "seconds"} == {
+    assert candidate.last_declare_record["world_pool_reused"] is True
+    assert {k: v for k, v in candidate.last_declare_record.items() if k not in ("seconds", "world_pool_reused")} == {
         k: v for k, v in record.items() if k != "seconds"
     }
 

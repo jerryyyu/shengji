@@ -57,6 +57,7 @@ class DeclareAdmissionTrace:
                 attempt["worlds"] = record.get("worlds")
                 attempt["worlds_completed"] = record.get("worlds_completed")
                 attempt["evaluated"] = record.get("evaluated")
+                attempt["world_pool_reused"] = record.get("world_pool_reused", False)
 
     def committed(self, seat, record, *, hand_cards):
         attempt = self._attempt(seat)

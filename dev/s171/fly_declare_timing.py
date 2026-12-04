@@ -12,7 +12,6 @@ import time
 from unittest.mock import patch
 
 import declare_duel as dev
-from declare_admission_trace import DeclareAdmissionTrace
 from fly_declare_admission import APP
 from shengji import releases
 from shengji.ai import belief_numpy
@@ -106,7 +105,11 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.
     if compare_choices and trace_admissions:
         raise ValueError("choose sequential choice traces or asynchronous admission traces")
     comparison = [] if compare_choices else None
-    trace = DeclareAdmissionTrace(receipt_for) if trace_admissions else None
+    trace = None
+    if trace_admissions:
+        from declare_admission_trace import DeclareAdmissionTrace
+
+        trace = DeclareAdmissionTrace(receipt_for)
     bot = SeatBots(bots, side_of, calls, declarations, details, receipt_for=receipt_for,
                    comparison=comparison, admitted_started={} if compare_choices else None, trace=trace)
     room = TimingRoom(code="S171FLY", game=game, bot=bot,

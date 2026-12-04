@@ -14,6 +14,7 @@ from unittest.mock import patch
 import fly_declare_timing as timing
 from bd64_timing import rt5_envs
 from dev.bd_declare_speed.bot import wrap_with_fast_declare
+from dev.bd_declare_speed.rt5_pair import validate_pair
 from dev.bd_declare_speed.screen import arm_config
 from shengji.ai.unified_numpy import _gelu_float32
 from shengji.engine import fast, rules_profile
@@ -329,8 +330,6 @@ async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start
 
 
 def main():
-    from dev.bd_declare_speed.declare_duel import _read_rt5_a_pair
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", required=True)
     parser.add_argument("--inputs", type=Path, action="append", required=True)
@@ -353,7 +352,7 @@ def main():
         parser.error("expected the compiled room runtime and its served cadence")
     if args.seed0 < 0 or args.start_index < 0 or args.count <= 0:
         parser.error("expected a nonempty nonnegative timing span")
-    sides = build_sides(args.inputs, _read_rt5_a_pair(args.rt5_pair))
+    sides = build_sides(args.inputs, validate_pair(json.loads(args.rt5_pair.read_bytes())))
     hold = args.scratch / "launcher.HOLD"
 
     collector, summary = (collect_async, summarize_async) if args.async_deal else (collect, summarize)

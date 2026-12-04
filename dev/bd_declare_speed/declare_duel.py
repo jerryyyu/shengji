@@ -13,6 +13,7 @@ import time
 import numpy as np
 
 from dev.bd_declare_speed.bot import wrap_with_fast_declare
+from dev.bd_declare_speed.rt5_pair import validate_pair
 from dev.bd_declare_speed.screen import (
     ARMS,
     SCHEMA,
@@ -30,8 +31,6 @@ from shengji.engine.game import Game
 from shengji.eval import served_config
 from shengji.train.seed_clearance import key_for_seed
 
-RT5_A_UNIFIED_SHA256 = "d87eed7e92acc9b17ed1743a47ef282218bd10cd86e19f44c186a2e38ed8456f"
-RT5_A_BELIEF_SHA256 = "1885595cebbb370409bbec7484e8f2690b769b26b8e9041693e72267aa89fb41"
 DEALS = 1_000
 PLAY_CAP = 300
 MIN_MEAN = -0.005
@@ -58,12 +57,7 @@ _TELEMETRY = (
 
 
 def _read_rt5_a_pair(path):
-    pair = json.loads(path.read_bytes())
-    if (not isinstance(pair, dict) or pair.keys() != screen_duel.PAIR_KEYS
-            or pair["SHENGJI_PV_UNIFIED_SHA256"] != RT5_A_UNIFIED_SHA256
-            or pair["SHENGJI_PV_BELIEF_SHA256"] != RT5_A_BELIEF_SHA256):
-        raise ValueError("expected the exact RT5 A unified and belief serving packages")
-    return pair
+    return validate_pair(json.loads(path.read_bytes()))
 
 
 def _bd64_baseline(directories, rt5_pair=None):

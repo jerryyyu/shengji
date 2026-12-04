@@ -648,10 +648,14 @@ def check_paired_consumer(commands, directories, export_env, monkeypatch, capsys
     with monkeypatch.context() as patch:
         patch.setitem(ex_bury["receipt"], "value", {"error": "fixture fault"})
         expect_invalid(slots, "unified_error")
-    for plays in ([], mirror["plays"][:-1], [["ex", "search", 64]] * 4):
+    for plays, error in (
+        ([], "incomplete play timing"),
+        (mirror["plays"][:-1], "malformed or incomplete play records"),
+        ([["ex", "search", 64]] * 4, "incomplete play timing"),
+    ):
         with monkeypatch.context() as patch:
             patch.setitem(mirror, "plays", plays)
-            with pytest.raises(ValueError, match="malformed or incomplete play records"):
+            with pytest.raises(ValueError, match=error):
                 screen_duel.analyze(slots, rehearsal=True, **kwargs)
     with monkeypatch.context() as patch:
         patch.setitem(mirror, "plays", mirror["plays"][:-4])

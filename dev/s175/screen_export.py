@@ -19,7 +19,8 @@ from sz2_export_arm import PARITY_DATA, PARITY_ROWS, TEMPERATURE, export_selecte
 
 
 def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256,
-                       baseline_sha256=None, *, source_root=None, initializer_path=None, arm_a_only=False, arm_b_only=False):
+                       baseline_sha256=None, *, source_root=None, initializer_path=None, arm_a_only=False, arm_b_only=False,
+                       heldout_source_root=None):
     if arm not in ("A", "B"):
         raise ValueError(f"unknown matched fit arm {arm!r}")
     r55_fit_inputs.require_bound_fit(root, r55_inputs_sha256)
@@ -33,8 +34,11 @@ def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_s
         )
     if baseline_sha256 is not None:
         selection = heldout_loss.selection_identity(selected, selected_sha, epoch, fit_settings_sha256, init_sha256)
+        report_selected = (None if heldout_source_root is None
+                           else heldout_source_root / arm / "polish" / selected.name)
         heldout_loss.require_passing_report(root, arm, selection, r55_inputs_sha256, baseline_sha256,
-                                            arm_a_only=arm_a_only, arm_b_only=arm_b_only)
+                                            arm_a_only=arm_a_only, arm_b_only=arm_b_only,
+                                            report_selected=report_selected)
     initializer = Path(saved["run"]["init_readout_ckpt"]) if initializer_path is None else initializer_path
     if initializer.is_symlink() or not initializer.is_file():
         raise ValueError("expected a regular fit initializer")
@@ -49,7 +53,8 @@ def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_s
 
 
 def verified_duel_env(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256,
-                      baseline_sha256, *, source_root=None, initializer_path=None, arm_a_only=False, arm_b_only=False):
+                      baseline_sha256, *, source_root=None, initializer_path=None, arm_a_only=False, arm_b_only=False,
+                      heldout_source_root=None):
     """Return the two eligible serving package pins and their paths."""
     if not baseline_sha256:
         raise ValueError("a paired duel requires the matched baseline pin")
@@ -57,6 +62,7 @@ def verified_duel_env(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sh
     _, selected_sha, epoch = _checked_selection(
         root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256, baseline_sha256,
         source_root=source_root, initializer_path=initializer_path, arm_a_only=arm_a_only,
+        arm_b_only=arm_b_only, heldout_source_root=heldout_source_root,
     )
     unified, unified_sha, belief, belief_sha = verified_pair(
         root / arm / "export", selected_sha, epoch, f"RT5-{arm}", PARITY_ROWS, root_heads=True,
@@ -73,6 +79,7 @@ def main(argv=None):
     parser.add_argument("--fit-settings-sha256", required=True)
     parser.add_argument("--init-sha256", required=True)
     parser.add_argument("--source-root", type=Path, help="original arm root recorded on another host")
+    parser.add_argument("--heldout-source-root", type=Path, help="fit root recorded in the held-out report")
     parser.add_argument("--initializer-path", type=Path, help="local byte-matched initializer checkpoint")
     parser.add_argument("--parity-store-manifest-sha256", help="pin for a local sidecar-only parity store")
     parser.add_argument("--arm-a-only", action="store_true", help="require a passing matched A-only report")
@@ -99,7 +106,8 @@ def main(argv=None):
         return export_selected(selected, selected_sha, epoch, root / args.arm / "export", f"RT5-{args.arm}",
                                PARITY_DATA, PARITY_ROWS, root_heads=True, **options)
     env = verified_duel_env(*identity, args.baseline_sha256, source_root=args.source_root,
-                            initializer_path=args.initializer_path, arm_a_only=args.arm_a_only, arm_b_only=args.arm_b_only)
+                            initializer_path=args.initializer_path, arm_a_only=args.arm_a_only, arm_b_only=args.arm_b_only,
+                            heldout_source_root=args.heldout_source_root)
     words = [f"{key}={value}" for key, value in env.items()]
     if any("," in word for word in words):
         raise ValueError("export path cannot be represented by the duel adapter")

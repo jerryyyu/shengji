@@ -229,6 +229,19 @@ def test_sealed_cpu_arm_a_heldout_cli_excludes_arm_b(tmp_path, monkeypatch, epoc
         heldout_loss.require_passing_report(
             relocated, "A", rt5_a["arms"]["A"], corpus_sha, init_sha, arm_a_only=True,
         )
+    moved_identity = dict(rt5_a["arms"]["A"], selected=str(tmp_path / "moved/A/polish/selected.pt"))
+    with pytest.raises(ValueError, match="differs from the selected fit"):
+        heldout_loss.require_passing_report(relocated, "A", moved_identity, corpus_sha, init_sha, arm_a_only=True)
+    with pytest.raises(ValueError, match="did not clear the offline bar"):
+        heldout_loss.require_passing_report(
+            relocated, "A", moved_identity, corpus_sha, init_sha,
+            arm_a_only=True, report_selected=relocated_selected,
+        )
+    with pytest.raises(ValueError, match="differs from the selected fit"):
+        heldout_loss.require_passing_report(
+            relocated, "A", dict(moved_identity, selected_sha256="f" * 64), corpus_sha, init_sha,
+            arm_a_only=True, report_selected=relocated_selected,
+        )
     with pytest.raises(ValueError, match="cannot qualify arm B"):
         heldout_loss.require_passing_report(
             relocated, "B", rt5_a["arms"]["A"], corpus_sha, init_sha, arm_a_only=True,

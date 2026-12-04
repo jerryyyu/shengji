@@ -1,4 +1,4 @@
-"""Play both mirrors of caller-supplied deals with an eligible RT5 arm and served R55."""
+"""Play both mirrors of caller-supplied deals with an eligible RT5 comparison."""
 import argparse
 from array import array
 from collections import Counter
@@ -17,6 +17,7 @@ from shengji.engine import fast, rules_profile
 from shengji.engine.cards import make_deck, total_points
 from shengji.engine.round import HAND_SIZE, KITTY_MULTIPLIER, KITTY_SIZE
 from shengji.eval import served_config
+from shengji.train.pv_search_policy import pv_env_recipe
 
 if __package__:
     from .screen_export import verified_duel_env
@@ -31,7 +32,9 @@ SCREEN_DEALS = 3_920
 CONFIRM_DEALS = 7_840
 UNIFIED_BURY_ARM = "A-ubv"
 WIDE_BURY_ARM = "A-ubv-k128"
-BURY_ARMS = (UNIFIED_BURY_ARM, WIDE_BURY_ARM)
+PAIRED_BURY_ARM = "A-ubv-k256-vs-k64"
+PAIRED_BURY_CAPS = {"def": 64, "ex": 256}
+BURY_ARMS = (UNIFIED_BURY_ARM, WIDE_BURY_ARM, PAIRED_BURY_ARM)
 SCREEN_ARMS = ("A", "B", *BURY_ARMS)
 WIDE_BURY_DEALS = 1_000
 WIDE_BURY_MEAN = 0.01
@@ -65,9 +68,18 @@ def side_envs(directories, package_env, arm="A"):
         challenger = served_config.apply_overrides(challenger, ("ubv",))
     if arm == WIDE_BURY_ARM:
         challenger[WIDE_BURY_K_ENV] = "128"
+    if arm == PAIRED_BURY_ARM:
+        control = dict(challenger, **{WIDE_BURY_K_ENV: str(PAIRED_BURY_CAPS["def"])})
+        challenger[WIDE_BURY_K_ENV] = str(PAIRED_BURY_CAPS["ex"])
+        control["SHENGJI_BOT"] = served_config.registry_name(control)
+        for side, env in (("def", control), ("ex", challenger)):
+            recipe = pv_env_recipe(env)
+            if (recipe["bury_wide_k"] != PAIRED_BURY_CAPS[side]
+                    or recipe["bury_config"].model_worlds != 32):
+                raise ValueError(f"{side}: wrong paired bury width or model worlds")
     name = served_config.registry_name(challenger)
     if name == control["SHENGJI_BOT"]:
-        raise ValueError("the challenger and release 55 registered the same policy name")
+        raise ValueError("the comparison registered the same policy name for both sides")
     challenger["SHENGJI_BOT"] = name
     return control, challenger
 
@@ -121,7 +133,7 @@ def _validate_score(mirror, where):
 
 
 def _deal_count(arm):
-    return WIDE_BURY_DEALS if arm == WIDE_BURY_ARM else SCREEN_DEALS
+    return WIDE_BURY_DEALS if arm in (WIDE_BURY_ARM, PAIRED_BURY_ARM) else SCREEN_DEALS
 
 
 def _reservation(arm, seed0, deals, rehearsal, *, confirmation=False):
@@ -136,6 +148,20 @@ def _reservation(arm, seed0, deals, rehearsal, *, confirmation=False):
             raise ValueError(f"S175 confirmation requires A+ubv and all {CONFIRM_DEALS} reserved deals")
     elif (rehearsal and deals >= _deal_count(arm)) or (not rehearsal and deals != _deal_count(arm)):
         raise ValueError(f"the S175 screen requires all {_deal_count(arm)} reserved deals")
+
+
+def _validate_paired_bury(bury, seed):
+    receipt = bury.get("receipt")
+    work = receipt.get("work") if isinstance(receipt, dict) else None
+    cap = PAIRED_BURY_CAPS.get(bury.get("side"))
+    count = work.get("candidate_count") if isinstance(work, dict) else None
+    if (bury["fallback_reason"] is not None or cap is None
+            or type(count) is not int or not 1 <= count <= cap
+            or any(type(work.get(key)) is not int or work[key] != expected
+                   for key, expected in (("candidate_cap", cap), ("model_worlds", 32), ("sampled_model_worlds", 32),
+                                         ("belief_fallbacks", 0), ("leaf_fallbacks", 0)))
+            or receipt.get("expected_rows") != count * 32):
+        raise ValueError(f"seed {seed}: incomplete paired bury work")
 
 
 def _validate_slot(seed, slot, seed0, *, cohort_allows_fallbacks=False):
@@ -161,6 +187,8 @@ def _validate_slot(seed, slot, seed0, *, cohort_allows_fallbacks=False):
                 or not isinstance(declares, list)
                 or any(not isinstance(d, dict) or "fallback_reason" not in d for d in declares)):
             raise ValueError(f"seed {seed}: missing bury or declaration completion evidence")
+        if slot.get("arm") == PAIRED_BURY_ARM:
+            _validate_paired_bury(bury, seed)
         for d in declares:
             reason = d["fallback_reason"]
             if reason is not None and (not cohort_allows_fallbacks or d.get("evaluated") is not False
@@ -183,7 +211,10 @@ def _site_checks(arm, unified_model):
         return dict(sites=())
     if not isinstance(unified_model, str) or len(unified_model) != 8:
         raise ValueError("missing A unified bury model identity")
-    return dict(sites=("bury",), unified_model=unified_model)
+    checks = dict(sites=("bury",), unified_model=unified_model)
+    if arm == PAIRED_BURY_ARM:
+        checks["unified_bury_sides"] = readout.SIDES
+    return checks
 
 
 def bury_model(arm, package_env):
@@ -193,7 +224,7 @@ def bury_model(arm, package_env):
 
 
 def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
-    """Check both sides against R55 and the matched export before returning outcome rows."""
+    """Check both sides against the reserved comparison before returning outcome rows."""
     _reservation(arm, seed0, deals, deals != _deal_count(arm))
     if not isinstance(slots, dict):
         raise ValueError("S175 slots must be keyed by deal seed")
@@ -230,7 +261,9 @@ def _score(result, names, levels, points, samples):
             raise ValueError("missing candidate bury timing")
         if not result["rehearsal"]:
             result["bury_bar"] = dict(p99_seconds=3, fallbacks=0)
-            if "fault_policy" in result:
+            if result["arm"] == PAIRED_BURY_ARM:
+                result["bury_bar"] = dict(p99_seconds=1.0, fallbacks=0)
+            elif "fault_policy" in result:
                 result["bury_bar"] = dict(p99_seconds=3, fallback_max_share=float(REVISED_FAULT_SHARE))
     if result["rehearsal"]:
         return dict(result, verdict="REHEARSAL_VALID")
@@ -243,6 +276,9 @@ def _score(result, names, levels, points, samples):
         minimum_mean = WIDE_BURY_MEAN if result["arm"] == WIDE_BURY_ARM else readout.SCREEN_BAR_MEAN
         passed = levels["mean"] >= minimum_mean and levels["lb80"] > readout.SCREEN_BAR_LB80
         bar = dict(mean=minimum_mean, lb80=readout.SCREEN_BAR_LB80)
+    if result["arm"] == PAIRED_BURY_ARM:
+        result["candidate_caps"] = PAIRED_BURY_CAPS
+        result["play_timing"]["control_k64"] = result["play_timing"].pop("R55")
     if result["arm"] in BURY_ARMS:
         passed = passed and candidate_bury["p99"] <= result["bury_bar"]["p99_seconds"]
     return dict(result, verdict="PASS" if passed else "FAIL", bar=bar)
@@ -251,6 +287,8 @@ def _score(result, names, levels, points, samples):
 def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
     """Score one reservation after the caller authenticates the slot bytes."""
     _reservation(arm, seed0, deals, rehearsal)
+    if arm == PAIRED_BURY_ARM and not rehearsal:
+        raise ValueError("paired bury requires the sealed streaming reader")
     validity, rows = validate_slots(slots, arm=arm, seed0=seed0, deals=deals,
                                     package_dirs=package_dirs, package_env=package_env)
     result = dict(schema="s175-screen-result-v1", arm=arm, seed0=seed0, deals=deals,
@@ -281,6 +319,8 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_mod
     if confirmation:
         samples["declare"] = {side: array("d") for side in readout.SIDES}
     site_checks = _site_checks(arm, unified_model)
+    if arm == PAIRED_BURY_ARM and not rehearsal and fault_policy != REVISED_FAULT_POLICY:
+        raise ValueError("paired bury requires the reserved symmetric fault policy")
     if fault_policy is not None:
         if fault_policy != REVISED_FAULT_POLICY:
             raise ValueError("unknown S175 fault policy")

@@ -68,6 +68,8 @@ def _receipt(stage, record):
                                    sampled_model_worlds=record["world_counts"].get("model"),
                                    belief_fallbacks=record.get("bury_belief_fallbacks"),
                                    leaf_fallbacks=record.get("leaf_first_trick_fallbacks"))
+            if isinstance(record.get("wide_value"), dict):
+                receipt["work"]["candidate_cap"] = record["wide_value"].get("k")
         return receipt
     except Exception as exc:
         rec = record if isinstance(record, dict) else {}

@@ -1,0 +1,14 @@
+{
+  "name": "s207c-a-ubv-paired-bury-2941160000",
+  "purpose": "screen",
+  "seed0": 2941160000,
+  "clusters": 1000,
+  "span": [
+    2941160000,
+    2941161000
+  ],
+  "host": "mini",
+  "created_at": "2026-12-04T00:53:49-05:00",
+  "git_head": "29402099067b7da08e83975d31cfd67ee7df1094",
+  "note": "S207c paired RT5 A+ubv K=256 vs K=64 with 32 model worlds per side."
+}

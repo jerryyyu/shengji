@@ -30,7 +30,15 @@ def produced(tmp_path, capsys, monkeypatch, request):
 
         def __init__(self, name):
             self.policy_name = name
-            if name == "fixture-challenger" and arm in duel.BURY_ARMS:
+            if arm == duel.PAIRED_BURY_ARM:
+                self.last_bury_record = dict(
+                    self.last_bury_record, model_worlds=32, model_positions=32,
+                    world_counts=dict(model=32), bury_belief_fallbacks=0,
+                    wide_value=dict(k=64 if name == "fixture-control" else 256),
+                    leaf_first_trick_fallbacks=0, model_ids={"value": "c"*8},
+                    unified_value=dict(package="c"*8, rows=32, trunk_forwards=1, error=None),
+                )
+            elif name == "fixture-challenger" and arm in duel.BURY_ARMS:
                 self.last_bury_record = dict(self.last_bury_record, model_ids={"value": "c"*8},
                                              unified_value=dict(package="c"*8, rows=64, trunk_forwards=1, error=None))
 
@@ -315,7 +323,7 @@ def test_unfinished_or_wrong_producer_data_cannot_publish_done(produced, defect,
     assert (root / reader.SLOT_NAME).read_bytes() == candidate
 
 
-@pytest.mark.parametrize("produced", list(duel.BURY_ARMS), indirect=True)
+@pytest.mark.parametrize("produced", [duel.UNIFIED_BURY_ARM, duel.WIDE_BURY_ARM], indirect=True)
 def test_unified_bury_producer_seal_and_reader(produced, capsys):
     root, raw, slots = produced
     arm = slots[0]["arm"]
@@ -437,3 +445,32 @@ def test_wide_bury_requires_full_dev_window_and_bar():
     result = {"arm": arm, "rehearsal": False}
     assert duel._score(result, {}, [0.009, 0.009], [0, 0], samples)["verdict"] == "FAIL"
     assert duel._score(result, {}, [0.01, 0.01], [0, 0], samples)["verdict"] == "PASS"
+
+
+@pytest.mark.parametrize("produced", [duel.PAIRED_BURY_ARM], indirect=True)
+def test_paired_bury_producer_and_sealed_reader_require_both_arms(produced, monkeypatch):
+    root, raw, slots = produced
+    arm = duel.PAIRED_BURY_ARM
+    policy = duel.REVISED_FAULT_POLICY
+    monkeypatch.setattr(duel, "WIDE_BURY_DEALS", len(slots))
+    pins = sealed(root, raw, rehearsal=False,
+                  reservation_change=lambda row: row.update(arm=arm, fault_policy=policy))
+    pins["arm"] = arm
+    result = reader.read_once(root, **pins)
+    assert result["verdict"] in {"PASS", "FAIL"}
+    assert result["bar"]["mean"] == 0.005
+    assert result["bury_bar"] == {"p99_seconds": 1.0, "fallbacks": 0}
+    assert result["candidate_caps"] == {"def": 64, "ex": 256}
+    assert set(result["bury_timing"]) == {"def", "ex"}
+
+    control = next(mirror["bury"] for row in slots for mirror in row["mirrors"]
+                   if mirror["bury"]["side"] == "def")
+    control["receipt"]["value"]["package"] = "bad00000"
+    args = dict(arm=arm, seed0=10, deals=len(slots), names=duel._names([], {}, arm),
+                rehearsal=False, unified_model="c"*8, fault_policy=policy)
+    invalid = duel.analyze_records(((row["seed"], row) for row in slots), **args)
+    assert "outcome" not in invalid
+    control["receipt"]["value"]["package"] = "c"*8
+    control["receipt"]["work"]["candidate_count"] = 65
+    with pytest.raises(ValueError, match="incomplete paired bury work"):
+        duel.analyze_records(((row["seed"], row) for row in slots), **args)

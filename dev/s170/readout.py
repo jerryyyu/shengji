@@ -133,7 +133,8 @@ _UNCHECKED = object()
 
 
 def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, play_cap=_UNCHECKED,
-                     cohort_counts=None, unified_model=site_evidence.RT4, cohort_allows_fallbacks=False):
+                     cohort_counts=None, unified_model=site_evidence.RT4, cohort_allows_fallbacks=False,
+                     unified_bury_sides=("ex",)):
     """Check the common paired-deal format before any experiment-specific outcome.  ``play_cap``: every
     mirror must carry exactly this cap (None: uncapped) and a play wall within it; left out, rows are not
     checked for a cap."""
@@ -197,9 +198,9 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
                     counts[side]["bury_fallback"] += 1
                     fallbacks["bury"] += side == "ex"
                 receipt = bury.get("receipt")
-                if side == "ex" and isinstance(receipt, dict) and (receipt.get("value") or {}).get("error"):
+                if side in unified_bury_sides and isinstance(receipt, dict) and (receipt.get("value") or {}).get("error"):
                     fallbacks["unified_error"] += 1
-                reasons += _site_reasons(f"{w} bury", "bury", receipt, side == "ex" and "bury" in sites,
+                reasons += _site_reasons(f"{w} bury", "bury", receipt, side in unified_bury_sides and "bury" in sites,
                                          unified_model=unified_model)
             decl_reasons = _declare_accounting(w, m)
             if decl_reasons:
@@ -217,7 +218,7 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
                     counts[side]["declare_abandon"] += 1
                     fallbacks["declare"] += side == "ex"
                 receipt = d.get("receipt")
-                if side == "ex" and isinstance(receipt, dict) and (receipt.get("value") or {}).get("error"):
+                if side in unified_bury_sides and isinstance(receipt, dict) and (receipt.get("value") or {}).get("error"):
                     fallbacks["unified_error"] += 1
                 declare_records.append(dict(arm=side, where=f"{w} declare {i}", evaluated=d.get("evaluated"),
                                             worlds=d.get("worlds"), completed=d.get("completed")))

@@ -124,6 +124,9 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
         _require(arm in ("B", *screen_duel.PAIRED_ARMS) and reservation["fault_policy"] == screen_duel.REVISED_FAULT_POLICY
                  and reservation.get("rehearsal") is False, "wrong fault policy for this screen")
         required.add("fault_policy")
+    rider = arm == screen_duel.PLAY_RIDER_ARM and reservation.get("rehearsal") is False
+    if rider:
+        required.add("window")
     _require(reservation.keys() == required and reservation["schema"] == RESERVATION_SCHEMA
              and reservation["root"] == str(root) and reservation["arm"] == arm,
              "reservation does not name this root and arm")
@@ -155,7 +158,7 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
                  "paired comparison requires the reserved symmetric fault policy")
     s208 = arm == screen_duel.UNIFIED_DECLARE_ARM and not rehearsal
     s181 = arm == screen_duel.CAPACITY_ARM and not rehearsal
-    if confirmation or s208 or s181:
+    if confirmation or s208 or s181 or rider:
         name = screen_duel.S208_WINDOW if s208 else screen_duel.S181_WINDOW if s181 else reservation["window"]
         _require(isinstance(name, str) and name, "comparison requires a named registered window")
         registry = seeds.load(seeds.DEFAULT_REGISTRY)
@@ -189,6 +192,8 @@ def terminal_identity(reservation, reservation_sha256):
         keys += ("stage", "window", "fault_policy")
     elif "fault_policy" in reservation:
         keys += ("fault_policy",)
+        if reservation["arm"] == screen_duel.PLAY_RIDER_ARM:
+            keys += ("window",)
     return dict(schema=TERMINAL_SCHEMA, status="LANE DONE", reservation_sha256=reservation_sha256,
                 **{key: reservation[key] for key in keys})
 
@@ -280,6 +285,8 @@ def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_o
         identity.update(stage=terminal["stage"], window=terminal["window"], fault_policy=terminal["fault_policy"])
     elif "fault_policy" in terminal:
         identity["fault_policy"] = terminal["fault_policy"]
+        if arm == screen_duel.PLAY_RIDER_ARM:
+            identity["window"] = terminal["window"]
     output = root / "readout"
     if revised:
         _require(not reservation["rehearsal"], "revised policy requires the full sealed screen")
@@ -316,7 +323,7 @@ def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_o
                                                  fault_policy=identity.get("fault_policy"),
                                                  confirmation=confirmation)
         hold_check()
-        if confirmation:
+        if "window" in identity:
             result["window"] = identity["window"]
         return dict(result, reservation_sha256=reservation_sha256, terminal_sha256=terminal_sha256,
                     slots_sha256=terminal["slots_sha256"])

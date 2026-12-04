@@ -1,0 +1,11 @@
+{
+  "name": "rt5-play-riders-2941200000",
+  "purpose": "screen",
+  "seed0": 2941200000,
+  "clusters": 1000,
+  "span": [2941200000, 2941201000],
+  "host": "mini",
+  "created_at": "2026-12-04T09:54:00-05:00",
+  "git_head": "9a089ebbc83af223dc13449c200338248ad58cf3",
+  "note": "RT5 A+ubv play-rider DEV pairs xf8any and pfs against unchanged RT5 A+ubv."
+}

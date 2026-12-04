@@ -12,6 +12,7 @@ import time
 from unittest.mock import patch
 
 import declare_duel as dev
+from declare_admission_trace import DeclareAdmissionTrace
 from fly_declare_admission import APP
 from shengji import releases
 from shengji.ai import belief_numpy
@@ -29,7 +30,7 @@ class SeatBots:
     """Select the paired policy per seat and copy only the active policy."""
 
     def __init__(self, bots, side_of, calls, declarations, details, seat=0, *,
-                 receipt_for=dev.duel._receipt, comparison=None, admitted_started=None):
+                 receipt_for=dev.duel._receipt, comparison=None, admitted_started=None, trace=None):
         self.bots = bots
         self.side_of = side_of
         self.calls = calls
@@ -39,13 +40,14 @@ class SeatBots:
         self.receipt_for = receipt_for
         self.comparison = comparison
         self.admitted_started = admitted_started
+        self.trace = trace
 
     def __deepcopy__(self, memo):
         copied = list(self.bots)
         copied[self.seat] = copy.deepcopy(copied[self.seat], memo)
         return SeatBots(copied, self.side_of, self.calls, self.declarations, self.details, self.seat,
                         receipt_for=self.receipt_for, comparison=self.comparison,
-                        admitted_started=self.admitted_started)
+                        admitted_started=self.admitted_started, trace=self.trace)
 
     def __getattr__(self, key):
         return getattr(self.bots[self.seat], key)
@@ -59,6 +61,10 @@ class SeatBots:
 
     def decide_declare(self, rnd, seat, final=False):
         bot = self.bots[seat]
+        if self.trace is not None:
+            cards = bot.decide_declare(rnd, seat, final)
+            self.trace.evaluated(seat, bot.last_declare_record)
+            return cards
         observer = dev.duel.declare_observer(bot, bot.decide_declare, self.side_of,
                                             self.calls, self.declarations, details=self.details,
                                             receipt_for=self.receipt_for, comparison=self.comparison)
@@ -67,6 +73,13 @@ class SeatBots:
 
 class TimingRoom(srv.Room):
     def log_event(self, kind, **fields):
+        if self.trace is not None:
+            if kind == "model_search" and fields.get("phase") == "declare":
+                self.trace.event(fields["seat"], fields["event"], fields["elapsed_seconds"])
+            elif kind == "declare_decision":
+                self.trace.committed(fields["seat"], fields["record"])
+            elif kind == "declare":
+                self.visible_declares.append(dict(seat=fields["seat"], cards=sorted(fields["cards"])))
         if kind == "declare_decision":
             self.committed_declares.append((fields["seat"], fields["record"]))
             if self.bot.admitted_started is not None:
@@ -79,7 +92,7 @@ class TimingRoom(srv.Room):
 
 
 async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.SEED0,
-                       receipt_for=dev.duel._receipt, compare_choices=False):
+                       receipt_for=dev.duel._receipt, compare_choices=False, trace_admissions=False):
     kind, rank, fixed = dev.duel.round_plan(seed - seed0)
     game = Game(random.Random(seed), start_level=rank)
     game.banker = fixed
@@ -90,15 +103,20 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.
     bots = [(candidate if side == "ex" else defender).make(dev.duel.seat_seed(seed, seat))
             for seat, side in enumerate(side_of)]
     calls, declarations, details = [], [], []
+    if compare_choices and trace_admissions:
+        raise ValueError("choose sequential choice traces or asynchronous admission traces")
     comparison = [] if compare_choices else None
+    trace = DeclareAdmissionTrace(receipt_for) if trace_admissions else None
     bot = SeatBots(bots, side_of, calls, declarations, details, receipt_for=receipt_for,
-                   comparison=comparison, admitted_started={} if compare_choices else None)
+                   comparison=comparison, admitted_started={} if compare_choices else None, trace=trace)
     room = TimingRoom(code="S171FLY", game=game, bot=bot,
                       seats=[srv.Seat(str(i), is_bot=True) for i in range(4)],
                       log_dir=scratch)
     room.index_round()
     room.committed_declares = []
     room.admitted_wall = []
+    room.trace = trace
+    room.visible_declares = []
     room.declared_at = room.first_play = None
 
     frames = []
@@ -132,7 +150,7 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.
     expected = [(row["seat"], row["receipt"]) for row in declarations]
     actual = [(seat, dev.duel._json_safe(receipt_for("declare", record)))
               for seat, record in room.committed_declares]
-    if actual != expected:
+    if trace is None and actual != expected:
         raise ValueError("declaration receipts differ from committed room decisions")
     row = dict(mirror=mirror, ex_team=mirror, round_kind=kind, trump_rank=rank,
                 planned_banker=fixed, banker=rnd.banker, declare_calls=calls,
@@ -149,6 +167,10 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.
         row["declare_comparison"] = comparison
         row["deal_key"] = dev.duel.deal_key(rnd.deck)
         row["admitted_wall"] = room.admitted_wall
+    if trace is not None:
+        row["declare_admissions"] = trace.finish()
+        row["visible_declares"] = room.visible_declares
+        row["deal_key"] = dev.duel.deal_key(rnd.deck)
     return row
 
 

@@ -45,3 +45,59 @@ def test_pinned_room_compares_full_and_adaptive_udv(monkeypatch, tmp_path):
     entry["receipt"]["value"]["rows"] -= 1
     with pytest.raises(ValueError, match="incomplete unified scoring"):
         probe.summarize(altered, sides, 5, 2)
+
+
+def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monkeypatch, tmp_path):
+    pair = os.environ.get("S208_RT5_PAIR")
+    inputs = os.environ.get("S208_R55_INPUTS")
+    if not pair or not inputs:
+        pytest.skip("set S208_RT5_PAIR and S208_R55_INPUTS for the pinned room fixture")
+    sides = probe.build_sides([Path(path) for path in inputs.split(os.pathsep)],
+                              json.loads(Path(pair).read_bytes()))
+    monkeypatch.setattr(probe.timing.srv, "DEAL_DELAY", 0)
+    monkeypatch.setattr(probe.timing.srv, "BOT_DELAY", 0)
+
+    async def capture():
+        rows = []
+        for arm in probe.ASYNC_ARMS:
+            side = sides["full_w64"] if arm == "async_full_w64" else sides["incumbent"]
+            for mirror in (0, 1):
+                row = await probe.timing.timed_mirror(23, mirror, sides["incumbent"], side, tmp_path,
+                                                      seed0=23, trace_admissions=True)
+                rows.append(dict(arm=arm, seed=23, async_declare=arm != "incumbent", row=row))
+        return rows
+
+    rows = asyncio.run(capture())
+    report = probe.summarize_async(rows, sides, 23, 1)
+    assert all(counts["committed"] for counts in report["attempts"].values())
+    assert all(counts["superseded"] == 0 for counts in report["attempts"].values())
+
+    candidate = next(entry["row"] for entry in rows if entry["arm"] == "async_full_w64"
+                     and entry["row"]["declare_admissions"])
+    candidate["declare_admissions"][0].update(worlds=16, worlds_completed=16)
+    with pytest.raises(ValueError, match="incomplete declaration"):
+        probe.summarize_async(rows, sides, 23, 1)
+
+
+def test_async_room_pacer_uses_real_async_runtime(monkeypatch, tmp_path):
+    if not hasattr(probe.timing.srv, "ASYNC_DEAL_DECLARES"):
+        pytest.skip("requires the async declare runtime")
+    pair = os.environ.get("S208_RT5_PAIR")
+    inputs = os.environ.get("S208_R55_INPUTS")
+    if not pair or not inputs:
+        pytest.skip("set S208_RT5_PAIR and S208_R55_INPUTS for the pinned room fixture")
+    sides = probe.build_sides([Path(path) for path in inputs.split(os.pathsep)],
+                              json.loads(Path(pair).read_bytes()))
+    monkeypatch.setattr(probe.timing.srv, "DEAL_DELAY", 0)
+    monkeypatch.setattr(probe.timing.srv, "BOT_DELAY", 0)
+    original = probe.timing.srv.ASYNC_DEAL_DECLARES
+
+    async def capture():
+        return [row async for row in probe.collect_async(sides, 23, 1, tmp_path, tmp_path / "HOLD")]
+
+    rows = asyncio.run(capture())
+    report = probe.summarize_async(rows, sides, 23, 1)
+    assert report["attempts"]["async_full_w64"]["completed"] > 0
+    assert not report["clears_150ms"]
+    assert set(report["p99_delta_vs_r55_seconds"]) == {"async_r55", "async_full_w64"}
+    assert probe.timing.srv.ASYNC_DEAL_DECLARES == original

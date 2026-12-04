@@ -8,12 +8,12 @@ import socket
 import pytest
 from shengji.engine import fast
 
-import rt5_udv_room as timing
 import rt5_udv_strength as strength
 import rt5_udv_strength_packet as packet
 
 
-def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, tmp_path):
+@pytest.mark.parametrize("shards", [None, [1, 1]])
+def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, tmp_path, shards):
     if not fast.is_active():
         pytest.skip("the sealed strength producer requires the compiled engine")
     srv = strength.room.srv
@@ -21,64 +21,109 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
     inputs = os.environ.get("S208_R55_INPUTS")
     if not hasattr(srv, "ASYNC_DEAL_DECLARES") or not pair or not inputs:
         pytest.skip("requires async declaration and the pinned RT5/R55 fixtures")
-    sides = timing.build_sides([Path(item) for item in inputs.split(os.pathsep)],
-                                       json.loads(Path(pair).read_bytes()))
+    sides = strength.build_sides([Path(item) for item in inputs.split(os.pathsep)],
+                                 json.loads(Path(pair).read_bytes()))
     monkeypatch.setattr(srv, "DEAL_DELAY", 0)
+    count = sum(shards) if shards else 1
 
     async def capture():
-        return [row async for row in strength.collect(sides, 23, 1, tmp_path, tmp_path / "HOLD")]
+        return [row async for row in strength.collect(sides, 23, count, tmp_path, tmp_path / "HOLD")]
 
     records = asyncio.run(capture())
-    assert [(r["mode"], r["row"]["mirror"]) for r in records] == [
+    assert [(r["mode"], r["row"]["mirror"]) for r in records[:4]] == [
         ("sync", 0), ("sync", 1), ("async", 0), ("async", 1)]
-    assert len({r["row"]["deal_key"] for r in records}) == 1
-    assert all(r["row"]["names"] == {"def": sides["incumbent"].name, "ex": sides["full_w64"].name}
+    assert len({r["row"]["deal_key"] for r in records}) == count
+    assert sides["async"].name != sides["sync"].name
+    assert all(r["row"]["names"] == {"def": sides["incumbent"].name, "ex": sides[r["mode"]].name}
                for r in records)
     assert all(r["outcome"]["winner_team"] in (0, 1) and r["outcome"]["level_change"] >= 0
                for r in records)
     assert all(len(r["bury"]["cards"]) == 8 and r["plays"] for r in records)
 
-    report = strength.summarize(records, sides, 23, 1)
-    assert report["paired_delta"]["n"] == 1
+    report = strength.summarize(records, sides, 23, count)
+    assert report["paired_delta"]["n"] == count
+    assert report["changed_declares"]["total"] == 2 * count
+    assert report["work"]["async"]["ex"]["async_declare_tasks"] > 0
+    for mode in ("sync", "async"):
+        opponent = report["work"][mode]["def"]
+        assert opponent["superseded_admissions"] == opponent["older_hand_commits"] == 0
+    assert all(row["row"]["async_declare_tasks"]["def"] == 0 for row in records)
+    if shards is None:
+        run_deal = srv.run_deal
+
+        async def flag_off(room):
+            with monkeypatch.context() as override:
+                override.setattr(srv, "ASYNC_DEAL_DECLARES", False)
+                return await run_deal(room)
+
+        with monkeypatch.context() as override:
+            override.setattr(srv, "run_deal", flag_off)
+            flag_off_rows = asyncio.run(capture())
+        with pytest.raises(ValueError, match="room tasks differ|no async candidate"):
+            strength.summarize(flag_off_rows, sides, 23, count)
+    wrong = copy.deepcopy(records)
+    wrong[0]["row"]["names"]["ex"] = sides["async"].name
+    with pytest.raises(ValueError, match="reserved comparison"):
+        strength.summarize(wrong, sides, 23, count)
     assert all(side["played_turns"] for mode in report["work"].values() for side in mode.values())
     bad = copy.deepcopy(records)
     bad[-1]["outcome"]["level_change"] += 1
     with pytest.raises(ValueError, match="engine scoring"):
-        strength.summarize(bad, sides, 23, 1)
+        strength.summarize(bad, sides, 23, count)
     with pytest.raises(ValueError, match="incomplete paired"):
-        strength.summarize(records[:-1], sides, 23, 1)
+        strength.summarize(records[:-1], sides, 23, count)
 
 
     faulted = copy.deepcopy(records)
     faulted[-1]["plays"][0]["belief_fallback"] = True
-    invalid = strength.summarize(faulted, sides, 23, 1, max_play_fault_share=0)
+    invalid = strength.summarize(faulted, sides, 23, count, max_play_fault_share=0)
     assert invalid["verdict"] == "DEV_INVALID"
     assert "paired_delta" not in invalid
 
     root = tmp_path.resolve()
     window = "udv-strength-fixture"
     monkeypatch.setattr(packet.seeds, "load", lambda _: {
-        "windows": [{"name": window, "purpose": "screen", "seed0": 23, "clusters": 1, "span": [23, 24]}]
+        "windows": [{"name": window, "purpose": "screen", "seed0": 23,
+                     "clusters": count, "span": [23, 23 + count]}]
     })
     reader = Path(packet.__file__).resolve()
-    plan = dict(root=str(root), host=socket.gethostname(), seed0=23, deals=1, window=window,
+    plan = dict(root=str(root), host=socket.gethostname(), seed0=23, deals=count, window=window,
                 reader=dict(name="codex", path=str(reader), sha256=packet._sha(reader)),
                 producer_sha256=packet._sha(Path(strength.__file__)),
                 room_sha256=packet._sha(Path(strength.room.__file__)),
                 runtime_sha256=packet._sha(Path(srv.__file__)),
                 pair_path=str(Path(pair).resolve()), pair_sha256=packet._sha(Path(pair)),
-                package_dirs=inputs.split(os.pathsep), bar=dict(lb95_min=-100, max_play_fault_share=1))
+                package_dirs=inputs.split(os.pathsep), deal_delay_seconds=0.05,
+                bar=dict(lb95_min=-100, max_play_fault_share=1))
+    if shards:
+        plan["shards"] = shards
     reservation = root / "reservation.json"
     reservation.write_text(json.dumps(plan))
     reservation_sha = packet._sha(reservation)
 
-    async def replay(*_):
+    async def replay(_sides, seed, length, _scratch, _hold, *, start):
+        assert srv.DEAL_DELAY == plan["deal_delay_seconds"]
         for row in records:
-            yield row
+            if seed + start <= row["seed"] < seed + start + length:
+                yield dict(row, deal_delay_seconds=srv.DEAL_DELAY)
 
     monkeypatch.setattr(strength, "collect", replay)
     monkeypatch.setattr(srv, "DEAL_DELAY", 0.2)
-    terminal_sha = asyncio.run(packet.capture(root, reservation_sha))
+    if shards:
+        digests = [asyncio.run(packet.capture(root, reservation_sha, index=0))]
+        with pytest.raises(ValueError, match="one terminal seal"):
+            packet.seal_shards(root, reservation_sha, digests)
+        assert not (root / "terminal.json").exists()
+        with pytest.raises(FileExistsError):
+            asyncio.run(packet.capture(root, reservation_sha, index=0))
+        digests.append(asyncio.run(packet.capture(root, reservation_sha, index=1)))
+        with pytest.raises(ValueError, match="size or seal differs"):
+            packet.seal_shards(root, reservation_sha, digests[::-1])
+        terminal_sha = packet.seal_shards(root, reservation_sha, digests)
+        tapes = [root / f"shard-{index:05d}" / "rooms.jsonl" for index in range(2)]
+    else:
+        terminal_sha = asyncio.run(packet.capture(root, reservation_sha))
+        tapes = [root / "rooms.jsonl"]
     with pytest.raises(ValueError, match="another reader"):
         packet.read(root, reservation_sha, terminal_sha, "other")
     hold = root / "READOUT.HOLD"
@@ -89,6 +134,9 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
     assert not (root / "readout").exists()
     pooled = packet.read(root, reservation_sha, terminal_sha, "codex")
     assert pooled["verdict"] == "PASS"
+    assert pooled["deal_delay_seconds"] == 0.05
+    assert srv.DEAL_DELAY == 0.2
     assert pooled["paired_delta"] == report["paired_delta"]
-    (root / "rooms.jsonl").unlink()
+    for tape in tapes:
+        tape.unlink()
     assert packet.read(root, reservation_sha, terminal_sha, "codex") == pooled

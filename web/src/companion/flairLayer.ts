@@ -3,8 +3,9 @@
 // them (bursts, accents, the glint), so a trail is never in front of a
 // figure. One frame loop paints both and runs only while a piece is alive;
 // a table at rest draws nothing. Every piece is counted against its seat's
-// caps and the felt's, and none starts while the hand is dealt, while the
-// page is hidden or under Reduce Motion (which gets still pieces instead).
+// caps and the felt's; while the hand is dealt only the quiet ones start (a
+// trail, an idle cue), and none on a hidden page or under Reduce Motion
+// (which gets still pieces instead).
 // A slow device steps the caps down, and back up once it keeps up again.
 import { prefersReducedMotion } from "../motion";
 import type { Key, Piece } from "./flair";
@@ -12,6 +13,11 @@ import type { Key, Piece } from "./flair";
 /** What a piece is for: each has its own cap. */
 export type Tag = "trail" | "cue" | "burst" | "shower" | "entrance";
 export type Tier = "full" | "half" | "minimal";
+/** What still starts while the hand is dealt: a walking figure's trail and
+ *  the idle cue on its own slow clock, a few small pieces by a figure. The
+ *  loud ones (a burst, a shower, an entrance) would cross the cards in
+ *  flight, so they wait for the deal to end. */
+export const DEAL_TAGS: ReadonlySet<Tag> = new Set<Tag>(["trail", "cue"]);
 type Caps = Record<Tag, number>;
 /** The most pieces alive at once: for your own figure, for another seat's,
  *  and on one felt. Half halves each; minimal keeps the mark, the glint and
@@ -267,7 +273,7 @@ export class FlairLayer {
   private last = 0;
   private dpr = 1;
   private size = { w: 0, h: 0 };
-  /** While the hand is dealt nothing starts. */
+  /** While the hand is dealt only `DEAL_TAGS` start. */
   dealing = false;
   /** With cards on the felt the trail and the cue are drawn fainter. */
   quiet = false;
@@ -310,7 +316,7 @@ export class FlairLayer {
    *  its caps and the felt's leave room for; the rest are dropped, never
    *  queued. Returns how many started. */
   spawn(owner: string, own: boolean, tag: Tag, pieces: readonly Piece[]): number {
-    if (this.dealing || prefersReducedMotion() || document.visibilityState === "hidden" || (!this.back && !this.front)) return 0;
+    if ((this.dealing && !DEAL_TAGS.has(tag)) || prefersReducedMotion() || document.visibilityState === "hidden" || (!this.back && !this.front)) return 0;
     const caps = CAPS[this.tier];
     const cap = (own ? caps.own : caps.other)[tag];
     const now = this.clock();
@@ -332,10 +338,10 @@ export class FlairLayer {
     if (pieces && pieces.length) this.stills.set(owner, pieces); else if (!this.stills.delete(owner)) return;
     if (!this.running) this.paint(this.clock());
   }
-  /** Take every moving piece off, at once. */
-  clear(): void {
-    this.live = [];
-    if (this.running) { this.cancel(this.running); this.running = 0; }
+  /** Take every moving piece off, at once, but those of the kinds in `keep`. */
+  clear(keep?: ReadonlySet<Tag>): void {
+    this.live = keep ? this.live.filter((l) => keep.has(l.tag)) : [];
+    if (this.running && !this.live.length) { this.cancel(this.running); this.running = 0; }
     this.paint(this.clock());
   }
   destroy(): void {

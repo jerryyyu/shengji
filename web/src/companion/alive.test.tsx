@@ -53,7 +53,7 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
-  try { window.localStorage.clear(); } catch { /* none */ }
+  try { window.localStorage.clear(); window.sessionStorage.clear(); } catch { /* none */ }
   authState.current = { status: "out", clientId: "cid", user: null, collection: true } as AuthState;
   const rects: Record<string, Rect> = { felt: { x: 0, y: 0, ...m.felt }, "pos-left": m.plates.left!, "pos-top": m.plates.top!, "pos-right": m.plates.right!,
     "you-row": m.row!, hand: m.hand, "hand-slot": m.firstCard };
@@ -520,7 +520,7 @@ describe("how much a figure does", () => {
 
 // Every companion's character at the table, and a store character's
 // material on top of it (`flair.ts`): which seats bring pieces, when, on
-// which layer, and that nothing starts in the deal or under Reduce Motion.
+// which layer, what the deal lets start, and that nothing starts under Reduce Motion.
 describe("character and material at the table", () => {
   let spawn: ReturnType<typeof vi.spyOn>;
   let rest: ReturnType<typeof vi.spyOn>;
@@ -572,50 +572,142 @@ describe("character and material at the table", () => {
     ...[1, 2, 3].map((s) => player(s, { is_bot: true, look: null }))], ...over });
   const arrive = (seat: number) => anims.filter((a) => a.seat === String(seat) && a.box === "tc-move" && isArrive(a));
 
-  it("a table opened or reconnected into draws everyone settled: no way in, no entrance", async () => {
+  /** Draw the table afresh, as a reload or a new socket after a drop does: a new page's components on the same tab. */
+  const reload = async (s: GameState) => {
+    act(() => root.unmount());
+    root = createRoot(host);
+    await render(s);
+  };
+
+  it("a table opened draws the others settled; yours comes in its own way once, a store character with its entrance at your share", async () => {
+    await render(paid());
+    await advance(3000);
+    expect(arrive(0)).toHaveLength(1);
+    for (const seat of [1, 2, 3]) expect(arrive(seat), `seat ${seat}`).toHaveLength(0);
+    expect(calls("entrance").map((c) => [c.owner, c.own])).toEqual([["0", true]]);
+    expect(calls("entrance", "0")[0].pieces.length).toBeGreaterThan(4);
+    // once: later frames and rounds play none
+    await render(paid({ turn: 2 }));
+    await render(paid({ phase: "deal" } as Partial<GameState>));
+    await render(paid());
+    await advance(3000);
+    expect(anims.filter(isArrive)).toHaveLength(1);
+    expect(calls("entrance")).toHaveLength(1);
+  });
+
+  it("a reload or reconnect into the same table draws yours settled; another table brings its way in again", async () => {
+    await render(paid());
+    await advance(3000);
+    expect(arrive(0)).toHaveLength(1);
+    await reload(paid());
+    await advance(3000);
+    expect(arrive(0)).toHaveLength(1);
+    expect(calls("entrance")).toHaveLength(1);
+    await reload(paid({ room: "S" }));
+    await advance(3000);
+    expect(arrive(0)).toHaveLength(2);
+    expect(calls("entrance", "0")).toHaveLength(2);
+  });
+
+  it("a table opened mid-deal: yours comes in once the hand is dealt and it stands at rest, never under the cards in flight", async () => {
+    await render(paid({ phase: "deal", turn: null } as Partial<GameState>));
+    await advance(3000);
+    expect(anims.filter(isArrive)).toHaveLength(0);
+    expect(calls("entrance")).toHaveLength(0);
+    // the deal over, it comes in as it stands at rest
+    await render(paid({ phase: "declare", turn: null } as Partial<GameState>));
+    expect(arrive(0)).toHaveLength(1);
+    for (const seat of [1, 2, 3]) expect(arrive(seat), `seat ${seat}`).toHaveLength(0);
+    expect(calls("entrance").map((c) => [c.owner, c.own])).toEqual([["0", true]]);
+  });
+
+  it("a table that opens on your turn: yours gets ready first and comes in once the turn has passed", async () => {
+    await render(paid({ turn: 0 }));
+    await advance(3000);
+    expect(anims.filter(isPerk)).toHaveLength(1);
+    expect(arrive(0)).toHaveLength(0);
+    await render(paid({ turn: 1 }));
+    await advance(1000);
+    expect(arrive(0)).toHaveLength(1);
+  });
+
+  it("under Reduce Motion yours does not come in, and keeps only its still pieces; it is not owed after", async () => {
+    reduced = true;
     await render(paid());
     await advance(3000);
     expect(anims.filter(isArrive)).toHaveLength(0);
     expect(calls("entrance")).toHaveLength(0);
+    expect((rest.mock.calls as unknown as [string, Piece[] | null][]).some(([owner, pieces]) => owner === "0" && !!pieces?.length)).toBe(true);
+    reduced = false;
+    await render(paid({ turn: 2 }));
+    await reload(paid());
+    await advance(3000);
+    expect(anims.filter(isArrive)).toHaveLength(0);
   });
 
   it("a person who sits down at a table already shown: their companion comes in its own way, a store character with its entrance at another seat's share", async () => {
     await render(alone());
     await advance(1000);
+    // yours came in as the table opened, before anyone sat down
+    expect(arrive(0)).toHaveLength(1);
     await render(paid());
-    expect(arrive(0)).toHaveLength(0);
+    expect(arrive(0)).toHaveLength(1);
     for (const seat of [1, 2, 3]) expect(arrive(seat), `seat ${seat}`).toHaveLength(1);
     expect(new Set([1, 2, 3].map((s) => text(arrive(s)[0]))).size).toBe(3);
-    expect(calls("entrance").map((c) => [c.owner, c.own])).toEqual([["1", false]]);
+    expect(calls("entrance").map((c) => [c.owner, c.own])).toEqual([["0", true], ["1", false]]);
     expect(calls("entrance", "1")[0].pieces.length).toBeLessThanOrEqual(4);
     // once: a later frame plays none
     await render(paid({ turn: 2 }));
-    expect([1, 2, 3].flatMap(arrive)).toHaveLength(3);
+    expect([0, 1, 2, 3].flatMap(arrive)).toHaveLength(4);
   });
 
-  it("a figure first drawn while the hand is dealt is simply there: no move and no pieces, then or later", async () => {
+  it("another seat's figure first drawn while the hand is dealt is simply there: no move and no pieces, then or later", async () => {
     await render(alone());
     await advance(1000);
     await render(paid({ phase: "deal" } as Partial<GameState>));
-    expect(anims.filter(isArrive)).toHaveLength(0);
-    expect(calls("entrance")).toHaveLength(0);
+    for (const seat of [1, 2, 3]) expect(arrive(seat), `seat ${seat}`).toHaveLength(0);
+    expect(calls("entrance").filter((c) => c.owner !== "0")).toHaveLength(0);
     await render(paid());
     await advance(3000);
-    expect(anims.filter(isArrive)).toHaveLength(0);
-    expect(calls("entrance")).toHaveLength(0);
+    for (const seat of [1, 2, 3]) expect(arrive(seat), `seat ${seat}`).toHaveLength(0);
+    expect(calls("entrance").filter((c) => c.owner !== "0")).toHaveLength(0);
   });
 
-  it("nothing starts while the hand is dealt, and what was in the air as the deal begins is taken off", async () => {
+  it("while the hand is dealt the loud pieces wait and what was in the air of them is taken off; a trail and the cue still start", async () => {
     await render(paid());
     const clear = vi.spyOn(FlairLayer.prototype, "clear");
     expect(layer().dealing).toBe(false);
     await render(paid({ phase: "deal" } as Partial<GameState>));
     expect(layer().dealing).toBe(true);
     expect(clear).toHaveBeenCalled();
-    expect(layer().spawn("0", true, "burst", [])).toBe(0);
+    const kept = clear.mock.calls[clear.mock.calls.length - 1][0] as ReadonlySet<string>;
+    expect([...kept].sort()).toEqual(["cue", "trail"]);
     await render(paid());
     expect(layer().dealing).toBe(false);
     clear.mockRestore();
+  });
+
+  it("during the deal a store character keeps its idle cue on its own clock, and a walk drops its trail", async () => {
+    await render(paid());
+    await advance(3000);
+    await render(paid({ phase: "deal", turn: null } as Partial<GameState>));
+    const cues = calls("cue").length;
+    await advance(9000);
+    const dealt = calls("cue").slice(cues);
+    expect(dealt.map((c) => c.owner).sort()).toEqual(["0", "1"]);
+    for (const c of dealt) expect(c.started).toBeGreaterThan(0);
+    // a tap during the deal walks yours, its trail behind it
+    const from = anims.length;
+    const trails = calls("trail", "0").length;
+    click(m.felt.w / 2, m.felt.h * 0.42);
+    const walk = on(0, "walk", from)[0];
+    expect(walk).toBeTruthy();
+    await advance(walk.ms + 50);
+    const trail = calls("trail", "0").slice(trails);
+    expect(trail.length).toBeGreaterThan(0);
+    for (const c of trail) expect(c.started).toBeGreaterThan(0);
+    // a big piece asked for in the deal does not start
+    expect(layer().spawn("0", true, "burst", dealt[0].pieces)).toBe(0);
   });
 
   it("yours walks in its own gait at the walk's pace, and a store character drops its trail behind it as each hop lands, under the figures", async () => {

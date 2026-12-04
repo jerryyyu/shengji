@@ -750,8 +750,12 @@ keeps the table on screen.
   one of its fidgets (an engine rumble, a deep breath, a peck, a head tilt, a wool shake, a slow rock, a beckoning nod,
   a mane toss; the sway where
   the habit has no room), and its own way in, once, as it is drawn onto a table already shown, its person sitting down (the fullest that
-  stays clear where it stands; a table opened or reconnected into draws everyone settled, and a figure first drawn
-  while the hand is dealt is simply there). Each is a transform of a box the figure
+  stays clear where it stands; a table opened or reconnected into draws the other seats settled, and another seat's figure first drawn
+  while the hand is dealt is simply there). **Yours comes in its own way as you first arrive at a table** (Jerry 2026-12-04:
+  in the common flow a player never saw their own companion arrive), with a store character's entrance: once per table
+  (room) in the tab's session, so a reload or reconnect into the same table draws it settled; a table opened
+  mid-deal plays it once the hand is dealt and yours stands at rest (not on your turn, which gets ready first), never
+  under the cards in flight; under Reduce Motion or on a hidden page it is skipped, not owed. Each is a transform of a box the figure
   already has. **A store character** adds its material on top, and nothing else changes for it: the turn, the watch,
   the droop, the step aside and the pace are the same for everyone, so a bought figure tells nobody more about the
   game. Its pieces are its own (the Lamb's blossom petals, the Panda's bamboo leaves, the Cat's gold-edged playing cards, one
@@ -775,8 +779,11 @@ keeps the table on screen.
   seat's 9, a burst 11 and 5, a shower 9 and 4, an entrance 9 and 4, a cue 2, and one felt 64; a device that drops
   frames steps these down at once (half, then the mark, the glint and your own trail at one piece a hop, 4 at most),
   and back up one step after two windows in a row that support a higher tier (from the slowest, two windows fit for
-  half reach half), so a phone that leaves Low Power Mode gets its pieces back. Nothing starts
-  while the hand is dealt (what was in the air is taken off) or on a hidden page; with cards in play the trail and
+  half reach half), so a phone that leaves Low Power Mode gets its pieces back. While the hand is dealt only the quiet
+  pieces start (Jerry 2026-12-04 noticed none showed during the deal): the idle cue keeps its 5 to 8 s clock while the
+  figure holds still, and a walk (a tap's, or one in flight as the deal begins) drops its trail; a burst, a shower or
+  an entrance waits, and those in the air as the deal begins are taken off, so nothing large crosses the cards in
+  flight. Nothing starts on a hidden page; with cards in play the trail and
   the cue are fainter; the watch screen's figures keep their gait and habit and bring no pieces. Under Reduce Motion
   nothing moves, and a store character has three still pieces at its feet. The Lamb's horn butt was hard to see at
   table size (Jerry 2026-11-27: "The lamb special doesn't move that much so it's hard to see"), and the room a
@@ -924,7 +931,7 @@ The reviewer judges:
 - **Motion restraint.** An action repeated every trick or every few seconds gets little or no motion; motion marks a change the player would otherwise miss.
 - **A static cue beside motion.** What motion shows is also visible at rest (the counter after the pop, the ring after the pulse), so a missed frame or Reduce Motion loses nothing.
 - **Reduced motion.** Every animation has a `prefers-reduced-motion` rule that removes it or cuts it to a fade.
-- **No motion on first render.** Opening the app or reconnecting into a live table draws the settled state; enter motion plays only on a change.
+- **No motion on first render.** Opening the app or reconnecting into a live table draws the settled state; enter motion plays only on a change. The one exception is your own companion's way in as you first arrive at a table (once per table in a session, never on a reconnect).
 - **Enter and exit.** An exit is shorter and quieter than its enter (a fade or a small fixed shift, not the full travel); an open/close the player can reverse uses transitions that retarget mid-flight, not keyframes that restart.
 - **Cheap loops.** A looping animation moves only `transform` or `opacity`; `will-change` lives only on an active gesture.
 - **Concentric radii.** In a tight nesting, the outer radius is the inner radius plus the padding.

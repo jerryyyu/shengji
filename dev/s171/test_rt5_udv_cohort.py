@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 import rt5_udv_cohort as cohort
+import rt5_udv_cpu as cpu
 from fly_declare_admission import GUEST
 
 
@@ -128,3 +129,50 @@ def test_refuses_a_receipt_without_matching_supervisor_completion(cohort_inputs)
     with pytest.raises(ValueError, match="supervisor terminal"):
         cohort.read_once(root, path, digest, reader="codex", inputs=[], pair_path=pair)
     assert not (root / "readout").exists()
+
+
+@pytest.mark.parametrize("witness_kind", ["complete", "missing", "partial", "wrong_terminal", "counter_rollback"])
+def test_acceptance_requires_sealed_cpu_observations_for_every_shard(cohort_inputs, monkeypatch, witness_kind):
+    root, pair, plan = cohort_inputs
+    samples = root / "sampler.txt"
+    samples.write_text(
+        "100\ncpu 10 0 10 80 0 0 0 0 0 0\n"
+        "110\ncpu 20 0 20 160 0 0 0 1 0 0\n"
+        "120\ncpu 30 0 30 240 0 0 0 2 0 0\n"
+    )
+    if witness_kind != "missing":
+        for shard in plan["shards"]:
+            machine = shard["machine"]
+            shard["cpu_sha256"] = cpu.seal(root / machine, machine, 101, 119, samples)
+    last = plan["shards"][-1]
+    if witness_kind == "partial":
+        del last["cpu_sha256"]
+    if witness_kind in ("wrong_terminal", "counter_rollback"):
+        path = root / last["machine"] / "cpu-observation.json"
+        witness = json.loads(path.read_bytes())
+        if witness_kind == "wrong_terminal":
+            witness["terminal_sha256"] = plan["shards"][0]["terminal_sha256"]
+        else:
+            witness["samples"][-1][-1] = 0
+        last["cpu_sha256"] = seal_json(path, witness)
+
+    def summarize(records, *_):
+        assert len(list(records)) == 12
+        return dict(clears_150ms=True, keeps_r55_deal_pace=True)
+
+    monkeypatch.setattr(cohort.room, "build_sides", lambda *_: {})
+    monkeypatch.setattr(cohort.room, "summarize", summarize)
+    plan_path = root / "plan.json"
+    digest = seal_json(plan_path, plan)
+
+    if witness_kind in ("complete", "missing"):
+        report = cohort.read_once(root, plan_path, digest, reader="codex", inputs=[], pair_path=pair)
+        assert report["clears_150ms"] is (witness_kind == "complete")
+        assert report["keeps_r55_deal_pace"] is (witness_kind == "complete")
+        assert len(report["timing_cpu_evidence"]) == (2 if witness_kind == "complete" else 0)
+    else:
+        for shard in plan["shards"]:
+            (root / shard["machine"] / "tape.jsonl").unlink()
+        with pytest.raises(ValueError, match="CPU"):
+            cohort.read_once(root, plan_path, digest, reader="codex", inputs=[], pair_path=pair)
+        assert not (root / "readout").exists()

@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 
 from fly_declare_admission import admit
+import rt5_udv_cpu as cpu
 import rt5_udv_room as room
 from shengji.luna.benchmark_readout_receipt import run_once
 
@@ -49,6 +50,7 @@ def _shards(root, plan):
     cursor = 0
     receipts = []
     machines = set()
+    cpu_evidence = []
     for shard in plan["shards"]:
         machine, count = shard["machine"], shard["count"]
         if (not re.fullmatch(r"[a-f0-9]+", machine) or machine in machines
@@ -72,11 +74,17 @@ def _shards(root, plan):
                 or not re.fullmatch(r"[a-f0-9]{64}", receipt["sha256"])
                 or type(receipt["bytes"]) is not int or receipt["bytes"] < 1):
             raise ValueError("shard receipt differs from its reservation")
+        if "cpu_sha256" in shard:
+            witness = json.loads(_sealed(directory / "cpu-observation.json", META_BYTES, shard["cpu_sha256"]))
+            cpu_evidence.append(dict(machine=machine, aggregate_steal=cpu.validate(
+                witness, machine, shard["terminal_sha256"])))
         receipts.append((directory / "tape.jsonl", receipt))
         cursor += count
     if cursor != plan["count"]:
         raise ValueError("Fly shards do not cover the full reservation")
-    return receipts
+    if cpu_evidence and len(cpu_evidence) != len(receipts):
+        raise ValueError("Fly CPU evidence must cover every shard or be omitted for a diagnostic")
+    return receipts, cpu_evidence
 
 
 def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path):
@@ -104,7 +112,7 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path):
         return result
 
     room.require_registered_span(plan["window"], plan["seed0"], 0, plan["count"])
-    shards = _shards(root, plan)
+    shards, cpu_evidence = _shards(root, plan)
     pair = json.loads(_sealed(pair_path.absolute(), META_BYTES, plan["pair_sha256"]))
     sides = room.build_sides(inputs, pair)
     asynchronous = plan["mode"] == "async"
@@ -128,8 +136,13 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path):
 
     def summarize_once():
         report = summarize(records(), sides, plan["seed0"], plan["count"])
+        if not cpu_evidence:
+            report["clears_150ms"] = False
+            if "keeps_r55_deal_pace" in report:
+                report["keeps_r55_deal_pace"] = False
         _hold(root)
-        return dict(report, cohort_sha256=plan_sha, mode=plan["mode"], deals=plan["count"])
+        return dict(report, cohort_sha256=plan_sha, mode=plan["mode"], deals=plan["count"],
+                    timing_cpu_evidence=cpu_evidence)
 
     _hold(root)
     return run_once(output, identity, summarize_once)

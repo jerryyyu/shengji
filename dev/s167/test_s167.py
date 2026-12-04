@@ -499,13 +499,22 @@ def test_one_real_fixture_deal_persists_valid_s167_evidence(tmp_path, package_di
     assert all(len(p) == len(s167_duel.PLAY_FIELDS) for p in plays)
 
 
-def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs):
+def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs, tmp_path):
     from dev.s176 import reliability_census, reliability_readout
 
     seed, _ = arms.reservation("F", "fixture")
-    defender, faithful, _ = arms.side_envs("F", package_dirs)
-    slot = reliability_census.capture_slot(seed, seed, "fixture", s167_duel.Side(defender), s167_duel.Side(faithful))
-    slot = json.loads(json.dumps(slot))
+    ctx = dict(seed0=seed, deals=1, kind="fixture", directories=package_dirs)
+    with pytest.raises(ValueError, match="outside the recovery reservation"):
+        reliability_census.write_seed(seed + 1, tmp_path, ctx)
+    assert not list(tmp_path.iterdir())
+    published_seed, digest = reliability_census.write_seed(seed, tmp_path, ctx)
+    assert published_seed == seed
+    path = tmp_path / str(seed) / "result.json"
+    slot = json.loads(s167_reader._verified(path, digest))
+    with pytest.raises(FileExistsError):
+        reliability_census.write_seed(seed, tmp_path, ctx)
+    with pytest.raises(ValueError, match="seal mismatch"):
+        s167_reader._verified(path, "0" * 64)
     mirrors = slot["mirrors"]
     def read():
         return reliability_readout.summarize_slots({seed: slot}, seed0=seed, deals=1, kind="fixture")
@@ -550,6 +559,21 @@ def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs):
     counts["belief_faults"] += 1
     counts["fault_worlds"] += 1
     assert reliability_census.summarize_recovery(mirrors, **names)["belief_faults"] == 1
+
+
+def test_legal_world_worker_seals_fault_instead_of_a_complete_slot(tmp_path, monkeypatch):
+    from dev.s176 import reliability_census
+
+    def missing_package(*args):
+        raise ValueError("missing package")
+
+    monkeypatch.setattr(s167_worker, "sides", missing_package)
+    ctx = dict(seed0=17, deals=1, kind="fixture", directories=[])
+    with pytest.raises(ValueError, match="missing package"):
+        reliability_census.write_seed(17, tmp_path, ctx)
+    fault = json.loads((tmp_path / "17" / "result.json").read_text())
+    assert fault == dict(schema=reliability_census.SLOT_SCHEMA, seed=17, arm="F",
+                         kind="fixture", status="fault", error="ValueError", detail="missing package")
 
 
 def test_supervisor_cli_refuses_a_bad_threshold_before_claiming(tmp_path):

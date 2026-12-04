@@ -1,6 +1,8 @@
 """Capture legal-world recovery evidence while playing the paired faithful-draw control."""
 
 from collections import Counter
+import json
+from pathlib import Path
 
 from .legal_fallback import RECIPE, bind_legal_fallback
 
@@ -114,3 +116,24 @@ def capture_slot(seed, seed0, kind, defender, faithful):
     return dict(schema=SLOT_SCHEMA, seed=seed, arm="F", kind=kind, status="complete",
                 names=dict(ex=f"{faithful.name}-{RECIPE}", defender=defender.name),
                 mirrors=capture_deal(seed, seed0, defender, faithful))
+
+
+def write_seed(seed, slots, ctx):
+    """Publish one paired result using the reservation supplied by the supervisor."""
+    from s167_worker import sides
+    from worker import publish
+
+    seed0, deals, kind = ctx["seed0"], ctx["deals"], ctx["kind"]
+    if type(seed) is not int or not seed0 <= seed < seed0 + deals:
+        raise ValueError(f"seed {seed!r} outside the recovery reservation")
+    directory = Path(slots) / str(seed)
+    directory.mkdir()
+    try:
+        defender, faithful = sides("F", ctx["directories"])
+        payload = json.dumps(capture_slot(seed, seed0, kind, defender, faithful), allow_nan=False)
+    except Exception as exc:
+        fault = dict(schema=SLOT_SCHEMA, seed=seed, arm="F", kind=kind, status="fault",
+                     error=type(exc).__name__, detail=str(exc)[:500])
+        publish(directory, json.dumps(fault))
+        raise
+    return seed, publish(directory, payload)

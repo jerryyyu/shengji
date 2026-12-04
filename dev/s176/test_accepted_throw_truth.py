@@ -77,6 +77,20 @@ def _manifest_pin(root):
     return sha256_file(root / "manifest.json")
 
 
+def test_replay_diagnostic_uses_the_published_shard_and_rejects_wrong_span(store, capsys):
+    root, manifest, _ = store
+    args = [str(root), "--manifest-sha256", _manifest_pin(root), "--locate-replay-refusal"]
+    assert audit.main([*args, "0", "1"]) == 0
+    assert json.loads(capsys.readouterr().out) == dict(
+        scope="replay_only", run_id=manifest["run_id"], start=0, count=1,
+        play_decisions=manifest["counts"]["decisions"],
+    )
+    with pytest.raises(SystemExit) as refusal:
+        audit.main([*args, "1", "1"])
+    assert refusal.value.code == 2
+    assert "outside the pinned manifest" in capsys.readouterr().err
+
+
 def test_aggregate_consumes_full_producer_report(store, tmp_path, capsys, monkeypatch):
     root, manifest, records = store
     leg = "fixture"

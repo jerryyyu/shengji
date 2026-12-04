@@ -139,6 +139,31 @@ def test_replay_refuses_an_inconsistent_stream(cluster):
         list(bl.iter_decisions(tampered, ordered=True))
 
 
+def test_historical_ruff_turn_refusal_identifies_the_first_divergent_record(monkeypatch):
+    from shengji.engine.cards import Ordering
+    from shengji.engine.round import Round, Trick
+
+    rnd = Round("7", 0, random.Random(11))
+    rnd.phase, rnd.turn, rnd.trump_suit = "play", 0, "H"
+    rnd.ordering, rnd.trick = Ordering("H", "7"), Trick(leader=0)
+    plays = [cards.split() for cards in ("CA CA CK CQ", "D2 D3 D4 D6", "H6 H6 HJ HA", "H2 H2 H8 H8")]
+    rnd.hands = [cards + [f"S{rank}"] for cards, rank in zip(plays, range(2, 6), strict=True)]
+    monkeypatch.setattr(bl, "round_from_setup", lambda deck, setup: rnd)
+    prefix = []
+    records = []
+    for seat, cards in enumerate(plays):
+        records.append(dict(decision_kind="play", deck=[], setup={}, seat=seat,
+                            action=cards, plays_prefix=list(prefix)))
+        prefix.append(dict(seat=seat, cards=cards))
+    records.append(dict(decision_kind="play", seat=2, action=["S4"],
+                        source_ref="fixture:0:0:2:4", plays_prefix=prefix))
+
+    with pytest.raises(bl.BeliefLabelError, match=(
+        "source_ref='fixture:0:0:2:4', ply=4, recorded_seat=2, replay_turn=3, phase=play"
+    )):
+        list(bl.iter_decisions(records, ordered=True))
+
+
 def _redeal_hidden(rnd, seat, rng):
     """The same public history with the hidden cards dealt differently: the other
     seats' hands (and the kitty, unless the actor buried it) shuffled, sizes kept."""

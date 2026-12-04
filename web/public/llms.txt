@@ -41,10 +41,11 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 - [Toughest decisions 4: keep the big jokers for the last trick](https://playshengji.com/guides/tough-keep-the-big-jokers): You're the banker, last to play, and your big joker pair wins this 10-point trick for sure. Spend it, or let the trick go? Tested on 256 simulated deals, keeping the jokers came out about two-thirds of a level a hand better on average.
 - [Toughest decisions 5: last six cards, three diamond pairs, throw them all](https://playshengji.com/guides/tough-last-trick-throw): You're an attacker on lead with ♦3♦3 ♦6♦6 ♦8♦8 and 20 points. Lead one diamond, a pair, or all six? Count the diamonds: only ♦J♦J beats your pairs. Tested on 256 simulated deals.
 - [The best trick-taking card games, from easiest to hardest](https://playshengji.com/guides/best-trick-taking-card-games): Ten trick-taking card games in order, from the easiest to learn to the hardest: Oh Hell, Hearts, Spades, Euchre, Sueca, Belote, Pinochle, Skat, Sheng Ji and Bridge, with the players, the deck and the rule that makes each one different.
-- [Card game tier list: 40 card games ranked from S tier to D](https://playshengji.com/guides/card-game-tier-list): Our tier list of 40 card games from around the world, from Sheng Ji, Bridge and Euchre in S tier down to War and Go Fish in D, with where each game comes from.
-- [Underrated card games: 8 great games from 9 countries](https://playshengji.com/guides/underrated-card-games): Eight niche card games from 9 countries that most lists miss: Sheng Ji, Twenty-Nine, Jass, Sueca, Cuarenta, Omi, Big Two and French Tarot.
+- [Card game tier list: 100 card games ranked, S tier to D](https://playshengji.com/guides/card-game-tier-list): Our tier list of 100 card games from around the world, from Sheng Ji, Bridge, Dou Dizhu and Euchre in S tier down to War and Beggar-my-neighbour in D, with where each game comes from and how many play.
+- [Underrated card games: 8 great games from 9 countries](https://playshengji.com/guides/underrated-card-games): Eight lesser-known card games from 9 countries, popular at home and almost unknown on English-language lists: Sheng Ji, Twenty-Nine, Jass, Sueca, Cuarenta, Omi, Big Two and French Tarot.
 - [Card games around the world: the game 8 countries play](https://playshengji.com/guides/card-games-around-the-world): One card game from each of eight countries: Sheng Ji in China, Durak in Russia, Scopa in Italy, Mus in Spain, Truco in Argentina, Skat in Germany, Koi-Koi in Japan and Spades in the United States, with the deck, the players and how each is won.
 - [Card games for 4 players: 8 of the best, and how long each takes to learn](https://playshengji.com/guides/card-games-for-4-players): Eight card games for 4 players: Spades, Hearts, Euchre, Sheng Ji, Big Two, Durak, Jass and Bridge, with teams, decks and how long each takes to learn.
+- [Card games like Euchre and Spades: 10 partnership games to play next](https://playshengji.com/guides/card-games-like-euchre): Ten partnership card games for people who love Euchre or Spades: Five Hundred, Pinochle, Twenty-Nine, Jass, Sueca, Bid Whist, Tarneeb, Bridge, Sheng Ji and Tichu, with what each shares with them and what's new.
 
 ## 攻略（中文）
 
@@ -66,6 +67,7 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 - [难题精选 3：最后一家还管得上，就别送分](https://playshengji.com/zh/guides/tough-dont-feed-the-trick): 对家的 ♠10 暂时最大，你黑桃已绝。垫 ♥10，还是毙？数一下就知道：比 ♠10 大的黑桃只剩一张。模拟 256 局检验。
 - [难题精选 4：大王留着守最后一轮](https://playshengji.com/zh/guides/tough-keep-the-big-jokers): 你是庄家，最后出，一对大王稳拿这一轮 10 分。拿，还是让？模拟 256 局，留着大王平均每局多升大约三分之二级。
 - [难题精选 5：最后六张、三对方块，全甩](https://playshengji.com/zh/guides/tough-last-trick-throw): 你是闲家，先出，手里 ♦3♦3 ♦6♦6 ♦8♦8，你方 20 分。出单张、出一对，还是六张一起甩？数一下方块：只有 ♦J♦J 压得住你。模拟 256 局检验。
+- [100种纸牌游戏排行榜：从 S 级排到 D 级](https://playshengji.com/zh/guides/card-game-tier-list): 把全世界 100 种纸牌游戏按 S、A、B、C、D 排了一遍：升级、桥牌、斗地主、掼蛋在 S 级，红心大战、锄大地在 A 级，德州扑克只排到 C 级。每种写清哪国的、几个人玩、为什么排在这。
 - [4人局除了麻将还能玩什么？8种四人纸牌](https://playshengji.com/zh/guides/card-games-for-4-players): 四个人凑一桌，除了麻将还能打什么牌？升级、掼蛋、桥牌、红心大战、锄大地，再加三个国外的四人牌局，每个写清几副牌、怎么组队、多久能学会。斗地主为什么不算也说清楚。
 
 <!-- /guides -->

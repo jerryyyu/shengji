@@ -42,7 +42,8 @@ PACKAGE_MAX_BYTES = 96 * 1024 * 1024
 
 
 def _first_lead_gelu(x: np.ndarray) -> np.ndarray:
-    if (_gelu_float32 is not None and x.dtype == np.float32 and x.flags.c_contiguous
+    # NumPy can promote zero-dimensional inputs under scalar arithmetic.
+    if (_gelu_float32 is not None and x.ndim > 0 and x.dtype == np.float32 and x.flags.c_contiguous
             and np.geterr()["under"] == "ignore"):
         result = _gelu_float32(x)
         if result is not None:

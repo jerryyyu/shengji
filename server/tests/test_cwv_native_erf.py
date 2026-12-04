@@ -68,6 +68,19 @@ def test_first_lead_gelu_keeps_libc_rounding_at_intervals_and_midpoints():
     assert got.tobytes() == want.tobytes()
 
 
+def test_first_lead_gelu_preserves_numpy_scalar_promotion(monkeypatch):
+    def reject_scalar(_):
+        pytest.fail("Native GELU requires array scalar-promotion rules")
+
+    monkeypatch.setattr(unified_numpy, "_gelu_float32", reject_scalar)
+    scalar = np.array(-0.0, dtype=np.float32)
+    expected = unified_numpy._gelu(scalar)
+    actual = unified_numpy._first_lead_gelu(scalar)
+    assert actual.shape == expected.shape
+    assert actual.dtype == expected.dtype
+    assert actual.tobytes() == expected.tobytes()
+
+
 def test_first_lead_gelu_keeps_numpy_error_policy_and_fallback(monkeypatch):
     x = np.array([0.0, -0.0, 1.5, -1.5], dtype=np.float32)
     for values in (x, x.astype(np.float64), x[::-1]):

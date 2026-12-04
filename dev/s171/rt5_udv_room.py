@@ -6,7 +6,6 @@ from functools import partial
 from hashlib import sha256
 import json
 import os
-import re
 from pathlib import Path
 import sys
 from unittest.mock import patch
@@ -21,6 +20,7 @@ from shengji.ai.unified_numpy import _gelu_float32
 from shengji.engine import fast, rules_profile
 from shengji.engine.cards import SUITS, make_deck
 from shengji.eval import served_config
+from shengji.train.seed_clearance import key_for_seed
 
 ARMS = ("incumbent", "full_w64", "optimized_one")
 ASYNC_ARMS = ("incumbent", "async_r55", "sync_full_w64", "async_full_w64")
@@ -156,7 +156,7 @@ def summarize(records, sides, seed0, count, *, start=0):
         raise ValueError("timing reservation is incomplete or lacks admitted calls")
     for seed in range(seed0 + start, seed0 + start + count):
         keys = {lanes[arm][seed, mirror]["deal_key"] for arm in ARMS for mirror in (0, 1)}
-        if len(keys) != 1 or not re.fullmatch(r"deck:[a-f0-9]{64}", next(iter(keys))):
+        if keys != {key_for_seed(seed)}:
             raise ValueError("timing arms and mirrors do not share the reserved deck")
     timing_report = {arm: {metric: readout.latency(values) for metric, values in samples.items()}
                      for arm, samples in timings.items()}
@@ -279,8 +279,8 @@ def summarize_async(records, sides, seed0, count, *, start=0):
         raise ValueError("missing async timing mirror or admitted calls")
     for seed in range(seed0 + start, seed0 + start + count):
         keys = {rooms[arm][seed, mirror]["deal_key"] for arm in ASYNC_ARMS for mirror in (0, 1)}
-        if len(keys) != 1 or not re.fullmatch(r"deck:[a-f0-9]{64}", next(iter(keys))):
-            raise ValueError("async timing arms and mirrors differ in dealt cards")
+        if keys != {key_for_seed(seed)}:
+            raise ValueError("async timing arms and mirrors differ from the reserved deck")
     stats = {arm: {metric: readout.latency(values) for metric, values in arm_samples.items()}
              for arm, arm_samples in samples.items()}
     deltas = {}

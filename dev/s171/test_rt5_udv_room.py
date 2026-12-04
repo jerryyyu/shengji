@@ -42,6 +42,13 @@ def test_pinned_room_compares_full_and_adaptive_udv(monkeypatch, tmp_path):
     pooled = cohort.read_once(root, plan_path, plan_sha, **read_args)
     assert pooled["timing"] == report["timing"]
     assert pooled["agreement_vs_full_w64"] == report["agreement_vs_full_w64"]
+
+    altered = copy.deepcopy(rows)
+    for record in altered:
+        if record["seed"] == 5:
+            record["row"]["deal_key"] = probe.key_for_seed(50)
+    with pytest.raises(ValueError, match="reserved deck"):
+        probe.summarize(altered, sides, 5, 2)
     for tape in root.glob("*/tape.jsonl"):
         tape.unlink()
     assert cohort.read_once(root, plan_path, plan_sha, **read_args) == pooled

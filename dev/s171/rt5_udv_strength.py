@@ -5,6 +5,7 @@ from collections import Counter
 from unittest.mock import patch
 
 import fly_declare_timing as room
+from shengji.train.seed_clearance import key_for_seed
 
 MODES = ("sync", "async")
 
@@ -130,8 +131,8 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
         raise ValueError("incomplete paired strength comparison")
     for seed in range(seed0, seed0 + count):
         keys = {rows[mode][seed, mirror]["row"]["deal_key"] for mode in MODES for mirror in (0, 1)}
-        if len(keys) != 1:
-            raise ValueError("strength rooms did not use the same deck")
+        if keys != {key_for_seed(seed)}:
+            raise ValueError("strength rooms did not use the reserved deck")
 
     if max_play_fault_share is not None and any(
             counts[key] > max_play_fault_share * counts["played_turns"]

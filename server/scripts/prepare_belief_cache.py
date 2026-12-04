@@ -158,7 +158,12 @@ def main(argv=None):
             raise RuntimeError('incomplete sealed round coverage')
         splits = validate_unified(out, store, manifest_sha, manifest['counts']['decisions'])
         scope = 'sealed RT4 labels/history/unified policy and outcome batches'
-        binding = {'terminal_sha256': args.sealed_rt4_leg[1], 'trajectory_quality': quality}
+        binding = {
+            'terminal_sha256': args.sealed_rt4_leg[1],
+            'trajectory_quality': quality,
+            'extract_manifest_sha256': hashlib.sha256((out / 'manifest.json').read_bytes()).hexdigest(),
+            'history_manifest_sha256': hashlib.sha256((out / 'hist' / 'manifest.json').read_bytes()).hexdigest(),
+        }
     rows = sum(s['rows'] for s in splits.values())
     if history[str(out)]['rows'] != rows:
         raise RuntimeError('history/consumer row mismatch')

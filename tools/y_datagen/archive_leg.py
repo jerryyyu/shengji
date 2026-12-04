@@ -63,6 +63,32 @@ def verify(archive, members):
     return member_bytes
 
 
+
+def verify_extraction(store, terminal_sha, receipt, expected_sha):
+    """Bind a verified archive to the retained products of the same leg."""
+    raw = receipt.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected_sha:
+        raise ValueError("extraction receipt digest differs")
+    extraction = json.loads(raw)
+    if (extraction.get("status") != "PASS"
+            or extraction.get("scope") != "sealed RT4 labels/history/unified policy and outcome batches"
+            or extraction.get("terminal_sha256") != terminal_sha
+            or extraction.get("store") != str(store.resolve())):
+        raise ValueError("extraction receipt does not name this completed leg")
+    out = Path(extraction["out"])
+    if out != out.resolve() or not out.is_dir() or out.is_relative_to(store.resolve()):
+        raise ValueError("expected a separate canonical extraction root")
+    for filename, pin in (("manifest.json", "extract_manifest_sha256"),
+                          ("hist/manifest.json", "history_manifest_sha256")):
+        manifest = out / filename
+        if (manifest.resolve() != manifest or not manifest.is_file()
+                or hashlib.sha256(manifest.read_bytes()).hexdigest() != extraction.get(pin)):
+            raise ValueError(f"retained extraction manifest differs: {filename}")
+    return {"receipt_sha256": expected_sha, "out": str(out),
+            "extract_manifest_sha256": extraction["extract_manifest_sha256"],
+            "history_manifest_sha256": extraction["history_manifest_sha256"]}
+
+
 def archive_leg(store, terminal, expected_sha, destination):
     members, seal = sealed_members(store, terminal, expected_sha)
     destination = destination.parent.resolve(strict=True) / destination.name
@@ -118,5 +144,14 @@ if __name__ == "__main__":
     parser.add_argument("terminal", type=Path)
     parser.add_argument("terminal_sha256")
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--extraction-receipt", nargs=2, metavar=("PATH", "SHA256"),
+                        help="require a pinned sealed extraction of this raw leg before archiving")
     args = parser.parse_args()
-    print(json.dumps(archive_leg(args.store, args.terminal, args.terminal_sha256, args.destination)))
+    extraction = None
+    if args.extraction_receipt:
+        receipt, pin = args.extraction_receipt
+        extraction = verify_extraction(args.store, args.terminal_sha256, Path(receipt), pin)
+    result = archive_leg(args.store, args.terminal, args.terminal_sha256, args.destination)
+    if extraction is not None:
+        result["extraction"] = extraction
+    print(json.dumps(result))

@@ -499,27 +499,50 @@ def test_one_real_fixture_deal_persists_valid_s167_evidence(tmp_path, package_di
     assert all(len(p) == len(s167_duel.PLAY_FIELDS) for p in plays)
 
 
-def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs, tmp_path):
-    from dev.s176 import reliability_census, reliability_readout
+def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs, tmp_path, monkeypatch):
+    from dev.s176 import reliability_census, reliability_lane, reliability_readout
 
     seed, _ = arms.reservation("F", "fixture")
     ctx = dict(seed0=seed, deals=1, kind="fixture", directories=package_dirs)
     with pytest.raises(ValueError, match="outside the recovery reservation"):
         reliability_census.write_seed(seed + 1, tmp_path, ctx)
     assert not list(tmp_path.iterdir())
-    published_seed, digest = reliability_census.write_seed(seed, tmp_path, ctx)
-    assert published_seed == seed
-    path = tmp_path / str(seed) / "result.json"
-    slot = json.loads(s167_reader._verified(path, digest))
+    root = tmp_path / "run"
+    dispatch = dict(seed0=seed, deals=1, kind="fixture", dispatch_sha256="1" * 64)
+    gate = supervisor.LoadGate(root / "load.log", load=lambda: (0, 0, 0))
+    terminal = reliability_lane.run_reserved(root, **dispatch, directories=package_dirs, workers=1, gate=gate)
+    assert terminal["status"] == "LANE DONE"
+    terminal_sha = hashlib.sha256((root / "terminal.json").read_bytes()).hexdigest()
+    path = root / "slots" / str(seed) / "result.json"
+    manifest = json.loads((root / "slot-seals.json").read_text())
+    slot = json.loads(s167_reader._verified(path, manifest[str(seed)]))
     with pytest.raises(FileExistsError):
-        reliability_census.write_seed(seed, tmp_path, ctx)
+        reliability_census.write_seed(seed, root / "slots", ctx)
     with pytest.raises(ValueError, match="seal mismatch"):
         s167_reader._verified(path, "0" * 64)
+    with pytest.raises(ValueError, match="differs from the reserved"):
+        reliability_lane.read_once(root, **{**dispatch, "deals": 2}, terminal_sha256=terminal_sha)
+    hold = root / "READOUT.HOLD"
+    hold.touch()
+    with pytest.raises(s167_reader.ReadoutHold):
+        reliability_lane.read_once(root, **dispatch, terminal_sha256=terminal_sha)
+    assert not (root / "readout").exists()
+    hold.unlink()
+    result = reliability_lane.read_once(root, **dispatch, terminal_sha256=terminal_sha)
+    original = reliability_lane._verified
+
+    def verified(path, digest):
+        assert not path.is_relative_to(root / "slots")
+        return original(path, digest)
+
+    with monkeypatch.context() as scope:
+        scope.setattr(reliability_lane, "_verified", verified)
+        assert result == reliability_lane.read_once(root, **dispatch, terminal_sha256=terminal_sha)
     mirrors = slot["mirrors"]
     def read():
         return reliability_readout.summarize_slots({seed: slot}, seed0=seed, deals=1, kind="fixture")
 
-    result = read()
+    assert result == read()
     assert result["verdict"] == "VALID", result["reasons"]
     for side in ("ex", "def"):
         play = next(play for play in mirrors[0]["plays"] if play[0] == side and play[1] == "search")

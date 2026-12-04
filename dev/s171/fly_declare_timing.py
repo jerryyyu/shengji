@@ -62,7 +62,8 @@ class SeatBots:
         bot = self.bots[seat]
         if self.trace is not None:
             cards = bot.decide_declare(rnd, seat, final)
-            self.trace.evaluated(seat, bot.last_declare_record, final=final)
+            self.trace.evaluated(seat, bot.last_declare_record, final=final,
+                                 hand_cards=len(rnd.hands[seat]))
             return cards
         observer = dev.duel.declare_observer(bot, bot.decide_declare, self.side_of,
                                             self.calls, self.declarations, details=self.details,
@@ -78,7 +79,8 @@ class TimingRoom(srv.Room):
             if kind == "model_search" and fields.get("phase") == "declare":
                 self.trace.event(fields["seat"], fields["event"], fields["elapsed_seconds"])
             elif kind == "declare_decision":
-                self.trace.committed(fields["seat"], fields["record"])
+                seat = fields["seat"]
+                self.trace.committed(seat, fields["record"], hand_cards=len(self.round.hands[seat]))
             elif kind == "declare":
                 self.visible_declares.append(dict(seat=fields["seat"], cards=sorted(fields["cards"])))
         if kind == "declare_decision":

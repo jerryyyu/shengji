@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import re
 import socket
+from unittest.mock import patch
 
 import rt5_udv_room as timing
 import rt5_udv_strength as strength
@@ -37,6 +38,9 @@ def _reservation(root, digest):
             or any(type(value) not in (int, float) or not math.isfinite(value) for value in bar.values())
             or not 0 <= bar["max_play_fault_share"] <= 1):
         raise ValueError("expected the preregistered strength and fault bars")
+    pace = plan.get("deal_delay_seconds")
+    if type(pace) not in (int, float) or not math.isfinite(pace) or not 0 < pace <= 0.2:
+        raise ValueError("expected the reserved positive card cadence")
     registry = seeds.load(seeds.DEFAULT_REGISTRY)
     window = seeds.find(registry, plan["window"])
     if window is None or (window["purpose"], window["seed0"], window["clusters"]) != (
@@ -55,7 +59,7 @@ def _reservation(root, digest):
 
 def _sides(plan):
     pair = json.loads(_sealed(Path(plan["pair_path"]), META_BYTES, plan["pair_sha256"]))
-    return timing.build_sides([Path(path) for path in plan["package_dirs"]], timing.validate_pair(pair))
+    return strength.build_sides([Path(path) for path in plan["package_dirs"]], timing.validate_pair(pair))
 
 
 def _shard(root, plan, index):
@@ -81,10 +85,13 @@ async def capture(root, reservation_sha256, *, index=None):
         directory, start, count = root, 0, plan["deals"]
     digest = sha256()
     size = rooms = 0
-    with (directory / "rooms.jsonl").open("xb") as stream:
+    with (directory / "rooms.jsonl").open("xb") as stream, patch.object(
+            strength.room.srv, "DEAL_DELAY", plan["deal_delay_seconds"]):
         async for row in strength.collect(sides, plan["seed0"], count, directory, root / "HOLD",
                                           start=start):
             _hold(root)
+            if row.get("deal_delay_seconds") != plan["deal_delay_seconds"]:
+                raise ValueError("scored strength room differs from the reserved card cadence")
             line = (json.dumps(row, allow_nan=False) + "\n").encode()
             if len(line) > ROOM_BYTES:
                 raise ValueError("room evidence exceeds its record bound")
@@ -178,6 +185,9 @@ def read(root, reservation_sha256, terminal_sha256, reader):
                 row = json.loads(line)
                 if type(row["seed"]) is not int or not lo <= row["seed"] < lo + count:
                     raise ValueError("strength room lies outside its producing shard")
+                if (type(row.get("deal_delay_seconds")) not in (int, float)
+                        or row["deal_delay_seconds"] != plan["deal_delay_seconds"]):
+                    raise ValueError("scored strength room differs from the reserved card cadence")
                 yield row
 
     def analyze():
@@ -187,7 +197,7 @@ def read(root, reservation_sha256, terminal_sha256, reader):
         if "paired_delta" in result:
             result["verdict"] = "PASS" if result["paired_delta"]["ci95"][0] > bar["lb95_min"] else "FAIL"
         _hold(root)
-        return dict(result, bar=bar)
+        return dict(result, bar=bar, deal_delay_seconds=plan["deal_delay_seconds"])
 
     _hold(root)
     return run_once(output, identity, analyze)

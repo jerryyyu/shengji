@@ -35,24 +35,26 @@ class DeclareAdmissionTrace:
             attempt["completed_at"] = perf_counter()
         attempt.update(status=name, elapsed_seconds=elapsed)
 
-    def evaluated(self, seat, record, *, final):
+    def evaluated(self, seat, record, *, final, hand_cards):
         attempt = self.current.get()
         if attempt is not None and attempt["status"] == "running":
             attempt = self._attempt(seat)
             if "receipt" in attempt:
                 raise ValueError("declare admission measured more than one evaluation")
-            attempt.update(final=final, receipt=self.receipt_for("declare", record))
+            attempt.update(final=final, snapshot_hand_cards=hand_cards,
+                           receipt=self.receipt_for("declare", record))
             if isinstance(record, dict):
                 attempt["worlds"] = record.get("worlds")
                 attempt["worlds_completed"] = record.get("worlds_completed")
 
-    def committed(self, seat, record):
+    def committed(self, seat, record, *, hand_cards):
         attempt = self._attempt(seat)
         if attempt["status"] != "completed" or attempt.get("receipt") != self.receipt_for("declare", record):
             raise ValueError("committed declaration differs from the measured search")
         if "commit_seconds" in attempt:
             raise ValueError("declare admission committed twice")
         attempt["commit_seconds"] = perf_counter() - attempt["queued_at"]
+        attempt["commit_hand_cards"] = hand_cards
 
     def finish(self, first_card_at):
         if any(a["status"] in ("queued", "running") for a in self.attempts):

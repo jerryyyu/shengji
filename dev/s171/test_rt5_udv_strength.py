@@ -8,7 +8,6 @@ import socket
 import pytest
 from shengji.engine import fast
 
-import rt5_udv_room as timing
 import rt5_udv_strength as strength
 import rt5_udv_strength_packet as packet
 
@@ -22,8 +21,8 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
     inputs = os.environ.get("S208_R55_INPUTS")
     if not hasattr(srv, "ASYNC_DEAL_DECLARES") or not pair or not inputs:
         pytest.skip("requires async declaration and the pinned RT5/R55 fixtures")
-    sides = timing.build_sides([Path(item) for item in inputs.split(os.pathsep)],
-                                       json.loads(Path(pair).read_bytes()))
+    sides = strength.build_sides([Path(item) for item in inputs.split(os.pathsep)],
+                                 json.loads(Path(pair).read_bytes()))
     monkeypatch.setattr(srv, "DEAL_DELAY", 0)
     count = sum(shards) if shards else 1
 
@@ -34,7 +33,8 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
     assert [(r["mode"], r["row"]["mirror"]) for r in records[:4]] == [
         ("sync", 0), ("sync", 1), ("async", 0), ("async", 1)]
     assert len({r["row"]["deal_key"] for r in records}) == count
-    assert all(r["row"]["names"] == {"def": sides["incumbent"].name, "ex": sides["full_w64"].name}
+    assert sides["async"].name != sides["sync"].name
+    assert all(r["row"]["names"] == {"def": sides["incumbent"].name, "ex": sides[r["mode"]].name}
                for r in records)
     assert all(r["outcome"]["winner_team"] in (0, 1) and r["outcome"]["level_change"] >= 0
                for r in records)
@@ -42,6 +42,12 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
 
     report = strength.summarize(records, sides, 23, count)
     assert report["paired_delta"]["n"] == count
+    assert report["changed_declares"]["total"] == 2 * count
+    assert report["older_hand_declares"]["commits"] > 0
+    wrong = copy.deepcopy(records)
+    wrong[0]["row"]["names"]["ex"] = sides["async"].name
+    with pytest.raises(ValueError, match="reserved comparison"):
+        strength.summarize(wrong, sides, 23, count)
     assert all(side["played_turns"] for mode in report["work"].values() for side in mode.values())
     bad = copy.deepcopy(records)
     bad[-1]["outcome"]["level_change"] += 1
@@ -70,7 +76,8 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
                 room_sha256=packet._sha(Path(strength.room.__file__)),
                 runtime_sha256=packet._sha(Path(srv.__file__)),
                 pair_path=str(Path(pair).resolve()), pair_sha256=packet._sha(Path(pair)),
-                package_dirs=inputs.split(os.pathsep), bar=dict(lb95_min=-100, max_play_fault_share=1))
+                package_dirs=inputs.split(os.pathsep), deal_delay_seconds=0.05,
+                bar=dict(lb95_min=-100, max_play_fault_share=1))
     if shards:
         plan["shards"] = shards
     reservation = root / "reservation.json"
@@ -78,9 +85,10 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
     reservation_sha = packet._sha(reservation)
 
     async def replay(_sides, seed, length, _scratch, _hold, *, start):
+        assert srv.DEAL_DELAY == plan["deal_delay_seconds"]
         for row in records:
             if seed + start <= row["seed"] < seed + start + length:
-                yield row
+                yield dict(row, deal_delay_seconds=srv.DEAL_DELAY)
 
     monkeypatch.setattr(strength, "collect", replay)
     monkeypatch.setattr(srv, "DEAL_DELAY", 0.2)
@@ -109,6 +117,8 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
     assert not (root / "readout").exists()
     pooled = packet.read(root, reservation_sha, terminal_sha, "codex")
     assert pooled["verdict"] == "PASS"
+    assert pooled["deal_delay_seconds"] == 0.05
+    assert srv.DEAL_DELAY == 0.2
     assert pooled["paired_delta"] == report["paired_delta"]
     for tape in tapes:
         tape.unlink()

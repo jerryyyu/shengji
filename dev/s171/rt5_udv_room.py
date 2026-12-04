@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 from functools import partial
+from hashlib import sha256
 import json
 import os
 import re
@@ -304,6 +305,29 @@ def summarize_async(records, sides, seed0, count, *, start=0):
                     deltas["async_full_w64"][metric] <= 0 for metric in ("card_gap", "deal_total")))
 
 
+async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start, count, seal=None):
+    digest = sha256()
+    size = rows = 0
+    with tape.open("xb") as stream:
+        async for record in records:
+            line = (json.dumps(record, allow_nan=False) + "\n").encode()
+            stream.write(line)
+            digest.update(line)
+            size += len(line)
+            rows += 1
+    if hold.exists() or hold.is_symlink():
+        raise ValueError("HOLD before timing seal")
+    if seal is not None:
+        arms = ASYNC_ARMS if mode == "async" else ARMS
+        if rows != 2 * len(arms) * count:
+            raise ValueError("timing shard did not collect all rooms")
+        receipt = dict(status="LANE DONE", app=app, machine=machine, mode=mode,
+                       seed0=seed0, start=start, count=count, bytes=size, sha256=digest.hexdigest(),
+                       producer_sha256=sha256(Path(__file__).read_bytes()).hexdigest())
+        with seal.open("x") as stream:
+            print(json.dumps(receipt, allow_nan=False), file=stream)
+
+
 def main():
     from dev.bd_declare_speed.declare_duel import _read_rt5_a_pair
 
@@ -316,6 +340,8 @@ def main():
     parser.add_argument("--start-index", type=int, default=0)
     parser.add_argument("--count", type=int, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--shard-receipt", type=Path,
+                        help="seal a Fly shard for pooled readout")
     parser.add_argument("--async-deal", action="store_true",
                         help="compare synchronous and asynchronous deals for R55 and RT5 full W64")
     args = parser.parse_args()
@@ -332,15 +358,13 @@ def main():
 
     collector, summary = (collect_async, summarize_async) if args.async_deal else (collect, summarize)
 
-    async def capture():
-        with args.out.open("x") as out:
-            async for row in collector(sides, args.seed0, args.count, args.scratch, hold,
-                                     start=args.start_index):
-                print(json.dumps(row, allow_nan=False), file=out, flush=True)
-
-    asyncio.run(capture())
-    if hold.exists() or hold.is_symlink():
-        raise ValueError("HOLD before timing summary")
+    mode = "async" if args.async_deal else "serial"
+    records = collector(sides, args.seed0, args.count, args.scratch, hold, start=args.start_index)
+    asyncio.run(capture_shard(records, args.out, hold, app=args.app, machine=os.environ["FLY_MACHINE_ID"],
+                              mode=mode, seed0=args.seed0, start=args.start_index, count=args.count,
+                              seal=args.shard_receipt))
+    if args.shard_receipt is not None:
+        return
     with args.out.open() as tape:
         report = summary(map(json.loads, tape), sides, args.seed0, args.count, start=args.start_index)
     print(json.dumps(report, allow_nan=False))

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import rt5_udv_room as probe
+from test_rt5_udv_cohort import cohort, make_cohort, seal_json
 
 
 def test_pinned_room_compares_full_and_adaptive_udv(monkeypatch, tmp_path):
@@ -30,6 +31,19 @@ def test_pinned_room_compares_full_and_adaptive_udv(monkeypatch, tmp_path):
     assert report["faults"] == {"incomplete": 0, "fallbacks": 0, "abandons": 0}
     assert not report["clears_150ms"]
     assert all(arm["longest_gap"]["n"] == 4 for arm in report["timing"].values())
+    root = tmp_path / "cohort"
+    pair_path = Path(pair)
+    records = [[row for row in rows if row["seed"] == seed] for seed in (5, 6)]
+    plan = make_cohort(root, pair_path, records)
+    plan_path = root / "plan.json"
+    plan_sha = seal_json(plan_path, plan)
+    read_args = dict(reader="codex", inputs=[Path(path) for path in inputs.split(os.pathsep)], pair_path=pair_path)
+    pooled = cohort.read_once(root, plan_path, plan_sha, **read_args)
+    assert pooled["timing"] == report["timing"]
+    assert pooled["agreement_vs_full_w64"] == report["agreement_vs_full_w64"]
+    for tape in root.glob("*/tape.jsonl"):
+        tape.unlink()
+    assert cohort.read_once(root, plan_path, plan_sha, **read_args) == pooled
     assert any(entry["completed"] == 16 for record in rows if record["arm"] == "optimized_one"
                for entry in record["row"]["declares"] if entry["side"] == "ex")
 
@@ -146,3 +160,10 @@ def test_async_room_pacer_uses_real_async_runtime(monkeypatch, tmp_path):
     assert not report["clears_150ms"]
     assert set(report["p99_delta_vs_r55_seconds"]) == {"async_r55", "sync_full_w64", "async_full_w64"}
     assert probe.timing.srv.ASYNC_DEAL_DECLARES == original
+    root = tmp_path / "async-cohort"
+    plan = make_cohort(root, Path(pair), [rows], seed0=23, mode="async")
+    path = root / "plan.json"
+    pooled = cohort.read_once(root, path, seal_json(path, plan), reader="codex",
+                              inputs=[Path(item) for item in inputs.split(os.pathsep)], pair_path=Path(pair))
+    assert pooled["timing"] == report["timing"]
+    assert pooled["async_agreement"] == report["async_agreement"]

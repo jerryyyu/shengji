@@ -111,7 +111,7 @@ from .cwv_bury_policy import BuryBudgetExceeded, BuryPolicyError, _seed, _worlds
 #: the default cap on the widened candidate set (the incumbent included)
 WIDE_K_DEFAULT = 32
 #: the largest cap a configuration may ask for (the enumeration itself is not capped)
-WIDE_K_MAX = 128
+WIDE_K_MAX = 256
 #: the swap depth: 1 = single-card swaps (the default), 2 = single and two-card swaps
 WIDE_SWAPS_DEFAULT = 1
 WIDE_SWAPS = (1, 2)

@@ -680,7 +680,7 @@ def test_swaps_refusals_and_the_k_ceiling(production_package):
     for bad in (0, 3, 2.0, "2", True, None):
         with pytest.raises(bury_policy.BuryPolicyError, match="1 or 2"):
             bwv.check_wide_swaps(bad)
-    assert bwv.check_wide_swaps(2) == 2 and bwv.WIDE_K_MAX == 128
+    assert bwv.check_wide_swaps(2) == 2 and bwv.WIDE_K_MAX == 256
     # env: needs the flag, 1 or 2 only
     for env in ({**PRODUCTION_ENV, SWAPS: "2"}, {**PRODUCTION_ENV, FLAG: "0", SWAPS: "2"},
                 {**PRODUCTION_ENV, SWAPS: "1"}):
@@ -691,13 +691,15 @@ def test_swaps_refusals_and_the_k_ceiling(production_package):
             pv.pv_env_recipe({**PRODUCTION_ENV, FLAG: "1", SWAPS: bad})
     assert pv.pv_env_recipe({**PRODUCTION_ENV, FLAG: "1", SWAPS: "2"})["bury_wide_swaps"] == 2
     assert "bury_wide_swaps" not in pv.pv_env_recipe({**PRODUCTION_ENV, FLAG: "1"})
-    # K: up to 128
+    # Both widths build through the same explicitly configured chooser.
     assert pv.pv_env_recipe({**PRODUCTION_ENV, FLAG: "1", K: "128"})["bury_wide_k"] == 128
-    for bad in ("129", "256", "500"):
-        with pytest.raises(pv.PVSearchPolicyError, match="<= 128"):
+    assert pv.pv_env_recipe({**PRODUCTION_ENV, FLAG: "1", K: "256"})["bury_wide_k"] == 256
+    assert wide(k=256).bury_wide_k == 256
+    for bad in ("257", "500"):
+        with pytest.raises(pv.PVSearchPolicyError, match="<= 256"):
             pv.pv_env_recipe({**PRODUCTION_ENV, FLAG: "1", K: bad})
-    with pytest.raises(pv.PVSearchPolicyError, match="<= 128"):
-        wide(k=129)
+    with pytest.raises(pv.PVSearchPolicyError, match="<= 256"):
+        wide(k=257)
     assert wide(k=128, bury_wide_swaps=2).bury_wide_k == 128
     # constructor and registry
     with pytest.raises(pv.PVSearchPolicyError, match="needs bury_wide_value"):

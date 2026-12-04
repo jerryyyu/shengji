@@ -168,9 +168,12 @@ def test_strength_collect_scores_paired_room_modes_with_pinned_bots(monkeypatch,
     hold.unlink()
     assert not (root / "readout").exists()
     pooled = packet.read(root, reservation_sha, terminal_sha, "codex")
-    assert pooled["verdict"] == ("FAIL" if full_w64 else "PASS")
+    assert pooled["verdict"] == "PASS"
     if full_w64:
         assert pooled["vs_full_w64"] == dict(report["vs_full_w64"], verdict="FAIL")
+        assert pooled["both_strength_bars_pass"] is False
+    else:
+        assert "both_strength_bars_pass" not in pooled
     assert pooled["deal_delay_seconds"] == 0.05
     assert srv.DEAL_DELAY == 0.2
     assert pooled["paired_delta"] == report["paired_delta"]

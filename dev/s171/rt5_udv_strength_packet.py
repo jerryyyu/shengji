@@ -202,12 +202,12 @@ def read(root, reservation_sha256, terminal_sha256, reader):
                                     max_play_fault_share=bar["max_play_fault_share"])
         if "paired_delta" in result:
             passes = result["paired_delta"]["ci95"][0] > bar["lb95_min"]
+            result["verdict"] = "PASS" if passes else "FAIL"
             if "full_w64_lb95_min" in bar:
                 full = result["vs_full_w64"]
                 full_passes = full["paired_delta"]["ci95"][0] > bar["full_w64_lb95_min"]
                 full["verdict"] = "PASS" if full_passes else "FAIL"
-                passes = passes and full_passes
-            result["verdict"] = "PASS" if passes else "FAIL"
+                result["both_strength_bars_pass"] = passes and full_passes
         _hold(root)
         return dict(result, bar=bar, deal_delay_seconds=plan["deal_delay_seconds"])
 

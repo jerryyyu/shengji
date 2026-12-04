@@ -5,6 +5,8 @@ from collections import Counter
 from .legal_fallback import RECIPE, bind_legal_fallback
 
 
+SLOT_SCHEMA = "s176-recovery-seed-v1"
+
 REJECTIONS = {
     "follow": "history_rejections",
     "accepted_throw": "history_throw_rejections",
@@ -105,3 +107,10 @@ def capture_deal(seed, seed0, defender, faithful):
             raise ValueError("paired room did not exercise the research recovery arm")
         mirrors.append(dict(room, solver_census=dict(recovery.totals)))
     return mirrors
+
+
+def capture_slot(seed, seed0, kind, defender, faithful):
+    """Capture both mirrors under one complete reserved seed identity."""
+    return dict(schema=SLOT_SCHEMA, seed=seed, arm="F", kind=kind, status="complete",
+                names=dict(ex=f"{faithful.name}-{RECIPE}", defender=defender.name),
+                mirrors=capture_deal(seed, seed0, defender, faithful))

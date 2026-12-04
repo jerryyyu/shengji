@@ -500,13 +500,36 @@ def test_one_real_fixture_deal_persists_valid_s167_evidence(tmp_path, package_di
 
 
 def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs):
-    from dev.s176 import reliability_census
+    from dev.s176 import reliability_census, reliability_readout
 
     seed, _ = arms.reservation("F", "fixture")
     defender, faithful, _ = arms.side_envs("F", package_dirs)
-    mirrors = reliability_census.capture_deal(seed, seed, s167_duel.Side(defender), s167_duel.Side(faithful))
-    # The consumer reads the serialized room evidence that a supervisor would seal.
-    mirrors = json.loads(json.dumps(mirrors))
+    slot = reliability_census.capture_slot(seed, seed, "fixture", s167_duel.Side(defender), s167_duel.Side(faithful))
+    slot = json.loads(json.dumps(slot))
+    mirrors = slot["mirrors"]
+    def read():
+        return reliability_readout.summarize_slots({seed: slot}, seed0=seed, deals=1, kind="fixture")
+
+    result = read()
+    assert result["verdict"] == "VALID", result["reasons"]
+    for side in ("ex", "def"):
+        play = next(play for play in mirrors[0]["plays"] if play[0] == side and play[1] == "search")
+        play[3] = 1
+        faulted = read()
+        assert faulted["verdict"] == "DEV_INVALID"
+        assert faulted["paired_validity"]["counts"][side]["belief_fallback"] == 1
+        play[3] = 0
+        delivered = play[2]
+        play[2] -= 1
+        assert read()["verdict"] == "DEV_INVALID"
+        play[2] = delivered
+    declaration = mirrors[0]["declares"][0]
+    declaration["completed"] -= 1
+    assert read()["verdict"] == "DEV_INVALID"
+    declaration["completed"] += 1
+    mirrors[0]["ex_levels"] += 1
+    assert read()["verdict"] == "DEV_INVALID"
+    mirrors[0]["ex_levels"] -= 1
     names = dict(recovery_name=f"{EX}-legal-world-fallback", defender_name=DEF)
     census = reliability_census.summarize_recovery(mirrors, **names)
     assert census["draws"] == sum(row["solver_census"]["draws"] for row in mirrors)

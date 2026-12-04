@@ -9,7 +9,10 @@ import subprocess
 import sys
 import time
 
-SCHEMA = "s179-host-load-v1"
+LEGACY_SCHEMA = "s179-host-load-v1"
+SCHEMA = "s179-host-load-v2"
+WORKER_COUNT = 4
+WORKER_COMMAND = "/usr/bin/yes"
 _TOKEN = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 _CPU_TIME = re.compile(r"(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)(?:\.(\d{1,2}))?")
 _HEX = re.compile(r"[0-9a-f]{64}")
@@ -33,7 +36,7 @@ def describe(host, arm, pids, token):
 
 
 def check_scope(scope, host, arm):
-    if (not isinstance(scope, dict) or scope.get("schema") != SCHEMA or scope.get("host") != host
+    if (not isinstance(scope, dict) or scope.get("schema") not in (LEGACY_SCHEMA, SCHEMA) or scope.get("host") != host
             or not isinstance(scope.get("boot"), str) or not scope["boot"]
             or type(scope.get("cpus")) is not int or scope["cpus"] < 1
             or type(scope.get("uid")) is not int or scope["uid"] < 0):
@@ -45,8 +48,13 @@ def check_scope(scope, host, arm):
     if arm == "idle":
         if pids or token is not None:
             raise ValueError("the idle capture cannot name load workers")
-    elif arm != "loaded" or len(pids) <= scope["cpus"] or not isinstance(token, str) or not _TOKEN.fullmatch(token):
-        raise ValueError("loaded capture needs a token and more load workers than available CPUs")
+    else:
+        if arm != "loaded" or not isinstance(token, str) or not _TOKEN.fullmatch(token):
+            raise ValueError("loaded capture needs a valid worker token")
+        if scope["schema"] == SCHEMA and len(pids) != WORKER_COUNT:
+            raise ValueError(f"loaded capture needs exactly {WORKER_COUNT} load workers")
+        if scope["schema"] == LEGACY_SCHEMA and len(pids) <= scope["cpus"]:
+            raise ValueError("legacy capture needs more load workers than available CPUs")
 
 
 def _centiseconds(value):
@@ -63,7 +71,11 @@ def _worker_rows(stdout, scope):
     for line in stdout.splitlines():
         pid, uid, state, weekday, month, day, instant, year, elapsed, command = line.split(maxsplit=9)
         args = command.split()
-        if int(uid) != scope["uid"] or scope["worker_token"] not in args[1:]:
+        if scope["schema"] == SCHEMA:
+            command_matches = args == [WORKER_COMMAND, scope["worker_token"]]
+        else:
+            command_matches = scope["worker_token"] in args[1:]
+        if int(uid) != scope["uid"] or not command_matches:
             raise ValueError(f"PID {pid} is outside the admitted load crew")
         rows.append(dict(pid=int(pid), started=f"{weekday} {month} {day} {instant} {year}",
                          command_sha256=hashlib.sha256(command.encode()).hexdigest(),
@@ -81,7 +93,8 @@ def sample(scope):
             text=True, env=env,
         )
         workers = _worker_rows(stdout, scope)
-    return dict(monotonic_ns=time.monotonic_ns(), load1=os.getloadavg()[0], workers=workers)
+    load1, load5, _ = os.getloadavg()
+    return dict(monotonic_ns=time.monotonic_ns(), load1=load1, load5=load5, workers=workers)
 
 
 def _check_sample(raw, scope, arm):
@@ -89,6 +102,10 @@ def _check_sample(raw, scope, arm):
             or type(raw.get("load1")) not in (int, float) or not math.isfinite(raw["load1"]) or raw["load1"] < 0
             or not isinstance(raw.get("workers"), list)):
         raise ValueError("invalid host load sample")
+    if scope["schema"] == SCHEMA:
+        load5 = raw.get("load5")
+        if type(load5) not in (int, float) or not math.isfinite(load5) or load5 < 0:
+            raise ValueError("invalid five-minute host load sample")
     workers = raw["workers"]
     for row in workers:
         if (not isinstance(row, dict) or type(row.get("pid")) is not int
@@ -103,8 +120,15 @@ def _check_sample(raw, scope, arm):
     if arm == "idle":
         if raw["load1"] >= cpus:
             raise ValueError("idle capture has no measured CPU headroom")
+    elif scope["schema"] == SCHEMA:
+        expected_command = f"{WORKER_COMMAND} {scope['worker_token']}"
+        expected_digest = hashlib.sha256(expected_command.encode()).hexdigest()
+        if any(row["command_sha256"] != expected_digest for row in workers):
+            raise ValueError("a worker command differs from the admitted load crew")
+        if not all(row["runnable"] for row in workers):
+            raise ValueError("the four load workers were not all runnable")
     elif raw["load1"] < cpus or sum(row["runnable"] for row in workers) <= cpus:
-        raise ValueError("loaded capture did not sample CPU oversubscription")
+        raise ValueError("legacy loaded capture did not sample CPU oversubscription")
 
 
 def check_window(window, scope, arm, last=None):

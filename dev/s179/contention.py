@@ -137,8 +137,8 @@ def compare(idle, loaded, head, *, fixture=False, host=None):
         for arm, load in load_scopes.items():
             load_witness.check_scope(load, host, arm)
         left_load, right_load = load_scopes.values()
-        if any(left_load[key] != right_load[key] for key in ("host", "boot", "cpus", "uid")):
-            raise ValueError("load captures need the same host, boot, CPU capacity and operator")
+        if any(left_load[key] != right_load[key] for key in ("schema", "host", "boot", "cpus", "uid")):
+            raise ValueError("load captures need the same protocol, host, boot, CPU capacity and operator")
     scope = ("seed0", "deals", "policy", "packages")
     left, right = headers
     if any(left[key] != right[key] for key in scope):
@@ -153,7 +153,7 @@ def compare(idle, loaded, head, *, fixture=False, host=None):
     seen_decks = set()
     searches = 0
     load_starts, load_ends = {}, {}
-    peak_load, min_load = {}, {}
+    load_ranges = {arm: {} for arm in ARMS}
     load_digests = {arm: sha256() for arm in ARMS}
     for seed in range(start, start + deals):
         normalized = []
@@ -179,9 +179,11 @@ def compare(idle, loaded, head, *, fixture=False, host=None):
                 window = tape.pop("load", None)
                 load_ends[arm] = load_witness.check_window(window, load_scopes[arm], arm, load_ends.get(arm))
                 load_starts.setdefault(arm, window["before"]["monotonic_ns"])
-                loads = [row["load1"] for row in window.values()]
-                peak_load[arm] = max(peak_load.get(arm, 0), *loads)
-                min_load[arm] = min(min_load.get(arm, math.inf), *loads)
+                metrics = ("load1", "load5") if load_scopes[arm]["schema"] == load_witness.SCHEMA else ("load1",)
+                for metric in metrics:
+                    loads = [row[metric] for row in window.values()]
+                    low, high = load_ranges[arm].get(metric, (math.inf, 0))
+                    load_ranges[arm][metric] = (min(low, *loads), max(high, *loads))
                 evidence = off_identity._canonical([seed, tape["deal_key"], window])
                 load_digests[arm].update(evidence.encode() + b"\n")
             normalized.append(tape)
@@ -211,8 +213,11 @@ def compare(idle, loaded, head, *, fixture=False, host=None):
             raise ValueError("idle and loaded capture windows overlap")
         result["host_load"] = {arm: dict(host=host, cpus=load_scopes[arm]["cpus"],
                                         workers=len(load_scopes[arm]["worker_pids"]),
-                                        load1_min=min_load[arm], load1_max=peak_load[arm],
-                                        windows_sha256=load_digests[arm].hexdigest()) for arm in ARMS}
+                                        windows_sha256=load_digests[arm].hexdigest(),
+                                        **{f"{metric}_{stat}": value for metric, bounds in load_ranges[arm].items()
+                                           for stat, value in zip(("min", "max"), bounds, strict=True)}) for arm in ARMS}
+        if load_scopes["loaded"]["schema"] == load_witness.SCHEMA:
+            result["host_load_schema"] = load_witness.SCHEMA
     return result
 
 

@@ -101,8 +101,9 @@ def test_measured_producer_and_reader_bind_each_deal_to_load(fixture_tapes, monk
     report = compare(paths[1].read_text())
     assert report["verdict"] == "IDENTICAL" and not report["fixture"]
     assert report["host_load"]["idle"]["workers"] == 0
-    assert report["host_load"]["loaded"]["workers"] == 3
+    assert report["host_load"]["loaded"]["workers"] == 4
     assert report["host_load"]["loaded"]["load1_min"] == 3
+    assert report["host_load"]["loaded"]["load5_min"] == 2
     assert len(report["host_load"]["loaded"]["windows_sha256"]) == 64
     with pytest.raises(ValueError, match="wrong host"):
         compare(paths[1].read_text(), host="other-host")

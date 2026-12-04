@@ -16,7 +16,9 @@
 // leans to watch a card played; a trick of 20 points or more is a two-bounce
 // jump for its winners and a droop for the others, a tractor led is its
 // team's two quick hops, and a kitty taken on the last trick is the takers'
-// special once the sheet has closed. A
+// special once the sheet has closed. Yours comes in its own way once as you
+// first sit at a table, after the deal if the hand is being dealt; a reload
+// or a reconnect into that table draws it settled. A
 // companion sleeps while its person is away. Between moves they stand
 // still, each with a short fidget every 6 to 10 s on its own clock (a sway,
 // a blink, a small hop, in turn), so a table at rest draws almost no
@@ -455,13 +457,18 @@ export const TAP_THROTTLE_MS = 500;
  *  played as a special once any level-up has ended. Every move is a Web
  *  Animation of a transform. Under Reduce Motion it stands on its home;
  *  while the page is hidden it rests. */
-function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal, tapped, wins, poke = 0, dealing, ready, watch, flair = null, gold = false, arrives = false, counted = true, onEnd, onUpEnd, onGoal, onTapped, onStray, onSpecial }: {
+function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal, tapped, wins, poke = 0, dealing, ready, watch, flair = null, gold = false, arrives = false, arrival = false, counted = true, onEnd, onUpEnd, onGoal, onTapped, onStray, onSpecial, onArrived }: {
   /** The felt's layer of pieces, for a store character's material; null where none is painted. */
   flair?: FlairLayer | null;
   /** Its team stands at the level from which a trail's pieces turn part gold. */
   gold?: boolean;
   /** It is drawn onto a table already shown (its person sat down), so it comes in its own way; a table opened or reconnected into draws everyone settled. */
   arrives?: boolean;
+  /** Yours, drawn at a table it has not come in at this session: it comes in its own way once the deal is over and it
+   *  stands at rest. Read as it is first drawn. */
+  arrival?: boolean;
+  /** Yours has taken its way in at this table (or it was not shown), so a reload or reconnect draws it settled. */
+  onArrived?: () => void;
   player: StatePlayer; team: Team; px: number; pos: SeatPos; dealing: boolean;
   ready: boolean; watch: { pos: SeatPos; key: string } | null;
   zone: Zone; layout: Layout; roam: Layout; pose: TableMove; up: LevelUp | null; you: boolean; goal: { spot: Spot; n: number } | null;
@@ -760,7 +767,8 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
   // the clock runs while the figure is drawn: a walk due mid-move (a hop for
   // a trick, a special) or while the hand is dealt waits for it to end, so
   // the moves do not keep putting it off
-  const idle = placed && move === "idle" && !up && !playing && !dealing && !readyOn;
+  const atRest = placed && move === "idle" && !up && !playing && !readyOn;
+  const idle = atRest && !dealing;
   const idleNow = useRef(idle);
   idleNow.current = idle;
   // the clock outlives the render it was set in: it walks with the walk as it is now (the layer of pieces may have come since)
@@ -791,27 +799,54 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
     return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", seen); };
   }, [placed, px]);
   useEffect(() => stop, []);
-  // a store character's idle cue, on its own clock, while it stands at rest
+  // a store character's idle cue, on its own clock, while it stands at rest:
+  // the deal too, where it holds still under the cards in flight
   const restful = useRef(false);
-  restful.current = idle && walking.current.length === 0 && !away;
+  restful.current = atRest && walking.current.length === 0 && !away;
   useCue(placed && !!material, restful, () => emit("cue", cuePieces));
-  // its way in, once, as it is drawn onto a table already shown: never as
-  // the table itself is first drawn, while the hand is dealt, on a hidden
-  // page or under Reduce Motion
+  // its way in, once, as it is drawn onto a table already shown, or as yours
+  // first comes to a table (`arrival`); never for the others as the table
+  // itself is first drawn, while the hand is dealt, on a hidden page or
+  // under Reduce Motion
   const entered = useRef(false);
   const owed = useRef(false);
   const comes = useRef(arrives);
+  const coming = useRef(arrival);
+  const arrivedDone = useRef(onArrived);
+  arrivedDone.current = onArrived;
+  const enter = () => {
+    const beat = pickBeat(ARRIVES[kind], cur.current, px, you, roamNow.current);
+    // a store character's entrance comes with it, once the felt's layer of pieces is there to paint it
+    owed.current = materialOf(kind) !== null;
+    return beat ? play(box.current, beat) : null;
+  };
+  const still = () => away || prefersReducedMotion() || document.visibilityState === "hidden";
   useEffect(() => {
     if (!placed || entered.current) return;
     entered.current = true;
-    if (!comes.current || dealing || away || prefersReducedMotion() || document.visibilityState === "hidden") return;
-    const beat = pickBeat(ARRIVES[kind], cur.current, px, you, roamNow.current);
-    const run = beat ? play(box.current, beat) : null;
-    // a store character's entrance comes with it, once the felt's layer of pieces is there to paint it
-    owed.current = materialOf(kind) !== null;
+    // yours is taken as come in as it is first drawn, so a reload from here on draws it settled
+    if (coming.current) arrivedDone.current?.();
+    if (still()) coming.current = false;
+    if (!comes.current || dealing || still()) return;
+    coming.current = false;
+    const run = enter();
     return () => run?.stop();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placed]);
+  // yours at a table it has not come in at: its way in waits for the deal to
+  // end and for it to stand at rest (not ready, mid-move or asleep), so it
+  // never runs under the cards in flight or into another move
+  const arriveNow = idle && !away;
+  useEffect(() => {
+    if (!coming.current || !arriveNow) return;
+    coming.current = false;
+    if (still()) return;
+    const run = enter();
+    // the layer is already there: the entrance is painted with it
+    if (owed.current && flair) { owed.current = false; emit("entrance", (m, s) => entrancePieces(m, s, you ? 8 : 4)); }
+    return () => run?.stop();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arriveNow]);
   // the first store character at a table brings the layer with it, so its entrance waits a render for it
   useEffect(() => {
     if (!owed.current || !flair) return;
@@ -1279,6 +1314,40 @@ function fromShared(l: Layout, x: number, y: number): Spot {
  *  latest is sent once the time is up. */
 export const HOME_SHARE_GAP_MS = 1100;
 
+/** The tables yours has come in at in this tab, by room: a reload or a
+ *  reconnect into one draws it settled. Kept in the tab's session storage,
+ *  and in memory where that cannot be read or written. */
+const ARRIVED_KEY = "shengji.companionArrived";
+/** The most rooms kept; the oldest is forgotten first. */
+const ARRIVED_MAX = 50;
+const arrivedHere = new Set<string>();
+/** The rooms kept in session storage; null where it cannot be read. */
+function readArrived(): string[] | null {
+  try {
+    const raw = window.sessionStorage.getItem(ARRIVED_KEY);
+    const v: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(v) ? v.filter((r): r is string => typeof r === "string") : [];
+  } catch {
+    return null;
+  }
+}
+/** Whether yours has come in at `room` in this tab. */
+export function arrivedAt(room: string): boolean {
+  // a write the store refused is kept in memory even where reads still work
+  return arrivedHere.has(room) || (readArrived() ?? []).includes(room);
+}
+/** Yours has come in at `room`, or was drawn there without its way in. */
+export function markArrived(room: string): void {
+  const rooms = (readArrived() ?? []).filter((r) => r !== room);
+  rooms.push(room);
+  try {
+    window.sessionStorage.setItem(ARRIVED_KEY, JSON.stringify(rooms.slice(-ARRIVED_MAX)));
+  } catch {
+    // private mode or blocked storage: this page's memory keeps it
+    arrivedHere.add(room);
+  }
+}
+
 /** The Collection's Table view (`CharacterPage.tsx`): its fixture table
  *  draws yours whatever the Show at the table switch says, counts none of
  *  its taps toward the table's companion telemetry, and each new `cue`
@@ -1618,6 +1687,7 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
                   onSpecial={you ? () => share.current?.({ type: "companion", act: "special" }) : undefined}
                   wins={watching ? 0 : specials[p.team]} dealing={state.phase === "deal"} ready={you && ready}
                   flair={flair} gold={levelIndex(levels[p.team]) >= GOLD_LEVEL} arrives={drawn.current} counted={preview === null}
+                  arrival={you && preview === null && !arrivedAt(state.room)} onArrived={you ? () => markArrived(state.room) : undefined}
                   watch={played ? { pos: SIDES[(played.seat - state.you + 4) % 4], key: played.key } : null} onEnd={end(p.seat)} onUpEnd={done(p.seat)}
                   onGoal={you ? takeGoal : takeRemoteGoal(p.seat)} onTapped={you ? takeHome : takeRemoteHome(p.seat)}
                   onStray={stepped(pos, you && home ? myPx : zone.size ?? companionSize(size.base, levelIndex(levels[p.team]), size.max))} />

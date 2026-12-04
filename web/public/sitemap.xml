@@ -163,13 +163,14 @@
   </url>
   <url>
     <loc>https://playshengji.com/guides/card-game-tier-list</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-04</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/card-game-tier-list" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/card-game-tier-list" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/card-game-tier-list" />
   </url>
   <url>
     <loc>https://playshengji.com/guides/underrated-card-games</loc>
-    <lastmod>2026-12-03</lastmod>
+    <lastmod>2026-12-04</lastmod>
     <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/underrated-card-games" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/underrated-card-games" />
   </url>
@@ -185,6 +186,12 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/card-games-for-4-players" />
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/card-games-for-4-players" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/card-games-for-4-players" />
+  </url>
+  <url>
+    <loc>https://playshengji.com/guides/card-games-like-euchre</loc>
+    <lastmod>2026-12-04</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/card-games-like-euchre" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/card-games-like-euchre" />
   </url>
   <url>
     <loc>https://playshengji.com/zh/guides</loc>
@@ -317,6 +324,13 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/tough-last-trick-throw" />
     <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/tough-last-trick-throw" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/tough-last-trick-throw" />
+  </url>
+  <url>
+    <loc>https://playshengji.com/zh/guides/card-game-tier-list</loc>
+    <lastmod>2026-12-04</lastmod>
+    <xhtml:link rel="alternate" hreflang="en" href="https://playshengji.com/guides/card-game-tier-list" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/card-game-tier-list" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/card-game-tier-list" />
   </url>
   <url>
     <loc>https://playshengji.com/zh/guides/card-games-for-4-players</loc>

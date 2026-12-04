@@ -10,7 +10,7 @@ import torch
 root = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(root), str(root / "dev" / "s175")]
 
-from dev.s190 import scratch_polish, selected_readout as readout
+from dev.s190 import price_polish, scratch_polish, selected_readout as readout
 from test_post_fit import emulate_external_volume, extract, run_fit
 from tests.test_unified_readout import _readout_ckpt
 from tests.test_unified_seq import extract_dir, synthetic_cluster, write_store
@@ -66,6 +66,23 @@ def test_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, mon
     with pytest.raises(ValueError, match="differs from its reserved digest"):
         scratch_polish.main([*wrong_cache, "--variant", "baseline"])
     assert not any(scratch.iterdir())
+
+    if fit_arm == "A":
+        capsys.readouterr()
+        assert not list(cache.glob("train-*.npz"))
+        prices = {}
+        for variant in readout.VARIANTS:
+            assert price_polish.main([*producer, "--variant", variant, "--shards", "1"]) == 0
+            prices[variant] = json.loads(capsys.readouterr().out)
+        baseline = prices["baseline"]
+        assert prices["wide"]["body_params"] > baseline["body_params"] == prices["end-only"]["body_params"]
+        for variant, price in prices.items():
+            sample, = price["samples"]
+            assert price["variant"] == variant and price["cache_encode_sha256"] == cache_encode_sha
+            assert sample["leaves"] == baseline["samples"][0]["leaves"] > 0
+            assert sample["shard"] == baseline["samples"][0]["shard"]
+            assert sample["seconds"] > 0 and price["calibration_s"] > 0
+        assert not any(scratch.iterdir())
 
     original_eval = ur.polish_eval
     for name in readout.VARIANTS:

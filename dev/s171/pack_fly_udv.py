@@ -13,6 +13,7 @@ from pack_fly_declare_timing import manifest, read_files, sha
 
 SUPPORT = (
     "dev/s171/rt5_udv_guest.py", "dev/s171/rt5_udv_room.py",
+    "dev/s171/run_fly_udv.sh", "server/scripts/lanes/lane_lib.sh",
     "dev/s171/fly_declare_timing.py", "dev/s171/fly_declare_admission.py",
     "dev/s171/declare_admission_trace.py", "dev/s171/declare_duel.py",
     "dev/s171/ultra_declare_timing.py", "dev/s171/declare_budget.py",

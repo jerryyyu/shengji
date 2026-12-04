@@ -16,6 +16,7 @@ from bd64_timing import rt5_envs
 from dev.bd_declare_speed.bot import wrap_with_fast_declare
 from dev.bd_declare_speed.rt5_pair import validate_pair
 from dev.bd_declare_speed.screen import arm_config
+from shengji import seeds
 from shengji.ai.unified_numpy import _gelu_float32
 from shengji.engine import fast, rules_profile
 from shengji.engine.cards import SUITS, make_deck
@@ -329,12 +330,22 @@ async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start
             print(json.dumps(receipt, allow_nan=False), file=stream)
 
 
+def require_registered_span(window, seed0, start, count):
+    registry = seeds.load()
+    entry = seeds.find(registry, window)
+    if (entry is None or entry["purpose"] != "screen" or entry["seed0"] != seed0
+            or not 0 <= start < start + count <= entry["clusters"]):
+        raise ValueError("Fly shard differs from its registered screen window")
+    seeds.require_disjoint(registry, seed0 + start, count, exclude_name=window, what=window)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", required=True)
     parser.add_argument("--inputs", type=Path, action="append", required=True)
     parser.add_argument("--rt5-pair", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, required=True)
+    parser.add_argument("--window", required=True)
     parser.add_argument("--seed0", type=int, required=True)
     parser.add_argument("--start-index", type=int, default=0)
     parser.add_argument("--count", type=int, required=True)
@@ -352,6 +363,7 @@ def main():
         parser.error("expected the compiled room runtime and its served cadence")
     if args.seed0 < 0 or args.start_index < 0 or args.count <= 0:
         parser.error("expected a nonempty nonnegative timing span")
+    require_registered_span(args.window, args.seed0, args.start_index, args.count)
     sides = build_sides(args.inputs, validate_pair(json.loads(args.rt5_pair.read_bytes())))
     hold = args.scratch / "launcher.HOLD"
 

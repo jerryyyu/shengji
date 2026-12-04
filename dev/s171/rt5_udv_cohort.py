@@ -58,6 +58,12 @@ def _shards(root, plan):
         directory = root / machine
         inventory = json.loads(_sealed(directory / "inventory.json", META_BYTES, shard["inventory_sha256"]))
         admit(inventory, machine, plan["image"])
+        terminal = _sealed(directory / "producer.done", META_BYTES, shard["terminal_sha256"]).decode().split()
+        expected_terminal = [plan["launcher_id"], plan["bundle_sha256"], plan["image"],
+                             shard["inventory_sha256"], machine, plan["window"], str(plan["seed0"]),
+                             str(cursor), str(count), plan["mode"], shard["receipt_sha256"], "rc=0"]
+        if terminal != expected_terminal:
+            raise ValueError("Fly supervisor terminal differs from its released shard")
         receipt = json.loads(_sealed(directory / "receipt.json", META_BYTES, shard["receipt_sha256"]))
         expected = dict(status="LANE DONE", app=plan["app"], machine=machine, mode=plan["mode"],
                         seed0=plan["seed0"], start=cursor, count=count, producer_sha256=plan["producer_sha256"])
@@ -84,7 +90,8 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path):
     producer_sha = sha256(Path(room.__file__).read_bytes()).hexdigest()
     if (plan["reader"] != reader_ref or plan["producer_sha256"] != producer_sha or not _span(plan["seed0"], plan["count"])
             or plan["mode"] not in ("serial", "async")
-            or not re.fullmatch(r"[a-f0-9]{64}", plan["pair_sha256"])):
+            or any(not re.fullmatch(r"[a-f0-9]{64}", plan[key])
+                   for key in ("pair_sha256", "launcher_id", "bundle_sha256"))):
         raise ValueError("wrong reader or cohort reservation")
     output = root / "readout"
     identity = dict(root=str(root), cohort_sha256=plan_sha, reader=reader_ref)
@@ -96,6 +103,7 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path):
         _hold(root)
         return result
 
+    room.require_registered_span(plan["window"], plan["seed0"], 0, plan["count"])
     shards = _shards(root, plan)
     pair = json.loads(_sealed(pair_path.absolute(), META_BYTES, plan["pair_sha256"]))
     sides = room.build_sides(inputs, pair)

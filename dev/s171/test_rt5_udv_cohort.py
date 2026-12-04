@@ -15,12 +15,22 @@ def seal_json(path, value):
     return sha256(raw).hexdigest()
 
 
+def seal_terminal(root, plan, shard):
+    terminal = " ".join([plan["launcher_id"], plan["bundle_sha256"], plan["image"],
+                         shard["inventory_sha256"], shard["machine"], plan["window"], str(plan["seed0"]),
+                         str(shard["start"]), str(shard["count"]), plan["mode"], shard["receipt_sha256"],
+                         "rc=0"]) + "\n"
+    (root / shard["machine"] / "producer.done").write_text(terminal)
+    shard["terminal_sha256"] = sha256(terminal.encode()).hexdigest()
+
+
 def make_cohort(root, pair_path, records, *, seed0=5, mode="serial"):
     root.mkdir()
     reader_path = Path(cohort.__file__).resolve()
     producer_path = Path(cohort.room.__file__).resolve()
     image = "sha256:" + "e" * 64
     plan = dict(app="isolated-timing", image=image, mode=mode, seed0=seed0, count=len(records),
+                launcher_id="b" * 64, bundle_sha256="c" * 64, window="fixture-udv",
                 reader=dict(name="codex", path=str(reader_path),
                             sha256=sha256(reader_path.read_bytes()).hexdigest()),
                 pair_sha256=sha256(pair_path.read_bytes()).hexdigest(),
@@ -44,22 +54,37 @@ def make_cohort(root, pair_path, records, *, seed0=5, mode="serial"):
                                               start=start, count=1, seal=receipt))
         plan["shards"].append(dict(machine=machine, start=start, count=1, inventory_sha256=inventory_sha,
                                    receipt_sha256=sha256(receipt.read_bytes()).hexdigest()))
+        seal_terminal(root, plan, plan["shards"][-1])
     return plan
 
 
+def register_fixture(monkeypatch, plan):
+    lo = plan["seed0"]
+    count = plan["count"]
+    monkeypatch.setattr(cohort.room.seeds, "load", lambda: {
+        "windows": [{"name": plan["window"], "purpose": "screen", "seed0": lo,
+                     "clusters": count, "span": [lo, lo + count]}]})
+    cohort.room.require_registered_span(plan["window"], lo, 0, count)
+    with pytest.raises(ValueError, match="registered screen window"):
+        cohort.room.require_registered_span(plan["window"], lo, count, 1)
+
+
 @pytest.fixture
-def cohort_inputs(tmp_path):
+def cohort_inputs(tmp_path, monkeypatch):
     pair = tmp_path / "pair.json"
     pair.write_text("{}")
     root = tmp_path / "cohort"
     records = [[dict(seed=seed) for _ in range(6)] for seed in (5, 6)]
-    return root, pair, make_cohort(root, pair, records)
+    plan = make_cohort(root, pair, records)
+    register_fixture(monkeypatch, plan)
+    return root, pair, plan
 
 
 def test_checks_readout_hold_and_all_shard_identity_before_claim(cohort_inputs):
     root, pair, plan = cohort_inputs
     path = root / "plan.json"
     plan["shards"][1]["receipt_sha256"] = "c" * 64
+    seal_terminal(root, plan, plan["shards"][1])
     digest = seal_json(path, plan)
     (root / "READOUT.HOLD").touch()
     with pytest.raises(ValueError, match="HOLD"):
@@ -80,6 +105,7 @@ def test_rejects_seed_outside_producing_shard_even_with_a_valid_tape_seal(cohort
     receipt = json.loads((wrong / "receipt.json").read_bytes())
     receipt.update(sha256=sha256(raw).hexdigest(), bytes=len(raw))
     plan["shards"][1]["receipt_sha256"] = seal_json(wrong / "receipt.json", receipt)
+    seal_terminal(root, plan, plan["shards"][1])
     path = root / "plan.json"
     digest = seal_json(path, plan)
     monkeypatch.setattr(cohort.room, "build_sides", lambda *_: {})
@@ -88,3 +114,17 @@ def test_rejects_seed_outside_producing_shard_even_with_a_valid_tape_seal(cohort
         cohort.read_once(root, path, digest, reader="codex", inputs=[], pair_path=pair)
     assert (root / "readout" / "refusal.json").is_file()
     assert not (root / "readout" / "result.json").exists()
+
+
+def test_refuses_a_receipt_without_matching_supervisor_completion(cohort_inputs):
+    root, pair, plan = cohort_inputs
+    shard = plan["shards"][1]
+    terminal = root / shard["machine"] / "producer.done"
+    raw = terminal.read_bytes().replace(b"rc=0", b"rc=1")
+    terminal.write_bytes(raw)
+    shard["terminal_sha256"] = sha256(raw).hexdigest()
+    path = root / "plan.json"
+    digest = seal_json(path, plan)
+    with pytest.raises(ValueError, match="supervisor terminal"):
+        cohort.read_once(root, path, digest, reader="codex", inputs=[], pair_path=pair)
+    assert not (root / "readout").exists()

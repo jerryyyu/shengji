@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import rt5_udv_room as probe
-from test_rt5_udv_cohort import cohort, make_cohort, seal_json
+from test_rt5_udv_cohort import cohort, make_cohort, register_fixture, seal_json
 
 
 def test_pinned_room_compares_full_and_adaptive_udv(monkeypatch, tmp_path):
@@ -35,6 +35,7 @@ def test_pinned_room_compares_full_and_adaptive_udv(monkeypatch, tmp_path):
     pair_path = Path(pair)
     records = [[row for row in rows if row["seed"] == seed] for seed in (5, 6)]
     plan = make_cohort(root, pair_path, records)
+    register_fixture(monkeypatch, plan)
     plan_path = root / "plan.json"
     plan_sha = seal_json(plan_path, plan)
     read_args = dict(reader="codex", inputs=[Path(path) for path in inputs.split(os.pathsep)], pair_path=pair_path)
@@ -162,6 +163,7 @@ def test_async_room_pacer_uses_real_async_runtime(monkeypatch, tmp_path):
     assert probe.timing.srv.ASYNC_DEAL_DECLARES == original
     root = tmp_path / "async-cohort"
     plan = make_cohort(root, Path(pair), [rows], seed0=23, mode="async")
+    register_fixture(monkeypatch, plan)
     path = root / "plan.json"
     pooled = cohort.read_once(root, path, seal_json(path, plan), reader="codex",
                               inputs=[Path(item) for item in inputs.split(os.pathsep)], pair_path=Path(pair))

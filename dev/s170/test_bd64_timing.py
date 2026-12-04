@@ -254,3 +254,33 @@ def test_rt5_paced_rounds_bind_only_unified_bury(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="invalid"):
         wrong = (envs[0], dict(envs[1], SHENGJI_PV_UNIFIED_SHA256="b" * 64))
         timing.summarize(rows, 100, 2, human_turn_seconds=0.1, rt5_env=wrong)
+
+
+def test_timing_shard_preserves_the_full_round_and_pacing_schedule(tmp_path, monkeypatch, capsys):
+    names = arms.expected_names("BD")
+    sides = FixtureSide(names["def"]), FixtureSide(names["ex"], True)
+    monkeypatch.setattr(timing.time, "sleep", lambda _: None)
+    options = {"human_turn_seconds": 0.5}
+    first = list(timing.collect(100, 4, *sides, tmp_path / "HOLD", count=1, **options))
+    rest = list(timing.collect(100, 4, *sides, tmp_path / "HOLD", start=1, count=3, **options))
+
+    assert [(row["seed"], row["arm"], row["pacing"]["seat"]) for row in rest] == [
+        (101, "BD", 1), (101, "R55", 1), (102, "R55", 2), (102, "BD", 2), (103, "BD", 3), (103, "R55", 3),
+    ]
+    assert rest[0]["mirrors"][0]["planned_banker"] == 1
+    part = timing.summarize(rest, 100, 4, start=1, count=3, **options)
+    assert part["shard"] == dict(start_index=1, reservation_seed0=100, reservation_deals=4)
+    tape_path = tmp_path / "part.jsonl"
+    body = "".join(json.dumps(row) + "\n" for row in rest).encode()
+    tape_path.write_bytes(body)
+    assert timing.main(["read", "--seed0", "100", "--deals", "4", "--start-index", "1", "--count", "3",
+                        "--human-turn-seconds", "0.5", "--tape", str(tape_path),
+                        "--hold", str(tmp_path / "HOLD"), "--tape-sha256", sha256(body).hexdigest()]) == 0
+    assert json.loads(capsys.readouterr().out) == part
+    assert timing.summarize(first + rest, 100, 4, **options)["deals"] == 4
+    for bad, match in ((rest, "alternating schedule"), (first + rest[:-1], "timing evidence invalid"),
+                       (first + rest[:2] + rest, "alternating schedule")):
+        with pytest.raises(ValueError, match=match):
+            timing.summarize(bad, 100, 4, **options)
+    with pytest.raises(ValueError, match="inside the reserved deals"):
+        list(timing.collect(100, 4, *sides, tmp_path / "HOLD", start=2, count=3, **options))

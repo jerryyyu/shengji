@@ -61,7 +61,14 @@ class Side:
 def _receipt(stage, record):
     """The site receipt, or the fault that kept it from being made (kept for the reader)."""
     try:
-        return site_evidence.project(stage, record)
+        receipt = site_evidence.project(stage, record)
+        if stage == "bury" and receipt["fallback"] is None and "world_counts" in record:
+            receipt["work"] = dict(candidate_count=record["candidate_count"],
+                                   model_worlds=record["model_worlds"],
+                                   sampled_model_worlds=record["world_counts"].get("model"),
+                                   belief_fallbacks=record.get("bury_belief_fallbacks"),
+                                   leaf_fallbacks=record.get("leaf_first_trick_fallbacks"))
+        return receipt
     except Exception as exc:
         rec = record if isinstance(record, dict) else {}
         return dict(stage=stage, fault=f"{type(exc).__name__}: {exc}"[:300],

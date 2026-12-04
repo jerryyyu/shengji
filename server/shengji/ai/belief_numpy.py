@@ -362,7 +362,8 @@ def _live_card_features(trump_suit: str | None, trump_rank: str) -> np.ndarray:
     return np.frombuffer(values.tobytes(), dtype=values.dtype).reshape(values.shape)
 
 
-def decision_inputs(rnd, seat: int, refusals: Sequence[Any] = (), mem=None) -> dict[str, Any]:
+def decision_inputs(rnd, seat: int, refusals: Sequence[Any] = (), mem=None, *,
+                    reuse_card_features: bool = True) -> dict[str, Any]:
     """Everything the model reads at one live decision, plus the residual
     bookkeeping a world sampler needs: ``n_c`` (unknown copies per card),
     ``sizes`` (unknown slots per receiver) and ``K`` (pinned copies per card and
@@ -380,9 +381,14 @@ def decision_inputs(rnd, seat: int, refusals: Sequence[Any] = (), mem=None) -> d
     if (n_c < 0).any() or (sizes < 0).any():
         raise BeliefNumpyError("pinned copies exceed the hidden copies or a receiver")
     M = feasible_mask(rnd, seat, mem) & (n_c > 0)[:, None] & (sizes > 0)[None, :]
+    if reuse_card_features:
+        card_feat = _live_card_features(rnd.ordering.trump_suit, rnd.ordering.trump_rank).copy()
+    else:
+        from ..train.belief_history import card_features
+        card_feat = card_features(rnd.ordering).astype(np.float16).astype(np.float32)
     inp = history_tokens(rnd, refusals)
     inp.update({
-        "card_feat": _live_card_features(rnd.ordering.trump_suit, rnd.ordering.trump_rank).copy(),
+        "card_feat": card_feat,
         "banker": int(rnd.banker), "seat": int(seat),
         "X": np.concatenate([x, sizes.astype(np.float32) / 25.0]),
         "row_card": row_card_planes(x[None])[0], "M": M,

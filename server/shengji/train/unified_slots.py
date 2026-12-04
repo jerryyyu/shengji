@@ -751,10 +751,15 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
     # Bound scratch space for larger trunks without dropping or reshuffling any view.
     batch_size = 8
     starts = list(missing.items())
-    for i in range(0, len(starts), batch_size):
-        batch = starts[i:i + batch_size]
-        inputs = [decision_inputs(start, start.banker, ()) for _, start in batch]
-        qs, gs = m.first_lead_card_states(inputs)
+
+    def project(batch):
+        inputs = [build_inputs(start, start.banker, ()) for _, start in batch]
+        return m.first_lead_card_states(inputs)
+
+    batches = [starts[i:i + batch_size] for i in range(0, len(starts), batch_size)]
+    build_inputs = site.get("first_lead_inputs", decision_inputs)
+    project_all = site.get("first_lead_map", map)
+    for batch, (qs, gs) in zip(batches, project_all(project, batches), strict=True):
         for (key, start), q, g in zip(batch, qs, gs, strict=True):
             frames[key] = LeafFrame.at_states(bot, start, start.banker, m, q, g)
             site["trunk"] += 1
@@ -793,6 +798,8 @@ def _site_decision(name, method):
     value leaves; the decision's record gains `SITE_RECORD_KEY` when it scored any or fell back."""
     def decide(self, rnd, seat, *args, **kw):
         site = {"site": name, "frames": {}, "trunk": 0, "rows": 0, "error": None}
+        if name == "declare":
+            site.update(getattr(self, "unified_declare_projection", ()))
         self.unified_site = site
         try:
             cards = method(self, rnd, seat, *args, **kw)

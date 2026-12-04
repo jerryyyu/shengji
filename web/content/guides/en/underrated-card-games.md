@@ -1,11 +1,11 @@
 ---
 title: "Underrated card games: 8 great games from 9 countries"
-seotitle: "Underrated Card Games: 8 Lesser-Known Games Worth Learning"
-description: "Eight niche card games from 9 countries that most lists miss: Sheng Ji, Twenty-Nine, Jass, Sueca, Cuarenta, Omi, Big Two and French Tarot."
+seotitle: "Underrated Card Games: 8 Lesser-Known, Niche Games Worth Learning"
+description: "Eight lesser-known card games from 9 countries, popular at home and almost unknown on English-language lists: Sheng Ji, Twenty-Nine, Jass, Sueca, Cuarenta, Omi, Big Two and French Tarot."
 slug: underrated-card-games
 order: 22
 related: [card-game-tier-list, best-trick-taking-card-games, card-games-around-the-world, how-to-play, counting-cards]
-updated: 2026-12-03
+updated: 2026-12-04
 published: 2026-11-29
 author: Jerry Yu
 lang: en
@@ -124,7 +124,7 @@ Tarot has become one of the most popular card games in France. It's a trick-taki
 
 ## Questions
 
-### What is the most underrated card game?
+### What is the best lesser-known card game?
 
 Our pick is Sheng Ji. It's widely popular in China but rarely shows up in English-language lists. Twenty-Nine and Jass are close behind.
 

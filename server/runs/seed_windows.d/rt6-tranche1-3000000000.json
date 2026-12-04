@@ -1,0 +1,11 @@
+{
+  "name": "rt6-tranche1-3000000000",
+  "purpose": "trajectory",
+  "seed0": 3000000000,
+  "clusters": 50000,
+  "span": [3000000000, 3000050000],
+  "created_at": "2026-12-04T16:55:00Z",
+  "host": "ultra",
+  "git_head": "08cbb5f1b17646aa749c2bf55e84aba8382a7386",
+  "note": "RT6 tranche 1 with the fixed R56 candidate: ten 5,000-deal mirrored legs (100,000 rounds). Registry reservation only."
+}

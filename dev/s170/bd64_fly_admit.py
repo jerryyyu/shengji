@@ -13,7 +13,7 @@ def admit(machines, machine_id):
         raise ValueError("expected one identified guest")
     machine, = machines
     config = machine["config"]
-    expected = {"cpu_kind": "shared", "cpus": 1, "memory_mb": 2048}
+    expected = {"cpu_kind": "performance", "cpus": 1, "memory_mb": 2048}
     if (machine["id"] != machine_id or machine["state"] != "started"
             or machine["region"] != "ewr" or machine["image_ref"]["digest"] != IMAGE
             or any(config["guest"].get(key) != value for key, value in expected.items())):
@@ -23,7 +23,7 @@ def admit(machines, machine_id):
             or config.get("restart", {}).get("policy") != "no"
             or config.get("init", {}).get("cmd") != ["/bin/sleep", "3600"]):
         raise ValueError("guest lifetime or isolation differs")
-    return {"app": APP, "machine": machine_id, "image": IMAGE}
+    return {"app": APP, "machine": machine_id, "image": IMAGE, "guest": expected}
 
 
 if __name__ == "__main__":

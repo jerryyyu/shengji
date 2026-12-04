@@ -109,6 +109,8 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
     report = probe.summarize_async(rows, sides, 23, 1)
     assert all(counts["committed"] for counts in report["attempts"].values())
     assert all(counts["superseded"] == 0 for counts in report["attempts"].values())
+    assert report["admission_valid"]
+    assert not any(any(counts.values()) for counts in report["declaration_faults"].values())
 
     unchanged = dict(paired_mirrors=2, declaration_sequence_changed=0, banker_changed=0,
                      final_contract_changed=0)
@@ -180,8 +182,26 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
     assert slow["sufficient_sample"] and not slow["clears_150ms"]
 
     candidate["declare_admissions"][0].update(worlds=16, worlds_completed=16)
-    with pytest.raises(ValueError, match="incomplete declaration"):
-        probe.summarize_async(rows, sides, 23, 1)
+    for arm, status in (("incumbent", "cancelled"), ("async_r55", "error")):
+        row = next(entry["row"] for entry in rows if entry["arm"] == arm and entry["row"]["declare_admissions"])
+        attempt = row["declare_admissions"][0]
+        row["declare_admissions"][0] = dict(status=status, seat=attempt["seat"],
+                                           elapsed_seconds=attempt["elapsed_seconds"])
+        row["committed_declare_count"] -= 1
+    control = next(entry["row"] for entry in rows if entry["arm"] == "sync_full_w64"
+                   and entry["row"]["declare_admissions"])
+    abandoned = control["declare_admissions"][0]
+    abandoned.update(evaluated=False, worlds_completed=16)
+    abandoned["receipt"]["fallback"] = "hard_budget"
+    failed = probe.summarize_async(rows, sides, 23, 1)
+    assert not failed["admission_valid"] and not failed["clears_150ms"]
+    assert "timing" not in failed and "async_agreement" not in failed
+    assert failed["declaration_faults"] == {
+        "incumbent": dict(cancelled=1, worker_error=0, incomplete=0, fallbacks=0, abandons=0, invalid_site=0),
+        "async_r55": dict(cancelled=0, worker_error=1, incomplete=0, fallbacks=0, abandons=0, invalid_site=0),
+        "sync_full_w64": dict(cancelled=0, worker_error=0, incomplete=1, fallbacks=1, abandons=1, invalid_site=0),
+        "async_full_w64": dict(cancelled=0, worker_error=0, incomplete=1, fallbacks=0, abandons=0, invalid_site=0),
+    }
 
 
 def test_async_room_pacer_uses_real_async_runtime(monkeypatch, tmp_path):

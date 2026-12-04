@@ -231,6 +231,8 @@ def summarize_async(records, sides, seed0, count, *, start=0):
                          deal_total=[], declare_total=[])
                for arm in ASYNC_ARMS}
     counts = {arm: dict(completed=0, committed=0, superseded=0) for arm in ASYNC_ARMS}
+    faults = {arm: dict(cancelled=0, worker_error=0, incomplete=0, fallbacks=0, abandons=0, invalid_site=0)
+              for arm in ASYNC_ARMS}
     incumbent, full = sides["incumbent"], sides["full_w64"]
     model = full.env["SHENGJI_PV_UNIFIED_SHA256"][:8]
     expected = {(seed, mirror) for seed in range(seed0 + start, seed0 + start + count) for mirror in (0, 1)}
@@ -269,29 +271,46 @@ def summarize_async(records, sides, seed0, count, *, start=0):
         mid_deal_decisions = {}
         for attempt in row["declare_admissions"]:
             seat, seconds = attempt["seat"], attempt["elapsed_seconds"]
+            status = attempt["status"]
+            committed = "commit_seconds" in attempt
+            if (not readout._seat(seat) or not readout._timing(seconds)
+                    or status not in ("completed", "cancelled", "error")
+                    or (committed and status != "completed")):
+                raise ValueError(f"{arm}: malformed declaration admission terminal")
+            if status != "completed":
+                faults[arm]["cancelled" if status == "cancelled" else "worker_error"] += 1
+                continue
             final = attempt.get("final")
-            if (type(final) is not bool or not readout._seat(seat) or attempt["status"] != "completed"
-                    or not readout._timing(seconds) or type(attempt["worlds"]) is not int
-                    or type(attempt["worlds_completed"]) is not int
-                    or attempt["worlds"] != 64 or attempt["worlds_completed"] != 64):
-                raise ValueError(f"{arm}: failed, cancelled, or incomplete declaration")
+            if type(final) is not bool or not isinstance(attempt.get("receipt"), dict):
+                raise ValueError(f"{arm}: missing completed declaration evidence")
             queued = attempt.get("queue_seconds")
             completed_at = attempt.get("completed_after_first_card")
             if (not readout._timing(queued) or queued > seconds or not readout._timing(completed_at)
                     or completed_at > close):
                 raise ValueError(f"{arm}: declaration timing exceeds the measured deal")
-            errors = readout._site_reasons(arm, "declare", attempt["receipt"],
-                                           arm in W64_UDV_ARMS and seat % 2 == mirror,
-                                           unified_model=model)
-            if errors:
-                raise ValueError(errors[0])
-            committed = "commit_seconds" in attempt
             if committed and (not readout._timing(attempt["commit_seconds"])
                               or attempt["commit_seconds"] < seconds):
                 raise ValueError("declare commit preceded its admitted search")
             counts[arm]["completed"] += 1
             counts[arm]["committed" if committed else "superseded"] += 1
             room_commits += committed
+            receipt = attempt["receipt"]
+            incomplete = (type(attempt.get("worlds")) is not int
+                          or type(attempt.get("worlds_completed")) is not int
+                          or attempt["worlds"] != 64 or attempt["worlds_completed"] != 64
+                          or attempt.get("evaluated") is not True)
+            fallback = receipt.get("fallback") is not None
+            abandoned = attempt.get("evaluated") is False
+            faults[arm]["incomplete"] += incomplete
+            faults[arm]["fallbacks"] += fallback
+            faults[arm]["abandons"] += abandoned
+            if incomplete or fallback:
+                continue
+            errors = readout._site_reasons(arm, "declare", receipt, arm in W64_UDV_ARMS and seat % 2 == mirror,
+                                           unified_model=model)
+            if errors:
+                faults[arm]["invalid_site"] += 1
+                continue
             # The permit interval includes real worker scheduling and excludes
             # time queued before admission. Keep the player-facing wait too.
             compute = seconds - queued
@@ -318,12 +337,17 @@ def summarize_async(records, sides, seed0, count, *, start=0):
         values["deal_total"].append(close)
         values["declare_total"].append(sum(all_declares))
         decisions[arm][key] = mid_deal_decisions
-    if not expected or any(set(rows) != expected or not samples[arm]["admitted"] for arm, rows in rooms.items()):
-        raise ValueError("missing async timing mirror or admitted calls")
+    if not expected or any(set(rows) != expected for rows in rooms.values()):
+        raise ValueError("missing async timing mirror")
     for seed in range(seed0 + start, seed0 + start + count):
         keys = {rooms[arm][seed, mirror]["deal_key"] for arm in ASYNC_ARMS for mirror in (0, 1)}
         if keys != {key_for_seed(seed)}:
             raise ValueError("async timing arms and mirrors differ from the reserved deck")
+    if any(any(by_type.values()) for by_type in faults.values()):
+        return dict(attempts=counts, declaration_faults=faults, admission_valid=False,
+                    sufficient_sample=False, clears_150ms=False, keeps_r55_deal_pace=False)
+    if any(not values["admitted"] for values in samples.values()):
+        raise ValueError("missing async timing admissions")
     stats = {arm: {metric: readout.latency(values) for metric, values in arm_samples.items()}
              for arm, arm_samples in samples.items()}
     deltas = {}
@@ -349,7 +373,7 @@ def summarize_async(records, sides, seed0, count, *, start=0):
                    ("async_udv_vs_full_w64", *W64_UDV_ARMS),
                    ("async_udv_vs_incumbent", "incumbent", "async_full_w64"),
                )}
-    return dict(timing=stats, attempts=counts, async_agreement=agreement,
+    return dict(timing=stats, attempts=counts, declaration_faults=faults, admission_valid=True, async_agreement=agreement,
                 matched_mid_deal_decisions=matched,
                 p99_delta_vs_r55_seconds=deltas,
                 sufficient_sample=enough, clears_150ms=enough and target["p99"] <= TARGET_SECONDS,

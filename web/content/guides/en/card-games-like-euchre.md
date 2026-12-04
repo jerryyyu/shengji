@@ -33,7 +33,7 @@ Every game below keeps the partner across the table. Each one says what will fee
 
 ## If you like Euchre
 
-These four keep Euchre's short decks and its habit of promoting cards over the ace.
+These five keep Euchre's short decks and its habit of promoting cards over the ace.
 
 ### 1. Five Hundred
 
@@ -99,7 +99,7 @@ Bid Whist is American. Pagat calls it very popular among African Americans, and 
 
 **Like Spades:** partners bid together, and a trick is a book. A bid counts the books over six, so a bid of 4 is a promise of 10 books.
 
-**What's new:** the bid names not only a number but uptown, where high cards win, downtown, where low cards win, or no trump. The two jokers are the top trumps, and the winning bidder picks up the kitty. A bid of 7, all 13 books, is a Boston.
+**What's new:** the bid names not only a number but uptown, where high cards win, downtown, where low cards win, or no trump. In a suit contract the two jokers are the top trumps; in no trump they can't win a book. The winning bidder picks up the kitty. A bid of 7, all 13 books, is a Boston.
 
 ### 7. Tarneeb
 

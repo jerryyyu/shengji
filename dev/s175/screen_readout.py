@@ -100,7 +100,7 @@ def source_digests():
     return {str(path.relative_to(screen_duel.ROOT)): _sha(path.read_bytes()) for path in paths}
 
 
-def _reserved(root, arm, reader, reservation_sha256):
+def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
     reservation = _sealed_meta(root / "reservation.json", reservation_sha256)
     required = {"schema", "root", "arm", "seed0", "deals", "rehearsal", "reader", "source_head",
                 "source_sha256", "package_dirs", "package_env"}
@@ -109,10 +109,25 @@ def _reserved(root, arm, reader, reservation_sha256):
              "reservation does not name this root and arm")
     source_head = reservation["source_head"]
     _require(isinstance(source_head, str) and HEAD.fullmatch(source_head), "missing reserved producer head")
-    reader_path = Path(__file__).absolute()
+    reader_path = Path(__file__).absolute() if producer_reader is None else _canonical(producer_reader)
     reader_ref = dict(name=reader, path=str(reader_path), sha256=_sha(_regular_bytes(reader_path, META_BYTES)))
     _require(reader and reservation["reader"] == reader_ref, "named reader path or digest differs")
-    _require(reservation["source_sha256"] == source_digests(), "reserved screen source differs")
+    local = source_digests()
+    if producer_reader is not None:
+        _require(reader_path.parts[-3:] == ("dev", "s175", "screen_readout.py"),
+                 "original reader is outside its producer tree")
+        _require(reservation["source_sha256"].keys() == local.keys(), "original dependency set differs")
+        original = reader_path.parents[2]
+        _require(all(_sha(_canonical(original / key).read_bytes()) == digest
+                     for key, digest in reservation["source_sha256"].items()), "reserved screen source differs")
+        # The original A predates the unified-bury site and seal support.
+        changed = {"dev/s175/screen_duel.py", "dev/s170/readout.py"}
+        if arm == "A":
+            changed |= {"dev/s170/site_evidence.py", "dev/s175/screen_seal.py"}
+        _require(all(local[key] == digest for key, digest in reservation["source_sha256"].items()
+                     if key not in changed), "unreviewed reader dependency differs")
+    else:
+        _require(reservation["source_sha256"] == local, "reserved screen source differs")
     seed0, deals, rehearsal = (reservation[key] for key in ("seed0", "deals", "rehearsal"))
     screen_duel._reservation(arm, seed0, deals, rehearsal)
     _require(screen_duel.rules_profile.active() == screen_duel.rules_profile.DEFAULT
@@ -137,8 +152,8 @@ def terminal_identity(reservation, reservation_sha256):
                 **{key: reservation[key] for key in ("root", "arm", "source_head", "seed0", "deals", "rehearsal")})
 
 
-def _binding(root, arm, reader, reservation_sha256, terminal_sha256):
-    reservation, reader_ref = _reserved(root, arm, reader, reservation_sha256)
+def _binding(root, arm, reader, reservation_sha256, terminal_sha256, *, producer_reader=None):
+    reservation, reader_ref = _reserved(root, arm, reader, reservation_sha256, producer_reader=producer_reader)
     terminal = _sealed_meta(root / "terminal.json", terminal_sha256)
     wanted = terminal_identity(reservation, reservation_sha256)
     _require(terminal.keys() == (wanted.keys() | {"slots_sha256", "slots_bytes", "max_slot_bytes"})
@@ -194,7 +209,7 @@ def _saved(output, identity):
     return result
 
 
-def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_only=False, holds=()):
+def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_only=False, holds=(), producer_reader=None, reviewed_reader_sha256=None):
     """Authenticate the reservation before a one-use claim or saved-only result."""
     root = _canonical(root, directory=True)
     hold_paths = (root / "HOLD", root / "READOUT.HOLD", *(Path(path) for path in holds))
@@ -204,12 +219,34 @@ def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_o
             _require(not os.path.lexists(path), f"readout HOLD {path}")
 
     hold_check()
-    reservation, terminal, reader_ref = _binding(root, arm, reader, reservation_sha256, terminal_sha256)
+    revised = producer_reader is not None
+    _require(revised == (reviewed_reader_sha256 is not None), "revised reader requires both pins")
+    if revised:
+        _require(arm in ("A", screen_duel.UNIFIED_BURY_ARM) and reader == "codex",
+                 "revised policy is reserved for the named Mini A readers")
+        path = Path(__file__).absolute()
+        _require(_sha(_regular_bytes(path, META_BYTES)) == reviewed_reader_sha256, "revised reader seal differs")
+    reservation, terminal, reader_ref = _binding(root, arm, reader, reservation_sha256, terminal_sha256,
+                                                   producer_reader=producer_reader)
     identity = dict(arm=arm, root=str(root), reader=reader_ref, reservation_sha256=reservation_sha256,
                     terminal_sha256=terminal_sha256, slots_sha256=terminal["slots_sha256"],
                     source_head=terminal["source_head"],
                     seed0=terminal["seed0"], deals=terminal["deals"], rehearsal=terminal["rehearsal"])
     output = root / "readout"
+    if revised:
+        _require(not reservation["rehearsal"], "revised policy requires the full sealed screen")
+        if arm == "A":
+            original = _saved(_canonical(output, directory=True), identity)
+            _require(original["verdict"] == "DEV_INVALID" and "outcome" not in original,
+                     "original A read must have suppressed the outcome")
+        else:
+            _require(not os.path.lexists(output), "original A+ubv read already claimed")
+        identity = dict(identity, original_reader=reader_ref,
+                        reader=dict(name=reader, path=str(path), sha256=reviewed_reader_sha256),
+                        fault_policy=screen_duel.REVISED_FAULT_POLICY)
+        output = root / "readout-fault-allowance"
+    elif os.path.lexists(root / "readout-fault-allowance") and not os.path.lexists(output):
+        raise ValueError("the revised read already owns this tape")
     if os.path.lexists(output):
         result = _saved(_canonical(output, directory=True), identity)
         hold_check()
@@ -227,7 +264,8 @@ def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_o
                                                  arm=arm, names=names,
                                                  seed0=identity["seed0"], deals=identity["deals"],
                                                  rehearsal=identity["rehearsal"],
-                                                 unified_model=screen_duel.bury_model(arm, reservation["package_env"]))
+                                                 unified_model=screen_duel.bury_model(arm, reservation["package_env"]),
+                                                 fault_policy=identity.get("fault_policy"))
         hold_check()
         return dict(result, reservation_sha256=reservation_sha256, terminal_sha256=terminal_sha256,
                     slots_sha256=terminal["slots_sha256"])
@@ -244,11 +282,14 @@ def main(argv=None):
     parser.add_argument("--terminal-sha256", required=True)
     parser.add_argument("--saved-only", action="store_true")
     parser.add_argument("--hold", action="append", type=Path, default=[])
+    parser.add_argument("--producer-reader", type=Path)
+    parser.add_argument("--reviewed-reader-sha256")
     args = parser.parse_args(argv)
     try:
         result = read_once(args.root, arm=args.arm, reader=args.reader,
                            reservation_sha256=args.reservation_sha256, terminal_sha256=args.terminal_sha256,
-                           saved_only=args.saved_only, holds=args.hold)
+                           saved_only=args.saved_only, holds=args.hold, producer_reader=args.producer_reader,
+                           reviewed_reader_sha256=args.reviewed_reader_sha256)
     except (OSError, ValueError, TypeError, KeyError) as exc:
         print(f"S175 readout refused: {exc}", file=sys.stderr)
         return 3

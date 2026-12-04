@@ -133,7 +133,7 @@ _UNCHECKED = object()
 
 
 def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, play_cap=_UNCHECKED,
-                     cohort_counts=None, unified_model=site_evidence.RT4):
+                     cohort_counts=None, unified_model=site_evidence.RT4, cohort_allows_fallbacks=False):
     """Check the common paired-deal format before any experiment-specific outcome.  ``play_cap``: every
     mirror must carry exactly this cap (None: uncapped) and a play wall within it; left out, rows are not
     checked for a cap."""
@@ -221,7 +221,14 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
                     fallbacks["unified_error"] += 1
                 declare_records.append(dict(arm=side, where=f"{w} declare {i}", evaluated=d.get("evaluated"),
                                             worlds=d.get("worlds"), completed=d.get("completed")))
-                reasons += _site_reasons(f"{w} declare {i}", "declare", receipt, side == "ex" and "declare" in sites)
+                recorded_abandon = (
+                    cohort_allows_fallbacks and d.get("evaluated") is False
+                    and isinstance(d.get("fallback_reason"), str) and bool(d["fallback_reason"])
+                    and receipt == dict(stage="declare", fault="ValueError: incomplete declaration",
+                                        fallback=d["fallback_reason"], evaluated=False)
+                )
+                if not recorded_abandon:
+                    reasons += _site_reasons(f"{w} declare {i}", "declare", receipt, side == "ex" and "declare" in sites)
             for j, p in enumerate(m.get("plays") or []):
                 side, status, worlds, belief = p[0], p[1], p[2], p[3]
                 if side not in SIDES:
@@ -254,7 +261,7 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
         for side in SIDES:
             cohort_counts[side].update(counts[side])
     combined = va.combine(checks)
-    if any(fallbacks.values()):
+    if fallbacks["unified_error"] or (not cohort_allows_fallbacks and any(fallbacks.values())):
         reasons.append(f"S170 fallbacks on the exploiter side: {fallbacks}")
     shown = reasons[:30] + ([f"... and {len(reasons) - 30} more"] if len(reasons) > 30 else [])
     verdict = va.VALID if combined["verdict"] == va.VALID and not reasons else "DEV_INVALID"

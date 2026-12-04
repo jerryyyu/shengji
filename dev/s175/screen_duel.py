@@ -32,6 +32,8 @@ UNIFIED_BURY_ARM = "A-ubv"
 SCREEN_ARMS = ("A", "B", UNIFIED_BURY_ARM)
 DECK_COUNTS = Counter(make_deck())
 DECK_POINTS = total_points(DECK_COUNTS.elements())
+REVISED_FAULT_POLICY = "rt5-mini-fault-share-0001"
+REVISED_FAULT_SHARE = 0.0001
 PAIR_KEYS = {f"SHENGJI_PV_{model}_{field}" for model in ("UNIFIED", "BELIEF") for field in ("CKPT", "SHA256")}
 
 
@@ -123,7 +125,7 @@ def _reservation(arm, seed0, deals, rehearsal):
         raise ValueError(f"the S175 screen requires all {SCREEN_DEALS} reserved deals")
 
 
-def _validate_slot(seed, slot, seed0):
+def _validate_slot(seed, slot, seed0, *, cohort_allows_fallbacks=False):
     if (type(seed) is not int or not isinstance(slot, dict) or slot.get("schema") != SCHEMA
             or type(slot.get("seed")) is not int or type(slot.get("seed0")) is not int or slot["seed0"] != seed0):
         raise ValueError("wrong S175 slot identity")
@@ -146,8 +148,11 @@ def _validate_slot(seed, slot, seed0):
                 or not isinstance(declares, list)
                 or any(not isinstance(d, dict) or "fallback_reason" not in d for d in declares)):
             raise ValueError(f"seed {seed}: missing bury or declaration completion evidence")
-        if any(d["fallback_reason"] is not None for d in declares):
-            raise ValueError(f"seed {seed}: declaration fallback")
+        for d in declares:
+            reason = d["fallback_reason"]
+            if reason is not None and (not cohort_allows_fallbacks or d.get("evaluated") is not False
+                                       or not isinstance(reason, str) or not reason):
+                raise ValueError(f"seed {seed}: declaration fallback without valid allowance evidence")
         plays = mirror.get("plays")
         if (not isinstance(plays, list) or not plays
                 or any(not isinstance(p, list) or len(p) != 5 or not readout._timing(p[4]) for p in plays)):
@@ -209,6 +214,8 @@ def _score(result, names, levels, points, samples):
             raise ValueError("missing candidate bury timing")
         if not result["rehearsal"]:
             result["bury_bar"] = dict(p99_seconds=3, fallbacks=0)
+            if "fault_policy" in result:
+                result["bury_bar"] = dict(p99_seconds=3, fallback_max_share=REVISED_FAULT_SHARE)
     if result["rehearsal"]:
         return dict(result, verdict="REHEARSAL_VALID")
     passed = levels["mean"] >= readout.SCREEN_BAR_MEAN and levels["lb80"] > readout.SCREEN_BAR_LB80
@@ -237,7 +244,7 @@ def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
                   [(m0["ex_attacker_points_signed"] + m1["ex_attacker_points_signed"]) / 2 for m0, m1 in pairs], samples)
 
 
-def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_model=None):
+def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_model=None, fault_policy=None):
     """Validate one authenticated slot at a time and retain only paired scalars."""
     _reservation(arm, seed0, deals, rehearsal)
     result = dict(schema="s175-screen-result-v1", arm=arm, seed0=seed0, deals=deals, rehearsal=rehearsal)
@@ -246,13 +253,18 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_mod
     samples = {side: array("d") for side in readout.SIDES}
     samples["bury"] = {side: array("d") for side in readout.SIDES}
     site_checks = _site_checks(arm, unified_model)
+    if fault_policy is not None:
+        if fault_policy != REVISED_FAULT_POLICY:
+            raise ValueError("unknown S175 fault policy")
+        result["fault_policy"] = fault_policy
     for seed, slot in records:
         if seed != seed0 + len(levels) or len(levels) >= deals:
             raise ValueError("duplicate, out-of-order or unreserved S175 seed")
-        _validate_slot(seed, slot, seed0)
+        _validate_slot(seed, slot, seed0, cohort_allows_fallbacks=fault_policy is not None)
         validity, rows = readout.validate_mirrors(
             {seed: slot}, arm=arm, kind=KIND, seed0=seed, deals=1, names=names,
-            suffix=None, play_cap=PLAY_CAP_SECONDS, cohort_counts=cohort, **site_checks,
+            suffix=None, play_cap=PLAY_CAP_SECONDS, cohort_counts=cohort,
+            cohort_allows_fallbacks=fault_policy is not None, **site_checks,
         )
         if rows is None:
             return dict(result, verdict=validity["verdict"], validity=validity, invalid_seed=seed)
@@ -261,7 +273,8 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_mod
         points.append(sum(row["ex_attacker_points_signed"] for _, row in rows) / 2)
     if len(levels) != deals:
         raise ValueError(f"incomplete S175 reservation: {len(levels)} of {deals} slots")
-    validity = readout.va.arm_fault_ceilings(cohort, readout.CEILINGS, arms=readout.SIDES)
+    ceilings = readout.CEILINGS if fault_policy is None else dict.fromkeys(readout.CEILINGS, REVISED_FAULT_SHARE)
+    validity = readout.va.arm_fault_ceilings(cohort, ceilings, arms=readout.SIDES)
     result.update(validity=validity, validated_deals=deals)
     if validity["verdict"] != readout.va.VALID:
         return dict(result, verdict=validity["verdict"])

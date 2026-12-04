@@ -31,6 +31,7 @@ W64_UDV_ARMS = ("sync_full_w64", "async_full_w64")
 DECK_CARDS = frozenset(make_deck())
 ADAPTIVE_SUFFIX = "-adaptive-w16-w64"
 TARGET_SECONDS = 0.150
+MIN_ASYNC_ADMISSIONS = 1000
 CARD_GAP_SECONDS = 0.800
 
 
@@ -269,6 +270,7 @@ def summarize_async(records, sides, seed0, count, *, start=0):
         all_declares = []
         room_commits = 0
         mid_deal_decisions = {}
+        completed_measurements = set()
         for attempt in row["declare_admissions"]:
             seat, seconds = attempt["seat"], attempt["elapsed_seconds"]
             status = attempt["status"]
@@ -288,6 +290,11 @@ def summarize_async(records, sides, seed0, count, *, start=0):
             if (not readout._timing(queued) or queued > seconds or not readout._timing(completed_at)
                     or completed_at > close):
                 raise ValueError(f"{arm}: declaration timing exceeds the measured deal")
+            # The one worker cannot complete two evaluations for a seat at the same instant.
+            measurement = (seat, completed_at)
+            if measurement in completed_measurements:
+                raise ValueError(f"{arm}: duplicate completed declaration measurement")
+            completed_measurements.add(measurement)
             if committed and (not readout._timing(attempt["commit_seconds"])
                               or attempt["commit_seconds"] < seconds):
                 raise ValueError("declare commit preceded its admitted search")
@@ -366,7 +373,7 @@ def summarize_async(records, sides, seed0, count, *, start=0):
                                        for left, right in pairs),
         )
     target = stats["async_full_w64"]["admitted"]
-    enough = target["n"] >= 1000
+    enough = target["n"] >= MIN_ASYNC_ADMISSIONS
     matched = {name: _matched_decisions(decisions[control], decisions[candidate], expected)
                for name, control, candidate in (
                    ("async_r55_vs_incumbent", "incumbent", "async_r55"),

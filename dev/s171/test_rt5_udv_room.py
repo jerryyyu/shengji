@@ -109,7 +109,7 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
     report = probe.summarize_async(rows, sides, 23, 1)
     assert all(counts["committed"] for counts in report["attempts"].values())
     assert all(counts["superseded"] == 0 for counts in report["attempts"].values())
-    assert report["admission_valid"]
+    assert report["admission_valid"] and not report["sufficient_sample"]
     assert not any(any(counts.values()) for counts in report["declaration_faults"].values())
 
     unchanged = dict(paired_mirrors=2, declaration_sequence_changed=0, banker_changed=0,
@@ -155,7 +155,8 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
                        for attempt in record["row"]["declare_admissions"]))
     attempt = next(attempt for attempt in row["declare_admissions"] if attempt["seat"] % 2 == row["mirror"])
     row["declare_admissions"].append(dict(attempt, final=True, queue_seconds=3,
-                                          elapsed_seconds=10, commit_seconds=11))
+                                          elapsed_seconds=10, commit_seconds=11,
+                                          completed_after_first_card=row["first_card_to_declare_close"]))
     row["committed_declare_count"] += 1
     changed = probe.summarize_async(altered, sides, 23, 1)
     assert changed["timing"]["async_full_w64"]["admitted"] == report["timing"]["async_full_w64"]["admitted"]
@@ -163,21 +164,29 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
 
     candidate = next(entry["row"] for entry in rows if entry["arm"] == "async_full_w64"
                      and entry["row"]["declare_admissions"])
-    # Populate the real reader's sample floor with synthetic, validated
-    # admissions whose compute and queue-inclusive times straddle the bar.
     counterfactual = copy.deepcopy(rows)
     target_room = next(entry["row"] for entry in counterfactual if entry["arm"] == "async_full_w64"
-                       and any(not attempt["final"] and attempt["seat"] % 2 == entry["row"]["mirror"]
-                               for attempt in entry["row"]["declare_admissions"]))
-    template = next(attempt for attempt in target_room["declare_admissions"]
-                    if not attempt["final"] and attempt["seat"] % 2 == target_room["mirror"])
-    synthetic = dict(template, elapsed_seconds=0.200, queue_seconds=0.075, commit_seconds=0.201)
-    target_room["declare_admissions"].extend([synthetic] * 2_000)
-    target_room["committed_declare_count"] += 2_000
+                       and entry["row"]["declare_admissions"])
+    duplicate = target_room["declare_admissions"][0].copy()
+    target_room["declare_admissions"].append(duplicate)
+    target_room["committed_declare_count"] += "commit_seconds" in duplicate
+    with pytest.raises(ValueError, match="duplicate completed declaration measurement"):
+        probe.summarize_async(counterfactual, sides, 23, 1)
+    target_room["declare_admissions"].pop()
+    target_room["committed_declare_count"] -= "commit_seconds" in duplicate
+
+    # Lower the test's sample floor without manufacturing extra admissions.
+    monkeypatch.setattr(probe, "MIN_ASYNC_ADMISSIONS", 1)
+    samples = [attempt for entry in counterfactual if entry["arm"] == "async_full_w64"
+               for attempt in entry["row"]["declare_admissions"]
+               if not attempt["final"] and attempt["seat"] % 2 == entry["row"]["mirror"]]
+    for attempt in samples:
+        attempt.update(elapsed_seconds=0.200, queue_seconds=0.075, commit_seconds=0.201)
     fast = probe.summarize_async(counterfactual, sides, 23, 1)
     assert fast["sufficient_sample"] and fast["clears_150ms"]
     assert fast["timing"]["async_full_w64"]["queued_to_completed"]["p99"] > 0.150
-    synthetic["queue_seconds"] = 0.025
+    for attempt in samples:
+        attempt["queue_seconds"] = 0.025
     slow = probe.summarize_async(counterfactual, sides, 23, 1)
     assert slow["sufficient_sample"] and not slow["clears_150ms"]
 

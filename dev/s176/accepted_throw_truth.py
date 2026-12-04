@@ -8,7 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 import shengji
-from dev.s176 import banker_support, pair_witness
+from dev.s176 import banker_support, historical_replay, pair_witness
 from shengji.ai import belief_numpy
 from shengji.ai.belief_constraints import (PairRefusalConstraints, RefusalReplay, SingleRefusalConstraints,
                                             compile_accepted_throws, compile_refusal)
@@ -228,31 +228,38 @@ def _trajectory_plays(store, manifest, cluster):
     return _check_plays(records, manifest["run_id"], cluster, seed, manifest["config"]["policy"])
 
 
-def locate_replay_refusal(store, manifest_sha256, start, count):
+def locate_replay_refusal(store, manifest_sha256, start, count, *, historical_tree=None):
     """Check only the replay contract in an explicit cluster span."""
     manifest = _trajectory_manifest(store, manifest_sha256)
     if start < 0 or not 0 < count <= manifest["clusters"] - start:
         raise ValueError("replay diagnostic span is outside the pinned manifest")
+    factory = None if historical_tree is None else historical_replay.round_factory(historical_tree, manifest)
     decisions = 0
     for cluster in range(start, start + count):
         for plays in _trajectory_plays(store, manifest, cluster):
-            for _ in iter_decisions(plays, ordered=True):
+            for _ in iter_decisions(plays, ordered=True, round_factory=factory):
                 decisions += 1
-    return dict(scope="replay_only", run_id=manifest["run_id"], start=start, count=count,
-                play_decisions=decisions)
+    result = dict(scope="replay_only", run_id=manifest["run_id"], start=start, count=count,
+                  play_decisions=decisions)
+    if factory is not None:
+        result["replay_head"] = historical_replay.R55_HEAD
+    return result
 
 
 def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_declarations=False,
                 check_follow_bounds=False, check_pair_witnesses=False, check_accepted_bounds=False,
-                check_refusal_clauses=False):
+                check_refusal_clauses=False, historical_tree=None):
     """Read one pinned trajectory leg and replay every play in both mirrors."""
     check_refusals = check_refusals or check_pair_witnesses or check_refusal_clauses
     manifest = _trajectory_manifest(store, manifest_sha256)
+    factory = None if historical_tree is None else historical_replay.round_factory(historical_tree, manifest)
     policy = manifest["config"]["policy"]
     report = dict(scope="accepted_throw_forbidden", manifest_sha256=manifest_sha256,
                   run_id=manifest["run_id"], policy=policy, rounds=0, play_decisions=0,
                   play_decisions_with_exclusions=0, truth_violating_decisions=0,
                   truth_forbidden_assignments=0, first_violation=None)
+    if factory is not None:
+        report["replay_head"] = historical_replay.R55_HEAD
     if check_accepted_bounds:
         report["accepted_bounds"] = dict(decisions=0, with_events=0, with_copy_caps=0,
                                          with_tractor_clauses=0, with_replay_fallback=0, oracle_mismatches=0,
@@ -283,7 +290,7 @@ def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_de
             shown_voids = {seat: set() for seat in range(4)}
             expected_refusals = []
             banker_plays = Counter() if check_banker_declarations else None
-            for decision in iter_decisions(plays, ordered=True):
+            for decision in iter_decisions(plays, ordered=True, round_factory=factory):
                 rnd = decision.rnd
                 if check_accepted_bounds:
                     counts = report["accepted_bounds"]
@@ -366,6 +373,8 @@ def main(argv=None):
                         help="check forced-single and forced-pair clauses against true hands and engine replay")
     parser.add_argument("--locate-replay-refusal", nargs=2, type=int, metavar=("START", "COUNT"),
                         help="check replay only for a pinned cluster span and report its first refusal")
+    parser.add_argument("--historical-r55-tree", type=Path,
+                        help="replay a pinned R55 manifest under the rules of its exact producer")
     args = parser.parse_args(argv)
     if args.locate_replay_refusal is not None and any((
         args.check_refusals, args.check_banker_declarations, args.check_follow_bounds,
@@ -376,7 +385,8 @@ def main(argv=None):
         if args.producer_head is not None:
             _verify_producer_head(args.producer_head)
         if args.locate_replay_refusal is not None:
-            result = locate_replay_refusal(args.store, args.manifest_sha256, *args.locate_replay_refusal)
+            result = locate_replay_refusal(args.store, args.manifest_sha256, *args.locate_replay_refusal,
+                                           historical_tree=args.historical_r55_tree)
             print(json.dumps(result, sort_keys=True))
             return 0
         report = audit_store(args.store, args.manifest_sha256, check_refusals=args.check_refusals,
@@ -384,7 +394,8 @@ def main(argv=None):
                              check_follow_bounds=args.check_follow_bounds,
                              check_pair_witnesses=args.check_pair_witnesses,
                              check_accepted_bounds=args.check_accepted_bounds,
-                             check_refusal_clauses=args.check_refusal_clauses)
+                             check_refusal_clauses=args.check_refusal_clauses,
+                             historical_tree=args.historical_r55_tree)
     except (IllegalPlay, KeyError, OSError, subprocess.CalledProcessError, TypeError, ValueError) as exc:
         parser.exit(2, f"REFUSED: {exc}\n")
     if args.producer_head is not None:

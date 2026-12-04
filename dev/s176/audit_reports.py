@@ -220,11 +220,13 @@ def _leg_counts(report, entry, fields_by_section):
     return counts
 
 
-def summarize(inventory, report_paths, *, producer_head=None, require_s180=False):
+def summarize(inventory, report_paths, *, producer_head=None, require_s180=False, replay_head=None):
     if producer_head is not None and re.fullmatch(r"[0-9a-f]{40}", producer_head) is None:
         raise ValueError("expected a full producer head")
     if require_s180 and producer_head is None:
         raise ValueError("S180 requires a full producer head")
+    if replay_head is not None and (not require_s180 or re.fullmatch(r"[0-9a-f]{40}", replay_head) is None):
+        raise ValueError("historical replay requires a full replay head and the S180 audit")
     fields_by_section = COUNT_FIELDS | S180_COUNT_FIELDS if require_s180 else COUNT_FIELDS
     expected = _index_inventory(inventory)
     by_leg = {}
@@ -235,6 +237,8 @@ def summarize(inventory, report_paths, *, producer_head=None, require_s180=False
                 raise ValueError("a tagged report requires an expected producer head")
             if producer_head is not None and report.get("producer_head") != producer_head:
                 raise ValueError("report producer head differs from the expected head")
+            if report.get("replay_head") != replay_head:
+                raise ValueError("report replay head differs from the expected replay engine")
             leg, entry = expected[report["manifest_sha256"]]
             if leg in by_leg:
                 raise ValueError(f"duplicate report for {leg}")
@@ -253,9 +257,12 @@ def summarize(inventory, report_paths, *, producer_head=None, require_s180=False
             counts[field] = next((row[field] for row in legs if row[field] is not None), None)
             failed |= counts[field] is not None
         totals[section] = counts
-    return {"status": "FAIL" if failed else "PASS", "legs": sorted(by_leg),
-            "rounds": len(by_leg) * LEG_ROUNDS, "play_decisions": PRIMARY_DECISIONS,
-            "checks": totals}
+    result = {"status": "FAIL" if failed else "PASS", "legs": sorted(by_leg),
+              "rounds": len(by_leg) * LEG_ROUNDS, "play_decisions": PRIMARY_DECISIONS,
+              "checks": totals}
+    if replay_head is not None:
+        result["replay_head"] = replay_head
+    return result
 
 
 def main(argv=None):
@@ -264,6 +271,7 @@ def main(argv=None):
     parser.add_argument("--inventory-sha256", default=PRIMARY_INVENTORY_SHA256,
                         help="must match the fixed primary inventory digest")
     parser.add_argument("--producer-head", help="full Git commit required on every input report")
+    parser.add_argument("--replay-head", help="full historical replay commit required on every input report")
     parser.add_argument("--require-s180", action="store_true",
                         help="require accepted bounds and refusal clause coverage from every leg")
     parser.add_argument("reports", type=Path, nargs="+")
@@ -273,7 +281,7 @@ def main(argv=None):
             raise ValueError("supplied inventory digest differs from the fixed primary inventory pin")
         inventory = _read(args.inventory, PRIMARY_INVENTORY_SHA256)
         result = summarize(inventory, args.reports, producer_head=args.producer_head,
-                           require_s180=args.require_s180)
+                           require_s180=args.require_s180, replay_head=args.replay_head)
     except (OSError, ValueError) as exc:
         parser.exit(2, f"REFUSED: {exc}\n")
     result["inventory_sha256"] = PRIMARY_INVENTORY_SHA256

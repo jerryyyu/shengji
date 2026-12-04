@@ -214,7 +214,7 @@ def game_order(records: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     return sorted(plays, key=lambda r: (_mirror_of(r), len(r.get("plays_prefix") or [])))
 
 
-def iter_decisions(records: Iterable[Mapping[str, Any]], *, ordered: bool = False
+def iter_decisions(records: Iterable[Mapping[str, Any]], *, ordered: bool = False, round_factory=None
                    ) -> Iterator[Decision]:
     """Replay a cluster's records in table order and yield every play decision.
 
@@ -230,10 +230,11 @@ def iter_decisions(records: Iterable[Mapping[str, Any]], *, ordered: bool = Fals
     decision_index = 0
     stream = ([r for r in records if r.get("decision_kind") == "play"] if ordered
               else game_order(records))
+    make_round = round_from_setup if round_factory is None else round_factory
     for rec in stream:
         prefix = rec.get("plays_prefix") or []
         if not prefix:
-            rnd = round_from_setup(rec["deck"], rec["setup"])
+            rnd = make_round(rec["deck"], rec["setup"])
             ledger = RefusalLedger()
             played_n = 0
             last_play = None

@@ -135,29 +135,39 @@ def decision_rng(seed, rnd, seat: int) -> random.Random:
 def sample_declare_world(rnd, seat: int, rng: random.Random):
     """``(hands, kitty)``: one complete deal consistent with the seat's view
     (module docstring, step 1)."""
+    return declare_world_sampler(rnd, seat)(rng)
+
+
+def declare_world_sampler(rnd, seat: int):
+    """Prepare the fixed view once, returning a fresh ordered world per draw."""
     pool = Counter(make_deck())
-    pool.subtract(rnd.hands[seat])
-    pinned = [[] for _ in range(4)]
+    bases = [[] for _ in range(4)]
+    bases[seat] = list(rnd.hands[seat])
+    pool.subtract(bases[seat])
     declaration = rnd.declaration
     if declaration is not None and declaration["seat"] != seat:
-        pinned[declaration["seat"]] = list(declaration["cards"])
+        bases[declaration["seat"]] = list(declaration["cards"])
         pool.subtract(declaration["cards"])
     if any(count < 0 for count in pool.values()):
         raise ValueDeclareError("the seat's view holds more copies of a card than the deck")
-    unseen = sorted(pool.elements())
-    rng.shuffle(unseen)
-    hands, used = [], 0
-    for s in range(4):
-        base = list(rnd.hands[s]) if s == seat else pinned[s]
+    ordered = sorted(pool.elements())
+    spans = []
+    used = 0
+    for base in bases:
         need = HAND_SIZE - len(base)
         if need < 0:
             raise ValueDeclareError("a hand exceeds the hand size")
-        hands.append(base + unseen[used:used + need])
+        spans.append(slice(used, used + need))
         used += need
-    kitty = unseen[used:]
-    if len(kitty) != KITTY_SIZE:
-        raise ValueDeclareError(f"sampled kitty has {len(kitty)} cards")
-    return hands, kitty
+    if len(ordered) - used != KITTY_SIZE:
+        raise ValueDeclareError(f"sampled kitty has {max(0, len(ordered) - used)} cards")
+
+    def draw(rng: random.Random):
+        unseen = ordered.copy()
+        rng.shuffle(unseen)
+        return [base + unseen[span] for base, span in zip(bases, spans, strict=True)], unseen[used:]
+
+    return draw
 
 
 def declare_outcome_position(rnd, seat: int, hands, kitty, option, policy=None, *,

@@ -25,9 +25,17 @@ from shengji.eval import served_config
 from shengji.train.seed_clearance import key_for_seed
 
 ARMS = ("incumbent", "full_w64", "optimized_one")
-ASYNC_ARMS = ("incumbent", "async_r55", "sync_full_w64", "async_full_w64")
-ASYNC_ENABLED = ("async_r55", "async_full_w64")
-W64_UDV_ARMS = ("sync_full_w64", "async_full_w64")
+OPTIMIZED_ASYNC_ARM = "async_pool_w64"
+ASYNC_ARMS = ("incumbent", "async_r55", "sync_full_w64", "async_full_w64", OPTIMIZED_ASYNC_ARM)
+ASYNC_ENABLED = ("async_r55", "async_full_w64", OPTIMIZED_ASYNC_ARM)
+W64_UDV_ARMS = ("sync_full_w64", "async_full_w64", OPTIMIZED_ASYNC_ARM)
+ASYNC_COMPARISONS = (
+    ("async_r55_vs_incumbent", "incumbent", "async_r55"),
+    ("async_udv_vs_full_w64", "sync_full_w64", "async_full_w64"),
+    ("async_udv_vs_incumbent", "incumbent", "async_full_w64"),
+    ("optimized_vs_async_full_w64", "async_full_w64", OPTIMIZED_ASYNC_ARM),
+    ("optimized_vs_incumbent", "incumbent", OPTIMIZED_ASYNC_ARM),
+)
 DECK_CARDS = frozenset(make_deck())
 ADAPTIVE_SUFFIX = "-adaptive-w16-w64"
 TARGET_SECONDS = 0.150
@@ -46,13 +54,32 @@ class AdaptiveSide:
         return bot
 
 
+class PreparedPoolSide:
+    def __init__(self, full):
+        self.full = full
+        self.name = full.name + "-declare-pool"
+
+    def make(self, seed):
+        bot = self.full.make(seed)
+        bot.unified_declare_reuse_world_pool = True
+        bot.policy_name = self.name
+        return bot
+
+
 def build_sides(directories, pair):
     incumbent_env, rt5_env = rt5_envs(directories, pair)
     full_env = served_config.apply_overrides(rt5_env, ("udv",))
     full_env["SHENGJI_BOT"] = served_config.registry_name(full_env)
     incumbent = timing.dev.duel.Side(incumbent_env)
     full = timing.dev.duel.Side(full_env)
-    return dict(zip(ARMS, (incumbent, full, AdaptiveSide(full)), strict=True))
+    return dict(incumbent=incumbent, full_w64=full, optimized_one=AdaptiveSide(full),
+                async_pool_w64=PreparedPoolSide(full))
+
+
+def async_candidate(sides, arm):
+    if arm == OPTIMIZED_ASYNC_ARM:
+        return sides[arm]
+    return sides["full_w64"] if arm in W64_UDV_ARMS else sides["incumbent"]
 
 
 def _receipt(stage, record):
@@ -80,7 +107,7 @@ def _receipt(stage, record):
 
 
 async def collect(sides, seed0, count, scratch, hold, *, start=0):
-    if set(sides) != set(ARMS) or count < 1 or start < 0:
+    if not set(ARMS) <= sides.keys() or count < 1 or start < 0:
         raise ValueError("expected three registered timing arms and a nonempty shard")
     timed = partial(timing.timed_mirror, seed0=seed0, receipt_for=_receipt, compare_choices=True)
     for index in range(start, start + count):
@@ -200,7 +227,7 @@ async def collect_async(sides, seed0, count, scratch, hold, *, start=0):
     for index in range(start, start + count):
         rotation = index % len(ASYNC_ARMS)
         for arm in ASYNC_ARMS[rotation:] + ASYNC_ARMS[:rotation]:
-            candidate = sides["full_w64"] if arm in W64_UDV_ARMS else incumbent
+            candidate = async_candidate(sides, arm)
             enabled = arm in ASYNC_ENABLED
             with patch.object(timing.srv, "ASYNC_DEAL_DECLARES", enabled):
                 for mirror in (0, 1):
@@ -241,7 +268,7 @@ def summarize_async(records, sides, seed0, count, *, start=0):
         arm, row = record["arm"], record["row"]
         seed, mirror = record["seed"], row["mirror"]
         key = seed, mirror
-        candidate = full if arm in W64_UDV_ARMS else incumbent
+        candidate = async_candidate(sides, arm)
         if (key not in expected or key in rooms[arm] or row["ex_team"] != mirror
                 or record["async_declare"] is not (arm in ASYNC_ENABLED)
                 or row["names"] != {"def": incumbent.name, "ex": candidate.name}
@@ -313,9 +340,10 @@ def summarize_async(records, sides, seed0, count, *, start=0):
             faults[arm]["abandons"] += abandoned
             if incomplete or fallback:
                 continue
+            expected_reuse = arm == OPTIMIZED_ASYNC_ARM and seat % 2 == mirror
             errors = readout._site_reasons(arm, "declare", receipt, arm in W64_UDV_ARMS and seat % 2 == mirror,
                                            unified_model=model)
-            if errors:
+            if errors or attempt.get("world_pool_reused") is not expected_reuse:
                 faults[arm]["invalid_site"] += 1
                 continue
             # The permit interval includes real worker scheduling and excludes
@@ -362,9 +390,10 @@ def summarize_async(records, sides, seed0, count, *, start=0):
         deltas[arm] = {metric: stats[arm][metric]["p99"] - stats["incumbent"][metric]["p99"]
                        for metric in ("card_gap", "longest_gap", "deal_total")}
     agreement = {}
-    for control, candidate in (("incumbent", "async_r55"), W64_UDV_ARMS):
+    matched = {}
+    for comparison, control, candidate in ASYNC_COMPARISONS:
         pairs = [(rooms[control][key], rooms[candidate][key]) for key in expected]
-        agreement[candidate] = dict(
+        agreement[comparison] = dict(
             paired_mirrors=len(pairs),
             declaration_sequence_changed=sum(left["visible_declares"] != right["visible_declares"]
                                              for left, right in pairs),
@@ -372,20 +401,15 @@ def summarize_async(records, sides, seed0, count, *, start=0):
             final_contract_changed=sum(left["declared_contract"] != right["declared_contract"]
                                        for left, right in pairs),
         )
-    target = stats["async_full_w64"]["admitted"]
+        matched[comparison] = _matched_decisions(decisions[control], decisions[candidate], expected)
+    target = stats[OPTIMIZED_ASYNC_ARM]["admitted"]
     enough = target["n"] >= MIN_ASYNC_ADMISSIONS
-    matched = {name: _matched_decisions(decisions[control], decisions[candidate], expected)
-               for name, control, candidate in (
-                   ("async_r55_vs_incumbent", "incumbent", "async_r55"),
-                   ("async_udv_vs_full_w64", *W64_UDV_ARMS),
-                   ("async_udv_vs_incumbent", "incumbent", "async_full_w64"),
-               )}
     return dict(timing=stats, attempts=counts, declaration_faults=faults, admission_valid=True, async_agreement=agreement,
                 matched_mid_deal_decisions=matched,
                 p99_delta_vs_r55_seconds=deltas,
                 sufficient_sample=enough, clears_150ms=enough and target["p99"] <= TARGET_SECONDS,
                 keeps_r55_deal_pace=enough and all(
-                    deltas["async_full_w64"][metric] <= 0
+                    deltas[OPTIMIZED_ASYNC_ARM][metric] <= 0
                     for metric in ("card_gap", "longest_gap", "deal_total")))
 
 

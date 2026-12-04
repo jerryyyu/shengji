@@ -98,7 +98,7 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
     async def capture():
         rows = []
         for arm in probe.ASYNC_ARMS:
-            side = sides["full_w64"] if arm in probe.W64_UDV_ARMS else sides["incumbent"]
+            side = probe.async_candidate(sides, arm)
             for mirror in (0, 1):
                 row = await probe.timing.timed_mirror(23, mirror, sides["incumbent"], side, tmp_path,
                                                       seed0=23, trace_admissions=True)
@@ -114,7 +114,11 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
 
     unchanged = dict(paired_mirrors=2, declaration_sequence_changed=0, banker_changed=0,
                      final_contract_changed=0)
-    assert report["async_agreement"] == {"async_r55": unchanged, "async_full_w64": unchanged}
+    assert report["async_agreement"]["async_r55_vs_incumbent"] == unchanged
+    assert report["async_agreement"]["async_udv_vs_full_w64"] == unchanged
+    assert report["async_agreement"]["optimized_vs_async_full_w64"] == unchanged
+    pool = report["matched_mid_deal_decisions"]["optimized_vs_async_full_w64"]
+    assert pool["matched"] > 0 and pool["changed"] == pool["control_only"] == pool["candidate_only"] == 0
     matched = report["matched_mid_deal_decisions"]["async_udv_vs_full_w64"]
     assert matched["matched"] > 0
     assert matched["changed"] == matched["control_only"] == matched["candidate_only"] == 0
@@ -126,7 +130,7 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
     attempt["choice"] = [] if attempt["choice"] else ["BJ"]
     changed = probe.summarize_async(altered, sides, 23, 1)
     assert changed["matched_mid_deal_decisions"]["async_udv_vs_full_w64"] == dict(matched, changed=1)
-    assert changed["async_agreement"]["async_full_w64"] == unchanged
+    assert changed["async_agreement"]["async_udv_vs_full_w64"] == unchanged
     attempt["decision_snapshot_sha256"] = "1" * 64
     changed = probe.summarize_async(altered, sides, 23, 1)
     assert changed["matched_mid_deal_decisions"]["async_udv_vs_full_w64"] == dict(
@@ -138,9 +142,9 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
     new_banker = (row["banker"] + 1) % 4
     row["banker"] = row["declared_contract"]["banker"] = new_banker
     changed = probe.summarize_async(altered, sides, 23, 1)["async_agreement"]
-    assert changed["async_full_w64"] == dict(paired_mirrors=2, declaration_sequence_changed=1,
+    assert changed["async_udv_vs_full_w64"] == dict(paired_mirrors=2, declaration_sequence_changed=1,
                                             banker_changed=1, final_contract_changed=1)
-    assert changed["async_r55"] == unchanged
+    assert changed["async_r55_vs_incumbent"] == unchanged
 
     altered = copy.deepcopy(rows)
     for record in altered:
@@ -165,7 +169,7 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
     candidate = next(entry["row"] for entry in rows if entry["arm"] == "async_full_w64"
                      and entry["row"]["declare_admissions"])
     counterfactual = copy.deepcopy(rows)
-    target_room = next(entry["row"] for entry in counterfactual if entry["arm"] == "async_full_w64"
+    target_room = next(entry["row"] for entry in counterfactual if entry["arm"] == probe.OPTIMIZED_ASYNC_ARM
                        and entry["row"]["declare_admissions"])
     duplicate = target_room["declare_admissions"][0].copy()
     target_room["declare_admissions"].append(duplicate)
@@ -177,18 +181,26 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
 
     # Lower the test's sample floor without manufacturing extra admissions.
     monkeypatch.setattr(probe, "MIN_ASYNC_ADMISSIONS", 1)
-    samples = [attempt for entry in counterfactual if entry["arm"] == "async_full_w64"
+    samples = [attempt for entry in counterfactual if entry["arm"] == probe.OPTIMIZED_ASYNC_ARM
                for attempt in entry["row"]["declare_admissions"]
                if not attempt["final"] and attempt["seat"] % 2 == entry["row"]["mirror"]]
     for attempt in samples:
         attempt.update(elapsed_seconds=0.200, queue_seconds=0.075, commit_seconds=0.201)
     fast = probe.summarize_async(counterfactual, sides, 23, 1)
     assert fast["sufficient_sample"] and fast["clears_150ms"]
-    assert fast["timing"]["async_full_w64"]["queued_to_completed"]["p99"] > 0.150
+    assert fast["timing"][probe.OPTIMIZED_ASYNC_ARM]["queued_to_completed"]["p99"] > 0.150
     for attempt in samples:
         attempt["queue_seconds"] = 0.025
     slow = probe.summarize_async(counterfactual, sides, 23, 1)
     assert slow["sufficient_sample"] and not slow["clears_150ms"]
+
+    altered = copy.deepcopy(rows)
+    bad_binding = next(attempt for entry in altered if entry["arm"] == probe.OPTIMIZED_ASYNC_ARM
+                       for attempt in entry["row"]["declare_admissions"] if attempt["world_pool_reused"])
+    bad_binding["world_pool_reused"] = False
+    refused = probe.summarize_async(altered, sides, 23, 1)
+    assert not refused["admission_valid"]
+    assert refused["declaration_faults"][probe.OPTIMIZED_ASYNC_ARM]["invalid_site"] == 1
 
     candidate["declare_admissions"][0].update(worlds=16, worlds_completed=16)
     for arm, status in (("incumbent", "cancelled"), ("async_r55", "error")):
@@ -210,6 +222,7 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
         "async_r55": dict(cancelled=0, worker_error=1, incomplete=0, fallbacks=0, abandons=0, invalid_site=0),
         "sync_full_w64": dict(cancelled=0, worker_error=0, incomplete=1, fallbacks=1, abandons=1, invalid_site=0),
         "async_full_w64": dict(cancelled=0, worker_error=0, incomplete=1, fallbacks=0, abandons=0, invalid_site=0),
+        probe.OPTIMIZED_ASYNC_ARM: dict(cancelled=0, worker_error=0, incomplete=0, fallbacks=0, abandons=0, invalid_site=0),
     }
 
 
@@ -281,7 +294,7 @@ def test_async_room_pacer_uses_real_async_runtime(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="commits differ from the room log"):
         probe.summarize_async(stale, sides, 23, 1)
     assert not report["clears_150ms"]
-    assert set(report["p99_delta_vs_r55_seconds"]) == {"async_r55", "sync_full_w64", "async_full_w64"}
+    assert set(report["p99_delta_vs_r55_seconds"]) == set(probe.ASYNC_ARMS) - {"incumbent"}
     assert probe.timing.srv.ASYNC_DEAL_DECLARES == original
     root = tmp_path / "async-cohort"
     plan = make_cohort(root, Path(pair), [rows], seed0=23, mode="async")

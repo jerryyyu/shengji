@@ -69,15 +69,20 @@ def _shards(root, plan):
         receipt = json.loads(_sealed(directory / "receipt.json", META_BYTES, shard["receipt_sha256"]))
         expected = dict(status="LANE DONE", app=plan["app"], machine=machine, mode=plan["mode"],
                         seed0=plan["seed0"], start=cursor, count=count, producer_sha256=plan["producer_sha256"])
-        if (receipt.keys() != expected.keys() | {"bytes", "sha256"}
+        fields = expected.keys() | {"bytes", "sha256"}
+        epochs = {"started_epoch", "finished_epoch"}
+        if (receipt.keys() not in (fields, fields | epochs)
                 or any(type(receipt[k]) is not type(v) or receipt[k] != v for k, v in expected.items())
                 or not re.fullmatch(r"[a-f0-9]{64}", receipt["sha256"])
-                or type(receipt["bytes"]) is not int or receipt["bytes"] < 1):
+                or type(receipt["bytes"]) is not int or receipt["bytes"] < 1
+                or (epochs <= receipt.keys() and (
+                    any(type(receipt[key]) is not int for key in epochs)
+                    or not 0 <= receipt["started_epoch"] < receipt["finished_epoch"]))):
             raise ValueError("shard receipt differs from its reservation")
         if "cpu_sha256" in shard:
             witness = json.loads(_sealed(directory / "cpu-observation.json", META_BYTES, shard["cpu_sha256"]))
             cpu_evidence.append(dict(machine=machine, aggregate_steal=cpu.validate(
-                witness, machine, shard["terminal_sha256"])))
+                witness, machine, shard["terminal_sha256"], receipt)))
         receipts.append((directory / "tape.jsonl", receipt))
         cursor += count
     if cursor != plan["count"]:

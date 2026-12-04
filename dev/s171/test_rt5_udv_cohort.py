@@ -76,6 +76,8 @@ def cohort_inputs(tmp_path, monkeypatch):
     pair.write_text("{}")
     root = tmp_path / "cohort"
     records = [[dict(seed=seed) for _ in range(6)] for seed in (5, 6)]
+    guest_clock = iter([101_000_000_000, 118_500_000_000] * len(records))
+    monkeypatch.setattr(cohort.room, "time_ns", guest_clock.__next__)
     plan = make_cohort(root, pair, records)
     register_fixture(monkeypatch, plan)
     return root, pair, plan
@@ -131,7 +133,9 @@ def test_refuses_a_receipt_without_matching_supervisor_completion(cohort_inputs)
     assert not (root / "readout").exists()
 
 
-@pytest.mark.parametrize("witness_kind", ["complete", "missing", "partial", "wrong_terminal", "counter_rollback"])
+@pytest.mark.parametrize("witness_kind", [
+    "complete", "missing", "partial", "wrong_terminal", "counter_rollback", "outside_guest_epochs",
+])
 def test_acceptance_requires_sealed_cpu_observations_for_every_shard(cohort_inputs, monkeypatch, witness_kind):
     root, pair, plan = cohort_inputs
     samples = root / "sampler.txt"
@@ -143,17 +147,20 @@ def test_acceptance_requires_sealed_cpu_observations_for_every_shard(cohort_inpu
     if witness_kind != "missing":
         for shard in plan["shards"]:
             machine = shard["machine"]
-            shard["cpu_sha256"] = cpu.seal(root / machine, machine, 101, 119, samples)
+            shard["cpu_sha256"] = cpu.seal(root / machine, machine, samples)
     last = plan["shards"][-1]
     if witness_kind == "partial":
         del last["cpu_sha256"]
-    if witness_kind in ("wrong_terminal", "counter_rollback"):
+    if witness_kind in ("wrong_terminal", "counter_rollback", "outside_guest_epochs"):
         path = root / last["machine"] / "cpu-observation.json"
         witness = json.loads(path.read_bytes())
         if witness_kind == "wrong_terminal":
             witness["terminal_sha256"] = plan["shards"][0]["terminal_sha256"]
-        else:
+        elif witness_kind == "counter_rollback":
             witness["samples"][-1][-1] = 0
+        else:
+            for sample in witness["samples"]:
+                sample[0] += 100
         last["cpu_sha256"] = seal_json(path, witness)
 
     def summarize(records, *_):

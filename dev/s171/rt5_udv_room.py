@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from time import time_ns
 from unittest.mock import patch
 
 import fly_declare_timing as timing
@@ -326,6 +327,7 @@ def summarize_async(records, sides, seed0, count, *, start=0):
 
 
 async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start, count, seal=None):
+    started_epoch = time_ns() // 1_000_000_000
     digest = sha256()
     size = rows = 0
     with tape.open("xb") as stream:
@@ -338,11 +340,15 @@ async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start
     if hold.exists() or hold.is_symlink():
         raise ValueError("HOLD before timing seal")
     if seal is not None:
+        finished_epoch = (time_ns() + 999_999_999) // 1_000_000_000
         arms = ASYNC_ARMS if mode == "async" else ARMS
         if rows != 2 * len(arms) * count:
             raise ValueError("timing shard did not collect all rooms")
+        if finished_epoch <= started_epoch:
+            raise ValueError("Fly guest clock did not advance through capture")
         receipt = dict(status="LANE DONE", app=app, machine=machine, mode=mode,
                        seed0=seed0, start=start, count=count, bytes=size, sha256=digest.hexdigest(),
+                       started_epoch=started_epoch, finished_epoch=finished_epoch,
                        producer_sha256=sha256(Path(__file__).read_bytes()).hexdigest())
         with seal.open("x") as stream:
             print(json.dumps(receipt, allow_nan=False), file=stream)

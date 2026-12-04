@@ -20,18 +20,26 @@ def parse_samples(raw):
     return samples
 
 
-def validate(witness, machine, terminal_sha256):
-    if (witness.keys() != {"machine", "terminal_sha256", "started_epoch", "finished_epoch", "samples"}
+def validate(witness, machine, terminal_sha256, receipt):
+    if (witness.keys() != {"machine", "terminal_sha256", "samples"}
             or witness["machine"] != machine or witness["terminal_sha256"] != terminal_sha256):
         raise ValueError("Fly CPU witness belongs to a different shard terminal")
-    return steal(witness["samples"], witness["started_epoch"], witness["finished_epoch"])
+    if not {"started_epoch", "finished_epoch"} <= receipt.keys():
+        raise ValueError("Fly CPU acceptance requires the guest capture epochs")
+    return steal(witness["samples"], receipt["started_epoch"], receipt["finished_epoch"])
 
 
-def seal(directory, machine, started_epoch, finished_epoch, sample_path):
-    terminal_sha256 = sha256((directory / "producer.done").read_bytes()).hexdigest()
-    witness = dict(machine=machine, terminal_sha256=terminal_sha256, started_epoch=started_epoch,
-                   finished_epoch=finished_epoch, samples=parse_samples(sample_path.read_text()))
-    validate(witness, machine, terminal_sha256)
+def seal(directory, machine, sample_path):
+    terminal = (directory / "producer.done").read_bytes()
+    raw_receipt = (directory / "receipt.json").read_bytes()
+    if terminal.split()[-2:] != [sha256(raw_receipt).hexdigest().encode(), b"rc=0"]:
+        raise ValueError("Fly CPU witness requires the successful guest terminal and its receipt")
+    receipt = json.loads(raw_receipt)
+    if receipt["machine"] != machine:
+        raise ValueError("Fly CPU witness requires the producing guest receipt")
+    terminal_sha256 = sha256(terminal).hexdigest()
+    witness = dict(machine=machine, terminal_sha256=terminal_sha256, samples=parse_samples(sample_path.read_text()))
+    validate(witness, machine, terminal_sha256, receipt)
     raw = (json.dumps(witness, sort_keys=True) + "\n").encode()
     with (directory / "cpu-observation.json").open("xb") as stream:
         stream.write(raw)
@@ -42,8 +50,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("machine")
-    parser.add_argument("started_epoch", type=int)
-    parser.add_argument("finished_epoch", type=int)
     parser.add_argument("samples", type=Path)
     args = parser.parse_args()
-    print(seal(args.directory, args.machine, args.started_epoch, args.finished_epoch, args.samples))
+    print(seal(args.directory, args.machine, args.samples))

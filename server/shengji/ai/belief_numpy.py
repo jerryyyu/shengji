@@ -353,13 +353,22 @@ def history_tokens(rnd, refusals: Sequence[Any] = ()) -> dict[str, np.ndarray]:
             "tok_att": np.asarray(atts, np.float32).reshape(T, N_CARDS)}
 
 
-def decision_inputs(rnd, seat: int, refusals: Sequence[Any] = (), mem=None) -> dict[str, Any]:
+@functools.lru_cache(maxsize=65)
+def _live_card_features(trump_suit: str | None, trump_rank: str) -> np.ndarray:
+    from ..engine.cards import Ordering
+    from ..train.belief_history import card_features
+
+    values = card_features(Ordering(trump_suit, trump_rank)).astype(np.float16).astype(np.float32)
+    return np.frombuffer(values.tobytes(), dtype=values.dtype).reshape(values.shape)
+
+
+def decision_inputs(rnd, seat: int, refusals: Sequence[Any] = (), mem=None, *,
+                    reuse_card_features: bool = True) -> dict[str, Any]:
     """Everything the model reads at one live decision, plus the residual
     bookkeeping a world sampler needs: ``n_c`` (unknown copies per card),
     ``sizes`` (unknown slots per receiver) and ``K`` (pinned copies per card and
     receiver, placed with their holder in every world)."""
     from ..train.belief_eval import known_counts
-    from ..train.belief_history import card_features
     from ..train.belief_labels import (actor_memory, belief_features, feasible_mask,
                                        hidden_counts, receiver_sizes)
     from ..train.belief_seq import row_card_planes
@@ -372,9 +381,14 @@ def decision_inputs(rnd, seat: int, refusals: Sequence[Any] = (), mem=None) -> d
     if (n_c < 0).any() or (sizes < 0).any():
         raise BeliefNumpyError("pinned copies exceed the hidden copies or a receiver")
     M = feasible_mask(rnd, seat, mem) & (n_c > 0)[:, None] & (sizes > 0)[None, :]
+    if reuse_card_features:
+        card_feat = _live_card_features(rnd.ordering.trump_suit, rnd.ordering.trump_rank).copy()
+    else:
+        from ..train.belief_history import card_features
+        card_feat = card_features(rnd.ordering).astype(np.float16).astype(np.float32)
     inp = history_tokens(rnd, refusals)
     inp.update({
-        "card_feat": card_features(rnd.ordering).astype(np.float16).astype(np.float32),
+        "card_feat": card_feat,
         "banker": int(rnd.banker), "seat": int(seat),
         "X": np.concatenate([x, sizes.astype(np.float32) / 25.0]),
         "row_card": row_card_planes(x[None])[0], "M": M,

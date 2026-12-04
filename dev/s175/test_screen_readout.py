@@ -39,7 +39,8 @@ def produced(tmp_path, capsys, monkeypatch, request):
                     leaf_first_trick_fallbacks=0, model_ids={"value": "c"*8},
                     unified_value=dict(package="c"*8, rows=32, trunk_forwards=1, error=None),
                 )
-            elif arm in (duel.UNIFIED_DECLARE_ARM, duel.CAPACITY_ARM) or (name == "fixture-challenger" and arm in duel.BURY_ARMS):
+            elif (arm in (duel.UNIFIED_DECLARE_ARM, duel.CAPACITY_ARM, duel.PLAY_RIDER_ARM)
+                  or (name == "fixture-challenger" and arm in duel.BURY_ARMS)):
                 self.last_bury_record = dict(self.last_bury_record, model_ids={"value": "c"*8},
                                              unified_value=dict(package="c"*8, rows=64, trunk_forwards=1, error=None))
 
@@ -140,6 +141,8 @@ def sealed(root, raw, *, reservation_change=None, terminal_change=None, rehearsa
         terminal.update(stage=reservation["stage"], window=reservation["window"], fault_policy=reservation["fault_policy"])
     elif "fault_policy" in reservation:
         terminal["fault_policy"] = reservation["fault_policy"]
+        if "window" in reservation:
+            terminal["window"] = reservation["window"]
     if terminal_change:
         terminal_change(terminal)
     contents = json.dumps(terminal).encode()
@@ -563,3 +566,25 @@ def test_s181_sealed_pair_requires_capacity_delivery_and_distinct_arms(produced,
     slots[0]["mirrors"][0]["capacity_delivery"]["complete"] = 0
     with pytest.raises(ValueError, match="missing capacity draw delivery"):
         duel.analyze_records(((row["seed"], row) for row in slots), **args)
+
+@pytest.mark.parametrize("produced", [duel.PLAY_RIDER_ARM], indirect=True)
+def test_play_riders_use_the_registered_pair_and_symmetric_strength_bar(produced, monkeypatch):
+    root, raw, slots = produced
+    arm = duel.PLAY_RIDER_ARM
+    window = "fixture-play-riders"
+    monkeypatch.setattr(duel, "WIDE_BURY_DEALS", len(slots))
+    registry = {"windows": [{"name": window, "purpose": "screen", "seed0": 10,
+                             "clusters": len(slots), "span": [10, 10 + len(slots)]}]}
+    monkeypatch.setattr(reader.seeds, "load", lambda _: registry)
+    pins = sealed(root, raw, rehearsal=False, reservation_change=lambda row: row.update(
+        arm=arm, window=window, fault_policy=duel.REVISED_FAULT_POLICY))
+    pins["arm"] = arm
+    monkeypatch.setitem(registry["windows"][0], "seed0", 11)
+    with pytest.raises(ValueError, match="does not match its registered window"):
+        reader.read_once(root, **pins)
+    monkeypatch.setitem(registry["windows"][0], "seed0", 10)
+    result = reader.read_once(root, **pins)
+    assert result["bar"] == {"mean": 0.010, "lb80": 0}
+    assert result["window"] == window
+    assert result["play_timing"]["A_ubv"]["n"] > 0
+    assert reader.read_once(root, saved_only=True, **pins) == result

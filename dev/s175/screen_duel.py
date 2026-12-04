@@ -42,7 +42,8 @@ S181_WINDOW = "s181-rt5-capacity-2941190000"
 CAPACITY_SUFFIX = "-capacity-product-v1"
 CAPACITY_ATTEMPTS = 512
 CAPACITY_MEAN = 0.01
-PAIRED_ARMS = (PAIRED_BURY_ARM, UNIFIED_DECLARE_ARM, CAPACITY_ARM)
+PLAY_RIDER_ARM = "A-ubv-play-riders-vs-ubv"
+PAIRED_ARMS = (PAIRED_BURY_ARM, UNIFIED_DECLARE_ARM, CAPACITY_ARM, PLAY_RIDER_ARM)
 BURY_ARMS = (UNIFIED_BURY_ARM, WIDE_BURY_ARM, *PAIRED_ARMS)
 SCREEN_ARMS = ("A", "B", *BURY_ARMS)
 WIDE_BURY_DEALS = 1_000
@@ -86,10 +87,13 @@ def side_envs(directories, package_env, arm="A"):
             if (recipe["bury_wide_k"] != PAIRED_BURY_CAPS[side]
                     or recipe["bury_config"].model_worlds != 32):
                 raise ValueError(f"{side}: wrong paired bury width or model worlds")
-    if arm in (UNIFIED_DECLARE_ARM, CAPACITY_ARM):
+    if arm in (UNIFIED_DECLARE_ARM, CAPACITY_ARM, PLAY_RIDER_ARM):
         control = dict(challenger, SHENGJI_BOT=served_config.registry_name(challenger))
     if arm == UNIFIED_DECLARE_ARM:
         challenger = served_config.apply_overrides(challenger, ("udv",))
+    if arm == PLAY_RIDER_ARM:
+        challenger.update(SHENGJI_PV_EXACT_FOLLOW_ANYTIME_EIGHT="1",
+                          SHENGJI_PV_PUBLIC_FORCED_SINGLETON="1")
     name = served_config.registry_name(challenger)
     if arm != CAPACITY_ARM and name == control["SHENGJI_BOT"]:
         raise ValueError("the comparison registered the same policy name for both sides")
@@ -146,7 +150,7 @@ def _validate_score(mirror, where):
 
 
 def _deal_count(arm):
-    return WIDE_BURY_DEALS if arm in (WIDE_BURY_ARM, PAIRED_BURY_ARM, CAPACITY_ARM) else SCREEN_DEALS
+    return WIDE_BURY_DEALS if arm in (WIDE_BURY_ARM, PAIRED_BURY_ARM, CAPACITY_ARM, PLAY_RIDER_ARM) else SCREEN_DEALS
 
 
 def _reservation(arm, seed0, deals, rehearsal, *, confirmation=False):
@@ -310,12 +314,14 @@ def _score(result, names, levels, points, samples):
         candidate_bury = result["bury_timing"]["ex"]
         if candidate_bury is None:
             raise ValueError("missing candidate bury timing")
-        if not result["rehearsal"] and not s208 and result["arm"] != CAPACITY_ARM:
+        if not result["rehearsal"] and not s208 and result["arm"] not in (CAPACITY_ARM, PLAY_RIDER_ARM):
             result["bury_bar"] = dict(p99_seconds=3, fallbacks=0)
             if result["arm"] == PAIRED_BURY_ARM:
                 result["bury_bar"] = dict(p99_seconds=1.0, fallbacks=0)
             elif "fault_policy" in result:
                 result["bury_bar"] = dict(p99_seconds=3, fallback_max_share=float(REVISED_FAULT_SHARE))
+    if result["arm"] == PLAY_RIDER_ARM:
+        result["play_timing"]["A_ubv"] = result["play_timing"].pop("R55")
     if result["rehearsal"]:
         return dict(result, verdict="REHEARSAL_VALID")
     if s208:
@@ -332,7 +338,8 @@ def _score(result, names, levels, points, samples):
         passed = levels["mean"] >= readout.CONFIRM_BAR_MEAN and levels["ci95"][0] > readout.CONFIRM_BAR_LB95
         bar = dict(mean=readout.CONFIRM_BAR_MEAN, lb95_two_sided=readout.CONFIRM_BAR_LB95)
     else:
-        minimum_mean = {WIDE_BURY_ARM: WIDE_BURY_MEAN, CAPACITY_ARM: CAPACITY_MEAN}.get(
+        minimum_mean = {WIDE_BURY_ARM: WIDE_BURY_MEAN, CAPACITY_ARM: CAPACITY_MEAN,
+                        PLAY_RIDER_ARM: 0.010}.get(
             result["arm"], readout.SCREEN_BAR_MEAN)
         passed = levels["mean"] >= minimum_mean and levels["lb80"] > readout.SCREEN_BAR_LB80
         bar = dict(mean=minimum_mean, lb80=readout.SCREEN_BAR_LB80)
@@ -347,7 +354,7 @@ def _score(result, names, levels, points, samples):
 def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
     """Score one reservation after the caller authenticates the slot bytes."""
     _reservation(arm, seed0, deals, rehearsal)
-    if arm == UNIFIED_DECLARE_ARM or (arm in (PAIRED_BURY_ARM, CAPACITY_ARM) and not rehearsal):
+    if arm == UNIFIED_DECLARE_ARM or (arm in (PAIRED_BURY_ARM, CAPACITY_ARM, PLAY_RIDER_ARM) and not rehearsal):
         raise ValueError("the paired comparison requires the sealed streaming reader")
     validity, rows = validate_slots(slots, arm=arm, seed0=seed0, deals=deals,
                                     package_dirs=package_dirs, package_env=package_env)

@@ -1,0 +1,11 @@
+{
+  "name": "s175-rt5-a-confirm-2941130000",
+  "purpose": "screen",
+  "seed0": 2941130000,
+  "clusters": 7840,
+  "span": [2941130000, 2941137840],
+  "created_at": "2026-12-04T02:00:00Z",
+  "host": "pending",
+  "git_head": "5de5362702dcc82ed3b06c31ae272a8a5dc58b01",
+  "note": "Fresh RT5 A+ubv confirmation against served R55. Deal keys cleared against the prior RT5 screen window and its pinned RT5/R55/RT4/checkpoint and archive exposure. Receipt sha256 edd81caba585a83894a2175f16f781024e0bd915d1ffdc8aa3eab666263b33b4. Host admission and dispatch are separate."
+}

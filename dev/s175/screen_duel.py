@@ -28,6 +28,7 @@ else:
 SCHEMA = "s175-paired-deal-v3"
 KIND = "screen"
 SCREEN_DEALS = 3_920
+CONFIRM_DEALS = 7_840
 UNIFIED_BURY_ARM = "A-ubv"
 WIDE_BURY_ARM = "A-ubv-k128"
 BURY_ARMS = (UNIFIED_BURY_ARM, WIDE_BURY_ARM)
@@ -123,18 +124,18 @@ def _deal_count(arm):
     return WIDE_BURY_DEALS if arm == WIDE_BURY_ARM else SCREEN_DEALS
 
 
-def _reservation(arm, seed0, deals, rehearsal):
+def _reservation(arm, seed0, deals, rehearsal, *, confirmation=False):
     if arm not in SCREEN_ARMS:
         raise ValueError(f"unknown matched fit arm {arm!r}")
-    expected = _deal_count(arm)
-    if type(seed0) is not int or seed0 < 0 or type(deals) is not int or not 1 <= deals <= expected:
+    if type(seed0) is not int or seed0 < 0 or type(deals) is not int or deals < 1:
         raise ValueError("invalid S175 screen seed reservation")
     if type(rehearsal) is not bool:
         raise ValueError("rehearsal must be a boolean")
-    if rehearsal and deals == expected:
-        raise ValueError("a full screen cannot be scored as a rehearsal")
-    if not rehearsal and deals != expected:
-        raise ValueError(f"the S175 screen requires all {expected} reserved deals")
+    if confirmation:
+        if arm != UNIFIED_BURY_ARM or rehearsal or deals != CONFIRM_DEALS:
+            raise ValueError(f"S175 confirmation requires A+ubv and all {CONFIRM_DEALS} reserved deals")
+    elif (rehearsal and deals >= _deal_count(arm)) or (not rehearsal and deals != _deal_count(arm)):
+        raise ValueError(f"the S175 screen requires all {_deal_count(arm)} reserved deals")
 
 
 def _validate_slot(seed, slot, seed0, *, cohort_allows_fallbacks=False):
@@ -209,6 +210,9 @@ def validate_slots(slots, *, arm, seed0, deals, package_dirs, package_env):
 def _record_times(samples, rows):
     for _, row in rows:
         samples["bury"][row["bury"]["side"]].append(row["bury"]["seconds"])
+        if "declare" in samples:
+            for declaration in row["declares"]:
+                samples["declare"][declaration["side"]].append(declaration["seconds"])
         for side, _, _, _, seconds in row["plays"]:
             samples[side].append(seconds)
 
@@ -227,15 +231,21 @@ def _score(result, names, levels, points, samples):
         if not result["rehearsal"]:
             result["bury_bar"] = dict(p99_seconds=3, fallbacks=0)
             if "fault_policy" in result:
-                result["bury_bar"] = dict(p99_seconds=3, fallback_max_share=REVISED_FAULT_SHARE)
+                result["bury_bar"] = dict(p99_seconds=3, fallback_max_share=float(REVISED_FAULT_SHARE))
     if result["rehearsal"]:
         return dict(result, verdict="REHEARSAL_VALID")
-    minimum_mean = WIDE_BURY_MEAN if result["arm"] == WIDE_BURY_ARM else readout.SCREEN_BAR_MEAN
-    passed = levels["mean"] >= minimum_mean and levels["lb80"] > readout.SCREEN_BAR_LB80
+    if result.get("stage") == "confirmation":
+        declare = {side: readout.latency(times) for side, times in samples["declare"].items()}
+        result["declare_timing"] = dict(R55=declare["def"], candidate=declare["ex"])
+        passed = levels["mean"] >= readout.CONFIRM_BAR_MEAN and levels["ci95"][0] > readout.CONFIRM_BAR_LB95
+        bar = dict(mean=readout.CONFIRM_BAR_MEAN, lb95_two_sided=readout.CONFIRM_BAR_LB95)
+    else:
+        minimum_mean = WIDE_BURY_MEAN if result["arm"] == WIDE_BURY_ARM else readout.SCREEN_BAR_MEAN
+        passed = levels["mean"] >= minimum_mean and levels["lb80"] > readout.SCREEN_BAR_LB80
+        bar = dict(mean=minimum_mean, lb80=readout.SCREEN_BAR_LB80)
     if result["arm"] in BURY_ARMS:
         passed = passed and candidate_bury["p99"] <= result["bury_bar"]["p99_seconds"]
-    return dict(result, verdict="PASS" if passed else "FAIL",
-                bar=dict(mean=minimum_mean, lb80=readout.SCREEN_BAR_LB80))
+    return dict(result, verdict="PASS" if passed else "FAIL", bar=bar)
 
 
 def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
@@ -257,14 +267,19 @@ def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
                   [(m0["ex_attacker_points_signed"] + m1["ex_attacker_points_signed"]) / 2 for m0, m1 in pairs], samples)
 
 
-def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_model=None, fault_policy=None):
+def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_model=None,
+                    fault_policy=None, confirmation=False):
     """Validate one authenticated slot at a time and retain only paired scalars."""
-    _reservation(arm, seed0, deals, rehearsal)
+    _reservation(arm, seed0, deals, rehearsal, confirmation=confirmation)
     result = dict(schema="s175-screen-result-v1", arm=arm, seed0=seed0, deals=deals, rehearsal=rehearsal)
+    if confirmation:
+        result["stage"] = "confirmation"
     cohort = {side: Counter() for side in readout.SIDES}
     levels, points = [], []
     samples = {side: array("d") for side in readout.SIDES}
     samples["bury"] = {side: array("d") for side in readout.SIDES}
+    if confirmation:
+        samples["declare"] = {side: array("d") for side in readout.SIDES}
     site_checks = _site_checks(arm, unified_model)
     if fault_policy is not None:
         if fault_policy != REVISED_FAULT_POLICY:
@@ -311,12 +326,16 @@ def main(argv=None):
     parser.add_argument("--start-seed", type=int, help="first seed in this batch, defaults to --seed0")
     parser.add_argument("--deals", required=True, type=int, help="number of contiguous deal seeds in this batch")
     parser.add_argument("--arm-b-only", action="store_true")
+    parser.add_argument("--confirmation", action="store_true")
     args = parser.parse_args(argv)
     if args.arm_b_only and args.arm != "B":
         parser.error("--arm-b-only requires arm B")
     start = args.seed0 if args.start_seed is None else args.start_seed
-    if not 0 <= args.seed0 <= start or args.deals < 1 or start + args.deals > args.seed0 + _deal_count(args.arm):
-        parser.error("the batch must be nonempty and fit inside the screen reservation at nonnegative --seed0")
+    if args.confirmation and args.arm != UNIFIED_BURY_ARM:
+        parser.error("--confirmation requires A+ubv")
+    window = CONFIRM_DEALS if args.confirmation else _deal_count(args.arm)
+    if not 0 <= args.seed0 <= start or args.deals < 1 or start + args.deals > args.seed0 + window:
+        parser.error("the batch must be nonempty and fit inside the reserved window at nonnegative --seed0")
 
     # A profile installed at package import can outlive the environment setting.
     if rules_profile.active() != rules_profile.DEFAULT or rules_profile.requested() != rules_profile.DEFAULT:

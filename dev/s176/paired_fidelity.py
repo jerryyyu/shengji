@@ -22,10 +22,11 @@ from shengji.ai.history_legality import (
 from shengji.ai.mcbot import MCBot
 from shengji.ai.memory import Memory
 from shengji.ai.refusal import refusal_consistent
+from shengji.train import pv_native
 from shengji.train.data import deal_key
 
 WORLDS = 64
-SCHEMA = "s181-paired-fidelity-root-v3"
+SCHEMA = "s181-paired-fidelity-root-v4"
 
 
 class FrozenMarginals:
@@ -78,7 +79,13 @@ def _arm(rnd, seat, refusals, target, truth, worlds, independent, padding, secon
     )
 
 
-def compare(rnd, seat, recorded, max_attempts, *, worlds=WORLDS):
+def require_faithful_mode(native):
+    if native and not pv_native.HAVE_NATIVE:
+        raise ValueError("native faithful draw requested but its kernel is unavailable")
+
+
+def compare(rnd, seat, recorded, max_attempts, *, worlds=WORLDS, faithful_native=False):
+    require_faithful_mode(faithful_native)
     if type(worlds) is not int or worlds < 1 or type(max_attempts) is not int or max_attempts < 1:
         raise ValueError("expected positive integer world count and attempt limit")
     seed = recorded["belief_seed"]
@@ -92,7 +99,7 @@ def compare(rnd, seat, recorded, max_attempts, *, worlds=WORLDS):
     start = perf_counter()
     faithful = bn.BeliefProposal(
         FrozenMarginals(probabilities), rnd, seat, refusals, seed=seed,
-        batch=worlds, forbidden=constraints, declarations=declarations, faithful=True,
+        batch=worlds, forbidden=constraints, declarations=declarations, faithful=True, native=faithful_native,
         condition_single_refusals=True, condition_accepted_throws=True,
     )
     sampler = MCBot(seed=seed)
@@ -144,7 +151,7 @@ def compare(rnd, seat, recorded, max_attempts, *, worlds=WORLDS):
     return dict(
         schema=SCHEMA, seed=seed, seat=seat, deal_key=deal_key(rnd.deck),
         projected_q_sha256=sha256(np.asarray(target.Q, dtype="<f8").tobytes(order="C")).hexdigest(),
-        capacity_max_attempts=max_attempts, faithful=control, capacity=candidate,
+        capacity_max_attempts=max_attempts, faithful_native=faithful_native, faithful=control, capacity=candidate,
         faithful_minus_capacity_copy_weighted_tv=delta,
     )
 
@@ -156,6 +163,7 @@ def main(argv=None):
     parser.add_argument("--round", type=int, dest="round_no", required=True)
     parser.add_argument("--ply", type=int, required=True)
     parser.add_argument("--max-attempts", type=int, required=True)
+    parser.add_argument("--faithful-native", action="store_true")
     args = parser.parse_args(argv)
     with args.log.open("rb") as stream:
         stamp = args.log.stat()
@@ -164,7 +172,7 @@ def main(argv=None):
         rnd, seat, recorded = debug.room_log_decision(args.log, args.round_no, args.ply)
         if args.log.stat() != stamp:
             raise ValueError("saved room log changed during read")
-    row = compare(rnd, seat, recorded, args.max_attempts)
+    row = compare(rnd, seat, recorded, args.max_attempts, faithful_native=args.faithful_native)
     print(json.dumps(dict(row, room=args.log.stem, round=args.round_no, ply=args.ply,
                           log_sha256=args.log_sha256), sort_keys=True, allow_nan=False))
     return 0

@@ -8,7 +8,7 @@ from operator import itemgetter
 import os
 from pathlib import Path
 
-from dev.s176.paired_fidelity import compare
+from dev.s176.paired_fidelity import compare, require_faithful_mode
 from dev.s176.paired_fidelity_readout import read_schedule, schedule_roots
 from server.scripts import belief_debug as debug
 from shengji import releases
@@ -50,7 +50,8 @@ def _positions(path, root_ids, stamp):
     return found
 
 
-def run(schedule, digest, log_dir, output, start=0, count=None):
+def run(schedule, digest, log_dir, output, start=0, count=None, *, faithful_native=False):
+    require_faithful_mode(faithful_native)
     roots = schedule_roots(read_schedule(schedule, digest))
     end = len(roots) if count is None else start + count
     if not 0 <= start < end <= len(roots):
@@ -69,7 +70,7 @@ def run(schedule, digest, log_dir, output, start=0, count=None):
                     raise ValueError(f"scheduled deck differs at {room} round {number} ply {ply}")
                 if recorded.get("policy") != policy:
                     raise ValueError(f"scheduled root is not the served R55 policy: {room} round {number} ply {ply}")
-                row = compare(rnd, seat, recorded, cap)
+                row = compare(rnd, seat, recorded, cap, faithful_native=faithful_native)
                 tape.write(json.dumps(dict(row, room=room, round=number, ply=ply, log_sha256=log_sha),
                                       allow_nan=False, sort_keys=True) + "\n")
                 tape.flush()
@@ -83,8 +84,10 @@ def main(argv=None):
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--start", type=int, default=0, help="zero-based first root")
     parser.add_argument("--count", type=int, help="root count, defaulting to the rest of the schedule")
+    parser.add_argument("--faithful-native", action="store_true", help="require the native faithful proposal kernel")
     args = parser.parse_args(argv)
-    run(args.schedule, args.schedule_sha256, args.log_dir, args.output, args.start, args.count)
+    run(args.schedule, args.schedule_sha256, args.log_dir, args.output, args.start, args.count,
+        faithful_native=args.faithful_native)
     return 0
 
 

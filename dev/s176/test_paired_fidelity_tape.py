@@ -103,3 +103,48 @@ def test_refuses_wrong_binding_before_sampling(tmp_path, monkeypatch, fault, err
     with pytest.raises(ValueError, match=error):
         producer.run(spec, digest, tmp_path, output)
     assert not output.exists() or not output.read_bytes()
+
+
+def test_native_faithful_cli_uses_kernel_or_refuses_before_claim(tmp_path, monkeypatch):
+    from shengji.train import pv_native
+
+    roots = room_log(tmp_path / "FX11.jsonl", 11, 64)
+    spec = tmp_path / "schedule.json"
+    digest = make_schedule(spec, roots)
+    args = ["--schedule", str(spec), "--schedule-sha256", digest, "--log-dir", str(tmp_path)]
+    native = tmp_path / "native.jsonl"
+    if not pv_native.HAVE_NATIVE:
+        with pytest.raises(ValueError, match="kernel is unavailable"):
+            producer.main([*args, "--output", str(native), "--faithful-native"])
+        assert not native.exists()
+        return
+
+    draws = 0
+    kernel = pv_native.belief_sample_worlds
+
+    def count_native(*args):
+        nonlocal draws
+        result = kernel(*args)
+        assert result is not None
+        draws += 1
+        return result
+
+    monkeypatch.setattr(pv_native, "belief_sample_worlds", count_native)
+    reference = tmp_path / "reference.jsonl"
+    producer.main([*args, "--output", str(reference)])
+    assert draws == 0
+    producer.main([*args, "--output", str(native), "--faithful-native"])
+    assert draws > 0
+
+    def summary(path):
+        return reader.summarize(reader.read_schedule(spec, digest),
+                                map(json.loads, path.read_text().splitlines()))
+
+    ref_result, native_result = summary(reference), summary(native)
+    assert ref_result["faithful_native"] is False
+    assert native_result["faithful_native"] is True
+    assert ref_result["paired_worlds_sha256"] == native_result["paired_worlds_sha256"]
+    rows = [*map(json.loads, native.read_text().splitlines())]
+    rows[1]["faithful_native"] = False
+    with pytest.raises(ValueError, match="mixed faithful kernel"):
+        reader.summarize(reader.read_schedule(spec, digest), rows)

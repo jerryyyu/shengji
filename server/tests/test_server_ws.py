@@ -3711,10 +3711,15 @@ def test_attach_clears_a_deliberate_leave():
     assert seat.connected and not seat.left_by_choice
 
 
-def test_frames_count_down_the_declare_window(client, monkeypatch):
+@pytest.mark.parametrize("async_declares", [False, True])
+def test_frames_count_down_the_declare_window(client, monkeypatch, async_declares):
+    """Every declare-window frame counts down. With async deal declares the
+    frames before the window opens (the last card, the end-of-deal drain)
+    show no countdown, and the countdown never rises once it runs."""
     from shengji.ai.heuristic import HeuristicBot
     from shengji.api import server as srv
 
+    monkeypatch.setattr(srv, "ASYNC_DEAL_DECLARES", async_declares)
     monkeypatch.setattr(HeuristicBot, "decide_declare", lambda *a, **kw: None)
     monkeypatch.setattr(srv, "DEAL_DELAY", 0.0)
     with client.websocket_connect("/ws") as a:
@@ -3728,6 +3733,11 @@ def test_frames_count_down_the_declare_window(client, monkeypatch):
             st = _drain(a, "state")
         declaring = [d for ph, d in seen if ph == "declare"]
         assert declaring, "no frame in the declare window"
+        if async_declares:
+            first = next(i for i, d in enumerate(declaring) if d is not None)
+            assert all(d is None for d in declaring[:first])
+            declaring = declaring[first:]
+            assert declaring == sorted(declaring, reverse=True)
         assert all(d is not None and 0 <= d <= srv.DECLARE_GRACE for d in declaring), [x for x in seen if x[0] != "deal"]
         assert all(d is None for ph, d in seen if ph != "declare")
         assert srv.rooms[code].declare_until is None

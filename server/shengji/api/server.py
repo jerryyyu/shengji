@@ -147,6 +147,9 @@ CHAT_MAX_LEN = 300    # per-message cap
 DEAL_DELAY = 0.2           # seconds between dealt cards (~20s full deal)
 DECLARE_GRACE = 5.0        # window after the deal; extended on new declarations
 DECLARE_EXTEND = 3.0
+# When enabled, mid-deal gated bot declare searches run in per-seat background tasks
+# so slow value-declare evaluations never delay the DEAL_DELAY card cadence.
+ASYNC_DEAL_DECLARES = os.environ.get("SHENGJI_ASYNC_DEAL_DECLARES", "").strip() == "1"
 ROOM_TTL = 300.0           # grace before deleting a room with no humans connected
 EMPTY_ROOM_BOT_DELAY = 10.0  # least seconds per bot move while no human is connected
 EMPTY_ROOM_POLL = 0.25     # how often a long empty-room wait re-checks for a human
@@ -2571,6 +2574,212 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
     return complete
 
 
+def _spawn_async_mid_deal_task(
+    room: Room,
+    original_round: Any,
+    game: Any,
+    owner: Any,
+    bot: Any,
+    seat: int,
+    in_flight: dict[int, asyncio.Task],
+    dirty: set[int],
+    cancelling: list[bool],
+) -> None:
+    """Snapshot the live round/bot and register one async mid-deal declare task (caller holds lock)."""
+    declaration = original_round.declaration
+    round_copy, bot_copy = copy.deepcopy(original_round), copy.deepcopy(bot)
+    task = asyncio.create_task(
+        _run_async_mid_deal_declare(
+            room, original_round, game, owner, bot, bot_copy, round_copy,
+            seat, declaration, in_flight, dirty, cancelling,
+        )
+    )
+    in_flight[seat] = task
+
+
+async def _run_async_mid_deal_declare(
+    room: Room,
+    original_round: Any,
+    game: Any,
+    owner: Any,
+    bot: Any,
+    bot_copy: Any,
+    round_copy: Any,
+    seat: int,
+    declaration: Any,
+    in_flight: dict[int, asyncio.Task],
+    dirty: set[int],
+    cancelling: list[bool],
+) -> None:
+    """Run one mid-deal gated bot declaration off the deal loop and commit if still valid."""
+    def emit(kind, **fields):
+        room.log_event("model_search", seat=seat, mode="bot", phase="declare",
+                       policy=getattr(bot_copy, "policy_name", "W32"),
+                       event=kind, **fields)
+
+    cards = await run_model_search(
+        lambda: asyncio.to_thread(bot_copy.decide_declare, round_copy, seat, final=False),
+        emit,
+    )
+    async with room.lock:
+        rnd = room.round
+        still_valid_seat = (
+            room.game is game
+            and rnd is original_round
+            and rnd is not None
+            and _acting_bot(room) is bot
+            and rnd.phase in ("deal", "declare")
+            and seat < len(room.seats)
+            and room.seats[seat] is owner
+            and owner.is_bot
+        )
+        if not still_valid_seat:
+            return
+        if rnd.declaration is not declaration:
+            # Another player's declaration landed while we searched: discard the stale
+            # result and mark this seat dirty so it re-evaluates once against the new state.
+            dirty.add(seat)
+        else:
+            # Intentionally do not call _keep_acting_bot here so concurrent per-seat tasks
+            # keep seeing the same _acting_bot(room) identity; PVSearchBot.decide_declare
+            # only mutates last_declare_record, which is logged below.
+            committed = False
+            if cards:
+                try:
+                    rnd.declare(seat, cards)
+                    room.log_event("declare", seat=seat, cards=cards, bot=True)
+                    committed = True
+                except IllegalPlay:
+                    committed = False
+            record = getattr(bot_copy, "last_declare_record", None)
+            if record is not None:
+                room.log_event("declare_decision", seat=seat, record=record, bot=True)
+            if committed:
+                await broadcast(room)
+
+        if seat in dirty and not cancelling[0]:
+            dirty.discard(seat)
+            value_declare = getattr(bot, "value_declare", False)
+            gate = getattr(bot, "declare_gate", None)
+            gated = value_declare and (not callable(gate) or gate(rnd, seat, False)[1])
+            if gated:
+                _spawn_async_mid_deal_task(
+                    room, rnd, game, owner, bot, seat, in_flight, dirty, cancelling,
+                )
+            elif not value_declare:
+                inline_cards = bot.decide_declare(rnd, seat, final=False)
+                if inline_cards:
+                    try:
+                        rnd.declare(seat, inline_cards)
+                        room.log_event("declare", seat=seat, cards=inline_cards, bot=True)
+                    except IllegalPlay:
+                        pass
+                    else:
+                        await broadcast(room)
+
+
+async def _schedule_async_mid_deal_declare(
+    room: Room,
+    original_round: Any,
+    seat: int,
+    in_flight: dict[int, asyncio.Task],
+    dirty: set[int],
+    cancelling: list[bool],
+) -> None:
+    """Handle one dealt card's bot declare without blocking the card-dealing loop.
+
+    Cheap/ungated checks stay inline; gated value-declare searches spawn at most
+    one background task per bot seat at a time, marking the seat dirty when a new
+    card arrives during an active search so one fresh re-evaluation runs when it ends.
+    """
+    async with room.lock:
+        rnd = room.round
+        if rnd is not original_round or rnd is None or rnd.phase not in ("deal", "declare"):
+            return
+        if seat >= len(room.seats) or not room.seats[seat].is_bot:
+            return
+        active = in_flight.get(seat)
+        if active is not None and not active.done():
+            dirty.add(seat)
+            return
+        bot = _acting_bot(room)
+        value_declare = getattr(bot, "value_declare", False)
+        gate = getattr(bot, "declare_gate", None)
+        gated = value_declare and (not callable(gate) or gate(rnd, seat, False)[1])
+        if not gated:
+            cards = bot.decide_declare(rnd, seat, final=False)
+            if cards:
+                try:
+                    rnd.declare(seat, cards)
+                    room.log_event("declare", seat=seat, cards=cards, bot=True)
+                except IllegalPlay:
+                    pass
+                else:
+                    await broadcast(room)
+            return
+        dirty.discard(seat)
+        _spawn_async_mid_deal_task(
+            room, rnd, room.game, room.seats[seat], bot, seat, in_flight, dirty, cancelling,
+        )
+
+
+async def _drain_async_declares(
+    in_flight: dict[int, asyncio.Task],
+    dirty: set[int],
+    cancelling: list[bool],
+    *,
+    cancel: bool = True,
+) -> None:
+    """Finish or cancel and fully drain all in-flight mid-deal bot declare tasks.
+
+    Shields each child await from caller cancellation so cancelling the parent
+    deal task during a natural end-of-deal drain cancels every owned worker,
+    finishes draining them all, and then re-raises the caller's CancelledError.
+    """
+    if cancel:
+        cancelling[0] = True
+        dirty.clear()
+    current = asyncio.current_task()
+    baseline_cancels = current.cancelling() if current is not None else 0
+    caller_cancelled = False
+
+    while in_flight:
+        tasks = list(in_flight.values())
+        in_flight.clear()
+        if cancel or caller_cancelled:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+        for task in tasks:
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    if current is not None and current.cancelling() > baseline_cancels:
+                        caller_cancelled = True
+                        while current.cancelling() > baseline_cancels:
+                            current.uncancel()
+                        cancelling[0] = True
+                        dirty.clear()
+                        for other in tasks:
+                            if not other.done():
+                                other.cancel()
+                        for other in in_flight.values():
+                            if not other.done():
+                                other.cancel()
+                    elif task.done():
+                        break
+                except Exception:
+                    # logged once below, from the finished task
+                    break
+            if task.done() and not task.cancelled():
+                exc = task.exception()
+                if exc is not None:
+                    logging.warning("async mid-deal declare failed: %s: %s", type(exc).__name__, exc)
+    if caller_cancelled:
+        raise asyncio.CancelledError
+
+
 async def run_deal(room: Room) -> None:
     """Stream the deal card by card, then run the declare grace window."""
     rnd = room.round
@@ -2578,6 +2787,10 @@ async def run_deal(room: Room) -> None:
     room.declare_until = None
     loop = asyncio.get_event_loop()
     published = None
+    in_flight: dict[int, asyncio.Task] = {}
+    dirty: set[int] = set()
+    cancelling: list[bool] = [False]
+    normal_exit = False
 
     async def pace() -> None:
         # The next frame is due DEAL_DELAY after the last one; a bot's
@@ -2589,24 +2802,40 @@ async def run_deal(room: Room) -> None:
             if wait > 0:
                 await asyncio.sleep(wait)
 
-    while True:
-        await pace()
-        async with room.lock:
-            if room.round is not rnd:
-                return
-            if rnd.phase != "deal":
-                break
-            seat, idx, code = rnd.deal_next()
-            room.ids[seat][idx] = code
-            if rnd.phase == "declare":
-                # provisional, so the frames before the window opens (the
-                # last card, the bots' last declarations) already count down
-                room.declare_until = asyncio.get_running_loop().time() + DECLARE_GRACE
-            # The card shows at once; the bots decide on it inside its gap,
-            # and each declaration they make publishes as it commits.
-            await broadcast(room)
-            published = loop.time()
-        await _bot_declares(room, [seat])
+    try:
+        while True:
+            await pace()
+            async with room.lock:
+                if room.round is not rnd:
+                    return
+                if rnd.phase != "deal":
+                    normal_exit = True
+                    break
+                seat, idx, code = rnd.deal_next()
+                room.ids[seat][idx] = code
+                if rnd.phase == "declare" and not ASYNC_DEAL_DECLARES:
+                    # provisional, so the frames before the window opens (the
+                    # last card, the bots' last declarations) already count down.
+                    # Async declares leave it unset: the end-of-deal drain has no
+                    # bound, and a countdown must not restart upward when it ends.
+                    room.declare_until = asyncio.get_running_loop().time() + DECLARE_GRACE
+                # The card shows at once; the bots decide on it inside its gap,
+                # and each declaration they make publishes as it commits.
+                await broadcast(room)
+                published = loop.time()
+            if ASYNC_DEAL_DECLARES:
+                await _schedule_async_mid_deal_declare(room, rnd, seat, in_flight, dirty, cancelling)
+            else:
+                await _bot_declares(room, [seat])
+            async with room.lock:
+                if room.round is not rnd:
+                    return
+    finally:
+        if in_flight:
+            await _drain_async_declares(in_flight, dirty, cancelling, cancel=not normal_exit)
+
+    if ASYNC_DEAL_DECLARES:
+        # the end-of-deal drain awaited searches, so the round may have been replaced
         async with room.lock:
             if room.round is not rnd:
                 return

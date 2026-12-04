@@ -16,10 +16,14 @@ from dev.bd_declare_speed.bot import wrap_with_fast_declare
 from dev.bd_declare_speed.screen import arm_config
 from shengji.ai.unified_numpy import _gelu_float32
 from shengji.engine import fast, rules_profile
+from shengji.engine.cards import SUITS, make_deck
 from shengji.eval import served_config
 
 ARMS = ("incumbent", "full_w64", "optimized_one")
-ASYNC_ARMS = ("incumbent", "async_r55", "async_full_w64")
+ASYNC_ARMS = ("incumbent", "async_r55", "sync_full_w64", "async_full_w64")
+ASYNC_ENABLED = ("async_r55", "async_full_w64")
+W64_UDV_ARMS = ("sync_full_w64", "async_full_w64")
+DECK_CARDS = frozenset(make_deck())
 ADAPTIVE_SUFFIX = "-adaptive-w16-w64"
 TARGET_SECONDS = 0.150
 CARD_GAP_SECONDS = 0.800
@@ -190,8 +194,8 @@ async def collect_async(sides, seed0, count, scratch, hold, *, start=0):
     for index in range(start, start + count):
         rotation = index % len(ASYNC_ARMS)
         for arm in ASYNC_ARMS[rotation:] + ASYNC_ARMS[:rotation]:
-            candidate = sides["full_w64"] if arm == "async_full_w64" else incumbent
-            enabled = arm != "incumbent"
+            candidate = sides["full_w64"] if arm in W64_UDV_ARMS else incumbent
+            enabled = arm in ASYNC_ENABLED
             with patch.object(timing.srv, "ASYNC_DEAL_DECLARES", enabled):
                 for mirror in (0, 1):
                     if hold.exists() or hold.is_symlink():
@@ -215,14 +219,26 @@ def summarize_async(records, sides, seed0, count, *, start=0):
         arm, row = record["arm"], record["row"]
         seed, mirror = record["seed"], row["mirror"]
         key = seed, mirror
-        candidate = full if arm == "async_full_w64" else incumbent
+        candidate = full if arm in W64_UDV_ARMS else incumbent
         if (key not in expected or key in rooms[arm] or row["ex_team"] != mirror
-                or record["async_declare"] is not (arm != "incumbent")
+                or record["async_declare"] is not (arm in ASYNC_ENABLED)
                 or row["names"] != {"def": incumbent.name, "ex": candidate.name}
                 or row["declare_worlds"] != {"def": 64, "ex": 64}
                 or (row["round_kind"], row["trump_rank"], row["planned_banker"])
                 != timing.dev.duel.round_plan(seed - seed0)):
             raise ValueError("async timing mirror differs from the reserved plan")
+        sequence = row["visible_declares"]
+        contract = row["declared_contract"]
+        if (not isinstance(sequence, list) or any(
+                not isinstance(call, dict) or set(call) != {"seat", "cards"}
+                or not readout._seat(call["seat"]) or not isinstance(call["cards"], list)
+                or not 1 <= len(call["cards"]) <= 2
+                or any(not isinstance(card, str) or card not in DECK_CARDS for card in call["cards"])
+                for call in sequence)
+                or not isinstance(contract, dict) or set(contract) != {"banker", "trump_suit", "trump_is_nt"}
+                or not readout._seat(contract["banker"]) or contract["banker"] != row["banker"]
+                or contract["trump_suit"] not in (*SUITS, None) or type(contract["trump_is_nt"]) is not bool):
+            raise ValueError("missing or malformed visible declaration outcome")
         rooms[arm][key] = row
         gaps, close = row["card_gaps"], row["first_card_to_declare_close"]
         if (len(gaps) != 99 or any(not readout._timing(value) for value in (*gaps, close))
@@ -239,7 +255,7 @@ def summarize_async(records, sides, seed0, count, *, start=0):
                     or attempt["worlds"] != 64 or attempt["worlds_completed"] != 64):
                 raise ValueError(f"{arm}: failed, cancelled, or incomplete declaration")
             errors = readout._site_reasons(arm, "declare", attempt["receipt"],
-                                           arm == "async_full_w64" and seat % 2 == mirror,
+                                           arm in W64_UDV_ARMS and seat % 2 == mirror,
                                            unified_model=model)
             if errors:
                 raise ValueError(errors[0])
@@ -258,23 +274,34 @@ def summarize_async(records, sides, seed0, count, *, start=0):
         values["declare_total"].append(sum(all_declares))
     if not expected or any(set(rows) != expected or not samples[arm]["admitted"] for arm, rows in rooms.items()):
         raise ValueError("missing async timing mirror or admitted calls")
-    for key in expected:
-        keys = {rooms[arm][key]["deal_key"] for arm in ASYNC_ARMS}
+    for seed in range(seed0 + start, seed0 + start + count):
+        keys = {rooms[arm][seed, mirror]["deal_key"] for arm in ASYNC_ARMS for mirror in (0, 1)}
         if len(keys) != 1 or not re.fullmatch(r"deck:[a-f0-9]{64}", next(iter(keys))):
-            raise ValueError("async timing arms differ in dealt cards")
+            raise ValueError("async timing arms and mirrors differ in dealt cards")
     stats = {arm: {metric: readout.latency(values) for metric, values in arm_samples.items()}
              for arm, arm_samples in samples.items()}
     deltas = {}
     for arm in ASYNC_ARMS[1:]:
         deltas[arm] = {metric: stats[arm][metric]["p99"] - stats["incumbent"][metric]["p99"]
                        for metric in ("card_gap", "longest_gap", "deal_total")}
+    agreement = {}
+    for control, candidate in (("incumbent", "async_r55"), W64_UDV_ARMS):
+        pairs = [(rooms[control][key], rooms[candidate][key]) for key in expected]
+        agreement[candidate] = dict(
+            paired_mirrors=len(pairs),
+            declaration_sequence_changed=sum(left["visible_declares"] != right["visible_declares"]
+                                             for left, right in pairs),
+            banker_changed=sum(left["banker"] != right["banker"] for left, right in pairs),
+            final_contract_changed=sum(left["declared_contract"] != right["declared_contract"]
+                                       for left, right in pairs),
+        )
     target = stats["async_full_w64"]["admitted"]
     enough = target["n"] >= 1000
-    return dict(timing=stats, attempts=counts, p99_delta_vs_r55_seconds=deltas,
+    return dict(timing=stats, attempts=counts, async_agreement=agreement,
+                p99_delta_vs_r55_seconds=deltas,
                 sufficient_sample=enough, clears_150ms=enough and target["p99"] <= TARGET_SECONDS,
                 keeps_r55_deal_pace=enough and all(
                     deltas["async_full_w64"][metric] <= 0 for metric in ("card_gap", "deal_total")))
-
 
 
 def main():
@@ -290,7 +317,7 @@ def main():
     parser.add_argument("--count", type=int, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--async-deal", action="store_true",
-                        help="compare R55 current deal pacing with async R55 and async RT5 full W64")
+                        help="compare synchronous and asynchronous deals for R55 and RT5 full W64")
     args = parser.parse_args()
     if (sys.platform != "linux" or os.environ.get("FLY_APP_NAME") != args.app
             or not os.environ.get("FLY_MACHINE_ID") or len(os.sched_getaffinity(0)) != 1):

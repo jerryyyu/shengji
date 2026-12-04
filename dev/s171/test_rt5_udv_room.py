@@ -74,17 +74,38 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
     async def capture():
         rows = []
         for arm in probe.ASYNC_ARMS:
-            side = sides["full_w64"] if arm == "async_full_w64" else sides["incumbent"]
+            side = sides["full_w64"] if arm in probe.W64_UDV_ARMS else sides["incumbent"]
             for mirror in (0, 1):
                 row = await probe.timing.timed_mirror(23, mirror, sides["incumbent"], side, tmp_path,
                                                       seed0=23, trace_admissions=True)
-                rows.append(dict(arm=arm, seed=23, async_declare=arm != "incumbent", row=row))
+                rows.append(dict(arm=arm, seed=23, async_declare=arm in probe.ASYNC_ENABLED, row=row))
         return rows
 
     rows = asyncio.run(capture())
     report = probe.summarize_async(rows, sides, 23, 1)
     assert all(counts["committed"] for counts in report["attempts"].values())
     assert all(counts["superseded"] == 0 for counts in report["attempts"].values())
+
+    unchanged = dict(paired_mirrors=2, declaration_sequence_changed=0, banker_changed=0,
+                     final_contract_changed=0)
+    assert report["async_agreement"] == {"async_r55": unchanged, "async_full_w64": unchanged}
+
+    altered = copy.deepcopy(rows)
+    row = next(entry["row"] for entry in altered if entry["arm"] == "async_full_w64")
+    row["visible_declares"].append(dict(seat=1, cards=["BJ", "BJ"]))
+    new_banker = (row["banker"] + 1) % 4
+    row["banker"] = row["declared_contract"]["banker"] = new_banker
+    changed = probe.summarize_async(altered, sides, 23, 1)["async_agreement"]
+    assert changed["async_full_w64"] == dict(paired_mirrors=2, declaration_sequence_changed=1,
+                                            banker_changed=1, final_contract_changed=1)
+    assert changed["async_r55"] == unchanged
+
+    altered = copy.deepcopy(rows)
+    for record in altered:
+        if record["row"]["mirror"] == 1:
+            record["row"]["deal_key"] = "deck:" + "a" * 64
+    with pytest.raises(ValueError, match="arms and mirrors differ"):
+        probe.summarize_async(altered, sides, 23, 1)
 
     altered = copy.deepcopy(rows)
     row = next(record["row"] for record in altered if record["arm"] == "async_full_w64"
@@ -123,5 +144,5 @@ def test_async_room_pacer_uses_real_async_runtime(monkeypatch, tmp_path):
     report = probe.summarize_async(rows, sides, 23, 1)
     assert report["attempts"]["async_full_w64"]["completed"] > 0
     assert not report["clears_150ms"]
-    assert set(report["p99_delta_vs_r55_seconds"]) == {"async_r55", "async_full_w64"}
+    assert set(report["p99_delta_vs_r55_seconds"]) == {"async_r55", "sync_full_w64", "async_full_w64"}
     assert probe.timing.srv.ASYNC_DEAL_DECLARES == original

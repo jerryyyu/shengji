@@ -168,8 +168,14 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.
         row["deal_key"] = dev.duel.deal_key(rnd.deck)
         row["admitted_wall"] = room.admitted_wall
     if trace is not None:
+        declared = [dict(seat=entry["seat"], cards=sorted(entry["cards"]))
+                    for entry in rnd.declarations]
+        if room.visible_declares != declared:
+            raise ValueError("public declare events differ from the committed round")
         row["declare_admissions"] = trace.finish()
-        row["visible_declares"] = room.visible_declares
+        row["visible_declares"] = declared
+        row["declared_contract"] = dict(banker=rnd.banker, trump_suit=rnd.trump_suit,
+                                        trump_is_nt=rnd.trump_is_nt)
         row["deal_key"] = dev.duel.deal_key(rnd.deck)
     return row
 

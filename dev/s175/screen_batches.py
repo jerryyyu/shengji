@@ -38,8 +38,11 @@ def _producer_args(plan, reservation):
     for flag in ("--source-root", "--initializer-path"):
         if flag in flags:
             options[flag[2:].replace("-", "_")] = Path(required(flag))
-    if "--arm-a-only" in flags:
-        options["arm_a_only"] = True
+    for arm_flag in ("arm-a-only", "arm-b-only"):
+        if f"--{arm_flag}" in flags:
+            options[arm_flag.replace("-", "_")] = True
+    if reservation.get("fault_policy") and flags.count("--arm-b-only") != 1:
+        raise ValueError("the B screen requires its B-only held-out gate")
     packages = contract.screen_duel.eligible_screen_env(
         Path(required("--out-root")), reservation["arm"], required("--r55-inputs-sha256"),
         required("--fit-settings-sha256"), required("--init-sha256"), required("--baseline-sha256"), **options,

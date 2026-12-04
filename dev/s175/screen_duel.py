@@ -297,7 +297,10 @@ def main(argv=None):
     parser.add_argument("--seed0", required=True, type=int, help="first deal seed in the caller's reservation")
     parser.add_argument("--start-seed", type=int, help="first seed in this batch, defaults to --seed0")
     parser.add_argument("--deals", required=True, type=int, help="number of contiguous deal seeds in this batch")
+    parser.add_argument("--arm-b-only", action="store_true")
     args = parser.parse_args(argv)
+    if args.arm_b_only and args.arm != "B":
+        parser.error("--arm-b-only requires arm B")
     start = args.seed0 if args.start_seed is None else args.start_seed
     if not 0 <= args.seed0 <= start or args.deals < 1 or start + args.deals > args.seed0 + SCREEN_DEALS:
         parser.error("the batch must be nonempty and fit inside the screen reservation at nonnegative --seed0")
@@ -312,6 +315,8 @@ def main(argv=None):
         options["initializer_path"] = args.initializer_path
     if args.arm_a_only:
         options["arm_a_only"] = True
+    if args.arm_b_only:
+        options["arm_b_only"] = True
     package_env = eligible_screen_env(args.out_root, args.arm, args.r55_inputs_sha256,
                                     args.fit_settings_sha256, args.init_sha256, args.baseline_sha256, **options)
     defender, challenger = side_envs(args.package_dir, package_env, args.arm)

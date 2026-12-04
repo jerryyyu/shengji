@@ -104,6 +104,10 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
     reservation = _sealed_meta(root / "reservation.json", reservation_sha256)
     required = {"schema", "root", "arm", "seed0", "deals", "rehearsal", "reader", "source_head",
                 "source_sha256", "package_dirs", "package_env"}
+    if "fault_policy" in reservation:
+        _require(arm == "B" and reservation["fault_policy"] == screen_duel.REVISED_FAULT_POLICY
+                 and reservation.get("rehearsal") is False, "wrong fault policy for this screen")
+        required.add("fault_policy")
     _require(reservation.keys() == required and reservation["schema"] == RESERVATION_SCHEMA
              and reservation["root"] == str(root) and reservation["arm"] == arm,
              "reservation does not name this root and arm")
@@ -148,8 +152,11 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
 
 
 def terminal_identity(reservation, reservation_sha256):
+    keys = ("root", "arm", "source_head", "seed0", "deals", "rehearsal")
+    if "fault_policy" in reservation:
+        keys += ("fault_policy",)
     return dict(schema=TERMINAL_SCHEMA, status="LANE DONE", reservation_sha256=reservation_sha256,
-                **{key: reservation[key] for key in ("root", "arm", "source_head", "seed0", "deals", "rehearsal")})
+                **{key: reservation[key] for key in keys})
 
 
 def _binding(root, arm, reader, reservation_sha256, terminal_sha256, *, producer_reader=None):
@@ -204,7 +211,8 @@ def _saved(output, identity):
     _require(result.get("schema") == "s175-screen-result-v1"
              and all(result.get(key) == identity[key] for key in ("arm", "seed0", "deals", "rehearsal",
                                                                  "reservation_sha256", "terminal_sha256",
-                                                                 "slots_sha256")),
+                                                                 "slots_sha256"))
+             and result.get("fault_policy") == identity.get("fault_policy"),
              "saved result does not name this reservation")
     return result
 
@@ -232,6 +240,8 @@ def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_o
                     terminal_sha256=terminal_sha256, slots_sha256=terminal["slots_sha256"],
                     source_head=terminal["source_head"],
                     seed0=terminal["seed0"], deals=terminal["deals"], rehearsal=terminal["rehearsal"])
+    if "fault_policy" in terminal:
+        identity["fault_policy"] = terminal["fault_policy"]
     output = root / "readout"
     if revised:
         _require(not reservation["rehearsal"], "revised policy requires the full sealed screen")

@@ -85,6 +85,8 @@ def sealed(root, raw, *, reservation_change=None, terminal_change=None, rehearsa
                     rehearsal=reservation["rehearsal"], reservation_sha256=reservation_sha,
                     slots_sha256=reader._sha(raw), slots_bytes=len(raw),
                     max_slot_bytes=max(map(len, raw.splitlines(keepends=True))))
+    if "fault_policy" in reservation:
+        terminal["fault_policy"] = reservation["fault_policy"]
     if terminal_change:
         terminal_change(terminal)
     contents = json.dumps(terminal).encode()
@@ -360,3 +362,19 @@ def test_revised_policy_counts_one_structurally_recorded_declare_abandon(produce
     record["receipt"]["fault"] = "admitted declaration left no record"
     result = duel.analyze_records(((slot["seed"], slot) for slot in slots), **args)
     assert result["verdict"] == "DEV_INVALID" and result["invalid_seed"] == 10
+
+
+
+@pytest.mark.parametrize("produced", ["B"], indirect=True)
+def test_arm_b_screen_binds_the_reserved_fault_policy(produced, monkeypatch):
+    root, raw, slots = produced
+    monkeypatch.setattr(duel, "SCREEN_DEALS", len(slots))
+    policy = duel.REVISED_FAULT_POLICY
+    pins = sealed(root, raw, rehearsal=False,
+                  reservation_change=lambda row: row.update(arm="B", fault_policy=policy))
+    pins["arm"] = "B"
+    result = reader.read_once(root, **pins)
+    assert result["fault_policy"] == policy
+    assert set(result["validity"]["detail"]["ceilings"].values()) == {0.0001}
+    (root / reader.SLOT_NAME).unlink()
+    assert reader.read_once(root, **pins, saved_only=True) == result

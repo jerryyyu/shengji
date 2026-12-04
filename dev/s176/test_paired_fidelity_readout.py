@@ -47,6 +47,7 @@ def test_real_producers_reach_pinned_cohort_reader(cohort, tmp_path, capsys):
     assert report["unavailable_pairs"] == 1
     assert report["arm_worlds"]["capacity"]["short_roots"] == 1
     assert report["arm_worlds"]["capacity"]["independent"] == 129
+    assert report["true_deal_noninferiority"]["status"] == "unmeasured"
     truth = report["capacity_true_deal_pre_replay"]
     assert truth["supported_roots"] == 3
     assert truth["mean_labelled_log_probability_per_supported_copy"] < 0

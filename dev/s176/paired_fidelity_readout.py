@@ -179,6 +179,8 @@ def summarize(schedule, rows):
     return dict(
         scheduled_roots=len(expected), scheduled_deals=len({root[4] for root in expected}),
         unavailable_pairs=unavailable, arm_worlds=totals,
+        true_deal_noninferiority=dict(status="unmeasured",
+                                       missing="paired history-conditioned likelihood"),
         capacity_true_deal_pre_replay=dict(
             supported_roots=truth_supported, residual_history_passes=truth_replays,
             supported_hidden_copies=truth_copies,

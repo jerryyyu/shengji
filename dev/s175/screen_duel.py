@@ -318,6 +318,7 @@ def main(argv=None):
     parser.add_argument("--init-sha256", required=True)
     parser.add_argument("--baseline-sha256", required=True)
     parser.add_argument("--source-root", type=Path)
+    parser.add_argument("--heldout-source-root", type=Path)
     parser.add_argument("--initializer-path", type=Path)
     parser.add_argument("--arm-a-only", action="store_true")
     parser.add_argument("--package-dir", action="append", type=Path, required=True,
@@ -343,6 +344,8 @@ def main(argv=None):
     options = {}
     if args.source_root is not None:
         options["source_root"] = args.source_root
+    if args.heldout_source_root is not None:
+        options["heldout_source_root"] = args.heldout_source_root
     if args.initializer_path is not None:
         options["initializer_path"] = args.initializer_path
     if args.arm_a_only:

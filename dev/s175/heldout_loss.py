@@ -539,7 +539,8 @@ def selection_identity(selected, digest, epoch, fit_pin, init_pin):
                 fit_settings_sha256=fit_pin, init_sha256=init_pin)
 
 
-def require_passing_report(root, arm, selection, corpus_pin, baseline_pin, *, arm_a_only=False, arm_b_only=False):
+def require_passing_report(root, arm, selection, corpus_pin, baseline_pin, *,
+                           arm_a_only=False, arm_b_only=False, report_selected=None):
     if arm_a_only and arm != "A":
         raise ValueError("an arm A report cannot qualify arm B")
     if arm_b_only and (arm != "B" or arm_a_only):
@@ -554,6 +555,8 @@ def require_passing_report(root, arm, selection, corpus_pin, baseline_pin, *, ar
             or report.get("r55_inputs_sha256") != corpus_pin
             or report.get("baseline_sha256") != baseline_pin):
         raise ValueError("held-out comparison differs from the matched corpus or baseline")
+    if report_selected is not None:
+        selection = dict(selection, selected=str(report_selected))
     arms = report.get("arms")
     if not isinstance(arms, dict) or set(arms) != required_arms or arms[arm] != selection:
         raise ValueError(f"{arm}: held-out comparison differs from the selected fit")

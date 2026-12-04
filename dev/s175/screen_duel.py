@@ -163,8 +163,12 @@ def _reservation(arm, seed0, deals, rehearsal, *, confirmation=False):
     if confirmation:
         if arm != UNIFIED_BURY_ARM or rehearsal or deals != CONFIRM_DEALS:
             raise ValueError(f"S175 confirmation requires A+ubv and all {CONFIRM_DEALS} reserved deals")
-    elif (rehearsal and deals >= _deal_count(arm)) or (not rehearsal and deals != _deal_count(arm)):
-        raise ValueError(f"the S175 screen requires all {_deal_count(arm)} reserved deals")
+        return
+    expected = _deal_count(arm)
+    if rehearsal and deals >= expected:
+        raise ValueError("a full screen cannot be scored as a rehearsal")
+    if not rehearsal and deals != expected:
+        raise ValueError(f"the S175 screen requires all {expected} reserved deals")
 
 
 def _validate_paired_bury(bury, seed):

@@ -1,6 +1,8 @@
 """Correlate room declare workers and commits across overlapping deal tasks."""
 
 from contextvars import ContextVar
+from hashlib import sha256
+import json
 from time import perf_counter
 
 
@@ -35,7 +37,7 @@ class DeclareAdmissionTrace:
             attempt["completed_at"] = perf_counter()
         attempt.update(status=name, elapsed_seconds=elapsed)
 
-    def evaluated(self, seat, record, *, final, hand_cards):
+    def evaluated(self, seat, record, *, final, hand_cards, round_snapshot=None, choice=None):
         attempt = self.current.get()
         if attempt is not None and attempt["status"] == "running":
             attempt = self._attempt(seat)
@@ -43,9 +45,18 @@ class DeclareAdmissionTrace:
                 raise ValueError("declare admission measured more than one evaluation")
             attempt.update(final=final, snapshot_hand_cards=hand_cards,
                            receipt=self.receipt_for("declare", record))
+            if round_snapshot is not None:
+                declaration = round_snapshot.declaration
+                attempt["_decision_input"] = (
+                    tuple(round_snapshot.hands[seat]), tuple(map(len, round_snapshot.hands)),
+                    round_snapshot.banker, round_snapshot.trump_rank, round_snapshot.first_round, round_snapshot.phase,
+                    None if declaration is None else (declaration["seat"], tuple(declaration["cards"])),
+                )
+                attempt["choice"] = sorted(choice or ())
             if isinstance(record, dict):
                 attempt["worlds"] = record.get("worlds")
                 attempt["worlds_completed"] = record.get("worlds_completed")
+                attempt["evaluated"] = record.get("evaluated")
 
     def committed(self, seat, record, *, hand_cards):
         attempt = self._attempt(seat)
@@ -64,6 +75,9 @@ class DeclareAdmissionTrace:
         rows = []
         for attempt in self.attempts:
             row = {key: value for key, value in attempt.items() if key not in ("queued_at", "completed_at")}
+            if "_decision_input" in row:
+                material = json.dumps(row.pop("_decision_input"), separators=(",", ":")).encode()
+                row["decision_snapshot_sha256"] = sha256(material).hexdigest()
             if "completed_at" in attempt:
                 row["completed_after_first_card"] = attempt["completed_at"] - first_card_at
             rows.append(row)

@@ -11,6 +11,7 @@ import json
 import random
 import time
 from contextlib import ExitStack
+from hashlib import sha256
 from unittest.mock import patch
 
 from shengji.ai.env import observe_committed_play
@@ -81,7 +82,7 @@ def _json_safe(value):
     return json.loads(json.dumps(value, allow_nan=False, default=str))
 
 
-def declare_observer(bot, decide, side_of, calls, declares, *, details=None, profile=False):
+def declare_observer(bot, decide, side_of, calls, declares, *, details=None, profile=False, comparison=None):
     """``decide`` wrapped so that every declare call is logged in ``calls`` as ``[index, seat, final,
     admitted]``, ``admitted`` read from the serving gate (`declare_gate`, read-only) BEFORE the decision.
     Every admitted call, and any call that left a record, appends one ``declares`` entry carrying its
@@ -97,9 +98,16 @@ def declare_observer(bot, decide, side_of, calls, declares, *, details=None, pro
             public_declares = len(rnd.declarations)
         index = len(calls)
         calls.append([index, s, bool(final), bool(admitted)])
+        if comparison is not None:
+            opportunity = bool(admitted or rnd.declare_options(s))
+            view = (rnd.banker, rnd.trump_rank, rnd.trump_suit, rnd.trump_is_nt,
+                    tuple(sorted(rnd.hands[s])), rnd.declarations)
+            state = sha256(json.dumps(view, sort_keys=True).encode()).hexdigest() if opportunity else None
         started = time.perf_counter()
         cards = decide(rnd, s, final=final)
         secs = time.perf_counter() - started
+        if comparison is not None:
+            comparison.append([index, state, sorted(cards) if cards else None])
         if details is not None:
             details.append(dict(call=index, seat=s, side=side_of[s], final=bool(final),
                                 has_option=has_option, expected_gate=expected_gate, seconds=secs))
@@ -146,7 +154,7 @@ def _play_fault_fields(record):
 
 def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
                 declare_details=False, declaration_only=False, record_tricks=False, record_deal=False,
-                declare_profile=False, play_fault_observer=None, before_play=None):
+                declare_profile=False, declare_compare=False, play_fault_observer=None, before_play=None):
     index = deal_seed - seed0
     kind, rank, fixed = round_plan(index)
     ex_team = mirror
@@ -158,10 +166,11 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
         game = _game_factory_for(rank, fixed)(random.Random(deal_seed))
     declares, calls = [], []
     details = [] if declare_details or declaration_only or declare_profile else None
+    comparison = [] if declare_compare else None
 
     def observer(seat):
         return declare_observer(bots[seat], bots[seat].decide_declare, side_of, calls, declares,
-                                details=details, profile=declare_profile)
+                                details=details, profile=declare_profile, comparison=comparison)
 
     with served_config.process_env(defender.env), ExitStack() as stack:
         for seat in range(4):
@@ -261,12 +270,14 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
         ]
     if declare_details or declare_profile:
         row["declare_details"] = details
+    if comparison is not None:
+        row["declare_comparison"] = comparison
     return row
 
 
 def play_deal(deal_seed, seed0, defender, exploiter, play_cap=None, *,
               declare_details=False, record_tricks=False, record_deal=False,
-              play_fault_observer=None, before_play=None):
+              declare_compare=False, play_fault_observer=None, before_play=None):
     return [play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap,
                         declare_details=declare_details, record_tricks=record_tricks, record_deal=record_deal,
-                        play_fault_observer=play_fault_observer, before_play=before_play) for mirror in (0, 1)]
+                        declare_compare=declare_compare, play_fault_observer=play_fault_observer, before_play=before_play) for mirror in (0, 1)]

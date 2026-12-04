@@ -34,7 +34,8 @@ def _reservation(root, digest):
             or not _span(plan["seed0"], plan["deals"])):
         raise ValueError("strength reservation differs from the exact source or room span")
     bar = plan["bar"]
-    if (bar.keys() != {"lb95_min", "max_play_fault_share"}
+    required = {"lb95_min", "max_play_fault_share"}
+    if (not required <= bar.keys() <= required | {"full_w64_lb95_min"}
             or any(type(value) not in (int, float) or not math.isfinite(value) for value in bar.values())
             or not 0 <= bar["max_play_fault_share"] <= 1):
         raise ValueError("expected the preregistered strength and fault bars")
@@ -59,7 +60,12 @@ def _reservation(root, digest):
 
 def _sides(plan):
     pair = json.loads(_sealed(Path(plan["pair_path"]), META_BYTES, plan["pair_sha256"]))
-    return strength.build_sides([Path(path) for path in plan["package_dirs"]], timing.validate_pair(pair))
+    return strength.build_sides([Path(path) for path in plan["package_dirs"]], timing.validate_pair(pair),
+                                include_full_w64="full_w64_lb95_min" in plan["bar"])
+
+
+def _rooms(plan, deals):
+    return deals * (6 if "full_w64_lb95_min" in plan["bar"] else 4)
 
 
 def _shard(root, plan, index):
@@ -100,7 +106,7 @@ async def capture(root, reservation_sha256, *, index=None):
             size += len(line)
             rooms += 1
     _hold(root)
-    if rooms != 4 * count:
+    if rooms != _rooms(plan, count):
         raise ValueError("producer did not score all rooms in its reserved span")
     terminal = dict(status="LANE DONE", reservation_sha256=reservation_sha256,
                     rooms=rooms, bytes=size, tape_sha256=digest.hexdigest())
@@ -120,7 +126,7 @@ def _shard_terminals(root, plan, reservation_sha256, digests):
         scope = (terminal.get("index"), terminal.get("start"), terminal.get("count"))
         if any(type(value) is not int for value in scope) or scope != (index, start, count):
             raise ValueError("strength shard terminal differs from its reserved span")
-        _check_terminal(terminal, reservation_sha256, 4 * count)
+        _check_terminal(terminal, reservation_sha256, _rooms(plan, count))
         yield directory / "rooms.jsonl", start, count, terminal
 
 
@@ -134,7 +140,7 @@ def seal_shards(root, reservation_sha256, digests):
     _hold(root)
     with (root / "terminal.json").open("x") as stream:
         print(json.dumps(dict(status="LANE DONE", reservation_sha256=reservation_sha256,
-                              rooms=4 * plan["deals"], shards=digests), sort_keys=True), file=stream)
+                              rooms=_rooms(plan, plan["deals"]), shards=digests), sort_keys=True), file=stream)
     return _sha(root / "terminal.json")
 
 
@@ -152,7 +158,7 @@ def read(root, reservation_sha256, terminal_sha256, reader):
     if plan["reader"]["name"] != reader:
         raise ValueError("strength readout belongs to another reader")
     terminal = json.loads(_sealed(root / "terminal.json", META_BYTES, terminal_sha256))
-    rooms = 4 * plan["deals"]
+    rooms = _rooms(plan, plan["deals"])
     if (terminal.get("status") != "LANE DONE" or terminal.get("reservation_sha256") != reservation_sha256
             or terminal.get("rooms") != rooms):
         raise ValueError("strength terminal does not cover the reservation")
@@ -178,7 +184,7 @@ def read(root, reservation_sha256, terminal_sha256, reader):
             _hold(root)
             raw = _sealed(path, shard["bytes"], shard["tape_sha256"])
             lines = raw.splitlines()
-            if len(raw) != shard["bytes"] or len(lines) != 4 * count or not raw.endswith(b"\n"):
+            if len(raw) != shard["bytes"] or len(lines) != _rooms(plan, count) or not raw.endswith(b"\n"):
                 raise ValueError("strength tape does not cover the reservation")
             lo = plan["seed0"] + start
             for line in lines:
@@ -195,7 +201,13 @@ def read(root, reservation_sha256, terminal_sha256, reader):
         result = strength.summarize(records(), sides, plan["seed0"], plan["deals"],
                                     max_play_fault_share=bar["max_play_fault_share"])
         if "paired_delta" in result:
-            result["verdict"] = "PASS" if result["paired_delta"]["ci95"][0] > bar["lb95_min"] else "FAIL"
+            passes = result["paired_delta"]["ci95"][0] > bar["lb95_min"]
+            if "full_w64_lb95_min" in bar:
+                full = result["vs_full_w64"]
+                full_passes = full["paired_delta"]["ci95"][0] > bar["full_w64_lb95_min"]
+                full["verdict"] = "PASS" if full_passes else "FAIL"
+                passes = passes and full_passes
+            result["verdict"] = "PASS" if passes else "FAIL"
         _hold(root)
         return dict(result, bar=bar, deal_delay_seconds=plan["deal_delay_seconds"])
 

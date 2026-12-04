@@ -13,8 +13,8 @@ import rt5_udv_strength as strength
 import rt5_udv_strength_packet as packet
 
 
-@pytest.mark.parametrize("shards", [None, [1, 1]])
-def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, tmp_path, shards):
+@pytest.mark.parametrize(("shards", "full_w64"), [(None, False), ([1, 1], True)])
+def test_strength_collect_scores_paired_room_modes_with_pinned_bots(monkeypatch, tmp_path, shards, full_w64):
     if not fast.is_active():
         pytest.skip("the sealed strength producer requires the compiled engine")
     srv = strength.room.srv
@@ -23,7 +23,7 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
     if not hasattr(srv, "ASYNC_DEAL_DECLARES") or not pair or not inputs:
         pytest.skip("requires async declaration and the pinned RT5/R55 fixtures")
     sides = strength.build_sides([Path(item) for item in inputs.split(os.pathsep)],
-                                 json.loads(Path(pair).read_bytes()))
+                                 json.loads(Path(pair).read_bytes()), include_full_w64=full_w64)
     monkeypatch.setattr(srv, "DEAL_DELAY", 0)
     count = sum(shards) if shards else 1
     clock_samples = []
@@ -47,6 +47,7 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
     ]
     assert [(r["mode"], r["row"]["mirror"]) for r in records[:4]] == [
         ("sync", 0), ("sync", 1), ("async", 0), ("async", 1)]
+    assert ("sync_full_w64" in {r["mode"] for r in records}) is full_w64
     assert len({r["row"]["deal_key"] for r in records}) == count
     assert sides["async"].name != sides["sync"].name
     assert all(r["row"]["names"] == {"def": sides["incumbent"].name, "ex": sides[r["mode"]].name}
@@ -58,6 +59,14 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
     report = strength.summarize(records, sides, 23, count)
     assert report["paired_delta"]["n"] == count
     assert report["changed_declares"]["total"] == 2 * count
+    if full_w64:
+        assert sides["sync_full_w64"] is sides["async"]
+        assert report["work"]["sync_full_w64"]["ex"]["async_declare_tasks"] == 0
+        assert report["vs_full_w64"]["paired_delta"]["n"] == count
+        assert report["vs_full_w64"]["changed_declares"]["total"] == 2 * count
+        missing_control = [row for row in records if row["mode"] != "sync_full_w64"]
+        with pytest.raises(ValueError, match="incomplete paired"):
+            strength.summarize(missing_control, sides, 23, count)
     assert report["work"]["async"]["ex"]["async_declare_tasks"] > 0
     cadence = report["cadence"]
     assert cadence["defender_wait"]["total_async_rooms"] == 2 * count
@@ -120,12 +129,15 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
                 bar=dict(lb95_min=-100, max_play_fault_share=1))
     if shards:
         plan["shards"] = shards
+    if full_w64:
+        plan["bar"]["full_w64_lb95_min"] = 100
     reservation = root / "reservation.json"
     reservation.write_text(json.dumps(plan))
     reservation_sha = packet._sha(reservation)
 
-    async def replay(_sides, seed, length, _scratch, _hold, *, start):
+    async def replay(replay_sides, seed, length, _scratch, _hold, *, start):
         assert srv.DEAL_DELAY == plan["deal_delay_seconds"]
+        assert replay_sides.keys() == sides.keys()
         for row in records:
             if seed + start <= row["seed"] < seed + start + length:
                 yield dict(row, deal_delay_seconds=srv.DEAL_DELAY)
@@ -156,7 +168,9 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
     hold.unlink()
     assert not (root / "readout").exists()
     pooled = packet.read(root, reservation_sha, terminal_sha, "codex")
-    assert pooled["verdict"] == "PASS"
+    assert pooled["verdict"] == ("FAIL" if full_w64 else "PASS")
+    if full_w64:
+        assert pooled["vs_full_w64"] == dict(report["vs_full_w64"], verdict="FAIL")
     assert pooled["deal_delay_seconds"] == 0.05
     assert srv.DEAL_DELAY == 0.2
     assert pooled["paired_delta"] == report["paired_delta"]

@@ -1,6 +1,9 @@
 import copy
 from hashlib import sha256
 import json
+import random
+import shutil
+from types import SimpleNamespace
 
 import pytest
 
@@ -110,3 +113,80 @@ def test_read_command_requires_exact_tape_and_honors_hold(tape, tmp_path, capsys
     hold.touch()
     with pytest.raises(SystemExit):
         timing.main(args + [sha256(raw).hexdigest()])
+
+
+def test_bury_deadline_is_a_fallback_without_a_completed_ballot(tmp_path):
+    from shengji.train.cwv_bury_policy import BuryBudgetExceeded, CWVBuryMixin
+
+    class ExpiringBot(CWVBuryMixin, TimingFixtureBot):
+        bury_arm = "value"
+        bury_serving_budget_seconds = 3
+
+        def _decide_bury(self, *args, **kwargs):
+            raise BuryBudgetExceeded("fixture deadline")
+
+        def decide_bury(self, rnd, seat):
+            # The served wrapper adds the attempted model ID even on fallback.
+            cards = super().decide_bury(rnd, seat)
+            self.last_bury_record["model_ids"] = {"value": "f4f4127e"}
+            return cards
+
+    class ExpiringSide(FixtureSide):
+        def make(self, seed):
+            bot = ExpiringBot(self.name, self.unified)
+            bot.rng = random.Random(seed)
+            return bot
+
+    names = arms.expected_names("BD")
+    rows = list(timing.collect(100, 1, ExpiringSide(names["def"]),
+                               FixtureSide(names["ex"], True), tmp_path / "HOLD"))
+    for mirror in rows[0]["mirrors"]:
+        bury = mirror["bury"]
+        assert bury["fallback_reason"] == "budget"
+        assert bury["receipt"] == dict(stage="bury", model="f4f4127e", expected_rows=None,
+                                       fallback="budget", value=None)
+    with pytest.raises(ValueError, match="timing evidence invalid"):
+        timing.summarize(rows, 100, 1)
+
+
+@pytest.mark.parametrize("status", ["validated", "validation_failed", "collect_failed"])
+def test_guest_keeps_resources_even_without_a_result(tape, tmp_path, monkeypatch, status):
+    import bd64_fly_guest as guest
+
+    releases = tmp_path / "server" / "releases"
+    releases.mkdir(parents=True)
+    shutil.copyfile(guest.releases.manifest_path(55), releases / "r55.json")
+    monkeypatch.setattr(guest, "root", tmp_path)
+    monkeypatch.setattr(guest, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setenv("FLY_APP_NAME", guest.APP)
+    monkeypatch.setenv("FLY_MACHINE_ID", "fixture-machine")
+    monkeypatch.setattr(guest.fast, "is_active", lambda: True)
+    monkeypatch.setattr(guest.belief_numpy, "_native_erf", object())
+    monkeypatch.setattr(guest.releases, "RELEASES_DIR", guest.releases.RELEASES_DIR)
+    monkeypatch.setattr(guest.served_config, "FLY_TOML", guest.served_config.FLY_TOML)
+    monkeypatch.setattr(guest.seeds, "load", lambda path: [])
+    monkeypatch.setattr(guest.seeds, "find",
+                        lambda registry, window: dict(purpose="screen", seed0=100, clusters=2))
+    monkeypatch.setitem(guest.WINDOWS, "rehearsal", ("fixture", 100, 2))
+
+    def collect(args):
+        rows = tape if status == "validated" else tape[:-1]
+        (tmp_path / "tape.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+        if status == "collect_failed":
+            raise ValueError("producer refused")
+
+    monkeypatch.setattr(timing, "main", collect)
+    result_path = tmp_path / "result.json"
+    if status == "validated":
+        assert guest.main("rehearsal") == 0
+        assert json.loads(result_path.read_bytes())["deals"] == 2
+    else:
+        with pytest.raises(ValueError, match="producer refused|timing evidence invalid"):
+            guest.main("rehearsal")
+        assert not result_path.exists()
+    report = json.loads((tmp_path / "resources.json").read_bytes())
+    assert report["status"] == status
+    assert report["tape_bytes"] == (tmp_path / "tape.jsonl").stat().st_size
+    assert report["max_rss_kib"] > 0
+    assert report["wall_seconds"] > 0
+    assert report["free_after_bytes"] > 0

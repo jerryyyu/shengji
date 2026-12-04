@@ -7,6 +7,13 @@ def project(stage, record):
     """Keep the observed model and an independent expected leaf count."""
     if stage not in ("bury", "declare") or not isinstance(record, dict):
         raise ValueError("missing site decision record")
+    fallback = record["fallback_reason"]
+    if stage == "bury" and fallback is not None:
+        if not isinstance(fallback, str) or not fallback:
+            raise ValueError("malformed bury fallback")
+        # A fallback can return a legal bury before a complete ballot exists.
+        return dict(stage=stage, model=record["model_ids"]["value"], expected_rows=None,
+                    fallback=fallback, value=None)
     value = record.get("unified_value")
     if value is not None and not isinstance(value, dict):
         raise ValueError("malformed unified value record")
@@ -22,7 +29,7 @@ def project(stage, record):
         if "served_bury" in record:
             expected += nested_declare_rows(record["served_bury"], outcomes)
     return dict(stage=stage, model=record["model_ids"]["value"], expected_rows=expected,
-                fallback=record["fallback_reason"],
+                fallback=fallback,
                 value=None if value is None else {k: value[k] for k in
                                                   ("package", "rows", "trunk_forwards", "error")})
 

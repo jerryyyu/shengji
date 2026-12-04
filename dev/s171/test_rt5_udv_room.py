@@ -145,6 +145,24 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
 
     candidate = next(entry["row"] for entry in rows if entry["arm"] == "async_full_w64"
                      and entry["row"]["declare_admissions"])
+    # Populate the real reader's sample floor with synthetic, validated
+    # admissions whose compute and queue-inclusive times straddle the bar.
+    counterfactual = copy.deepcopy(rows)
+    target_room = next(entry["row"] for entry in counterfactual if entry["arm"] == "async_full_w64"
+                       and any(not attempt["final"] and attempt["seat"] % 2 == entry["row"]["mirror"]
+                               for attempt in entry["row"]["declare_admissions"]))
+    template = next(attempt for attempt in target_room["declare_admissions"]
+                    if not attempt["final"] and attempt["seat"] % 2 == target_room["mirror"])
+    synthetic = dict(template, elapsed_seconds=0.200, queue_seconds=0.075, commit_seconds=0.201)
+    target_room["declare_admissions"].extend([synthetic] * 2_000)
+    target_room["committed_declare_count"] += 2_000
+    fast = probe.summarize_async(counterfactual, sides, 23, 1)
+    assert fast["sufficient_sample"] and fast["clears_150ms"]
+    assert fast["timing"]["async_full_w64"]["queued_to_completed"]["p99"] > 0.150
+    synthetic["queue_seconds"] = 0.025
+    slow = probe.summarize_async(counterfactual, sides, 23, 1)
+    assert slow["sufficient_sample"] and not slow["clears_150ms"]
+
     candidate["declare_admissions"][0].update(worlds=16, worlds_completed=16)
     with pytest.raises(ValueError, match="incomplete declaration"):
         probe.summarize_async(rows, sides, 23, 1)

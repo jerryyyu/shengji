@@ -261,6 +261,8 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
                 declare_worlds={side: getattr(b, "value_declare_worlds", None) for side, b in
                                 (("ex", bots[ex_team]), ("def", bots[1 - ex_team]))},
                 names={"ex": bots[ex_team].policy_name, "def": bots[1 - ex_team].policy_name})
+    if hasattr(exploiter, "delivery"):
+        row["capacity_delivery"] = exploiter.delivery([bots[seat] for seat in range(4) if side_of[seat] == "ex"])
     if record_deal:
         row["deal_key"] = dealt_key
     if record_tricks:

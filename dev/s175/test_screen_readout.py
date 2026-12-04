@@ -22,6 +22,7 @@ def produced(tmp_path, capsys, monkeypatch, request):
 
     class FixtureBot(HeuristicBot):
         value_declare_worlds = 64
+        worlds = 64
         last_decision_record = dict(worlds=64, belief_fallback=False)
         last_bury_record = dict(candidate_count=1, model_worlds=64, model_positions=64,
                                 model_ids={"value": "f4f4127e"}, fallback_reason=None)
@@ -38,11 +39,13 @@ def produced(tmp_path, capsys, monkeypatch, request):
                     leaf_first_trick_fallbacks=0, model_ids={"value": "c"*8},
                     unified_value=dict(package="c"*8, rows=32, trunk_forwards=1, error=None),
                 )
-            elif arm == duel.UNIFIED_DECLARE_ARM or (name == "fixture-challenger" and arm in duel.BURY_ARMS):
+            elif arm in (duel.UNIFIED_DECLARE_ARM, duel.CAPACITY_ARM) or (name == "fixture-challenger" and arm in duel.BURY_ARMS):
                 self.last_bury_record = dict(self.last_bury_record, model_ids={"value": "c"*8},
                                              unified_value=dict(package="c"*8, rows=64, trunk_forwards=1, error=None))
 
         def decide_play(self, rnd, seat):
+            if hasattr(self, "capacity_draw_receipts"):
+                self.capacity_draw_receipts.append(dict(requested=64, accepted=64, shortfall=0))
             if emit_faults and not self.reported_fault:
                 self.reported_fault = True
                 if self.policy_name == "fixture-control":
@@ -86,6 +89,15 @@ def produced(tmp_path, capsys, monkeypatch, request):
         return SimpleNamespace(name=name, env=env, make=lambda _: FixtureBot(name))
 
     monkeypatch.setattr(duel.duel, "Side", side)
+    if arm == duel.CAPACITY_ARM:
+        from dev.s176 import capacity_search
+
+        def bind(bot, *, max_attempts):
+            assert max_attempts == 512
+            bot.policy_name += duel.CAPACITY_SUFFIX
+            return []
+
+        monkeypatch.setattr(capacity_search, "_bind_capacity_draw", bind)
     root = tmp_path.resolve()
     argv = ["--out-root", str(root), "--arm", arm, "--r55-inputs-sha256", "0"*64,
             "--fit-settings-sha256", "0"*64, "--init-sha256", "0"*64, "--baseline-sha256", "0"*64,
@@ -528,3 +540,26 @@ def test_s208_sealed_pair_and_matched_state_report(produced, monkeypatch):
     traces[0].pop()
     with pytest.raises(ValueError, match="incomplete S208 declaration"):
         analyze(changed)
+
+
+@pytest.mark.parametrize("produced", [duel.CAPACITY_ARM], indirect=True)
+def test_s181_sealed_pair_requires_capacity_delivery_and_distinct_arms(produced, monkeypatch):
+    root, raw, slots = produced
+    arm = duel.CAPACITY_ARM
+    monkeypatch.setattr(duel, "WIDE_BURY_DEALS", len(slots))
+    monkeypatch.setattr(reader.seeds, "load", lambda _: {
+        "windows": [{"name": duel.S181_WINDOW, "purpose": "screen", "seed0": 10,
+                     "clusters": len(slots), "span": [10, 10 + len(slots)]}],
+    })
+    pins = sealed(root, raw, rehearsal=False, reservation_change=lambda row: row.update(
+        arm=arm, fault_policy=duel.REVISED_FAULT_POLICY, source_sha256=reader.source_digests(arm)))
+    pins["arm"] = arm
+    result = reader.read_once(root, **pins)
+    assert result["bar"]["mean"] == 0.01
+    assert result["names"]["ex"].endswith(duel.CAPACITY_SUFFIX)
+    assert not result["names"]["defender"].endswith(duel.CAPACITY_SUFFIX)
+    args = dict(arm=arm, seed0=10, deals=len(slots), names=duel._names([], {}, arm),
+                rehearsal=False, unified_model="c"*8, fault_policy=duel.REVISED_FAULT_POLICY)
+    slots[0]["mirrors"][0]["capacity_delivery"]["complete"] = 0
+    with pytest.raises(ValueError, match="missing capacity draw delivery"):
+        duel.analyze_records(((row["seed"], row) for row in slots), **args)

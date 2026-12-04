@@ -8,7 +8,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "server"), str(ROOT / "server/scripts"), str(ROOT / "dev/s170")]
+sys.path[:0] = [str(ROOT / "server"), str(ROOT / "server/scripts"), str(ROOT / "dev/s170"), str(ROOT)]
 
 import duel
 import readout
@@ -37,7 +37,13 @@ PAIRED_BURY_ARM = "A-ubv-k256-vs-k64"
 PAIRED_BURY_CAPS = {"def": 64, "ex": 256}
 UNIFIED_DECLARE_ARM = "A-ubv-udv-vs-ubv"
 S208_WINDOW = "s208-rt5-udv-2941170000"
-BURY_ARMS = (UNIFIED_BURY_ARM, WIDE_BURY_ARM, PAIRED_BURY_ARM, UNIFIED_DECLARE_ARM)
+CAPACITY_ARM = "A-ubv-capacity-vs-ubv"
+S181_WINDOW = "s181-rt5-capacity-2941190000"
+CAPACITY_SUFFIX = "-capacity-product-v1"
+CAPACITY_ATTEMPTS = 512
+CAPACITY_MEAN = 0.01
+PAIRED_ARMS = (PAIRED_BURY_ARM, UNIFIED_DECLARE_ARM, CAPACITY_ARM)
+BURY_ARMS = (UNIFIED_BURY_ARM, WIDE_BURY_ARM, *PAIRED_ARMS)
 SCREEN_ARMS = ("A", "B", *BURY_ARMS)
 WIDE_BURY_DEALS = 1_000
 WIDE_BURY_MEAN = 0.01
@@ -80,11 +86,12 @@ def side_envs(directories, package_env, arm="A"):
             if (recipe["bury_wide_k"] != PAIRED_BURY_CAPS[side]
                     or recipe["bury_config"].model_worlds != 32):
                 raise ValueError(f"{side}: wrong paired bury width or model worlds")
-    if arm == UNIFIED_DECLARE_ARM:
+    if arm in (UNIFIED_DECLARE_ARM, CAPACITY_ARM):
         control = dict(challenger, SHENGJI_BOT=served_config.registry_name(challenger))
+    if arm == UNIFIED_DECLARE_ARM:
         challenger = served_config.apply_overrides(challenger, ("udv",))
     name = served_config.registry_name(challenger)
-    if name == control["SHENGJI_BOT"]:
+    if arm != CAPACITY_ARM and name == control["SHENGJI_BOT"]:
         raise ValueError("the comparison registered the same policy name for both sides")
     challenger["SHENGJI_BOT"] = name
     return control, challenger
@@ -139,7 +146,7 @@ def _validate_score(mirror, where):
 
 
 def _deal_count(arm):
-    return WIDE_BURY_DEALS if arm in (WIDE_BURY_ARM, PAIRED_BURY_ARM) else SCREEN_DEALS
+    return WIDE_BURY_DEALS if arm in (WIDE_BURY_ARM, PAIRED_BURY_ARM, CAPACITY_ARM) else SCREEN_DEALS
 
 
 def _reservation(arm, seed0, deals, rehearsal, *, confirmation=False):
@@ -195,6 +202,12 @@ def _validate_slot(seed, slot, seed0, *, cohort_allows_fallbacks=False):
             raise ValueError(f"seed {seed}: missing bury or declaration completion evidence")
         if slot.get("arm") == PAIRED_BURY_ARM:
             _validate_paired_bury(bury, seed)
+        if slot.get("arm") == CAPACITY_ARM:
+            delivery = mirror.get("capacity_delivery")
+            if (not isinstance(delivery, dict) or set(delivery) != {"complete", "short"}
+                    or type(delivery["complete"]) is not int or delivery["complete"] <= 0
+                    or type(delivery["short"]) is not int or delivery["short"] < 0):
+                raise ValueError(f"seed {seed}: missing capacity draw delivery")
         for d in declares:
             reason = d["fallback_reason"]
             if reason is not None and (not cohort_allows_fallbacks or d.get("evaluated") is not False
@@ -204,12 +217,40 @@ def _validate_slot(seed, slot, seed0, *, cohort_allows_fallbacks=False):
         if (not isinstance(plays, list) or not plays
                 or any(not isinstance(p, list) or len(p) != 5 or not readout._timing(p[4]) for p in plays)):
             raise ValueError(f"seed {seed}: incomplete play timing")
+        if slot.get("arm") == CAPACITY_ARM and delivery["short"] and not any(
+                play[0] == "ex" and (play[1] == "fallback" or play[3]) for play in plays):
+            raise ValueError(f"seed {seed}: short capacity draw without a recorded fault")
         _validate_score(mirror, f"seed {seed} mirror {mirror['mirror']}")
 
 
 def _names(package_dirs, package_env, arm="A"):
     control, challenger = side_envs(package_dirs, package_env, arm)
-    return {"def": control["SHENGJI_BOT"], "ex": challenger["SHENGJI_BOT"]}
+    name = challenger["SHENGJI_BOT"]
+    return {"def": control["SHENGJI_BOT"], "ex": name + CAPACITY_SUFFIX if arm == CAPACITY_ARM else name}
+
+
+class CapacitySide:
+    def __init__(self, env):
+        self.base = duel.Side(env)
+        self.env = self.base.env
+        self.name = self.base.name + CAPACITY_SUFFIX
+
+    def make(self, seed):
+        from dev.s176.capacity_search import _bind_capacity_draw
+
+        bot = self.base.make(seed)
+        if bot.worlds != 64:
+            raise ValueError("S181 requires 64 requested worlds per draw")
+        bot.capacity_draw_receipts = _bind_capacity_draw(bot, max_attempts=CAPACITY_ATTEMPTS)
+        if bot.policy_name != self.name:
+            raise ValueError("capacity sampler identity differs from the screen arm")
+        return bot
+
+    def delivery(self, bots):
+        receipts = [row for bot in bots for row in bot.capacity_draw_receipts]
+        complete = sum(row["requested"] == row["accepted"] == 64 and row["shortfall"] == 0
+                       for row in receipts)
+        return dict(complete=complete, short=len(receipts) - complete)
 
 
 def _site_checks(arm, unified_model):
@@ -218,7 +259,7 @@ def _site_checks(arm, unified_model):
     if not isinstance(unified_model, str) or len(unified_model) != 8:
         raise ValueError("missing A unified bury model identity")
     checks = dict(sites=("bury",), unified_model=unified_model)
-    if arm in (PAIRED_BURY_ARM, UNIFIED_DECLARE_ARM):
+    if arm in PAIRED_ARMS:
         checks["unified_bury_sides"] = readout.SIDES
     if arm == UNIFIED_DECLARE_ARM:
         checks["sites"] = ("bury", "declare")
@@ -269,7 +310,7 @@ def _score(result, names, levels, points, samples):
         candidate_bury = result["bury_timing"]["ex"]
         if candidate_bury is None:
             raise ValueError("missing candidate bury timing")
-        if not result["rehearsal"] and not s208:
+        if not result["rehearsal"] and not s208 and result["arm"] != CAPACITY_ARM:
             result["bury_bar"] = dict(p99_seconds=3, fallbacks=0)
             if result["arm"] == PAIRED_BURY_ARM:
                 result["bury_bar"] = dict(p99_seconds=1.0, fallbacks=0)
@@ -291,13 +332,14 @@ def _score(result, names, levels, points, samples):
         passed = levels["mean"] >= readout.CONFIRM_BAR_MEAN and levels["ci95"][0] > readout.CONFIRM_BAR_LB95
         bar = dict(mean=readout.CONFIRM_BAR_MEAN, lb95_two_sided=readout.CONFIRM_BAR_LB95)
     else:
-        minimum_mean = WIDE_BURY_MEAN if result["arm"] == WIDE_BURY_ARM else readout.SCREEN_BAR_MEAN
+        minimum_mean = {WIDE_BURY_ARM: WIDE_BURY_MEAN, CAPACITY_ARM: CAPACITY_MEAN}.get(
+            result["arm"], readout.SCREEN_BAR_MEAN)
         passed = levels["mean"] >= minimum_mean and levels["lb80"] > readout.SCREEN_BAR_LB80
         bar = dict(mean=minimum_mean, lb80=readout.SCREEN_BAR_LB80)
     if result["arm"] == PAIRED_BURY_ARM:
         result["candidate_caps"] = PAIRED_BURY_CAPS
         result["play_timing"]["control_k64"] = result["play_timing"].pop("R55")
-    if result["arm"] in BURY_ARMS:
+    if "bury_bar" in result:
         passed = passed and candidate_bury["p99"] <= result["bury_bar"]["p99_seconds"]
     return dict(result, verdict="PASS" if passed else "FAIL", bar=bar)
 
@@ -305,7 +347,7 @@ def _score(result, names, levels, points, samples):
 def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
     """Score one reservation after the caller authenticates the slot bytes."""
     _reservation(arm, seed0, deals, rehearsal)
-    if arm == UNIFIED_DECLARE_ARM or (arm == PAIRED_BURY_ARM and not rehearsal):
+    if arm == UNIFIED_DECLARE_ARM or (arm in (PAIRED_BURY_ARM, CAPACITY_ARM) and not rehearsal):
         raise ValueError("the paired comparison requires the sealed streaming reader")
     validity, rows = validate_slots(slots, arm=arm, seed0=seed0, deals=deals,
                                     package_dirs=package_dirs, package_env=package_env)
@@ -370,12 +412,13 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_mod
     levels, points = [], []
     declare_matches = Counter(matched=0, changed=0, unmatched=0)
     differing_levels = []
+    capacity_delivery = Counter(complete=0, short=0)
     samples = {side: array("d") for side in readout.SIDES}
     samples["bury"] = {side: array("d") for side in readout.SIDES}
     if confirmation or arm == UNIFIED_DECLARE_ARM:
         samples["declare"] = {side: array("d") for side in readout.SIDES}
     site_checks = _site_checks(arm, unified_model)
-    if arm in (PAIRED_BURY_ARM, UNIFIED_DECLARE_ARM) and not rehearsal and fault_policy != REVISED_FAULT_POLICY:
+    if arm in PAIRED_ARMS and not rehearsal and fault_policy != REVISED_FAULT_POLICY:
         raise ValueError("paired comparison requires the reserved symmetric fault policy")
     if fault_policy is not None:
         if fault_policy != REVISED_FAULT_POLICY:
@@ -393,6 +436,9 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_mod
         if rows is None:
             return dict(result, verdict=validity["verdict"], validity=validity, invalid_seed=seed)
         _record_times(samples, rows)
+        if arm == CAPACITY_ARM:
+            for _, row in rows:
+                capacity_delivery.update(row["capacity_delivery"])
         levels.append(sum(row["ex_levels"] for _, row in rows) / 2)
         if arm == UNIFIED_DECLARE_ARM:
             matched = _compare_declares([row for _, row in rows])
@@ -405,6 +451,8 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_mod
     ceilings = readout.CEILINGS if fault_policy is None else dict.fromkeys(readout.CEILINGS, REVISED_FAULT_SHARE)
     validity = readout.va.arm_fault_ceilings(cohort, ceilings, arms=readout.SIDES)
     result.update(validity=validity, validated_deals=deals)
+    if arm == CAPACITY_ARM:
+        result["capacity_delivery"] = dict(capacity_delivery)
     if validity["verdict"] != readout.va.VALID:
         return dict(result, verdict=validity["verdict"])
     if arm == UNIFIED_DECLARE_ARM:
@@ -466,7 +514,8 @@ def main(argv=None):
     defender, challenger = side_envs(args.package_dir, package_env, args.arm)
     if not fast.is_active():
         raise ValueError("the paired producer requires the compiled R55 engine (SHENGJI_FAST=1)")
-    control, candidate = duel.Side(defender), duel.Side(challenger)
+    control = duel.Side(defender)
+    candidate = CapacitySide(challenger) if args.arm == CAPACITY_ARM else duel.Side(challenger)
     def report_fault(row):
         print("S175_PLAY_FAULT " + json.dumps(dict(row, arm=args.arm), allow_nan=False),
               file=sys.stderr, flush=True)

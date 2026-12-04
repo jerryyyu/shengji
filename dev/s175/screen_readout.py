@@ -88,7 +88,7 @@ def _sealed_meta(path, digest):
     return _object(raw, path.name)
 
 
-def source_digests():
+def source_digests(arm=None):
     """Code to bind in the reviewed reservation before the screen starts."""
     modules = [screen_duel, screen_duel.duel, screen_duel.readout, screen_duel.readout.arms,
                screen_duel.readout.va, screen_duel.readout.site_evidence, screen_duel.releases,
@@ -98,6 +98,15 @@ def source_digests():
                                                      "server/shengji/engine/round.py"))
     paths.append(Path(__file__).with_name("screen_seal.py").resolve())
     paths.append(screen_duel.releases.manifest_path(55).resolve())
+    if arm == screen_duel.CAPACITY_ARM:
+        paths.extend((screen_duel.ROOT / "dev" / "s176" / name).resolve()
+                     for name in ("capacity_search.py", "independent_worlds.py", "capacity_mass.py",
+                                  "case_mass.py", "legal_fallback.py", "refusal_cases.py"))
+        paths.extend(screen_duel.ROOT / name for name in (
+            "server/shengji/ai/belief_constraints.py", "server/shengji/ai/history_legality.py",
+            "server/shengji/ai/belief_numpy.py", "server/shengji/ai/refusal.py",
+            "server/shengji/train/belief_seq.py", "server/shengji/train/pv_search_policy.py",
+        ))
     return {str(path.relative_to(screen_duel.ROOT)): _sha(path.read_bytes()) for path in paths}
 
 
@@ -112,7 +121,7 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
                  "A+ubv confirmation requires its reserved fault policy")
         required.update(("stage", "window", "fault_policy"))
     elif "fault_policy" in reservation:
-        _require(arm in ("B", screen_duel.PAIRED_BURY_ARM, screen_duel.UNIFIED_DECLARE_ARM) and reservation["fault_policy"] == screen_duel.REVISED_FAULT_POLICY
+        _require(arm in ("B", *screen_duel.PAIRED_ARMS) and reservation["fault_policy"] == screen_duel.REVISED_FAULT_POLICY
                  and reservation.get("rehearsal") is False, "wrong fault policy for this screen")
         required.add("fault_policy")
     _require(reservation.keys() == required and reservation["schema"] == RESERVATION_SCHEMA
@@ -123,7 +132,7 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
     reader_path = Path(__file__).absolute() if producer_reader is None else _canonical(producer_reader)
     reader_ref = dict(name=reader, path=str(reader_path), sha256=_sha(_regular_bytes(reader_path, META_BYTES)))
     _require(reader and reservation["reader"] == reader_ref, "named reader path or digest differs")
-    local = source_digests()
+    local = source_digests(arm) if arm == screen_duel.CAPACITY_ARM else source_digests()
     if producer_reader is not None:
         _require(reader_path.parts[-3:] == ("dev", "s175", "screen_readout.py"),
                  "original reader is outside its producer tree")
@@ -141,12 +150,13 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
         _require(reservation["source_sha256"] == local, "reserved screen source differs")
     seed0, deals, rehearsal = (reservation[key] for key in ("seed0", "deals", "rehearsal"))
     screen_duel._reservation(arm, seed0, deals, rehearsal, confirmation=confirmation)
-    if arm in (screen_duel.PAIRED_BURY_ARM, screen_duel.UNIFIED_DECLARE_ARM) and not rehearsal:
+    if arm in screen_duel.PAIRED_ARMS and not rehearsal:
         _require(reservation.get("fault_policy") == screen_duel.REVISED_FAULT_POLICY,
                  "paired comparison requires the reserved symmetric fault policy")
     s208 = arm == screen_duel.UNIFIED_DECLARE_ARM and not rehearsal
-    if confirmation or s208:
-        name = screen_duel.S208_WINDOW if s208 else reservation["window"]
+    s181 = arm == screen_duel.CAPACITY_ARM and not rehearsal
+    if confirmation or s208 or s181:
+        name = screen_duel.S208_WINDOW if s208 else screen_duel.S181_WINDOW if s181 else reservation["window"]
         _require(isinstance(name, str) and name, "comparison requires a named registered window")
         registry = seeds.load(seeds.DEFAULT_REGISTRY)
         entry = seeds.find(registry, name)

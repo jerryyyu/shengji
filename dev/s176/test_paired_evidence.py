@@ -57,6 +57,20 @@ def test_distinguishes_completed_zero_short_and_unobserved_draws():
     assert result["arms"]["capacity"]["incomplete"] == 3
 
 
+def test_base_draw_timing_uses_only_complete_pairs_without_imputing_legacy_rows():
+    first, second, legacy, short = _row(), _row(6), _row(7), _short(8, 1)
+    first["control"]["belief_ms"], first["capacity"]["belief_ms"] = 10.0, 30.0
+    second["control"]["belief_ms"], second["capacity"]["belief_ms"] = 20.0, 50.0
+    legacy["control"]["belief_ms"] = 20_000
+    short["control"]["belief_ms"], short["capacity"]["belief_ms"] = 30_000, 40_000
+    first["recorded"]["belief_ms"] = 10_000
+    timing = paired_evidence.summarize([first, second, legacy, short])["paired_belief_ms"]
+    assert timing == dict(paired_roots=2, comparable_without_both_timings=1, noncomparable_roots=1,
+                          control={"p50": 15.0, "p90": 19.0, "p99": 19.9},
+                          capacity={"p50": 40.0, "p90": 48.0, "p99": 49.8})
+    assert paired_evidence.summarize([legacy])["paired_belief_ms"]["control"] is None
+
+
 @pytest.mark.parametrize(
     "path,value,match",
     [
@@ -75,6 +89,8 @@ def test_distinguishes_completed_zero_short_and_unobserved_draws():
         (("control", "seed"), 1 << 63, "seed width"),
         (("control", "snapshot_match"), False, "verify its snapshot"),
         (("control", "seconds"), float("nan"), "elapsed seconds"),
+        (("control", "belief_ms"), -1.0, "belief milliseconds"),
+        (("capacity", "belief_ms"), True, "belief milliseconds"),
         (("control", "work_complete"), 1, "completion"),
         (("control", "leaf_greedy_deadline_fired"), True, "hid a deadline"),
         (("control", "deadline_reasons"), {"exact_follow_abandoned": "soft_budget"}, "hid a deadline"),
@@ -144,6 +160,13 @@ def test_real_producer_output_through_json_lines_reader(side, tmp_path, capsys, 
     assert summary["capacity_draws"]["accepted"] == 71
     assert summary["capacity_draws"]["shortfall"] == 57
     assert summary["arms"]["control"]["legacy_filled_worlds"] == 41
+    observed, _ = map(json.loads, saved)
+    timing = summary["paired_belief_ms"]
+    assert timing["paired_roots"] == timing["noncomparable_roots"] == 1
+    for arm in ("control", "capacity"):
+        ms = observed[arm]["belief_ms"]
+        assert ms > 0
+        assert timing[arm] == dict(p50=ms, p90=ms, p99=ms)
 
 
 def test_requires_receipt_pin_before_opening_input(tmp_path, capsys):

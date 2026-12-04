@@ -499,6 +499,23 @@ def test_one_real_fixture_deal_persists_valid_s167_evidence(tmp_path, package_di
     assert all(len(p) == len(s167_duel.PLAY_FIELDS) for p in plays)
 
 
+def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs):
+    from dev.s176 import reliability_census
+
+    seed, _ = arms.reservation("F", "fixture")
+    defender, faithful, _ = arms.side_envs("F", package_dirs)
+    mirrors = reliability_census.capture_deal(seed, seed, s167_duel.Side(defender), s167_duel.Side(faithful))
+    assert len(mirrors) == 2
+    assert {row["ex_team"] for row in mirrors} == {0, 1}
+    for row in mirrors:
+        counts = row["solver_census"]
+        assert row["names"]["ex"] == f"{EX}-legal-world-fallback"
+        assert counts["draws"] > 0
+        assert counts["belief_faults"] == 0
+        assert counts["solver_draws"] <= counts["draws"]
+        assert counts["delivered_worlds"] == counts["independent_worlds"] + counts["repeated_worlds"]
+
+
 def test_supervisor_cli_refuses_a_bad_threshold_before_claiming(tmp_path):
     with pytest.raises(ValueError):
         supervisor.main(["--root", str(tmp_path / "r"), "--arm", "F", "--kind", "pilot", "--package-dir", str(tmp_path),

@@ -63,14 +63,20 @@ def rt5_envs(directories, pair):
     return baseline, challenger
 
 
-def collect(seed0, deals, baseline, bd, hold, *, human_turn_seconds=0, rt5=False):
-    if seed0 < 0 or deals < 1:
-        raise ValueError("expected a nonnegative seed and positive deal count")
+def _span(seed0, deals, start, count):
+    end = deals if count is None else start + count
+    if seed0 < 0 or not 0 <= start < end <= deals:
+        raise ValueError("expected a nonempty timing shard inside the reserved deals")
+    return range(start, end)
+
+
+def collect(seed0, deals, baseline, bd, hold, *, human_turn_seconds=0, rt5=False, start=0, count=None):
+    span = _span(seed0, deals, start, count)
     _validate_cadence(human_turn_seconds)
     labels = ("R55", RT5_ARM) if rt5 else ARMS
     kind = RT5_KIND if rt5 else KIND
     candidates = dict(zip(labels, (baseline, bd), strict=True))
-    for index in range(deals):
+    for index in span:
         seed = seed0 + index
         order = labels if index % 2 == 0 else labels[::-1]
         for arm in order:
@@ -91,9 +97,8 @@ def collect(seed0, deals, baseline, bd, hold, *, human_turn_seconds=0, rt5=False
             yield row
 
 
-def summarize(records, seed0, deals, *, human_turn_seconds=0, rt5_env=None):
-    if seed0 < 0 or deals < 1:
-        raise ValueError("expected a nonnegative seed and positive deal count")
+def summarize(records, seed0, deals, *, human_turn_seconds=0, rt5_env=None, start=0, count=None):
+    span = _span(seed0, deals, start, count)
     _validate_cadence(human_turn_seconds)
     candidate = RT5_ARM if rt5_env else "BD"
     labels = ("R55", candidate)
@@ -101,9 +106,10 @@ def summarize(records, seed0, deals, *, human_turn_seconds=0, rt5_env=None):
     slots = {arm: {} for arm in labels}
     for index, row in enumerate(records):
         deal_index, arm_index = divmod(index, 2)
+        deal_index += span.start
         order = labels if deal_index % 2 == 0 else labels[::-1]
         seed, arm = seed0 + deal_index, order[arm_index]
-        if deal_index >= deals or (row.get("seed"), row.get("arm")) != (seed, arm):
+        if deal_index >= span.stop or (row.get("seed"), row.get("arm")) != (seed, arm):
             raise ValueError("timing tape differs from its reserved alternating schedule")
         pacing = dict(seat=deal_index % 4, human_turn_seconds=human_turn_seconds) if human_turn_seconds else None
         if row.get("pacing") != pacing:
@@ -120,12 +126,12 @@ def summarize(records, seed0, deals, *, human_turn_seconds=0, rt5_env=None):
     for arm in labels:
         options = site_options if arm == candidate else dict(sites=())
         verdict, _ = readout.validate_mirrors(
-            slots[arm], arm=arm, kind=kind, seed0=seed0, deals=deals,
+            slots[arm], arm=arm, kind=kind, seed0=seed0 + span.start, deals=len(span),
             names=names[arm], suffix=None, play_cap=PLAY_CAP_SECONDS, **options,
         )
         if verdict["verdict"] != "VALID":
             raise ValueError(f"{arm} timing evidence invalid: {verdict['reasons']}")
-    for index in range(deals):
+    for index in span:
         rows = [m for arm in labels for m in slots[arm][seed0 + index]["mirrors"]]
         keys = {m.get("deal_key") for m in rows}
         if len(keys) != 1 or not isinstance(key := next(iter(keys)), str) or not re.fullmatch(
@@ -149,10 +155,12 @@ def summarize(records, seed0, deals, *, human_turn_seconds=0, rt5_env=None):
                 raise ValueError(f"{arm} lacks valid {site} timings")
         report[arm] = {site: readout.latency(values) for site, values in samples.items()}
     result = dict(
-        deals=deals, human_turn_seconds=human_turn_seconds, p99_limit_seconds=P99_LIMIT_SECONDS, timing=report,
+        deals=len(span), human_turn_seconds=human_turn_seconds, p99_limit_seconds=P99_LIMIT_SECONDS, timing=report,
         play_p90_delta_seconds=report[candidate]["play"]["p90"] - report["R55"]["play"]["p90"],
         play_p99_within_limit={arm: report[arm]["play"]["p99"] <= P99_LIMIT_SECONDS for arm in labels},
     )
+    if len(span) != deals:
+        result["shard"] = dict(start_index=span.start, reservation_seed0=seed0, reservation_deals=deals)
     if rt5_env:
         result["candidate_bury_within_budget"] = report[candidate]["bury"]["p99"] <= 3.0
     else:
@@ -167,7 +175,9 @@ def main(argv=None):
     for command in ("collect", "read"):
         sub = commands.add_parser(command)
         sub.add_argument("--seed0", type=int, required=True)
-        sub.add_argument("--deals", type=int, required=True)
+        sub.add_argument("--deals", type=int, required=True, help="Deal count in the full reservation.")
+        sub.add_argument("--start-index", type=int, default=0, help="First deal index in the full reservation.")
+        sub.add_argument("--count", type=int, help="Deal count in this shard, defaults to the rest of the reservation.")
         sub.add_argument("--tape", type=Path, required=True)
         sub.add_argument("--hold", type=Path, required=True)
         sub.add_argument("--human-turn-seconds", type=float, default=0,
@@ -177,6 +187,7 @@ def main(argv=None):
         if command == "read":
             sub.add_argument("--tape-sha256", required=True)
     args = parser.parse_args(argv)
+    _span(args.seed0, args.deals, args.start_index, args.count)
     if args.hold.exists() or args.hold.is_symlink():
         parser.error("timing HOLD")
     if args.rt5_bury_pair and (not args.inputs or args.human_turn_seconds <= 0):
@@ -188,7 +199,8 @@ def main(argv=None):
                 raise ValueError("timing tape differs from its reviewed digest")
             source.seek(0)
             result = summarize((json.loads(line) for line in source), args.seed0, args.deals,
-                               human_turn_seconds=args.human_turn_seconds, rt5_env=rt5)
+                               human_turn_seconds=args.human_turn_seconds, rt5_env=rt5,
+                               start=args.start_index, count=args.count)
         print(json.dumps(result, allow_nan=False))
         return 0
     if rt5:
@@ -197,7 +209,8 @@ def main(argv=None):
         baseline, bd, _ = arms.side_envs("BD", args.inputs)
     with args.tape.open("x") as output:
         for row in collect(args.seed0, args.deals, duel.Side(baseline), duel.Side(bd), args.hold,
-                           human_turn_seconds=args.human_turn_seconds, rt5=rt5 is not None):
+                           human_turn_seconds=args.human_turn_seconds, rt5=rt5 is not None,
+                           start=args.start_index, count=args.count):
             print(json.dumps(row, allow_nan=False), file=output, flush=True)
     return 0
 

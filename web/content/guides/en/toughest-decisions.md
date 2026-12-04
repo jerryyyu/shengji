@@ -1,6 +1,6 @@
 ---
 title: Toughest decisions: five Sheng Ji positions, tested
-description: Five hard Sheng Ji (Tractor) decisions from our bot's games, a bury and four plays. Every option was played out on 256 simulated deals, and each page gives the numbers and the reason.
+description: Five hard Sheng Ji (Tractor) decisions from our bot's games, a bury and four plays, each option played out on 256 simulated deals, with numbers and reasons.
 slug: toughest-decisions
 order: 10
 related: [counting-cards, pairs-tractors-throws, burying-the-kitty, scoring-and-levels]
@@ -10,7 +10,7 @@ author: Jerry Yu
 lang: en
 ---
 
-Each position here is a real moment from a game our bot played against itself. We kept the decisions where it disagreed with the site's simpler rule-based bot, and tested every option the same way.
+Each position comes from a game our bot played against itself, at a moment where it disagreed with the site's simpler rule-based bot. Every option was tested the same way.
 
 ```cards
 cards: D3 D3 D6 D6 D8 D8
@@ -20,13 +20,13 @@ caption: From position 5. Lead one diamond, a pair, or all six at once?
 
 ## How each position was tested
 
-- For every option we dealt 256 versions of the cards the player couldn't see, each one consistent with the cards already played. One exception: in position 1, the bury, the deals ignored a ♥2 an opponent had shown while declaring.
+- For every option we dealt 256 versions of the hidden cards, each consistent with the cards already played. One exception: in position 1, the bury, the deals ignored a ♥2 an opponent had shown while declaring.
 - Each deal was played to the end of the hand with the rule-based bot in all four seats.
-- Our main bot also played out the first 12 to 48 of those deals, for two options per position: its own choice and the rule-based bot's. In all five it preferred the same one of the two as the 256-deal test. It did not play the other options.
+- As a check, our main bot also played out the first 12 to 48 deals, for two options per position only: its own choice and the rule-based bot's. In all five positions it ranked those two the same way the 256-deal test did.
 
-Each option gets its average in levels for the player's side: the levels your side goes up in the hand, or minus the levels the other side goes up, averaged over the deals. +1 means your side went up one level a hand on average. The bots' own score adds half a point for winning the hand; we took that half point out of every deal, so the numbers here are levels only.
+Each option is scored in levels for your side: the levels your side goes up, or minus the levels the other side goes up, averaged over the deals. +1 means your side went up one level a hand on average. The bots' own score adds half a point for winning the hand; we removed it, so these numbers are levels only.
 
-These are single positions. A test shows which option did best in that spot; it isn't a rule for every hand. Where the test couldn't settle something, the page says so.
+Each test shows which option did best in that one spot, not a rule for every hand. Where the test couldn't settle something, the page says so.
 
 ## The five positions
 
@@ -48,4 +48,4 @@ hint: 4
 caption: From position 4. The big jokers win this trick for sure. Spending them on it cost about two-thirds of a level on average.
 ```
 
-Want to face positions like these yourself? [Play a hand](/) against the bots.
+To face positions like these yourself, [play a hand](/) against the bots.

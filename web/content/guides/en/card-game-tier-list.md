@@ -1,7 +1,7 @@
 ---
 title: "Card game tier list: 100 card games ranked, S tier to D"
 seotitle: "Card Game Tier List: 100 Card Games Ranked From S Tier to D"
-description: "Our tier list of 100 card games from around the world, from Sheng Ji, Bridge, Dou Dizhu and Euchre in S tier down to War and Beggar-my-neighbour in D, with where each game comes from and how many play."
+description: "100 card games ranked, from Sheng Ji, Bridge, Dou Dizhu and Euchre in S tier to War and Beggar-my-neighbour in D, with each game's origin and player count."
 slug: card-game-tier-list
 order: 21
 related: [card-games-like-euchre, best-trick-taking-card-games, underrated-card-games, card-games-around-the-world, card-games-for-4-players]
@@ -13,9 +13,9 @@ about: Card games
 schema: FAQPage
 ---
 
-This is our list, and it's an opinion. We ranked each game on three things: how much fun it is at a table with other people, how long skill keeps paying off, and how easy it is to find people to play with. Partnership games did well, because a partner gives you twice as much to read. Games where the cards make the decisions for you sank, and so did games for one player. Within each tier, the order is the rank.
+This is our list, and it's an opinion. We ranked each game on three things: how much fun it is at a table with other people, how long skill keeps paying off, and how easy it is to find players. Partnership games did well, because a partner gives you twice as much to read. Games where the cards decide for you sank, and so did solo games. Within each tier, the order is the rank.
 
-Where a game comes from is a fact, and each entry says what it's based on. When a game began in one country but is now played most in another, the entry says both. If it's played across many countries with no one origin, it's marked as worldwide.
+Where a game comes from is a fact, and each entry says what it rests on. A game that began in one country and is now played most in another gets both; one with no single origin is marked worldwide.
 
 ## S tier
 
@@ -45,15 +45,15 @@ notes: leads | | | no spades left
 caption: Hearts are trump. West has no spades, trumps with the ♥3 and takes 25 points: 10 for the king, 10 for the 10 and 5 for the 5.
 ```
 
-It's the game this site is built for. [How to play Sheng Ji](/guides/how-to-play) covers a first hand.
+It's the game this site is built for, and [how to play Sheng Ji](/guides/how-to-play) walks through a first hand.
 
 ### 2. Bridge (United States)
 
-Contract bridge's rules were set out by the American Harold Vanderbilt in 1925. Four players, two partnerships, 13 cards each, and an auction that works as a language between partners. It's the deepest partnership bidding game there is, and there are clubs almost everywhere.
+Contract bridge's rules were set out by the American Harold Vanderbilt in 1925. Four players, two partnerships, 13 cards each, and an auction that works as a language between partners. It's the deepest partnership bidding game there is, with clubs almost everywhere.
 
 ### 3. Dou Dizhu (China)
 
-Fight the Landlord. One player, the landlord, plays alone against two peasants, and everyone races to get rid of their cards. The hands are quick and the reads are real: who's holding the bombs, and when to spend yours. Wikipedia calls it one of the most popular card games in China, and in 2006 over a million people were playing it at once on QQ. Three players, or four with two decks.
+Fight the Landlord. One player, the landlord, plays alone against two peasants, and everyone races to shed their cards. The hands are quick, and the reads matter: who's holding the bombs, and when to spend yours. Wikipedia calls it one of the most popular card games in China, and in 2006 over a million people were playing it at once on QQ. Three players, or four with two decks.
 
 ### 4. Guandan (China)
 
@@ -61,7 +61,7 @@ Partnership climbing with two decks and a level ladder from 2 to ace: Big Two wi
 
 ### 5. Euchre (United States)
 
-Probably from the Alsatian game Jucker. It reached the USA in the early nineteenth century and is a Midwest staple. It's big in Canada too. Four players, two teams, 24 cards, and hands go fast.
+Probably from the Alsatian game Jucker; it reached the USA in the early nineteenth century. A Midwest staple, and big in Canada too. Four players, two teams, 24 cards, and hands go fast.
 
 ### 6. Spades (United States)
 
@@ -81,15 +81,15 @@ Bavaria's game. The declarer calls an ace, and whoever holds it is a secret part
 
 ### 10. Tiến lên (Vietnam)
 
-A climbing game where everyone plays for themselves and the 2 is the top card, but four of a kind or three pairs in a row can bomb a 2. Wikipedia says it may be Vietnam's national card game, and it goes wherever Vietnamese families have moved. It's one of the games families play at Tết. Two to four players, usually four.
+A climbing game where everyone plays for themselves and the 2 is the top card, but four of a kind or three pairs in a row can bomb a 2. Wikipedia says it may be Vietnam's national card game; families play it at Tết and take it wherever they move. Two to four players, usually four.
 
 ### 11. Preferans (Russia)
 
-The serious player's contract game across eastern Europe. It started in Vienna in the early nineteenth century and peaked in Russia in the middle of that century. Pagat still calls it one of the most widespread games among serious players in Russia. Bad results pile up on the score sheet in a zone called the mountain. Three players, or four with the dealer sitting out.
+The serious player's contract game across eastern Europe. It started in Vienna in the early nineteenth century and peaked in Russia by mid-century. Pagat still calls it one of the most widespread games among serious players in Russia. Bad results pile up on the score sheet in a zone called the mountain. Three players, or four with the dealer sitting out.
 
 ### 12. Baloot (Saudi Arabia)
 
-A jass-family partnership game, and pagat calls it Saudi Arabia's most popular card game. The country has held national championships for it; one drew more than 140,000 registrations. Four players in two teams.
+A jass-family partnership game that pagat calls Saudi Arabia's most popular card game. The country's national championships for it once drew more than 140,000 registrations. Four players in two teams.
 
 ## A tier
 
@@ -207,21 +207,21 @@ The games most of us played first, the solo games, and the ones with no decision
 | 99 | War | Worldwide | 2–4 | No decisions at all. A children's game played in many parts of the world. |
 | 100 | Beggar-my-neighbour | Britain | 2+ | No decisions, and a game can go on forever: in 2024 a deal was found that loops endlessly. Pip plays it in *Great Expectations*. |
 
-Some books treat Speed and Spit as one game. We kept them as two entries, as in our first list of 40.
+Some books treat Speed and Spit as one game; we kept them as two.
 
 ## Questions
 
 ### What is the best card game of all time?
 
-No list can settle it. Ours puts twelve games in S tier: Sheng Ji, Bridge, Dou Dizhu, Guandan, Euchre, Spades, Tichu, Skat, Schafkopf, Tiến lên, Preferans and Baloot. Each gives you a real decision on almost every card, and each is easy to find a table for where it's played.
+No list can settle it. Ours puts twelve in S tier: Sheng Ji, Bridge, Dou Dizhu, Guandan, Euchre, Spades, Tichu, Skat, Schafkopf, Tiến lên, Preferans and Baloot. Each gives you a real decision on almost every card, and each is easy to find a table for where it's played.
 
 ### How did you rank 100 card games?
 
-On three things: how much fun a game is at a table with other people, how long skill keeps paying off, and how easy it is to find players, in person, in clubs or in apps. That's why the solo games sit in D tier, and why a deep game with a small player base, like Hungarian Tarokk, sits lower than its rules alone would put it.
+Fun at a table with other people, how long skill keeps paying off, and how easy it is to find players, in person, in clubs or in apps. That's why the solo games sit in D tier, and why a deep game with a small player base, like Hungarian Tarokk, sits lower than its rules alone would put it.
 
 ### Why is poker only C tier?
 
-Because this list ranks games for an evening at a table with friends, not for money. Poker is a great betting game. As a card game to play for fun, we'd rather play any of the S tier.
+This list ranks games for an evening with friends, not for money. Poker is a great betting game, but played for fun we'd rather play any of the S tier.
 
 ### What card games can 4 people play?
 
@@ -229,6 +229,6 @@ Because this list ranks games for an evening at a table with friends, not for mo
 
 ### Where do the most popular card games come from?
 
-On this list, 21 come from the United States, more than anywhere else, and 15 are played so widely that no one country can claim them. China and Italy have five each, Germany and Britain four, and France, Spain and India three each.
+On this list, 21 come from the United States, more than anywhere else, and 14 are played so widely that no one country can claim them. China and Italy have five each, Germany and Britain four, and France, Spain and India three each.
 
 For partnership trick-taking games beyond the American classics, see [card games like Euchre and Spades](/guides/card-games-like-euchre). For the trick-taking games on their own, see [the best trick-taking card games, from easiest to hardest](/guides/best-trick-taking-card-games), and for lesser-known games worth learning, [underrated card games](/guides/underrated-card-games).

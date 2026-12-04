@@ -11,11 +11,11 @@ lang: en
 schema: HowTo
 ---
 
-The banker picks up the kitty, holds 33 cards, and puts any 8 back face down. Nobody else sees them until the hand ends. In this game you may bury anything: trumps, points, jokers. Two things decide what you should bury: how your remaining 25 cards will play, and what happens to buried points on the last trick.
+The banker picks up the kitty, holds 33 cards, and puts any 8 back face down, unseen until the hand ends. You may bury anything: trumps, points, jokers. Two things decide what you should: how your remaining 25 cards will play, and what happens to buried points on the last trick.
 
 ## Know what the kitty is worth to the attackers
 
-Buried points score for the attackers only if they win the last trick, and then they're multiplied by twice the number of cards led to it. Bury a 10 and a 5 and you've put 15 points at risk:
+Buried points score for the attackers only if they win the last trick, multiplied by twice the number of cards led to it. Bury a 10 and a 5 and you've put 15 points at risk:
 
 | Last trick led with | Buried 15 is worth |
 | --- | --- |
@@ -23,11 +23,11 @@ Buried points score for the attackers only if they win the last trick, and then 
 | A pair | 60 |
 | A tractor of two pairs | 120 |
 
-Losing the last trick with a pair led costs four times what you buried. That's why the usual advice is to bury no points unless you're confident of the last trick.
+Losing the last trick to a pair costs four times what you buried. Hence the usual advice: bury no points unless you're confident of the last trick.
 
 ## Empty a short suit
 
-The other job of the bury is to make a void. A suit you've run out of is a suit you can ruff: when someone leads it, you win the trick with a trump and keep the points in it.
+The bury's other job is to make a void. A suit you're out of is a suit you can ruff: when someone leads it, you win with a trump and keep the points.
 
 ```cards
 kind: trick
@@ -40,21 +40,21 @@ notes: leads | | drops a King | out of ♦, ruffs
 caption: Say North buried every diamond. When East leads ♦A, North ruffs with ♣3 and the King comes to the defenders.
 ```
 
-A suit of one to three cards is the usual candidate. Emptying it costs you little, and from then on every lead of that suit is a chance to ruff. A long suit is harder to empty and usually worth keeping: once the others run out of it, its low cards become winners.
+A suit of one to three cards is the usual candidate: emptying it costs little, and every later lead of it is a chance to ruff. A long suit is harder to empty and usually worth keeping, since once the others run out of it, its low cards become winners.
 
 ## Keep what wins tricks
 
 Leave these in your hand unless you have a reason:
 
 - **Trumps.** Every trump you bury is one fewer for drawing the attackers' trumps and for winning the last trick.
-- **Pairs.** A pair forces the other players to answer with pairs, and when you have to follow a pair you need one to stop a cheap win. Burying one card of a pair loses both of those.
+- **Pairs.** A pair you lead forces the others to answer with pairs, and when a pair is led you need one to stop a cheap win. Burying half a pair loses both.
 - **Aces and Kings in suits you keep.** They win tricks you lead.
 
 What's left to bury is usually low single cards in your short side suits.
 
 ## A real hand: 33 cards, four buries
 
-Here's North's hand after picking up the kitty. Clubs are trump and 2 is the level rank. North had 13 trumps, the big joker among them:
+Here's North's hand after picking up the kitty. Clubs are trump and 2 is the level rank:
 
 ```cards
 cards: S3 SK SA | H4 H6 H7 H7 H9 H9 HJ HJ HK | D3 D5 D7 D7 D10 DJ DQ DA
@@ -69,9 +69,9 @@ labels: Trumps (13)
 caption: Thirteen trumps, the big joker among them. An average 25-card hand holds about 8.
 ```
 
-North buried ♠3 ♠K ♥4 ♥6 ♦3 ♦5 ♦J ♦Q, 15 points, and kept the ♠A alone to lead on the first trick. The hand ended with the attackers taking the last trick with a single, scoring the kitty at 15 × 2 = 30, for 75 in all. The defenders won, but by 5 points.
+North buried ♠3 ♠K ♥4 ♥6 ♦3 ♦5 ♦J ♦Q, 15 points, and kept the ♠A alone to lead on the first trick. The attackers took the last trick with a single, scoring the kitty at 15 × 2 = 30, for 75 in all. The defenders won by 5 points.
 
-We replayed that deal with the site's rule-based bots in all four seats, changing nothing but the bury:
+We replayed the deal with the site's rule-based bots in all four seats, changing only the bury:
 
 | Bury | Points buried | Void made | Attackers' score |
 | --- | --- | --- | --- |
@@ -80,21 +80,19 @@ We replayed that deal with the site's rule-based bots in all four seats, changin
 | All 8 diamonds | 15 | diamonds | 125 |
 | ♠3 ♠K ♠A ♥4 ♥6 ♦3 ♦J ♦Q | 10 | spades | 75 |
 
-Treat that table as a warning, not a ranking. One deal, played by bots, swung from a defenders' win to a lost deal on the bury alone. Changing 8 cards changes every trick after them. What you can take from it is the size of the stakes: burying is one decision, made before a card is played, with only your own 33 cards and the declarations to go on, and it moves the score by more than a level.
+Treat that table as a warning, not a ranking. One deal, played by bots, swung from a defenders' win to a lost deal on the bury alone, because changing 8 cards changes every trick after them. Take from it the size of the stakes: the bury is one decision, made before a card is played on only your 33 cards and the declarations, and it moves the score by more than a level.
 
 ## The checklist
-
-When the kitty comes to you:
 
 1. Count your trumps. With fewer than 11, or without a big joker, bury no points: you probably won't control the last trick.
 2. Find your shortest side suit. If you can empty it and still keep your pairs, do.
 3. Fill the rest with low singles from suits you keep, not with trumps.
 4. If you must bury points, prefer 5s to 10s and Kings, and remember the pair-led last trick: ×4.
 
-The site's rule-based bot works close to this list. It keeps trumps, aces and pairs, prefers to empty side suits of three cards or fewer, and is most willing to bury points when it holds 11 or more trumps including a big joker. That rule is why it buried 15 points in the hand above.
+The site's rule-based bot works close to this list. It keeps trumps, aces and pairs, prefers to empty side suits of three cards or fewer, and is most willing to bury points with 11 or more trumps including a big joker, which is why it buried 15 points in the hand above.
 
 ## What the attackers can do about it
 
-The attackers don't see the bury, but they know it matters. If the kitty may hold points, keeping a trump pair for the end gives them a chance at the ×4. A banker who leads out every high trump early, as North did, can be left with nothing to stop it.
+The attackers don't see the bury. If the kitty may hold points, a trump pair kept for the end gives them a chance at the ×4. A banker who leads out every high trump early can be left with nothing to stop it.
 
 For a bury tested both ways, 20 points to empty two short suits against a pointless kitty, see [toughest decisions 1](/guides/tough-bury-short-suits).

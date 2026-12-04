@@ -92,12 +92,7 @@ def _shards(root, plan):
     return receipts, cpu_evidence
 
 
-def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path):
-    root = root.absolute()
-    if root.resolve() != root or not root.is_dir():
-        raise ValueError("expected canonical cohort root")
-    _hold(root)
-    plan = json.loads(_sealed(plan_path.absolute(), META_BYTES, plan_sha))
+def _reader_ref(plan, reader):
     here = Path(__file__).resolve()
     reader_ref = dict(name=reader, path=str(here), sha256=sha256(here.read_bytes()).hexdigest())
     producer_sha = sha256(Path(room.__file__).read_bytes()).hexdigest()
@@ -106,6 +101,16 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path):
             or any(not re.fullmatch(r"[a-f0-9]{64}", plan[key])
                    for key in ("pair_sha256", "launcher_id", "bundle_sha256"))):
         raise ValueError("wrong reader or cohort reservation")
+    return reader_ref
+
+
+def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path):
+    root = root.absolute()
+    if root.resolve() != root or not root.is_dir():
+        raise ValueError("expected canonical cohort root")
+    _hold(root)
+    plan = json.loads(_sealed(plan_path.absolute(), META_BYTES, plan_sha))
+    reader_ref = _reader_ref(plan, reader)
     output = root / "readout"
     identity = dict(root=str(root), cohort_sha256=plan_sha, reader=reader_ref)
     if output.exists() or output.is_symlink():

@@ -7,7 +7,8 @@ import pytest
 
 import rt5_udv_cohort as cohort
 import rt5_udv_cpu as cpu
-from fly_declare_admission import GUEST
+import rt5_udv_finalize as acceptance
+from fly_declare_admission import APP, GUEST
 
 
 def seal_json(path, value):
@@ -30,7 +31,7 @@ def make_cohort(root, pair_path, records, *, seed0=5, mode="serial"):
     reader_path = Path(cohort.__file__).resolve()
     producer_path = Path(cohort.room.__file__).resolve()
     image = "sha256:" + "e" * 64
-    plan = dict(app="isolated-timing", image=image, mode=mode, seed0=seed0, count=len(records),
+    plan = dict(app=APP, image=image, mode=mode, seed0=seed0, count=len(records),
                 launcher_id="b" * 64, bundle_sha256="c" * 64, window="fixture-udv",
                 reader=dict(name="codex", path=str(reader_path),
                             sha256=sha256(reader_path.read_bytes()).hexdigest()),
@@ -170,7 +171,31 @@ def test_acceptance_requires_sealed_cpu_observations_for_every_shard(cohort_inpu
     monkeypatch.setattr(cohort.room, "build_sides", lambda *_: {})
     monkeypatch.setattr(cohort.room, "summarize", summarize)
     plan_path = root / "plan.json"
-    digest = seal_json(plan_path, plan)
+    if witness_kind == "complete":
+        shard_fields = ("machine", "start", "count", "inventory_sha256")
+        binding = dict(plan, shards=[{key: shard[key] for key in shard_fields} for shard in plan["shards"]])
+        binding_sha = seal_json(root / "binding.json", binding)
+        hold = root / "HOLD"
+        hold.touch()
+        with pytest.raises(ValueError, match="HOLD"):
+            acceptance.finalize(root, binding_sha)
+        hold.unlink()
+        assert not plan_path.exists()
+
+        witness_path = root / plan["shards"][-1]["machine"] / "cpu-observation.json"
+        witness = witness_path.read_bytes()
+        witness_path.unlink()
+        with pytest.raises(ValueError, match="cpu-observation"):
+            acceptance.finalize(root, binding_sha)
+        assert not plan_path.exists()
+        witness_path.write_bytes(witness)
+
+        digest = acceptance.finalize(root, binding_sha)
+        assert json.loads(plan_path.read_bytes()) == plan
+        with pytest.raises(FileExistsError):
+            acceptance.finalize(root, binding_sha)
+    else:
+        digest = seal_json(plan_path, plan)
 
     if witness_kind in ("complete", "missing"):
         report = cohort.read_once(root, plan_path, digest, reader="codex", inputs=[], pair_path=pair)

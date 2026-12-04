@@ -82,7 +82,8 @@ def _json_safe(value):
     return json.loads(json.dumps(value, allow_nan=False, default=str))
 
 
-def declare_observer(bot, decide, side_of, calls, declares, *, details=None, profile=False, comparison=None):
+def declare_observer(bot, decide, side_of, calls, declares, *, details=None, profile=False,
+                     comparison=None, receipt_for=_receipt):
     """``decide`` wrapped so that every declare call is logged in ``calls`` as ``[index, seat, final,
     admitted]``, ``admitted`` read from the serving gate (`declare_gate`, read-only) BEFORE the decision.
     Every admitted call, and any call that left a record, appends one ``declares`` entry carrying its
@@ -121,7 +122,7 @@ def declare_observer(bot, decide, side_of, calls, declares, *, details=None, pro
             elif rec is not None and not admitted:
                 receipt = dict(stage="declare", fault="declaration record without a gate admission")
             else:
-                receipt = _receipt("declare", rec)
+                receipt = receipt_for("declare", rec)
             rec = rec or {}
             declares.append(dict(call=index, seat=s, side=side_of[s], final=bool(final), seconds=round(secs, 4),
                                  evaluated=rec.get("evaluated"), worlds=rec.get("worlds"),

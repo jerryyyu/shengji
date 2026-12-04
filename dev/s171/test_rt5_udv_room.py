@@ -1,0 +1,47 @@
+"""Exercise the adaptive path through snapshots and committed room timing."""
+
+import asyncio
+import copy
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+import rt5_udv_room as probe
+
+
+def test_pinned_room_compares_full_and_adaptive_udv(monkeypatch, tmp_path):
+    pair = os.environ.get("S208_RT5_PAIR")
+    inputs = os.environ.get("S208_R55_INPUTS")
+    if not pair or not inputs:
+        pytest.skip("set S208_RT5_PAIR and S208_R55_INPUTS for the pinned room fixture")
+    sides = probe.build_sides([Path(path) for path in inputs.split(os.pathsep)],
+                              json.loads(Path(pair).read_bytes()))
+    monkeypatch.setattr(probe.timing.srv, "DEAL_DELAY", 0)
+    monkeypatch.setattr(probe.timing.srv, "BOT_DELAY", 0)
+
+    async def capture():
+        return [row async for row in probe.collect(sides, 5, 2, tmp_path, tmp_path / "HOLD")]
+
+    rows = asyncio.run(capture())
+    report = probe.summarize(rows, sides, 5, 2)
+    assert report["agreement_vs_full_w64"]["matched"] > 0
+    assert report["faults"] == {"incomplete": 0, "fallbacks": 0, "abandons": 0}
+    assert not report["clears_150ms"]
+    assert all(arm["longest_gap"]["n"] == 4 for arm in report["timing"].values())
+    assert any(entry["completed"] == 16 for record in rows if record["arm"] == "optimized_one"
+               for entry in record["row"]["declares"] if entry["side"] == "ex")
+
+    altered = copy.deepcopy(rows)
+    next(record["row"] for record in altered if record["arm"] == "optimized_one"
+         and record["row"]["admitted_wall"])["admitted_wall"].pop()
+    with pytest.raises(ValueError, match="inconsistent paced-room timing"):
+        probe.summarize(altered, sides, 5, 2)
+
+    altered = copy.deepcopy(rows)
+    entry = next(entry for record in altered if record["arm"] == "optimized_one"
+                 for entry in record["row"]["declares"] if entry["side"] == "ex")
+    entry["receipt"]["value"]["rows"] -= 1
+    with pytest.raises(ValueError, match="incomplete unified scoring"):
+        probe.summarize(altered, sides, 5, 2)

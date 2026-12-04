@@ -28,30 +28,40 @@ BD_ONLY_WORLDS = 16
 class SeatBots:
     """Select the paired policy per seat and copy only the active policy."""
 
-    def __init__(self, bots, side_of, calls, declarations, details, seat=0):
+    def __init__(self, bots, side_of, calls, declarations, details, seat=0, *,
+                 receipt_for=dev.duel._receipt, comparison=None, admitted_started=None):
         self.bots = bots
         self.side_of = side_of
         self.calls = calls
         self.declarations = declarations
         self.details = details
         self.seat = seat
+        self.receipt_for = receipt_for
+        self.comparison = comparison
+        self.admitted_started = admitted_started
 
     def __deepcopy__(self, memo):
         copied = list(self.bots)
         copied[self.seat] = copy.deepcopy(copied[self.seat], memo)
-        return SeatBots(copied, self.side_of, self.calls, self.declarations, self.details, self.seat)
+        return SeatBots(copied, self.side_of, self.calls, self.declarations, self.details, self.seat,
+                        receipt_for=self.receipt_for, comparison=self.comparison,
+                        admitted_started=self.admitted_started)
 
     def __getattr__(self, key):
         return getattr(self.bots[self.seat], key)
 
     def declare_gate(self, rnd, seat, final=False):
         self.seat = seat
-        return self.bots[seat].declare_gate(rnd, seat, final)
+        gate = self.bots[seat].declare_gate(rnd, seat, final)
+        if self.admitted_started is not None and gate[1]:
+            self.admitted_started[len(self.calls)] = time.perf_counter()
+        return gate
 
     def decide_declare(self, rnd, seat, final=False):
         bot = self.bots[seat]
         observer = dev.duel.declare_observer(bot, bot.decide_declare, self.side_of,
-                                            self.calls, self.declarations, details=self.details)
+                                            self.calls, self.declarations, details=self.details,
+                                            receipt_for=self.receipt_for, comparison=self.comparison)
         return observer(rnd, seat, final)
 
 
@@ -59,14 +69,18 @@ class TimingRoom(srv.Room):
     def log_event(self, kind, **fields):
         if kind == "declare_decision":
             self.committed_declares.append((fields["seat"], fields["record"]))
+            if self.bot.admitted_started is not None:
+                call = len(self.bot.calls) - 1
+                self.admitted_wall.append(time.perf_counter() - self.bot.admitted_started.pop(call))
         elif kind == "trump":
             self.declared_at = time.perf_counter()
         elif kind == "play":
             self.first_play = time.perf_counter()
 
 
-async def timed_mirror(seed, mirror, defender, candidate, scratch):
-    kind, rank, fixed = dev.duel.round_plan(seed - dev.SEED0)
+async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.SEED0,
+                       receipt_for=dev.duel._receipt, compare_choices=False):
+    kind, rank, fixed = dev.duel.round_plan(seed - seed0)
     game = Game(random.Random(seed), start_level=rank)
     game.banker = fixed
     rnd = game.start_round()
@@ -76,12 +90,15 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch):
     bots = [(candidate if side == "ex" else defender).make(dev.duel.seat_seed(seed, seat))
             for seat, side in enumerate(side_of)]
     calls, declarations, details = [], [], []
-    bot = SeatBots(bots, side_of, calls, declarations, details)
+    comparison = [] if compare_choices else None
+    bot = SeatBots(bots, side_of, calls, declarations, details, receipt_for=receipt_for,
+                   comparison=comparison, admitted_started={} if compare_choices else None)
     room = TimingRoom(code="S171FLY", game=game, bot=bot,
                       seats=[srv.Seat(str(i), is_bot=True) for i in range(4)],
                       log_dir=scratch)
     room.index_round()
     room.committed_declares = []
+    room.admitted_wall = []
     room.declared_at = room.first_play = None
 
     frames = []
@@ -113,11 +130,11 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch):
             or rnd.phase != "play" or len(rnd.trick.plays) != 1):
         raise ValueError("the room did not publish all cards, close declarations and commit one legal play")
     expected = [(row["seat"], row["receipt"]) for row in declarations]
-    actual = [(seat, dev.duel._json_safe(dev.duel._receipt("declare", record)))
+    actual = [(seat, dev.duel._json_safe(receipt_for("declare", record)))
               for seat, record in room.committed_declares]
     if actual != expected:
         raise ValueError("declaration receipts differ from committed room decisions")
-    return dict(mirror=mirror, ex_team=mirror, round_kind=kind, trump_rank=rank,
+    row = dict(mirror=mirror, ex_team=mirror, round_kind=kind, trump_rank=rank,
                 planned_banker=fixed, banker=rnd.banker, declare_calls=calls,
                 declares=declarations, declare_details=details,
                 declare_worlds={"def": bots[1 - mirror].value_declare_worlds,
@@ -126,6 +143,13 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch):
                 card_gaps=[after - before for before, after in zip(frames, frames[1:])],
                 first_card_to_declare_close=room.declared_at - frames[0],
                 first_card_to_play=room.first_play - frames[0])
+    if comparison is not None:
+        if bot.admitted_started or len(room.admitted_wall) != len(declarations):
+            raise ValueError("admission and committed room timing differ")
+        row["declare_comparison"] = comparison
+        row["deal_key"] = dev.duel.deal_key(rnd.deck)
+        row["admitted_wall"] = room.admitted_wall
+    return row
 
 
 async def collect(defender_env, candidate_envs, scratch, held):

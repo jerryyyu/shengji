@@ -7,6 +7,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from time import time_ns
 from unittest.mock import patch
@@ -209,9 +210,22 @@ async def collect_async(sides, seed0, count, scratch, hold, *, start=0):
                     yield dict(seed=seed0 + index, arm=arm, async_declare=enabled, row=row)
 
 
+def _matched_decisions(controls, candidates, room_keys):
+    totals = dict(matched=0, changed=0, control_only=0, candidate_only=0)
+    for room_key in room_keys:
+        control, candidate = controls[room_key], candidates[room_key]
+        shared = control.keys() & candidate.keys()
+        totals["matched"] += len(shared)
+        totals["changed"] += sum(control[key] != candidate[key] for key in shared)
+        totals["control_only"] += len(control.keys() - shared)
+        totals["candidate_only"] += len(candidate.keys() - shared)
+    return totals
+
+
 def summarize_async(records, sides, seed0, count, *, start=0):
     readout = timing.dev.readout
     rooms = {arm: {} for arm in ASYNC_ARMS}
+    decisions = {arm: {} for arm in ASYNC_ARMS}
     samples = {arm: dict(admitted=[], queued_to_completed=[], queued_to_commit=[],
                          final_admitted=[], card_gap=[], longest_gap=[],
                          deal_total=[], declare_total=[])
@@ -252,6 +266,7 @@ def summarize_async(records, sides, seed0, count, *, start=0):
         values = samples[arm]
         all_declares = []
         room_commits = 0
+        mid_deal_decisions = {}
         for attempt in row["declare_admissions"]:
             seat, seconds = attempt["seat"], attempt["elapsed_seconds"]
             final = attempt.get("final")
@@ -284,6 +299,15 @@ def summarize_async(records, sides, seed0, count, *, start=0):
             if seat % 2 == mirror:
                 values["final_admitted" if final else "admitted"].append(compute)
                 if not final:
+                    fingerprint, choice = attempt.get("decision_snapshot_sha256"), attempt.get("choice")
+                    if (not isinstance(fingerprint, str) or not re.fullmatch(r"[a-f0-9]{64}", fingerprint)
+                            or not isinstance(choice, list) or len(choice) > 2
+                            or any(not isinstance(card, str) or card not in DECK_CARDS for card in choice)
+                            or choice != sorted(choice)):
+                        raise ValueError("missing or malformed admitted declaration choice")
+                    snapshot = (seat, fingerprint)
+                    if mid_deal_decisions.setdefault(snapshot, choice) != choice:
+                        raise ValueError("one declaration snapshot produced two choices in the same arm")
                     values["queued_to_completed"].append(seconds)
                     if committed:
                         values["queued_to_commit"].append(attempt["commit_seconds"])
@@ -293,6 +317,7 @@ def summarize_async(records, sides, seed0, count, *, start=0):
         values["longest_gap"].append(max(gaps))
         values["deal_total"].append(close)
         values["declare_total"].append(sum(all_declares))
+        decisions[arm][key] = mid_deal_decisions
     if not expected or any(set(rows) != expected or not samples[arm]["admitted"] for arm, rows in rooms.items()):
         raise ValueError("missing async timing mirror or admitted calls")
     for seed in range(seed0 + start, seed0 + start + count):
@@ -318,7 +343,14 @@ def summarize_async(records, sides, seed0, count, *, start=0):
         )
     target = stats["async_full_w64"]["admitted"]
     enough = target["n"] >= 1000
+    matched = {name: _matched_decisions(decisions[control], decisions[candidate], expected)
+               for name, control, candidate in (
+                   ("async_r55_vs_incumbent", "incumbent", "async_r55"),
+                   ("async_udv_vs_full_w64", *W64_UDV_ARMS),
+                   ("async_udv_vs_incumbent", "incumbent", "async_full_w64"),
+               )}
     return dict(timing=stats, attempts=counts, async_agreement=agreement,
+                matched_mid_deal_decisions=matched,
                 p99_delta_vs_r55_seconds=deltas,
                 sufficient_sample=enough, clears_150ms=enough and target["p99"] <= TARGET_SECONDS,
                 keeps_r55_deal_pace=enough and all(

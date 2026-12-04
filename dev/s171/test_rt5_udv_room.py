@@ -113,6 +113,22 @@ def test_pinned_room_traces_actual_admissions_and_refuses_world_count_drift(monk
     unchanged = dict(paired_mirrors=2, declaration_sequence_changed=0, banker_changed=0,
                      final_contract_changed=0)
     assert report["async_agreement"] == {"async_r55": unchanged, "async_full_w64": unchanged}
+    matched = report["matched_mid_deal_decisions"]["async_udv_vs_full_w64"]
+    assert matched["matched"] > 0
+    assert matched["changed"] == matched["control_only"] == matched["candidate_only"] == 0
+
+    altered = copy.deepcopy(rows)
+    attempt = next(attempt for entry in altered if entry["arm"] == "async_full_w64"
+                   for attempt in entry["row"]["declare_admissions"]
+                   if not attempt["final"] and attempt["seat"] % 2 == entry["row"]["mirror"])
+    attempt["choice"] = [] if attempt["choice"] else ["BJ"]
+    changed = probe.summarize_async(altered, sides, 23, 1)
+    assert changed["matched_mid_deal_decisions"]["async_udv_vs_full_w64"] == dict(matched, changed=1)
+    assert changed["async_agreement"]["async_full_w64"] == unchanged
+    attempt["decision_snapshot_sha256"] = "1" * 64
+    changed = probe.summarize_async(altered, sides, 23, 1)
+    assert changed["matched_mid_deal_decisions"]["async_udv_vs_full_w64"] == dict(
+        matched, matched=matched["matched"] - 1, control_only=1, candidate_only=1)
 
     altered = copy.deepcopy(rows)
     row = next(entry["row"] for entry in altered if entry["arm"] == "async_full_w64")
@@ -246,3 +262,4 @@ def test_async_room_pacer_uses_real_async_runtime(monkeypatch, tmp_path):
                               inputs=[Path(item) for item in inputs.split(os.pathsep)], pair_path=Path(pair))
     assert pooled["timing"] == report["timing"]
     assert pooled["async_agreement"] == report["async_agreement"]
+    assert pooled["matched_mid_deal_decisions"] == report["matched_mid_deal_decisions"]

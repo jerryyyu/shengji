@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import socket
+from time import perf_counter
 
 import pytest
 from shengji.engine import fast
@@ -25,11 +26,25 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
                                  json.loads(Path(pair).read_bytes()))
     monkeypatch.setattr(srv, "DEAL_DELAY", 0)
     count = sum(shards) if shards else 1
+    clock_samples = []
+
+    def wall_clock():
+        value = perf_counter()
+        clock_samples.append(value)
+        return value
+
+    assert strength.perf_counter is perf_counter
+    monkeypatch.setattr(strength, "perf_counter", wall_clock)
 
     async def capture():
         return [row async for row in strength.collect(sides, 23, count, tmp_path, tmp_path / "HOLD")]
 
     records = asyncio.run(capture())
+    waits = [record["row"]["defender_drain_seconds"] for record in records if record["mode"] == "async"]
+    assert all(room_waits and all(seconds > 0 for seconds in room_waits) for room_waits in waits)
+    assert [seconds for room_waits in waits for seconds in room_waits] == [
+        end - start for start, end in zip(clock_samples[::2], clock_samples[1::2], strict=True)
+    ]
     assert [(r["mode"], r["row"]["mirror"]) for r in records[:4]] == [
         ("sync", 0), ("sync", 1), ("async", 0), ("async", 1)]
     assert len({r["row"]["deal_key"] for r in records}) == count
@@ -44,6 +59,14 @@ def test_strength_collect_scores_both_room_modes_with_pinned_bots(monkeypatch, t
     assert report["paired_delta"]["n"] == count
     assert report["changed_declares"]["total"] == 2 * count
     assert report["work"]["async"]["ex"]["async_declare_tasks"] > 0
+    cadence = report["cadence"]
+    assert cadence["defender_wait"]["total_async_rooms"] == 2 * count
+    assert cadence["card_gaps"]["async"]["n"] == 2 * count * (4 * strength.room.HAND_SIZE - 1)
+    assert cadence["admitted_compute"]["async"]["ex"]["n"] == report["work"]["async"]["ex"]["async_declare_tasks"]
+    bad = copy.deepcopy(records)
+    bad[0]["row"]["defender_drain_seconds"] = [0.01]
+    with pytest.raises(ValueError, match="invalid mixed-room"):
+        strength.summarize(bad, sides, 23, count)
     for mode in ("sync", "async"):
         opponent = report["work"][mode]["def"]
         assert opponent["superseded_admissions"] == opponent["older_hand_commits"] == 0

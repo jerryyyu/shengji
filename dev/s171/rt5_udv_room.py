@@ -1,0 +1,403 @@
+"""Paced three-arm RT5 UDV declaration evidence through the actual room path."""
+
+import argparse
+import asyncio
+from functools import partial
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+import fly_declare_timing as timing
+from bd64_timing import rt5_envs
+from dev.bd_declare_speed.bot import wrap_with_fast_declare
+from dev.bd_declare_speed.rt5_pair import validate_pair
+from dev.bd_declare_speed.screen import arm_config
+from shengji import seeds
+from shengji.ai.unified_numpy import _gelu_float32
+from shengji.engine import fast, rules_profile
+from shengji.engine.cards import SUITS, make_deck
+from shengji.eval import served_config
+from shengji.train.seed_clearance import key_for_seed
+
+ARMS = ("incumbent", "full_w64", "optimized_one")
+ASYNC_ARMS = ("incumbent", "async_r55", "sync_full_w64", "async_full_w64")
+ASYNC_ENABLED = ("async_r55", "async_full_w64")
+W64_UDV_ARMS = ("sync_full_w64", "async_full_w64")
+DECK_CARDS = frozenset(make_deck())
+ADAPTIVE_SUFFIX = "-adaptive-w16-w64"
+TARGET_SECONDS = 0.150
+CARD_GAP_SECONDS = 0.800
+
+
+class AdaptiveSide:
+    def __init__(self, full):
+        self.full = full
+        self.name = full.name + ADAPTIVE_SUFFIX
+
+    def make(self, seed):
+        bot = wrap_with_fast_declare(self.full.make(seed), arm_config("early_stop_w16"))
+        bot.policy_name = self.name
+        return bot
+
+
+def build_sides(directories, pair):
+    incumbent_env, rt5_env = rt5_envs(directories, pair)
+    full_env = served_config.apply_overrides(rt5_env, ("udv",))
+    full_env["SHENGJI_BOT"] = served_config.registry_name(full_env)
+    incumbent = timing.dev.duel.Side(incumbent_env)
+    full = timing.dev.duel.Side(full_env)
+    return dict(zip(ARMS, (incumbent, full, AdaptiveSide(full)), strict=True))
+
+
+def _receipt(stage, record):
+    if not isinstance(record, dict) or not record.get("policy", "").endswith(ADAPTIVE_SUFFIX):
+        return timing.dev.duel._receipt(stage, record)
+    try:
+        if stage != "declare" or record["evaluated"] is not True or record["fallback_reason"] is not None:
+            raise ValueError("adaptive declaration fell back or abandoned")
+        worlds, complete = record["worlds"], record["worlds_completed"]
+        outcomes = len(record["outcome_means"])
+        pruned = record.get("fast_declare_pruned", [])
+        if (type(worlds) is not int or worlds != 64 or type(complete) is not int or complete not in (16, 64)
+                or not outcomes or not isinstance(pruned, list)
+                or any(type(i) is not int or not 0 <= i < outcomes for i in pruned)
+                or len(set(pruned)) != len(pruned) or len(pruned) >= outcomes
+                or (complete == 16 and pruned)):
+            raise ValueError("invalid adaptive declaration work")
+        value = record["unified_value"]
+        expected_rows = 16 * outcomes + (complete - 16) * (outcomes - len(pruned))
+        return dict(stage=stage, model=record["model_ids"]["value"], fallback=None,
+                    expected_rows=expected_rows, value=value)
+    except (KeyError, ValueError, TypeError) as exc:
+        return dict(stage=stage, fault=str(exc), evaluated=record.get("evaluated"),
+                    fallback=record.get("fallback_reason"))
+
+
+async def collect(sides, seed0, count, scratch, hold, *, start=0):
+    if set(sides) != set(ARMS) or count < 1 or start < 0:
+        raise ValueError("expected three registered timing arms and a nonempty shard")
+    timed = partial(timing.timed_mirror, seed0=seed0, receipt_for=_receipt, compare_choices=True)
+    for index in range(start, start + count):
+        rotation = index % len(ARMS)
+        order = ARMS[rotation:] + ARMS[:rotation]
+        for arm in order:
+            for mirror in (0, 1):
+                if hold.exists() or hold.is_symlink():
+                    raise ValueError("HOLD before next timed room")
+                row = await asyncio.wait_for(
+                    timed(seed0 + index, mirror, sides["incumbent"], sides[arm], scratch), timeout=45)
+                yield dict(seed=seed0 + index, arm=arm, row=row)
+
+
+def summarize(records, sides, seed0, count, *, start=0):
+    """Refuse incomplete or faulted rooms before scoring timing or agreement."""
+    readout = timing.dev.readout
+    lanes = {arm: {} for arm in ARMS}
+    timings = {arm: dict(admitted=[], final_admitted=[], card_gap=[], longest_gap=[],
+                         declare_total=[], deal_total=[]) for arm in ARMS}
+    incumbent = sides["incumbent"].name
+    model = sides["full_w64"].env["SHENGJI_PV_UNIFIED_SHA256"][:8]
+    for record in records:
+        seed, arm, row = record["seed"], record["arm"], record["row"]
+        mirror = row["mirror"]
+        if (not seed0 + start <= seed < seed0 + start + count
+                or type(mirror) is not int or mirror not in (0, 1) or row["ex_team"] != mirror
+                or row["names"] != {"def": incumbent, "ex": sides[arm].name}
+                or row["declare_worlds"] != {"def": 64, "ex": 64}
+                or (seed, mirror) in lanes[arm]
+                or (row["round_kind"], row["trump_rank"], row["planned_banker"])
+                != timing.dev.duel.round_plan(seed - seed0)):
+            raise ValueError("wrong or duplicate paced timing mirror")
+        errors = readout._declare_accounting(f"{arm} {seed} {mirror}", row)
+        if errors:
+            raise ValueError(errors[0])
+        admitted = []
+        for entry in row["declares"]:
+            side = "ex" if entry["seat"] % 2 == mirror else "def"
+            completed = entry["completed"]
+            if (entry["side"] != side or entry["evaluated"] is not True or entry["fallback_reason"] is not None
+                    or type(entry["worlds"]) is not int or entry["worlds"] != 64
+                    or type(completed) is not int
+                    or completed not in ((16, 64) if arm == "optimized_one" and side == "ex" else (64,))):
+                raise ValueError(f"{arm}: incomplete or faulted declaration")
+            errors = readout._site_reasons(arm, "declare", entry["receipt"],
+                                           side == "ex" and arm != "incumbent", unified_model=model)
+            if errors:
+                raise ValueError(errors[0])
+            admitted.append((side, entry["final"]))
+        gaps, details = row["card_gaps"], row["declare_details"]
+        trace = row["declare_comparison"]
+        secs = [call["seconds"] for call in details]
+        calls = row["declare_calls"]
+        wall = row["admitted_wall"]
+        deal_total = row["first_card_to_declare_close"]
+        if (len(gaps) != 99 or len(details) != len(calls) or len(trace) != len(calls)
+                or len(wall) != len(admitted)
+                or any(not readout._timing(value) for value in (*gaps, *secs, *wall, deal_total))
+                or sum(gaps) > deal_total
+                or any(choice[0] != i or detail["call"] != i or detail["seat"] != call[1]
+                       or detail["final"] != call[2]
+                       for i, (choice, detail, call) in enumerate(zip(trace, details, calls, strict=True)))):
+            raise ValueError(f"{arm}: incomplete or inconsistent paced-room timing")
+        for (side, final), seconds in zip(admitted, wall, strict=True):
+            if side == "ex":
+                timings[arm]["final_admitted" if final else "admitted"].append(seconds)
+        timings[arm]["card_gap"].extend(gaps)
+        timings[arm]["longest_gap"].append(max(gaps))
+        timings[arm]["deal_total"].append(deal_total)
+        timings[arm]["declare_total"].append(sum(wall) + sum(
+            secs[index] for index, call in enumerate(calls) if not call[3]))
+        lanes[arm][seed, mirror] = row
+    expected = {(seed, mirror) for seed in range(seed0 + start, seed0 + start + count) for mirror in (0, 1)}
+    if not expected or any(set(rows) != expected or not timings[arm]["admitted"] for arm, rows in lanes.items()):
+        raise ValueError("timing reservation is incomplete or lacks admitted calls")
+    for seed in range(seed0 + start, seed0 + start + count):
+        keys = {lanes[arm][seed, mirror]["deal_key"] for arm in ARMS for mirror in (0, 1)}
+        if keys != {key_for_seed(seed)}:
+            raise ValueError("timing arms and mirrors do not share the reserved deck")
+    timing_report = {arm: {metric: readout.latency(values) for metric, values in samples.items()}
+                     for arm, samples in timings.items()}
+    comparison = dict(matched=0, changed=0, unmatched=0)
+    for key in sorted(expected):
+        candidate, full = (lanes[arm][key] for arm in ("optimized_one", "full_w64"))
+        for one, w64, call, other in zip(candidate["declare_comparison"], full["declare_comparison"],
+                                         candidate["declare_calls"], full["declare_calls"], strict=True):
+            if not (call[3] or other[3]) or call[1] % 2 != key[1]:
+                continue
+            if call[1:3] != other[1:3] or not one[1] or one[1] != w64[1]:
+                comparison["unmatched"] += 1
+            else:
+                comparison["matched"] += 1
+                comparison["changed"] += int(one[2] != w64[2])
+    if not comparison["matched"]:
+        raise ValueError("no matched full-W64 declaration opportunities")
+    candidate = timing_report["optimized_one"]
+    r55 = timing_report["incumbent"]
+    pace_deltas = {metric: candidate[metric]["p99"] - r55[metric]["p99"]
+                   for metric in ("card_gap", "longest_gap", "deal_total")}
+    enough = candidate["admitted"]["n"] >= 1000
+    return dict(timing=timing_report, agreement_vs_full_w64=comparison,
+                faults=dict(incomplete=0, fallbacks=0, abandons=0),
+                sufficient_sample=enough, p99_delta_vs_r55_seconds=pace_deltas,
+                clears_150ms=enough and candidate["admitted"]["p99"] <= TARGET_SECONDS,
+                keeps_r55_deal_pace=enough and all(delta <= 0 for delta in pace_deltas.values())
+                and candidate["longest_gap"]["p99"] <= CARD_GAP_SECONDS)
+
+
+async def collect_async(sides, seed0, count, scratch, hold, *, start=0):
+    if not hasattr(timing.srv, "ASYNC_DEAL_DECLARES"):
+        raise ValueError("async pacing collector requires the merged async declare runtime")
+    if count < 1 or start < 0:
+        raise ValueError("expected a nonempty shard")
+    timed = partial(timing.timed_mirror, seed0=seed0, trace_admissions=True)
+    incumbent = sides["incumbent"]
+    for index in range(start, start + count):
+        rotation = index % len(ASYNC_ARMS)
+        for arm in ASYNC_ARMS[rotation:] + ASYNC_ARMS[:rotation]:
+            candidate = sides["full_w64"] if arm in W64_UDV_ARMS else incumbent
+            enabled = arm in ASYNC_ENABLED
+            with patch.object(timing.srv, "ASYNC_DEAL_DECLARES", enabled):
+                for mirror in (0, 1):
+                    if hold.exists() or hold.is_symlink():
+                        raise ValueError("HOLD before next timed room")
+                    row = await asyncio.wait_for(
+                        timed(seed0 + index, mirror, incumbent, candidate, scratch), timeout=45)
+                    yield dict(seed=seed0 + index, arm=arm, async_declare=enabled, row=row)
+
+
+def summarize_async(records, sides, seed0, count, *, start=0):
+    readout = timing.dev.readout
+    rooms = {arm: {} for arm in ASYNC_ARMS}
+    samples = {arm: dict(admitted=[], queued_to_completed=[], queued_to_commit=[],
+                         final_admitted=[], card_gap=[], longest_gap=[],
+                         deal_total=[], declare_total=[])
+               for arm in ASYNC_ARMS}
+    counts = {arm: dict(completed=0, committed=0, superseded=0) for arm in ASYNC_ARMS}
+    incumbent, full = sides["incumbent"], sides["full_w64"]
+    model = full.env["SHENGJI_PV_UNIFIED_SHA256"][:8]
+    expected = {(seed, mirror) for seed in range(seed0 + start, seed0 + start + count) for mirror in (0, 1)}
+    for record in records:
+        arm, row = record["arm"], record["row"]
+        seed, mirror = record["seed"], row["mirror"]
+        key = seed, mirror
+        candidate = full if arm in W64_UDV_ARMS else incumbent
+        if (key not in expected or key in rooms[arm] or row["ex_team"] != mirror
+                or record["async_declare"] is not (arm in ASYNC_ENABLED)
+                or row["names"] != {"def": incumbent.name, "ex": candidate.name}
+                or row["declare_worlds"] != {"def": 64, "ex": 64}
+                or (row["round_kind"], row["trump_rank"], row["planned_banker"])
+                != timing.dev.duel.round_plan(seed - seed0)):
+            raise ValueError("async timing mirror differs from the reserved plan")
+        sequence = row["visible_declares"]
+        contract = row["declared_contract"]
+        if (not isinstance(sequence, list) or any(
+                not isinstance(call, dict) or set(call) != {"seat", "cards"}
+                or not readout._seat(call["seat"]) or not isinstance(call["cards"], list)
+                or not 1 <= len(call["cards"]) <= 2
+                or any(not isinstance(card, str) or card not in DECK_CARDS for card in call["cards"])
+                for call in sequence)
+                or not isinstance(contract, dict) or set(contract) != {"banker", "trump_suit", "trump_is_nt"}
+                or not readout._seat(contract["banker"]) or contract["banker"] != row["banker"]
+                or contract["trump_suit"] not in (*SUITS, None) or type(contract["trump_is_nt"]) is not bool):
+            raise ValueError("missing or malformed visible declaration outcome")
+        rooms[arm][key] = row
+        gaps, close = row["card_gaps"], row["first_card_to_declare_close"]
+        if (len(gaps) != 99 or any(not readout._timing(value) for value in (*gaps, close))
+                or sum(gaps) > close):
+            raise ValueError("incomplete async deal cadence")
+        values = samples[arm]
+        all_declares = []
+        room_commits = 0
+        for attempt in row["declare_admissions"]:
+            seat, seconds = attempt["seat"], attempt["elapsed_seconds"]
+            final = attempt.get("final")
+            if (type(final) is not bool or not readout._seat(seat) or attempt["status"] != "completed"
+                    or not readout._timing(seconds) or type(attempt["worlds"]) is not int
+                    or type(attempt["worlds_completed"]) is not int
+                    or attempt["worlds"] != 64 or attempt["worlds_completed"] != 64):
+                raise ValueError(f"{arm}: failed, cancelled, or incomplete declaration")
+            queued = attempt.get("queue_seconds")
+            completed_at = attempt.get("completed_after_first_card")
+            if (not readout._timing(queued) or queued > seconds or not readout._timing(completed_at)
+                    or completed_at > close):
+                raise ValueError(f"{arm}: declaration timing exceeds the measured deal")
+            errors = readout._site_reasons(arm, "declare", attempt["receipt"],
+                                           arm in W64_UDV_ARMS and seat % 2 == mirror,
+                                           unified_model=model)
+            if errors:
+                raise ValueError(errors[0])
+            committed = "commit_seconds" in attempt
+            if committed and (not readout._timing(attempt["commit_seconds"])
+                              or attempt["commit_seconds"] < seconds):
+                raise ValueError("declare commit preceded its admitted search")
+            counts[arm]["completed"] += 1
+            counts[arm]["committed" if committed else "superseded"] += 1
+            room_commits += committed
+            # The permit interval includes real worker scheduling and excludes
+            # time queued before admission. Keep the player-facing wait too.
+            compute = seconds - queued
+            all_declares.append(compute)
+            if seat % 2 == mirror:
+                values["final_admitted" if final else "admitted"].append(compute)
+                if not final:
+                    values["queued_to_completed"].append(seconds)
+                    if committed:
+                        values["queued_to_commit"].append(attempt["commit_seconds"])
+        if type(row.get("committed_declare_count")) is not int or row["committed_declare_count"] != room_commits:
+            raise ValueError(f"{arm}: declaration commits differ from the room log")
+        values["card_gap"].extend(gaps)
+        values["longest_gap"].append(max(gaps))
+        values["deal_total"].append(close)
+        values["declare_total"].append(sum(all_declares))
+    if not expected or any(set(rows) != expected or not samples[arm]["admitted"] for arm, rows in rooms.items()):
+        raise ValueError("missing async timing mirror or admitted calls")
+    for seed in range(seed0 + start, seed0 + start + count):
+        keys = {rooms[arm][seed, mirror]["deal_key"] for arm in ASYNC_ARMS for mirror in (0, 1)}
+        if keys != {key_for_seed(seed)}:
+            raise ValueError("async timing arms and mirrors differ from the reserved deck")
+    stats = {arm: {metric: readout.latency(values) for metric, values in arm_samples.items()}
+             for arm, arm_samples in samples.items()}
+    deltas = {}
+    for arm in ASYNC_ARMS[1:]:
+        deltas[arm] = {metric: stats[arm][metric]["p99"] - stats["incumbent"][metric]["p99"]
+                       for metric in ("card_gap", "longest_gap", "deal_total")}
+    agreement = {}
+    for control, candidate in (("incumbent", "async_r55"), W64_UDV_ARMS):
+        pairs = [(rooms[control][key], rooms[candidate][key]) for key in expected]
+        agreement[candidate] = dict(
+            paired_mirrors=len(pairs),
+            declaration_sequence_changed=sum(left["visible_declares"] != right["visible_declares"]
+                                             for left, right in pairs),
+            banker_changed=sum(left["banker"] != right["banker"] for left, right in pairs),
+            final_contract_changed=sum(left["declared_contract"] != right["declared_contract"]
+                                       for left, right in pairs),
+        )
+    target = stats["async_full_w64"]["admitted"]
+    enough = target["n"] >= 1000
+    return dict(timing=stats, attempts=counts, async_agreement=agreement,
+                p99_delta_vs_r55_seconds=deltas,
+                sufficient_sample=enough, clears_150ms=enough and target["p99"] <= TARGET_SECONDS,
+                keeps_r55_deal_pace=enough and all(
+                    deltas["async_full_w64"][metric] <= 0
+                    for metric in ("card_gap", "longest_gap", "deal_total")))
+
+
+async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start, count, seal=None):
+    digest = sha256()
+    size = rows = 0
+    with tape.open("xb") as stream:
+        async for record in records:
+            line = (json.dumps(record, allow_nan=False) + "\n").encode()
+            stream.write(line)
+            digest.update(line)
+            size += len(line)
+            rows += 1
+    if hold.exists() or hold.is_symlink():
+        raise ValueError("HOLD before timing seal")
+    if seal is not None:
+        arms = ASYNC_ARMS if mode == "async" else ARMS
+        if rows != 2 * len(arms) * count:
+            raise ValueError("timing shard did not collect all rooms")
+        receipt = dict(status="LANE DONE", app=app, machine=machine, mode=mode,
+                       seed0=seed0, start=start, count=count, bytes=size, sha256=digest.hexdigest(),
+                       producer_sha256=sha256(Path(__file__).read_bytes()).hexdigest())
+        with seal.open("x") as stream:
+            print(json.dumps(receipt, allow_nan=False), file=stream)
+
+
+def require_registered_span(window, seed0, start, count):
+    registry = seeds.load()
+    entry = seeds.find(registry, window)
+    if (entry is None or entry["purpose"] != "screen" or entry["seed0"] != seed0
+            or not 0 <= start < start + count <= entry["clusters"]):
+        raise ValueError("Fly shard differs from its registered screen window")
+    seeds.require_disjoint(registry, seed0 + start, count, exclude_name=window, what=window)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--app", required=True)
+    parser.add_argument("--inputs", type=Path, action="append", required=True)
+    parser.add_argument("--rt5-pair", type=Path, required=True)
+    parser.add_argument("--scratch", type=Path, required=True)
+    parser.add_argument("--window", required=True)
+    parser.add_argument("--seed0", type=int, required=True)
+    parser.add_argument("--start-index", type=int, default=0)
+    parser.add_argument("--count", type=int, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--shard-receipt", type=Path,
+                        help="seal a Fly shard for pooled readout")
+    parser.add_argument("--async-deal", action="store_true",
+                        help="compare synchronous and asynchronous deals for R55 and RT5 full W64")
+    args = parser.parse_args()
+    if (sys.platform != "linux" or os.environ.get("FLY_APP_NAME") != args.app
+            or not os.environ.get("FLY_MACHINE_ID") or len(os.sched_getaffinity(0)) != 1):
+        parser.error("expected the assigned isolated one-CPU Fly machine")
+    if (not fast.is_active() or _gelu_float32 is None or rules_profile.active() != rules_profile.DEFAULT
+            or timing.srv.DEAL_DELAY != 0.2):
+        parser.error("expected the compiled room runtime and its served cadence")
+    if args.seed0 < 0 or args.start_index < 0 or args.count <= 0:
+        parser.error("expected a nonempty nonnegative timing span")
+    require_registered_span(args.window, args.seed0, args.start_index, args.count)
+    sides = build_sides(args.inputs, validate_pair(json.loads(args.rt5_pair.read_bytes())))
+    hold = args.scratch / "launcher.HOLD"
+
+    collector, summary = (collect_async, summarize_async) if args.async_deal else (collect, summarize)
+
+    mode = "async" if args.async_deal else "serial"
+    records = collector(sides, args.seed0, args.count, args.scratch, hold, start=args.start_index)
+    asyncio.run(capture_shard(records, args.out, hold, app=args.app, machine=os.environ["FLY_MACHINE_ID"],
+                              mode=mode, seed0=args.seed0, start=args.start_index, count=args.count,
+                              seal=args.shard_receipt))
+    if args.shard_receipt is not None:
+        return
+    with args.out.open() as tape:
+        report = summary(map(json.loads, tape), sides, args.seed0, args.count, start=args.start_index)
+    print(json.dumps(report, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

@@ -323,12 +323,17 @@ def main(argv=None):
     if not fast.is_active():
         raise ValueError("the paired producer requires the compiled R55 engine (SHENGJI_FAST=1)")
     control, candidate = duel.Side(defender), duel.Side(challenger)
+    def report_fault(row):
+        print("S175_PLAY_FAULT " + json.dumps(dict(row, arm=args.arm), allow_nan=False),
+              file=sys.stderr, flush=True)
+
     faulted = False
     names = dict(defender=control.name, ex=candidate.name)
     for seed in range(start, start + args.deals):
         slot = dict(schema=SCHEMA, arm=args.arm, kind=KIND, seed=seed, seed0=args.seed0)
         try:
-            mirrors = duel.play_deal(seed, args.seed0, control, candidate, PLAY_CAP_SECONDS, record_tricks=True)
+            mirrors = duel.play_deal(seed, args.seed0, control, candidate, PLAY_CAP_SECONDS,
+                                     record_tricks=True, play_fault_observer=report_fault)
             encoded = json.dumps(dict(slot, status="complete", names=names, mirrors=mirrors), allow_nan=False)
         except Exception as exc:
             faulted = True

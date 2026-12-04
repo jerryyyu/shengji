@@ -122,9 +122,22 @@ class PlayCapExceeded(RuntimeError):
     """A mirror's play phase passed its wall cap: the deal faults, so no capped deal enters a result."""
 
 
+def _play_fault_fields(record):
+    """Keep reason codes without cards, values, or free-text error messages."""
+    fields = ("schema", "reason", "error_class", "error_stage", "belief_error", "belief_error_stage")
+    result = {key: record[key][:96] for key in fields if type(record.get(key)) is str}
+    stages = record.get("belief_fallback_by_stage")
+    if isinstance(stages, dict):
+        result["belief_fallback_by_stage"] = {
+            stage: stages[stage] for stage in ("base", "lead_confirm", "adaptive_worlds")
+            if type(stages.get(stage)) is int
+        }
+    return result
+
+
 def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
                 declare_details=False, declaration_only=False, record_tricks=False, record_deal=False,
-                declare_profile=False):
+                declare_profile=False, play_fault_observer=None):
     index = deal_seed - seed0
     kind, rank, fixed = round_plan(index)
     ex_team = mirror
@@ -193,6 +206,12 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
             rec = bots[seat].last_decision_record or {}
             fallback = rec.get("schema") in FALLBACK_SCHEMAS or not rec.get("work_complete", True)
             belief = rec.get("belief_fallback_any", rec.get("belief_fallback"))
+            if play_fault_observer is not None and (fallback or belief):
+                play_fault_observer(dict(
+                    seed=deal_seed, mirror=mirror, ply=len(plays), side=side_of[seat],
+                    fallback=fallback, belief_fallback=bool(belief),
+                    elapsed_seconds=round(secs, 4), **_play_fault_fields(rec),
+                ))
             plays.append([side_of[seat], "fallback" if fallback else "search",
                           None if fallback else rec.get("worlds"),
                           int(belief) if type(belief) in (bool, int) else belief, round(secs, 4)])
@@ -233,7 +252,7 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
 
 
 def play_deal(deal_seed, seed0, defender, exploiter, play_cap=None, *,
-              declare_details=False, record_tricks=False, record_deal=False):
+              declare_details=False, record_tricks=False, record_deal=False, play_fault_observer=None):
     return [play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap,
                         declare_details=declare_details, record_tricks=record_tricks,
-                        record_deal=record_deal) for mirror in (0, 1)]
+                        record_deal=record_deal, play_fault_observer=play_fault_observer) for mirror in (0, 1)]

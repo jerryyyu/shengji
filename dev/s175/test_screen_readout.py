@@ -16,12 +16,16 @@ from shengji.ai.heuristic import HeuristicBot
 def produced(tmp_path, capsys, monkeypatch, request):
     """Capture the real paired producer, using a small fixture bot on the real engine."""
     arm = getattr(request, "param", "A")
+    emit_faults = arm == "fault-fixture"
+    if emit_faults:
+        arm = "A"
 
     class FixtureBot(HeuristicBot):
         value_declare_worlds = 64
         last_decision_record = dict(worlds=64, belief_fallback=False)
         last_bury_record = dict(candidate_count=1, model_worlds=64, model_positions=64,
                                 model_ids={"value": "f4f4127e"}, fallback_reason=None)
+        reported_fault = False
         last_declare_record = None
 
         def __init__(self, name):
@@ -29,6 +33,24 @@ def produced(tmp_path, capsys, monkeypatch, request):
             if name == "fixture-challenger" and arm == duel.UNIFIED_BURY_ARM:
                 self.last_bury_record = dict(self.last_bury_record, model_ids={"value": "c"*8},
                                              unified_value=dict(package="c"*8, rows=64, trunk_forwards=1, error=None))
+
+        def decide_play(self, rnd, seat):
+            if emit_faults and not self.reported_fault:
+                self.reported_fault = True
+                if self.policy_name == "fixture-control":
+                    self.last_decision_record = dict(
+                        schema="pv-search-fallback-v1", reason="budget", error_class="PVSearchBudgetExceeded",
+                        error_stage="search", action=["secret-card"], error_message="secret-error",
+                    )
+                else:
+                    self.last_decision_record = dict(
+                        worlds=64, belief_fallback=1, belief_error="BeliefPreparationTimeout",
+                        belief_error_stage="preparation", belief_fallback_by_stage={"base": 1},
+                        action=["secret-card"], value=99.9,
+                    )
+            else:
+                self.last_decision_record = dict(worlds=64, belief_fallback=0)
+            return super().decide_play(rnd, seat)
 
         def declare_gate(self, rnd, seat, final=False):
             return None, final
@@ -56,7 +78,10 @@ def produced(tmp_path, capsys, monkeypatch, request):
             "--package-dir", str(root), "--seed0", "10", "--deals", "1"]
     for seed in ("10", "11"):
         assert duel.main([*argv, "--start-seed", seed]) == 0
-    raw = capsys.readouterr().out.encode()
+    captured = capsys.readouterr()
+    if emit_faults:
+        (root / "fault-fixture.stderr").write_text(captured.err)
+    raw = captured.out.encode()
     slots = [json.loads(line) for line in raw.splitlines()]
     assert len(slots) == 2
     return root, raw, slots
@@ -201,6 +226,27 @@ def test_sealed_but_bad_input_never_bootstraps(produced, monkeypatch, defect, re
     with pytest.raises(FileNotFoundError):
         reader.read_once(root, **pins)
 
+
+@pytest.mark.parametrize("produced", ["fault-fixture"], indirect=True)
+def test_fault_reasons_reach_the_chunk_stderr_without_scores(produced):
+    root, _, slots = produced
+    stderr = (root / "fault-fixture.stderr").read_text()
+    assert "secret" not in stderr
+    events = [json.loads(line.removeprefix("S175_PLAY_FAULT ")) for line in stderr.splitlines()]
+    assert len(events) == 16
+    expected = {(slot["seed"], m["mirror"], ply, side)
+                for slot in slots for m in slot["mirrors"]
+                for ply, (side, status, _, belief, _) in enumerate(m["plays"])
+                if status == "fallback" or belief}
+    assert {(row["seed"], row["mirror"], row["ply"], row["side"]) for row in events} == expected
+    for event in events:
+        assert event["arm"] == "A"
+        assert "value" not in event and "action" not in event and "error_message" not in event
+        if event["side"] == "def":
+            assert event["fallback"] and event["reason"] == "budget" and event["error_stage"] == "search"
+        else:
+            assert event["belief_fallback"] and event["belief_error"] == "BeliefPreparationTimeout"
+            assert event["belief_fallback_by_stage"] == {"base": 1}
 
 @pytest.mark.parametrize("fault", ["producer", "belief"])
 def test_faults_suppress_all_outcomes(produced, monkeypatch, fault):

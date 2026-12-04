@@ -22,11 +22,17 @@ def wire(produced, monkeypatch, *, fault=False):
     plan.write_text(json.dumps({"producer_prefix": prefix}))
     monkeypatch.setattr(reader.screen_duel, "verified_duel_env", lambda *a, **k: reservation["package_env"])
 
-    def process(argv, *, stdout, **kwargs):
+    diagnostics = root / "fault-fixture.stderr"
+    lines = diagnostics.read_text().splitlines() if diagnostics.exists() else []
+
+    def process(argv, *, stdout, stderr, **kwargs):
         assert Path(argv[2]).name == "screen_duel.py"
         start = int(argv[argv.index("--start-seed") + 1])
         assert argv[-2:] == ["--deals", "1"]
         stdout.write(json.dumps(slots[start - 10]).encode() + b"\n")
+        for line in lines:
+            if json.loads(line.removeprefix("S175_PLAY_FAULT "))["seed"] == start:
+                stderr.write((line + "\n").encode())
         return SimpleNamespace(returncode=3 if fault and start == 11 else 0)
 
     monkeypatch.setattr(batches.subprocess, "run", process)
@@ -73,3 +79,15 @@ def test_success_status_with_missing_rows_preserves_partial(produced, monkeypatc
         ".partial", ".partial", ".stderr", ".stderr",
     ]
     assert not (root / "terminal.json").exists()
+
+
+@pytest.mark.parametrize("produced", ["fault-fixture"], indirect=True)
+def test_chunk_stderr_preserves_fault_reasons_and_reader_stays_strict(produced, monkeypatch):
+    root, _, args = wire(produced, monkeypatch)
+    terminal = batches.run(root, **args)
+    events = (root / "chunks/10.stderr").read_text().splitlines()
+    assert len(events) == 8 and all(event.startswith("S175_PLAY_FAULT ") for event in events)
+    result = reader.read_once(root, arm="A", reader="codex",
+                              reservation_sha256=args["reservation_sha"], terminal_sha256=terminal)
+    assert result["verdict"] == "DEV_INVALID"
+    assert "outcome" not in result

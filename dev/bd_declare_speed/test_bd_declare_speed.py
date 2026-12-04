@@ -1,23 +1,30 @@
-"""Unit and integration tests for fast two-stage + event-gated BD declarations."""
+"""Unit and integration tests for fast two-stage + approximate event-gated BD declarations."""
 from __future__ import annotations
 
+import asyncio
+import copy
 import random
 import types
 
 import numpy as np
 import pytest
 
-from dev.bd_declare_speed.bot import FastDeclareMixin, wrap_with_fast_declare
-from dev.bd_declare_speed.duel import ARMS, SCHEMA, _validate, arm_config, load_bd64_policy
+from dev.bd_declare_speed.bot import wrap_with_fast_declare
 from dev.bd_declare_speed.screen import (
+    ARMS,
+    SCHEMA,
     FastDeclareConfig,
     MidDealCacheEntry,
+    arm_config,
     combine_declare_means,
+    load_bd64_policy,
+    round_cache_key,
     screen_declare_outcomes,
     should_skip_mid_deal_reeval,
+    validate_tape_identity,
 )
+from shengji.api import server as srv
 from shengji.engine.game import Game
-from shengji.train import value_declare as value_declare_model
 from shengji.train.pv_search_policy import PVSearchBot
 
 
@@ -103,9 +110,6 @@ def _find_multi_option_state(seed: int = 17):
     raise AssertionError("expected a state with >= 2 declare options")
 
 
-# -- FastDeclareConfig & pure statistical screening tests --------------------
-
-
 def test_config_validation():
     cfg = FastDeclareConfig()
     assert cfg.screen_worlds == 16
@@ -129,7 +133,6 @@ def test_config_validation():
 def test_screen_declare_outcomes_early_stops_on_clear_separation():
     rng = np.random.default_rng(7)
     base = rng.normal(0.0, 0.2, size=(16, 1))
-    # Outcome 1 clearly dominates 0 and 2 across paired worlds with tiny diff variance.
     mat = np.hstack([base, base + 0.50 + rng.normal(0.0, 0.02, (16, 1)), base - 0.30 + rng.normal(0.0, 0.02, (16, 1))])
     res = screen_declare_outcomes(mat, early_stop_z=2.5, prune_z=3.0)
     assert res.early_stopped is True
@@ -141,7 +144,6 @@ def test_screen_declare_outcomes_early_stops_on_clear_separation():
 def test_screen_declare_outcomes_respects_value_declare_margin():
     rng = np.random.default_rng(11)
     base = rng.normal(0.0, 0.1, size=(16, 1))
-    # Outcome 1 beats 0 by +0.12 with low SE, but value_declare_margin is 0.11 so gap-over-margin is tiny.
     mat = np.hstack([base, base + 0.12 + rng.normal(0.0, 0.03, (16, 1))])
     res_no_margin = screen_declare_outcomes(mat, early_stop_z=2.5, prune_z=3.0, value_declare_margin=0.0)
     res_with_margin = screen_declare_outcomes(mat, early_stop_z=2.5, prune_z=3.0, value_declare_margin=0.11)
@@ -153,7 +155,6 @@ def test_screen_declare_outcomes_respects_value_declare_margin():
 def test_screen_declare_outcomes_prunes_dominated_and_always_keeps_slot_zero():
     rng = np.random.default_rng(13)
     base = rng.normal(0.0, 0.2, size=(16, 1))
-    # Slot 0 is weak (must still be kept!), slots 1 & 2 are neck-and-neck, slot 3 is clearly dominated.
     mat = np.hstack([
         base - 0.80 + rng.normal(0.0, 0.01, (16, 1)),
         base + 0.40 + rng.normal(0.0, 0.05, (16, 1)),
@@ -170,8 +171,6 @@ def test_screen_declare_outcomes_prunes_dominated_and_always_keeps_slot_zero():
 def test_combine_declare_means_matches_full_64_worlds_and_clamps_pruned():
     rng = np.random.default_rng(19)
     full = rng.normal(0.0, 0.5, size=(64, 4))
-    # Make slot 3 pruned while slots 0, 1, 2 survive, and artificially give slot 3 a higher Stage-1 mean
-    # than the Stage-2 survivors' final mean to verify clamping below min(survivors).
     full[:16, 3] = 2.0
     full[16:, :3] = -1.0
     means = combine_declare_means(full[:16], full[16:, [0, 1, 2]], (0, 1, 2))
@@ -181,7 +180,7 @@ def test_combine_declare_means_matches_full_64_worlds_and_clamps_pruned():
 
 def test_should_skip_mid_deal_reeval_all_triggers():
     prev = MidDealCacheEntry(
-        round_id=100,
+        round_key="rnd-100",
         hand_size=6,
         heuristic_key=None,
         options_key=(("H2",),),
@@ -189,79 +188,53 @@ def test_should_skip_mid_deal_reeval_all_triggers():
         hand_snapshot=("C4", "C7", "D5", "H2", "S6", "S9"),
         played=None,
     )
-    # Junk off-suit card -> skip.
-    skip, reason = should_skip_mid_deal_reeval(
-        prev,
-        round_id=100,
-        hand_size=7,
-        heuristic_key=None,
-        options_key=(("H2",),),
-        declaration_key=None,
-        new_cards=["C8"],
-        trump_rank="2",
-        refresh_every_cards=4,
-    )
-    assert (skip, reason) == (True, "cached-pass")
-
-    # Relevant suit card (H = declarable suit) -> evaluate.
     assert should_skip_mid_deal_reeval(
-        prev, round_id=100, hand_size=7, heuristic_key=None, options_key=(("H2",),),
+        prev, round_key="rnd-100", hand_size=7, heuristic_key=None, options_key=(("H2",),),
+        declaration_key=None, new_cards=["C8"], trump_rank="2", refresh_every_cards=4,
+    ) == (True, "cached-pass")
+    assert should_skip_mid_deal_reeval(
+        prev, round_key="rnd-100", hand_size=7, heuristic_key=None, options_key=(("H2",),),
         declaration_key=None, new_cards=["H9"], trump_rank="2", refresh_every_cards=4,
     ) == (False, "relevant-card")
-
-    # Joker or trump rank -> evaluate.
     assert should_skip_mid_deal_reeval(
-        prev, round_id=100, hand_size=7, heuristic_key=None, options_key=(("H2",),),
+        prev, round_key="rnd-100", hand_size=7, heuristic_key=None, options_key=(("H2",),),
         declaration_key=None, new_cards=["LJ"], trump_rank="2", refresh_every_cards=4,
     ) == (False, "relevant-card")
     assert should_skip_mid_deal_reeval(
-        prev, round_id=100, hand_size=7, heuristic_key=None, options_key=(("H2",),),
+        prev, round_key="rnd-100", hand_size=7, heuristic_key=None, options_key=(("H2",),),
         declaration_key=None, new_cards=["BJ"], trump_rank="2", refresh_every_cards=4,
     ) == (False, "relevant-card")
     assert should_skip_mid_deal_reeval(
-        prev, round_id=100, hand_size=7, heuristic_key=None, options_key=(("H2",),),
+        prev, round_key="rnd-100", hand_size=7, heuristic_key=None, options_key=(("H2",),),
         declaration_key=None, new_cards=["C2"], trump_rank="2", refresh_every_cards=4,
     ) == (False, "relevant-card")
-
-    # Refresh interval -> evaluate.
     assert should_skip_mid_deal_reeval(
-        prev, round_id=100, hand_size=10, heuristic_key=None, options_key=(("H2",),),
+        prev, round_key="rnd-100", hand_size=10, heuristic_key=None, options_key=(("H2",),),
         declaration_key=None, new_cards=["C8"], trump_rank="2", refresh_every_cards=4,
     ) == (False, "refresh-interval")
-
-    # Heuristic crossed threshold -> evaluate.
     assert should_skip_mid_deal_reeval(
-        prev, round_id=100, hand_size=7, heuristic_key=("H2",), options_key=(("H2",),),
+        prev, round_key="rnd-100", hand_size=7, heuristic_key=("H2",), options_key=(("H2",),),
         declaration_key=None, new_cards=["C8"], trump_rank="2", refresh_every_cards=4,
     ) == (False, "heuristic-changed")
-
-    # Declaration state changed -> evaluate.
     assert should_skip_mid_deal_reeval(
-        prev, round_id=100, hand_size=7, heuristic_key=None, options_key=(("H2",),),
+        prev, round_key="rnd-100", hand_size=7, heuristic_key=None, options_key=(("H2",),),
         declaration_key=(1, ("S2",)), new_cards=["C8"], trump_rank="2", refresh_every_cards=4,
     ) == (False, "declaration-changed")
-
-    # Previously declared -> never skip.
     prev_decl = MidDealCacheEntry(**{**prev.__dict__, "played": ("H2",)})
     assert should_skip_mid_deal_reeval(
-        prev_decl, round_id=100, hand_size=7, heuristic_key=None, options_key=(("H2",),),
+        prev_decl, round_key="rnd-100", hand_size=7, heuristic_key=None, options_key=(("H2",),),
         declaration_key=None, new_cards=["C8"], trump_rank="2", refresh_every_cards=4,
     ) == (False, "prev-declared")
-
-
-# -- FastDeclareMixin integration tests on real PVSearchBot ------------------
 
 
 def test_exact_64_world_parity_when_all_outcomes_survive():
     rnd, seat, _ = _find_multi_option_state(seed=23)
 
     def noisy_score(pos, s):
-        # Deterministic per-position score with zero separation so all outcomes survive Stage 1.
         h = hash((pos.trump_suit, pos.banker, tuple(sorted(pos.hands[s]))))
         return ((h % 1000) - 500) / 1000.0
 
     base = _make_stub_bot(score_fn=noisy_score, with_instance_site=True)
-    # Huge z thresholds guarantee no early-stop and no pruning -> must match BD64 bit-for-bit!
     fast_bot = wrap_with_fast_declare(
         base,
         FastDeclareConfig(screen_worlds=16, early_stop_z=1e6, prune_z=1e6, event_gate=False),
@@ -290,7 +263,6 @@ def test_early_stop_saves_48_worlds_and_preserves_decision():
     target_suit = opts[0][0][0]
 
     def strong_pref(pos, s):
-        # Strong preference for target_suit with small world-dependent noise so SE > 0.
         jitter = (hash(tuple(sorted(pos.hands[s]))) % 17) * 0.001
         return (1.2 if pos.trump_suit == target_suit else -0.4) + jitter
 
@@ -310,8 +282,59 @@ def test_early_stop_saves_48_worlds_and_preserves_decision():
     assert t["unified_rows"] == t["leaves_scored"]
 
 
+def test_deepcopy_wrapped_bot_isolates_records_and_totals():
+    """Deep-copying a wrapped site-values bot must rebind decide_declare to the copy."""
+    rnd, seat, _ = _find_multi_option_state(seed=23)
+    base = _make_stub_bot(score_fn=lambda pos, s: -0.5 if pos.trump_suit else 0.5, with_instance_site=True)
+    wrapped = wrap_with_fast_declare(base, FastDeclareConfig(event_gate=True))
+    clone = copy.deepcopy(wrapped)
+
+    clone.decide_declare(copy.deepcopy(rnd), seat, final=False)
+    assert clone.last_declare_record is not None
+    assert clone._fd_totals["evaluated"] == 1
+    assert clone._fd_totals["unified_errors"] == 0
+    assert clone._fd_totals["unified_rows"] == clone._fd_totals["leaves_scored"]
+    assert wrapped.last_declare_record is None
+    assert wrapped._fd_totals is None
+    assert wrapped._fd_cache is None
+
+
+def test_event_gate_fires_on_server_bot_declares_copy_path(monkeypatch):
+    """On server._bot_declares (which deep-copies both bot and round), round_cache_key
+    persists across copies so event_skipped > 0 and declare_decision records are logged."""
+    async def scenario():
+        room = srv.Room(code="FD01")
+        events: list[tuple[str, dict]] = []
+        room.log_event = lambda kind, **kw: events.append((kind, kw))
+        room.seats = [srv.Seat(name=f"Bot {i}", is_bot=True) for i in range(4)]
+        room.game = Game(random.Random(31))
+        room.game.start_round()
+        room.ids = [{}, {}, {}, {}]
+        base = _make_stub_bot(score_fn=lambda pos, s: -1.0 if pos.trump_suit else 1.0, with_instance_site=True)
+        room.bot = wrap_with_fast_declare(base, FastDeclareConfig(event_gate=True, refresh_every_cards=4))
+        assert round_cache_key(room.round) == round_cache_key(copy.deepcopy(room.round))
+
+        async def _noop(_room):
+            return None
+
+        monkeypatch.setattr(srv, "broadcast", _noop)
+        while room.round.phase == "deal":
+            seat, idx, code = room.round.deal_next()
+            room.ids[seat][idx] = code
+            await srv._bot_declares(room, [seat], final=False)
+
+        t = room.bot._fd_totals
+        assert t is not None
+        assert t["evaluated"] > 0
+        assert t["event_skipped"] > 0
+        assert t["unified_errors"] == 0
+        decl_records = [rec for kind, rec in events if kind == "declare_decision"]
+        assert len(decl_records) == t["evaluated"]
+
+    asyncio.run(scenario())
+
+
 def test_event_gate_skips_irrelevant_mid_deal_and_never_skips_final():
-    # Score always favors PASS so the mid-deal evaluation caches a PASS.
     base = _make_stub_bot(score_fn=lambda pos, s: -1.0 if pos.trump_suit else 1.0, with_instance_site=True)
     gated = wrap_with_fast_declare(base, FastDeclareConfig(event_gate=True, refresh_every_cards=4))
 
@@ -328,7 +351,6 @@ def test_event_gate_skips_irrelevant_mid_deal_and_never_skips_final():
     assert t["evaluated"] > 0
     assert t["unified_errors"] == 0
 
-    # Every final=True call with an option must still evaluate (never event-skipped).
     skips_before = t["event_skipped"]
     evals_before = t["evaluated"]
     for seat in range(4):
@@ -352,5 +374,5 @@ def test_duel_arm_config_and_validation_guard():
     with pytest.raises(ValueError):
         arm_config("unknown_arm")
     with pytest.raises(ValueError):
-        _validate({"schema": "wrong"}, "early_stop_w16", 0, 0, {"manifest_sha256": "abc"})
+        validate_tape_identity({"schema": "wrong"}, "early_stop_w16", 0, 0, {"manifest_sha256": "abc"})
     assert SCHEMA == "bd-declare-speed-paired-duel-v1"

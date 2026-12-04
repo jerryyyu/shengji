@@ -15,6 +15,7 @@ from .screen import (
     FastDeclareConfig,
     MidDealCacheEntry,
     combine_declare_means,
+    round_cache_key,
     screen_declare_outcomes,
     should_skip_mid_deal_reeval,
 )
@@ -39,11 +40,12 @@ def _new_cards_since(prev_hand: tuple[str, ...], cur_hand: list[str]) -> list[st
 
 
 class FastDeclareMixin:
-    """Mixin adding two-stage W=16->W=64 declare screening and optional event gating."""
+    """Mixin adding two-stage W=16->W=64 declare screening and an approximate mid-deal gate."""
 
     fast_declare_config: FastDeclareConfig
     _fd_totals: dict | None = None
     _fd_cache: dict[int, MidDealCacheEntry] | None = None
+    _fd_last_pruned: list[int] | None = None
 
     def _ensure_fd_totals(self) -> dict:
         if self._fd_totals is None:
@@ -74,7 +76,8 @@ class FastDeclareMixin:
         if not cache:
             return False
         prev = cache.get(seat_i)
-        if prev is None or prev.round_id != id(rnd):
+        rkey = round_cache_key(rnd)
+        if prev is None or prev.round_key != rkey:
             return False
         heuristic_key = None if heuristic is None else tuple(sorted(heuristic))
         opts_key = _options_key(rnd.declare_options(seat_i))
@@ -82,7 +85,7 @@ class FastDeclareMixin:
         new_cards = _new_cards_since(prev.hand_snapshot, rnd.hands[seat_i])
         skip, _ = should_skip_mid_deal_reeval(
             prev,
-            round_id=id(rnd),
+            round_key=rkey,
             hand_size=len(rnd.hands[seat_i]),
             heuristic_key=heuristic_key,
             options_key=opts_key,
@@ -182,6 +185,7 @@ class FastDeclareMixin:
         cfg = self.fast_declare_config
         total_worlds = self.value_declare_worlds if worlds is None else worlds
         n_c = len(candidates)
+        self._fd_last_pruned = []
         if total_worlds <= cfg.screen_worlds or n_c <= 1:
             means = super()._value_declare_means(
                 rnd, seat, candidates, check_budget=check_budget, progress=progress,
@@ -221,6 +225,8 @@ class FastDeclareMixin:
         # Stage 2: score only surviving outcomes on the remaining worlds from the SAME rng stream.
         w2 = total_worlds - w1
         surv = screen.survivors
+        surv_set = set(surv)
+        self._fd_last_pruned = [i for i in range(n_c) if i not in surv_set]
         surv_candidates = [candidates[i] for i in surv]
         surv_buries = None if buries is None else [buries[i] for i in surv]
         s2 = self._score_declare_chunk(
@@ -255,6 +261,7 @@ class FastDeclareMixin:
                 self.last_declare_record = None
                 return None
 
+        self._fd_last_pruned = []
         leaves_before = int(t["leaves_scored"])
         if check_budget is None:
             result = inner_decide_declare(rnd, seat, final)
@@ -266,6 +273,9 @@ class FastDeclareMixin:
         rec = getattr(self, "last_declare_record", None)
         if isinstance(rec, dict):
             t["evaluated"] += 1
+            if self._fd_last_pruned:
+                # Mark pruned indices whose outcome_means entry holds a synthetic floor clamp.
+                rec["fast_declare_pruned"] = list(self._fd_last_pruned)
             if not rec.get("evaluated", True):
                 t["fallbacks"] += 1
             else:
@@ -283,7 +293,7 @@ class FastDeclareMixin:
                         t["unified_trunk_forwards"] += int(uv.get("trunk_forwards", 0))
                 if not final and cfg.event_gate:
                     self._fd_cache[seat_i] = MidDealCacheEntry(
-                        round_id=id(rnd),
+                        round_key=round_cache_key(rnd),
                         hand_size=len(rnd.hands[seat_i]),
                         heuristic_key=heuristic_key,
                         options_key=_options_key(rnd.declare_options(seat_i)),
@@ -308,6 +318,22 @@ class FastDeclareMixin:
 _WRAPPED_CLASSES: dict[type, type] = {}
 
 
+def _make_site_declare_wrapper(inner_func):
+    """Build a deepcopy-safe method wrapper around an unbound site-values ``decide_declare``."""
+    def _wrapped_decide_declare(self, rnd, seat, final=False, *, check_budget=None, _inner_fn=inner_func):
+        self._fd_in_decide = True
+        try:
+            def _call_inner(r, s, f=False, **kw):
+                return _inner_fn(self, r, s, f, **kw)
+
+            return self._run_fast_declare(_call_inner, rnd, seat, final, check_budget=check_budget)
+        finally:
+            self._fd_in_decide = False
+
+    _wrapped_decide_declare._fast_declare_wrapped = True
+    return _wrapped_decide_declare
+
+
 def wrap_with_fast_declare(
     bot: PVSearchBot,
     config: FastDeclareConfig | None = None,
@@ -326,19 +352,14 @@ def wrap_with_fast_declare(
             )
             _WRAPPED_CLASSES[base_cls] = sub_cls
         wrapped.__class__ = sub_cls
-    # Preserve unified_slots's instance-bound decide_declare (site_values wrapper) if present.
+    # Preserve unified_slots's instance-bound decide_declare via its UNBOUND function so
+    # subsequent copy.deepcopy(wrapped) calls rebind self cleanly to each copy.
     inst_declare = wrapped.__dict__.get("decide_declare")
     if inst_declare is not None and not getattr(inst_declare, "_fast_declare_wrapped", False):
-        def _wrapped_decide_declare(self, rnd, seat, final=False, *, check_budget=None, _inner=inst_declare):
-            self._fd_in_decide = True
-            try:
-                return self._run_fast_declare(_inner, rnd, seat, final, check_budget=check_budget)
-            finally:
-                self._fd_in_decide = False
-
-        _wrapped_decide_declare._fast_declare_wrapped = True
-        wrapped.decide_declare = types.MethodType(_wrapped_decide_declare, wrapped)
+        inner_func = inst_declare.__func__ if isinstance(inst_declare, types.MethodType) else inst_declare
+        wrapped.decide_declare = types.MethodType(_make_site_declare_wrapper(inner_func), wrapped)
     wrapped.fast_declare_config = cfg
     wrapped._fd_totals = None
     wrapped._fd_cache = None
+    wrapped._fd_last_pruned = None
     return wrapped

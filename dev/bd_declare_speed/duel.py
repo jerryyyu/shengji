@@ -12,7 +12,14 @@ import time
 import numpy as np
 
 from dev.bd_declare_speed.bot import wrap_with_fast_declare
-from dev.bd_declare_speed.screen import FastDeclareConfig
+from dev.bd_declare_speed.screen import (
+    ARMS,
+    SCHEMA,
+    FastDeclareConfig,
+    arm_config,
+    load_bd64_policy,
+    validate_tape_identity,
+)
 from dev.s170 import site_evidence
 from dev.s175 import screen_duel
 from dev.s198 import role_replacements as matched
@@ -22,17 +29,12 @@ from shengji.engine.game import Game
 from shengji.eval import served_config
 from shengji.train.seed_clearance import key_for_seed
 
-SCHEMA = "bd-declare-speed-paired-duel-v1"
-ARMS = ("early_stop_w16", "early_stop_w16_gated")
 DEALS = 1_000
 PLAY_CAP = 300
 MIN_MEAN = -0.005
 MIN_LB80 = -0.015
-MIN_DECLARE_SPEEDUP = {
-    "early_stop_w16": 1.30,
-    "early_stop_w16_gated": 1.55,
-}
-MAX_DECLARE_P90_GAP = 0.05
+# Tied directly to the Fly BD tail-latency blocker (0.63-0.97 s vs <= 0.60 s deal smoothness).
+MAX_DECLARE_P90_RATIO = 0.62
 MAX_PLAY_P90_GAP = 0.5
 _TELEMETRY = (
     "declare_calls",
@@ -50,32 +52,6 @@ _TELEMETRY = (
     "unified_errors",
     "fallbacks",
 )
-
-
-def arm_config(arm: str) -> FastDeclareConfig:
-    if arm == "early_stop_w16":
-        return FastDeclareConfig(event_gate=False)
-    if arm == "early_stop_w16_gated":
-        return FastDeclareConfig(event_gate=True)
-    raise ValueError(f"unknown arm: {arm!r}")
-
-
-def load_bd64_policy() -> dict:
-    """Return pinned R55 + ubv + udv (BD64) policy identity and validation parameters."""
-    path = releases.manifest_path(55)
-    raw = path.read_bytes()
-    manifest = json.loads(raw)
-    releases.validate(manifest)
-    env = manifest["env"]
-    unified_sha8 = env["SHENGJI_PV_UNIFIED_SHA256"][:8]
-    return {
-        "release": 55,
-        "manifest_sha256": sha256(raw).hexdigest(),
-        "bot_name": manifest["bot_name"] + "-ubv-udv",
-        "play_worlds": int(env["SHENGJI_PV_WORLDS"]),
-        "declare_worlds": int(env.get("SHENGJI_PV_VALUE_DECLARE_WORLDS", 64)),
-        "unified_model": unified_sha8,
-    }
 
 
 def _bd64_baseline(directories):
@@ -202,17 +178,7 @@ def _validate_mirror(mirror, where: str, arm: str, seed: int, seed0: int, policy
 
 def _validate(row, arm: str, seed: int, seed0: int, policy: dict):
     cfg = arm_config(arm)
-    if (
-        not isinstance(row, dict)
-        or row.get("schema") != SCHEMA
-        or row.get("arm") != arm
-        or type(row.get("seed")) is not int
-        or row["seed"] != seed
-        or type(row.get("seed0")) is not int
-        or row["seed0"] != seed0
-        or row.get("release_sha256") != policy["manifest_sha256"]
-    ):
-        raise ValueError(f"seed {seed}: wrong bd-declare-speed tape identity")
+    validate_tape_identity(row, arm, seed, seed0, policy)
     mirrors = row.get("mirrors")
     if not isinstance(mirrors, list) or len(mirrors) != 2 or [m.get("mirror") for m in mirrors] != [0, 1]:
         raise ValueError(f"seed {seed}: expected mirrors [0, 1]")
@@ -271,8 +237,7 @@ def summarize(slots, arm: str, seed0: int, deals: int, policy: dict):
     passed = (
         levels["mean"] >= MIN_MEAN
         and levels["lb80"] >= MIN_LB80
-        and speedup >= MIN_DECLARE_SPEEDUP[arm]
-        and ex_decl_p90 <= def_decl_p90 + MAX_DECLARE_P90_GAP
+        and p90_ratio <= MAX_DECLARE_P90_RATIO
         and ex_play_p90 <= def_play_p90 + MAX_PLAY_P90_GAP
     )
     return {
@@ -334,49 +299,52 @@ def profile_deals(arm: str, seed0: int, count: int, baseline) -> dict:
             bd_bots = [baseline.make(screen_duel.duel.seat_seed(seed, s)) for s in range(4)]
             cand_shadow = [wrap_with_fast_declare(baseline.make(screen_duel.duel.seat_seed(seed, s)), cfg) for s in range(4)]
 
-            # Pass 1: walk the exact BD64 deal trajectory and compare both bots at every admitted call.
+            # Pass 1: walk the exact BD64 deal trajectory and compare both bots at every admitted call,
+            # alternating which bot runs first on each call to avoid warm-cache timing bias.
             rnd, _ = _start_round_for(seed, seed0)
-            while rnd.phase == "deal":
-                seat, _, _ = rnd.deal_next()
-                _, admitted = bd_bots[seat].declare_gate(rnd, seat, final=False)
-                t0 = time.perf_counter()
-                bd_cards = bd_bots[seat].decide_declare(rnd, seat, final=False)
-                t_bd = (time.perf_counter() - t0) * 1000.0
-                if admitted:
+
+            def _compare_call(seat: int, final: bool):
+                nonlocal matched_calls, matched_agreed, skipped_calls, skipped_agreed
+                nonlocal evaluated_calls, evaluated_agreed
+                _, admitted = bd_bots[seat].declare_gate(rnd, seat, final=final)
+                if not admitted:
+                    return bd_bots[seat].decide_declare(rnd, seat, final=final)
+                cand_first = (matched_calls % 2) == 1
+                if cand_first:
                     t1 = time.perf_counter()
-                    cand_cards = cand_shadow[seat].decide_declare(rnd, seat, final=False)
+                    cand_cards = cand_shadow[seat].decide_declare(rnd, seat, final=final)
                     t_cand = (time.perf_counter() - t1) * 1000.0
-                    bd_ms.append(t_bd)
-                    cand_ms.append(t_cand)
-                    matched_calls += 1
-                    agree = _norm_cards(bd_cards) == _norm_cards(cand_cards)
-                    matched_agreed += int(agree)
-                    if cand_shadow[seat].last_declare_record is None:
-                        skipped_calls += 1
-                        skipped_agreed += int(agree)
-                    else:
-                        evaluated_calls += 1
-                        evaluated_agreed += int(agree)
-                        cand_eval_ms.append(t_cand)
-                if bd_cards:
-                    rnd.declare(seat, bd_cards)
-            for seat in range(4):
-                _, admitted = bd_bots[seat].declare_gate(rnd, seat, final=True)
-                t0 = time.perf_counter()
-                bd_cards = bd_bots[seat].decide_declare(rnd, seat, final=True)
-                t_bd = (time.perf_counter() - t0) * 1000.0
-                if admitted:
+                    t0 = time.perf_counter()
+                    bd_cards = bd_bots[seat].decide_declare(rnd, seat, final=final)
+                    t_bd = (time.perf_counter() - t0) * 1000.0
+                else:
+                    t0 = time.perf_counter()
+                    bd_cards = bd_bots[seat].decide_declare(rnd, seat, final=final)
+                    t_bd = (time.perf_counter() - t0) * 1000.0
                     t1 = time.perf_counter()
-                    cand_cards = cand_shadow[seat].decide_declare(rnd, seat, final=True)
+                    cand_cards = cand_shadow[seat].decide_declare(rnd, seat, final=final)
                     t_cand = (time.perf_counter() - t1) * 1000.0
-                    bd_ms.append(t_bd)
-                    cand_ms.append(t_cand)
-                    matched_calls += 1
-                    agree = _norm_cards(bd_cards) == _norm_cards(cand_cards)
-                    matched_agreed += int(agree)
+                bd_ms.append(t_bd)
+                cand_ms.append(t_cand)
+                matched_calls += 1
+                agree = _norm_cards(bd_cards) == _norm_cards(cand_cards)
+                matched_agreed += int(agree)
+                if not final and cand_shadow[seat].last_declare_record is None:
+                    skipped_calls += 1
+                    skipped_agreed += int(agree)
+                else:
                     evaluated_calls += 1
                     evaluated_agreed += int(agree)
                     cand_eval_ms.append(t_cand)
+                return bd_cards
+
+            while rnd.phase == "deal":
+                seat, _, _ = rnd.deal_next()
+                bd_cards = _compare_call(seat, False)
+                if bd_cards:
+                    rnd.declare(seat, bd_cards)
+            for seat in range(4):
+                bd_cards = _compare_call(seat, True)
                 if bd_cards:
                     rnd.declare(seat, bd_cards)
             rnd.finalize_declare()

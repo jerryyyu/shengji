@@ -260,13 +260,32 @@ def test_timing_shard_preserves_the_full_round_and_pacing_schedule(tmp_path, mon
     names = arms.expected_names("BD")
     sides = FixtureSide(names["def"]), FixtureSide(names["ex"], True)
     monkeypatch.setattr(timing.time, "sleep", lambda _: None)
+    active_paces = []
+    pace_turn = timing._pace_human_turn
+
+    def observe_pace(hold, human_seat, seconds, seat):
+        active_paces.append(human_seat)
+        pace_turn(hold, human_seat, seconds, seat)
+
+    monkeypatch.setattr(timing, "_pace_human_turn", observe_pace)
     options = {"human_turn_seconds": 0.5}
     first = list(timing.collect(100, 4, *sides, tmp_path / "HOLD", count=1, **options))
+    assert set(active_paces) == {0}
+    active_paces.clear()
     rest = list(timing.collect(100, 4, *sides, tmp_path / "HOLD", start=1, count=3, **options))
 
     assert [(row["seed"], row["arm"], row["pacing"]["seat"]) for row in rest] == [
         (101, "BD", 1), (101, "R55", 1), (102, "R55", 2), (102, "BD", 2), (103, "BD", 3), (103, "R55", 3),
     ]
+    expected_paces = [row["pacing"]["seat"] for row in rest
+                      for mirror in row["mirrors"] for _ in mirror["plays"]]
+    assert active_paces == expected_paces
+    for shard, duration in ((first, 0.05), (rest, 0.01)):
+        for row in shard:
+            for mirror in row["mirrors"]:
+                for play in mirror["plays"]:
+                    play[4] = duration
+
     assert rest[0]["mirrors"][0]["planned_banker"] == 1
     part = timing.summarize(rest, 100, 4, start=1, count=3, **options)
     assert part["shard"] == dict(start_index=1, reservation_seed0=100, reservation_deals=4)
@@ -277,7 +296,17 @@ def test_timing_shard_preserves_the_full_round_and_pacing_schedule(tmp_path, mon
                         "--human-turn-seconds", "0.5", "--tape", str(tape_path),
                         "--hold", str(tmp_path / "HOLD"), "--tape-sha256", sha256(body).hexdigest()]) == 0
     assert json.loads(capsys.readouterr().out) == part
-    assert timing.summarize(first + rest, 100, 4, **options)["deals"] == 4
+    pooled = timing.summarize(first + rest, 100, 4, **options)
+    initial = timing.summarize(first, 100, 4, count=1, **options)
+    assert pooled["deals"] == 4
+    for arm in timing.ARMS:
+        values = [play[4] for row in first + rest if row["arm"] == arm
+                  for mirror in row["mirrors"] for play in mirror["plays"] if play[0] == "ex"]
+        expected = timing.readout.latency(values)
+        assert pooled["timing"][arm]["play"] == expected
+        first_median = initial["timing"][arm]["play"]["median"]
+        rest_median = part["timing"][arm]["play"]["median"]
+        assert expected["median"] != (first_median + rest_median) / 2
     for bad, match in ((rest, "alternating schedule"), (first + rest[:-1], "timing evidence invalid"),
                        (first + rest[:2] + rest, "alternating schedule")):
         with pytest.raises(ValueError, match=match):

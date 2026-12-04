@@ -1,4 +1,5 @@
 import copy
+from fractions import Fraction
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -297,3 +298,65 @@ def test_unified_bury_time_gate():
     assert duel._score(result, {}, [0.1, 0.1], [0, 0], samples)["verdict"] == "FAIL"
     samples["bury"]["ex"] = [3.0]
     assert duel._score(result, {}, [0.1, 0.1], [0, 0], samples)["verdict"] == "PASS"
+
+
+@pytest.mark.parametrize("side", ["ex", "def"])
+@pytest.mark.parametrize("faults", [1, 2])
+def test_revised_reader_checks_each_side_at_exact_boundary(produced, monkeypatch, side, faults):
+    root, _, slots = produced
+    monkeypatch.setattr(duel, "SCREEN_DEALS", len(slots))
+    eligible = [play for slot in slots for m in slot["mirrors"] for play in m["plays"] if play[0] == side]
+    for play in eligible[:faults]:
+        play[1:4] = ["fallback", None, 0]
+    # Exercise one exact allowance in the small producer fixture.
+    monkeypatch.setattr(duel, "REVISED_FAULT_SHARE", Fraction(1, len(eligible)))
+
+    original_tree = root / "original"
+    original_digests = reader.source_digests()
+    for rel in [*original_digests, "dev/s175/screen_readout.py"]:
+        original = original_tree / rel
+        original.parent.mkdir(parents=True, exist_ok=True)
+        original.write_bytes((duel.ROOT / rel).read_bytes())
+    original_reader = original_tree / "dev/s175/screen_readout.py"
+    raw = b"".join(json.dumps(slot).encode() + b"\n" for slot in slots)
+    with monkeypatch.context() as original:
+        original.setattr(reader, "__file__", str(original_reader))
+        original.setattr(reader, "source_digests", lambda: original_digests)
+        pins = sealed(root, raw, rehearsal=False)
+        strict = reader.read_once(root, **pins)
+    assert strict["verdict"] == "DEV_INVALID" and "outcome" not in strict
+
+    revised = dict(pins, producer_reader=original_reader,
+                   reviewed_reader_sha256=reader._sha(Path(reader.__file__).read_bytes()))
+    with pytest.raises(ValueError, match="revised reader seal"):
+        reader.read_once(root, **(revised | {"reviewed_reader_sha256": "0"*64}))
+    (root / "READOUT.HOLD").touch()
+    with pytest.raises(ValueError, match="readout HOLD"):
+        reader.read_once(root, **revised)
+    (root / "READOUT.HOLD").unlink()
+    assert not (root / "readout-fault-allowance").exists()
+    result = reader.read_once(root, **revised)
+    assert result["fault_policy"] == duel.REVISED_FAULT_POLICY
+    assert result["validity"]["detail"]["counts"][f"{side}/play_fallback"][:2] == [faults, len(eligible)]
+    assert ("outcome" in result) is (faults == 1)
+    assert (root / "readout/receipt.json").is_file()
+    (root / reader.SLOT_NAME).unlink()
+    assert reader.read_once(root, **revised, saved_only=True) == result
+
+
+def test_revised_policy_counts_one_structurally_recorded_declare_abandon(produced, monkeypatch):
+    root, _, slots = produced
+    monkeypatch.setattr(duel, "SCREEN_DEALS", len(slots))
+    record = next(d for slot in slots for m in slot["mirrors"] for d in m["declares"])
+    reason = "fixture deadline"
+    record.update(evaluated=False, completed=0, fallback_reason=reason,
+                  receipt=dict(stage="declare", fault="ValueError: incomplete declaration",
+                               fallback=reason, evaluated=False))
+    args = dict(arm="A", seed0=10, deals=2, names=duel._names([root], {}), rehearsal=False,
+                fault_policy=duel.REVISED_FAULT_POLICY)
+    result = duel.analyze_records(((slot["seed"], slot) for slot in slots), **args)
+    assert result["verdict"] == "DEV_INVALID" and "outcome" not in result
+    assert result["validity"]["detail"]["counts"][f"{record['side']}/declare_abandon"][0] == 1
+    record["receipt"]["fault"] = "admitted declaration left no record"
+    result = duel.analyze_records(((slot["seed"], slot) for slot in slots), **args)
+    assert result["verdict"] == "DEV_INVALID" and result["invalid_seed"] == 10

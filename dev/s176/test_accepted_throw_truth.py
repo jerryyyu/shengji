@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 from collections import Counter
 from dataclasses import replace
 from itertools import combinations, product
@@ -8,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from dev.s176 import accepted_throw_truth as audit
-from dev.s176 import audit_reports
+from dev.s176 import audit_reports, historical_replay
 from shengji.ai import belief_constraints
 from shengji.ai.heuristic import HeuristicBot
 from shengji.ai.refusal import Refusal, refusal_consistent
@@ -75,6 +76,92 @@ def _publish_cluster(tmp_path, seed):
 
 def _manifest_pin(root):
     return sha256_file(root / "manifest.json")
+
+
+@pytest.fixture
+def historical_checkout(tmp_path, monkeypatch):
+    tree = tmp_path / "historical"
+    module = tree / "server/shengji/harvest/rebuild.py"
+    module.parent.mkdir(parents=True)
+    module.write_text(
+        "from shengji.harvest.rebuild import round_from_setup as current\n"
+        "calls = []\n"
+        "def round_from_setup(deck, setup):\n"
+        "    calls.append(setup)\n"
+        "    return current(deck, setup)\n"
+    )
+    git = ["git", "-C", str(tree)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "--", "server/shengji/harvest/rebuild.py"], check=True)
+    subprocess.run([*git, "-c", "user.email=test@example.invalid", "-c", "user.name=Fixture",
+                    "commit", "-qm", "historical fixture"], check=True)
+    head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    monkeypatch.setattr(historical_replay, "R55_HEAD", head)
+    yield tree, module, head
+    for name in list(sys.modules):
+        if name == historical_replay.PACKAGE or name.startswith(historical_replay.PACKAGE + "."):
+            sys.modules.pop(name)
+
+
+def test_historical_factory_requires_matching_manifest_and_clean_exact_checkout(historical_checkout, monkeypatch):
+    tree, module, head = historical_checkout
+    manifest = {"identity": {"git_sha": head}}
+    for wrong in ({}, {"identity": {"git_sha": "0" * 40}}):
+        with pytest.raises(ValueError, match="requires an R55 trajectory manifest"):
+            historical_replay.round_factory(tree, wrong)
+    with monkeypatch.context() as wrong_head:
+        wrong_head.setattr(historical_replay, "R55_HEAD", "0" * 40)
+        with pytest.raises(ValueError, match="clean pinned R55 checkout"):
+            historical_replay.round_factory(tree, {"identity": {"git_sha": "0" * 40}})
+    unchanged = module.read_text()
+    module.write_text(unchanged + "# tracked edit\n")
+    with pytest.raises(ValueError, match="clean pinned R55 checkout"):
+        historical_replay.round_factory(tree, manifest)
+    module.write_text(unchanged)
+    untracked = tree / "untracked.py"
+    untracked.touch()
+    with pytest.raises(ValueError, match="clean pinned R55 checkout"):
+        historical_replay.round_factory(tree, manifest)
+    untracked.unlink()
+    factory = historical_replay.round_factory(tree, manifest)
+    assert factory.__module__ == f"{historical_replay.PACKAGE}.harvest.rebuild"
+    assert factory.__code__.co_filename == str(module)
+    assert not any(str(tree) in str(getattr(mod, "__file__", "")) for name, mod in sys.modules.items()
+                   if name == "shengji" or name.startswith("shengji."))
+
+
+def test_historical_factory_routes_diagnostic_and_audit_and_binds_aggregate(store, historical_checkout, monkeypatch):
+    root, manifest, _ = store
+    tree, _, head = historical_checkout
+    manifest["identity"]["git_sha"] = head
+    (root / "manifest.json").write_text(json.dumps(manifest))
+    pin = _manifest_pin(root)
+    factory = historical_replay.round_factory(tree, manifest)
+    calls = sys.modules[factory.__module__].calls
+    diagnostic = audit.locate_replay_refusal(root, pin, 0, 1, historical_tree=tree)
+    assert diagnostic["replay_head"] == head
+    assert len(calls) == 2
+    report = audit.audit_store(root, pin, historical_tree=tree, check_banker_declarations=True,
+                               check_pair_witnesses=True,
+                               check_follow_bounds=True, check_accepted_bounds=True, check_refusal_clauses=True)
+    assert report["replay_head"] == head
+    assert len(calls) == 4
+
+    report["producer_head"] = "a" * 40
+    inventory = {"fixture": {key: report[key] for key in audit_reports.IDENTITY}}
+    monkeypatch.setattr(audit_reports, "PRIMARY_LEGS", {"fixture"})
+    monkeypatch.setattr(audit_reports, "LEG_ROUNDS", 2)
+    monkeypatch.setattr(audit_reports, "PRIMARY_DECISIONS", report["play_decisions"])
+    path = root / "report.json"
+    path.write_text(json.dumps(report))
+    kwargs = dict(require_s180=True, producer_head=report["producer_head"])
+    assert audit_reports.summarize(inventory, [path], replay_head=head, **kwargs)["replay_head"] == head
+    with pytest.raises(ValueError, match="replay head differs"):
+        audit_reports.summarize(inventory, [path], **kwargs)
+    del report["replay_head"]
+    path.write_text(json.dumps(report))
+    with pytest.raises(ValueError, match="replay head differs"):
+        audit_reports.summarize(inventory, [path], replay_head=head, **kwargs)
 
 
 def test_replay_diagnostic_uses_the_published_shard_and_rejects_wrong_span(store, capsys):

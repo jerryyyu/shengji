@@ -239,8 +239,11 @@ def locate_replay_refusal(store, manifest_sha256, start, count, *, historical_tr
         for plays in _trajectory_plays(store, manifest, cluster):
             for _ in iter_decisions(plays, ordered=True, round_factory=factory):
                 decisions += 1
-    return dict(scope="replay_only", run_id=manifest["run_id"], start=start, count=count,
-                play_decisions=decisions)
+    result = dict(scope="replay_only", run_id=manifest["run_id"], start=start, count=count,
+                  play_decisions=decisions)
+    if factory is not None:
+        result["replay_head"] = historical_replay.R55_HEAD
+    return result
 
 
 def audit_store(store, manifest_sha256, *, check_refusals=False, check_banker_declarations=False,

@@ -195,7 +195,7 @@ def test_launcher_hold_then_guarded_resume_preserves_completed_shard(release50_p
     quality_path = launch_path.with_name('shard_quality.py')
     spec['files'][str(quality_path)] = launcher.sha256(quality_path)
     spec['tranche_reservation'] = {}
-    monkeypatch.setattr(launcher, '_check_tranche_reservation', lambda spec: None)
+    monkeypatch.setattr(launcher, '_check_reservation', lambda spec: None)
     monkeypatch.setattr(launcher.time, 'sleep', real_sleep)
     hold.unlink()
     assert released_run() == 0

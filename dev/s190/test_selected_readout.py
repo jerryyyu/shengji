@@ -186,6 +186,10 @@ def test_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, mon
     labels = extract_dir(store, held / "rt4-extract", calib=.25, test=.25)
     args += ["--holdout", str(held), _hash(labels / "manifest.json"),
              _hash(labels / "hist/manifest.json"), _hash(store / "manifest.json")]
+    trajectories = list((store / "shards").glob("*.jsonl"))
+    assert trajectories
+    for path in trajectories:
+        path.unlink()
     capsys.readouterr()
     assert readout.main(args) == 0
     report = json.loads(capsys.readouterr().out)
@@ -199,6 +203,14 @@ def test_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, mon
     for candidate in report["candidates"].values():
         assert candidate["trick_end_value"]["deals"] == 4
         assert candidate["candidate_recall_at_4"] <= 1
+
+    manifest = json.loads((store / "manifest.json").read_text())
+    sidecar = store / manifest["shards"][0]["sidecar"]
+    original_sidecar = sidecar.read_bytes()
+    sidecar.write_bytes(original_sidecar + b" ")
+    with pytest.raises(readout.us.UnifiedSeqError, match="sidecar sha256 differs"):
+        readout.main(args)
+    sidecar.write_bytes(original_sidecar)
 
     def payload_opened(*_, **__):
         pytest.fail("blocked trial opened held-out payload")

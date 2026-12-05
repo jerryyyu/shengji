@@ -15,9 +15,10 @@ from shengji.luna.atomic_io import publish_exclusive_bytes
 
 from .bot import wrap_with_fast_declare
 from .declare_duel import _bd64_baseline
-from .denoised_fit import MIN_CALLS, REGRET_CEILING
+from .denoised_fit import MIN_CALLS, REGRET_CEILING, load_reference
 from .distill_pilot import COUNT, SHARD, collect_shard, registered_window, validate_window
 from .distill_teacher import teacher_row
+from .hybrid_panel import HybridSweep
 from .screen import arm_config
 from .teacher_repeatability import read_sealed_shards
 
@@ -75,7 +76,7 @@ def heuristic_reference(rows):
     return _metrics([_regret(row, row["candidates"][0]["cards"]) for row in rows])
 
 
-def compare(reference, replay, arm, *, model_sha, seed0):
+def compare(reference, replay, arm, *, model_sha, seed0, hybrid=None):
     groups = defaultdict(list)
     early = continued = saved_continued = 0
     seconds = []
@@ -93,11 +94,14 @@ def compare(reference, replay, arm, *, model_sha, seed0):
                     raise ValueError("width replay differs from the held-out actor ballot")
                 cards = [option["cards"] for option in old["candidates"]]
                 phase = "final" if old["actor"]["final"] else "deal"
-                groups[f"{phase}:{len(cards)}"].append(_regret(old, new["choice"]))
+                width_result = _regret(old, new["choice"])
+                groups[f"{phase}:{len(cards)}"].append(width_result)
                 elapsed = new["seconds"]
                 if not math.isfinite(elapsed) or elapsed < 0:
                     raise ValueError("invalid declaration timing")
                 seconds.append(elapsed)
+                if hybrid is not None:
+                    hybrid.observe(old, new, width_result)
                 if arm == "two_stage":
                     if new["completed"] == 16:
                         early += 1
@@ -116,6 +120,8 @@ def compare(reference, replay, arm, *, model_sha, seed0):
         result.update(early_stopped=early, early_stop_share=share, continued=continued,
                       continued_positions_saved=saved_continued)
         result["passed"] &= share >= MIN_EARLY_SHARE and continued > 0 and saved_continued > 0
+    if hybrid is not None:
+        result["hybrid"] = hybrid.report()
     return result
 
 
@@ -131,7 +137,15 @@ def main():
     parser.add_argument("--arm", choices=(*ARMS, "heuristic"), required=True)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--hold", type=Path, action="append", required=True)
+    parser.add_argument("--hybrid-student", type=Path)
+    parser.add_argument("--hybrid-student-sha")
+    parser.add_argument("--student-fly-p99", type=float, help="measured seconds per admitted decision")
+    parser.add_argument("--width-fly-scale", type=float, help="Fly/Mini timing calibration for this width")
     args = parser.parse_args()
+    hybrid_args = (args.hybrid_student, args.hybrid_student_sha, args.student_fly_p99, args.width_fly_scale)
+    hybrid_requested = any(value is not None for value in hybrid_args)
+    if hybrid_requested and (args.arm not in ("w16", "w32") or any(value is None for value in hybrid_args)):
+        parser.error("hybrid sweep requires W16 or W32 and all student and timing inputs")
     if args.report.exists():
         parser.error("report already exists")
     if not fast.activate() or rules_profile.active() != rules_profile.DEFAULT:
@@ -143,7 +157,13 @@ def main():
     hold_guard()
     sealed = read_sealed_shards(args.panel_dir, args.panel_manifest, args.panel_sha, "panel", SHARDS)
     teacher = _bd64_baseline(args.packages, args.rt5_pair)
-    model_sha = teacher.make(0).unified_value_model.package_sha256
+    trunk = teacher.make(0).unified_value_model
+    model_sha = trunk.package_sha256
+    hybrid = None
+    if hybrid_requested:
+        head = load_reference(args.hybrid_student, args.hybrid_student_sha, model_sha)
+        hybrid = HybridSweep(trunk, head, student_fly_p99=args.student_fly_p99,
+                             width_fly_scale=args.width_fly_scale)
     _, rows = validate_window(sealed, "panel", model_sha)
     heuristic = heuristic_reference(rows)
     if args.arm == "heuristic":
@@ -166,7 +186,9 @@ def main():
             yield json.loads(json.dumps(packet))
             print(f"{args.arm}: shard {shard + 1}/{len(SHARDS)} matched", flush=True)
 
-    report = compare(sealed, replay(), args.arm, model_sha=model_sha, seed0=registered_window("panel"))
+    report = compare(sealed, replay(), args.arm, model_sha=model_sha, seed0=registered_window("panel"), hybrid=hybrid)
+    if hybrid is not None:
+        report["hybrid"]["student_report_sha256"] = args.hybrid_student_sha
     report.update(arm=args.arm, model_sha=model_sha, panel_manifest_sha=args.panel_sha,
                   regret_ceiling=REGRET_CEILING, invalid=0, r55_heuristic=heuristic)
     hold_guard()

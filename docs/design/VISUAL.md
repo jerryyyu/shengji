@@ -85,8 +85,9 @@ there. **Guide pages** render static HTML with their own constants (`guides/howt
   place. Seats are 52-tall rows (`.tp-seat`); an open seat is a dashed green box with one "+". Its data
   is one table frame (`TABLE_FRAME.md`).
 - **Cards** (`.card`, `:2090`): 5:7, radius 0.11 × width, cream face, small drop shadow. A selected card
-  rises 18px with a gold ring (`:1786-1816`). Every hand card is drawn at full strength: the coach points
-  with a pulse and a gold ring, never by fading cards (`FLOWS.md`, the coach line).
+  rises 18px with a gold ring (`:1786-1816`). Every hand card is drawn at full strength, legal or not. The coach's
+  idle cue pulses the cards that follow the lead; a first game's preselected cards take the coach's gold
+  ring with no pulse (`FLOWS.md`, the coach line).
 - **HUD** (`Hud.tsx`, `.hud-bar` `:995`): game state only, Us / trump / Them levels and the points, then
   Chat and ⋯ (`FLOWS.md` "Decisions … afternoon").
 - **Timer ring** (`.timer-ring`, `:1940`): gold on a 18% white track, red when low; its seconds sit
@@ -102,7 +103,8 @@ there. **Guide pages** render static HTML with their own constants (`guides/howt
 
 ## 5. Layout and spacing
 
-- **Column caps:** Play 680 (`.home-col`, `:6137`), Me / Leaderboard / Collection 560 (`:6147`),
+- **Column caps:** the generic home column 680 (`.home-col`, `:6137`); the wide Play lobby 420
+  (`.home-wide .play-tab > .lobby-panel`, `:5834-5836`); Me / Leaderboard / Collection 560 (`:6147`),
   sheets 520 (`:6859`, `:6995`), tab bar 480, side gutters `max(16px, safe-area)` (`:6132`).
 - **Rhythm:** gaps of 4, 6, 8, 10, 12, 14 are the ones in use; `--ctl-gap` 8 between controls; a panel's
   inner padding 14. On the felt, `--space-xs/s/m/l` 4/8/12/16 (`:2777-2780`).
@@ -158,7 +160,8 @@ Gold rings mark state (selected, focused, on turn), never depth.
 
 - Do reach for a token first; add one to `:root` when a role has none, then use it everywhere it applies.
 - Do give a screen one gold main action, and keep gold for ranked, selection, focus and whose turn.
-- Do keep every hand card at full strength; the coach and the selection mark with gold rings.
+- Do keep every hand card at full strength; selection and preselection mark with gold rings, and only
+  the coach's idle cue pulses.
 - Do give a control a label only, and a panel at most one status line that changes the next move
   (`FLOWS.md` "Copy rule"; cut copy stays cut, `COPY_CUTS.md`).
 - Do put a decision in the existing inline panel or the one confirm sheet; a new dialog, sheet or modal

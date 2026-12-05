@@ -185,7 +185,7 @@ against a rule marked *none* counts as a repeat.
 | every dialog, sheet and modal layer is a listed surface; every leave and join send site is listed; the table panel's frame renders only from `TablePanel.tsx` | `web/src/flows.test.ts` (literal lists: a new one fails, a removed one must shrink its list) | CI `frontend` |
 | the copy rule: switches and setting rows take a label only, one status line per panel, the ring is the clock; cut copy stays cut | `web/src/queue/copyRule.test.tsx` on every panel kind; `web/src/copyCuts.test.ts` on its own list of cut strings (it does not read `docs/design/COPY_CUTS.md`) | CI `frontend` |
 | a new component under `web/src/{components,queue,home}` or a changed `flows.test.ts` list edits `docs/design/FLOWS.md` or `docs/design/mocks/core.py` | `check_flow_map.py`; waived by `flow-ok: <reason>` in the PR body or a commit message | CI `comment-provenance` |
-| every test and helper `docs/dev/LIFECYCLE_CHECKLIST.md` cites exists; a PR that modifies a room, table or Nearby module walks the checklist | `check_lifecycle_checklist.py` (names; walk: a `Lifecycle:` line or `LIFECYCLE_CHECKLIST` in the PR body or a commit message, paths in its `LIFECYCLE_PATHS`) | CI `docs-checks` (names), `comment-provenance` (walk) |
+| every test and helper `docs/dev/LIFECYCLE_CHECKLIST.md` cites exists; a PR that modifies a room, table or Nearby module walks the checklist | `check_lifecycle_checklist.py` (names; walk: a `Lifecycle` marker in the PR body or a commit message naming an item, e.g. `§2`, or `none, <reason>`; paths in its `LIFECYCLE_PATHS`) | CI `docs-checks` (names), `comment-provenance` (walk) |
 
 ## Project records
 

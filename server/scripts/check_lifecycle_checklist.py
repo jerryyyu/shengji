@@ -17,10 +17,20 @@ renamed or deleted test cannot leave the checklist pointing at nothing.
   cites none.  Code snippets and globs are not checked.
 
 Walk (``--base``): a branch that modifies a server room, table or Nearby
-module (``LIFECYCLE_PATHS``) names the checklist in the PR body
-(``--body-env``) or a commit message: a line starting with ``Lifecycle``
-(any case, after markdown marks) or any mention of ``LIFECYCLE_CHECKLIST``.
-``Lifecycle: none, <reason>`` answers a change that crosses no transition.
+module (``LIFECYCLE_PATHS``) walks the checklist in the PR body
+(``--body-env``) or a commit message.  A walk is a marker (a line starting
+with ``Lifecycle``, any case, after markdown marks, or a line naming
+``LIFECYCLE_CHECKLIST``) whose scope names an item or gives a reason no
+transition is crossed:
+
+* an item: ``§2``, ``item 2``/``items 2 and 3``, ``Lifecycle: 2``, or the
+  words of an item's heading (``Round replaced during an await``);
+* no transition: ``none`` followed by a reason (``Lifecycle: none, a log
+  line only``), or ``crosses``/``touches``/``changes no transition``.
+
+The scope is the marker's section when the marker is a markdown heading, and
+its paragraph otherwise.  A bare marker ("Lifecycle checklist pending.",
+"I did not walk LIFECYCLE_CHECKLIST.md.") is not a walk.
 
 Usage: ``check_lifecycle_checklist.py [--repo DIR] [--base REF --body-env NAME]``;
 exit 1 lists each problem.
@@ -44,7 +54,14 @@ LIFECYCLE_PATHS = (
     "server/shengji/api/tables.py",
     "web/src/offline/server/nearby/",
 )
-WALK = re.compile(r"^[ \t>#*_-]*lifecycle\b|LIFECYCLE_CHECKLIST", re.IGNORECASE | re.MULTILINE)
+MARKER = re.compile(r"^[ \t>#*_-]*lifecycle\b|LIFECYCLE_CHECKLIST", re.IGNORECASE)
+HEADING = re.compile(r"^\s{0,3}#+\s")
+ITEM_NUMBER = re.compile(r"§+\s*[1-9]|\bitems?\s+[1-9]\b|\blifecycle\b[^:\n]*:\W*[1-9]\b", re.IGNORECASE)
+NO_TRANSITION = re.compile(
+    r"\bnone\b\W+\w+(?:\W+\w+)+|\b(?:crosses|touches|changes)\s+no\s+(?:lifecycle\s+)?transitions?\b",
+    re.IGNORECASE,
+)
+ITEM_TITLE = re.compile(r"^##\s+\d+\.\s+(.+?)\s*$", re.MULTILINE)
 TICK = re.compile(r"`([^`]+)`")
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 FILE = re.compile(r"[\w./-]+\.(?:py|ts|tsx|mjs|swift)")
@@ -113,6 +130,42 @@ def check_names(repo: Path) -> list[str]:
     return problems
 
 
+def _scopes(text: str) -> list[str]:
+    """Each marker with its scope: the section under a marker heading, the paragraph around any other marker."""
+    lines = text.splitlines()
+    scopes: list[str] = []
+    for i, line in enumerate(lines):
+        if not MARKER.search(line):
+            continue
+        if HEADING.match(line):
+            end = next((j for j in range(i + 1, len(lines)) if HEADING.match(lines[j])), len(lines))
+            scopes.append("\n".join(lines[i:end]))
+        else:
+            start = i
+            while start > 0 and lines[start - 1].strip() and not HEADING.match(lines[start - 1]):
+                start -= 1
+            end = i + 1
+            while end < len(lines) and lines[end].strip() and not HEADING.match(lines[end]):
+                end += 1
+            scopes.append("\n".join(lines[start:end]))
+    return scopes
+
+
+def is_walk(text: str, titles: list[str] = ()) -> bool:
+    """True when some marker's scope names a checklist item or gives a reason no transition is crossed."""
+    for scope in _scopes(text):
+        low = scope.lower()
+        if ITEM_NUMBER.search(scope) or NO_TRANSITION.search(scope) or any(t in low for t in titles):
+            return True
+    return False
+
+
+def item_titles(repo: Path) -> list[str]:
+    """The checklist's item headings, lower case ("round replaced during an await")."""
+    path = repo / CHECKLIST
+    return [t.lower() for t in ITEM_TITLE.findall(path.read_text())] if path.is_file() else []
+
+
 def _git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout
 
@@ -122,7 +175,11 @@ def check_walk(repo: Path, base: str, body: str) -> list[str]:
     merge_base = _git(repo, "merge-base", base, "HEAD").strip()
     touched = _git(repo, "diff", "--name-only", "--no-renames", f"{merge_base}...HEAD").split()
     hits = sorted(p for p in touched if p.startswith(LIFECYCLE_PATHS) and ".test." not in p)
-    if not hits or WALK.search(body) or WALK.search(_git(repo, "log", "--format=%B", f"{merge_base}..HEAD")):
+    titles = item_titles(repo)
+    if not hits or is_walk(body, titles):
+        return []
+    messages = _git(repo, "log", "--format=%B%x00", f"{merge_base}..HEAD").split("\0")
+    if any(is_walk(m, titles) for m in messages):
         return []
     return [f"{p}: modified without a lifecycle checklist walk" for p in hits]
 
@@ -144,8 +201,8 @@ def main(argv: list[str] | None = None) -> int:
         if walk:
             problems += walk
             problems.append(
-                f"Walk {CHECKLIST} in the PR body or a commit message: a line 'Lifecycle: <items touched>'"
-                " or 'Lifecycle: none, <reason>'."
+                f"Walk {CHECKLIST} in the PR body or a commit message: 'Lifecycle: <items touched, e.g. §2, §3>'"
+                " or 'Lifecycle: none, <reason no transition is crossed>'."
             )
     for p in problems:
         print(p)

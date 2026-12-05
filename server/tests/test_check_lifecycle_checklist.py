@@ -120,8 +120,10 @@ def test_a_server_change_without_a_walk_is_refused(branch):
 @pytest.mark.parametrize(
     "body",
     [
-        "## Lifecycle checklist (`docs/dev/LIFECYCLE_CHECKLIST.md`)\n§2",
-        "- **Lifecycle checklist:** no transition changes.",
+        "## Lifecycle checklist (`docs/dev/LIFECYCLE_CHECKLIST.md`)\n\n§2: the pump re-reads the round.",
+        "Lifecycle checklist §§1 and 6. The test witnesses the real log write.",
+        "- **Lifecycle checklist:** none, the change only adds a log line.",
+        "- **Lifecycle checklist:** `create_room` crosses no transition.",
         "Lifecycle: none, a log line only",
         "Walked docs/dev/LIFECYCLE_CHECKLIST.md items 2 and 3.",
     ],
@@ -134,6 +136,34 @@ def test_a_walk_in_the_pr_body_answers_it(branch, body):
 def test_a_walk_in_a_commit_message_answers_it(branch):
     _commit(branch, "server/shengji/api/server.py", "Fix the pump\n\nLifecycle: 2 (round replaced)")
     assert check.check_walk(branch, "main", "") == []
+
+
+NOT_WALKS = [
+    "Lifecycle checklist pending.",
+    "I did not walk docs/dev/LIFECYCLE_CHECKLIST.md.",
+    "Lifecycle: none",
+    "- **Lifecycle checklist:** TODO",
+    "## Lifecycle\n\nLater.\n\n## Tests\n\n§2 of the spec is covered.",
+]
+
+
+@pytest.mark.parametrize("text", NOT_WALKS)
+def test_a_marker_naming_no_item_and_no_reason_is_refused_in_the_body(branch, text):
+    _commit(branch, "server/shengji/api/server.py")
+    assert check.check_walk(branch, "main", text) != []
+
+
+@pytest.mark.parametrize("text", NOT_WALKS)
+def test_a_marker_naming_no_item_and_no_reason_is_refused_in_a_commit_message(branch, text):
+    _commit(branch, "server/shengji/api/server.py", "Fix the pump\n\n" + text)
+    assert check.check_walk(branch, "main", "") != []
+
+
+def test_an_item_title_from_the_live_checklist_counts_as_an_item(branch):
+    _write(branch, check.CHECKLIST, (ROOT / check.CHECKLIST).read_text())
+    _commit(branch, "server/shengji/api/server.py")
+    body = "## Lifecycle\n\nSeat or identity change mid-game: the holder is re-read."
+    assert check.check_walk(branch, "main", body) == []
 
 
 def test_a_passing_mention_is_not_a_walk(branch):

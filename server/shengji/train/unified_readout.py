@@ -1444,13 +1444,16 @@ def _polish_step(readout, body, opt, stats, args, batch):
     stats.add(v, end, r, has)
 
 
-def _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_i, total, stop_file):
+def _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_i, total, stop_file,
+                  *, shard_observer=None):
     """One pass of the polish over ``work`` (``_polish_shard_batches``); returns the step cursor and
     whether a STOP file ended it.  The LR, the update and the STOP check after each shard are the plain
     loop's: STOP is honoured at the shard's end boundary, before the next shard (or its error) is taken."""
     for kind, item in work:
         if kind == "end":
             stats.flush()
+            if shard_observer is not None:
+                shard_observer("shard-end", step_i)
             if stop_file.exists():
                 return step_i, True
         elif kind == "shard":
@@ -1552,7 +1555,7 @@ def _double_readout_width(model):
     return wide
 
 
-def polish(args, *, placement=None) -> int:
+def polish(args, *, placement=None, shard_observer=None) -> int:
     """Train the readout's per-leaf body on a cache (the trunk, the other heads and the per-decision
     projections stay the checkpoint's); ``OUT/best.pt`` is the checkpoint with the body of the pass that
     scored the lowest calibration trick-end NLL, or the initialization when no pass beats it."""
@@ -1683,6 +1686,8 @@ def polish(args, *, placement=None) -> int:
         save_progress(0)
     del progress
     step_i, t0 = start * len(shards), time.time()
+    if shard_observer is not None:
+        shard_observer("start", step_i)
     for epoch in range(start, args.epochs):
         if checkpoint_epochs and (out / "STOP").exists():
             _status(status, "STOPPED (STOP file)")
@@ -1694,7 +1699,7 @@ def polish(args, *, placement=None) -> int:
             work = _Prefetch(work, prefetch)
         try:
             step_i, stopped = _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_i,
-                                            total, out / "STOP")
+                                            total, out / "STOP", shard_observer=shard_observer)
         finally:
             if prefetch:
                 work.close()

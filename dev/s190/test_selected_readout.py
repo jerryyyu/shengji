@@ -85,6 +85,9 @@ def test_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, mon
         assert not any(scratch.iterdir())
 
     original_eval = ur.polish_eval
+    memory_events = []
+    monkeypatch.setattr(scratch_polish, "_memory_sampler",
+                        lambda device, status: lambda phase, completed: memory_events.append((phase, completed)))
     for name in readout.VARIANTS:
         # Force the selection branches while leaving the trainer and saved weights real.
         scores = iter(float(abs(i - epochs[name])) for i in range(post_fit.POLISH_EPOCHS + 1))
@@ -109,11 +112,18 @@ def test_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, mon
             assert not (out / "selected.pt").exists()
             assert scratch_polish.main([*produce_args, "--variant", name, "--finish-selection"]) == 0
         else:
-            assert scratch_polish.main([*produce_args, "--variant", name]) == 0
+            diagnostic = ["--diagnose-shard-memory"] if fit_arm == "A" and name == "end-only" else []
+            assert scratch_polish.main([*produce_args, "--variant", name, *diagnostic]) == 0
         selection = json.loads(capsys.readouterr().out.splitlines()[-1])
         assert selection == dict(variant=name, fit_sha256=fit_sha, cache_encode_sha256=cache_encode_sha,
                                  selected_sha256=_hash(out / "selected.pt"), selected_epoch=epochs[name])
         args.extend((f"--{name}-sha256", selection["selected_sha256"]))
+    if fit_arm == "A":
+        groups = json.loads((cache / "DONE.0").read_text())["groups"]
+        assert memory_events == [("start", 0), *[("shard-end", i)
+                                                for i in range(1, groups * post_fit.POLISH_EPOCHS + 1)]]
+        _, best = ur.load_checkpoint(scratch / "end-only" / "best.pt")
+        assert "diagnose_shard_memory" not in best["run"]["polish"]
 
     assert {path: _hash(path) for path in fit_files} == fit_files
     assert {path: _hash(path) for path in cache_files} == cache_files

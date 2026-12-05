@@ -1,13 +1,54 @@
 """Polish one S190 scratch variant from the completed, pinned RT5 cache."""
 
 import argparse
+import ctypes
 import hashlib
 import json
+import os
 from pathlib import Path
+import sys
+import time
 
 from dev.s175 import heldout_loss, post_fit
 from dev.s190.selected_readout import VARIANTS
 from shengji.train import unified_readout as ur
+
+
+class _RUsageInfoV0(ctypes.Structure):
+    _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [
+        (name, ctypes.c_uint64) for name in (
+            "user_time", "system_time", "idle_wakeups", "interrupt_wakeups", "pageins",
+            "wired_size", "resident_size", "phys_footprint", "start_abstime", "exit_abstime",
+        )
+    ]
+
+
+def _memory_sampler(device, status):
+    """Sample the polish process without changing allocator settings or flushing the cache."""
+    import torch
+
+    if sys.platform != "darwin" or device != "mps" or not torch.backends.mps.is_available():
+        raise ValueError("shard memory diagnostics require macOS and MPS")
+    libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    read_usage = libproc.proc_pid_rusage
+    read_usage.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.POINTER(_RUsageInfoV0))
+    read_usage.restype = ctypes.c_int
+    pid = os.getpid()
+    usage = _RUsageInfoV0()
+    start = time.monotonic()
+
+    def sample(phase, completed):
+        if read_usage(pid, 0, ctypes.byref(usage)) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error))
+        counters = dict(phase=phase, completed_shards=completed, pid=pid,
+                        elapsed_s=round(time.monotonic() - start, 3),
+                        footprint_bytes=usage.phys_footprint, rss_bytes=usage.resident_size,
+                        mps_current_bytes=torch.mps.current_allocated_memory(),
+                        mps_driver_bytes=torch.mps.driver_allocated_memory())
+        ur._status(str(status), "POLISH MEMORY " + json.dumps(counters, sort_keys=True))
+
+    return sample
 
 
 def _cache_inputs(cache, checkpoint, recipe, encode_sha):
@@ -51,11 +92,15 @@ def main(argv=None):
     parser.add_argument("--variant", choices=VARIANTS, required=True)
     parser.add_argument("--device", choices=("cpu", "mps"), required=True)
     parser.add_argument("--threads", type=int, default=16)
+    parser.add_argument("--diagnose-shard-memory", action="store_true",
+                        help="record macOS footprint, RSS and MPS allocations at shard boundaries")
     parser.add_argument("--finish-selection", action="store_true",
                         help="recover selection after an already completed polish")
     args = parser.parse_args(argv)
     if args.threads < 1:
         parser.error("threads must be positive")
+    if args.diagnose_shard_memory and args.finish_selection:
+        parser.error("shard memory diagnostics require a polish invocation")
 
     if args.fit.is_symlink() or args.scratch.is_symlink() or not args.scratch.is_dir():
         raise ValueError("expected local fit and pre-created scratch directories")
@@ -79,11 +124,13 @@ def main(argv=None):
         raise ValueError("S190 scratch overlaps the external RT5 cache")
 
     wide, end_only = VARIANTS[args.variant]
+    observer = _memory_sampler(args.device, status) if args.diagnose_shard_memory else None
     rc = post_fit.polish_checkpoint(
         checkpoint, cache, recipe, out, epochs=post_fit.POLISH_EPOCHS, lr=post_fit.POLISH_LR,
         expected_sample=receipt, expected_cache_encode=encode, placement=placement, epoch_checkpoint=True,
         device=args.device, threads=args.threads, finish_selection=args.finish_selection,
         copy_initial_selection=True, double_readout_width=wide, end_of_trick_value_only=end_only,
+        shard_observer=observer,
     )
     if rc:
         return rc

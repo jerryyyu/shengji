@@ -53,7 +53,8 @@ def polish_argv(checkpoint, cache, out, *, epochs, lr, device, epoch_checkpoint,
 def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sample=None, expected_encode_rounds=None,
                       expected_cache_encode=None, finish_selection=False, device="cpu", epoch_checkpoint=False,
                       placement=None, copy_initial_selection=False, threads=16, double_readout_width=False,
-                      end_of_trick_value_only=False, prefetch=0, defer_stats=False, resident_shard=False):
+                      end_of_trick_value_only=False, prefetch=0, defer_stats=False, resident_shard=False,
+                      shard_observer=None):
     from shengji.train import unified_readout
 
     with ExitStack() as leases:
@@ -101,8 +102,9 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
                     raise ValueError(f"missing corpus weights in {path.name}")
         resume = epoch_checkpoint and (out / unified_readout.POLISH_CHECKPOINT).is_file()
         out.mkdir(parents=True, exist_ok=resume)
-        if placement:
-            rc = unified_readout.polish(unified_readout.build_parser().parse_args(argv), placement=placement)
+        if placement or shard_observer is not None:
+            rc = unified_readout.polish(unified_readout.build_parser().parse_args(argv), placement=placement,
+                                        shard_observer=shard_observer)
         else:
             rc = unified_readout.main(argv)
         if rc:

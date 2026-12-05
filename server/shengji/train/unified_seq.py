@@ -290,8 +290,7 @@ class Stream(bs.Stream):
         self.batch_builder = batch_builder
 
     def batches(self, seed: int, epoch: int, start_buffer: int = 0, prefetch: int = 6):
-        order = self.order(seed, epoch)
-        groups = [order[i:i + self.buffer_chunks] for i in range(0, len(order), self.buffer_chunks)]
+        groups = _buffer_groups(self.order(seed, epoch), self.buffer_chunks)
         q: queue.Queue = queue.Queue(maxsize=prefetch)
         done = object()
         stopped = threading.Event()
@@ -341,6 +340,33 @@ class Stream(bs.Stream):
         finally:
             stopped.set()
             th.join()
+
+
+def _buffer_groups(order, buffer_chunks):
+    return [order[i:i + buffer_chunks] for i in range(0, len(order), buffer_chunks)]
+
+
+def planned_updates(stream, *, seed, epochs, max_steps=None):
+    """Count batches from the training index arrays without loading features or targets."""
+    rounds = []
+    for entry in stream.entries:
+        with np.load(entry["hist"], allow_pickle=False) as history:
+            ids = history["row_round"]
+        if ids.ndim != 1 or len(ids) != entry["rows"]:
+            raise UnifiedSeqError("history row count differs from the training manifest")
+        if entry["exclude_seed_windows"]:
+            with np.load(entry["path"], allow_pickle=False) as features:
+                keep = bs.seed_keep(features, entry["exclude_seed_windows"])
+            if keep.shape != ids.shape:
+                raise UnifiedSeqError("seed metadata row count differs from history")
+            ids = ids[keep]
+        rounds.append(len(np.unique(ids)))
+    counts = []
+    for epoch in range(epochs):
+        groups = _buffer_groups(stream.order(seed, epoch), stream.buffer_chunks)
+        count = sum(math.ceil(sum(rounds[i] for i in group) / stream.rounds_per_batch) for group in groups)
+        counts.append(min(count, max_steps) if max_steps else count)
+    return counts
 
 
 def calibration_entries(dirs, *, max_rows, seed, exclude_seed_windows=()):

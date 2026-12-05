@@ -524,6 +524,8 @@ def _run_identity(args, *, declare_data=None) -> dict:
         keys += ("fused_adamw",)
     if getattr(args, "corpus_weight", None):
         keys += ("corpus_weight",)
+    if getattr(args, "expected_epoch_updates", None) is not None:
+        keys += ("expected_epoch_updates",)
     run = {k: getattr(args, k) for k in keys}
     if getattr(args, "device", "cpu") != "cpu":
         run["device"] = args.device          # absent means cpu: a CPU run keeps the identity it always had
@@ -537,7 +539,70 @@ def _run_identity(args, *, declare_data=None) -> dict:
     return json.loads(json.dumps(run, default=str))
 
 
+def _training_entries(args):
+    entries = us._pick_entries(us.entries_for(args.data, "train", exclude_seed_windows=args.exclude_seed_window),
+                               args.max_train_rows, args.seed)
+    if not entries:
+        raise UnifiedReadoutError("no train chunks")
+    return entries
+
+
+def _repeat_play_entries(control, repeat, control_train):
+    repeat_train = _training_entries(repeat)
+
+    def calibration(args):
+        return us.calibration_entries(
+            args.calib_data or args.data, max_rows=args.calib_rows, seed=args.seed,
+            exclude_seed_windows=args.exclude_seed_window,
+        )
+
+    def paths(entries):
+        return sorted(entry["path"] for entry in entries)
+
+    control_calib = calibration(control)
+    if (paths(control_train) != paths(repeat_train) or not control_calib
+            or paths(control_calib) != paths(calibration(repeat))):
+        raise UnifiedReadoutError("control seed repeat changed selected training or calibration chunks")
+    return repeat_train, len(control_calib)
+
+
+def _preview_training(args, repeat_seed):
+    if min(args.epochs, args.buffer_chunks, args.rounds_per_batch) < 1 or (args.max_steps or 0) < 0:
+        raise UnifiedReadoutError("the update preview requires positive epoch and batch sizes")
+
+    def updates(entries, seed):
+        stream = bs.Stream(entries, verified=bs._Verified(), threads=1, buffer_chunks=args.buffer_chunks,
+                           rounds_per_batch=args.rounds_per_batch, row_frac=1.0, no_history=False,
+                           permute=False)
+        counts = us.planned_updates(stream, seed=seed, epochs=args.epochs, max_steps=args.max_steps)
+        if not all(counts):
+            raise UnifiedReadoutError("no optimizer updates in the proposed training schedule")
+        return counts
+
+    entries = _training_entries(args)
+    result = dict(training_chunks=len(entries))
+    if repeat_seed is None:
+        result["expected_epoch_updates"] = updates(entries, args.seed)
+    else:
+        if repeat_seed < 0 or repeat_seed == args.seed:
+            raise UnifiedReadoutError("the repeat preview needs a distinct nonnegative seed")
+        repeat_args = argparse.Namespace(**dict(vars(args), seed=repeat_seed))
+        repeat_train, calibration_chunks = _repeat_play_entries(args, repeat_args, entries)
+        counts = updates(entries, args.seed)
+        if updates(repeat_train, repeat_seed) != counts:
+            raise UnifiedReadoutError("control seed repeat changed the optimizer update schedule")
+        result.update(expected_epoch_updates=counts, control_seed=args.seed, repeat_seed=repeat_seed,
+                      calibration_chunks=calibration_chunks)
+    print(json.dumps(result))
+    return 0
+
+
 def train(args) -> int:
+    repeat_seed = getattr(args, "preview_repeat_seed", None)
+    if getattr(args, "preview_epoch_updates", False):
+        return _preview_training(args, repeat_seed)
+    if repeat_seed is not None:
+        raise UnifiedReadoutError("--preview-repeat-seed requires --preview-epoch-updates")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     status = str(out / "status.log")
@@ -553,6 +618,9 @@ def train(args) -> int:
 
 
 def _train(args, out: Path, status: str) -> int:
+    expected_updates = getattr(args, "expected_epoch_updates", None)
+    if expected_updates is not None and (len(expected_updates) != args.epochs or min(expected_updates) < 1):
+        raise UnifiedReadoutError("--expected-epoch-updates requires one positive count per epoch")
     if getattr(args, "microbatch_rounds", None) is not None and args.microbatch_rounds < 1:
         raise UnifiedReadoutError("--microbatch-rounds must be positive")
     calib_rounds = min(getattr(args, "microbatch_rounds", None) or 32, 32)
@@ -576,10 +644,7 @@ def _train(args, out: Path, status: str) -> int:
     torch.manual_seed(args.seed)
     device = _device(args.device, status)
     verified = bs._Verified()
-    entries = us._pick_entries(us.entries_for(args.data, "train", exclude_seed_windows=args.exclude_seed_window),
-                               args.max_train_rows, args.seed)
-    if not entries:
-        raise UnifiedReadoutError("no train chunks")
+    entries = _training_entries(args)
     declare = us._declare_settings(args)
     declare_data = None
     excluded = ()
@@ -715,10 +780,14 @@ def _train(args, out: Path, status: str) -> int:
             pending_declare.append(declare_loss_vector(ce, mse, len(rows), candidates))
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=require_finite_grad)
         opt.step()
+        if expected_updates is not None:
+            state["epoch_updates"] += 1
         if declare_data is not None:
             state["declare_cursor"] = next_cursor
 
     state = {"epoch": 0, "buffer": 0, "history": [], "best": float("inf")}
+    if expected_updates is not None:
+        state["epoch_updates"] = 0
     if declare_data is not None:
         state["declare_cursor"] = 0
     run = _run_identity(args, declare_data=declare_data)
@@ -900,6 +969,13 @@ def _train(args, out: Path, status: str) -> int:
             declare_sums += _buffer_totals(pending_declare)
         if pause_at_report:
             raise UnifiedReadoutError("training ended before the requested report boundary")
+        if expected_updates is not None:
+            actual = state["epoch_updates"]
+            if actual != expected_updates[epoch]:
+                raise UnifiedReadoutError(
+                    f"epoch {epoch + 1} executed {actual} optimizer updates, expected {expected_updates[epoch]}"
+                )
+            state["epoch_updates"] = 0
         if capture_capacity:
             capacity = capacity_sample(epoch, trained_rows, steps, train_start, tensor_bytes, driver_bytes)
             _status(status, f"CAPACITY {json.dumps(capacity, allow_nan=False)}")
@@ -2125,6 +2201,12 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--capacity-stats", action="store_true",
                    help="report throughput and post-step MPS allocations for each completed training leg")
     t.add_argument("--max-steps", type=int, default=None)
+    t.add_argument("--expected-epoch-updates", type=int, nargs="+",
+                   help="require these optimizer update counts before selecting or completing each epoch")
+    t.add_argument("--preview-epoch-updates", action="store_true",
+                   help="print a fresh fit's update schedule from metadata without starting training")
+    t.add_argument("--preview-repeat-seed", type=int,
+                   help="also require a seed repeat with the same play chunks and update schedule")
     t.add_argument("--calib-rows", type=int, default=180000)
     t.add_argument("--report-buffer", type=int, help="write cumulative epoch losses at this interior buffer boundary")
     t.add_argument("--pause-at-report", action="store_true",

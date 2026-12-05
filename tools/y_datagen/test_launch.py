@@ -1,6 +1,7 @@
 import hashlib
 import json
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 
@@ -36,6 +37,44 @@ def test_census_excludes_only_the_exact_dashboard_command(monkeypatch):
         launch._census(observer)
     rows[:] = [f'3001 1 Python {observer}']
     launch._census(observer)
+
+
+def test_census_excludes_only_pinned_launchd_waiters(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    launcher = tmp_path / '.local/bin/agent-bus'
+    launcher.parent.mkdir(parents=True)
+    interpreter = tmp_path / '.local/share/uv/tools/agent-bus/bin/python3'
+    launcher.write_text(f'#!{interpreter}\n')
+    agents = tmp_path / 'Library/LaunchAgents'
+    agents.mkdir(parents=True)
+    files = {str(launcher): launch.sha256(launcher)}
+    commands = []
+    for suffix, tail in (('pr', ['--no-bus', '--state', str(tmp_path / 'Application Support/prs.json')]),
+                         ('inbox', ['--to', 'codex', '--consumer', 'codex-turn'])):
+        label = f'com.jerryyu.shengji.codex-wait-{suffix}'
+        argv = [str(launcher), 'wait', '--project', str(tmp_path / 'Projects/shengji'), *tail]
+        plist = agents / f'{label}.plist'
+        plist.write_bytes(plistlib.dumps({'Label': label, 'ProgramArguments': argv}))
+        files[str(plist)] = launch.sha256(plist)
+        commands.append(' '.join([str(interpreter), *argv]))
+    spec = dict(allow_codex_waiters=True, leg_reservation={}, files=files)
+    assert launch._waiter_commands(spec) == tuple(commands)
+    assert launch._waiter_commands(dict(spec, allow_codex_waiters=False)) == ()
+    with pytest.raises(launch.Refused, match='standalone'):
+        launch._waiter_commands(dict(allow_codex_waiters=True, files=files))
+    with pytest.raises(launch.Refused, match='pinned'):
+        launch._waiter_commands(dict(spec, files={str(launcher): files[str(launcher)]}))
+
+    rows = [f'{pid} 1 Python {command}' for pid, command in zip((3001, 3002), commands, strict=True)]
+    monkeypatch.setattr(launch.subprocess, 'check_output', lambda *args, **kw: '\n'.join(rows))
+    launch._census(waiter_commands=launch._waiter_commands(spec))
+    for foreign in (f'3003 1 Python {commands[0]} --changed',
+                    f'3003 47 Python {commands[1]}',
+                    '3003 1 Python /bin/python /tmp/shengji/tools/y_datagen/launch.py'):
+        rows.append(foreign)
+        with pytest.raises(launch.Refused, match='competing process 3003'):
+            launch._census(waiter_commands=launch._waiter_commands(spec))
+        rows.pop()
 
 
 def test_spec_sha_is_exact(tmp_path):
@@ -134,7 +173,7 @@ def test_progress_counts_only_published_pairs_and_reports_eta(tmp_path, monkeypa
 
 
 def admission_spec(tmp_path, monkeypatch):
-    monkeypatch.setattr(launch, '_census', lambda: None)
+    monkeypatch.setattr(launch, '_census', lambda *args: None)
     real = launch.subprocess.check_output
     def git_state(args, **kw):
         if args[:1] == ['git']:

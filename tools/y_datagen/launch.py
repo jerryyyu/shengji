@@ -37,7 +37,7 @@ def _release(path, launcher_sha, spec_sha):
 def present(path):
     return os.path.lexists(path)
 
-def _census(observer_argv=None):
+def _census(observer_argv=None, waiter_commands=()):
     # ucomm keeps the executable name when macOS truncates a long executable path.
     rows = subprocess.check_output(['ps', '-axww', '-o', 'pid=,ppid=,ucomm=,args='], text=True)
     parsed = [r.split(None, 3) for r in rows.splitlines() if r.strip()]
@@ -49,15 +49,46 @@ def _census(observer_argv=None):
     while pid and pid not in ignored:
         ignored.add(pid)
         pid = parents.get(pid, 0)
-    for raw_pid, _, comm, argv in parsed:
+    for raw_pid, raw_parent, comm, argv in parsed:
         if int(raw_pid) in ignored:
             continue
         exe = Path(comm).name.lower()
         if 'python' in exe and argv == observer_argv:
             continue
+        if 'python' in exe and raw_parent == '1' and argv in waiter_commands:
+            continue
         if ('python' in exe and any(s in argv for s in ('shengji', 'trajectory', 'gen-hybrid', 'claude-'))
                 or exe in ('bash', 'sh', 'zsh') and '--arm' in argv):
             raise Refused(f'competing process {raw_pid}: {argv[:180]}')
+
+def _waiter_commands(spec):
+    enabled = spec.get('allow_codex_waiters', False)
+    if enabled is False:
+        return ()
+    if enabled is not True or 'leg_reservation' not in spec:
+        raise Refused('Codex waiter exemption requires a standalone leg')
+    home = Path.home()
+    launcher = home / '.local/bin/agent-bus'
+    agents = home / 'Library/LaunchAgents'
+    labels = ('com.jerryyu.shengji.codex-wait-pr', 'com.jerryyu.shengji.codex-wait-inbox')
+    plists = [agents / f'{label}.plist' for label in labels]
+    if any(str(path) not in spec['files'] for path in [launcher, *plists]):
+        raise Refused('Codex waiters require the pinned launcher and both launchd plists')
+    with launcher.open(encoding='utf-8') as stream:
+        shebang = stream.readline().rstrip('\n')
+    interpreter = home / '.local/share/uv/tools/agent-bus/bin/python3'
+    if shebang != f'#!{interpreter}':
+        raise Refused('unexpected Codex waiter interpreter')
+    prefix = [str(launcher), 'wait', '--project', str(home / 'Projects/shengji')]
+    commands = []
+    for label, path in zip(labels, plists, strict=True):
+        config = plistlib.loads(path.read_bytes())
+        argv = config.get('ProgramArguments', [])
+        if (config.get('Label') != label or 'Program' in config or not isinstance(argv, list) or argv[:4] != prefix
+                or any(not isinstance(arg, str) or not arg or '\n' in arg for arg in argv)):
+            raise Refused(f'unexpected Codex waiter command: {label}')
+        commands.append(' '.join([str(interpreter), *argv]))
+    return tuple(commands)
 
 def _volume(uuid, *, internal):
     info = plistlib.loads(subprocess.check_output(
@@ -199,15 +230,13 @@ def _admit(spec):
             raise Refused('reserved leg must pin the live shard quality checker')
     _check_reservation(spec)
     observer = spec.get('observer_argv')
-    if observer is None:
-        _census()
-    else:
+    if observer is not None:
         dashboard = Path.home() / 'shengji-ops/app/serve.py'
         argv = observer.split()
         if ('leg_reservation' not in spec or len(argv) < 2 or argv[1] != str(dashboard)
                 or not {str(dashboard), str(dashboard.with_name('collector.py'))} <= spec['files'].keys()):
             raise Refused('only a pinned ops dashboard may be excluded from a standalone leg census')
-        _census(observer)
+    _census(observer, _waiter_commands(spec))
     volumes = _tranche_volumes(spec, out)
     if not _archive_headroom(volumes):
         raise Refused('archive volume missing or below 175 GiB')

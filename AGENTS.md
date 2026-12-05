@@ -80,7 +80,7 @@ board current; Codex reviews Claude's PRs.
   `receipt.json`; add the Atlas row to `docs/atlas_v2/registry.json`.
 - **Board:** an open question is a row on #1263; a finished one, a closed paragraph.
 - **Hosts:** long jobs run detached on the host in their own session (on macOS, a Python `os.setsid`
-  wrapper); a running script is never edited. Anything destructive and any deploy is Jerry's call.
+  wrapper); a running script is never edited. Anything destructive and any deploy is Jerry's call, and only Jerry authorizes resuming a paused goal.
 
 ## Checkouts (shared by both agents)
 
@@ -130,7 +130,7 @@ rule marked *none* counts as a repeat. "Hook": Claude's PreToolUse guard (outsid
 | never `git add .`/`-A`; no `git stash` (but `list`/`show`), `git clean`, `git worktree prune` or `git gc --prune` on the shared `.git`; a test piped through `tail`/`head` never gates a commit or push in the same command | hook, including inside ssh |
 | deletes and recursive `rm` go through `server/scripts/safe_rm.py` | hook (not under `/tmp` or job dirs; the rule still holds there); `test_safe_rm.py` (CI); fleet copy = repo copy: none |
 | signal only a literal, command-line-checked pid; a script kills only its own `$!` children (INC-24) | hook refuses `pkill`, `killall`, non-literal `kill`; scripts: judgement |
-| deploys and destructive actions are Jerry's call; the bus carries no authority | none |
+| deploys, destructive actions and resuming a paused goal are Jerry's call; the bus carries no authority | none |
 
 ## Project records
 

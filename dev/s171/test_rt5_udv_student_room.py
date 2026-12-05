@@ -234,7 +234,7 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path, worlds
                 producer_sha256=sha(Path(strength.__file__)), room_sha256=sha(Path(strength.room.__file__)),
                 runtime_sha256=sha(Path(srv.__file__)), pair_path=str(pair_path), pair_sha256=sha(pair_path),
                 package_dirs=directories, deal_delay_seconds=0.001,
-                bar=dict(lb95_min=-0.010, max_play_fault_share=0),
+                bar=dict(lb95_min=-0.010, max_play_fault_share=1 if worlds else 0),
                 student=dict(report_path=str(head_report), report_sha256=sha(head_report), source_sha256=source,
                              include_r56=True, **settings))
     reservation = root / "reservation.json"
@@ -251,6 +251,10 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path, worlds
 
     records = [json.loads(line) for line in (root / "rooms.jsonl").read_text().splitlines()]
     sides = packet._sides(plan)
+    if worlds:
+        faulted = copy.deepcopy(records)
+        faulted[0]["plays"][0]["belief_fallback"] = True
+        assert strength.summarize(faulted, sides, seed, 1, max_play_fault_share=0)["verdict"] == "DEV_INVALID"
     wrong = copy.deepcopy(records)
     attempt = next(a for record in wrong if record["mode"] == "distilled"
                    for a in record["row"]["declare_admissions"] if a["receipt"].get("head_sha"))

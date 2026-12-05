@@ -13,8 +13,8 @@ from fly_declare_admission import GUEST
 import rt5_udv_fly_wave as supervisor
 
 
-@pytest.fixture
-def packet(tmp_path, monkeypatch):
+@pytest.fixture(params=("sftp", "image"))
+def packet(tmp_path, request):
     root = tmp_path.resolve()
     head, image = "c" * 40, "sha256:" + "a" * 64
     bundle = root / "bundle.tgz"
@@ -25,6 +25,9 @@ def packet(tmp_path, monkeypatch):
             archive.addfile(member, io.BytesIO(raw))
     plan = dict(app=supervisor.APP, mode="student", revision=head, bundle_sha256=supervisor.digest(bundle),
                 seed0=5, window="fixture", expected_shards=[dict(start=i, count=10) for i in range(0, 100, 10)])
+    if request.param == "image":
+        head = "d" * 40
+        plan.update(bundle_transport="image", supervisor_revision=head)
     preflight = root / "fly-preflight.json"
     preflight.write_text(json.dumps(plan))
     pin = supervisor.digest(preflight)
@@ -53,8 +56,8 @@ def test_wave_requires_exact_slots_and_release(packet, monkeypatch):
         capacity.guard()
 
 
-@pytest.mark.parametrize("break_dispatch", [False, True])
-def test_capacity_and_parallel_wave_use_exact_owned_inventory(packet, monkeypatch, break_dispatch):
+@pytest.mark.parametrize("fault", [None, "dispatch", "bundle"])
+def test_capacity_and_parallel_wave_use_exact_owned_inventory(packet, monkeypatch, fault):
     root, head, image, capacity, parallel = packet
     guests, files = {}, {}
     calls, launches = [], []
@@ -84,16 +87,21 @@ def test_capacity_and_parallel_wave_use_exact_owned_inventory(packet, monkeypatc
             return head if args[-2:] == ("rev-parse", "HEAD") else ""
         assert args[0] == "gh"
         calls.append(("publish", len(guests)))
-        return "unconfirmed" if break_dispatch else "https://github.com/jerryyyu/shengji/issues/2202#issuecomment-1"
+        return "unconfirmed" if fault == "dispatch" else "https://github.com/jerryyyu/shengji/issues/2202#issuecomment-1"
 
     def upload(machine, local, target, **kwargs):
-        files[machine][target] = local.read_bytes()
+        if target.endswith("/bundle.tgz"):
+            calls.append(("upload-bundle", machine))
+        files[machine][target] = b"altered" if fault == "bundle" and target.endswith("/bundle.tgz") else local.read_bytes()
 
     def download(machine, target, local):
         local.write_bytes(files[machine][target])
 
     def remote(machine, script):
         fs = files[machine]
+        if script.startswith(f"cp {supervisor.IMAGE_BUNDLE} "):
+            calls.append(("copy-bundle", machine))
+            fs[f"{supervisor.GUEST}/bundle.tgz"] = b"altered" if fault == "bundle" else capacity.bundle.read_bytes()
         if "sha256sum bundle.tgz inventory.json" in script:
             paths = [f"{supervisor.GUEST}/bundle.tgz", f"{supervisor.GUEST}/inventory.json", "/tmp/udv-cpu.sh"]
             return "\n".join(f"{sha256(fs[path]).hexdigest()}  {name}"
@@ -124,8 +132,8 @@ def test_capacity_and_parallel_wave_use_exact_owned_inventory(packet, monkeypatc
     capacity.release.write_text(capacity.release_line)
     with pytest.raises(ValueError, match="canonical regular file"):
         parallel.preflight()
-    if break_dispatch:
-        with pytest.raises(ValueError, match="publication"):
+    if fault:
+        with pytest.raises(ValueError, match="publication" if fault == "dispatch" else "staged bytes differ"):
             capacity.run()
         assert not launches
         assert not any(call[0] == "destroy" for call in calls)
@@ -134,6 +142,10 @@ def test_capacity_and_parallel_wave_use_exact_owned_inventory(packet, monkeypatc
     parallel.release.write_text(parallel.release_line)
     parallel.run()
     assert not guests and len(launches) == 9
+    transfer = "copy-bundle" if capacity.transport == "image" else "upload-bundle"
+    assert sorted(machine for verb, machine in calls if verb == transfer) == sorted(launches)
+    wrong = "upload-bundle" if capacity.transport == "image" else "copy-bundle"
+    assert not any(verb == wrong for verb, _ in calls)
     first, *peers = launches
     assert len(json.loads((root / first / "inventory.json").read_text())["owned_ids"]) == 1
     assert len({supervisor.digest(root / member / "inventory.json") for member in peers}) == 1

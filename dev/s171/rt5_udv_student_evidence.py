@@ -69,20 +69,34 @@ def _timing(root, plan_sha, student_sha):
     arms = result["timing"]
     if set(arms) != set(student.ARMS):
         raise ValueError("Fly result lacks the paired student, incumbent and full W64 arms")
+    rounds = 2 * plan["count"]
+    sample_counts = dict(declare_total=rounds, longest_gap=rounds, deal_total=rounds, card_gap=99 * rounds)
     for arm in arms.values():
-        for metric in ("admitted", "declare_total", "longest_gap"):
+        for metric in ("admitted", *sample_counts):
             value = arm[metric]
-            if type(value["n"]) is not int or value["n"] < 1 or not math.isfinite(value["p99"]) or value["p99"] < 0:
+            if (type(value["n"]) is not int or value["n"] < 1
+                    or (metric in sample_counts and value["n"] != sample_counts[metric])
+                    or not math.isfinite(value["p99"]) or value["p99"] < 0):
                 raise ValueError(f"invalid paired Fly metric {metric}")
-    admissions = arms[student.STUDENT_ARM]["admitted"]
+    candidate = arms[student.STUDENT_ARM]
+    incumbent = arms["incumbent"]
+    admissions = candidate["admitted"]
+    pace_metrics = ("card_gap", "longest_gap", "deal_total")
+    measured_pace_ok = (all(candidate[key]["p99"] <= incumbent[key]["p99"] for key in pace_metrics)
+                        and candidate["longest_gap"]["p99"] <= cohort.room.CARD_GAP_SECONDS)
     planned = [shard["machine"] for shard in plan["shards"]]
     witnessed = [entry["machine"] for entry in result["timing_cpu_evidence"]]
     choice_comparisons = {key: result[key] for key in ("agreement_vs_full_w64", "agreement_vs_incumbent")}
+    for agreement in choice_comparisons.values():
+        if (set(agreement) != {"matched", "changed", "unmatched"}
+                or any(type(count) is not int or count < 0 for count in agreement.values())
+                or agreement["changed"] > agreement["matched"]):
+            raise ValueError("invalid paired Fly decision agreement")
     faults = result["faults"]
     passed = (bool(planned) and planned == witnessed and result.get("diagnostic_only") is False
               and result.get("clears_150ms") is True and result.get("keeps_r55_deal_pace") is True
               and admissions["n"] >= MIN_TIMED_ADMISSIONS and admissions["p99"] <= cohort.room.TARGET_SECONDS
-              and all(value["matched"] > 0 for value in choice_comparisons.values())
+              and measured_pace_ok and all(value["matched"] > 0 for value in choice_comparisons.values())
               and faults == dict(incomplete=0, fallbacks=0, abandons=0))
     return dict(passed=passed, timing=arms, comparisons=choice_comparisons, faults=faults,
                 cohort_sha256=plan_sha, deals=plan["count"])

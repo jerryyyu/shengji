@@ -14,7 +14,7 @@ def write(path, value):
     return sha256(data).hexdigest()
 
 
-def prepare(tmp_path, *, other_head=False, lb=-0.004, cpu=True, p99=0.110, strength_deals=3920):
+def prepare(tmp_path, *, other_head=False, lb=-0.004, cpu=True, p99=0.110, strength_deals=3920, change_timing=None):
     model = "0" * 64
     pilot = tmp_path / "pilot.json"
     selected = write(pilot, dict(
@@ -45,7 +45,11 @@ def prepare(tmp_path, *, other_head=False, lb=-0.004, cpu=True, p99=0.110, stren
                                            reader=timing_reader, count=300, shards=[dict(machine="abc")]))
     timings = {army: dict(admitted=dict(n=1000, p99=p99),
                           declare_total=dict(n=600, p99=0.5),
-                          longest_gap=dict(n=600, p99=0.3)) for army in evidence.student.ARMS}
+                          longest_gap=dict(n=600, p99=0.3), deal_total=dict(n=600, p99=20),
+                          card_gap=dict(n=59400, p99=0.25)) for army in evidence.student.ARMS}
+    if change_timing is not None:
+        key, fields = change_timing
+        timings["distilled"][key].update(fields)
     agreement = dict(matched=950, changed=4, unmatched=50)
     run_once(fly / "readout", dict(root=str(fly), reader=timing_reader, cohort_sha256=plan_sha),
              lambda: dict(mode="student", deals=300, cohort_sha256=plan_sha, timing=timings,
@@ -78,6 +82,19 @@ def test_refuses_strength_result_from_a_different_student(tmp_path):
 ])
 def test_a_pass_label_does_not_override_the_acceptance_bars(tmp_path, fault):
     assert not evidence.compare(*prepare(tmp_path, **fault))["passes_strength_and_fly"]
+
+
+@pytest.mark.parametrize("metric,p99", [("card_gap", 0.251), ("longest_gap", 0.301), ("deal_total", 20.1)])
+def test_a_pacing_pass_label_cannot_override_a_measured_regression(tmp_path, metric, p99):
+    args = prepare(tmp_path, change_timing=(metric, {"p99": p99}))
+    assert not evidence.compare(*args)["passes_strength_and_fly"]
+
+
+@pytest.mark.parametrize("metric", ["declare_total", "longest_gap", "deal_total", "card_gap"])
+def test_a_paired_metric_requires_coverage_of_the_reserved_rounds(tmp_path, metric):
+    args = prepare(tmp_path, change_timing=(metric, {"n": 1}))
+    with pytest.raises(ValueError, match=f"invalid paired Fly metric {metric}"):
+        evidence.compare(*args)
 
 
 def test_nominated_strength_must_cover_the_paired_r56_comparison(tmp_path, monkeypatch):

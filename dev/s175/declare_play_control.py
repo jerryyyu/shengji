@@ -1,0 +1,157 @@
+"""Compare declare-on and declare-off RT6 play on one sealed fixed holdout."""
+
+import argparse
+import json
+from pathlib import Path
+
+import torch
+
+from shengji.luna.atomic_io import publish_exclusive_bytes
+from shengji.train import belief_seq as bs, unified_seq as us
+from shengji.train.r55_declare_labels import pinned_json
+from shengji.train.rt6_declare_labels import open_leg
+from shengji.train.seed_clearance import STORE_DEAL_RECIPE_PREFIX
+
+if __package__:
+    from . import heldout_loss as held, post_fit, r55_fit_inputs as inputs
+else:
+    import heldout_loss as held
+    import post_fit
+    import r55_fit_inputs as inputs
+
+
+def _fit(root, settings, init):
+    path, recipe, digest = post_fit.fit_inputs(Path(root), settings, init)
+    model, saved = held._load_pinned_checkpoint(path, digest, "checkpoint differs from its fit terminal")
+    return model, saved, recipe, digest
+
+
+def _play_config(saved):
+    config = dict(saved["config"])
+    heads = dict(config.pop("heads", {}))
+    heads.pop("declare_width", None)
+    return dict(config, heads=heads) if heads else config
+
+
+def _span(store):
+    start = store["seed0"]
+    count = store.get("clusters", len(store.get("shards", [])))
+    recipe = str((store.get("seeds") or {}).get("deal") or "")
+    if (type(start) is not int or start < 0 or type(count) is not int or count < 1
+            or not recipe.startswith(STORE_DEAL_RECIPE_PREFIX)):
+        raise ValueError("expected an exact seeded trajectory span for the play comparison")
+    return start, start + count
+
+
+def _check_exposure(recipe, declare, spans, guard):
+    def forbid(start, stop):
+        if any(start < hi and lo < stop for lo, hi in spans):
+            raise ValueError("fixed play holdout overlaps training, calibration or declaration labels")
+
+    index = us.OutcomeIndex(us.parse_store_map(recipe["store_map"]))
+    seen = set()
+    for root in dict.fromkeys([*recipe["data"], *recipe["calib_data"]]):
+        guard()
+        manifest, _ = inputs._read(Path(root) / "manifest.json")
+        if not manifest["stores"]:
+            raise ValueError("empty fit extract source list")
+        for source in manifest["stores"]:
+            store = Path(index.resolve(source, root)).resolve(strict=True)
+            if store not in seen:
+                guard()
+                seen.add(store)
+                outcome, _ = inputs._read(store / "manifest.json")
+                forbid(*_span(outcome))
+    for store, terminal, digest in declare["legs"]:
+        leg = open_leg(store, terminal, digest, model_sha=declare["model_sha"], before_read=guard)
+        start = leg.manifest["seed0"]
+        forbid(start, start + len(leg.keys))
+    if declare.get("r55_prefix"):
+        guard()
+        _, checkpoint, digest, *_ = declare["r55_prefix"]
+        for leg in pinned_json(Path(checkpoint), digest)["legs"]:
+            forbid(leg["start"], leg["stop"])
+
+
+def measure(args, guard):
+    guard()
+    control, control_saved, control_run, control_sha = _fit(*args.control, args.init_sha256)
+    guard()
+    joint, joint_saved, joint_run, joint_sha = _fit(*args.joint, args.init_sha256)
+    declare = joint_run.get("declare")
+    if (not isinstance(declare, dict) or not declare.get("play_holdout_checked")
+            or {k: v for k, v in joint_run.items() if k != "declare"} != control_run
+            or _play_config(joint_saved) != _play_config(control_saved)
+            or joint_sha == control_sha):
+        raise ValueError("expected matched fit recipes differing only in declaration training")
+
+    sealed, stores, spans = {}, {}, []
+    for directory, labels, history, outcome in args.holdout:
+        guard()
+        root = Path(directory)
+        if root != root.resolve(strict=True):
+            raise ValueError("expected a canonical fixed play holdout path")
+        extract, store = str(root / "rt4-extract"), str(root / "store")
+        manifest, actual = inputs._read(Path(store) / "manifest.json")
+        if actual != outcome:
+            raise ValueError("fixed play holdout trajectory manifest differs from its seal")
+        lo, hi = _span(manifest)
+        if any(lo < end and start < hi for start, end in spans):
+            raise ValueError("fixed play holdout spans overlap")
+        spans.append((lo, hi))
+        sealed[extract] = {"rt4-extract/manifest.json": labels, "rt4-extract/hist/manifest.json": history,
+                           "store/manifest.json": outcome}
+        stores[store] = outcome
+    for fit, saved in ((args.control[0], control_saved), (args.joint[0], joint_saved)):
+        held._check_exposure(fit, saved, list(map(Path, sealed)))
+    _check_exposure(control_run, declare, spans, guard)
+    index = held._SealedOutcomeIndex((), stores, sidecar_only=True)
+    entries, coverage = held._entries(list(sealed), sealed=sealed, index=index)
+    if sum(entry["rows"] for entry in entries) > args.max_rows:
+        raise ValueError("fixed play holdout exceeds its row cap")
+    verified = bs._Verified()
+
+    def parts():
+        for entry in entries:
+            guard()
+            yield us.load_unified_part(entry, verified, index)
+
+    games, sums, counts = held.clustered_losses([control, joint], parts(), rounds_per_batch=16)
+    if len(games) != sum(hi - lo for lo, hi in spans):
+        raise ValueError("fixed play holdout deal coverage differs from its reservation")
+    return dict(schema="shengji-rt6-declare-play-control-v1", status="DIAGNOSTIC",
+                init_sha256=args.init_sha256, control_sha256=control_sha, joint_sha256=joint_sha,
+                control_selected_epoch=control_saved["epoch"], joint_selected_epoch=joint_saved["epoch"],
+                holdout_pins=sealed, rows_by_extract=coverage, deals=len(games),
+                losses=held._comparison(sums, counts, ["joint"])["joint"])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("control", "joint"):
+        parser.add_argument("--" + name, nargs=2, metavar=("FIT", "SETTINGS_SHA256"), required=True)
+    parser.add_argument("--init-sha256", required=True)
+    parser.add_argument("--holdout", nargs=4, action="append", required=True,
+                        metavar=("LEG", "EXTRACT_SHA256", "HISTORY_SHA256", "STORE_SHA256"))
+    parser.add_argument("--max-rows", type=int, required=True)
+    parser.add_argument("--hold", type=Path, action="append", required=True)
+    parser.add_argument("--report", type=Path, required=True)
+    args = parser.parse_args(argv)
+    if args.max_rows < 1:
+        parser.error("--max-rows must be positive")
+    if args.report.exists() or args.report.is_symlink():
+        parser.error("fixed play control report already exists")
+
+    def guard():
+        if any(path.exists() or path.is_symlink() for path in args.hold):
+            raise ValueError("HOLD on fixed play control")
+
+    torch.set_num_threads(1)
+    result = measure(args, guard)
+    guard()
+    publish_exclusive_bytes(args.report, (json.dumps(result, allow_nan=False) + "\n").encode())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -19,9 +19,10 @@ from shengji.ai.heuristic import HeuristicBot
 from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
 from shengji.train import belief_seq as bs, unified_readout as ur, unified_seq as us
 from tests.test_unified_readout import _readout_ckpt
-from tests.test_unified_seq import extract_dir, synthetic_cluster, write_store
+from tests.test_unified_seq import _declare_leg_fixture, extract_dir, synthetic_cluster, write_store
 
 import capacity_report
+import declare_play_control as play_control
 import heldout_loss
 import post_fit
 import post_fit_plan
@@ -55,6 +56,50 @@ def run_fit(root, arm, init, train, calibration):
     return fit, ["--fit", str(fit), "--arm", arm, "--fit-settings-sha256",
                  post_fit.settings_digest(ur._run_identity(ur.build_parser().parse_args(argv))),
                  "--init-sha256", ur.us.sha256_file(init), "--cache-sample-rows", "2000", "--device", "cpu"]
+
+
+def test_declare_off_play_control_uses_same_sealed_deals_and_refuses_label_overlap(tmp_path):
+    def seeded_extract(root, start, count, calib):
+        store = write_store(root / "store", [synthetic_cluster(seed) for seed in range(start, start + count)],
+                            seed0=start, seeded=True)
+        return extract_dir(store, root / "rt4-extract", calib=calib, task_clusters=1)
+
+    train = seeded_extract(tmp_path / "train", 500, 9, .4)
+    calib = seeded_extract(tmp_path / "calib", 520, 6, .5)
+    reserve = tmp_path / "reserved"
+    holdout = seeded_extract(reserve, 540, 4, .25)
+    initializer = _readout_ckpt(tmp_path)
+    digest = us.sha256_file(initializer)
+    label_args, _ = _declare_leg_fixture(tmp_path, train)
+    argv = ["train", "--data", str(train), "--calib-data", str(calib), "--init-readout-ckpt", str(initializer),
+            "--init-sha256", digest, "--threads", "1", "--loader-threads", "1", "--epochs", "1",
+            "--rounds-per-batch", "2", "--buffer-chunks", "1"]
+    control, joint = tmp_path / "control", tmp_path / "joint"
+    assert ur.main([*argv, "--out", str(control)]) == 0
+    assert ur.main([*argv, "--out", str(joint), *label_args]) == 0
+    control_run, joint_run = [json.loads((root / "run.json").read_text()) for root in (control, joint)]
+    report = tmp_path / "play-control.json"
+    hold = tmp_path / "HOLD"
+    compare = ["--control", str(control), post_fit.settings_digest(control_run),
+               "--joint", str(joint), post_fit.settings_digest(joint_run), "--init-sha256", digest,
+               "--holdout", str(reserve), us.sha256_file(holdout / "manifest.json"),
+               us.sha256_file(holdout / "hist/manifest.json"), us.sha256_file(reserve / "store/manifest.json"),
+               "--max-rows", "4000", "--hold", str(hold), "--report", str(report)]
+    hold.touch()
+    with pytest.raises(ValueError, match="HOLD"):
+        play_control.main(compare)
+    hold.unlink()
+    for path in (reserve / "store/shards").glob("*.jsonl"):
+        path.unlink()
+    assert play_control.main(compare) == 0
+    result = json.loads(report.read_text())
+    assert result["deals"] == 4 and result["losses"].keys() == heldout_loss.LOSSES.keys()
+    assert result["joint_sha256"] == us.sha256_file(joint / "best.pt")
+    historical = tmp_path / "r55-checkpoint.json"
+    historical.write_text(json.dumps(dict(legs=[dict(start=539, stop=541)])))
+    declare = dict(joint_run["declare"], r55_prefix=["root", str(historical), us.sha256_file(historical)])
+    with pytest.raises(ValueError, match="overlaps"):
+        play_control._check_exposure(control_run, declare, [(540, 544)], lambda: None)
 
 
 def emulate_external_volume(monkeypatch, mount):

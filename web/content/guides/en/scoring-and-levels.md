@@ -68,7 +68,7 @@ The attackers need 80 to take the deal and 120 to go up a level as well; each 40
 
 Scores over 200 come from the kitty. 150 in tricks plus 25 buried points under a pair lead is 150 + 100 = 250: up 4.
 
-The 75 in the real hand above is one level for the defenders; five more points and they'd have lost the deal. The [score calculator](/guides/score-calculator) works out any hand.
+The 75 in the real hand above is one level for the defenders. Five more points and they'd have lost the deal. The [score calculator](/guides/score-calculator) works out any hand.
 
 ## Who is banker next
 

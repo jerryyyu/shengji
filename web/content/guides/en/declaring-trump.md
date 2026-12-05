@@ -37,7 +37,7 @@ In the first hand of a game, the player whose show stands becomes banker; if nob
 
 ## Count before you call
 
-A suit trump hand has 36 trumps: the 4 jokers, the 8 level cards and the 24 other cards of that suit. That's a third of the deck, so a 25-card hand holds about 8. Count your trumps the same way: jokers, every level card you hold, and your cards of the suit.
+A suit trump hand has 36 trumps: the 4 jokers, the 8 level cards and the 24 other cards of that suit. That's a third of the deck, so a 25-card hand holds about 8 on average. Count your trumps the same way: jokers, every level card you hold, and your cards of the suit.
 
 Say you hold this after 17 cards:
 

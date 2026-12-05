@@ -14,7 +14,7 @@ You don't need to remember every card. With two decks there are two of everythin
 
 ## Trumps out
 
-With a trump suit there are 36 trumps across both decks: the four jokers, the eight level cards and the other 24 cards of the trump suit. With no trump suit there are 12, the jokers and the level cards.
+With a trump suit there are 36 trumps in the deck, across both decks: the four jokers, the eight level cards and the other 24 cards of the trump suit. With no trump suit there are 12, the jokers and the level cards.
 
 To count the trumps outside your hand, start from 36 (or 12), subtract the trumps you hold and any you buried, then each trump the other three play. What's left is in their hands, or in the kitty if you're not the banker. Watch the top trumps: once both big jokers have gone, a little joker is the highest card left.
 
@@ -22,7 +22,7 @@ Count trump pairs too. A pair, a tractor or a throw can only be trumped by a pla
 
 ## Points out
 
-Only 5s, 10s and Kings score, 200 in all. Keep a running total of the attackers' points and of the points you've seen fall on the defenders' tricks. Then:
+Only 5s, 10s and Kings score: 200 points in all. Keep a running total of the attackers' points and of the points you've seen fall on the defenders' tricks. Then:
 
 points still out = 200 − points already played − points in your hand − (for the banker) points you buried
 

@@ -149,7 +149,7 @@ say: East throws ♠A and ♠K. Nobody can beat the ♠K, because the other ♠A
 caption: The ♠K's 10 points went to the defenders instead of the attackers.
 ```
 
-On the next trick North led ♥K, by then the highest heart left, and South, out of hearts, ruffed it with ♣K anyway. The defenders kept those 20 points, but they'd have kept them anyway: North's ♥K was already winning.
+On the next trick North led ♥K, by then the highest heart left, and South, out of hearts, ruffed it with ♣K anyway. That's 20 points the attackers didn't get, but the ruff wasn't what saved them: North's ♥K was already winning.
 
 ## Throws, step by step
 
@@ -215,7 +215,7 @@ The [last-trick throw](/guides/tough-last-trick-throw) shows what a throw on the
 
 ## The last trick and the kitty
 
-Going into the last trick the attackers had 40. Each player had one card left, and North's was a small trump, ♣5:
+Going into the last trick the attackers had 40, well short of 80. Each player had one card left, and North's was a small trump, ♣5:
 
 ```cards
 kind: trick

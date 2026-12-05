@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+from time import perf_counter
 
 import numpy as np
 
@@ -105,15 +106,22 @@ def validate_window(packets, kind, model_sha):
     return keys, [row for deal in deals for row in deal["rows"]]
 
 
-def evaluate_head(trunk, head, panel, *, reference=None):
+def evaluate_head(trunk, head, panel, *, reference=None, feature_encoder=None, timings=None, before_row=None):
     agree = 0
     reference_agree = changed = 0
     regret = []
     reference_regret = []
+    encode = ballot_features if feature_encoder is None else feature_encoder
     for row in panel:
+        if before_row is not None:
+            before_row()
+        started = perf_counter() if timings is not None else None
         candidates = row["candidates"]
-        features = ballot_features(trunk, row["actor"], candidates)
+        inputs = row["actor"], candidates
+        features = encode(trunk, *inputs)
         index = int(np.argmax(head.predict(features)[:, 0]))
+        if timings is not None:
+            timings.append(perf_counter() - started)
         agree += candidates[index]["cards"] == row["choice"]
         chosen = [option["cards"] for option in candidates].index(row["choice"])
         values = np.asarray(row["values"], dtype=np.float64)
@@ -121,7 +129,8 @@ def evaluate_head(trunk, head, panel, *, reference=None):
             raise ValueError("panel values are incomplete or nonfinite")
         regret.append(max(0.0, float(values[chosen] - values[index])))
         if reference is not None:
-            prior = int(np.argmax(reference.predict(features)[:, 0]))
+            reference_features = features if feature_encoder is None else ballot_features(trunk, *inputs)
+            prior = int(np.argmax(reference.predict(reference_features)[:, 0]))
             reference_agree += candidates[prior]["cards"] == row["choice"]
             changed += candidates[prior]["cards"] != candidates[index]["cards"]
             reference_regret.append(max(0.0, float(values[chosen] - values[prior])))

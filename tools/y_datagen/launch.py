@@ -37,7 +37,7 @@ def _release(path, launcher_sha, spec_sha):
 def present(path):
     return os.path.lexists(path)
 
-def _census():
+def _census(observer_argv=None):
     # ucomm keeps the executable name when macOS truncates a long executable path.
     rows = subprocess.check_output(['ps', '-axww', '-o', 'pid=,ppid=,ucomm=,args='], text=True)
     parsed = [r.split(None, 3) for r in rows.splitlines() if r.strip()]
@@ -53,6 +53,8 @@ def _census():
         if int(raw_pid) in ignored:
             continue
         exe = Path(comm).name.lower()
+        if 'python' in exe and argv == observer_argv:
+            continue
         if ('python' in exe and any(s in argv for s in ('shengji', 'trajectory', 'gen-hybrid', 'claude-'))
                 or exe in ('bash', 'sh', 'zsh') and '--arm' in argv):
             raise Refused(f'competing process {raw_pid}: {argv[:180]}')
@@ -196,7 +198,16 @@ def _admit(spec):
         if str(quality_path) not in spec['files']:
             raise Refused('reserved leg must pin the live shard quality checker')
     _check_reservation(spec)
-    _census()
+    observer = spec.get('observer_argv')
+    if observer is None:
+        _census()
+    else:
+        dashboard = Path.home() / 'shengji-ops/app/serve.py'
+        argv = observer.split()
+        if ('leg_reservation' not in spec or len(argv) < 2 or argv[1] != str(dashboard)
+                or not {str(dashboard), str(dashboard.with_name('collector.py'))} <= spec['files'].keys()):
+            raise Refused('only a pinned ops dashboard may be excluded from a standalone leg census')
+        _census(observer)
     volumes = _tranche_volumes(spec, out)
     if not _archive_headroom(volumes):
         raise Refused('archive volume missing or below 175 GiB')

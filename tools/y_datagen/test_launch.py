@@ -24,6 +24,20 @@ def test_census_recognizes_live_python_workload(monkeypatch):
             child.stdin.close()
 
 
+def test_census_excludes_only_the_exact_dashboard_command(monkeypatch):
+    observer = '/bin/python /tmp/shengji-ops/app/serve.py --port 8787'
+    workload = '3002 1 Python /bin/python /tmp/shengji/tools/y_datagen/launch.py'
+    rows = [f'3001 1 Python {observer}', workload]
+    monkeypatch.setattr(launch.subprocess, 'check_output', lambda *args, **kw: '\n'.join(rows))
+    with pytest.raises(launch.Refused, match='competing process 3002'):
+        launch._census(observer)
+    rows[:] = [f'3001 1 Python {observer} --changed']
+    with pytest.raises(launch.Refused, match='competing process 3001'):
+        launch._census(observer)
+    rows[:] = [f'3001 1 Python {observer}']
+    launch._census(observer)
+
+
 def test_spec_sha_is_exact(tmp_path):
     path = tmp_path / 'spec.json'
     path.write_text('{"x": 1}\n')

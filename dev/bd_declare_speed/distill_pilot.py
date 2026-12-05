@@ -37,7 +37,7 @@ def registered_window(kind):
     return start
 
 
-def collect_shard(kind, shard, teacher, incumbent, model_sha, *, teacher_seed_offset=0, score=None):
+def collect_shard(kind, shard, teacher, incumbent, model_sha, *, teacher_seed_offset=0, score=None, observe_incumbent=None):
     from dev.s175.screen_duel import duel
 
     start = registered_window(kind)
@@ -50,7 +50,8 @@ def collect_shard(kind, shard, teacher, incumbent, model_sha, *, teacher_seed_of
         key = deal_key(rnd.deck)
         seat_seeds = [duel.seat_seed(seed, seat) for seat in range(4)]
         rows = deal_rows(rnd, [incumbent.make(s) for s in seat_seeds],
-                         [teacher.make(s + teacher_seed_offset) for s in seat_seeds], model_sha=model_sha, score=score)
+                         [teacher.make(s + teacher_seed_offset) for s in seat_seeds], model_sha=model_sha, score=score,
+                         observe_incumbent=observe_incumbent)
         deals.append(dict(seed=seed, key=key, rows=rows))
     packet = dict(kind=kind, shard=shard, model_sha=model_sha, deals=deals)
     if teacher_seed_offset:

@@ -35,6 +35,22 @@ def test_width_metrics_keep_actor_identity_and_separate_adaptive_work(monkeypatc
                             "two_stage", model_sha="pin", seed0=23)
 
 
+def test_incumbent_alias_has_equal_outcome_but_different_cards(monkeypatch):
+    monkeypatch.setattr(width_panel, "SHARDS", (0,))
+    monkeypatch.setattr(width_panel, "SHARD", 1)
+    old = dict(actor={"final": True}, candidates=[{"cards": "S2"}, {"cards": "PASS"}],
+               choice="S2", values=[0.4, 0.2])
+    alt = dict(old, choice="S2 S2", scored_choice="S2", incumbent_admitted=True, incumbent_faulted=False)
+
+    def packet(row):
+        return dict(kind="panel", shard=0, model_sha="pin", deals=[dict(seed=23, key="same", rows=[row])])
+
+    report = width_panel.compare([packet(old)], [packet(alt)], "incumbent", model_sha="pin", seed0=23)
+    assert report["agreed"] == 0
+    assert report["outcome_agreed"] == report["aliases"] == 1
+    assert report["mean_positive_w64_regret"] == 0
+
+
 @pytest.mark.skipif("S208_FIXTURE_ROOT" not in os.environ, reason="requires pinned local RT5/R55 packages")
 def test_real_panel_replays_full_width_and_all_three_candidates(monkeypatch):
     from shengji import releases
@@ -52,8 +68,9 @@ def test_real_panel_replays_full_width_and_all_three_candidates(monkeypatch):
     monkeypatch.setattr(width_panel, "SHARD", 4)
     monkeypatch.setattr(distill_pilot, "SHARD", 4)
 
-    def packet(side, score=None):
-        rows = distill_pilot.collect_shard("panel", 0, side, incumbent, model_sha, score=score)
+    def packet(side, score=None, observe=None):
+        rows = distill_pilot.collect_shard("panel", 0, side, incumbent, model_sha, score=score,
+                                           observe_incumbent=observe)
         return json.loads(json.dumps(rows))
 
     reference = packet(teacher)
@@ -63,3 +80,13 @@ def test_real_panel_replays_full_width_and_all_three_candidates(monkeypatch):
                                      seed0=distill_pilot.registered_window("panel"))
         assert result["admitted"] > 0
         assert not result["passed"]
+
+    actual_r55 = packet(teacher, width_panel._incumbent_snapshot, width_panel._observe_incumbent)
+    report = width_panel.compare([reference], [actual_r55], "incumbent", model_sha=model_sha,
+                                 seed0=distill_pilot.registered_window("panel"))
+    assert report["incumbent_admitted"] > 0
+    assert report["invalid"] == 0
+    assert "passed" not in report
+    heuristic = width_panel.heuristic_reference([row for deal in reference["deals"] for row in deal["rows"]])
+    assert report["admitted"] == heuristic["admitted"]
+    assert report["agreed"] != heuristic["agreed"]

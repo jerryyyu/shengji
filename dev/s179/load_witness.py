@@ -125,8 +125,6 @@ def _check_sample(raw, scope, arm):
         expected_digest = hashlib.sha256(expected_command.encode()).hexdigest()
         if any(row["command_sha256"] != expected_digest for row in workers):
             raise ValueError("a worker command differs from the admitted load crew")
-        if not all(row["runnable"] for row in workers):
-            raise ValueError("the four load workers were not all runnable")
     elif raw["load1"] < cpus or sum(row["runnable"] for row in workers) <= cpus:
         raise ValueError("legacy loaded capture did not sample CPU oversubscription")
 
@@ -141,6 +139,7 @@ def check_window(window, scope, arm, last=None):
     if end <= start or (last is not None and start <= last["monotonic_ns"]):
         raise ValueError("host load windows must be ordered and nonoverlapping")
     if arm == "loaded":
+        # A scheduler snapshot can miss a burner between quanta. Require CPU progress across each deal.
         for phase, baseline in ((after, before), (before, last)):
             if baseline is None:
                 continue

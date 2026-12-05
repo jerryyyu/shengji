@@ -4,7 +4,6 @@ from collections import defaultdict
 from hashlib import sha256
 import json
 import math
-from os import fstat
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
@@ -12,37 +11,11 @@ from tempfile import TemporaryDirectory
 from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
 from shengji.train import unified_readout
 
+from dev.s201.cohort_tape import file_version, indexed_records, read_round
 from dev.s201.fit_exposure import read_fit_deals
 from dev.s201.policy_recall import cohort_selection
 from dev.s201.replayed_policy_loss import PolicyHeadFit
 from dev.s201.search_policy_loss import S201_TEMPERATURE
-
-
-def _indexed_records(source, offsets, digest):
-    """Stream selection records and index all play offsets for later replay."""
-    position = 0
-    for line in source:
-        digest.update(line)
-        if line.strip():
-            row = json.loads(line)
-            if row["decision_kind"] == "play":
-                group = row["source_ref"].rsplit(":", 2)[0]
-                offsets[group].append(position)
-            yield row
-        position += len(line)
-
-
-def _read_round(source, offsets):
-    rows = []
-    for position in offsets:
-        source.seek(position)
-        rows.append(json.loads(source.readline()))
-    return rows
-
-
-def _file_version(source):
-    version = fstat(source.fileno())
-    return version.st_size, version.st_mtime_ns, version.st_ctime_ns
 
 
 def main(argv=None):
@@ -67,10 +40,10 @@ def main(argv=None):
         parser.error("output already exists")
 
     with args.records.open("rb") as source:
-        version = _file_version(source)
+        version = file_version(source)
         offsets = defaultdict(list)
         digest = sha256()
-        selected, coverage = cohort_selection(_indexed_records(source, offsets, digest))
+        selected, coverage = cohort_selection(indexed_records(source, offsets, digest))
         if digest.hexdigest() != args.records_sha256:
             parser.error("trajectory JSONL sha256 mismatch")
         if not selected:
@@ -91,12 +64,12 @@ def main(argv=None):
             weighted_loss = 0.0
             for group in ordered_rounds:
                 refs = chosen[group]
-                loss = float(fit.step(_read_round(source, offsets[group]), refs))
+                loss = float(fit.step(read_round(source, offsets[group]), refs))
                 if not math.isfinite(loss):
                     raise ValueError(f"{group}: nonfinite policy loss")
                 weighted_loss += len(refs) * loss
             losses.append(weighted_loss / len(selected))
-        if _file_version(source) != version:
+        if file_version(source) != version:
             parser.error("trajectory JSONL changed during replay")
 
     # A concurrent invocation or an existing artifact can never be overwritten.

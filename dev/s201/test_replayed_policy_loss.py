@@ -139,7 +139,7 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys, mo
     original_read_bytes = type(cohort).read_bytes
 
     def bounded_reads(path):
-        assert path != cohort, "the fitter must stream its training input"
+        assert path not in (cohort, heldout), "fit and recall must stream their tapes"
         return original_read_bytes(path)
 
     monkeypatch.setattr(type(cohort), "read_bytes", bounded_reads)
@@ -170,6 +170,8 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys, mo
         policy_recall.score(fresh, None, candidate, candidate)
     policy_recall.main(recall_args)
     recall = json.loads(capsys.readouterr().out)
+    reference = policy_recall.score(fresh, None, baseline, candidate)
+    assert {key: recall[key] for key in reference} == reference
     assert recall["all"]["decisions"] == 2
     assert recall["recall_gate"]["verdict"] == "INSUFFICIENT_EVIDENCE"
     assert recall["recall_gate"]["checks"]["positive_ci95_lower_bound"] is None

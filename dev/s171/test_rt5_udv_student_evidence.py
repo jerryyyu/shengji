@@ -16,7 +16,8 @@ def write(path, value):
 
 
 def prepare(tmp_path, *, other_head=False, lb=-0.004, cpu=True, p99=0.110, strength_deals=3920, change_timing=None,
-            joint_strength_sha=None, joint_timing_sha=None, joint_pace=True, paired_r56=True, pilot_data=None):
+            joint_strength_sha=None, joint_timing_sha=None, joint_pace=True, paired_r56=True, pilot_data=None,
+            strength_joint_paths=True):
     model = "0" * 64
     pilot = tmp_path / "pilot.json"
     selected = write(pilot, pilot_data if pilot_data is not None else dict(
@@ -33,8 +34,9 @@ def prepare(tmp_path, *, other_head=False, lb=-0.004, cpu=True, p99=0.110, stren
     spec = dict(report_sha256=("2" * 64 if other_head else selected))
     contrast = {}
     if joint_strength_sha is not None:
-        spec.update(joint_artifacts=["/sealed/package.npz", "/sealed/head.json"],
-                    include_r56=True, source_sha256=dict(joint_candidate=joint_strength_sha))
+        spec.update(include_r56=True, source_sha256=dict(joint_candidate=joint_strength_sha))
+        if strength_joint_paths:
+            spec["joint_artifacts"] = ["/sealed/package.npz", "/sealed/head.json"]
         if paired_r56:
             contrast["vs_r56"] = dict(paired_delta=dict(n=strength_deals))
     reservation = write(strength / "reservation.json", dict(
@@ -137,6 +139,21 @@ def test_joint_acceptance_uses_the_r56_plan_and_existing_sealed_reports(tmp_path
         result = evidence.compare(*args, joint_artifacts=artifacts)
         assert result["fly"]["incumbent_release"] == 56
         assert result["passes_strength_and_fly"] is (case == "valid")
+
+
+@pytest.mark.parametrize("case", ["wrong_strength_loader", "legacy_strength", "joint_strength_as_legacy"])
+def test_join_refuses_mismatched_strength_identity(tmp_path, monkeypatch, case):
+    from dev.bd_declare_speed import joint_candidate
+
+    loader_sha = sha256(Path(joint_candidate.__file__).read_bytes()).hexdigest()
+    timing_sha = None if case == "joint_strength_as_legacy" else loader_sha
+    args = prepare(tmp_path, joint_strength_sha="a" * 64 if case == "wrong_strength_loader" else loader_sha,
+                   joint_timing_sha=timing_sha, strength_joint_paths=case != "legacy_strength")
+    artifacts = None if timing_sha is None else (tmp_path / "package.npz", tmp_path / "head.json")
+    if artifacts is not None:
+        monkeypatch.setattr(evidence.student, "load_candidate", lambda *args: None)
+    with pytest.raises(ValueError, match="strength reservation differs from the joint candidate loader"):
+        evidence.compare(*args, joint_artifacts=artifacts)
 
 
 @pytest.mark.parametrize("fault", [

@@ -25,34 +25,106 @@ Google sign-in is on when `GOOGLE_CLIENT_ID` (the web client) is set; the option
 
 Sign in with Apple (`POST /api/auth/apple`, iOS app only) needs no configuration to sign people in: the identity token is checked against Apple's public keys with the bundle id `com.jerryyu.shengji` as audience. Revoking the Apple grant on account deletion, which App Review requires, needs three Fly secrets: `APPLE_SIGNIN_KEY` (the PEM text of the Sign in with Apple `.p8` key; literal `\n` escapes are accepted), `APPLE_KEY_ID` and `APPLE_TEAM_ID`. Without them sign-in still works, the authorization code is not exchanged and deletion revokes nothing, each counted in `apple_auth.COUNTERS` and logged as a warning. The App ID needs the Sign in with Apple capability enabled in the developer portal for the `App.entitlements` entry to sign.
 
-## Release 56 candidate (RT5 A+ubv)
-
-The proposed recipe in `server/releases/r56.json` uses the tested RT5 A pair with unified bury
-scoring at K=64. Declaration uses the existing G3 value model. The A+ubv confirmation gained
-+0.04745 levels/round against served R55 (95% CI [+0.03737, +0.05727], 7,840 fresh paired
-deals, zero faults). The 100-deal Fly performance-1x reproduction passed all five timing
-gates. Declare p50/p90 were 1.009×/1.015× R55, bury p99 was 1.159 s, and play p90/p99 changes
-were +0.009/−0.050 s. [Confirmation](https://github.com/jerryyyu/shengji/pull/2179#issuecomment-7404586624) · [Fly timing](https://github.com/jerryyyu/shengji/issues/2202#issuecomment-7411177959)
-
-| candidate volume path | SHA-256 |
-|---|---|
-| `/data/models/ut-rt5-a-d87eed7e.npz` | `d87eed7e92acc9b17ed1743a47ef282218bd10cd86e19f44c186a2e38ed8456f` |
-| `/data/models/ut-rt5-a-belief-1885595c.npz` | `1885595cebbb370409bbec7484e8f2690b769b26b8e9041693e72267aa89fb41` |
-
-The candidate Fly environment differs from R55 in the two package paths, their SHA-256
-pins, `SHENGJI_PV_UNIFIED_BURY_VALUE=1`, and the registry-derived bot name. The compiled
-local server smoke registered the candidate and completed a gated declaration, one
-64-candidate unified bury committed exactly once, and four play turns. The per-stage
-wiring witness observed the pinned packages and no fallback. These checks use the
-candidate configuration for local validation.
-
-Before a deployment, bind the reviewed source and candidate Fly config to the package
-bytes, and record the actual serving image, machine, and rollback target. Keep the
-existing R55 package files available for rollback. Jerry owns the deployment decision.
-
 ## Current production
 
-**Release 55**: release 54 with the RT4 unified model. The unified readout package and the belief package become
+**Release 56**: release 55 with the RT5 A unified model and the unified bury scorer (`ubv`, K=64). The unified
+readout and belief packages become RT5 A's, `SHENGJI_PV_UNIFIED_BURY_VALUE='1'` is added, and every other
+bot line is release 55's (`server/releases/r56.json`; `test_release56_candidate_changes_only_the_tested_model_pair_and_bury_scorer`).
+Declaration stays on G3 A's value rule; neither the unified declare (`udv`) nor async deal declares ship. Jerry's
+word, in session 2026-12-05: "Let's ship the new model as is without unified declare".
+
+| field | value |
+|---|---|
+| deployed | 2026-12-05 13:01 EST (18:01Z) |
+| Fly version | v200 (rollback: v199 for release 55) |
+| image | `registry.fly.io/shengji:deployment-01M93NT8G3531GRDCYRAWJEHDK` |
+| source | deploy tree `3889d644`: the release PR's merge `7158d2c5` (#2400), `web/` from main (= v199's `132b02b0`), and the roll-forward `fly.toml` (sha256 `b2770ba647ef59f98d7816c53b9e54628180412a4199c2035d1338d980ca6cad`); not main (Source, below) |
+| evidence | the A+ubv confirmation (release 56 vs the prior release, as served); the Fly performance-1x timing; the pre-deploy smoke and wiring witness (below) |
+| deploy record | `fly releases -a shengji --image`: v200 complete with the image above. `/healthz` after the deploy: ok, fast, rooms 0, `bot` the release-56 name below, value `f4f4127e…`, prior `0d17fd03…`, `budget_seconds "3"`, `bury_budget_seconds "3"`, `bury_arm hybrid`. Step 8 printed `True compiled 1885595c`. The image's `server/shengji` Python digest equals `7158d2c5`'s. Deploy working files: `~/shengji-archive/2026-12-05-r56-deploy/` |
+| comparator | release 56 as served for new duels and screens from the deploy |
+
+Served name:
+
+```
+pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-c66a3d463079-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv
+```
+
+**Packages.** Put on the volume 2026-12-05 from `~/model-vault/rt5-r56/` and sha-checked in the machine; release
+55's pair stays on the volume for the rollback. They are not yet `serving-packages` assets.
+
+| package | path on the volume | sha256 |
+|---|---|---|
+| unified readout (RT5 A) | `/data/models/ut-rt5-a-d87eed7e.npz` | `d87eed7e92acc9b17ed1743a47ef282218bd10cd86e19f44c186a2e38ed8456f` |
+| belief (RT5 A) | `/data/models/ut-rt5-a-belief-1885595c.npz` | `1885595cebbb370409bbec7484e8f2690b769b26b8e9041693e72267aa89fb41` |
+| unified readout (release 55, kept for the rollback) | `/data/models/ut-rt4-e2951d35.npz` | `e2951d35eeabd167347c3b5608a8065dffb9bd304b51aa4759eabbba1ce05883` |
+| belief (release 55, kept for the rollback) | `/data/models/ut-rt4-belief-35e225cf.npz` | `35e225cf3afd460d231a44192e60be8595a5d7fce81c860f0bfe3153506f66e3` |
+
+**Evidence.** The A+ubv confirmation gained +0.04745 levels/round against served release 55 (95% CI [+0.03737,
++0.05727], 7,840 fresh paired deals, zero faults). The 100-deal Fly performance-1x reproduction passed all five
+timing gates: declare p50/p90 1.009×/1.015× release 55, bury p99 1.159 s, play p90/p99 +0.009/−0.050 s.
+[Confirmation](https://github.com/jerryyyu/shengji/pull/2179#issuecomment-7404586624) ·
+[Fly timing](https://github.com/jerryyyu/shengji/issues/2202#issuecomment-7411177959) ·
+[release PR review](https://github.com/jerryyyu/shengji/pull/2400#issuecomment-7412296354).
+Strength on Fly and with human partners is not measured; two or more concurrent games on Fly are not timed.
+
+**Pre-deploy gates (deploy tree, Mac mini, compiled engine, sha-verified local packages).**
+- Wiring witness (`python -m shengji.releases wiring releases/r56.json`): rc 0; stage tables equal the release
+  packet's `wiring-r56.json`. Bury on `ut-rt5-a-d87eed7e` (2,048 unified value rows) over belief `1885595c`;
+  declare on G3 A `f4f4127e`; lead, follow and endgame on `d87eed7e`; no fallbacks.
+- Server-path smoke (`smoke_release45_bury.py --fly-toml ../fly.toml --rounds 10 --full-round --expect-k 64`):
+  validator PASS; 10 buries committed exactly once at K=64, 676 plays, all belief-drawn, 0 belief and 0 budget
+  fallbacks, every play record's `unified` entry on `d87eed7e` with no off-slot record; one exact abandon in 160
+  eligible decisions (the 1.6 s cap); one bury-belief fallback, on the first round's cold preparation (290 ms on
+  a loaded host). M4 timings, not Fly's.
+- Package-gate and identity tests (`SHENGJI_REQUIRE_PV_PACKAGE=1`, compiled; `test_encoder_round_compat`,
+  `test_release_manifests`, `test_unified_serving`, `test_release55_fly_config`, `test_release53_fly_config`,
+  `test_served_config`, `test_bury_fly_config`, `test_production_package_gate`): on the same server tree with
+  release 55's `fly.toml`, 212 passed. With the roll-forward `fly.toml`, the 31 failures are each a test pinning
+  `fly.toml` to release 55; the identity and release-56 manifest tests pass.
+
+**Source.** `main` after `7158d2c5` carries served-path changes not reviewed for this release (#2408 async deal
+declares in `api/server.py`, the unified declare work in `train/value_declare.py`, `train/unified_*`,
+`ai/belief_numpy.py`, `train/pv_search_policy.py` and `rl/encode.py`), so release 56 deploys the release PR's
+merge with only `web/` and `fly.toml` replaced. Between v199's server tree `6e0e6752` and `7158d2c5` the served
+code differs in `ai/unified_numpy.py` (a zero-dimension guard), `train/bury_wide_value.py` (`WIDE_K_MAX` 128 → 256)
+and `releases.py` (the witness), all reviewed on #2400.
+
+**Main's `fly.toml` still holds release 55.** Until a follow-up PR moves `fly.toml`, the release-55 fly-config tests
+and the CI package pins to release 56, a full deploy from main reverts the bot to release 55 and ships the
+unreviewed server changes above. Web-only deploys take the served tree, so use `deploy_web_only.sh --served-sha
+3889d64457eca929f38cca4de6d6791c35b72efa`.
+
+**Watch list.** Release 55's rows, plus: every first-room `unified` entry names package `d87eed7e`; every bury
+`bot_timing` record shows the wide-value chooser at K=64 with bury-belief fallbacks 0 after the first; belief
+fallbacks on `1885595c`.
+
+**Release note: what a player will notice.** The bots play their cards and choose their buried cards with a
+stronger model: head to head on the M5 Ultra it gained +0.047 levels per round [+0.037, +0.057] against release 55.
+Pace and the table are unchanged.
+
+## Rollback
+
+### To release 55 (the rollback target)
+
+Release 55 as served before release 56: Fly v199, image
+`registry.fly.io/shengji:deployment-01M92KF1Q539V75RNSBVM8H353` (server tree `6e0e6752`, web `132b02b0`), with
+`6e0e6752`'s `fly.toml` (sha256 `2c7f86d2a677789244e781ffdbf71434dca15f3880757b6edf65f21b15e10d05`, saved as
+`~/shengji-archive/2026-12-05-r56-deploy/rollback.v199.fly.toml`). Only on Jerry's rollback decision and at 0 rooms:
+
+```bash
+rollback_dir=$(mktemp -d "$HOME/shengji-archive/r55-rollback.XXXXXX")
+git show 6e0e6752:fly.toml > "$rollback_dir/fly.toml"
+shasum -a 256 "$rollback_dir/fly.toml"   # must print 2c7f86d2…5e10d05
+flyctl deploy --app shengji --ha=false --config "$rollback_dir/fly.toml" \
+  --image registry.fly.io/shengji:deployment-01M92KF1Q539V75RNSBVM8H353
+```
+
+Release 55's pair (`ut-rt4-e2951d35.npz`, `ut-rt4-belief-35e225cf.npz`) stays on the volume. Afterward `/healthz`
+must show the release-55 name (`-reac0a771-`, `-e191a6461fa8-`, `-usharee2951d35-`, no `-ubv`).
+
+### Release 55's record
+
+Release 55, served from v132 (2026-11-22) to v199 (2026-12-05): release 54 with the RT4 unified model. The unified readout package and the belief package become
 RT4's, and every other `fly.toml` line is release 54's (`server/releases/r55.json`;
 `test_release55_is_release54_with_the_rt4_pairs`, `test_release55_fly_config.py`). The registry derives the name
 from the two pairs: the play digest (`r09a10415` → `reac0a771`), the bury digest (`3a676f3c01ea` → `e191a6461fa8`)
@@ -137,9 +209,8 @@ deploys the S159 tree with #1731's `fly.toml`, so it does not carry that migrati
 **Release note: what a player will notice.** The bots play their cards with a stronger model: head to head on the
 M5 Ultra it gained +0.0612 levels per round [+0.0510, +0.0712] against release 54. Pace and the table are unchanged.
 
-## Rollback
 
-### To release 54 (the rollback target)
+### To release 54
 
 Release 54 as served before release 55: Fly v131, image
 `registry.fly.io/shengji:deployment-01M81SQ0G1ZH3EAFWFRQA305R0`, with release 54's `fly.toml` from main `26b14c91` (sha256
@@ -201,7 +272,7 @@ Release 54 changes one `fly.toml` value and the name, and no package: step 2's u
 `test_release_manifests.py` with `r54.json` (release 53 with exactly the budget and name lines changed), and in step 7
 `bury_budget_seconds` is `"3"`.
 
-Release 55 changes four `fly.toml` lines and the name, and adds two packages (Current production):
+Release 55 changes four `fly.toml` lines and the name, and adds two packages (Rollback, Release 55's record):
 
 - Step 1 adds `test_release55_fly_config.py` and release 55's manifest and wiring witness in
   `test_release_manifests.py`, on the two new `serving-packages` assets (fetched as
@@ -392,6 +463,7 @@ for releases 39–46, [docs_archive/deploy-releases-28-38.md](docs_archive/deplo
 
 | release | deployed (ET) | what changed | bot or package | PR | image (Fly) |
 |---:|---|---|---|---|---|
+| 56 | 2026-12-05 13:01 EST | the RT5 A unified model with the unified bury scorer (`ubv`, K=64) in release 55's slots, declaration unchanged (no `udv`, no async declares); A+ubv vs release 55 as served +0.04745 [+0.03737, +0.05727] (7,840 fresh deals); Fly performance-1x timing PASS | new unified `d87eed7e…`, belief `1885595c…` | #2400 | v200, `deployment-01M93NT8G3531GRDCYRAWJEHDK`, tree `7158d2c5` + web `132b02b0` + r56 `fly.toml` |
 | 55 | 2026-11-22 21:08 EST | the RT4 unified model (the 500k-round UT-GEN2 point, warm from release 53's) in release 54's four unified slots, every other line release 54's; S159 vs release 54 as served on the M5 Ultra +0.0612 [+0.0510, +0.0712] (7,840 fresh deals, one-sided 95% lower bound +0.0527); Fly timing 0.993× release 54, one game | new unified `e2951d35…`, belief `35e225cf…` | #1731 | v132, `deployment-01M832J41Z89AQ5ZHXDP5M9F2D`, tree `9e49366a` + #1731's `fly.toml` |
 | 54 | 2026-11-19 18:14 EST | release 53 with the bury budget at 3 s (bury digest `1b1a47f5dd8b` → `3a676f3c01ea`); no strength measurement (#1605: 0 of 240 Mac buries reached 2 s); shipped with #1599 (ranked continue, accounts schema v9) and #1607 (leaner fast readout, decision-identical) | flag | #1605 | v118, `deployment-01M7V1C3XTFQR123SFKPJX02XM`, main `7c0fc4da` |
 | 53 | 2026-11-19 11:52 EST | the all-data unified model on release 52: one trunk forward for the belief proposal and root prior (`ushare`), the readout for own-trick leaf values (`uvalue`) and greedy-finish replies (`ureply`), fast path on (`ufast`); duels vs release 52 on the M5 Ultra: UT-alldata-screen +0.0573 [+0.0422, +0.0728], UT-alldata-confirm +0.0521 [+0.0410, +0.0633] (7,840 fresh deals); Fly: UT-fly-fast 0.992× release 52, one game | new unified `97c07be8…`, belief `1b1fd2de…` | #1596 (+ #1598) | v117, `deployment-01M7TBGQMBT3DMWE58QDXEMRS7`, main `31163ba8` |

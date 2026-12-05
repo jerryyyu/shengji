@@ -102,17 +102,40 @@ def test_regret_aware_cli_consumes_only_the_successor_panel(tmp_path, monkeypatc
     monkeypatch.setattr(denoised_fit, "denoised_training", lambda *_, **__: ({"teacher"}, ["train"]))
     monkeypatch.setattr(denoised_fit, "validate_window", lambda packet, kind, _: ({packet}, [kind]))
 
-    def fit(_trunk, train, panel, *, regret_aware):
+    predecessor = object()
+    monkeypatch.setattr(denoised_fit, "load_reference", lambda path, pin, model_sha: predecessor)
+
+    def fit(_trunk, train, panel, *, regret_aware, reference):
+        assert reference is predecessor
         assert regret_aware and train == ["train"] and panel == [panel_kind]
         return {"admitted": 256}
 
     monkeypatch.setattr(denoised_fit, "fit_and_evaluate", fit)
     out = tmp_path / "report.json"
     argv = ["denoised_fit", "--rt5-pair", "pair.json", "--packages", "models",
-            "--regret-aware", "--report", str(out)]
+            "--regret-aware", "--reference-report", "reference.json", "--reference-sha256", "pin",
+            "--report", str(out)]
     for label in ("original", "repeat", "panel"):
         argv += [f"--{label}-dir", label, f"--{label}-manifest", label + ".manifest", f"--{label}-sha", label]
     monkeypatch.setattr(sys, "argv", argv)
     denoised_fit.main()
     assert reads == [("original", "teacher"), ("repeat", "teacher"), ("panel", panel_kind)]
-    assert json.loads(out.read_text())["panel_window"] == distill_pilot.WINDOWS[panel_kind][0]
+    report = json.loads(out.read_text())
+    assert report["panel_window"] == distill_pilot.WINDOWS[panel_kind][0]
+    assert report["reference_report_sha256"] == "pin"
+
+
+def test_reference_requires_exact_bytes_and_model(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    path = tmp_path / "reference.json"
+    raw = json.dumps({"head": {"model_sha": "former"}, "model_sha": "former"}).encode()
+    path.write_bytes(raw)
+    pin = sha256(raw).hexdigest()
+    monkeypatch.setattr(denoised_fit.DeclareHead, "from_payload", lambda payload: SimpleNamespace(**payload))
+    assert denoised_fit.load_reference(path, pin, "former").model_sha == "former"
+    with pytest.raises(ValueError, match="seal differs"):
+        denoised_fit.load_reference(path, "0" * 64, "former")
+    with pytest.raises(ValueError, match="share the successor trunk"):
+        denoised_fit.load_reference(path, pin, "new")

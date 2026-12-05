@@ -86,9 +86,11 @@ def validate_window(packets, kind, model_sha):
     return keys, [row for deal in deals for row in deal["rows"]]
 
 
-def evaluate_head(trunk, head, panel):
+def evaluate_head(trunk, head, panel, *, reference=None):
     agree = 0
+    reference_agree = changed = 0
     regret = []
+    reference_regret = []
     for row in panel:
         candidates = row["candidates"]
         features = ballot_features(trunk, row["actor"], candidates)
@@ -99,12 +101,22 @@ def evaluate_head(trunk, head, panel):
         if values.shape != (len(candidates),) or not np.isfinite(values).all():
             raise ValueError("panel values are incomplete or nonfinite")
         regret.append(max(0.0, float(values[chosen] - values[index])))
+        if reference is not None:
+            prior = int(np.argmax(reference.predict(features)[:, 0]))
+            reference_agree += candidates[prior]["cards"] == row["choice"]
+            changed += candidates[prior]["cards"] != candidates[index]["cards"]
+            reference_regret.append(max(0.0, float(values[chosen] - values[prior])))
     if not regret:
         raise ValueError("panel contains no admitted examples")
     n = len(regret)
     rate, loss = agree / n, float(np.mean(regret))
-    return dict(admitted=n, agreed=agree, agreement=rate, mean_positive_w64_regret=loss,
-                passed=n >= 256 and rate >= 0.98 and loss <= 0.005)
+    report = dict(admitted=n, agreed=agree, agreement=rate, mean_positive_w64_regret=loss,
+                  passed=n >= 256 and rate >= 0.98 and loss <= 0.005)
+    if reference is not None:
+        prior_loss = float(np.mean(reference_regret))
+        report["reference"] = dict(agreement=reference_agree / n, mean_positive_w64_regret=prior_loss,
+                                   successor_minus_reference_regret=loss - prior_loss, changed_choices=changed)
+    return report
 
 
 def main():

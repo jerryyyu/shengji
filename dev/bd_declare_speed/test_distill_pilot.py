@@ -63,3 +63,19 @@ def test_successor_panel_from_collector_rejects_old_or_independent_labels(monkey
         pilot.validate_window([dict(packet, kind="panel")], kind, "rt5")
     with pytest.raises(ValueError, match="canonical W64 teacher"):
         pilot.validate_window([dict(packet, teacher_seed_offset=1)], kind, "rt5")
+
+
+def test_reference_and_successor_use_one_feature_pass_and_the_same_ballots(monkeypatch):
+    views = []
+    monkeypatch.setattr(pilot, "ballot_features", lambda *args: views.append(args) or None)
+    prefer_pass = SimpleNamespace(predict=lambda _: np.array([[2.0, 0.0], [1.0, 0.0]]))
+    prefer_show = SimpleNamespace(predict=lambda _: np.array([[1.0, 0.0], [2.0, 0.0]]))
+    row = dict(actor={}, candidates=[{"cards": "PASS"}, {"cards": "S2"}],
+               values=[0.15, 0.2], choice="S2")
+    report = pilot.evaluate_head(None, prefer_show, [row], reference=prefer_pass)
+    assert len(views) == 1
+    assert report["agreement"] == 1 and report["mean_positive_w64_regret"] == 0
+    assert report["reference"] == pytest.approx({
+        "agreement": 0, "mean_positive_w64_regret": 0.05,
+        "successor_minus_reference_regret": -0.05, "changed_choices": 1,
+    })

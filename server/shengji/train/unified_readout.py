@@ -725,10 +725,15 @@ def _train(args, out: Path, status: str) -> int:
                 regret_weight=recipe.declare_regret_weight,
             )
             weighted = declare["weight"] * (ce + mse)
-            if capture_capacity and not detached and declare_witness is None:
-                declare_witness = backward_with_trunk_gradient_witness(weighted, model.trunk)
-                declare_witness.update(global_buffer_index=step, declare_weight=declare["weight"],
-                                       declare_ballots=len(rows), declare_candidates=candidates)
+            needs_witness = "declare_warmup_witness" not in state if detached else declare_witness is None
+            if capture_capacity and needs_witness:
+                witness = backward_with_trunk_gradient_witness(weighted, model.trunk)
+                witness.update(global_buffer_index=step, declare_weight=declare["weight"],
+                               declare_ballots=len(rows), declare_candidates=candidates)
+                if detached:
+                    state["declare_warmup_witness"] = witness
+                else:
+                    declare_witness = witness
             else:
                 weighted.backward()
             pending_declare.append(declare_loss_vector(ce, mse, len(rows), candidates))
@@ -829,6 +834,10 @@ def _train(args, out: Path, status: str) -> int:
         if require_finite_grad:
             sample["grad_checked"] = True
         if declare_data is not None:
+            warmup = state.get("declare_warmup_witness")
+            sample["declare_gradient_warmup_witness"] = (dict(status="measured", **warmup)
+                                                         if warmup is not None
+                                                         else {"status": "no_warmup_update"})
             sample["declare_gradient_witness"] = (dict(status="measured", **declare_witness)
                                                    if declare_witness is not None
                                                    else {"status": "no_post_warmup_update"})

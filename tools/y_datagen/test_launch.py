@@ -253,15 +253,47 @@ def test_tranche_admission_uses_published_window_and_runtime_registry(tmp_path, 
         launch._admit(spec)
 
 
+def test_standalone_leg_needs_exact_reservation_and_live_quality_pin(tmp_path, monkeypatch):
+    import runpy
+
+    source = Path(__file__).resolve().parents[2]
+    api = runpy.run_path(str(source / 'server/shengji/seeds.py'))
+    spec = admission_spec(tmp_path, monkeypatch)
+    runtime, registry = [tmp_path / name for name in ('runtime.json', 'canonical.json')]
+    runtime.write_text(json.dumps(dict(schema=api['SCHEMA'], windows=[])))
+    seed = 12345
+    api['check_and_register'](name='standalone', purpose='trajectory', seed0=seed, clusters=6,
+                              refuse=None, path=registry)
+    spec.update(source_dir=str(source), rounds=12, seed=seed, seed_registry=str(runtime),
+                leg_reservation=dict(registry=str(registry), name='standalone', seed0=seed))
+    with pytest.raises(launch.Refused, match='must pin'):
+        launch._admit(spec)
+    quality = Path(launch.__file__).with_name('shard_quality.py').resolve()
+    spec['files'][str(quality)] = launch.sha256(quality)
+    with pytest.raises(launch.Refused, match='named sealed policy'):
+        launch._admit(spec)
+    spec['seal_policy'] = 'fixture'
+    launch._admit(spec)
+    with pytest.raises(launch.Refused, match='entire reserved window'):
+        launch._admit(dict(spec, rounds=10))
+    with pytest.raises(launch.Refused, match='choose one canonical reservation'):
+        launch._admit(dict(spec, tranche_reservation=spec['leg_reservation']))
+    api['check_and_register'](name='already-used', purpose='trajectory', seed0=seed, clusters=6,
+                              refuse=None, path=runtime)
+    with pytest.raises(launch.Refused, match='already covers'):
+        launch._admit(spec)
+
+
+@pytest.mark.parametrize('reservation', ['tranche_reservation', 'leg_reservation'])
 @pytest.mark.parametrize(('exit_after_publish', 'checker_overflow'), [(False, False), (True, False), (False, True)])
-def test_tranche_stops_on_late_stage_fallback(tmp_path, monkeypatch, exit_after_publish, checker_overflow):
+def test_reserved_leg_stops_on_late_stage_fallback(tmp_path, monkeypatch, exit_after_publish, checker_overflow, reservation):
     out = tmp_path / 'store'
     release = tmp_path / 'RELEASE'
     lock = tmp_path / 'lock'
     launcher = Path(launch.__file__)
     release.write_text(json.dumps({'launcher_sha256': launch.sha256(launcher), 'spec_sha256': 'test'}))
     spec = dict(release=str(release), lock=str(lock), source_dir=str(tmp_path), output=str(out),
-                rounds=4, workers=1, holds=[], max_seconds=30, stop_disk_gib=0, tranche_reservation={})
+                rounds=4, workers=1, holds=[], max_seconds=30, stop_disk_gib=0, **{reservation: {}})
     row = {'decision_kind': 'play', 'allocation': {'serving_decision': {
         'schema': 'pv-search-decision-v1', 'belief_fallback': 0, 'belief_fallback_any': 0,
         'belief_fallback_all_draws': 0, 'belief_fallback_by_stage': {

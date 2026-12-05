@@ -1,5 +1,6 @@
 import json
 from hashlib import sha256
+import shutil
 
 import pytest
 
@@ -84,3 +85,28 @@ def test_nominated_strength_must_cover_the_paired_r56_comparison(tmp_path, monke
     monkeypatch.setattr(evidence.student, "NOMINATED_STUDENT_SHA256", args[1])
     with pytest.raises(ValueError, match="paired R56 contrast"):
         evidence.compare(*args)
+
+
+def test_compares_transported_strength_summary_using_original_claim(tmp_path):
+    args = prepare(tmp_path)
+    pilot, student, original, reservation_sha, terminal_sha, fly, plan_sha = args
+    local = tmp_path / "ultra-summary"
+    (local / "readout").mkdir(parents=True)
+    for name in ("reservation.json", "terminal.json", "readout/receipt.json", "readout/result.json"):
+        shutil.copyfile(original / name, local / name)
+    transported = (pilot, student, local, reservation_sha, terminal_sha, fly, plan_sha)
+    receipt_sha = sha256((original / "readout/receipt.json").read_bytes()).hexdigest()
+    with pytest.raises(ValueError, match="strength reservation"):
+        evidence.compare(*transported)
+    transfer = (str(original), receipt_sha)
+    assert evidence.compare(*transported, strength_transfer=transfer) == evidence.compare(*args)
+    with pytest.raises(ValueError, match="strength reservation"):
+        evidence.compare(*transported, strength_transfer=(str(local), receipt_sha))
+    with pytest.raises(ValueError, match="seal differs"):
+        evidence.compare(*transported, strength_transfer=(str(original), "0" * 64))
+    receipt = local / "readout/receipt.json"
+    recorded = json.loads(receipt.read_bytes())
+    recorded["identity"]["root"] = str(local)
+    rewritten_sha = write(receipt, recorded)
+    with pytest.raises(ValueError, match="different run or reader"):
+        evidence.compare(*transported, strength_transfer=(str(original), rewritten_sha))

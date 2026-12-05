@@ -19,7 +19,11 @@ ARMS = ("incumbent", "full_w64", STUDENT_ARM)
 
 
 def load_student(report, expected_sha):
-    evidence = json.loads(_sealed(report, META_BYTES, expected_sha))
+    return parse_student_report(_sealed(report, META_BYTES, expected_sha))
+
+
+def parse_student_report(raw):
+    evidence = json.loads(raw)
     if (evidence.get("passed") is not True or evidence.get("admitted", 0) < 256
             or not 0.98 <= evidence.get("agreement", -1) <= 1
             or not 0 <= evidence.get("mean_positive_w64_regret", -1) <= 0.005):
@@ -129,10 +133,12 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
                     yield dict(seed=seed, arm=arm, row=row)
 
 
-def summarize(records, sides, seed0, count, *, start=0):
+def summarize(records, sides, seed0, count, *, start=0, isolated_cpu_verified=False):
     report = timing.summarize(
         records, sides, seed0, count, start=start, comparison_arm=STUDENT_ARM,
         student_receipt=lambda value: valid_student_receipt(value, sides),
     )
-    report.update(clears_150ms=False, keeps_r55_deal_pace=False, diagnostic_only=True)
+    report["diagnostic_only"] = not isolated_cpu_verified
+    if not isolated_cpu_verified:
+        report.update(clears_150ms=False, keeps_r55_deal_pace=False)
     return report

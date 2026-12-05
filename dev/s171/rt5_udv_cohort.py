@@ -6,6 +6,7 @@ receipt.json and the tape.jsonl named by that receipt.
 """
 
 import argparse
+from functools import partial
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -70,6 +71,9 @@ def _shards(root, plan):
         receipt = json.loads(_sealed(directory / "receipt.json", META_BYTES, shard["receipt_sha256"]))
         expected = dict(status="LANE DONE", app=plan["app"], machine=machine, mode=plan["mode"],
                         seed0=plan["seed0"], start=cursor, count=count, producer_sha256=plan["producer_sha256"])
+        if plan["mode"] == "student":
+            expected.update(student_sha256=plan["student_sha256"],
+                            student_adapter_sha256=plan["student_adapter_sha256"])
         fields = expected.keys() | {"bytes", "sha256"}
         epochs = {"started_epoch", "finished_epoch"}
         if (receipt.keys() not in (fields, fields | epochs)
@@ -80,6 +84,8 @@ def _shards(root, plan):
                     any(type(receipt[key]) is not int for key in epochs)
                     or not 0 <= receipt["started_epoch"] < receipt["finished_epoch"]))):
             raise ValueError("shard receipt differs from its reservation")
+        if plan["mode"] == "student" and not epochs <= receipt.keys():
+            raise ValueError("student timing requires guest capture epochs")
         if "cpu_sha256" in shard:
             witness = json.loads(_sealed(directory / "cpu-observation.json", META_BYTES, shard["cpu_sha256"]))
             cpu_evidence.append(dict(machine=machine, aggregate_steal=cpu.validate(
@@ -118,14 +124,19 @@ def _reader_ref(plan, reader):
     here = Path(__file__).resolve()
     reader_ref = dict(name=reader, path=str(here), sha256=sha256(here.read_bytes()).hexdigest())
     if (not _span(plan["seed0"], plan["count"])
-            or plan["mode"] not in ("serial", "async")
+            or plan["mode"] not in ("serial", "async", "student")
+            or (plan["mode"] == "student") != ("student_sha256" in plan)
+            or (plan["mode"] == "student") != ("student_adapter_sha256" in plan)
+            or any(not re.fullmatch(r"[a-f0-9]{64}", plan[k])
+                   for k in ("student_sha256", "student_adapter_sha256") if k in plan)
             or any(not re.fullmatch(r"[a-f0-9]{64}", plan[key])
                    for key in ("pair_sha256", "launcher_id", "bundle_sha256"))):
         raise ValueError("wrong reader or cohort reservation")
     return reader_ref
 
 
-def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path, clock_recovery=None):
+def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path, clock_recovery=None,
+              student_report=None):
     root = root.absolute()
     if root.resolve() != root or not root.is_dir():
         raise ValueError("expected canonical cohort root")
@@ -151,10 +162,23 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path, clock_rec
     room.require_registered_span(plan["window"], plan["seed0"], 0, plan["count"])
     shards, cpu_evidence = _shards(root, plan)
     pair = json.loads(_sealed(pair_path.absolute(), META_BYTES, plan["pair_sha256"]))
-    sides = room.build_sides(inputs, pair)
-    asynchronous = plan["mode"] == "async"
-    arms = room.async_arms(legacy_commit_clock=clock_recovery is not None) if asynchronous else room.ARMS
-    summarize = room.summarize_async if asynchronous else room.summarize
+    if plan["mode"] == "student":
+        import rt5_udv_student_room as student
+
+        if student_report is None:
+            raise ValueError("student cohort requires the reserved pilot report")
+        if sha256(Path(student.__file__).read_bytes()).hexdigest() != plan["student_adapter_sha256"]:
+            raise ValueError("student adapter differs from the cohort reservation")
+        sides = student.build_sides(inputs, pair, student_report.absolute(), plan["student_sha256"])
+        arms = student.ARMS
+        summarize = partial(student.summarize, isolated_cpu_verified=bool(cpu_evidence))
+    else:
+        if student_report is not None:
+            raise ValueError("unexpected pilot report for a non-student cohort")
+        sides = room.build_sides(inputs, pair)
+        asynchronous = plan["mode"] == "async"
+        arms = room.async_arms(legacy_commit_clock=clock_recovery is not None) if asynchronous else room.ARMS
+        summarize = room.summarize_async if asynchronous else room.summarize
 
     def records():
         for path, shard in shards:
@@ -195,7 +219,9 @@ if __name__ == "__main__":
     parser.add_argument("--inputs", type=Path, action="append", required=True)
     parser.add_argument("--rt5-pair", type=Path, required=True)
     parser.add_argument("--clock-recovery", nargs=2, metavar=("BINDING", "SHA256"))
+    parser.add_argument("--student-report", type=Path)
     args = parser.parse_args()
     report = read_once(args.root, args.plan, args.plan_sha256, reader=args.reader,
-                       inputs=args.inputs, pair_path=args.rt5_pair, clock_recovery=args.clock_recovery)
+                       inputs=args.inputs, pair_path=args.rt5_pair, clock_recovery=args.clock_recovery,
+                       student_report=args.student_report)
     print(json.dumps(report, allow_nan=False))

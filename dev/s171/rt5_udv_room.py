@@ -443,7 +443,14 @@ def summarize_async(records, sides, seed0, count, *, start=0, legacy_commit_cloc
                     for metric in ("card_gap", "longest_gap", "deal_total")))
 
 
-async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start, count, seal=None):
+async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start, count, seal=None,
+                        student_sha256=None):
+    if (mode == "student") != (student_sha256 is not None):
+        raise ValueError("student mode requires the exact pilot report seal")
+    if student_sha256 is not None:
+        import re
+        if not re.fullmatch(r"[a-f0-9]{64}", student_sha256):
+            raise ValueError("student report seal must be a SHA-256")
     started_epoch = time_ns() // 1_000_000_000
     digest = sha256()
     size = rows = 0
@@ -467,6 +474,11 @@ async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start
                        seed0=seed0, start=start, count=count, bytes=size, sha256=digest.hexdigest(),
                        started_epoch=started_epoch, finished_epoch=finished_epoch,
                        producer_sha256=sha256(Path(__file__).read_bytes()).hexdigest())
+        if student_sha256 is not None:
+            import rt5_udv_student_room as student
+
+            receipt.update(student_sha256=student_sha256,
+                           student_adapter_sha256=sha256(Path(student.__file__).read_bytes()).hexdigest())
         with seal.open("x") as stream:
             print(json.dumps(receipt, allow_nan=False), file=stream)
 
@@ -493,8 +505,11 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--shard-receipt", type=Path,
                         help="seal a Fly shard for pooled readout")
-    parser.add_argument("--async-deal", action="store_true",
-                        help="compare synchronous and asynchronous deals for R55 and RT5 full W64")
+    mode_options = parser.add_mutually_exclusive_group()
+    mode_options.add_argument("--async-deal", action="store_true",
+                              help="compare synchronous and asynchronous deals for R55 and RT5 full W64")
+    mode_options.add_argument("--student-report", nargs=2, metavar=("PATH", "SHA256"),
+                              help="compare the pinned passing student with R55 and synchronized W64")
     args = parser.parse_args()
     if (sys.platform != "linux" or os.environ.get("FLY_APP_NAME") != args.app
             or not os.environ.get("FLY_MACHINE_ID") or len(os.sched_getaffinity(0)) != 1):
@@ -505,16 +520,23 @@ def main():
     if args.seed0 < 0 or args.start_index < 0 or args.count <= 0:
         parser.error("expected a nonempty nonnegative timing span")
     require_registered_span(args.window, args.seed0, args.start_index, args.count)
-    sides = build_sides(args.inputs, validate_pair(json.loads(args.rt5_pair.read_bytes())))
+    pair = validate_pair(json.loads(args.rt5_pair.read_bytes()))
     hold = args.scratch / "launcher.HOLD"
+    student_sha256 = None
+    if args.student_report:
+        import rt5_udv_student_room as student
 
-    collector, summary = (collect_async, summarize_async) if args.async_deal else (collect, summarize)
-
-    mode = "async" if args.async_deal else "serial"
+        path, student_sha256 = args.student_report
+        sides = student.build_sides(args.inputs, pair, Path(path), student_sha256)
+        collector, summary, mode = student.collect, student.summarize, "student"
+    else:
+        sides = build_sides(args.inputs, pair)
+        collector, summary = (collect_async, summarize_async) if args.async_deal else (collect, summarize)
+        mode = "async" if args.async_deal else "serial"
     records = collector(sides, args.seed0, args.count, args.scratch, hold, start=args.start_index)
     asyncio.run(capture_shard(records, args.out, hold, app=args.app, machine=os.environ["FLY_MACHINE_ID"],
                               mode=mode, seed0=args.seed0, start=args.start_index, count=args.count,
-                              seal=args.shard_receipt))
+                              seal=args.shard_receipt, student_sha256=student_sha256))
     if args.shard_receipt is not None:
         return
     with args.out.open() as tape:

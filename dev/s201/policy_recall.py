@@ -10,15 +10,17 @@ from pathlib import Path
 
 import numpy as np
 
+from dev.s201.cohort_tape import file_version, indexed_records, read_round
 from dev.s201.fit_exposure import read_fit_deals
 from dev.s201.search_policy_loss import IneligiblePlay, S201_TEMPERATURE, search_policy_example
-from shengji.harvest.schema import SCHEMA
+from shengji.ai.belief_numpy import decision_inputs
 from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
 from shengji.harvest.legal import enumerate_legal
+from shengji.harvest.schema import SCHEMA
 from shengji.rl.encode import CARD_INDEX
 from shengji.train.belief_labels import iter_decisions
 from shengji.train.data import deal_key
-from shengji.train.unified_slots import root_prior_preferences
+from shengji.train.unified_slots import _preferences, policy_from_states
 
 TOP_K = 8
 BOOTSTRAP_SAMPLES = 10_000
@@ -86,6 +88,8 @@ def verified_ballot(decision):
 def _check_frozen_pair(baseline, candidate):
     if baseline.config != candidate.config or baseline.dtype != candidate.dtype:
         raise ValueError("model configs or dtypes differ")
+    if baseline._activation is not candidate._activation:
+        raise ValueError("model activations differ")
     temperatures = [model.metadata.get("temperature") for model in (baseline, candidate)]
     if (any(type(value) not in (int, float) or not math.isfinite(value) or value <= 0
             for value in temperatures) or temperatures[0] != temperatures[1]):
@@ -100,10 +104,8 @@ def _check_frozen_pair(baseline, candidate):
                 raise ValueError(f"parameter outside the policy head differs: {name}")
 
 
-def _rank(model, decision, actions, index):
-    scores = root_prior_preferences(
-        model, decision.rnd, decision.seat, actions, decision.refusals,
-    )
+def _rank(model, states, actions, index):
+    scores = _preferences(policy_from_states(model, states), actions)
     # Favor earlier captured legal actions on equal scores for both heads.
     return int(np.flatnonzero(np.argsort(-scores, kind="stable") == index)[0]) + 1
 
@@ -160,14 +162,18 @@ def selected_decisions(records, selected):
     if missing := pending - refs:
         raise ValueError(f"selected decisions absent: {sorted(missing)}")
     for group in sorted({ref.rsplit(":", 2)[0] for ref in selected}):
-        records_in_round = sorted(groups[group], key=lambda record: record["ply"])
-        _verified_round(records_in_round)
-        for decision in iter_decisions(records_in_round, ordered=True):
-            if decision.record["source_ref"] in pending:
-                yield decision
+        yield from _replay_selected_round(groups[group], pending)
 
 
-def cohort_selection(records):
+def _replay_selected_round(records, selected):
+    records_in_round = sorted(records, key=lambda record: record["ply"])
+    _verified_round(records_in_round)
+    for decision in iter_decisions(records_in_round, ordered=True):
+        if decision.record["source_ref"] in selected:
+            yield decision
+
+
+def cohort_selection(records, *, forbidden_deals=()):
     """Account for every play in a prospectively named cohort before ranking."""
     exclusions = Counter()
     selected = []
@@ -185,6 +191,8 @@ def cohort_selection(records):
             raise ValueError(f"duplicate harvest decision: {ref}")
         seen.add(ref)
         key = deal_key(row["deck"])
+        if key in forbidden_deals:
+            raise ValueError("held-out cohort contains a deal used to fit the candidate")
         deals.add(key)
         allocation = row["allocation"]
         serving = allocation.get("serving_decision")
@@ -235,16 +243,22 @@ def score(records, selected, baseline, candidate):
     for record in records:
         if record.get("source_ref") in selected_refs and deal_key(record["deck"]) in trained:
             raise ValueError("selected deal was used to fit the candidate policy head")
-    rows = []
     decisions = () if coverage is not None and not selected else selected_decisions(records, selected)
+    return _score_decisions(decisions, coverage, trained, manifest_sha, baseline, candidate)
+
+
+def _score_decisions(decisions, coverage, trained, manifest_sha, baseline, candidate):
+    rows = []
     for decision in decisions:
         actions, index = verified_ballot(decision)
         search_policy_example(decision.record, temperature=S201_TEMPERATURE)
+        actor = decision_inputs(decision.rnd, decision.seat, decision.refusals)
+        states, _ = baseline.card_states(actor, baseline.trunk.encode_history(actor))
         rows.append({
             "source_ref": decision.record["source_ref"], "deal": deal_key(decision.record["deck"]),
             "legal_count": len(actions), "attempted": decision.record["action"],
-            "baseline_rank": _rank(baseline, decision, actions, index),
-            "candidate_rank": _rank(candidate, decision, actions, index),
+            "baseline_rank": _rank(baseline, states, actions, index),
+            "candidate_rank": _rank(candidate, states, actions, index),
         })
     return {
         "coverage": coverage,
@@ -275,6 +289,30 @@ def _recall_gate(report):
     return {"verdict": verdict, "checks": checks}
 
 
+def _score_heldout(path, expected_sha256, baseline, candidate):
+    _check_frozen_pair(baseline, candidate)
+    trained, manifest_sha = read_fit_deals(candidate.metadata)
+    with path.open("rb") as source:
+        version = file_version(source)
+        offsets = defaultdict(list)
+        digest = hashlib.sha256()
+        selected, coverage = cohort_selection(indexed_records(source, offsets, digest), forbidden_deals=trained)
+        if digest.hexdigest() != expected_sha256:
+            raise ValueError("trajectory JSONL sha256 mismatch")
+        grouped = defaultdict(set)
+        for ref in selected:
+            grouped[ref.rsplit(":", 2)[0]].add(ref)
+        decisions = (
+            decision
+            for group in sorted(grouped)
+            for decision in _replay_selected_round(read_round(source, offsets[group]), grouped[group])
+        )
+        report = _score_decisions(decisions, coverage, trained, manifest_sha, baseline, candidate)
+        if file_version(source) != version:
+            raise ValueError("trajectory JSONL changed during replay")
+    return report
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--records", type=Path, required=True,
@@ -295,14 +333,12 @@ def main(argv=None):
         parser.error("baseline differs from the policy fit")
     if recipe["heldout_sha256"] != args.records_sha256:
         parser.error("held-out cohort differs from the policy fit")
-    raw = args.records.read_bytes()
-    records_sha256 = hashlib.sha256(raw).hexdigest()
-    if records_sha256 != args.records_sha256:
-        parser.error("trajectory JSONL sha256 mismatch")
-    results = score([json.loads(line) for line in raw.splitlines() if line.strip()],
-                    None, baseline, candidate)
+    try:
+        results = _score_heldout(args.records, args.records_sha256, baseline, candidate)
+    except ValueError as exc:
+        parser.error(str(exc))
     results["recall_gate"] = _recall_gate(results)
-    results["records_sha256"] = records_sha256
+    results["records_sha256"] = args.records_sha256
     results["baseline_sha256"] = baseline.package_sha256
     results["candidate_sha256"] = candidate.package_sha256
     print(json.dumps(results, allow_nan=False, sort_keys=True))

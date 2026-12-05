@@ -84,11 +84,37 @@ def models(tmp_path_factory):
     return base, base_sha, candidate, candidate_sha
 
 
-def test_scores_entire_captured_inventory(capture, models):
+def test_scores_entire_captured_inventory(capture, models, monkeypatch):
+    from shengji.train.unified_slots import root_prior_preferences
+
     records, ref = capture
     base, base_sha, candidate, candidate_sha = models
-    report = recall.score(list(reversed(records)), [ref], rn.load_unified_readout_numpy(base, base_sha),
-                          rn.load_unified_readout_numpy(candidate, candidate_sha))
+    control = rn.load_unified_readout_numpy(base, base_sha)
+    trial = rn.load_unified_readout_numpy(candidate, candidate_sha)
+    decision = next(recall.selected_decisions(records, [ref]))
+    actions, pick = recall.verified_ballot(decision)
+    ranks = []
+    for model in (control, trial):
+        scores = root_prior_preferences(model, decision.rnd, decision.seat, actions, decision.refusals)
+        ranks.append(int(np.flatnonzero(np.argsort(-scores, kind="stable") == pick)[0]) + 1)
+
+    calls = 0
+    card_states = control.card_states
+
+    def count_states(*args):
+        nonlocal calls
+        calls += 1
+        return card_states(*args)
+
+    def unexpected_states(*args):
+        pytest.fail("candidate must reuse the verified control trunk")
+
+    monkeypatch.setattr(control, "card_states", count_states)
+    monkeypatch.setattr(trial, "card_states", unexpected_states)
+    report = recall.score(list(reversed(records)), [ref], control, trial)
+    assert calls == 1
+    [row] = report["decisions"]
+    assert [row["baseline_rank"], row["candidate_rank"]] == ranks
     assert report["all"] == report["single_card_pick"] == report["legal_count_gt_k"]
     assert report["all"]["decisions"] == 1
     assert report["all"]["baseline_hits"] == 0
@@ -213,6 +239,7 @@ def test_refused_throw_keeps_attempted_target(models):
     ("outcome", "outside the policy head"),
     ("readout", "outside the policy head"),
     ("temperature", "serving temperatures"),
+    ("activation", "model activations differ"),
 ])
 def test_rejects_nonpolicy_changes(models, defect, message):
     base, base_sha, candidate, candidate_sha = models
@@ -222,8 +249,10 @@ def test_rejects_nonpolicy_changes(models, defect, message):
         trial.h["q_head.0.weight"] = np.ones_like(trial.h["q_head.0.weight"])
     elif defect == "readout":
         trial.r["value.bias"] = np.ones_like(trial.r["value.bias"])
-    else:
+    elif defect == "temperature":
         trial.metadata["temperature"] *= 2
+    else:
+        trial._activation = np.tanh
     with pytest.raises(ValueError, match=message):
         recall._check_frozen_pair(baseline, trial)
 

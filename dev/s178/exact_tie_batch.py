@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 from dev.s176.scheduled_replay import strict_json
 from dev.s178 import exact_tie_price as price
@@ -21,6 +22,8 @@ from shengji.rl.replay_log import group_rounds
 
 
 SCHEMA = "s178-exact-tie-batch-v1"
+CAPACITY_SCHEMA = "s178-exact-tie-capacity-v1"
+MAX_CAPACITY_ROOTS = 16
 TAPE_SCHEMA = "s178-exact-tie-tape-v1"
 INDEX_SCHEMA = "s178-exact-tie-room-index-v1"
 _DIGEST = re.compile(r"[a-f0-9]{64}")
@@ -322,23 +325,46 @@ def _price_tape(path, identity, preserved, rows, targets, logs, side_factory):
 
 
 def price_batch(manifest, expected_sha, log_dir, side_factory, *, index, index_sha,
-                true_deal=False, tape=None, execution_sha=None, prefix=None, prefix_sha=None):
+                true_deal=False, tape=None, execution_sha=None, prefix=None, prefix_sha=None,
+                capacity_roots=None):
     _require((tape is None and execution_sha is None) or (tape is not None and _digest(execution_sha)),
              "a pricing tape requires its exact execution SHA-256")
     _require((prefix is None and prefix_sha is None) or
              (tape is not None and prefix is not None and _digest(prefix_sha)),
              "continuation requires a new tape and a pinned prefix")
     schedule, indexed, targets = load_manifest(manifest, expected_sha)
+    if capacity_roots is not None:
+        _require(tape is not None and prefix is None and
+                 _integer(capacity_roots, 1, min(MAX_CAPACITY_ROOTS, len(targets) - 1)),
+                 "capacity requires a new tape and a proper prefix of at most 16 roots")
     _require(_digest(index_sha) and schedule.get("room_index_sha256") == index_sha,
              "manifest room-index SHA-256 differs")
     identity = dict(schema=TAPE_SCHEMA, execution_sha256=execution_sha, manifest_sha256=expected_sha,
                     room_index_sha256=index_sha, true_deal=true_deal)
     preserved, prior = (b"", []) if prefix is None else _resume_prefix(prefix, prefix_sha, identity, targets)
+    scan_started = monotonic()
     with TemporaryDirectory(prefix="s178-tie-batch-") as temp:
         logs = {}
         expected = _scan_census(index, index_sha, log_dir, Path(temp), logs=logs)
         _require(indexed == _index_rooms(expected["rooms"]) and targets == expected["targets"],
                  "manifest schedule differs from the full pinned census")
+        if capacity_roots is not None:
+            pricing_started = monotonic()
+            prefix_targets = targets[:capacity_roots]
+            rows = _price_tape(tape, identity, b"", [], prefix_targets, logs, side_factory)
+            counts = Counter(row["status"] for row in rows)
+            return {
+                "schema": CAPACITY_SCHEMA, "manifest_sha256": expected_sha,
+                "room_index_sha256": index_sha, "execution_sha256": execution_sha,
+                "status": "CAPACITY_COMPLETE" if counts["priced"] == capacity_roots else "CAPACITY_INCOMPLETE",
+                "scheduled_roots": len(targets), "prefix_roots": capacity_roots,
+                "priced": counts["priced"], "missing": counts["missing"], "refused": counts["refused"],
+                "scan_wall_seconds": pricing_started - scan_started,
+                "pricing_wall_seconds": monotonic() - pricing_started,
+                "tape_bytes": tape.stat().st_size,
+                "scheduled_value_rows": sum(row["worlds"] * row["tie_width"] for row in targets),
+                "prefix_value_rows": sum(row["worlds"] * row["tie_width"] for row in prefix_targets),
+            }
         if tape is None:
             side = side_factory()
             rows = [{**target, **_target(side, target, logs, true_deal=true_deal)} for target in targets]
@@ -376,10 +402,13 @@ def main(argv=None):
     parser.add_argument("--execution-sha256", help="Pin of the reviewed pricing execution.")
     parser.add_argument("--prefix", type=Path, help="Complete lines from an earlier tape with the same pin.")
     parser.add_argument("--prefix-sha256")
+    parser.add_argument("--capacity-roots", type=int,
+                        help="Price a bounded initial prefix into a new tape and report only capacity.")
     args = parser.parse_args(argv)
     if not args.manifest:
         if (args.manifest_sha256 or args.inputs or args.true_deal or args.tape is not None
-                or args.execution_sha256 or args.prefix is not None or args.prefix_sha256):
+                or args.execution_sha256 or args.prefix is not None or args.prefix_sha256
+                or args.capacity_roots is not None):
             parser.error("room-index mode does not accept pricing inputs")
         manifest = build_manifest(args.room_index, args.room_index_sha256, args.log_dir)
         print(json.dumps(manifest, allow_nan=False, sort_keys=True))
@@ -394,9 +423,9 @@ def main(argv=None):
     report = price_batch(args.manifest, args.manifest_sha256, args.log_dir, make_side,
                          index=args.room_index, index_sha=args.room_index_sha256, true_deal=args.true_deal,
                          tape=args.tape, execution_sha=args.execution_sha256,
-                         prefix=args.prefix, prefix_sha=args.prefix_sha256)
+                         prefix=args.prefix, prefix_sha=args.prefix_sha256, capacity_roots=args.capacity_roots)
     print(json.dumps(report, allow_nan=False, sort_keys=True))
-    return 0 if report["status"] == "COMPLETE" else 2
+    return 0 if report["status"] in ("COMPLETE", "CAPACITY_COMPLETE") else 2
 
 
 if __name__ == "__main__":

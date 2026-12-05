@@ -132,6 +132,7 @@ def test_cli_accounts_for_priced_and_refused_census_roots(
     monkeypatch.setattr(batch.price.census, "served_env", lambda paths, overrides: None)
     monkeypatch.setattr(batch.price.census, "Side", lambda env: side)
     monkeypatch.setattr(batch.price, "LeafFrame", lambda *args: object())
+    monkeypatch.setattr(batch.price, "perf_counter", lambda: 3.0)
     args = ["--manifest", str(manifest), "--manifest-sha256", digest,
             "--log-dir", str(tmp_path), "--inputs", str(tmp_path),
             "--room-index", str(index_path), "--room-index-sha256", index_sha]
@@ -156,7 +157,28 @@ def test_cli_accounts_for_priced_and_refused_census_roots(
 
     original = tape.read_bytes().splitlines(keepends=True)
     prefix = tmp_path / "prefix.jsonl"
-    prefix.write_bytes(original[0])
+    priced = batch._target
+
+    def capacity(side, target, logs, *, true_deal=False):
+        assert target["round"] == 1
+        return priced(side, target, logs, true_deal=true_deal)
+
+    capacity_args = [*args, "--tape", str(prefix), *pin, "--capacity-roots"]
+    with pytest.raises(ValueError, match="proper prefix"):
+        batch.main([*capacity_args, "2"])
+    assert not prefix.exists()
+    with monkeypatch.context() as patch:
+        patch.setattr(batch, "_target", capacity)
+        assert batch.main([*capacity_args, "1"]) == 0
+    capacity_note = json.loads(capsys.readouterr().out)
+    assert capacity_note["schema"] == batch.CAPACITY_SCHEMA
+    assert capacity_note["status"] == "CAPACITY_COMPLETE"
+    assert (capacity_note["prefix_roots"], capacity_note["scheduled_roots"]) == (1, 2)
+    assert capacity_note["tape_bytes"] == len(original[0])
+    assert (capacity_note["prefix_value_rows"], capacity_note["scheduled_value_rows"]) == (2, 4)
+    assert capacity_note["scan_wall_seconds"] >= 0
+    assert capacity_note["pricing_wall_seconds"] >= 0
+    assert "rows" not in capacity_note
     continued = tmp_path / "continued.jsonl"
     resume_args = [*args, "--tape", str(continued), *pin, "--prefix", str(prefix)]
     with pytest.raises(ValueError, match="prefix SHA-256 differs"):
@@ -166,8 +188,6 @@ def test_cli_accounts_for_priced_and_refused_census_roots(
         batch.main([*resume_args, "--true-deal", "--prefix-sha256", sha256(original[0]).hexdigest()])
     assert not continued.exists()
     resume_args += ["--prefix-sha256", sha256(original[0]).hexdigest()]
-    priced = batch._target
-
     def remainder(side, target, logs, *, true_deal=False):
         assert target["round"] == 2
         return priced(side, target, logs, true_deal=true_deal)

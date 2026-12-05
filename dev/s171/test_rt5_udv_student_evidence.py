@@ -1,0 +1,86 @@
+import json
+from hashlib import sha256
+
+import pytest
+
+import rt5_udv_student_evidence as evidence
+from shengji.luna.benchmark_readout_receipt import run_once
+
+
+def write(path, value):
+    data = json.dumps(value).encode()
+    path.write_bytes(data)
+    return sha256(data).hexdigest()
+
+
+def prepare(tmp_path, *, other_head=False, lb=-0.004, cpu=True, p99=0.110, strength_deals=3920):
+    model = "0" * 64
+    pilot = tmp_path / "pilot.json"
+    selected = write(pilot, dict(
+        passed=True, admitted=280, agreement=0.99, mean_positive_w64_regret=0.003,
+        model_sha=model, head=dict(model_sha=model, center=[0], scale=[1],
+                                   hidden_weight=[[0]], hidden_bias=[0],
+                                   output_weight=[[0], [0]], output_bias=[0, 0]),
+    ))
+
+    strength = tmp_path / "strength"
+    strength.mkdir()
+    reader = dict(name="codex", path="/reviewed/strength", sha256="1" * 64)
+    bar = dict(lb95_min=-0.010, max_play_fault_share=0.0001)
+    reservation = write(strength / "reservation.json", dict(
+        root=str(strength), reader=reader, bar=bar, deals=strength_deals,
+        student=dict(report_sha256=("2" * 64 if other_head else selected)),
+    ))
+    terminal = write(strength / "terminal.json", dict(status="LANE DONE", reservation_sha256=reservation))
+    run_once(strength / "readout", dict(root=str(strength), reader=reader,
+                                      reservation_sha256=reservation, terminal_sha256=terminal),
+             lambda: dict(verdict="PASS", bar=bar, paired_delta=dict(n=strength_deals, ci95=[lb, 0.02]),
+                          work={}))
+
+    fly = tmp_path / "fly"
+    fly.mkdir()
+    timing_reader = dict(name="codex", path="/reviewed/fly", sha256="3" * 64)
+    plan_sha = write(fly / "plan.json", dict(mode="student", student_sha256=selected,
+                                           reader=timing_reader, count=300, shards=[dict(machine="abc")]))
+    timings = {army: dict(admitted=dict(n=1000, p99=p99),
+                          declare_total=dict(n=600, p99=0.5),
+                          longest_gap=dict(n=600, p99=0.3)) for army in evidence.student.ARMS}
+    agreement = dict(matched=950, changed=4, unmatched=50)
+    run_once(fly / "readout", dict(root=str(fly), reader=timing_reader, cohort_sha256=plan_sha),
+             lambda: dict(mode="student", deals=300, cohort_sha256=plan_sha, timing=timings,
+                          agreement_vs_full_w64=agreement, agreement_vs_incumbent=agreement,
+                          diagnostic_only=not cpu, clears_150ms=True, keeps_r55_deal_pace=True,
+                          timing_cpu_evidence=[dict(machine="abc")] if cpu else [],
+                          faults=dict(incomplete=0, fallbacks=0, abandons=0)))
+    return (pilot, selected, strength, reservation, terminal, fly, plan_sha)
+
+
+def test_combines_only_saved_reports_for_the_same_passing_student(tmp_path):
+    args = prepare(tmp_path)
+    result = evidence.compare(*args)
+    assert result["passes_strength_and_fly"] and result["student_sha256"] == args[1]
+    assert result["fly"]["timing"]["distilled"]["admitted"]["p99"] == 0.110
+    assert result["strength"]["paired_delta"]["n"] == 3920
+    (args[5] / "READOUT.HOLD").touch()
+    with pytest.raises(ValueError, match="HOLD"):
+        evidence.compare(*args)
+
+
+def test_refuses_strength_result_from_a_different_student(tmp_path):
+    args = prepare(tmp_path, other_head=True)
+    with pytest.raises(ValueError, match="selected student"):
+        evidence.compare(*args)
+
+
+@pytest.mark.parametrize("fault", [
+    dict(lb=-0.010), dict(cpu=False), dict(p99=0.151), dict(strength_deals=3919),
+])
+def test_a_pass_label_does_not_override_the_acceptance_bars(tmp_path, fault):
+    assert not evidence.compare(*prepare(tmp_path, **fault))["passes_strength_and_fly"]
+
+
+def test_nominated_strength_must_cover_the_paired_r56_comparison(tmp_path, monkeypatch):
+    args = prepare(tmp_path)
+    monkeypatch.setattr(evidence.student, "NOMINATED_STUDENT_SHA256", args[1])
+    with pytest.raises(ValueError, match="paired R56 contrast"):
+        evidence.compare(*args)

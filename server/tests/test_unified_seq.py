@@ -648,8 +648,56 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     for name in ("trunk.card_feat.weight", "q_head.1.weight", "p_head.1.weight", "readout.value.weight"):
         assert not torch.equal(final["model"][name], initializer.state_dict()[name])
 
+    fitted = out / "best.pt"
+    cache = tmp_path / "cache"
+    cache_args = ["cache", "--ckpt", str(fitted), "--data", str(data), "--calib-data", str(calibration),
+                  "--out", str(cache), "--workers", "2", "--group-chunks", "1", "--threads", "1"]
+    polish = tmp_path / "polish"
+    polish_args = ["polish", "--ckpt", str(fitted), "--cache", str(cache), "--out", str(polish),
+                   "--epochs", "1", "--threads", "1", "--batch", "64", "--epoch-checkpoint"]
+    assert ur.main([*cache_args, "--worker", "0"]) == 0
+    with pytest.raises(ur.UnifiedReadoutError, match="missing a worker receipt"):
+        ur.main(polish_args)
+    assert ur.main([*cache_args, "--worker", "1"]) == 0
+    shards = list(cache.glob("train-*.npz"))
+    assert len(shards) == 2
+    witness = {shard.name: shard.stat().st_ino for shard in shards}
+    assert ur.main([*cache_args, "--worker", "0"]) == 0
+    assert {shard.name: shard.stat().st_ino for shard in shards} == witness
+
+    wrong_polish = polish_args.copy()
+    wrong_polish[wrong_polish.index("--ckpt") + 1] = str(checkpoint)
+    with pytest.raises(ur.UnifiedReadoutError, match="exact checkpoint and holdout"):
+        ur.main(wrong_polish)
+
+    from shengji.train.seed_clearance import key_for_seed
+
+    entry = us.entries_for([str(calibration)], "calib")[0]
+    with np.load(entry["path"], allow_pickle=False) as part:
+        key = key_for_seed(int(part["seed"][0]))
+    keys = tmp_path / "bad-cache-keys.txt"
+    keys.write_text(key + "\n")
+    poisoned = torch.load(fitted, weights_only=False)
+    poisoned["run"]["declare"]["excluded_keys"] = [str(keys), us.sha256_file(keys)]
+    bad_checkpoint = tmp_path / "overlap.pt"
+    torch.save(poisoned, bad_checkpoint)
+    bad_cache = cache_args.copy()
+    bad_cache[bad_cache.index("--ckpt") + 1] = str(bad_checkpoint)
+    bad_output = tmp_path / "bad-cache"
+    bad_cache[bad_cache.index("--out") + 1] = str(bad_output)
+    with pytest.raises(us.UnifiedSeqError, match="holdout deal appears"):
+        ur.main([*bad_cache, "--worker", "0"])
+    assert not (bad_output / "DONE.0").exists()
+
+    assert ur.main(polish_args) == 0
+    selected = polish / "best.pt"
+    trained, _ = ur.load_checkpoint(selected)
+    original, _ = ur.load_checkpoint(fitted)
+    for left, right in zip(original.declare_head.parameters(), trained.declare_head.parameters(), strict=True):
+        assert torch.equal(left, right)
+
     full, portable, head = [tmp_path / name for name in ("full.npz", "portable.npz", "declare.json")]
-    assert ur.main(["export", "--ckpt", str(out / "best.pt"), "--out", str(full), "--temperature", "1.0",
+    assert ur.main(["export", "--ckpt", str(selected), "--out", str(full), "--temperature", "1.0",
                     "--declare-package-out", str(portable), "--declare-out", str(head)]) == 0
     play = load_unified_readout_numpy(full)
     declare = un.load_unified_numpy(portable)
@@ -658,7 +706,6 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     assert play.trunk.w.keys() == declare.trunk.w.keys()
     for name in play.trunk.w:
         np.testing.assert_array_equal(play.trunk.w[name], declare.trunk.w[name])
-    trained, _ = ur.load_checkpoint(out / "best.pt")
     assert json.loads(head.read_bytes()) == export_payload(trained.declare_head, declare.package_sha256)
 
 

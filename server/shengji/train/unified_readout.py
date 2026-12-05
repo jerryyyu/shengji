@@ -1102,7 +1102,7 @@ def cache_train_shards(cache: Path, placement) -> list[Path]:
 
 
 def cache_encode_settings(rounds, *, sample=None, calibration=None, compress=False, placement=None,
-                          outcome_pins=None):
+                          outcome_pins=None, joint=None):
     settings = {"rounds_per_batch": rounds}
     if sample is not None:
         settings["sample"] = sample
@@ -1114,6 +1114,8 @@ def cache_encode_settings(rounds, *, sample=None, calibration=None, compress=Fal
         settings["placement"] = placement
     if outcome_pins:
         settings["outcome_manifest_pins"] = outcome_pins
+    if joint is not None:
+        settings["joint_declare"] = joint
     return settings
 
 
@@ -1139,10 +1141,12 @@ def check_cache_placement(cache: Path, placement) -> None:
 
 
 def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration=None, compress=False,
-                             placement=None, outcome_pins=None) -> None:
+                             placement=None, outcome_pins=None, joint=None) -> None:
     """Bind the cache encoder, sampled shard layout and explicit calibration inputs."""
     marker = out / CACHE_ENCODE
     if not marker.exists() and _cache_has_output(out) and not marker.exists():
+        if joint is not None:
+            raise UnifiedReadoutError(f"cache {out}: existing shards lack a joint declaration binding")
         if outcome_pins:
             raise UnifiedReadoutError(f"cache {out}: existing shards lack an outcome manifest binding")
         if placement:
@@ -1165,8 +1169,8 @@ def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration
             if isinstance(record, dict) and "sample" in record:
                 raise UnifiedReadoutError(f"cache {out}: existing shards come from an unbound sampled cache")
     expected = cache_encode_settings(rounds, sample=sample, calibration=calibration, compress=compress,
-                                     placement=placement, outcome_pins=outcome_pins)
-    if (placement or outcome_pins) and marker.is_symlink():
+                                     placement=placement, outcome_pins=outcome_pins, joint=joint)
+    if (placement or outcome_pins or joint is not None) and marker.is_symlink():
         raise UnifiedReadoutError(f"cache {out}: linked placement binding")
     record = _cache_marker(out, CACHE_ENCODE, expected)
     if record.get("placement") != placement:
@@ -1178,6 +1182,8 @@ def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration
                                   f"{record.get('rounds_per_batch')}, not {rounds}")
     if record.get("outcome_manifest_pins", {}) != (outcome_pins or {}):
         raise UnifiedReadoutError(f"cache {out}: outcome manifest pins differ")
+    if record.get("joint_declare") != joint:
+        raise UnifiedReadoutError(f"cache {out}: joint declaration checkpoint or inputs differ")
     if record.get("sample") != sample:
         raise UnifiedReadoutError(f"cache {out}: sampled selection or worker layout differs")
     if record.get("calibration") != calibration:
@@ -1212,14 +1218,14 @@ def _cache_manifests(paths):
     ]
 
 
-def _cache_sample_binding(args, receipt, entries):
+def _cache_sample_binding(args, receipt, entries, *, checkpoint_sha=None):
     selected = hashlib.sha256()
     for entry in entries:
         selected.update(bytes.fromhex(entry["sha256"]))
         selected.update(bytes.fromhex(entry["hist_sha256"]))
     inputs = dict(manifests=_cache_manifests(args.data), selection_sha256=selected.hexdigest(), store_map=args.store_map,
                   calib_rows=args.calib_rows, exclude_seed_windows=args.exclude_seed_window,
-                  corpus_weight=args.corpus_weight, checkpoint_sha256=us.sha256_file(args.ckpt))
+                  corpus_weight=args.corpus_weight, checkpoint_sha256=checkpoint_sha or us.sha256_file(args.ckpt))
     inputs_sha256 = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
     return dict(receipt=receipt, inputs_sha256=inputs_sha256, workers=args.workers,
                 group_chunks=args.group_chunks, max_groups=args.max_groups)
@@ -1230,7 +1236,7 @@ def _cache_train_entries(args):
                           parse_corpus_weights(args.corpus_weight))
 
 
-def cache_input_binding(args):
+def cache_input_binding(args, *, checkpoint_sha=None):
     """Return the cache producer's sampled entries, receipt, and input bindings."""
     cap = getattr(args, "sample_train_rows", None)
     if cap is not None and cap <= 0:
@@ -1245,7 +1251,7 @@ def cache_input_binding(args):
         receipt = dict(cap_rows=cap, seed=args.seed, chunks=len(entries),
                        rows=sum(int(e["rows"]) for e in entries), of_chunks=len(available),
                        of_rows=sum(int(e["rows"]) for e in available))
-        binding = _cache_sample_binding(args, receipt, entries)
+        binding = _cache_sample_binding(args, receipt, entries, checkpoint_sha=checkpoint_sha)
     calib_data = getattr(args, "calib_data", None)
     calibration = None
     if calib_data:
@@ -1253,6 +1259,51 @@ def cache_input_binding(args):
                       exclude_seed_windows=args.exclude_seed_window, store_map=args.store_map)
         calibration = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
     return entries, receipt, binding, calibration
+
+
+def _joint_cache_exclusion(saved):
+    if saved["config"].get("heads", {}).get("declare_width") is None:
+        return None
+    run = (saved.get("run") or {}).get("declare")
+    if not isinstance(run, dict) or run.get("play_holdout_checked") is not True:
+        raise UnifiedReadoutError("joint declaration checkpoint lacks a play holdout check")
+    return run["excluded_keys"]
+
+
+def _check_joint_polish_cache(cache_dir, shards, receipts, saved, digest):
+    excluded = _joint_cache_exclusion(saved)
+    marker = cache_dir / CACHE_ENCODE
+    if excluded is not None and marker.is_symlink():
+        raise UnifiedReadoutError("joint declaration cache binding must be a regular file")
+    record = json.loads(marker.read_text()) if marker.exists() else {}
+    joint = record.get("joint_declare")
+    if excluded is None and joint is None:
+        return
+    if (excluded is None or not isinstance(joint, dict) or marker.is_symlink()
+            or joint.get("checkpoint_sha256") != digest or joint.get("excluded_keys_sha256") != excluded[1]):
+        raise UnifiedReadoutError("polish requires the joint declaration cache for its exact checkpoint and holdout")
+    workers = joint["inputs"]["workers"]
+    count = joint["groups"]
+    if type(workers) is not int or workers < 1 or type(count) is not int or count < 1:
+        raise UnifiedReadoutError("invalid joint declaration cache layout")
+    expected = [f"DONE.{worker}" for worker in range(workers)]
+    if {path.name for path in receipts} != set(expected):
+        raise UnifiedReadoutError("joint declaration cache is missing a worker receipt")
+    inventory = set()
+    for worker, name in enumerate(expected):
+        path = cache_dir / name
+        if path.is_symlink():
+            raise UnifiedReadoutError("invalid joint declaration cache worker receipt")
+        receipt = json.loads(path.read_text())
+        groups = receipt.get("train_groups")
+        if (receipt.get("joint_declare") != joint or receipt.get("groups") != count
+                or not isinstance(groups, list) or any(
+                    type(group) is not int or group not in range(worker, count, workers) for group in groups)
+                or len(groups) != len(set(groups))):
+            raise UnifiedReadoutError("invalid joint declaration cache worker receipt")
+        inventory.update(f"train-{group:04d}.npz" for group in groups)
+    if inventory != {path.name for path in shards}:
+        raise UnifiedReadoutError("joint declaration cache shards differ from its worker receipts")
 
 
 def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> int:
@@ -1263,14 +1314,34 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
     import torch
     if args.encode_rounds_per_batch <= 0:
         raise UnifiedReadoutError("--encode-rounds-per-batch must be positive")
-    entries, receipt, binding, calibration = cache_input_binding(args)
+    torch.set_num_threads(args.threads)
+    with Path(args.ckpt).open("rb") as stream:
+        model, saved = load_checkpoint(stream)
+        exclusion = _joint_cache_exclusion(saved)
+        digest = None
+        if exclusion is not None:
+            stream.seek(0)
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    del saved
+    excluded = ()
+    if exclusion is not None:
+        from .rt6_declare_labels import read_excluded_keys
+
+        excluded = read_excluded_keys(*exclusion)
+    entries, receipt, binding, calibration = cache_input_binding(args, checkpoint_sha=digest)
     if entries is None:
         entries = _cache_train_entries(args)
     groups = [entries[i:i + args.group_chunks] for i in range(0, len(entries), args.group_chunks)]
     if args.max_groups:
         groups = groups[:args.max_groups]
-    index = _outcome_index(args, [entry for group in groups for entry in group])
-    torch.set_num_threads(args.threads)
+    joint = None
+    if exclusion is not None:
+        if not groups or not 0 <= args.worker < args.workers:
+            raise UnifiedReadoutError("joint declaration cache requires groups and a valid worker index")
+        joint = dict(checkpoint_sha256=digest, excluded_keys_sha256=exclusion[1], calibration_seed=args.seed,
+                     groups=len(groups),
+                     inputs=binding or _cache_sample_binding(args, None, entries, checkpoint_sha=digest))
+    index = _outcome_index(args, [entry for group in groups for entry in group], excluded_deal_keys=excluded)
     device = _device(args.device)
     out = Path(args.out)
     if placement and binding is None:
@@ -1279,10 +1350,9 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
     bind_cache_device(out, args.device)
     compress = getattr(args, "compress_cache", False)
     bind_cache_encode_rounds(out, args.encode_rounds_per_batch, sample=binding, calibration=calibration,
-                             compress=compress, placement=placement, outcome_pins=index.pinned_manifests)
+                             compress=compress, placement=placement, outcome_pins=index.pinned_manifests, joint=joint)
     if placement:
         cache_train_shards(out, placement)
-    model = load_checkpoint(args.ckpt)[0]
     if device.type != "cpu":
         model.to(device)
     verified = bs._Verified()
@@ -1310,9 +1380,11 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
                               threads=calibration_threads, exclude_seed_windows=args.exclude_seed_window)
         write(calib_path, calib)
         del calib
+    written = []
     for gi in range(args.worker, len(groups), args.workers):
         path = cache_shard_path(out, placement, f"train-{gi:04d}.npz")
         if path.exists():
+            written.append(gi)
             continue
         parts = [us.load_unified_part(e, verified, index) for e in groups[gi]]
         parts = [p for p in parts if len(p["X"])]
@@ -1320,9 +1392,12 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
             group = bs.concat_parts(parts)
             del parts
             write(path, group)
+            written.append(gi)
             del group
         print(f"[cache] {path.stem} of {len(groups)}", flush=True)
     done = {"groups": len(groups), "chunks": len(entries)}
+    if joint is not None:
+        done.update(joint_declare=joint, train_groups=written)
     if calibration is not None:
         done["calibration"] = calibration
     if receipt is not None:
@@ -1743,6 +1818,7 @@ def polish(args, *, placement=None) -> int:
 
     device = _device(args.device, status)
     model, saved = load_checkpoint(args.ckpt)
+    _check_joint_polish_cache(cache_dir, shards, done, saved, digest)
     state = saved["model"]
     if getattr(args, "double_readout_width", False):
         model = _double_readout_width(model)
@@ -1899,6 +1975,8 @@ def mixpolish(args) -> int:
     out.mkdir(parents=True, exist_ok=True)
     status = str(out / "status.log")
     model, saved = load_checkpoint(args.ckpt)
+    if _joint_cache_exclusion(saved) is not None:
+        raise UnifiedReadoutError("joint declaration checkpoints require holdout-bound polish")
     readout = model.readout
     body = [p for n, p in readout.named_parameters() if n.startswith(BODY_PREFIXES)]
     mix = sorted(Path(args.mix).glob("train-*.npz"))

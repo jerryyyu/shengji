@@ -66,3 +66,35 @@ def test_sealed_scale_training_matches_full_batch_preferences_and_values(tmp_pat
                                    atol=2e-7, rtol=2e-6)
         np.testing.assert_allclose(observed[:, 1], expected[:, 1], atol=2e-7, rtol=2e-6)
         assert observed[:, 0].argmax() == expected[:, 0].argmax()
+
+
+def test_first_fit_publishes_the_validated_report_consumers_require(tmp_path, monkeypatch):
+    import sys
+
+    pair = tmp_path / "pair.json"
+    pair.write_text("{}")
+    monkeypatch.setattr(scale_fit, "PAIR_SHA", sha256(pair.read_bytes()).hexdigest())
+    monkeypatch.setattr(scale_fit.fast, "activate", lambda: True)
+    trunk = SimpleNamespace(package_sha256=scale_fit.MODEL_SHA)
+    side = SimpleNamespace(make=lambda _: SimpleNamespace(unified_value_model=trunk))
+    monkeypatch.setattr(scale_fit, "_bd64_baseline", lambda *args: side)
+    monkeypatch.setattr(scale_fit, "iter_sealed_shards", lambda *args, **kwargs: ())
+    monkeypatch.setattr(pilot, "validate_window", lambda *args: (set(), []))
+    monkeypatch.setattr(scale_fit, "load_reference", lambda *args: None)
+    monkeypatch.setattr(scale_fit, "prepare_features", lambda *args, **kwargs: ([], 5, 10))
+    monkeypatch.setattr(scale_fit, "fit_cached",
+                        lambda *args, **kwargs: SimpleNamespace(to_payload=lambda: {"fixture": True}))
+    monkeypatch.setattr(pilot, "evaluate_head", lambda *args, **kwargs:
+                        dict(admitted=300, mean_positive_w64_regret=0.0))
+    argv = ["scale_fit", "--rt5-pair", str(pair), "--packages", str(tmp_path),
+            "--reference-report", str(pair), "--reference-sha", "d" * 64,
+            "--report-dir", str(tmp_path), "--scratch-dir", str(tmp_path),
+            "--hold", str(tmp_path / "HOLD"), "--variant", "plain"]
+    for label in ("training", "panel"):
+        argv.extend([f"--{label}-dir", str(tmp_path), f"--{label}-manifest", str(pair),
+                     f"--{label}-sha", "a" * 64])
+    monkeypatch.setattr(sys, "argv", argv)
+    scale_fit.main()
+    report = json.loads((tmp_path / "scale-128-plain.json").read_bytes())
+    assert report["passed"] is True and report["invalid"] == 0
+    assert report["architecture"] == [128, 128]

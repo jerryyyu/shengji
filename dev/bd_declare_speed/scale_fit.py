@@ -140,7 +140,7 @@ def main():
             metrics = pilot.evaluate_head(trunk, head, panel, reference=reference)
             metrics["passed"] = (metrics["admitted"] >= MIN_CALLS
                                  and metrics["mean_positive_w64_regret"] <= REGRET_CEILING)
-            report = dict(**metrics, architecture=[args.width, args.width], model_sha=MODEL_SHA,
+            report = dict(**metrics, invalid=0, architecture=[args.width, args.width], model_sha=MODEL_SHA,
                           head=head.to_payload(), train_rows=cache[1], train_candidates=cache[2],
                           training_window=pilot.WINDOWS[pilot.SCALE_TEACHER][0],
                           panel_window=pilot.WINDOWS[panel_kind][0], reference_report_sha256=args.reference_sha,

@@ -169,13 +169,15 @@ def measure_inference_timing(control_pkg: rn.UnifiedReadoutNumpy,
                              *,
                              repeats: int = 20,
                              batch_size: int = 1) -> dict[str, Any]:
-    """Time paired serving trunk forwards on matched roots at equal batch size."""
+    """Time trunk, policy and decision-cache work per matched invocation."""
     if repeats < 4 or repeats % 2 != 0:
         raise ValueError("repeats must be an even integer >= 4")
     if batch_size < 1:
         raise ValueError("batch_size must be >= 1")
     if not inputs:
         raise ValueError("inputs must be non-empty")
+    if len(inputs) % batch_size:
+        raise ValueError("timing roots must fill whole fixed-size batches")
     c_cfg = control_pkg.trunk.config
     t_cfg = treatment_pkg.trunk.config
     if ({k: c_cfg[k] for k in bn.CONFIG_KEYS} != {k: t_cfg[k] for k in bn.CONFIG_KEYS}
@@ -183,49 +185,46 @@ def measure_inference_timing(control_pkg: rn.UnifiedReadoutNumpy,
             or int(t_cfg.get("smolgen_dim", 0)) < 1):
         raise ValueError("timing requires control (smolgen_dim=0) and treatment (smolgen_dim>0) of equal base trunk")
 
+    if batch_size > 1 and any(len(inp["tok_int"]) != 0 for inp in inputs):
+        raise ValueError("batch_size > 1 timing requires first-lead roots (empty play history)")
+    batches = [inputs[start:start + batch_size] for start in range(0, len(inputs), batch_size)]
     models = (control_pkg, treatment_pkg)
-    if batch_size == 1:
-        def run_arm(arm: int) -> None:
-            m = models[arm]
-            for inp in inputs:
-                enc = m.trunk.encode_history(inp)
-                q, g = m.card_states(inp, enc)
-                m.policy_from_states(q)
-                m.decision_cache(q, g)
-    else:
-        if any(len(inp["tok_int"]) != 0 for inp in inputs):
-            raise ValueError("batch_size > 1 timing requires first-lead roots (empty play history)")
-        batches = [
-            [inputs[(start + offset) % len(inputs)] for offset in range(batch_size)]
-            for start in range(0, len(inputs), batch_size)
-        ]
 
-        def run_arm(arm: int) -> None:
-            m = models[arm]
-            for chunk in batches:
-                m.first_lead_card_states(chunk)
+    def infer(model, roots):
+        if batch_size == 1:
+            root = roots[0]
+            q, g = model.card_states(root, model.trunk.encode_history(root))
+            states = ((q, g),)
+        else:
+            queries, contexts = model.first_lead_card_states(roots)
+            states = zip(queries, contexts, strict=True)
+        for q, g in states:
+            model.policy_from_states(q)
+            model.decision_cache(q, g)
 
-    # Warm caches before timed ABBA repeats.
-    for arm in (0, 1):
-        run_arm(arm)
+    for batch in batches:
+        for model in models:
+            infer(model, batch)
 
-    samples = np.zeros((repeats, 2), dtype=np.int64)
+    samples = np.zeros((repeats, len(batches), 2), dtype=np.int64)
     for rep in range(repeats):
-        order = (0, 1) if rep % 2 == 0 else (1, 0)
-        for arm in order:
-            t0 = perf_counter_ns()
-            run_arm(arm)
-            samples[rep, arm] = perf_counter_ns() - t0
+        for index, batch in enumerate(batches):
+            order = (0, 1) if (rep + index) % 2 == 0 else (1, 0)
+            for arm in order:
+                start = perf_counter_ns()
+                infer(models[arm], batch)
+                samples[rep, index, arm] = perf_counter_ns() - start
     if np.any(samples <= 0):
         raise ValueError("non-positive timer sample")
 
-    p50 = np.quantile(samples, 0.50, axis=0)
-    p95 = np.quantile(samples, 0.95, axis=0)
+    p50 = np.quantile(samples, 0.50, axis=(0, 1))
+    p95 = np.quantile(samples, 0.95, axis=(0, 1))
     p95_ratio = float(p95[1] / p95[0])
     return {
         "roots": len(inputs),
         "batch_size": batch_size,
         "repeats": repeats,
+        "matched_invocations": repeats * len(batches),
         "baseline_p50_ns": float(p50[0]),
         "candidate_p50_ns": float(p50[1]),
         "baseline_p95_ns": float(p95[0]),
@@ -333,7 +332,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
 
     result = {
-        "schema": "shengji-smolgen-attention-bias-dev-v1",
+        "schema": "shengji-smolgen-attention-bias-dev-v2",
         "status": "DIAGNOSTIC",
         "reserve_leg": args.reserve_leg,
         "seed0": seed0,

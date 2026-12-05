@@ -1,8 +1,6 @@
 """The shipping configuration must resolve the reviewed bury-only recipe."""
 import hashlib
 import json
-from pathlib import Path
-import tomllib
 
 from shengji.train.cwv_bury_policy import bury_env_recipe
 from shengji.train.cwv_shortlist import resolved_recipe, shortlist_policy_name
@@ -36,11 +34,10 @@ RELEASE45 = "pv-search-491ee4bf-w64-k8-div-rc-tb-la-dtr-vd-radd86676-bury-hybrid
 WIDE_BURY = ("SHENGJI_PV_BURY_WIDE_VALUE", "SHENGJI_PV_BURY_WIDE_K")
 
 
-def test_fly_bury_name_matches_recipe_and_preserves_play(monkeypatch):
-    config = tomllib.loads((Path(__file__).parents[2] / "fly.toml").read_text())
-    # production is release 55: release 54 (release 53 with the 3 s bury) with RT4's pairs; the
-    # chain below starts from release 52's env, and release 53's fast-path line is unchanged
-    served = config["env"]
+def test_historical_bury_name_matches_recipe_and_preserves_play(monkeypatch):
+    from shengji import releases
+
+    served = releases.load(55)["env"]
     assert served["SHENGJI_BOT"] == RELEASE55
     assert served["SHENGJI_PV_UNIFIED_FAST"] == R53_CHANGES["SHENGJI_PV_UNIFIED_FAST"]
     env = release52_env(served)

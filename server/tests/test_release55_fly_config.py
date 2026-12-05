@@ -70,7 +70,7 @@ def release55_pair():
     return out
 
 
-def test_fly_toml_is_release54_with_the_rt4_pairs():
+def test_release55_is_release54_with_the_rt4_pairs():
     env = served_env()
     assert env["SHENGJI_BOT"] == RELEASE55
     assert {k: env[k] for k in RELEASE55_PAIRS} == RELEASE55_PAIRS
@@ -84,7 +84,7 @@ def test_fly_toml_is_release54_with_the_rt4_pairs():
 
 
 def test_the_volume_paths_derive_the_served_name(monkeypatch):
-    """The name the server registers from fly.toml as written (volume paths, hashes stood in for
+    """The name the server registers from the release-55 recipe (volume paths, hashes stood in for
     the files): release 54's with the play digest, the bury digest and the unified tokens moved."""
     from shengji.ai import cwv_policy
     from shengji.train import pv_search_policy as pv

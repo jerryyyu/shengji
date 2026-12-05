@@ -10,7 +10,7 @@ release 51 turns the lead confirmation off, release 52 adds ``RELEASE52_ADDED_KE
 release 53 adds ``RELEASE53_ADDED_KEYS`` and changes the belief pair, and production raises
 the bury budget to 3 s (``BURY3``), and release 55 swaps the unified and belief pairs for RT4's
 (``RELEASE55_PAIRS``; ``undo_release50`` undoes all six), so release
-46's env is the repo's ``fly.toml`` environment with the seven changes undone (``release46_env``, the documented rollback).  The bot is built from it exactly as the server builds it
+46's env is the release-55 manifest environment with the seven changes undone (``release46_env``, the documented rollback).  The bot is built from it exactly as the server builds it
 (``pv_env_recipe`` ->
 ``pv_registry_entries`` -> the factory) on the hash-pinned production and belief
 packages, so the registry name, every combo knob, the bound belief model and the
@@ -25,7 +25,6 @@ import copy
 import hashlib
 import os
 import random
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -230,9 +229,10 @@ BELIEF_PACKAGE = os.environ.get("SHENGJI_PV_BELIEF_PACKAGE_PATH")
 
 
 def fly_env() -> dict:
-    """The repo's ``fly.toml`` ``[env]`` as written (production's: release 55, release 54
-    with RT4's unified and belief pairs)."""
-    return tomllib.loads((Path(__file__).parents[2] / "fly.toml").read_text())["env"]
+    """The release-55 recipe that the historical rollback chain starts from."""
+    from shengji import releases
+
+    return releases.load(55)["env"]
 
 
 @pytest.fixture(scope="module")

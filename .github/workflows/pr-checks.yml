@@ -485,6 +485,30 @@ jobs:
             curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/ut-rt4-belief-35e225cf.npz "$PACKAGE_URL"
           fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/ut-rt4-belief-35e225cf.npz" | sha256sum -c -
+      - name: Fetch the pinned release-56 unified package ut-rt5-a-d87eed7e
+        if: matrix.kind == 'compiled'
+        env:
+          PACKAGE_URL: https://github.com/jerryyyu/shengji/releases/download/serving-packages/ut-rt5-a-d87eed7e.npz
+          PACKAGE_SHA256: d87eed7e92acc9b17ed1743a47ef282218bd10cd86e19f44c186a2e38ed8456f
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/shengji-packages
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/ut-rt5-a-d87eed7e.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/ut-rt5-a-d87eed7e.npz "$PACKAGE_URL"
+          fi
+          echo "$PACKAGE_SHA256  /tmp/shengji-packages/ut-rt5-a-d87eed7e.npz" | sha256sum -c -
+      - name: Fetch the pinned release-56 belief package ut-rt5-a-belief-1885595c
+        if: matrix.kind == 'compiled'
+        env:
+          PACKAGE_URL: https://github.com/jerryyyu/shengji/releases/download/serving-packages/ut-rt5-a-belief-1885595c.npz
+          PACKAGE_SHA256: 1885595cebbb370409bbec7484e8f2690b769b26b8e9041693e72267aa89fb41
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/shengji-packages
+          if ! echo "$PACKAGE_SHA256  /tmp/shengji-packages/ut-rt5-a-belief-1885595c.npz" | sha256sum -c --status - 2>/dev/null; then
+            curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/ut-rt5-a-belief-1885595c.npz "$PACKAGE_URL"
+          fi
+          echo "$PACKAGE_SHA256  /tmp/shengji-packages/ut-rt5-a-belief-1885595c.npz" | sha256sum -c -
       - name: Fetch the pinned relaxed-bots scorer package sf-s136-516617b8
         if: matrix.kind == 'compiled'
         env:
@@ -514,6 +538,8 @@ jobs:
           SHENGJI_PV_UNIFIED_BELIEF_PACKAGE_PATH: /tmp/shengji-packages/ut-all-belief-1b1fd2de.npz
           SHENGJI_PV_RT4_UNIFIED_PACKAGE_PATH: /tmp/shengji-packages/ut-rt4-e2951d35.npz
           SHENGJI_PV_RT4_BELIEF_PACKAGE_PATH: /tmp/shengji-packages/ut-rt4-belief-35e225cf.npz
+          SHENGJI_PV_RT5_UNIFIED_PACKAGE_PATH: /tmp/shengji-packages/ut-rt5-a-d87eed7e.npz
+          SHENGJI_PV_RT5_BELIEF_PACKAGE_PATH: /tmp/shengji-packages/ut-rt5-a-belief-1885595c.npz
           SHENGJI_RELAXED_SF_PACKAGE_PATH: /tmp/shengji-packages/sf-s136-516617b8.npz
         run: >-
           python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 2 --
@@ -568,6 +594,8 @@ jobs:
           SHENGJI_PV_UNIFIED_BELIEF_PACKAGE_PATH: /tmp/shengji-packages/ut-all-belief-1b1fd2de.npz
           SHENGJI_PV_RT4_UNIFIED_PACKAGE_PATH: /tmp/shengji-packages/ut-rt4-e2951d35.npz
           SHENGJI_PV_RT4_BELIEF_PACKAGE_PATH: /tmp/shengji-packages/ut-rt4-belief-35e225cf.npz
+          SHENGJI_PV_RT5_UNIFIED_PACKAGE_PATH: /tmp/shengji-packages/ut-rt5-a-d87eed7e.npz
+          SHENGJI_PV_RT5_BELIEF_PACKAGE_PATH: /tmp/shengji-packages/ut-rt5-a-belief-1885595c.npz
         run: >-
           python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 2 --
           uv run --frozen --group rl python scripts/test_checkout.py --engine compiled -- -q -p no:cacheprovider

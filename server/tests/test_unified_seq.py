@@ -755,6 +755,11 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     assert declare.metadata["readout_package_sha256"] == play.package_sha256
     assert declare.metadata["declare"]["play_holdout_checked"] is True
     assert declare.metadata["declare"]["r55_checkpoint_sha256"] == prefix_sha
+    selection = declare.metadata["declare"]
+    best = torch.load(fitted, weights_only=False)["run"]["declare"]
+    assert selection["deals_seen"] == best["deals_seen"] > 0
+    assert selection["split"] == best["split"] and selection["split"]["calib"] == 0.6
+    assert selection["deals_per_step"] == best["deals_per_step"]
     assert play.trunk.w.keys() == declare.trunk.w.keys()
     for name in play.trunk.w:
         np.testing.assert_array_equal(play.trunk.w[name], declare.trunk.w[name])

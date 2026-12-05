@@ -830,10 +830,13 @@ def _train(args, out: Path, status: str) -> int:
         state["epoch"] += 1
         state["buffer"] = 0
         if score < state["best"]:
+            from .declare_aux import declare_checkpoint_run
+
             state["best"] = score
+            run = _run_identity(args, init["sha256"], declare_data=declare_data)
             torch.save({"schema": CKPT_SCHEMA, "model": model.state_dict(), "config": model.config,
                         "epoch": epoch + 1, "calib": cm, "init_calib": state.get("init_calib"),
-                        "run": _run_identity(args, init["sha256"], declare_data=declare_data)}, out / "best.pt")
+                        "run": declare_checkpoint_run(run, state)}, out / "best.pt")
         save()
         last_save = time.time()
     _status(status, f"{LANE} DONE best={out / 'best.pt'} sha256={sha256_file(out / 'best.pt')}")

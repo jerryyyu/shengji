@@ -187,6 +187,7 @@ def test_rt6_labels_reach_frozen_features_from_spawned_mirror_workers(tmp_path):
     from shengji.harvest import trajectory
     from shengji.harvest.common import sha256_file
     from shengji.harvest.rebuild import deck_from_seed
+    from shengji.train.belief_labels import SPLIT_SALT
 
     seed = 4_100_000
     model_sha = "a" * 64
@@ -230,6 +231,29 @@ def test_rt6_labels_reach_frozen_features_from_spawned_mirror_workers(tmp_path):
         assert encoded["features"][:, 0].tolist() == list(range(4)) * 2
         assert encoded["lengths"].tolist() == [1] * 8
         assert encoded["choices"].tolist() == encoded["values"].tolist() == [0] * 8
+    excluded = tmp_path / "excluded.txt"
+    isolated_key = "deck:" + "c" * 64
+    excluded.write_text(isolated_key + "\n")
+    lineage = dict(teacher_sha256=model_sha, play_holdout_checked=True,
+                   terminal_sha256=[terminal_sha], excluded_keys_sha256=sha256_file(excluded),
+                   deals_seen=3, deals_per_step=1, split=dict(salt=SPLIT_SALT, calib=0, test=0))
+    for offset in (0, 100):
+        matched, ballots, candidates, _, _ = scale_fit.prepare_matched_features(
+            SimpleNamespace(package_sha256=model_sha), [(tmp_path, terminal, terminal_sha)], cache,
+            lineage=lineage, r55_prefix=None, guard=lambda: None, holdout_keys={isolated_key},
+            excluded_keys_path=excluded,
+            feature_encoder=lambda _trunk, actor, _ballot: np.asarray([[actor["seat"] + offset]], dtype=np.float32),
+        )
+        assert ballots == candidates == 8
+        with np.load(matched[0], allow_pickle=False) as encoded:
+            assert encoded["features"][:, 0].tolist() == [offset + seat for seat in range(4)] * 2
+            assert encoded["choices"].tolist() == encoded["values"].tolist() == [0] * 8
+    with pytest.raises(ValueError, match="joint declaration lineage"):
+        scale_fit.prepare_matched_features(
+            SimpleNamespace(package_sha256=model_sha), [(tmp_path, terminal, terminal_sha)], cache,
+            lineage=dict(lineage, r55_checkpoint_sha256="e" * 64), r55_prefix=None,
+            guard=lambda: None, holdout_keys={isolated_key}, excluded_keys_path=excluded,
+        )
     with pytest.raises(ValueError, match="excluded deal"):
         list(rt6_labels.iter_deals(tmp_path, terminal, terminal_sha, model_sha=model_sha,
                                   excluded_keys={deal["key"]}))

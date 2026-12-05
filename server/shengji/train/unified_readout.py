@@ -748,8 +748,11 @@ def _train(args, out: Path, status: str) -> int:
         os.replace(tmp, ck)
 
     def save_best(epoch, cm):
+        from .declare_aux import declare_checkpoint_run
+
         torch.save({"schema": CKPT_SCHEMA, "model": weights(), "config": model.config, "epoch": epoch,
-                    "calib": cm, "init_calib": state.get("init_calib"), "run": run}, out / "best.pt")
+                    "calib": cm, "init_calib": state.get("init_calib"),
+                    "run": declare_checkpoint_run(run, state)}, out / "best.pt")
 
     def write_report(epoch, buffer, sums, *, steps=None):
         totals = dict(zip(SUM_KEYS, sums))

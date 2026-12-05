@@ -85,7 +85,16 @@ def export_lineage(run):
                    play_holdout_checked=run.get("play_holdout_checked") is True)
     if run.get("r55_prefix") is not None:
         lineage["r55_checkpoint_sha256"] = run["r55_prefix"][2]
+    if "deals_seen" in run:
+        lineage.update(deals_seen=run["deals_seen"], split=run["split"],
+                       deals_per_step=run["deals_per_step"])
     return lineage
+
+
+def declare_checkpoint_run(run, state):
+    if "declare" not in run:
+        return run
+    return dict(run, declare=dict(run["declare"], deals_seen=state["declare_cursor"]))
 
 
 def export_payload(head, package_sha):
@@ -101,7 +110,8 @@ def export_payload(head, package_sha):
 class JointLabelBatches:
     """Index sealed training deals once and read one bounded batch per step."""
 
-    def __init__(self, legs, *, model_sha, excluded_keys, split, deals_per_step, r55_prefix=None):
+    def __init__(self, legs, *, model_sha, excluded_keys, split, deals_per_step, r55_prefix=None,
+                 guard=lambda: None):
         from .belief_labels import split_of
         from .rt6_declare_labels import open_leg
 
@@ -111,7 +121,8 @@ class JointLabelBatches:
 
         rt6 = []
         for store, terminal, digest in legs:
-            leg = open_leg(store, terminal, digest, model_sha=model_sha, excluded_keys=seen)
+            leg = open_leg(store, terminal, digest, model_sha=model_sha, excluded_keys=seen,
+                           before_read=guard)
             seen.update(leg.keys)
             rt6.extend((leg, index) for index, key in enumerate(leg.keys)
                        if split_of(key, split["calib"], split["test"]) == "train")
@@ -121,6 +132,7 @@ class JointLabelBatches:
         if r55_prefix is not None:
             from .r55_declare_labels import open_sources
 
+            guard()
             historical = []
             for leg in open_sources(*r55_prefix, model_sha=model_sha):
                 keys = set(leg.keys)
@@ -135,6 +147,14 @@ class JointLabelBatches:
             for start in range(0, max(len(rt6), len(historical)), deals_per_step):
                 self.locations.extend(rt6[start:start + deals_per_step])
                 self.locations.extend(historical[start:start + deals_per_step])
+
+    def unique_prefix(self, deals_seen, *, guard):
+        if type(deals_seen) is not int or deals_seen < 1:
+            raise ValueError("missing or invalid joint declaration exposure")
+        for position in range(min(deals_seen, len(self.locations))):
+            leg, index = self.locations[position]
+            guard()
+            yield leg.read(index)
 
     def read(self, cursor):
         if type(cursor) is not int or cursor < 0:

@@ -150,14 +150,15 @@ def _positive_regret(option_values, chosen):
     return (reference - option_values).clamp_min(0)
 
 
-def encode_ballots(trunk, rows):
+def encode_ballots(trunk, rows, *, feature_encoder=None):
     """Encode ordered candidate features and their W64 choice and value targets."""
     rows = list(rows)
     if not rows:
         raise ValueError("fitting needs teacher examples")
     if any(not row["candidates"] or len(row["values"]) != len(row["candidates"]) for row in rows):
         raise ValueError("invalid candidate-aligned W64 targets")
-    batches = [ballot_features(trunk, row["actor"], row["candidates"]) for row in rows]
+    encode = ballot_features if feature_encoder is None else feature_encoder
+    batches = [encode(trunk, row["actor"], row["candidates"]) for row in rows]
     inputs = np.concatenate(batches)
     lengths = [len(batch) for batch in batches]
     chosen = [[candidate["cards"] for candidate in row["candidates"]].index(row["choice"])

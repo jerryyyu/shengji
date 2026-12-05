@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+from functools import partial
+import math
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -17,11 +19,12 @@ from .declare_duel import _bd64_baseline
 from .denoised_fit import MIN_CALLS, REGRET_CEILING, load_reference
 from .distill_student import (SCALE_SCHEDULE_EPOCHS, SCALE_SHARD_ORDER_SEED, _positive_regret, encode_ballots,
                               export_head, new_head)
+from .few_world import FEATURE_SEED, WORLD_COUNTS, ballot_with_worlds
 from .scale_teacher import MODEL_SHA, PAIR_SHA
 from .teacher_repeatability import iter_sealed_shards
 
 
-def prepare_features(trunk, packets, cache, *, guard, holdout_keys):
+def prepare_features(trunk, packets, cache, *, guard, holdout_keys, feature_encoder=None):
     kind = pilot.SCALE_TEACHER
     start = pilot.registered_window(kind)
     keys, paths = set(), []
@@ -36,7 +39,7 @@ def prepare_features(trunk, packets, cache, *, guard, holdout_keys):
         rows = [row for deal in deals for row in deal["rows"]]
         if not rows:
             continue
-        features, lengths, choices, values = encode_ballots(trunk, rows)
+        features, lengths, choices, values = encode_ballots(trunk, rows, feature_encoder=feature_encoder)
         f64 = features.astype(np.float64)
         totals = f64.sum(axis=0)
         power = np.einsum("ij,ij->j", f64, f64)
@@ -141,7 +144,9 @@ def main():
     parser.add_argument("--width", type=int, choices=(128, 256), default=128)
     parser.add_argument("--schedule", choices=(*SCALE_SCHEDULE_EPOCHS, "both"), default="shard")
     parser.add_argument("--variant", choices=("plain", "regret-aware", "both"), default="both")
+    parser.add_argument("--few-worlds", type=int, choices=WORLD_COUNTS)
     args = parser.parse_args()
+    encoder = partial(ballot_with_worlds, worlds=args.few_worlds) if args.few_worlds else None
 
     def guard():
         if any(path.exists() or path.is_symlink() for path in args.hold):
@@ -153,8 +158,9 @@ def main():
                                   range(pilot.window_count(kind) // pilot.SHARD), exact=True, before_read=guard)
 
     variants = ("plain", "regret-aware") if args.variant == "both" else (args.variant,)
+    label = f"scale-k{args.few_worlds}" if args.few_worlds else "scale"
     schedules = tuple(SCALE_SCHEDULE_EPOCHS) if args.schedule == "both" else (args.schedule,)
-    outputs = {(schedule, name): args.report_dir / f"scale-{args.width}-{name}-{schedule}.json"
+    outputs = {(schedule, name): args.report_dir / f"{label}-{args.width}-{name}-{schedule}.json"
                for schedule in schedules for name in variants}
     if any(path.exists() or path.is_symlink() for path in outputs.values()):
         parser.error("scale fit report already exists")
@@ -171,14 +177,20 @@ def main():
     panel_keys, panel = pilot.validate_window(packets("panel", panel_kind), panel_kind, MODEL_SHA)
     with TemporaryDirectory(prefix="udv-features-", dir=args.scratch_dir) as directory:
         cache = prepare_features(trunk, packets("training", pilot.SCALE_TEACHER), Path(directory),
-                                 guard=guard, holdout_keys=panel_keys)
+                                 guard=guard, holdout_keys=panel_keys, feature_encoder=encoder)
         for (schedule, name), output in outputs.items():
             epochs = SCALE_SCHEDULE_EPOCHS[schedule]
             head = fit_cached(trunk, cache, width=args.width, epochs=epochs, schedule=schedule,
                               regret_aware=name == "regret-aware", guard=guard)
             train = evaluate_training_cache(head, cache, guard=guard)
             guard()
-            metrics = pilot.evaluate_head(trunk, head, panel, reference=reference)
+            elapsed = [] if encoder is not None else None
+            metrics = pilot.evaluate_head(trunk, head, panel, reference=reference,
+                                          feature_encoder=encoder, timings=elapsed, before_row=guard)
+            if elapsed is not None:
+                metrics["few_worlds"] = args.few_worlds
+                metrics["world_feature_seed"] = FEATURE_SEED
+                metrics["local_features_and_head_p99_seconds"] = sorted(elapsed)[math.ceil(0.99 * len(elapsed)) - 1]
             metrics["passed"] = (metrics["admitted"] >= MIN_CALLS
                                  and metrics["mean_positive_w64_regret"] <= REGRET_CEILING)
             report = dict(**metrics, invalid=0, architecture=[args.width, args.width], model_sha=MODEL_SHA,

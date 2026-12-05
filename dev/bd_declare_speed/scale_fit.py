@@ -2,19 +2,22 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from functools import partial
 import math
 from hashlib import sha256
+from itertools import chain
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import perf_counter
 
 import numpy as np
 
 from shengji.engine import fast, rules_profile
 from shengji.luna.atomic_io import publish_exclusive_bytes
 
-from . import distill_pilot as pilot
+from . import distill_pilot as pilot, scale_feature_cache, tranche_teacher
 from .declare_duel import _bd64_baseline
 from .denoised_fit import MIN_CALLS, REGRET_CEILING, load_reference
 from .distill_student import (SCALE_SCHEDULE_EPOCHS, SCALE_SHARD_ORDER_SEED, _positive_regret, encode_ballots,
@@ -24,18 +27,30 @@ from .scale_teacher import MODEL_SHA, PAIR_SHA
 from .teacher_repeatability import iter_sealed_shards
 
 
-def prepare_features(trunk, packets, cache, *, guard, holdout_keys, feature_encoder=None):
+def fresh_deal_batches(trunk, packets):
     kind = pilot.SCALE_TEACHER
     start = pilot.registered_window(kind)
+    keys = set()
+    indices = range(pilot.window_count(kind) // pilot.SHARD)
+    for index, packet in zip(indices, packets, strict=True):
+        deals = pilot.shard_deals(packet, kind, index, trunk.package_sha256, start)
+        keys.update(deal["key"] for deal in deals)
+        yield deals
+    pilot.validate_keys(keys, kind)
+
+
+def prepare_features(trunk, packets, cache, *, guard, holdout_keys, feature_encoder=None, historical=()):
     keys, paths = set(), []
     sums = squares = None
     ballots = candidates = 0
-    for index, packet in zip(range(pilot.window_count(kind) // pilot.SHARD), packets, strict=True):
+    for index, deals in enumerate(chain(fresh_deal_batches(trunk, packets), historical)):
         guard()
-        deals = pilot.shard_deals(packet, kind, index, trunk.package_sha256, start)
-        keys.update(deal["key"] for deal in deals)
-        if keys & holdout_keys:
+        shard_keys = {deal["key"] for deal in deals}
+        if shard_keys & holdout_keys:
             raise ValueError("scale training and held-out panel share a deal")
+        if len(shard_keys) != len(deals) or shard_keys & keys:
+            raise ValueError("scale training repeats a deal")
+        keys.update(shard_keys)
         rows = [row for deal in deals for row in deal["rows"]]
         if not rows:
             continue
@@ -50,7 +65,6 @@ def prepare_features(trunk, packets, cache, *, guard, holdout_keys, feature_enco
         path = cache / f"{index:04d}.npz"
         np.savez(path, features=features, lengths=lengths, choices=choices, values=values)
         paths.append(path)
-    pilot.validate_keys(keys, kind)
     if not candidates:
         raise ValueError("scale training contains no admitted ballots")
     mean = sums / candidates
@@ -140,12 +154,29 @@ def main():
     parser.add_argument("--reference-sha", required=True)
     parser.add_argument("--report-dir", type=Path, required=True)
     parser.add_argument("--scratch-dir", type=Path, required=True)
+    parser.add_argument("--feature-cache", type=Path, help="retain or reuse a sealed feature cache")
+    parser.add_argument("--feature-cache-sha", help="pin a previously sealed feature cache")
     parser.add_argument("--hold", type=Path, action="append", required=True)
-    parser.add_argument("--width", type=int, choices=(128, 256), default=128)
+    parser.add_argument("--width", type=int, choices=(128, 256), action="append",
+                        help="repeat for multiple widths sharing one encoded training cache (default: 128)")
     parser.add_argument("--schedule", choices=(*SCALE_SCHEDULE_EPOCHS, "both"), default="shard")
     parser.add_argument("--variant", choices=("plain", "regret-aware", "both"), default="both")
     parser.add_argument("--few-worlds", type=int, choices=WORLD_COUNTS)
+    tranche_paths = ("tranche-root", "tranche-checkpoint", "tranche-inventory", "tranche-source-manifests")
+    tranche_shas = ("tranche-checkpoint-sha", "tranche-inventory-sha", "tranche-source-manifests-sha")
+    for option in tranche_paths:
+        parser.add_argument(f"--{option}", type=Path)
+    for option in tranche_shas:
+        parser.add_argument(f"--{option}")
     args = parser.parse_args()
+    tranche_options = [getattr(args, name.replace("-", "_")) for name in (*tranche_paths, *tranche_shas)]
+    if any(tranche_options) and not all(tranche_options):
+        parser.error("tranche training requires the checkpoint and source inventory pins")
+    if args.feature_cache_sha is not None and args.feature_cache is None:
+        parser.error("--feature-cache-sha requires --feature-cache")
+    widths = args.width or [128]
+    if len(widths) != len(set(widths)):
+        parser.error("scale fit widths must be distinct")
     encoder = partial(ballot_with_worlds, worlds=args.few_worlds) if args.few_worlds else None
 
     def guard():
@@ -160,8 +191,8 @@ def main():
     variants = ("plain", "regret-aware") if args.variant == "both" else (args.variant,)
     label = f"scale-k{args.few_worlds}" if args.few_worlds else "scale"
     schedules = tuple(SCALE_SCHEDULE_EPOCHS) if args.schedule == "both" else (args.schedule,)
-    outputs = {(schedule, name): args.report_dir / f"{label}-{args.width}-{name}-{schedule}.json"
-               for schedule in schedules for name in variants}
+    outputs = {(width, schedule, name): args.report_dir / f"{label}-{width}-{name}-{schedule}.json"
+               for width in widths for schedule in schedules for name in variants}
     if any(path.exists() or path.is_symlink() for path in outputs.values()):
         parser.error("scale fit report already exists")
     guard()
@@ -173,15 +204,48 @@ def main():
     if trunk.package_sha256 != MODEL_SHA:
         parser.error("scale fit requires the pinned RT5 A trunk")
     reference = load_reference(args.reference_report, args.reference_sha, MODEL_SHA)
+    historical = ()
+    training_sha = args.training_sha
+    if args.tranche_checkpoint is not None:
+        legs = tranche_teacher.load_legs(args.tranche_inventory, args.tranche_inventory_sha,
+                                         args.tranche_source_manifests, args.tranche_source_manifests_sha)
+        training_sha = args.tranche_checkpoint_sha
+        historical = tranche_teacher.iter_checkpoint_deals(
+            args.tranche_root, args.tranche_checkpoint, training_sha, legs, before_read=guard,
+            model_sha=MODEL_SHA, fresh_sha=args.training_sha, inventory_sha=args.tranche_inventory_sha,
+            source_manifests_sha=args.tranche_source_manifests_sha,
+        )
+    cache_identity = None
+    if args.feature_cache is not None:
+        cache_identity = dict(source=scale_feature_cache.cache_source(), model_sha=MODEL_SHA,
+                              fresh_sha=args.training_sha, training_sha=training_sha, panel_sha=args.panel_sha,
+                              few_worlds=args.few_worlds, feature_seed=FEATURE_SEED if args.few_worlds else None,
+                              inventory_sha=args.tranche_inventory_sha,
+                              source_manifests_sha=args.tranche_source_manifests_sha)
     panel_kind = pilot.SUCCESSOR_PANEL
     panel_keys, panel = pilot.validate_window(packets("panel", panel_kind), panel_kind, MODEL_SHA)
-    with TemporaryDirectory(prefix="udv-features-", dir=args.scratch_dir) as directory:
-        cache = prepare_features(trunk, packets("training", pilot.SCALE_TEACHER), Path(directory),
-                                 guard=guard, holdout_keys=panel_keys, feature_encoder=encoder)
-        for (schedule, name), output in outputs.items():
+    def prepare(directory):
+        return prepare_features(trunk, packets("training", pilot.SCALE_TEACHER), directory,
+                                guard=guard, holdout_keys=panel_keys, feature_encoder=encoder, historical=historical)
+
+    cache_dir = (nullcontext(args.feature_cache) if args.feature_cache is not None
+                 else TemporaryDirectory(prefix="udv-features-", dir=args.scratch_dir))
+    with cache_dir as directory:
+        cache_sha = None
+        started = perf_counter()
+        if args.feature_cache is None:
+            cache = prepare(Path(directory))
+        else:
+            cache, cache_sha = scale_feature_cache.load_or_prepare(
+                directory, cache_identity, guard=guard, prepare=prepare, expected_sha=args.feature_cache_sha)
+            print(f"feature_cache_sha256={cache_sha}", flush=True)
+        feature_seconds = perf_counter() - started
+        for (width, schedule, name), output in outputs.items():
+            started = perf_counter()
             epochs = SCALE_SCHEDULE_EPOCHS[schedule]
-            head = fit_cached(trunk, cache, width=args.width, epochs=epochs, schedule=schedule,
+            head = fit_cached(trunk, cache, width=width, epochs=epochs, schedule=schedule,
                               regret_aware=name == "regret-aware", guard=guard)
+            fit_seconds = perf_counter() - started
             train = evaluate_training_cache(head, cache, guard=guard)
             guard()
             elapsed = [] if encoder is not None else None
@@ -193,16 +257,22 @@ def main():
                 metrics["local_features_and_head_p99_seconds"] = sorted(elapsed)[math.ceil(0.99 * len(elapsed)) - 1]
             metrics["passed"] = (metrics["admitted"] >= MIN_CALLS
                                  and metrics["mean_positive_w64_regret"] <= REGRET_CEILING)
-            report = dict(**metrics, invalid=0, architecture=[args.width, args.width], model_sha=MODEL_SHA,
+            report = dict(**metrics, invalid=0, architecture=[width, width], model_sha=MODEL_SHA,
                           head=head.to_payload(), train_rows=cache[1], train_candidates=cache[2],
                           training_window=pilot.WINDOWS[pilot.SCALE_TEACHER][0],
                           panel_window=pilot.WINDOWS[panel_kind][0], reference_report_sha256=args.reference_sha,
-                          input_manifests=dict(training=args.training_sha, panel=args.panel_sha),
+                          input_manifests=dict(training=training_sha, panel=args.panel_sha),
                           variant=name, regret_ceiling=REGRET_CEILING, epochs=epochs,
-                          schedule=schedule, train_metrics=train, train_shards=len(cache[0]),
+                          fit_seconds=fit_seconds, schedule=schedule, train_metrics=train,
+                          train_shards=len(cache[0]),
                           optimizer_steps=epochs * (len(cache[0]) if schedule == "shard" else 1))
             if schedule == "shard":
                 report["shard_order_seed"] = SCALE_SHARD_ORDER_SEED
+            feature_time_key = ("training_cache_verify_seconds" if args.feature_cache_sha is not None
+                                else "training_encode_seconds")
+            report[feature_time_key] = feature_seconds
+            if cache_sha is not None:
+                report["feature_cache_sha256"] = cache_sha
             guard()
             publish_exclusive_bytes(output, (json.dumps(report, allow_nan=False) + "\n").encode())
 

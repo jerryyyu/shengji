@@ -17,6 +17,7 @@ import rt5_udv_cohort as cohort
 import rt5_udv_cpu as cpu
 
 GUEST = "/tmp/shengji-udv"
+IMAGE_BUNDLE = "/opt/shengji-udv/bundle.tgz"
 LAUNCHER = "dev/s171/run_fly_udv.sh"
 SAMPLER = """#!/bin/sh
 while [ ! -e /tmp/shengji-udv/producer.done ]; do
@@ -80,6 +81,12 @@ class Wave:
         if (self.plan["app"] != APP or self.plan["mode"] != "student"
                 or re.fullmatch(r"sha256:[a-f0-9]{64}", image) is None):
             raise ValueError("expected the isolated student packet and exact image digest")
+        self.transport = self.plan.get("bundle_transport", "sftp")
+        if self.transport not in ("sftp", "image"):
+            raise ValueError("unrecognized Fly bundle transport")
+        self.supervisor_revision = self.plan.get("supervisor_revision", self.plan["revision"])
+        if not re.fullmatch(r"[a-f0-9]{40}", self.supervisor_revision):
+            raise ValueError("expected an exact supervisor revision")
         self.image = image
         self.preflight_sha = preflight_sha
         self.slots = wave_slots(self.plan, start, width)
@@ -105,7 +112,7 @@ class Wave:
             source = bundle.extractfile("source-head").read().decode().strip()
             launcher = bundle.extractfile(LAUNCHER).read()
         root = Path(__file__).resolve().parents[2]
-        if (source != self.plan["revision"] or command("git", "-C", str(root), "rev-parse", "HEAD") != source
+        if (source != self.plan["revision"] or command("git", "-C", str(root), "rev-parse", "HEAD") != self.supervisor_revision
                 or command("git", "-C", str(root), "status", "--porcelain")):
             raise ValueError("supervisor checkout differs from the sealed source")
         launcher_sha = sha256(launcher).hexdigest()
@@ -142,7 +149,10 @@ class Wave:
         pin = directory / "inventory.json"
         write(pin, json.dumps(snapshot, sort_keys=True) + "\n")
         remote(machine, f"mkdir {GUEST}")
-        upload(machine, self.bundle, f"{GUEST}/bundle.tgz", timeout=240)
+        if self.transport == "image":
+            remote(machine, f"cp {IMAGE_BUNDLE} {GUEST}/bundle.tgz")
+        else:
+            upload(machine, self.bundle, f"{GUEST}/bundle.tgz", timeout=240)
         upload(machine, pin, f"{GUEST}/inventory.json")
         upload(machine, sampler, "/tmp/udv-cpu.sh")
         expected = f"{self.plan['bundle_sha256']}  bundle.tgz\n{digest(pin)}  inventory.json\n{digest(sampler)}  /tmp/udv-cpu.sh"
@@ -233,7 +243,7 @@ class Wave:
             dispatch = self.directory / "dispatch.md"
             write(dispatch, "S208 Fly student wave dispatch.\n\n"
                   f"Image `{self.image}`. Bundle `{self.plan['bundle_sha256']}`. "
-                  f"Supervisor binding `{self.release_line}`.\n\n"
+                  f"Bundle transport `{self.transport}`. Supervisor binding `{self.release_line}`.\n\n"
                   + "\n".join(f"- `{machine}`: slot {slot['start']}, {slot['count']} deals, "
                               f"inventory `{digest(self.root / machine / 'inventory.json')}`."
                               for machine, slot in zip(ids, self.slots, strict=True))

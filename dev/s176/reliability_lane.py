@@ -1,4 +1,4 @@
-"""Run and read one exact reservation of paired legal-world recovery slots."""
+"""Run and read one exact reservation of paired belief reliability slots."""
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
@@ -14,18 +14,19 @@ from s167_supervisor import MAX_WORKERS, LoadGate, _collect
 from shengji import seeds
 from supervisor import SEED_WALL_SECONDS, _bounded_seed, _terminal, _watch_supervisor
 
-from . import reliability_readout
-from .reliability_census import write_seed
+from . import reliability_census, reliability_readout
 
 
 SCHEMA = "s176-recovery-terminal-v1"
+DEGRADATION_SCHEMA = "s182-degradation-terminal-v1"
+DEGRADATION_WINDOW = "s182-degradation-2941820000"
 
 
-def _identity(root, seed0, deals, kind, dispatch_sha256):
+def _identity(root, seed0, deals, kind, dispatch_sha256, *, degradation=False):
     if (type(seed0) is not int or seed0 < 0 or type(deals) is not int or deals < 1
             or not re.fullmatch("[0-9a-f]{64}", dispatch_sha256)):
         raise ValueError("invalid recovery reservation")
-    return dict(schema=SCHEMA, root=str(root), seed0=seed0, deals=deals, kind=kind,
+    return dict(schema=DEGRADATION_SCHEMA if degradation else SCHEMA, root=str(root), seed0=seed0, deals=deals, kind=kind,
                 dispatch_sha256=dispatch_sha256)
 
 
@@ -36,18 +37,25 @@ def _holds(root, holds):
 
 
 def run_reserved(root, *, seed0, deals, kind, dispatch_sha256, directories, workers,
-                 holds=(), gate=None):
+                 holds=(), gate=None, degradation_names=None):
     """Publish one terminal for a fresh reservation. The lane owns admission."""
     root = Path(root)
     if root.resolve() != root or type(workers) is not int or not 1 <= workers <= MAX_WORKERS:
         raise ValueError("expected a canonical run root and a bounded worker count")
-    identity = _identity(root, seed0, deals, kind, dispatch_sha256)
+    degradation = degradation_names is not None
+    identity = _identity(root, seed0, deals, kind, dispatch_sha256, degradation=degradation)
+    if degradation:
+        from .degradation_readout import write_seed
+    else:
+        write_seed = reliability_census.write_seed
     _holds(root, holds)
     root.mkdir()
     slots = root / "slots"
     gate = LoadGate(root / "load.log") if gate is None else gate
     ctx = dict(seed0=seed0, deals=deals, kind=kind,
                directories=[str(Path(p).resolve()) for p in directories])
+    if degradation:
+        ctx["names"] = degradation_names
     try:
         slots.mkdir()
         gate.start()
@@ -73,19 +81,24 @@ def run_reserved(root, *, seed0, deals, kind, dispatch_sha256, directories, work
     return receipt
 
 
-def read_once(root, *, seed0, deals, kind, dispatch_sha256, terminal_sha256, holds=()):
+def read_once(root, *, seed0, deals, kind, dispatch_sha256, terminal_sha256, holds=(), degradation_names=None):
     """Verify the exact terminal and claim the readout before opening any slot."""
     root = Path(root)
     if root.resolve() != root or not root.is_dir():
         raise ValueError("expected a canonical run root")
     _holds(root, holds)
-    identity = _identity(root, seed0, deals, kind, dispatch_sha256)
+    degradation = degradation_names is not None
+    if degradation:
+        from . import degradation_readout as analysis
+    else:
+        analysis = reliability_readout
+    identity = _identity(root, seed0, deals, kind, dispatch_sha256, degradation=degradation)
     terminal = json.loads(_verified(root / "terminal.json", terminal_sha256))
     if terminal.get("status") != "LANE DONE" or any(terminal.get(k) != v for k, v in identity.items()):
         raise ValueError("terminal differs from the reserved recovery run")
     binding = dict(identity, terminal_sha256=terminal_sha256,
                    reader_sha256=_digest(Path(__file__).read_bytes()),
-                   analysis_sha256=_digest(Path(reliability_readout.__file__).read_bytes()))
+                   analysis_sha256=_digest(Path(analysis.__file__).read_bytes()))
     output = root / "readout"
     result_path, receipt_path = output / "result.json", output / "receipt.json"
     if os.path.lexists(output):
@@ -109,7 +122,10 @@ def read_once(root, *, seed0, deals, kind, dispatch_sha256, terminal_sha256, hol
         _holds(root, holds)
         evidence[seed] = json.loads(_verified(slots / str(seed) / "result.json", manifest[str(seed)]))
     _holds(root, holds)
-    result = reliability_readout.summarize_slots(evidence, seed0=seed0, deals=deals, kind=kind)
+    arguments = dict(seed0=seed0, deals=deals, kind=kind)
+    if degradation:
+        arguments["names"] = degradation_names
+    result = analysis.summarize_slots(evidence, **arguments)
     encoded = json.dumps(result, sort_keys=True, allow_nan=False).encode()
     _holds(root, holds)
     result_path.write_bytes(encoded)
@@ -141,8 +157,15 @@ def main(argv=None):
     args = parser.parse_args(argv)
     packet = _dispatch(args.dispatch, args.dispatch_sha256)
     root = Path(packet["root"])
+    names = packet.get("degradation_names")
+    if (names is not None) != (packet["window"] == DEGRADATION_WINDOW):
+        raise ValueError("S182 dispatch requires its reserved window and exact side names")
+    if names is not None and (not isinstance(names, dict) or names.keys() != {"def", "ex"}
+                              or any(not isinstance(name, str) or not name for name in names.values())
+                              or names["def"] == names["ex"]):
+        raise ValueError("invalid S182 dispatch policy identities")
     identity = dict(seed0=packet["seed0"], deals=packet["deals"], kind=packet["kind"],
-                    dispatch_sha256=args.dispatch_sha256, holds=packet["holds"])
+                    dispatch_sha256=args.dispatch_sha256, holds=packet["holds"], degradation_names=names)
     if socket.gethostname() != packet["host"]:
         raise ValueError("wrong recovery host")
     if args.capture:

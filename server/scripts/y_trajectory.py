@@ -80,20 +80,22 @@ def main(argv=None):
                "fly_sha256": os.environ["SHENGJI_Y_CAPTURE_FLY_SHA256"],
                "play_seconds": PLAY_SECONDS, "bury_seconds": BURY_SECONDS,
                "environment": {k: v for k, v in os.environ.items() if k.startswith("SHENGJI_")}}
+    teacher = hooks = None
     if args.declare_teacher_pair:
         sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
-        if args.inspect:
-            from dev.bd_declare_speed.trajectory_capture import teacher_config
+        from dev.bd_declare_speed import trajectory_capture
 
-            receipt["declare_teacher"] = teacher_config(*args.declare_teacher_pair)
-        else:
-            rest.extend(["--declare-teacher-pair", *args.declare_teacher_pair])
+        teacher = trajectory_capture.teacher_config(*args.declare_teacher_pair)
+        hooks = (trajectory_capture.teacher_bots, trajectory_capture.capture_row)
+        if args.inspect:
+            receipt["declare_teacher"] = teacher
     print(json.dumps(receipt, sort_keys=True), flush=True)
     if args.inspect:
         return 0
     from shengji.harvest.trajectory import main as generate
     return generate(rest + ["--cap", str(args.cap), "--policy", name, "--explore-rate", "0", "--explore-k", "0",
-                            "--round-mix", "sampled", "--capture-served-budget"])
+                            "--round-mix", "sampled", "--capture-served-budget"],
+                    declare_teacher=teacher, teacher_hooks=hooks)
 
 
 if __name__ == "__main__":

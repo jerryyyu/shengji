@@ -165,3 +165,76 @@ def test_scale_releases_a_worker_without_waiting_for_the_slowest_shard(tmp_path,
     assert [line.split()[1] for line in (tmp_path / "SHA256SUMS").read_text().splitlines()] == [
         scale_teacher.shard_name(index) for index in range(3)
     ]
+
+
+def _fixture_teacher_bots(config, seeds):
+    return list(seeds)
+
+
+def _fixture_teacher_label(bot, rnd, seat, final, model):
+    from dev.bd_declare_speed.distill_teacher import actor_view
+
+    if final:
+        return dict(actor=actor_view(rnd, seat, final),
+                    candidates=[{"banker": 0, "trump": "flip", "cards": "PASS"}],
+                    choice="PASS", values=[0.0])
+    return None
+
+
+def test_rt6_labels_reach_frozen_features_from_spawned_mirror_workers(tmp_path):
+    from dev.bd_declare_speed import rt6_labels, scale_fit
+    from shengji.harvest import trajectory
+    from shengji.harvest.common import sha256_file
+    from shengji.harvest.rebuild import deck_from_seed
+
+    seed = 4_100_000
+    model_sha = "a" * 64
+    labelled = trajectory.build_config(seed0=seed, select_worlds=2, report_worlds=30, explore_rate=0.0)
+    labelled["declare_teacher"] = {"model_sha": model_sha}
+    labelled["run_id"] = trajectory.run_id_for(labelled)
+    sidecars, failures, _ = trajectory.run_clusters(
+        labelled, rounds=2, seed0=seed, out_dir=tmp_path, workers=2, split_tail_mirrors=True,
+        teacher_hooks=(_fixture_teacher_bots, _fixture_teacher_label),
+    )
+    assert not failures
+    side = sidecars[0]
+    capture = side["declare_teacher"]
+    _, side_path = trajectory.shard_paths(tmp_path, 0)
+    manifest = trajectory.build_run_manifest(labelled, {}, rounds=2, sidecars=sidecars,
+                                             merged=None, out_dir=tmp_path)
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest))
+    terminal = tmp_path / "terminal.json"
+    terminal.write_text(json.dumps(dict(
+        status="completed", returncode=0, lock_retained=False,
+        leg_seal=dict(manifest_sha256=sha256_file(manifest_path), run_id=labelled["run_id"],
+                      seed0=seed, rounds=2),
+    )))
+    terminal_sha = sha256_file(terminal)
+    trajectory.shard_paths(tmp_path, 0)[0].unlink()
+    deals = list(rt6_labels.iter_deals(tmp_path, terminal, terminal_sha, model_sha=model_sha))
+    assert len(deals) == 1
+    deal = deals[0]
+    assert deal["mirror_counts"] == [4, 4]
+    assert deal["key"] == rt6_labels.deal_key(deck_from_seed("2", None, seed))
+    cache = tmp_path / "features"
+    cache.mkdir()
+    paths, ballots, candidates, _, _ = scale_fit.prepare_rt6_features(
+        SimpleNamespace(package_sha256=model_sha), [(tmp_path, terminal, terminal_sha)],
+        cache, guard=lambda: None, holdout_keys=set(),
+        feature_encoder=lambda _trunk, actor, _ballot: np.asarray([[actor["seat"]]], dtype=np.float32),
+    )
+    assert ballots == candidates == 8 and len(paths) == 1
+    with np.load(paths[0], allow_pickle=False) as encoded:
+        assert encoded["features"][:, 0].tolist() == list(range(4)) * 2
+        assert encoded["lengths"].tolist() == [1] * 8
+        assert encoded["choices"].tolist() == encoded["values"].tolist() == [0] * 8
+    with pytest.raises(ValueError, match="excluded deal"):
+        list(rt6_labels.iter_deals(tmp_path, terminal, terminal_sha, model_sha=model_sha,
+                                  excluded_keys={deal["key"]}))
+
+    capture["rounds"].pop()
+    side_path.chmod(0o644)
+    side_path.write_text(json.dumps(side))
+    with pytest.raises(ValueError, match="label source digest differs"):
+        list(rt6_labels.iter_deals(tmp_path, terminal, terminal_sha, model_sha=model_sha))

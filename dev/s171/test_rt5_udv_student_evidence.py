@@ -5,6 +5,7 @@ import shutil
 import pytest
 
 import rt5_udv_student_evidence as evidence
+from shengji import releases
 from shengji.luna.benchmark_readout_receipt import run_once
 
 
@@ -14,7 +15,8 @@ def write(path, value):
     return sha256(data).hexdigest()
 
 
-def prepare(tmp_path, *, other_head=False, lb=-0.004, cpu=True, p99=0.110, strength_deals=3920, change_timing=None):
+def prepare(tmp_path, *, other_head=False, lb=-0.004, cpu=True, p99=0.110, strength_deals=3920, change_timing=None,
+            incumbent=None):
     model = "0" * 64
     pilot = tmp_path / "pilot.json"
     selected = write(pilot, dict(
@@ -51,10 +53,12 @@ def prepare(tmp_path, *, other_head=False, lb=-0.004, cpu=True, p99=0.110, stren
         key, fields = change_timing
         timings["distilled"][key].update(fields)
     agreement = dict(matched=950, changed=4, unmatched=50)
+    pacing = (dict(keeps_r55_deal_pace=True) if incumbent is None
+              else dict(incumbent_release=56, incumbent_policy=incumbent, keeps_r56_deal_pace=True))
     run_once(fly / "readout", dict(root=str(fly), reader=timing_reader, cohort_sha256=plan_sha),
              lambda: dict(mode="student", deals=300, cohort_sha256=plan_sha, timing=timings,
                           agreement_vs_full_w64=agreement, agreement_vs_incumbent=agreement,
-                          diagnostic_only=not cpu, clears_150ms=True, keeps_r55_deal_pace=True,
+                          diagnostic_only=not cpu, clears_150ms=True, **pacing,
                           timing_cpu_evidence=[dict(machine="abc")] if cpu else [],
                           faults=dict(incomplete=0, fallbacks=0, abandons=0)))
     return (pilot, selected, strength, reservation, terminal, fly, plan_sha)
@@ -75,6 +79,18 @@ def test_refuses_strength_result_from_a_different_student(tmp_path):
     args = prepare(tmp_path, other_head=True)
     with pytest.raises(ValueError, match="selected student"):
         evidence.compare(*args)
+
+
+@pytest.mark.parametrize("kind", ["r55", "wrong-r56", "served-r56"])
+def test_scale_timing_requires_the_exact_served_r56_incumbent(tmp_path, kind):
+    actual = releases.load(56)["bot_name"]
+    incumbent = {"r55": None, "wrong-r56": "another-policy", "served-r56": actual}[kind]
+    _, student, *_, fly, plan = prepare(tmp_path, incumbent=incumbent)
+    if kind == "served-r56":
+        assert evidence._timing(fly, plan, student, release=56)["passed"]
+    else:
+        with pytest.raises(ValueError, match="different (incumbent release|R56 policy)"):
+            evidence._timing(fly, plan, student, release=56)
 
 
 @pytest.mark.parametrize("fault", [

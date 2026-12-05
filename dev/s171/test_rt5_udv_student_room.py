@@ -153,6 +153,8 @@ def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp
 
     rows = asyncio.run(capture())
     report = student.summarize(rows, sides, 23, 2)
+    assert report["incumbent_release"] == (56 if worlds else 55)
+    assert report["incumbent_policy"] == sides["incumbent"].name
     assert report["agreement_vs_full_w64"]["matched"] > 0
     assert report["agreement_vs_incumbent"]["matched"] > 0
     assert report["diagnostic_only"] and not report["clears_150ms"]
@@ -332,6 +334,8 @@ releases.RELEASES_DIR = guest / "server/releases"
 served_config.FLY_TOML = guest / "fly.toml"
 pair = json.loads((guest / "rt5-pair.json").read_bytes())
 sides = student.build_sides([guest / "models"], pair, guest / "student-report.json", head_sha)
+assert sides["incumbent"].name == releases.load(56)["bot_name"]
+assert sides["incumbent"].make(17).unified_value_model.package_sha256 == student.RT5_A_SHA256["UNIFIED"]
 bot = sides[student.STUDENT_ARM].make(17)
 rnd = Round("2", None, random.Random(7))
 rnd.hands[0] = ["S2"]

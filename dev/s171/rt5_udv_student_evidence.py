@@ -58,7 +58,7 @@ def _strength(root, plan_sha, terminal_sha, student_sha, transfer=None):
                 deals=plan["deals"], vs_r56=vs_r56)
 
 
-def _timing(root, plan_sha, student_sha):
+def _timing(root, plan_sha, student_sha, release=55):
     plan = json.loads(cohort._sealed(root / "plan.json", cohort.META_BYTES, plan_sha))
     if plan.get("mode") != "student" or plan.get("student_sha256") != student_sha:
         raise ValueError("Fly reservation differs from the selected student")
@@ -66,6 +66,13 @@ def _timing(root, plan_sha, student_sha):
     if (result.get("mode") != "student" or result.get("cohort_sha256") != plan_sha
             or result.get("deals") != plan["count"]):
         raise ValueError("Fly report differs from its full paired reservation")
+    if result.get("incumbent_release", 55) != release:
+        raise ValueError("Fly result used a different incumbent release")
+    if release == 56:
+        from shengji import releases
+
+        if result.get("incumbent_policy") != releases.load(56)["bot_name"]:
+            raise ValueError("Fly result used a different R56 policy")
     arms = result["timing"]
     if set(arms) != set(student.ARMS):
         raise ValueError("Fly result lacks the paired student, incumbent and full W64 arms")
@@ -94,21 +101,22 @@ def _timing(root, plan_sha, student_sha):
             raise ValueError("invalid paired Fly decision agreement")
     faults = result["faults"]
     passed = (bool(planned) and planned == witnessed and result.get("diagnostic_only") is False
-              and result.get("clears_150ms") is True and result.get("keeps_r55_deal_pace") is True
+              and result.get("clears_150ms") is True and result.get(f"keeps_r{release}_deal_pace") is True
               and admissions["n"] >= MIN_TIMED_ADMISSIONS and admissions["p99"] <= cohort.room.TARGET_SECONDS
               and measured_pace_ok and all(value["matched"] > 0 for value in choice_comparisons.values())
               and faults == dict(incomplete=0, fallbacks=0, abandons=0))
     return dict(passed=passed, timing=arms, comparisons=choice_comparisons, faults=faults,
-                cohort_sha256=plan_sha, deals=plan["count"])
+                cohort_sha256=plan_sha, deals=plan["count"], incumbent_release=release)
 
 
 def compare(pilot, student_sha, strength_root, strength_plan_sha, strength_terminal_sha,
             timing_root, timing_plan_sha, *, strength_transfer=None):
     for root in (strength_root, timing_root):
         cohort._hold(root)
-    student.load_student(pilot, student_sha)
+    raw = cohort._sealed(pilot, student.STUDENT_REPORT_BYTES, student_sha)
+    student.parse_student_report(raw)
     strength = _strength(strength_root, strength_plan_sha, strength_terminal_sha, student_sha, strength_transfer)
-    timing = _timing(timing_root, timing_plan_sha, student_sha)
+    timing = _timing(timing_root, timing_plan_sha, student_sha, student.incumbent_release(raw))
     for root in (strength_root, timing_root):
         cohort._hold(root)
     return dict(student_sha256=student_sha, passes_strength_and_fly=strength["passed"] and timing["passed"],

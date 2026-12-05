@@ -123,7 +123,7 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
 
 
 def summarize(records, sides, seed0, count, *, start=0, comparison_arm="optimized_one",
-              student_receipt=None):
+              student_receipt=None, incumbent_release=55):
     """Refuse incomplete or faulted rooms before scoring timing or agreement."""
     readout = timing.dev.readout
     arms = ("incumbent", "full_w64", comparison_arm)
@@ -221,18 +221,21 @@ def summarize(records, sides, seed0, count, *, start=0, comparison_arm="optimize
     if not comparison["matched"]:
         raise ValueError("no matched full-W64 declaration opportunities")
     candidate = timing_report[comparison_arm]
-    r55 = timing_report["incumbent"]
-    pace_deltas = {metric: candidate[metric]["p99"] - r55[metric]["p99"]
+    incumbent_timing = timing_report["incumbent"]
+    pace_deltas = {metric: candidate[metric]["p99"] - incumbent_timing[metric]["p99"]
                    for metric in ("card_gap", "longest_gap", "deal_total")}
     enough = candidate["admitted"]["n"] >= 1000
     report = dict(timing=timing_report, agreement_vs_full_w64=comparison,
                 faults=dict(incomplete=0, fallbacks=0, abandons=0),
-                sufficient_sample=enough, p99_delta_vs_r55_seconds=pace_deltas,
-                clears_150ms=enough and candidate["admitted"]["p99"] <= TARGET_SECONDS,
-                keeps_r55_deal_pace=enough and all(delta <= 0 for delta in pace_deltas.values())
-                and candidate["longest_gap"]["p99"] <= CARD_GAP_SECONDS)
+                sufficient_sample=enough, clears_150ms=enough and candidate["admitted"]["p99"] <= TARGET_SECONDS)
+    report[f"p99_delta_vs_r{incumbent_release}_seconds"] = pace_deltas
+    report[f"keeps_r{incumbent_release}_deal_pace"] = (
+        enough and all(delta <= 0 for delta in pace_deltas.values())
+        and candidate["longest_gap"]["p99"] <= CARD_GAP_SECONDS)
     if student_receipt is not None:
         report["agreement_vs_incumbent"] = compare("incumbent")
+        report["incumbent_release"] = incumbent_release
+        report["incumbent_policy"] = incumbent
     return report
 
 

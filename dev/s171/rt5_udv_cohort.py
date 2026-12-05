@@ -205,8 +205,9 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path, clock_rec
         report = summarize(records(), sides, plan["seed0"], plan["count"], **kwargs)
         if not cpu_evidence or clock_recovery is not None:
             report["clears_150ms"] = False
-            if "keeps_r55_deal_pace" in report:
-                report["keeps_r55_deal_pace"] = False
+            pace_key = f"keeps_r{report.get('incumbent_release', 55)}_deal_pace"
+            if pace_key in report:
+                report[pace_key] = False
         _hold(root)
         return dict(report, cohort_sha256=plan_sha, mode=plan["mode"], deals=plan["count"],
                     timing_cpu_evidence=cpu_evidence)

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from functools import partial
 from hashlib import sha256
 import json
+from pathlib import Path
 import re
 from time import perf_counter
 from types import MethodType
@@ -15,6 +16,8 @@ import declare_admission_trace as trace
 from rt5_udv_cohort import _sealed
 from dev.bd_declare_speed import distill_student as scorer, distill_teacher as teacher, few_world
 from dev.bd_declare_speed.rt5_pair import RT5_A_SHA256
+from shengji import releases
+from shengji.eval import served_config
 from shengji.train.optional_stage import OptionalStage
 from shengji.train.pv_search_policy import PVSearchBudgetExceeded
 
@@ -96,6 +99,11 @@ def load_student(report, expected_sha):
     return parse_student_report(_sealed(report, STUDENT_REPORT_BYTES, expected_sha))
 
 
+def incumbent_release(raw):
+    return 56 if json.loads(raw).get("training_window") == SCALE_TRAINING_WINDOW else 55
+
+
+
 def parse_student_report(raw):
     evidence = json.loads(raw)
     if not isinstance(evidence, dict):
@@ -139,10 +147,11 @@ def parse_student_report(raw):
 class StudentSide:
     """Use the full RT5 bot for every operation except gated declarations."""
 
-    def __init__(self, full, head, head_sha):
+    def __init__(self, full, head, head_sha, *, release=55):
         self.full = full
         self.head = head
         self.head_sha = head_sha
+        self.incumbent_release = release
         self.declare_worlds = getattr(head, "worlds", 0)
         self.name = f"{full.name}-actor-declare-{head_sha[:12]}"
 
@@ -159,11 +168,34 @@ class StudentSide:
 
 
 def build_sides(directories, pair, report, report_sha):
-    head = load_student(report, report_sha)
-    baseline = timing.build_sides(directories, pair)
-    full = baseline["full_w64"]
-    return {"incumbent": baseline["incumbent"], "full_w64": full,
-            STUDENT_ARM: StudentSide(full, head, report_sha)}
+    raw = _sealed(report, STUDENT_REPORT_BYTES, report_sha)
+    head = parse_student_report(raw)
+    release = incumbent_release(raw)
+    if release == 55:
+        baseline = timing.build_sides(directories, pair)
+        incumbent, full = baseline["incumbent"], baseline["full_w64"]
+    else:
+        manifest = releases.load(release)
+        pair = timing.validate_pair(pair)
+        paths = {}
+        for directory in directories:
+            paths.update(releases.package_paths(manifest, directory))
+        for name, package in manifest["packages"].items():
+            for key in package["env_path"]:
+                if key in pair:
+                    path = Path(pair[key])
+                    if not path.is_absolute() or path.is_symlink():
+                        raise ValueError("expected a local pinned RT5 package")
+                    paths[name] = path
+        if paths.keys() != manifest["packages"].keys():
+            raise ValueError("timing requires every served R56 package")
+        incumbent_env = releases.local_env(manifest, paths)
+        full_env = served_config.apply_overrides(incumbent_env, ("udv",))
+        full_env["SHENGJI_BOT"] = served_config.registry_name(full_env)
+        side = timing.timing.dev.duel.Side
+        incumbent, full = side(incumbent_env), side(full_env)
+    return {"incumbent": incumbent, "full_w64": full,
+            STUDENT_ARM: StudentSide(full, head, report_sha, release=release)}
 
 
 def _decide_declare(self, rnd, seat, final=False, *, check_budget=None):
@@ -246,11 +278,14 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
 
 
 def summarize(records, sides, seed0, count, *, start=0, isolated_cpu_verified=False):
+    release = sides[STUDENT_ARM].incumbent_release
     report = timing.summarize(
         records, sides, seed0, count, start=start, comparison_arm=STUDENT_ARM,
+        incumbent_release=release,
         student_receipt=lambda value: valid_student_receipt(value, sides),
     )
     report["diagnostic_only"] = not isolated_cpu_verified
     if not isolated_cpu_verified:
-        report.update(clears_150ms=False, keeps_r55_deal_pace=False)
+        report.update(clears_150ms=False)
+        report[f"keeps_r{release}_deal_pace"] = False
     return report

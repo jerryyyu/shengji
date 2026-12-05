@@ -68,12 +68,21 @@ def freeze(inputs, pair_path, output, revision, *, student=None):
     support["rt5-pair.json"] = (json.dumps(pair, sort_keys=True).encode(), 0o600)
     if student:
         from rt5_udv_cohort import _sealed
-        from rt5_udv_student_room import STUDENT_REPORT_BYTES, parse_student_report
+        from rt5_udv_student_room import STUDENT_REPORT_BYTES, incumbent_release, parse_student_report
 
         path, digest = student
         raw = _sealed(Path(path).absolute(), STUDENT_REPORT_BYTES, digest)
 
         parse_student_report(raw)
+        if incumbent_release(raw) == 56:
+            release_path = "server/releases/r56.json"
+            support.update(read_files(revision, release_path))
+            release = json.loads(support[release_path][0])
+            for package in release["packages"].values():
+                keys = set(package["env_path"]) & pair.keys()
+                path = str(Path(pair[keys.pop()]).relative_to(GUEST_ROOT)) if keys else f"models/{package['basename']}"
+                if path not in support or sha(support[path][0]) != package["sha256"]:
+                    raise ValueError(f"R56 package bytes differ for {package['basename']}")
         support["student-report.json"] = (raw, 0o600)
     support["source-head"] = (f"{revision}\n".encode(), 0o600)
     support["image-source.sha256"] = (manifest(read_files(revision, *RUNTIME)), 0o600)

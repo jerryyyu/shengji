@@ -87,8 +87,11 @@ def _sides(plan):
         if sides[student.STUDENT_ARM].declare_worlds != spec.get("few_worlds", 0):
             raise ValueError("strength reservation differs from the student world count")
         if spec.get("include_r56", False):
-            _, release = timing.rt5_envs(directories, pair)
-            sides["r56"] = timing.timing.dev.duel.Side(release)
+            if sides[student.STUDENT_ARM].incumbent_release == 56:
+                sides["r56"] = sides["incumbent"]
+            else:
+                _, release = timing.rt5_envs(directories, pair)
+                sides["r56"] = timing.timing.dev.duel.Side(release)
         return sides
     return strength.build_sides(directories, timing.validate_pair(pair),
                                 include_full_w64="full_w64_lb95_min" in plan["bar"])

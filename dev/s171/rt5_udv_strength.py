@@ -113,7 +113,7 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
 
 
 def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
-    """Score paired declaration policies against the same R55 opponent."""
+    """Score paired declaration policies against a common incumbent."""
     readout = room.dev.readout
     expected = {(seed, mirror) for seed in range(seed0, seed0 + count) for mirror in (0, 1)}
     modes = tuple(mode for mode in sides if mode != "incumbent")
@@ -125,6 +125,7 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
     rooms_with_defender_wait = 0
     distilled = student.STUDENT_ARM in modes
     candidate_mode = student.STUDENT_ARM if distilled else "async"
+    r56_incumbent = distilled and sides[candidate_mode].incumbent_release == 56
     model = sides["full_w64" if distilled else "async"].env["SHENGJI_PV_UNIFIED_SHA256"][:8]
 
     for record in records:
@@ -210,7 +211,7 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
         bury = record["bury"]
         if not readout._seat(banker) or banker != bury["seat"]:
             raise ValueError("strength room did not bury with its banker")
-        errors = readout._site_reasons(mode, "bury", bury["receipt"], banker % 2 == mirror,
+        errors = readout._site_reasons(mode, "bury", bury["receipt"], r56_incumbent or banker % 2 == mirror,
                                        unified_model=model)
         if errors:
             raise ValueError(errors[0])

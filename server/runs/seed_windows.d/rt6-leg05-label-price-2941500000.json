@@ -1,0 +1,14 @@
+{
+  "name": "rt6-leg05-label-price-2941500000",
+  "purpose": "trajectory",
+  "seed0": 2941500000,
+  "clusters": 60,
+  "span": [
+    2941500000,
+    2941500060
+  ],
+  "created_at": "2026-12-05T19:10:00+00:00",
+  "host": "ultra",
+  "git_head": "a29c1d8be880795d90f6d58afb8f1f2d14dd0cab",
+  "note": "RT6 leg05 declare-label overhead probe: the same 60 seeds in a label-off and a label-on arm. Capacity measurement only; neither output joins any training corpus. Sampled-round-mix deal keys clear of the RT5 A corpus, the R55 lineage, the archive indexes, the direct RT4 index and the continuation set."
+}

@@ -128,3 +128,45 @@ def test_refuses_a_receipt_without_matching_supervisor_completion(cohort_inputs)
     with pytest.raises(ValueError, match="supervisor terminal"):
         cohort.read_once(root, path, digest, reader="codex", inputs=[], pair_path=pair)
     assert not (root / "readout").exists()
+
+
+def test_clock_recovery_reuses_only_the_exact_refused_sealed_cohort(tmp_path, monkeypatch):
+    pair = tmp_path / "pair.json"
+    pair.write_text("{}")
+    root = tmp_path / "cohort"
+    plan = make_cohort(root, pair, [[dict(seed=5)] * 8], mode="async")
+    register_fixture(monkeypatch, plan)
+    path = root / "plan.json"
+    plan_sha = seal_json(path, plan)
+    terminal = root / "U.terminal"
+    terminal.write_text(f"SEALED plan_sha256={plan_sha} driver=fixture rc=0\n")
+    monkeypatch.setattr(cohort.room, "build_sides", lambda *_: {})
+    calls = []
+
+    def summarize(records, sides, seed0, count, *, legacy_commit_clock=False):
+        calls.append(len(list(records)))
+        if not legacy_commit_clock:
+            raise ValueError(cohort.CLOCK_REFUSAL)
+        return {"fixture": "recovered"}
+
+    monkeypatch.setattr(cohort.room, "summarize_async", summarize)
+    args = dict(reader="codex", inputs=[], pair_path=pair)
+    with pytest.raises(ValueError, match=cohort.CLOCK_REFUSAL):
+        cohort.read_once(root, path, plan_sha, **args)
+    refusal = root / "readout/refusal.json"
+    binding = dict(root=str(root), cohort_sha256=plan_sha, reader=plan["reader"],
+                   producer_sha256=plan["producer_sha256"],
+                   analysis_sha256=sha256(Path(cohort.room.__file__).read_bytes()).hexdigest(),
+                   supervisor_terminal_sha256=sha256(terminal.read_bytes()).hexdigest(),
+                   refusal_sha256=sha256(refusal.read_bytes()).hexdigest())
+    approval = root / "clock-recovery.json"
+    wrong = seal_json(approval, dict(binding, refusal_sha256="0" * 64))
+    with pytest.raises(ValueError, match="seal differs"):
+        cohort.read_once(root, path, plan_sha, **args, clock_recovery=(approval, wrong))
+    assert not (root / "readout-clock-recovery").exists()
+    pin = seal_json(approval, binding)
+    recovered = cohort.read_once(root, path, plan_sha, **args, clock_recovery=(approval, pin))
+    assert recovered["fixture"] == "recovered"
+    assert cohort.read_once(root, path, plan_sha, **args, clock_recovery=(approval, pin)) == recovered
+    assert calls == [8, 8]
+    assert sha256(refusal.read_bytes()).hexdigest() == binding["refusal_sha256"]

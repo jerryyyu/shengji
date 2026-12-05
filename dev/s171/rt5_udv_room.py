@@ -208,7 +208,7 @@ async def collect_async(sides, seed0, count, scratch, hold, *, start=0):
                     yield dict(seed=seed0 + index, arm=arm, async_declare=enabled, row=row)
 
 
-def summarize_async(records, sides, seed0, count, *, start=0):
+def summarize_async(records, sides, seed0, count, *, start=0, legacy_commit_clock=False):
     readout = timing.dev.readout
     rooms = {arm: {} for arm in ASYNC_ARMS}
     samples = {arm: dict(admitted=[], queued_to_completed=[], queued_to_commit=[],
@@ -271,7 +271,7 @@ def summarize_async(records, sides, seed0, count, *, start=0):
                 raise ValueError(errors[0])
             committed = "commit_seconds" in attempt
             if committed and (not readout._timing(attempt["commit_seconds"])
-                              or attempt["commit_seconds"] < seconds):
+                              or (not legacy_commit_clock and attempt["commit_seconds"] < seconds)):
                 raise ValueError("declare commit preceded its admitted search")
             counts[arm]["completed"] += 1
             counts[arm]["committed" if committed else "superseded"] += 1
@@ -284,7 +284,7 @@ def summarize_async(records, sides, seed0, count, *, start=0):
                 values["final_admitted" if final else "admitted"].append(compute)
                 if not final:
                     values["queued_to_completed"].append(seconds)
-                    if committed:
+                    if committed and not legacy_commit_clock:
                         values["queued_to_commit"].append(attempt["commit_seconds"])
         if type(row.get("committed_declare_count")) is not int or row["committed_declare_count"] != room_commits:
             raise ValueError(f"{arm}: declaration commits differ from the room log")
@@ -318,6 +318,7 @@ def summarize_async(records, sides, seed0, count, *, start=0):
     target = stats["async_full_w64"]["admitted"]
     enough = target["n"] >= 1000
     return dict(timing=stats, attempts=counts, async_agreement=agreement,
+                commit_clock="legacy-unavailable" if legacy_commit_clock else "server-elapsed",
                 p99_delta_vs_r55_seconds=deltas,
                 sufficient_sample=enough, clears_150ms=enough and target["p99"] <= TARGET_SECONDS,
                 keeps_r55_deal_pace=enough and all(

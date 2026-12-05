@@ -18,7 +18,7 @@ class DeclareAdmissionTrace:
 
     def event(self, seat, name, elapsed):
         if name == "queued":
-            attempt = dict(seat=seat, status=name, queued_at=perf_counter())
+            attempt = dict(seat=seat, status=name)
             self.attempts.append(attempt)
             self.current.set(attempt)
             return
@@ -53,7 +53,7 @@ class DeclareAdmissionTrace:
             raise ValueError("committed declaration differs from the measured search")
         if "commit_seconds" in attempt:
             raise ValueError("declare admission committed twice")
-        attempt["commit_seconds"] = perf_counter() - attempt["queued_at"]
+        attempt["commit_seconds"] = attempt["elapsed_seconds"] + (perf_counter() - attempt["completed_at"])
         attempt["commit_hand_cards"] = hand_cards
 
     def finish(self, first_card_at):
@@ -63,7 +63,7 @@ class DeclareAdmissionTrace:
             raise ValueError("completed declare admission has no outcome receipt")
         rows = []
         for attempt in self.attempts:
-            row = {key: value for key, value in attempt.items() if key not in ("queued_at", "completed_at")}
+            row = {key: value for key, value in attempt.items() if key != "completed_at"}
             if "completed_at" in attempt:
                 row["completed_after_first_card"] = attempt["completed_at"] - first_card_at
             rows.append(row)

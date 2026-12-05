@@ -17,6 +17,7 @@ from shengji.luna.benchmark_readout_receipt import run_once
 
 META_BYTES = 1 << 20
 ROOM_BYTES = 256 << 10
+CLOCK_REFUSAL = "declare commit preceded its admitted search"
 
 
 def _bytes(path, limit, digest=None):
@@ -79,7 +80,28 @@ def _shards(root, plan):
     return receipts
 
 
-def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path):
+def _clock_recovery(root, plan, plan_sha, reader_ref, authorization):
+    path, pin = authorization
+    binding = json.loads(_sealed(Path(path).absolute(), META_BYTES, pin))
+    expected = dict(root=str(root), cohort_sha256=plan_sha, reader=reader_ref,
+                    analysis_sha256=sha256(Path(room.__file__).read_bytes()).hexdigest(),
+                    producer_sha256=plan["producer_sha256"])
+    if (plan["mode"] != "async" or plan["reader"]["name"] != reader_ref["name"]
+            or any(binding.get(k) != v for k, v in expected.items())):
+        raise ValueError("wrong clock recovery binding")
+    terminal = _sealed(root / "U.terminal", META_BYTES, binding["supervisor_terminal_sha256"]).decode().split()
+    if len(terminal) != 4 or terminal[:2] != ["SEALED", f"plan_sha256={plan_sha}"]:
+        raise ValueError("clock recovery requires the sealed original supervisor terminal")
+    refusal = json.loads(_sealed(root / "readout" / "refusal.json", META_BYTES, binding["refusal_sha256"]))
+    original_claim = dict(root=str(root), cohort_sha256=plan_sha, reader=plan["reader"])
+    if (refusal.get("status") != "refused" or refusal.get("identity") != original_claim
+            or refusal.get("error") != {"type": "ValueError", "message": CLOCK_REFUSAL}
+            or (root / "readout" / "receipt.json").exists()):
+        raise ValueError("clock recovery requires the exact original timing refusal")
+    return pin
+
+
+def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path, clock_recovery=None):
     root = root.absolute()
     if root.resolve() != root or not root.is_dir():
         raise ValueError("expected canonical cohort root")
@@ -88,13 +110,19 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path):
     here = Path(__file__).resolve()
     reader_ref = dict(name=reader, path=str(here), sha256=sha256(here.read_bytes()).hexdigest())
     producer_sha = sha256(Path(room.__file__).read_bytes()).hexdigest()
-    if (plan["reader"] != reader_ref or plan["producer_sha256"] != producer_sha or not _span(plan["seed0"], plan["count"])
+    if (not _span(plan["seed0"], plan["count"])
             or plan["mode"] not in ("serial", "async")
             or any(not re.fullmatch(r"[a-f0-9]{64}", plan[key])
                    for key in ("pair_sha256", "launcher_id", "bundle_sha256"))):
         raise ValueError("wrong reader or cohort reservation")
     output = root / "readout"
     identity = dict(root=str(root), cohort_sha256=plan_sha, reader=reader_ref)
+    if clock_recovery is None:
+        if plan["reader"] != reader_ref or plan["producer_sha256"] != producer_sha:
+            raise ValueError("wrong reader or cohort reservation")
+    else:
+        identity["clock_recovery_sha256"] = _clock_recovery(root, plan, plan_sha, reader_ref, clock_recovery)
+        output = root / "readout-clock-recovery"
     if output.exists() or output.is_symlink():
         receipt = json.loads(_bytes(output / "receipt.json", META_BYTES))
         if receipt.get("status") != "complete" or receipt.get("identity") != identity:
@@ -127,7 +155,8 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path):
                 yield record
 
     def summarize_once():
-        report = summarize(records(), sides, plan["seed0"], plan["count"])
+        kwargs = {"legacy_commit_clock": True} if clock_recovery is not None else {}
+        report = summarize(records(), sides, plan["seed0"], plan["count"], **kwargs)
         _hold(root)
         return dict(report, cohort_sha256=plan_sha, mode=plan["mode"], deals=plan["count"])
 
@@ -143,7 +172,8 @@ if __name__ == "__main__":
     parser.add_argument("--reader", required=True)
     parser.add_argument("--inputs", type=Path, action="append", required=True)
     parser.add_argument("--rt5-pair", type=Path, required=True)
+    parser.add_argument("--clock-recovery", nargs=2, metavar=("BINDING", "SHA256"))
     args = parser.parse_args()
     report = read_once(args.root, args.plan, args.plan_sha256, reader=args.reader,
-                       inputs=args.inputs, pair_path=args.rt5_pair)
+                       inputs=args.inputs, pair_path=args.rt5_pair, clock_recovery=args.clock_recovery)
     print(json.dumps(report, allow_nan=False))

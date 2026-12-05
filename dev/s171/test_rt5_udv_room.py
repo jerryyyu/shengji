@@ -246,3 +246,17 @@ def test_async_room_pacer_uses_real_async_runtime(monkeypatch, tmp_path):
                               inputs=[Path(item) for item in inputs.split(os.pathsep)], pair_path=Path(pair))
     assert pooled["timing"] == report["timing"]
     assert pooled["async_agreement"] == report["async_agreement"]
+
+    legacy = copy.deepcopy(rows)
+    for entry in legacy:
+        for attempt in entry["row"]["declare_admissions"]:
+            if "commit_seconds" in attempt:
+                attempt["commit_seconds"] = attempt["elapsed_seconds"] / 2
+    with pytest.raises(ValueError, match=cohort.CLOCK_REFUSAL):
+        probe.summarize_async(legacy, sides, 23, 1)
+    recovered = probe.summarize_async(legacy, sides, 23, 1, legacy_commit_clock=True)
+    assert recovered["commit_clock"] == "legacy-unavailable"
+    assert recovered["attempts"] == report["attempts"]
+    assert recovered["async_agreement"] == report["async_agreement"]
+    for arm, metrics in report["timing"].items():
+        assert recovered["timing"][arm] == {**metrics, "queued_to_commit": None}

@@ -42,7 +42,7 @@ def test_parallel_tasks_keep_their_own_receipt_and_only_count_committed_work():
     assert "commit_seconds" not in stale
     assert (committed["seat"], committed["receipt"]["rows"]) == (2, 64)
     assert committed["final"] is True
-    assert committed["commit_seconds"] >= 0
+    assert committed["commit_seconds"] >= committed["elapsed_seconds"]
     assert committed["snapshot_hand_cards"] == committed["commit_hand_cards"] == 25
     assert stale["snapshot_hand_cards"] == 7 and "commit_hand_cards" not in stale
 

@@ -88,7 +88,10 @@ def test_measured_producer_and_reader_bind_each_deal_to_load(fixture_tapes, monk
     paths = [tmp_path / f"{arm}.jsonl" for arm in contention.ARMS]
     for index, (arm, path, tape) in enumerate(zip(contention.ARMS, paths, tapes, strict=True)):
         monkeypatch.setattr(contention, "capture_deal", lambda *args, **kwargs: copy.deepcopy(tape))
-        samples = iter(load_window(arm, 100 + index * 20).values())
+        window = load_window(arm, 100 + index * 20)
+        if arm == "loaded":
+            window["after"]["workers"][0]["runnable"] = False
+        samples = iter(window.values())
         monkeypatch.setattr(load_witness, "sample", lambda scope: next(samples))
         scope = load_scope(arm)
         contention.record(path, tmp_path, HEAD, arm, 7, 1, (models,), host="mini",

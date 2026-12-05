@@ -44,7 +44,7 @@ def test_read_real_ps_field_shapes_and_worker_token():
         load_witness._worker_rows(output.replace("s179-workers", "unrelated", 1), scope)
 
 
-def test_host_window_requires_cpu_progress_runnable_workers_and_continuity():
+def test_host_window_requires_cpu_progress_and_continuity():
     scope = load_scope("loaded")
     window = load_window("loaded", 100)
     previous = load_witness.check_window(window, scope, "loaded")
@@ -52,7 +52,6 @@ def test_host_window_requires_cpu_progress_runnable_workers_and_continuity():
     with pytest.raises(ValueError, match="ordered and nonoverlapping"):
         load_witness.check_window(load_window("loaded", 105), scope, "loaded", previous)
     changes = [
-        ("not all runnable", "runnable", False),
         ("command differs", "command_sha256", "a" * 64),
         ("changed identity", "started", "Wed Dec 2 09:00 2026"),
         ("did not advance CPU time", "cpu_cs", 100),

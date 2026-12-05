@@ -53,6 +53,32 @@ def test_unselected_file_fails(tmp_path, capsys):
     assert "selected by no CI job" in out and "server/tests/test_new.py" in out
 
 
+def test_research_matrix_selects_both_engines_and_requires_explicit_waivers(tmp_path, capsys):
+    workflow = """jobs:
+  readers:
+    strategy:
+      matrix:
+        engine: [pure, compiled]
+        suite: [readers]
+    steps:
+      - run: python scripts/test_checkout.py --engine ${{ matrix.engine }} -- ../dev/${{ matrix.suite }}
+"""
+    root = make_tree(tmp_path, workflow=workflow, tests=[])
+    selected = root / "dev/readers/test_reader.py"
+    new = root / "dev/other/test_new.py"
+    for path in (selected, new):
+        path.parent.mkdir(parents=True)
+        path.write_text("from shengji.engine import legal\n")
+
+    scan = check.scan_selection(root)
+    assert scan["modes"]["dev/readers/test_reader.py"] == {check.PURE, check.COMPILED}
+    assert check.run(root) == 1
+    assert "dev/other/test_new.py" in capsys.readouterr().out
+
+    (root / check.EXCLUSIONS_REL).write_text("dev/other/test_new.py  # hardware fixture\n")
+    assert check.run(root) == 0
+
+
 def test_commented_reference_does_not_select(tmp_path):
     workflow = wf("uv run pytest tests/test_a.py") + "      # tests/test_new.py is slow\n"
     root = make_tree(tmp_path, workflow=workflow, tests=["test_a.py", "test_new.py"])

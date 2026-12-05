@@ -1,0 +1,55 @@
+name: Research reader checks
+
+on:
+  pull_request:
+    paths:
+      - 'dev/**'
+      - 'server/**'
+      - 'tools/**'
+      - 'fly.toml'
+      - '.github/workflows/dev-reader-checks.yml'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  readers:
+    name: Readers (${{ matrix.suite }}, ${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [alphamu_endgame, asymmetric_ppo_rnad, bd_declare_speed, gumbel_puct, rl_targets_belief, s156/fly_timing, s158b, s165, s168, s169, s170, s171, s175, s177, s178, s188, s190, s192, s197, s198, s201]
+        engine: [pure, compiled]
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      PYTHONPATH: "${{ github.workspace }}:${{ github.workspace }}/dev/${{ matrix.suite }}"
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-0.10.4-dev-rl-${{ runner.os }}-${{ hashFiles('server/uv.lock') }}
+      - name: Install locked development and RL environment
+        run: python -m pip install uv==0.10.4 && uv sync --frozen --group dev --group rl
+      - name: Build the checkout engine
+        if: matrix.engine == 'compiled'
+        run: uv run python setup.py build_ext --inplace
+      - name: Check torch is available
+        run: uv run python -c 'import torch'
+      - name: Test the selected reader suite
+        run: uv run python scripts/test_checkout.py --engine ${{ matrix.engine }} -- -q --durations=10 ../dev/${{ matrix.suite }}

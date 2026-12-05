@@ -1,9 +1,7 @@
-from pathlib import Path
-
 import pytest
 
 from dev.s178 import lead_anchor
-from shengji.engine import fast
+from dev.s178.test_reply_inventory import _r55_package_paths
 from shengji.eval import served_config
 
 
@@ -19,11 +17,7 @@ def test_fixture_is_a_legal_open_lead():
 
 @pytest.fixture(scope="module")
 def r55_side():
-    if not fast.is_active():
-        pytest.skip("R55 uses the compiled engine")
-    vault = Path.home() / "model-vault"
-    paths = [vault / name for name in ("prod-r52", "rt4-r55", "unified-winner")]
-    env = lead_anchor.census.served_env(paths, overrides=("teacher-unbudgeted",))
+    env = lead_anchor.census.served_env(_r55_package_paths(), overrides=("teacher-unbudgeted",))
     return lead_anchor.census.Side(env)
 
 

@@ -35,7 +35,7 @@ source_check() {
   [ "$(id -un)" = jeryyu ] &&
     [ "$(git -C "$ROOT" rev-parse HEAD)" = "$(cat "$RUN/source-head")" ] &&
     [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=all)" ] &&
-    (cd "$INPUT" && shasum -c models.SHA256SUMS) &&
+    (cd "$MODELS" && shasum -c "$INPUT/models.SHA256SUMS") &&
     "$LANE_PY" - "$RUN/queue.json" "$LANE_ARMED_ID" <<'PY'
 import json
 from pathlib import Path

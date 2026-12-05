@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import plistlib
 import runpy
@@ -307,11 +308,16 @@ def seal_leg(spec, out):
         raise Refused('incomplete worker coverage')
     counts = Counter()
     total_bytes = 0
+    sidecar_bytes = 0
+    label_rows = 0
+    label_seconds = 0.0
     for i, shard in enumerate(manifest['shards']):
         prefix = f'shards/cluster-{i:06d}'
         if shard['path'] != prefix + '.jsonl' or shard['sidecar'] != prefix + '.json':
             raise Refused(f'wrong shard paths at cluster {i}')
-        side, digest = metadata(out/shard['sidecar'])
+        side_path = out/shard['sidecar']
+        side, digest = metadata(side_path)
+        sidecar_bytes += side_path.stat().st_size
         if (digest != shard['sidecar_sha256'] or side['run_id'] != run['run_id']
                 or shard['cluster'] != i or shard['seed'] != seed + i
                 or any(side[k] != shard[k] for k in ('path', 'cluster', 'seed', 'records', 'bytes', 'sha256'))
@@ -323,10 +329,14 @@ def seal_leg(spec, out):
             if (not isinstance(labels, dict) or labels.get('model_sha') != spec['declare_teacher']['model_sha']
                     or not isinstance(labels.get('rounds'), list)
                     or any(not isinstance(row, dict) or not isinstance(row.get('rows'), list)
+                           or type(row.get('seconds')) not in (int, float)
+                           or not math.isfinite(row['seconds']) or row['seconds'] < 0
                            for row in labels['rounds'])
                     or [(row.get('mirror'), row.get('seed')) for row in labels['rounds']]
                     != [(0, seed + i), (1, seed + i)]):
                 raise Refused(f'invalid declare teacher coverage at cluster {i}')
+            label_rows += sum(len(row['rows']) for row in labels['rounds'])
+            label_seconds += sum(row['seconds'] for row in labels['rounds'])
         path = out/shard['path']
         if path.is_symlink() or not path.is_file() or path.stat().st_size != shard['bytes']:
             raise Refused(f'invalid trajectory file at cluster {i}')
@@ -338,7 +348,10 @@ def seal_leg(spec, out):
     if counts != Counter(manifest['counts']) or counts['rounds'] != rounds:
         raise Refused('leg totals differ from published shards')
     seal = dict(manifest_sha256=manifest_sha, run_sha256=run_sha, runtime_sha256=runtime_sha,
-                run_id=run['run_id'], seed0=seed, rounds=rounds, trajectory_bytes=total_bytes)
+                run_id=run['run_id'], seed0=seed, rounds=rounds, trajectory_bytes=total_bytes,
+                sidecar_bytes=sidecar_bytes)
+    if 'declare_teacher' in spec:
+        seal['declare_teacher'] = dict(rows=label_rows, worker_seconds=label_seconds)
     if 'tranche_volumes' in spec:
         seal['archive_uuid'] = spec['tranche_volumes']['archive_uuid']
     return seal

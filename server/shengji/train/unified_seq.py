@@ -112,9 +112,11 @@ class OutcomeIndex:
     checked against the manifest's ``sidecar_sha256``.  ``manifests`` records each store used (local
     path -> manifest sha256, run id, seed0, shard count)."""
 
-    def __init__(self, store_map: Sequence[tuple[str, str, str]] = (), *, pinned_manifests=None):
+    def __init__(self, store_map: Sequence[tuple[str, str, str]] = (), *, pinned_manifests=None,
+                 excluded_deal_keys=()):
         self.store_map = [tuple(r) if len(r) == 3 else ("",) + tuple(r) for r in store_map]
         self.pinned_manifests = dict(pinned_manifests or {})
+        self.excluded_deal_keys = frozenset(excluded_deal_keys)
         self.lock = threading.Lock()
         self._stores: dict[str, dict] = {}
         self.manifests: dict[str, dict] = {}
@@ -140,6 +142,12 @@ class OutcomeIndex:
             raise UnifiedSeqError(f"store {local}: outcome manifest differs from its pin")
         man = json.loads(raw)
         from .belief_labels import cluster_paths
+        if self.excluded_deal_keys:
+            from .seed_clearance import STORE_DEAL_RECIPE_PREFIX
+
+            recipe = str((man.get("seeds") or {}).get("deal") or "")
+            if not recipe.startswith(STORE_DEAL_RECIPE_PREFIX):
+                raise UnifiedSeqError(f"store {local}: joint declare holdout check requires the seeded deal recipe")
         by_name = {Path(s["path"]).name: s for s in man["shards"]}
         if manifest_pin is not None:
             # The outcome path reads authenticated sidecars only. For a copied
@@ -179,6 +187,8 @@ def join_targets(part: Mapping[str, Any], stores: Sequence[str], index: OutcomeI
 
     Refuses a row whose seed or banker differs from its round's sidecar, or a round whose row count
     is not its sidecar's decision count. Each kept mirror must cover every play exactly once."""
+    from .seed_clearance import key_for_seed
+
     n = len(part["X"])
     out = np.full(n, -1, np.int16)
     if not n:
@@ -204,6 +214,8 @@ def join_targets(part: Mapping[str, Any], stores: Sequence[str], index: OutcomeI
             offset += len(rows)
             if np.any(part["seed"][rows].astype(np.int64) != int(rd["seed"])):
                 raise UnifiedSeqError(f"store {s} cluster {c} round {r}: row seed differs from the sidecar")
+            if index.excluded_deal_keys and key_for_seed(int(rd["seed"])) in index.excluded_deal_keys:
+                raise UnifiedSeqError("joint declare holdout deal appears in play training or calibration")
             if np.any(banker_of_row[rows] != int(rd["banker"])):
                 raise UnifiedSeqError(f"store {s} cluster {c} round {r}: banker differs from the sidecar")
             seats = part["row_seat"][rows].astype(np.int64)
@@ -602,28 +614,26 @@ def _declare_settings(args):
                 width=width, deals_per_step=batch)
 
 
-def _open_declare_data(args, settings):
+def _open_declare_data(args, settings, excluded_keys):
     from .belief_labels import SPLIT_SALT
     from .declare_aux import JointLabelBatches
-    from .rt6_declare_labels import read_excluded_keys
 
     splits = [json.loads((Path(directory) / "manifest.json").read_bytes())["split"]
               for directory in args.data]
     split = splits[0]
     if split["salt"] != SPLIT_SALT or any(other != split for other in splits[1:]):
         raise UnifiedSeqError("joint declare labels require one matching RT6 train/calib/test split")
-    keys = read_excluded_keys(*settings["excluded_keys"])
-    return JointLabelBatches(settings["legs"], model_sha=settings["model_sha"], excluded_keys=keys,
+    return JointLabelBatches(settings["legs"], model_sha=settings["model_sha"], excluded_keys=excluded_keys,
                              split=split, deals_per_step=settings["deals_per_step"])
 
 
 def _train(args, out: Path, status: str) -> int:
     import torch
+    from .rt6_declare_labels import read_excluded_keys
     torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
     device = torch.device(args.device)
     verified = bs._Verified()
-    index = OutcomeIndex(parse_store_map(args.store_map))
     entries = _pick_entries(entries_for(args.data, "train", exclude_seed_windows=args.exclude_seed_window),
                             args.max_train_rows, args.seed)
     if not entries:
@@ -634,7 +644,9 @@ def _train(args, out: Path, status: str) -> int:
     bs.check_init_identity(init, args.data)
     arch = {k: init["config"][k] for k in bs.DEFAULT_ARCH}
     declare_settings = _declare_settings(args)
-    declare_data = None if declare_settings is None else _open_declare_data(args, declare_settings)
+    excluded = () if declare_settings is None else read_excluded_keys(*declare_settings["excluded_keys"])
+    index = OutcomeIndex(parse_store_map(args.store_map), excluded_deal_keys=excluded)
+    declare_data = None if declare_settings is None else _open_declare_data(args, declare_settings, excluded)
     declare_width = None if declare_settings is None else declare_settings["width"]
     model = build_unified(arch, policy_detach=args.policy_detach, declare_width=declare_width)
     bs.apply_init(model.trunk, init)
@@ -831,7 +843,7 @@ def _run_identity(args, init_sha) -> dict:
             "data": list(args.data)}
     declare = _declare_settings(args)
     if declare is not None:
-        result["declare"] = declare
+        result["declare"] = dict(declare, play_holdout_checked=True)
     return result
 
 
@@ -874,7 +886,8 @@ def export(args) -> int:
     if declare_out is not None and declare_run is not None:
         meta["declare"] = dict(teacher_sha256=declare_run["model_sha"],
                                excluded_keys_sha256=declare_run["excluded_keys"][1],
-                               terminal_sha256=[leg[2] for leg in declare_run["legs"]])
+                               terminal_sha256=[leg[2] for leg in declare_run["legs"]],
+                               play_holdout_checked=declare_run.get("play_holdout_checked") is True)
     config = dict(saved["config"], heads=dict(saved["config"]["heads"]))
     config["heads"].pop("declare_width", None)
     sha = un.save_package(args.out, config, trunk, heads, meta)

@@ -110,7 +110,7 @@ def _round_outcomes(recs):
     return out
 
 
-def write_store(root: Path, clusters, seed0=1000):
+def write_store(root: Path, clusters, seed0=1000, *, seeded=False):
     """A trajectory store (manifest + shards + sidecars) of ``clusters`` (lists of records)."""
     sh = root / "shards"
     sh.mkdir(parents=True)
@@ -128,8 +128,10 @@ def write_store(root: Path, clusters, seed0=1000):
         shards.append({"cluster": k, "path": f"shards/{p.name}", "sha256": side["sha256"],
                        "bytes": p.stat().st_size, "sidecar": f"shards/{sp_.name}",
                        "sidecar_sha256": hashlib.sha256(sp_.read_bytes()).hexdigest(), "seed": seed})
-    (root / "manifest.json").write_text(json.dumps({"schema": "shengji-trajectory-manifest-v1", "seed0": seed0,
-                                                    "run_id": "syn", "shards": shards}))
+    manifest = {"schema": "shengji-trajectory-manifest-v1", "seed0": seed0, "run_id": "syn", "shards": shards}
+    if seeded:
+        manifest["seeds"] = {"deal": "seed0 + cluster; Game(random.Random(seed))"}
+    (root / "manifest.json").write_text(json.dumps(manifest))
     return root
 
 
@@ -158,7 +160,7 @@ def world(tmp_path_factory):
     seeds = _seeds_with_throws(3)
     clusters = [synthetic_cluster(s) for s in seeds] + [nt_cluster(1003)]
     assert clusters[-1][0]["setup"]["trump_is_nt"]
-    store = write_store(root / "stores" / "corpus", clusters)
+    store = write_store(root / "stores" / "corpus", clusters, seeded=True)
     data = extract_dir(store, root / "x", calib=0.5)
     assert us.entries_for([str(data)], "train") and us.entries_for([str(data)], "calib")
     return {"root": root, "store": store, "data": data, "clusters": clusters}
@@ -576,6 +578,25 @@ def test_a_stopped_run_resumes_to_the_uninterrupted_runs_weights(world, tmp_path
         reference = torch.load(whole / "checkpoint.pt", weights_only=False)
         assert finished["state"]["declare_cursor"] == reference["state"]["declare_cursor"]
         assert "declare_head.0.weight" in b
+
+        from shengji.train.data import deal_key
+
+        for split in ("train", "calib"):
+            entry = us.entries_for([str(data)], split)[0]
+            with np.load(entry["path"], allow_pickle=False) as part:
+                seed = int(part["seed"][0])
+            deck = next(records[0]["deck"] for records in world["clusters"] if records[0]["round_seed"] == seed)
+            overlap = deal_key(deck)
+            exclude = tmp_path / f"overlap-{split}.txt"
+            exclude.write_text(overlap + "\n")
+            args = common.copy()
+            start = args.index("--declare-excluded-keys") + 1
+            args[start:start + 2] = [str(exclude), us.sha256_file(exclude)]
+            out = tmp_path / f"overlap-{split}"
+            assert us.main(args + ["--out", str(out)]) == 1
+            assert "joint declare holdout deal appears in play training or calibration" in (
+                out / "status.log").read_text()
+            assert not (out / "best.pt").exists()
 
 
 def test_store_map_rules_are_per_extract_dir():
@@ -1079,7 +1100,7 @@ def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(world
     key = "deck:" + "c" * 64
     keys.write_text(key + "\n")
     lineage = dict(legs=[["store", "terminal", "d" * 64]], model_sha=joint_panel.MODEL_SHA,
-                   excluded_keys=[str(keys), us.sha256_file(keys)])
+                   excluded_keys=[str(keys), us.sha256_file(keys)], play_holdout_checked=True)
     torch.save(dict(schema=us.CKPT_SCHEMA, model=model.state_dict(), config=model.config,
                     run={"init_sha256": "a" * 64, "declare": lineage}), ckpt)
     assert us.main(["export", "--ckpt", str(ckpt), "--out", str(pkg), "--declare-out", str(declare)]) == 0

@@ -18,7 +18,8 @@ def measure(args, guard):
     guard()
     trunk = load_unified_numpy(args.package, sha256=args.package_sha)
     lineage = trunk.metadata.get("declare")
-    if not isinstance(lineage, dict) or lineage.get("teacher_sha256") != MODEL_SHA:
+    if (not isinstance(lineage, dict) or lineage.get("teacher_sha256") != MODEL_SHA
+            or lineage.get("play_holdout_checked") is not True):
         raise ValueError("package lacks the joint RT6 label lineage for this teacher")
     terminals = lineage.get("terminal_sha256")
     if (not isinstance(terminals, list) or not terminals

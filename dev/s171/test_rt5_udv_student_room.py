@@ -187,7 +187,7 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path, joint)
         monkeypatch.setattr(DeclareHead, "score_on_trunk", watch_score)
         model_sha = save_package(package_path, trunk.config, trunk.trunk.w, trunk.h,
                                  dict(declare=dict(teacher_sha256=joint_panel.MODEL_SHA,
-                                                   terminal_sha256=label_terminals)))
+                                                   terminal_sha256=label_terminals, play_holdout_checked=True)))
         assert model_sha != trunk.package_sha256
         head_path.write_text(json.dumps(replace(fixture, model_sha=model_sha).to_payload()))
         kind = joint_panel.pilot.SUCCESSOR_PANEL

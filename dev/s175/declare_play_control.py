@@ -84,6 +84,11 @@ def measure(args, guard):
             or _play_config(joint_saved) != _play_config(control_saved)
             or joint_sha == control_sha):
         raise ValueError("expected matched fit recipes differing only in declaration training")
+    if control_run.get("expected_epoch_updates") != args.expected_epoch_updates:
+        raise ValueError("completed fits differ from the predeclared optimizer update schedule")
+    selected = (control_saved["epoch"], joint_saved["epoch"])
+    if any(type(epoch) is not int or not 1 <= epoch <= len(args.expected_epoch_updates) for epoch in selected):
+        raise ValueError("selected epoch is outside the predeclared optimizer update schedule")
 
     sealed, stores, spans = {}, {}, []
     for directory, labels, history, outcome in args.holdout:
@@ -120,8 +125,11 @@ def measure(args, guard):
     if len(games) != sum(hi - lo for lo, hi in spans):
         raise ValueError("fixed play holdout deal coverage differs from its reservation")
     return dict(schema="shengji-rt6-declare-play-control-v1", status="DIAGNOSTIC",
+                optimizer_updates_per_epoch=args.expected_epoch_updates,
                 init_sha256=args.init_sha256, control_sha256=control_sha, joint_sha256=joint_sha,
                 control_selected_epoch=control_saved["epoch"], joint_selected_epoch=joint_saved["epoch"],
+                control_selected_updates=sum(args.expected_epoch_updates[:selected[0]]),
+                joint_selected_updates=sum(args.expected_epoch_updates[:selected[1]]),
                 holdout_pins=sealed, rows_by_extract=coverage, deals=len(games),
                 losses=held._comparison(sums, counts, ["joint"])["joint"])
 
@@ -131,6 +139,7 @@ def main(argv=None):
     for name in ("control", "joint"):
         parser.add_argument("--" + name, nargs=2, metavar=("FIT", "SETTINGS_SHA256"), required=True)
     parser.add_argument("--init-sha256", required=True)
+    parser.add_argument("--expected-epoch-updates", type=int, nargs="+", required=True)
     parser.add_argument("--holdout", nargs=4, action="append", required=True,
                         metavar=("LEG", "EXTRACT_SHA256", "HISTORY_SHA256", "STORE_SHA256"))
     parser.add_argument("--max-rows", type=int, required=True)
@@ -139,6 +148,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.max_rows < 1:
         parser.error("--max-rows must be positive")
+    if min(args.expected_epoch_updates) < 1:
+        parser.error("--expected-epoch-updates must be positive")
     if args.report.exists() or args.report.is_symlink():
         parser.error("fixed play control report already exists")
 

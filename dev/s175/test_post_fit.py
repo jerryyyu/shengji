@@ -71,10 +71,17 @@ def test_declare_off_play_control_uses_same_sealed_deals_and_refuses_label_overl
     initializer = _readout_ckpt(tmp_path)
     digest = us.sha256_file(initializer)
     label_args, _ = _declare_leg_fixture(tmp_path, train)
+    updates = len(us.entries_for([str(train)], "train"))
     argv = ["train", "--data", str(train), "--calib-data", str(calib), "--init-readout-ckpt", str(initializer),
             "--init-sha256", digest, "--threads", "1", "--loader-threads", "1", "--epochs", "1",
-            "--rounds-per-batch", "2", "--buffer-chunks", "1"]
+            "--rounds-per-batch", "2", "--buffer-chunks", "1", "--report-buffer", "1",
+            "--expected-epoch-updates", str(updates)]
     control, joint = tmp_path / "control", tmp_path / "joint"
+    short = tmp_path / "short"
+    assert ur.main([*argv, "--out", str(short), "--max-steps", "1"]) == 1
+    assert "executed 1 optimizer updates" in (short / "status.log").read_text()
+    assert not (short / "best.pt").exists()
+    assert ur.main([*argv, "--out", str(control), "--pause-at-report"]) == 7
     assert ur.main([*argv, "--out", str(control)]) == 0
     assert ur.main([*argv, "--out", str(joint), *label_args]) == 0
     control_run, joint_run = [json.loads((root / "run.json").read_text()) for root in (control, joint)]
@@ -82,6 +89,7 @@ def test_declare_off_play_control_uses_same_sealed_deals_and_refuses_label_overl
     hold = tmp_path / "HOLD"
     compare = ["--control", str(control), post_fit.settings_digest(control_run),
                "--joint", str(joint), post_fit.settings_digest(joint_run), "--init-sha256", digest,
+               "--expected-epoch-updates", str(updates),
                "--holdout", str(reserve), us.sha256_file(holdout / "manifest.json"),
                us.sha256_file(holdout / "hist/manifest.json"), us.sha256_file(reserve / "store/manifest.json"),
                "--max-rows", "4000", "--hold", str(hold), "--report", str(report)]
@@ -89,10 +97,16 @@ def test_declare_off_play_control_uses_same_sealed_deals_and_refuses_label_overl
     with pytest.raises(ValueError, match="HOLD"):
         play_control.main(compare)
     hold.unlink()
+    wrong = compare.copy()
+    wrong[wrong.index("--expected-epoch-updates") + 1] = str(updates + 1)
+    with pytest.raises(ValueError, match="predeclared optimizer update schedule"):
+        play_control.main(wrong)
     for path in (reserve / "store/shards").glob("*.jsonl"):
         path.unlink()
     assert play_control.main(compare) == 0
     result = json.loads(report.read_text())
+    assert result["optimizer_updates_per_epoch"] == [updates]
+    assert result["control_selected_updates"] == result["joint_selected_updates"] == updates
     assert result["deals"] == 4 and result["losses"].keys() == heldout_loss.LOSSES.keys()
     assert result["joint_sha256"] == us.sha256_file(joint / "best.pt")
     historical = tmp_path / "r55-checkpoint.json"

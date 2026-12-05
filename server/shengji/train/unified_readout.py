@@ -524,6 +524,8 @@ def _run_identity(args, *, declare_data=None) -> dict:
         keys += ("fused_adamw",)
     if getattr(args, "corpus_weight", None):
         keys += ("corpus_weight",)
+    if getattr(args, "expected_epoch_updates", None) is not None:
+        keys += ("expected_epoch_updates",)
     run = {k: getattr(args, k) for k in keys}
     if getattr(args, "device", "cpu") != "cpu":
         run["device"] = args.device          # absent means cpu: a CPU run keeps the identity it always had
@@ -553,6 +555,9 @@ def train(args) -> int:
 
 
 def _train(args, out: Path, status: str) -> int:
+    expected_updates = getattr(args, "expected_epoch_updates", None)
+    if expected_updates is not None and (len(expected_updates) != args.epochs or min(expected_updates) < 1):
+        raise UnifiedReadoutError("--expected-epoch-updates requires one positive count per epoch")
     if getattr(args, "microbatch_rounds", None) is not None and args.microbatch_rounds < 1:
         raise UnifiedReadoutError("--microbatch-rounds must be positive")
     calib_rounds = min(getattr(args, "microbatch_rounds", None) or 32, 32)
@@ -699,10 +704,14 @@ def _train(args, out: Path, status: str) -> int:
             pending_declare.append(declare_loss_vector(ce, mse, len(rows), candidates))
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=require_finite_grad)
         opt.step()
+        if expected_updates is not None:
+            state["epoch_updates"] += 1
         if declare_data is not None:
             state["declare_cursor"] = next_cursor
 
     state = {"epoch": 0, "buffer": 0, "history": [], "best": float("inf")}
+    if expected_updates is not None:
+        state["epoch_updates"] = 0
     if declare_data is not None:
         state["declare_cursor"] = 0
     run = _run_identity(args, declare_data=declare_data)
@@ -875,6 +884,13 @@ def _train(args, out: Path, status: str) -> int:
             declare_sums += _buffer_totals(pending_declare)
         if pause_at_report:
             raise UnifiedReadoutError("training ended before the requested report boundary")
+        if expected_updates is not None:
+            actual = state["epoch_updates"]
+            if actual != expected_updates[epoch]:
+                raise UnifiedReadoutError(
+                    f"epoch {epoch + 1} executed {actual} optimizer updates, expected {expected_updates[epoch]}"
+                )
+            state["epoch_updates"] = 0
         if capture_capacity:
             capacity = capacity_sample(epoch, trained_rows, steps, train_start, tensor_bytes, driver_bytes)
             _status(status, f"CAPACITY {json.dumps(capacity, allow_nan=False)}")
@@ -2100,6 +2116,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--capacity-stats", action="store_true",
                    help="report throughput and post-step MPS allocations for each completed training leg")
     t.add_argument("--max-steps", type=int, default=None)
+    t.add_argument("--expected-epoch-updates", type=int, nargs="+",
+                   help="require these optimizer update counts before selecting or completing each epoch")
     t.add_argument("--calib-rows", type=int, default=180000)
     t.add_argument("--report-buffer", type=int, help="write cumulative epoch losses at this interior buffer boundary")
     t.add_argument("--pause-at-report", action="store_true",

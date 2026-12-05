@@ -5,6 +5,7 @@ from hashlib import sha256
 import io
 import json
 from pathlib import Path
+import subprocess
 import tarfile
 
 import pytest
@@ -56,11 +57,12 @@ def test_wave_requires_exact_slots_and_release(packet, monkeypatch):
         capacity.guard()
 
 
-@pytest.mark.parametrize("fault", [None, "dispatch", "bundle"])
+@pytest.mark.parametrize("fault", [None, "dispatch", "bundle", "poll"])
 def test_capacity_and_parallel_wave_use_exact_owned_inventory(packet, monkeypatch, fault):
     root, head, image, capacity, parallel = packet
     guests, files = {}, {}
     calls, launches = [], []
+    polls = {}
     now = 1000
     created = datetime.fromtimestamp(now - 10, tz=timezone.utc).isoformat()
     monkeypatch.setattr(supervisor, "time", lambda: now)
@@ -97,7 +99,7 @@ def test_capacity_and_parallel_wave_use_exact_owned_inventory(packet, monkeypatc
     def download(machine, target, local):
         local.write_bytes(files[machine][target])
 
-    def remote(machine, script):
+    def remote(machine, script, *, timeout=90):
         fs = files[machine]
         if script.startswith(f"cp {supervisor.IMAGE_BUNDLE} "):
             calls.append(("copy-bundle", machine))
@@ -123,6 +125,11 @@ def test_capacity_and_parallel_wave_use_exact_owned_inventory(packet, monkeypatc
         if "cat started" in script:
             return fs[f"{supervisor.GUEST}/launcher.RELEASE"].decode().strip()
         if "cat producer.done" in script:
+            polls[machine] = polls.get(machine, 0) + 1
+            if fault == "poll" and polls[machine] == 1:
+                raise subprocess.TimeoutExpired("fly ssh console", timeout)
+            if fault == "poll" and polls[machine] == 2:
+                raise subprocess.CalledProcessError(1, "fly ssh console")
             return fs[f"{supervisor.GUEST}/producer.done"].decode().strip()
         return ""
 
@@ -132,7 +139,7 @@ def test_capacity_and_parallel_wave_use_exact_owned_inventory(packet, monkeypatc
     capacity.release.write_text(capacity.release_line)
     with pytest.raises(ValueError, match="canonical regular file"):
         parallel.preflight()
-    if fault:
+    if fault in ("dispatch", "bundle"):
         with pytest.raises(ValueError, match="publication" if fault == "dispatch" else "staged bytes differ"):
             capacity.run()
         assert not launches
@@ -142,6 +149,8 @@ def test_capacity_and_parallel_wave_use_exact_owned_inventory(packet, monkeypatc
     parallel.release.write_text(parallel.release_line)
     parallel.run()
     assert not guests and len(launches) == 9
+    if fault == "poll":
+        assert set(polls.values()) == {3}
     transfer = "copy-bundle" if capacity.transport == "image" else "upload-bundle"
     assert sorted(machine for verb, machine in calls if verb == transfer) == sorted(launches)
     wrong = "upload-bundle" if capacity.transport == "image" else "copy-bundle"
@@ -154,3 +163,46 @@ def test_capacity_and_parallel_wave_use_exact_owned_inventory(packet, monkeypatc
         assert calls.index(("launch", machine)) < calls.index(("destroy", machine))
     assert calls.index(("publish", 1)) < calls.index(("launch", first))
     assert calls.index(("publish", 8)) < min(calls.index(("launch", member)) for member in peers)
+
+
+
+def test_observation_failure_is_bounded_by_original_guest_lifetime(packet, monkeypatch):
+    root, _, _, capacity, _ = packet
+    now = 3293
+    timeouts = []
+    capacity.release.write_text(capacity.release_line)
+
+    def failed_poll(machine, script, *, timeout):
+        timeouts.append(timeout)
+        raise subprocess.TimeoutExpired("fly ssh console", timeout)
+
+    def advance(seconds):
+        nonlocal now
+        now += seconds
+
+    monkeypatch.setattr(supervisor, "time", lambda: now)
+    monkeypatch.setattr(supervisor, "sleep", advance)
+    monkeypatch.setattr(supervisor, "remote", failed_poll)
+    with pytest.raises(ValueError, match="observation elapsed"):
+        capacity.collect("ab", "release", 0)
+    assert timeouts == [7] and now == 3300
+    assert not (root / "ab").exists()
+
+
+
+def test_three_failed_terminal_polls_leave_guest_untouched(packet, monkeypatch):
+    root, _, _, capacity, _ = packet
+    polls = []
+    capacity.release.write_text(capacity.release_line)
+
+    def failed_poll(machine, script, *, timeout):
+        polls.append(machine)
+        raise subprocess.TimeoutExpired("fly ssh console", timeout)
+
+    monkeypatch.setattr(supervisor, "time", lambda: 10)
+    monkeypatch.setattr(supervisor, "sleep", lambda _: None)
+    monkeypatch.setattr(supervisor, "remote", failed_poll)
+    with pytest.raises(ValueError, match="terminal poll failed three times"):
+        capacity.collect("ab", "release", 0)
+    assert polls == ["ab", "ab", "ab"]
+    assert not (root / "ab").exists()

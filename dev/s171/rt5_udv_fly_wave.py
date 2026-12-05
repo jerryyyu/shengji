@@ -52,8 +52,9 @@ def inventory():
     return json.loads(fly("machine", "list", "--json"))
 
 
-def remote(machine, script):
-    return fly("ssh", "console", "--machine", machine, "-C", "/bin/sh -c " + shlex.quote(script))
+def remote(machine, script, *, timeout=90):
+    return fly("ssh", "console", "--machine", machine, "-C", "/bin/sh -c " + shlex.quote(script),
+               timeout=timeout)
 
 
 def upload(machine, local, target, *, timeout=90):
@@ -198,12 +199,23 @@ class Wave:
 
     def collect(self, machine, line, created):
         directory = self.root / machine
-        while time() - created < 3300:
+        deadline = created + 3300
+        failures = 0
+        while (remaining := deadline - time()) > 0:
             self.guard()
-            signal = remote(machine, f"cd {GUEST} && if test -f producer.done; then cat producer.done; fi")
+            try:
+                signal = remote(machine, f"cd {GUEST} && if test -f producer.done; then cat producer.done; fi",
+                                timeout=min(90, remaining))
+            except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+                failures += 1
+                if failures == 3:
+                    raise ValueError(f"{machine}: terminal poll failed three times; guest untouched") from exc
+                signal = None
+            else:
+                failures = 0
             if signal:
                 break
-            sleep(15)
+            sleep(min(15, max(0, deadline - time())))
         else:
             raise ValueError(f"{machine}: observation elapsed before a terminal; guest untouched")
         receipt_sha, status = signal.split()[-2:]

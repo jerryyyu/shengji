@@ -325,9 +325,8 @@ class Stream(bs.Stream):
             th.join()
 
 
-def load_calib(dirs, verified, index, *, max_rows, seed, threads=4, exclude_seed_windows=(), log=print):
-    """Every row of the calib split's chunks, the chunk subset chosen exactly as ``belief_seq.load_eval``
-    chooses it for ``rows="all"`` (so B1a's calib split and its calib LL reproduce)."""
+def calibration_entries(dirs, *, max_rows, seed, exclude_seed_windows=()):
+    """Select calibration chunks using the same order and cap as belief_seq.load_eval."""
     entries = entries_for(dirs, "calib", exclude_seed_windows=exclude_seed_windows)
     if max_rows is not None:
         rng = np.random.default_rng(seed)
@@ -338,6 +337,12 @@ def load_calib(dirs, verified, index, *, max_rows, seed, threads=4, exclude_seed
             picked.append(entries[i])
             n += entries[i]["rows"]
         entries = picked
+    return entries
+
+
+def load_calib(dirs, verified, index, *, max_rows, seed, threads=4, exclude_seed_windows=(), log=print):
+    """Join every row in the selected calibration chunks."""
+    entries = calibration_entries(dirs, max_rows=max_rows, seed=seed, exclude_seed_windows=exclude_seed_windows)
     with ThreadPoolExecutor(threads) as ex:
         parts = list(ex.map(lambda e: load_unified_part(e, verified, index), entries))
     parts = [p for p in parts if len(p["X"])]

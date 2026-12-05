@@ -482,6 +482,25 @@ def _outcome_manifest_pins(args):
     return pins
 
 
+def _outcome_index(args, train_entries):
+    pins = _outcome_manifest_pins(args)
+    index = us.OutcomeIndex(us.parse_store_map(args.store_map), pinned_manifests=pins)
+    if pins:
+        calibration = us.calibration_entries(
+            getattr(args, "calib_data", None) or args.data, max_rows=args.calib_rows,
+            seed=args.seed, exclude_seed_windows=args.exclude_seed_window,
+        )
+        # Cache workers share one binding, including the calibration produced by worker zero.
+        stores = {index.resolve(store, entry["dir"]) for entry in (*train_entries, *calibration)
+                  for store in entry["stores"]}
+        if pins.keys() != stores:
+            raise UnifiedReadoutError(
+                "--outcome-manifest-pin must cover exactly the resolved stores: "
+                f"unused={sorted(pins.keys() - stores)}, missing={sorted(stores - pins.keys())}"
+            )
+    return index
+
+
 def _run_identity(args) -> dict:
     keys = ("data", "init", "init_sha256", "init_ckpt", "init_readout_ckpt", "scratch_arch", "calib_data", "store_map", "epochs", "lr", "head_lr", "readout_lr",
             "head_warmup_buffers", "weight_decay", "belief_weight", "q_weight", "policy_weight", "value_weight",
@@ -548,12 +567,11 @@ def _train(args, out: Path, status: str) -> int:
     torch.manual_seed(args.seed)
     device = _device(args.device, status)
     verified = bs._Verified()
-    index = us.OutcomeIndex(us.parse_store_map(args.store_map),
-                            pinned_manifests=_outcome_manifest_pins(args))
     entries = us._pick_entries(us.entries_for(args.data, "train", exclude_seed_windows=args.exclude_seed_window),
                                args.max_train_rows, args.seed)
     if not entries:
         raise UnifiedReadoutError("no train chunks")
+    index = _outcome_index(args, entries)
     weight_entries(entries, parse_corpus_weights(args.corpus_weight))
     if args.scratch_arch:
         # a trunk of another size, from random weights: no package can warm it
@@ -1171,8 +1189,13 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
     import torch
     if args.encode_rounds_per_batch <= 0:
         raise UnifiedReadoutError("--encode-rounds-per-batch must be positive")
-    outcome_pins = _outcome_manifest_pins(args)
     entries, receipt, binding, calibration = cache_input_binding(args)
+    if entries is None:
+        entries = _cache_train_entries(args)
+    groups = [entries[i:i + args.group_chunks] for i in range(0, len(entries), args.group_chunks)]
+    if args.max_groups:
+        groups = groups[:args.max_groups]
+    index = _outcome_index(args, [entry for group in groups for entry in group])
     torch.set_num_threads(args.threads)
     device = _device(args.device)
     out = Path(args.out)
@@ -1182,14 +1205,13 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
     bind_cache_device(out, args.device)
     compress = getattr(args, "compress_cache", False)
     bind_cache_encode_rounds(out, args.encode_rounds_per_batch, sample=binding, calibration=calibration,
-                             compress=compress, placement=placement, outcome_pins=outcome_pins)
+                             compress=compress, placement=placement, outcome_pins=index.pinned_manifests)
     if placement:
         cache_train_shards(out, placement)
     model = load_checkpoint(args.ckpt)[0]
     if device.type != "cpu":
         model.to(device)
     verified = bs._Verified()
-    index = us.OutcomeIndex(us.parse_store_map(args.store_map), pinned_manifests=outcome_pins)
 
     def write(path, part):
         prefix = "." if placement else ""
@@ -1214,11 +1236,6 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
                               threads=calibration_threads, exclude_seed_windows=args.exclude_seed_window)
         write(calib_path, calib)
         del calib
-    if entries is None:
-        entries = _cache_train_entries(args)
-    groups = [entries[i:i + args.group_chunks] for i in range(0, len(entries), args.group_chunks)]
-    if args.max_groups:
-        groups = groups[:args.max_groups]
     for gi in range(args.worker, len(groups), args.workers):
         path = cache_shard_path(out, placement, f"train-{gi:04d}.npz")
         if path.exists():

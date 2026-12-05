@@ -269,9 +269,11 @@ def test_frozen_k4_bundle_builds_and_scores_in_an_isolated_guest(tmp_path, monke
     import subprocess
     import sys
     import tarfile
+    from types import SimpleNamespace
 
     import pack_fly_udv
     from shengji.engine import fast
+    from dev.bd_declare_speed import scale_fit
 
     inputs = os.environ.get("S208_R55_INPUTS")
     pair = os.environ.get("S208_RT5_PAIR")
@@ -279,12 +281,24 @@ def test_frozen_k4_bundle_builds_and_scores_in_an_isolated_guest(tmp_path, monke
         pytest.skip("set compiled engine and pinned R55 and RT5 fixture packages")
     repo = Path(__file__).resolve().parents[2]
     models = Path(inputs.split(os.pathsep)[0])
-    width, features = 128, student.FEW_WORLD_FEATURES
-    head = DeclareHead(student.RT5_A_SHA256["UNIFIED"], np.zeros(features), np.ones(features),
-                       np.zeros((width, features)), np.zeros(width), np.zeros((2, width)),
-                       np.zeros(2), np.zeros((width, width)), np.zeros(width))
+    pytest.importorskip("torch")
+    feature_count = student.FEW_WORLD_FEATURES
+    batch = tmp_path / "encoded.npz"
+    features = np.zeros((2, feature_count), dtype=np.float32)
+    features[1, 0] = 1
+    np.savez(batch, features=features, lengths=[2], choices=[1], values=np.array([0, 1], dtype=np.float32))
+    cache = [batch], 1, 2, np.zeros(feature_count, np.float32), np.ones(feature_count, np.float32)
+    trunk = SimpleNamespace(package_sha256=student.RT5_A_SHA256["UNIFIED"])
+    epochs = scale_fit.SCALE_SCHEDULE_EPOCHS["shard"]
+    guard = lambda: None
+    head = scale_fit.fit_cached(trunk, cache, width=128, epochs=epochs, schedule="shard",
+                                regret_aware=False, guard=guard)
+    # The held-out fields are fixture inputs. The weights are the fitter's actual export.
+    evidence = _scale_report(head, 4)
+    evidence.update(train_shards=1, optimizer_steps=epochs,
+                    train_metrics=scale_fit.evaluate_training_cache(head, cache, guard=guard))
     report = tmp_path / "head.json"
-    raw = json.dumps(_scale_report(head, 4)).encode()
+    raw = json.dumps(evidence).encode()
     report.write_bytes(raw)
     bundle = tmp_path / "guest.tgz"
     guest = tmp_path / "extracted"

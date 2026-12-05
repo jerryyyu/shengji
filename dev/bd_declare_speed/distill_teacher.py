@@ -29,7 +29,7 @@ def _cards(option):
     return PASS if option is None else " ".join(option)
 
 
-def teacher_row(bot, rnd, seat, final, *, model_sha):
+def teacher_row(bot, rnd, seat, final, *, model_sha, worlds=64, adaptive=False):
     """Score one admitted state and bind the record to the ordered engine ballot.
 
     The caller owns the deal trajectory and decides which policy commits a move.
@@ -49,14 +49,27 @@ def teacher_row(bot, rnd, seat, final, *, model_sha):
     if not isinstance(record, dict):
         raise ValueError("missing declaration teacher record")
     means = record.get("outcome_means")
-    if (record.get("worlds") != 64 or record.get("worlds_completed") != 64
+    completed = record.get("worlds_completed")
+    allowed = (16, 64) if adaptive and len(outcomes) > 1 else (worlds,)
+    if (record.get("worlds") != worlds or type(completed) is not int or completed not in allowed
             or record.get("leaf_first_trick_fallbacks") != 0
             or (record.get("pass_worlds") or {}).get("fallbacks", 0) != 0
             or not isinstance(means, list) or len(means) != len(outcomes)
             or not all(math.isfinite(value) for value in means)):
         raise ValueError("incomplete W64 declaration labels")
-    site_evidence.validate(site_evidence.project("declare", record), "declare", True,
-                           unified_model=model_sha[:8])
+    if adaptive:
+        pruned = record.get("fast_declare_pruned", [])
+        if (not isinstance(pruned, list) or any(type(index) is not int or not 0 < index < len(outcomes) for index in pruned)
+                or len(set(pruned)) != len(pruned) or (completed == 16 and pruned)
+                or "served_bury" in record or record.get("evaluated") is not True):
+            raise ValueError("invalid two-stage declaration completion")
+        expected = completed * len(outcomes) - (completed - 16) * len(pruned)
+        projected = dict(stage="declare", model=record["model_ids"]["value"],
+                         fallback=record["fallback_reason"], expected_rows=expected,
+                         value=record.get("unified_value"))
+    else:
+        projected = site_evidence.project("declare", record)
+    site_evidence.validate(projected, "declare", True, unified_model=model_sha[:8])
     if (record.get("seat") != seat or record.get("final") != final
             or record.get("cards_dealt") != sum(view["hand_sizes"])
             or record.get("heuristic") != _cards(heuristic) or record.get("outcomes") != labels
@@ -67,18 +80,22 @@ def teacher_row(bot, rnd, seat, final, *, model_sha):
     played = _cards(choice)
     if played not in {candidate["cards"] for candidate in candidates}:
         raise ValueError("teacher choice is outside the scored ballot")
-    return dict(actor=view, candidates=candidates, choice=played, values=means)
+    row = dict(actor=view, candidates=candidates, choice=played, values=means)
+    if adaptive:
+        row.update(completed=completed, scored_positions=expected)
+    return row
 
 
-def deal_rows(rnd, incumbent_bots, teacher_bots, *, model_sha):
+def deal_rows(rnd, incumbent_bots, teacher_bots, *, model_sha, score=None):
     """Return complete labels from one incumbent-driven deal, with no partial output."""
     if rnd.phase != "deal" or any(rnd.hands):
         raise ValueError("teacher deal must start before the first draw")
     rows = []
+    score = teacher_row if score is None else score
 
     def record(seat, final):
         teacher = teacher_bots[seat]
-        row = teacher_row(teacher, rnd, seat, final, model_sha=model_sha)
+        row = score(teacher, rnd, seat, final, model_sha=model_sha)
         if row is not None:
             rows.append(row)
         choice = incumbent_bots[seat].decide_declare(rnd, seat, final)

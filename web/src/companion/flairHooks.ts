@@ -3,13 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { prefersReducedMotion } from "../motion";
-import { FlairLayer } from "./flairLayer";
+import { DEAL_TAGS, FlairLayer } from "./flairLayer";
 import type { TierSampler } from "./flairLayer";
 
 /** The felt's layer of pieces while `on` (a store character is drawn on
- *  it), painted on `back` and `front`, sized to the felt. Nothing starts
- *  while the hand is dealt, and what was in the air as the deal begins is
- *  taken off; with cards in play (`quiet`) the trail and the cue are fainter. */
+ *  it), painted on `back` and `front`, sized to the felt. While the hand is
+ *  dealt only a trail and the idle cue start, and the loud pieces in the air
+ *  as the deal begins are taken off; with cards in play (`quiet`) the trail
+ *  and the cue are fainter. */
 export function useFlairLayer(on: boolean, back: RefObject<HTMLCanvasElement | null>, front: RefObject<HTMLCanvasElement | null>,
   felt: { w: number; h: number } | undefined, dealing: boolean, quiet: boolean, sampler?: TierSampler): FlairLayer | null {
   const [layer, setLayer] = useState<FlairLayer | null>(null);
@@ -25,7 +26,7 @@ export function useFlairLayer(on: boolean, back: RefObject<HTMLCanvasElement | n
     if (!layer) return;
     layer.dealing = dealing;
     layer.quiet = quiet;
-    if (dealing) layer.clear();
+    if (dealing) layer.clear(DEAL_TAGS);
   }, [layer, dealing, quiet]);
   return layer;
 }

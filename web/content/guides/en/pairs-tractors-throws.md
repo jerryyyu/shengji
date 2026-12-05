@@ -10,7 +10,7 @@ author: Jerry Yu
 lang: en
 ---
 
-With two decks, every card has an identical twin somewhere. The combinations in Sheng Ji are built on that. The examples use 2 as the level rank and hearts as trump unless they say otherwise.
+With two decks, every card has an identical twin somewhere, and Sheng Ji's combinations are built on that. The examples use 2 as the level rank and hearts as trump unless they say otherwise.
 
 ## A pair is two identical cards
 
@@ -26,11 +26,11 @@ marks: good | bad | bad
 caption: Only identical cards pair. Two level cards of different suits are equal in rank but not a pair.
 ```
 
-A pair beats a lower pair of the same suit. Nothing else beats it, except a trump pair when the player is out of the led suit.
+A pair is beaten only by a higher pair of the same suit, or by a trump pair from a player out of the led suit.
 
 ## A tractor is pairs in a row
 
-Two or more pairs of the same suit, next to each other in rank: ♠7♠7♠8♠8, or ♠7♠7♠8♠8♠9♠9. It's led as one play, and only a higher tractor of the same length can beat it.
+Two or more pairs of the same suit, next to each other in rank: ♠7♠7♠8♠8, or ♠7♠7♠8♠8♠9♠9. It's led as one play, and only a higher tractor of the same length beats it.
 
 ```cards
 cards: S7 S7 S8 S8 | S7 S7 S8 S8 S9 S9 | S7 S7 S9 S9
@@ -42,11 +42,11 @@ marks: good | good | bad
 caption: A gap breaks the tractor, with one exception below.
 ```
 
-The level rank leaves its suit, and that closes the gap. If you're playing 8s, the 8s are trump, so in spades the 7 sits right next to the 9 and ♠7♠7♠9♠9 is a tractor.
+The level rank moves out of its suit into trump, so the cards either side of it become neighbours. If you're playing 8s, the 8s are trump, so in spades the 7 sits next to the 9 and ♠7♠7♠9♠9 is a tractor.
 
 ## Tractors in trump
 
-Inside trump the order is the trump suit's A, then the other level cards, then the trump suit's level card, then the jokers. Each step counts as adjacent. With hearts trump and 7 as the level rank:
+Inside trump the order runs: the trump suit's A, the other level cards, the trump suit's level card, then the jokers. Each step counts as adjacent. With hearts trump and 7 as the level rank:
 
 ```cards
 cards: HA HA S7 S7 | S7 S7 H7 H7 | H7 H7 LJ LJ | S7 S7 C7 C7
@@ -68,20 +68,21 @@ You must play as many cards as were led, from the led suit if you have them. Whe
 - You hold ♠3 ♠J ♠K, no pair. Play any two of them.
 - You hold only ♠3. Play it, and anything else for the second card.
 
-A tractor asks for more. If a single tractor is led and you hold a tractor of the same length in that suit, you must play one. North leads ♠7♠7♠8♠8 and you hold ♠J♠J♠Q♠Q ♠4♠4 ♠K: you must play ♠J♠J♠Q♠Q, and it wins. Hold ♠4♠4 ♠J♠J ♠K instead and you owe both pairs, ♠4♠4♠J♠J, which can't beat a tractor.
+A tractor asks for more: when one is led and you hold a tractor of the same length in that suit, you must play one. North leads ♠7♠7♠8♠8 and you hold ♠J♠J♠Q♠Q ♠4♠4 ♠K: you must play ♠J♠J♠Q♠Q, and it wins. Hold ♠4♠4 ♠J♠J ♠K instead and you owe both pairs, ♠4♠4♠J♠J, which can't beat a tractor.
 
-Being out of the suit frees you. Then a trump play of the same shape beats the lead: a trump tractor of the same length beats a plain tractor, but two trump pairs that aren't in a row don't. A later player who is also out can still overruff with a higher trump play of that shape.
+Being out of the suit frees you, and a trump play of the same shape beats the lead: a trump tractor of the same length beats a plain tractor, but two trump pairs that aren't in a row don't. A later player who is also out can overruff with a higher trump play of that shape.
 
 ## A throw is several plays at once
 
-A throw is a lead of one suit that combines separate units: two or more singles, or a pair with singles, or several pairs that aren't in a row. ♠A♠A♠K is a pair and a single together; when you hold both aces it always stands, since nothing beats the pair and only an ace beats ♠K. A throw stands only if nobody else at the table could beat any unit of it with that suit. A single, a pair or a tractor on its own is one unit, never a throw: it stands even when someone can beat it, and they simply win the trick.
-Here's one from a real hand, with hearts trump. The banker led ♦J♦J♦A. The ♦A could only be tied, never beaten. The pair needed ♦Q♦Q, ♦K♦K or ♦A♦A somewhere else to fail, and nobody had one. The throw stood and took 20 points.
+A throw is a lead of one suit that combines separate units: two or more singles, or a pair with singles, or several pairs that aren't in a row. ♠A♠A♠K is a pair and a single; when you hold both aces it always stands, since nothing beats the pair and only an ace beats ♠K. A throw stands only if nobody else at the table could beat any unit of it with that suit. A single, a pair or a tractor on its own is one unit, never a throw: someone who can beat it just wins the trick.
+
+From a real hand, with hearts trump: The banker led ♦J♦J♦A. The ♦A could only be tied, never beaten. The pair needed ♦Q♦Q, ♦K♦K or ♦A♦A somewhere else to fail, and nobody had one. The throw stood and took 20 points.
 
 A throw on the last trick also multiplies the kitty by twice the cards led. [Toughest decisions 5](/guides/tough-last-trick-throw) is a six-card throw that made 5 buried points worth 60.
 
 ## When a throw fails
 
-If anyone could beat a part with cards of the suit led, the throw fails. You play only the lowest part that could be beaten and take the rest back. Everyone sees what you tried.
+If anyone could beat a part with cards of the suit led, the throw fails. You play only the lowest part that could be beaten, take the rest back, and everyone has seen what you tried.
 
 ```cards
 kind: throw
@@ -93,13 +94,13 @@ others: SA
 caption: The other ♠A is out, so ♠K and ♠Q could both be beaten. The lowest, ♠Q, is played. ♠A and ♠K go back to the hand.
 ```
 
-Singles count as lower than pairs, pairs lower than tractors. Throw ♠A ♠Q♠Q when someone holds ♠K♠K and you're forced to play ♠Q♠Q into it.
+Singles count as lower than pairs, pairs lower than tractors. Throw ♠A ♠Q♠Q while someone holds ♠K♠K and you're forced to play ♠Q♠Q into it.
 
-Three details catch people:
+Three details catch people out:
 
 - Your partner's hand counts. If your partner holds the other ♠A, your ♠A♠K throw fails.
-- Only the led suit counts. A player who's out of spades and could ruff doesn't make your throw fail. They can still ruff it.
-- On this site the forced play is the whole penalty: no points change hands. Many tables also charge 10 points per card in a failed throw. That's a house variant.
+- Only the led suit counts. A player out of spades doesn't make your throw fail, though they can still ruff it.
+- On this site the forced play is the whole penalty; no points change hands. Many tables also charge 10 points per card in a failed throw, a house variant.
 
 ## Ruffing a throw
 
@@ -116,7 +117,7 @@ notes: pair + single | ruffs | | overruffs
 caption: ♥3♥3♥5 matches the shape and beats the spades. ♥6♥6♥4 beats it, because its pair is higher.
 ```
 
-Three trumps with no pair, ♥3♥5♥9, would not win this trick. It doesn't match the shape. When two trump plays match, the one with the higher top card in its largest part wins. If a play can match the shape in several ways, use the highest card that can top a largest part while still matching the whole shape.
+Three trumps with no pair, ♥3♥5♥9, would not win this trick: wrong shape. When two trump plays match, the one with the higher top card in its largest part wins. If a play can match the shape in several ways, use the highest card that can top a largest part while still matching the whole shape.
 
 ## Quick reference
 

@@ -12,7 +12,7 @@ about: Card games
 schema: FAQPage
 ---
 
-Four is a good number for card games. It's enough for two teams of two, and a 52-card deck deals out evenly at 13 each. These eight all play well with exactly four. The learning times are our estimate for a group where one person already knows the game.
+Four makes two teams of two, and a 52-card deck deals out evenly at 13 each. These eight all play well with exactly four. Learning times are our estimate for a group where one person already knows the game.
 
 | Game | Teams | Deck | To learn |
 | --- | --- | --- | --- |
@@ -27,15 +27,15 @@ Four is a good number for card games. It's enough for two teams of two, and a 52
 
 ## 1. Spades
 
-**Partners, 13 cards each.** Spades comes from the United States in the 1930s, and online play spread it worldwide from the 1990s. Spades are always trump. Each player bids how many tricks they'll take, and the team adds the two bids together.
+**Partners, 13 cards each.** Spades comes from the United States in the 1930s, and online play spread it worldwide from the 1990s. Spades are always trump. Each player bids their tricks, and the team adds the two bids.
 
-**Why it's good with 4:** the bid makes every hand a team problem. Bid nil, zero tricks, and your partner has to protect you. Taking too many tricks hurts as well: every ten overtricks, or bags, cost your team 100 points.
+**Why it's good with 4:** the bid makes every hand a team problem. Bid nil, zero tricks, and your partner has to protect you. Too many tricks hurts too: every ten overtricks, or bags, cost your team 100 points.
 
 **Start with:** first team to 500.
 
 ## 2. Hearts
 
-**Each for themselves, 13 cards each.** Hearts emerged in the United States in the 1880s, and Windows came with it from Windows 3.1 to Windows 7. You try not to take points: every heart is 1 penalty point and the queen of spades is 13.
+**Each for themselves, 13 cards each.** Hearts emerged in the United States in the 1880s, and Windows came with it from Windows for Workgroups 3.1 to Windows 7. You try not to take points: every heart is 1 penalty point and the queen of spades is 13.
 
 ```cards
 cards: SQ | HA HK H2
@@ -43,15 +43,15 @@ labels: 13 points | 1 point each
 caption: The cards you don't want in Hearts. Take all 26 points in one hand, shooting the moon, and everyone else gets them instead.
 ```
 
-**Why it's good with 4:** it's the easiest game here to teach, and the first move is the most interesting one. Before most hands everyone passes three cards to another player, so you start by deciding what to give away.
+**Why it's good with 4:** it's the easiest game here to teach, and the first move is the most interesting: before most hands everyone passes three cards to another player, so you start by deciding what to give away.
 
 **Start with:** play until someone reaches 100. The lowest score wins.
 
 ## 3. Euchre
 
-**Partners, 5 cards each from 24.** Euchre is played in the US Midwest and in Canada, and probably comes from the Alsatian game Jucker. It uses only the 9s up to the aces.
+**Partners, 5 cards each from 24.** Euchre is played in the US Midwest and in Canada, probably comes from the Alsatian game Jucker, and uses only the 9s up to the aces.
 
-**Why it's good with 4:** a hand is five tricks, so it's fast and the table talk never stops. The jack of trump, the right bower, is the top card, and the other jack of the same colour, the left bower, is second. The joker was added to the deck around 1860 as an even higher Euchre trump, the best bower; most tables now leave it out.
+**Why it's good with 4:** a hand is five tricks, so it's fast and the table talk never stops. The jack of trump, the right bower, is the top card; the other jack of the same colour, the left bower, is second. The joker was added to the deck around 1860 as an even higher Euchre trump, the best bower; most tables now leave it out.
 
 ```cards
 cards: HJ | DJ | HA
@@ -63,7 +63,7 @@ caption: With hearts as trump, the top three trumps in Euchre.
 
 ## 4. Sheng Ji (Tractor)
 
-**Partners, 25 cards each from two decks.** Sheng Ji (升级), also called Tractor or 80 Points, is a Chinese game and the one this site is built for. You don't win tricks for themselves but for the points in them: 5s are worth 5, 10s and Kings 10, 200 in all. The attackers need 80.
+**Partners, 25 cards each from two decks.** Sheng Ji (升级), also called Tractor or 80 Points, is a Chinese game and the one this site is built for. Tricks matter only for the points in them: 5s are worth 5, 10s and Kings 10, 200 in all. The team attacking the banker needs 80.
 
 ```cards
 kind: trick
@@ -76,37 +76,37 @@ notes: leads | | | no spades left
 caption: Hearts are trump. West has no spades, trumps with the ♥3 and takes 25 points.
 ```
 
-**Why it's good with 4:** in our view it has more going on than anything else on this list. Pairs and tractors (pairs in a row) play as one move, trump changes every hand, and each team climbs through levels from 2 to Ace. The kitty, eight cards the banker buries, can swing a hand on the last trick.
+**Why it's good with 4:** in our view it has the most going on of anything here. Pairs and tractors (pairs in a row) play as one move, trump changes every hand, and each team climbs through levels from 2 to Ace. The kitty, eight cards the banker buries, can swing a hand on the last trick.
 
-**Start with:** [how to play Sheng Ji](/guides/how-to-play) walks through one real hand. To learn it without four people, play a hand against the bots [in your browser](/).
+**Start with:** [how to play Sheng Ji](/guides/how-to-play) walks through one real hand. Without four people, play against the bots [in your browser](/).
 
 ## 5. Big Two
 
-**Each for themselves, 13 cards each.** Big Two is played across East and Southeast Asia; in the Philippines it's Pusoy Dos. It's a race to get rid of your cards, not a trick-taking game. You beat the last play with a higher single, pair, triple or five-card poker hand.
+**Each for themselves, 13 cards each.** Big Two is played across East and Southeast Asia; in the Philippines it's Pusoy Dos. It's a race to shed your cards, not a trick-taking game: you beat the last play with a higher single, pair, triple or five-card poker hand.
 
-**Why it's good with 4:** 52 cards deal out exactly, and rounds are quick. The 2 is the top rank, so the 2s you hold decide when you can take control.
+**Why it's good with 4:** 52 cards deal out exactly and rounds are quick. The 2 is the top rank, so your 2s decide when you can take control.
 
 **Start with:** whoever holds the 3 of diamonds leads it. Save your 2s for late in the hand.
 
 ## 6. Durak
 
-**Two against two, or each for themselves, 36 cards.** Durak is one of the most popular card games in Russia. It uses the 6s up to the aces. One player attacks with a card and the defender has to beat it, with a higher card of the same suit or a trump.
+**Two against two, or each for themselves, 36 cards.** Durak, one of Russia's most popular card games, uses the 6s up to the aces. One player attacks with a card and the defender has to beat it, with a higher card of the same suit or a trump.
 
-**Why it's good with 4:** there's no winner, only a loser. The last player left holding cards is the durak, the fool. With four you can play in pairs, partners opposite, and the fool's team loses.
+**Why it's good with 4:** there's no winner, only a loser: the last player holding cards is the durak, the fool. With four you can play in pairs, partners opposite, and the fool's team loses.
 
 **Start with:** six cards each, and draw back up to six after every attack.
 
 ## 7. Jass
 
-**Partners, 9 cards each from 36.** Jass is Switzerland's national card game. Schieber is the four-player version, two against two. The player who chooses trump can push (schieben) that choice to their partner.
+**Partners, 9 cards each from 36.** Jass is Switzerland's national card game, and Schieber its four-player version, two against two. The player who chooses trump can push (schieben) that choice to their partner.
 
-**Why it's good with 4:** the card values are unusual enough to make you think. In trump, the jack is the top card and worth 20, and the 9 is next and worth 14. The ace is worth 11. Every hand holds exactly 157 points.
+**Why it's good with 4:** the card values are odd. In trump the jack is top and worth 20, the 9 next at 14, and the ace is worth 11. Every hand holds exactly 157 points.
 
 **Start with:** French-suited cards if you can't get the Swiss ones.
 
 ## 8. Bridge
 
-**Partners, 13 cards each.** Contract bridge took its rules from Harold Vanderbilt, an American, in 1925. Before the play there's an auction: the number you bid is the tricks you'll take beyond six.
+**Partners, 13 cards each.** Contract bridge took its rules from the American Harold Vanderbilt in 1925. Before the play there's an auction: the number you bid is the tricks you'll take beyond six.
 
 **Why it's good with 4:** the auction is a language you and your partner share. It's the deepest game on this list and the slowest to learn well.
 
@@ -120,7 +120,7 @@ Tichu (Switzerland, based on Chinese climbing games), Sueca (Portugal) and Mus (
 
 ### What is the best card game for 4 players?
 
-For a first evening, Spades or Hearts: both use one deck and take a hand to learn. If you want a game you'll still be learning a year later, our pick is Sheng Ji or Bridge. [Our tier list](/guides/card-game-tier-list) ranks 40 games, and all of its S tier but Skat plays with four.
+For a first evening, Spades or Hearts: both use one deck and take a hand or a few to learn. If you want a game you'll still be learning a year later, our pick is Sheng Ji or Bridge. [Our tier list](/guides/card-game-tier-list) ranks 40 games, and all of its S tier but Skat plays with four.
 
 ### What card games can 4 people play with one deck?
 
@@ -128,10 +128,10 @@ Spades, Hearts, Big Two and Bridge use a full 52-card deck. Euchre, Durak and Ja
 
 ### Which 4-player card games are played in teams?
 
-Spades, Euchre, Sheng Ji, Jass and Bridge are two teams of two, with partners sitting opposite. Durak can be played either way. Hearts and Big Two are four players each for themselves.
+Spades, Euchre, Sheng Ji, Jass and Bridge are two teams of two, partners opposite. Durak can be played either way. Hearts and Big Two are four players each for themselves.
 
 ### What is the easiest card game for 4 players?
 
-Hearts. Everyone follows suit if they can, the highest card of the suit led takes the trick, and you try not to take hearts or the queen of spades. Big Two is about as quick to pick up.
+Hearts: follow suit if you can, the highest card of the suit led takes the trick, and try not to take hearts or the queen of spades. Big Two is about as quick to pick up.
 
-For the trick-taking games on their own, from easiest to hardest, see [the best trick-taking card games](/guides/best-trick-taking-card-games).
+For trick-taking games alone, easiest to hardest, see [the best trick-taking card games](/guides/best-trick-taking-card-games).

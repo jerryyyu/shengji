@@ -1,6 +1,6 @@
 ---
 title: Sheng Ji by the numbers: pairs, tractors, jokers and the kitty
-description: How often a Sheng Ji (Tractor) hand holds a pair, a tractor or both big jokers, what the kitty is worth, and how long a game runs, each with its sample and how it was counted.
+description: How often a Sheng Ji (Tractor) hand holds a pair, a tractor or both big jokers, what the kitty is worth, and how long a game runs, with how each was counted.
 slug: sheng-ji-by-the-numbers
 order: 8
 related: [score-calculator, pairs-tractors-throws, declaring-trump]
@@ -11,7 +11,7 @@ lang: en
 schema: Dataset
 ---
 
-Every number here is for the four-player game with two decks: 108 cards, 25 to each player and 8 in the kitty. Each one says how it was found. *Exact* means counted over every possible deal. *Of 1,000,000 deals* means the game engine shuffled and dealt a million times and counted, which is 4,000,000 hands.
+Every number here is for the four-player game with two decks: 108 cards, 25 to each player and 8 in the kitty. *Exact* means counted over every possible deal. *Of 1,000,000 deals* means the game engine shuffled and dealt a million times, 4,000,000 hands, and counted.
 
 ## Your hand
 
@@ -25,7 +25,7 @@ Every number here is for the four-player game with two decks: 108 cards, 25 to e
 | A tractor of three pairs | 0.45% | of 1,000,000 deals |
 | A tractor in some suit, no-trump hand | 10.8% | of 1,000,000 deals |
 
-You'll hold a pair in 97 hands of 100, and nearly three of them on average. Tractors are rarer than they feel: about 1 hand in 9 has one anywhere, and fewer than 1 in 20 has one in trump. A three-pair tractor turns up in fewer than 1 hand in 200.
+You'll hold a pair in 97 hands of 100, and nearly three on average. Tractors are rarer than they feel: about 1 hand in 9 has one anywhere, and fewer than 1 in 20 has one in trump. A three-pair tractor turns up in fewer than 1 hand in 200.
 
 ```cards
 cards: S7 S7 S8 S8 | SQ SQ SK SK SA SA
@@ -36,7 +36,7 @@ labels: Tractor: 11.4% of hands hold one | Three pairs: 0.45%
 caption: Tractors in some suit, of 1,000,000 deals at level 2 with hearts as trump.
 ```
 
-The tractor counts use the engine's own rule for a tractor, at level 2 with hearts as trump, so the 2s sit outside their suits and close no gaps. The no-trump row is the same deals with no trump suit. With a uniform shuffle, every trump suit gives the same odds. The four hands of one deal are not independent of each other, so treat the last digit loosely.
+The tractor counts use the engine's own tractor rule at level 2 with hearts as trump, so the 2s sit outside their suits and close no gaps. The no-trump row reads the same deals with no trump suit; with a uniform shuffle, every trump suit gives the same odds. The four hands of one deal aren't independent, so treat the last digit loosely.
 
 ## Jokers and the level rank
 
@@ -55,7 +55,7 @@ labels: Both big jokers: 5.2% | All four: 0.24%
 caption: Exact odds for one 25-card hand from 108 cards.
 ```
 
-Nearly 9 hands in 10 hold a 2 in the first hand of a game, so someone almost always has a card to [declare trump](/guides/declaring-trump) with. A pair to declare with is another matter: about 1 hand in 4 has one.
+In the first hand of a game, at level 2, nearly 9 hands in 10 hold a 2, so someone almost always has a card to [declare trump](/guides/declaring-trump) with. A pair to declare with is rarer: about 1 hand in 4.
 
 ## The kitty
 
@@ -68,13 +68,13 @@ Nearly 9 hands in 10 hold a 2 in the first hand of a game, so someone almost alw
 | 30 points or more | 11.5% | exact |
 | 40 points or more | 2.1% | exact |
 
-One kitty in 8 is dealt with no points, and about 1 in 50 with 40 or more. That is the kitty as dealt. The banker picks it up and buries any 8 cards, so what scores on the last trick depends on what the banker puts back. See [burying the kitty](/guides/burying-the-kitty).
+One kitty in 8 is dealt with no points, and about 1 in 50 with 40 or more. That's the kitty as dealt; the banker picks it up and buries any 8 cards, so what scores on the last trick depends on what goes back. See [burying the kitty](/guides/burying-the-kitty).
 
-The multiplier is a rule, not a statistic. The kitty scores only if the attackers win the last trick, multiplied by twice the cards led to it. A pair led quadruples it: 25 buried points become 100, and a 100-point hand becomes 200 and three levels. A throw of a pair and a single multiplies it by 6 on this site. Tables that count the largest part of the lead multiply by 4. The [score calculator](/guides/score-calculator) works through both.
+The multiplier is a rule, not a statistic: the kitty scores only if the attackers win the last trick, multiplied by twice the cards led to it. A pair led quadruples it: 25 buried points become 100, and a 100-point hand becomes 200 and three levels. A throw of a pair and a single multiplies it by 6 on this site; tables that count the largest part of the lead multiply by 4. The [score calculator](/guides/score-calculator) works through both.
 
 ## Computer self-play: a simple rule-based bot
 
-The numbers in this section come from bots, not people. Four copies of one simple rule-based bot played complete games against each other, from level 2 until a team won a hand at A: 57 games and 2,020 hands. The bot plays without search, and it is simpler than the bots you meet on this site. People play differently, so read these as one bot's habits.
+These numbers come from bots, not people. Four copies of one simple rule-based bot played complete games, from level 2 until a team won a hand at A: 57 games and 2,020 hands. The bot plays without search and is simpler than the bots on this site. Read these as one bot's habits.
 
 | In 2,020 hands of bot play | Value | 95% range |
 | --- | --- | --- |
@@ -97,7 +97,7 @@ The ranges come from resampling whole games, 2,000 times.
 | 160 to 195 | 0.8% |
 | 200 or more | 0% |
 
-A hand ends in about 18 tricks, not 25, because pairs, tractors and throws use several cards at once. That holds for any players. The exact average is the bots'.
+A hand ends in about 18 tricks, not 25, because pairs, tractors and throws use several cards at once. That holds for any players; the exact average is the bots'.
 
 ```cards
 kind: levels
@@ -110,7 +110,7 @@ caption: From 2 to a won A took the bots 35.4 hands on average, over 57 games.
 
 ## Coming from real games
 
-Some numbers depend too much on how people play to take from bots. These will come from real games on this site, once there are enough:
+Some numbers depend too much on how people play to take from bots. These will come from real games on this site once there are enough:
 
 - how often the kitty decides who wins a hand;
 - how many points bankers bury;
@@ -121,4 +121,4 @@ Some numbers depend too much on how people play to take from bots. These will co
 
 ## How these were counted
 
-The exact numbers count combinations over the 108-card deck. The dealt numbers use this site's game engine to shuffle and deal 1,000,000 times, and its own tractor rule to read each hand. The bot numbers use the same engine and its scoring. All three were run on 2026-11-24. To cite this page: "Sheng Ji by the numbers", playshengji.com, updated 2026-11-24.
+The exact numbers count combinations over the 108-card deck. The dealt numbers use this site's engine to shuffle and deal 1,000,000 times, and its tractor rule to read each hand. The bot numbers use the same engine and scoring. All three were run on 2026-11-24. To cite this page: "Sheng Ji by the numbers", playshengji.com, updated 2026-11-24.

@@ -499,7 +499,7 @@ def test_one_real_fixture_deal_persists_valid_s167_evidence(tmp_path, package_di
     assert all(len(p) == len(s167_duel.PLAY_FIELDS) for p in plays)
 
 
-def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs, tmp_path, monkeypatch):
+def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs, tmp_path, monkeypatch, capsys):
     from dev.s176 import reliability_census, reliability_lane, reliability_readout
 
     seed, _ = arms.reservation("F", "fixture")
@@ -509,8 +509,26 @@ def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs, tmp_path, 
     assert not list(tmp_path.iterdir())
     root = tmp_path / "run"
     dispatch = dict(seed0=seed, deals=1, kind="fixture", dispatch_sha256="1" * 64)
-    gate = supervisor.LoadGate(root / "load.log", load=lambda: (0, 0, 0))
-    terminal = reliability_lane.run_reserved(root, **dispatch, directories=package_dirs, workers=1, gate=gate)
+    monkeypatch.setattr(reliability_lane, "LoadGate", lambda path, **kwargs:
+                        supervisor.LoadGate(path, load=lambda: (0, 0, 0), **kwargs))
+    monkeypatch.setattr(reliability_lane.seeds, "load", lambda: {"windows": [
+        dict(name="recovery-fixture", purpose="screen", seed0=seed, clusters=1, span=[seed, seed + 1])],
+    })
+    reader = Path(reliability_lane.__file__).resolve()
+    packet = tmp_path / "dispatch.json"
+    packet.write_text(json.dumps(dict(root=str(root), window="recovery-fixture", seed0=seed,
+                                     deals=1, kind="fixture", holds=[], workers=1, deal_max=6,
+                                     host=reliability_lane.socket.gethostname(), package_dirs=package_dirs,
+                                     reader=dict(name="codex", path=str(reader),
+                                                 sha256=hashlib.sha256(reader.read_bytes()).hexdigest()))))
+    pin = hashlib.sha256(packet.read_bytes()).hexdigest()
+    dispatch["dispatch_sha256"] = pin
+    argv = ["--dispatch", str(packet), "--dispatch-sha256", pin]
+    with pytest.raises(ValueError, match="seal mismatch"):
+        reliability_lane.main([*argv[:-1], "0" * 64, "--capture"])
+    assert not root.exists()
+    assert reliability_lane.main([*argv, "--capture"]) == 0
+    terminal = json.loads(capsys.readouterr().out)
     assert terminal["status"] == "LANE DONE"
     terminal_sha = hashlib.sha256((root / "terminal.json").read_bytes()).hexdigest()
     path = root / "slots" / str(seed) / "result.json"
@@ -528,7 +546,11 @@ def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs, tmp_path, 
         reliability_lane.read_once(root, **dispatch, terminal_sha256=terminal_sha)
     assert not (root / "readout").exists()
     hold.unlink()
-    result = reliability_lane.read_once(root, **dispatch, terminal_sha256=terminal_sha)
+    with pytest.raises(ValueError, match="wrong named recovery reader"):
+        reliability_lane.main([*argv, "--read", terminal_sha, "other"])
+    assert not (root / "readout").exists()
+    assert reliability_lane.main([*argv, "--read", terminal_sha, "codex"]) == 0
+    result = json.loads(capsys.readouterr().out)
     original = reliability_lane._verified
 
     def verified(path, digest):

@@ -1,14 +1,17 @@
 """Run and read one exact reservation of paired legal-world recovery slots."""
 
+import argparse
 from concurrent.futures import ProcessPoolExecutor
 import json
 import multiprocessing
 import os
 from pathlib import Path
 import re
+import socket
 
 from s167_reader import ReadoutHold, _digest, _verified
 from s167_supervisor import MAX_WORKERS, LoadGate, _collect
+from shengji import seeds
 from supervisor import SEED_WALL_SECONDS, _bounded_seed, _terminal, _watch_supervisor
 
 from . import reliability_readout
@@ -114,3 +117,47 @@ def read_once(root, *, seed0, deals, kind, dispatch_sha256, terminal_sha256, hol
     pending.write_text(json.dumps(dict(binding, result_sha256=_digest(encoded)), sort_keys=True))
     pending.rename(receipt_path)
     return result
+
+
+def _dispatch(path, pin):
+    reservation = json.loads(_verified(path.absolute(), pin))
+    registry = seeds.load()
+    name = reservation["window"]
+    entry = seeds.find(registry, name)
+    seed0, deals = reservation["seed0"], reservation["deals"]
+    if (entry is None or (entry["purpose"], entry["seed0"], entry["clusters"]) != ("screen", seed0, deals)):
+        raise ValueError("recovery dispatch differs from the registered window")
+    seeds.require_disjoint(registry, seed0, deals, exclude_name=name, what=name)
+    return reservation
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dispatch", type=Path, required=True)
+    parser.add_argument("--dispatch-sha256", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--capture", action="store_true")
+    mode.add_argument("--read", nargs=2, metavar=("TERMINAL_SHA256", "READER"))
+    args = parser.parse_args(argv)
+    packet = _dispatch(args.dispatch, args.dispatch_sha256)
+    root = Path(packet["root"])
+    identity = dict(seed0=packet["seed0"], deals=packet["deals"], kind=packet["kind"],
+                    dispatch_sha256=args.dispatch_sha256, holds=packet["holds"])
+    if socket.gethostname() != packet["host"]:
+        raise ValueError("wrong recovery host")
+    if args.capture:
+        gate = LoadGate(root / "load.log", deal_max=packet["deal_max"])
+        result = run_reserved(root, directories=packet["package_dirs"], workers=packet["workers"],
+                              gate=gate, **identity)
+    else:
+        terminal_sha, name = args.read
+        path = Path(__file__).resolve()
+        if packet["reader"] != dict(name=name, path=str(path), sha256=_digest(path.read_bytes())):
+            raise ValueError("wrong named recovery reader")
+        result = read_once(root, terminal_sha256=terminal_sha, **identity)
+    print(json.dumps(result, sort_keys=True, allow_nan=False))
+    return 0 if args.capture or result["verdict"] == "VALID" else 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

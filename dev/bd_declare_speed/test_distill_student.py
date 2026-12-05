@@ -38,7 +38,8 @@ def test_actor_input_keeps_unknown_banker_and_never_reads_hidden_cards():
     assert not np.array_equal(_trunk_input(actor_view(rnd, 2, False))["X"], encoded["X"])
 
 
-def test_teacher_to_fit_to_live_ballot_uses_one_trunk_and_never_calls_teacher():
+@pytest.mark.parametrize("second_layer", (False, True))
+def test_teacher_to_fit_to_live_ballot_uses_one_trunk_and_never_calls_teacher(second_layer):
     pytest.importorskip("torch")
     rnd = Round("2", None, random.Random(0))
     rnd.hands[2] = ["S2"]
@@ -46,9 +47,11 @@ def test_teacher_to_fit_to_live_ballot_uses_one_trunk_and_never_calls_teacher():
     row = dict(actor=actor_view(rnd, 2, False), choice="PASS", values=[-0.5, 1.0],
                candidates=[dict(banker=2, trump="S", cards="S2"),
                            dict(banker=0, trump="flip", cards="PASS")])
-    head = fit_head(trunk, json.loads(json.dumps([row])), epochs=120)
+    head = fit_head(trunk, json.loads(json.dumps([row])), epochs=120, second_layer=second_layer)
     assert trunk.calls == 1
-    head = DeclareHead.from_payload(json.loads(json.dumps(head.to_payload())))
+    payload = json.loads(json.dumps(head.to_payload()))
+    assert ("second_weight" in payload) is second_layer
+    head = DeclareHead.from_payload(payload)
     scores = head.predict(ballot_features(trunk, row["actor"], row["candidates"]))
     np.testing.assert_allclose(scores[:, 1], row["values"], atol=0.03)
     assert scores[:, 0].argmax() == 1

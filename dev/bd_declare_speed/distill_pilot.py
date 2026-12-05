@@ -25,6 +25,7 @@ WINDOWS = {
 }
 COUNT = 2048
 SHARD = 64
+INDEPENDENT_SEED_OFFSET = 1 << 48
 
 
 def registered_window(kind):
@@ -51,14 +52,22 @@ def collect_shard(kind, shard, teacher, incumbent, model_sha, *, teacher_seed_of
         rows = deal_rows(rnd, [incumbent.make(s) for s in seat_seeds],
                          [teacher.make(s + teacher_seed_offset) for s in seat_seeds], model_sha=model_sha)
         deals.append(dict(seed=seed, key=key, rows=rows))
-    return dict(kind=kind, shard=shard, model_sha=model_sha, deals=deals)
+    packet = dict(kind=kind, shard=shard, model_sha=model_sha, deals=deals)
+    if teacher_seed_offset:
+        packet["teacher_seed_offset"] = teacher_seed_offset
+    return packet
 
 
 def load_window(directory, kind, model_sha):
+    packets = (json.loads((directory / f"{kind}-{shard:02d}.json").read_bytes())
+               for shard in range(COUNT // SHARD))
+    return validate_window(packets, kind, model_sha)
+
+
+def validate_window(packets, kind, model_sha):
     start = registered_window(kind)
     deals = []
-    for shard in range(COUNT // SHARD):
-        packet = json.loads((directory / f"{kind}-{shard:02d}.json").read_bytes())
+    for shard, packet in zip(range(COUNT // SHARD), packets, strict=True):
         if (packet["kind"], packet["shard"], packet["model_sha"]) != (kind, shard, model_sha):
             raise ValueError("label shard identity differs")
         first = start + shard * SHARD
@@ -104,6 +113,7 @@ def main():
     collect.add_argument("kind", choices=WINDOWS)
     collect.add_argument("--shard", type=int, required=True)
     collect.add_argument("--out-dir", type=Path, required=True)
+    collect.add_argument("--independent", action="store_true")
     evaluate = sub.add_parser("fit-eval")
     evaluate.add_argument("--teacher-dir", type=Path, required=True)
     evaluate.add_argument("--panel-dir", type=Path, required=True)
@@ -114,6 +124,8 @@ def main():
     teacher = _bd64_baseline(args.packages, args.rt5_pair)
     trunk = teacher.make(0).unified_value_model
     if args.action == "collect":
+        if args.independent and args.kind != "teacher":
+            parser.error("independent collection is restricted to the training split")
         manifest = releases.load(55)
         paths = {}
         for directory in args.packages:
@@ -122,7 +134,8 @@ def main():
         output = args.out_dir / f"{args.kind}-{args.shard:02d}.json"
         if output.exists():
             parser.error(f"already exists: {output}")
-        result = collect_shard(args.kind, args.shard, teacher, incumbent, trunk.package_sha256)
+        result = collect_shard(args.kind, args.shard, teacher, incumbent, trunk.package_sha256,
+                               teacher_seed_offset=INDEPENDENT_SEED_OFFSET if args.independent else 0)
     else:
         train_keys, train = load_window(args.teacher_dir, "teacher", trunk.package_sha256)
         panel_keys, panel = load_window(args.panel_dir, "panel", trunk.package_sha256)

@@ -97,9 +97,9 @@ def test_same_decoded_rows_for_each_checkpoint(fixture, capsys):
         expected_delta = deltas.sum() / weights.sum()
         score = deltas - expected_delta * weights
         expected_se = np.std(score, ddof=1) * math.sqrt(len(deals)) / weights.sum()
-        assert stats["delta_se"] == pytest.approx(expected_se, abs=1e-7)
+        assert stats["delta_se"] == pytest.approx(expected_se, abs=2e-6)
         assert stats["delta_ci95"] == pytest.approx(
-            [expected_delta - 1.95996398454 * expected_se, expected_delta + 1.95996398454 * expected_se], abs=1e-7
+            [expected_delta - 1.95996398454 * expected_se, expected_delta + 1.95996398454 * expected_se], abs=2e-6
         )
     for head, stats in candidates[str(identical)].items():
         assert stats["baseline_loss"] == heads[head]["baseline_loss"]

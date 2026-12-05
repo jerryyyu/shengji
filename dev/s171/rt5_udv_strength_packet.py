@@ -48,6 +48,16 @@ def _reservation(root, digest):
             "actor_view": _sha(Path(student.teacher.__file__)),
             "admission_trace": _sha(Path(student.trace.__file__)),
         }
+        if "joint_artifacts" in spec:
+            from dev.bd_declare_speed import joint_panel
+
+            joint = spec["joint_artifacts"]
+            if (not isinstance(joint, list) or len(joint) != 2
+                    or any(not isinstance(path, str) or not Path(path).is_absolute() for path in joint)):
+                raise ValueError("joint strength requires absolute package and head paths")
+            if spec.get("include_r56") is not True:
+                raise ValueError("joint strength requires the served R56 control")
+            expected_source["joint_panel"] = _sha(Path(joint_panel.__file__))
         if (bar.keys() != required or spec["source_sha256"] != expected_source
                 or not Path(spec["report_path"]).is_absolute()
                 or not re.fullmatch(r"[a-f0-9]{64}", spec["report_sha256"])
@@ -79,7 +89,10 @@ def _sides(plan):
     if "student" in plan:
         spec = plan["student"]
         pair = timing.validate_pair(pair)
-        sides = student.build_sides(directories, pair, Path(spec["report_path"]), spec["report_sha256"])
+        options = {}
+        if "joint_artifacts" in spec:
+            options["joint_artifacts"] = tuple(Path(path) for path in spec["joint_artifacts"])
+        sides = student.build_sides(directories, pair, Path(spec["report_path"]), spec["report_sha256"], **options)
         if spec.get("include_r56", False):
             _, release = timing.rt5_envs(directories, pair)
             sides["r56"] = timing.timing.dev.duel.Side(release)

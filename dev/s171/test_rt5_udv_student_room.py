@@ -144,8 +144,10 @@ def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp
         student.summarize(bad, sides, 23, 2)
 
 
-def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
+@pytest.mark.parametrize("joint", [False, True])
+def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path, joint):
     import socket
+    from dataclasses import replace
 
     import rt5_udv_strength as strength
     import rt5_udv_strength_packet as packet
@@ -168,7 +170,38 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
                           np.zeros((128, width)), np.zeros(128), np.zeros((2, 128)), np.zeros(2),
                           np.zeros((128, 128)), np.zeros(128))
     head_report = tmp_path / "pilot.json"
-    head_report.write_text(json.dumps(_denoised_report(fixture)))
+    joint_spec = {}
+    if joint:
+        from dev.bd_declare_speed import joint_panel
+        from shengji.ai.unified_numpy import save_package
+
+        package_path, head_path = tmp_path / "joint.npz", tmp_path / "head.json"
+        label_terminals = ["a" * 64]
+        watch = []
+        real_score = DeclareHead.score_on_trunk
+
+        def watch_score(head, declare_trunk, *args):
+            watch.append(declare_trunk.package_sha256)
+            return real_score(head, declare_trunk, *args)
+
+        monkeypatch.setattr(DeclareHead, "score_on_trunk", watch_score)
+        model_sha = save_package(package_path, trunk.config, trunk.trunk.w, trunk.h,
+                                 dict(declare=dict(teacher_sha256=joint_panel.MODEL_SHA,
+                                                   terminal_sha256=label_terminals)))
+        assert model_sha != trunk.package_sha256
+        head_path.write_text(json.dumps(replace(fixture, model_sha=model_sha).to_payload()))
+        kind = joint_panel.pilot.SUCCESSOR_PANEL
+        window_name, _, _, keys_sha = joint_panel.pilot.WINDOWS[kind]
+        head_report.write_text(json.dumps(dict(
+            schema=joint_panel.REPORT_SCHEMA, passed=True, invalid=0, admitted=256,
+            agreement=0.99, mean_positive_w64_regret=0.001, regret_ceiling=joint_panel.REGRET_CEILING,
+            teacher_sha256=joint_panel.MODEL_SHA, model_sha=model_sha, head_sha256=packet._sha(head_path),
+            rt6_terminal_sha256=label_terminals, panel_window=window_name,
+            panel_manifest_sha256="b" * 64, panel_deal_keys_sha256=keys_sha,
+        )))
+        joint_spec["joint_artifacts"] = [str(package_path), str(head_path)]
+    else:
+        head_report.write_text(json.dumps(_denoised_report(fixture)))
     root = tmp_path.resolve()
     seed = 23
     window = "distilled-strength-fixture"
@@ -181,6 +214,8 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
     srv = strength.room.srv
     source = {"adapter": sha(Path(student.__file__)), "scorer": sha(Path(student.scorer.__file__)),
               "actor_view": sha(Path(student.teacher.__file__)), "admission_trace": sha(Path(student.trace.__file__))}
+    if joint:
+        source["joint_panel"] = sha(Path(joint_panel.__file__))
     plan = dict(root=str(root), host=socket.gethostname(), seed0=seed, deals=1, window=window,
                 reader=dict(name="codex", path=str(reader), sha256=sha(reader)),
                 producer_sha256=sha(Path(strength.__file__)), room_sha256=sha(Path(strength.room.__file__)),
@@ -188,7 +223,7 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
                 package_dirs=directories, deal_delay_seconds=0.001,
                 bar=dict(lb95_min=-0.010, max_play_fault_share=0),
                 student=dict(report_path=str(head_report), report_sha256=sha(head_report), source_sha256=source,
-                             include_r56=True))
+                             include_r56=True, **joint_spec))
     reservation = root / "reservation.json"
     reservation.write_text(json.dumps(plan))
     pin = sha(reservation)
@@ -203,6 +238,14 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
 
     records = [json.loads(line) for line in (root / "rooms.jsonl").read_text().splitlines()]
     sides = packet._sides(plan)
+    if joint:
+        bot = sides["distilled"].make(1)
+        assert bot.unified_value_model.package_sha256 == trunk.package_sha256
+        assert bot.distilled_declare_trunk.package_sha256 == model_sha
+        assert watch and set(watch) == {model_sha}
+        head_path.write_bytes(head_path.read_bytes() + b"\n")
+        with pytest.raises(ValueError, match="head digest differs"):
+            packet._sides(plan)
     wrong = copy.deepcopy(records)
     attempt = next(a for record in wrong if record["mode"] == "distilled"
                    for a in record["row"]["declare_admissions"] if a["receipt"].get("head_sha"))

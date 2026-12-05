@@ -101,7 +101,9 @@ class DeclareHead:
         return self.score_admitted(bot, rnd, seat, final, heuristic)[0]
 
     def score_admitted(self, bot, rnd, seat, final, heuristic):
-        trunk = bot.unified_value_model
+        return self.score_on_trunk(bot.unified_value_model, rnd, seat, final, heuristic)
+
+    def score_on_trunk(self, trunk, rnd, seat, final, heuristic):
         if trunk.package_sha256 != self.model_sha:
             raise ValueError("distilled declaration head requires its pinned trunk")
         outcomes = candidate_outcomes(rnd, seat, rnd.declare_options(seat), heuristic)

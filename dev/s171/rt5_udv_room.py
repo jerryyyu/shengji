@@ -7,7 +7,9 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import sys
+from time import time_ns
 from unittest.mock import patch
 
 import fly_declare_timing as timing
@@ -23,12 +25,21 @@ from shengji.eval import served_config
 from shengji.train.seed_clearance import key_for_seed
 
 ARMS = ("incumbent", "full_w64", "optimized_one")
-ASYNC_ARMS = ("incumbent", "async_r55", "sync_full_w64", "async_full_w64")
-ASYNC_ENABLED = ("async_r55", "async_full_w64")
-W64_UDV_ARMS = ("sync_full_w64", "async_full_w64")
+OPTIMIZED_ASYNC_ARM = "async_pool_w64"
+ASYNC_ARMS = ("incumbent", "async_r55", "sync_full_w64", "async_full_w64", OPTIMIZED_ASYNC_ARM)
+ASYNC_ENABLED = ("async_r55", "async_full_w64", OPTIMIZED_ASYNC_ARM)
+W64_UDV_ARMS = ("sync_full_w64", "async_full_w64", OPTIMIZED_ASYNC_ARM)
+ASYNC_COMPARISONS = (
+    ("async_r55_vs_incumbent", "incumbent", "async_r55"),
+    ("async_udv_vs_full_w64", "sync_full_w64", "async_full_w64"),
+    ("async_udv_vs_incumbent", "incumbent", "async_full_w64"),
+    ("optimized_vs_async_full_w64", "async_full_w64", OPTIMIZED_ASYNC_ARM),
+    ("optimized_vs_incumbent", "incumbent", OPTIMIZED_ASYNC_ARM),
+)
 DECK_CARDS = frozenset(make_deck())
 ADAPTIVE_SUFFIX = "-adaptive-w16-w64"
 TARGET_SECONDS = 0.150
+MIN_ASYNC_ADMISSIONS = 1000
 CARD_GAP_SECONDS = 0.800
 
 
@@ -43,13 +54,32 @@ class AdaptiveSide:
         return bot
 
 
+class PreparedPoolSide:
+    def __init__(self, full):
+        self.full = full
+        self.name = full.name + "-declare-pool"
+
+    def make(self, seed):
+        bot = self.full.make(seed)
+        bot.unified_declare_reuse_world_pool = True
+        bot.policy_name = self.name
+        return bot
+
+
 def build_sides(directories, pair):
     incumbent_env, rt5_env = rt5_envs(directories, pair)
     full_env = served_config.apply_overrides(rt5_env, ("udv",))
     full_env["SHENGJI_BOT"] = served_config.registry_name(full_env)
     incumbent = timing.dev.duel.Side(incumbent_env)
     full = timing.dev.duel.Side(full_env)
-    return dict(zip(ARMS, (incumbent, full, AdaptiveSide(full)), strict=True))
+    return dict(incumbent=incumbent, full_w64=full, optimized_one=AdaptiveSide(full),
+                async_pool_w64=PreparedPoolSide(full))
+
+
+def async_candidate(sides, arm):
+    if arm == OPTIMIZED_ASYNC_ARM:
+        return sides[arm]
+    return sides["full_w64"] if arm in W64_UDV_ARMS else sides["incumbent"]
 
 
 def _receipt(stage, record):
@@ -77,7 +107,7 @@ def _receipt(stage, record):
 
 
 async def collect(sides, seed0, count, scratch, hold, *, start=0):
-    if set(sides) != set(ARMS) or count < 1 or start < 0:
+    if not set(ARMS) <= sides.keys() or count < 1 or start < 0:
         raise ValueError("expected three registered timing arms and a nonempty shard")
     timed = partial(timing.timed_mirror, seed0=seed0, receipt_for=_receipt, compare_choices=True)
     for index in range(start, start + count):
@@ -215,7 +245,7 @@ async def collect_async(sides, seed0, count, scratch, hold, *, start=0):
     for index in range(start, start + count):
         rotation = index % len(ASYNC_ARMS)
         for arm in ASYNC_ARMS[rotation:] + ASYNC_ARMS[:rotation]:
-            candidate = sides["full_w64"] if arm in W64_UDV_ARMS else incumbent
+            candidate = async_candidate(sides, arm)
             enabled = arm in ASYNC_ENABLED
             with patch.object(timing.srv, "ASYNC_DEAL_DECLARES", enabled):
                 for mirror in (0, 1):
@@ -226,14 +256,34 @@ async def collect_async(sides, seed0, count, scratch, hold, *, start=0):
                     yield dict(seed=seed0 + index, arm=arm, async_declare=enabled, row=row)
 
 
+def _matched_decisions(controls, candidates, room_keys):
+    totals = dict(matched=0, changed=0, control_only=0, candidate_only=0)
+    for room_key in room_keys:
+        control, candidate = controls[room_key], candidates[room_key]
+        shared = control.keys() & candidate.keys()
+        totals["matched"] += len(shared)
+        totals["changed"] += sum(control[key] != candidate[key] for key in shared)
+        totals["control_only"] += len(control.keys() - shared)
+        totals["candidate_only"] += len(candidate.keys() - shared)
+    return totals
+
+
+def async_arms(*, legacy_commit_clock=False):
+    return ASYNC_ARMS[:-1] if legacy_commit_clock else ASYNC_ARMS
+
+
 def summarize_async(records, sides, seed0, count, *, start=0, legacy_commit_clock=False):
     readout = timing.dev.readout
-    rooms = {arm: {} for arm in ASYNC_ARMS}
+    arms = async_arms(legacy_commit_clock=legacy_commit_clock)
+    rooms = {arm: {} for arm in arms}
+    decisions = {arm: {} for arm in arms}
     samples = {arm: dict(admitted=[], queued_to_completed=[], queued_to_commit=[],
                          final_admitted=[], card_gap=[], longest_gap=[],
                          deal_total=[], declare_total=[])
-               for arm in ASYNC_ARMS}
-    counts = {arm: dict(completed=0, committed=0, superseded=0) for arm in ASYNC_ARMS}
+               for arm in arms}
+    counts = {arm: dict(completed=0, committed=0, superseded=0) for arm in arms}
+    faults = {arm: dict(cancelled=0, worker_error=0, incomplete=0, fallbacks=0, abandons=0, invalid_site=0)
+              for arm in arms}
     incumbent, full = sides["incumbent"], sides["full_w64"]
     model = full.env["SHENGJI_PV_UNIFIED_SHA256"][:8]
     expected = {(seed, mirror) for seed in range(seed0 + start, seed0 + start + count) for mirror in (0, 1)}
@@ -241,7 +291,7 @@ def summarize_async(records, sides, seed0, count, *, start=0, legacy_commit_cloc
         arm, row = record["arm"], record["row"]
         seed, mirror = record["seed"], row["mirror"]
         key = seed, mirror
-        candidate = full if arm in W64_UDV_ARMS else incumbent
+        candidate = async_candidate(sides, arm)
         if (key not in expected or key in rooms[arm] or row["ex_team"] != mirror
                 or record["async_declare"] is not (arm in ASYNC_ENABLED)
                 or row["names"] != {"def": incumbent.name, "ex": candidate.name}
@@ -269,37 +319,72 @@ def summarize_async(records, sides, seed0, count, *, start=0, legacy_commit_cloc
         values = samples[arm]
         all_declares = []
         room_commits = 0
+        mid_deal_decisions = {}
+        completed_measurements = set()
         for attempt in row["declare_admissions"]:
             seat, seconds = attempt["seat"], attempt["elapsed_seconds"]
+            status = attempt["status"]
+            committed = "commit_seconds" in attempt
+            if (not readout._seat(seat) or not readout._timing(seconds)
+                    or status not in ("completed", "cancelled", "error")
+                    or (committed and status != "completed")):
+                raise ValueError(f"{arm}: malformed declaration admission terminal")
+            if status != "completed":
+                faults[arm]["cancelled" if status == "cancelled" else "worker_error"] += 1
+                continue
             final = attempt.get("final")
-            if (type(final) is not bool or not readout._seat(seat) or attempt["status"] != "completed"
-                    or not readout._timing(seconds) or type(attempt["worlds"]) is not int
-                    or type(attempt["worlds_completed"]) is not int
-                    or attempt["worlds"] != 64 or attempt["worlds_completed"] != 64):
-                raise ValueError(f"{arm}: failed, cancelled, or incomplete declaration")
+            if type(final) is not bool or not isinstance(attempt.get("receipt"), dict):
+                raise ValueError(f"{arm}: missing completed declaration evidence")
             queued = attempt.get("queue_seconds")
             completed_at = attempt.get("completed_after_first_card")
             if (not readout._timing(queued) or queued > seconds or not readout._timing(completed_at)
                     or completed_at > close):
                 raise ValueError(f"{arm}: declaration timing exceeds the measured deal")
-            errors = readout._site_reasons(arm, "declare", attempt["receipt"],
-                                           arm in W64_UDV_ARMS and seat % 2 == mirror,
-                                           unified_model=model)
-            if errors:
-                raise ValueError(errors[0])
-            committed = "commit_seconds" in attempt
+            # The one worker cannot complete two evaluations for a seat at the same instant.
+            measurement = (seat, completed_at)
+            if measurement in completed_measurements:
+                raise ValueError(f"{arm}: duplicate completed declaration measurement")
+            completed_measurements.add(measurement)
             if committed and (not readout._timing(attempt["commit_seconds"])
                               or (not legacy_commit_clock and attempt["commit_seconds"] < seconds)):
                 raise ValueError("declare commit preceded its admitted search")
             counts[arm]["completed"] += 1
             counts[arm]["committed" if committed else "superseded"] += 1
             room_commits += committed
+            receipt = attempt["receipt"]
+            incomplete = (type(attempt.get("worlds")) is not int
+                          or type(attempt.get("worlds_completed")) is not int
+                          or attempt["worlds"] != 64 or attempt["worlds_completed"] != 64
+                          or attempt.get("evaluated") is not True)
+            fallback = receipt.get("fallback") is not None
+            abandoned = attempt.get("evaluated") is False
+            faults[arm]["incomplete"] += incomplete
+            faults[arm]["fallbacks"] += fallback
+            faults[arm]["abandons"] += abandoned
+            if incomplete or fallback:
+                continue
+            expected_reuse = arm == OPTIMIZED_ASYNC_ARM and seat % 2 == mirror
+            errors = readout._site_reasons(arm, "declare", receipt, arm in W64_UDV_ARMS and seat % 2 == mirror,
+                                           unified_model=model)
+            if errors or (not legacy_commit_clock and attempt.get("world_pool_reused") is not expected_reuse):
+                faults[arm]["invalid_site"] += 1
+                continue
             # The permit interval includes real worker scheduling and excludes
             # time queued before admission. Keep the player-facing wait too.
             compute = seconds - queued
             all_declares.append(compute)
             if seat % 2 == mirror:
                 values["final_admitted" if final else "admitted"].append(compute)
+                if not final and not legacy_commit_clock:
+                    fingerprint, choice = attempt.get("decision_snapshot_sha256"), attempt.get("choice")
+                    if (not isinstance(fingerprint, str) or not re.fullmatch(r"[a-f0-9]{64}", fingerprint)
+                            or not isinstance(choice, list) or len(choice) > 2
+                            or any(not isinstance(card, str) or card not in DECK_CARDS for card in choice)
+                            or choice != sorted(choice)):
+                        raise ValueError("missing or malformed admitted declaration choice")
+                    snapshot = (seat, fingerprint)
+                    if mid_deal_decisions.setdefault(snapshot, choice) != choice:
+                        raise ValueError("one declaration snapshot produced two choices in the same arm")
                 if not final:
                     values["queued_to_completed"].append(seconds)
                     if committed and not legacy_commit_clock:
@@ -310,22 +395,32 @@ def summarize_async(records, sides, seed0, count, *, start=0, legacy_commit_cloc
         values["longest_gap"].append(max(gaps))
         values["deal_total"].append(close)
         values["declare_total"].append(sum(all_declares))
-    if not expected or any(set(rows) != expected or not samples[arm]["admitted"] for arm, rows in rooms.items()):
-        raise ValueError("missing async timing mirror or admitted calls")
+        decisions[arm][key] = mid_deal_decisions
+    if not expected or any(set(rows) != expected for rows in rooms.values()):
+        raise ValueError("missing async timing mirror")
     for seed in range(seed0 + start, seed0 + start + count):
-        keys = {rooms[arm][seed, mirror]["deal_key"] for arm in ASYNC_ARMS for mirror in (0, 1)}
+        keys = {rooms[arm][seed, mirror]["deal_key"] for arm in arms for mirror in (0, 1)}
         if keys != {key_for_seed(seed)}:
             raise ValueError("async timing arms and mirrors differ from the reserved deck")
-    stats = {arm: {metric: readout.latency(values) for metric, values in arm_samples.items()}
+    if any(any(by_type.values()) for by_type in faults.values()):
+        return dict(attempts=counts, declaration_faults=faults, admission_valid=False,
+                    sufficient_sample=False, clears_150ms=False, keeps_r55_deal_pace=False)
+    if any(not values["admitted"] for values in samples.values()):
+        raise ValueError("missing async timing admissions")
+    stats = {arm: {metric: None if legacy_commit_clock and metric == "queued_to_commit"
+                   else readout.latency(values) for metric, values in arm_samples.items()}
              for arm, arm_samples in samples.items()}
     deltas = {}
-    for arm in ASYNC_ARMS[1:]:
+    for arm in arms[1:]:
         deltas[arm] = {metric: stats[arm][metric]["p99"] - stats["incumbent"][metric]["p99"]
                        for metric in ("card_gap", "longest_gap", "deal_total")}
     agreement = {}
-    for control, candidate in (("incumbent", "async_r55"), W64_UDV_ARMS):
+    matched = {}
+    for comparison, control, candidate in ASYNC_COMPARISONS:
+        if candidate not in rooms:
+            continue
         pairs = [(rooms[control][key], rooms[candidate][key]) for key in expected]
-        agreement[candidate] = dict(
+        agreement[comparison] = dict(
             paired_mirrors=len(pairs),
             declaration_sequence_changed=sum(left["visible_declares"] != right["visible_declares"]
                                              for left, right in pairs),
@@ -333,18 +428,23 @@ def summarize_async(records, sides, seed0, count, *, start=0, legacy_commit_cloc
             final_contract_changed=sum(left["declared_contract"] != right["declared_contract"]
                                        for left, right in pairs),
         )
-    target = stats["async_full_w64"]["admitted"]
-    enough = target["n"] >= 1000
-    return dict(timing=stats, attempts=counts, async_agreement=agreement,
+        if not legacy_commit_clock:
+            matched[comparison] = _matched_decisions(decisions[control], decisions[candidate], expected)
+    target_arm = "async_full_w64" if legacy_commit_clock else OPTIMIZED_ASYNC_ARM
+    target = stats[target_arm]["admitted"]
+    enough = target["n"] >= MIN_ASYNC_ADMISSIONS
+    return dict(timing=stats, attempts=counts, declaration_faults=faults, admission_valid=True, async_agreement=agreement,
+                matched_mid_deal_decisions=matched,
                 commit_clock="legacy-unavailable" if legacy_commit_clock else "server-elapsed",
                 p99_delta_vs_r55_seconds=deltas,
                 sufficient_sample=enough, clears_150ms=enough and target["p99"] <= TARGET_SECONDS,
                 keeps_r55_deal_pace=enough and all(
-                    deltas["async_full_w64"][metric] <= 0
+                    deltas[target_arm][metric] <= 0
                     for metric in ("card_gap", "longest_gap", "deal_total")))
 
 
 async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start, count, seal=None):
+    started_epoch = time_ns() // 1_000_000_000
     digest = sha256()
     size = rows = 0
     with tape.open("xb") as stream:
@@ -357,11 +457,15 @@ async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start
     if hold.exists() or hold.is_symlink():
         raise ValueError("HOLD before timing seal")
     if seal is not None:
+        finished_epoch = (time_ns() + 999_999_999) // 1_000_000_000
         arms = ASYNC_ARMS if mode == "async" else ARMS
         if rows != 2 * len(arms) * count:
             raise ValueError("timing shard did not collect all rooms")
+        if finished_epoch <= started_epoch:
+            raise ValueError("Fly guest clock did not advance through capture")
         receipt = dict(status="LANE DONE", app=app, machine=machine, mode=mode,
                        seed0=seed0, start=start, count=count, bytes=size, sha256=digest.hexdigest(),
+                       started_epoch=started_epoch, finished_epoch=finished_epoch,
                        producer_sha256=sha256(Path(__file__).read_bytes()).hexdigest())
         with seal.open("x") as stream:
             print(json.dumps(receipt, allow_nan=False), file=stream)

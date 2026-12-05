@@ -66,7 +66,7 @@ class SeatBots:
         if self.trace is not None:
             cards = bot.decide_declare(rnd, seat, final)
             self.trace.evaluated(seat, bot.last_declare_record, final=final,
-                                 hand_cards=len(rnd.hands[seat]))
+                                 hand_cards=len(rnd.hands[seat]), round_snapshot=rnd, choice=cards)
             return cards
         observer = dev.duel.declare_observer(bot, bot.decide_declare, self.side_of,
                                             self.calls, self.declarations, details=self.details,

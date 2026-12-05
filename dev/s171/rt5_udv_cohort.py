@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 
 from fly_declare_admission import admit
+import rt5_udv_cpu as cpu
 import rt5_udv_room as room
 from shengji.luna.benchmark_readout_receipt import run_once
 
@@ -50,6 +51,7 @@ def _shards(root, plan):
     cursor = 0
     receipts = []
     machines = set()
+    cpu_evidence = []
     for shard in plan["shards"]:
         machine, count = shard["machine"], shard["count"]
         if (not re.fullmatch(r"[a-f0-9]+", machine) or machine in machines
@@ -68,16 +70,27 @@ def _shards(root, plan):
         receipt = json.loads(_sealed(directory / "receipt.json", META_BYTES, shard["receipt_sha256"]))
         expected = dict(status="LANE DONE", app=plan["app"], machine=machine, mode=plan["mode"],
                         seed0=plan["seed0"], start=cursor, count=count, producer_sha256=plan["producer_sha256"])
-        if (receipt.keys() != expected.keys() | {"bytes", "sha256"}
+        fields = expected.keys() | {"bytes", "sha256"}
+        epochs = {"started_epoch", "finished_epoch"}
+        if (receipt.keys() not in (fields, fields | epochs)
                 or any(type(receipt[k]) is not type(v) or receipt[k] != v for k, v in expected.items())
                 or not re.fullmatch(r"[a-f0-9]{64}", receipt["sha256"])
-                or type(receipt["bytes"]) is not int or receipt["bytes"] < 1):
+                or type(receipt["bytes"]) is not int or receipt["bytes"] < 1
+                or (epochs <= receipt.keys() and (
+                    any(type(receipt[key]) is not int for key in epochs)
+                    or not 0 <= receipt["started_epoch"] < receipt["finished_epoch"]))):
             raise ValueError("shard receipt differs from its reservation")
+        if "cpu_sha256" in shard:
+            witness = json.loads(_sealed(directory / "cpu-observation.json", META_BYTES, shard["cpu_sha256"]))
+            cpu_evidence.append(dict(machine=machine, aggregate_steal=cpu.validate(
+                witness, machine, shard["terminal_sha256"], receipt)))
         receipts.append((directory / "tape.jsonl", receipt))
         cursor += count
     if cursor != plan["count"]:
         raise ValueError("Fly shards do not cover the full reservation")
-    return receipts
+    if cpu_evidence and len(cpu_evidence) != len(receipts):
+        raise ValueError("Fly CPU evidence must cover every shard or be omitted for a diagnostic")
+    return receipts, cpu_evidence
 
 
 def _clock_recovery(root, plan, plan_sha, reader_ref, authorization):
@@ -101,24 +114,28 @@ def _clock_recovery(root, plan, plan_sha, reader_ref, authorization):
     return pin
 
 
+def _reader_ref(plan, reader):
+    here = Path(__file__).resolve()
+    reader_ref = dict(name=reader, path=str(here), sha256=sha256(here.read_bytes()).hexdigest())
+    if (not _span(plan["seed0"], plan["count"])
+            or plan["mode"] not in ("serial", "async")
+            or any(not re.fullmatch(r"[a-f0-9]{64}", plan[key])
+                   for key in ("pair_sha256", "launcher_id", "bundle_sha256"))):
+        raise ValueError("wrong reader or cohort reservation")
+    return reader_ref
+
+
 def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path, clock_recovery=None):
     root = root.absolute()
     if root.resolve() != root or not root.is_dir():
         raise ValueError("expected canonical cohort root")
     _hold(root)
     plan = json.loads(_sealed(plan_path.absolute(), META_BYTES, plan_sha))
-    here = Path(__file__).resolve()
-    reader_ref = dict(name=reader, path=str(here), sha256=sha256(here.read_bytes()).hexdigest())
-    producer_sha = sha256(Path(room.__file__).read_bytes()).hexdigest()
-    if (not _span(plan["seed0"], plan["count"])
-            or plan["mode"] not in ("serial", "async")
-            or any(not re.fullmatch(r"[a-f0-9]{64}", plan[key])
-                   for key in ("pair_sha256", "launcher_id", "bundle_sha256"))):
-        raise ValueError("wrong reader or cohort reservation")
+    reader_ref = _reader_ref(plan, reader)
     output = root / "readout"
     identity = dict(root=str(root), cohort_sha256=plan_sha, reader=reader_ref)
     if clock_recovery is None:
-        if plan["reader"] != reader_ref or plan["producer_sha256"] != producer_sha:
+        if plan["reader"] != reader_ref or plan["producer_sha256"] != sha256(Path(room.__file__).read_bytes()).hexdigest():
             raise ValueError("wrong reader or cohort reservation")
     else:
         identity["clock_recovery_sha256"] = _clock_recovery(root, plan, plan_sha, reader_ref, clock_recovery)
@@ -132,11 +149,11 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path, clock_rec
         return result
 
     room.require_registered_span(plan["window"], plan["seed0"], 0, plan["count"])
-    shards = _shards(root, plan)
+    shards, cpu_evidence = _shards(root, plan)
     pair = json.loads(_sealed(pair_path.absolute(), META_BYTES, plan["pair_sha256"]))
     sides = room.build_sides(inputs, pair)
     asynchronous = plan["mode"] == "async"
-    arms = room.ASYNC_ARMS if asynchronous else room.ARMS
+    arms = room.async_arms(legacy_commit_clock=clock_recovery is not None) if asynchronous else room.ARMS
     summarize = room.summarize_async if asynchronous else room.summarize
 
     def records():
@@ -157,8 +174,13 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path, clock_rec
     def summarize_once():
         kwargs = {"legacy_commit_clock": True} if clock_recovery is not None else {}
         report = summarize(records(), sides, plan["seed0"], plan["count"], **kwargs)
+        if not cpu_evidence or clock_recovery is not None:
+            report["clears_150ms"] = False
+            if "keeps_r55_deal_pace" in report:
+                report["keeps_r55_deal_pace"] = False
         _hold(root)
-        return dict(report, cohort_sha256=plan_sha, mode=plan["mode"], deals=plan["count"])
+        return dict(report, cohort_sha256=plan_sha, mode=plan["mode"], deals=plan["count"],
+                    timing_cpu_evidence=cpu_evidence)
 
     _hold(root)
     return run_once(output, identity, summarize_once)

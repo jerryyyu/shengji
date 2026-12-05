@@ -23,6 +23,10 @@ def read_sealed_training(directory, manifest, digest):
 
 
 def read_sealed_shards(directory, manifest, digest, kind, shards):
+    return list(iter_sealed_shards(directory, manifest, digest, kind, shards))
+
+
+def iter_sealed_shards(directory, manifest, digest, kind, shards, *, exact=False, before_read=None):
     manifest_bytes = manifest.read_bytes()
     if sha256(manifest_bytes).hexdigest() != digest:
         raise ValueError(f"{kind} manifest digest differs")
@@ -33,14 +37,16 @@ def read_sealed_shards(directory, manifest, digest, kind, shards):
         if name in entries:
             raise ValueError(f"duplicate manifest entry for {name}")
         entries[name] = checksum
-    payloads = []
-    for shard in shards:
-        name = f"{kind}-{shard:02d}.json"
+    names = [f"{kind}-{shard:02d}.json" for shard in shards]
+    if exact and entries.keys() != set(names):
+        raise ValueError(f"{kind} manifest inventory differs")
+    for name in names:
+        if before_read is not None:
+            before_read()
         payload = (directory / name).read_bytes()
         if sha256(payload).hexdigest() != entries.get(name):
             raise ValueError(f"label seal differs for {name}")
-        payloads.append(payload)
-    return [json.loads(payload) for payload in payloads]
+        yield json.loads(payload)
 
 
 def compare(reference, replay, *, model_sha, seed0):

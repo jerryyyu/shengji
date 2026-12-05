@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" role="img" aria-label="Step chart, by release, of each served change's measured step against its own comparator in signed levels per round, with 95% CI whiskers, and a line that adds the steps up as an arithmetic index. Dotted before release 29 (other instruments), solid for MC-LCB common-control screens from release 29 to 48, dashed for paired head-to-head duels from release 49. Callouts: release 22 +0.14, policy shortlist; release 25/27 +0.02, value model; release 29 +0.05, policy plus value search; release 30 not measured; release 36 +0.04, measured against release 30; release 44 +0.05, value-guided declare, first-round deals; release 46 +0.23, belief plus exact endgame; release 50 +0.06, new value, prior and belief, trained on 200k rounds; release 51 −0.01 on cloud, where the Ultra read, +0.008, disagrees; release 52 +0.04, search rules; release 53 +0.05, the unified model; release 54 not measured, the bury budget raised to 3 s; release 55 +0.06, the 500k-round retrain. An arithmetic index of separate measurements from different instruments, each against its own comparator (the confirmation where one exists, else the screen). It is not a measured or calibrated strength gap. Hollow markers: changes the ladder lists as not measured.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" role="img" aria-label="Step chart, by release, of each served change's measured step against its own comparator in signed levels per round, with 95% CI whiskers, and a line that adds the steps up as an arithmetic index. Dotted before release 29 (other instruments), solid for MC-LCB common-control screens from release 29 to 48, dashed for paired head-to-head duels from release 49. Callouts: release 22 +0.14, policy shortlist; release 25/27 +0.02, value model; release 29 +0.05, policy plus value search; release 30 not measured; release 36 +0.04, measured against release 30; release 44 +0.05, value-guided declare, first-round deals; release 46 +0.23, belief plus exact endgame; release 50 +0.06, new value, prior and belief, trained on 200k rounds; release 51 −0.01 on cloud, where the Ultra read, +0.008, disagrees; release 52 +0.04, search rules; release 53 +0.05, the unified model; release 54 not measured, the bury budget raised to 3 s; release 55 +0.06, the 500k-round retrain; release 56 +0.05, RT5 retrain plus unified bury, measured against release 55. An arithmetic index of separate measurements from different instruments, each against its own comparator (the confirmation where one exists, else the screen). It is not a measured or calibrated strength gap. Hollow markers: changes the ladder lists as not measured.">
 <title>Release by release: each measured step</title>
 <style>.bg{fill:#1d242c}.h1{font:600 20px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#e6ebf0}.s{font:14px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#c3ccd5}.tick{font:13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#98a4b0}.axis{font:13px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#c3ccd5}.rel{font:600 14px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#e6ebf0}.note{font:14px -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;fill:#c3ccd5}.grid{stroke:#323c47;stroke-width:1}.zero{stroke:#98a4b0;stroke-width:1.2}.line{stroke:#4fc1b9;stroke-width:2.5;fill:none}.ci{stroke:#e0b25a;stroke-width:2}.dot{fill:#4fc1b9}.hollow{fill:#1d242c;stroke:#98a4b0;stroke-width:1.8}.lead{stroke:#98a4b0;stroke-width:1;fill:none}.gap{stroke:#98a4b0;stroke-width:1.5}</style>
 <rect class="bg" x="0" y="0" width="1200" height="660" rx="16"/>
@@ -26,136 +26,144 @@
 <text x="74" y="236.1" class="tick" text-anchor="end">0.8</text>
 <text class="axis" text-anchor="middle" transform="translate(28 332) rotate(-90)">running sum of measured steps (index)</text>
 <text x="108" y="562" class="tick" text-anchor="middle">MC-LCB</text>
-<text x="155.1" y="562" class="tick" text-anchor="middle">R22</text>
-<line class="line" x1="108" x2="155.1" y1="518.5" y2="518.5" stroke-dasharray="2 4"/>
-<path class="line" d="M155.1 518.5 V468.6 H202.2" stroke-dasharray="2 4"/>
-<line class="ci" x1="162.1" x2="162.1" y1="495.2" y2="440.7"/>
-<text x="202.2" y="562" class="tick" text-anchor="middle">R25/27</text>
-<path class="line" d="M202.2 468.6 V461.1 H249.3" stroke-dasharray="2 4"/>
-<line class="ci" x1="209.2" x2="209.2" y1="467.2" y2="454.6"/>
-<text x="249.3" y="562" class="tick" text-anchor="middle">R27</text>
-<path class="line" d="M249.3 461.1 V461.2 H296.4" stroke-dasharray="2 4"/>
-<line class="ci" x1="256.3" x2="256.3" y1="461.7" y2="460.7"/>
-<text x="296.4" y="562" class="tick" text-anchor="middle">R28</text>
-<path class="line" d="M296.4 461.2 V459.1 H343.5" stroke-dasharray="2 4"/>
-<line class="ci" x1="303.4" x2="303.4" y1="466.9" y2="451.2"/>
-<text x="343.5" y="562" class="tick" text-anchor="middle">R29</text>
-<path class="line" d="M343.5 459.1 V441.5 H390.5"/>
-<line class="ci" x1="350.5" x2="350.5" y1="458" y2="425"/>
-<text x="390.5" y="562" class="tick" text-anchor="middle">R30</text>
-<line class="gap" x1="390.5" x2="437.6" y1="441.5" y2="441.5"/>
-<text x="437.6" y="562" class="tick" text-anchor="middle">R36</text>
-<path class="line" d="M437.6 441.5 V427.4 H484.7"/>
-<line class="ci" x1="444.6" x2="444.6" y1="440.3" y2="414.5"/>
-<text x="484.7" y="562" class="tick" text-anchor="middle">R38</text>
-<path class="line" d="M484.7 427.4 V410.9 H531.8"/>
-<line class="ci" x1="491.7" x2="491.7" y1="418.7" y2="403"/>
-<text x="531.8" y="562" class="tick" text-anchor="middle">+la</text>
-<path class="line" d="M531.8 410.9 V407.1 H578.9"/>
-<line class="ci" x1="538.8" x2="538.8" y1="410.6" y2="403.5"/>
-<text x="578.9" y="562" class="tick" text-anchor="middle">R42</text>
-<path class="line" d="M578.9 407.1 V407.1 H626"/>
-<line class="ci" x1="585.9" x2="585.9" y1="410.7" y2="403.5"/>
-<text x="626" y="562" class="tick" text-anchor="middle">R43</text>
-<path class="line" d="M626 407.1 V407.3 H673.1"/>
-<line class="ci" x1="633" x2="633" y1="411.5" y2="403"/>
-<text x="673.1" y="562" class="tick" text-anchor="middle">R44</text>
-<path class="line" d="M673.1 407.3 V389.5 H720.2"/>
-<line class="ci" x1="680.1" x2="680.1" y1="393.7" y2="385.2"/>
-<text x="720.2" y="562" class="tick" text-anchor="middle">R45</text>
-<path class="line" d="M720.2 389.5 V372 H767.3"/>
-<line class="ci" x1="727.2" x2="727.2" y1="379.2" y2="364.7"/>
-<text x="767.3" y="562" class="tick" text-anchor="middle">R46</text>
-<path class="line" d="M767.3 372 V290 H814.4"/>
-<line class="ci" x1="774.3" x2="774.3" y1="298.6" y2="281.5"/>
-<text x="814.4" y="562" class="tick" text-anchor="middle">R48</text>
-<path class="line" d="M814.4 290 V259.8 H861.5"/>
-<line class="ci" x1="821.4" x2="821.4" y1="269.4" y2="250.2"/>
-<text x="861.5" y="562" class="tick" text-anchor="middle">R49</text>
-<path class="line" d="M861.5 259.8 V248.8 H908.5" stroke-dasharray="8 5"/>
-<line class="ci" x1="868.5" x2="868.5" y1="253.8" y2="244"/>
-<text x="908.5" y="562" class="tick" text-anchor="middle">R50</text>
-<path class="line" d="M908.5 248.8 V226.7 H955.6" stroke-dasharray="8 5"/>
-<line class="ci" x1="915.5" x2="915.5" y1="230.7" y2="222.7"/>
-<text x="955.6" y="562" class="tick" text-anchor="middle">R51</text>
-<path class="line" d="M955.6 226.7 V231.4 H1002.7" stroke-dasharray="8 5"/>
-<line class="ci" x1="962.6" x2="962.6" y1="235" y2="227.9"/>
-<text x="1002.7" y="562" class="tick" text-anchor="middle">R52</text>
-<path class="line" d="M1002.7 231.4 V215.7 H1049.8" stroke-dasharray="8 5"/>
-<line class="ci" x1="1009.7" x2="1009.7" y1="217.8" y2="213.6"/>
-<text x="1049.8" y="562" class="tick" text-anchor="middle">R53</text>
-<path class="line" d="M1049.8 215.7 V197.1 H1096.9" stroke-dasharray="8 5"/>
-<line class="ci" x1="1056.8" x2="1056.8" y1="201" y2="193"/>
-<text x="1096.9" y="562" class="tick" text-anchor="middle">R54</text>
-<line class="gap" x1="1096.9" x2="1144" y1="197.1" y2="197.1"/>
-<text x="1144" y="562" class="tick" text-anchor="middle">R55</text>
-<path class="line" d="M1144 197.1 V175.1 H1160" stroke-dasharray="8 5"/>
-<line class="ci" x1="1151" x2="1151" y1="178.8" y2="171.5"/>
+<text x="153" y="562" class="tick" text-anchor="middle">R22</text>
+<line class="line" x1="108" x2="153" y1="518.5" y2="518.5" stroke-dasharray="2 4"/>
+<path class="line" d="M153 518.5 V468.6 H198.1" stroke-dasharray="2 4"/>
+<line class="ci" x1="160" x2="160" y1="495.2" y2="440.7"/>
+<text x="198.1" y="562" class="tick" text-anchor="middle">R25/27</text>
+<path class="line" d="M198.1 468.6 V461.1 H243.1" stroke-dasharray="2 4"/>
+<line class="ci" x1="205.1" x2="205.1" y1="467.2" y2="454.6"/>
+<text x="243.1" y="562" class="tick" text-anchor="middle">R27</text>
+<path class="line" d="M243.1 461.1 V461.2 H288.2" stroke-dasharray="2 4"/>
+<line class="ci" x1="250.1" x2="250.1" y1="461.7" y2="460.7"/>
+<text x="288.2" y="562" class="tick" text-anchor="middle">R28</text>
+<path class="line" d="M288.2 461.2 V459.1 H333.2" stroke-dasharray="2 4"/>
+<line class="ci" x1="295.2" x2="295.2" y1="466.9" y2="451.2"/>
+<text x="333.2" y="562" class="tick" text-anchor="middle">R29</text>
+<path class="line" d="M333.2 459.1 V441.5 H378.3"/>
+<line class="ci" x1="340.2" x2="340.2" y1="458" y2="425"/>
+<text x="378.3" y="562" class="tick" text-anchor="middle">R30</text>
+<line class="gap" x1="378.3" x2="423.3" y1="441.5" y2="441.5"/>
+<text x="423.3" y="562" class="tick" text-anchor="middle">R36</text>
+<path class="line" d="M423.3 441.5 V427.4 H468.3"/>
+<line class="ci" x1="430.3" x2="430.3" y1="440.3" y2="414.5"/>
+<text x="468.3" y="562" class="tick" text-anchor="middle">R38</text>
+<path class="line" d="M468.3 427.4 V410.9 H513.4"/>
+<line class="ci" x1="475.3" x2="475.3" y1="418.7" y2="403"/>
+<text x="513.4" y="562" class="tick" text-anchor="middle">+la</text>
+<path class="line" d="M513.4 410.9 V407.1 H558.4"/>
+<line class="ci" x1="520.4" x2="520.4" y1="410.6" y2="403.5"/>
+<text x="558.4" y="562" class="tick" text-anchor="middle">R42</text>
+<path class="line" d="M558.4 407.1 V407.1 H603.5"/>
+<line class="ci" x1="565.4" x2="565.4" y1="410.7" y2="403.5"/>
+<text x="603.5" y="562" class="tick" text-anchor="middle">R43</text>
+<path class="line" d="M603.5 407.1 V407.3 H648.5"/>
+<line class="ci" x1="610.5" x2="610.5" y1="411.5" y2="403"/>
+<text x="648.5" y="562" class="tick" text-anchor="middle">R44</text>
+<path class="line" d="M648.5 407.3 V389.5 H693.6"/>
+<line class="ci" x1="655.5" x2="655.5" y1="393.7" y2="385.2"/>
+<text x="693.6" y="562" class="tick" text-anchor="middle">R45</text>
+<path class="line" d="M693.6 389.5 V372 H738.6"/>
+<line class="ci" x1="700.6" x2="700.6" y1="379.2" y2="364.7"/>
+<text x="738.6" y="562" class="tick" text-anchor="middle">R46</text>
+<path class="line" d="M738.6 372 V290 H783.7"/>
+<line class="ci" x1="745.6" x2="745.6" y1="298.6" y2="281.5"/>
+<text x="783.7" y="562" class="tick" text-anchor="middle">R48</text>
+<path class="line" d="M783.7 290 V259.8 H828.7"/>
+<line class="ci" x1="790.7" x2="790.7" y1="269.4" y2="250.2"/>
+<text x="828.7" y="562" class="tick" text-anchor="middle">R49</text>
+<path class="line" d="M828.7 259.8 V248.8 H873.7" stroke-dasharray="8 5"/>
+<line class="ci" x1="835.7" x2="835.7" y1="253.8" y2="244"/>
+<text x="873.7" y="562" class="tick" text-anchor="middle">R50</text>
+<path class="line" d="M873.7 248.8 V226.7 H918.8" stroke-dasharray="8 5"/>
+<line class="ci" x1="880.7" x2="880.7" y1="230.7" y2="222.7"/>
+<text x="918.8" y="562" class="tick" text-anchor="middle">R51</text>
+<path class="line" d="M918.8 226.7 V231.4 H963.8" stroke-dasharray="8 5"/>
+<line class="ci" x1="925.8" x2="925.8" y1="235" y2="227.9"/>
+<text x="963.8" y="562" class="tick" text-anchor="middle">R52</text>
+<path class="line" d="M963.8 231.4 V215.7 H1008.9" stroke-dasharray="8 5"/>
+<line class="ci" x1="970.8" x2="970.8" y1="217.8" y2="213.6"/>
+<text x="1008.9" y="562" class="tick" text-anchor="middle">R53</text>
+<path class="line" d="M1008.9 215.7 V197.1 H1053.9" stroke-dasharray="8 5"/>
+<line class="ci" x1="1015.9" x2="1015.9" y1="201" y2="193"/>
+<text x="1053.9" y="562" class="tick" text-anchor="middle">R54</text>
+<line class="gap" x1="1053.9" x2="1099" y1="197.1" y2="197.1"/>
+<text x="1099" y="562" class="tick" text-anchor="middle">R55</text>
+<path class="line" d="M1099 197.1 V175.1 H1144" stroke-dasharray="8 5"/>
+<line class="ci" x1="1106" x2="1106" y1="178.8" y2="171.5"/>
+<text x="1144" y="562" class="tick" text-anchor="middle">R56</text>
+<path class="line" d="M1144 175.1 V158.1 H1160" stroke-dasharray="8 5"/>
+<line class="ci" x1="1151" x2="1151" y1="161.7" y2="154.6"/>
 <circle class="dot" cx="108" cy="518.5" r="4"/>
-<circle class="dot" cx="155.1" cy="468.6" r="3.5"/>
-<path class="lead" d="M155.1 468.6 L104.7 404.2"/>
-<text x="112.7" y="382.2" class="rel" text-anchor="start">R22 +0.14</text>
-<text x="112.7" y="400.2" class="note" text-anchor="start">policy shortlist</text>
-<circle class="dot" cx="202.2" cy="461.1" r="3.5"/>
-<path class="lead" d="M202.2 461.1 L208.3 343.2"/>
-<text x="216.3" y="321.2" class="rel" text-anchor="start">R25/27 +0.02</text>
-<text x="216.3" y="339.2" class="note" text-anchor="start">value model</text>
-<circle class="dot" cx="249.3" cy="461.2" r="3.5"/>
-<circle class="dot" cx="296.4" cy="459.1" r="3.5"/>
-<circle class="dot" cx="343.5" cy="441.5" r="3.5"/>
-<path class="lead" d="M343.5 441.5 L316.6 282.3"/>
-<text x="324.6" y="260.3" class="rel" text-anchor="start">R29 +0.05</text>
-<text x="324.6" y="278.3" class="note" text-anchor="start">policy + value search</text>
-<circle class="hollow" cx="390.5" cy="441.5" r="5"/>
-<path class="lead" d="M390.5 441.5 L390.5 464.6"/>
-<text x="390.5" y="482.6" class="rel" text-anchor="middle">R30 not measured</text>
-<text x="390.5" y="500.6" class="note" text-anchor="middle">(hybrid-bury fix)</text>
-<circle class="dot" cx="437.6" cy="427.4" r="3.5"/>
-<path class="lead" d="M437.6 427.4 L457.9 461.4"/>
-<text x="465.9" y="475.4" class="rel" text-anchor="start">R36 +0.04</text>
-<text x="465.9" y="493.4" class="note" text-anchor="start">measured vs R30</text>
-<circle class="dot" cx="484.7" cy="410.9" r="3.5"/>
-<circle class="dot" cx="531.8" cy="407.1" r="3.5"/>
-<circle class="dot" cx="578.9" cy="407.1" r="3.5"/>
-<circle class="dot" cx="626" cy="407.3" r="3.5"/>
-<circle class="dot" cx="673.1" cy="389.5" r="3.5"/>
-<path class="lead" d="M673.1 389.5 L683.9 432.8"/>
-<text x="691.9" y="446.8" class="rel" text-anchor="start">R44 +0.05</text>
-<text x="691.9" y="464.8" class="note" text-anchor="start">value-guided declare</text>
-<text x="691.9" y="482.8" class="note" text-anchor="start">(first-round deals)</text>
-<circle class="dot" cx="720.2" cy="372" r="3.5"/>
-<circle class="dot" cx="767.3" cy="290" r="3.5"/>
-<path class="lead" d="M767.3 290 L756.4 253.6"/>
-<text x="748.4" y="231.6" class="rel" text-anchor="end">R46 +0.23</text>
-<text x="748.4" y="249.6" class="note" text-anchor="end">belief + exact endgame</text>
-<circle class="dot" cx="814.4" cy="259.8" r="3.5"/>
-<circle class="dot" cx="861.5" cy="248.8" r="3.5"/>
-<circle class="dot" cx="908.5" cy="226.7" r="3.5"/>
-<path class="lead" d="M908.5 226.7 L902.4 199.9"/>
-<text x="894.4" y="159.9" class="rel" text-anchor="end">R50 +0.06</text>
-<text x="894.4" y="177.9" class="note" text-anchor="end">new value, prior + belief</text>
-<text x="894.4" y="195.9" class="note" text-anchor="end">(trained on 200k rounds)</text>
-<circle class="dot" cx="955.6" cy="231.4" r="3.5"/>
-<path class="lead" d="M955.6 231.4 L927.4 278.1"/>
-<text x="927.4" y="296.1" class="rel" text-anchor="middle">R51 −0.01 on cloud;</text>
-<text x="927.4" y="314.1" class="note" text-anchor="middle">the Ultra read, +0.008,</text>
-<text x="927.4" y="332.1" class="note" text-anchor="middle">disagrees</text>
-<circle class="dot" cx="1002.7" cy="215.7" r="3.5"/>
-<path class="lead" d="M1002.7 215.7 L957.1 196.2"/>
-<text x="965.1" y="174.2" class="rel" text-anchor="start">R52 +0.04</text>
-<text x="965.1" y="192.2" class="note" text-anchor="start">search rules</text>
-<circle class="dot" cx="1049.8" cy="197.1" r="3.5"/>
-<path class="lead" d="M1049.8 197.1 L1045.1 263.8"/>
-<text x="1045.1" y="281.8" class="rel" text-anchor="middle">R53 +0.05</text>
-<text x="1045.1" y="299.8" class="note" text-anchor="middle">unified model</text>
-<circle class="hollow" cx="1096.9" cy="197.1" r="5"/>
-<path class="lead" d="M1096.9 197.1 L1086.1 146"/>
-<text x="1078.1" y="124" class="rel" text-anchor="end">R54 not measured</text>
-<text x="1078.1" y="142" class="note" text-anchor="end">(bury 3 s)</text>
-<circle class="dot" cx="1144" cy="175.1" r="3.5"/>
-<path class="lead" d="M1144 175.1 L1156.7 217.6"/>
-<text x="1148.7" y="231.6" class="rel" text-anchor="end">R55 +0.06</text>
-<text x="1148.7" y="249.6" class="note" text-anchor="end">500k-round retrain</text>
+<circle class="dot" cx="153" cy="468.6" r="3.5"/>
+<path class="lead" d="M153 468.6 L104.5 404.2"/>
+<text x="112.5" y="382.2" class="rel" text-anchor="start">R22 +0.14</text>
+<text x="112.5" y="400.2" class="note" text-anchor="start">policy shortlist</text>
+<circle class="dot" cx="198.1" cy="461.1" r="3.5"/>
+<path class="lead" d="M198.1 461.1 L203.6 343.2"/>
+<text x="211.6" y="321.2" class="rel" text-anchor="start">R25/27 +0.02</text>
+<text x="211.6" y="339.2" class="note" text-anchor="start">value model</text>
+<circle class="dot" cx="243.1" cy="461.2" r="3.5"/>
+<circle class="dot" cx="288.2" cy="459.1" r="3.5"/>
+<circle class="dot" cx="333.2" cy="441.5" r="3.5"/>
+<path class="lead" d="M333.2 441.5 L307.2 282.3"/>
+<text x="315.2" y="260.3" class="rel" text-anchor="start">R29 +0.05</text>
+<text x="315.2" y="278.3" class="note" text-anchor="start">policy + value search</text>
+<circle class="hollow" cx="378.3" cy="441.5" r="5"/>
+<path class="lead" d="M378.3 441.5 L378.3 464.6"/>
+<text x="378.3" y="482.6" class="rel" text-anchor="middle">R30 not measured</text>
+<text x="378.3" y="500.6" class="note" text-anchor="middle">(hybrid-bury fix)</text>
+<circle class="dot" cx="423.3" cy="427.4" r="3.5"/>
+<path class="lead" d="M423.3 427.4 L442.3 461.4"/>
+<text x="450.3" y="475.4" class="rel" text-anchor="start">R36 +0.04</text>
+<text x="450.3" y="493.4" class="note" text-anchor="start">measured vs R30</text>
+<circle class="dot" cx="468.3" cy="410.9" r="3.5"/>
+<circle class="dot" cx="513.4" cy="407.1" r="3.5"/>
+<circle class="dot" cx="558.4" cy="407.1" r="3.5"/>
+<circle class="dot" cx="603.5" cy="407.3" r="3.5"/>
+<circle class="dot" cx="648.5" cy="389.5" r="3.5"/>
+<path class="lead" d="M648.5 389.5 L658.5 432.8"/>
+<text x="666.5" y="446.8" class="rel" text-anchor="start">R44 +0.05</text>
+<text x="666.5" y="464.8" class="note" text-anchor="start">value-guided declare</text>
+<text x="666.5" y="482.8" class="note" text-anchor="start">(first-round deals)</text>
+<circle class="dot" cx="693.6" cy="372" r="3.5"/>
+<circle class="dot" cx="738.6" cy="290" r="3.5"/>
+<path class="lead" d="M738.6 290 L728.6 253.6"/>
+<text x="720.6" y="231.6" class="rel" text-anchor="end">R46 +0.23</text>
+<text x="720.6" y="249.6" class="note" text-anchor="end">belief + exact endgame</text>
+<circle class="dot" cx="783.7" cy="259.8" r="3.5"/>
+<circle class="dot" cx="828.7" cy="248.8" r="3.5"/>
+<circle class="dot" cx="873.7" cy="226.7" r="3.5"/>
+<path class="lead" d="M873.7 226.7 L868.2 199.9"/>
+<text x="860.2" y="159.9" class="rel" text-anchor="end">R50 +0.06</text>
+<text x="860.2" y="177.9" class="note" text-anchor="end">new value, prior + belief</text>
+<text x="860.2" y="195.9" class="note" text-anchor="end">(trained on 200k rounds)</text>
+<circle class="dot" cx="918.8" cy="231.4" r="3.5"/>
+<path class="lead" d="M918.8 231.4 L891.8 278.1"/>
+<text x="891.8" y="296.1" class="rel" text-anchor="middle">R51 −0.01 on cloud;</text>
+<text x="891.8" y="314.1" class="note" text-anchor="middle">the Ultra read, +0.008,</text>
+<text x="891.8" y="332.1" class="note" text-anchor="middle">disagrees</text>
+<circle class="dot" cx="963.8" cy="215.7" r="3.5"/>
+<path class="lead" d="M963.8 215.7 L919.8 196.2"/>
+<text x="927.8" y="174.2" class="rel" text-anchor="start">R52 +0.04</text>
+<text x="927.8" y="192.2" class="note" text-anchor="start">search rules</text>
+<circle class="dot" cx="1008.9" cy="197.1" r="3.5"/>
+<path class="lead" d="M1008.9 197.1 L1004.4 263.8"/>
+<text x="1004.4" y="281.8" class="rel" text-anchor="middle">R53 +0.05</text>
+<text x="1004.4" y="299.8" class="note" text-anchor="middle">unified model</text>
+<circle class="hollow" cx="1053.9" cy="197.1" r="5"/>
+<path class="lead" d="M1053.9 197.1 L1043.9 146"/>
+<text x="1035.9" y="124" class="rel" text-anchor="end">R54 not measured</text>
+<text x="1035.9" y="142" class="note" text-anchor="end">(bury 3 s)</text>
+<circle class="dot" cx="1099" cy="175.1" r="3.5"/>
+<path class="lead" d="M1099 175.1 L1111.5 217.6"/>
+<text x="1103.5" y="231.6" class="rel" text-anchor="end">R55 +0.06</text>
+<text x="1103.5" y="249.6" class="note" text-anchor="end">500k-round retrain</text>
+<circle class="dot" cx="1144" cy="158.1" r="3.5"/>
+<path class="lead" d="M1144 158.1 L1161 282.1"/>
+<text x="1153" y="296.1" class="rel" text-anchor="end">R56 +0.05</text>
+<text x="1153" y="314.1" class="note" text-anchor="end">RT5 retrain +</text>
+<text x="1153" y="332.1" class="note" text-anchor="end">unified bury</text>
 <text x="24" y="616" class="s">An arithmetic index of separate measurements from different instruments, each against its own comparator (the confirmation</text>
 <text x="24" y="636" class="s">where one exists, else the screen). It is not a measured or calibrated strength gap. Hollow markers: changes the ladder lists as not measured.</text>
 </svg>

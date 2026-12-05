@@ -4,8 +4,8 @@
 Edit the data blocks below, then run this script; `--check` exits 1 when either
 committed SVG differs from what the data blocks generate. Stdlib only.
 
-Every number comes from the README's search and model text (release 55) and the
-unified package's stored config (`ut-rt4-e2951d35.npz`). The
+Every number comes from the README's search text (release 56), its model text
+(release 55) and the release 55 unified package's stored config (`ut-rt4-e2951d35.npz`). The
 heatmap shades, world tiles, bar heights and tree shape are illustrative,
 drawn from a fixed seed. Palette, fonts and helpers follow
 build_decision_diagram.py: one dark palette on a rounded dark panel, the same
@@ -28,7 +28,7 @@ SEED = 52
 # Search figure data.
 
 SEARCH_TITLE = "How the search works"
-SEARCH_SUBTITLE = ("One card-play decision in release 55, left to right. Shades, tiles, bars and the tree "
+SEARCH_SUBTITLE = ("One card-play decision in release 56, left to right. Shades, tiles, bars and the tree "
                    "are illustrative; every number is the served setting.")
 
 # Each panel: (colour token, kicker, headline, body lines, rule chips).
@@ -108,16 +108,17 @@ DECLARE = ("DECLARE", ["vd", "vdef"],
             "with the heuristic's bury and first",
             "trick; replaces the heuristic's",
             "choice only if strictly higher (vd)."])
-BURY = ("BURY", ["bwv", "bbw"],
+BURY = ("BURY", ["bwv", "bbw", "ubv"],
         ["Up to 64 candidate kitties (the",
          "heuristic's, structured alternatives,",
-         "single-card swaps) scored on 32",
-         "belief-drawn worlds; the best mean",
-         "is kept (bwv, bbw).",
+         "single-card swaps) on 32 belief-",
+         "drawn worlds, scored by the unified",
+         "readout from the banker's first lead;",
+         "the best mean is kept.",
          "Budget 3 s per bury."])
 
 SEARCH_ARIA = (
-    "How the search works in release 55, as a five-stage pipeline. 1, belief sampling: the unified model's "
+    "How the search works in release 56, as a five-stage pipeline. 1, belief sampling: the unified model's "
     "belief head reads the public "
     "history and gives each hidden card's holder probabilities, masked to the holders the public facts allow; "
     "64 worlds are kept, drawn worlds are rejected by the history tests whl, whd, wht, rc and rcec, which apply "
@@ -136,7 +137,8 @@ SEARCH_ARIA = (
     "belief preparation up to 0.25 s, the exact lead stage starts only in the first half and its solve stops "
     "by 1.6 s, lgf stops at 2 s, both exact stages stop by 2.4 s, the budget ends at 3 s. Side lanes: "
     "declaration scores each option and passing on 64 deals (vd, vdef); the bury scores up to 64 candidate "
-    "kitties on 32 belief-drawn worlds within 3 s (bwv, bbw)."
+    "kitties on 32 belief-drawn worlds within 3 s, scored by the unified readout from the banker's first lead "
+    "(bwv, bbw, ubv)."
 )
 
 # Models figure data.

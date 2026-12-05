@@ -94,3 +94,49 @@ def test_leg_seal_round_trips_and_refuses_tampering(tmp_path, monkeypatch):
     shard.write_text(json.dumps(incomplete))
     with pytest.raises(ValueError, match="differs from leg seal"):
         list(tranche.iter_sealed_leg(tmp_path, seal, leg, model))
+
+
+def test_cumulative_checkpoint_is_an_exact_prefix(tmp_path, monkeypatch):
+    model = "a" * 64
+    pins = dict(model_sha=model, fresh_sha="b" * 64, inventory_sha="c" * 64, source_manifests_sha="d" * 64)
+    legs = (
+        tranche.Leg("one", 2675000000, 2675000001),
+        tranche.Leg("two", 2675000001, 2675000002),
+    )
+    monkeypatch.setattr(tranche, "CHECKPOINT_TARGETS", (tranche.pilot.SCALE_COUNT + 1,))
+    monkeypatch.setattr(tranche, "deal_rows", lambda *args, **kwargs: [])
+
+    class Side:
+        def make(self, seed):
+            return seed
+
+    directory = tmp_path / legs[0].name
+    directory.mkdir()
+    packet = tranche.collect_shard(legs[0], 0, Side(), Side(), model)
+    (directory / tranche.shard_name(0)).write_text(json.dumps(packet))
+    seals = {legs[0].name: tranche.seal_leg(directory, legs[0], model)}
+    checkpoint = tmp_path / "checkpoint.json"
+    target = str(tranche.pilot.SCALE_COUNT + 1)
+    digest = tranche.seal_checkpoint(checkpoint, target, legs, seals, **pins)
+    good = dict(before_read=lambda: None, **pins)
+    assert list(tranche.iter_checkpoint_deals(tmp_path, checkpoint, digest, legs, **good)) == [
+        packet["deals"],
+    ]
+    with pytest.raises(ValueError, match="missing a leg seal"):
+        tranche.seal_checkpoint(tmp_path / "final.json", "final", legs, seals, **pins)
+    with pytest.raises(ValueError, match="inputs, count or prefix"):
+        list(tranche.iter_checkpoint_deals(tmp_path, checkpoint, digest, legs,
+                                          **{**good, "fresh_sha": "e" * 64}))
+    raw = json.loads(checkpoint.read_text())
+    raw["legs"][0]["start"] += 1
+    edited = tmp_path / "edited.json"
+    edited.write_text(json.dumps(raw))
+    with pytest.raises(ValueError, match="inputs, count or prefix"):
+        list(tranche.iter_checkpoint_deals(tmp_path, edited, sha256(edited.read_bytes()).hexdigest(), legs, **good))
+
+
+def test_checkpoint_reports_exact_whole_leg_sizes():
+    legs = tuple(tranche.Leg(str(index), 5000 * index, 5000 * (index + 1)) for index in range(50))
+    assert list(tranche.checkpoint_prefixes(legs, 65536)) == [
+        ("131072", 14, 135536), ("262144", 40, 265536), ("final", 50, 315536),
+    ]

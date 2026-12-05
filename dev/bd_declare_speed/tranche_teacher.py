@@ -20,6 +20,8 @@ from .distill_teacher import deal_rows
 
 SPAN_RECIPE = "seed0 + cluster; Game(random.Random(seed))"
 KIND = "r55_tranche_teacher"
+CHECKPOINT_KIND = "r55_tranche_checkpoint"
+CHECKPOINT_TARGETS = (131072, 262144)
 
 
 @dataclass(frozen=True)
@@ -62,7 +64,7 @@ def load_legs(inventory: Path, inventory_sha: str, manifests: Path, manifest_sha
         start, stop = entry["span"]
         record = records[name]
         size = stop - start
-        if (size <= 0 or entry["recipe"] != SPAN_RECIPE
+        if (Path(name).name != name or name in ("", ".", "..") or size <= 0 or entry["recipe"] != SPAN_RECIPE
                 or (record["seed0"], record["clusters"], record["rounds"]) != (start, size, 2 * size)
                 or record["seed_window"]["span"] != [start, stop]
                 or record["sha256"] != entry["sha256"]
@@ -158,7 +160,7 @@ def seal_leg(directory: Path, leg: Leg, model_sha: str) -> str:
     return sha256(seal).hexdigest()
 
 
-def iter_sealed_leg(directory: Path, digest: str, leg: Leg, model_sha: str):
+def iter_sealed_leg(directory: Path, digest: str, leg: Leg, model_sha: str, *, before_read=lambda: None):
     if directory.is_symlink():
         raise ValueError("expected a local leg directory")
     manifest = read_regular(directory / "SHA256SUMS")
@@ -170,10 +172,65 @@ def iter_sealed_leg(directory: Path, digest: str, leg: Leg, model_sha: str):
             len(entry) != 2 or entry[1] != name for entry, name in zip(entries, names, strict=True)):
         raise ValueError(f"{leg.name}: leg seal must cover the ordered shards")
     for index, (expected, name) in enumerate(entries):
+        before_read()
         raw = read_regular(directory / name)
         if sha256(raw).hexdigest() != expected:
             raise ValueError(f"{leg.name}: {name} differs from leg seal")
         yield validate_shard(raw, leg, index, model_sha)
+
+
+def checkpoint_prefixes(legs: tuple[Leg, ...], fresh_deals: int):
+    """Use the first complete leg that reaches each cumulative deal target."""
+    total = fresh_deals
+    next_target = iter(CHECKPOINT_TARGETS)
+    target = next(next_target, None)
+    for count, leg in enumerate(legs, 1):
+        total += leg.stop - leg.start
+        while target is not None and total >= target:
+            yield str(target), count, total
+            target = next(next_target, None)
+    yield "final", len(legs), total
+
+
+def checkpoint_payload(name, legs, seals, *, model_sha, fresh_sha, inventory_sha, source_manifests_sha):
+    try:
+        _, count, deal_count = next(
+            prefix for prefix in checkpoint_prefixes(legs, pilot.SCALE_COUNT) if prefix[0] == name)
+    except StopIteration:
+        raise ValueError(f"unknown or unreachable tranche checkpoint {name!r}") from None
+    entries = []
+    for leg in legs[:count]:
+        digest = seals.get(leg.name, "")
+        if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+            raise ValueError(f"{leg.name}: checkpoint is missing a leg seal")
+        entries.append(dict(name=leg.name, start=leg.start, stop=leg.stop, sha256=digest))
+    return dict(kind=CHECKPOINT_KIND, name=name, model_sha=model_sha, fresh_sha=fresh_sha,
+                inventory_sha=inventory_sha, source_manifests_sha=source_manifests_sha,
+                deals=deal_count, label_rounds=pilot.SCALE_COUNT + 2 * (deal_count - pilot.SCALE_COUNT),
+                legs=entries)
+
+
+def seal_checkpoint(path: Path, name, legs, seals, **pins) -> str:
+    payload = checkpoint_payload(name, legs, seals, **pins)
+    raw = (json.dumps(payload, sort_keys=True) + "\n").encode()
+    publish_exclusive_bytes(path, raw)
+    return sha256(raw).hexdigest()
+
+
+def iter_checkpoint_deals(root: Path, checkpoint: Path, digest: str, legs: tuple[Leg, ...], *,
+                          before_read, **pins):
+    """Yield sealed historical deals from an exact prefix, one shard at a time."""
+    before_read()
+    payload = pinned_json(checkpoint, digest)
+    entries = payload["legs"]
+    seals = {entry["name"]: entry["sha256"] for entry in entries}
+    if payload != checkpoint_payload(payload["name"], legs, seals, **pins):
+        raise ValueError("tranche checkpoint inputs, count or prefix differ")
+    for leg, entry in zip(legs[:len(entries)], entries, strict=True):
+        before_read()
+        for packet in iter_sealed_leg(root / leg.name, entry["sha256"], leg, pins["model_sha"],
+                                      before_read=before_read):
+            yield packet["deals"]
 
 
 def main():

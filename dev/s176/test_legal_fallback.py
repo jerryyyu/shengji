@@ -1,8 +1,9 @@
+from collections import Counter
 from copy import deepcopy
 
 import pytest
 
-from dev.s176 import legal_fallback
+from dev.s176 import legal_fallback, reliability_census
 from shengji.ai import history_legality
 from shengji.ai.belief_numpy import BeliefProposal
 from shengji.ai.memory import Memory
@@ -50,7 +51,8 @@ def _bot(position, *, worlds=4, **search):
 def test_exhausted_learned_draw_reaches_policy_with_one_legal_witness(position, monkeypatch):
     rnd, seat, refusals = position
     bot = _bot(position)
-    legal_fallback.bind_legal_fallback(bot)
+    totals = Counter()
+    reliability_census.observe_recovery(bot, totals)
     monkeypatch.setattr(history_legality, "HISTORY_ATTEMPT_FACTOR", 1)
     captured = []
     draw = bot._worlds
@@ -70,6 +72,9 @@ def test_exhausted_learned_draw_reaches_policy_with_one_legal_witness(position, 
     assert record["belief_fallback"] == record["belief_fallback_any"] == 0
     assert record["history_resampled_worlds"] == record["worlds"] - 1 == 3
     assert record["belief_proposed"] == 4
+    assert totals["draws"] == totals["solver_draws"] == totals["independent_worlds"] == 1
+    assert totals["delivered_worlds"] == 4 and totals["repeated_worlds"] == 3
+    assert totals["belief_faults"] == 0
     assert len(captured) == 4 and captured == [captured[0]] * 4
     for hands, buried in captured:
         assert hands[3].count("H8") == 1 and "H8" not in buried

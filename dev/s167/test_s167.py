@@ -499,6 +499,143 @@ def test_one_real_fixture_deal_persists_valid_s167_evidence(tmp_path, package_di
     assert all(len(p) == len(s167_duel.PLAY_FIELDS) for p in plays)
 
 
+def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs, tmp_path, monkeypatch, capsys):
+    from dev.s176 import reliability_census, reliability_lane, reliability_readout
+
+    seed, _ = arms.reservation("F", "fixture")
+    ctx = dict(seed0=seed, deals=1, kind="fixture", directories=package_dirs)
+    with pytest.raises(ValueError, match="outside the recovery reservation"):
+        reliability_census.write_seed(seed + 1, tmp_path, ctx)
+    assert not list(tmp_path.iterdir())
+    root = tmp_path / "run"
+    dispatch = dict(seed0=seed, deals=1, kind="fixture", dispatch_sha256="1" * 64)
+    monkeypatch.setattr(reliability_lane, "LoadGate", lambda path, **kwargs:
+                        supervisor.LoadGate(path, load=lambda: (0, 0, 0), **kwargs))
+    monkeypatch.setattr(reliability_lane.seeds, "load", lambda: {"windows": [
+        dict(name="recovery-fixture", purpose="screen", seed0=seed, clusters=1, span=[seed, seed + 1])],
+    })
+    reader = Path(reliability_lane.__file__).resolve()
+    packet = tmp_path / "dispatch.json"
+    packet.write_text(json.dumps(dict(root=str(root), window="recovery-fixture", seed0=seed,
+                                     deals=1, kind="fixture", holds=[], workers=1, deal_max=6,
+                                     host=reliability_lane.socket.gethostname(), package_dirs=package_dirs,
+                                     reader=dict(name="codex", path=str(reader),
+                                                 sha256=hashlib.sha256(reader.read_bytes()).hexdigest()))))
+    pin = hashlib.sha256(packet.read_bytes()).hexdigest()
+    dispatch["dispatch_sha256"] = pin
+    argv = ["--dispatch", str(packet), "--dispatch-sha256", pin]
+    with pytest.raises(ValueError, match="seal mismatch"):
+        reliability_lane.main([*argv[:-1], "0" * 64, "--capture"])
+    assert not root.exists()
+    assert reliability_lane.main([*argv, "--capture"]) == 0
+    terminal = json.loads(capsys.readouterr().out)
+    assert terminal["status"] == "LANE DONE"
+    terminal_sha = hashlib.sha256((root / "terminal.json").read_bytes()).hexdigest()
+    path = root / "slots" / str(seed) / "result.json"
+    manifest = json.loads((root / "slot-seals.json").read_text())
+    slot = json.loads(s167_reader._verified(path, manifest[str(seed)]))
+    with pytest.raises(FileExistsError):
+        reliability_census.write_seed(seed, root / "slots", ctx)
+    with pytest.raises(ValueError, match="seal mismatch"):
+        s167_reader._verified(path, "0" * 64)
+    with pytest.raises(ValueError, match="differs from the reserved"):
+        reliability_lane.read_once(root, **{**dispatch, "deals": 2}, terminal_sha256=terminal_sha)
+    hold = root / "READOUT.HOLD"
+    hold.touch()
+    with pytest.raises(s167_reader.ReadoutHold):
+        reliability_lane.read_once(root, **dispatch, terminal_sha256=terminal_sha)
+    assert not (root / "readout").exists()
+    hold.unlink()
+    with pytest.raises(ValueError, match="wrong named recovery reader"):
+        reliability_lane.main([*argv, "--read", terminal_sha, "other"])
+    assert not (root / "readout").exists()
+    assert reliability_lane.main([*argv, "--read", terminal_sha, "codex"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    original = reliability_lane._verified
+
+    def verified(path, digest):
+        assert not path.is_relative_to(root / "slots")
+        return original(path, digest)
+
+    with monkeypatch.context() as scope:
+        scope.setattr(reliability_lane, "_verified", verified)
+        assert result == reliability_lane.read_once(root, **dispatch, terminal_sha256=terminal_sha)
+    mirrors = slot["mirrors"]
+    def read():
+        return reliability_readout.summarize_slots({seed: slot}, seed0=seed, deals=1, kind="fixture")
+
+    assert result == read()
+    assert result["verdict"] == "VALID", result["reasons"]
+    assert result["solver_draw_rate"] == result["solver_census"]["solver_draws"] / result["solver_census"]["draws"]
+    assert not result["clears_recovery_bar"]
+    monkeypatch.setattr(reliability_readout, "MIN_RELIABILITY_DEALS", 1)
+    assert result["solver_census"]["solver_draws"] == 0
+    assert read()["clears_recovery_bar"]
+    counts = mirrors[0]["solver_census"]
+    original_counts = counts.copy()
+    draws_below_limit = 1_001 - mirrors[1]["solver_census"]["draws"]
+    counts.update(draws=draws_below_limit, solver_draws=1, independent_worlds=draws_below_limit,
+                  delivered_worlds=draws_below_limit + counts["repeated_worlds"])
+    assert read()["clears_recovery_bar"]
+    counts["draws"] -= 1
+    at_limit = read()
+    assert at_limit["solver_draw_rate"] == 0.001 and not at_limit["clears_recovery_bar"]
+    counts.update(original_counts)
+    for side in ("ex", "def"):
+        play = next(play for play in mirrors[0]["plays"] if play[0] == side and play[1] == "search")
+        play[3] = 1
+        faulted = read()
+        assert faulted["verdict"] == "DEV_INVALID"
+        assert faulted["paired_validity"]["counts"][side]["belief_fallback"] == 1
+        play[3] = 0
+        delivered = play[2]
+        play[2] -= 1
+        assert read()["verdict"] == "DEV_INVALID"
+        play[2] = delivered
+    declaration = mirrors[0]["declares"][0]
+    declaration["completed"] -= 1
+    assert read()["verdict"] == "DEV_INVALID"
+    declaration["completed"] += 1
+    mirrors[0]["ex_levels"] += 1
+    assert read()["verdict"] == "DEV_INVALID"
+    mirrors[0]["ex_levels"] -= 1
+    names = dict(recovery_name=f"{EX}-legal-world-fallback", defender_name=DEF)
+    census = reliability_census.summarize_recovery(mirrors, **names)
+    assert census["draws"] == sum(row["solver_census"]["draws"] for row in mirrors)
+    with pytest.raises(ValueError, match="expected two recovery mirrors"):
+        reliability_census.summarize_recovery(mirrors[:1], **names)
+    with pytest.raises(ValueError, match="expected seats"):
+        reliability_census.summarize_recovery(mirrors[::-1], **names)
+    for row in mirrors:
+        counts = row["solver_census"]
+        assert row["names"]["ex"] == f"{EX}-legal-world-fallback"
+        assert counts["draws"] > 0
+        assert counts["belief_faults"] == 0
+        assert counts["solver_draws"] <= counts["draws"]
+        assert counts["delivered_worlds"] == counts["independent_worlds"] + counts["repeated_worlds"]
+    counts["delivered_worlds"] += 1
+    with pytest.raises(ValueError, match="do not reconcile"):
+        reliability_census.summarize_recovery(mirrors, **names)
+    counts["belief_faults"] += 1
+    counts["fault_worlds"] += 1
+    assert reliability_census.summarize_recovery(mirrors, **names)["belief_faults"] == 1
+
+
+def test_legal_world_worker_seals_fault_instead_of_a_complete_slot(tmp_path, monkeypatch):
+    from dev.s176 import reliability_census
+
+    def missing_package(*args):
+        raise ValueError("missing package")
+
+    monkeypatch.setattr(s167_worker, "sides", missing_package)
+    ctx = dict(seed0=17, deals=1, kind="fixture", directories=[])
+    with pytest.raises(ValueError, match="missing package"):
+        reliability_census.write_seed(17, tmp_path, ctx)
+    fault = json.loads((tmp_path / "17" / "result.json").read_text())
+    assert fault == dict(schema=reliability_census.SLOT_SCHEMA, seed=17, arm="F",
+                         kind="fixture", status="fault", error="ValueError", detail="missing package")
+
+
 def test_supervisor_cli_refuses_a_bad_threshold_before_claiming(tmp_path):
     with pytest.raises(ValueError):
         supervisor.main(["--root", str(tmp_path / "r"), "--arm", "F", "--kind", "pilot", "--package-dir", str(tmp_path),

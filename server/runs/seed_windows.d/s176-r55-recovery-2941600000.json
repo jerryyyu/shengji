@@ -1,0 +1,11 @@
+{
+  "name": "s176-r55-recovery-2941600000",
+  "purpose": "screen",
+  "seed0": 2941600000,
+  "clusters": 2000,
+  "span": [2941600000, 2941602000],
+  "created_at": "2026-12-05T00:47:00Z",
+  "host": "mini",
+  "git_head": "2f8d6f7da5d3ce9da527f32a19b6deb9bdfe0906",
+  "note": "Two seat mirrors per deal for the R55 legal-world recovery reliability census."
+}

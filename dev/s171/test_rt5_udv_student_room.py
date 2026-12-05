@@ -260,3 +260,69 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path, worlds
         strength.summarize(missing_commit, sides, seed, 1)
     (root / "rooms.jsonl").unlink()
     assert packet.read(root, pin, terminal, "codex") == result
+
+
+def test_frozen_k4_bundle_builds_and_scores_in_an_isolated_guest(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    import tarfile
+
+    import pack_fly_udv
+    from shengji.engine import fast
+
+    inputs = os.environ.get("S208_R55_INPUTS")
+    pair = os.environ.get("S208_RT5_PAIR")
+    if not inputs or not pair or not fast.activate():
+        pytest.skip("set compiled engine and pinned R55 and RT5 fixture packages")
+    repo = Path(__file__).resolve().parents[2]
+    models = Path(inputs.split(os.pathsep)[0])
+    width, features = 128, student.FEW_WORLD_FEATURES
+    head = DeclareHead(student.RT5_A_SHA256["UNIFIED"], np.zeros(features), np.ones(features),
+                       np.zeros((width, features)), np.zeros(width), np.zeros((2, width)),
+                       np.zeros(2), np.zeros((width, width)), np.zeros(width))
+    report = tmp_path / "head.json"
+    raw = json.dumps(_scale_report(head, 4)).encode()
+    report.write_bytes(raw)
+    bundle = tmp_path / "guest.tgz"
+    guest = tmp_path / "extracted"
+    guest.mkdir()
+    monkeypatch.setattr(pack_fly_udv, "GUEST_ROOT", guest)
+    head_sha = sha256(raw).hexdigest()
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    monkeypatch.chdir(repo)
+    pack_fly_udv.freeze(models, Path(pair), bundle, revision, student=(report, head_sha))
+    with tarfile.open(bundle) as files:
+        files.extractall(guest, filter="data")
+    script = """
+import json
+from pathlib import Path
+import random
+import sys
+
+guest, runtime, head_sha = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+sys.path[:0] = [str(guest / "dev/s171"), str(guest / "dev/s170"), str(runtime), str(guest)]
+from shengji import releases
+from shengji.engine import fast
+from shengji.engine.round import Round
+import rt5_udv_student_room as student
+from shengji.eval import served_config
+
+assert fast.activate()
+assert Path(student.few_world.__file__).is_relative_to(guest)
+releases.RELEASES_DIR = guest / "server/releases"
+served_config.FLY_TOML = guest / "fly.toml"
+pair = json.loads((guest / "rt5-pair.json").read_bytes())
+sides = student.build_sides([guest / "models"], pair, guest / "student-report.json", head_sha)
+bot = sides[student.STUDENT_ARM].make(17)
+rnd = Round("2", None, random.Random(7))
+rnd.hands[0] = ["S2"]
+bot.decide_declare(rnd, 0)
+record = student.receipt("declare", bot.last_declare_record)
+assert student.valid_student_receipt(record, sides), record
+assert record["worlds"] == record["worlds_completed"] == 4
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", script, str(guest), str(repo / "server"), head_sha],
+        cwd=guest, capture_output=True, text=True, timeout=20,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

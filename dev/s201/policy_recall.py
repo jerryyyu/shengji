@@ -313,7 +313,7 @@ def _score_heldout(path, expected_sha256, baseline, candidate):
     return report
 
 
-def main(argv=None):
+def main(argv=None, *, emit=True, baseline=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--records", type=Path, required=True,
                         help="Immutable trajectory JSONL including all earlier plays of selected rounds")
@@ -324,7 +324,10 @@ def main(argv=None):
         parser.add_argument(f"--{arm}", type=Path, required=True)
         parser.add_argument(f"--{arm}-sha256", required=True)
     args = parser.parse_args(argv)
-    baseline = load_unified_readout_numpy(args.baseline, args.baseline_sha256)
+    if baseline is None:
+        baseline = load_unified_readout_numpy(args.baseline, args.baseline_sha256)
+    elif baseline.package_sha256 != args.baseline_sha256:
+        parser.error("supplied baseline differs from the pinned package")
     candidate = load_unified_readout_numpy(args.candidate, args.candidate_sha256)
     recipe = candidate.metadata.get("s201_fit_recipe")
     if not isinstance(recipe, dict) or not recipe.get("heldout_sha256"):
@@ -341,7 +344,9 @@ def main(argv=None):
     results["records_sha256"] = args.records_sha256
     results["baseline_sha256"] = baseline.package_sha256
     results["candidate_sha256"] = candidate.package_sha256
-    print(json.dumps(results, allow_nan=False, sort_keys=True))
+    if emit:
+        print(json.dumps(results, allow_nan=False, sort_keys=True))
+    return results
 
 
 if __name__ == "__main__":

@@ -58,11 +58,16 @@ def _copy_shard(path, shard, run_id, output, cohort_hash):
 
 
 def materialize(store, terminal, terminal_sha, start, clusters, out, *, deal_keys_sha=None):
+    manifest, manifest_sha = sealed_leg(store, terminal, terminal_sha)
+    return materialize_sealed(store, manifest, manifest_sha, terminal_sha, start, clusters, out,
+                              deal_keys_sha=deal_keys_sha)
+
+
+def materialize_sealed(store, manifest, manifest_sha, terminal_sha, start, clusters, out, *, deal_keys_sha):
     if start < 0 or clusters < 1:
         raise ValueError("expected a nonempty cluster span")
     if out.exists() or out.is_symlink():
         raise FileExistsError(out)
-    manifest, manifest_sha = sealed_leg(store, terminal, terminal_sha)
     shards = manifest["shards"]
     if (manifest["schema"] != MANIFEST_SCHEMA or manifest["clusters"] != len(shards)
             or manifest["rounds"] != 2 * len(shards) or start + clusters > len(shards)):

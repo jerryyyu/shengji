@@ -18,7 +18,7 @@ from dev.s201.replayed_policy_loss import PolicyHeadFit
 from dev.s201.search_policy_loss import S201_TEMPERATURE
 
 
-def main(argv=None):
+def main(argv=None, *, emit=True, baseline=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--records", required=True, type=Path)
     parser.add_argument("--records-sha256", required=True)
@@ -53,7 +53,10 @@ def main(argv=None):
         for ref in selected:
             chosen[ref.rsplit(":", 2)[0]].append(ref)
 
-        baseline = load_unified_readout_numpy(args.baseline, args.baseline_sha256)
+        if baseline is None:
+            baseline = load_unified_readout_numpy(args.baseline, args.baseline_sha256)
+        elif baseline.package_sha256 != args.baseline_sha256:
+            parser.error("supplied baseline differs from the pinned package")
         config = baseline.config
         model = unified_readout.build(config["trunk"], config["readout"],
                                       outcome_history_width=config["heads"].get("outcome_history_width"))
@@ -82,10 +85,13 @@ def main(argv=None):
         exported = load_unified_readout_numpy(candidate, digest)
         _, fit_deals_sha = read_fit_deals(exported.metadata)
         args.out.hardlink_to(candidate)
-    print(json.dumps({
+    result = {
         "candidate_sha256": digest, "fit_deals_sha256": fit_deals_sha,
         "fit": exported.metadata["s201_fit_recipe"], "coverage": coverage, "epoch_loss": losses,
-    }, allow_nan=False, sort_keys=True))
+    }
+    if emit:
+        print(json.dumps(result, allow_nan=False, sort_keys=True))
+    return result
 
 
 if __name__ == "__main__":

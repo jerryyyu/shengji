@@ -88,7 +88,7 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys, mo
                               work={}, attacker_points=0))
         samples[:] = pair
         sidecars[cluster] = trajectory.publish_shard(store, config, cluster, 1001 + cluster, pair, stats)
-    manifest = trajectory.build_run_manifest(config, {}, rounds=4, sidecars=sidecars,
+    manifest = trajectory.build_run_manifest(config, {"git_sha": "a" * 64}, rounds=4, sidecars=sidecars,
                                              merged=None, out_dir=store)
     manifest_bytes = json.dumps(manifest).encode()
     (store / "manifest.json").write_bytes(manifest_bytes)
@@ -187,6 +187,52 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys, mo
     with pytest.raises(SystemExit):
         fit_policy_head.main(args)
     assert sha256(out.read_bytes()).hexdigest() == report["candidate_sha256"]
+
+    from pathlib import Path
+    from dev.s201 import run_cohort
+
+    raw_shard.write_bytes(original)
+    baseline_path = tmp_path / "r0.npz"
+    reservation = tmp_path / "reservation.json"
+    reservation.write_text(json.dumps(dict(
+        source=dict(run_id=manifest["run_id"], head="a" * 64, manifest_sha256=sha256(manifest_bytes).hexdigest(),
+                    terminal_sha256=pin),
+        splits={
+            name: dict(clusters=[cluster, cluster + 1], rounds=2, seed_span=[1001 + cluster, 1002 + cluster],
+                       deal_keys_sha256=digest)
+            for cluster, (name, digest) in enumerate((("fit", fit_pin), ("holdout", eval_pin)))
+        },
+    )))
+    reservation_pin = sha256(reservation.read_bytes()).hexdigest()
+    cli = ["--store", str(store), "--terminal", str(terminal), "--cohort", str(reservation),
+           "--cohort-sha256", reservation_pin]
+    original_open = Path.open
+
+    def refuse_raw_open(path, *args, **kwargs):
+        assert path.suffix != ".jsonl", "inspect must not open trajectory records"
+        return original_open(path, *args, **kwargs)
+
+    with monkeypatch.context() as guard:
+        guard.setattr(Path, "open", refuse_raw_open)
+        run_cohort.main([*cli, "--inspect"])
+        preflight = json.loads(capsys.readouterr().out)
+        assert preflight["splits"]["fit"]["bytes"] == sidecars[0]["bytes"]
+        assert preflight["splits"]["holdout"]["rounds"] == 2
+        with pytest.raises(ValueError, match="reservation sha256 differs"):
+            run_cohort.main([*cli[:-1], "0" * 64, "--inspect"])
+    output = tmp_path / "payload"
+    run_cli = [*cli, "--out", str(output), "--baseline", str(baseline_path),
+               "--baseline-sha256", baseline.package_sha256, "--learning-rate", "0.01", "--epochs", "2"]
+    run_cohort.main(run_cli)
+    result = json.loads(capsys.readouterr().out)
+    assert result == json.loads((output / "result.json").read_text())
+    assert result["recall_gate"] == recall["recall_gate"]
+    fit_report = json.loads((output / "fit-report.json").read_text())
+    assert fit_report["fit"]["heldout_sha256"] == eval_digest
+    result_digest = sha256((output / "candidate.npz").read_bytes()).hexdigest()
+    with pytest.raises(FileExistsError):
+        run_cohort.main(run_cli)
+    assert sha256((output / "candidate.npz").read_bytes()).hexdigest() == result_digest
 
     original_step = fit_policy_head.PolicyHeadFit.step
 

@@ -1742,8 +1742,12 @@ def test_runtime_receipt_records_the_engine_that_ran_the_search(monkeypatch):
 
 
 def test_declare_teacher_labels_follow_the_generator_without_changing_its_moves(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import numpy as np
+
     monkeypatch.syspath_prepend(str(SERVER.parent))
-    from dev.bd_declare_speed import trajectory_capture
+    from dev.bd_declare_speed import rt6_labels, scale_fit, trajectory_capture
     from dev.bd_declare_speed.distill_teacher import actor_view
 
     config = trajectory.build_config(seed0=SEED0, **WORK, **PLAIN)
@@ -1753,7 +1757,8 @@ def test_declare_teacher_labels_follow_the_generator_without_changing_its_moves(
     def label(bot, rnd, seat, final, model):
         assert model == model_sha
         if final:
-            return dict(actor=actor_view(rnd, seat, final), candidates=[{"cards": "PASS"}],
+            return dict(actor=actor_view(rnd, seat, final),
+                        candidates=[{"banker": 0, "trump": "flip", "cards": "PASS"}],
                         choice="PASS", values=[0.0])
         return None
 
@@ -1779,7 +1784,45 @@ def test_declare_teacher_labels_follow_the_generator_without_changing_its_moves(
     _, side_path = trajectory.shard_paths(tmp_path, 0)
     assert manifest["shards"][0]["sidecar_sha256"] == sha256_file(side_path)
 
+    original = side_path.read_bytes()
+    side_path.chmod(0o644)
+    side_path.write_text(json.dumps(dict(side, declare_teacher=dict(capture, rounds=capture["rounds"][:1]))))
+    assert trajectory.verify_shard(tmp_path, labelled, 0, SEED0) == (None, "declare teacher coverage")
+    side_path.write_bytes(original)
+
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest))
+    terminal = tmp_path / "terminal.json"
+    terminal.write_text(json.dumps(dict(
+        status="completed", returncode=0, lock_retained=False,
+        leg_seal=dict(manifest_sha256=sha256_file(manifest_path), run_id=labelled["run_id"],
+                      seed0=SEED0, rounds=2),
+    )))
+    terminal_sha = sha256_file(terminal)
+    trajectory.shard_paths(tmp_path, 0)[0].unlink()
+    deals = list(rt6_labels.iter_deals(tmp_path, terminal, terminal_sha, model_sha=model_sha))
+    assert len(deals) == 1
+    deal = deals[0]
+    assert deal["mirror_counts"] == [4, 4]
+    assert deal["key"] == rt6_labels.deal_key(control[0]["deck"])
+    cache = tmp_path / "features"
+    cache.mkdir()
+    paths, ballots, candidates, _, _ = scale_fit.prepare_rt6_features(
+        SimpleNamespace(package_sha256=model_sha), [(tmp_path, terminal, terminal_sha)],
+        cache, guard=lambda: None, holdout_keys=set(),
+        feature_encoder=lambda _trunk, actor, _ballot: np.asarray([[actor["seat"]]], dtype=np.float32),
+    )
+    assert ballots == candidates == 8 and len(paths) == 1
+    with np.load(paths[0], allow_pickle=False) as encoded:
+        assert encoded["features"][:, 0].tolist() == list(range(4)) * 2
+        assert encoded["lengths"].tolist() == [1] * 8
+        assert encoded["choices"].tolist() == encoded["values"].tolist() == [0] * 8
+    with pytest.raises(ValueError, match="excluded deal"):
+        list(rt6_labels.iter_deals(tmp_path, terminal, terminal_sha, model_sha=model_sha,
+                                  excluded_keys={deal["key"]}))
+
     capture["rounds"].pop()
     side_path.chmod(0o644)
     side_path.write_text(json.dumps(side))
-    assert trajectory.verify_shard(tmp_path, labelled, 0, SEED0) == (None, "declare teacher coverage")
+    with pytest.raises(ValueError, match="label source digest differs"):
+        list(rt6_labels.iter_deals(tmp_path, terminal, terminal_sha, model_sha=model_sha))

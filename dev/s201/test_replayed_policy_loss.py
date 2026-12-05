@@ -105,7 +105,14 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys, mo
         "--start-cluster", "0", "--clusters", "1", "--out", str(cohort),
     ])
     train = json.loads(capsys.readouterr().out)
-    test = materialize(store, terminal, pin, 1, 1, heldout)
+    fit_pin = sha256(deal_key(rows[0]["deck"]).encode()).hexdigest()
+    eval_pin = sha256(deal_key(fresh[0]["deck"]).encode()).hexdigest()
+    assert train["deal_keys_sha256"] == fit_pin
+    with pytest.raises(ValueError, match="cleared cohort"):
+        materialize(store, terminal, pin, 1, 1, heldout, deal_keys_sha=fit_pin)
+    assert not heldout.exists()
+    test = materialize(store, terminal, pin, 1, 1, heldout, deal_keys_sha=eval_pin)
+    assert test["deal_keys_sha256"] == eval_pin
     assert train["seed_span"] == [1001, 1002] and test["seed_span"] == [1002, 1003]
     assert train["records"] == len(rows) and test["records"] == len(fresh)
     assert cohort.read_bytes() == (store / sidecars[0]["path"]).read_bytes()
@@ -119,7 +126,9 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys, mo
     raw_shard = store / sidecars[1]["path"]
     original = raw_shard.read_bytes()
     raw_shard.chmod(0o644)
-    raw_shard.write_bytes(b" " + original[1:])
+    altered = original.replace(b'"action"', b'"Action"', 1)
+    assert altered != original
+    raw_shard.write_bytes(altered)
     corrupt = tmp_path / "corrupt.jsonl"
     with pytest.raises(ValueError, match="sealed trajectory differs"):
         materialize(store, terminal, pin, 1, 1, corrupt)
@@ -268,3 +277,51 @@ def test_fitted_package_is_installed_in_the_actual_served_root_prior(capture, tm
         assert searches[0] != searches[1]
     with pytest.raises(ValueError, match="paired baseline"):
         paired_environments(trial, path, digest)
+
+
+@pytest.mark.parametrize("defect, message", [
+    ("one_mirror", "lacks one seat mirror"),
+    ("wrong_seed", "invalid sealed trajectory membership"),
+    ("wrong_cluster", "invalid sealed trajectory membership"),
+    ("duplicate_ref", "invalid sealed trajectory membership"),
+    ("different_deck", "mirrors do not share the sealed deal"),
+])
+def test_materializer_refuses_bad_membership_even_with_an_exact_byte_seal(tmp_path, defect, message):
+    from hashlib import sha256
+    import json
+
+    from dev.s201.materialize_cohort import materialize
+    from shengji.engine.cards import make_deck
+    from shengji.harvest import trajectory
+
+    store = tmp_path / "store"
+    shard, sidecar = trajectory.shard_paths(store, 0)
+    shard.parent.mkdir(parents=True)
+    rows = [dict(source="trajectory", source_ref=f"fixture:0:{mirror}:0:0",
+                 decision_kind="play", seat=0, ply=0, round_seed=1001, deck=make_deck()) for mirror in (0, 1)]
+    if defect == "one_mirror":
+        rows.pop()
+    elif defect == "wrong_seed":
+        rows[1]["round_seed"] += 1
+    elif defect == "wrong_cluster":
+        rows[1]["source_ref"] = "fixture:1:1:0:0"
+    elif defect == "duplicate_ref":
+        rows[1]["source_ref"] = rows[0]["source_ref"]
+    else:
+        rows[1]["deck"].reverse()
+    raw = "".join(json.dumps(row) + "\n" for row in rows).encode()
+    shard.write_bytes(raw)
+    manifest = dict(schema=trajectory.MANIFEST_SCHEMA, run_id="fixture", seed0=1001, clusters=1, rounds=2,
+                    shards=[dict(cluster=0, seed=1001, path=str(shard.relative_to(store)),
+                                 sidecar=str(sidecar.relative_to(store)), sha256=sha256(raw).hexdigest(),
+                                 records=len(rows), bytes=len(raw))])
+    sealed = json.dumps(manifest).encode()
+    (store / "manifest.json").write_bytes(sealed)
+    terminal = tmp_path / "terminal.json"
+    raw_terminal = json.dumps(dict(status="completed", returncode=0, lock_retained=False,
+                                   leg_seal=dict(manifest_sha256=sha256(sealed).hexdigest()))).encode()
+    terminal.write_bytes(raw_terminal)
+    output = tmp_path / "cohort.jsonl"
+    with pytest.raises(ValueError, match=message):
+        materialize(store, terminal, sha256(raw_terminal).hexdigest(), 0, 1, output)
+    assert not output.exists()

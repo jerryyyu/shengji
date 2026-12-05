@@ -1,0 +1,14 @@
+{
+  "name": "s179-mini-contention-2941790000",
+  "purpose": "screen",
+  "seed0": 2941790000,
+  "clusters": 160,
+  "span": [
+    2941790000,
+    2941790160
+  ],
+  "created_at": "2026-12-05T05:17:40+00:00",
+  "host": "mini",
+  "git_head": "a727a4c314c8420eea5a35a494f3c3ce2fb63405",
+  "note": "Matched idle and four-burner R55 bwpt identity and preparation timing on the same 160 mixed first and fixed-banker deals."
+}

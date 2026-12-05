@@ -1,0 +1,93 @@
+"""Record actor-visible W64 declaration examples on a fixed deal trajectory."""
+from __future__ import annotations
+
+import math
+
+from dev.s170 import site_evidence
+from shengji.train.value_declare import PASS, candidate_outcomes
+
+
+def _show(declaration):
+    return dict(seat=declaration["seat"], cards=tuple(sorted(declaration["cards"])),
+                strength=declaration["strength"])
+
+
+def actor_view(rnd, seat, final):
+    """Pre-decision inputs. The deck, kitty, and other hands' cards are private."""
+    if rnd.phase not in ("deal", "declare") or (final and rnd.phase != "declare"):
+        raise ValueError("the snapshot is not at the requested declaration phase")
+    return dict(
+        seat=seat, final=final, trump_rank=rnd.trump_rank, banker=rnd.banker,
+        hand=tuple(sorted(rnd.hands[seat])), hand_sizes=tuple(map(len, rnd.hands)),
+        declaration=_show(rnd.declaration) if rnd.declaration else None,
+        declarations=tuple(_show(show) for show in rnd.declarations),
+        passed=tuple(sorted(rnd.passed)),
+    )
+
+
+def _cards(option):
+    return PASS if option is None else " ".join(option)
+
+
+def teacher_row(bot, rnd, seat, final, *, model_sha):
+    """Score one admitted state and bind the record to the ordered engine ballot.
+
+    The caller owns the deal trajectory and decides which policy commits a move.
+    A teacher fault propagates to the producer instead of silently dropping a row.
+    """
+    heuristic, admitted = bot.declare_gate(rnd, seat, final)
+    if not admitted:
+        return None
+    view = actor_view(rnd, seat, final)
+    if len(model_sha) != 64 or bot.unified_value_model.package_sha256 != model_sha:
+        raise ValueError("declaration teacher does not match the pinned model")
+    outcomes = candidate_outcomes(rnd, seat, rnd.declare_options(seat), heuristic)
+    labels = " | ".join(f"{banker}:{trump}={_cards(cards)}"
+                        for (banker, trump), cards in outcomes)
+    choice = bot.decide_declare(rnd, seat, final)
+    record = bot.last_declare_record
+    if not isinstance(record, dict):
+        raise ValueError("missing declaration teacher record")
+    means = record.get("outcome_means")
+    if (record.get("worlds") != 64 or record.get("worlds_completed") != 64
+            or record.get("leaf_first_trick_fallbacks") != 0
+            or (record.get("pass_worlds") or {}).get("fallbacks", 0) != 0
+            or not isinstance(means, list) or len(means) != len(outcomes)
+            or not all(math.isfinite(value) for value in means)):
+        raise ValueError("incomplete W64 declaration labels")
+    site_evidence.validate(site_evidence.project("declare", record), "declare", True,
+                           unified_model=model_sha[:8])
+    if (record.get("seat") != seat or record.get("final") != final
+            or record.get("cards_dealt") != sum(view["hand_sizes"])
+            or record.get("heuristic") != _cards(heuristic) or record.get("outcomes") != labels
+            or record.get("played") != _cards(choice)):
+        raise ValueError("teacher record does not match the snapshot and ballot")
+    candidates = [dict(banker=banker, trump=trump, cards=_cards(cards))
+                  for (banker, trump), cards in outcomes]
+    played = _cards(choice)
+    if played not in {candidate["cards"] for candidate in candidates}:
+        raise ValueError("teacher choice is outside the scored ballot")
+    return dict(actor=view, candidates=candidates, choice=played, values=means)
+
+
+def deal_rows(rnd, incumbent_bots, teacher_bots, *, model_sha):
+    """Return complete labels from one incumbent-driven deal, with no partial output."""
+    if rnd.phase != "deal" or any(rnd.hands):
+        raise ValueError("teacher deal must start before the first draw")
+    rows = []
+
+    def record(seat, final):
+        teacher = teacher_bots[seat]
+        row = teacher_row(teacher, rnd, seat, final, model_sha=model_sha)
+        if row is not None:
+            rows.append(row)
+        choice = incumbent_bots[seat].decide_declare(rnd, seat, final)
+        if choice:
+            rnd.declare(seat, choice)
+
+    while rnd.phase == "deal":
+        seat, _, _ = rnd.deal_next()
+        record(seat, False)
+    for seat in range(4):
+        record(seat, True)
+    return rows

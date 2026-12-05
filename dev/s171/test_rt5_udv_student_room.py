@@ -88,7 +88,40 @@ def test_only_the_exact_nominated_report_can_retain_an_offline_fail(monkeypatch)
         student.parse_student_report(nominated + b"\n")
 
 
-def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp_path):
+def _scale_report(head, worlds):
+    report = _denoised_report(head)
+    report.update(invalid=0, training_window=student.SCALE_TRAINING_WINDOW,
+                  panel_window=student.SCALE_PANEL_WINDOW, variant="plain", epochs=8, schedule="shard",
+                  train_shards=3, optimizer_steps=24, shard_order_seed=0,
+                  reference_report_sha256=student.NOMINATED_STUDENT_SHA256,
+                  input_manifests={"training": "a" * 64, "panel": student.SCALE_PANEL_SHA})
+    if worlds:
+        report.update(few_worlds=worlds, world_feature_seed=student.few_world.FEATURE_SEED)
+    return report
+
+
+@pytest.mark.parametrize("override,error", [
+    ({"input_manifests": {"training": "a" * 64, "panel": "b" * 64}}, "panel or feature recipe"),
+    ({"few_worlds": 8, "world_feature_seed": 0}, "panel or feature recipe"),
+    ({"few_worlds": 4, "world_feature_seed": student.few_world.FEATURE_SEED}, "weights differ"),
+    ({"passed": False}, "held-out bar"),
+    ({"optimizer_steps": 8}, "panel or feature recipe"),
+    ({"epochs": 60}, "panel or feature recipe"),
+])
+def test_scale_report_refuses_wrong_cohort_or_feature_shape(override, error):
+    width = 128
+    features = student.DENOISED_FEATURES
+    head = DeclareHead(student.RT5_A_SHA256["UNIFIED"], np.zeros(features), np.ones(features),
+                       np.zeros((width, features)), np.zeros(width), np.zeros((2, width)),
+                       np.zeros(2), np.zeros((width, width)), np.zeros(width))
+    valid = _scale_report(head, 0)
+    assert student.parse_student_report(json.dumps(valid).encode()).model_sha == head.model_sha
+    with pytest.raises(ValueError, match=error):
+        student.parse_student_report(json.dumps({**valid, **override}).encode())
+
+
+@pytest.mark.parametrize("worlds", [0, 4])
+def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp_path, worlds):
     inputs = os.environ.get("S208_R55_INPUTS")
     pair = os.environ.get("S208_RT5_PAIR")
     if not inputs or not pair:
@@ -102,10 +135,12 @@ def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp
     n = ballot_features(trunk, actor_view(rnd, 0, False),
                         [dict(banker=0, trump="flip", cards="PASS")]).shape[1]
     # An untrained first-option head exercises room plumbing without claiming strength.
+    if worlds:
+        n = student.FEW_WORLD_FEATURES
     head = DeclareHead(trunk.package_sha256, np.zeros(n), np.ones(n), np.zeros((128, n)),
                        np.zeros(128), np.zeros((2, 128)), np.zeros(2), np.zeros((128, 128)), np.zeros(128))
     report_path = tmp_path / "pilot.json"
-    payload = _denoised_report(head)
+    payload = _scale_report(head, worlds) if worlds else _denoised_report(head)
     raw = json.dumps(payload).encode()
     report_path.write_bytes(raw)
     sides = student.build_sides(directories, recipe, report_path, sha256(raw).hexdigest())
@@ -129,7 +164,11 @@ def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp
     candidate = next(r["row"] for r in rows if r["arm"] == "distilled"
                      and any(d["side"] == "ex" for d in r["row"]["declares"]))
     decision = next(d for d in candidate["declares"] if d["side"] == "ex")
-    decision["receipt"]["head_sha"] = "wrong"
+    if worlds:
+        assert decision["receipt"]["worlds"] == decision["receipt"]["worlds_completed"] == worlds
+        decision["receipt"]["worlds_completed"] -= 1
+    else:
+        decision["receipt"]["head_sha"] = "wrong"
     with pytest.raises(ValueError, match="invalid distilled declaration receipt"):
         student.summarize(rows, sides, 23, 2)
 
@@ -144,7 +183,8 @@ def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp
         student.summarize(bad, sides, 23, 2)
 
 
-def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
+@pytest.mark.parametrize("worlds", [0, 4])
+def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path, worlds):
     import socket
 
     import rt5_udv_strength as strength
@@ -164,11 +204,13 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
     rnd = Round("2", None)
     width = ballot_features(trunk, actor_view(rnd, 0, False),
                             [dict(banker=0, trump="flip", cards="PASS")]).shape[1]
+    if worlds:
+        width = student.FEW_WORLD_FEATURES
     fixture = DeclareHead(trunk.package_sha256, np.zeros(width), np.ones(width),
                           np.zeros((128, width)), np.zeros(128), np.zeros((2, 128)), np.zeros(2),
                           np.zeros((128, 128)), np.zeros(128))
     head_report = tmp_path / "pilot.json"
-    head_report.write_text(json.dumps(_denoised_report(fixture)))
+    head_report.write_text(json.dumps(_scale_report(fixture, worlds) if worlds else _denoised_report(fixture)))
     root = tmp_path.resolve()
     seed = 23
     window = "distilled-strength-fixture"
@@ -181,6 +223,10 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
     srv = strength.room.srv
     source = {"adapter": sha(Path(student.__file__)), "scorer": sha(Path(student.scorer.__file__)),
               "actor_view": sha(Path(student.teacher.__file__)), "admission_trace": sha(Path(student.trace.__file__))}
+    settings = {}
+    if worlds:
+        source["few_world"] = sha(Path(student.few_world.__file__))
+        settings["few_worlds"] = worlds
     plan = dict(root=str(root), host=socket.gethostname(), seed0=seed, deals=1, window=window,
                 reader=dict(name="codex", path=str(reader), sha256=sha(reader)),
                 producer_sha256=sha(Path(strength.__file__)), room_sha256=sha(Path(strength.room.__file__)),
@@ -188,7 +234,7 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
                 package_dirs=directories, deal_delay_seconds=0.001,
                 bar=dict(lb95_min=-0.010, max_play_fault_share=0),
                 student=dict(report_path=str(head_report), report_sha256=sha(head_report), source_sha256=source,
-                             include_r56=True))
+                             include_r56=True, **settings))
     reservation = root / "reservation.json"
     reservation.write_text(json.dumps(plan))
     pin = sha(reservation)
@@ -217,3 +263,83 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
         strength.summarize(missing_commit, sides, seed, 1)
     (root / "rooms.jsonl").unlink()
     assert packet.read(root, pin, terminal, "codex") == result
+
+
+def test_frozen_k4_bundle_builds_and_scores_in_an_isolated_guest(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    import tarfile
+    from types import SimpleNamespace
+
+    import pack_fly_udv
+    from shengji.engine import fast
+    from dev.bd_declare_speed import scale_fit
+
+    inputs = os.environ.get("S208_R55_INPUTS")
+    pair = os.environ.get("S208_RT5_PAIR")
+    if not inputs or not pair or not fast.activate():
+        pytest.skip("set compiled engine and pinned R55 and RT5 fixture packages")
+    repo = Path(__file__).resolve().parents[2]
+    models = Path(inputs.split(os.pathsep)[0])
+    pytest.importorskip("torch")
+    feature_count = student.FEW_WORLD_FEATURES
+    batch = tmp_path / "encoded.npz"
+    features = np.zeros((2, feature_count), dtype=np.float32)
+    features[1, 0] = 1
+    np.savez(batch, features=features, lengths=[2], choices=[1], values=np.array([0, 1], dtype=np.float32))
+    cache = [batch], 1, 2, np.zeros(feature_count, np.float32), np.ones(feature_count, np.float32)
+    trunk = SimpleNamespace(package_sha256=student.RT5_A_SHA256["UNIFIED"])
+    epochs = scale_fit.SCALE_SCHEDULE_EPOCHS["shard"]
+    guard = lambda: None
+    head = scale_fit.fit_cached(trunk, cache, width=128, epochs=epochs, schedule="shard",
+                                regret_aware=False, guard=guard)
+    # The held-out fields are fixture inputs. The weights are the fitter's actual export.
+    evidence = _scale_report(head, 4)
+    evidence.update(train_shards=1, optimizer_steps=epochs,
+                    train_metrics=scale_fit.evaluate_training_cache(head, cache, guard=guard))
+    report = tmp_path / "head.json"
+    raw = json.dumps(evidence).encode()
+    report.write_bytes(raw)
+    bundle = tmp_path / "guest.tgz"
+    guest = tmp_path / "extracted"
+    guest.mkdir()
+    monkeypatch.setattr(pack_fly_udv, "GUEST_ROOT", guest)
+    head_sha = sha256(raw).hexdigest()
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    monkeypatch.chdir(repo)
+    pack_fly_udv.freeze(models, Path(pair), bundle, revision, student=(report, head_sha))
+    with tarfile.open(bundle) as files:
+        files.extractall(guest, filter="data")
+    script = """
+import json
+from pathlib import Path
+import random
+import sys
+
+guest, runtime, head_sha = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+sys.path[:0] = [str(guest / "dev/s171"), str(guest / "dev/s170"), str(runtime), str(guest)]
+from shengji import releases
+from shengji.engine import fast
+from shengji.engine.round import Round
+import rt5_udv_student_room as student
+from shengji.eval import served_config
+
+assert fast.activate()
+assert Path(student.few_world.__file__).is_relative_to(guest)
+releases.RELEASES_DIR = guest / "server/releases"
+served_config.FLY_TOML = guest / "fly.toml"
+pair = json.loads((guest / "rt5-pair.json").read_bytes())
+sides = student.build_sides([guest / "models"], pair, guest / "student-report.json", head_sha)
+bot = sides[student.STUDENT_ARM].make(17)
+rnd = Round("2", None, random.Random(7))
+rnd.hands[0] = ["S2"]
+bot.decide_declare(rnd, 0)
+record = student.receipt("declare", bot.last_declare_record)
+assert student.valid_student_receipt(record, sides), record
+assert record["worlds"] == record["worlds_completed"] == 4
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", script, str(guest), str(repo / "server"), head_sha],
+        cwd=guest, capture_output=True, text=True, timeout=20,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr

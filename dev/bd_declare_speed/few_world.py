@@ -25,7 +25,7 @@ def _public_round(view):
     return rnd
 
 
-def ballot_with_worlds(trunk, view, candidates, *, worlds):
+def ballot_with_worlds(trunk, view, candidates, *, worlds, before_world=None):
     """Use only the actor snapshot to generate shared worlds for every candidate."""
     if worlds not in WORLD_COUNTS:
         raise ValueError("few-world declaration expects K=4 or K=8")
@@ -37,10 +37,14 @@ def ballot_with_worlds(trunk, view, candidates, *, worlds):
     options = [None if row["cards"] == PASS else row["cards"].split() for row in candidates]
     banker_inputs = []
     for _ in range(worlds):
+        if before_world is not None:
+            before_world()
         hands, kitty = draw(rng)
         for option in options:
             position = declare_outcome_position(rnd, seat, hands, kitty, option, first_trick=False)
             banker_inputs.append(decision_inputs(position, position.banker))
+    if before_world is not None:
+        before_world()
     q, g = trunk.first_lead_card_states(banker_inputs)
     summary = np.concatenate((g, q.mean(axis=1)), axis=1)
     pooled = summary.reshape(worlds, len(options), -1).mean(axis=0)

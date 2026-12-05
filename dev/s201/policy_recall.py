@@ -13,13 +13,14 @@ import numpy as np
 from dev.s201.cohort_tape import file_version, indexed_records, read_round
 from dev.s201.fit_exposure import read_fit_deals
 from dev.s201.search_policy_loss import IneligiblePlay, S201_TEMPERATURE, search_policy_example
-from shengji.harvest.schema import SCHEMA
+from shengji.ai.belief_numpy import decision_inputs
 from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
 from shengji.harvest.legal import enumerate_legal
+from shengji.harvest.schema import SCHEMA
 from shengji.rl.encode import CARD_INDEX
 from shengji.train.belief_labels import iter_decisions
 from shengji.train.data import deal_key
-from shengji.train.unified_slots import root_prior_preferences
+from shengji.train.unified_slots import _preferences, policy_from_states
 
 TOP_K = 8
 BOOTSTRAP_SAMPLES = 10_000
@@ -87,6 +88,8 @@ def verified_ballot(decision):
 def _check_frozen_pair(baseline, candidate):
     if baseline.config != candidate.config or baseline.dtype != candidate.dtype:
         raise ValueError("model configs or dtypes differ")
+    if baseline._activation is not candidate._activation:
+        raise ValueError("model activations differ")
     temperatures = [model.metadata.get("temperature") for model in (baseline, candidate)]
     if (any(type(value) not in (int, float) or not math.isfinite(value) or value <= 0
             for value in temperatures) or temperatures[0] != temperatures[1]):
@@ -101,10 +104,8 @@ def _check_frozen_pair(baseline, candidate):
                 raise ValueError(f"parameter outside the policy head differs: {name}")
 
 
-def _rank(model, decision, actions, index):
-    scores = root_prior_preferences(
-        model, decision.rnd, decision.seat, actions, decision.refusals,
-    )
+def _rank(model, states, actions, index):
+    scores = _preferences(policy_from_states(model, states), actions)
     # Favor earlier captured legal actions on equal scores for both heads.
     return int(np.flatnonzero(np.argsort(-scores, kind="stable") == index)[0]) + 1
 
@@ -251,11 +252,13 @@ def _score_decisions(decisions, coverage, trained, manifest_sha, baseline, candi
     for decision in decisions:
         actions, index = verified_ballot(decision)
         search_policy_example(decision.record, temperature=S201_TEMPERATURE)
+        actor = decision_inputs(decision.rnd, decision.seat, decision.refusals)
+        states, _ = baseline.card_states(actor, baseline.trunk.encode_history(actor))
         rows.append({
             "source_ref": decision.record["source_ref"], "deal": deal_key(decision.record["deck"]),
             "legal_count": len(actions), "attempted": decision.record["action"],
-            "baseline_rank": _rank(baseline, decision, actions, index),
-            "candidate_rank": _rank(candidate, decision, actions, index),
+            "baseline_rank": _rank(baseline, states, actions, index),
+            "candidate_rank": _rank(candidate, states, actions, index),
         })
     return {
         "coverage": coverage,

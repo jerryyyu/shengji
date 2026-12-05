@@ -621,7 +621,8 @@ def _train(args, out: Path, status: str) -> int:
     declare_data = None
     excluded = ()
     if declare is not None:
-        from .declare_aux import auxiliary_loss_terms, declare_loss_summary, declare_loss_vector, make_head
+        from .declare_aux import (auxiliary_loss_terms, backward_with_trunk_gradient_witness, declare_loss_summary,
+                                  declare_loss_vector, make_head)
         from .rt6_declare_labels import read_excluded_keys
 
         _sg.refuse_smolgen_with_declare(smolgen_dim, has_declare=True, error_cls=UnifiedReadoutError)
@@ -697,7 +698,10 @@ def _train(args, out: Path, status: str) -> int:
         warm = max(1, int(0.02 * total))
         return (step + 1) / warm if step < warm else 0.5 * (1 + math.cos(math.pi * min(1.0, step / total)))
 
+    declare_witness = None
+
     def step_on(b, step, pending_stats, pending_declare):
+        nonlocal declare_witness
         scale = lr_scale(step)
         for g in opt.param_groups:
             g["lr"] = g["base_lr"] * scale
@@ -715,12 +719,18 @@ def _train(args, out: Path, status: str) -> int:
             _backward_batch(model, b, device, args, pending_stats=pending_stats)
         if declare_data is not None:
             rows, next_cursor = declare_data.read(state["declare_cursor"])
+            detached = step < args.head_warmup_buffers
             ce, mse, candidates = auxiliary_loss_terms(
-                model.trunk, model.declare_head, rows,
-                detach_trunk=step < args.head_warmup_buffers,
+                model.trunk, model.declare_head, rows, detach_trunk=detached,
                 regret_weight=recipe.declare_regret_weight,
             )
-            (declare["weight"] * (ce + mse)).backward()
+            weighted = declare["weight"] * (ce + mse)
+            if capture_capacity and not detached and declare_witness is None:
+                declare_witness = backward_with_trunk_gradient_witness(weighted, model.trunk)
+                declare_witness.update(global_buffer_index=step, declare_weight=declare["weight"],
+                                       declare_ballots=len(rows), declare_candidates=candidates)
+            else:
+                weighted.backward()
             pending_declare.append(declare_loss_vector(ce, mse, len(rows), candidates))
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=require_finite_grad)
         opt.step()
@@ -818,6 +828,10 @@ def _train(args, out: Path, status: str) -> int:
                       rows_per_second=rows / train_seconds, max_batch_rounds=max_batch_rounds)
         if require_finite_grad:
             sample["grad_checked"] = True
+        if declare_data is not None:
+            sample["declare_gradient_witness"] = (dict(status="measured", **declare_witness)
+                                                   if declare_witness is not None
+                                                   else {"status": "no_post_warmup_update"})
         if device.type == "mps":
             sample.update(post_step_max_tensor_bytes=tensor_bytes, post_step_max_driver_bytes=driver_bytes)
         return sample
@@ -855,6 +869,7 @@ def _train(args, out: Path, status: str) -> int:
                 _status(status, f"epoch {epoch + 1} train metrics start at buffer {cur}: checkpoint lacks earlier sums")
         if capture_capacity:
             train_start = time.monotonic()
+            declare_witness = None
             trained_rows = tensor_bytes = driver_bytes = max_batch_rounds = 0
         pending_stats = []
         pending_declare = []

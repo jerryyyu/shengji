@@ -1,6 +1,7 @@
 """Differentiable declaration ballots for joint unified-trunk training."""
 
 from contextlib import nullcontext
+import math
 
 import numpy as np
 
@@ -91,6 +92,31 @@ def declare_loss_summary(sums):
     ce, mse, ballots, candidates = sums
     return dict(declare_choice_ce=ce / max(ballots, 1), declare_value_mse=mse / max(candidates, 1),
                 declare_ballots=int(ballots), declare_candidates=int(candidates))
+
+
+def backward_with_trunk_gradient_witness(loss, trunk):
+    """Measure the two pre-clip trunk gradient norms without a second backward pass."""
+    import torch
+
+    params = [p for p in trunk.parameters() if p.requires_grad]
+    play = [p.grad.detach().norm(dtype=torch.float32) for p in params if p.grad is not None]
+    declare = []
+
+    def observe(grad):
+        declare.append(grad.detach().norm(dtype=torch.float32))
+
+    handles = [p.register_hook(observe) for p in params]
+    try:
+        loss.backward()
+    finally:
+        for handle in handles:
+            handle.remove()
+    play_norm = float(torch.stack(play).norm()) if play else 0.0
+    declare_norm = float(torch.stack(declare).norm()) if declare else 0.0
+    if not (math.isfinite(play_norm) and math.isfinite(declare_norm)):
+        raise ValueError("nonfinite declaration gradient witness")
+    return dict(play_trunk_l2=play_norm, weighted_declare_trunk_l2=declare_norm,
+                weighted_declare_to_play=declare_norm / play_norm if play_norm else None)
 
 
 def make_head(trunk_config, width):

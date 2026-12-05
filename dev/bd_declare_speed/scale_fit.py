@@ -15,7 +15,9 @@ import numpy as np
 from shengji.engine import fast, rules_profile
 from shengji.luna.atomic_io import publish_exclusive_bytes
 
-from . import distill_pilot as pilot, rt6_labels
+from shengji.train import rt6_declare_labels as rt6_labels
+
+from . import distill_pilot as pilot
 from .declare_duel import _bd64_baseline
 from .denoised_fit import MIN_CALLS, REGRET_CEILING, load_reference
 from .distill_student import (SCALE_SCHEDULE_EPOCHS, SCALE_SHARD_ORDER_SEED, _positive_regret, encode_ballots,

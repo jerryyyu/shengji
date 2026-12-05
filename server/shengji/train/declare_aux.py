@@ -76,3 +76,36 @@ def export_payload(head, package_sha):
         payload[f"{name}_weight"] = layer.weight.detach().cpu().float().tolist()
         payload[f"{name}_bias"] = layer.bias.detach().cpu().float().tolist()
     return payload
+
+
+class JointLabelBatches:
+    """Index sealed training deals once and read one bounded batch per step."""
+
+    def __init__(self, legs, *, model_sha, excluded_keys, split, deals_per_step):
+        from .belief_labels import split_of
+        from .rt6_declare_labels import open_leg
+
+        self.locations = []
+        self.deals_per_step = deals_per_step
+        seen = set(excluded_keys)
+        for store, terminal, digest in legs:
+            leg = open_leg(store, terminal, digest, model_sha=model_sha, excluded_keys=seen)
+            seen.update(leg.keys)
+            self.locations.extend((leg, index) for index, key in enumerate(leg.keys)
+                                  if split_of(key, split["calib"], split["test"]) == "train")
+        if not self.locations:
+            raise ValueError("no RT6 declare deals in the training split")
+
+    def read(self, cursor):
+        if type(cursor) is not int or cursor < 0:
+            raise ValueError("invalid declare training cursor")
+        total = len(self.locations)
+        rows = []
+        for visited in range(0, total, self.deals_per_step):
+            count = min(self.deals_per_step, total - visited)
+            for offset in range(count):
+                leg, index = self.locations[(cursor + visited + offset) % total]
+                rows.extend(leg.read(index)["rows"])
+            if rows:
+                return rows, cursor + visited + count
+        raise ValueError("no admitted declaration ballots in the RT6 training split")

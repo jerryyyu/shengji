@@ -182,7 +182,8 @@ def _fixture_teacher_label(bot, rnd, seat, final, model):
 
 
 def test_rt6_labels_reach_frozen_features_from_spawned_mirror_workers(tmp_path):
-    from dev.bd_declare_speed import rt6_labels, scale_fit
+    from dev.bd_declare_speed import scale_fit
+    from shengji.train import rt6_declare_labels as rt6_labels
     from shengji.harvest import trajectory
     from shengji.harvest.common import sha256_file
     from shengji.harvest.rebuild import deck_from_seed

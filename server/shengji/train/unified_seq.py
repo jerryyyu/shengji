@@ -523,17 +523,23 @@ def code_identity() -> dict[str, Any]:
     return {"git_head": _git_head(), "files": files}
 
 
-def input_manifest(args, entries, calib_entries_dirs, init_sha, index: OutcomeIndex) -> dict[str, Any]:
+def input_manifest(args, entries, calib_entries_dirs, init_sha, index: OutcomeIndex, declare_data=None) -> dict[str, Any]:
     dirs = {}
     for d in args.data:
         dirs[d] = {"manifest_sha256": sha256_file(Path(d) / "manifest.json"),
                    "hist_manifest_sha256": sha256_file(Path(d) / "hist" / "manifest.json")}
-    return {"schema": "s134u-inputs-v1", "init": {"path": args.init, "sha256": init_sha},
+    result = {"schema": "s134u-inputs-v1", "init": {"path": args.init, "sha256": init_sha},
             "data": dirs, "train_chunks": len(entries), "train_rows": int(sum(e["rows"] for e in entries)),
             "chunk_sha256_digest": hashlib.sha256("\n".join(f"{e['sha256']} {e['hist_sha256']}" for e in entries)
                                                   .encode()).hexdigest(),
             "stores": index.manifests, "exclude_seed_windows": [list(w) for w in args.exclude_seed_window],
             "code": code_identity()}
+    if declare_data is not None:
+        result["declare_train_deals"] = len(declare_data.locations)
+        files = result["code"]["files"]
+        for module in ("declare_aux.py", "declare_features.py", "rt6_declare_labels.py"):
+            files[f"shengji/train/{module}"] = sha256_file(Path(__file__).with_name(module))
+    return result
 
 
 # ------------------------------------------------------------------ training
@@ -575,6 +581,52 @@ def train(args) -> int:
         return 1
 
 
+def _declare_settings(args):
+    if not getattr(args, "declare_leg", None):
+        if any(getattr(args, field, None) is not None for field in (
+                "declare_model_sha", "declare_excluded_keys", "declare_weight",
+                "declare_width", "declare_deals_per_step")):
+            raise UnifiedSeqError("declare settings require at least one sealed RT6 declare leg")
+        return None
+    if (not args.declare_model_sha or len(args.declare_model_sha) != 64
+            or any(c not in "0123456789abcdef" for c in args.declare_model_sha)
+            or not args.declare_excluded_keys or args.declare_weight is None
+            or not math.isfinite(args.declare_weight) or args.declare_weight <= 0):
+        raise UnifiedSeqError("joint declare training requires a model SHA, held-out key seal and positive weight")
+    width = 128 if args.declare_width is None else args.declare_width
+    batch = 16 if args.declare_deals_per_step is None else args.declare_deals_per_step
+    if width < 1 or batch < 1:
+        raise UnifiedSeqError("declare width and deals per step must be positive")
+    return dict(legs=[list(leg) for leg in args.declare_leg], model_sha=args.declare_model_sha,
+                excluded_keys=list(args.declare_excluded_keys), weight=args.declare_weight,
+                width=width, deals_per_step=batch)
+
+
+def _open_declare_data(args, settings):
+    from .belief_labels import SPLIT_SALT
+    from .declare_aux import JointLabelBatches
+
+    splits = [json.loads((Path(directory) / "manifest.json").read_bytes())["split"]
+              for directory in args.data]
+    split = splits[0]
+    if split["salt"] != SPLIT_SALT or any(other != split for other in splits[1:]):
+        raise UnifiedSeqError("joint declare labels require one matching RT6 train/calib/test split")
+    excluded_path, expected_sha = settings["excluded_keys"]
+    path = Path(excluded_path)
+    if path.is_symlink() or not path.is_file():
+        raise UnifiedSeqError("expected a regular declare holdout key file")
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected_sha:
+        raise UnifiedSeqError("declare holdout key digest differs")
+    keys = raw.decode("ascii").splitlines()
+    if (not keys or len(keys) != len(set(keys))
+            or any(len(key) != 69 or not key.startswith("deck:")
+                   or any(c not in "0123456789abcdef" for c in key[5:]) for key in keys)):
+        raise UnifiedSeqError("invalid declare holdout deal keys")
+    return JointLabelBatches(settings["legs"], model_sha=settings["model_sha"], excluded_keys=keys,
+                             split=split, deals_per_step=settings["deals_per_step"])
+
+
 def _train(args, out: Path, status: str) -> int:
     import torch
     torch.set_num_threads(args.threads)
@@ -591,7 +643,10 @@ def _train(args, out: Path, status: str) -> int:
         raise UnifiedSeqError(f"--init sha256 {init['sha256']} != --init-sha256 {args.init_sha256}")
     bs.check_init_identity(init, args.data)
     arch = {k: init["config"][k] for k in bs.DEFAULT_ARCH}
-    model = build_unified(arch, policy_detach=args.policy_detach)
+    declare_settings = _declare_settings(args)
+    declare_data = None if declare_settings is None else _open_declare_data(args, declare_settings)
+    declare_width = None if declare_settings is None else declare_settings["width"]
+    model = build_unified(arch, policy_detach=args.policy_detach, declare_width=declare_width)
     bs.apply_init(model.trunk, init)
     model.to(device)
     stream = Stream(entries, index=index, suit_aug=not args.no_suit_aug, verified=verified,
@@ -612,6 +667,10 @@ def _train(args, out: Path, status: str) -> int:
             return (step + 1) / warm
         return 0.5 * (1 + math.cos(math.pi * min(1.0, step / total_steps)))
 
+    state = {"epoch": 0, "buffer": 0, "history": [], "best": float("inf")}
+    if declare_data is not None:
+        state["declare_cursor"] = 0
+
     def step_on(b, scale, step=None):
         for g in opt.param_groups:
             g["lr"] = g["base_lr"] * scale
@@ -619,13 +678,21 @@ def _train(args, out: Path, status: str) -> int:
             opt.param_groups[0]["lr"] = 0.0             # the new heads fit a frozen trunk first
         tb = to_device(b, device)
         opt.zero_grad()
-        L = losses(model, tb, kitty_weight=args.kitty_weight)
+        declare_rows = None
+        if declare_data is not None:
+            declare_rows, next_cursor = declare_data.read(state["declare_cursor"])
+        L = losses(model, tb, kitty_weight=args.kitty_weight, declare_rows=declare_rows)
         bl = L["belief_sum"] / L["belief_n"].clamp_min(1.0)
         ql = L["q_sum"] / L["rows"]
         pl = L["p_sum"] / L["rows"]
-        (args.belief_weight * bl + args.q_weight * ql + args.policy_weight * pl).backward()
+        objective = args.belief_weight * bl + args.q_weight * ql + args.policy_weight * pl
+        if declare_rows is not None:
+            objective = objective + declare_settings["weight"] * L["declare"]
+        objective.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
+        if declare_rows is not None:
+            state["declare_cursor"] = next_cursor
         return tuple(float(L[k].detach()) for k in ("belief_sum", "belief_n", "q_sum", "p_sum", "rows"))
 
     if args.dryrun:
@@ -658,7 +725,6 @@ def _train(args, out: Path, status: str) -> int:
         return 0
 
     ck = out / "checkpoint.pt"
-    state = {"epoch": 0, "buffer": 0, "history": [], "best": float("inf")}
     if ck.exists():
         saved = torch.load(ck, weights_only=False, map_location="cpu")
         # The saved cursor (epoch, buffer) only means the same thing under the same recipe and inputs, so every
@@ -670,7 +736,7 @@ def _train(args, out: Path, status: str) -> int:
                 raise UnifiedSeqError(f"resume: {k} differs from the run's ({have.get(k)!r} != {want.get(k)!r})")
         recorded = json.loads((out / "inputs.json").read_text())
         recorded.pop("init_calib", None)
-        now_inputs = json.loads(json.dumps(input_manifest(args, entries, args.data, init["sha256"], index),
+        now_inputs = json.loads(json.dumps(input_manifest(args, entries, args.data, init["sha256"], index, declare_data),
                                            default=str))
         for k in sorted(set(recorded) | set(now_inputs)):
             if recorded.get(k) != now_inputs.get(k):
@@ -678,10 +744,12 @@ def _train(args, out: Path, status: str) -> int:
         model.load_state_dict(saved["model"])
         opt.load_state_dict(saved["opt"])
         state = saved["state"]
+        if declare_data is not None and (type(state.get("declare_cursor")) is not int or state["declare_cursor"] < 0):
+            raise UnifiedSeqError("resume: checkpoint lacks a valid declaration cursor")
         check_init_belief_ll(state.get("init_calib"), args.expect_init_belief_ll)
         _status(status, f"RESUME epoch {state['epoch']} buffer {state['buffer']}")
     else:
-        manifest = input_manifest(args, entries, args.data, init["sha256"], index)
+        manifest = input_manifest(args, entries, args.data, init["sha256"], index, declare_data)
         pred = predict(model, calib, device=device)
         state["init_calib"] = calib_metrics(pred, calib)
         manifest["init_calib"] = state["init_calib"]
@@ -689,6 +757,9 @@ def _train(args, out: Path, status: str) -> int:
         _status(status, f"{LANE} START params={sum(p.numel() for p in model.parameters())} rows={stream.rows} "
                         f"chunks={len(entries)} buffers={n_buffers} init={init['sha256']} "
                         f"inputs_sha256={sha256_file(out / 'inputs.json')} device={device}")
+        if declare_data is not None:
+            _status(status, f"DECLARE train_deals={len(declare_data.locations)} "
+                            f"deals_per_step={declare_settings['deals_per_step']} weight={declare_settings['weight']}")
         _status(status, f"INIT calib {json.dumps(state['init_calib'])}")
         check_init_belief_ll(state["init_calib"], args.expect_init_belief_ll)
 
@@ -725,7 +796,9 @@ def _train(args, out: Path, status: str) -> int:
         cm = calib_metrics(pred, calib)
         state["history"].append({"epoch": epoch + 1, "train": _means(sums), "calib": cm,
                                  "seconds": time.time() - t0})
-        _status(status, f"EPOCH {epoch + 1} {_means(sums)} calib {json.dumps(cm)} ({time.time() - t0:.0f}s)")
+        declare_progress = f" declare_deals_seen={state['declare_cursor']}" if declare_data is not None else ""
+        _status(status, f"EPOCH {epoch + 1} {_means(sums)} calib {json.dumps(cm)} "
+                        f"({time.time() - t0:.0f}s){declare_progress}")
         score = cm["belief_ll"] + cm["q_nll"]
         state["epoch"] += 1
         state["buffer"] = 0
@@ -757,7 +830,7 @@ def _means(s) -> str:
 
 
 def _run_identity(args, init_sha) -> dict:
-    return {"init_sha256": init_sha, "seed": args.seed, "exclude_seed_window": [list(w) for w in args.exclude_seed_window],
+    result = {"init_sha256": init_sha, "seed": args.seed, "exclude_seed_window": [list(w) for w in args.exclude_seed_window],
             "q_weight": args.q_weight, "policy_weight": args.policy_weight, "belief_weight": args.belief_weight,
             "policy_detach": args.policy_detach, "no_suit_aug": args.no_suit_aug, "epochs": args.epochs,
             "max_train_rows": args.max_train_rows, "lr": args.lr, "head_lr": args.head_lr,
@@ -766,6 +839,10 @@ def _run_identity(args, init_sha) -> dict:
             "rounds_per_batch": args.rounds_per_batch, "calib_rows": args.calib_rows, "max_steps": args.max_steps,
             "store_map": list(args.store_map), "expect_init_belief_ll": args.expect_init_belief_ll,
             "data": list(args.data)}
+    declare = _declare_settings(args)
+    if declare is not None:
+        result["declare"] = declare
+    return result
 
 
 # ------------------------------------------------------------------ export
@@ -880,6 +957,14 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--belief-weight", type=float, default=1.0)
     t.add_argument("--q-weight", type=float, default=1.0)
     t.add_argument("--policy-weight", type=float, default=0.2)
+    t.add_argument("--declare-leg", nargs=3, action="append", metavar=("STORE", "TERMINAL", "SHA256"),
+                   help="sealed RT6 declaration input; repeat in training order")
+    t.add_argument("--declare-model-sha", help="required exact W64 teacher package digest")
+    t.add_argument("--declare-excluded-keys", nargs=2, metavar=("PATH", "SHA256"),
+                   help="pinned newline-separated held-out deal keys")
+    t.add_argument("--declare-weight", type=float, help="declare auxiliary weight in the joint objective")
+    t.add_argument("--declare-width", type=int, help="declare head hidden width (default 128)")
+    t.add_argument("--declare-deals-per-step", type=int, help="paired training deals per update (default 16)")
     t.add_argument("--policy-detach", action="store_true")
     t.add_argument("--no-suit-aug", action="store_true")
     t.add_argument("--kitty-weight", type=float, default=1.0)

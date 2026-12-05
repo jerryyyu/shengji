@@ -486,7 +486,59 @@ def test_train_dryrun_seal_and_export(world, tmp_path):
                     "--split", "train", "--rows", "50", "--tol", "0"]) == 1
 
 
-def test_a_stopped_run_resumes_to_the_uninterrupted_runs_weights(world, tmp_path):
+def _declare_leg_fixture(tmp_path, data):
+    from shengji.harvest.trajectory import MANIFEST_SCHEMA, SHARD_SCHEMA, DEFAULT_ROUND_MIX
+    from shengji.harvest.rebuild import deck_from_seed
+    from shengji.train.data import deal_key
+
+    split = json.loads((data / "manifest.json").read_bytes())["split"]
+    teacher = {"model_sha": "a" * 64}
+    store = tmp_path / "declare-store"
+    (store / "shards").mkdir(parents=True)
+    shards, eligible = [], 0
+    seed0, count, run_id = 12001, 12, "fixture-rt6-declare"
+    for cluster in range(count):
+        seed = seed0 + cluster
+        key = deal_key(deck_from_seed("2", None, seed))
+        relative = f"shards/cluster-{cluster:06d}.json"
+        digest = "b" * 64
+        if bl.split_of(key, split["calib"], split["test"]) == "train":
+            eligible += 1
+            actor = dict(seat=2, final=False, trump_rank="2", banker=None,
+                         hand=["S2"], hand_sizes=[0, 0, 1, 0], declaration=None,
+                         declarations=[], passed=[])
+            candidates = [dict(banker=2, trump="S", cards="S2"),
+                          dict(banker=0, trump="flip", cards="PASS")]
+            row = dict(actor=actor, candidates=candidates, choice="PASS", values=[0.0, cluster / 10])
+            capture = dict(model_sha=teacher["model_sha"],
+                           rounds=[dict(mirror=mirror, seed=seed, rows=[row], seconds=0.1)
+                                   for mirror in (0, 1)])
+            sidecar = store / relative
+            sidecar.write_text(json.dumps(dict(schema=SHARD_SCHEMA, run_id=run_id, cluster=cluster,
+                                               seed=seed, declare_teacher=capture)))
+            digest = us.sha256_file(sidecar)
+        shards.append(dict(cluster=cluster, seed=seed, sidecar=relative, sidecar_sha256=digest))
+    assert 2 < eligible < count
+    manifest = store / "manifest.json"
+    config = dict(run_id=run_id, seed0=seed0, round_mix=DEFAULT_ROUND_MIX, declare_teacher=teacher)
+    manifest.write_text(json.dumps(dict(schema=MANIFEST_SCHEMA, config=config, run_id=run_id,
+                                        seed0=seed0, clusters=count, rounds=count * 2, shards=shards)))
+    terminal = tmp_path / "declare-terminal.json"
+    terminal.write_text(json.dumps(dict(
+        status="completed", returncode=0, lock_retained=False,
+        leg_seal=dict(manifest_sha256=us.sha256_file(manifest), run_id=run_id,
+                      seed0=seed0, rounds=count * 2))))
+    excluded = tmp_path / "declare-heldout.txt"
+    excluded.write_text("deck:" + "f" * 64 + "\n")
+    args = ["--declare-leg", str(store), str(terminal), us.sha256_file(terminal),
+            "--declare-model-sha", teacher["model_sha"], "--declare-excluded-keys",
+            str(excluded), us.sha256_file(excluded), "--declare-weight", "0.3",
+            "--declare-width", "32", "--declare-deals-per-step", "1"]
+    return args, eligible
+
+
+@pytest.mark.parametrize("joint_declare", [False, True])
+def test_a_stopped_run_resumes_to_the_uninterrupted_runs_weights(world, tmp_path, joint_declare):
     import shengji.ai.belief_numpy as bn
     data = extract_dir(world["store"], tmp_path / "x1", calib=0.5, task_clusters=1)
     assert len(us.entries_for([str(data)], "train")) >= 2
@@ -497,6 +549,9 @@ def test_a_stopped_run_resumes_to_the_uninterrupted_runs_weights(world, tmp_path
                     {"temperature": 1.0})
     common = ["train", "--data", str(data), "--init", str(init), "--threads", "1", "--loader-threads", "1",
               "--rounds-per-batch", "1", "--buffer-chunks", "1", "--save-every", "0", "--head-warmup-buffers", "1"]
+    if joint_declare:
+        declare_args, eligible = _declare_leg_fixture(tmp_path, data)
+        common.extend(declare_args)
     whole, cut = tmp_path / "whole", tmp_path / "cut"
     assert us.main(common + ["--out", str(whole)]) == 0
     cut.mkdir()
@@ -504,6 +559,10 @@ def test_a_stopped_run_resumes_to_the_uninterrupted_runs_weights(world, tmp_path
     assert us.main(common + ["--out", str(cut)]) == 3
     assert "STOPPED" in (cut / "status.log").read_text()
     (cut / "STOP").unlink()
+    if joint_declare:
+        interrupted = torch.load(cut / "checkpoint.pt", weights_only=False)
+        assert interrupted["state"]["declare_cursor"] > 0
+        assert us.main(common + ["--out", str(cut), "--declare-weight", "0.4"]) == 1
     assert us.main(common + ["--out", str(cut), "--q-weight", "2.0"]) == 1          # another recipe refuses
     assert us.main(common + ["--out", str(cut)]) == 0
     log = (cut / "status.log").read_text()
@@ -511,6 +570,12 @@ def test_a_stopped_run_resumes_to_the_uninterrupted_runs_weights(world, tmp_path
     a = torch.load(whole / "best.pt", weights_only=False)["model"]
     b = torch.load(cut / "best.pt", weights_only=False)["model"]
     assert all(torch.equal(a[k], b[k]) for k in a)
+    if joint_declare:
+        assert json.loads((cut / "inputs.json").read_text())["declare_train_deals"] == eligible
+        finished = torch.load(cut / "checkpoint.pt", weights_only=False)
+        reference = torch.load(whole / "checkpoint.pt", weights_only=False)
+        assert finished["state"]["declare_cursor"] == reference["state"]["declare_cursor"]
+        assert "declare_head.0.weight" in b
 
 
 def test_store_map_rules_are_per_extract_dir():

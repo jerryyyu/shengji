@@ -1,15 +1,14 @@
 """Stream a completed RT6 leg's declaration ballots from its sealed sidecars."""
 
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import math
 from pathlib import Path
 
-from shengji.harvest.rebuild import deck_from_seed
-from shengji.harvest.trajectory import MANIFEST_SCHEMA, SHARD_SCHEMA, round_mix_draw
-from shengji.train.data import deal_key
-
-from .tranche_teacher import read_regular
+from ..harvest.rebuild import deck_from_seed
+from ..harvest.trajectory import MANIFEST_SCHEMA, SHARD_SCHEMA, round_mix_draw
+from .data import deal_key
 
 ACTOR_FIELDS = frozenset({
     "seat", "final", "trump_rank", "banker", "hand", "hand_sizes",
@@ -18,7 +17,9 @@ ACTOR_FIELDS = frozenset({
 
 
 def _read_pinned(path, digest):
-    raw = read_regular(path)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{path.name}: expected a regular label source file")
+    raw = path.read_bytes()
     if sha256(raw).hexdigest() != digest:
         raise ValueError(f"{path.name}: label source digest differs")
     return json.loads(raw)
@@ -47,8 +48,40 @@ def _checked_rows(rows, rank):
     return rows
 
 
-def iter_deals(store, terminal, terminal_sha, *, model_sha, excluded_keys=(), before_read=lambda: None):
-    """Yield both mirrors per deal for either the frozen or joint training path."""
+@dataclass(frozen=True)
+class Leg:
+    store: Path
+    manifest: dict
+    model_sha: str
+    draws: tuple
+    keys: tuple[str, ...]
+
+    def read(self, index, *, before_read=lambda: None):
+        shard = self.manifest["shards"][index]
+        seed = self.manifest["seed0"] + index
+        relative = f"shards/cluster-{index:06d}.json"
+        if (shard["cluster"], shard["seed"], shard["sidecar"]) != (index, seed, relative):
+            raise ValueError("RT6 declaration sidecar inventory differs")
+        before_read()
+        side = _read_pinned(self.store / relative, shard["sidecar_sha256"])
+        if (side["schema"], side["run_id"], side["cluster"], side["seed"]) != (
+                SHARD_SCHEMA, self.manifest["run_id"], index, seed):
+            raise ValueError("RT6 declaration sidecar identity differs")
+        capture = side.get("declare_teacher")
+        if not isinstance(capture, dict) or capture.get("model_sha") != self.model_sha:
+            raise ValueError("RT6 declaration sidecar teacher differs")
+        mirrors = capture["rounds"]
+        if ([(entry["mirror"], entry["seed"]) for entry in mirrors] != [(0, seed), (1, seed)]
+                or any(not _valid_number(entry["seconds"]) or entry["seconds"] < 0 for entry in mirrors)):
+            raise ValueError("RT6 declaration mirror coverage differs")
+        rows = [_checked_rows(entry["rows"], self.draws[index][0]) for entry in mirrors]
+        return dict(seed=seed, key=self.keys[index], rows=rows[0] + rows[1],
+                    mirror_counts=[len(rows[0]), len(rows[1])],
+                    teacher_seconds=sum(entry["seconds"] for entry in mirrors))
+
+
+def open_leg(store, terminal, terminal_sha, *, model_sha, excluded_keys=(), before_read=lambda: None):
+    """Verify leg identity and derive its ordered keys before opening any sidecar."""
     store, terminal = Path(store), Path(terminal)
     if store.is_symlink() or (store / "shards").is_symlink():
         raise ValueError("linked trajectory store")
@@ -69,30 +102,17 @@ def iter_deals(store, terminal, terminal_sha, *, model_sha, excluded_keys=(), be
             or not isinstance(teacher, dict) or teacher.get("model_sha") != model_sha):
         raise ValueError("RT6 label cohort or teacher identity differs")
 
-    draws = [round_mix_draw(config["round_mix"], seed0, index) for index in range(count)]
-    keys = [deal_key(deck_from_seed(rank, banker, seed0 + index))
-            for index, (rank, banker) in enumerate(draws)]
+    draws = tuple(round_mix_draw(config["round_mix"], seed0, index) for index in range(count))
+    keys = tuple(deal_key(deck_from_seed(rank, banker, seed0 + index))
+                 for index, (rank, banker) in enumerate(draws))
     if len(set(keys)) != count or set(keys).intersection(excluded_keys):
         raise ValueError("RT6 labels contain a duplicate or excluded deal")
+    return Leg(store, manifest, model_sha, draws, keys)
 
-    for index, shard in enumerate(shards):
-        seed = seed0 + index
-        relative = f"shards/cluster-{index:06d}.json"
-        if (shard["cluster"], shard["seed"], shard["sidecar"]) != (index, seed, relative):
-            raise ValueError("RT6 declaration sidecar inventory differs")
-        before_read()
-        side = _read_pinned(store / relative, shard["sidecar_sha256"])
-        if (side["schema"], side["run_id"], side["cluster"], side["seed"]) != (
-                SHARD_SCHEMA, manifest["run_id"], index, seed):
-            raise ValueError("RT6 declaration sidecar identity differs")
-        capture = side.get("declare_teacher")
-        if not isinstance(capture, dict) or capture.get("model_sha") != model_sha:
-            raise ValueError("RT6 declaration sidecar teacher differs")
-        mirrors = capture["rounds"]
-        if ([(entry["mirror"], entry["seed"]) for entry in mirrors] != [(0, seed), (1, seed)]
-                or any(not _valid_number(entry["seconds"]) or entry["seconds"] < 0 for entry in mirrors)):
-            raise ValueError("RT6 declaration mirror coverage differs")
-        rows = [_checked_rows(entry["rows"], draws[index][0]) for entry in mirrors]
-        yield dict(seed=seed, key=keys[index], rows=rows[0] + rows[1],
-                   mirror_counts=[len(rows[0]), len(rows[1])],
-                   teacher_seconds=sum(entry["seconds"] for entry in mirrors))
+
+def iter_deals(store, terminal, terminal_sha, *, model_sha, excluded_keys=(), before_read=lambda: None):
+    """Yield both mirrors per deal for either the frozen or joint training path."""
+    leg = open_leg(store, terminal, terminal_sha, model_sha=model_sha,
+                   excluded_keys=excluded_keys, before_read=before_read)
+    for index in range(len(leg.keys)):
+        yield leg.read(index, before_read=before_read)

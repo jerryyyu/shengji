@@ -1739,3 +1739,47 @@ def test_runtime_receipt_records_the_engine_that_ran_the_search(monkeypatch):
         out = trajectory.runtime_receipt(argv=["trajectory"], workers=1, resume=False,
                                          merge=False, wall_secs=1.0, receipt=receipt)
         assert out["fast_engine"] is resolved
+
+
+def test_declare_teacher_labels_follow_the_generator_without_changing_its_moves(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(SERVER.parent))
+    from dev.bd_declare_speed import trajectory_capture
+    from dev.bd_declare_speed.distill_teacher import actor_view
+
+    config = trajectory.build_config(seed0=SEED0, **WORK, **PLAIN)
+    control, _ = trajectory.play_trajectory_cluster(config, 0, SEED0)
+    model_sha = "a" * 64
+
+    def label(bot, rnd, seat, final, model):
+        assert model == model_sha
+        if final:
+            return dict(actor=actor_view(rnd, seat, final), candidates=[{"cards": "PASS"}],
+                        choice="PASS", values=[0.0])
+        return None
+
+    monkeypatch.setattr(trajectory_capture, "teacher_bots", lambda _config, seeds: list(seeds))
+    monkeypatch.setattr(trajectory_capture, "capture_row", label)
+    labelled = dict(config, declare_teacher={"model_sha": model_sha})
+    assert trajectory.run_id_for(labelled) != config["run_id"]
+    records, stats = trajectory.play_trajectory_cluster(labelled, 0, SEED0)
+    assert records == control
+
+    side = trajectory.publish_shard(tmp_path, labelled, 0, SEED0, records, stats)
+    capture = side["declare_teacher"]
+    assert capture["model_sha"] == model_sha
+    assert [(round_labels["mirror"], round_labels["seed"])
+            for round_labels in capture["rounds"]] == [(0, SEED0), (1, SEED0)]
+    for round_labels in capture["rounds"]:
+        assert [row["actor"]["seat"] for row in round_labels["rows"]] == list(range(4))
+    checked, reason = trajectory.verify_shard(tmp_path, labelled, 0, SEED0)
+    assert reason == "ok" and checked == json.loads(json.dumps(side))
+
+    manifest = trajectory.build_run_manifest(labelled, {}, rounds=2, sidecars={0: side},
+                                             merged=None, out_dir=tmp_path)
+    _, side_path = trajectory.shard_paths(tmp_path, 0)
+    assert manifest["shards"][0]["sidecar_sha256"] == sha256_file(side_path)
+
+    capture["rounds"].pop()
+    side_path.chmod(0o644)
+    side_path.write_text(json.dumps(side))
+    assert trajectory.verify_shard(tmp_path, labelled, 0, SEED0) == (None, "declare teacher coverage")

@@ -81,6 +81,8 @@ def main(argv=None):
                       "environment": {k: v for k, v in os.environ.items() if k.startswith("SHENGJI_")}}, sort_keys=True), flush=True)
     if args.inspect:
         return 0
+    if "--declare-teacher-pair" in rest:
+        sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
     from shengji.harvest.trajectory import main as generate
     return generate(rest + ["--cap", str(args.cap), "--policy", name, "--explore-rate", "0", "--explore-k", "0",
                             "--round-mix", "sampled", "--capture-served-budget"])

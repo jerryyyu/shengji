@@ -323,3 +323,15 @@ def test_republished_sidecar_is_checked_again(tmp_path):
     assert launch.tranche_fault(tmp_path, checked, check) == {
         'shard': sidecar.name, 'reason': 'replacement failed quality'}
     assert seen == ['first', 'second']
+
+
+def test_command_only_passes_label_capture_when_the_spec_names_a_teacher():
+    spec = dict(python="/python", source_dir="/repo", fly_path="/fly", models_path="/models",
+                seed_registry="/seeds", rounds=2, seed=10, workers=1, output="/result")
+    control = launch.command(spec)
+    teacher = dict(pair="/pair.json", pair_sha="a" * 64, models="/teacher-models",
+                   model_sha="b" * 64)
+    command = launch.command(dict(spec, declare_teacher=teacher))
+    assert "--declare-teacher-pair" not in control
+    assert command == control + ["--declare-teacher-pair", teacher["pair"], teacher["pair_sha"],
+                                 teacher["models"]]

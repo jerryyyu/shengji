@@ -1310,6 +1310,8 @@ def run_id_for(config: dict) -> str:
         payload["capture_served_budget"] = True
         payload["served_budgets"] = config["served_budgets"]
         payload["served_runtime"] = config["served_runtime"]
+    if config.get("declare_teacher"):
+        payload["declare_teacher"] = config["declare_teacher"]
     if config.get("bury_policy"):
         payload["bury_policy"] = config["bury_policy"]
     digest = hashlib.sha256(canonical_json(payload).encode("ascii")).hexdigest()
@@ -1834,9 +1836,16 @@ def play_trajectory_round(config: dict, cluster: int, seed: int, mirror: int
     """
     run_id = config["run_id"]
     started = time.perf_counter()
+    bot_seeds = mirror_seat_seeds(seed, mirror)
     bots = [make_trajectory_bot(config, seed=s,
                                 explore_rng=random.Random(explore_seed(seed, mirror, seat)))
-            for seat, s in enumerate(mirror_seat_seeds(seed, mirror))]
+            for seat, s in enumerate(bot_seeds)]
+    declare_teacher = config.get("declare_teacher")
+    teacher_rows = []
+    teacher_seconds = 0.0
+    if declare_teacher:
+        from dev.bd_declare_speed.trajectory_capture import capture_row, teacher_bots
+        teachers = teacher_bots(declare_teacher, bot_seeds)
     rank, drawn_banker = round_mix_draw(config["round_mix"], config["seed0"], cluster)
     game = Game(random.Random(seed))
     if config["round_mix"] == DEFAULT_ROUND_MIX:
@@ -1849,17 +1858,24 @@ def play_trajectory_round(config: dict, cluster: int, seed: int, mirror: int
     if deck != deck_from_seed(rnd.trump_rank, rnd.banker, seed):
         raise TrajectoryError("the deal is not reproducible from round_seed")
     declarations: list[dict] = []
+    def declare(seat, final=False):
+        nonlocal teacher_seconds
+        cards = bots[seat].decide_declare(rnd, seat, final=final)
+        if declare_teacher:
+            started_label = time.perf_counter()
+            label = capture_row(teachers[seat], rnd, seat, final, declare_teacher["model_sha"])
+            if label is not None:
+                teacher_rows.append(label)
+            teacher_seconds += time.perf_counter() - started_label
+        if cards:
+            rnd.declare(seat, cards)
+            declarations.append({"seat": seat, "cards": list(cards)})
+
     while rnd.phase == "deal":
         seat, _, _ = rnd.deal_next()
-        cards = bots[seat].decide_declare(rnd, seat)
-        if cards:
-            rnd.declare(seat, cards)
-            declarations.append({"seat": seat, "cards": list(cards)})
-    for seat in range(4):  # the grace window, as play_round
-        cards = bots[seat].decide_declare(rnd, seat, final=True)
-        if cards:
-            rnd.declare(seat, cards)
-            declarations.append({"seat": seat, "cards": list(cards)})
+        declare(seat)
+    for seat in range(4):
+        declare(seat, final=True)
     rnd.finalize_declare()
     banker = rnd.banker
     assert banker is not None
@@ -1966,6 +1982,8 @@ def play_trajectory_round(config: dict, cluster: int, seed: int, mirror: int
                      "cluster": cluster, "mirror": mirror, "seed": seed,
                      "trump_rank": rnd.trump_rank, "banker": banker,
                      "attacker_points": int(result.attacker_points)}
+    if declare_teacher:
+        result_stats["declare_teacher"] = {"rows": teacher_rows, "seconds": teacher_seconds}
     if config.get("capture_full_legal_scores"):
         result_stats["full_legal_scores"] = score_rows
     return records, result_stats
@@ -2099,6 +2117,12 @@ def publish_shard(out_dir: Path, config: dict, cluster: int, seed: int,
                     "decisions": st["counts"].get("decisions", 0),
                     "attacker_points": st["attacker_points"]} for st in stats],
     }
+    if config.get("declare_teacher"):
+        sidecar["declare_teacher"] = {
+            "model_sha": config["declare_teacher"]["model_sha"],
+            "rounds": [{"mirror": st["mirror"], "seed": st["seed"], **st["declare_teacher"]}
+                       for st in stats],
+        }
     if config["round_mix"] != DEFAULT_ROUND_MIX:
         sidecar["round_mix"] = config["round_mix"]
         sidecar["trump_rank"] = rank
@@ -2147,6 +2171,18 @@ def verify_shard(out_dir: Path, config: dict, cluster: int, seed: int
             sidecar.get("trump_rank") != rank
             or "banker" not in sidecar or sidecar["banker"] != banker):
         return None, "round mix"
+    teacher = config.get("declare_teacher")
+    if teacher:
+        labels = sidecar.get("declare_teacher")
+        if (not isinstance(labels, dict) or labels.get("model_sha") != teacher["model_sha"]
+                or not isinstance(labels.get("rounds"), list)
+                or any(not isinstance(row, dict) or not isinstance(row.get("rows"), list)
+                       for row in labels["rounds"])
+                or [(row.get("mirror"), row.get("seed")) for row in labels["rounds"]]
+                != [(0, seed), (1, seed)]):
+            return None, "declare teacher coverage"
+    elif "declare_teacher" in sidecar:
+        return None, "unexpected declare teacher labels"
     if jsonl.stat().st_size != sidecar.get("bytes"):
         return None, "byte size"
     if sha256_file(jsonl) != sidecar.get("sha256"):
@@ -2638,6 +2674,7 @@ def generate(*, rounds: int, seed0: int, out_dir: str | os.PathLike,
              round_mix: str = DEFAULT_ROUND_MIX,
              capture_full_legal_scores: bool = False,
              capture_served_budget: bool = False,
+             declare_teacher=None,
              progress: Callable[[dict], None] | None = None,
              argv: list[str] | None = None,
              allow_seed_overlap: bool = False,
@@ -2669,6 +2706,10 @@ def generate(*, rounds: int, seed0: int, out_dir: str | os.PathLike,
                           widen=widen, round_mix=round_mix,
                           capture_full_legal_scores=capture_full_legal_scores,
                           capture_served_budget=capture_served_budget)
+    if declare_teacher is not None:
+        from dev.bd_declare_speed.trajectory_capture import teacher_config
+        config["declare_teacher"] = teacher_config(*declare_teacher)
+        config["run_id"] = run_id_for(config)
     out = Path(out_dir)
     ident = identity(config)
     clusters = rounds // 2
@@ -2774,6 +2815,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--capture-full-legal-scores", action="store_true",
                         help="retain every learned shortlist model mean in compressed "
                              "per-cluster sidecars; no additional search or model evaluations")
+    parser.add_argument("--declare-teacher-pair", nargs=3, metavar=("PAIR", "SHA256", "MODELS"),
+                        help="record W64 supervision separately from generator decisions")
     parser.add_argument("--capture-served-budget", action="store_true",
                         help="explicitly capture the exact pv-search serving recipe; "
                              "timeouts are retained as actual-action point masses")
@@ -2815,6 +2858,7 @@ def main(argv: list[str] | None = None) -> int:
             widen=args.widen, round_mix=args.round_mix, progress=progress,
             capture_full_legal_scores=args.capture_full_legal_scores,
             capture_served_budget=args.capture_served_budget,
+            declare_teacher=args.declare_teacher_pair,
             argv=sys.argv if argv is None else ["trajectory", *argv],
             allow_seed_overlap=args.allow_seed_overlap)
     except TrajectoryError as exc:

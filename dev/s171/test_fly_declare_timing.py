@@ -245,3 +245,21 @@ def test_admission_refuses_traffic_mounts_or_wrong_image():
     del guest["config"]["auto_destroy"]
     with pytest.raises(ValueError, match="auto-destroy"):
         admit([guest], "ab", digest)
+
+
+def test_student_wave_requires_opt_in_and_exact_owned_guests():
+    from fly_declare_admission import GUEST, STUDENT_WAVE, admit
+
+    digest = "sha256:" + "a" * 64
+    guests = [dict(id=f"{i:02x}", state="started", region="ewr", image_ref=dict(digest=digest),
+                   config=dict(guest=GUEST, auto_destroy=True, restart={"policy": "no"},
+                               init={"cmd": ["/bin/sleep", "3600"]})) for i in range(9)]
+    ids = [guest["id"] for guest in guests]
+    wave = dict(schema=STUDENT_WAVE, owned_ids=ids[:8], machines=guests[:8])
+    assert admit(wave, ids[0], digest, student_wave=True)["machine"] == ids[0]
+    with pytest.raises(ValueError, match="expected one machine"):
+        admit(wave, ids[0], digest)
+    with pytest.raises(ValueError, match="cap"):
+        admit(dict(wave, owned_ids=ids, machines=guests), ids[0], digest, student_wave=True)
+    with pytest.raises(ValueError, match="owned guests"):
+        admit(dict(wave, owned_ids=[*ids[:7], ids[8]]), ids[0], digest, student_wave=True)

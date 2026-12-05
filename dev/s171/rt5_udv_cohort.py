@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 import re
 
-from fly_declare_admission import admit
+from fly_declare_admission import admit, verify_wave_inventories
 import rt5_udv_cpu as cpu
 import rt5_udv_room as room
 from shengji.luna.benchmark_readout_receipt import run_once
@@ -53,6 +53,8 @@ def _shards(root, plan):
     receipts = []
     machines = set()
     cpu_evidence = []
+    student_wave = plan["mode"] == "student"
+    wave_inventory = {}
     for shard in plan["shards"]:
         machine, count = shard["machine"], shard["count"]
         if (not re.fullmatch(r"[a-f0-9]+", machine) or machine in machines
@@ -61,7 +63,9 @@ def _shards(root, plan):
         machines.add(machine)
         directory = root / machine
         inventory = json.loads(_sealed(directory / "inventory.json", META_BYTES, shard["inventory_sha256"]))
-        admit(inventory, machine, plan["image"])
+        admit(inventory, machine, plan["image"], student_wave=student_wave)
+        members = inventory["owned_ids"] if isinstance(inventory, dict) else [machine]
+        wave_inventory[machine] = (shard["inventory_sha256"], members)
         terminal = _sealed(directory / "producer.done", META_BYTES, shard["terminal_sha256"]).decode().split()
         expected_terminal = [plan["launcher_id"], plan["bundle_sha256"], plan["image"],
                              shard["inventory_sha256"], machine, plan["window"], str(plan["seed0"]),
@@ -92,6 +96,7 @@ def _shards(root, plan):
                 witness, machine, shard["terminal_sha256"], receipt)))
         receipts.append((directory / "tape.jsonl", receipt))
         cursor += count
+    verify_wave_inventories(wave_inventory)
     if cursor != plan["count"]:
         raise ValueError("Fly shards do not cover the full reservation")
     if cpu_evidence and len(cpu_evidence) != len(receipts):

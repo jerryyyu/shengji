@@ -16,6 +16,21 @@ ACTOR_FIELDS = frozenset({
 })
 
 
+def read_excluded_keys(path, digest):
+    path = Path(path)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("expected a regular declare holdout key file")
+    raw = path.read_bytes()
+    if sha256(raw).hexdigest() != digest:
+        raise ValueError("declare holdout key digest differs")
+    keys = raw.decode("ascii").splitlines()
+    if (not keys or len(keys) != len(set(keys))
+            or any(len(key) != 69 or not key.startswith("deck:")
+                   or any(c not in "0123456789abcdef" for c in key[5:]) for key in keys)):
+        raise ValueError("invalid declare holdout deal keys")
+    return set(keys)
+
+
 def _read_pinned(path, digest):
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"{path.name}: expected a regular label source file")

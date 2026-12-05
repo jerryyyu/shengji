@@ -1034,6 +1034,7 @@ def test_candidate_schedule_trains_from_producer_filtered_shard(world, tmp_path)
 
 def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(world, monkeypatch, tmp_path):
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2]))
+    from dev.bd_declare_speed import distill_pilot, joint_panel
     from dev.bd_declare_speed.distill_student import DeclareHead, ballot_features as served_features
     from dev.bd_declare_speed.distill_teacher import actor_view
     from shengji.engine.round import Round
@@ -1074,8 +1075,13 @@ def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(world
     optimizer.step()
     model.eval()
     ckpt, pkg, declare = [tmp_path / name for name in ("joint.pt", "trunk.npz", "declare.json")]
+    keys = tmp_path / "excluded.txt"
+    key = "deck:" + "c" * 64
+    keys.write_text(key + "\n")
+    lineage = dict(legs=[["store", "terminal", "d" * 64]], model_sha=joint_panel.MODEL_SHA,
+                   excluded_keys=[str(keys), us.sha256_file(keys)])
     torch.save(dict(schema=us.CKPT_SCHEMA, model=model.state_dict(), config=model.config,
-                    run={"init_sha256": "a" * 64}), ckpt)
+                    run={"init_sha256": "a" * 64, "declare": lineage}), ckpt)
     assert us.main(["export", "--ckpt", str(ckpt), "--out", str(pkg), "--declare-out", str(declare)]) == 0
     runtime = un.load_unified_numpy(pkg)
     head = DeclareHead.from_payload(json.loads(declare.read_bytes()))
@@ -1085,3 +1091,39 @@ def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(world
     served_scores = np.concatenate([head.predict(served_features(runtime, row["actor"], row["candidates"]))
                                     for row in rows])
     np.testing.assert_allclose(served_scores, learned, atol=PARITY_TOL, rtol=0)
+
+    kind = distill_pilot.SUCCESSOR_PANEL
+    window = "fixture", "screen", 13, hashlib.sha256(key.encode()).hexdigest()
+    monkeypatch.setitem(distill_pilot.WINDOWS, kind, window)
+    monkeypatch.setattr(distill_pilot, "registered_window", lambda name: window[2])
+    monkeypatch.setattr(distill_pilot, "COUNT", 1)
+    monkeypatch.setattr(distill_pilot, "SHARD", 1)
+    panel = tmp_path / f"{kind}-00.json"
+    panel.write_text(json.dumps(dict(kind=kind, shard=0, model_sha=lineage["model_sha"],
+                                     deals=[dict(seed=13, key=key, rows=rows)])))
+    manifest = tmp_path / "SHA256SUMS"
+    manifest.write_text(f"{us.sha256_file(panel)}  {panel.name}\n")
+    report = tmp_path / "report.json"
+    hold = tmp_path / "HOLD"
+    argv = ["--package", str(pkg), "--package-sha", us.sha256_file(pkg),
+            "--head", str(declare), "--head-sha", us.sha256_file(declare),
+            "--excluded-keys", str(keys), "--panel-dir", str(tmp_path),
+            "--panel-manifest", str(manifest), "--panel-sha", us.sha256_file(manifest),
+            "--report", str(report), "--hold", str(hold)]
+    hold.touch()
+    with pytest.raises(ValueError, match="HOLD"):
+        joint_panel.main(argv)
+    hold.unlink()
+    keys.write_text("deck:" + "b" * 64 + "\n")
+    with pytest.raises(ValueError, match="holdout key digest differs"):
+        joint_panel.main(argv)
+    keys.write_text(key + "\n")
+    assert joint_panel.main(argv) == 2
+    measured = json.loads(report.read_text())
+    assert measured["head_sha256"] == us.sha256_file(declare)
+    assert measured["rt6_terminal_sha256"] == ["d" * 64]
+    assert measured["admitted"] == 2
+    expected_choices = [int(learned[:2, 0].argmax()), 0]
+    assert measured["agreed"] == (expected_choices[0] == 1) + 1
+    assert measured["mean_positive_w64_regret"] == pytest.approx(0.175 if expected_choices[0] == 0 else 0)
+    assert measured["passed"] is False

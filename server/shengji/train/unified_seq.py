@@ -605,24 +605,14 @@ def _declare_settings(args):
 def _open_declare_data(args, settings):
     from .belief_labels import SPLIT_SALT
     from .declare_aux import JointLabelBatches
+    from .rt6_declare_labels import read_excluded_keys
 
     splits = [json.loads((Path(directory) / "manifest.json").read_bytes())["split"]
               for directory in args.data]
     split = splits[0]
     if split["salt"] != SPLIT_SALT or any(other != split for other in splits[1:]):
         raise UnifiedSeqError("joint declare labels require one matching RT6 train/calib/test split")
-    excluded_path, expected_sha = settings["excluded_keys"]
-    path = Path(excluded_path)
-    if path.is_symlink() or not path.is_file():
-        raise UnifiedSeqError("expected a regular declare holdout key file")
-    raw = path.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != expected_sha:
-        raise UnifiedSeqError("declare holdout key digest differs")
-    keys = raw.decode("ascii").splitlines()
-    if (not keys or len(keys) != len(set(keys))
-            or any(len(key) != 69 or not key.startswith("deck:")
-                   or any(c not in "0123456789abcdef" for c in key[5:]) for key in keys)):
-        raise UnifiedSeqError("invalid declare holdout deal keys")
+    keys = read_excluded_keys(*settings["excluded_keys"])
     return JointLabelBatches(settings["legs"], model_sha=settings["model_sha"], excluded_keys=keys,
                              split=split, deals_per_step=settings["deals_per_step"])
 
@@ -880,6 +870,11 @@ def export(args) -> int:
     heads = {k: v for k, v in sd.items() if not k.startswith(("trunk.", "declare_head."))}
     meta = {"source_checkpoint_sha256": sha256_file(args.ckpt), "epoch": saved.get("epoch"),
             "calib": saved.get("calib"), "init_sha256": saved["run"]["init_sha256"], "note": args.note}
+    declare_run = saved["run"].get("declare")
+    if declare_out is not None and declare_run is not None:
+        meta["declare"] = dict(teacher_sha256=declare_run["model_sha"],
+                               excluded_keys_sha256=declare_run["excluded_keys"][1],
+                               terminal_sha256=[leg[2] for leg in declare_run["legs"]])
     config = dict(saved["config"], heads=dict(saved["config"]["heads"]))
     config["heads"].pop("declare_width", None)
     sha = un.save_package(args.out, config, trunk, heads, meta)

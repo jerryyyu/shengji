@@ -119,7 +119,10 @@ def evaluate_head(trunk, head, panel, *, reference=None, feature_encoder=None, t
         candidates = row["candidates"]
         inputs = row["actor"], candidates
         features = encode(trunk, *inputs)
-        index = int(np.argmax(head.predict(features)[:, 0]))
+        scores = head.predict(features)[:, 0]
+        if not np.isfinite(scores).all():
+            raise ValueError("nonfinite declaration choice scores")
+        index = int(np.argmax(scores))
         if timings is not None:
             timings.append(perf_counter() - started)
         agree += candidates[index]["cards"] == row["choice"]

@@ -156,21 +156,31 @@ def seal_leg(directory: Path, leg: Leg, model_sha: str) -> str:
         validate_shard(raw, leg, index, model_sha)
         lines.append(f"{sha256(raw).hexdigest()}  {name}\n")
     seal = "".join(lines).encode()
-    publish_exclusive_bytes(manifest, seal)
+    publish_exclusive_bytes(manifest, seal, repair_incomplete_partial=True)
     return sha256(seal).hexdigest()
 
 
-def iter_sealed_leg(directory: Path, digest: str, leg: Leg, model_sha: str, *, before_read=lambda: None):
+def checked_leg_entries(directory: Path, leg: Leg):
     if directory.is_symlink():
         raise ValueError("expected a local leg directory")
     manifest = read_regular(directory / "SHA256SUMS")
-    if sha256(manifest).hexdigest() != digest:
-        raise ValueError(f"{leg.name}: leg seal differs")
     entries = [line.split("  ", 1) for line in manifest.decode().splitlines()]
     names = [shard_name(index) for index in range(leg.shard_count)]
     if len(entries) != len(names) or any(
-            len(entry) != 2 or entry[1] != name for entry, name in zip(entries, names, strict=True)):
+            len(entry) != 2 or entry[1] != name or not valid_digest(entry[0])
+            for entry, name in zip(entries, names, strict=True)):
         raise ValueError(f"{leg.name}: leg seal must cover the ordered shards")
+    return manifest, entries
+
+
+def valid_digest(value: str) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(char in "0123456789abcdef" for char in value)
+
+
+def iter_sealed_leg(directory: Path, digest: str, leg: Leg, model_sha: str, *, before_read=lambda: None):
+    manifest, entries = checked_leg_entries(directory, leg)
+    if sha256(manifest).hexdigest() != digest:
+        raise ValueError(f"{leg.name}: leg seal differs")
     for index, (expected, name) in enumerate(entries):
         before_read()
         raw = read_regular(directory / name)
@@ -201,7 +211,7 @@ def checkpoint_payload(name, legs, seals, *, model_sha, fresh_sha, inventory_sha
     entries = []
     for leg in legs[:count]:
         digest = seals.get(leg.name, "")
-        if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+        if not valid_digest(digest):
             raise ValueError(f"{leg.name}: checkpoint is missing a leg seal")
         entries.append(dict(name=leg.name, start=leg.start, stop=leg.stop, sha256=digest))
     return dict(kind=CHECKPOINT_KIND, name=name, model_sha=model_sha, fresh_sha=fresh_sha,

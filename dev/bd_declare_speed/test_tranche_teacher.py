@@ -140,3 +140,42 @@ def test_checkpoint_reports_exact_whole_leg_sizes():
     assert list(tranche.checkpoint_prefixes(legs, 65536)) == [
         ("131072", 14, 135536), ("262144", 40, 265536), ("final", 50, 315536),
     ]
+
+
+def test_runner_reuses_completed_legs_and_publishes_first_available_prefix(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from . import tranche_collect as runner
+
+    legs = (
+        tranche.Leg("one", 2675000000, 2675000001),
+        tranche.Leg("two", 2675000001, 2675000002),
+    )
+    monkeypatch.setattr(tranche, "CHECKPOINT_TARGETS", (tranche.pilot.SCALE_COUNT + 1,))
+    monkeypatch.setattr(tranche, "deal_rows", lambda *args, **kwargs: [])
+    pins = dict(model_sha=runner.MODEL_SHA, inventory_sha="c" * 64, source_manifests_sha="d" * 64)
+    root = tmp_path / "labels"
+    runner.open_collection(root, pins)
+    seen = []
+
+    class Side:
+        def make(self, seed):
+            return seed
+
+    def produce(directory, leg, index):
+        seen.append(leg.name)
+        packet = tranche.collect_shard(leg, index, Side(), Side(), runner.MODEL_SHA)
+        runner.write_json(directory / tranche.shard_name(index), packet)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        runner.collect_legs(root, legs[:1], pool, run_shard=produce)
+        runner.publish_prefixes(root, legs, dict(**pins, fresh_sha="b" * 64))
+        early = root / f"checkpoint-{tranche.pilot.SCALE_COUNT + 1}.json"
+        original = early.read_bytes()
+        assert not (root / "checkpoint-final.json").exists()
+        runner.open_collection(root, pins)
+        runner.collect_legs(root, legs, pool, run_shard=produce)
+        runner.publish_prefixes(root, legs, dict(**pins, fresh_sha="b" * 64))
+    assert seen == ["one", "two"]
+    assert early.read_bytes() == original
+    assert json.loads((root / "checkpoint-final.json").read_bytes())["deals"] == tranche.pilot.SCALE_COUNT + 2

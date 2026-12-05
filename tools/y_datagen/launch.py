@@ -37,7 +37,7 @@ def _release(path, launcher_sha, spec_sha):
 def present(path):
     return os.path.lexists(path)
 
-def _census():
+def _census(observer_argv=None):
     # ucomm keeps the executable name when macOS truncates a long executable path.
     rows = subprocess.check_output(['ps', '-axww', '-o', 'pid=,ppid=,ucomm=,args='], text=True)
     parsed = [r.split(None, 3) for r in rows.splitlines() if r.strip()]
@@ -53,6 +53,8 @@ def _census():
         if int(raw_pid) in ignored:
             continue
         exe = Path(comm).name.lower()
+        if 'python' in exe and argv == observer_argv:
+            continue
         if ('python' in exe and any(s in argv for s in ('shengji', 'trajectory', 'gen-hybrid', 'claude-'))
                 or exe in ('bash', 'sh', 'zsh') and '--arm' in argv):
             raise Refused(f'competing process {raw_pid}: {argv[:180]}')
@@ -95,34 +97,43 @@ def _archive_headroom(volumes):
         return False
 
 
-def _check_tranche_reservation(spec):
-    reservation = spec.get('tranche_reservation')
-    if reservation is None:
+def _check_reservation(spec):
+    tranche = 'tranche_reservation' in spec
+    standalone = 'leg_reservation' in spec
+    if tranche and standalone:
+        raise Refused('choose one canonical reservation')
+    if not tranche and not standalone:
         return
+    if standalone and not spec.get('seal_policy'):
+        raise Refused('a standalone reservation requires a named sealed policy')
+    reservation = spec['tranche_reservation' if tranche else 'leg_reservation']
     ledger = Path(reservation['registry'])
     runtime = Path(spec['seed_registry'])
     if not ledger.is_file() or not runtime.is_file() or ledger.samefile(runtime):
-        raise Refused('tranche needs separate canonical and runtime registries')
+        raise Refused('reserved leg needs separate canonical and runtime registries')
     api = runpy.run_path(str(Path(spec['source_dir'])/'server/shengji/seeds.py'))
     name = reservation['name']
     registry = api['load'](ledger)
     entry = api['find'](registry, name)
-    if (entry is None or entry['purpose'] != 'trajectory' or entry['clusters'] != 50_000
-            or entry['seed0'] != reservation['seed0']):
-        raise Refused('missing 50,000-deal trajectory reservation')
+    clusters = spec['rounds'] // 2
+    if entry is None or entry['purpose'] != 'trajectory' or entry['seed0'] != reservation['seed0']:
+        raise Refused('missing canonical trajectory reservation')
     start, end = entry['span']
     seed = spec['seed']
-    if spec['rounds'] != 10_000 or not start <= seed < end or (seed - start) % 5_000:
-        raise Refused('leg must match one reserved 5,000-deal window')
-    hits = api['overlaps'](registry, seed, 5_000)
+    if tranche:
+        if entry['clusters'] != 50_000 or clusters != 5_000 or not start <= seed < end or (seed - start) % clusters:
+            raise Refused('leg must match one reserved 5,000-deal tranche window')
+    elif (seed, seed + clusters) != (start, end):
+        raise Refused('standalone leg must match its entire reserved window')
+    hits = api['overlaps'](registry, seed, clusters)
     if len(hits) != 1 or hits[0]['name'] != name:
         raise Refused('another reservation overlaps the leg')
     local = api['load'](runtime)
-    local_hits = api['overlaps'](local, seed, 5_000)
+    local_hits = api['overlaps'](local, seed, clusters)
     if spec.get('resume') and len(local_hits) == 1:
         saved = local_hits[0]
         if (saved['name'] == spec['run_id'] and saved['purpose'] == 'trajectory'
-                and saved['span'] == [seed, seed + 5_000]):
+                and saved['span'] == [seed, seed + clusters]):
             return
     if local_hits:
         raise Refused('runtime registry already covers the leg')
@@ -182,12 +193,21 @@ def _admit(spec):
     for path, expected in spec['files'].items():
         if sha256(path) != expected:
             raise Refused(f'file drift: {path}')
-    if 'tranche_reservation' in spec:
+    if 'tranche_reservation' in spec or 'leg_reservation' in spec:
         quality_path = Path(__file__).resolve().with_name('shard_quality.py')
         if str(quality_path) not in spec['files']:
-            raise Refused('tranche must pin the live shard quality checker')
-    _check_tranche_reservation(spec)
-    _census()
+            raise Refused('reserved leg must pin the live shard quality checker')
+    _check_reservation(spec)
+    observer = spec.get('observer_argv')
+    if observer is None:
+        _census()
+    else:
+        dashboard = Path.home() / 'shengji-ops/app/serve.py'
+        argv = observer.split()
+        if ('leg_reservation' not in spec or len(argv) < 2 or argv[1] != str(dashboard)
+                or not {str(dashboard), str(dashboard.with_name('collector.py'))} <= spec['files'].keys()):
+            raise Refused('only a pinned ops dashboard may be excluded from a standalone leg census')
+        _census(observer)
     volumes = _tranche_volumes(spec, out)
     if not _archive_headroom(volumes):
         raise Refused('archive volume missing or below 175 GiB')
@@ -412,7 +432,7 @@ def execute(spec, spec_sha, launcher):
         check_shard = None
         checked = {}
         fault = None
-        if 'tranche_reservation' in spec:
+        if 'tranche_reservation' in spec or 'leg_reservation' in spec:
             quality_path = Path(__file__).resolve().with_name('shard_quality.py')
             check_shard = runpy.run_path(str(quality_path))['check_shard']
             if spec.get('resume'):

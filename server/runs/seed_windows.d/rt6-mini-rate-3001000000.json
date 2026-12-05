@@ -1,0 +1,11 @@
+{
+  "name": "rt6-mini-rate-3001000000",
+  "purpose": "trajectory",
+  "seed0": 3001000000,
+  "clusters": 60,
+  "span": [3001000000, 3001000060],
+  "created_at": "2026-12-05T19:29:00+00:00",
+  "host": "mini",
+  "git_head": "2f793e9b4cde678aa42dc4741c1ae78cd7cf1fbf",
+  "note": "RT6 R56 Mini worker-width probe. Both serial arms use these same 60 paired deals with separate runtime registries. Capacity only; neither output joins a training corpus."
+}

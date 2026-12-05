@@ -1,0 +1,11 @@
+{
+  "name": "s182-degradation-2941820000",
+  "purpose": "screen",
+  "seed0": 2941820000,
+  "clusters": 2000,
+  "span": [2941820000, 2941822000],
+  "created_at": "2026-12-05T10:00:00Z",
+  "host": "mini",
+  "git_head": "94563d836a8bb5b74b4a96506b7e7dc61f11649f",
+  "note": "Candidate S182 matched R55 reliability window. Exposure clearance reproduces all paired-deal keys and checks the pinned R55 fit, selection and continuation inventories. Registration does not select the execution host."
+}

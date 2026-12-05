@@ -136,10 +136,11 @@ def summarize(records, sides, seed0, count, *, start=0, comparison_arm="optimize
         seed, arm, row = record["seed"], record["arm"], record["row"]
         mirror = row["mirror"]
         student = arm == comparison_arm and student_receipt is not None
+        ex_worlds = getattr(sides[arm], "declare_worlds", 0) if student else 64
         if (not seed0 + start <= seed < seed0 + start + count
                 or type(mirror) is not int or mirror not in (0, 1) or row["ex_team"] != mirror
                 or row["names"] != {"def": incumbent, "ex": sides[arm].name}
-                or row["declare_worlds"] != {"def": 64, "ex": 0 if student else 64}
+                or row["declare_worlds"] != {"def": 64, "ex": ex_worlds}
                 or (seed, mirror) in lanes[arm]
                 or (row["round_kind"], row["trump_rank"], row["planned_banker"])
                 != timing.dev.duel.round_plan(seed - seed0)):
@@ -152,7 +153,7 @@ def summarize(records, sides, seed0, count, *, start=0, comparison_arm="optimize
             side = "ex" if entry["seat"] % 2 == mirror else "def"
             completed = entry["completed"]
             student_entry = student and side == "ex"
-            worlds = 0 if student_entry else 64
+            worlds = ex_worlds if student_entry else 64
             complete_counts = ((16, 64) if arm == "optimized_one" and side == "ex"
                                and not student_entry else (worlds,))
             if (entry["side"] != side or entry["evaluated"] is not True or entry["fallback_reason"] is not None

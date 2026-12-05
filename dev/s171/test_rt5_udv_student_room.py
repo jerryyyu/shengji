@@ -88,7 +88,37 @@ def test_only_the_exact_nominated_report_can_retain_an_offline_fail(monkeypatch)
         student.parse_student_report(nominated + b"\n")
 
 
-def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp_path):
+def _scale_report(head, worlds):
+    report = _denoised_report(head)
+    report.update(invalid=0, training_window=student.SCALE_TRAINING_WINDOW,
+                  panel_window=student.SCALE_PANEL_WINDOW, variant="plain", epochs=60,
+                  reference_report_sha256=student.NOMINATED_STUDENT_SHA256,
+                  input_manifests={"training": "a" * 64, "panel": student.SCALE_PANEL_SHA})
+    if worlds:
+        report.update(few_worlds=worlds, world_feature_seed=student.few_world.FEATURE_SEED)
+    return report
+
+
+@pytest.mark.parametrize("override,error", [
+    ({"input_manifests": {"training": "a" * 64, "panel": "b" * 64}}, "panel or feature recipe"),
+    ({"few_worlds": 8, "world_feature_seed": 0}, "panel or feature recipe"),
+    ({"few_worlds": 4, "world_feature_seed": student.few_world.FEATURE_SEED}, "weights differ"),
+    ({"passed": False}, "held-out bar"),
+])
+def test_scale_report_refuses_wrong_cohort_or_feature_shape(override, error):
+    width = 128
+    features = student.DENOISED_FEATURES
+    head = DeclareHead(student.RT5_A_SHA256["UNIFIED"], np.zeros(features), np.ones(features),
+                       np.zeros((width, features)), np.zeros(width), np.zeros((2, width)),
+                       np.zeros(2), np.zeros((width, width)), np.zeros(width))
+    valid = _scale_report(head, 0)
+    assert student.parse_student_report(json.dumps(valid).encode()).model_sha == head.model_sha
+    with pytest.raises(ValueError, match=error):
+        student.parse_student_report(json.dumps({**valid, **override}).encode())
+
+
+@pytest.mark.parametrize("worlds", [0, 4])
+def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp_path, worlds):
     inputs = os.environ.get("S208_R55_INPUTS")
     pair = os.environ.get("S208_RT5_PAIR")
     if not inputs or not pair:
@@ -102,10 +132,12 @@ def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp
     n = ballot_features(trunk, actor_view(rnd, 0, False),
                         [dict(banker=0, trump="flip", cards="PASS")]).shape[1]
     # An untrained first-option head exercises room plumbing without claiming strength.
+    if worlds:
+        n = student.FEW_WORLD_FEATURES
     head = DeclareHead(trunk.package_sha256, np.zeros(n), np.ones(n), np.zeros((128, n)),
                        np.zeros(128), np.zeros((2, 128)), np.zeros(2), np.zeros((128, 128)), np.zeros(128))
     report_path = tmp_path / "pilot.json"
-    payload = _denoised_report(head)
+    payload = _scale_report(head, worlds) if worlds else _denoised_report(head)
     raw = json.dumps(payload).encode()
     report_path.write_bytes(raw)
     sides = student.build_sides(directories, recipe, report_path, sha256(raw).hexdigest())
@@ -129,7 +161,11 @@ def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp
     candidate = next(r["row"] for r in rows if r["arm"] == "distilled"
                      and any(d["side"] == "ex" for d in r["row"]["declares"]))
     decision = next(d for d in candidate["declares"] if d["side"] == "ex")
-    decision["receipt"]["head_sha"] = "wrong"
+    if worlds:
+        assert decision["receipt"]["worlds"] == decision["receipt"]["worlds_completed"] == worlds
+        decision["receipt"]["worlds_completed"] -= 1
+    else:
+        decision["receipt"]["head_sha"] = "wrong"
     with pytest.raises(ValueError, match="invalid distilled declaration receipt"):
         student.summarize(rows, sides, 23, 2)
 
@@ -144,7 +180,8 @@ def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp
         student.summarize(bad, sides, 23, 2)
 
 
-def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
+@pytest.mark.parametrize("worlds", [0, 4])
+def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path, worlds):
     import socket
 
     import rt5_udv_strength as strength
@@ -164,11 +201,13 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
     rnd = Round("2", None)
     width = ballot_features(trunk, actor_view(rnd, 0, False),
                             [dict(banker=0, trump="flip", cards="PASS")]).shape[1]
+    if worlds:
+        width = student.FEW_WORLD_FEATURES
     fixture = DeclareHead(trunk.package_sha256, np.zeros(width), np.ones(width),
                           np.zeros((128, width)), np.zeros(128), np.zeros((2, 128)), np.zeros(2),
                           np.zeros((128, 128)), np.zeros(128))
     head_report = tmp_path / "pilot.json"
-    head_report.write_text(json.dumps(_denoised_report(fixture)))
+    head_report.write_text(json.dumps(_scale_report(fixture, worlds) if worlds else _denoised_report(fixture)))
     root = tmp_path.resolve()
     seed = 23
     window = "distilled-strength-fixture"
@@ -181,6 +220,10 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
     srv = strength.room.srv
     source = {"adapter": sha(Path(student.__file__)), "scorer": sha(Path(student.scorer.__file__)),
               "actor_view": sha(Path(student.teacher.__file__)), "admission_trace": sha(Path(student.trace.__file__))}
+    settings = {}
+    if worlds:
+        source["few_world"] = sha(Path(student.few_world.__file__))
+        settings["few_worlds"] = worlds
     plan = dict(root=str(root), host=socket.gethostname(), seed0=seed, deals=1, window=window,
                 reader=dict(name="codex", path=str(reader), sha256=sha(reader)),
                 producer_sha256=sha(Path(strength.__file__)), room_sha256=sha(Path(strength.room.__file__)),
@@ -188,7 +231,7 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
                 package_dirs=directories, deal_delay_seconds=0.001,
                 bar=dict(lb95_min=-0.010, max_play_fault_share=0),
                 student=dict(report_path=str(head_report), report_sha256=sha(head_report), source_sha256=source,
-                             include_r56=True))
+                             include_r56=True, **settings))
     reservation = root / "reservation.json"
     reservation.write_text(json.dumps(plan))
     pin = sha(reservation)

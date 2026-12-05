@@ -48,7 +48,11 @@ def _reservation(root, digest):
             "actor_view": _sha(Path(student.teacher.__file__)),
             "admission_trace": _sha(Path(student.trace.__file__)),
         }
-        if (bar.keys() != required or spec["source_sha256"] != expected_source
+        worlds = spec.get("few_worlds", 0)
+        if worlds in student.few_world.WORLD_COUNTS:
+            expected_source["few_world"] = _sha(Path(student.few_world.__file__))
+        if (type(worlds) is not int or worlds not in (0, *student.few_world.WORLD_COUNTS)
+                or bar.keys() != required or spec["source_sha256"] != expected_source
                 or not Path(spec["report_path"]).is_absolute()
                 or not re.fullmatch(r"[a-f0-9]{64}", spec["report_sha256"])
                 or type(spec.get("include_r56", False)) is not bool
@@ -80,6 +84,8 @@ def _sides(plan):
         spec = plan["student"]
         pair = timing.validate_pair(pair)
         sides = student.build_sides(directories, pair, Path(spec["report_path"]), spec["report_sha256"])
+        if sides[student.STUDENT_ARM].declare_worlds != spec.get("few_worlds", 0):
+            raise ValueError("strength reservation differs from the student world count")
         if spec.get("include_r56", False):
             _, release = timing.rt5_envs(directories, pair)
             sides["r56"] = timing.timing.dev.duel.Side(release)

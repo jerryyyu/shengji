@@ -103,6 +103,37 @@ jobs:
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python3 server/scripts/check_flow_map.py --base ${{ github.event.pull_request.base.sha }} --body-env PR_BODY
+      # A branch that modifies a room, table or Nearby module in check_lifecycle_checklist.py's
+      # LIFECYCLE_PATHS walks docs/dev/LIFECYCLE_CHECKLIST.md in the PR body or a commit message.
+      - name: Check room and Nearby changes walk the lifecycle checklist
+        if: ${{ !cancelled() }}
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: python3 server/scripts/check_lifecycle_checklist.py --base ${{ github.event.pull_request.base.sha }} --body-env PR_BODY
+
+  # Stdlib checks on agent-maintained docs, on every push and PR (docs-only PRs included): the
+  # Atlas page rebuilds from registry.json (the archive-sha check skips archives not on the
+  # runner), and every test name LIFECYCLE_CHECKLIST.md cites still exists.
+  docs-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest
+        run: python -m pip install pytest==9.1.1
+      - name: Check the Atlas builds from its registry
+        run: python -B docs/atlas_v2/build_v2.py --check
+      - name: Test the Atlas builder
+        if: ${{ !cancelled() }}
+        run: python -B -m pytest -q -p no:cacheprovider docs/atlas_v2/test_build_v2.py
+      - name: Check the lifecycle checklist names existing tests
+        if: ${{ !cancelled() }}
+        run: python3 server/scripts/check_lifecycle_checklist.py
 
   # The server suites, split by recorded per-module time (shard_plan.py;
   # server/scripts/ci/test_durations.json). `pure` jobs run the core suite in
@@ -181,6 +212,7 @@ jobs:
           tests/test_check_flow_map.py
           tests/test_check_doc_claims.py
           tests/test_check_lane_scripts.py
+          tests/test_check_lifecycle_checklist.py
           tests/test_affected_tests.py
           tests/test_ci_selection_planner.py
           tests/test_pv_exact_follow.py

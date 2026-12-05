@@ -68,7 +68,7 @@ two changes into one later frame hides the first from the seated players.
   `test_a_bot_declaration_reaches_the_seated_player_before_the_next_card` and
   `test_a_human_declaration_during_a_bot_search_is_ordered_first` (#1776).
 - `test_ranked_bots.py`: `_frames`, as in
-  `test_no_frame_differs_between_a_standard_and_an_advanced_ranked_table` (#1781).
+  `test_no_frame_differs_between_a_beginner_a_standard_and_an_advanced_ranked_table` (#1781).
 
 ## 7. Reconnect with a stale or kept token
 

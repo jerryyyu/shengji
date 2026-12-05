@@ -26,6 +26,9 @@ def measure(args, guard):
             or any(not isinstance(pin, str) or not re.fullmatch("[0-9a-f]{64}", pin) for pin in terminals)
             or len(set(terminals)) != len(terminals)):
         raise ValueError("invalid joint RT6 label terminal pins")
+    historical = lineage.get("r55_checkpoint_sha256")
+    if historical is not None and (not isinstance(historical, str) or not re.fullmatch("[0-9a-f]{64}", historical)):
+        raise ValueError("invalid joint historical R55 declaration checkpoint pin")
     kind = pilot.SUCCESSOR_PANEL
     excluded = read_excluded_keys(args.excluded_keys, lineage.get("excluded_keys_sha256"))
     key_digest = pilot.validate_keys(excluded, kind)
@@ -39,10 +42,13 @@ def measure(args, guard):
     metrics = pilot.evaluate_head(trunk, head, rows, before_row=guard)
     metrics["passed"] = (metrics["admitted"] >= MIN_CALLS
                          and metrics["mean_positive_w64_regret"] <= REGRET_CEILING)
-    return dict(metrics, schema=REPORT_SCHEMA, invalid=0, model_sha=trunk.package_sha256,
+    report = dict(metrics, schema=REPORT_SCHEMA, invalid=0, model_sha=trunk.package_sha256,
                 head_sha256=args.head_sha, teacher_sha256=MODEL_SHA, rt6_terminal_sha256=terminals,
                 panel_window=pilot.WINDOWS[kind][0], panel_manifest_sha256=args.panel_sha,
                 panel_deal_keys_sha256=key_digest, regret_ceiling=REGRET_CEILING)
+    if historical is not None:
+        report["r55_checkpoint_sha256"] = historical
+    return report
 
 
 def main(argv=None):

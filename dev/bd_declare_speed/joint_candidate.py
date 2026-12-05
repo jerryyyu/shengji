@@ -59,6 +59,7 @@ def load_qualified(evidence, package, head_path):
     lineage = trunk.metadata.get("declare") or {}
     if (lineage.get("teacher_sha256") != MODEL_SHA or not lineage.get("terminal_sha256")
             or lineage.get("play_holdout_checked") is not True
-            or lineage["terminal_sha256"] != evidence.get("rt6_terminal_sha256")):
+            or lineage["terminal_sha256"] != evidence.get("rt6_terminal_sha256")
+            or lineage.get("r55_checkpoint_sha256") != evidence.get("r55_checkpoint_sha256")):
         raise ValueError("joint candidate report and package lineage differ")
     return trunk, load_head(head_path, evidence["head_sha256"], trunk)

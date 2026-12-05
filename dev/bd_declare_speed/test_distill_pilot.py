@@ -6,7 +6,6 @@ import numpy as np
 import pytest
 
 from dev.bd_declare_speed import distill_pilot as pilot
-from tests.test_unified_seq import world  # noqa: F401
 
 
 def test_label_shard_consumer_requires_exact_deal_inventory(tmp_path, monkeypatch):
@@ -242,7 +241,7 @@ def test_rt6_labels_reach_frozen_features_from_spawned_mirror_workers(tmp_path):
         list(rt6_labels.iter_deals(tmp_path, terminal, terminal_sha, model_sha=model_sha))
 
 
-def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(world, monkeypatch, tmp_path):
+def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(monkeypatch, tmp_path):
     import json
     import random
 
@@ -251,12 +250,11 @@ def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(world
 
     from shengji.ai import unified_numpy as un
     from shengji.train import unified_seq as us
-    from tests.test_unified_seq import PARITY_TOL, _batch_of, _loaded, _small_model
     from dev.bd_declare_speed import distill_pilot, joint_panel
     from dev.bd_declare_speed.distill_student import DeclareHead, ballot_features as served_features
     from dev.bd_declare_speed.distill_teacher import actor_view
     from shengji.engine.round import Round
-    from shengji.train.declare_aux import ballot_features as joint_features
+    from shengji.train.declare_aux import auxiliary_loss, ballot_features as joint_features
 
     rnd = Round("2", None, random.Random(7))
     rnd.hands[2] = ["S2"]
@@ -267,7 +265,9 @@ def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(world
         dict(actor=actor, candidates=candidates, choice="PASS", values=[-0.25, 0.1]),
         dict(actor=actor, candidates=candidates[:1], choice="S2", values=[-0.3]),
     ]
-    model = _small_model(seed=3, declare_width=32)
+    torch.manual_seed(3)
+    model = us.build_unified(dict(d=32, heads=4, enc_layers=2, xattn_layers=2,
+                                  x_hidden=32, card_self_attn=True), declare_width=32)
     state = {key: value.detach().numpy() for key, value in model.state_dict().items()}
     trunk = {key.removeprefix("trunk."): value for key, value in state.items() if key.startswith("trunk.")}
     heads = {key: value for key, value in state.items() if key.startswith(("q_head.", "p_head."))}
@@ -276,14 +276,12 @@ def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(world
         expected = [served_features(served, row["actor"], row["candidates"]) for row in rows]
         actual = joint_features(model.trunk, rows)
         for output, reference in zip(actual, expected, strict=True):
-            np.testing.assert_allclose(output.numpy(), reference, atol=PARITY_TOL, rtol=0)
+            np.testing.assert_allclose(output.numpy(), reference, atol=1e-4, rtol=0)
 
-    part, _ = _loaded(world)
-    tb = us.to_device(_batch_of(part), "cpu")
     model.train()
-    losses = us.losses(model, tb, declare_rows=rows)
-    assert torch.isfinite(losses["declare"])
-    losses["declare"].backward()
+    loss = auxiliary_loss(model.trunk, model.declare_head, rows)
+    assert torch.isfinite(loss)
+    loss.backward()
     assert model.trunk.card_feat.weight.grad.abs().sum() > 0
     assert model.trunk.x_mlp[0].weight.grad.abs().sum() > 0
     assert model.declare_head[0].weight.grad.abs().sum() > 0
@@ -297,7 +295,8 @@ def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(world
     key = "deck:" + "c" * 64
     keys.write_text(key + "\n")
     lineage = dict(legs=[["store", "terminal", "d" * 64]], model_sha=joint_panel.MODEL_SHA,
-                   excluded_keys=[str(keys), us.sha256_file(keys)], play_holdout_checked=True)
+                   excluded_keys=[str(keys), us.sha256_file(keys)], play_holdout_checked=True,
+                   r55_prefix=["root", "checkpoint", "e" * 64])
     torch.save(dict(schema=us.CKPT_SCHEMA, model=model.state_dict(), config=model.config,
                     run={"init_sha256": "a" * 64, "declare": lineage}), ckpt)
     assert us.main(["export", "--ckpt", str(ckpt), "--out", str(pkg), "--declare-out", str(declare)]) == 0
@@ -308,7 +307,7 @@ def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(world
         learned = model.declare_head(torch.cat(joint_features(model.trunk, rows))).numpy()
     served_scores = np.concatenate([head.predict(served_features(runtime, row["actor"], row["candidates"]))
                                     for row in rows])
-    np.testing.assert_allclose(served_scores, learned, atol=PARITY_TOL, rtol=0)
+    np.testing.assert_allclose(served_scores, learned, atol=1e-4, rtol=0)
 
     kind = distill_pilot.SUCCESSOR_PANEL
     window = "fixture", "screen", 13, hashlib.sha256(key.encode()).hexdigest()
@@ -340,6 +339,7 @@ def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(world
     measured = json.loads(report.read_text())
     assert measured["head_sha256"] == us.sha256_file(declare)
     assert measured["rt6_terminal_sha256"] == ["d" * 64]
+    assert measured["r55_checkpoint_sha256"] == "e" * 64
     assert measured["admitted"] == 2
     expected_choices = [int(learned[:2, 0].argmax()), 0]
     assert measured["agreed"] == (expected_choices[0] == 1) + 1

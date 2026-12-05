@@ -600,13 +600,16 @@ def add_declare_arguments(parser):
     parser.add_argument("--declare-weight", type=float, help="declare auxiliary weight in the joint objective")
     parser.add_argument("--declare-width", type=int, help="declare head hidden width (default 128)")
     parser.add_argument("--declare-deals-per-step", type=int, help="paired training deals per update (default 16)")
+    parser.add_argument("--declare-r55-prefix", nargs=8,
+                        metavar=("ROOT", "CHECKPOINT", "SHA256", "INVENTORY", "SHA256", "MANIFESTS", "SHA256", "FRESH_SHA"),
+                        help="add a sealed historical R55 label prefix to the RT6 training deals")
 
 
 def _declare_settings(args):
     if not getattr(args, "declare_leg", None):
         if any(getattr(args, field, None) is not None for field in (
                 "declare_model_sha", "declare_excluded_keys", "declare_weight",
-                "declare_width", "declare_deals_per_step")):
+                "declare_width", "declare_deals_per_step", "declare_r55_prefix")):
             raise UnifiedSeqError("declare settings require at least one sealed RT6 declare leg")
         return None
     if (not args.declare_model_sha or len(args.declare_model_sha) != 64
@@ -618,9 +621,17 @@ def _declare_settings(args):
     batch = 16 if args.declare_deals_per_step is None else args.declare_deals_per_step
     if width < 1 or batch < 1:
         raise UnifiedSeqError("declare width and deals per step must be positive")
-    return dict(legs=[list(leg) for leg in args.declare_leg], model_sha=args.declare_model_sha,
-                excluded_keys=list(args.declare_excluded_keys), weight=args.declare_weight,
-                width=width, deals_per_step=batch)
+    settings = dict(legs=[list(leg) for leg in args.declare_leg], model_sha=args.declare_model_sha,
+                    excluded_keys=list(args.declare_excluded_keys), weight=args.declare_weight,
+                    width=width, deals_per_step=batch)
+    prefix = getattr(args, "declare_r55_prefix", None)
+    if prefix is not None:
+        from .r55_declare_labels import valid_digest
+
+        if any(not valid_digest(prefix[index]) for index in (2, 4, 6, 7)):
+            raise UnifiedSeqError("historical declare prefix requires exact SHA-256 pins")
+        settings["r55_prefix"] = list(prefix)
+    return settings
 
 
 def _open_declare_data(args, settings, excluded_keys):
@@ -637,7 +648,8 @@ def _open_declare_data(args, settings, excluded_keys):
     # A declare label must be eligible for training under every extract's split.
     split = min(splits, key=lambda split: 1.0 - split["test"] - split["calib"])
     return JointLabelBatches(settings["legs"], model_sha=settings["model_sha"], excluded_keys=excluded_keys,
-                             split=split, deals_per_step=settings["deals_per_step"])
+                             split=split, deals_per_step=settings["deals_per_step"],
+                             r55_prefix=settings.get("r55_prefix"))
 
 
 def _train(args, out: Path, status: str) -> int:

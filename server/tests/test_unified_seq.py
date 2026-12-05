@@ -600,12 +600,54 @@ def test_a_stopped_run_resumes_to_the_uninterrupted_runs_weights(world, tmp_path
 
 
 def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(world, tmp_path, monkeypatch):
+    from shengji import seeds
     from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
+    from shengji.train import r55_declare_labels as historical
+    from shengji.train.belief_labels import split_of
     from shengji.train.declare_aux import export_payload
+    from shengji.train.seed_clearance import key_for_seed
 
     data = extract_dir(world["store"], tmp_path / "x", calib=0.5, task_clusters=1)
     calibration = extract_dir(world["store"], tmp_path / "y", calib=0.6, task_clusters=1)
     declare_args, _ = _declare_leg_fixture(tmp_path, data)
+    model_sha = declare_args[declare_args.index("--declare-model-sha") + 1]
+    seed = next(seed for seed in range(2675000000, 2675000030) if split_of(key_for_seed(seed), 0.6, 0) == "train")
+    registry = tmp_path / "history-seeds.json"
+    seeds.check_and_register(name="r55-loop-tranche-fixture", purpose="trajectory", seed0=seed, clusters=1,
+                             refuse=None, path=registry)
+    monkeypatch.setenv("SHENGJI_SEED_WINDOWS", str(registry))
+    leg = historical.Leg("r55-fixture", seed, seed + 1)
+    directory = tmp_path / leg.name
+    directory.mkdir()
+    actor = dict(seat=2, final=False, trump_rank="2", banker=None, hand=["S2"],
+                 hand_sizes=[0, 0, 1, 0], declaration=None, declarations=[], passed=[])
+    ballot = dict(actor=actor, candidates=[dict(banker=2, trump="S", cards="S2"),
+                                          dict(banker=0, trump="flip", cards="PASS")],
+                  choice="PASS", values=[0.0, 0.25])
+    packet = dict(kind=historical.KIND, leg=leg.name, shard=0, model_sha=model_sha,
+                  deals=[dict(seed=seed, key=key_for_seed(seed), rows=[ballot, ballot], mirror_counts=[1, 1])])
+    (directory / historical.shard_name(0)).write_text(json.dumps(packet))
+    seal = historical.seal_leg(directory, leg, model_sha)
+    inventory = tmp_path / "inventory.json"
+    manifests = tmp_path / "manifests.json"
+    span = [seed, seed + 1]
+    inventory.write_text(json.dumps({leg.name: dict(span=span, recipe=historical.SPAN_RECIPE, sha256="c" * 64)}))
+    manifests.write_text(json.dumps({leg.name: dict(seed0=seed, clusters=1, rounds=2,
+                                                   seed_window=dict(span=span), sha256="c" * 64)}))
+    prefix = tmp_path / "prefix.json"
+    pins = dict(model_sha=model_sha, fresh_sha="e" * 64, inventory_sha=us.sha256_file(inventory),
+                source_manifests_sha=us.sha256_file(manifests))
+    prefix_sha = historical.seal_checkpoint(prefix, "final", [leg], {leg.name: seal}, **pins)
+    declare_args += ["--declare-r55-prefix", str(tmp_path), str(prefix), prefix_sha, str(inventory),
+                     pins["inventory_sha"], str(manifests), pins["source_manifests_sha"], pins["fresh_sha"]]
+    historical_reads = []
+    original_read = historical.HistoricalLeg.read
+
+    def observe_read(source, index):
+        historical_reads.append(index)
+        return original_read(source, index)
+
+    monkeypatch.setattr(historical.HistoricalLeg, "read", observe_read)
     torch.manual_seed(7)
     initializer = ur.build(SMALL)
     checkpoint = tmp_path / "readout.pt"
@@ -621,6 +663,16 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     rejected = tmp_path / "wrong"
     assert ur.main([*wrong, "--out", str(rejected)]) == 1
     assert "init readout sha256" in (rejected / "status.log").read_text()
+
+    blocked_keys = tmp_path / "historical-overlap.txt"
+    blocked_keys.write_text(key_for_seed(seed) + "\n")
+    blocked = argv.copy()
+    position = blocked.index("--declare-excluded-keys") + 1
+    blocked[position:position + 2] = [str(blocked_keys), us.sha256_file(blocked_keys)]
+    blocked_out = tmp_path / "historical-overlap"
+    assert ur.main([*blocked, "--out", str(blocked_out)]) == 1
+    assert "historical declare labels contain a duplicate or excluded deal" in (blocked_out / "status.log").read_text()
+    assert not historical_reads
 
     seen = []
     evaluate = ur.evaluate
@@ -645,6 +697,7 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     assert ur.main([*argv, "--out", str(out)]) == 0
     final = torch.load(out / "checkpoint.pt", weights_only=False)
     assert final["state"]["declare_cursor"] > stopped["state"]["declare_cursor"]
+    assert historical_reads == [0]
     for name in ("trunk.card_feat.weight", "q_head.1.weight", "p_head.1.weight", "readout.value.weight"):
         assert not torch.equal(final["model"][name], initializer.state_dict()[name])
 
@@ -669,8 +722,6 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     wrong_polish[wrong_polish.index("--ckpt") + 1] = str(checkpoint)
     with pytest.raises(ur.UnifiedReadoutError, match="exact checkpoint and holdout"):
         ur.main(wrong_polish)
-
-    from shengji.train.seed_clearance import key_for_seed
 
     entry = us.entries_for([str(calibration)], "calib")[0]
     with np.load(entry["path"], allow_pickle=False) as part:
@@ -703,6 +754,7 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     declare = un.load_unified_numpy(portable)
     assert declare.metadata["readout_package_sha256"] == play.package_sha256
     assert declare.metadata["declare"]["play_holdout_checked"] is True
+    assert declare.metadata["declare"]["r55_checkpoint_sha256"] == prefix_sha
     assert play.trunk.w.keys() == declare.trunk.w.keys()
     for name in play.trunk.w:
         np.testing.assert_array_equal(play.trunk.w[name], declare.trunk.w[name])

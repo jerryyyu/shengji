@@ -79,10 +79,13 @@ def make_head(trunk_config, width):
 
 
 def export_lineage(run):
-    return dict(teacher_sha256=run["model_sha"],
-                excluded_keys_sha256=run["excluded_keys"][1],
-                terminal_sha256=[leg[2] for leg in run["legs"]],
-                play_holdout_checked=run.get("play_holdout_checked") is True)
+    lineage = dict(teacher_sha256=run["model_sha"],
+                   excluded_keys_sha256=run["excluded_keys"][1],
+                   terminal_sha256=[leg[2] for leg in run["legs"]],
+                   play_holdout_checked=run.get("play_holdout_checked") is True)
+    if run.get("r55_prefix") is not None:
+        lineage["r55_checkpoint_sha256"] = run["r55_prefix"][2]
+    return lineage
 
 
 def export_payload(head, package_sha):
@@ -98,21 +101,40 @@ def export_payload(head, package_sha):
 class JointLabelBatches:
     """Index sealed training deals once and read one bounded batch per step."""
 
-    def __init__(self, legs, *, model_sha, excluded_keys, split, deals_per_step):
+    def __init__(self, legs, *, model_sha, excluded_keys, split, deals_per_step, r55_prefix=None):
         from .belief_labels import split_of
         from .rt6_declare_labels import open_leg
 
-        self.locations = []
         self.deals_per_step = deals_per_step
         self.split = split
         seen = set(excluded_keys)
+
+        rt6 = []
         for store, terminal, digest in legs:
             leg = open_leg(store, terminal, digest, model_sha=model_sha, excluded_keys=seen)
             seen.update(leg.keys)
-            self.locations.extend((leg, index) for index, key in enumerate(leg.keys)
-                                  if split_of(key, split["calib"], split["test"]) == "train")
-        if not self.locations:
+            rt6.extend((leg, index) for index, key in enumerate(leg.keys)
+                       if split_of(key, split["calib"], split["test"]) == "train")
+        if not rt6:
             raise ValueError("no RT6 declare deals in the training split")
+        self.locations = rt6
+        if r55_prefix is not None:
+            from .r55_declare_labels import open_sources
+
+            historical = []
+            for leg in open_sources(*r55_prefix, model_sha=model_sha):
+                keys = set(leg.keys)
+                if len(keys) != len(leg.keys) or not seen.isdisjoint(keys):
+                    raise ValueError("historical declare labels contain a duplicate or excluded deal")
+                seen.update(keys)
+                historical.extend((leg, i) for i, key in enumerate(leg.keys)
+                                  if split_of(key, split["calib"], split["test"]) == "train")
+            if not historical:
+                raise ValueError("no historical declare deals in the training split")
+            self.locations = []
+            for start in range(0, max(len(rt6), len(historical)), deals_per_step):
+                self.locations.extend(rt6[start:start + deals_per_step])
+                self.locations.extend(historical[start:start + deals_per_step])
 
     def read(self, cursor):
         if type(cursor) is not int or cursor < 0:

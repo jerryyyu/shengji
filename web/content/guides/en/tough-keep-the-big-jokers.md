@@ -1,6 +1,6 @@
 ---
 title: Toughest decisions 4: keep the big jokers for the last trick
-description: You're the banker, last to play, and your big joker pair wins this 10-point trick for sure. Spend it, or let the trick go? Tested on 256 simulated deals, keeping the jokers came out about two-thirds of a level a hand better on average.
+description: Banker, last to play: your big jokers take this 10-point trick for sure. Spend them? In 256 test deals, keeping them gained about two-thirds of a level a hand.
 slug: tough-keep-the-big-jokers
 order: 14
 related: [toughest-decisions, scoring-and-levels, burying-the-kitty, counting-cards]
@@ -56,7 +56,7 @@ You're out of hearts, so any two cards will do.
 | C: ♠4 ♠9 | +0.90 | 15% | 3.1 |
 | D: ♠8 ♠9 | +0.90 | 15% | 3.1 |
 
-Our main bot also played out the first 40 of those deals, for A and B only; it didn't play C or D. The jokers averaged −0.80 levels and ♣K ♠J +0.375. The attackers won the last trick in 78% of those deals after the jokers, and 20% after ♣K ♠J.
+Our main bot also played out the first 40 deals, for A and B only: the jokers averaged −0.80 levels and ♣K ♠J +0.375, and the attackers won the last trick in 78% of those deals after the jokers, 20% after ♣K ♠J.
 
 ```cards
 kind: trick
@@ -69,7 +69,7 @@ notes: 10 points | | | wins for sure
 caption: Option A. It wins 10 points now and spends the two highest cards in the game.
 ```
 
-The big jokers are the two highest cards in the game, and the last trick is where the kitty scores. Spend them on 10 points now, and in the test the attackers won the last trick about two times in three. When they do, the 10 points in your kitty count twice the number of cards they lead: 20 for a single, 40 for a pair. Keep them, and the attackers won the last trick in about one deal in six.
+The big jokers are the two highest cards in the game, and the last trick is where the kitty scores. Spend them on 10 points now, and the attackers won the last trick about two times in three; keep them, and about one time in six. When the attackers win it, the 10 points in your kitty count twice the number of cards they lead: 20 for a single, 40 for a pair.
 
 ```cards
 kind: trick
@@ -82,7 +82,7 @@ notes: | | takes 20 points | keeps the jokers
 caption: Option B, our bot's play. The attackers take 20 points, and you still hold both big jokers.
 ```
 
-> Not settled: which two cards to give up. ♣K hands the attackers 10 more points. In the play-outs ♠4 ♠9 came out 0.09 levels ahead of ♣K ♠J, while our bot's own estimate put ♣K ♠J slightly ahead. The lesson is "not the jokers", not the exact discard.
+> Not settled: which two cards to give up. ♣K hands the attackers 10 more points, and in the play-outs ♠4 ♠9 came out 0.09 levels ahead of ♣K ♠J, but our bot's own estimate put ♣K ♠J slightly ahead. The lesson is "not the jokers", not the exact discard.
 
 ## What happened
 

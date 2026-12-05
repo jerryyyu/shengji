@@ -10,11 +10,11 @@ author: Jerry Yu
 lang: en
 ---
 
-Trump is chosen while the cards are still being dealt. Whoever holds a card of the level rank can show it and make its suit trump. Everyone else can answer with something stronger. The examples use 2 as the level rank.
+Trump is chosen while the cards are still being dealt. Whoever holds a card of the level rank can show it and make its suit trump, and anyone can answer with something stronger. The examples use 2 as the level rank.
 
 ## What you can show
 
-There are four strengths. A new show has to be strictly stronger than the one on the table:
+There are four strengths:
 
 ```cards
 cards: H2 | H2 H2 | LJ LJ | BJ BJ
@@ -27,17 +27,17 @@ caption: Each beats everything to its left. A pair of jokers means no trump suit
 
 A show has to be strictly stronger than the one on the table. A single level card can't replace another single, and a pair of level cards can't replace another pair of level cards, even of a different suit. A pair of little jokers does replace a level pair, and big jokers replace little ones. A single joker can't be shown at all.
 
-You may also beat your own show. If you showed ♥2 early and the second ♥2 arrives, showing the pair protects hearts against any other pair.
+You may beat your own show. If you showed ♥2 early and the second ♥2 arrives, showing the pair protects hearts against any other pair.
 
 ## When you can declare
 
 From the first card dealt until 5 seconds after the last, or sooner once every player has passed. Each new show keeps the window open for at least 3 more seconds, so there's always time to answer. If nobody shows anything, trump is the suit of the first non-joker card in the kitty.
 
-In the first hand of a game, the player whose show stands at the end becomes banker. If nobody shows, the player who was dealt the first card becomes banker. After the first hand the banker is already fixed by the last result, and declaring only picks the trump suit. Anyone can still declare, the attackers included.
+In the first hand of a game, the player whose show stands becomes banker; if nobody shows, the player dealt the first card does. After that the last result fixes the banker, and declaring only picks the trump suit. Anyone can still declare, the attackers included.
 
 ## Count before you call
 
-A suit trump hand has 36 trumps: the 4 jokers, the 8 level cards and the 24 other cards of that suit. A third of the deck, so a 25-card hand holds about 8 on average. Count your trumps the same way: jokers, every level card you hold, and your cards of the suit.
+A suit trump hand has 36 trumps: the 4 jokers, the 8 level cards and the 24 other cards of that suit. That's a third of the deck, so a 25-card hand holds about 8 on average. Count your trumps the same way: jokers, every level card you hold, and your cards of the suit.
 
 Say you hold this after 17 cards:
 
@@ -47,13 +47,13 @@ labels: Spades | Hearts | Clubs | Diamonds | |
 caption: Your ♥2 could make hearts trump. Counted as hearts: ♥2, the big joker and three hearts, 5 trumps. Not yet worth it.
 ```
 
-Five trumps after 17 cards is below average, and none of them is a pair. Calling now gives the others a suit to aim at and leaves you short of it. Waiting costs nothing unless someone else calls a suit you're weaker in, and a later card may give you a second level card.
+Five trumps after 17 cards is below average, with no pair. Calling now gives the others a suit to aim at while you're short of it. Waiting costs nothing unless someone calls a suit you're weaker in, and a later card may bring a second level card.
 
 Length isn't everything. Count what wins tricks: jokers, the trump-suit level card, pairs in the suit. Six trumps with both jokers often play better than eight low ones.
 
 ## Don't overcall your partner without a reason
 
-From a real deal. Your partner showed ♠2 as the 67th card. At card 85 you picked up a second ♥2 and could overcall with ♥2♥2:
+From a real deal: your partner showed ♠2 as the 67th card. At card 85 you picked up a second ♥2 and could overcall with ♥2♥2:
 
 ```cards
 kind: trick
@@ -67,15 +67,15 @@ notes: spades | hearts
 caption: The pair beats the single, so hearts became trump.
 ```
 
-Your own count at that moment: spades as trump gave you 9 (five spades, ♥2♥2, ♦2 and the big joker). Hearts gave you 7. Your partner showed spades, which usually means length there. When the deal ended you held 10 trumps counted as spades and 8 as hearts; your partner, 10 and 9. The overcall cost the team 3 trumps. The team still won that hand, but the 3 trumps bought nothing.
+Your own count at that moment: spades as trump gave you 9 (five spades, ♥2♥2, ♦2 and the big joker). Hearts gave you 7. Your partner's spade show usually means length there. When the deal ended you held 10 trumps counted as spades and 8 as hearts; your partner, 10 and 9. The overcall cost the team 3 trumps. The team still won the hand, but the 3 trumps bought nothing.
 
-In the first hand of a game an overcall also moves the bank to you: you pick up the kitty, bury and lead first. Your team is the same, so the levels don't change.
+In the first hand of a game an overcall also moves the bank to you: you pick up the kitty, bury and lead first. Your team is the same, so levels don't change.
 
 Overcall your partner when your suit is clearly better, or when you hold a pair of jokers and long side suits that want no trump.
 
 ## Overcall the other team when it hurts them
 
-In the first hand of a game this matters most: the player whose show stands becomes the banker, so overcalling an opponent there takes the bank, the kitty and the first lead for your team. An opponent's show also tells you they're long in that suit. If you can overcall with a pair in a suit where you're at least average, do it: you take their long suit away from them and give yourself the trumps. After the first hand a declaration never moves the bank, so an attacker who calls a long suit is choosing trump against the banker. Breaking that call is worth a pair.
+This matters most in the first hand of a game, where the player whose show stands becomes banker: overcalling an opponent takes the bank, the kitty and the first lead for your team. An opponent's show also tells you they're long in that suit. If you can overcall with a pair in a suit where you're at least average, do it: you take their long suit away and give yourself the trumps. After the first hand a declaration never moves the bank, so an attacker who calls a long suit is choosing trump against the banker. Breaking that call is worth a pair.
 
 ## When no trump is right
 
@@ -83,4 +83,4 @@ A pair of jokers calls no trump. Then only the jokers and the 8 level cards are 
 
 ## House variants
 
-This site uses the four strengths above and a kitty flip when nobody declares. Some tables rank the suits so that an equal pair can overcall, or let each overcaller take the kitty and bury again (炒地皮). Others play no trump, or redeal, when nobody declares. If you join a table elsewhere, ask which they use.
+This site uses the four strengths above and a kitty flip when nobody declares. Some tables rank the suits so an equal pair can overcall, or let each overcaller take the kitty and bury again (炒地皮). Others play no trump, or redeal, when nobody declares. At a new table, ask.

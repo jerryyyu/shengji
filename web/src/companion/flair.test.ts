@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ARRIVES, GAITS, GOLD, LUNGERS, MATERIALS, PLAIN_GAIT, QUIRKS, accentPieces, burstPieces, cuePieces, droopPiece, entrancePieces, gaitFrames, markInkOf, materialOf,
   restPieces, showerPieces, trailPieces, walkAt } from "./flair";
 import type { Piece, Stance } from "./flair";
-import { CAPS, FlairLayer, MINIMAL_SHAPES, RECOVER_WINDOWS, SLOW_HALF, SLOW_MINIMAL, TIER_WINDOW, TierSampler, stateAt } from "./flairLayer";
+import { CAPS, DEAL_TAGS, FlairLayer, MINIMAL_SHAPES, RECOVER_WINDOWS, SLOW_HALF, SLOW_MINIMAL, TIER_WINDOW, TierSampler, stateAt } from "./flairLayer";
 import { COMPANION_KINDS, COMPANION_PRODUCTS, COMPANIONS, FREE_KINDS } from "./look";
 
 const stance = (over: Partial<Stance> = {}): Stance => ({ x: 300, y: 200, px: 44, dir: 1, colour: "", gold: false, ...over });
@@ -313,10 +313,14 @@ describe("the layer that paints the pieces", () => {
     expect(layer.spawn("0", true, "trail", many(3))).toBe(3);
   });
 
-  it("starts nothing while the hand is dealt, on a hidden page or under Reduce Motion", () => {
+  it("while the hand is dealt starts only a trail and the idle cue; on a hidden page or under Reduce Motion nothing", () => {
     const { layer } = make();
     layer.dealing = true;
-    expect(layer.spawn("0", true, "trail", many(3))).toBe(0);
+    expect(layer.spawn("0", true, "trail", many(3))).toBe(3);
+    expect(layer.spawn("1", false, "cue", many(2))).toBe(2);
+    for (const tag of ["burst", "shower", "entrance"] as const) expect(layer.spawn("0", true, tag, many(3)), tag).toBe(0);
+    expect(frames).toHaveLength(1);
+    layer.clear();
     layer.dealing = false;
     hidden = true;
     expect(layer.spawn("0", true, "burst", many(3))).toBe(0);
@@ -326,6 +330,23 @@ describe("the layer that paints the pieces", () => {
     expect(frames).toHaveLength(0);
     reduced = false;
     expect(layer.spawn("0", true, "trail", many(3))).toBe(3);
+  });
+
+  it("a deal starting takes the loud pieces in the air off and leaves a trail and a cue flying", () => {
+    const { layer } = make();
+    layer.spawn("0", true, "trail", many(3));
+    layer.spawn("1", false, "cue", many(2));
+    layer.spawn("0", true, "burst", many(4));
+    layer.spawn("0", true, "shower", many(4));
+    layer.clear(DEAL_TAGS);
+    expect(layer.alive()).toBe(5);
+    expect(layer.alive("0", "burst") + layer.alive("0", "shower")).toBe(0);
+    expect(frames).toHaveLength(1);
+    // with nothing left to fly the loop stops
+    layer.clear(DEAL_TAGS);
+    run(now + 1100);
+    expect(layer.alive()).toBe(0);
+    expect(frames).toHaveLength(0);
   });
 
   it("a page that goes hidden takes every piece off and stops the loop", () => {

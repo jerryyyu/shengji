@@ -1,6 +1,6 @@
 ---
 title: Toughest decisions 3: don't feed a trick the last player can still take
-description: Your partner's ♠10 is winning and you're out of spades. Feed your ♥10, or trump? One count decides it: only one higher spade is left. Tested on 256 simulated deals.
+description: Your partner's ♠10 is winning and you're out of spades. Feed your ♥10, or trump? Only one higher spade is left. Tested on 256 simulated deals.
 slug: tough-dont-feed-the-trick
 order: 13
 related: [toughest-decisions, counting-cards, pairs-tractors-throws, scoring-and-levels]
@@ -52,9 +52,9 @@ caption: The trick so far. You play third, and the last player is still to come.
 | D: ♦7 | +0.51 | 96.9% | 49% |
 | B: ♥10 | +0.06 | 2.7% | 94% |
 
-Our main bot also played out the first 40 of those deals, for ♦10 and ♥10 only: ♦10 averaged +0.975 levels and ♥10 +0.025.
+Our main bot also played out the first 40 deals, for ♦10 and ♥10 only: ♦10 averaged +0.975 levels, ♥10 +0.025.
 
-Count the spades above ♠10. There are eight: two each of ♠J, ♠Q, ♠K and ♠A. Seven have been played: both ♠As and both ♠Js on trick 7, a ♠K on trick 8, and a ♠K and a ♠Q on trick 9. None is in your kitty. That leaves one ♠Q, somewhere in the other three hands. Only the last player can still use it on this trick.
+Count the spades above ♠10. There are eight: two each of ♠J, ♠Q, ♠K and ♠A. Seven have been played: both ♠As and both ♠Js on trick 7, a ♠K on trick 8, and a ♠K and a ♠Q on trick 9. None is in your kitty. That leaves one ♠Q in the other three hands, and only the last player can still play it to this trick.
 
 ```cards
 cards: SA SA SK SK SJ SJ SQ | SQ
@@ -63,7 +63,7 @@ marks: | bad
 caption: The eight spades above ♠10. One is still out.
 ```
 
-If the last player has that ♠Q, feeding ♥10 hands them a 30-point trick and takes the attackers from 45 to 75. In the deals tested, the last player held it in 241 of 256. After ♥10, your side won the trick 2.7% of the time.
+If the last player has that ♠Q, feeding ♥10 hands them a 30-point trick and takes the attackers from 45 to 75. They held it in 241 of the 256 deals, and after ♥10 your side won the trick only 2.7% of the time.
 
 ```cards
 kind: trick
@@ -76,7 +76,7 @@ notes: | | feeds 10 | the last ♠Q
 caption: The risk with ♥10. The last ♠Q takes all 30 points.
 ```
 
-So trump, and trump with ♦10. The last player can still overtrump, but your side won the trick in 96.9% of the deals either way, and ♦10 adds 10 points to it instead of nothing. In the test that came out 0.46 levels ahead of trumping with ♦7, and the attackers reached 80 in 3% of the deals against 49%.
+So trump, and trump with ♦10. The last player can still overtrump, but your side won the trick in 96.9% of the deals with any of the three trumps, and ♦10 adds 10 points to it. That came out 0.46 levels ahead of trumping with ♦7, and the attackers reached 80 in 3% of the deals against 49%.
 
 > Not shown: why ten points made that much difference here. The test measured the gap; it didn't trace where the ♦10 would have gone otherwise.
 

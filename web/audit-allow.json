@@ -118,5 +118,11 @@
     "package": "tar",
     "reason": "PAX/ustar header parsing, archive framing and zstd-input flaws (crash or memory exhaustion on a crafted archive) in tar's extractor; tar reaches us only through @capacitor/cli at build time, extracting its own bundled templates, never untrusted archives. Fixes are in tar 7.5.24 (one advisory) and 8.0.0 to 8.0.2 (the rest), all published 2026-11-26 or later, under the two-week rule; the fallback is a scoped override of @capacitor/cli's tar to 8.0.2 (it covers every advisory here; tested 12-02 by extracting all five Capacitor templates with it), eligible under the two-week package-age rule from 12-12",
     "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-9239-v992-p74f",
+    "package": "tar",
+    "reason": "Unbounded memory allocation bypassing maxDecompressionRatio (denial of service) when extracting a hostile archive; tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. The fix is in the 8.x major (8.0.0, published 2026-11-28), which @capacitor/cli does not declare; the fallback is the same scoped override of @capacitor/cli's tar planned for GHSA-25mm-r35j-6hgm and GHSA-mhqm-9wj8-w7r4, eligible under the two-week package-age rule from 12-12",
+    "until": "2026-12-15"
   }
 ]

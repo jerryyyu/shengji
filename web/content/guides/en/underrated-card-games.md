@@ -1,11 +1,11 @@
 ---
 title: "Underrated card games: 8 great games from 9 countries"
-seotitle: "Underrated Card Games: 8 Lesser-Known Games Worth Learning"
-description: "Eight niche card games from 9 countries that most lists miss: Sheng Ji, Twenty-Nine, Jass, Sueca, Cuarenta, Omi, Big Two and French Tarot."
+seotitle: "Underrated Card Games: 8 Lesser-Known, Niche Games Worth Learning"
+description: "Eight card games from 9 countries, popular at home and rare on English lists: Sheng Ji, Twenty-Nine, Jass, Sueca, Cuarenta, Omi, Big Two and French Tarot."
 slug: underrated-card-games
 order: 22
 related: [card-game-tier-list, best-trick-taking-card-games, card-games-around-the-world, how-to-play, counting-cards]
-updated: 2026-12-03
+updated: 2026-12-04
 published: 2026-11-29
 author: Jerry Yu
 lang: en
@@ -14,13 +14,13 @@ about: Card games
 schema: FAQPage
 ---
 
-Ask for a card game and most lists stop at poker, rummy and solitaire. These eight are popular where they come from and rarely make an English-language list. Every one of them works with four players.
+Most card game lists stop at poker, rummy and solitaire. These eight are popular where they come from, rarely make an English-language list, and all work with four players.
 
 ## 1. Sheng Ji (China)
 
 Sheng Ji (升级, "level up"), also called Tractor, is widely popular in China. Four players in two fixed teams shuffle two decks together.
 
-**What makes it different:** you win tricks for the points in them, not for the tricks themselves. The 5s are worth 5, the 10s and kings 10, 200 in all, and the attackers need 80 to win the hand. Two pairs in a row of the same suit play as one move: a tractor.
+**What makes it different:** tricks count only for the points in them. The 5s are worth 5, the 10s and kings 10, 200 in all, and the team attacking the banker needs 80 to win the hand. Two pairs in a row of the same suit play as one move: a tractor.
 
 ```cards
 kind: trick
@@ -37,7 +37,7 @@ caption: Hearts are trump. West has no spades, trumps with the ♥3 and takes 25
 
 ## 2. Twenty-Nine (India and Bangladesh)
 
-Twenty-Nine is popular across northern India, and it's played in Bangladesh and Nepal too. Four players in two partnerships use 32 cards.
+Twenty-Nine is popular across northern India, Bangladesh and Nepal. Four players in two partnerships use 32 cards.
 
 **What makes it different:** the jacks and 9s outrank the aces. The order in each suit is J, 9, A, 10, K, Q, 8, 7. The highest bidder chooses trump and places it face down, and it stays hidden until a player who can't follow suit asks to see it.
 
@@ -51,17 +51,17 @@ caption: The four counting cards of a suit in Twenty-Nine. The deck holds 28 poi
 
 ## 3. Jass (Switzerland)
 
-Jass is called Switzerland's national card game. It uses 36 cards. In the German-speaking north-east the suits are bells, shields, roses and acorns; in the west, tables use the French suits.
+Jass is called Switzerland's national card game and uses 36 cards. In the German-speaking north-east the suits are bells, shields, roses and acorns; in the west, tables use the French suits.
 
-**What makes it different:** in the trump suit, the jack (the Under) is the top card and worth 20, and the 9 (the Nell) is next and worth 14. The ace is worth 11.
+**What makes it different:** in trump, the jack (the Under) is top and worth 20, the 9 (the Nell) next at 14, and the ace is worth 11.
 
 **Start with:** Schieber, the version for four players in two partnerships.
 
 ## 4. Sueca (Portugal)
 
-Sueca is probably Portugal's most widely played card game, and it's played in Brazil and Angola too. Four players in two partnerships, 40 cards, 10 each. The dealer's last card is turned up and sets trump.
+Sueca is probably Portugal's most widely played card game, and is also played in Brazil and Angola. Four players in two partnerships, 40 cards, 10 each. The dealer's last card is turned up and sets trump.
 
-**What makes it different:** the 7 outranks the king, and it's worth 10. The order in each suit is A, 7, K, J, Q, 6, 5, 4, 3, 2.
+**What makes it different:** the 7 outranks the king and is worth 10. The order in each suit is A, 7, K, J, Q, 6, 5, 4, 3, 2.
 
 ```cards
 cards: HA | H7 | HK | HJ | HQ
@@ -73,9 +73,9 @@ caption: Sueca's five counting cards, highest first: 120 points in the deck.
 
 ## 5. Cuarenta (Ecuador)
 
-Cuarenta is played in Ecuador, mostly by people from the mountains. It uses 40 cards: a standard deck with the 8s, 9s and 10s taken out. Two players, or two teams of two.
+Cuarenta is played in Ecuador, mostly by people from the mountains, with 40 cards: a standard deck minus the 8s, 9s and 10s. Two players, or two teams of two.
 
-**What makes it different:** it's a capturing game, and a race to 40 points. Match the card the player before you just played and that's a caída, worth 2 points. Clear the table, a limpia, and you score 2 more.
+**What makes it different:** it's a capturing game and a race to 40 points. Match the card the player before you just played and that's a caída, worth 2 points. Clear the table, a limpia, and you score 2 more.
 
 ```cards
 cards: C5 | H5
@@ -88,7 +88,7 @@ caption: A caída: match the card just played for 2 points.
 
 ## 6. Omi (Sri Lanka)
 
-Omi is a popular card game in Sri Lanka. Four players in two partnerships use 32 cards and play eight tricks a hand.
+Omi is popular in Sri Lanka. Four players in two partnerships use 32 cards and play eight tricks a hand.
 
 **What makes it different:** one player chooses trump after seeing only the first four of their eight cards.
 
@@ -102,9 +102,9 @@ caption: Diamonds look good, so you name them trump before you see the rest of y
 
 ## 7. Big Two (China and the Philippines)
 
-Big Two is played across East and Southeast Asia. In the Philippines it's called Pusoy Dos. Four players, each for themselves, 13 cards each from a 52-card deck.
+Big Two is played across East and Southeast Asia; in the Philippines it's Pusoy Dos. Four players, each for themselves, 13 cards each from a 52-card deck.
 
-**What makes it different:** it's not a trick-taking game but a race to get rid of your cards. You play singles, pairs, triples or five-card poker hands, and beat the last play with a higher one of the same size. The 2 is the highest rank, and spades are the top suit, so the 2 of spades is the best single card.
+**What makes it different:** it's a race to shed your cards, not a trick-taking game. You play singles, pairs, triples or five-card poker hands, and beat the last play with a higher one of the same size. The 2 is the highest rank, and spades are the top suit, so the 2 of spades is the best single card.
 
 ```cards
 cards: S2 H2 | D3 C4 H5 S6 D7
@@ -116,7 +116,7 @@ caption: In Big Two the 2s are the top rank, and a five-card hand is played all 
 
 ## 8. French Tarot (France)
 
-Tarot has become one of the most popular card games in France. It's a trick-taking game played with a 78-card deck: four suits of 14 cards, 21 trumps and the Excuse.
+Tarot has become one of France's most popular card games, a trick-taking game with a 78-card deck: four suits of 14 cards, 21 trumps and the Excuse.
 
 **What makes it different:** the taker plays alone against the other three. The 21 is the top trump and the 1, the petit, the lowest. The Excuse can be played instead of following suit.
 
@@ -124,9 +124,9 @@ Tarot has become one of the most popular card games in France. It's a trick-taki
 
 ## Questions
 
-### What is the most underrated card game?
+### What is the best lesser-known card game?
 
-Our pick is Sheng Ji. It's widely popular in China but rarely shows up in English-language lists. Twenty-Nine and Jass are close behind.
+Our pick is Sheng Ji: widely popular in China, rarely on English-language lists. Twenty-Nine and Jass are close behind.
 
 ### What card games can 4 people play?
 
@@ -140,4 +140,4 @@ Twenty-Nine and Omi on this page, and Belote and Skat from [the trick-taking lad
 
 The Philippine form of Big Two: a climbing game for four, where you try to be first to play all your cards and the 2 is the highest rank.
 
-To see where these games land against the classics, read [our card game tier list](/guides/card-game-tier-list). For a game from each of eight countries, see [card games around the world](/guides/card-games-around-the-world).
+To see where these land against the classics, read [our card game tier list](/guides/card-game-tier-list). For a game from each of eight countries, see [card games around the world](/guides/card-games-around-the-world).

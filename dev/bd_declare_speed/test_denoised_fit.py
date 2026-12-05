@@ -52,7 +52,10 @@ def test_new_gate_uses_regret_sample_size_and_preserves_replayable_head(monkeypa
     head = Head()
     measurements = {"admitted": 256, "agreement": 0.896, "mean_positive_w64_regret": 0.009, "passed": False}
 
-    def fit(trunk, rows, *, width, second_layer):
+    fit_scales = []
+
+    def fit(trunk, rows, *, width, second_layer, regret_scale=None):
+        fit_scales.append(regret_scale)
         assert rows is train and width == 128 and second_layer
         return head
 
@@ -66,6 +69,10 @@ def test_new_gate_uses_regret_sample_size_and_preserves_replayable_head(monkeypa
     assert report["passed"]
     assert report["architecture"] == [128, 128]
     assert report["head"] == head.to_payload()
+    assert "regret_loss_scale" not in report
+    aware = denoised_fit.fit_and_evaluate(Trunk(), train, panel, regret_aware=True)
+    assert aware["regret_loss_scale"] == denoised_fit.REGRET_CEILING
+    assert fit_scales == [None, denoised_fit.REGRET_CEILING]
     for change in ({"admitted": 255}, {"mean_positive_w64_regret": 0.00901}):
         before = measurements.copy()
         measurements.update(change)

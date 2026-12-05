@@ -54,10 +54,13 @@ def denoised_training(reference, repeat, *, model_sha, margin):
     return keys, average_training(original, independent, margin=margin)
 
 
-def fit_and_evaluate(trunk, train, panel):
-    head = fit_head(trunk, train, width=WIDTH, second_layer=True)
+def fit_and_evaluate(trunk, train, panel, *, regret_aware=False):
+    fit_options = {"regret_scale": REGRET_CEILING} if regret_aware else {}
+    head = fit_head(trunk, train, width=WIDTH, second_layer=True, **fit_options)
     metrics = evaluate_head(trunk, head, panel)
     metrics["passed"] = metrics["admitted"] >= MIN_CALLS and metrics["mean_positive_w64_regret"] <= REGRET_CEILING
+    if regret_aware:
+        metrics["regret_loss_scale"] = REGRET_CEILING
     return dict(**metrics, head=head.to_payload(), model_sha=trunk.package_sha256,
                 architecture=[WIDTH, WIDTH], train_rows=len(train), regret_ceiling=REGRET_CEILING)
 
@@ -71,6 +74,8 @@ def main():
         parser.add_argument(f"--{label}-manifest", type=Path, required=True)
         parser.add_argument(f"--{label}-sha", required=True)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--regret-aware", action="store_true",
+                        help="Penalize probability on decisions with positive W64 regret")
     args = parser.parse_args()
     if args.report.exists():
         parser.error("report already exists")
@@ -91,7 +96,7 @@ def main():
     panel_keys, panel = validate_window(packets("panel", "panel"), "panel", trunk.package_sha256)
     if train_keys & panel_keys:
         raise ValueError("training and held-out panel overlap")
-    report = fit_and_evaluate(trunk, train, panel)
+    report = fit_and_evaluate(trunk, train, panel, regret_aware=args.regret_aware)
     report["input_manifests"] = dict(original=args.original_sha, repeat=args.repeat_sha, panel=args.panel_sha)
     publish_exclusive_bytes(args.report, (json.dumps(report, allow_nan=False) + "\n").encode())
 

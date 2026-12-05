@@ -265,7 +265,8 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path, worlds
     assert packet.read(root, pin, terminal, "codex") == result
 
 
-def test_frozen_k4_bundle_builds_and_scores_in_an_isolated_guest(tmp_path, monkeypatch):
+@pytest.mark.parametrize("worlds", [4, 8])
+def test_frozen_few_world_bundle_builds_and_scores_in_an_isolated_guest(tmp_path, monkeypatch, worlds):
     import subprocess
     import sys
     import tarfile
@@ -294,7 +295,7 @@ def test_frozen_k4_bundle_builds_and_scores_in_an_isolated_guest(tmp_path, monke
     head = scale_fit.fit_cached(trunk, cache, width=128, epochs=epochs, schedule="shard",
                                 regret_aware=False, guard=guard)
     # The held-out fields are fixture inputs. The weights are the fitter's actual export.
-    evidence = _scale_report(head, 4)
+    evidence = _scale_report(head, worlds)
     evidence.update(train_shards=1, optimizer_steps=epochs,
                     train_metrics=scale_fit.evaluate_training_cache(head, cache, guard=guard))
     report = tmp_path / "head.json"
@@ -317,6 +318,7 @@ import random
 import sys
 
 guest, runtime, head_sha = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+worlds = int(sys.argv[4])
 sys.path[:0] = [str(guest / "dev/s171"), str(guest / "dev/s170"), str(runtime), str(guest)]
 from shengji import releases
 from shengji.engine import fast
@@ -336,10 +338,10 @@ rnd.hands[0] = ["S2"]
 bot.decide_declare(rnd, 0)
 record = student.receipt("declare", bot.last_declare_record)
 assert student.valid_student_receipt(record, sides), record
-assert record["worlds"] == record["worlds_completed"] == 4
+assert record["worlds"] == record["worlds_completed"] == worlds
 """
     result = subprocess.run(
-        [sys.executable, "-I", "-c", script, str(guest), str(repo / "server"), head_sha],
+        [sys.executable, "-I", "-c", script, str(guest), str(repo / "server"), head_sha, str(worlds)],
         cwd=guest, capture_output=True, text=True, timeout=20,
     )
     assert result.returncode == 0, result.stdout + result.stderr

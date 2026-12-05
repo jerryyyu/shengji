@@ -714,6 +714,11 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     assert not detach_modes[-1]
     capacity, = [json.loads(line.split(" CAPACITY ", 1)[1]) for line in (out / "status.log").read_text().splitlines()
                  if " CAPACITY " in line]
+    warmup = capacity["declare_gradient_warmup_witness"]
+    assert warmup == dict(status="measured", **stopped["state"]["declare_warmup_witness"])
+    assert warmup["global_buffer_index"] == 0
+    assert warmup["play_trunk_l2"] > 0
+    assert warmup["weighted_declare_trunk_l2"] == warmup["weighted_declare_to_play"] == 0
     witness = capacity["declare_gradient_witness"]
     assert witness["status"] == "measured" and witness["global_buffer_index"] == 1
     assert witness["declare_ballots"] > 0 and witness["declare_candidates"] >= witness["declare_ballots"]

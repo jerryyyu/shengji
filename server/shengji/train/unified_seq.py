@@ -402,7 +402,8 @@ def trunk_forward(m, b):
     return logits, enc, q, g
 
 
-def build_unified(arch: Mapping[str, Any], *, policy_detach: bool = False, outcome_history_width=None):
+def build_unified(arch: Mapping[str, Any], *, policy_detach: bool = False, outcome_history_width=None,
+                  declare_width: int | None = None):
     import torch
     from torch import nn
     trunk = bs.build_model(**arch)
@@ -423,6 +424,13 @@ def build_unified(arch: Mapping[str, Any], *, policy_detach: bool = False, outco
             self.q_head = nn.Sequential(nn.LayerNorm(history + xh), nn.Linear(history + xh, qh), nn.GELU(),
                                         nn.Linear(qh, qh), nn.GELU(), nn.Linear(qh, OUTCOME_CLASSES))
             self.p_head = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, ph), nn.GELU(), nn.Linear(ph, 1))
+            if declare_width is not None:
+                if type(declare_width) is not int or declare_width < 1:
+                    raise ValueError("declare head width must be positive")
+                self.config["heads"]["declare_width"] = declare_width
+                self.declare_head = nn.Sequential(nn.Linear(xh + 3 * d + 17, declare_width), nn.ReLU(),
+                                                  nn.Linear(declare_width, declare_width), nn.ReLU(),
+                                                  nn.Linear(declare_width, 2))
 
         def forward(self, b):
             logits, enc, q, g = trunk_forward(self.trunk, b)
@@ -447,7 +455,7 @@ def policy_loss_terms(pl, tb):
     return -(t * logp).sum(-1)
 
 
-def losses(model, tb, *, kitty_weight: float = 1.0) -> dict:
+def losses(model, tb, *, kitty_weight: float = 1.0, declare_rows=None) -> dict:
     """Summed belief CE and its copy count, per-row Q CE and per-row policy CE (sums, counts)."""
     import torch
     out = model(tb)
@@ -460,8 +468,12 @@ def losses(model, tb, *, kitty_weight: float = 1.0) -> dict:
         y = y * w
     q_ce = torch.nn.functional.cross_entropy(out["q"], tb["q_target"], reduction="none")
     p_ce = policy_loss_terms(out["policy"], tb)
-    return {"belief_sum": -(y * logp).sum(), "belief_n": y.sum(), "q_sum": q_ce.sum(), "p_sum": p_ce.sum(),
-            "rows": torch.tensor(float(len(q_ce)), device=q_ce.device), "out": out}
+    result = {"belief_sum": -(y * logp).sum(), "belief_n": y.sum(), "q_sum": q_ce.sum(), "p_sum": p_ce.sum(),
+              "rows": torch.tensor(float(len(q_ce)), device=q_ce.device), "out": out}
+    if declare_rows is not None:
+        from .declare_aux import auxiliary_loss
+        result["declare"] = auxiliary_loss(model.trunk, model.declare_head, declare_rows)
+    return result
 
 
 def to_device(b, device):
@@ -763,8 +775,10 @@ def load_checkpoint(path: str):
     saved = torch.load(path, weights_only=False, map_location="cpu")
     if saved.get("schema") != CKPT_SCHEMA:
         raise UnifiedSeqError(f"{path}: not a {CKPT_SCHEMA} checkpoint")
+    head_config = saved["config"].get("heads", {})
     model = build_unified(saved["config"]["trunk"], policy_detach=bool(saved["run"].get("policy_detach")),
-                          outcome_history_width=saved["config"].get("heads", {}).get("outcome_history_width"))
+                          outcome_history_width=head_config.get("outcome_history_width"),
+                          declare_width=head_config.get("declare_width"))
     model.load_state_dict(saved["model"])
     model.eval()
     return model, saved
@@ -776,13 +790,31 @@ def export(args) -> int:
     import torch
     from ..ai import unified_numpy as un
     model, saved = load_checkpoint(args.ckpt)
+    declare_out = getattr(args, "declare_out", None)
+    if hasattr(model, "declare_head") != (declare_out is not None):
+        raise UnifiedSeqError("--declare-out is required exactly for checkpoints with a declare head")
+    if declare_out is not None:
+        declare_out = Path(declare_out)
+        other_outputs = [Path(path).resolve() for path in (args.out, args.belief_ckpt) if path]
+        if declare_out.exists() or declare_out.is_symlink() or declare_out.resolve() in other_outputs:
+            raise UnifiedSeqError("declare head export requires a fresh, separate output")
     sd = {k: v.detach().cpu().float().numpy() for k, v in model.state_dict().items()}
     trunk = {k[len("trunk."):]: v for k, v in sd.items() if k.startswith("trunk.")}
-    heads = {k: v for k, v in sd.items() if not k.startswith("trunk.")}
+    heads = {k: v for k, v in sd.items() if not k.startswith(("trunk.", "declare_head."))}
     meta = {"source_checkpoint_sha256": sha256_file(args.ckpt), "epoch": saved.get("epoch"),
             "calib": saved.get("calib"), "init_sha256": saved["run"]["init_sha256"], "note": args.note}
-    sha = un.save_package(args.out, saved["config"], trunk, heads, meta)
-    print(json.dumps({"package": args.out, "sha256": sha}))
+    config = dict(saved["config"], heads=dict(saved["config"]["heads"]))
+    config["heads"].pop("declare_width", None)
+    sha = un.save_package(args.out, config, trunk, heads, meta)
+    result = {"package": args.out, "sha256": sha}
+    if declare_out is not None:
+        from ..luna.atomic_io import publish_exclusive_bytes
+        from .declare_aux import export_payload
+
+        data = (json.dumps(export_payload(model.declare_head, sha), allow_nan=False) + "\n").encode()
+        publish_exclusive_bytes(declare_out, data)
+        result.update(declare_head=str(declare_out), declare_head_sha256=hashlib.sha256(data).hexdigest())
+    print(json.dumps(result))
     if args.belief_ckpt:
         torch.save({"model": model.trunk.state_dict(), "config": dict(saved["config"]["trunk"]),
                     "args": {"no_history": False, "permute": False, "seed": saved["run"]["seed"],
@@ -868,6 +900,7 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--ckpt", required=True)
     e.add_argument("--out", required=True)
     e.add_argument("--belief-ckpt", default=None)
+    e.add_argument("--declare-out", default=None)
     e.add_argument("--note", default="")
     p = sub.add_parser("parity")
     p.add_argument("--ckpt", required=True)

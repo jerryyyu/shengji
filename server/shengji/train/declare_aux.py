@@ -1,0 +1,78 @@
+"""Differentiable declaration ballots for joint unified-trunk training."""
+
+import numpy as np
+
+from .declare_features import _trunk_input, ballot_layout
+
+
+def card_states(trunk, inputs):
+    """Batch the null-history card queries used by the declaration runtime."""
+    import torch
+
+    if any(len(inp["tok_int"]) for inp in inputs):
+        raise ValueError("declaration features cannot have play history")
+    device = trunk.card_id.device
+
+    def tensor(field):
+        return torch.as_tensor(np.stack([inp[field] for inp in inputs]),
+                               dtype=trunk.card_id.dtype, device=device)
+
+    g = trunk.x_mlp(tensor("X"))
+    q = (trunk.card_id[None] + trunk.card_feat(tensor("card_feat"))
+         + trunk.row_card(torch.cat((tensor("row_card"), tensor("M")), dim=-1))
+         + trunk.x_to_q(g)[:, None])
+    for kv, attention, ff in zip(trunk.kv, trunk.xattn, trunk.ff, strict=True):
+        # A single visible token has attention weight one for every query.
+        value = kv(trunk.null_kv).chunk(2, dim=-1)[1]
+        q = q + attention.o(value)
+        q = q + ff(q)
+    if hasattr(trunk, "self_attn"):
+        x = trunk.self_ln(q)
+        q = q + trunk.self_attn(x, x, x, need_weights=False)[0]
+        q = q + trunk.self_ff(q)
+    return q, g
+
+
+def ballot_features(trunk, rows):
+    """Compute actor and candidate features without detaching trunk activations."""
+    import torch
+
+    q, g = card_states(trunk, [_trunk_input(row["actor"]) for row in rows])
+    batches = []
+    for cards, context, row in zip(q, g, rows, strict=True):
+        held, flags, options, metadata = ballot_layout(row["actor"], row["candidates"])
+        zero = cards.new_zeros(cards.shape[-1])
+        own = cards[held].mean(dim=0) if held else zero
+        common = torch.cat((context, own, cards.mean(dim=0), cards.new_tensor(flags)))
+        selected = torch.stack([cards[indices].mean(dim=0) if indices else zero for indices in options])
+        batches.append(torch.cat((common.expand(len(options), -1), selected, cards.new_tensor(metadata)), dim=-1))
+    return batches
+
+
+def auxiliary_loss(trunk, head, rows):
+    """Match the frozen comparator's choice CE and candidate-value MSE."""
+    import torch
+    from torch.nn import functional as F
+    from torch.nn.utils.rnn import pad_sequence
+
+    features = ballot_features(trunk, rows)
+    predictions = head(torch.cat(features)).split([len(batch) for batch in features])
+    choices = [[option["cards"] for option in row["candidates"]].index(row["choice"]) for row in rows]
+    logits = pad_sequence([prediction[:, 0] for prediction in predictions], batch_first=True,
+                          padding_value=-float("inf"))
+    choice_loss = F.cross_entropy(logits, torch.tensor(choices, device=logits.device))
+    values = torch.cat([prediction[:, 1] for prediction in predictions])
+    targets = values.new_tensor([value for row in rows for value in row["values"]])
+    if targets.shape != values.shape or not torch.isfinite(targets).all():
+        raise ValueError("invalid candidate-aligned W64 targets")
+    return choice_loss + F.mse_loss(values, targets)
+
+
+def export_payload(head, package_sha):
+    """Write the existing runtime head layout bound to the jointly exported trunk."""
+    width = head[0].in_features
+    payload = dict(model_sha=package_sha, center=[0.0] * width, scale=[1.0] * width)
+    for layer, name in ((head[0], "hidden"), (head[2], "second"), (head[4], "output")):
+        payload[f"{name}_weight"] = layer.weight.detach().cpu().float().tolist()
+        payload[f"{name}_bias"] = layer.bias.detach().cpu().float().tolist()
+    return payload

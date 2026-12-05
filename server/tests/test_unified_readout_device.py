@@ -425,6 +425,76 @@ def _cache_argv(data, cpu_root, cache, *extra):
             "--threads", "1", "--group-chunks", "1", "--calib-rows", "100000", *extra]
 
 
+
+def test_joint_fit_and_cache_use_pinned_outcomes_without_raw_shards(data, tmp_path):
+    recorded, = json.loads((data / "manifest.json").read_bytes())["stores"]
+    source = Path(recorded)
+    local = tmp_path / "outcomes"
+    (local / "shards").mkdir(parents=True)
+    manifest = source / "manifest.json"
+    shutil.copyfile(manifest, local / manifest.name)
+    for sidecar in (source / "shards").glob("*.json"):
+        shutil.copyfile(sidecar, local / "shards" / sidecar.name)
+    digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    pin = ["--store-map", f"{recorded}={local}", "--outcome-manifest-pin", f"{local}={digest}"]
+    wrong = [*pin[:-1], f"{local}={'0' * 64}"]
+    assert not list(local.rglob("*.jsonl"))
+
+    train_dir = tmp_path / "fit"
+    train = ["train", "--data", str(data), "--out", str(train_dir), "--device", "cpu",
+             "--scratch-arch", SCRATCH, "--threads", "1", "--loader-threads", "1",
+             "--rounds-per-batch", "1", "--epochs", "1", "--buffer-chunks", "1"]
+    assert ur.main([*train, *pin]) == 0
+    assert json.loads((train_dir / "run.json").read_text())["outcome_manifest_pin"] == [pin[-1]]
+    cache_dir = tmp_path / "cache"
+    cache = ["cache", "--ckpt", str(train_dir / "best.pt"), "--data", str(data), "--out", str(cache_dir),
+             "--threads", "1", "--group-chunks", "1"]
+    assert ur.main([*cache, *pin]) == 0
+    assert (cache_dir / "calib-0000.npz").is_file()
+    assert list(cache_dir.glob("train-*.npz"))
+    with pytest.raises(ur.UnifiedReadoutError, match="outcome manifest pins differ"):
+        ur.main([*cache, *wrong])
+    with pytest.raises(ur.us.UnifiedSeqError, match="outcome manifest differs"):
+        ur.main([*cache, *wrong, "--out", str(tmp_path / "wrong")])
+
+
+@pytest.mark.parametrize("wrong_scope", ["unused", "missing"])
+def test_outcome_pins_cover_resolved_stores_even_with_raw_shards(data, cpu_root, tmp_path, wrong_scope):
+    recorded, = json.loads((data / "manifest.json").read_bytes())["stores"]
+    store = Path(recorded)
+    assert list((store / "shards").glob("*.jsonl"))
+    pin = f"{store}={hashlib.sha256((store / 'manifest.json').read_bytes()).hexdigest()}"
+    inputs = ["--outcome-manifest-pin", pin]
+    if wrong_scope == "unused":
+        inputs.extend(("--outcome-manifest-pin", f"{tmp_path / 'elsewhere'}={'0' * 64}"))
+    else:
+        other_store = tmp_path / "other-store"
+        shutil.copytree(store, other_store)
+        calib = tmp_path / "calib"
+        (calib / "hist").mkdir(parents=True)
+        manifest = json.loads((data / "manifest.json").read_bytes())
+        manifest["stores"] = [str(other_store)]
+        raw = json.dumps(manifest).encode()
+        (calib / "manifest.json").write_bytes(raw)
+        history = json.loads((data / "hist/manifest.json").read_bytes())
+        history["source_extract_manifest_sha256"] = hashlib.sha256(raw).hexdigest()
+        (calib / "hist/manifest.json").write_text(json.dumps(history))
+        inputs.extend(("--calib-data", str(calib)))
+
+    fit = tmp_path / "fit"
+    train = ["train", "--data", str(data), "--out", str(fit), "--device", "cpu",
+             "--scratch-arch", SCRATCH, "--threads", "1", *inputs]
+    assert ur.main(train) == 1
+    failure = (fit / "status.log").read_text()
+    assert "must cover exactly the resolved stores" in failure and f"{wrong_scope}=['" in failure
+    assert not (fit / "run.json").exists()
+
+    cache = tmp_path / "cache"
+    with pytest.raises(ur.UnifiedReadoutError, match=rf"must cover exactly the resolved stores: .*{wrong_scope}=\['"):
+        ur.main(_cache_argv(data, cpu_root, cache, *inputs))
+    assert not cache.exists()
+
+
 def test_a_cpu_cache_records_its_device(cpu_root):
     cache = cpu_root[0] / "cache"
     assert json.loads((cache / ur.CACHE_DEVICE).read_text()) == {"device": "cpu"}

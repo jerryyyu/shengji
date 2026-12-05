@@ -471,11 +471,43 @@ def _status(path: str, msg: str) -> None:
         fh.write(line + "\n")
 
 
+
+def _outcome_manifest_pins(args):
+    pins = {}
+    for item in getattr(args, "outcome_manifest_pin", ()):
+        path, sep, digest = item.rpartition("=")
+        if not sep or not Path(path).is_absolute() or not re.fullmatch(r"[0-9a-f]{64}", digest) or path in pins:
+            raise UnifiedReadoutError("--outcome-manifest-pin requires distinct absolute STORE=SHA256 entries")
+        pins[path] = digest
+    return pins
+
+
+def _outcome_index(args, train_entries):
+    pins = _outcome_manifest_pins(args)
+    index = us.OutcomeIndex(us.parse_store_map(args.store_map), pinned_manifests=pins)
+    if pins:
+        calibration = us.calibration_entries(
+            getattr(args, "calib_data", None) or args.data, max_rows=args.calib_rows,
+            seed=args.seed, exclude_seed_windows=args.exclude_seed_window,
+        )
+        # Cache workers share one binding, including the calibration produced by worker zero.
+        stores = {index.resolve(store, entry["dir"]) for entry in (*train_entries, *calibration)
+                  for store in entry["stores"]}
+        if pins.keys() != stores:
+            raise UnifiedReadoutError(
+                "--outcome-manifest-pin must cover exactly the resolved stores: "
+                f"unused={sorted(pins.keys() - stores)}, missing={sorted(stores - pins.keys())}"
+            )
+    return index
+
+
 def _run_identity(args) -> dict:
     keys = ("data", "init", "init_sha256", "init_ckpt", "init_readout_ckpt", "scratch_arch", "calib_data", "store_map", "epochs", "lr", "head_lr", "readout_lr",
             "head_warmup_buffers", "weight_decay", "belief_weight", "q_weight", "policy_weight", "value_weight",
             "reply_weight", "seed", "buffer_chunks", "rounds_per_batch", "max_train_rows", "calib_rows",
             "exclude_seed_window")
+    if getattr(args, "outcome_manifest_pin", ()):
+        keys += ("outcome_manifest_pin",)
     if getattr(args, "microbatch_rounds", None) is not None:
         keys += ("microbatch_rounds",)
     if getattr(args, "suit_aug", False):
@@ -535,11 +567,11 @@ def _train(args, out: Path, status: str) -> int:
     torch.manual_seed(args.seed)
     device = _device(args.device, status)
     verified = bs._Verified()
-    index = us.OutcomeIndex(us.parse_store_map(args.store_map))
     entries = us._pick_entries(us.entries_for(args.data, "train", exclude_seed_windows=args.exclude_seed_window),
                                args.max_train_rows, args.seed)
     if not entries:
         raise UnifiedReadoutError("no train chunks")
+    index = _outcome_index(args, entries)
     weight_entries(entries, parse_corpus_weights(args.corpus_weight))
     if args.scratch_arch:
         # a trunk of another size, from random weights: no package can warm it
@@ -995,7 +1027,8 @@ def cache_train_shards(cache: Path, placement) -> list[Path]:
     return sorted(shards, key=lambda path: path.name)
 
 
-def cache_encode_settings(rounds, *, sample=None, calibration=None, compress=False, placement=None):
+def cache_encode_settings(rounds, *, sample=None, calibration=None, compress=False, placement=None,
+                          outcome_pins=None):
     settings = {"rounds_per_batch": rounds}
     if sample is not None:
         settings["sample"] = sample
@@ -1005,6 +1038,8 @@ def cache_encode_settings(rounds, *, sample=None, calibration=None, compress=Fal
         settings["compression"] = "deflate"
     if placement:
         settings["placement"] = placement
+    if outcome_pins:
+        settings["outcome_manifest_pins"] = outcome_pins
     return settings
 
 
@@ -1030,10 +1065,12 @@ def check_cache_placement(cache: Path, placement) -> None:
 
 
 def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration=None, compress=False,
-                             placement=None) -> None:
+                             placement=None, outcome_pins=None) -> None:
     """Bind the cache encoder, sampled shard layout and explicit calibration inputs."""
     marker = out / CACHE_ENCODE
     if not marker.exists() and _cache_has_output(out) and not marker.exists():
+        if outcome_pins:
+            raise UnifiedReadoutError(f"cache {out}: existing shards lack an outcome manifest binding")
         if placement:
             raise UnifiedReadoutError(f"cache {out}: existing shards lack a placement binding")
         if compress:
@@ -1054,8 +1091,8 @@ def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration
             if isinstance(record, dict) and "sample" in record:
                 raise UnifiedReadoutError(f"cache {out}: existing shards come from an unbound sampled cache")
     expected = cache_encode_settings(rounds, sample=sample, calibration=calibration, compress=compress,
-                                     placement=placement)
-    if placement and marker.is_symlink():
+                                     placement=placement, outcome_pins=outcome_pins)
+    if (placement or outcome_pins) and marker.is_symlink():
         raise UnifiedReadoutError(f"cache {out}: linked placement binding")
     record = _cache_marker(out, CACHE_ENCODE, expected)
     if record.get("placement") != placement:
@@ -1065,6 +1102,8 @@ def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration
     if record.get("rounds_per_batch") != rounds:
         raise UnifiedReadoutError(f"cache {out}: shards use --encode-rounds-per-batch "
                                   f"{record.get('rounds_per_batch')}, not {rounds}")
+    if record.get("outcome_manifest_pins", {}) != (outcome_pins or {}):
+        raise UnifiedReadoutError(f"cache {out}: outcome manifest pins differ")
     if record.get("sample") != sample:
         raise UnifiedReadoutError(f"cache {out}: sampled selection or worker layout differs")
     if record.get("calibration") != calibration:
@@ -1151,6 +1190,12 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
     if args.encode_rounds_per_batch <= 0:
         raise UnifiedReadoutError("--encode-rounds-per-batch must be positive")
     entries, receipt, binding, calibration = cache_input_binding(args)
+    if entries is None:
+        entries = _cache_train_entries(args)
+    groups = [entries[i:i + args.group_chunks] for i in range(0, len(entries), args.group_chunks)]
+    if args.max_groups:
+        groups = groups[:args.max_groups]
+    index = _outcome_index(args, [entry for group in groups for entry in group])
     torch.set_num_threads(args.threads)
     device = _device(args.device)
     out = Path(args.out)
@@ -1160,14 +1205,13 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
     bind_cache_device(out, args.device)
     compress = getattr(args, "compress_cache", False)
     bind_cache_encode_rounds(out, args.encode_rounds_per_batch, sample=binding, calibration=calibration,
-                             compress=compress, placement=placement)
+                             compress=compress, placement=placement, outcome_pins=index.pinned_manifests)
     if placement:
         cache_train_shards(out, placement)
     model = load_checkpoint(args.ckpt)[0]
     if device.type != "cpu":
         model.to(device)
     verified = bs._Verified()
-    index = us.OutcomeIndex(us.parse_store_map(args.store_map))
 
     def write(path, part):
         prefix = "." if placement else ""
@@ -1192,11 +1236,6 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
                               threads=calibration_threads, exclude_seed_windows=args.exclude_seed_window)
         write(calib_path, calib)
         del calib
-    if entries is None:
-        entries = _cache_train_entries(args)
-    groups = [entries[i:i + args.group_chunks] for i in range(0, len(entries), args.group_chunks)]
-    if args.max_groups:
-        groups = groups[:args.max_groups]
     for gi in range(args.worker, len(groups), args.workers):
         path = cache_shard_path(out, placement, f"train-{gi:04d}.npz")
         if path.exists():
@@ -1857,6 +1896,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--init-sha256", default=None)
     t.add_argument("--init-ckpt", default=None, help="a unified_seq checkpoint with the same trunk: warms the Q and policy heads")
     t.add_argument("--store-map", action="append", default=[])
+    t.add_argument("--outcome-manifest-pin", action="append", default=[],
+                   help="absolute LOCAL_STORE=SHA256 for a sealed outcome manifest; enables sidecar-only reads")
     t.add_argument("--epochs", type=int, default=1)
     t.add_argument("--lr", type=float, default=1.0e-4)
     t.add_argument("--head-lr", type=float, default=3e-4)
@@ -1904,6 +1945,8 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--calib-data", nargs="+", help="the dirs whose calib split is cached (default: --data)")
     c.add_argument("--out", required=True)
     c.add_argument("--store-map", action="append", default=[])
+    c.add_argument("--outcome-manifest-pin", action="append", default=[],
+                   help="absolute LOCAL_STORE=SHA256 for a sealed outcome manifest; enables sidecar-only reads")
     c.add_argument("--exclude-seed-window", type=bs.seed_window, action="append", default=[])
     c.add_argument("--calib-rows", type=int, default=180000)
     c.add_argument("--seed", type=int, default=1)

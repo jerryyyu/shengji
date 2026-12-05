@@ -123,7 +123,7 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
     deal_gaps = {mode: [] for mode in modes}
     defender_waits = []
     rooms_with_defender_wait = 0
-    distilled = set(modes) == {"full_w64", student.STUDENT_ARM}
+    distilled = student.STUDENT_ARM in modes
     candidate_mode = student.STUDENT_ARM if distilled else "async"
     model = sides["full_w64" if distilled else "async"].env["SHENGJI_PV_UNIFIED_SHA256"][:8]
 
@@ -167,7 +167,7 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
                 if not student.valid_student_receipt(attempt["receipt"], sides):
                     raise ValueError("invalid distilled declaration receipt in strength room")
             else:
-                errors = readout._site_reasons(mode, "declare", attempt["receipt"], mode != "sync" and side == "ex",
+                errors = readout._site_reasons(mode, "declare", attempt["receipt"], mode not in {"sync", "r56"} and side == "ex",
                                                unified_model=model)
                 if errors:
                     raise ValueError(errors[0])
@@ -265,6 +265,8 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
     comparisons = compare("full_w64" if distilled else "sync")
     if "sync_full_w64" in modes:
         comparisons["vs_full_w64"] = compare("sync_full_w64")
+    if distilled and "r56" in modes:
+        comparisons["vs_r56"] = compare("r56")
     candidate = faults[candidate_mode]["ex"]
     stale = candidate["superseded_admissions"]
     admitted = candidate["declare_admissions"]

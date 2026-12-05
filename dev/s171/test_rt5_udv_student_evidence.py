@@ -77,3 +77,10 @@ def test_refuses_strength_result_from_a_different_student(tmp_path):
 ])
 def test_a_pass_label_does_not_override_the_acceptance_bars(tmp_path, fault):
     assert not evidence.compare(*prepare(tmp_path, **fault))["passes_strength_and_fly"]
+
+
+def test_nominated_strength_must_cover_the_paired_r56_comparison(tmp_path, monkeypatch):
+    args = prepare(tmp_path)
+    monkeypatch.setattr(evidence.student, "NOMINATED_STUDENT_SHA256", args[1])
+    with pytest.raises(ValueError, match="paired R56 contrast"):
+        evidence.compare(*args)

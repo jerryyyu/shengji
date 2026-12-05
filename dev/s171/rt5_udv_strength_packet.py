@@ -50,7 +50,9 @@ def _reservation(root, digest):
         }
         if (bar.keys() != required or spec["source_sha256"] != expected_source
                 or not Path(spec["report_path"]).is_absolute()
-                or not re.fullmatch(r"[a-f0-9]{64}", spec["report_sha256"])):
+                or not re.fullmatch(r"[a-f0-9]{64}", spec["report_sha256"])
+                or type(spec.get("include_r56", False)) is not bool
+                or (spec["report_sha256"] == student.NOMINATED_STUDENT_SHA256 and not spec.get("include_r56"))):
             raise ValueError("student strength reservation differs from its exact source or head")
     pace = plan.get("deal_delay_seconds")
     if type(pace) not in (int, float) or not math.isfinite(pace) or not 0 < pace <= 0.2:
@@ -76,14 +78,19 @@ def _sides(plan):
     directories = [Path(path) for path in plan["package_dirs"]]
     if "student" in plan:
         spec = plan["student"]
-        return student.build_sides(directories, timing.validate_pair(pair),
-                                   Path(spec["report_path"]), spec["report_sha256"])
+        pair = timing.validate_pair(pair)
+        sides = student.build_sides(directories, pair, Path(spec["report_path"]), spec["report_sha256"])
+        if spec.get("include_r56", False):
+            _, release = timing.rt5_envs(directories, pair)
+            sides["r56"] = timing.timing.dev.duel.Side(release)
+        return sides
     return strength.build_sides(directories, timing.validate_pair(pair),
                                 include_full_w64="full_w64_lb95_min" in plan["bar"])
 
 
 def _rooms(plan, deals):
-    return deals * (6 if "full_w64_lb95_min" in plan["bar"] else 4)
+    third_arm = "full_w64_lb95_min" in plan["bar"] or plan.get("student", {}).get("include_r56", False)
+    return deals * (6 if third_arm else 4)
 
 
 def _shard(root, plan, index):

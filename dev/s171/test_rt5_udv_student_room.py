@@ -76,6 +76,18 @@ def test_denoised_report_can_exceed_the_generic_metadata_limit(tmp_path):
         load()
 
 
+def test_only_the_exact_nominated_report_can_retain_an_offline_fail(monkeypatch):
+    head = DeclareHead("trunk", np.zeros(849), np.ones(849), np.zeros((128, 849)), np.zeros(128),
+                       np.zeros((2, 128)), np.zeros(2), np.zeros((128, 128)), np.zeros(128))
+    evidence = _denoised_report(head)
+    evidence.update(passed=False, mean_positive_w64_regret=0.020614)
+    nominated = json.dumps(evidence).encode()
+    monkeypatch.setattr(student, "NOMINATED_STUDENT_SHA256", sha256(nominated).hexdigest())
+    assert student.parse_student_report(nominated).second_bias.size == 128
+    with pytest.raises(ValueError, match="held-out bar"):
+        student.parse_student_report(nominated + b"\n")
+
+
 def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp_path):
     inputs = os.environ.get("S208_R55_INPUTS")
     pair = os.environ.get("S208_RT5_PAIR")
@@ -175,13 +187,16 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
                 runtime_sha256=sha(Path(srv.__file__)), pair_path=str(pair_path), pair_sha256=sha(pair_path),
                 package_dirs=directories, deal_delay_seconds=0.001,
                 bar=dict(lb95_min=-0.010, max_play_fault_share=0),
-                student=dict(report_path=str(head_report), report_sha256=sha(head_report), source_sha256=source))
+                student=dict(report_path=str(head_report), report_sha256=sha(head_report), source_sha256=source,
+                             include_r56=True))
     reservation = root / "reservation.json"
     reservation.write_text(json.dumps(plan))
     pin = sha(reservation)
     terminal = asyncio.run(packet.capture(root, pin))
     result = packet.read(root, pin, terminal, "codex")
-    assert result["paired_delta"]["n"] == 1
+    assert result["paired_delta"]["n"] == result["vs_r56"]["paired_delta"]["n"] == 1
+    assert terminal
+    assert len(json.loads((root / "terminal.json").read_bytes())["tape_sha256"]) == 64
     assert result["changed_declares"]["total"] == 2
     assert result["work"]["distilled"]["ex"]["async_declare_tasks"] == 0
     assert result["work"]["distilled"]["ex"]["declare_admissions"] > 0

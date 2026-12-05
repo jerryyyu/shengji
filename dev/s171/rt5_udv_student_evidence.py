@@ -34,13 +34,18 @@ def _strength(root, plan_sha, terminal_sha, student_sha):
     bar = plan["bar"]
     if result.get("bar") != bar or (interval is not None and interval.get("n") != plan["deals"]):
         raise ValueError("strength report differs from its full paired reservation")
+    vs_r56 = result.get("vs_r56")
+    if student_sha == student.NOMINATED_STUDENT_SHA256 and (
+            plan["student"].get("include_r56") is not True
+            or not isinstance(vs_r56, dict) or vs_r56.get("paired_delta", {}).get("n") != plan["deals"]):
+        raise ValueError("strength report lacks the reserved paired R56 contrast")
     passed = (plan["deals"] >= MIN_STRENGTH_DEALS
               and result.get("verdict") == "PASS" and interval is not None
               and interval["ci95"][0] > MIN_STRENGTH_LB95
               and bar["lb95_min"] >= MIN_STRENGTH_LB95
               and 0 <= bar["max_play_fault_share"] <= MAX_PLAY_FAULT_SHARE)
     return dict(passed=passed, paired_delta=interval, work=result["work"], reservation_sha256=plan_sha,
-                deals=plan["deals"])
+                deals=plan["deals"], vs_r56=vs_r56)
 
 
 def _timing(root, plan_sha, student_sha):

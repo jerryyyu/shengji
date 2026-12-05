@@ -54,7 +54,7 @@ def play_row(side, rec, secs, seat, cards):
             base if type(base) is int or base is None else repr(base)[:40], seat, cards]
 
 
-def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None):
+def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *, record_draws=False):
     index = deal_seed - seed0
     kind, rank, fixed = round_plan(index)
     ex_team = mirror
@@ -100,6 +100,7 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None):
                     buried=sorted(buried), receipt=_json_safe(_receipt("bury", brec)))
         rnd.bury(banker, buried)
         plays = []
+        draw_tallies = []
         tricks = 0
         play_started = time.perf_counter()
         while rnd.phase == "play":
@@ -112,6 +113,8 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None):
             rnd.play(seat, list(cards))
             # the cards the engine took (a refused throw plays fewer than were decided)
             plays.append(play_row(side_of[seat], rec, secs, seat, held - len(rnd.hands[seat])))
+            if record_draws:
+                draw_tallies.append(_json_safe(rec.get("world_draws_by_stage")))
             tricks += rnd.last_trick is not before
             observe_committed_play(rnd, bots)
             if play_cap is not None and time.perf_counter() - play_started > play_cap:
@@ -123,7 +126,8 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None):
     won = result.winner_team == ex_team
     ap = result.attacker_points
     ex_attacks = banker % 2 != ex_team
-    return dict(mirror=mirror, ex_team=ex_team, round_kind=kind, trump_rank=rnd.trump_rank,
+    return dict(**({"draw_tallies": draw_tallies} if record_draws else {}),
+                mirror=mirror, ex_team=ex_team, round_kind=kind, trump_rank=rnd.trump_rank,
                 planned_banker=fixed, banker=banker, ex_role="attacker" if ex_attacks else "banker",
                 attacker_points=ap, kitty_points=sum(points(c) for c in rnd.buried),
                 kitty_bonus=result.kitty_points, last_trick_winner=rnd.last_trick_winner,

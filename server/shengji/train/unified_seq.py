@@ -465,7 +465,7 @@ def policy_loss_terms(pl, tb):
     return -(t * logp).sum(-1)
 
 
-def losses(model, tb, *, kitty_weight: float = 1.0, declare_rows=None) -> dict:
+def losses(model, tb, *, kitty_weight: float = 1.0) -> dict:
     """Summed belief CE and its copy count, per-row Q CE and per-row policy CE (sums, counts)."""
     import torch
     out = model(tb)
@@ -478,12 +478,8 @@ def losses(model, tb, *, kitty_weight: float = 1.0, declare_rows=None) -> dict:
         y = y * w
     q_ce = torch.nn.functional.cross_entropy(out["q"], tb["q_target"], reduction="none")
     p_ce = policy_loss_terms(out["policy"], tb)
-    result = {"belief_sum": -(y * logp).sum(), "belief_n": y.sum(), "q_sum": q_ce.sum(), "p_sum": p_ce.sum(),
-              "rows": torch.tensor(float(len(q_ce)), device=q_ce.device), "out": out}
-    if declare_rows is not None:
-        from .declare_aux import auxiliary_loss
-        result["declare"] = auxiliary_loss(model.trunk, model.declare_head, declare_rows)
-    return result
+    return {"belief_sum": -(y * logp).sum(), "belief_n": y.sum(), "q_sum": q_ce.sum(), "p_sum": p_ce.sum(),
+            "rows": torch.tensor(float(len(q_ce)), device=q_ce.device), "out": out}
 
 
 def to_device(b, device):
@@ -549,6 +545,8 @@ def input_manifest(args, entries, calib_entries_dirs, init_sha, index: OutcomeIn
         files = result["code"]["files"]
         for module in ("declare_aux.py", "declare_features.py", "rt6_declare_labels.py"):
             files[f"shengji/train/{module}"] = sha256_file(Path(__file__).with_name(module))
+        if getattr(args, "declare_r55_prefix", None) is not None:
+            files["shengji/train/r55_declare_labels.py"] = sha256_file(Path(__file__).with_name("r55_declare_labels.py"))
     return result
 
 
@@ -623,7 +621,7 @@ def _declare_settings(args):
         raise UnifiedSeqError("declare width and deals per step must be positive")
     settings = dict(legs=[list(leg) for leg in args.declare_leg], model_sha=args.declare_model_sha,
                     excluded_keys=list(args.declare_excluded_keys), weight=args.declare_weight,
-                    width=width, deals_per_step=batch)
+                    width=width, deals_per_step=batch, objective="head-warmup-v1")
     prefix = getattr(args, "declare_r55_prefix", None)
     if prefix is not None:
         from .r55_declare_labels import valid_digest
@@ -654,6 +652,7 @@ def _open_declare_data(args, settings, excluded_keys):
 
 def _train(args, out: Path, status: str) -> int:
     import torch
+    from .declare_aux import auxiliary_loss_terms, declare_loss_summary, declare_loss_vector
     from .rt6_declare_labels import read_excluded_keys
     torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
@@ -698,28 +697,31 @@ def _train(args, out: Path, status: str) -> int:
     if declare_data is not None:
         state["declare_cursor"] = 0
 
-    def step_on(b, scale, step=None):
+    def step_on(b, scale, step=None, declare_sums=None):
         for g in opt.param_groups:
             g["lr"] = g["base_lr"] * scale
         if step is not None and step < args.head_warmup_buffers:
             opt.param_groups[0]["lr"] = 0.0             # the new heads fit a frozen trunk first
         tb = to_device(b, device)
         opt.zero_grad()
-        declare_rows = None
-        if declare_data is not None:
-            declare_rows, next_cursor = declare_data.read(state["declare_cursor"])
-        L = losses(model, tb, kitty_weight=args.kitty_weight, declare_rows=declare_rows)
+        L = losses(model, tb, kitty_weight=args.kitty_weight)
         bl = L["belief_sum"] / L["belief_n"].clamp_min(1.0)
         ql = L["q_sum"] / L["rows"]
         pl = L["p_sum"] / L["rows"]
         objective = args.belief_weight * bl + args.q_weight * ql + args.policy_weight * pl
-        if declare_rows is not None:
-            objective = objective + declare_settings["weight"] * L["declare"]
+        if declare_data is not None:
+            rows, next_cursor = declare_data.read(state["declare_cursor"])
+            ce, mse, candidates = auxiliary_loss_terms(
+                model.trunk, model.declare_head, rows,
+                detach_trunk=(0 if step is None else step) < args.head_warmup_buffers)
+            objective = objective + declare_settings["weight"] * (ce + mse)
         objective.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         opt.step()
-        if declare_rows is not None:
+        if declare_data is not None:
             state["declare_cursor"] = next_cursor
+            if declare_sums is not None:
+                declare_sums += declare_loss_vector(ce, mse, len(rows), candidates).cpu().numpy()
         return tuple(float(L[k].detach()) for k in ("belief_sum", "belief_n", "q_sum", "p_sum", "rows"))
 
     if args.dryrun:
@@ -801,11 +803,14 @@ def _train(args, out: Path, status: str) -> int:
         epoch = state["epoch"]
         t0 = time.time()
         sums = np.zeros(5)
+        declare_sums = np.asarray(state.get("epoch_declare_sums", [0.0] * 4))
         cur = state["buffer"]
         steps = 0
         for gi, b in stream.batches(args.seed, epoch, state["buffer"]):
             if gi != cur:
                 state["buffer"] = cur = gi
+                if declare_data is not None:
+                    state["epoch_declare_sums"] = declare_sums.tolist()
                 if time.time() - last_save > args.save_every:
                     save()
                     last_save = time.time()
@@ -815,15 +820,19 @@ def _train(args, out: Path, status: str) -> int:
                     save()
                     _status(status, "STOPPED (STOP file); checkpoint saved")
                     return 3
-            sums += np.asarray(step_on(b, lr_scale(epoch * n_buffers + gi), epoch * n_buffers + gi))
+            sums += np.asarray(step_on(b, lr_scale(epoch * n_buffers + gi), epoch * n_buffers + gi, declare_sums))
             steps += 1
             if args.max_steps and steps >= args.max_steps:
                 break
         pred = predict(model, calib, device=device)
         cm = calib_metrics(pred, calib)
-        state["history"].append({"epoch": epoch + 1, "train": _means(sums), "calib": cm,
-                                 "seconds": time.time() - t0})
-        declare_progress = f" declare_deals_seen={state['declare_cursor']}" if declare_data is not None else ""
+        history = {"epoch": epoch + 1, "train": _means(sums), "calib": cm, "seconds": time.time() - t0}
+        declare_progress = ""
+        if declare_data is not None:
+            history["declare"] = declare_loss_summary(declare_sums)
+            declare_progress = f" declare_deals_seen={state['declare_cursor']} {json.dumps(history['declare'])}"
+            state.pop("epoch_declare_sums", None)
+        state["history"].append(history)
         _status(status, f"EPOCH {epoch + 1} {_means(sums)} calib {json.dumps(cm)} "
                         f"({time.time() - t0:.0f}s){declare_progress}")
         score = cm["belief_ll"] + cm["q_nll"]

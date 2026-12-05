@@ -278,7 +278,7 @@ def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(monke
     from dev.bd_declare_speed.distill_student import DeclareHead, ballot_features as served_features
     from dev.bd_declare_speed.distill_teacher import actor_view
     from shengji.engine.round import Round
-    from shengji.train.declare_aux import auxiliary_loss, ballot_features as joint_features
+    from shengji.train.declare_aux import auxiliary_loss, auxiliary_loss_terms, ballot_features as joint_features
 
     rnd = Round("2", None, random.Random(7))
     rnd.hands[2] = ["S2"]
@@ -303,6 +303,11 @@ def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(monke
             np.testing.assert_allclose(output.numpy(), reference, atol=1e-4, rtol=0)
 
     model.train()
+    ce, mse, _ = auxiliary_loss_terms(model.trunk, model.declare_head, rows, detach_trunk=True)
+    (ce + mse).backward()
+    assert all(parameter.grad is None for parameter in model.trunk.parameters())
+    assert model.declare_head[0].weight.grad.abs().sum() > 0
+    model.zero_grad(set_to_none=True)
     loss = auxiliary_loss(model.trunk, model.declare_head, rows)
     assert torch.isfinite(loss)
     loss.backward()

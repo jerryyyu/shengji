@@ -602,7 +602,7 @@ def test_a_stopped_run_resumes_to_the_uninterrupted_runs_weights(world, tmp_path
 def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(world, tmp_path, monkeypatch):
     from shengji import seeds
     from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
-    from shengji.train import r55_declare_labels as historical
+    from shengji.train import declare_aux, r55_declare_labels as historical
     from shengji.train.belief_labels import split_of
     from shengji.train.declare_aux import export_payload
     from shengji.train.seed_clearance import key_for_seed
@@ -641,6 +641,14 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     declare_args += ["--declare-r55-prefix", str(tmp_path), str(prefix), prefix_sha, str(inventory),
                      pins["inventory_sha"], str(manifests), pins["source_manifests_sha"], pins["fresh_sha"]]
     historical_reads = []
+    detach_modes = []
+    loss_terms = declare_aux.auxiliary_loss_terms
+
+    def observe_loss(*args, detach_trunk, **kwargs):
+        detach_modes.append(detach_trunk)
+        return loss_terms(*args, detach_trunk=detach_trunk, **kwargs)
+
+    monkeypatch.setattr(declare_aux, "auxiliary_loss_terms", observe_loss)
     original_read = historical.HistoricalLeg.read
 
     def observe_read(source, index):
@@ -657,7 +665,8 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     argv = ["train", "--data", str(data), "--calib-data", str(calibration),
             "--init-readout-ckpt", str(checkpoint), "--init-sha256", digest,
             "--threads", "1", "--loader-threads", "1", "--rounds-per-batch", "2", "--microbatch-rounds", "1",
-            "--buffer-chunks", "1", "--save-every", "0", *declare_args]
+            "--head-warmup-buffers", "1", "--buffer-chunks", "1", "--report-buffer", "1",
+            "--save-every", "0", *declare_args]
     wrong = argv.copy()
     wrong[wrong.index("--init-sha256") + 1] = "0" * 64
     rejected = tmp_path / "wrong"
@@ -692,11 +701,22 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     assert ur.main([*argv, "--out", str(out)]) == 3
     stopped = torch.load(out / "checkpoint.pt", weights_only=False)
     assert stopped["state"]["declare_cursor"] > 0
+    assert stopped["state"]["epoch_declare_sums"][2] > 0
+    report = json.loads((out / "epoch-1-buffer-1.json").read_text())["train"]
+    assert report["declare_ballots"] == stopped["state"]["epoch_declare_sums"][2]
+    assert report["declare_choice_ce"] > 0 and report["declare_value_mse"] > 0
+    assert detach_modes and all(detach_modes)
     assert stopped["run"]["declare"]["split"]["calib"] == 0.6
     (out / "STOP").unlink()
     assert ur.main([*argv, "--out", str(out)]) == 0
     final = torch.load(out / "checkpoint.pt", weights_only=False)
     assert final["state"]["declare_cursor"] > stopped["state"]["declare_cursor"]
+    assert not detach_modes[-1]
+    train = final["state"]["history"][-1]["train"]
+    assert train["declare_ballots"] > stopped["state"]["epoch_declare_sums"][2]
+    assert train["declare_candidates"] >= train["declare_ballots"]
+    assert train["declare_choice_ce"] > 0 and train["declare_value_mse"] > 0
+    assert any("declare_ballots" in line for line in (out / "status.log").read_text().splitlines() if " EPOCH " in line)
     assert historical_reads == [0]
     for name in ("trunk.card_feat.weight", "q_head.1.weight", "p_head.1.weight", "readout.value.weight"):
         assert not torch.equal(final["model"][name], initializer.state_dict()[name])

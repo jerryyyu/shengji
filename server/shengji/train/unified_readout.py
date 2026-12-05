@@ -584,7 +584,7 @@ def _train(args, out: Path, status: str) -> int:
     declare_data = None
     excluded = ()
     if declare is not None:
-        from .declare_aux import auxiliary_loss, make_head
+        from .declare_aux import auxiliary_loss_terms, declare_loss_summary, declare_loss_vector, make_head
         from .rt6_declare_labels import read_excluded_keys
 
         if not args.init_readout_ckpt or not args.init_sha256:
@@ -676,7 +676,7 @@ def _train(args, out: Path, status: str) -> int:
         warm = max(1, int(0.02 * total))
         return (step + 1) / warm if step < warm else 0.5 * (1 + math.cos(math.pi * min(1.0, step / total)))
 
-    def step_on(b, step, pending_stats):
+    def step_on(b, step, pending_stats, pending_declare):
         scale = lr_scale(step)
         for g in opt.param_groups:
             g["lr"] = g["base_lr"] * scale
@@ -693,7 +693,10 @@ def _train(args, out: Path, status: str) -> int:
             _backward_batch(model, b, device, args, pending_stats=pending_stats)
         if declare_data is not None:
             rows, next_cursor = declare_data.read(state["declare_cursor"])
-            (declare["weight"] * auxiliary_loss(model.trunk, model.declare_head, rows)).backward()
+            ce, mse, candidates = auxiliary_loss_terms(
+                model.trunk, model.declare_head, rows, detach_trunk=step < args.head_warmup_buffers)
+            (declare["weight"] * (ce + mse)).backward()
+            pending_declare.append(declare_loss_vector(ce, mse, len(rows), candidates))
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=require_finite_grad)
         opt.step()
         if declare_data is not None:
@@ -754,10 +757,17 @@ def _train(args, out: Path, status: str) -> int:
                     "calib": cm, "init_calib": state.get("init_calib"),
                     "run": declare_checkpoint_run(run, state)}, out / "best.pt")
 
+    def train_metrics(sums, declare_sums):
+        result = means(sums)
+        if declare_data is not None:
+            result.update(declare_loss_summary(declare_sums))
+        return result
+
     def write_report(epoch, buffer, sums, *, steps=None):
         totals = dict(zip(SUM_KEYS, sums))
         report = {"epoch": epoch + 1, "completed_buffers": buffer, "rows": int(totals["rows"]),
-                  "leaves": int(totals["leaves"]), "train": means(sums)}
+                  "leaves": int(totals["leaves"]),
+                  "train": train_metrics(sums, state.get("epoch_declare_sums"))}
         if steps is not None:
             report["steps"] = steps
         path = out / f"epoch-{epoch + 1}-buffer-{buffer}.json"
@@ -802,6 +812,7 @@ def _train(args, out: Path, status: str) -> int:
     last_save = time.time()
     while state["epoch"] < args.epochs:
         epoch, t0, sums, cur, steps = state["epoch"], time.time(), np.zeros(len(SUM_KEYS)), state["buffer"], 0
+        declare_sums = np.asarray(state.get("epoch_declare_sums", [0.0] * 4))
         if cur:
             if "epoch_sums" in state:
                 sums[:] = state["epoch_sums"]
@@ -814,6 +825,7 @@ def _train(args, out: Path, status: str) -> int:
             train_start = time.monotonic()
             trained_rows = tensor_bytes = driver_bytes = max_batch_rounds = 0
         pending_stats = []
+        pending_declare = []
         for gi, b in stream.batches(args.seed, epoch, state["buffer"]):
             if gi != cur:
                 if pause_at_report and gi > report_buffer:
@@ -821,8 +833,13 @@ def _train(args, out: Path, status: str) -> int:
                 if pending_stats:
                     sums += _buffer_totals(pending_stats)
                     pending_stats.clear()
+                if pending_declare:
+                    declare_sums += _buffer_totals(pending_declare)
+                    pending_declare.clear()
                 state["buffer"] = cur = gi
                 state["epoch_sums"] = sums.tolist()
+                if declare_data is not None:
+                    state["epoch_declare_sums"] = declare_sums.tolist()
                 if gi == report_buffer:
                     if pause_at_report:
                         capacity = (
@@ -835,12 +852,12 @@ def _train(args, out: Path, status: str) -> int:
                 if time.time() - last_save > args.save_every:
                     save()
                     last_save = time.time()
-                    _status(status, f"epoch {epoch + 1} buffer {gi}/{n_buffers} {json.dumps({k: round(v, 5) for k, v in means(sums).items()})}"
+                    _status(status, f"epoch {epoch + 1} buffer {gi}/{n_buffers} {json.dumps({k: round(v, 5) for k, v in train_metrics(sums, declare_sums).items()})}"
                                     f" ({time.time() - t0:.0f}s)")
                 if (out / "STOP").exists() or (args.max_seconds and time.time() - started > args.max_seconds):
                     save()
                     return stopped()
-            step_on(b, epoch * n_buffers + gi, pending_stats)
+            step_on(b, epoch * n_buffers + gi, pending_stats, pending_declare)
             if capture_capacity:
                 max_batch_rounds = max(max_batch_rounds, len(b["tok_int"]))
                 trained_rows += len(b["rr"])
@@ -854,20 +871,24 @@ def _train(args, out: Path, status: str) -> int:
                 break
         if pending_stats:
             sums += _buffer_totals(pending_stats)
+        if pending_declare:
+            declare_sums += _buffer_totals(pending_declare)
         if pause_at_report:
             raise UnifiedReadoutError("training ended before the requested report boundary")
         if capture_capacity:
             capacity = capacity_sample(epoch, trained_rows, steps, train_start, tensor_bytes, driver_bytes)
             _status(status, f"CAPACITY {json.dumps(capacity, allow_nan=False)}")
         cm = evaluate(model, calib, rounds_per_batch=calib_rounds, device=device)
-        state["history"].append({"epoch": epoch + 1, "train": means(sums), "calib": cm, "seconds": time.time() - t0})
+        train = train_metrics(sums, declare_sums)
+        state["history"].append({"epoch": epoch + 1, "train": train, "calib": cm, "seconds": time.time() - t0})
         coverage = ""
         if "train_start_buffer" in state:
             start_buffer = state.pop("train_start_buffer")
             state["history"][-1]["train_start_buffer"] = start_buffer
             coverage = f" train_start_buffer={start_buffer}"
         state.pop("epoch_sums", None)
-        _status(status, f"EPOCH {epoch + 1} train {json.dumps({k: round(v, 5) for k, v in means(sums).items()})} "
+        state.pop("epoch_declare_sums", None)
+        _status(status, f"EPOCH {epoch + 1} train {json.dumps({k: round(v, 5) for k, v in train.items()})} "
                         f"calib {json.dumps(cm)} steps={steps} ({time.time() - t0:.0f}s){coverage}")
         state["epoch"] += 1
         state["buffer"] = 0

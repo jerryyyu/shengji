@@ -1,5 +1,7 @@
 """Differentiable declaration ballots for joint unified-trunk training."""
 
+from contextlib import nullcontext
+
 import numpy as np
 
 from .declare_features import _trunk_input, ballot_layout
@@ -49,13 +51,14 @@ def ballot_features(trunk, rows):
     return batches
 
 
-def auxiliary_loss(trunk, head, rows):
+def auxiliary_loss_terms(trunk, head, rows, *, detach_trunk=False):
     """Match the frozen comparator's choice CE and candidate-value MSE."""
     import torch
     from torch.nn import functional as F
     from torch.nn.utils.rnn import pad_sequence
 
-    features = ballot_features(trunk, rows)
+    with torch.no_grad() if detach_trunk else nullcontext():
+        features = ballot_features(trunk, rows)
     predictions = head(torch.cat(features)).split([len(batch) for batch in features])
     choices = [[option["cards"] for option in row["candidates"]].index(row["choice"]) for row in rows]
     logits = pad_sequence([prediction[:, 0] for prediction in predictions], batch_first=True,
@@ -65,7 +68,25 @@ def auxiliary_loss(trunk, head, rows):
     targets = values.new_tensor([value for row in rows for value in row["values"]])
     if targets.shape != values.shape or not torch.isfinite(targets).all():
         raise ValueError("invalid candidate-aligned W64 targets")
-    return choice_loss + F.mse_loss(values, targets)
+    return choice_loss, F.mse_loss(values, targets), len(targets)
+
+
+def auxiliary_loss(trunk, head, rows):
+    ce, mse, _ = auxiliary_loss_terms(trunk, head, rows)
+    return ce + mse
+
+
+def declare_loss_vector(ce, mse, ballots, candidates):
+    import torch
+
+    return torch.stack((ce.detach() * ballots, mse.detach() * candidates,
+                        ce.new_tensor(ballots), mse.new_tensor(candidates)))
+
+
+def declare_loss_summary(sums):
+    ce, mse, ballots, candidates = sums
+    return dict(declare_choice_ce=ce / max(ballots, 1), declare_value_mse=mse / max(candidates, 1),
+                declare_ballots=int(ballots), declare_candidates=int(candidates))
 
 
 def make_head(trunk_config, width):

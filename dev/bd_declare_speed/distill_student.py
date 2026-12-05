@@ -70,6 +70,34 @@ class DeclareHead:
     second_weight: np.ndarray | None = None
     second_bias: np.ndarray | None = None
 
+    def __post_init__(self):
+        if (self.second_weight is None) != (self.second_bias is None):
+            raise ValueError("incomplete second declaration head layer")
+        for field in fields(self):
+            if field.name != "model_sha" and getattr(self, field.name) is not None:
+                value = np.array(getattr(self, field.name), dtype=np.float32, copy=True)
+                value.setflags(write=False)
+                object.__setattr__(self, field.name, value)
+
+        first_width = self.hidden_bias.size
+        last_width = first_width
+        if self.second_weight is not None:
+            last_width = self.second_bias.size
+            if (self.second_bias.ndim != 1 or not last_width
+                    or self.second_weight.shape != (last_width, first_width)):
+                raise ValueError("invalid second declaration head dimensions")
+        if (self.center.ndim != 1 or self.scale.shape != self.center.shape
+                or self.hidden_bias.ndim != 1 or not first_width
+                or self.hidden_weight.shape != (self.hidden_bias.size, self.center.size)
+                or self.output_weight.shape != (2, last_width) or self.output_bias.shape != (2,)
+                or not all(np.isfinite(getattr(self, field.name)).all()
+                           for field in fields(self) if field.name != "model_sha" and getattr(self, field.name) is not None)
+                or not (self.scale > 0).all()):
+            raise ValueError("invalid distilled head dimensions or weights")
+
+    def __deepcopy__(self, memo):
+        return self
+
     def to_payload(self):
         return dict(model_sha=self.model_sha, **{
             field.name: getattr(self, field.name).tolist()
@@ -100,6 +128,9 @@ class DeclareHead:
         heuristic, admitted = bot.declare_gate(rnd, seat, final)
         if not admitted:
             return heuristic
+        return self.score_admitted(bot, rnd, seat, final, heuristic)[0]
+
+    def score_admitted(self, bot, rnd, seat, final, heuristic):
         trunk = bot.unified_value_model
         if trunk.package_sha256 != self.model_sha:
             raise ValueError("distilled declaration head requires its pinned trunk")
@@ -107,7 +138,7 @@ class DeclareHead:
         ballot = [dict(banker=banker, trump=trump, cards=" ".join(cards) if cards else PASS)
                   for (banker, trump), cards in outcomes]
         scores = self.predict(ballot_features(trunk, actor_view(rnd, seat, final), ballot))
-        return outcomes[int(np.argmax(scores[:, 0]))][1]
+        return outcomes[int(np.argmax(scores[:, 0]))][1], len(ballot)
 
 
 def fit_head(trunk, rows, *, epochs=60, width=32, seed=0, second_layer=False):

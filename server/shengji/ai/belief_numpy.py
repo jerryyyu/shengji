@@ -389,7 +389,7 @@ def decision_inputs(rnd, seat: int, refusals: Sequence[Any] = (), mem=None, *,
     inp = history_tokens(rnd, refusals)
     inp.update({
         "card_feat": card_feat,
-        "banker": int(rnd.banker), "seat": int(seat),
+        "banker": None if rnd.banker is None else int(rnd.banker), "seat": int(seat),
         "X": np.concatenate([x, sizes.astype(np.float32) / 25.0]),
         "row_card": row_card_planes(x[None])[0], "M": M,
         "n_c": n_c, "sizes": sizes, "K": K,

@@ -1,0 +1,143 @@
+"""Collect reserved W64 declaration labels and evaluate a frozen-trunk student."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+
+from shengji import releases, seeds
+from shengji.engine import fast, rules_profile
+from shengji.luna.atomic_io import publish_exclusive_bytes
+from shengji.train.data import deal_key
+
+from .declare_duel import _bd64_baseline, _start_round_for
+from .distill_student import ballot_features, fit_head
+from .distill_teacher import deal_rows
+
+WINDOWS = {
+    "teacher": ("udv-teacher-pilot-2941410000", "trajectory", 2941410000,
+                "8df35d4cc5e36669e8c8bf8da804d49d7d8f727b3a31ef1562a62dbe81e8b19d"),
+    "panel": ("udv-declare-panel-2941400000", "screen", 2941400000,
+              "c78a45b4068805f83b3b6b88f6050294759e8aa578e3f246f639d86574de64a6"),
+}
+COUNT = 2048
+SHARD = 64
+
+
+def registered_window(kind):
+    name, purpose, start, _ = WINDOWS[kind]
+    entry = seeds.find(seeds.load(), name)
+    if (entry is None or entry["purpose"] != purpose or entry["seed0"] != start
+            or entry["clusters"] != COUNT):
+        raise ValueError(f"{name}: exact reservation required")
+    return start
+
+
+def collect_shard(kind, shard, teacher, incumbent, model_sha):
+    from dev.s175.screen_duel import duel
+
+    start = registered_window(kind)
+    offset = shard * SHARD
+    if not 0 <= offset < COUNT:
+        raise ValueError("shard outside the reserved window")
+    deals = []
+    for seed in range(start + offset, start + offset + SHARD):
+        rnd, _ = _start_round_for(seed, start)
+        key = deal_key(rnd.deck)
+        seat_seeds = [duel.seat_seed(seed, seat) for seat in range(4)]
+        rows = deal_rows(rnd, [incumbent.make(s) for s in seat_seeds],
+                         [teacher.make(s) for s in seat_seeds], model_sha=model_sha)
+        deals.append(dict(seed=seed, key=key, rows=rows))
+    return dict(kind=kind, shard=shard, model_sha=model_sha, deals=deals)
+
+
+def load_window(directory, kind, model_sha):
+    start = registered_window(kind)
+    deals = []
+    for shard in range(COUNT // SHARD):
+        packet = json.loads((directory / f"{kind}-{shard:02d}.json").read_bytes())
+        if (packet["kind"], packet["shard"], packet["model_sha"]) != (kind, shard, model_sha):
+            raise ValueError("label shard identity differs")
+        first = start + shard * SHARD
+        if [deal["seed"] for deal in packet["deals"]] != list(range(first, first + SHARD)):
+            raise ValueError("label shard has missing or reordered deals")
+        deals.extend(packet["deals"])
+    keys = {deal["key"] for deal in deals}
+    digest = hashlib.sha256("\n".join(sorted(keys)).encode()).hexdigest()
+    if len(keys) != COUNT or digest != WINDOWS[kind][3]:
+        raise ValueError("label deal keys do not match the exposure-cleared window")
+    return keys, [row for deal in deals for row in deal["rows"]]
+
+
+def evaluate_head(trunk, head, panel):
+    agree = 0
+    regret = []
+    for row in panel:
+        candidates = row["candidates"]
+        features = ballot_features(trunk, row["actor"], candidates)
+        index = int(np.argmax(head.predict(features)[:, 0]))
+        agree += candidates[index]["cards"] == row["choice"]
+        chosen = [option["cards"] for option in candidates].index(row["choice"])
+        values = np.asarray(row["values"], dtype=np.float64)
+        if values.shape != (len(candidates),) or not np.isfinite(values).all():
+            raise ValueError("panel values are incomplete or nonfinite")
+        regret.append(max(0.0, float(values[chosen] - values[index])))
+    if not regret:
+        raise ValueError("panel contains no admitted examples")
+    n = len(regret)
+    rate, loss = agree / n, float(np.mean(regret))
+    return dict(admitted=n, agreed=agree, agreement=rate, mean_positive_w64_regret=loss,
+                passed=n >= 256 and rate >= 0.98 and loss <= 0.005)
+
+
+def main():
+    from dev.s175.screen_duel import duel
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rt5-pair", type=Path, required=True)
+    parser.add_argument("--packages", type=Path, action="append", required=True)
+    sub = parser.add_subparsers(dest="action", required=True)
+    collect = sub.add_parser("collect")
+    collect.add_argument("kind", choices=WINDOWS)
+    collect.add_argument("--shard", type=int, required=True)
+    collect.add_argument("--out-dir", type=Path, required=True)
+    evaluate = sub.add_parser("fit-eval")
+    evaluate.add_argument("--teacher-dir", type=Path, required=True)
+    evaluate.add_argument("--panel-dir", type=Path, required=True)
+    evaluate.add_argument("--report", type=Path, required=True)
+    args = parser.parse_args()
+    if not fast.activate() or rules_profile.active() != rules_profile.DEFAULT:
+        parser.error("compiled engine and default rules profile required")
+    teacher = _bd64_baseline(args.packages, args.rt5_pair)
+    trunk = teacher.make(0).unified_value_model
+    if args.action == "collect":
+        manifest = releases.load(55)
+        paths = {}
+        for directory in args.packages:
+            paths.update(releases.package_paths(manifest, directory))
+        incumbent = duel.Side(releases.local_env(manifest, paths))
+        output = args.out_dir / f"{args.kind}-{args.shard:02d}.json"
+        if output.exists():
+            parser.error(f"already exists: {output}")
+        result = collect_shard(args.kind, args.shard, teacher, incumbent, trunk.package_sha256)
+    else:
+        train_keys, train = load_window(args.teacher_dir, "teacher", trunk.package_sha256)
+        panel_keys, panel = load_window(args.panel_dir, "panel", trunk.package_sha256)
+        if train_keys & panel_keys:
+            raise ValueError("teacher and held-out panel overlap")
+        output = args.report
+        if output.exists():
+            parser.error(f"already exists: {output}")
+        head = fit_head(trunk, train)
+        result = dict(model_sha=trunk.package_sha256, train_rows=len(train),
+                      **evaluate_head(trunk, head, panel), head=head.to_payload())
+    # Serialize before exclusive creation so an invalid value cannot leave a partial label shard.
+    encoded = json.dumps(result, allow_nan=False) + "\n"
+    publish_exclusive_bytes(output, encoded.encode("utf-8"))
+
+
+if __name__ == "__main__":
+    main()

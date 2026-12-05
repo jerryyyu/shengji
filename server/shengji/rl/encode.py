@@ -118,7 +118,7 @@ def encode_obs(rnd: Round, seat: int, *, mem: "Memory | None" = None) -> list[fl
     suit_onehot = [0.0] * 5  # S H D C NT
     if rnd.trump_is_nt:
         suit_onehot[4] = 1.0
-    elif rnd.trump_suit in SUITS:
+    elif rnd.trump_suit is not None and rnd.trump_suit in SUITS:
         suit_onehot[SUITS.index(rnd.trump_suit)] = 1.0
     obs += suit_onehot
     rank_onehot = [0.0] * 13

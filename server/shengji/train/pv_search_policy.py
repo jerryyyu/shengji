@@ -3708,11 +3708,17 @@ class PVSearchBot(PolicyValueBot):
             if check_budget is not None:
                 check_budget()
 
-        for _ in range(worlds):
+        site = getattr(self, "unified_site", None)
+        draw = None
+        for world_index in range(worlds):
             if check_budget is not None:
                 check_budget()
             if self.value_declare_pass_worlds:
                 hands, kitty = declare_pass_worlds.sample_pass_world(rnd, seat, rng, pass_stats)
+            elif site is not None and site["site"] == "declare":
+                if world_index == 0:
+                    draw = value_declare_model.declare_world_sampler(rnd, seat)
+                hands, kitty = draw(rng)
             else:
                 hands, kitty = value_declare_model.sample_declare_world(rnd, seat, rng)
             for index, option in enumerate(candidates):

@@ -566,6 +566,21 @@ def test_legal_world_census_uses_both_real_seat_mirrors(package_dirs, tmp_path, 
 
     assert result == read()
     assert result["verdict"] == "VALID", result["reasons"]
+    assert result["solver_draw_rate"] == result["solver_census"]["solver_draws"] / result["solver_census"]["draws"]
+    assert not result["clears_recovery_bar"]
+    monkeypatch.setattr(reliability_readout, "MIN_RELIABILITY_DEALS", 1)
+    assert result["solver_census"]["solver_draws"] == 0
+    assert read()["clears_recovery_bar"]
+    counts = mirrors[0]["solver_census"]
+    original_counts = counts.copy()
+    draws_below_limit = 1_001 - mirrors[1]["solver_census"]["draws"]
+    counts.update(draws=draws_below_limit, solver_draws=1, independent_worlds=draws_below_limit,
+                  delivered_worlds=draws_below_limit + counts["repeated_worlds"])
+    assert read()["clears_recovery_bar"]
+    counts["draws"] -= 1
+    at_limit = read()
+    assert at_limit["solver_draw_rate"] == 0.001 and not at_limit["clears_recovery_bar"]
+    counts.update(original_counts)
     for side in ("ex", "def"):
         play = next(play for play in mirrors[0]["plays"] if play[0] == side and play[1] == "search")
         play[3] = 1

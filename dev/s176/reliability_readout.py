@@ -11,6 +11,7 @@ from .reliability_census import RECIPE, SLOT_SCHEMA, summarize_recovery
 
 paired = s167_readout.r170
 validity = paired.va
+MIN_RELIABILITY_DEALS = 2_000
 
 
 def summarize_slots(slots, *, seed0, deals, kind):
@@ -54,10 +55,14 @@ def summarize_slots(slots, *, seed0, deals, kind):
     for side, counts in phase_faults.items():
         if any(counts.values()):
             room_reasons.append(f"{side}: play or bury belief faults")
+    verdict = validity.invalid_verdict("DEV") if room_reasons else check["verdict"]
     return {
-        "verdict": validity.invalid_verdict("DEV") if room_reasons else check["verdict"],
+        "verdict": verdict,
         "reasons": check["reasons"] + room_reasons,
         "paired_validity": check,
         "belief_faults_by_side": {side: dict(counts) for side, counts in phase_faults.items()},
         "solver_census": dict(census),
+        "solver_draw_rate": census["solver_draws"] / census["draws"],
+        "clears_recovery_bar": (verdict == "VALID" and deals >= MIN_RELIABILITY_DEALS
+                                and census["solver_draws"] * 1_000 < census["draws"]),
     }

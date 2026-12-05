@@ -16,6 +16,7 @@ machine=${FLY_MACHINE_ID:?}
 case "$mode" in
   serial) mode_args=() ;;
   async) mode_args=(--async-deal) ;;
+  student) mode_args=(--student-report "$PWD/student-report.json") ;;
   *) exit 6 ;;
 esac
 
@@ -24,6 +25,11 @@ esac
 [ "$(sha256sum bundle.tgz | cut -d ' ' -f 1)" = "$bundle_sha" ] || exit 6
 tar -xOf bundle.tgz SHA256SUMS | cmp -s - SHA256SUMS || exit 6
 sha256sum --quiet --strict --check SHA256SUMS || exit 6
+if [ "$mode" = student ]; then
+  student_sha=$(awk '$2 == "student-report.json" { print $1 }' SHA256SUMS)
+  [[ "$student_sha" =~ ^[a-f0-9]{64}$ ]] || exit 6
+  mode_args+=("$student_sha")
+fi
 (cd /app && sha256sum --quiet --strict --check /tmp/shengji-udv/image-source.sha256) || exit 6
 [ "$(sha256sum inventory.json | cut -d ' ' -f 1)" = "$inventory_sha" ] || exit 6
 /app/server/.venv/bin/python -B dev/s171/fly_declare_admission.py inventory.json "$machine" "$image" || exit 6

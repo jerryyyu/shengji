@@ -12,16 +12,20 @@ from shengji.engine import fast, rules_profile
 from shengji.luna.atomic_io import publish_exclusive_bytes
 
 from .declare_duel import _bd64_baseline
-from .distill_pilot import collect_shard, registered_window, SHARD
+from .distill_pilot import INDEPENDENT_SEED_OFFSET, collect_shard, registered_window, SHARD
 
 TRAIN_SHARDS = (0, 1, 2, 3)
-TEACHER_SEED_OFFSET = 1 << 48
+TEACHER_SEED_OFFSET = INDEPENDENT_SEED_OFFSET
 
 
 def read_sealed_training(directory, manifest, digest):
+    return read_sealed_shards(directory, manifest, digest, "teacher", TRAIN_SHARDS)
+
+
+def read_sealed_shards(directory, manifest, digest, kind, shards):
     manifest_bytes = manifest.read_bytes()
     if sha256(manifest_bytes).hexdigest() != digest:
-        raise ValueError("training manifest digest differs")
+        raise ValueError(f"{kind} manifest digest differs")
     entries = {}
     for line in manifest_bytes.decode().splitlines():
         checksum, name = line.split(maxsplit=1)
@@ -30,11 +34,11 @@ def read_sealed_training(directory, manifest, digest):
             raise ValueError(f"duplicate manifest entry for {name}")
         entries[name] = checksum
     payloads = []
-    for shard in TRAIN_SHARDS:
-        name = f"teacher-{shard:02d}.json"
+    for shard in shards:
+        name = f"{kind}-{shard:02d}.json"
         payload = (directory / name).read_bytes()
         if sha256(payload).hexdigest() != entries.get(name):
-            raise ValueError(f"training seal differs for {name}")
+            raise ValueError(f"label seal differs for {name}")
         payloads.append(payload)
     return [json.loads(payload) for payload in payloads]
 

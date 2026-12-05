@@ -67,23 +67,29 @@ class DeclareHead:
     hidden_bias: np.ndarray
     output_weight: np.ndarray
     output_bias: np.ndarray
+    second_weight: np.ndarray | None = None
+    second_bias: np.ndarray | None = None
 
     def to_payload(self):
         return dict(model_sha=self.model_sha, **{
             field.name: getattr(self, field.name).tolist()
-            for field in fields(self) if field.name != "model_sha"
+            for field in fields(self) if field.name != "model_sha" and getattr(self, field.name) is not None
         })
 
     @classmethod
     def from_payload(cls, payload):
+        if ("second_weight" in payload) != ("second_bias" in payload):
+            raise ValueError("incomplete second declaration head layer")
         return cls(model_sha=payload["model_sha"], **{
             field.name: np.asarray(payload[field.name], dtype=np.float32)
-            for field in fields(cls) if field.name != "model_sha"
+            for field in fields(cls) if field.name != "model_sha" and field.name in payload
         })
 
     def predict(self, features):
         hidden = np.maximum(0, ((features - self.center) / self.scale)
                             @ self.hidden_weight.T + self.hidden_bias)
+        if self.second_weight is not None:
+            hidden = np.maximum(0, hidden @ self.second_weight.T + self.second_bias)
         result = hidden @ self.output_weight.T + self.output_bias
         if not np.isfinite(result).all():
             raise ValueError("distilled declaration produced a nonfinite score")
@@ -104,7 +110,7 @@ class DeclareHead:
         return outcomes[int(np.argmax(scores[:, 0]))][1]
 
 
-def fit_head(trunk, rows, *, epochs=60, width=32, seed=0):
+def fit_head(trunk, rows, *, epochs=60, width=32, seed=0, second_layer=False):
     """Fit an option logit and W64 value on shared, frozen actor features."""
     import torch
     from torch import nn
@@ -127,7 +133,10 @@ def fit_head(trunk, rows, *, epochs=60, width=32, seed=0):
     x = torch.from_numpy((inputs - center) / scale)
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(seed)
-        net = nn.Sequential(nn.Linear(x.shape[1], width), nn.ReLU(), nn.Linear(width, 2))
+        hidden_layers = [nn.Linear(x.shape[1], width), nn.ReLU()]
+        if second_layer:
+            hidden_layers.extend((nn.Linear(width, width), nn.ReLU()))
+        net = nn.Sequential(*hidden_layers, nn.Linear(width, 2))
     # Pad indices for variable-width classification. Masking keeps padded options out of the loss.
     options = torch.arange(max(lengths))[None, :]
     valid = options < torch.tensor(lengths)[:, None]
@@ -143,4 +152,6 @@ def fit_head(trunk, rows, *, epochs=60, width=32, seed=0):
         loss.backward()
         optimizer.step()
     params = [p.detach().numpy().copy() for p in net.parameters()]
-    return DeclareHead(trunk.package_sha256, center, scale, *params)
+    first = params[:2]
+    second = params[2:4] if second_layer else ()
+    return DeclareHead(trunk.package_sha256, center, scale, *first, *params[-2:], *second)

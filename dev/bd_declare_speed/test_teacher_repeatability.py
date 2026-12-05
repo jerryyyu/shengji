@@ -49,7 +49,8 @@ def test_real_w64_replay_has_same_admitted_snapshots(monkeypatch):
     from shengji.engine import fast
 
     from dev.s175.screen_duel import duel
-    from . import distill_pilot as pilot
+    from . import denoised_fit, distill_pilot as pilot
+    from .distill_student import DeclareHead, ballot_features, fit_head
 
     root = os.environ.get("S208_FIXTURE_ROOT")
     if root is None:
@@ -60,7 +61,9 @@ def test_real_w64_replay_has_same_admitted_snapshots(monkeypatch):
     teacher = reader._bd64_baseline([packages], root / "mini-wide.VlR5Xh/local-pair.json")
     manifest = releases.load(55)
     incumbent = duel.Side(releases.local_env(manifest, releases.package_paths(manifest, packages)))
-    model_sha = teacher.make(0).unified_value_model.package_sha256
+    bot = teacher.make(0)
+    trunk = bot.unified_value_model
+    model_sha = trunk.package_sha256
     monkeypatch.setattr(reader, "TRAIN_SHARDS", (0,))
     monkeypatch.setattr(reader, "SHARD", 4)
     monkeypatch.setattr(pilot, "SHARD", 4)
@@ -76,3 +79,17 @@ def test_real_w64_replay_has_same_admitted_snapshots(monkeypatch):
     assert [row["values"] for deal in initial["deals"] for row in deal["rows"]] != [
         row["values"] for deal in repeated["deals"] for row in deal["rows"]
     ]
+
+    keys = sorted(deal["key"] for deal in initial["deals"])
+    window = pilot.WINDOWS["teacher"]
+    monkeypatch.setattr(pilot, "COUNT", 4)
+    monkeypatch.setitem(pilot.WINDOWS, "teacher", (*window[:3], hashlib.sha256("\n".join(keys).encode()).hexdigest()))
+    monkeypatch.setattr(pilot, "registered_window", lambda _: window[2])
+    _, averaged = denoised_fit.denoised_training([initial], [repeated], model_sha=model_sha,
+                                                 margin=bot.value_declare_margin)
+    assert len(averaged) == report["admitted"]
+    head = fit_head(trunk, averaged, width=128, second_layer=True, epochs=2)
+    clone = DeclareHead.from_payload(head.to_payload())
+    first = averaged[0]
+    features = ballot_features(trunk, first["actor"], first["candidates"])
+    assert clone.predict(features).tolist() == head.predict(features).tolist()

@@ -48,6 +48,21 @@ class FewWorldHead:
         return self.head.score_admitted(bot, rnd, seat, final, heuristic, feature_encoder=encode)
 
 
+def _valid_scale_schedule(evidence):
+    schedule = evidence.get("schedule")
+    shards = evidence.get("train_shards")
+    epochs = evidence.get("epochs")
+    if (schedule not in ("pilot", "shard") or type(epochs) is not int
+            or epochs != scorer.SCALE_SCHEDULE_EPOCHS[schedule]
+            or type(shards) is not int or shards < 1):
+        return False
+    expected = epochs * (shards if schedule == "shard" else 1)
+    steps = evidence.get("optimizer_steps")
+    return (type(steps) is int and steps == expected
+            and (evidence.get("shard_order_seed") == scorer.SCALE_SHARD_ORDER_SEED
+                 if schedule == "shard" else "shard_order_seed" not in evidence))
+
+
 def _scale_head(evidence):
     inputs = evidence.get("input_manifests")
     architecture = evidence.get("architecture")
@@ -57,7 +72,7 @@ def _scale_head(evidence):
             or evidence.get("model_sha") != RT5_A_SHA256["UNIFIED"]
             or evidence.get("invalid") != 0 or evidence.get("passed") is not True
             or evidence.get("variant") not in ("plain", "regret-aware")
-            or evidence.get("epochs") != 60 or evidence.get("regret_ceiling") != DENOISED_REGRET
+            or not _valid_scale_schedule(evidence) or evidence.get("regret_ceiling") != DENOISED_REGRET
             or architecture not in ([128, 128], [256, 256])
             or not isinstance(inputs, dict) or set(inputs) != {"training", "panel"}
             or inputs["panel"] != SCALE_PANEL_SHA

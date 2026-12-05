@@ -91,7 +91,8 @@ def test_only_the_exact_nominated_report_can_retain_an_offline_fail(monkeypatch)
 def _scale_report(head, worlds):
     report = _denoised_report(head)
     report.update(invalid=0, training_window=student.SCALE_TRAINING_WINDOW,
-                  panel_window=student.SCALE_PANEL_WINDOW, variant="plain", epochs=60,
+                  panel_window=student.SCALE_PANEL_WINDOW, variant="plain", epochs=8, schedule="shard",
+                  train_shards=3, optimizer_steps=24, shard_order_seed=0,
                   reference_report_sha256=student.NOMINATED_STUDENT_SHA256,
                   input_manifests={"training": "a" * 64, "panel": student.SCALE_PANEL_SHA})
     if worlds:
@@ -104,6 +105,8 @@ def _scale_report(head, worlds):
     ({"few_worlds": 8, "world_feature_seed": 0}, "panel or feature recipe"),
     ({"few_worlds": 4, "world_feature_seed": student.few_world.FEATURE_SEED}, "weights differ"),
     ({"passed": False}, "held-out bar"),
+    ({"optimizer_steps": 8}, "panel or feature recipe"),
+    ({"epochs": 60}, "panel or feature recipe"),
 ])
 def test_scale_report_refuses_wrong_cohort_or_feature_shape(override, error):
     width = 128

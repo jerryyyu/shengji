@@ -155,6 +155,38 @@ def test_declare_off_play_control_uses_same_sealed_deals_and_refuses_label_overl
         lower, upper = margin["bootstrap_ci95"]
         assert margin["max_loss_increase"] == max(2 * abs(noise["losses"][head]["delta"]), (upper - lower) / 2)
 
+    qualified = report.with_name("play-control-from-repeat.json")
+    noise_sha = us.sha256_file(repeat_report)
+    qualification_args = [*compare[:-1], str(qualified), "--noise-report", str(repeat_report), noise_sha]
+    assert play_control.main(qualification_args) == 0
+    gate = json.loads(qualified.read_text())["play_loss_gate"]
+    assert gate["noise_report_sha256"] == noise_sha
+    assert gate["max_loss_increase"] == {
+        head: margin["max_loss_increase"] for head, margin in noise["margins"].items()
+    }
+    assert gate["passed_by_head"] == {
+        head: result["losses"][head]["delta_ci95"][1] <= bound
+        for head, bound in gate["max_loss_increase"].items()
+    }
+
+    unused_joint = qualification_args.copy()
+    unused_joint[unused_joint.index("--joint") + 1] = str(tmp_path / "unused-joint")
+    unused_report = report.with_name("must-not-publish.json")
+    unused_joint[unused_joint.index("--report") + 1] = str(unused_report)
+    with pytest.raises(ValueError, match="input seal differs"):
+        play_control.main([*unused_joint[:-1], "0" * 64])
+    foreign = report.with_name("foreign-noise.json")
+    foreign.write_text(json.dumps(dict(noise, holdout_pins={})))
+    with pytest.raises(ValueError, match="differs from the frozen control or holdout"):
+        play_control.main([*unused_joint[:-2], str(foreign), us.sha256_file(foreign)])
+    inconsistent = report.with_name("inconsistent-noise.json")
+    changed = dict(noise["margins"])
+    changed["belief"] = dict(changed["belief"], max_loss_increase=changed["belief"]["max_loss_increase"] + 1)
+    inconsistent.write_text(json.dumps(dict(noise, margins=changed)))
+    with pytest.raises(ValueError, match="invalid seed-repeat bound"):
+        play_control.main([*unused_joint[:-2], str(inconsistent), us.sha256_file(inconsistent)])
+    assert not unused_report.exists()
+
     capped = dict(control_run, calib_rows=1)
     first = us.calibration_entries([str(calib)], max_rows=1, seed=capped["seed"])
     other_seed = next(seed for seed in range(20)

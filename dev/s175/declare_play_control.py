@@ -23,6 +23,11 @@ else:
     import r55_fit_inputs as inputs
 
 
+BOOTSTRAP_DRAWS = 4096
+BOOTSTRAP_SEED = 175
+NOISE_SCHEMA = "shengji-rt6-control-seed-repeat-v1"
+
+
 def _fit(root, settings, init):
     path, recipe, digest = post_fit.fit_inputs(Path(root), settings, init)
     model, saved = held._load_pinned_checkpoint(path, digest, "checkpoint differs from its fit terminal")
@@ -44,10 +49,6 @@ def _span(store):
             or not recipe.startswith(STORE_DEAL_RECIPE_PREFIX)):
         raise ValueError("expected an exact seeded trajectory span for the play comparison")
     return start, start + count
-
-
-BOOTSTRAP_DRAWS = 4096
-BOOTSTRAP_SEED = 175
 
 
 def _check_exposure(recipe, declare, spans, guard):
@@ -100,6 +101,10 @@ def _check_seed_repeat(control, repeat):
         raise ValueError("control seed repeat changed selected training or calibration chunks")
 
 
+def _noise_margin(delta, lo, hi):
+    return max(2 * abs(delta), (hi - lo) / 2)
+
+
 def _noise_margins(games, sums, counts, losses):
     """Resample same-deal loss totals and target counts together."""
     order = sorted(range(len(games)), key=games.__getitem__)
@@ -118,17 +123,59 @@ def _noise_margins(games, sums, counts, losses):
     return {
         head: {
             "bootstrap_ci95": [float(lo[i]), float(hi[i])],
-            "max_loss_increase": max(2 * abs(losses[head]["delta"]), float(hi[i] - lo[i]) / 2),
+            "max_loss_increase": _noise_margin(losses[head]["delta"], float(lo[i]), float(hi[i])),
         }
         for i, head in enumerate(held.LOSSES)
     }
 
+
+def _holdout_pins(holdout):
+    return {
+        str(Path(directory) / "rt4-extract"): {
+            "rt4-extract/manifest.json": labels, "rt4-extract/hist/manifest.json": history,
+            "store/manifest.json": outcome,
+        }
+        for directory, labels, history, outcome in holdout
+    }
+
+
+def _frozen_noise_bounds(args, control_sha, seed):
+    path, digest = args.noise_report
+    report = pinned_json(Path(path), digest)
+    expected = dict(schema=NOISE_SCHEMA, status="DIAGNOSTIC", init_sha256=args.init_sha256,
+                    control_sha256=control_sha, control_seed=seed, holdout_pins=_holdout_pins(args.holdout),
+                    optimizer_updates_per_epoch=args.expected_epoch_updates,
+                    bootstrap_seed=BOOTSTRAP_SEED, bootstrap_draws=BOOTSTRAP_DRAWS)
+    if not isinstance(report, dict) or any(report.get(key) != value for key, value in expected.items()):
+        raise ValueError("seed-repeat report differs from the frozen control or holdout")
+    margins, losses = report.get("margins"), report.get("losses")
+    if (not isinstance(margins, dict) or margins.keys() != held.LOSSES.keys()
+            or not isinstance(losses, dict) or losses.keys() != held.LOSSES.keys()):
+        raise ValueError("seed-repeat report must contain every play-loss bound")
+
+    bounds = {}
+    for head, margin in margins.items():
+        try:
+            lo, hi = margin["bootstrap_ci95"]
+            delta = losses[head]["delta"]
+            bound = margin["max_loss_increase"]
+            if (not all(type(value) in (int, float) and math.isfinite(value) for value in (lo, hi, delta, bound))
+                    or lo > hi or bound != _noise_margin(delta, lo, hi)):
+                raise ValueError("invalid interval or bound")
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f"{head}: invalid seed-repeat bound") from exc
+        bounds[head] = bound
+    return bounds
 
 def measure(args, guard):
     repeat = args.control_repeat is not None
     comparison_fit = args.control_repeat if repeat else args.joint
     guard()
     control, control_saved, control_run, control_sha = _fit(*args.control, args.init_sha256)
+    bounds = args.max_loss_increase
+    if args.noise_report is not None:
+        guard()
+        bounds = _frozen_noise_bounds(args, control_sha, control_run["seed"])
     guard()
     candidate, candidate_saved, candidate_run, candidate_sha = _fit(*comparison_fit, args.init_sha256)
     declare = candidate_run.get("declare")
@@ -145,13 +192,14 @@ def measure(args, guard):
     if any(type(epoch) is not int or not 1 <= epoch <= len(args.expected_epoch_updates) for epoch in selected):
         raise ValueError("selected epoch is outside the predeclared optimizer update schedule")
 
-    sealed, stores, spans = {}, {}, []
-    for directory, labels, history, outcome in args.holdout:
+    sealed = _holdout_pins(args.holdout)
+    stores, spans = {}, []
+    for directory, _, _, outcome in args.holdout:
         guard()
         root = Path(directory)
         if root != root.resolve(strict=True):
             raise ValueError("expected a canonical fixed play holdout path")
-        extract, store = str(root / "rt4-extract"), str(root / "store")
+        store = str(root / "store")
         manifest, actual = inputs._read(Path(store) / "manifest.json")
         if actual != outcome:
             raise ValueError("fixed play holdout trajectory manifest differs from its seal")
@@ -159,8 +207,6 @@ def measure(args, guard):
         if any(lo < end and start < hi for start, end in spans):
             raise ValueError("fixed play holdout spans overlap")
         spans.append((lo, hi))
-        sealed[extract] = {"rt4-extract/manifest.json": labels, "rt4-extract/hist/manifest.json": history,
-                           "store/manifest.json": outcome}
         stores[store] = outcome
     for fit, saved in ((args.control[0], control_saved), (comparison_fit[0], candidate_saved)):
         held._check_exposure(fit, saved, list(map(Path, sealed)))
@@ -181,7 +227,7 @@ def measure(args, guard):
         raise ValueError("fixed play holdout deal coverage differs from its reservation")
     losses = held._comparison(sums, counts, ["candidate"])["candidate"]
     if repeat:
-        return dict(schema="shengji-rt6-control-seed-repeat-v1", status="DIAGNOSTIC",
+        return dict(schema=NOISE_SCHEMA, status="DIAGNOSTIC",
                     optimizer_updates_per_epoch=args.expected_epoch_updates, init_sha256=args.init_sha256,
                     control_sha256=control_sha, repeat_sha256=candidate_sha,
                     control_seed=control_run["seed"], repeat_seed=candidate_run["seed"],
@@ -197,16 +243,15 @@ def measure(args, guard):
                 joint_selected_updates=sum(args.expected_epoch_updates[:selected[1]]),
                 holdout_pins=sealed, rows_by_extract=coverage, deals=len(games),
                 losses=losses)
-    if args.max_loss_increase is not None:
-        by_head = {
-            head: losses[head]["delta_ci95"][1] <= bound
-            for head, bound in args.max_loss_increase.items()
-        }
+    if bounds is not None:
+        by_head = {head: losses[head]["delta_ci95"][1] <= bound for head, bound in bounds.items()}
         result["play_loss_gate"] = {
             "status": "PASS" if all(by_head.values()) else "FAIL",
-            "max_loss_increase": args.max_loss_increase,
+            "max_loss_increase": bounds,
             "passed_by_head": by_head,
         }
+        if args.noise_report is not None:
+            result["play_loss_gate"]["noise_report_sha256"] = args.noise_report[1]
     return result
 
 
@@ -220,9 +265,12 @@ def main(argv=None):
     parser.add_argument("--expected-epoch-updates", type=int, nargs="+", required=True)
     parser.add_argument("--holdout", nargs=4, action="append", required=True,
                         metavar=("LEG", "EXTRACT_SHA256", "HISTORY_SHA256", "STORE_SHA256"))
-    parser.add_argument("--max-loss-increase", nargs=2, action="append",
-                        metavar=("HEAD", "BOUND"),
-                        help="Require each head's paired 95%% CI upper endpoint to be at most its bound")
+    bound_flags = parser.add_mutually_exclusive_group()
+    bound_flags.add_argument("--noise-report", nargs=2, metavar=("REPORT", "SHA256"),
+                             help="Use the frozen control seed-repeat bounds for the joint comparison")
+    bound_flags.add_argument("--max-loss-increase", nargs=2, action="append",
+                             metavar=("HEAD", "BOUND"),
+                             help="Require each head's paired 95%% CI upper endpoint to be at most its bound")
     parser.add_argument("--max-rows", type=int, required=True)
     parser.add_argument("--hold", type=Path, action="append", required=True)
     parser.add_argument("--report", type=Path, required=True)
@@ -231,9 +279,9 @@ def main(argv=None):
         parser.error("--max-rows must be positive")
     if min(args.expected_epoch_updates) < 1:
         parser.error("--expected-epoch-updates must be positive")
+    if args.control_repeat is not None and (args.max_loss_increase is not None or args.noise_report is not None):
+        parser.error("play-loss bounds apply to the joint comparison only")
     if args.max_loss_increase is not None:
-        if args.control_repeat is not None:
-            parser.error("play-loss bounds apply to the joint comparison only")
         try:
             bounds = {head: float(bound) for head, bound in args.max_loss_increase}
         except ValueError:

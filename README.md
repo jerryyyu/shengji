@@ -49,7 +49,7 @@ rule codes are listed below.
 
 The networks behind the search, each with its shape, training and callers: the unified model plays the cards, G3 Stage A
 and FT1 stay for the declaration, the bury and fallbacks. Fly decision latency:
-[DEPLOY.md](DEPLOY.md#latency).
+[docs_archive/deploy-rollback-records-r45-r54.md](docs_archive/deploy-rollback-records-r45-r54.md#latency).
 
 Rule tokens used in the figures and tables:
 

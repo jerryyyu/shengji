@@ -1,0 +1,14 @@
+{
+  "name": "rt6-mini-leg03-3001010060",
+  "purpose": "trajectory",
+  "seed0": 3001010060,
+  "clusters": 5000,
+  "span": [
+    3001010060,
+    3001015060
+  ],
+  "created_at": "2026-12-05T20:46:09Z",
+  "host": "mini",
+  "git_head": "2f793e9b4cde678aa42dc4741c1ae78cd7cf1fbf",
+  "note": "RT6 Mini standalone corpus successor window. Each W4 leg has separate approval and starts after the prior leg archives."
+}

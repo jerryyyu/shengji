@@ -1,0 +1,154 @@
+"""Fit large-corpus RT5 declare heads with one encoded shard resident at a time."""
+from __future__ import annotations
+
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+from shengji.engine import fast, rules_profile
+from shengji.luna.atomic_io import publish_exclusive_bytes
+
+from . import distill_pilot as pilot
+from .declare_duel import _bd64_baseline
+from .denoised_fit import MIN_CALLS, REGRET_CEILING, load_reference
+from .distill_student import _positive_regret, encode_ballots, export_head, new_head
+from .scale_teacher import MODEL_SHA, PAIR_SHA
+from .teacher_repeatability import iter_sealed_shards
+
+
+def prepare_features(trunk, packets, cache, *, guard, holdout_keys):
+    kind = pilot.SCALE_TEACHER
+    start = pilot.registered_window(kind)
+    keys, paths = set(), []
+    sums = squares = None
+    ballots = candidates = 0
+    for index, packet in zip(range(pilot.window_count(kind) // pilot.SHARD), packets, strict=True):
+        guard()
+        deals = pilot.shard_deals(packet, kind, index, trunk.package_sha256, start)
+        keys.update(deal["key"] for deal in deals)
+        if keys & holdout_keys:
+            raise ValueError("scale training and held-out panel share a deal")
+        rows = [row for deal in deals for row in deal["rows"]]
+        if not rows:
+            continue
+        features, lengths, choices, values = encode_ballots(trunk, rows)
+        f64 = features.astype(np.float64)
+        totals = f64.sum(axis=0)
+        power = np.einsum("ij,ij->j", f64, f64)
+        sums = totals if sums is None else sums + totals
+        squares = power if squares is None else squares + power
+        ballots += len(lengths)
+        candidates += len(values)
+        path = cache / f"{index:04d}.npz"
+        np.savez(path, features=features, lengths=lengths, choices=choices, values=values)
+        paths.append(path)
+    pilot.validate_keys(keys, kind)
+    if not candidates:
+        raise ValueError("scale training contains no admitted ballots")
+    mean = sums / candidates
+    scale = np.sqrt(np.maximum(squares / candidates - mean**2, 1e-6))
+    return paths, ballots, candidates, mean.astype(np.float32), scale.astype(np.float32)
+
+
+def fit_cached(trunk, cache, *, width, epochs, regret_aware, guard):
+    import torch
+    from torch.nn import functional as F
+
+    paths, ballots, candidates, center, scale = cache
+    net = new_head(len(center), width, True, seed=0)
+    optimizer = torch.optim.AdamW(net.parameters(), lr=0.003)
+    for epoch in range(epochs):
+        optimizer.zero_grad()
+        for path in paths:
+            guard()
+            with np.load(path, allow_pickle=False) as batch:
+                inputs = torch.from_numpy((batch["features"] - center) / scale)
+                lengths = torch.from_numpy(batch["lengths"])
+                choices = torch.from_numpy(batch["choices"])
+                values = torch.from_numpy(batch["values"])
+            options = torch.arange(int(lengths.max()))[None, :]
+            valid = options < lengths[:, None]
+            offsets = torch.cat((torch.zeros(1, dtype=lengths.dtype), lengths.cumsum(0)[:-1]))
+            indices = (offsets[:, None] + options).masked_fill(~valid, 0)
+            predictions = net(inputs)
+            logits = predictions[indices, 0].masked_fill(~valid, -torch.inf)
+            loss = (F.cross_entropy(logits, choices, reduction="sum") / ballots
+                    + F.mse_loss(predictions[:, 1], values, reduction="sum") / candidates)
+            if regret_aware:
+                costs = _positive_regret(values[indices], choices).masked_fill(~valid, 0)
+                loss = loss + (logits.softmax(dim=1) * costs).sum() / (ballots * REGRET_CEILING)
+            if not torch.isfinite(loss):
+                raise ValueError("nonfinite scale teacher loss")
+            loss.backward()
+        optimizer.step()
+        print(f"epoch={epoch + 1} ballots={ballots} candidates={candidates}", flush=True)
+    return export_head(trunk, net, center, scale, True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rt5-pair", type=Path, required=True)
+    parser.add_argument("--packages", type=Path, action="append", required=True)
+    for label in ("training", "panel"):
+        parser.add_argument(f"--{label}-dir", type=Path, required=True)
+        parser.add_argument(f"--{label}-manifest", type=Path, required=True)
+        parser.add_argument(f"--{label}-sha", required=True)
+    parser.add_argument("--reference-report", type=Path, required=True)
+    parser.add_argument("--reference-sha", required=True)
+    parser.add_argument("--report-dir", type=Path, required=True)
+    parser.add_argument("--scratch-dir", type=Path, required=True)
+    parser.add_argument("--hold", type=Path, action="append", required=True)
+    parser.add_argument("--width", type=int, choices=(128, 256), default=128)
+    parser.add_argument("--variant", choices=("plain", "regret-aware", "both"), default="both")
+    args = parser.parse_args()
+
+    def guard():
+        if any(path.exists() or path.is_symlink() for path in args.hold):
+            raise ValueError("HOLD on scale declare fit")
+
+    def packets(label, kind):
+        return iter_sealed_shards(getattr(args, f"{label}_dir"), getattr(args, f"{label}_manifest"),
+                                  getattr(args, f"{label}_sha"), kind,
+                                  range(pilot.window_count(kind) // pilot.SHARD), exact=True, before_read=guard)
+
+    variants = ("plain", "regret-aware") if args.variant == "both" else (args.variant,)
+    outputs = [args.report_dir / f"scale-{args.width}-{name}.json" for name in variants]
+    if any(path.exists() or path.is_symlink() for path in outputs):
+        parser.error("scale fit report already exists")
+    guard()
+    if not fast.activate() or rules_profile.active() != rules_profile.DEFAULT:
+        parser.error("compiled engine and default rules profile required")
+    if sha256(args.rt5_pair.read_bytes()).hexdigest() != PAIR_SHA:
+        parser.error("RT5 pair seal differs")
+    trunk = _bd64_baseline(args.packages, args.rt5_pair).make(0).unified_value_model
+    if trunk.package_sha256 != MODEL_SHA:
+        parser.error("scale fit requires the pinned RT5 A trunk")
+    reference = load_reference(args.reference_report, args.reference_sha, MODEL_SHA)
+    panel_kind = pilot.SUCCESSOR_PANEL
+    panel_keys, panel = pilot.validate_window(packets("panel", panel_kind), panel_kind, MODEL_SHA)
+    with TemporaryDirectory(prefix="udv-features-", dir=args.scratch_dir) as directory:
+        cache = prepare_features(trunk, packets("training", pilot.SCALE_TEACHER), Path(directory),
+                                 guard=guard, holdout_keys=panel_keys)
+        for name, output in zip(variants, outputs, strict=True):
+            head = fit_cached(trunk, cache, width=args.width, epochs=60,
+                              regret_aware=name == "regret-aware", guard=guard)
+            guard()
+            metrics = pilot.evaluate_head(trunk, head, panel, reference=reference)
+            metrics["passed"] = (metrics["admitted"] >= MIN_CALLS
+                                 and metrics["mean_positive_w64_regret"] <= REGRET_CEILING)
+            report = dict(**metrics, architecture=[args.width, args.width], model_sha=MODEL_SHA,
+                          head=head.to_payload(), train_rows=cache[1], train_candidates=cache[2],
+                          training_window=pilot.WINDOWS[pilot.SCALE_TEACHER][0],
+                          panel_window=pilot.WINDOWS[panel_kind][0], reference_report_sha256=args.reference_sha,
+                          input_manifests=dict(training=args.training_sha, panel=args.panel_sha),
+                          variant=name, regret_ceiling=REGRET_CEILING, epochs=60)
+            guard()
+            publish_exclusive_bytes(output, (json.dumps(report, allow_nan=False) + "\n").encode())
+
+
+if __name__ == "__main__":
+    main()

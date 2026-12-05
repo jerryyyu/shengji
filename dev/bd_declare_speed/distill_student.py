@@ -147,17 +147,11 @@ def _positive_regret(option_values, chosen):
     return (reference - option_values).clamp_min(0)
 
 
-def fit_head(trunk, rows, *, epochs=60, width=32, seed=0, second_layer=False, regret_scale=None):
-    """Fit an option logit and W64 value on shared, frozen actor features."""
-    import torch
-    from torch import nn
-    from torch.nn import functional as F
-
-    if regret_scale is not None and (not math.isfinite(regret_scale) or regret_scale <= 0):
-        raise ValueError("regret scale must be finite and positive")
+def encode_ballots(trunk, rows):
+    """Encode ordered candidate features and their W64 choice and value targets."""
     rows = list(rows)
-    if not rows or epochs <= 0:
-        raise ValueError("fitting needs teacher examples and positive epochs")
+    if not rows:
+        raise ValueError("fitting needs teacher examples")
     if any(not row["candidates"] or len(row["values"]) != len(row["candidates"]) for row in rows):
         raise ValueError("invalid candidate-aligned W64 targets")
     batches = [ballot_features(trunk, row["actor"], row["candidates"]) for row in rows]
@@ -165,17 +159,46 @@ def fit_head(trunk, rows, *, epochs=60, width=32, seed=0, second_layer=False, re
     lengths = [len(batch) for batch in batches]
     chosen = [[candidate["cards"] for candidate in row["candidates"]].index(row["choice"])
               for row in rows]
-    values = torch.tensor([value for row in rows for value in row["values"]], dtype=torch.float32)
-    if len(values) != len(inputs) or not torch.isfinite(values).all():
+    values = np.array([value for row in rows for value in row["values"]], dtype=np.float32)
+    if not np.isfinite(inputs).all() or len(values) != len(inputs) or not np.isfinite(values).all():
         raise ValueError("invalid candidate-aligned W64 targets")
-    center, scale = inputs.mean(axis=0), np.maximum(inputs.std(axis=0), 1e-3)
-    x = torch.from_numpy((inputs - center) / scale)
+    return inputs, np.asarray(lengths), np.asarray(chosen), values
+
+
+def new_head(features, width, second_layer, seed):
+    import torch
+    from torch import nn
+
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(seed)
-        hidden_layers = [nn.Linear(x.shape[1], width), nn.ReLU()]
+        hidden_layers = [nn.Linear(features, width), nn.ReLU()]
         if second_layer:
             hidden_layers.extend((nn.Linear(width, width), nn.ReLU()))
         net = nn.Sequential(*hidden_layers, nn.Linear(width, 2))
+    return net
+
+
+def export_head(trunk, net, center, scale, second_layer):
+    params = [p.detach().numpy().copy() for p in net.parameters()]
+    first = params[:2]
+    second = params[2:4] if second_layer else ()
+    return DeclareHead(trunk.package_sha256, center, scale, *first, *params[-2:], *second)
+
+
+def fit_head(trunk, rows, *, epochs=60, width=32, seed=0, second_layer=False, regret_scale=None):
+    """Fit an option logit and W64 value on shared, frozen actor features."""
+    import torch
+    from torch.nn import functional as F
+
+    if regret_scale is not None and (not math.isfinite(regret_scale) or regret_scale <= 0):
+        raise ValueError("regret scale must be finite and positive")
+    if epochs <= 0:
+        raise ValueError("fitting needs positive epochs")
+    inputs, lengths, chosen, values = encode_ballots(trunk, rows)
+    values = torch.from_numpy(values)
+    center, scale = inputs.mean(axis=0), np.maximum(inputs.std(axis=0), 1e-3)
+    x = torch.from_numpy((inputs - center) / scale)
+    net = new_head(x.shape[1], width, second_layer, seed)
     # Pad indices for variable-width classification. Masking keeps padded options out of the loss.
     options = torch.arange(max(lengths))[None, :]
     valid = options < torch.tensor(lengths)[:, None]
@@ -196,7 +219,4 @@ def fit_head(trunk, rows, *, epochs=60, width=32, seed=0, second_layer=False, re
             loss = loss + (logits.softmax(dim=1) * regret_costs).sum(dim=1).mean()
         loss.backward()
         optimizer.step()
-    params = [p.detach().numpy().copy() for p in net.parameters()]
-    first = params[:2]
-    second = params[2:4] if second_layer else ()
-    return DeclareHead(trunk.package_sha256, center, scale, *first, *params[-2:], *second)
+    return export_head(trunk, net, center, scale, second_layer)

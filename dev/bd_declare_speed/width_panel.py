@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from functools import partial
+from hashlib import sha256
 import json
 import math
 from pathlib import Path
@@ -89,7 +90,7 @@ def compare(reference, replay, arm, *, model_sha, seed0, hybrid=None):
         for base, alt in zip(left["deals"], right["deals"], strict=True):
             if base["key"] != alt["key"]:
                 raise ValueError("width replay differs from the held-out deal")
-            for old, new in zip(base["rows"], alt["rows"], strict=True):
+            for row_index, (old, new) in enumerate(zip(base["rows"], alt["rows"], strict=True)):
                 if (old["actor"], old["candidates"]) != (new["actor"], new["candidates"]):
                     raise ValueError("width replay differs from the held-out actor ballot")
                 cards = [option["cards"] for option in old["candidates"]]
@@ -101,7 +102,7 @@ def compare(reference, replay, arm, *, model_sha, seed0, hybrid=None):
                     raise ValueError("invalid declaration timing")
                 seconds.append(elapsed)
                 if hybrid is not None:
-                    hybrid.observe(old, new, width_result)
+                    hybrid.observe(old, new, width_result, seed=base["seed"], row_index=row_index)
                 if arm == "two_stage":
                     if new["completed"] == 16:
                         early += 1
@@ -146,8 +147,11 @@ def main():
     hybrid_requested = any(value is not None for value in hybrid_args)
     if hybrid_requested and (args.arm not in ("w16", "w32") or any(value is None for value in hybrid_args)):
         parser.error("hybrid sweep requires W16 or W32 and all student and timing inputs")
-    if args.report.exists():
+    tape = args.report.with_suffix(args.report.suffix + ".ballots.jsonl")
+    if args.report.exists() or args.report.is_symlink():
         parser.error("report already exists")
+    if hybrid_requested and (tape.exists() or tape.is_symlink()):
+        parser.error("hybrid ballot tape already exists")
     if not fast.activate() or rules_profile.active() != rules_profile.DEFAULT:
         parser.error("compiled engine and default rules profile required")
     def hold_guard():
@@ -188,7 +192,11 @@ def main():
 
     report = compare(sealed, replay(), args.arm, model_sha=model_sha, seed0=registered_window("panel"), hybrid=hybrid)
     if hybrid is not None:
-        report["hybrid"]["student_report_sha256"] = args.hybrid_student_sha
+        evidence = "".join(json.dumps(row, allow_nan=False) + "\n" for row in hybrid.rows).encode()
+        hold_guard()
+        publish_exclusive_bytes(tape, evidence)
+        report["hybrid"].update(student_report_sha256=args.hybrid_student_sha,
+                                ballot_tape=tape.name, ballot_tape_sha256=sha256(evidence).hexdigest())
     report.update(arm=args.arm, model_sha=model_sha, panel_manifest_sha=args.panel_sha,
                   regret_ceiling=REGRET_CEILING, invalid=0, r55_heuristic=heuristic)
     hold_guard()

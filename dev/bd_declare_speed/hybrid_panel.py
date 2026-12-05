@@ -20,27 +20,43 @@ class HybridSweep:
         self.width_fly_scale = width_fly_scale
         self.rows = []
 
-    def observe(self, reference, width, width_result):
+    def observe(self, reference, width, width_result, *, seed, row_index):
         ballot = reference["candidates"]
-        scores = self.head.predict(ballot_features(self.trunk, reference["actor"], ballot))
-        if scores.shape != (len(ballot), 2) or not np.isfinite(scores).all() or len(ballot) < 2:
-            raise ValueError("expected aligned finite student choice and value scores")
-        best, second = sorted(map(float, scores[:, 1]), reverse=True)[:2]
         cards = [option["cards"] for option in ballot]
-        index = int(np.argmax(scores[:, 0]))
         w64_index = cards.index(reference["choice"])
-        regret = max(0.0, reference["values"][w64_index] - reference["values"][index])
-        self.rows.append((best - second, index == w64_index, regret, *width_result, width["seconds"]))
+        width_index = cards.index(width["choice"])
+        margin, student_index = None, 0
+        if len(ballot) > 1:
+            scores = self.head.predict(ballot_features(self.trunk, reference["actor"], ballot))
+            if scores.shape != (len(ballot), 2) or not np.isfinite(scores).all():
+                raise ValueError("expected aligned finite student choice and value scores")
+            best, second = sorted(map(float, scores[:, 1]), reverse=True)[:2]
+            margin = best - second
+            student_index = int(np.argmax(scores[:, 0]))
+        values = reference["values"]
+        self.rows.append(dict(
+            seed=seed, row_index=row_index, phase="final" if reference["actor"]["final"] else "deal",
+            candidates=len(ballot), margin=margin, student_index=student_index, width_index=width_index,
+            w64_index=w64_index, student_regret=max(0.0, values[w64_index] - values[student_index]),
+            width_regret=width_result[1], width_seconds=width["seconds"],
+        ))
 
     def report(self):
         if not self.rows:
             raise ValueError("hybrid sweep has no matched admissions")
-        margin, student_ok, student_regret, width_ok, width_regret, width_seconds = np.array(self.rows).T
+        margin = np.array([math.inf if row["margin"] is None else row["margin"] for row in self.rows])
+        student_ok = [row["student_index"] == row["w64_index"] for row in self.rows]
+        width_ok = [row["width_index"] == row["w64_index"] for row in self.rows]
+        student_regret = [row["student_regret"] for row in self.rows]
+        width_regret = [row["width_regret"] for row in self.rows]
         # This is a latency projection using one calibrated width cost per matched call.
-        width_fly_seconds = width_seconds * self.width_fly_scale
-        thresholds = sorted(set((*THRESHOLDS, math.nextafter(float(margin.max()), math.inf))))
+        width_fly_seconds = np.array([row["width_seconds"] for row in self.rows]) * self.width_fly_scale
+        selectable = margin[np.isfinite(margin)]
+        thresholds = set(THRESHOLDS)
+        if selectable.size:
+            thresholds.add(math.nextafter(float(selectable.max()), math.inf))
         frontier = []
-        for threshold in thresholds:
+        for threshold in sorted(thresholds):
             escalate = margin < threshold
             projected = self.student_fly_p99 + np.where(escalate, width_fly_seconds, 0)
             frontier.append(dict(

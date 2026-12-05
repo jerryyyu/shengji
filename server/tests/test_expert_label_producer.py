@@ -8,7 +8,7 @@ expert's overrides (``EXPERT_ENV`` plus the explicit removal of the base's lead 
 challenger), so on either base the expert is the M28 expert under the M28 name.
 
 The end-to-end tests run the producer as a subprocess at small widths on a scratch repo whose ``fly.toml``
-is production's (Y) or its documented release-48 rollback, then replay every capsule through a fresh served
+comes from the pinned release-49 or release-48 recipe, then replay every capsule through a fresh served
 bot: on Y the served arm is Y's class with both lead rules in force (its confirmation draws are the shared
 draw's next worlds and travel in the capsule); on release 48 the served arm is the plain search and no
 release-49 field appears.  The package tests fail, never skip, under ``SHENGJI_REQUIRE_PV_PACKAGE=1``.
@@ -31,7 +31,6 @@ from test_release48_fly_config import (BELIEF_VOLUME_PATH, RELEASE48, local_env,
 from test_release49_fly_config import RELEASE49, fly_env as release49_fly_env
 
 SERVER = Path(__file__).resolve().parents[1]
-REPO = SERVER.parent
 PRODUCER_DIR = SERVER / "scripts" / "expert_labels"
 sys.path.insert(0, str(PRODUCER_DIR))
 import served_base  # noqa: E402
@@ -144,24 +143,15 @@ def test_a_served_variant_keeps_the_bases_wrapper(envs, base):
 
 
 def scratch_repo(tmp_path, base):
-    """A repo whose ``fly.toml`` is production's rolled back to Y (release 49) or to release 48,
-    around this tree's server/: each ``[env]`` line is dropped or set to that env's value."""
+    """Write the historical environment into the scratch producer's config."""
     target = y_env() if base == "y" else r48_env()
-    lines = []
-    for line in (REPO / "fly.toml").read_text().splitlines(keepends=True):
-        m = re.match(r"^  ([A-Z0-9_]+) = '[^']*'$", line.rstrip("\n"))
-        if m and m.group(1).startswith("SHENGJI_"):
-            if m.group(1) not in target:
-                continue
-            line = f"  {m.group(1)} = '{target[m.group(1)]}'\n"
-        lines.append(line)
-    text = "".join(lines)
+    text = "[env]\n" + "".join(f"{key} = {json.dumps(value)}\n" for key, value in target.items())
     repo = tmp_path / f"repo-{base}"
     repo.mkdir()
     (repo / "fly.toml").write_text(text)
     (repo / "server").symlink_to(SERVER)
     env = tomllib.loads(text)["env"]
-    assert env == (y_env() if base == "y" else r48_env())
+    assert env == target
     return repo
 
 

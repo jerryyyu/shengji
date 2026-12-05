@@ -63,3 +63,47 @@ def test_real_panel_replays_full_width_and_all_three_candidates(monkeypatch):
                                      seed0=distill_pilot.registered_window("panel"))
         assert result["admitted"] > 0
         assert not result["passed"]
+
+
+def test_hybrid_matches_width_and_student_endpoints(monkeypatch):
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from . import hybrid_panel
+
+    monkeypatch.setattr(width_panel, "SHARDS", (0,))
+    monkeypatch.setattr(width_panel, "SHARD", 1)
+    monkeypatch.setattr(hybrid_panel, "ballot_features", lambda _trunk, actor, _ballot: actor["scores"])
+    ballot = [{"cards": "PASS"}, {"cards": "S2"}]
+    easy = dict(actor={"final": False, "scores": [[0, 0.0], [1, 0.05]]},
+                candidates=ballot, choice="S2", values=[0.10, 0.15])
+    hard = dict(easy, actor={"final": False, "scores": [[1, 0.0], [0, 0.0]]})
+
+    singleton = dict(actor={"final": True}, candidates=[ballot[0]], choice="PASS", values=[0.10])
+
+    def packet(rows):
+        return dict(kind="panel", shard=0, model_sha="pin",
+                    deals=[dict(seed=23, key="same", rows=rows)])
+
+    head = SimpleNamespace(predict=np.asarray)
+    sweep = hybrid_panel.HybridSweep(None, head, student_fly_p99=0.025, width_fly_scale=2.0)
+    result = width_panel.compare(
+        [packet([easy, hard, singleton])],
+        [packet([dict(easy, choice="PASS", seconds=0.04), dict(hard, seconds=0.02),
+                 dict(singleton, seconds=0.20)])],
+        "w16", model_sha="pin", seed0=23, hybrid=sweep,
+    )
+    frontier = result["hybrid"]["frontier"]
+    assert frontier[0]["escalated"] == 0 and frontier[0]["agreement"] == pytest.approx(2 / 3)
+    assert frontier[0]["projected_fly_p99_seconds"] == pytest.approx(0.025)
+    assert frontier[1]["escalated"] == 1 and frontier[1]["agreement"] == 1.0
+    assert frontier[1]["mean_positive_w64_regret"] == 0
+    assert frontier[1]["projected_fly_p99_seconds"] == pytest.approx(0.065)
+    assert frontier[-1]["escalated"] == 2
+    assert frontier[-1]["projected_fly_p99_seconds"] == pytest.approx(0.105)
+    assert sweep.rows[-1] == dict(seed=23, row_index=2, phase="final", candidates=1, margin=None,
+                                  student_index=0, width_index=0, w64_index=0, student_regret=0,
+                                  width_regret=0, width_seconds=0.20)
+    assert frontier[-1]["agreement"] == result["agreement"]
+    assert frontier[-1]["mean_positive_w64_regret"] == result["mean_positive_w64_regret"]

@@ -59,7 +59,7 @@ def test_harvest_to_frozen_trunk_to_served_policy_scores(capture, tmp_path):
         score(fresh, [fresh_ref], served, updated)
 
 
-def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys):
+def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys, monkeypatch):
     import copy
     from hashlib import sha256
     import json
@@ -136,6 +136,13 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys):
     with pytest.raises(SystemExit):
         fit_policy_head.main(bad_args)
     assert not out.exists()
+    original_read_bytes = type(cohort).read_bytes
+
+    def bounded_reads(path):
+        assert path != cohort, "the fitter must stream its training input"
+        return original_read_bytes(path)
+
+    monkeypatch.setattr(type(cohort), "read_bytes", bounded_reads)
     fit_policy_head.main(args)
     report = json.loads(capsys.readouterr().out)
     assert report["coverage"]["eligible"] == 2
@@ -169,6 +176,22 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys):
     with pytest.raises(SystemExit):
         fit_policy_head.main(args)
     assert sha256(out.read_bytes()).hexdigest() == report["candidate_sha256"]
+
+    original_step = fit_policy_head.PolicyHeadFit.step
+
+    def modify_input(self, cluster, source_refs):
+        loss = original_step(self, cluster, source_refs)
+        with cohort.open("ab") as write:
+            write.write(b"\n")
+        return loss
+
+    monkeypatch.setattr(fit_policy_head.PolicyHeadFit, "step", modify_input)
+    rejected = tmp_path / "changed.npz"
+    args[args.index("--out") + 1] = str(rejected)
+    with pytest.raises(SystemExit):
+        fit_policy_head.main(args)
+    assert "trajectory JSONL changed during replay" in capsys.readouterr().err
+    assert not rejected.exists()
 
 
 def test_fitted_package_is_installed_in_the_actual_served_root_prior(capture, tmp_path):

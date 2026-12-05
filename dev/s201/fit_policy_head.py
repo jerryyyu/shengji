@@ -4,6 +4,7 @@ from collections import defaultdict
 from hashlib import sha256
 import json
 import math
+from os import fstat
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
@@ -15,6 +16,33 @@ from dev.s201.fit_exposure import read_fit_deals
 from dev.s201.policy_recall import cohort_selection
 from dev.s201.replayed_policy_loss import PolicyHeadFit
 from dev.s201.search_policy_loss import S201_TEMPERATURE
+
+
+def _indexed_records(source, offsets, digest):
+    """Stream selection records and index all play offsets for later replay."""
+    position = 0
+    for line in source:
+        digest.update(line)
+        if line.strip():
+            row = json.loads(line)
+            if row["decision_kind"] == "play":
+                group = row["source_ref"].rsplit(":", 2)[0]
+                offsets[group].append(position)
+            yield row
+        position += len(line)
+
+
+def _read_round(source, offsets):
+    rows = []
+    for position in offsets:
+        source.seek(position)
+        rows.append(json.loads(source.readline()))
+    return rows
+
+
+def _file_version(source):
+    version = fstat(source.fileno())
+    return version.st_size, version.st_mtime_ns, version.st_ctime_ns
 
 
 def main(argv=None):
@@ -38,40 +66,38 @@ def main(argv=None):
     if args.out.exists():
         parser.error("output already exists")
 
-    raw = args.records.read_bytes()
-    if sha256(raw).hexdigest() != args.records_sha256:
-        parser.error("trajectory JSONL sha256 mismatch")
-    records = [json.loads(line) for line in raw.splitlines() if line.strip()]
-    selected, coverage = cohort_selection(records)
-    if not selected:
-        parser.error("training cohort has no eligible plays")
+    with args.records.open("rb") as source:
+        version = _file_version(source)
+        offsets = defaultdict(list)
+        digest = sha256()
+        selected, coverage = cohort_selection(_indexed_records(source, offsets, digest))
+        if digest.hexdigest() != args.records_sha256:
+            parser.error("trajectory JSONL sha256 mismatch")
+        if not selected:
+            parser.error("training cohort has no eligible plays")
 
-    # All earlier plays in each selected round are needed for actor replay.
-    chosen = defaultdict(list)
-    for ref in selected:
-        chosen[ref.rsplit(":", 2)[0]].append(ref)
-    rounds = {group: [] for group in chosen}
-    for row in records:
-        if row["decision_kind"] == "play":
-            group = row["source_ref"].rsplit(":", 2)[0]
-            if group in rounds:
-                rounds[group].append(row)
+        chosen = defaultdict(list)
+        for ref in selected:
+            chosen[ref.rsplit(":", 2)[0]].append(ref)
 
-    baseline = load_unified_readout_numpy(args.baseline, args.baseline_sha256)
-    config = baseline.config
-    model = unified_readout.build(config["trunk"], config["readout"],
-                                  outcome_history_width=config["heads"].get("outcome_history_width"))
-    fit = PolicyHeadFit(model, baseline, learning_rate=args.learning_rate, temperature=S201_TEMPERATURE)
-    losses = []
-    for _ in range(args.epochs):
-        weighted_loss = 0.0
-        for group in sorted(chosen):
-            refs = chosen[group]
-            loss = float(fit.step(rounds[group], refs))
-            if not math.isfinite(loss):
-                raise ValueError(f"{group}: nonfinite policy loss")
-            weighted_loss += len(refs) * loss
-        losses.append(weighted_loss / len(selected))
+        baseline = load_unified_readout_numpy(args.baseline, args.baseline_sha256)
+        config = baseline.config
+        model = unified_readout.build(config["trunk"], config["readout"],
+                                      outcome_history_width=config["heads"].get("outcome_history_width"))
+        fit = PolicyHeadFit(model, baseline, learning_rate=args.learning_rate, temperature=S201_TEMPERATURE)
+        losses = []
+        ordered_rounds = sorted(chosen)
+        for _ in range(args.epochs):
+            weighted_loss = 0.0
+            for group in ordered_rounds:
+                refs = chosen[group]
+                loss = float(fit.step(_read_round(source, offsets[group]), refs))
+                if not math.isfinite(loss):
+                    raise ValueError(f"{group}: nonfinite policy loss")
+                weighted_loss += len(refs) * loss
+            losses.append(weighted_loss / len(selected))
+        if _file_version(source) != version:
+            parser.error("trajectory JSONL changed during replay")
 
     # A concurrent invocation or an existing artifact can never be overwritten.
     with TemporaryDirectory(prefix=".s201-fit-", dir=args.out.parent) as temp:

@@ -34,6 +34,9 @@ if [ "$mode" = student ]; then
   student_sha=$(awk '$2 == "student-report.json" { print $1 }' SHA256SUMS)
   [[ "$student_sha" =~ ^[a-f0-9]{64}$ ]] || exit 6
   mode_args+=("$student_sha")
+  if awk '$2 == "dev/bd_declare_speed/joint_candidate.py" {found=1} END {exit !found}' SHA256SUMS; then
+    mode_args+=(--joint-artifacts "$PWD/models/joint-declare.npz" "$PWD/joint-declare-head.json")
+  fi
 fi
 (cd /app && sha256sum --quiet --strict --check /tmp/shengji-udv/image-source.sha256) || exit 6
 [ "$(sha256sum inventory.json | cut -d ' ' -f 1)" = "$inventory_sha" ] || exit 6

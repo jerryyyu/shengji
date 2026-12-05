@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.fixture(params=("async", "student"))
+@pytest.fixture(params=("async", "student", "joint"))
 def guest(tmp_path, request):
     directory = tmp_path.resolve() / "guest"
     app = tmp_path.resolve() / "app"
@@ -34,12 +34,20 @@ def guest(tmp_path, request):
 import sys
 assert sys.argv[sys.argv.index("--window") + 1] == "fixture-window"
 assert ("--async-deal" in sys.argv) != ("--student-report" in sys.argv)
+assert ("--joint-artifacts" in sys.argv) == Path("joint-declare-head.json").is_file()
+if "--joint-artifacts" in sys.argv:
+    paths = sys.argv[sys.argv.index("--joint-artifacts") + 1:]
+    assert [Path(path).read_text() for path in paths] == ["package", "head"]
 Path("tape.jsonl").write_text("fixture record\\n")
 Path("receipt.json").write_text("fixture receipt\\n")
 ''',
              "image-source.sha256": sha256((app / "runtime").read_bytes()).hexdigest() + "  runtime\n"}
-    if request.param == "student":
+    mode = "student" if request.param == "joint" else request.param
+    if mode == "student":
         files["student-report.json"] = "{}"
+    if request.param == "joint":
+        files.update({"dev/bd_declare_speed/joint_candidate.py": "fixture",
+                      "models/joint-declare.npz": "package", "joint-declare-head.json": "head"})
     for path, content in files.items():
         destination = directory / path
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -58,7 +66,7 @@ Path("receipt.json").write_text("fixture receipt\\n")
                              "auto_destroy": True, "restart": {"policy": "no"},
                              "init": {"cmd": ["/bin/sleep", "3600"]}}}]
     inventory_path = directory / "inventory.json"
-    if request.param == "student":
+    if mode == "student":
         peer = dict(inventory[0], id="0013")
         inventory = dict(schema="udv-student-wave-v1", owned_ids=[machine, peer["id"]],
                          machines=[*inventory, peer])
@@ -67,7 +75,7 @@ Path("receipt.json").write_text("fixture receipt\\n")
     inventory_sha = sha256(inventory_path.read_bytes()).hexdigest()
     identity = sha256((sha256((directory / runner).read_bytes()).hexdigest()
                        + "  run_fly_udv.sh\n").encode()).hexdigest()
-    args = [bundle_sha, image, inventory_sha, "fixture-window", "5", "0", "1", request.param]
+    args = [bundle_sha, image, inventory_sha, "fixture-window", "5", "0", "1", mode]
     release = " ".join([identity, bundle_sha, image, inventory_sha, machine, *args[3:]])
     env = {**os.environ, "FLY_MACHINE_ID": machine, "FLY_APP_NAME": "shengji-s171-timing"}
     return directory, ["bash", str(directory / runner), *args], env, release

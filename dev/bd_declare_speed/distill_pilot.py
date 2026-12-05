@@ -17,6 +17,7 @@ from shengji.train.data import deal_key
 from .declare_duel import _bd64_baseline, _start_round_for
 from .distill_student import ballot_features, fit_head
 from .distill_teacher import deal_rows
+from .joint_candidate import SUCCESSOR_RESERVATION
 
 SUCCESSOR_PANEL = "successor_panel"
 SCALE_TEACHER = "scale_teacher"
@@ -28,8 +29,7 @@ WINDOWS = {
                 "8df35d4cc5e36669e8c8bf8da804d49d7d8f727b3a31ef1562a62dbe81e8b19d"),
     "panel": ("udv-declare-panel-2941400000", "screen", 2941400000,
               "c78a45b4068805f83b3b6b88f6050294759e8aa578e3f246f639d86574de64a6"),
-    SUCCESSOR_PANEL: ("udv-successor-panel-2941430000", "screen", 2941430000,
-                      "a1b54f7b90be291abcf3e24cb6eb0c21bc37a2669851104451b9cccbc8b94708"),
+    SUCCESSOR_PANEL: SUCCESSOR_RESERVATION,
 }
 COUNT = 2048
 SHARD = 64
@@ -119,7 +119,10 @@ def evaluate_head(trunk, head, panel, *, reference=None, feature_encoder=None, t
         candidates = row["candidates"]
         inputs = row["actor"], candidates
         features = encode(trunk, *inputs)
-        index = int(np.argmax(head.predict(features)[:, 0]))
+        scores = head.predict(features)[:, 0]
+        if not np.isfinite(scores).all():
+            raise ValueError("nonfinite declaration choice scores")
+        index = int(np.argmax(scores))
         if timings is not None:
             timings.append(perf_counter() - started)
         agree += candidates[index]["cards"] == row["choice"]

@@ -17,8 +17,7 @@ from .distill_pilot import (
 from .distill_student import DeclareHead, fit_head
 from .teacher_repeatability import read_sealed_shards
 
-REGRET_CEILING = 0.0090
-MIN_CALLS = 256
+from .joint_candidate import MIN_CALLS, REGRET_CEILING
 WIDTH = 128
 
 

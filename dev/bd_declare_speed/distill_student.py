@@ -3,13 +3,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, fields
 import math
-from types import SimpleNamespace
 
 import numpy as np
 
-from shengji.ai.belief_numpy import decision_inputs
-from shengji.engine.cards import Ordering, SUITS, card_suit, is_joker
-from shengji.rl.encode import CARD_INDEX
+from shengji.train.declare_features import _trunk_input, ballot_layout
 from shengji.train.value_declare import PASS, candidate_outcomes
 
 from .distill_teacher import actor_view
@@ -18,47 +15,16 @@ SCALE_SCHEDULE_EPOCHS = {"pilot": 60, "shard": 8}
 SCALE_SHARD_ORDER_SEED = 0
 
 
-class _PublicRound(SimpleNamespace):
-    def is_attacker(self, seat):
-        return self.banker is not None and seat % 2 != self.banker % 2
-
-
-def _trunk_input(view):
-    seat = view["seat"]
-    show = view["declaration"]
-    card = show["cards"][0] if show else None
-    suit = card_suit(card) if card else None
-    hands = [(None,) * count for count in view["hand_sizes"]]
-    hands[seat] = view["hand"]
-    rnd = _PublicRound(hands=hands, banker=view["banker"], declaration=show,
-                       trump_rank=view["trump_rank"], trump_suit=suit,
-                       trump_is_nt=bool(card and is_joker(card)),
-                       ordering=Ordering(suit, view["trump_rank"]), buried=(),
-                       trick=None, history=(), attacker_points=0)
-    return decision_inputs(rnd, seat)
-
-
 def ballot_features(trunk, view, candidates):
     """Per-candidate features from one actor-visible trunk call and public options."""
     q, g = trunk.first_lead_card_states([_trunk_input(view)])
     q, g = q[0], g[0]
-    seat = view["seat"]
-    held = [CARD_INDEX[card] for card in view["hand"]]
+    held, flags, options, metadata = ballot_layout(view, candidates)
     zeros = np.zeros_like(q[0])
     own = q[held].mean(axis=0) if held else zeros
-    common = np.concatenate((g, own, q.mean(axis=0), [view["final"]],
-                             [(seat + i) % 4 in view["passed"] for i in range(4)]))
-    bank = np.eye(4, dtype=np.float32)
-    trump = np.eye(6, dtype=np.float32)
-    rows = []
-    for candidate in candidates:
-        cards = candidate["cards"]
-        indices = [] if cards == PASS else [CARD_INDEX[card] for card in cards.split()]
-        rows.append(np.concatenate((
-            common, q[indices].mean(axis=0) if indices else zeros, [len(indices), not indices],
-            bank[(candidate["banker"] - seat) % 4],
-            trump[(*SUITS, "NT", "flip").index(candidate["trump"])],
-        )))
+    common = np.concatenate((g, own, q.mean(axis=0), flags))
+    rows = [np.concatenate((common, q[indices].mean(axis=0) if indices else zeros, extra))
+            for indices, extra in zip(options, metadata, strict=True)]
     return np.asarray(rows, dtype=np.float32)
 
 
@@ -135,7 +101,9 @@ class DeclareHead:
         return self.score_admitted(bot, rnd, seat, final, heuristic)[0]
 
     def score_admitted(self, bot, rnd, seat, final, heuristic):
-        trunk = bot.unified_value_model
+        return self.score_on_trunk(bot.unified_value_model, rnd, seat, final, heuristic)
+
+    def score_on_trunk(self, trunk, rnd, seat, final, heuristic):
         if trunk.package_sha256 != self.model_sha:
             raise ValueError("distilled declaration head requires its pinned trunk")
         outcomes = candidate_outcomes(rnd, seat, rnd.declare_options(seat), heuristic)

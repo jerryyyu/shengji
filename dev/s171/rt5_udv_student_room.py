@@ -72,30 +72,47 @@ def parse_student_report(raw):
 class StudentSide:
     """Use the full RT5 bot for every operation except gated declarations."""
 
-    def __init__(self, full, head, head_sha):
+    def __init__(self, full, head, head_sha, *, declaration_trunk=None):
         self.full = full
         self.head = head
         self.head_sha = head_sha
+        self.declaration_trunk = declaration_trunk
         self.name = f"{full.name}-actor-declare-{head_sha[:12]}"
 
     def make(self, seed):
         bot = self.full.make(seed)
-        if bot.unified_value_model.package_sha256 != self.head.model_sha:
+        trunk = bot.unified_value_model if self.declaration_trunk is None else self.declaration_trunk
+        if trunk.package_sha256 != self.head.model_sha:
             raise ValueError("student requires a different unified trunk")
         bot.value_declare_worlds = 0
         bot.distilled_declare_head = self.head
+        bot.distilled_declare_trunk = self.declaration_trunk
         bot.distilled_declare_sha = self.head_sha
         bot.decide_declare = MethodType(_decide_declare, bot)
         bot.policy_name = self.name
         return bot
 
 
-def build_sides(directories, pair, report, report_sha):
-    head = load_student(report, report_sha)
+def load_candidate(report, report_sha, joint_artifacts=None):
+    if joint_artifacts is None:
+        return None, load_student(report, report_sha)
+    from dev.bd_declare_speed.joint_candidate import load_qualified
+
+    evidence = json.loads(_sealed(report, STUDENT_REPORT_BYTES, report_sha))
+    return load_qualified(evidence, *joint_artifacts)
+
+
+def build_sides(directories, pair, report, report_sha, *, joint_artifacts=None, paced_joint=False):
+    trunk, head = load_candidate(report, report_sha, joint_artifacts)
     baseline = timing.build_sides(directories, pair)
     full = baseline["full_w64"]
+    if paced_joint:
+        if trunk is None:
+            raise ValueError("paced joint comparison requires the joint declaration export")
+        _, release = timing.rt5_envs(directories, pair)
+        baseline["incumbent"] = timing.timing.dev.duel.Side(release)
     return {"incumbent": baseline["incumbent"], "full_w64": full,
-            STUDENT_ARM: StudentSide(full, head, report_sha)}
+            STUDENT_ARM: StudentSide(full, head, report_sha, declaration_trunk=trunk)}
 
 
 def _decide_declare(self, rnd, seat, final=False, *, check_budget=None):
@@ -119,7 +136,11 @@ def _decide_declare(self, rnd, seat, final=False, *, check_budget=None):
     choice, scored = heuristic, 0
     with stage:
         stage.guard()
-        choice, scored = head.score_admitted(self, rnd, seat, final, heuristic)
+        trunk = getattr(self, "distilled_declare_trunk", None)
+        if trunk is None:
+            choice, scored = head.score_admitted(self, rnd, seat, final, heuristic)
+        else:
+            choice, scored = head.score_on_trunk(trunk, rnd, seat, final, heuristic)
         stage.guard()
         stage.publish(changed=False)
 
@@ -176,4 +197,7 @@ def summarize(records, sides, seed0, count, *, start=0, isolated_cpu_verified=Fa
     report["diagnostic_only"] = not isolated_cpu_verified
     if not isolated_cpu_verified:
         report.update(clears_150ms=False, keeps_r55_deal_pace=False)
+    if sides[STUDENT_ARM].declaration_trunk is not None:
+        report["p99_delta_vs_r56_seconds"] = report.pop("p99_delta_vs_r55_seconds")
+        report["keeps_r56_deal_pace"] = report.pop("keeps_r55_deal_pace")
     return report

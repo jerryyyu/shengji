@@ -444,7 +444,7 @@ def summarize_async(records, sides, seed0, count, *, start=0, legacy_commit_cloc
 
 
 async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start, count, seal=None,
-                        student_sha256=None):
+                        student_sha256=None, joint_candidate_sha256=None):
     if (mode == "student") != (student_sha256 is not None):
         raise ValueError("student mode requires the exact pilot report seal")
     if student_sha256 is not None:
@@ -479,6 +479,8 @@ async def capture_shard(records, tape, hold, *, app, machine, mode, seed0, start
 
             receipt.update(student_sha256=student_sha256,
                            student_adapter_sha256=sha256(Path(student.__file__).read_bytes()).hexdigest())
+        if joint_candidate_sha256 is not None:
+            receipt["joint_candidate_sha256"] = joint_candidate_sha256
         with seal.open("x") as stream:
             print(json.dumps(receipt, allow_nan=False), file=stream)
 
@@ -510,7 +512,11 @@ def main():
                               help="compare synchronous and asynchronous deals for R55 and RT5 full W64")
     mode_options.add_argument("--student-report", nargs=2, metavar=("PATH", "SHA256"),
                               help="compare the pinned passing student with R55 and synchronized W64")
+    parser.add_argument("--joint-artifacts", nargs=2, type=Path, metavar=("PACKAGE", "HEAD"),
+                        help="time a qualified joint student against served R56 and synchronized W64")
     args = parser.parse_args()
+    if args.joint_artifacts and not args.student_report:
+        parser.error("joint artifacts require the qualified student report")
     if (sys.platform != "linux" or os.environ.get("FLY_APP_NAME") != args.app
             or not os.environ.get("FLY_MACHINE_ID") or len(os.sched_getaffinity(0)) != 1):
         parser.error("expected the assigned isolated one-CPU Fly machine")
@@ -523,11 +529,18 @@ def main():
     pair = validate_pair(json.loads(args.rt5_pair.read_bytes()))
     hold = args.scratch / "launcher.HOLD"
     student_sha256 = None
+    joint_candidate_sha256 = None
     if args.student_report:
         import rt5_udv_student_room as student
 
         path, student_sha256 = args.student_report
-        sides = student.build_sides(args.inputs, pair, Path(path), student_sha256)
+        options = {}
+        if args.joint_artifacts:
+            from dev.bd_declare_speed import joint_candidate
+
+            joint_candidate_sha256 = sha256(Path(joint_candidate.__file__).read_bytes()).hexdigest()
+            options.update(joint_artifacts=args.joint_artifacts, paced_joint=True)
+        sides = student.build_sides(args.inputs, pair, Path(path), student_sha256, **options)
         collector, summary, mode = student.collect, student.summarize, "student"
     else:
         sides = build_sides(args.inputs, pair)
@@ -536,7 +549,8 @@ def main():
     records = collector(sides, args.seed0, args.count, args.scratch, hold, start=args.start_index)
     asyncio.run(capture_shard(records, args.out, hold, app=args.app, machine=os.environ["FLY_MACHINE_ID"],
                               mode=mode, seed0=args.seed0, start=args.start_index, count=args.count,
-                              seal=args.shard_receipt, student_sha256=student_sha256))
+                              seal=args.shard_receipt, student_sha256=student_sha256,
+                              joint_candidate_sha256=joint_candidate_sha256))
     if args.shard_receipt is not None:
         return
     with args.out.open() as tape:

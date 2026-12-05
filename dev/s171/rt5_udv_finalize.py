@@ -46,7 +46,21 @@ def bind_student(root, candidate_sha):
         raise ValueError("Fly plan requires its exact named reader")
     cohort.room.require_registered_span(plan["window"], plan["seed0"], 0, plan["count"])
 
-    student.load_student(root / "student-report.json", plan["student_sha256"])
+    options = cohort.joint_options(root, plan)
+    student_report = root / "student-report.json"
+    joint_checks = ()
+    if options:
+        from dev.bd_declare_speed import joint_candidate as joint
+        from shengji.ai.unified_numpy import PACKAGE_MAX_BYTES
+
+        artifacts = options["joint_artifacts"]
+        trunk, _ = student.load_candidate(student_report, plan["student_sha256"], artifacts)
+        evidence = json.loads(cohort._sealed(student_report, student.STUDENT_REPORT_BYTES, plan["student_sha256"]))
+        joint_checks = (
+            ("dev/bd_declare_speed/joint_candidate.py", cohort.META_BYTES, plan["joint_candidate_sha256"]),
+            (joint.PACKAGE_MEMBER, PACKAGE_MAX_BYTES, trunk.package_sha256),
+            (joint.HEAD_MEMBER, joint.MAX_HEAD_BYTES, evidence["head_sha256"]),
+        )
     cohort._sealed(root / "local-pair.json", cohort.META_BYTES, plan["pair_sha256"])
     bundle = root / "bundle.tgz"
     if bundle.resolve() != bundle or not bundle.is_file():
@@ -56,18 +70,22 @@ def bind_student(root, candidate_sha):
             raise ValueError("Fly bundle seal differs")
         stream.seek(0)
         with tarfile.open(fileobj=stream, mode="r:gz") as package:
+            if not joint_checks and "dev/bd_declare_speed/joint_candidate.py" in package.getnames():
+                raise ValueError("joint timing bundle requires a reserved joint loader")
             checks = (
                 ("student-report.json", student.STUDENT_REPORT_BYTES, plan["student_sha256"]),
                 ("dev/s171/rt5_udv_student_room.py", cohort.META_BYTES, plan["student_adapter_sha256"]),
                 ("dev/s171/rt5_udv_room.py", cohort.META_BYTES, plan["producer_sha256"]),
             )
-            for name, limit, digest in checks:
+            for name, limit, digest in checks + joint_checks:
                 member = package.getmember(name)
                 if not member.isfile() or member.size > limit:
                     raise ValueError(f"invalid Fly bundle member {name}")
                 with package.extractfile(member) as member_stream:
                     if file_digest(member_stream, "sha256").hexdigest() != digest:
                         raise ValueError(f"Fly bundle member seal differs for {name}")
+    if not joint_checks:
+        student.load_student(student_report, plan["student_sha256"])
 
     cursor, inventories = 0, {}
     for shard in plan["shards"]:

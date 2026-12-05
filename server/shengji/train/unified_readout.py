@@ -182,10 +182,11 @@ def make_batch(part, round_ids, rows, *, perm=None) -> dict[str, np.ndarray]:
 
 # ------------------------------------------------------------------ model
 
-def build(arch: Mapping[str, Any], readout_arch: Mapping[str, Any] = READOUT_ARCH, *, outcome_history_width=None):
+def build(arch: Mapping[str, Any], readout_arch: Mapping[str, Any] = READOUT_ARCH, *, outcome_history_width=None,
+          declare_width=None):
     import torch
     from torch import nn
-    base = us.build_unified(arch, outcome_history_width=outcome_history_width)
+    base = us.build_unified(arch, outcome_history_width=outcome_history_width, declare_width=declare_width)
     d, xh = int(arch["d"]), int(arch["x_hidden"])
     ra = {k: int(readout_arch[k]) for k in READOUT_ARCH}
     dp, dc, width, hidden = ra["dp"], ra["dc"], ra["width"], ra["hidden"]
@@ -230,6 +231,8 @@ def build(arch: Mapping[str, Any], readout_arch: Mapping[str, Any] = READOUT_ARC
             self.q_head = base.q_head
             self.p_head = base.p_head
             self.readout = Readout()
+            if declare_width is not None:
+                self.declare_head = base.declare_head
             self.config = {"trunk": dict(base.trunk.config), "heads": dict(base.config["heads"]), "readout": ra}
 
         def forward(self, b):
@@ -482,9 +485,10 @@ def _outcome_manifest_pins(args):
     return pins
 
 
-def _outcome_index(args, train_entries):
+def _outcome_index(args, train_entries, *, excluded_deal_keys=()):
     pins = _outcome_manifest_pins(args)
-    index = us.OutcomeIndex(us.parse_store_map(args.store_map), pinned_manifests=pins)
+    index = us.OutcomeIndex(us.parse_store_map(args.store_map), pinned_manifests=pins,
+                            excluded_deal_keys=excluded_deal_keys)
     if pins:
         calibration = us.calibration_entries(
             getattr(args, "calib_data", None) or args.data, max_rows=args.calib_rows,
@@ -501,7 +505,7 @@ def _outcome_index(args, train_entries):
     return index
 
 
-def _run_identity(args) -> dict:
+def _run_identity(args, *, declare_data=None) -> dict:
     keys = ("data", "init", "init_sha256", "init_ckpt", "init_readout_ckpt", "scratch_arch", "calib_data", "store_map", "epochs", "lr", "head_lr", "readout_lr",
             "head_warmup_buffers", "weight_decay", "belief_weight", "q_weight", "policy_weight", "value_weight",
             "reply_weight", "seed", "buffer_chunks", "rounds_per_batch", "max_train_rows", "calib_rows",
@@ -525,6 +529,11 @@ def _run_identity(args) -> dict:
         run["device"] = args.device          # absent means cpu: a CPU run keeps the identity it always had
     if getattr(args, "report_buffer", None) is not None:
         run["report_buffer"] = args.report_buffer
+    declare = us._declare_settings(args)
+    if declare is not None:
+        run["declare"] = dict(declare, play_holdout_checked=True)
+        if declare_data is not None:
+            run["declare"]["split"] = declare_data.split
     return json.loads(json.dumps(run, default=str))
 
 
@@ -571,7 +580,18 @@ def _train(args, out: Path, status: str) -> int:
                                args.max_train_rows, args.seed)
     if not entries:
         raise UnifiedReadoutError("no train chunks")
-    index = _outcome_index(args, entries)
+    declare = us._declare_settings(args)
+    declare_data = None
+    excluded = ()
+    if declare is not None:
+        from .declare_aux import auxiliary_loss_terms, declare_loss_summary, declare_loss_vector, make_head
+        from .rt6_declare_labels import read_excluded_keys
+
+        if not args.init_readout_ckpt or not args.init_sha256:
+            raise UnifiedReadoutError("joint declare requires an exact whole-readout initializer")
+        excluded = read_excluded_keys(*declare["excluded_keys"])
+        declare_data = us._open_declare_data(args, declare, excluded)
+    index = _outcome_index(args, entries, excluded_deal_keys=excluded)
     weight_entries(entries, parse_corpus_weights(args.corpus_weight))
     if args.scratch_arch:
         # a trunk of another size, from random weights: no package can warm it
@@ -595,9 +615,23 @@ def _train(args, out: Path, status: str) -> int:
     elif args.init_readout_ckpt:
         if args.init or args.init_ckpt:
             raise UnifiedReadoutError("--init-readout-ckpt is the whole init")
-        model, _ = load_checkpoint(args.init_readout_ckpt)
+        if args.init_sha256:
+            with Path(args.init_readout_ckpt).open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                if digest != args.init_sha256:
+                    raise UnifiedReadoutError(f"--init readout sha256 {digest} != --init-sha256 {args.init_sha256}")
+                stream.seek(0)
+                model, _ = load_checkpoint(stream)
+        else:
+            model, _ = load_checkpoint(args.init_readout_ckpt)
+            digest = us.sha256_file(args.init_readout_ckpt)
+        if hasattr(model, "declare_head"):
+            raise UnifiedReadoutError("readout initializer must precede joint declaration training")
+        if declare is not None:
+            model.declare_head = make_head(model.config["trunk"], declare["width"])
+            model.config["heads"]["declare_width"] = declare["width"]
         model.train()
-        init = {"sha256": "readout-ckpt:" + us.sha256_file(args.init_readout_ckpt)}
+        init = {"sha256": "readout-ckpt:" + digest}
     else:
         init = bs.load_init(args.init)
         if args.init_sha256 and init["sha256"] != args.init_sha256:
@@ -625,6 +659,8 @@ def _train(args, out: Path, status: str) -> int:
     groups = [{"params": list(model.trunk.parameters()), "base_lr": args.lr},
               {"params": list(model.q_head.parameters()) + list(model.p_head.parameters()), "base_lr": args.head_lr},
               {"params": list(model.readout.parameters()), "base_lr": args.readout_lr}]
+    if declare_data is not None:
+        groups.append({"params": list(model.declare_head.parameters()), "base_lr": args.head_lr})
     for g in groups:
         g["lr"] = g["base_lr"]
     opt = _train_optimizer(groups, weight_decay=args.weight_decay, device=device,
@@ -640,7 +676,7 @@ def _train(args, out: Path, status: str) -> int:
         warm = max(1, int(0.02 * total))
         return (step + 1) / warm if step < warm else 0.5 * (1 + math.cos(math.pi * min(1.0, step / total)))
 
-    def step_on(b, step, pending_stats):
+    def step_on(b, step, pending_stats, pending_declare):
         scale = lr_scale(step)
         for g in opt.param_groups:
             g["lr"] = g["base_lr"] * scale
@@ -655,10 +691,21 @@ def _train(args, out: Path, status: str) -> int:
         else:
             opt.zero_grad()
             _backward_batch(model, b, device, args, pending_stats=pending_stats)
+        if declare_data is not None:
+            rows, next_cursor = declare_data.read(state["declare_cursor"])
+            ce, mse, candidates = auxiliary_loss_terms(
+                model.trunk, model.declare_head, rows, detach_trunk=step < args.head_warmup_buffers)
+            (declare["weight"] * (ce + mse)).backward()
+            pending_declare.append(declare_loss_vector(ce, mse, len(rows), candidates))
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=require_finite_grad)
         opt.step()
+        if declare_data is not None:
+            state["declare_cursor"] = next_cursor
 
     state = {"epoch": 0, "buffer": 0, "history": [], "best": float("inf")}
+    if declare_data is not None:
+        state["declare_cursor"] = 0
+    run = _run_identity(args, declare_data=declare_data)
     recovery_digest = getattr(args, "recover_checkpoint_sha256", None)
     if ck.exists() or expect_resume_buffer is not None or recovery_digest is not None:
         with ck.open("rb") as checkpoint_file:
@@ -670,7 +717,7 @@ def _train(args, out: Path, status: str) -> int:
         was = (saved.get("run") or {}).get("device", "cpu")
         if was != args.device:
             raise UnifiedReadoutError(f"resume: the checkpoint was trained with --device {was}, not --device {args.device}")
-        if saved.get("run") != _run_identity(args):
+        if saved.get("run") != run:
             raise UnifiedReadoutError("resume: the run's settings differ from the checkpoint's")
         state = saved["state"]
         if recovery_digest is not None and (state["epoch"] != 0 or not 0 < state["buffer"] < n_buffers):
@@ -689,7 +736,7 @@ def _train(args, out: Path, status: str) -> int:
                         f"chunks={len(entries)} buffers={n_buffers} init={init['sha256']}"
                         + (f" corpus_weights={json.dumps(weight_summary(entries))}" if args.corpus_weight else "")
                         + ("" if device.type == "cpu" else f" device={args.device}"))
-        (out / "run.json").write_text(json.dumps(_run_identity(args), indent=1))
+        (out / "run.json").write_text(json.dumps(run, indent=1))
         _status(status, f"INIT calib {json.dumps(state['init_calib'])}")
         if args.expect_init_belief_ll is not None and abs(state["init_calib"]["belief_ll"] - args.expect_init_belief_ll) > 5e-4:
             raise UnifiedReadoutError(f"init calib belief_ll {state['init_calib']['belief_ll']} != expected")
@@ -700,17 +747,27 @@ def _train(args, out: Path, status: str) -> int:
     def save():
         tmp = out / "checkpoint.pt.tmp"
         torch.save({"model": weights(), "opt": opt.state_dict() if device.type == "cpu" else _on_cpu(opt.state_dict()),
-                    "state": state, "config": model.config, "run": _run_identity(args)}, tmp)
+                    "state": state, "config": model.config, "run": run}, tmp)
         os.replace(tmp, ck)
 
     def save_best(epoch, cm):
+        from .declare_aux import declare_checkpoint_run
+
         torch.save({"schema": CKPT_SCHEMA, "model": weights(), "config": model.config, "epoch": epoch,
-                    "calib": cm, "init_calib": state.get("init_calib"), "run": _run_identity(args)}, out / "best.pt")
+                    "calib": cm, "init_calib": state.get("init_calib"),
+                    "run": declare_checkpoint_run(run, state)}, out / "best.pt")
+
+    def train_metrics(sums, declare_sums):
+        result = means(sums)
+        if declare_data is not None:
+            result.update(declare_loss_summary(declare_sums))
+        return result
 
     def write_report(epoch, buffer, sums, *, steps=None):
         totals = dict(zip(SUM_KEYS, sums))
         report = {"epoch": epoch + 1, "completed_buffers": buffer, "rows": int(totals["rows"]),
-                  "leaves": int(totals["leaves"]), "train": means(sums)}
+                  "leaves": int(totals["leaves"]),
+                  "train": train_metrics(sums, state.get("epoch_declare_sums"))}
         if steps is not None:
             report["steps"] = steps
         path = out / f"epoch-{epoch + 1}-buffer-{buffer}.json"
@@ -755,6 +812,7 @@ def _train(args, out: Path, status: str) -> int:
     last_save = time.time()
     while state["epoch"] < args.epochs:
         epoch, t0, sums, cur, steps = state["epoch"], time.time(), np.zeros(len(SUM_KEYS)), state["buffer"], 0
+        declare_sums = np.asarray(state.get("epoch_declare_sums", [0.0] * 4))
         if cur:
             if "epoch_sums" in state:
                 sums[:] = state["epoch_sums"]
@@ -767,6 +825,7 @@ def _train(args, out: Path, status: str) -> int:
             train_start = time.monotonic()
             trained_rows = tensor_bytes = driver_bytes = max_batch_rounds = 0
         pending_stats = []
+        pending_declare = []
         for gi, b in stream.batches(args.seed, epoch, state["buffer"]):
             if gi != cur:
                 if pause_at_report and gi > report_buffer:
@@ -774,8 +833,13 @@ def _train(args, out: Path, status: str) -> int:
                 if pending_stats:
                     sums += _buffer_totals(pending_stats)
                     pending_stats.clear()
+                if pending_declare:
+                    declare_sums += _buffer_totals(pending_declare)
+                    pending_declare.clear()
                 state["buffer"] = cur = gi
                 state["epoch_sums"] = sums.tolist()
+                if declare_data is not None:
+                    state["epoch_declare_sums"] = declare_sums.tolist()
                 if gi == report_buffer:
                     if pause_at_report:
                         capacity = (
@@ -788,12 +852,12 @@ def _train(args, out: Path, status: str) -> int:
                 if time.time() - last_save > args.save_every:
                     save()
                     last_save = time.time()
-                    _status(status, f"epoch {epoch + 1} buffer {gi}/{n_buffers} {json.dumps({k: round(v, 5) for k, v in means(sums).items()})}"
+                    _status(status, f"epoch {epoch + 1} buffer {gi}/{n_buffers} {json.dumps({k: round(v, 5) for k, v in train_metrics(sums, declare_sums).items()})}"
                                     f" ({time.time() - t0:.0f}s)")
                 if (out / "STOP").exists() or (args.max_seconds and time.time() - started > args.max_seconds):
                     save()
                     return stopped()
-            step_on(b, epoch * n_buffers + gi, pending_stats)
+            step_on(b, epoch * n_buffers + gi, pending_stats, pending_declare)
             if capture_capacity:
                 max_batch_rounds = max(max_batch_rounds, len(b["tok_int"]))
                 trained_rows += len(b["rr"])
@@ -807,20 +871,24 @@ def _train(args, out: Path, status: str) -> int:
                 break
         if pending_stats:
             sums += _buffer_totals(pending_stats)
+        if pending_declare:
+            declare_sums += _buffer_totals(pending_declare)
         if pause_at_report:
             raise UnifiedReadoutError("training ended before the requested report boundary")
         if capture_capacity:
             capacity = capacity_sample(epoch, trained_rows, steps, train_start, tensor_bytes, driver_bytes)
             _status(status, f"CAPACITY {json.dumps(capacity, allow_nan=False)}")
         cm = evaluate(model, calib, rounds_per_batch=calib_rounds, device=device)
-        state["history"].append({"epoch": epoch + 1, "train": means(sums), "calib": cm, "seconds": time.time() - t0})
+        train = train_metrics(sums, declare_sums)
+        state["history"].append({"epoch": epoch + 1, "train": train, "calib": cm, "seconds": time.time() - t0})
         coverage = ""
         if "train_start_buffer" in state:
             start_buffer = state.pop("train_start_buffer")
             state["history"][-1]["train_start_buffer"] = start_buffer
             coverage = f" train_start_buffer={start_buffer}"
         state.pop("epoch_sums", None)
-        _status(status, f"EPOCH {epoch + 1} train {json.dumps({k: round(v, 5) for k, v in means(sums).items()})} "
+        state.pop("epoch_declare_sums", None)
+        _status(status, f"EPOCH {epoch + 1} train {json.dumps({k: round(v, 5) for k, v in train.items()})} "
                         f"calib {json.dumps(cm)} steps={steps} ({time.time() - t0:.0f}s){coverage}")
         state["epoch"] += 1
         state["buffer"] = 0
@@ -834,13 +902,15 @@ def _train(args, out: Path, status: str) -> int:
     return 0
 
 
-def load_checkpoint(path: str):
+def load_checkpoint(path):
     import torch
     saved = torch.load(path, weights_only=False, map_location="cpu")
     if saved.get("schema") != CKPT_SCHEMA:
         raise UnifiedReadoutError(f"{path}: not a {CKPT_SCHEMA} checkpoint")
+    heads = saved["config"].get("heads", {})
     model = build(saved["config"]["trunk"], saved["config"]["readout"],
-                  outcome_history_width=saved["config"].get("heads", {}).get("outcome_history_width"))
+                  outcome_history_width=heads.get("outcome_history_width"),
+                  declare_width=heads.get("declare_width"))
     model.load_state_dict(saved["model"])
     model.eval()
     return model, saved
@@ -850,14 +920,42 @@ def export(args) -> int:
     """Write the NumPy package (``ai.unified_readout_numpy``) of a checkpoint; prints its sha256."""
     from ..ai import unified_readout_numpy as rn
     model, saved = load_checkpoint(args.ckpt)
+    declare_out = getattr(args, "declare_out", None)
+    declare_package = getattr(args, "declare_package_out", None)
+    has_declare = hasattr(model, "declare_head")
+    if has_declare != bool(declare_out and declare_package) or bool(declare_out) != bool(declare_package):
+        raise UnifiedReadoutError("joint readout export requires both --declare-package-out and --declare-out")
+    if has_declare:
+        from ..ai import unified_numpy as un
+        from ..luna.atomic_io import publish_exclusive_bytes
+        from .declare_aux import export_lineage, export_payload
+
+        outputs = [Path(output) for output in (args.out, declare_package, declare_out)]
+        if len({output.resolve() for output in outputs}) != len(outputs) or any(
+                output.exists() or output.is_symlink() for output in outputs):
+            raise UnifiedReadoutError("joint readout export requires three fresh, separate outputs")
+        lineage = export_lineage(saved["run"]["declare"])
     sd = {k: v.detach().cpu().float().numpy() for k, v in model.state_dict().items()}
     trunk = {k[len("trunk."):]: v for k, v in sd.items() if k.startswith("trunk.")}
     heads = {k: sd[k] for k in sd if k.startswith(("q_head.", "p_head."))}
     readout = {k[len("readout."):]: sd[k] for k in sd if k.startswith("readout.")}
     meta = {"source_checkpoint_sha256": us.sha256_file(args.ckpt), "epoch": saved.get("epoch"), "calib": saved.get("calib"),
             "note": args.note, "temperature": args.temperature}
-    sha = rn.save_package(args.out, saved["config"], trunk, heads, readout, meta)
-    print(json.dumps({"package": args.out, "sha256": sha}))
+    config = saved["config"]
+    if has_declare:
+        config = dict(config, heads={key: value for key, value in config["heads"].items()
+                                     if key != "declare_width"})
+    sha = rn.save_package(args.out, config, trunk, heads, readout, meta)
+    result = {"package": args.out, "sha256": sha}
+    if has_declare:
+        portable = {key: config[key] for key in ("trunk", "heads")}
+        declare_sha = un.save_package(declare_package, portable, trunk, heads,
+                                      dict(meta, declare=lineage, readout_package_sha256=sha))
+        raw = (json.dumps(export_payload(model.declare_head, declare_sha), allow_nan=False) + "\n").encode()
+        publish_exclusive_bytes(Path(declare_out), raw)
+        result.update(declare_package=declare_package, declare_package_sha256=declare_sha,
+                      declare_head=declare_out, declare_head_sha256=hashlib.sha256(raw).hexdigest())
+    print(json.dumps(result))
     return 0
 
 
@@ -1028,7 +1126,7 @@ def cache_train_shards(cache: Path, placement) -> list[Path]:
 
 
 def cache_encode_settings(rounds, *, sample=None, calibration=None, compress=False, placement=None,
-                          outcome_pins=None):
+                          outcome_pins=None, joint=None):
     settings = {"rounds_per_batch": rounds}
     if sample is not None:
         settings["sample"] = sample
@@ -1040,6 +1138,8 @@ def cache_encode_settings(rounds, *, sample=None, calibration=None, compress=Fal
         settings["placement"] = placement
     if outcome_pins:
         settings["outcome_manifest_pins"] = outcome_pins
+    if joint is not None:
+        settings["joint_declare"] = joint
     return settings
 
 
@@ -1065,10 +1165,12 @@ def check_cache_placement(cache: Path, placement) -> None:
 
 
 def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration=None, compress=False,
-                             placement=None, outcome_pins=None) -> None:
+                             placement=None, outcome_pins=None, joint=None) -> None:
     """Bind the cache encoder, sampled shard layout and explicit calibration inputs."""
     marker = out / CACHE_ENCODE
     if not marker.exists() and _cache_has_output(out) and not marker.exists():
+        if joint is not None:
+            raise UnifiedReadoutError(f"cache {out}: existing shards lack a joint declaration binding")
         if outcome_pins:
             raise UnifiedReadoutError(f"cache {out}: existing shards lack an outcome manifest binding")
         if placement:
@@ -1091,8 +1193,8 @@ def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration
             if isinstance(record, dict) and "sample" in record:
                 raise UnifiedReadoutError(f"cache {out}: existing shards come from an unbound sampled cache")
     expected = cache_encode_settings(rounds, sample=sample, calibration=calibration, compress=compress,
-                                     placement=placement, outcome_pins=outcome_pins)
-    if (placement or outcome_pins) and marker.is_symlink():
+                                     placement=placement, outcome_pins=outcome_pins, joint=joint)
+    if (placement or outcome_pins or joint is not None) and marker.is_symlink():
         raise UnifiedReadoutError(f"cache {out}: linked placement binding")
     record = _cache_marker(out, CACHE_ENCODE, expected)
     if record.get("placement") != placement:
@@ -1104,6 +1206,8 @@ def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration
                                   f"{record.get('rounds_per_batch')}, not {rounds}")
     if record.get("outcome_manifest_pins", {}) != (outcome_pins or {}):
         raise UnifiedReadoutError(f"cache {out}: outcome manifest pins differ")
+    if record.get("joint_declare") != joint:
+        raise UnifiedReadoutError(f"cache {out}: joint declaration checkpoint or inputs differ")
     if record.get("sample") != sample:
         raise UnifiedReadoutError(f"cache {out}: sampled selection or worker layout differs")
     if record.get("calibration") != calibration:
@@ -1138,14 +1242,14 @@ def _cache_manifests(paths):
     ]
 
 
-def _cache_sample_binding(args, receipt, entries):
+def _cache_sample_binding(args, receipt, entries, *, checkpoint_sha=None):
     selected = hashlib.sha256()
     for entry in entries:
         selected.update(bytes.fromhex(entry["sha256"]))
         selected.update(bytes.fromhex(entry["hist_sha256"]))
     inputs = dict(manifests=_cache_manifests(args.data), selection_sha256=selected.hexdigest(), store_map=args.store_map,
                   calib_rows=args.calib_rows, exclude_seed_windows=args.exclude_seed_window,
-                  corpus_weight=args.corpus_weight, checkpoint_sha256=us.sha256_file(args.ckpt))
+                  corpus_weight=args.corpus_weight, checkpoint_sha256=checkpoint_sha or us.sha256_file(args.ckpt))
     inputs_sha256 = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
     return dict(receipt=receipt, inputs_sha256=inputs_sha256, workers=args.workers,
                 group_chunks=args.group_chunks, max_groups=args.max_groups)
@@ -1156,7 +1260,7 @@ def _cache_train_entries(args):
                           parse_corpus_weights(args.corpus_weight))
 
 
-def cache_input_binding(args):
+def cache_input_binding(args, *, checkpoint_sha=None):
     """Return the cache producer's sampled entries, receipt, and input bindings."""
     cap = getattr(args, "sample_train_rows", None)
     if cap is not None and cap <= 0:
@@ -1171,7 +1275,7 @@ def cache_input_binding(args):
         receipt = dict(cap_rows=cap, seed=args.seed, chunks=len(entries),
                        rows=sum(int(e["rows"]) for e in entries), of_chunks=len(available),
                        of_rows=sum(int(e["rows"]) for e in available))
-        binding = _cache_sample_binding(args, receipt, entries)
+        binding = _cache_sample_binding(args, receipt, entries, checkpoint_sha=checkpoint_sha)
     calib_data = getattr(args, "calib_data", None)
     calibration = None
     if calib_data:
@@ -1179,6 +1283,51 @@ def cache_input_binding(args):
                       exclude_seed_windows=args.exclude_seed_window, store_map=args.store_map)
         calibration = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
     return entries, receipt, binding, calibration
+
+
+def _joint_cache_exclusion(saved):
+    if saved["config"].get("heads", {}).get("declare_width") is None:
+        return None
+    run = (saved.get("run") or {}).get("declare")
+    if not isinstance(run, dict) or run.get("play_holdout_checked") is not True:
+        raise UnifiedReadoutError("joint declaration checkpoint lacks a play holdout check")
+    return run["excluded_keys"]
+
+
+def _check_joint_polish_cache(cache_dir, shards, receipts, saved, digest):
+    excluded = _joint_cache_exclusion(saved)
+    marker = cache_dir / CACHE_ENCODE
+    if excluded is not None and marker.is_symlink():
+        raise UnifiedReadoutError("joint declaration cache binding must be a regular file")
+    record = json.loads(marker.read_text()) if marker.exists() else {}
+    joint = record.get("joint_declare")
+    if excluded is None and joint is None:
+        return
+    if (excluded is None or not isinstance(joint, dict) or marker.is_symlink()
+            or joint.get("checkpoint_sha256") != digest or joint.get("excluded_keys_sha256") != excluded[1]):
+        raise UnifiedReadoutError("polish requires the joint declaration cache for its exact checkpoint and holdout")
+    workers = joint["inputs"]["workers"]
+    count = joint["groups"]
+    if type(workers) is not int or workers < 1 or type(count) is not int or count < 1:
+        raise UnifiedReadoutError("invalid joint declaration cache layout")
+    expected = [f"DONE.{worker}" for worker in range(workers)]
+    if {path.name for path in receipts} != set(expected):
+        raise UnifiedReadoutError("joint declaration cache is missing a worker receipt")
+    inventory = set()
+    for worker, name in enumerate(expected):
+        path = cache_dir / name
+        if path.is_symlink():
+            raise UnifiedReadoutError("invalid joint declaration cache worker receipt")
+        receipt = json.loads(path.read_text())
+        groups = receipt.get("train_groups")
+        if (receipt.get("joint_declare") != joint or receipt.get("groups") != count
+                or not isinstance(groups, list) or any(
+                    type(group) is not int or group not in range(worker, count, workers) for group in groups)
+                or len(groups) != len(set(groups))):
+            raise UnifiedReadoutError("invalid joint declaration cache worker receipt")
+        inventory.update(f"train-{group:04d}.npz" for group in groups)
+    if inventory != {path.name for path in shards}:
+        raise UnifiedReadoutError("joint declaration cache shards differ from its worker receipts")
 
 
 def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> int:
@@ -1189,14 +1338,34 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
     import torch
     if args.encode_rounds_per_batch <= 0:
         raise UnifiedReadoutError("--encode-rounds-per-batch must be positive")
-    entries, receipt, binding, calibration = cache_input_binding(args)
+    torch.set_num_threads(args.threads)
+    with Path(args.ckpt).open("rb") as stream:
+        model, saved = load_checkpoint(stream)
+        exclusion = _joint_cache_exclusion(saved)
+        digest = None
+        if exclusion is not None:
+            stream.seek(0)
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    del saved
+    excluded = ()
+    if exclusion is not None:
+        from .rt6_declare_labels import read_excluded_keys
+
+        excluded = read_excluded_keys(*exclusion)
+    entries, receipt, binding, calibration = cache_input_binding(args, checkpoint_sha=digest)
     if entries is None:
         entries = _cache_train_entries(args)
     groups = [entries[i:i + args.group_chunks] for i in range(0, len(entries), args.group_chunks)]
     if args.max_groups:
         groups = groups[:args.max_groups]
-    index = _outcome_index(args, [entry for group in groups for entry in group])
-    torch.set_num_threads(args.threads)
+    joint = None
+    if exclusion is not None:
+        if not groups or not 0 <= args.worker < args.workers:
+            raise UnifiedReadoutError("joint declaration cache requires groups and a valid worker index")
+        joint = dict(checkpoint_sha256=digest, excluded_keys_sha256=exclusion[1], calibration_seed=args.seed,
+                     groups=len(groups),
+                     inputs=binding or _cache_sample_binding(args, None, entries, checkpoint_sha=digest))
+    index = _outcome_index(args, [entry for group in groups for entry in group], excluded_deal_keys=excluded)
     device = _device(args.device)
     out = Path(args.out)
     if placement and binding is None:
@@ -1205,10 +1374,9 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
     bind_cache_device(out, args.device)
     compress = getattr(args, "compress_cache", False)
     bind_cache_encode_rounds(out, args.encode_rounds_per_batch, sample=binding, calibration=calibration,
-                             compress=compress, placement=placement, outcome_pins=index.pinned_manifests)
+                             compress=compress, placement=placement, outcome_pins=index.pinned_manifests, joint=joint)
     if placement:
         cache_train_shards(out, placement)
-    model = load_checkpoint(args.ckpt)[0]
     if device.type != "cpu":
         model.to(device)
     verified = bs._Verified()
@@ -1236,9 +1404,11 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
                               threads=calibration_threads, exclude_seed_windows=args.exclude_seed_window)
         write(calib_path, calib)
         del calib
+    written = []
     for gi in range(args.worker, len(groups), args.workers):
         path = cache_shard_path(out, placement, f"train-{gi:04d}.npz")
         if path.exists():
+            written.append(gi)
             continue
         parts = [us.load_unified_part(e, verified, index) for e in groups[gi]]
         parts = [p for p in parts if len(p["X"])]
@@ -1246,9 +1416,12 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
             group = bs.concat_parts(parts)
             del parts
             write(path, group)
+            written.append(gi)
             del group
         print(f"[cache] {path.stem} of {len(groups)}", flush=True)
     done = {"groups": len(groups), "chunks": len(entries)}
+    if joint is not None:
+        done.update(joint_declare=joint, train_groups=written)
     if calibration is not None:
         done["calibration"] = calibration
     if receipt is not None:
@@ -1570,7 +1743,8 @@ def _double_readout_width(model):
     config = model.config
     width = config["readout"]["width"]
     wide = build(config["trunk"], dict(config["readout"], width=2 * width),
-                 outcome_history_width=config["heads"].get("outcome_history_width"))
+                 outcome_history_width=config["heads"].get("outcome_history_width"),
+                 declare_width=config["heads"].get("declare_width"))
     state, initialized = model.state_dict(), wide.state_dict()
     duplicate = ["stem", "out_ln"]
     split = ["value", "reply"]
@@ -1668,6 +1842,7 @@ def polish(args, *, placement=None) -> int:
 
     device = _device(args.device, status)
     model, saved = load_checkpoint(args.ckpt)
+    _check_joint_polish_cache(cache_dir, shards, done, saved, digest)
     state = saved["model"]
     if getattr(args, "double_readout_width", False):
         model = _double_readout_width(model)
@@ -1824,6 +1999,8 @@ def mixpolish(args) -> int:
     out.mkdir(parents=True, exist_ok=True)
     status = str(out / "status.log")
     model, saved = load_checkpoint(args.ckpt)
+    if _joint_cache_exclusion(saved) is not None:
+        raise UnifiedReadoutError("joint declaration checkpoints require holdout-bound polish")
     readout = model.readout
     body = [p for n, p in readout.named_parameters() if n.startswith(BODY_PREFIXES)]
     mix = sorted(Path(args.mix).glob("train-*.npz"))
@@ -1894,6 +2071,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--calib-data", nargs="+", default=None, help="the dirs whose calib split is scored (default: --data)")
     t.add_argument("--max-seconds", type=float, default=None, help="save and exit 3 at the next buffer after this long (resume continues)")
     t.add_argument("--init-sha256", default=None)
+    us.add_declare_arguments(t)
     t.add_argument("--init-ckpt", default=None, help="a unified_seq checkpoint with the same trunk: warms the Q and policy heads")
     t.add_argument("--store-map", action="append", default=[])
     t.add_argument("--outcome-manifest-pin", action="append", default=[],
@@ -2009,6 +2187,8 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--out", required=True)
     e.add_argument("--temperature", type=float, required=True, help="the belief output's temperature")
     e.add_argument("--note", default="")
+    e.add_argument("--declare-package-out", help="portable unified trunk package used by the declare consumer")
+    e.add_argument("--declare-out", help="declaration head bound to the portable trunk")
     return ap
 
 

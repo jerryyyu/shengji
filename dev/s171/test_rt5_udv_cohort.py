@@ -1,7 +1,9 @@
 import asyncio
+import io
 import json
 from hashlib import sha256
 from pathlib import Path
+import tarfile
 
 import pytest
 
@@ -26,12 +28,12 @@ def seal_terminal(root, plan, shard):
     shard["terminal_sha256"] = sha256(terminal.encode()).hexdigest()
 
 
-def make_cohort(root, pair_path, records, *, seed0=5, mode="serial", student_sha256=None):
+def make_cohort(root, pair_path, records, *, seed0=5, mode="serial", student_sha256=None, deals_per_shard=1):
     root.mkdir()
     reader_path = Path(cohort.__file__).resolve()
     producer_path = Path(cohort.room.__file__).resolve()
     image = "sha256:" + "e" * 64
-    plan = dict(app=APP, image=image, mode=mode, seed0=seed0, count=len(records),
+    plan = dict(app=APP, image=image, mode=mode, seed0=seed0, count=deals_per_shard * len(records),
                 launcher_id="b" * 64, bundle_sha256="c" * 64, window="fixture-udv",
                 reader=dict(name="codex", path=str(reader_path),
                             sha256=sha256(reader_path.read_bytes()).hexdigest()),
@@ -42,8 +44,9 @@ def make_cohort(root, pair_path, records, *, seed0=5, mode="serial", student_sha
 
         plan.update(student_sha256=student_sha256,
                     student_adapter_sha256=sha256(Path(student.__file__).read_bytes()).hexdigest())
-    for start, rows in enumerate(records):
-        machine = f"{start + 1:04x}"
+    for index, rows in enumerate(records):
+        start = index * deals_per_shard
+        machine = f"{index + 1:04x}"
         shard = root / machine
         shard.mkdir()
         inventory = [dict(id=machine, state="started", region="ewr", image_ref=dict(digest=image),
@@ -58,8 +61,8 @@ def make_cohort(root, pair_path, records, *, seed0=5, mode="serial", student_sha
         receipt = shard / "receipt.json"
         asyncio.run(cohort.room.capture_shard(stream(), shard / "tape.jsonl", shard / "HOLD",
                                               app=plan["app"], machine=machine, mode=mode, seed0=seed0,
-                                              start=start, count=1, seal=receipt, student_sha256=student_sha256))
-        plan["shards"].append(dict(machine=machine, start=start, count=1, inventory_sha256=inventory_sha,
+                                              start=start, count=deals_per_shard, seal=receipt, student_sha256=student_sha256))
+        plan["shards"].append(dict(machine=machine, start=start, count=deals_per_shard, inventory_sha256=inventory_sha,
                                    receipt_sha256=sha256(receipt.read_bytes()).hexdigest()))
         seal_terminal(root, plan, plan["shards"][-1])
     return plan
@@ -330,3 +333,76 @@ def test_student_mode_binds_report_and_every_cpu_witness(tmp_path, monkeypatch, 
         assert report["clears_150ms"] is (kind == "complete")
         assert report["keeps_r55_deal_pace"] is (kind == "complete")
         assert len(report["timing_cpu_evidence"]) == (2 if kind == "complete" else 0)
+
+
+def test_full_student_dispatch_binds_fly_inventory_before_consumer_reads(tmp_path, monkeypatch):
+    import rt5_udv_student_room as student
+
+    root = tmp_path / "student"
+    pair = tmp_path / "pair.json"
+    pair.write_text("{}")
+    report = json.dumps(dict(passed=True, admitted=256, agreement=0.99,
+                             mean_positive_w64_regret=0.001, model_sha="fixture",
+                             head=dict(model_sha="fixture", center=[0], scale=[1], hidden_weight=[[0]],
+                                       hidden_bias=[0], output_weight=[[0], [0]], output_bias=[0, 0]))).encode()
+    student_sha = sha256(report).hexdigest()
+    final_seed = 645
+    records = [[dict(seed=seed) for seed in range(start, start + 10) for _ in range(6)]
+               for start in range(5, final_seed, 10)]
+    guest_clock = iter([101_000_000_000, 118_000_000_000] * len(records))
+    monkeypatch.setattr(cohort.room, "time_ns", guest_clock.__next__)
+    plan = make_cohort(root, pair, records, mode="student", student_sha256=student_sha, deals_per_shard=10)
+    register_fixture(monkeypatch, plan)
+    report_path = root / "student-report.json"
+    report_path.write_bytes(report)
+    (root / "local-pair.json").write_bytes(pair.read_bytes())
+    bundle = root / "bundle.tgz"
+    with tarfile.open(bundle, "w:gz") as archive:
+        for name, data in (
+            ("student-report.json", report),
+            ("dev/s171/rt5_udv_student_room.py", Path(student.__file__).read_bytes()),
+            ("dev/s171/rt5_udv_room.py", Path(cohort.room.__file__).read_bytes()),
+        ):
+            member = tarfile.TarInfo(name)
+            member.size = len(data)
+            archive.addfile(member, io.BytesIO(data))
+    plan["bundle_sha256"] = sha256(bundle.read_bytes()).hexdigest()
+    samples = root / "sampler.txt"
+    samples.write_text("100\ncpu 10 0 10 80 0 0 0 0 0 0\n120\ncpu 30 0 30 240 0 0 2 0 0 0\n")
+    for shard in plan["shards"]:
+        seal_terminal(root, plan, shard)
+        cpu.seal(root / shard["machine"], shard["machine"], samples)
+    request = dict(plan, root=str(root),
+                   shards=[{k: shard[k] for k in ("machine", "start", "count", "inventory_sha256")}
+                           for shard in plan["shards"]])
+    dispatch = root / "student-dispatch.json"
+    broken = dict(request, shards=[dict(shard, count=11) if i == 0 else shard
+                                   for i, shard in enumerate(request["shards"])])
+    with pytest.raises(ValueError, match="room cap"):
+        acceptance.bind_student(root, seal_json(dispatch, broken))
+    assert not (root / "binding.json").exists()
+    last = request["shards"][-1]
+    inventory = root / last["machine"] / "inventory.json"
+    correct_inventory = inventory.read_bytes()
+    wrong_cpu = json.loads(correct_inventory)
+    wrong_cpu[0]["config"]["guest"]["cpus"] = 2
+    wrong_request = dict(request, shards=[*request["shards"][:-1],
+                                          dict(last, inventory_sha256=seal_json(inventory, wrong_cpu))])
+    with pytest.raises(ValueError, match="geometry"):
+        acceptance.bind_student(root, seal_json(dispatch, wrong_request))
+    assert not (root / "binding.json").exists()
+    inventory.write_bytes(correct_inventory)
+    binding_pin = acceptance.bind_student(root, seal_json(dispatch, request))
+    digest = acceptance.finalize(root, binding_pin)
+
+    def summarize(rows, *_, isolated_cpu_verified):
+        assert isolated_cpu_verified
+        assert [row["seed"] for row in rows] == [seed for seed in range(5, final_seed) for _ in range(6)]
+        return dict(clears_150ms=False)
+
+    monkeypatch.setattr(student, "build_sides", lambda *_: {})
+    monkeypatch.setattr(student, "summarize", summarize)
+    result = cohort.read_once(root, root / "plan.json", digest, reader="codex", inputs=[],
+                              pair_path=pair, student_report=report_path)
+    assert result["deals"] == 640
+    assert len(result["timing_cpu_evidence"]) == 64

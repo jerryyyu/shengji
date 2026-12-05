@@ -134,3 +134,34 @@ def test_scale_collection_preserves_partial_shards_and_seals_exact_inventory(tmp
         pilot.collect_shard(kind, 3, side, side, scale_teacher.MODEL_SHA)
     with pytest.raises(ValueError, match="pilot training split"):
         pilot.collect_shard(kind, 0, side, side, scale_teacher.MODEL_SHA, teacher_seed_offset=1)
+
+
+def test_scale_releases_a_worker_without_waiting_for_the_slowest_shard(tmp_path, monkeypatch):
+    from threading import Event
+
+    from dev.bd_declare_speed import scale_teacher
+    from shengji.luna.atomic_io import publish_exclusive_bytes
+
+    kind = pilot.SCALE_TEACHER
+    keys = [f"key-{index}" for index in range(3)]
+    digest = hashlib.sha256("\n".join(keys).encode()).hexdigest()
+    monkeypatch.setattr(pilot, "SCALE_COUNT", len(keys))
+    monkeypatch.setattr(pilot, "SHARD", 1)
+    monkeypatch.setattr(scale_teacher, "WORKERS", 2)
+    monkeypatch.setattr(pilot, "registered_window", lambda _: 23)
+    monkeypatch.setitem(pilot.WINDOWS, kind, ("fixture", "trajectory", 23, digest))
+    third_started = Event()
+
+    def run_shard(index):
+        if index == 0:
+            assert third_started.wait(3), "a free worker must take the next shard"
+        elif index == 2:
+            third_started.set()
+        packet = dict(kind=kind, shard=index, model_sha=scale_teacher.MODEL_SHA,
+                      deals=[dict(seed=23 + index, key=keys[index], rows=[])])
+        publish_exclusive_bytes(tmp_path / scale_teacher.shard_name(index), json.dumps(packet).encode())
+
+    scale_teacher.collect(tmp_path, {"source_head": "fixture"}, run_shard)
+    assert [line.split()[1] for line in (tmp_path / "SHA256SUMS").read_text().splitlines()] == [
+        scale_teacher.shard_name(index) for index in range(3)
+    ]

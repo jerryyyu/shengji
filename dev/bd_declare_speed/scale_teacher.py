@@ -1,7 +1,7 @@
 """Collect and seal the reserved single-stream W64 training cohort."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -46,21 +46,28 @@ def collect(out, identity, run_shard):
     if {path.name for path in out.iterdir()} - {receipt.name, *names}:
         raise ValueError("unexpected file in training collection")
 
-    lines, keys = [], set()
+    missing = [index for index, name in enumerate(names) if not (out / name).exists()]
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        for first in range(0, count, WORKERS):
-            group = range(first, min(first + WORKERS, count))
-            missing = [index for index in group if not (out / names[index]).exists()]
-            list(pool.map(run_shard, missing))
-            for index in group:
-                path = out / names[index]
-                if path.is_symlink():
-                    raise ValueError("training shard must be a regular file")
-                raw = path.read_bytes()
-                deals = pilot.shard_deals(json.loads(raw), KIND, index, MODEL_SHA, start)
-                keys.update(deal["key"] for deal in deals)
-                lines.append(f"{sha256(raw).hexdigest()}  {path.name}\n")
-            print(f"verified {group.stop}/{count} shards ({len(missing)} new in batch)", flush=True)
+        pending = [pool.submit(run_shard, index) for index in missing]
+        try:
+            for completed, future in enumerate(as_completed(pending), 1):
+                future.result()
+                if completed % 16 == 0 or completed == len(pending):
+                    print(f"collected {completed}/{len(pending)} missing shards", flush=True)
+        except BaseException:
+            for future in pending:
+                future.cancel()
+            raise
+
+    lines, keys = [], set()
+    for index, name in enumerate(names):
+        path = out / name
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("training shard must be a regular file")
+        raw = path.read_bytes()
+        deals = pilot.shard_deals(json.loads(raw), KIND, index, MODEL_SHA, start)
+        keys.update(deal["key"] for deal in deals)
+        lines.append(f"{sha256(raw).hexdigest()}  {name}\n")
     pilot.validate_keys(keys, KIND)
     seal = "".join(lines).encode()
     publish_exclusive_bytes(manifest, seal)

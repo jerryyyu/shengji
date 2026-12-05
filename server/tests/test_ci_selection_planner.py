@@ -540,6 +540,8 @@ def test_real_changes_outside_dev_select_what_they_did(real_graph, monkeypatch, 
 def test_real_dev_only_changes_select_a_few_modules(real_graph):
     """A sampled dev/-only change reaches a test only through a file that
     names dev/ (a lane script, this module): a handful at most, never a job's worth."""
+    generator = "server/shengji/harvest/trajectory.py"
+    assert not any(path.startswith("dev/") for path in real_graph.deps[generator])
     chosen_by = {}
     for commit, paths in SAMPLE_PATHS.items():
         paths = [p for p in paths if (ROOT / p).exists()]
@@ -547,7 +549,7 @@ def test_real_dev_only_changes_select_a_few_modules(real_graph):
             selected, _ = select_tests.select(paths, ROOT, real_graph)
             chosen_by[commit] = selected
     assert all(selected is not None and len(selected) <= 4 for selected in chosen_by.values()), chosen_by
-    assert sum(not selected for selected in chosen_by.values()) >= len(chosen_by) // 2
+    assert any(not selected for selected in chosen_by.values()), chosen_by
 
 
 # the planner ----------------------------------------------------------------

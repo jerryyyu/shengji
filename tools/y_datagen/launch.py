@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import plistlib
 import runpy
@@ -168,6 +169,16 @@ def _admit(spec):
     dirty = subprocess.check_output(['git', '-C', source, 'status', '--porcelain', '--untracked-files=no'], text=True)
     if head != spec['source_git_head'] or dirty:
         raise Refused('source head or tracked tree drift')
+    if 'declare_teacher' in spec:
+        teacher = spec['declare_teacher']
+        if (not isinstance(teacher, dict) or set(teacher) != {'pair', 'pair_sha', 'models', 'model_sha'}
+                or any(not isinstance(value, str) or not value for value in teacher.values())
+                or spec['files'].get(teacher['pair']) != teacher['pair_sha']
+                or any(str(Path(teacher[key]).resolve()) != teacher[key] for key in ('pair', 'models'))
+                or not Path(teacher['models']).is_dir()
+                or any(len(teacher[key]) != 64 or any(c not in '0123456789abcdef' for c in teacher[key])
+                       for key in ('pair_sha', 'model_sha'))):
+            raise Refused('declare teacher requires canonical paths and pinned pair and model digests')
     for path, expected in spec['files'].items():
         if sha256(path) != expected:
             raise Refused(f'file drift: {path}')
@@ -197,11 +208,31 @@ def command(spec):
             '--seed-registry', spec['seed_registry'], '--rounds', str(spec['rounds']),
             '--seed', str(spec['seed']), '--workers', str(spec['workers']),
             '--out', spec['output'], '--cap', '256']
+    if 'declare_teacher' in spec:
+        teacher = spec['declare_teacher']
+        args.extend(['--declare-teacher-pair', teacher['pair'], teacher['pair_sha'], teacher['models']])
     if spec.get('split_tail_mirrors', False):
         args.append('--split-tail-mirrors')
     if spec.get('resume', False):
         args.append('--resume')
     return args
+
+
+def _inspect_declare_teacher(spec):
+    teacher = spec.get('declare_teacher')
+    if teacher is None:
+        return
+    run = subprocess.run(command(spec) + ['--inspect'], cwd=spec['source_dir'],
+                         capture_output=True, text=True, timeout=60)
+    if run.returncode:
+        detail = run.stderr.strip().rpartition('\n')[2]
+        raise Refused(f'declare teacher inspection failed (rc={run.returncode}): {detail[:300]}')
+    try:
+        receipt = json.loads(run.stdout)
+    except ValueError as exc:
+        raise Refused('invalid declare teacher inspection receipt') from exc
+    if not isinstance(receipt, dict) or receipt.get('declare_teacher') != teacher:
+        raise Refused('inspected declare teacher differs from the spec')
 
 def attempt_paths(out):
     used = [-1]
@@ -258,6 +289,7 @@ def seal_leg(spec, out):
             or run['identity']['git_sha'] != spec['source_git_head']
             or config['run_id'] != run['run_id'] or run['run_id'] != manifest['run_id']
             or ('run_id' in spec and run['run_id'] != spec['run_id'])
+            or config.get('declare_teacher') != spec.get('declare_teacher')
             or config['cap'] != 256 or run['identity']['fast_engine'] is not True
             or config['policy'] != spec['seal_policy'] or config['capture_served_budget'] is not True
             or config['seed0'] != seed or config['round_mix'] != 'sampled'
@@ -276,17 +308,35 @@ def seal_leg(spec, out):
         raise Refused('incomplete worker coverage')
     counts = Counter()
     total_bytes = 0
+    sidecar_bytes = 0
+    label_rows = 0
+    label_seconds = 0.0
     for i, shard in enumerate(manifest['shards']):
         prefix = f'shards/cluster-{i:06d}'
         if shard['path'] != prefix + '.jsonl' or shard['sidecar'] != prefix + '.json':
             raise Refused(f'wrong shard paths at cluster {i}')
-        side, digest = metadata(out/shard['sidecar'])
+        side_path = out/shard['sidecar']
+        side, digest = metadata(side_path)
+        sidecar_bytes += side_path.stat().st_size
         if (digest != shard['sidecar_sha256'] or side['run_id'] != run['run_id']
                 or shard['cluster'] != i or shard['seed'] != seed + i
                 or any(side[k] != shard[k] for k in ('path', 'cluster', 'seed', 'records', 'bytes', 'sha256'))
                 or side['counts']['rounds'] != 2 or side['records'] != side['counts']['records']
                 or [(r['mirror'], r['seed']) for r in side['rounds']] != [(0, seed+i), (1, seed+i)]):
             raise Refused(f'invalid mirror pair at cluster {i}')
+        if 'declare_teacher' in spec:
+            labels = side.get('declare_teacher')
+            if (not isinstance(labels, dict) or labels.get('model_sha') != spec['declare_teacher']['model_sha']
+                    or not isinstance(labels.get('rounds'), list)
+                    or any(not isinstance(row, dict) or not isinstance(row.get('rows'), list)
+                           or type(row.get('seconds')) not in (int, float)
+                           or not math.isfinite(row['seconds']) or row['seconds'] < 0
+                           for row in labels['rounds'])
+                    or [(row.get('mirror'), row.get('seed')) for row in labels['rounds']]
+                    != [(0, seed + i), (1, seed + i)]):
+                raise Refused(f'invalid declare teacher coverage at cluster {i}')
+            label_rows += sum(len(row['rows']) for row in labels['rounds'])
+            label_seconds += sum(row['seconds'] for row in labels['rounds'])
         path = out/shard['path']
         if path.is_symlink() or not path.is_file() or path.stat().st_size != shard['bytes']:
             raise Refused(f'invalid trajectory file at cluster {i}')
@@ -298,7 +348,10 @@ def seal_leg(spec, out):
     if counts != Counter(manifest['counts']) or counts['rounds'] != rounds:
         raise Refused('leg totals differ from published shards')
     seal = dict(manifest_sha256=manifest_sha, run_sha256=run_sha, runtime_sha256=runtime_sha,
-                run_id=run['run_id'], seed0=seed, rounds=rounds, trajectory_bytes=total_bytes)
+                run_id=run['run_id'], seed0=seed, rounds=rounds, trajectory_bytes=total_bytes,
+                sidecar_bytes=sidecar_bytes)
+    if 'declare_teacher' in spec:
+        seal['declare_teacher'] = dict(rows=label_rows, worker_seconds=label_seconds)
     if 'tranche_volumes' in spec:
         seal['archive_uuid'] = spec['tranche_volumes']['archive_uuid']
     return seal
@@ -454,6 +507,7 @@ def main(argv=None):
         _admit(spec)
         if present(spec['lock']):
             raise Refused('host lock exists')
+        _inspect_declare_teacher(spec)
         print('ADMISSION CHECK PASS; RELEASE not consumed')
         return 0
     return execute(spec, args.spec_sha256, Path(__file__).resolve())
@@ -461,6 +515,6 @@ def main(argv=None):
 if __name__ == '__main__':
     try:
         raise SystemExit(main())
-    except (Refused, OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+    except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         print(f'REFUSED: {exc}', file=sys.stderr)
         raise SystemExit(2)

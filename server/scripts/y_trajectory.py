@@ -44,6 +44,7 @@ def main(argv=None):
     parser.add_argument("--models", type=Path, required=True)
     parser.add_argument("--seed-registry", type=Path, required=True)
     parser.add_argument("--inspect", action="store_true")
+    parser.add_argument("--declare-teacher-pair", nargs=3, metavar=("PAIR", "SHA256", "MODELS"))
     parser.add_argument("--cap", type=int, choices=[256], default=256)
     args, rest = parser.parse_known_args(argv)
     if any(a.split("=", 1)[0] in {
@@ -75,15 +76,26 @@ def main(argv=None):
     if (bot.serving_budget_seconds != PLAY_SECONDS or bot.bury_serving_budget_seconds != BURY_SECONDS
             or bot.lead_confirm):
         raise ValueError("served bot lost serving budgets or runs the lead confirmation")
-    print(json.dumps({"baseline": expected, "candidate": name,
-                      "fly_sha256": hashlib.sha256(args.fly.read_bytes()).hexdigest(),
-                      "play_seconds": PLAY_SECONDS, "bury_seconds": BURY_SECONDS,
-                      "environment": {k: v for k, v in os.environ.items() if k.startswith("SHENGJI_")}}, sort_keys=True), flush=True)
+    receipt = {"baseline": expected, "candidate": name,
+               "fly_sha256": os.environ["SHENGJI_Y_CAPTURE_FLY_SHA256"],
+               "play_seconds": PLAY_SECONDS, "bury_seconds": BURY_SECONDS,
+               "environment": {k: v for k, v in os.environ.items() if k.startswith("SHENGJI_")}}
+    teacher = hooks = None
+    if args.declare_teacher_pair:
+        sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
+        from dev.bd_declare_speed import trajectory_capture
+
+        teacher = trajectory_capture.teacher_config(*args.declare_teacher_pair)
+        hooks = (trajectory_capture.teacher_bots, trajectory_capture.capture_row)
+        if args.inspect:
+            receipt["declare_teacher"] = teacher
+    print(json.dumps(receipt, sort_keys=True), flush=True)
     if args.inspect:
         return 0
     from shengji.harvest.trajectory import main as generate
     return generate(rest + ["--cap", str(args.cap), "--policy", name, "--explore-rate", "0", "--explore-k", "0",
-                            "--round-mix", "sampled", "--capture-served-budget"])
+                            "--round-mix", "sampled", "--capture-served-budget"],
+                    declare_teacher=teacher, teacher_hooks=hooks)
 
 
 if __name__ == "__main__":

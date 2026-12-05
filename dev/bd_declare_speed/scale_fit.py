@@ -5,6 +5,7 @@ import argparse
 from functools import partial
 import math
 from hashlib import sha256
+from itertools import islice
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,7 +15,7 @@ import numpy as np
 from shengji.engine import fast, rules_profile
 from shengji.luna.atomic_io import publish_exclusive_bytes
 
-from . import distill_pilot as pilot
+from . import distill_pilot as pilot, rt6_labels
 from .declare_duel import _bd64_baseline
 from .denoised_fit import MIN_CALLS, REGRET_CEILING, load_reference
 from .distill_student import (SCALE_SCHEDULE_EPOCHS, SCALE_SHARD_ORDER_SEED, _positive_regret, encode_ballots,
@@ -24,18 +25,12 @@ from .scale_teacher import MODEL_SHA, PAIR_SHA
 from .teacher_repeatability import iter_sealed_shards
 
 
-def prepare_features(trunk, packets, cache, *, guard, holdout_keys, feature_encoder=None):
-    kind = pilot.SCALE_TEACHER
-    start = pilot.registered_window(kind)
-    keys, paths = set(), []
+def _encode_batches(trunk, batches, cache, *, guard, feature_encoder):
+    paths = []
     sums = squares = None
     ballots = candidates = 0
-    for index, packet in zip(range(pilot.window_count(kind) // pilot.SHARD), packets, strict=True):
+    for index, deals in enumerate(batches):
         guard()
-        deals = pilot.shard_deals(packet, kind, index, trunk.package_sha256, start)
-        keys.update(deal["key"] for deal in deals)
-        if keys & holdout_keys:
-            raise ValueError("scale training and held-out panel share a deal")
         rows = [row for deal in deals for row in deal["rows"]]
         if not rows:
             continue
@@ -50,12 +45,44 @@ def prepare_features(trunk, packets, cache, *, guard, holdout_keys, feature_enco
         path = cache / f"{index:04d}.npz"
         np.savez(path, features=features, lengths=lengths, choices=choices, values=values)
         paths.append(path)
-    pilot.validate_keys(keys, kind)
     if not candidates:
         raise ValueError("scale training contains no admitted ballots")
     mean = sums / candidates
     scale = np.sqrt(np.maximum(squares / candidates - mean**2, 1e-6))
     return paths, ballots, candidates, mean.astype(np.float32), scale.astype(np.float32)
+
+
+def prepare_features(trunk, packets, cache, *, guard, holdout_keys, feature_encoder=None):
+    kind = pilot.SCALE_TEACHER
+    start = pilot.registered_window(kind)
+    keys = set()
+
+    def batches():
+        for index, packet in zip(range(pilot.window_count(kind) // pilot.SHARD), packets, strict=True):
+            guard()
+            deals = pilot.shard_deals(packet, kind, index, trunk.package_sha256, start)
+            keys.update(deal["key"] for deal in deals)
+            if keys & holdout_keys:
+                raise ValueError("scale training and held-out panel share a deal")
+            yield deals
+        pilot.validate_keys(keys, kind)
+
+    return _encode_batches(trunk, batches(), cache, guard=guard, feature_encoder=feature_encoder)
+
+
+def prepare_rt6_features(trunk, legs, cache, *, guard, holdout_keys, feature_encoder=None):
+    seen_keys = set(holdout_keys)
+
+    def deals():
+        for store, terminal, digest in legs:
+            for deal in rt6_labels.iter_deals(store, terminal, digest, model_sha=trunk.package_sha256,
+                                              excluded_keys=seen_keys, before_read=guard):
+                seen_keys.add(deal["key"])
+                yield deal
+
+    stream = deals()
+    batches = iter(lambda: list(islice(stream, pilot.SHARD)), [])
+    return _encode_batches(trunk, batches, cache, guard=guard, feature_encoder=feature_encoder)
 
 
 def fit_cached(trunk, cache, *, width, epochs, regret_aware, guard, schedule="pilot"):
@@ -132,10 +159,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rt5-pair", type=Path, required=True)
     parser.add_argument("--packages", type=Path, action="append", required=True)
-    for label in ("training", "panel"):
-        parser.add_argument(f"--{label}-dir", type=Path, required=True)
-        parser.add_argument(f"--{label}-manifest", type=Path, required=True)
-        parser.add_argument(f"--{label}-sha", required=True)
+    parser.add_argument("--training-dir", type=Path)
+    parser.add_argument("--training-manifest", type=Path)
+    parser.add_argument("--training-sha")
+    parser.add_argument("--rt6-leg", nargs=3, action="append", metavar=("STORE", "TERMINAL", "SHA256"),
+                        help="train on a completed RT6 store; repeat for additional legs")
+    parser.add_argument("--panel-dir", type=Path, required=True)
+    parser.add_argument("--panel-manifest", type=Path, required=True)
+    parser.add_argument("--panel-sha", required=True)
     parser.add_argument("--reference-report", type=Path, required=True)
     parser.add_argument("--reference-sha", required=True)
     parser.add_argument("--report-dir", type=Path, required=True)
@@ -146,6 +177,15 @@ def main():
     parser.add_argument("--variant", choices=("plain", "regret-aware", "both"), default="both")
     parser.add_argument("--few-worlds", type=int, choices=WORLD_COUNTS)
     args = parser.parse_args()
+    legacy_training = (args.training_dir, args.training_manifest, args.training_sha)
+    if (args.rt6_leg and any(legacy_training)) or (not args.rt6_leg and not all(legacy_training)):
+        parser.error("supply either sealed RT6 legs or all three scale teacher inputs")
+    training_window = pilot.WINDOWS[pilot.SCALE_TEACHER][0]
+    training_sha = args.training_sha
+    if args.rt6_leg:
+        training_window = "rt6-sealed-legs"
+        terminal_digests = [leg[2] for leg in args.rt6_leg]
+        training_sha = sha256(json.dumps(terminal_digests, separators=(",", ":")).encode()).hexdigest()
     encoder = partial(ballot_with_worlds, worlds=args.few_worlds) if args.few_worlds else None
 
     def guard():
@@ -176,8 +216,12 @@ def main():
     panel_kind = pilot.SUCCESSOR_PANEL
     panel_keys, panel = pilot.validate_window(packets("panel", panel_kind), panel_kind, MODEL_SHA)
     with TemporaryDirectory(prefix="udv-features-", dir=args.scratch_dir) as directory:
-        cache = prepare_features(trunk, packets("training", pilot.SCALE_TEACHER), Path(directory),
-                                 guard=guard, holdout_keys=panel_keys, feature_encoder=encoder)
+        cache_options = dict(guard=guard, holdout_keys=panel_keys, feature_encoder=encoder)
+        if args.rt6_leg:
+            cache = prepare_rt6_features(trunk, args.rt6_leg, Path(directory), **cache_options)
+        else:
+            cache = prepare_features(trunk, packets("training", pilot.SCALE_TEACHER),
+                                     Path(directory), **cache_options)
         for (schedule, name), output in outputs.items():
             epochs = SCALE_SCHEDULE_EPOCHS[schedule]
             head = fit_cached(trunk, cache, width=args.width, epochs=epochs, schedule=schedule,
@@ -195,14 +239,16 @@ def main():
                                  and metrics["mean_positive_w64_regret"] <= REGRET_CEILING)
             report = dict(**metrics, invalid=0, architecture=[args.width, args.width], model_sha=MODEL_SHA,
                           head=head.to_payload(), train_rows=cache[1], train_candidates=cache[2],
-                          training_window=pilot.WINDOWS[pilot.SCALE_TEACHER][0],
+                          training_window=training_window,
                           panel_window=pilot.WINDOWS[panel_kind][0], reference_report_sha256=args.reference_sha,
-                          input_manifests=dict(training=args.training_sha, panel=args.panel_sha),
+                          input_manifests=dict(training=training_sha, panel=args.panel_sha),
                           variant=name, regret_ceiling=REGRET_CEILING, epochs=epochs,
                           schedule=schedule, train_metrics=train, train_shards=len(cache[0]),
                           optimizer_steps=epochs * (len(cache[0]) if schedule == "shard" else 1))
             if schedule == "shard":
                 report["shard_order_seed"] = SCALE_SHARD_ORDER_SEED
+            if args.rt6_leg:
+                report["rt6_terminal_sha256"] = terminal_digests
             guard()
             publish_exclusive_bytes(output, (json.dumps(report, allow_nan=False) + "\n").encode())
 

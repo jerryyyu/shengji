@@ -323,3 +323,98 @@ def test_republished_sidecar_is_checked_again(tmp_path):
     assert launch.tranche_fault(tmp_path, checked, check) == {
         'shard': sidecar.name, 'reason': 'replacement failed quality'}
     assert seen == ['first', 'second']
+
+
+def test_command_only_passes_label_capture_when_the_spec_names_a_teacher():
+    spec = dict(python="/python", source_dir="/repo", fly_path="/fly", models_path="/models",
+                seed_registry="/seeds", rounds=2, seed=10, workers=1, output="/result")
+    control = launch.command(spec)
+    teacher = dict(pair="/pair.json", pair_sha="a" * 64, models="/teacher-models",
+                   model_sha="b" * 64)
+    command = launch.command(dict(spec, declare_teacher=teacher))
+    assert "--declare-teacher-pair" not in control
+    assert command == control + ["--declare-teacher-pair", teacher["pair"], teacher["pair_sha"],
+                                 teacher["models"]]
+
+
+@pytest.mark.parametrize('outcome', ['match', 'wrong_model', 'bad_receipt', 'missing_model'])
+def test_label_inspection_must_confirm_the_spec_before_admission(monkeypatch, outcome):
+    teacher = dict(pair='/pair.json', pair_sha='a' * 64, models='/teacher-models', model_sha='b' * 64)
+    spec = dict(python='/python', source_dir='/repo', fly_path='/fly', models_path='/models',
+                seed_registry='/seeds', rounds=2, seed=10, workers=1, output='/result',
+                declare_teacher=teacher)
+
+    def inspect(argv, *, cwd, capture_output, text, timeout):
+        assert argv == launch.command(spec) + ['--inspect']
+        assert cwd == '/repo' and capture_output and text and timeout == 60
+        if outcome == 'missing_model':
+            return subprocess.CompletedProcess(argv, 1, '', 'ValueError: package missing')
+        if outcome == 'bad_receipt':
+            return subprocess.CompletedProcess(argv, 0, 'unexpected stdout', '')
+        observed = teacher if outcome == 'match' else dict(teacher, model_sha='c' * 64)
+        return subprocess.CompletedProcess(argv, 0, json.dumps({'declare_teacher': observed}), '')
+
+    monkeypatch.setattr(launch.subprocess, 'run', inspect)
+    if outcome == 'match':
+        launch._inspect_declare_teacher(spec)
+    else:
+        with pytest.raises(launch.Refused, match='package missing|inspection receipt|differs from the spec'):
+            launch._inspect_declare_teacher(spec)
+
+
+def test_price_declare_labels_consumes_sealed_metadata_without_opening_payloads(tmp_path):
+    import price_declare_labels
+
+    def write(path, value):
+        path.write_text(json.dumps(value))
+        return launch.sha256(path)
+
+    def probe(name, *, labeled, elapsed, seed=100):
+        out = tmp_path.resolve() / name
+        (out / 'shards').mkdir(parents=True)
+        identity = dict(git_sha='source', fast_engine=True, git_dirty=False)
+        config = dict(run_id=name, seed0=seed, round_mix='sampled', cap=256,
+                      policy='R56', capture_served_budget=True)
+        rounds = [dict(mirror=i, seed=seed) for i in range(2)]
+        counts = dict(rounds=2, records=2)
+        trajectory = out / 'shards/cluster-000000.jsonl'
+        trajectory.write_text('{}\n{}\n')
+        entry = dict(cluster=0, seed=seed, path='shards/cluster-000000.jsonl', records=2,
+                     bytes=trajectory.stat().st_size, sha256=launch.sha256(trajectory))
+        side = dict(entry, run_id=name, counts=counts, rounds=rounds)
+        spec = dict(seed=seed, rounds=2, source_git_head='source', seal_policy='R56', workers=1,
+                    seed_registry=str(tmp_path / 'seed.json'))
+        if labeled:
+            teacher = dict(model_sha='a' * 64)
+            config['declare_teacher'] = spec['declare_teacher'] = teacher
+            side['declare_teacher'] = dict(teacher, rounds=[dict(r, seconds=0.5, rows=[{}]) for r in rounds])
+        entry['sidecar'] = 'shards/cluster-000000.json'
+        entry['sidecar_sha256'] = write(out / entry['sidecar'], side)
+        write(out / 'run.json', dict(run_id=name, config=config, identity=identity))
+        write(out / 'manifest.json', dict(schema='shengji-trajectory-manifest-v1', run_id=name, rounds=2,
+                                         seed0=seed, clusters=1, shards=[entry], config=config, counts=counts,
+                                         identity=identity, seed_window=dict(name=name, purpose='trajectory',
+                                         span=[seed, seed+1], conflicts=[], allow_seed_overlap=False)))
+        write(out / 'runtime.json', dict(workers=1, host='fixture', resume=False, fast_engine=True,
+                                        wall_secs=elapsed-1, seed_window={'registry': spec['seed_registry']},
+                                        clusters=dict(requested=1, generated=[0], reused=[], failed=[])))
+        terminal = out / 'terminal.json'
+        digest = write(terminal, dict(status='completed', returncode=0, lock_retained=False, resume=False,
+                                      elapsed=elapsed, leg_seal=launch.seal_leg(spec, out)))
+        trajectory.unlink()
+        (out / entry['sidecar']).unlink()
+        return out, terminal, digest
+
+    base = probe('control', labeled=False, elapsed=3)
+    labels = probe('labeled', labeled=True, elapsed=4)
+    report = price_declare_labels.compare(base, labels, target_rounds=100, ceiling_seconds=199)
+    assert report['generation_overhead_share'] == 0.5
+    assert report['declare_teacher'] == dict(rows=2, worker_seconds=1.0)
+    assert report['linear_projection_seconds'] == 200 and not report['projection_within_ceiling']
+    assert report['sidecar_bytes']['labeled'] > report['sidecar_bytes']['control']
+    mismatched = probe('different seed', labeled=True, elapsed=4, seed=101)
+    with pytest.raises(ValueError, match='paired probes must match'):
+        price_declare_labels.compare(base, mismatched, target_rounds=100, ceiling_seconds=199)
+    (labels[0] / 'runtime.json').write_text('{}')
+    with pytest.raises(ValueError, match='digest differs'):
+        price_declare_labels.compare(base, labels, target_rounds=100, ceiling_seconds=199)

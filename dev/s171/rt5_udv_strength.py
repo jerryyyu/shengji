@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import fly_declare_timing as room
 import rt5_udv_room as timing
+import rt5_udv_student_room as student
 from shengji.train.seed_clearance import key_for_seed
 
 def build_sides(directories, pair, *, include_full_w64=False):
@@ -102,7 +103,9 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
                           patch.object(srv, "_spawn_async_mid_deal_task", record_spawn)):
                         row = await asyncio.wait_for(room.timed_mirror(
                             seed, mirror, sides["incumbent"], sides[mode], scratch,
-                            seed0=seed0, trace_admissions=True, continuation=evidence.event), timeout=180)
+                            seed0=seed0, trace_admissions=True, continuation=evidence.event,
+                            receipt_for=student.receipt if mode == student.STUDENT_ARM else room.dev.duel._receipt),
+                            timeout=180)
                     row["async_declare_tasks"] = async_tasks
                     row["defender_drain_seconds"] = defender_waits
                     yield dict(seed=seed, mode=mode, row=row, deal_delay_seconds=srv.DEAL_DELAY,
@@ -110,7 +113,7 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
 
 
 def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
-    """Report the relative gain of async UDV over synchronous R56 against R55."""
+    """Score paired declaration policies against the same R55 opponent."""
     readout = room.dev.readout
     expected = {(seed, mirror) for seed in range(seed0, seed0 + count) for mirror in (0, 1)}
     modes = tuple(mode for mode in sides if mode != "incumbent")
@@ -120,15 +123,18 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
     deal_gaps = {mode: [] for mode in modes}
     defender_waits = []
     rooms_with_defender_wait = 0
-    model = sides["async"].env["SHENGJI_PV_UNIFIED_SHA256"][:8]
+    distilled = set(modes) == {"full_w64", student.STUDENT_ARM}
+    candidate_mode = student.STUDENT_ARM if distilled else "async"
+    model = sides["full_w64" if distilled else "async"].env["SHENGJI_PV_UNIFIED_SHA256"][:8]
 
     for record in records:
         mode, row = record["mode"], record["row"]
+        student_room = mode == student.STUDENT_ARM
         seed, mirror = record["seed"], row["mirror"]
         key = seed, mirror
         names = {"def": sides["incumbent"].name, "ex": sides[mode].name}
         if (key not in expected or key in rows[mode] or row["ex_team"] != mirror
-                or row["names"] != names or row["declare_worlds"] != {"def": 64, "ex": 64}
+                or row["names"] != names or row["declare_worlds"] != {"def": 64, "ex": 0 if student_room else 64}
                 or (row["round_kind"], row["trump_rank"], row["planned_banker"])
                 != room.dev.duel.round_plan(seed - seed0)):
             raise ValueError("strength room differs from its reserved comparison")
@@ -144,17 +150,27 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
         deal_gaps[mode].extend(gaps)
         rooms_with_defender_wait += bool(drained)
         defender_waits.extend(drained)
+        if distilled and row.get("committed_declare_count") != len(row["declare_admissions"]):
+            raise ValueError("scored room has incomplete declaration commits")
         mid_deal_admissions = 0
         for attempt in row["declare_admissions"]:
             seat = attempt["seat"]
-            if (not readout._seat(seat) or attempt["status"] != "completed"
-                    or attempt["worlds"] != 64 or attempt["worlds_completed"] != 64):
+            if not readout._seat(seat) or attempt["status"] != "completed":
                 raise ValueError("incomplete declare admission in strength room")
             side = "ex" if seat % 2 == mirror else "def"
-            errors = readout._site_reasons(mode, "declare", attempt["receipt"], mode != "sync" and side == "ex",
-                                           unified_model=model)
-            if errors:
-                raise ValueError(errors[0])
+            student_attempt = student_room and side == "ex"
+            worlds = 0 if student_attempt else 64
+            if any(type(attempt.get(key)) is not int or attempt[key] != worlds
+                   for key in ("worlds", "worlds_completed")):
+                raise ValueError("incomplete declare admission in strength room")
+            if student_attempt:
+                if not student.valid_student_receipt(attempt["receipt"], sides):
+                    raise ValueError("invalid distilled declaration receipt in strength room")
+            else:
+                errors = readout._site_reasons(mode, "declare", attempt["receipt"], mode != "sync" and side == "ex",
+                                               unified_model=model)
+                if errors:
+                    raise ValueError(errors[0])
             work = faults[mode][side]
             work["declare_admissions"] += 1
             snapshot = attempt.get("snapshot_hand_cards")
@@ -218,7 +234,10 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
 
     if not expected or any(set(mode_rows) != expected for mode_rows in rows.values()):
         raise ValueError("incomplete paired strength comparison")
-    if not faults["async"]["ex"]["async_declare_tasks"]:
+    if distilled:
+        if any(not faults[mode]["ex"]["declare_admissions"] for mode in modes):
+            raise ValueError("no candidate declaration admission was observed in one strength arm")
+    elif not faults["async"]["ex"]["async_declare_tasks"]:
         raise ValueError("no async candidate declaration task was observed")
     for seed in range(seed0, seed0 + count):
         keys = {rows[mode][seed, mirror]["row"]["deal_key"] for mode in modes for mirror in (0, 1)}
@@ -236,17 +255,17 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
         return outcome["level_change"] * (1 if outcome["winner_team"] == mirror else -1)
 
     def compare(control):
-        estimates = [sum(levels("async", seed, mirror) - levels(control, seed, mirror)
+        estimates = [sum(levels(candidate_mode, seed, mirror) - levels(control, seed, mirror)
                          for mirror in (0, 1)) / 2 for seed in range(seed0, seed0 + count)]
-        changed = sum(rows["async"][key]["row"]["visible_declares"] !=
+        changed = sum(rows[candidate_mode][key]["row"]["visible_declares"] !=
                       rows[control][key]["row"]["visible_declares"] for key in expected)
         return dict(paired_delta=readout.boot(estimates, ci80=True),
                     changed_declares=dict(rooms=changed, total=len(expected), rate=changed / len(expected)))
 
-    comparisons = compare("sync")
+    comparisons = compare("full_w64" if distilled else "sync")
     if "sync_full_w64" in modes:
         comparisons["vs_full_w64"] = compare("sync_full_w64")
-    candidate = faults["async"]["ex"]
+    candidate = faults[candidate_mode]["ex"]
     stale = candidate["superseded_admissions"]
     admitted = candidate["declare_admissions"]
     older = candidate["older_hand_commits"]
@@ -255,7 +274,7 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
         admitted_compute={mode: {side: readout.latency(times) for side, times in by_side.items()}
                           for mode, by_side in compute_samples.items()},
         card_gaps={mode: readout.latency(gaps) for mode, gaps in deal_gaps.items()},
-        defender_wait=dict(rooms=rooms_with_defender_wait, total_async_rooms=len(expected),
+        defender_wait=dict(rooms=rooms_with_defender_wait, total_async_rooms=0 if distilled else len(expected),
                            seconds=sum(defender_waits), duration=readout.latency(defender_waits)),
     )
     return dict(**comparisons, work=faults, cadence=cadence,

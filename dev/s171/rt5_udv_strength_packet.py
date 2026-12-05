@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import rt5_udv_room as timing
 import rt5_udv_strength as strength
+import rt5_udv_student_room as student
 from rt5_udv_cohort import META_BYTES, ROOM_BYTES, _bytes, _hold, _sealed, _span
 from shengji import seeds
 from shengji.luna.benchmark_readout_receipt import run_once
@@ -39,6 +40,18 @@ def _reservation(root, digest):
             or any(type(value) not in (int, float) or not math.isfinite(value) for value in bar.values())
             or not 0 <= bar["max_play_fault_share"] <= 1):
         raise ValueError("expected the preregistered strength and fault bars")
+    if "student" in plan:
+        spec = plan["student"]
+        expected_source = {
+            "adapter": _sha(Path(student.__file__)),
+            "scorer": _sha(Path(student.scorer.__file__)),
+            "actor_view": _sha(Path(student.teacher.__file__)),
+            "admission_trace": _sha(Path(student.trace.__file__)),
+        }
+        if (bar.keys() != required or spec["source_sha256"] != expected_source
+                or not Path(spec["report_path"]).is_absolute()
+                or not re.fullmatch(r"[a-f0-9]{64}", spec["report_sha256"])):
+            raise ValueError("student strength reservation differs from its exact source or head")
     pace = plan.get("deal_delay_seconds")
     if type(pace) not in (int, float) or not math.isfinite(pace) or not 0 < pace <= 0.2:
         raise ValueError("expected the reserved positive card cadence")
@@ -60,7 +73,12 @@ def _reservation(root, digest):
 
 def _sides(plan):
     pair = json.loads(_sealed(Path(plan["pair_path"]), META_BYTES, plan["pair_sha256"]))
-    return strength.build_sides([Path(path) for path in plan["package_dirs"]], timing.validate_pair(pair),
+    directories = [Path(path) for path in plan["package_dirs"]]
+    if "student" in plan:
+        spec = plan["student"]
+        return student.build_sides(directories, timing.validate_pair(pair),
+                                   Path(spec["report_path"]), spec["report_sha256"])
+    return strength.build_sides(directories, timing.validate_pair(pair),
                                 include_full_w64="full_w64_lb95_min" in plan["bar"])
 
 

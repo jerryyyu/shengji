@@ -1,15 +1,15 @@
 """Use the distilled RT5 head in the synchronous paced declaration comparison."""
 
 import asyncio
-from hashlib import sha256
 import json
 from time import perf_counter
 from types import MethodType
 from unittest.mock import patch
 
 import rt5_udv_room as timing
-from dev.bd_declare_speed.distill_student import DeclareHead
-from dev.bd_declare_speed.distill_teacher import actor_view
+import declare_admission_trace as trace
+from rt5_udv_cohort import META_BYTES, _sealed
+from dev.bd_declare_speed import distill_student as scorer, distill_teacher as teacher
 from shengji.train.optional_stage import OptionalStage
 from shengji.train.pv_search_policy import PVSearchBudgetExceeded
 
@@ -19,15 +19,12 @@ ARMS = ("incumbent", "full_w64", STUDENT_ARM)
 
 
 def load_student(report, expected_sha):
-    raw = report.read_bytes()
-    if sha256(raw).hexdigest() != expected_sha:
-        raise ValueError("distilled pilot report digest differs")
-    evidence = json.loads(raw)
+    evidence = json.loads(_sealed(report, META_BYTES, expected_sha))
     if (evidence.get("passed") is not True or evidence.get("admitted", 0) < 256
             or not 0.98 <= evidence.get("agreement", -1) <= 1
             or not 0 <= evidence.get("mean_positive_w64_regret", -1) <= 0.005):
         raise ValueError("distilled pilot did not pass its held-out bar")
-    head = DeclareHead.from_payload(evidence["head"])
+    head = scorer.DeclareHead.from_payload(evidence["head"])
     if head.model_sha != evidence.get("model_sha"):
         raise ValueError("distilled head and pilot trunk differ")
     return head
@@ -128,7 +125,7 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
                     seed = seed0 + index
                     row = await asyncio.wait_for(timing.timing.timed_mirror(
                         seed, mirror, sides["incumbent"], sides[arm], scratch, seed0=seed0,
-                        compare_choices=True, comparison_view=actor_view, receipt_for=receipt), timeout=45)
+                        compare_choices=True, comparison_view=teacher.actor_view, receipt_for=receipt), timeout=45)
                     yield dict(seed=seed, arm=arm, row=row)
 
 

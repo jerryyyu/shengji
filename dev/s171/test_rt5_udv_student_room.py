@@ -26,7 +26,7 @@ def test_load_student_requires_the_pinned_passing_report(tmp_path):
     loaded = student.load_student(path, sha256(raw).hexdigest())
     assert copy.deepcopy(loaded) is loaded and not loaded.center.flags.writeable
     path.write_text(json.dumps({**fixture, "agreement": 0.97}))
-    with pytest.raises(ValueError, match="digest differs"):
+    with pytest.raises(ValueError, match="size or seal differs"):
         student.load_student(path, sha256(raw).hexdigest())
     with pytest.raises(ValueError, match="held-out"):
         student.load_student(path, sha256(path.read_bytes()).hexdigest())
@@ -91,3 +91,76 @@ def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp
                for d in r["row"]["declares"] if d["side"] == "ex")
     with pytest.raises(ValueError, match="incomplete or faulted declaration"):
         student.summarize(bad, sides, 23, 2)
+
+
+def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
+    import socket
+
+    import rt5_udv_strength as strength
+    import rt5_udv_strength_packet as packet
+    from shengji.engine import fast
+
+    inputs = os.environ.get("S208_R55_INPUTS")
+    pair = os.environ.get("S208_RT5_PAIR")
+    if not fast.is_active() or not inputs or not pair:
+        pytest.skip("set compiled engine and pinned R55 and RT5 fixture packages")
+
+    directories = inputs.split(os.pathsep)
+    pair_path = Path(pair).resolve()
+    recipe = json.loads(pair_path.read_bytes())
+    base = student.timing.build_sides([Path(item) for item in directories], recipe)
+    trunk = base["full_w64"].make(1).unified_value_model
+    rnd = Round("2", None)
+    width = ballot_features(trunk, actor_view(rnd, 0, False),
+                            [dict(banker=0, trump="flip", cards="PASS")]).shape[1]
+    fixture = DeclareHead(trunk.package_sha256, np.zeros(width), np.ones(width),
+                          np.zeros((1, width)), np.zeros(1), np.zeros((2, 1)), np.zeros(2))
+    head_report = tmp_path / "pilot.json"
+    head_report.write_text(json.dumps(dict(passed=True, admitted=256, agreement=0.99,
+                                           mean_positive_w64_regret=0.001, model_sha=trunk.package_sha256,
+                                           head=fixture.to_payload())))
+    root = tmp_path.resolve()
+    seed = 23
+    window = "distilled-strength-fixture"
+    monkeypatch.setattr(packet.seeds, "load", lambda _: {
+        "windows": [{"name": window, "purpose": "screen", "seed0": seed,
+                     "clusters": 1, "span": [seed, seed + 1]}]
+    })
+    sha = packet._sha
+    reader = Path(packet.__file__).resolve()
+    srv = strength.room.srv
+    source = {"adapter": sha(Path(student.__file__)), "scorer": sha(Path(student.scorer.__file__)),
+              "actor_view": sha(Path(student.teacher.__file__)), "admission_trace": sha(Path(student.trace.__file__))}
+    plan = dict(root=str(root), host=socket.gethostname(), seed0=seed, deals=1, window=window,
+                reader=dict(name="codex", path=str(reader), sha256=sha(reader)),
+                producer_sha256=sha(Path(strength.__file__)), room_sha256=sha(Path(strength.room.__file__)),
+                runtime_sha256=sha(Path(srv.__file__)), pair_path=str(pair_path), pair_sha256=sha(pair_path),
+                package_dirs=directories, deal_delay_seconds=0.001,
+                bar=dict(lb95_min=-0.010, max_play_fault_share=0),
+                student=dict(report_path=str(head_report), report_sha256=sha(head_report), source_sha256=source))
+    reservation = root / "reservation.json"
+    reservation.write_text(json.dumps(plan))
+    pin = sha(reservation)
+    terminal = asyncio.run(packet.capture(root, pin))
+    result = packet.read(root, pin, terminal, "codex")
+    assert result["paired_delta"]["n"] == 1
+    assert result["changed_declares"]["total"] == 2
+    assert result["work"]["distilled"]["ex"]["async_declare_tasks"] == 0
+    assert result["work"]["distilled"]["ex"]["declare_admissions"] > 0
+
+    records = [json.loads(line) for line in (root / "rooms.jsonl").read_text().splitlines()]
+    sides = packet._sides(plan)
+    wrong = copy.deepcopy(records)
+    attempt = next(a for record in wrong if record["mode"] == "distilled"
+                   for a in record["row"]["declare_admissions"] if a["receipt"].get("head_sha"))
+    attempt["receipt"]["head_sha"] = "wrong"
+    with pytest.raises(ValueError, match="invalid distilled declaration receipt"):
+        strength.summarize(wrong, sides, seed, 1)
+    with pytest.raises(ValueError, match="incomplete paired"):
+        strength.summarize(records[:-1], sides, seed, 1)
+    missing_commit = copy.deepcopy(records)
+    missing_commit[0]["row"]["committed_declare_count"] += 1
+    with pytest.raises(ValueError, match="incomplete declaration commits"):
+        strength.summarize(missing_commit, sides, seed, 1)
+    (root / "rooms.jsonl").unlink()
+    assert packet.read(root, pin, terminal, "codex") == result

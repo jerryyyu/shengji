@@ -208,7 +208,7 @@ kill_timeout = '15s'
   #   SHENGJI_PV_UNIFIED_CKPT = '/data/models/ut-all-97c07be8.npz'
   #   SHENGJI_PV_UNIFIED_SHA256 = '97c07be8614ed5c42e47882ff2ad4e68ffb6f174d071f14469f1d0a96f5490af'
   # RELEASE 54 name: pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-r09a10415-bury-hybrid-bwv-bbw-3a676f3c01ea-sc8-ushare97c07be8-uvalue97c07be8-ureply97c07be8-ufast
-  SHENGJI_BOT = 'pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-reac0a771-bury-hybrid-bwv-bbw-e191a6461fa8-sc8-usharee2951d35-uvaluee2951d35-ureplye2951d35-ufast'
+  SHENGJI_BOT = 'pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-c66a3d463079-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv'
   SHENGJI_PV_ADMISSION_DIVERSITY = '1'
   SHENGJI_PV_REFUSAL_CONSTRAINTS = '1'
   SHENGJI_PV_TIEBREAK_POINTS = '1'
@@ -249,8 +249,8 @@ kill_timeout = '15s'
   SHENGJI_PV_BELIEF_WORLDS = '1'
   # Release 53: the unified model's belief package (its trunk is the unified package's);
   # release 55: RT4's.
-  SHENGJI_PV_BELIEF_CKPT = '/data/models/ut-rt4-belief-35e225cf.npz'
-  SHENGJI_PV_BELIEF_SHA256 = '35e225cf3afd460d231a44192e60be8595a5d7fce81c860f0bfe3153506f66e3'
+  SHENGJI_PV_BELIEF_CKPT = '/data/models/ut-rt5-a-belief-1885595c.npz'
+  SHENGJI_PV_BELIEF_SHA256 = '1885595cebbb370409bbec7484e8f2690b769b26b8e9041693e72267aa89fb41'
   # The exact endgame search at 7 cards. The compact-level solver is the compiled
   # _endgame_fast extension when SHENGJI_FAST=1 activated the engine (its pure-Python twin
   # otherwise, identical results, slower).
@@ -277,9 +277,10 @@ kill_timeout = '15s'
   SHENGJI_PV_PRIOR_SHA256 = '1fa201b288e78b3072979f55030aae44711ee214b50a14e155d0bbe11b6bb1bf'
   # Release 53: the unified readout package (ushare, uvalue, ureply) and its fast path (ufast);
   # the package must be on the volume at this path with this sha256.
-  SHENGJI_PV_UNIFIED_CKPT = '/data/models/ut-rt4-e2951d35.npz'
-  SHENGJI_PV_UNIFIED_SHA256 = 'e2951d35eeabd167347c3b5608a8065dffb9bd304b51aa4759eabbba1ce05883'
+  SHENGJI_PV_UNIFIED_CKPT = '/data/models/ut-rt5-a-d87eed7e.npz'
+  SHENGJI_PV_UNIFIED_SHA256 = 'd87eed7e92acc9b17ed1743a47ef282218bd10cd86e19f44c186a2e38ed8456f'
   SHENGJI_PV_UNIFIED_FAST = '1'
+  SHENGJI_PV_UNIFIED_BURY_VALUE = '1'
   SHENGJI_PV_WORLDS = '64'
   SHENGJI_PV_CANDIDATES = '8'
   SHENGJI_PV_CAP = '4000'

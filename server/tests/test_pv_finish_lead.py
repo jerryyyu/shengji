@@ -8,7 +8,6 @@ import asyncio
 import json
 import random
 import time
-import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -20,14 +19,12 @@ from shengji.train import pv_search_policy as pv
 from test_pv_admission_rules import predict, ZeroEvaluator
 from test_pv_search_serving import package  # noqa: F401
 from test_encoder_round_compat import pinned_production_package, PACKAGE_SHA  # noqa: F401
-from test_release46_fly_config import without_combo
+from test_release46_fly_config import fly_env, without_combo
 
 
 def release45_env():
-    """Production's fly.toml without release 46's twelve combo lines (the documented
-    rollback): the scenarios below set the one exact or finish flag they test themselves."""
-    env = tomllib.loads((Path(__file__).parents[2] / 'fly.toml').read_text())['env']
-    return without_combo(env)
+    """Use the pinned rollback chain for the historical search recipe."""
+    return without_combo(fly_env())
 
 
 def root(cards=8):

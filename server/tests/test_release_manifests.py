@@ -1,6 +1,6 @@
 """Per-release model manifests (`shengji.releases`, ``server/releases/r<N>.json``).
 
-* ``fly.toml``'s served env is release 55's manifest env, key for key: editing one
+* ``fly.toml``'s served env is release 56's manifest env, key for key: editing one
   without the other fails here.
 * The schema refuses a manifest whose null value, null prior or non-belief worlds
   carry no ``why``, that names an unknown package, or whose hashes disagree with
@@ -21,6 +21,7 @@
   way.
 """
 import copy
+from hashlib import file_digest
 import os
 from pathlib import Path
 
@@ -28,7 +29,7 @@ import pytest
 
 from shengji import releases
 from shengji.eval import served_config
-from test_encoder_round_compat import pinned_production_package  # noqa: F401
+from test_encoder_round_compat import REQUIRE_PACKAGE, pinned_production_package  # noqa: F401
 from test_release48_fly_config import pinned_release48_belief_package  # noqa: F401
 from test_release50_fly_config import release50_packages  # noqa: F401
 from test_release53_fly_config import release53_pair  # noqa: F401
@@ -40,12 +41,30 @@ FLY_TOML = Path(__file__).parents[2] / "fly.toml"
 PACKAGE_DIR = os.environ.get("SHENGJI_RELEASE_PACKAGE_DIR")
 
 
+@pytest.fixture(scope="module")
+def release56_pair():
+    env = releases.load(56)["env"]
+    pair = {}
+    for role in ("unified", "belief"):
+        variable = f"SHENGJI_PV_RT5_{role.upper()}_PACKAGE_PATH"
+        path = os.environ.get(variable)
+        if not path:
+            if REQUIRE_PACKAGE:
+                pytest.fail(f"SHENGJI_REQUIRE_PV_PACKAGE=1 but {variable} is unset")
+            pytest.skip(f"set {variable} to the release-56 {role} package")
+        path = Path(path).resolve(strict=True)
+        with path.open("rb") as stream:
+            assert file_digest(stream, "sha256").hexdigest() == env[f"SHENGJI_PV_{role.upper()}_SHA256"]
+        pair[role] = path
+    return pair
+
+
 def r49():
     return releases.load(49)
 
 
-def test_fly_toml_env_is_release55_manifest_env():
-    manifest = releases.load(55)
+def test_fly_toml_env_is_release56_manifest_env():
+    manifest = releases.load(56)
     assert releases.fly_env(FLY_TOML) == manifest["env"]
     assert manifest["bot_name"] == manifest["env"]["SHENGJI_BOT"]
 
@@ -63,15 +82,15 @@ def test_telemetry_sink_stays_in_server_config_but_out_of_bot_manifest(tmp_path,
     fly = _edited_fly(tmp_path, "SHENGJI_TELEMETRY_DIR = '/data/telemetry'",
                       f"SHENGJI_TELEMETRY_DIR = '{directory}'")
     assert served_config.fly_env(fly)["SHENGJI_TELEMETRY_DIR"] == directory
-    assert releases.fly_env(fly) == releases.load(55)["env"]
-    edited = copy.deepcopy(releases.load(55))
+    assert releases.fly_env(fly) == releases.load(56)["env"]
+    edited = copy.deepcopy(releases.load(56))
     edited["env"]["SHENGJI_TELEMETRY_DIR"] = directory
     with pytest.raises(releases.ManifestError, match="enters no bot"):
         releases.validate(edited)
 
 
 def test_fly_toml_check_fails_when_either_side_is_edited(tmp_path):
-    manifest = releases.load(54)
+    manifest = releases.load(56)
     # fly.toml edited, manifest not
     fly = _edited_fly(tmp_path, "SHENGJI_PV_WORLDS = '64'", "SHENGJI_PV_WORLDS = '48'")
     assert releases.fly_env(fly) != manifest["env"]
@@ -378,6 +397,17 @@ def test_release53_wiring_matches_its_manifest(release50_packages, release53_pai
     exact = report["stages"]["endgame"]["exact"]
     assert any(row["exact_lead_status"] is not None for row in exact)
     assert any(row["exact_follow_attempted"] for row in exact)
+
+
+def test_release56_pinned_packages_build_the_live_bot(release50_packages, release56_pair):
+    manifest = releases.load(56)
+    paths = {
+        "g3a-e04-f4f4127e": release50_packages["value"],
+        "p0-ft1-1fa201b2": release50_packages["prior"],
+        "ut-rt5-a-d87eed7e": release56_pair["unified"],
+        "ut-rt5-a-belief-1885595c": release56_pair["belief"],
+    }
+    _check_wiring(manifest, paths)
 
 
 class _StampBot:

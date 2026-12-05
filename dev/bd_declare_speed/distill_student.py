@@ -134,14 +134,15 @@ class DeclareHead:
             return heuristic
         return self.score_admitted(bot, rnd, seat, final, heuristic)[0]
 
-    def score_admitted(self, bot, rnd, seat, final, heuristic):
+    def score_admitted(self, bot, rnd, seat, final, heuristic, *, feature_encoder=None):
         trunk = bot.unified_value_model
         if trunk.package_sha256 != self.model_sha:
             raise ValueError("distilled declaration head requires its pinned trunk")
         outcomes = candidate_outcomes(rnd, seat, rnd.declare_options(seat), heuristic)
         ballot = [dict(banker=banker, trump=trump, cards=" ".join(cards) if cards else PASS)
                   for (banker, trump), cards in outcomes]
-        scores = self.predict(ballot_features(trunk, actor_view(rnd, seat, final), ballot))
+        encode = ballot_features if feature_encoder is None else feature_encoder
+        scores = self.predict(encode(trunk, actor_view(rnd, seat, final), ballot))
         return outcomes[int(np.argmax(scores[:, 0]))][1], len(ballot)
 
 

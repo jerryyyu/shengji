@@ -75,8 +75,10 @@ def test_declare_off_play_control_uses_same_sealed_deals_and_refuses_label_overl
             "--init-sha256", digest, "--threads", "1", "--loader-threads", "1", "--epochs", "1",
             "--rounds-per-batch", "2", "--buffer-chunks", "1", "--report-buffer", "1"]
     preview = tmp_path / "preview"
-    assert ur.main([*argv, "--out", str(preview), "--preview-epoch-updates"]) == 0
+    assert ur.main([*argv, "--out", str(preview), "--preview-epoch-updates", "--preview-repeat-seed", "9"]) == 0
     planned = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert planned["repeat_seed"] == 9 and planned["control_seed"] != 9
+    assert planned["calibration_chunks"] == len(us.entries_for([str(calib)], "calib"))
     updates, = planned["expected_epoch_updates"]
     assert updates == len(us.entries_for([str(train)], "train"))
     assert not preview.exists()
@@ -193,6 +195,10 @@ def test_declare_off_play_control_uses_same_sealed_deals_and_refuses_label_overl
                       if us.calibration_entries([str(calib)], max_rows=1, seed=seed) != first)
     with pytest.raises(ValueError, match="changed selected training or calibration chunks"):
         play_control._check_seed_repeat(capped, dict(capped, seed=other_seed))
+    with pytest.raises(ValueError, match="changed selected training or calibration chunks"):
+        ur.main([*argv, "--out", str(preview), "--calib-rows", "1", "--preview-epoch-updates",
+                 "--preview-repeat-seed", str(other_seed)])
+    assert not preview.exists()
 
     historical = tmp_path / "r55-checkpoint.json"
     historical.write_text(json.dumps(dict(legs=[dict(start=539, stop=541)])))

@@ -547,19 +547,62 @@ def _training_entries(args):
     return entries
 
 
-def train(args) -> int:
-    if getattr(args, "preview_epoch_updates", False):
-        if min(args.epochs, args.buffer_chunks, args.rounds_per_batch) < 1 or (args.max_steps or 0) < 0:
-            raise UnifiedReadoutError("the update preview requires positive epoch and batch sizes")
-        entries = _training_entries(args)
+def _repeat_play_entries(control, repeat, control_train):
+    repeat_train = _training_entries(repeat)
+
+    def calibration(args):
+        return us.calibration_entries(
+            args.calib_data or args.data, max_rows=args.calib_rows, seed=args.seed,
+            exclude_seed_windows=args.exclude_seed_window,
+        )
+
+    def paths(entries):
+        return sorted(entry["path"] for entry in entries)
+
+    control_calib = calibration(control)
+    if (paths(control_train) != paths(repeat_train) or not control_calib
+            or paths(control_calib) != paths(calibration(repeat))):
+        raise UnifiedReadoutError("control seed repeat changed selected training or calibration chunks")
+    return repeat_train, len(control_calib)
+
+
+def _preview_training(args, repeat_seed):
+    if min(args.epochs, args.buffer_chunks, args.rounds_per_batch) < 1 or (args.max_steps or 0) < 0:
+        raise UnifiedReadoutError("the update preview requires positive epoch and batch sizes")
+
+    def updates(entries, seed):
         stream = bs.Stream(entries, verified=bs._Verified(), threads=1, buffer_chunks=args.buffer_chunks,
                            rounds_per_batch=args.rounds_per_batch, row_frac=1.0, no_history=False,
                            permute=False)
-        counts = us.planned_updates(stream, seed=args.seed, epochs=args.epochs, max_steps=args.max_steps)
+        counts = us.planned_updates(stream, seed=seed, epochs=args.epochs, max_steps=args.max_steps)
         if not all(counts):
             raise UnifiedReadoutError("no optimizer updates in the proposed training schedule")
-        print(json.dumps(dict(expected_epoch_updates=counts, training_chunks=len(entries))))
-        return 0
+        return counts
+
+    entries = _training_entries(args)
+    result = dict(training_chunks=len(entries))
+    if repeat_seed is None:
+        result["expected_epoch_updates"] = updates(entries, args.seed)
+    else:
+        if repeat_seed < 0 or repeat_seed == args.seed:
+            raise UnifiedReadoutError("the repeat preview needs a distinct nonnegative seed")
+        repeat_args = argparse.Namespace(**dict(vars(args), seed=repeat_seed))
+        repeat_train, calibration_chunks = _repeat_play_entries(args, repeat_args, entries)
+        counts = updates(entries, args.seed)
+        if updates(repeat_train, repeat_seed) != counts:
+            raise UnifiedReadoutError("control seed repeat changed the optimizer update schedule")
+        result.update(expected_epoch_updates=counts, control_seed=args.seed, repeat_seed=repeat_seed,
+                      calibration_chunks=calibration_chunks)
+    print(json.dumps(result))
+    return 0
+
+
+def train(args) -> int:
+    repeat_seed = getattr(args, "preview_repeat_seed", None)
+    if getattr(args, "preview_epoch_updates", False):
+        return _preview_training(args, repeat_seed)
+    if repeat_seed is not None:
+        raise UnifiedReadoutError("--preview-repeat-seed requires --preview-epoch-updates")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     status = str(out / "status.log")
@@ -2137,6 +2180,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="require these optimizer update counts before selecting or completing each epoch")
     t.add_argument("--preview-epoch-updates", action="store_true",
                    help="print a fresh fit's update schedule from metadata without starting training")
+    t.add_argument("--preview-repeat-seed", type=int,
+                   help="also require a seed repeat with the same play chunks and update schedule")
     t.add_argument("--calib-rows", type=int, default=180000)
     t.add_argument("--report-buffer", type=int, help="write cumulative epoch losses at this interior buffer boundary")
     t.add_argument("--pause-at-report", action="store_true",

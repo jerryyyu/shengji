@@ -89,16 +89,8 @@ def _check_seed_repeat(control, repeat):
             or control["seed"] == repeat["seed"] or dict(control, seed=repeat["seed"]) != repeat):
         raise ValueError("expected play-only fit recipes differing only in their seed")
 
-    def selections(recipe):
-        train = ur._training_entries(SimpleNamespace(**recipe))
-        calib = us.calibration_entries(
-            recipe["calib_data"], max_rows=recipe["calib_rows"], seed=recipe["seed"],
-            exclude_seed_windows=recipe["exclude_seed_window"],
-        )
-        return [sorted(entry["path"] for entry in split) for split in (train, calib)]
-
-    if selections(control) != selections(repeat):
-        raise ValueError("control seed repeat changed selected training or calibration chunks")
+    control_args = SimpleNamespace(**control)
+    ur._repeat_play_entries(control_args, SimpleNamespace(**repeat), ur._training_entries(control_args))
 
 
 def _noise_margin(delta, lo, hi):

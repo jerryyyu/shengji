@@ -64,27 +64,70 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys):
     from hashlib import sha256
     import json
 
-    from dev.s201 import fit_policy_head, policy_recall
+    from dev.s201 import fit_policy_head, materialize_cohort, policy_recall
     from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
     from shengji.harvest.schema import SCHEMA
-    from shengji.harvest.trajectory import point_mass_allocation
+    from shengji.harvest import trajectory
 
-    rows, ref = copy.deepcopy(capture)
-    for row in rows[:-1]:
-        row.update(schema=SCHEMA, allocation=point_mass_allocation("single_candidate"))
-    raw = b"".join((json.dumps(row) + "\n").encode() for row in rows)
+    rows, _ = copy.deepcopy(capture)
+    fresh, _ = capture_deal(1002)
+    store = tmp_path / "store"
+    config = dict(run_id="s201-test", seed0=1001, round_mix=trajectory.DEFAULT_ROUND_MIX)
+    sidecars = {}
+    for cluster, samples in enumerate((rows, fresh)):
+        for row in samples[:-1]:
+            row.update(schema=SCHEMA, allocation=trajectory.point_mass_allocation("single_candidate"))
+        pair = []
+        stats = []
+        for mirror in (0, 1):
+            for row in samples:
+                seat, ply = row["source_ref"].rsplit(":", 2)[1:]
+                pair.append(dict(row, source_ref=f"s201-test:{cluster}:{mirror}:{seat}:{ply}"))
+            stats.append(dict(trump_rank="2", banker=None, seed=1001 + cluster, mirror=mirror,
+                              counts=dict(rounds=1, records=len(samples), decisions=len(samples)),
+                              work={}, attacker_points=0))
+        samples[:] = pair
+        sidecars[cluster] = trajectory.publish_shard(store, config, cluster, 1001 + cluster, pair, stats)
+    manifest = trajectory.build_run_manifest(config, {}, rounds=4, sidecars=sidecars,
+                                             merged=None, out_dir=store)
+    manifest_bytes = json.dumps(manifest).encode()
+    (store / "manifest.json").write_bytes(manifest_bytes)
+    terminal = tmp_path / "terminal.json"
+    terminal_bytes = json.dumps(dict(status="completed", returncode=0, lock_retained=False,
+                                    leg_seal=dict(manifest_sha256=sha256(manifest_bytes).hexdigest()))).encode()
+    terminal.write_bytes(terminal_bytes)
+    pin = sha256(terminal_bytes).hexdigest()
     cohort = tmp_path / "train.jsonl"
-    cohort.write_bytes(raw)
-    fresh, _ = capture_deal(1010)
-    for row in fresh[:-1]:
-        row.update(schema=SCHEMA, allocation=point_mass_allocation("single_candidate"))
-    eval_raw = b"".join((json.dumps(row) + "\n").encode() for row in fresh)
     heldout = tmp_path / "heldout.jsonl"
-    heldout.write_bytes(eval_raw)
-    eval_digest = sha256(eval_raw).hexdigest()
+    materialize = materialize_cohort.materialize
+    materialize_cohort.main([
+        "--store", str(store), "--terminal", str(terminal), "--terminal-sha256", pin,
+        "--start-cluster", "0", "--clusters", "1", "--out", str(cohort),
+    ])
+    train = json.loads(capsys.readouterr().out)
+    test = materialize(store, terminal, pin, 1, 1, heldout)
+    assert train["seed_span"] == [1001, 1002] and test["seed_span"] == [1002, 1003]
+    assert train["records"] == len(rows) and test["records"] == len(fresh)
+    assert cohort.read_bytes() == (store / sidecars[0]["path"]).read_bytes()
+    assert heldout.read_bytes() == (store / sidecars[1]["path"]).read_bytes()
+    with pytest.raises(FileExistsError):
+        materialize(store, terminal, pin, 0, 1, cohort)
+    with pytest.raises(ValueError, match="terminal digest"):
+        materialize(store, terminal, "0" * 64, 0, 1, tmp_path / "bad.jsonl")
+    with pytest.raises(ValueError, match="outside"):
+        materialize(store, terminal, pin, 2, 1, tmp_path / "bad.jsonl")
+    raw_shard = store / sidecars[1]["path"]
+    original = raw_shard.read_bytes()
+    raw_shard.chmod(0o644)
+    raw_shard.write_bytes(b" " + original[1:])
+    corrupt = tmp_path / "corrupt.jsonl"
+    with pytest.raises(ValueError, match="sealed trajectory differs"):
+        materialize(store, terminal, pin, 1, 1, corrupt)
+    assert not corrupt.exists()
+    eval_digest = test["records_sha256"]
+    digest = train["records_sha256"]
     _, baseline = _model(tmp_path)
     out = tmp_path / "candidate.npz"
-    digest = sha256(raw).hexdigest()
     args = ["--records", str(cohort), "--records-sha256", digest,
             "--heldout-sha256", eval_digest, "--baseline", str(tmp_path / "r0.npz"), "--baseline-sha256", baseline.package_sha256,
             "--out", str(out), "--learning-rate", "0.01", "--epochs", "2"]
@@ -95,7 +138,7 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys):
     assert not out.exists()
     fit_policy_head.main(args)
     report = json.loads(capsys.readouterr().out)
-    assert report["coverage"]["eligible"] == 1
+    assert report["coverage"]["eligible"] == 2
     assert report["fit"]["records_sha256"] == digest and report["fit"]["temperature"] == 0.025
     assert report["epoch_loss"][1] < report["epoch_loss"][0]
     candidate = load_unified_readout_numpy(out, report["candidate_sha256"])
@@ -120,7 +163,7 @@ def test_fit_cli_exports_a_real_held_out_candidate(capture, tmp_path, capsys):
         policy_recall.score(fresh, None, candidate, candidate)
     policy_recall.main(recall_args)
     recall = json.loads(capsys.readouterr().out)
-    assert recall["all"]["decisions"] == 1
+    assert recall["all"]["decisions"] == 2
     assert recall["recall_gate"]["verdict"] == "INSUFFICIENT_EVIDENCE"
     assert recall["recall_gate"]["checks"]["positive_ci95_lower_bound"] is None
     with pytest.raises(SystemExit):

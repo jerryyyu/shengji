@@ -49,7 +49,7 @@ def _reservation(root, digest):
             "admission_trace": _sha(Path(student.trace.__file__)),
         }
         if "joint_artifacts" in spec:
-            from dev.bd_declare_speed import joint_panel
+            from dev.bd_declare_speed import joint_candidate
 
             joint = spec["joint_artifacts"]
             if (not isinstance(joint, list) or len(joint) != 2
@@ -57,7 +57,7 @@ def _reservation(root, digest):
                 raise ValueError("joint strength requires absolute package and head paths")
             if spec.get("include_r56") is not True:
                 raise ValueError("joint strength requires the served R56 control")
-            expected_source["joint_panel"] = _sha(Path(joint_panel.__file__))
+            expected_source["joint_candidate"] = _sha(Path(joint_candidate.__file__))
         if (bar.keys() != required or spec["source_sha256"] != expected_source
                 or not Path(spec["report_path"]).is_absolute()
                 or not re.fullmatch(r"[a-f0-9]{64}", spec["report_sha256"])

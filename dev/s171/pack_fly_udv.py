@@ -34,13 +34,18 @@ RUNTIME = ("server/shengji", "server/pyproject.toml", "server/uv.lock")
 GUEST_ROOT = Path("/tmp/shengji-udv")
 
 
-def freeze(inputs, pair_path, output, revision, *, student=None):
+def freeze(inputs, pair_path, output, revision, *, student=None, joint_artifacts=None):
     from dev.bd_declare_speed.rt5_pair import RT5_A_SHA256, validate_pair
 
     if not re.fullmatch(r"[a-f0-9]{40}", revision):
         raise ValueError("expected an exact reviewed source commit")
+    if joint_artifacts and not student:
+        raise ValueError("joint artifacts require the qualified student report")
     packer = "dev/s171/pack_fly_udv.py"
     extra = STUDENT_SUPPORT if student else ()
+    joint_module = "dev/bd_declare_speed/joint_candidate.py"
+    if joint_artifacts:
+        extra += (joint_module,)
     support = read_files(revision, packer, *SUPPORT, *extra)
     if support.pop(packer)[0] != Path(__file__).read_bytes():
         raise ValueError("use the packer from the reviewed source commit")
@@ -72,7 +77,22 @@ def freeze(inputs, pair_path, output, revision, *, student=None):
         path, digest = student
         raw = _sealed(Path(path).absolute(), STUDENT_REPORT_BYTES, digest)
 
-        parse_student_report(raw)
+        if joint_artifacts:
+            from dev.bd_declare_speed import joint_candidate as joint
+
+            if support[joint_module][0] != Path(joint.__file__).read_bytes():
+                raise ValueError("use the joint loader from the reviewed source commit")
+            evidence = json.loads(raw)
+            package, head = map(Path, joint_artifacts)
+            joint.load_qualified(evidence, package, head)
+            for path, name, field in ((package, joint.PACKAGE_MEMBER, "model_sha"),
+                                      (head, joint.HEAD_MEMBER, "head_sha256")):
+                data = path.read_bytes()
+                if sha(data) != evidence[field]:
+                    raise ValueError(f"joint artifacts changed while packaging: {name}")
+                support[name] = (data, 0o600)
+        else:
+            parse_student_report(raw)
         support["student-report.json"] = (raw, 0o600)
     support["source-head"] = (f"{revision}\n".encode(), 0o600)
     support["image-source.sha256"] = (manifest(read_files(revision, *RUNTIME)), 0o600)
@@ -98,5 +118,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("revision")
     parser.add_argument("--student-report", nargs=2, metavar=("PATH", "SHA256"))
+    parser.add_argument("--joint-artifacts", nargs=2, metavar=("PACKAGE", "HEAD"))
     args = parser.parse_args()
-    print(freeze(args.inputs, args.rt5_pair, args.output, args.revision, student=args.student_report))
+    print(freeze(args.inputs, args.rt5_pair, args.output, args.revision, student=args.student_report,
+                 joint_artifacts=args.joint_artifacts))

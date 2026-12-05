@@ -172,7 +172,7 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path, joint)
     head_report = tmp_path / "pilot.json"
     joint_spec = {}
     if joint:
-        from dev.bd_declare_speed import joint_panel
+        from dev.bd_declare_speed import joint_candidate, joint_panel
         from shengji.ai.unified_numpy import save_package
 
         package_path, head_path = tmp_path / "joint.npz", tmp_path / "head.json"
@@ -215,7 +215,7 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path, joint)
     source = {"adapter": sha(Path(student.__file__)), "scorer": sha(Path(student.scorer.__file__)),
               "actor_view": sha(Path(student.teacher.__file__)), "admission_trace": sha(Path(student.trace.__file__))}
     if joint:
-        source["joint_panel"] = sha(Path(joint_panel.__file__))
+        source["joint_candidate"] = sha(Path(joint_candidate.__file__))
     plan = dict(root=str(root), host=socket.gethostname(), seed0=seed, deals=1, window=window,
                 reader=dict(name="codex", path=str(reader), sha256=sha(reader)),
                 producer_sha256=sha(Path(strength.__file__)), room_sha256=sha(Path(strength.room.__file__)),
@@ -243,6 +243,18 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path, joint)
         assert bot.unified_value_model.package_sha256 == trunk.package_sha256
         assert bot.distilled_declare_trunk.package_sha256 == model_sha
         assert watch and set(watch) == {model_sha}
+        paced = student.build_sides([Path(item) for item in directories], recipe, head_report, sha(head_report),
+                                    joint_artifacts=(package_path, head_path), paced_joint=True)
+        assert paced["incumbent"].name == sides["r56"].name
+
+        monkeypatch.setattr(srv, "DEAL_DELAY", 0)
+
+        async def capture_timing():
+            return [row async for row in student.collect(paced, seed, 1, root, root / "HOLD")]
+
+        pacing = student.summarize(asyncio.run(capture_timing()), paced, seed, 1)
+        assert pacing["agreement_vs_incumbent"]["matched"] > 0
+        assert not pacing["clears_150ms"] and not pacing["keeps_r56_deal_pace"]
         head_path.write_bytes(head_path.read_bytes() + b"\n")
         with pytest.raises(ValueError, match="head digest differs"):
             packet._sides(plan)

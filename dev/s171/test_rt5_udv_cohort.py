@@ -336,16 +336,32 @@ def test_student_mode_binds_report_and_every_cpu_witness(tmp_path, monkeypatch, 
 
 
 @pytest.mark.parametrize("parallel", [False, True])
-def test_full_student_dispatch_binds_fly_inventory_before_consumer_reads(tmp_path, monkeypatch, parallel):
+@pytest.mark.parametrize("joint_export", [False, True])
+def test_full_student_dispatch_binds_fly_inventory_before_consumer_reads(tmp_path, monkeypatch, parallel, joint_export):
     import rt5_udv_student_room as student
+    from dev.bd_declare_speed import joint_candidate as joint
+    from types import SimpleNamespace
 
     root = tmp_path / "student"
     pair = tmp_path / "pair.json"
     pair.write_text("{}")
-    report = json.dumps(dict(passed=True, admitted=256, agreement=0.99,
+    report_data = dict(passed=True, admitted=256, agreement=0.99,
                              mean_positive_w64_regret=0.001, model_sha="fixture",
                              head=dict(model_sha="fixture", center=[0], scale=[1], hidden_weight=[[0]],
-                                       hidden_bias=[0], output_weight=[[0], [0]], output_bias=[0, 0]))).encode()
+                                       hidden_bias=[0], output_weight=[[0], [0]], output_bias=[0, 0]))
+    joint_members = ()
+    if joint_export:
+        joint_members = ((joint.PACKAGE_MEMBER, b"package"), (joint.HEAD_MEMBER, b"head"),
+                         ("dev/bd_declare_speed/joint_candidate.py", Path(joint.__file__).read_bytes()))
+        report_data.update(model_sha=sha256(b"package").hexdigest(), head_sha256=sha256(b"head").hexdigest())
+
+        def load_candidate(path, digest, artifacts):
+            assert cohort._sealed(path, cohort.META_BYTES, digest) == report
+            assert tuple(path.read_bytes() for path in artifacts) == (b"package", b"head")
+            return SimpleNamespace(package_sha256=report_data["model_sha"]), None
+
+        monkeypatch.setattr(student, "load_candidate", load_candidate)
+    report = json.dumps(report_data).encode()
     student_sha = sha256(report).hexdigest()
     final_seed = 645
     records = [[dict(seed=seed) for seed in range(start, start + 10) for _ in range(6)]
@@ -354,6 +370,16 @@ def test_full_student_dispatch_binds_fly_inventory_before_consumer_reads(tmp_pat
     monkeypatch.setattr(cohort.room, "time_ns", guest_clock.__next__)
     plan = make_cohort(root, pair, records, mode="student", student_sha256=student_sha, deals_per_shard=10)
     register_fixture(monkeypatch, plan)
+    if joint_export:
+        plan["joint_candidate_sha256"] = sha256(joint_members[-1][1]).hexdigest()
+        for shard in plan["shards"]:
+            receipt_file = root / shard["machine"] / "receipt.json"
+            receipt = json.loads(receipt_file.read_bytes())
+            receipt["joint_candidate_sha256"] = plan["joint_candidate_sha256"]
+            shard["receipt_sha256"] = seal_json(receipt_file, receipt)
+        for name, data in joint_members[:2]:
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(data)
     report_path = root / "student-report.json"
     report_path.write_bytes(report)
     (root / "local-pair.json").write_bytes(pair.read_bytes())
@@ -363,6 +389,7 @@ def test_full_student_dispatch_binds_fly_inventory_before_consumer_reads(tmp_pat
             ("student-report.json", report),
             ("dev/s171/rt5_udv_student_room.py", Path(student.__file__).read_bytes()),
             ("dev/s171/rt5_udv_room.py", Path(cohort.room.__file__).read_bytes()),
+            *joint_members,
         ):
             member = tarfile.TarInfo(name)
             member.size = len(data)
@@ -386,6 +413,10 @@ def test_full_student_dispatch_binds_fly_inventory_before_consumer_reads(tmp_pat
                    shards=[{k: shard[k] for k in ("machine", "start", "count", "inventory_sha256")}
                            for shard in plan["shards"]])
     dispatch = root / "student-dispatch.json"
+    if joint_export:
+        with pytest.raises(ValueError, match="requires a reserved joint loader"):
+            acceptance.bind_student(root, seal_json(dispatch, {
+                k: v for k, v in request.items() if k != "joint_candidate_sha256"}))
     broken = dict(request, shards=[dict(shard, count=11) if i == 0 else shard
                                    for i, shard in enumerate(request["shards"])])
     with pytest.raises(ValueError, match="room cap"):
@@ -418,7 +449,12 @@ def test_full_student_dispatch_binds_fly_inventory_before_consumer_reads(tmp_pat
         assert [row["seed"] for row in rows] == [seed for seed in range(5, final_seed) for _ in range(6)]
         return dict(clears_150ms=False)
 
-    monkeypatch.setattr(student, "build_sides", lambda *_: {})
+    def build_sides(*_, **options):
+        expected = dict(paced_joint=True, joint_artifacts=(root / joint.PACKAGE_MEMBER, root / joint.HEAD_MEMBER))
+        assert options == (expected if joint_export else {})
+        return {}
+
+    monkeypatch.setattr(student, "build_sides", build_sides)
     monkeypatch.setattr(student, "summarize", summarize)
     result = cohort.read_once(root, root / "plan.json", digest, reader="codex", inputs=[],
                               pair_path=pair, student_report=report_path)

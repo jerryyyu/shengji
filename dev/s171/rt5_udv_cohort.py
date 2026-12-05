@@ -78,6 +78,8 @@ def _shards(root, plan):
         if plan["mode"] == "student":
             expected.update(student_sha256=plan["student_sha256"],
                             student_adapter_sha256=plan["student_adapter_sha256"])
+        if "joint_candidate_sha256" in plan:
+            expected["joint_candidate_sha256"] = plan["joint_candidate_sha256"]
         fields = expected.keys() | {"bytes", "sha256"}
         epochs = {"started_epoch", "finished_epoch"}
         if (receipt.keys() not in (fields, fields | epochs)
@@ -132,12 +134,26 @@ def _reader_ref(plan, reader):
             or plan["mode"] not in ("serial", "async", "student")
             or (plan["mode"] == "student") != ("student_sha256" in plan)
             or (plan["mode"] == "student") != ("student_adapter_sha256" in plan)
+            or ("joint_candidate_sha256" in plan and plan["mode"] != "student")
             or any(not re.fullmatch(r"[a-f0-9]{64}", plan[k])
-                   for k in ("student_sha256", "student_adapter_sha256") if k in plan)
+                   for k in ("student_sha256", "student_adapter_sha256", "joint_candidate_sha256") if k in plan)
             or any(not re.fullmatch(r"[a-f0-9]{64}", plan[key])
                    for key in ("pair_sha256", "launcher_id", "bundle_sha256"))):
         raise ValueError("wrong reader or cohort reservation")
     return reader_ref
+
+
+def joint_options(root, plan):
+    if "joint_candidate_sha256" not in plan:
+        return {}
+    from dev.bd_declare_speed import joint_candidate as joint
+
+    if sha256(Path(joint.__file__).read_bytes()).hexdigest() != plan["joint_candidate_sha256"]:
+        raise ValueError("joint candidate loader differs from the cohort reservation")
+    paths = (root / joint.PACKAGE_MEMBER, root / joint.HEAD_MEMBER)
+    if any(path.resolve() != path or not path.is_file() for path in paths):
+        raise ValueError("expected the canonical joint candidate artifacts")
+    return dict(joint_artifacts=paths, paced_joint=True)
 
 
 def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path, clock_recovery=None,
@@ -174,7 +190,8 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path, clock_rec
             raise ValueError("student cohort requires the reserved pilot report")
         if sha256(Path(student.__file__).read_bytes()).hexdigest() != plan["student_adapter_sha256"]:
             raise ValueError("student adapter differs from the cohort reservation")
-        sides = student.build_sides(inputs, pair, student_report.absolute(), plan["student_sha256"])
+        sides = student.build_sides(inputs, pair, student_report.absolute(), plan["student_sha256"],
+                                    **joint_options(root, plan))
         arms = student.ARMS
         summarize = partial(student.summarize, isolated_cpu_verified=bool(cpu_evidence))
     else:
@@ -207,6 +224,8 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path, clock_rec
             report["clears_150ms"] = False
             if "keeps_r55_deal_pace" in report:
                 report["keeps_r55_deal_pace"] = False
+            if "keeps_r56_deal_pace" in report:
+                report["keeps_r56_deal_pace"] = False
         _hold(root)
         return dict(report, cohort_sha256=plan_sha, mode=plan["mode"], deals=plan["count"],
                     timing_cpu_evidence=cpu_evidence)

@@ -93,17 +93,24 @@ class StudentSide:
         return bot
 
 
-def build_sides(directories, pair, report, report_sha, *, joint_artifacts=None):
-    trunk = None
+def load_candidate(report, report_sha, joint_artifacts=None):
     if joint_artifacts is None:
-        head = load_student(report, report_sha)
-    else:
-        from dev.bd_declare_speed.joint_panel import load_qualified
+        return None, load_student(report, report_sha)
+    from dev.bd_declare_speed.joint_candidate import load_qualified
 
-        evidence = json.loads(_sealed(report, STUDENT_REPORT_BYTES, report_sha))
-        trunk, head = load_qualified(evidence, *joint_artifacts)
+    evidence = json.loads(_sealed(report, STUDENT_REPORT_BYTES, report_sha))
+    return load_qualified(evidence, *joint_artifacts)
+
+
+def build_sides(directories, pair, report, report_sha, *, joint_artifacts=None, paced_joint=False):
+    trunk, head = load_candidate(report, report_sha, joint_artifacts)
     baseline = timing.build_sides(directories, pair)
     full = baseline["full_w64"]
+    if paced_joint:
+        if trunk is None:
+            raise ValueError("paced joint comparison requires the joint declaration export")
+        _, release = timing.rt5_envs(directories, pair)
+        baseline["incumbent"] = timing.timing.dev.duel.Side(release)
     return {"incumbent": baseline["incumbent"], "full_w64": full,
             STUDENT_ARM: StudentSide(full, head, report_sha, declaration_trunk=trunk)}
 
@@ -190,4 +197,7 @@ def summarize(records, sides, seed0, count, *, start=0, isolated_cpu_verified=Fa
     report["diagnostic_only"] = not isolated_cpu_verified
     if not isolated_cpu_verified:
         report.update(clears_150ms=False, keeps_r55_deal_pace=False)
+    if sides[STUDENT_ARM].declaration_trunk is not None:
+        report["p99_delta_vs_r56_seconds"] = report.pop("p99_delta_vs_r55_seconds")
+        report["keeps_r56_deal_pace"] = report.pop("keeps_r55_deal_pace")
     return report

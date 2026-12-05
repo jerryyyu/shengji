@@ -437,12 +437,10 @@ def build_unified(arch: Mapping[str, Any], *, policy_detach: bool = False, outco
                                         nn.Linear(qh, qh), nn.GELU(), nn.Linear(qh, OUTCOME_CLASSES))
             self.p_head = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, ph), nn.GELU(), nn.Linear(ph, 1))
             if declare_width is not None:
-                if type(declare_width) is not int or declare_width < 1:
-                    raise ValueError("declare head width must be positive")
+                from .declare_aux import make_head
+
                 self.config["heads"]["declare_width"] = declare_width
-                self.declare_head = nn.Sequential(nn.Linear(xh + 3 * d + 17, declare_width), nn.ReLU(),
-                                                  nn.Linear(declare_width, declare_width), nn.ReLU(),
-                                                  nn.Linear(declare_width, 2))
+                self.declare_head = make_head(self.config["trunk"], declare_width)
 
         def forward(self, b):
             logits, enc, q, g = trunk_forward(self.trunk, b)
@@ -593,6 +591,17 @@ def train(args) -> int:
         return 1
 
 
+def add_declare_arguments(parser):
+    parser.add_argument("--declare-leg", nargs=3, action="append", metavar=("STORE", "TERMINAL", "SHA256"),
+                   help="sealed RT6 declaration input; repeat in training order")
+    parser.add_argument("--declare-model-sha", help="required exact W64 teacher package digest")
+    parser.add_argument("--declare-excluded-keys", nargs=2, metavar=("PATH", "SHA256"),
+                   help="pinned newline-separated held-out deal keys")
+    parser.add_argument("--declare-weight", type=float, help="declare auxiliary weight in the joint objective")
+    parser.add_argument("--declare-width", type=int, help="declare head hidden width (default 128)")
+    parser.add_argument("--declare-deals-per-step", type=int, help="paired training deals per update (default 16)")
+
+
 def _declare_settings(args):
     if not getattr(args, "declare_leg", None):
         if any(getattr(args, field, None) is not None for field in (
@@ -618,11 +627,15 @@ def _open_declare_data(args, settings, excluded_keys):
     from .belief_labels import SPLIT_SALT
     from .declare_aux import JointLabelBatches
 
+    directories = dict.fromkeys([*args.data, *(getattr(args, "calib_data", None) or [])])
     splits = [json.loads((Path(directory) / "manifest.json").read_bytes())["split"]
-              for directory in args.data]
-    split = splits[0]
-    if split["salt"] != SPLIT_SALT or any(other != split for other in splits[1:]):
-        raise UnifiedSeqError("joint declare labels require one matching RT6 train/calib/test split")
+              for directory in directories]
+    for split in splits:
+        if (split["salt"] != SPLIT_SALT or not 0 <= split["calib"] < 1 or not 0 <= split["test"] < 1
+                or split["calib"] + split["test"] >= 1):
+            raise UnifiedSeqError("joint declare requires valid canonical splits in every extract")
+    # A declare label must be eligible for training under every extract's split.
+    split = min(splits, key=lambda split: 1.0 - split["test"] - split["calib"])
     return JointLabelBatches(settings["legs"], model_sha=settings["model_sha"], excluded_keys=excluded_keys,
                              split=split, deals_per_step=settings["deals_per_step"])
 
@@ -731,7 +744,7 @@ def _train(args, out: Path, status: str) -> int:
         saved = torch.load(ck, weights_only=False, map_location="cpu")
         # The saved cursor (epoch, buffer) only means the same thing under the same recipe and inputs, so every
         # semantic setting and the input identity must match before any weight is loaded or any update runs.
-        want = _run_identity(args, init["sha256"])
+        want = _run_identity(args, init["sha256"], declare_data=declare_data)
         have = saved.get("run", {})
         for k in sorted(set(want) | set(have)):
             if have.get(k) != want.get(k):
@@ -768,7 +781,7 @@ def _train(args, out: Path, status: str) -> int:
     def save():
         tmp = out / "checkpoint.pt.tmp"
         torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "state": state,
-                    "config": model.config, "run": _run_identity(args, init["sha256"])}, tmp)
+                    "config": model.config, "run": _run_identity(args, init["sha256"], declare_data=declare_data)}, tmp)
         os.replace(tmp, ck)
 
     last_save = time.time()
@@ -808,7 +821,7 @@ def _train(args, out: Path, status: str) -> int:
             state["best"] = score
             torch.save({"schema": CKPT_SCHEMA, "model": model.state_dict(), "config": model.config,
                         "epoch": epoch + 1, "calib": cm, "init_calib": state.get("init_calib"),
-                        "run": _run_identity(args, init["sha256"])}, out / "best.pt")
+                        "run": _run_identity(args, init["sha256"], declare_data=declare_data)}, out / "best.pt")
         save()
         last_save = time.time()
     _status(status, f"{LANE} DONE best={out / 'best.pt'} sha256={sha256_file(out / 'best.pt')}")
@@ -831,7 +844,7 @@ def _means(s) -> str:
     return (f"belief {s[0] / max(s[1], 1):.4f} q {s[2] / max(s[4], 1):.4f} policy {s[3] / max(s[4], 1):.4f}")
 
 
-def _run_identity(args, init_sha) -> dict:
+def _run_identity(args, init_sha, *, declare_data=None) -> dict:
     result = {"init_sha256": init_sha, "seed": args.seed, "exclude_seed_window": [list(w) for w in args.exclude_seed_window],
             "q_weight": args.q_weight, "policy_weight": args.policy_weight, "belief_weight": args.belief_weight,
             "policy_detach": args.policy_detach, "no_suit_aug": args.no_suit_aug, "epochs": args.epochs,
@@ -844,6 +857,8 @@ def _run_identity(args, init_sha) -> dict:
     declare = _declare_settings(args)
     if declare is not None:
         result["declare"] = dict(declare, play_holdout_checked=True)
+        if declare_data is not None:
+            result["declare"]["split"] = declare_data.split
     return result
 
 
@@ -884,10 +899,9 @@ def export(args) -> int:
             "calib": saved.get("calib"), "init_sha256": saved["run"]["init_sha256"], "note": args.note}
     declare_run = saved["run"].get("declare")
     if declare_out is not None and declare_run is not None:
-        meta["declare"] = dict(teacher_sha256=declare_run["model_sha"],
-                               excluded_keys_sha256=declare_run["excluded_keys"][1],
-                               terminal_sha256=[leg[2] for leg in declare_run["legs"]],
-                               play_holdout_checked=declare_run.get("play_holdout_checked") is True)
+        from .declare_aux import export_lineage
+
+        meta["declare"] = export_lineage(declare_run)
     config = dict(saved["config"], heads=dict(saved["config"]["heads"]))
     config["heads"].pop("declare_width", None)
     sha = un.save_package(args.out, config, trunk, heads, meta)
@@ -965,14 +979,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--belief-weight", type=float, default=1.0)
     t.add_argument("--q-weight", type=float, default=1.0)
     t.add_argument("--policy-weight", type=float, default=0.2)
-    t.add_argument("--declare-leg", nargs=3, action="append", metavar=("STORE", "TERMINAL", "SHA256"),
-                   help="sealed RT6 declaration input; repeat in training order")
-    t.add_argument("--declare-model-sha", help="required exact W64 teacher package digest")
-    t.add_argument("--declare-excluded-keys", nargs=2, metavar=("PATH", "SHA256"),
-                   help="pinned newline-separated held-out deal keys")
-    t.add_argument("--declare-weight", type=float, help="declare auxiliary weight in the joint objective")
-    t.add_argument("--declare-width", type=int, help="declare head hidden width (default 128)")
-    t.add_argument("--declare-deals-per-step", type=int, help="paired training deals per update (default 16)")
+    add_declare_arguments(t)
     t.add_argument("--policy-detach", action="store_true")
     t.add_argument("--no-suit-aug", action="store_true")
     t.add_argument("--kitty-weight", type=float, default=1.0)

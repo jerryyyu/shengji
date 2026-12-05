@@ -68,6 +68,23 @@ def auxiliary_loss(trunk, head, rows):
     return choice_loss + F.mse_loss(values, targets)
 
 
+def make_head(trunk_config, width):
+    from torch import nn
+
+    if type(width) is not int or width < 1:
+        raise ValueError("declare head width must be positive")
+    inputs = int(trunk_config["x_hidden"]) + 3 * int(trunk_config["d"]) + 17
+    return nn.Sequential(nn.Linear(inputs, width), nn.ReLU(), nn.Linear(width, width), nn.ReLU(),
+                         nn.Linear(width, 2))
+
+
+def export_lineage(run):
+    return dict(teacher_sha256=run["model_sha"],
+                excluded_keys_sha256=run["excluded_keys"][1],
+                terminal_sha256=[leg[2] for leg in run["legs"]],
+                play_holdout_checked=run.get("play_holdout_checked") is True)
+
+
 def export_payload(head, package_sha):
     """Write the existing runtime head layout bound to the jointly exported trunk."""
     width = head[0].in_features
@@ -87,6 +104,7 @@ class JointLabelBatches:
 
         self.locations = []
         self.deals_per_step = deals_per_step
+        self.split = split
         seen = set(excluded_keys)
         for store, terminal, digest in legs:
             leg = open_leg(store, terminal, digest, model_sha=model_sha, excluded_keys=seen)

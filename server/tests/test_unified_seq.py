@@ -599,6 +599,69 @@ def test_a_stopped_run_resumes_to_the_uninterrupted_runs_weights(world, tmp_path
             assert not (out / "best.pt").exists()
 
 
+def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(world, tmp_path, monkeypatch):
+    from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
+    from shengji.train.declare_aux import export_payload
+
+    data = extract_dir(world["store"], tmp_path / "x", calib=0.5, task_clusters=1)
+    calibration = extract_dir(world["store"], tmp_path / "y", calib=0.6, task_clusters=1)
+    declare_args, _ = _declare_leg_fixture(tmp_path, data)
+    torch.manual_seed(7)
+    initializer = ur.build(SMALL)
+    checkpoint = tmp_path / "readout.pt"
+    torch.save(dict(schema=ur.CKPT_SCHEMA, config=initializer.config,
+                    model=initializer.state_dict()), checkpoint)
+    digest = us.sha256_file(checkpoint)
+    argv = ["train", "--data", str(data), "--calib-data", str(calibration),
+            "--init-readout-ckpt", str(checkpoint), "--init-sha256", digest,
+            "--threads", "1", "--loader-threads", "1", "--rounds-per-batch", "2", "--microbatch-rounds", "1",
+            "--buffer-chunks", "1", "--save-every", "0", *declare_args]
+    wrong = argv.copy()
+    wrong[wrong.index("--init-sha256") + 1] = "0" * 64
+    rejected = tmp_path / "wrong"
+    assert ur.main([*wrong, "--out", str(rejected)]) == 1
+    assert "init readout sha256" in (rejected / "status.log").read_text()
+
+    seen = []
+    evaluate = ur.evaluate
+
+    def check_initializer(model, *args, **kwargs):
+        if not seen:
+            for name, weight in initializer.state_dict().items():
+                assert torch.equal(model.state_dict()[name], weight)
+            assert hasattr(model, "declare_head")
+        seen.append(True)
+        return evaluate(model, *args, **kwargs)
+
+    monkeypatch.setattr(ur, "evaluate", check_initializer)
+    out = tmp_path / "joint"
+    out.mkdir()
+    (out / "STOP").touch()
+    assert ur.main([*argv, "--out", str(out)]) == 3
+    stopped = torch.load(out / "checkpoint.pt", weights_only=False)
+    assert stopped["state"]["declare_cursor"] > 0
+    assert stopped["run"]["declare"]["split"]["calib"] == 0.6
+    (out / "STOP").unlink()
+    assert ur.main([*argv, "--out", str(out)]) == 0
+    final = torch.load(out / "checkpoint.pt", weights_only=False)
+    assert final["state"]["declare_cursor"] > stopped["state"]["declare_cursor"]
+    for name in ("trunk.card_feat.weight", "q_head.1.weight", "p_head.1.weight", "readout.value.weight"):
+        assert not torch.equal(final["model"][name], initializer.state_dict()[name])
+
+    full, portable, head = [tmp_path / name for name in ("full.npz", "portable.npz", "declare.json")]
+    assert ur.main(["export", "--ckpt", str(out / "best.pt"), "--out", str(full), "--temperature", "1.0",
+                    "--declare-package-out", str(portable), "--declare-out", str(head)]) == 0
+    play = load_unified_readout_numpy(full)
+    declare = un.load_unified_numpy(portable)
+    assert declare.metadata["readout_package_sha256"] == play.package_sha256
+    assert declare.metadata["declare"]["play_holdout_checked"] is True
+    assert play.trunk.w.keys() == declare.trunk.w.keys()
+    for name in play.trunk.w:
+        np.testing.assert_array_equal(play.trunk.w[name], declare.trunk.w[name])
+    trained, _ = ur.load_checkpoint(out / "best.pt")
+    assert json.loads(head.read_bytes()) == export_payload(trained.declare_head, declare.package_sha256)
+
+
 def test_store_map_rules_are_per_extract_dir():
     rules = us.parse_store_map(["/x/perf-v1@/root/=/fleet/perf/", "/root/=/fleet/cloud/"])
     idx = us.OutcomeIndex(rules)

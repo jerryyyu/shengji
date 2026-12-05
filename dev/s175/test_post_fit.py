@@ -58,7 +58,7 @@ def run_fit(root, arm, init, train, calibration):
                  "--init-sha256", ur.us.sha256_file(init), "--cache-sample-rows", "2000", "--device", "cpu"]
 
 
-def test_declare_off_play_control_uses_same_sealed_deals_and_refuses_label_overlap(tmp_path):
+def test_declare_off_play_control_uses_same_sealed_deals_and_refuses_label_overlap(tmp_path, capsys):
     def seeded_extract(root, start, count, calib):
         store = write_store(root / "store", [synthetic_cluster(seed) for seed in range(start, start + count)],
                             seed0=start, seeded=True)
@@ -71,11 +71,16 @@ def test_declare_off_play_control_uses_same_sealed_deals_and_refuses_label_overl
     initializer = _readout_ckpt(tmp_path)
     digest = us.sha256_file(initializer)
     label_args, _ = _declare_leg_fixture(tmp_path, train)
-    updates = len(us.entries_for([str(train)], "train"))
     argv = ["train", "--data", str(train), "--calib-data", str(calib), "--init-readout-ckpt", str(initializer),
             "--init-sha256", digest, "--threads", "1", "--loader-threads", "1", "--epochs", "1",
-            "--rounds-per-batch", "2", "--buffer-chunks", "1", "--report-buffer", "1",
-            "--expected-epoch-updates", str(updates)]
+            "--rounds-per-batch", "2", "--buffer-chunks", "1", "--report-buffer", "1"]
+    preview = tmp_path / "preview"
+    assert ur.main([*argv, "--out", str(preview), "--preview-epoch-updates"]) == 0
+    planned = json.loads(capsys.readouterr().out.splitlines()[-1])
+    updates, = planned["expected_epoch_updates"]
+    assert updates == len(us.entries_for([str(train)], "train"))
+    assert not preview.exists()
+    argv.extend(("--expected-epoch-updates", str(updates)))
     control, joint = tmp_path / "control", tmp_path / "joint"
     short = tmp_path / "short"
     assert ur.main([*argv, "--out", str(short), "--max-steps", "1"]) == 1

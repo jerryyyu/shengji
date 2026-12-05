@@ -539,7 +539,27 @@ def _run_identity(args, *, declare_data=None) -> dict:
     return json.loads(json.dumps(run, default=str))
 
 
+def _training_entries(args):
+    entries = us._pick_entries(us.entries_for(args.data, "train", exclude_seed_windows=args.exclude_seed_window),
+                               args.max_train_rows, args.seed)
+    if not entries:
+        raise UnifiedReadoutError("no train chunks")
+    return entries
+
+
 def train(args) -> int:
+    if getattr(args, "preview_epoch_updates", False):
+        if min(args.epochs, args.buffer_chunks, args.rounds_per_batch) < 1 or (args.max_steps or 0) < 0:
+            raise UnifiedReadoutError("the update preview requires positive epoch and batch sizes")
+        entries = _training_entries(args)
+        stream = bs.Stream(entries, verified=bs._Verified(), threads=1, buffer_chunks=args.buffer_chunks,
+                           rounds_per_batch=args.rounds_per_batch, row_frac=1.0, no_history=False,
+                           permute=False)
+        counts = us.planned_updates(stream, seed=args.seed, epochs=args.epochs, max_steps=args.max_steps)
+        if not all(counts):
+            raise UnifiedReadoutError("no optimizer updates in the proposed training schedule")
+        print(json.dumps(dict(expected_epoch_updates=counts, training_chunks=len(entries))))
+        return 0
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     status = str(out / "status.log")
@@ -581,10 +601,7 @@ def _train(args, out: Path, status: str) -> int:
     torch.manual_seed(args.seed)
     device = _device(args.device, status)
     verified = bs._Verified()
-    entries = us._pick_entries(us.entries_for(args.data, "train", exclude_seed_windows=args.exclude_seed_window),
-                               args.max_train_rows, args.seed)
-    if not entries:
-        raise UnifiedReadoutError("no train chunks")
+    entries = _training_entries(args)
     declare = us._declare_settings(args)
     declare_data = None
     excluded = ()
@@ -2118,6 +2135,8 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--max-steps", type=int, default=None)
     t.add_argument("--expected-epoch-updates", type=int, nargs="+",
                    help="require these optimizer update counts before selecting or completing each epoch")
+    t.add_argument("--preview-epoch-updates", action="store_true",
+                   help="print a fresh fit's update schedule from metadata without starting training")
     t.add_argument("--calib-rows", type=int, default=180000)
     t.add_argument("--report-buffer", type=int, help="write cumulative epoch losses at this interior buffer boundary")
     t.add_argument("--pause-at-report", action="store_true",

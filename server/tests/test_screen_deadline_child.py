@@ -19,7 +19,6 @@ import json
 import os
 import random
 import time
-import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -360,13 +359,14 @@ def test_without_timing_keeps_the_deadline_recipe_and_budget_fields():
 
 
 def served_recipe(package):
-    """Release 45's search, bury and rules from fly.toml (production without release
-    46's combo lines) on the given package, with the serving budgets lifted so no
-    decision depends on this host's load."""
+    """Use Release 45's pinned search, bury and rules on the given package.
+
+    Lift the serving budgets to remove the host's load from the decisions.
+    """
     # imported here, not at module level: the spawned deadline child imports this module to
     # unpickle its factories, and its startup counts against the decision deadline
-    from tests.test_release46_fly_config import without_combo
-    env = without_combo(tomllib.loads((Path(__file__).parents[2] / "fly.toml").read_text())["env"])
+    from tests.test_release46_fly_config import fly_env, without_combo
+    env = without_combo(fly_env())
     env = {k: v for k, v in env.items() if k.startswith("SHENGJI_PV_")}
     env.update(SHENGJI_PV_CKPT=str(package), SHENGJI_PV_SHA256=PACKAGE_SHA,
                SHENGJI_PV_SERVING_BUDGET_SECONDS="1e9",

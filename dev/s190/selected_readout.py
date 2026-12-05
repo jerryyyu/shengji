@@ -132,7 +132,7 @@ def main(argv=None):
         held._check_exposure(directory / "selected.pt", saved, roots)
         models[name], digests[name], epochs[name] = model, sha, epoch
 
-    index = held._SealedOutcomeIndex([], pins)
+    index = held._SealedOutcomeIndex([], pins, sidecar_only=True)
     entries, coverage = held._entries(list(sealed), sealed=sealed, index=index)
     if sum(entry["rows"] for entry in entries) > args.max_rows:
         raise ValueError("held-out extract exceeds the reserved row cap")

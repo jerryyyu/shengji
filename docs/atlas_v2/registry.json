@@ -5908,6 +5908,47 @@
    "takeaway": "Non-inferior (PASS): udv adds +0.0054 [0.000, +0.0108] over A + ubv on 1.02% of declare calls; declare 4.6x slower on the Ultra, blocked on latency.",
    "note": "Read once by Codex (reader at 0752de3a17c0a7e50a82b591f17bdb4ad2f1afbc), VALID / PASS (non-inferior). n 3920, mean 0.00536, CI95 [0.000, 0.01084], CI80 [0.00179, 0.00893]. Zero belief, play and bury fallbacks and zero declaration abandons on both sides (248,878 searched decisions per side). Declare changed on 970 of 94,764 matched calls (1.02%), on 952 deals; on those deals +0.0215 [-0.0005, +0.0441] (descriptive only). Ultra wall time (not Fly latency): declare p50 106.4 vs 23.2 ms (4.6x), p90 162.2 vs 35.2 ms, p99 247.3 vs 84.0 ms. Claim limits: non-inferiority to A + ubv, not a gain claim and not a read against R55; udv is blocked on declare latency until a faster scorer or a Fly timing clears it. Terminal cd318bffb56944891113eae3f133dec90306c44412bac7db407a0d67d5b8ef54; reservation bea348e39d91273b9976db7b4f69806df6b204607d6ed563e33d83d306fd0a1e; result sha256 4519d343a62d24295c2f998ab16fb72f716b89b5d45d993553ef4d15e5cbfa22. Archive readouts/s208/.",
    "ref": "https://github.com/jerryyyu/shengji/issues/2202#issuecomment-7407900615"
+  },
+  {
+   "status": "sealed",
+   "box": "ultra",
+   "form": "card play",
+   "instrument_kind": "matched-deals",
+   "confidence": null,
+   "date": "2026-12-04",
+   "id": "s208a",
+   "title": "S208 async udv declare (full W64) vs sync R56 and sync W64",
+   "candidate": "R56 candidate (RT5 arm A + ubv in release 55's served search) plus udv, the unified declare scorer at full W64, run asynchronously off the card clock (admissions may be superseded; a commit may land on an older hand snapshot); M5 Ultra, 50 ms card cadence",
+   "comparator": "synchronous R56 candidate (RT5 A + ubv), NOT a release as served; and synchronous unified W64 (the same udv scorer, scheduled synchronously); each paired against the same synchronous R55 defender on the same deals",
+   "vs": 55,
+   "vs_group": "R56 candidate (RT5 A + ubv) and synchronous W64 udv, NOT release 55 as served: a paired 3,920-deal comparison of three tested variants, each playing a synchronous common R55 defender on the same seat-swapped deals; the variants did not oppose one another",
+   "named_comparator": "synchronous R56 candidate (RT5 A + ubv)",
+   "instrument": "3,920 paired seat-swapped deals from 2941221000 on the M5 Ultra (23,520 rooms in three arms), 300 s play cap, 50 ms nominal card cadence; play fault share <= 0.01% checked before any outcome; predeclared non-inferiority bars: two-sided LB95 > -0.010 vs synchronous R56 (release strength) and vs synchronous W64 (scheduling), both required",
+   "seeds": "2941221000 (ultra)",
+   "family": "two contrasts on the same deals, each async udv W64 minus a synchronous arm",
+   "results": [
+    {
+     "arm": "vs R56",
+     "label": "async udv W64 vs sync R56 (A + ubv)",
+     "role": "primary",
+     "confidence": 0.95,
+     "point": 0.00013,
+     "lo": -0.00638,
+     "hi": 0.00651
+    },
+    {
+     "arm": "vs sync W64",
+     "label": "async udv W64 vs sync udv W64",
+     "role": "primary",
+     "confidence": 0.95,
+     "point": -0.00102,
+     "lo": -0.00204,
+     "hi": -0.00013
+    }
+   ],
+   "takeaway": "Non-inferior on both bars: async udv is +0.0001 [-0.0064, +0.0065] vs R56 and -0.0010 [-0.0020, -0.0001] vs sync W64; a cadence fix, not a gain.",
+   "note": "Read once by Codex (reader rt5_udv_strength_packet.py sha256 18248b1b02fba60ec27f3d68b823f6ff5ee88c4a85be64b8031fee66811ab44a) on the sealed 259-shard terminal, VALID / PASS on both predeclared non-inferiority bars at -0.010. vs R56: n 3920, mean +0.00013, CI95 [-0.00638, +0.00651], LB80 -0.00268, sd 0.2087; declare changed in 705/7,840 rooms. vs sync W64: mean -0.00102, CI95 [-0.00204, -0.00013] (excludes zero; small negative), LB80 -0.00140, sd 0.0319; declare changed in 5/7,840 rooms. 64/64 worlds on every admission; zero declare abandons, bury receipt faults, play and belief fallbacks. Async: 302/14,027 superseded admissions, 545/12,403 mid-deal commits from older snapshots. Ultra 50 ms cadence (not Fly latency): card-gap p99 52.17 ms async, 52.15 incumbent, 104.92 sync W64; max 414.5, 98.5, 305.4 ms; candidate admitted-compute p99 235.7 async, 63.9 incumbent, 242.2 ms sync W64; defender drain in 772/7,840 async rooms (814 waits, 57.6 s, wait p99 215.4 ms). Claim limits: non-inferiority, not a gain; the R56 direction is unresolved; the Fly perf-1x admitted p99 <= 150 ms gate and the longest-per-room card-gap comparison remain open; the R56 release decision is Jerry's. Terminal 152e52009707e888a2185fc713a2311aef0c71e5babb0116e0ab16d8b66a6bcb; reservation 92ddf675182649cce4b430f42649414c7784fc94006a73610d5b64dfa17e2815; result sha256 c729b34c19111ad40917f4ce394b825de19cd389020a9cf55fc4eba891070316; receipt sha256 184b5d062021740c4bd1319c3cc1d0d1290c7a4d6483266588c0313582d073c6. Archive readouts/s208-udv-strength-ultra/.",
+   "ref": "https://github.com/jerryyyu/shengji/issues/2202#issuecomment-7431342502"
   }
  ],
  "context_screens": [

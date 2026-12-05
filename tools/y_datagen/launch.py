@@ -216,6 +216,23 @@ def command(spec):
         args.append('--resume')
     return args
 
+
+def _inspect_declare_teacher(spec):
+    teacher = spec.get('declare_teacher')
+    if teacher is None:
+        return
+    run = subprocess.run(command(spec) + ['--inspect'], cwd=spec['source_dir'],
+                         capture_output=True, text=True, timeout=60)
+    if run.returncode:
+        detail = run.stderr.strip().rpartition('\n')[2]
+        raise Refused(f'declare teacher inspection failed (rc={run.returncode}): {detail[:300]}')
+    try:
+        receipt = json.loads(run.stdout)
+    except ValueError as exc:
+        raise Refused('invalid declare teacher inspection receipt') from exc
+    if not isinstance(receipt, dict) or receipt.get('declare_teacher') != teacher:
+        raise Refused('inspected declare teacher differs from the spec')
+
 def attempt_paths(out):
     used = [-1]
     for path in out.parent.iterdir():
@@ -477,6 +494,7 @@ def main(argv=None):
         _admit(spec)
         if present(spec['lock']):
             raise Refused('host lock exists')
+        _inspect_declare_teacher(spec)
         print('ADMISSION CHECK PASS; RELEASE not consumed')
         return 0
     return execute(spec, args.spec_sha256, Path(__file__).resolve())
@@ -484,6 +502,6 @@ def main(argv=None):
 if __name__ == '__main__':
     try:
         raise SystemExit(main())
-    except (Refused, OSError, ValueError, KeyError, subprocess.CalledProcessError) as exc:
+    except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         print(f'REFUSED: {exc}', file=sys.stderr)
         raise SystemExit(2)

@@ -335,3 +335,28 @@ def test_command_only_passes_label_capture_when_the_spec_names_a_teacher():
     assert "--declare-teacher-pair" not in control
     assert command == control + ["--declare-teacher-pair", teacher["pair"], teacher["pair_sha"],
                                  teacher["models"]]
+
+
+@pytest.mark.parametrize('outcome', ['match', 'wrong_model', 'bad_receipt', 'missing_model'])
+def test_label_inspection_must_confirm_the_spec_before_admission(monkeypatch, outcome):
+    teacher = dict(pair='/pair.json', pair_sha='a' * 64, models='/teacher-models', model_sha='b' * 64)
+    spec = dict(python='/python', source_dir='/repo', fly_path='/fly', models_path='/models',
+                seed_registry='/seeds', rounds=2, seed=10, workers=1, output='/result',
+                declare_teacher=teacher)
+
+    def inspect(argv, *, cwd, capture_output, text, timeout):
+        assert argv == launch.command(spec) + ['--inspect']
+        assert cwd == '/repo' and capture_output and text and timeout == 60
+        if outcome == 'missing_model':
+            return subprocess.CompletedProcess(argv, 1, '', 'ValueError: package missing')
+        if outcome == 'bad_receipt':
+            return subprocess.CompletedProcess(argv, 0, 'unexpected stdout', '')
+        observed = teacher if outcome == 'match' else dict(teacher, model_sha='c' * 64)
+        return subprocess.CompletedProcess(argv, 0, json.dumps({'declare_teacher': observed}), '')
+
+    monkeypatch.setattr(launch.subprocess, 'run', inspect)
+    if outcome == 'match':
+        launch._inspect_declare_teacher(spec)
+    else:
+        with pytest.raises(launch.Refused, match='package missing|inspection receipt|differs from the spec'):
+            launch._inspect_declare_teacher(spec)

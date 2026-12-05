@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Fail when a server test module is selected by no CI job.
+"""Fail when a server or research test module is selected by no CI job.
 
 CI selects Python tests by explicit paths in the GitHub workflow files (and in
-shell scripts those workflows invoke).  A new ``tests/test_*.py`` file runs in
-CI only if someone lists it, so this check is a ratchet: every
-``server/tests/**/test_*.py`` file must either be selected by the workflow text
-or be listed in ``server/tests/ci_selection_exclusions.txt``.
+shell scripts those workflows invoke). Every ``server/tests/**/test_*.py``
+and ``dev/**/test_*.py`` file must be selected by the workflow text or
+listed in ``server/tests/ci_selection_exclusions.txt``.
 
 Detection (stdlib only, no YAML library; an indentation-based extractor):
 
@@ -30,7 +29,8 @@ Detection (stdlib only, no YAML library; an indentation-based extractor):
   (optionally ``::node``) selects that file, one with ``*``, ``?`` or ``[...]``
   is expanded as a glob, and ``tests``/``tests/`` selects every module under
   it; the values of ``--ignore``/``--ignore-glob``/``--deselect`` select
-  nothing.  Paths resolve under ``server/`` (the steps' working directory).
+  nothing. Server paths resolve under ``server/``. Research test files and
+  suite directories use ``dev/`` or ``../dev/`` paths.
   A line that mentions pytest (or the wrapper) but cannot be tokenized fails
   the check.
 * A shell script ``scripts/<name>.sh`` or ``server/scripts/<name>.sh`` is
@@ -122,8 +122,9 @@ ENGINE_VAR = "SHENGJI_FAST"
 PURE, COMPILED, UNKNOWN = "pure", "compiled", "unknown"
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 
-TEST_ARG = re.compile(r"((?:server/)?tests/[A-Za-z0-9_.*?\[\]/-]*\.py)(?:::.*)?")
-TEST_DIR_ARG = re.compile(r"((?:server/)?tests)/?")
+TEST_PATH_PREFIX = r"(?:(?:server/)?tests|(?:\.\./)?dev)"
+TEST_ARG = re.compile(rf"({TEST_PATH_PREFIX}/[A-Za-z0-9_.*?\[\]/-]*\.py)(?:::.*)?")
+TEST_DIR_ARG = re.compile(r"((?:server/)?tests|(?:\.\./)?dev/[A-Za-z0-9_/-]+)/?")
 ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=.*")
 SHELL_PUNCTUATION = ";&|()"
 # Options whose value is the next argument, per wrapper.
@@ -644,8 +645,15 @@ def _server_rel(token: str) -> str:
 
 
 def all_test_files(root: Path) -> set[str]:
-    tests = root / SERVER_DIR / "tests"
-    return {p.relative_to(root).as_posix() for p in tests.rglob("test_*.py") if p.is_file()}
+    test_roots = (root / SERVER_DIR / "tests", root / "dev")
+    return {p.relative_to(root).as_posix() for directory in test_roots
+            for p in directory.rglob("test_*.py") if p.is_file()}
+
+
+def _test_path(root: Path, server: Path, token: str) -> Path:
+    if token.startswith(("dev/", "../dev/")):
+        return root / token.removeprefix("../")
+    return server / _server_rel(token)
 
 
 def _select_files(server: Path, root: Path, label: str, args: list[str], dangling: list[str]) -> set[str]:
@@ -653,16 +661,17 @@ def _select_files(server: Path, root: Path, label: str, args: list[str], danglin
     out: set[str] = set()
     for arg in _selecting_arguments(args):
         if m := TEST_ARG.fullmatch(arg):
-            rel = _server_rel(m.group(1))
-            if GLOB_CHARS & set(rel):
-                matches = [p for p in server.glob(rel) if p.is_file()]
+            path = _test_path(root, server, m.group(1))
+            relative = path.relative_to(root)
+            if GLOB_CHARS & set(relative.as_posix()):
+                matches = [p for p in root.glob(relative.as_posix()) if p.is_file()]
             else:
-                matches = [server / rel] if (server / rel).is_file() else []
+                matches = [path] if path.is_file() else []
             if not matches:
                 dangling.append(f"{label}: {arg}")
             out.update(p.relative_to(root).as_posix() for p in matches)
         elif m := TEST_DIR_ARG.fullmatch(arg):
-            tests_dir = server / _server_rel(m.group(1))
+            tests_dir = _test_path(root, server, m.group(1))
             if tests_dir.is_dir():
                 out.update(p.relative_to(root).as_posix() for p in tests_dir.rglob("test_*.py") if p.is_file())
     return out

@@ -130,11 +130,12 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
     for record in records:
         mode, row = record["mode"], record["row"]
         student_room = mode == student.STUDENT_ARM
+        ex_worlds = getattr(sides[mode], "declare_worlds", 0) if student_room else 64
         seed, mirror = record["seed"], row["mirror"]
         key = seed, mirror
         names = {"def": sides["incumbent"].name, "ex": sides[mode].name}
         if (key not in expected or key in rows[mode] or row["ex_team"] != mirror
-                or row["names"] != names or row["declare_worlds"] != {"def": 64, "ex": 0 if student_room else 64}
+                or row["names"] != names or row["declare_worlds"] != {"def": 64, "ex": ex_worlds}
                 or (row["round_kind"], row["trump_rank"], row["planned_banker"])
                 != room.dev.duel.round_plan(seed - seed0)):
             raise ValueError("strength room differs from its reserved comparison")
@@ -159,7 +160,7 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
                 raise ValueError("incomplete declare admission in strength room")
             side = "ex" if seat % 2 == mirror else "def"
             student_attempt = student_room and side == "ex"
-            worlds = 0 if student_attempt else 64
+            worlds = ex_worlds if student_attempt else 64
             if any(type(attempt.get(key)) is not int or attempt[key] != worlds
                    for key in ("worlds", "worlds_completed")):
                 raise ValueError("incomplete declare admission in strength room")

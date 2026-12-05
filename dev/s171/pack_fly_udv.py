@@ -28,6 +28,7 @@ STUDENT_SUPPORT = (
     "dev/s171/rt5_udv_student_room.py", "dev/s171/rt5_udv_cohort.py", "dev/s171/rt5_udv_cpu.py",
     "dev/s170/bd64_fly_cohort.py", "dev/s170/bd64_fly_admit.py",
     "dev/bd_declare_speed/distill_student.py", "dev/bd_declare_speed/distill_teacher.py",
+    "dev/bd_declare_speed/few_world.py",
 )
 
 RUNTIME = ("server/shengji", "server/pyproject.toml", "server/uv.lock")

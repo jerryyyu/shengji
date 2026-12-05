@@ -29,7 +29,8 @@ class SeatBots:
     """Select the paired policy per seat and copy only the active policy."""
 
     def __init__(self, bots, side_of, calls, declarations, details, seat=0, *,
-                 receipt_for=dev.duel._receipt, comparison=None, admitted_started=None, trace=None):
+                 receipt_for=dev.duel._receipt, comparison=None, admitted_started=None, trace=None,
+                 comparison_view=None):
         self.bots = bots
         self.side_of = side_of
         self.calls = calls
@@ -38,6 +39,7 @@ class SeatBots:
         self.seat = seat
         self.receipt_for = receipt_for
         self.comparison = comparison
+        self.comparison_view = comparison_view
         self.admitted_started = admitted_started
         self.trace = trace
 
@@ -46,7 +48,8 @@ class SeatBots:
         copied[self.seat] = copy.deepcopy(copied[self.seat], memo)
         return SeatBots(copied, self.side_of, self.calls, self.declarations, self.details, self.seat,
                         receipt_for=self.receipt_for, comparison=self.comparison,
-                        admitted_started=self.admitted_started, trace=self.trace)
+                        admitted_started=self.admitted_started, trace=self.trace,
+                        comparison_view=self.comparison_view)
 
     def __getattr__(self, key):
         return getattr(self.bots[self.seat], key)
@@ -67,7 +70,8 @@ class SeatBots:
             return cards
         observer = dev.duel.declare_observer(bot, bot.decide_declare, self.side_of,
                                             self.calls, self.declarations, details=self.details,
-                                            receipt_for=self.receipt_for, comparison=self.comparison)
+                                            receipt_for=self.receipt_for, comparison=self.comparison,
+                                            comparison_view=self.comparison_view)
         return observer(rnd, seat, final)
 
 
@@ -96,7 +100,7 @@ class TimingRoom(srv.Room):
 
 async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.SEED0,
                        receipt_for=dev.duel._receipt, compare_choices=False, trace_admissions=False,
-                       continuation=None):
+                       continuation=None, comparison_view=None):
     kind, rank, fixed = dev.duel.round_plan(seed - seed0)
     game = Game(random.Random(seed), start_level=rank)
     game.banker = fixed
@@ -116,7 +120,8 @@ async def timed_mirror(seed, mirror, defender, candidate, scratch, *, seed0=dev.
 
         trace = DeclareAdmissionTrace(receipt_for)
     bot = SeatBots(bots, side_of, calls, declarations, details, receipt_for=receipt_for,
-                   comparison=comparison, admitted_started={} if compare_choices else None, trace=trace)
+                   comparison=comparison, admitted_started={} if compare_choices else None, trace=trace,
+                   comparison_view=comparison_view)
     room = TimingRoom(code="S171FLY", game=game, bot=bot,
                       seats=[srv.Seat(str(i), is_bot=True) for i in range(4)],
                       log_dir=scratch)

@@ -83,7 +83,7 @@ def _json_safe(value):
 
 
 def declare_observer(bot, decide, side_of, calls, declares, *, details=None, profile=False,
-                     comparison=None, receipt_for=_receipt):
+                     comparison=None, receipt_for=_receipt, comparison_view=None):
     """``decide`` wrapped so that every declare call is logged in ``calls`` as ``[index, seat, final,
     admitted]``, ``admitted`` read from the serving gate (`declare_gate`, read-only) BEFORE the decision.
     Every admitted call, and any call that left a record, appends one ``declares`` entry carrying its
@@ -103,6 +103,8 @@ def declare_observer(bot, decide, side_of, calls, declares, *, details=None, pro
             opportunity = bool(admitted or rnd.declare_options(s))
             view = (rnd.banker, rnd.trump_rank, rnd.trump_suit, rnd.trump_is_nt,
                     tuple(sorted(rnd.hands[s])), rnd.declarations)
+            if opportunity and comparison_view is not None:
+                view = comparison_view(rnd, s, final)
             state = sha256(json.dumps(view, sort_keys=True).encode()).hexdigest() if opportunity else None
         started = time.perf_counter()
         cards = decide(rnd, s, final=final)

@@ -92,21 +92,24 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
                 yield dict(seed=seed0 + index, arm=arm, row=row)
 
 
-def summarize(records, sides, seed0, count, *, start=0):
+def summarize(records, sides, seed0, count, *, start=0, comparison_arm="optimized_one",
+              student_receipt=None):
     """Refuse incomplete or faulted rooms before scoring timing or agreement."""
     readout = timing.dev.readout
-    lanes = {arm: {} for arm in ARMS}
+    arms = ("incumbent", "full_w64", comparison_arm)
+    lanes = {arm: {} for arm in arms}
     timings = {arm: dict(admitted=[], final_admitted=[], card_gap=[], longest_gap=[],
-                         declare_total=[], deal_total=[]) for arm in ARMS}
+                         declare_total=[], deal_total=[]) for arm in arms}
     incumbent = sides["incumbent"].name
     model = sides["full_w64"].env["SHENGJI_PV_UNIFIED_SHA256"][:8]
     for record in records:
         seed, arm, row = record["seed"], record["arm"], record["row"]
         mirror = row["mirror"]
+        student = arm == comparison_arm and student_receipt is not None
         if (not seed0 + start <= seed < seed0 + start + count
                 or type(mirror) is not int or mirror not in (0, 1) or row["ex_team"] != mirror
                 or row["names"] != {"def": incumbent, "ex": sides[arm].name}
-                or row["declare_worlds"] != {"def": 64, "ex": 64}
+                or row["declare_worlds"] != {"def": 64, "ex": 0 if student else 64}
                 or (seed, mirror) in lanes[arm]
                 or (row["round_kind"], row["trump_rank"], row["planned_banker"])
                 != timing.dev.duel.round_plan(seed - seed0)):
@@ -118,15 +121,23 @@ def summarize(records, sides, seed0, count, *, start=0):
         for entry in row["declares"]:
             side = "ex" if entry["seat"] % 2 == mirror else "def"
             completed = entry["completed"]
+            student_entry = student and side == "ex"
+            worlds = 0 if student_entry else 64
+            complete_counts = ((16, 64) if arm == "optimized_one" and side == "ex"
+                               and not student_entry else (worlds,))
             if (entry["side"] != side or entry["evaluated"] is not True or entry["fallback_reason"] is not None
-                    or type(entry["worlds"]) is not int or entry["worlds"] != 64
+                    or type(entry["worlds"]) is not int or entry["worlds"] != worlds
                     or type(completed) is not int
-                    or completed not in ((16, 64) if arm == "optimized_one" and side == "ex" else (64,))):
+                    or completed not in complete_counts):
                 raise ValueError(f"{arm}: incomplete or faulted declaration")
-            errors = readout._site_reasons(arm, "declare", entry["receipt"],
-                                           side == "ex" and arm != "incumbent", unified_model=model)
-            if errors:
-                raise ValueError(errors[0])
+            if student_entry:
+                if not student_receipt(entry["receipt"]):
+                    raise ValueError(f"{arm}: invalid distilled declaration receipt")
+            else:
+                errors = readout._site_reasons(arm, "declare", entry["receipt"],
+                                               side == "ex" and arm != "incumbent", unified_model=model)
+                if errors:
+                    raise ValueError(errors[0])
             admitted.append((side, entry["final"]))
         gaps, details = row["card_gaps"], row["declare_details"]
         trace = row["declare_comparison"]
@@ -155,36 +166,43 @@ def summarize(records, sides, seed0, count, *, start=0):
     if not expected or any(set(rows) != expected or not timings[arm]["admitted"] for arm, rows in lanes.items()):
         raise ValueError("timing reservation is incomplete or lacks admitted calls")
     for seed in range(seed0 + start, seed0 + start + count):
-        keys = {lanes[arm][seed, mirror]["deal_key"] for arm in ARMS for mirror in (0, 1)}
+        keys = {lanes[arm][seed, mirror]["deal_key"] for arm in arms for mirror in (0, 1)}
         if keys != {key_for_seed(seed)}:
             raise ValueError("timing arms and mirrors do not share the reserved deck")
     timing_report = {arm: {metric: readout.latency(values) for metric, values in samples.items()}
                      for arm, samples in timings.items()}
-    comparison = dict(matched=0, changed=0, unmatched=0)
-    for key in sorted(expected):
-        candidate, full = (lanes[arm][key] for arm in ("optimized_one", "full_w64"))
-        for one, w64, call, other in zip(candidate["declare_comparison"], full["declare_comparison"],
-                                         candidate["declare_calls"], full["declare_calls"], strict=True):
-            if not (call[3] or other[3]) or call[1] % 2 != key[1]:
-                continue
-            if call[1:3] != other[1:3] or not one[1] or one[1] != w64[1]:
-                comparison["unmatched"] += 1
-            else:
-                comparison["matched"] += 1
-                comparison["changed"] += int(one[2] != w64[2])
+    def compare(other_arm):
+        comparison = dict(matched=0, changed=0, unmatched=0)
+        for key in sorted(expected):
+            candidate, control = (lanes[arm][key] for arm in (comparison_arm, other_arm))
+            for one, other_choice, call, other in zip(candidate["declare_comparison"], control["declare_comparison"],
+                                                     candidate["declare_calls"], control["declare_calls"], strict=True):
+                if not (call[3] or other[3]) or call[1] % 2 != key[1]:
+                    continue
+                if call[1:3] != other[1:3] or not one[1] or one[1] != other_choice[1]:
+                    comparison["unmatched"] += 1
+                else:
+                    comparison["matched"] += 1
+                    comparison["changed"] += int(one[2] != other_choice[2])
+        return comparison
+
+    comparison = compare("full_w64")
     if not comparison["matched"]:
         raise ValueError("no matched full-W64 declaration opportunities")
-    candidate = timing_report["optimized_one"]
+    candidate = timing_report[comparison_arm]
     r55 = timing_report["incumbent"]
     pace_deltas = {metric: candidate[metric]["p99"] - r55[metric]["p99"]
                    for metric in ("card_gap", "longest_gap", "deal_total")}
     enough = candidate["admitted"]["n"] >= 1000
-    return dict(timing=timing_report, agreement_vs_full_w64=comparison,
+    report = dict(timing=timing_report, agreement_vs_full_w64=comparison,
                 faults=dict(incomplete=0, fallbacks=0, abandons=0),
                 sufficient_sample=enough, p99_delta_vs_r55_seconds=pace_deltas,
                 clears_150ms=enough and candidate["admitted"]["p99"] <= TARGET_SECONDS,
                 keeps_r55_deal_pace=enough and all(delta <= 0 for delta in pace_deltas.values())
                 and candidate["longest_gap"]["p99"] <= CARD_GAP_SECONDS)
+    if student_receipt is not None:
+        report["agreement_vs_incumbent"] = compare("incumbent")
+    return report
 
 
 async def collect_async(sides, seed0, count, scratch, hold, *, start=0):

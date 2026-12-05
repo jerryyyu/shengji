@@ -1,0 +1,93 @@
+"""Exercise the student through the same snapshots, commit and pacing as both controls."""
+import asyncio
+import copy
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import rt5_udv_student_room as student
+from dev.bd_declare_speed.distill_student import DeclareHead, ballot_features
+from dev.bd_declare_speed.distill_teacher import actor_view
+from shengji.engine.round import Round
+
+
+def test_load_student_requires_the_pinned_passing_report(tmp_path):
+    head = DeclareHead("trunk", np.zeros(1), np.ones(1), np.zeros((1, 1)), np.zeros(1),
+                       np.zeros((2, 1)), np.zeros(2))
+    fixture = dict(passed=True, admitted=256, agreement=0.99,
+                   mean_positive_w64_regret=0.001, model_sha="trunk", head=head.to_payload())
+    path = tmp_path / "report.json"
+    raw = json.dumps(fixture).encode()
+    path.write_bytes(raw)
+    loaded = student.load_student(path, sha256(raw).hexdigest())
+    assert copy.deepcopy(loaded) is loaded and not loaded.center.flags.writeable
+    path.write_text(json.dumps({**fixture, "agreement": 0.97}))
+    with pytest.raises(ValueError, match="digest differs"):
+        student.load_student(path, sha256(raw).hexdigest())
+    with pytest.raises(ValueError, match="held-out"):
+        student.load_student(path, sha256(path.read_bytes()).hexdigest())
+    fixture["head"]["output_bias"] = [0]
+    path.write_text(json.dumps(fixture))
+    with pytest.raises(ValueError, match="dimensions"):
+        student.load_student(path, sha256(path.read_bytes()).hexdigest())
+
+
+def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp_path):
+    inputs = os.environ.get("S208_R55_INPUTS")
+    pair = os.environ.get("S208_RT5_PAIR")
+    if not inputs or not pair:
+        pytest.skip("set pinned R55 and RT5 fixture packages")
+    directories = [Path(p) for p in inputs.split(os.pathsep)]
+    recipe = json.loads(Path(pair).read_bytes())
+    base = student.timing.build_sides(directories, recipe)
+    full = base["full_w64"]
+    trunk = full.make(1).unified_value_model
+    rnd = Round("2", None)
+    n = ballot_features(trunk, actor_view(rnd, 0, False),
+                        [dict(banker=0, trump="flip", cards="PASS")]).shape[1]
+    # An untrained first-option head exercises room plumbing without claiming strength.
+    head = DeclareHead(trunk.package_sha256, np.zeros(n), np.ones(n), np.zeros((1, n)),
+                       np.zeros(1), np.zeros((2, 1)), np.zeros(2))
+    report_path = tmp_path / "pilot.json"
+    payload = dict(passed=True, admitted=256, agreement=0.99, mean_positive_w64_regret=0.001,
+                   model_sha=trunk.package_sha256, head=head.to_payload())
+    raw = json.dumps(payload).encode()
+    report_path.write_bytes(raw)
+    sides = student.build_sides(directories, recipe, report_path, sha256(raw).hexdigest())
+    srv = student.timing.timing.srv
+    monkeypatch.setattr(srv, "DEAL_DELAY", 0)
+    monkeypatch.setattr(srv, "BOT_DELAY", 0)
+
+    async def capture():
+        return [row async for row in student.collect(sides, 23, 2, tmp_path, tmp_path / "HOLD")]
+
+    rows = asyncio.run(capture())
+    report = student.summarize(rows, sides, 23, 2)
+    assert report["agreement_vs_full_w64"]["matched"] > 0
+    assert report["agreement_vs_incumbent"]["matched"] > 0
+    assert report["diagnostic_only"] and not report["clears_150ms"]
+    for arm in student.ARMS:
+        assert report["timing"][arm]["declare_total"]["n"] == 4
+        assert report["timing"][arm]["longest_gap"]["n"] == 4
+    assert report["faults"] == {"incomplete": 0, "fallbacks": 0, "abandons": 0}
+
+    candidate = next(r["row"] for r in rows if r["arm"] == "distilled"
+                     and any(d["side"] == "ex" for d in r["row"]["declares"]))
+    decision = next(d for d in candidate["declares"] if d["side"] == "ex")
+    decision["receipt"]["head_sha"] = "wrong"
+    with pytest.raises(ValueError, match="invalid distilled declaration receipt"):
+        student.summarize(rows, sides, 23, 2)
+
+    def fault(*_):
+        raise ValueError("injected student scoring failure")
+
+    monkeypatch.setattr(DeclareHead, "predict", fault)
+    bad = asyncio.run(capture())
+    assert any(d["fallback_reason"] == "error" for r in bad if r["arm"] == "distilled"
+               for d in r["row"]["declares"] if d["side"] == "ex")
+    with pytest.raises(ValueError, match="incomplete or faulted declaration"):
+        student.summarize(bad, sides, 23, 2)

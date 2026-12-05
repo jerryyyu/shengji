@@ -1,0 +1,141 @@
+"""Use the distilled RT5 head in the synchronous paced declaration comparison."""
+
+import asyncio
+from hashlib import sha256
+import json
+from time import perf_counter
+from types import MethodType
+from unittest.mock import patch
+
+import rt5_udv_room as timing
+from dev.bd_declare_speed.distill_student import DeclareHead
+from dev.bd_declare_speed.distill_teacher import actor_view
+from shengji.train.optional_stage import OptionalStage
+from shengji.train.pv_search_policy import PVSearchBudgetExceeded
+
+STUDENT_SCHEMA = "rt5-actor-declare-v1"
+STUDENT_ARM = "distilled"
+ARMS = ("incumbent", "full_w64", STUDENT_ARM)
+
+
+def load_student(report, expected_sha):
+    raw = report.read_bytes()
+    if sha256(raw).hexdigest() != expected_sha:
+        raise ValueError("distilled pilot report digest differs")
+    evidence = json.loads(raw)
+    if (evidence.get("passed") is not True or evidence.get("admitted", 0) < 256
+            or not 0.98 <= evidence.get("agreement", -1) <= 1
+            or not 0 <= evidence.get("mean_positive_w64_regret", -1) <= 0.005):
+        raise ValueError("distilled pilot did not pass its held-out bar")
+    head = DeclareHead.from_payload(evidence["head"])
+    if head.model_sha != evidence.get("model_sha"):
+        raise ValueError("distilled head and pilot trunk differ")
+    return head
+
+
+class StudentSide:
+    """Use the full RT5 bot for every operation except gated declarations."""
+
+    def __init__(self, full, head, head_sha):
+        self.full = full
+        self.head = head
+        self.head_sha = head_sha
+        self.name = f"{full.name}-actor-declare-{head_sha[:12]}"
+
+    def make(self, seed):
+        bot = self.full.make(seed)
+        if bot.unified_value_model.package_sha256 != self.head.model_sha:
+            raise ValueError("student requires a different unified trunk")
+        bot.value_declare_worlds = 0
+        bot.distilled_declare_head = self.head
+        bot.distilled_declare_sha = self.head_sha
+        bot.decide_declare = MethodType(_decide_declare, bot)
+        bot.policy_name = self.name
+        return bot
+
+
+def build_sides(directories, pair, report, report_sha):
+    head = load_student(report, report_sha)
+    baseline = timing.build_sides(directories, pair)
+    full = baseline["full_w64"]
+    return {"incumbent": baseline["incumbent"], "full_w64": full,
+            STUDENT_ARM: StudentSide(full, head, report_sha)}
+
+
+def _decide_declare(self, rnd, seat, final=False, *, check_budget=None):
+    self.last_declare_record = None
+    heuristic, admitted = self.declare_gate(rnd, seat, final)
+    if not admitted:
+        return heuristic
+
+    started = perf_counter()
+
+    def check():
+        budget = self.serving_budget_seconds
+        if budget is not None and perf_counter() - started >= budget:
+            raise PVSearchBudgetExceeded("distilled declaration serving budget expired")
+        if check_budget is not None:
+            check_budget()
+
+    head = self.distilled_declare_head
+    stage = OptionalStage(self, (), hard_check=check, budget_errors=PVSearchBudgetExceeded,
+                          abandon_on=Exception)
+    choice, scored = heuristic, 0
+    with stage:
+        stage.guard()
+        choice, scored = head.score_admitted(self, rnd, seat, final, heuristic)
+        stage.guard()
+        stage.publish(changed=False)
+
+    self.last_declare_record = dict(
+        schema=STUDENT_SCHEMA, policy=self.policy_name, head_sha=self.distilled_declare_sha,
+        trunk_sha=head.model_sha, scored_candidates=scored, evaluated=not stage.abandoned,
+        fallback_reason=stage.reason, fallback_error=stage.error,
+        gate=self._declare_gate_name(rnd, seat, final, heuristic),
+        worlds=0, worlds_completed=0,
+    )
+    return heuristic if stage.abandoned else choice
+
+
+def receipt(stage, record):
+    if not isinstance(record, dict) or record.get("schema") != STUDENT_SCHEMA:
+        return timing._receipt(stage, record)
+    return dict(stage=stage, **{
+        key: record.get(key) for key in
+        ("schema", "head_sha", "trunk_sha", "scored_candidates", "evaluated", "fallback_reason")
+    })
+
+
+def valid_student_receipt(value, sides):
+    student = sides[STUDENT_ARM]
+    return (isinstance(value, dict) and value.get("stage") == "declare"
+            and value.get("schema") == STUDENT_SCHEMA and value.get("head_sha") == student.head_sha
+            and value.get("trunk_sha") == student.head.model_sha and value.get("evaluated") is True
+            and value.get("fallback_reason") is None and type(value.get("scored_candidates")) is int
+            and value["scored_candidates"] > 0)
+
+
+async def collect(sides, seed0, count, scratch, hold, *, start=0):
+    if set(sides) != set(ARMS) or count < 1 or start < 0:
+        raise ValueError("expected the registered paired arms and a nonempty span")
+    with patch.object(timing.timing.srv, "ASYNC_DEAL_DECLARES", False):
+        for index in range(start, start + count):
+            offset = index % len(ARMS)
+            for arm in ARMS[offset:] + ARMS[:offset]:
+                for mirror in (0, 1):
+                    if hold.exists() or hold.is_symlink():
+                        raise ValueError("HOLD before next timed room")
+                    seed = seed0 + index
+                    row = await asyncio.wait_for(timing.timing.timed_mirror(
+                        seed, mirror, sides["incumbent"], sides[arm], scratch, seed0=seed0,
+                        compare_choices=True, comparison_view=actor_view, receipt_for=receipt), timeout=45)
+                    yield dict(seed=seed, arm=arm, row=row)
+
+
+def summarize(records, sides, seed0, count, *, start=0):
+    report = timing.summarize(
+        records, sides, seed0, count, start=start, comparison_arm=STUDENT_ARM,
+        student_receipt=lambda value: valid_student_receipt(value, sides),
+    )
+    report.update(clears_150ms=False, keeps_r55_deal_pace=False, diagnostic_only=True)
+    return report

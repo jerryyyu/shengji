@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -72,11 +73,12 @@ def paired_smolgen_fits(tmp_path, monkeypatch):
     return args, fits, reserve, source, checkpoint
 
 
-def test_real_sealed_extract_scores_zero_init_smolgen_and_times_matched_roots(paired_smolgen_fits, capsys):
+@pytest.mark.parametrize("batch_size", [1, 2])
+def test_real_sealed_extract_scores_zero_init_smolgen_and_times_matched_roots(paired_smolgen_fits, capsys, batch_size):
     args, _, reserve, _, control_ckpt = paired_smolgen_fits
-    smolgen_dev_loss.main(args)
+    smolgen_dev_loss.main([*args, "--timing-batch-size", str(batch_size)])
     report = json.loads(capsys.readouterr().out)
-    assert report["schema"] == "shengji-smolgen-attention-bias-dev-v1"
+    assert report["schema"] == "shengji-smolgen-attention-bias-dev-v2"
     assert report["status"] == "DIAGNOSTIC"
     assert report["smolgen_dim"] == 16
     assert report["deals"] == 4
@@ -93,8 +95,9 @@ def test_real_sealed_extract_scores_zero_init_smolgen_and_times_matched_roots(pa
         assert stats["baseline_loss"] == pytest.approx(stats["candidate_loss"], abs=1e-5)
     timing = report["inference_timing"]
     assert timing["roots"] == 4
-    assert timing["batch_size"] == 1
+    assert timing["batch_size"] == batch_size
     assert timing["repeats"] == 4
+    assert timing["matched_invocations"] == 16 // batch_size
     assert timing["p95_ratio"] > 0.0
 
     # Verify zero-init helper directly on a batch from the sealed extract.
@@ -152,3 +155,70 @@ def test_preregistered_leaf_value_gate_and_deal_bootstrap():
     assert measured["leaf_value_relative_reduction"] == pytest.approx(0.04)
     assert measured["one_sided_80pct_lower"] == 0.0
     assert not measured["loss_threshold_met"]
+
+
+@pytest.mark.parametrize(("histories", "message"), [
+    ([(), (), ()], "whole fixed-size batches"),
+    ([(), (1,)], "first-lead roots"),
+])
+def test_batched_timing_refuses_ineligible_roots_before_inference(histories, message):
+    def model(smolgen_dim):
+        config = dict.fromkeys(smolgen_dev_loss.bn.CONFIG_KEYS, 1)
+        config["smolgen_dim"] = smolgen_dim
+        return SimpleNamespace(
+            trunk=SimpleNamespace(config=config),
+            first_lead_card_states=lambda _: pytest.fail("timing reached inference"),
+        )
+
+    roots = [{"tok_int": history} for history in histories]
+    with pytest.raises(ValueError, match=message):
+        smolgen_dev_loss.measure_inference_timing(
+            model(0), model(16), roots, repeats=4, batch_size=2,
+        )
+
+
+@pytest.mark.parametrize("batch_size", [1, 2])
+def test_equal_panel_totals_do_not_hide_slow_inference_invocations(monkeypatch, batch_size):
+    ticks = 0
+    calls = []
+
+    class Model:
+        def __init__(self, arm, costs):
+            self.arm = arm
+            self.costs = costs
+            config = dict.fromkeys(smolgen_dev_loss.bn.CONFIG_KEYS, 1)
+            config["smolgen_dim"] = arm * 16
+            self.trunk = SimpleNamespace(config=config, encode_history=lambda root: root)
+
+        def card_states(self, root, encoded):
+            self.charge(root)
+            return root, encoded
+
+        def first_lead_card_states(self, roots):
+            self.charge(roots[0])
+            return roots, roots
+
+        def charge(self, root):
+            nonlocal ticks
+            ticks += self.costs[root["group"]]
+            calls.append((self.arm, "trunk", root["group"]))
+
+        def policy_from_states(self, q):
+            calls.append((self.arm, "policy", q["group"]))
+
+        def decision_cache(self, q, g):
+            calls.append((self.arm, "cache", q["group"]))
+
+    monkeypatch.setattr(smolgen_dev_loss, "perf_counter_ns", lambda: ticks)
+    roots = [{"group": group, "tok_int": ()} for group in (0, 1) for _ in range(batch_size)]
+    report = smolgen_dev_loss.measure_inference_timing(
+        Model(0, (200, 200)), Model(1, (350, 50)), roots, repeats=4, batch_size=batch_size,
+    )
+    assert report["matched_invocations"] == 8
+    assert report["p95_ratio"] == 1.75
+    assert report["timing_threshold_met"] is False
+    for arm in (0, 1):
+        for group in (0, 1):
+            assert calls.count((arm, "trunk", group)) == 5
+            assert calls.count((arm, "policy", group)) == 5 * batch_size
+            assert calls.count((arm, "cache", group)) == 5 * batch_size

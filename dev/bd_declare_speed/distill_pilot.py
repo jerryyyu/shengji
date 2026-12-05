@@ -18,7 +18,11 @@ from .distill_student import ballot_features, fit_head
 from .distill_teacher import deal_rows
 
 SUCCESSOR_PANEL = "successor_panel"
+SCALE_TEACHER = "scale_teacher"
+SCALE_COUNT = 65536
 WINDOWS = {
+    SCALE_TEACHER: ("udv-teacher-scale-2942000000", "trajectory", 2942000000,
+                    "29edb661da798cb8457dc082747401816b7ee2f6a4facf622893a2130d5fc784"),
     "teacher": ("udv-teacher-pilot-2941410000", "trajectory", 2941410000,
                 "8df35d4cc5e36669e8c8bf8da804d49d7d8f727b3a31ef1562a62dbe81e8b19d"),
     "panel": ("udv-declare-panel-2941400000", "screen", 2941400000,
@@ -31,11 +35,15 @@ SHARD = 64
 INDEPENDENT_SEED_OFFSET = 1 << 48
 
 
+def window_count(kind):
+    return SCALE_COUNT if kind == SCALE_TEACHER else COUNT
+
+
 def registered_window(kind):
     name, purpose, start, _ = WINDOWS[kind]
     entry = seeds.find(seeds.load(), name)
     if (entry is None or entry["purpose"] != purpose or entry["seed0"] != start
-            or entry["clusters"] != COUNT):
+            or entry["clusters"] != window_count(kind)):
         raise ValueError(f"{name}: exact reservation required")
     return start
 
@@ -45,8 +53,10 @@ def collect_shard(kind, shard, teacher, incumbent, model_sha, *, teacher_seed_of
 
     start = registered_window(kind)
     offset = shard * SHARD
-    if not 0 <= offset < COUNT:
+    if not 0 <= offset < window_count(kind):
         raise ValueError("shard outside the reserved window")
+    if teacher_seed_offset and kind != "teacher":
+        raise ValueError("independent collection is restricted to the pilot training split")
     deals = []
     for seed in range(start + offset, start + offset + SHARD):
         rnd, _ = _start_round_for(seed, start)
@@ -63,26 +73,35 @@ def collect_shard(kind, shard, teacher, incumbent, model_sha, *, teacher_seed_of
 
 def load_window(directory, kind, model_sha):
     packets = (json.loads((directory / f"{kind}-{shard:02d}.json").read_bytes())
-               for shard in range(COUNT // SHARD))
+               for shard in range(window_count(kind) // SHARD))
     return validate_window(packets, kind, model_sha)
+
+
+def shard_deals(packet, kind, shard, model_sha, start):
+    if (packet["kind"], packet["shard"], packet["model_sha"]) != (kind, shard, model_sha):
+        raise ValueError("label shard identity differs")
+    if kind in (SUCCESSOR_PANEL, SCALE_TEACHER) and packet.get("teacher_seed_offset", 0) != 0:
+        raise ValueError(f"{kind} uses the canonical W64 teacher seed stream")
+    first = start + shard * SHARD
+    if [deal["seed"] for deal in packet["deals"]] != list(range(first, first + SHARD)):
+        raise ValueError("label shard has missing or reordered deals")
+    return packet["deals"]
+
+
+def validate_keys(keys, kind):
+    digest = hashlib.sha256("\n".join(sorted(keys)).encode()).hexdigest()
+    if len(keys) != window_count(kind) or digest != WINDOWS[kind][3]:
+        raise ValueError("label deal keys do not match the exposure-cleared window")
+    return digest
 
 
 def validate_window(packets, kind, model_sha):
     start = registered_window(kind)
     deals = []
-    for shard, packet in zip(range(COUNT // SHARD), packets, strict=True):
-        if (packet["kind"], packet["shard"], packet["model_sha"]) != (kind, shard, model_sha):
-            raise ValueError("label shard identity differs")
-        if kind == SUCCESSOR_PANEL and packet.get("teacher_seed_offset", 0) != 0:
-            raise ValueError("successor panel uses the canonical W64 teacher seed stream")
-        first = start + shard * SHARD
-        if [deal["seed"] for deal in packet["deals"]] != list(range(first, first + SHARD)):
-            raise ValueError("label shard has missing or reordered deals")
-        deals.extend(packet["deals"])
+    for shard, packet in zip(range(window_count(kind) // SHARD), packets, strict=True):
+        deals.extend(shard_deals(packet, kind, shard, model_sha, start))
     keys = {deal["key"] for deal in deals}
-    digest = hashlib.sha256("\n".join(sorted(keys)).encode()).hexdigest()
-    if len(keys) != COUNT or digest != WINDOWS[kind][3]:
-        raise ValueError("label deal keys do not match the exposure-cleared window")
+    validate_keys(keys, kind)
     return keys, [row for deal in deals for row in deal["rows"]]
 
 

@@ -1452,9 +1452,8 @@ def _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_
     for kind, item in work:
         if kind == "end":
             stats.flush()
-            if shard_observer is not None:
-                shard_observer("shard-end", step_i)
-            if stop_file.exists():
+            stop_observed = shard_observer is not None and shard_observer("shard-end", step_i) is True
+            if stop_observed or stop_file.exists():
                 return step_i, True
         elif kind == "shard":
             for g in opt.param_groups:
@@ -1468,6 +1467,7 @@ def _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_
                 t = tuple(x.to(device) for x in t)
                 teacher = teacher.to(device) if teacher is not None else None
             _polish_step(readout, body, opt, stats, args, (t, lw, skip, teacher))
+            del t, lw, teacher
         item = None
     return step_i, False
 
@@ -1704,7 +1704,8 @@ def polish(args, *, placement=None, shard_observer=None) -> int:
             if prefetch:
                 work.close()
         if stopped:
-            _status(status, "STOPPED (STOP file)")
+            reason = "STOP file" if (out / "STOP").exists() else "shard observer"
+            _status(status, f"STOPPED ({reason})")
             return 3
         sums = stats.sums
         cm = polish_eval(readout, calib, device=device)

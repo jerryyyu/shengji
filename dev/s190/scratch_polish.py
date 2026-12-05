@@ -51,6 +51,31 @@ def _memory_sampler(device, status):
     return sample
 
 
+def _shard_observer(device, status, *, diagnose, trim, limit=None):
+    sample = _memory_sampler(device, status) if diagnose else None
+    if not trim and limit is None:
+        return sample
+
+    import torch
+    stop_at = None
+
+    def observe(phase, completed):
+        nonlocal stop_at
+        if phase == "start" and limit is not None:
+            stop_at = completed + limit
+        if phase == "shard-end":
+            torch.mps.synchronize()
+            if trim:
+                torch.mps.empty_cache()
+        if sample is not None:
+            sample(phase, completed)
+        if phase == "shard-end" and stop_at is not None and completed >= stop_at:
+            ur._status(str(status), f"POLISH MEMORY LIMIT completed_shards={completed}")
+            return True
+
+    return observe
+
+
 def _cache_inputs(cache, checkpoint, recipe, encode_sha):
     marker = cache / ur.CACHE_ENCODE
     if cache.is_symlink() or marker.is_symlink() or not marker.is_file():
@@ -94,6 +119,10 @@ def main(argv=None):
     parser.add_argument("--threads", type=int, default=16)
     parser.add_argument("--diagnose-shard-memory", action="store_true",
                         help="record macOS footprint, RSS and MPS allocations at shard boundaries")
+    parser.add_argument("--trim-mps-at-shard-end", action="store_true",
+                        help="synchronize and release unused MPS allocations after each shard")
+    parser.add_argument("--diagnose-shard-limit", type=int,
+                        help="stop the diagnostic after this many completed shards")
     parser.add_argument("--finish-selection", action="store_true",
                         help="recover selection after an already completed polish")
     args = parser.parse_args(argv)
@@ -101,6 +130,10 @@ def main(argv=None):
         parser.error("threads must be positive")
     if args.diagnose_shard_memory and args.finish_selection:
         parser.error("shard memory diagnostics require a polish invocation")
+    if args.trim_mps_at_shard_end and (args.device != "mps" or args.finish_selection):
+        parser.error("--trim-mps-at-shard-end requires an MPS polish invocation")
+    if args.diagnose_shard_limit is not None and (args.diagnose_shard_limit < 1 or not args.diagnose_shard_memory):
+        parser.error("--diagnose-shard-limit requires a positive limit and --diagnose-shard-memory")
 
     if args.fit.is_symlink() or args.scratch.is_symlink() or not args.scratch.is_dir():
         raise ValueError("expected local fit and pre-created scratch directories")
@@ -124,7 +157,8 @@ def main(argv=None):
         raise ValueError("S190 scratch overlaps the external RT5 cache")
 
     wide, end_only = VARIANTS[args.variant]
-    observer = _memory_sampler(args.device, status) if args.diagnose_shard_memory else None
+    observer = _shard_observer(args.device, status, diagnose=args.diagnose_shard_memory,
+                               trim=args.trim_mps_at_shard_end, limit=args.diagnose_shard_limit)
     rc = post_fit.polish_checkpoint(
         checkpoint, cache, recipe, out, epochs=post_fit.POLISH_EPOCHS, lr=post_fit.POLISH_LR,
         expected_sample=receipt, expected_cache_encode=encode, placement=placement, epoch_checkpoint=True,

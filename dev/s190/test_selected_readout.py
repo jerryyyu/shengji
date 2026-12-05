@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import sys
+from types import SimpleNamespace
+import weakref
 
 import pytest
 import torch
@@ -19,6 +21,41 @@ from tests.test_unified_seq import extract_dir, synthetic_cluster, write_store
 def _hash(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def test_bounded_memory_probe_flushes_unreferenced_batch_and_stops_before_next_shard(tmp_path, monkeypatch):
+    ur = scratch_polish.ur
+    events, refs = [], []
+    monkeypatch.setattr(scratch_polish, "_memory_sampler",
+                        lambda device, status: lambda phase, count: events.append((phase, count)))
+    monkeypatch.setattr(torch.mps, "synchronize", lambda: events.append("sync"))
+
+    def trim():
+        assert all(ref() is None for ref in refs)
+        events.append("trim")
+
+    monkeypatch.setattr(torch.mps, "empty_cache", trim)
+    monkeypatch.setattr(ur, "_polish_step", lambda *args: None)
+
+    def produce():
+        yield "shard", None
+        t, weights, teacher = torch.ones(1), torch.ones(1), torch.ones(1)
+        refs.extend(weakref.ref(value) for value in (t, weights, teacher))
+        yield "batch", ((t,), weights, False, teacher)
+        del t, weights, teacher
+        yield "end", None
+        pytest.fail("the bounded diagnostic read beyond its final shard")
+
+    status = tmp_path / "status.log"
+    observer = scratch_polish._shard_observer("mps", status, diagnose=True, trim=True, limit=1)
+    observer("start", 7)
+    opt = SimpleNamespace(param_groups=[{}])
+    stats = SimpleNamespace(flush=lambda: events.append("flush"))
+    args = SimpleNamespace(lr=.001)
+    assert ur._polish_epoch(produce(), None, None, opt, stats, args, torch.device("cpu"), False,
+                            7, 10, tmp_path / "STOP", shard_observer=observer) == (8, True)
+    assert events == [("start", 7), "flush", "sync", "trim", ("shard-end", 8)]
+    assert "POLISH MEMORY LIMIT completed_shards=8" in status.read_text()
 
 
 @pytest.mark.parametrize(("fit_arm", "striped"), [("B", False), ("B", True), ("A", True)])

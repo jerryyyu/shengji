@@ -157,6 +157,26 @@ def test_preregistered_leaf_value_gate_and_deal_bootstrap():
     assert not measured["loss_threshold_met"]
 
 
+@pytest.mark.parametrize(("histories", "message"), [
+    ([(), (), ()], "whole fixed-size batches"),
+    ([(), (1,)], "first-lead roots"),
+])
+def test_batched_timing_refuses_ineligible_roots_before_inference(histories, message):
+    def model(smolgen_dim):
+        config = dict.fromkeys(smolgen_dev_loss.bn.CONFIG_KEYS, 1)
+        config["smolgen_dim"] = smolgen_dim
+        return SimpleNamespace(
+            trunk=SimpleNamespace(config=config),
+            first_lead_card_states=lambda _: pytest.fail("timing reached inference"),
+        )
+
+    roots = [{"tok_int": history} for history in histories]
+    with pytest.raises(ValueError, match=message):
+        smolgen_dev_loss.measure_inference_timing(
+            model(0), model(16), roots, repeats=4, batch_size=2,
+        )
+
+
 @pytest.mark.parametrize("batch_size", [1, 2])
 def test_equal_panel_totals_do_not_hide_slow_inference_invocations(monkeypatch, batch_size):
     ticks = 0

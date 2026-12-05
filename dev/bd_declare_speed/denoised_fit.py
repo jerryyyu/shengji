@@ -10,7 +10,9 @@ from shengji.engine import fast, rules_profile
 from shengji.luna.atomic_io import publish_exclusive_bytes
 
 from .declare_duel import _bd64_baseline
-from .distill_pilot import COUNT, SHARD, INDEPENDENT_SEED_OFFSET, evaluate_head, validate_window
+from .distill_pilot import (
+    COUNT, SHARD, INDEPENDENT_SEED_OFFSET, SUCCESSOR_PANEL, WINDOWS, evaluate_head, validate_window,
+)
 from .distill_student import fit_head
 from .teacher_repeatability import read_sealed_shards
 
@@ -93,10 +95,13 @@ def main():
     trunk = teacher.unified_value_model
     train_keys, train = denoised_training(packets("original", "teacher"), packets("repeat", "teacher"),
                                          model_sha=trunk.package_sha256, margin=teacher.value_declare_margin)
-    panel_keys, panel = validate_window(packets("panel", "panel"), "panel", trunk.package_sha256)
+    panel_kind = SUCCESSOR_PANEL if args.regret_aware else "panel"
+    panel_keys, panel = validate_window(packets("panel", panel_kind), panel_kind, trunk.package_sha256)
     if train_keys & panel_keys:
         raise ValueError("training and held-out panel overlap")
     report = fit_and_evaluate(trunk, train, panel, regret_aware=args.regret_aware)
+    if args.regret_aware:
+        report["panel_window"] = WINDOWS[panel_kind][0]
     report["input_manifests"] = dict(original=args.original_sha, repeat=args.repeat_sha, panel=args.panel_sha)
     publish_exclusive_bytes(args.report, (json.dumps(report, allow_nan=False) + "\n").encode())
 

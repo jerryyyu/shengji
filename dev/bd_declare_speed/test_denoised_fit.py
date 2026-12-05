@@ -78,3 +78,41 @@ def test_new_gate_uses_regret_sample_size_and_preserves_replayable_head(monkeypa
         measurements.update(change)
         assert not denoised_fit.fit_and_evaluate(Trunk(), train, panel)["passed"]
         measurements.update(before)
+
+
+def test_regret_aware_cli_consumes_only_the_successor_panel(tmp_path, monkeypatch):
+    import json
+    import sys
+    from types import SimpleNamespace
+
+    panel_kind = distill_pilot.SUCCESSOR_PANEL
+    trunk = SimpleNamespace(package_sha256="rt5")
+    teacher = SimpleNamespace(unified_value_model=trunk, value_declare_served_bury=False,
+                              value_declare_wait=False, partner_declare_margin_milli=0, value_declare_margin=0.02)
+    monkeypatch.setattr(denoised_fit.fast, "activate", lambda: True)
+    monkeypatch.setattr(denoised_fit.rules_profile, "active", lambda: denoised_fit.rules_profile.DEFAULT)
+    monkeypatch.setattr(denoised_fit, "_bd64_baseline", lambda *_: SimpleNamespace(make=lambda _: teacher))
+    reads = []
+
+    def read(directory, manifest, sha, kind, shards):
+        reads.append((directory.name, kind))
+        return kind
+
+    monkeypatch.setattr(denoised_fit, "read_sealed_shards", read)
+    monkeypatch.setattr(denoised_fit, "denoised_training", lambda *_, **__: ({"teacher"}, ["train"]))
+    monkeypatch.setattr(denoised_fit, "validate_window", lambda packet, kind, _: ({packet}, [kind]))
+
+    def fit(_trunk, train, panel, *, regret_aware):
+        assert regret_aware and train == ["train"] and panel == [panel_kind]
+        return {"admitted": 256}
+
+    monkeypatch.setattr(denoised_fit, "fit_and_evaluate", fit)
+    out = tmp_path / "report.json"
+    argv = ["denoised_fit", "--rt5-pair", "pair.json", "--packages", "models",
+            "--regret-aware", "--report", str(out)]
+    for label in ("original", "repeat", "panel"):
+        argv += [f"--{label}-dir", label, f"--{label}-manifest", label + ".manifest", f"--{label}-sha", label]
+    monkeypatch.setattr(sys, "argv", argv)
+    denoised_fit.main()
+    assert reads == [("original", "teacher"), ("repeat", "teacher"), ("panel", panel_kind)]
+    assert json.loads(out.read_text())["panel_window"] == distill_pilot.WINDOWS[panel_kind][0]

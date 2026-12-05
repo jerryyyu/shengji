@@ -1,0 +1,14 @@
+{
+  "name": "udv-successor-panel-2941430000",
+  "purpose": "screen",
+  "seed0": 2941430000,
+  "clusters": 2048,
+  "span": [
+    2941430000,
+    2941432048
+  ],
+  "created_at": "2026-12-05T15:09:00Z",
+  "host": "mini",
+  "git_head": "5f8186cee0437b366037c6f3d0f64c141e1b5b8f",
+  "note": "Fresh W64-labelled declaration panel for the regret-aware direct head. Offline diagnostic only. No dispatch authorized by this reservation."
+}

@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 import torch
@@ -124,14 +125,26 @@ def measure(args, guard):
     games, sums, counts = held.clustered_losses([control, joint], parts(), rounds_per_batch=16)
     if len(games) != sum(hi - lo for lo, hi in spans):
         raise ValueError("fixed play holdout deal coverage differs from its reservation")
-    return dict(schema="shengji-rt6-declare-play-control-v1", status="DIAGNOSTIC",
+    losses = held._comparison(sums, counts, ["joint"])["joint"]
+    result = dict(schema="shengji-rt6-declare-play-control-v1", status="DIAGNOSTIC",
                 optimizer_updates_per_epoch=args.expected_epoch_updates,
                 init_sha256=args.init_sha256, control_sha256=control_sha, joint_sha256=joint_sha,
                 control_selected_epoch=control_saved["epoch"], joint_selected_epoch=joint_saved["epoch"],
                 control_selected_updates=sum(args.expected_epoch_updates[:selected[0]]),
                 joint_selected_updates=sum(args.expected_epoch_updates[:selected[1]]),
                 holdout_pins=sealed, rows_by_extract=coverage, deals=len(games),
-                losses=held._comparison(sums, counts, ["joint"])["joint"])
+                losses=losses)
+    if args.max_loss_increase is not None:
+        by_head = {
+            head: losses[head]["delta_ci95"][1] <= bound
+            for head, bound in args.max_loss_increase.items()
+        }
+        result["play_loss_gate"] = {
+            "status": "PASS" if all(by_head.values()) else "FAIL",
+            "max_loss_increase": args.max_loss_increase,
+            "passed_by_head": by_head,
+        }
+    return result
 
 
 def main(argv=None):
@@ -142,6 +155,9 @@ def main(argv=None):
     parser.add_argument("--expected-epoch-updates", type=int, nargs="+", required=True)
     parser.add_argument("--holdout", nargs=4, action="append", required=True,
                         metavar=("LEG", "EXTRACT_SHA256", "HISTORY_SHA256", "STORE_SHA256"))
+    parser.add_argument("--max-loss-increase", nargs=2, action="append",
+                        metavar=("HEAD", "BOUND"),
+                        help="Require each head's paired 95%% CI upper endpoint to be at most its bound")
     parser.add_argument("--max-rows", type=int, required=True)
     parser.add_argument("--hold", type=Path, action="append", required=True)
     parser.add_argument("--report", type=Path, required=True)
@@ -150,6 +166,15 @@ def main(argv=None):
         parser.error("--max-rows must be positive")
     if min(args.expected_epoch_updates) < 1:
         parser.error("--expected-epoch-updates must be positive")
+    if args.max_loss_increase is not None:
+        try:
+            bounds = {head: float(bound) for head, bound in args.max_loss_increase}
+        except ValueError:
+            parser.error("play-loss bounds must be finite nonnegative numbers")
+        if (bounds.keys() != held.LOSSES.keys() or len(args.max_loss_increase) != len(bounds)
+                or not all(math.isfinite(bound) and bound >= 0 for bound in bounds.values())):
+            parser.error("supply one finite nonnegative play-loss bound for each head")
+        args.max_loss_increase = bounds
     if args.report.exists() or args.report.is_symlink():
         parser.error("fixed play control report already exists")
 

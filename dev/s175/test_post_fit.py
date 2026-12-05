@@ -98,22 +98,44 @@ def test_declare_off_play_control_uses_same_sealed_deals_and_refuses_label_overl
                "--holdout", str(reserve), us.sha256_file(holdout / "manifest.json"),
                us.sha256_file(holdout / "hist/manifest.json"), us.sha256_file(reserve / "store/manifest.json"),
                "--max-rows", "4000", "--hold", str(hold), "--report", str(report)]
+    with pytest.raises(SystemExit, match="2"):
+        play_control.main([*compare, "--max-loss-increase", "belief", "0"])
+    assert not report.exists()
+
+    def loss_bounds(bound):
+        return [arg for head in heldout_loss.LOSSES for arg in ("--max-loss-increase", head, bound)]
+
+    with pytest.raises(SystemExit, match="2"):
+        play_control.main([*compare, *loss_bounds("nan")])
+    assert not report.exists()
+    bounded = [*compare, *loss_bounds("10")]
     hold.touch()
     with pytest.raises(ValueError, match="HOLD"):
-        play_control.main(compare)
+        play_control.main(bounded)
     hold.unlink()
-    wrong = compare.copy()
+    wrong = bounded.copy()
     wrong[wrong.index("--expected-epoch-updates") + 1] = str(updates + 1)
     with pytest.raises(ValueError, match="predeclared optimizer update schedule"):
         play_control.main(wrong)
     for path in (reserve / "store/shards").glob("*.jsonl"):
         path.unlink()
-    assert play_control.main(compare) == 0
+    assert play_control.main(bounded) == 0
     result = json.loads(report.read_text())
     assert result["optimizer_updates_per_epoch"] == [updates]
     assert result["control_selected_updates"] == result["joint_selected_updates"] == updates
     assert result["deals"] == 4 and result["losses"].keys() == heldout_loss.LOSSES.keys()
     assert result["joint_sha256"] == us.sha256_file(joint / "best.pt")
+    assert result["play_loss_gate"] == {
+        "status": "PASS", "max_loss_increase": dict.fromkeys(heldout_loss.LOSSES, 10.0),
+        "passed_by_head": dict.fromkeys(heldout_loss.LOSSES, True),
+    }
+    failed_report = report.with_name("play-control-fail.json")
+    assert play_control.main([*compare[:-1], str(failed_report), *loss_bounds("0")]) == 0
+    strict_result = json.loads(failed_report.read_text())
+    assert strict_result["play_loss_gate"]["status"] == "FAIL"
+    assert strict_result["play_loss_gate"]["passed_by_head"] == {
+        head: loss["delta_ci95"][1] <= 0 for head, loss in result["losses"].items()
+    }
     historical = tmp_path / "r55-checkpoint.json"
     historical.write_text(json.dumps(dict(legs=[dict(start=539, stop=541)])))
     declare = dict(joint_run["declare"], r55_prefix=["root", str(historical), us.sha256_file(historical)])

@@ -12,12 +12,13 @@ from time import perf_counter
 from shengji import releases
 from shengji.engine import fast, rules_profile
 from shengji.luna.atomic_io import publish_exclusive_bytes
+from shengji.train.value_declare import candidate_outcomes, outcome_key
 
 from .bot import wrap_with_fast_declare
 from .declare_duel import _bd64_baseline
 from .denoised_fit import MIN_CALLS, REGRET_CEILING
 from .distill_pilot import COUNT, SHARD, collect_shard, registered_window, validate_window
-from .distill_teacher import teacher_row
+from .distill_teacher import _candidates, _cards, actor_view, teacher_row
 from .screen import arm_config
 from .teacher_repeatability import read_sealed_shards
 
@@ -37,6 +38,36 @@ class WidthSide:
             return wrap_with_fast_declare(bot, arm_config("early_stop_w16"))
         bot.value_declare_worlds = int(self.arm[1:])
         return bot
+
+
+def _incumbent_snapshot(teacher, rnd, seat, final, *, model_sha):
+    heuristic, admitted = teacher.declare_gate(rnd, seat, final)
+    if not admitted:
+        return None
+    if teacher.unified_value_model.package_sha256 != model_sha:
+        raise ValueError("wrong W64 gate model")
+    outcomes = candidate_outcomes(rnd, seat, rnd.declare_options(seat), heuristic)
+    return dict(actor=actor_view(rnd, seat, final), candidates=_candidates(outcomes))
+
+
+def _observe_incumbent(row, incumbent, rnd, seat, choice, admitted):
+    outcome = outcome_key(rnd, seat, choice)
+    representatives = [candidate["cards"] for candidate in row["candidates"]
+                       if (candidate["banker"], candidate["trump"]) == outcome]
+    if len(representatives) != 1:
+        raise ValueError("incumbent choice has no unique scored W64 outcome")
+    row["choice"] = _cards(choice)
+    row["scored_choice"] = representatives[0]
+    record = incumbent.last_declare_record
+    row["incumbent_admitted"] = admitted
+    if not admitted:
+        row["incumbent_faulted"] = record is not None
+    else:
+        row["incumbent_faulted"] = (not isinstance(record, dict) or record.get("evaluated") is not True
+                                    or record.get("fallback_reason") is not None
+                                    or record.get("worlds_completed") != 64
+                                    or record.get("leaf_first_trick_fallbacks") != 0
+                                    or record.get("played") != row["choice"])
 
 
 def score_for(arm):
@@ -79,6 +110,7 @@ def compare(reference, replay, arm, *, model_sha, seed0):
     groups = defaultdict(list)
     early = continued = saved_continued = 0
     seconds = []
+    outcome_agreed = aliases = incumbent_admitted = incumbent_faults = 0
     for shard, left, right in zip(SHARDS, reference, replay, strict=True):
         first = seed0 + shard * SHARD
         for packet in (left, right):
@@ -93,6 +125,14 @@ def compare(reference, replay, arm, *, model_sha, seed0):
                     raise ValueError("width replay differs from the held-out actor ballot")
                 cards = [option["cards"] for option in old["candidates"]]
                 phase = "final" if old["actor"]["final"] else "deal"
+                if arm == "incumbent":
+                    same_outcome, regret = _regret(old, new["scored_choice"])
+                    outcome_agreed += same_outcome
+                    aliases += new["scored_choice"] != new["choice"]
+                    incumbent_admitted += new["incumbent_admitted"]
+                    incumbent_faults += new["incumbent_faulted"]
+                    groups[f"{phase}:{len(cards)}"].append((old["choice"] == new["choice"], regret))
+                    continue
                 groups[f"{phase}:{len(cards)}"].append(_regret(old, new["choice"]))
                 elapsed = new["seconds"]
                 if not math.isfinite(elapsed) or elapsed < 0:
@@ -108,6 +148,9 @@ def compare(reference, replay, arm, *, model_sha, seed0):
     rows = [row for group in groups.values() for row in group]
     result = _metrics(rows)
     result["by_phase_and_candidates"] = {key: _metrics(values) for key, values in sorted(groups.items())}
+    if arm == "incumbent":
+        return dict(result, outcome_agreed=outcome_agreed, aliases=aliases,
+                    incumbent_admitted=incumbent_admitted, invalid=incumbent_faults)
     ordered = sorted(seconds)
     result["local_seconds_p99"] = ordered[math.ceil(0.99 * len(ordered)) - 1]
     result["passed"] = result["admitted"] >= MIN_CALLS and result["mean_positive_w64_regret"] <= REGRET_CEILING
@@ -128,7 +171,7 @@ def main():
     parser.add_argument("--panel-dir", type=Path, required=True)
     parser.add_argument("--panel-manifest", type=Path, required=True)
     parser.add_argument("--panel-sha", required=True)
-    parser.add_argument("--arm", choices=(*ARMS, "heuristic"), required=True)
+    parser.add_argument("--arm", choices=(*ARMS, "heuristic", "incumbent"), required=True)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--hold", type=Path, action="append", required=True)
     args = parser.parse_args()
@@ -157,18 +200,24 @@ def main():
     for directory in args.packages:
         paths.update(releases.package_paths(manifest, directory))
     incumbent = duel.Side(releases.local_env(manifest, paths))
-    side = WidthSide(teacher, args.arm)
-    score = score_for(args.arm)
+    actual_incumbent = args.arm == "incumbent"
+    side = teacher if actual_incumbent else WidthSide(teacher, args.arm)
+    score = _incumbent_snapshot if actual_incumbent else score_for(args.arm)
+    observe = _observe_incumbent if actual_incumbent else None
+
     def replay():
         for shard in SHARDS:
             hold_guard()
-            packet = collect_shard("panel", shard, side, incumbent, model_sha, score=score)
+            packet = collect_shard("panel", shard, side, incumbent, model_sha, score=score,
+                                   observe_incumbent=observe)
             yield json.loads(json.dumps(packet))
             print(f"{args.arm}: shard {shard + 1}/{len(SHARDS)} matched", flush=True)
 
     report = compare(sealed, replay(), args.arm, model_sha=model_sha, seed0=registered_window("panel"))
     report.update(arm=args.arm, model_sha=model_sha, panel_manifest_sha=args.panel_sha,
-                  regret_ceiling=REGRET_CEILING, invalid=0, r55_heuristic=heuristic)
+                  r55_heuristic=heuristic)
+    if not actual_incumbent:
+        report.update(regret_ceiling=REGRET_CEILING, invalid=0)
     hold_guard()
     publish_exclusive_bytes(args.report, (json.dumps(report, allow_nan=False) + "\n").encode())
 

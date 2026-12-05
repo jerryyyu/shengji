@@ -29,6 +29,11 @@ def _cards(option):
     return PASS if option is None else " ".join(option)
 
 
+def _candidates(outcomes):
+    return [dict(banker=banker, trump=trump, cards=_cards(cards))
+            for (banker, trump), cards in outcomes]
+
+
 def teacher_row(bot, rnd, seat, final, *, model_sha, worlds=64, adaptive=False):
     """Score one admitted state and bind the record to the ordered engine ballot.
 
@@ -75,8 +80,7 @@ def teacher_row(bot, rnd, seat, final, *, model_sha, worlds=64, adaptive=False):
             or record.get("heuristic") != _cards(heuristic) or record.get("outcomes") != labels
             or record.get("played") != _cards(choice)):
         raise ValueError("teacher record does not match the snapshot and ballot")
-    candidates = [dict(banker=banker, trump=trump, cards=_cards(cards))
-                  for (banker, trump), cards in outcomes]
+    candidates = _candidates(outcomes)
     played = _cards(choice)
     if played not in {candidate["cards"] for candidate in candidates}:
         raise ValueError("teacher choice is outside the scored ballot")
@@ -86,7 +90,7 @@ def teacher_row(bot, rnd, seat, final, *, model_sha, worlds=64, adaptive=False):
     return row
 
 
-def deal_rows(rnd, incumbent_bots, teacher_bots, *, model_sha, score=None):
+def deal_rows(rnd, incumbent_bots, teacher_bots, *, model_sha, score=None, observe_incumbent=None):
     """Return complete labels from one incumbent-driven deal, with no partial output."""
     if rnd.phase != "deal" or any(rnd.hands):
         raise ValueError("teacher deal must start before the first draw")
@@ -98,7 +102,12 @@ def deal_rows(rnd, incumbent_bots, teacher_bots, *, model_sha, score=None):
         row = score(teacher, rnd, seat, final, model_sha=model_sha)
         if row is not None:
             rows.append(row)
-        choice = incumbent_bots[seat].decide_declare(rnd, seat, final)
+        incumbent = incumbent_bots[seat]
+        observing = row is not None and observe_incumbent is not None
+        admitted = incumbent.declare_gate(rnd, seat, final)[1] if observing else False
+        choice = incumbent.decide_declare(rnd, seat, final)
+        if observing:
+            observe_incumbent(row, incumbent, rnd, seat, choice, admitted)
         if choice:
             rnd.declare(seat, choice)
 

@@ -1,0 +1,14 @@
+{
+  "name": "udv-declare-panel-2941400000",
+  "purpose": "screen",
+  "seed0": 2941400000,
+  "clusters": 2048,
+  "span": [
+    2941400000,
+    2941402048
+  ],
+  "created_at": "2026-12-05T09:02:52+00:00",
+  "host": "mini",
+  "git_head": "132b02b0ff7a75588d79d353628372c3ad2f9a10",
+  "note": "Held-out udv declare panel: offline agreement and regret of W16, W32, two-stage and the distilled declare head against udv W64. Deal-key clear of the RT5 A corpus and the R55 lineage; never used for training."
+}

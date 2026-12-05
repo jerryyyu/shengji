@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from dev.bd_declare_speed import distill_pilot as pilot
+from tests.test_unified_seq import world  # noqa: F401
 
 
 def test_label_shard_consumer_requires_exact_deal_inventory(tmp_path, monkeypatch):
@@ -239,3 +240,108 @@ def test_rt6_labels_reach_frozen_features_from_spawned_mirror_workers(tmp_path):
     side_path.write_text(json.dumps(side))
     with pytest.raises(ValueError, match="label source digest differs"):
         list(rt6_labels.iter_deals(tmp_path, terminal, terminal_sha, model_sha=model_sha))
+
+
+def test_joint_declare_loss_reaches_the_trunk_and_matches_serving_features(world, monkeypatch, tmp_path):
+    import json
+    import random
+
+    import numpy as np
+    import torch
+
+    from shengji.ai import unified_numpy as un
+    from shengji.train import unified_seq as us
+    from tests.test_unified_seq import PARITY_TOL, _batch_of, _loaded, _small_model
+    from dev.bd_declare_speed import distill_pilot, joint_panel
+    from dev.bd_declare_speed.distill_student import DeclareHead, ballot_features as served_features
+    from dev.bd_declare_speed.distill_teacher import actor_view
+    from shengji.engine.round import Round
+    from shengji.train.declare_aux import ballot_features as joint_features
+
+    rnd = Round("2", None, random.Random(7))
+    rnd.hands[2] = ["S2"]
+    actor = actor_view(rnd, 2, False)
+    candidates = [dict(banker=2, trump="S", cards="S2"),
+                  dict(banker=0, trump="flip", cards="PASS")]
+    rows = [
+        dict(actor=actor, candidates=candidates, choice="PASS", values=[-0.25, 0.1]),
+        dict(actor=actor, candidates=candidates[:1], choice="S2", values=[-0.3]),
+    ]
+    model = _small_model(seed=3, declare_width=32)
+    state = {key: value.detach().numpy() for key, value in model.state_dict().items()}
+    trunk = {key.removeprefix("trunk."): value for key, value in state.items() if key.startswith("trunk.")}
+    heads = {key: value for key, value in state.items() if key.startswith(("q_head.", "p_head."))}
+    served = un.UnifiedNumpy(model.config, trunk, heads, {})
+    with torch.no_grad():
+        expected = [served_features(served, row["actor"], row["candidates"]) for row in rows]
+        actual = joint_features(model.trunk, rows)
+        for output, reference in zip(actual, expected, strict=True):
+            np.testing.assert_allclose(output.numpy(), reference, atol=PARITY_TOL, rtol=0)
+
+    part, _ = _loaded(world)
+    tb = us.to_device(_batch_of(part), "cpu")
+    model.train()
+    losses = us.losses(model, tb, declare_rows=rows)
+    assert torch.isfinite(losses["declare"])
+    losses["declare"].backward()
+    assert model.trunk.card_feat.weight.grad.abs().sum() > 0
+    assert model.trunk.x_mlp[0].weight.grad.abs().sum() > 0
+    assert model.declare_head[0].weight.grad.abs().sum() > 0
+    assert model.p_head[1].weight.grad is None
+
+    optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
+    optimizer.step()
+    model.eval()
+    ckpt, pkg, declare = [tmp_path / name for name in ("joint.pt", "trunk.npz", "declare.json")]
+    keys = tmp_path / "excluded.txt"
+    key = "deck:" + "c" * 64
+    keys.write_text(key + "\n")
+    lineage = dict(legs=[["store", "terminal", "d" * 64]], model_sha=joint_panel.MODEL_SHA,
+                   excluded_keys=[str(keys), us.sha256_file(keys)], play_holdout_checked=True)
+    torch.save(dict(schema=us.CKPT_SCHEMA, model=model.state_dict(), config=model.config,
+                    run={"init_sha256": "a" * 64, "declare": lineage}), ckpt)
+    assert us.main(["export", "--ckpt", str(ckpt), "--out", str(pkg), "--declare-out", str(declare)]) == 0
+    runtime = un.load_unified_numpy(pkg)
+    head = DeclareHead.from_payload(json.loads(declare.read_bytes()))
+    assert head.model_sha == us.sha256_file(pkg)
+    with torch.no_grad():
+        learned = model.declare_head(torch.cat(joint_features(model.trunk, rows))).numpy()
+    served_scores = np.concatenate([head.predict(served_features(runtime, row["actor"], row["candidates"]))
+                                    for row in rows])
+    np.testing.assert_allclose(served_scores, learned, atol=PARITY_TOL, rtol=0)
+
+    kind = distill_pilot.SUCCESSOR_PANEL
+    window = "fixture", "screen", 13, hashlib.sha256(key.encode()).hexdigest()
+    monkeypatch.setitem(distill_pilot.WINDOWS, kind, window)
+    monkeypatch.setattr(distill_pilot, "registered_window", lambda name: window[2])
+    monkeypatch.setattr(distill_pilot, "COUNT", 1)
+    monkeypatch.setattr(distill_pilot, "SHARD", 1)
+    panel = tmp_path / f"{kind}-00.json"
+    panel.write_text(json.dumps(dict(kind=kind, shard=0, model_sha=lineage["model_sha"],
+                                     deals=[dict(seed=13, key=key, rows=rows)])))
+    manifest = tmp_path / "SHA256SUMS"
+    manifest.write_text(f"{us.sha256_file(panel)}  {panel.name}\n")
+    report = tmp_path / "report.json"
+    hold = tmp_path / "HOLD"
+    argv = ["--package", str(pkg), "--package-sha", us.sha256_file(pkg),
+            "--head", str(declare), "--head-sha", us.sha256_file(declare),
+            "--excluded-keys", str(keys), "--panel-dir", str(tmp_path),
+            "--panel-manifest", str(manifest), "--panel-sha", us.sha256_file(manifest),
+            "--report", str(report), "--hold", str(hold)]
+    hold.touch()
+    with pytest.raises(ValueError, match="HOLD"):
+        joint_panel.main(argv)
+    hold.unlink()
+    keys.write_text("deck:" + "b" * 64 + "\n")
+    with pytest.raises(ValueError, match="holdout key digest differs"):
+        joint_panel.main(argv)
+    keys.write_text(key + "\n")
+    assert joint_panel.main(argv) == 2
+    measured = json.loads(report.read_text())
+    assert measured["head_sha256"] == us.sha256_file(declare)
+    assert measured["rt6_terminal_sha256"] == ["d" * 64]
+    assert measured["admitted"] == 2
+    expected_choices = [int(learned[:2, 0].argmax()), 0]
+    assert measured["agreed"] == (expected_choices[0] == 1) + 1
+    assert measured["mean_positive_w64_regret"] == pytest.approx(0.175 if expected_choices[0] == 0 else 0)
+    assert measured["passed"] is False

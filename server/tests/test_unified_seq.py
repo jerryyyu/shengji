@@ -666,7 +666,7 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
             "--init-readout-ckpt", str(checkpoint), "--init-sha256", digest,
             "--threads", "1", "--loader-threads", "1", "--rounds-per-batch", "2", "--microbatch-rounds", "1",
             "--head-warmup-buffers", "1", "--buffer-chunks", "1", "--report-buffer", "1",
-            "--save-every", "0", *declare_args]
+            "--capacity-stats", "--save-every", "0", *declare_args]
     wrong = argv.copy()
     wrong[wrong.index("--init-sha256") + 1] = "0" * 64
     rejected = tmp_path / "wrong"
@@ -712,6 +712,12 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     final = torch.load(out / "checkpoint.pt", weights_only=False)
     assert final["state"]["declare_cursor"] > stopped["state"]["declare_cursor"]
     assert not detach_modes[-1]
+    capacity, = [json.loads(line.split(" CAPACITY ", 1)[1]) for line in (out / "status.log").read_text().splitlines()
+                 if " CAPACITY " in line]
+    witness = capacity["declare_gradient_witness"]
+    assert witness["status"] == "measured" and witness["global_buffer_index"] == 1
+    assert witness["declare_ballots"] > 0 and witness["declare_candidates"] >= witness["declare_ballots"]
+    assert witness["weighted_declare_to_play"] > 0
     train = final["state"]["history"][-1]["train"]
     assert train["declare_ballots"] > stopped["state"]["epoch_declare_sums"][2]
     assert train["declare_candidates"] >= train["declare_ballots"]

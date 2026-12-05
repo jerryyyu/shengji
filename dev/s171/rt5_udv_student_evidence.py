@@ -1,6 +1,7 @@
 """Compare completed, saved student strength and isolated Fly timing reports."""
 
 import argparse
+from hashlib import sha256
 import json
 import math
 from pathlib import Path
@@ -25,7 +26,7 @@ def _saved(root, identity, receipt_sha=None):
                                      receipt["result_sha256"]))
 
 
-def _strength(root, plan_sha, terminal_sha, student_sha, transfer=None):
+def _strength(root, plan_sha, terminal_sha, student_sha, transfer=None, *, joint_loader_sha=None):
     origin, receipt_sha = (str(root), None) if transfer is None else transfer
     if transfer is not None:
         origin_path = Path(origin)
@@ -38,6 +39,11 @@ def _strength(root, plan_sha, terminal_sha, student_sha, transfer=None):
     if (plan["root"] != origin or plan.get("student", {}).get("report_sha256") != student_sha
             or terminal.get("status") != "LANE DONE" or terminal.get("reservation_sha256") != plan_sha):
         raise ValueError("strength reservation or terminal differs from the selected student")
+    spec = plan["student"]
+    if (("joint_artifacts" in spec) != (joint_loader_sha is not None)
+            or (joint_loader_sha is not None
+                and spec.get("source_sha256", {}).get("joint_candidate") != joint_loader_sha)):
+        raise ValueError("strength reservation differs from the joint candidate loader")
     result = _saved(root, dict(root=origin, reservation_sha256=plan_sha,
                                terminal_sha256=terminal_sha, reader=plan["reader"]), receipt_sha)
     interval = result.get("paired_delta")
@@ -45,8 +51,8 @@ def _strength(root, plan_sha, terminal_sha, student_sha, transfer=None):
     if result.get("bar") != bar or (interval is not None and interval.get("n") != plan["deals"]):
         raise ValueError("strength report differs from its full paired reservation")
     vs_r56 = result.get("vs_r56")
-    if student_sha == student.NOMINATED_STUDENT_SHA256 and (
-            plan["student"].get("include_r56") is not True
+    if (joint_loader_sha is not None or student_sha == student.NOMINATED_STUDENT_SHA256) and (
+            spec.get("include_r56") is not True
             or not isinstance(vs_r56, dict) or vs_r56.get("paired_delta", {}).get("n") != plan["deals"]):
         raise ValueError("strength report lacks the reserved paired R56 contrast")
     passed = (plan["deals"] >= MIN_STRENGTH_DEALS
@@ -58,10 +64,12 @@ def _strength(root, plan_sha, terminal_sha, student_sha, transfer=None):
                 deals=plan["deals"], vs_r56=vs_r56)
 
 
-def _timing(root, plan_sha, student_sha):
+def _timing(root, plan_sha, student_sha, *, joint_loader_sha=None):
     plan = json.loads(cohort._sealed(root / "plan.json", cohort.META_BYTES, plan_sha))
     if plan.get("mode") != "student" or plan.get("student_sha256") != student_sha:
         raise ValueError("Fly reservation differs from the selected student")
+    if plan.get("joint_candidate_sha256") != joint_loader_sha:
+        raise ValueError("Fly reservation differs from the joint candidate loader")
     result = _saved(root, dict(root=str(root), cohort_sha256=plan_sha, reader=plan["reader"]))
     if (result.get("mode") != "student" or result.get("cohort_sha256") != plan_sha
             or result.get("deals") != plan["count"]):
@@ -93,22 +101,30 @@ def _timing(root, plan_sha, student_sha):
                 or agreement["changed"] > agreement["matched"]):
             raise ValueError("invalid paired Fly decision agreement")
     faults = result["faults"]
+    incumbent_release = 56 if joint_loader_sha is not None else 55
+    pace_key = f"keeps_r{incumbent_release}_deal_pace"
     passed = (bool(planned) and planned == witnessed and result.get("diagnostic_only") is False
-              and result.get("clears_150ms") is True and result.get("keeps_r55_deal_pace") is True
+              and result.get("clears_150ms") is True and result.get(pace_key) is True
               and admissions["n"] >= MIN_TIMED_ADMISSIONS and admissions["p99"] <= cohort.room.TARGET_SECONDS
               and measured_pace_ok and all(value["matched"] > 0 for value in choice_comparisons.values())
               and faults == dict(incomplete=0, fallbacks=0, abandons=0))
     return dict(passed=passed, timing=arms, comparisons=choice_comparisons, faults=faults,
-                cohort_sha256=plan_sha, deals=plan["count"])
+                cohort_sha256=plan_sha, deals=plan["count"], incumbent_release=incumbent_release)
 
 
 def compare(pilot, student_sha, strength_root, strength_plan_sha, strength_terminal_sha,
-            timing_root, timing_plan_sha, *, strength_transfer=None):
+            timing_root, timing_plan_sha, *, strength_transfer=None, joint_artifacts=None):
     for root in (strength_root, timing_root):
         cohort._hold(root)
-    student.load_student(pilot, student_sha)
-    strength = _strength(strength_root, strength_plan_sha, strength_terminal_sha, student_sha, strength_transfer)
-    timing = _timing(timing_root, timing_plan_sha, student_sha)
+    student.load_candidate(pilot, student_sha, joint_artifacts)
+    joint_loader_sha = None
+    if joint_artifacts is not None:
+        from dev.bd_declare_speed import joint_candidate
+
+        joint_loader_sha = sha256(Path(joint_candidate.__file__).read_bytes()).hexdigest()
+    strength = _strength(strength_root, strength_plan_sha, strength_terminal_sha, student_sha, strength_transfer,
+                         joint_loader_sha=joint_loader_sha)
+    timing = _timing(timing_root, timing_plan_sha, student_sha, joint_loader_sha=joint_loader_sha)
     for root in (strength_root, timing_root):
         cohort._hold(root)
     return dict(student_sha256=student_sha, passes_strength_and_fly=strength["passed"] and timing["passed"],
@@ -119,6 +135,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pilot", type=Path, required=True)
     parser.add_argument("--pilot-sha256", required=True)
+    parser.add_argument("--joint-artifacts", nargs=2, type=Path, metavar=("PACKAGE", "HEAD"))
     parser.add_argument("--strength-root", type=Path, required=True)
     parser.add_argument("--strength-plan-sha256", required=True)
     parser.add_argument("--strength-terminal-sha256", required=True)
@@ -129,6 +146,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     report = compare(args.pilot.absolute(), args.pilot_sha256, args.strength_root.absolute(),
                      args.strength_plan_sha256, args.strength_terminal_sha256,
-                     args.timing_root.absolute(), args.timing_plan_sha256, strength_transfer=args.strength_transfer)
+                     args.timing_root.absolute(), args.timing_plan_sha256, strength_transfer=args.strength_transfer,
+                     joint_artifacts=args.joint_artifacts)
     print(json.dumps(report, allow_nan=False))
     raise SystemExit(0 if report["passes_strength_and_fly"] else 1)

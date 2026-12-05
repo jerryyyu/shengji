@@ -15,7 +15,8 @@ from shengji.luna.atomic_io import publish_exclusive_bytes
 from . import distill_pilot as pilot
 from .declare_duel import _bd64_baseline
 from .denoised_fit import MIN_CALLS, REGRET_CEILING, load_reference
-from .distill_student import _positive_regret, encode_ballots, export_head, new_head
+from .distill_student import (SCALE_SCHEDULE_EPOCHS, SCALE_SHARD_ORDER_SEED, _positive_regret, encode_ballots,
+                              export_head, new_head)
 from .scale_teacher import MODEL_SHA, PAIR_SHA
 from .teacher_repeatability import iter_sealed_shards
 
@@ -54,16 +55,22 @@ def prepare_features(trunk, packets, cache, *, guard, holdout_keys):
     return paths, ballots, candidates, mean.astype(np.float32), scale.astype(np.float32)
 
 
-def fit_cached(trunk, cache, *, width, epochs, regret_aware, guard):
+def fit_cached(trunk, cache, *, width, epochs, regret_aware, guard, schedule="pilot"):
     import torch
     from torch.nn import functional as F
 
     paths, ballots, candidates, center, scale = cache
     net = new_head(len(center), width, True, seed=0)
     optimizer = torch.optim.AdamW(net.parameters(), lr=0.003)
+    if schedule not in SCALE_SCHEDULE_EPOCHS:
+        raise ValueError("unknown declare optimizer schedule")
+    minibatch = schedule == "shard"
+    order = np.random.default_rng(SCALE_SHARD_ORDER_SEED)
     for epoch in range(epochs):
         optimizer.zero_grad()
-        for path in paths:
+        indices_in_order = order.permutation(len(paths)) if minibatch else range(len(paths))
+        for batch_index in indices_in_order:
+            path = paths[batch_index]
             guard()
             with np.load(path, allow_pickle=False) as batch:
                 inputs = torch.from_numpy((batch["features"] - center) / scale)
@@ -76,17 +83,46 @@ def fit_cached(trunk, cache, *, width, epochs, regret_aware, guard):
             indices = (offsets[:, None] + options).masked_fill(~valid, 0)
             predictions = net(inputs)
             logits = predictions[indices, 0].masked_fill(~valid, -torch.inf)
-            loss = (F.cross_entropy(logits, choices, reduction="sum") / ballots
-                    + F.mse_loss(predictions[:, 1], values, reduction="sum") / candidates)
+            batch_ballots = len(choices) if minibatch else ballots
+            batch_candidates = len(values) if minibatch else candidates
+            loss = (F.cross_entropy(logits, choices, reduction="sum") / batch_ballots
+                    + F.mse_loss(predictions[:, 1], values, reduction="sum") / batch_candidates)
             if regret_aware:
                 costs = _positive_regret(values[indices], choices).masked_fill(~valid, 0)
-                loss = loss + (logits.softmax(dim=1) * costs).sum() / (ballots * REGRET_CEILING)
+                loss = loss + (logits.softmax(dim=1) * costs).sum() / (batch_ballots * REGRET_CEILING)
             if not torch.isfinite(loss):
                 raise ValueError("nonfinite scale teacher loss")
             loss.backward()
-        optimizer.step()
-        print(f"epoch={epoch + 1} ballots={ballots} candidates={candidates}", flush=True)
+            if minibatch:
+                optimizer.step()
+                optimizer.zero_grad()
+        if not minibatch:
+            optimizer.step()
+        print(f"schedule={schedule} epoch={epoch + 1} ballots={ballots} candidates={candidates}", flush=True)
     return export_head(trunk, net, center, scale, True)
+
+
+def evaluate_training_cache(head, cache, *, guard):
+    """Score the final head on its training ballots without loading teacher tapes."""
+    paths, total, _, _, _ = cache
+    agreement, regret, observed = 0, 0.0, 0
+    for path in paths:
+        guard()
+        with np.load(path, allow_pickle=False) as batch:
+            scores = head.predict(batch["features"])[:, 0]
+            lengths, choices, values = batch["lengths"], batch["choices"], batch["values"]
+        if not np.isfinite(scores).all():
+            raise ValueError("nonfinite cached declaration predictions")
+        start = 0
+        for length, target in zip(lengths, choices, strict=True):
+            selected = int(np.argmax(scores[start:start + length]))
+            agreement += selected == target
+            regret += max(0.0, float(values[start + target]) - float(values[start + selected]))
+            start += length
+        observed += len(lengths)
+    if observed != total or not total:
+        raise ValueError("cached declaration training coverage differs")
+    return dict(admitted=total, agreement=agreement / total, mean_positive_w64_regret=regret / total)
 
 
 def main():
@@ -103,6 +139,7 @@ def main():
     parser.add_argument("--scratch-dir", type=Path, required=True)
     parser.add_argument("--hold", type=Path, action="append", required=True)
     parser.add_argument("--width", type=int, choices=(128, 256), default=128)
+    parser.add_argument("--schedule", choices=(*SCALE_SCHEDULE_EPOCHS, "both"), default="shard")
     parser.add_argument("--variant", choices=("plain", "regret-aware", "both"), default="both")
     args = parser.parse_args()
 
@@ -116,8 +153,10 @@ def main():
                                   range(pilot.window_count(kind) // pilot.SHARD), exact=True, before_read=guard)
 
     variants = ("plain", "regret-aware") if args.variant == "both" else (args.variant,)
-    outputs = [args.report_dir / f"scale-{args.width}-{name}.json" for name in variants]
-    if any(path.exists() or path.is_symlink() for path in outputs):
+    schedules = tuple(SCALE_SCHEDULE_EPOCHS) if args.schedule == "both" else (args.schedule,)
+    outputs = {(schedule, name): args.report_dir / f"scale-{args.width}-{name}-{schedule}.json"
+               for schedule in schedules for name in variants}
+    if any(path.exists() or path.is_symlink() for path in outputs.values()):
         parser.error("scale fit report already exists")
     guard()
     if not fast.activate() or rules_profile.active() != rules_profile.DEFAULT:
@@ -133,9 +172,11 @@ def main():
     with TemporaryDirectory(prefix="udv-features-", dir=args.scratch_dir) as directory:
         cache = prepare_features(trunk, packets("training", pilot.SCALE_TEACHER), Path(directory),
                                  guard=guard, holdout_keys=panel_keys)
-        for name, output in zip(variants, outputs, strict=True):
-            head = fit_cached(trunk, cache, width=args.width, epochs=60,
+        for (schedule, name), output in outputs.items():
+            epochs = SCALE_SCHEDULE_EPOCHS[schedule]
+            head = fit_cached(trunk, cache, width=args.width, epochs=epochs, schedule=schedule,
                               regret_aware=name == "regret-aware", guard=guard)
+            train = evaluate_training_cache(head, cache, guard=guard)
             guard()
             metrics = pilot.evaluate_head(trunk, head, panel, reference=reference)
             metrics["passed"] = (metrics["admitted"] >= MIN_CALLS
@@ -145,7 +186,11 @@ def main():
                           training_window=pilot.WINDOWS[pilot.SCALE_TEACHER][0],
                           panel_window=pilot.WINDOWS[panel_kind][0], reference_report_sha256=args.reference_sha,
                           input_manifests=dict(training=args.training_sha, panel=args.panel_sha),
-                          variant=name, regret_ceiling=REGRET_CEILING, epochs=60)
+                          variant=name, regret_ceiling=REGRET_CEILING, epochs=epochs,
+                          schedule=schedule, train_metrics=train, train_shards=len(cache[0]),
+                          optimizer_steps=epochs * (len(cache[0]) if schedule == "shard" else 1))
+            if schedule == "shard":
+                report["shard_order_seed"] = SCALE_SHARD_ORDER_SEED
             guard()
             publish_exclusive_bytes(output, (json.dumps(report, allow_nan=False) + "\n").encode())
 

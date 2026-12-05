@@ -86,6 +86,7 @@ def test_first_fit_publishes_the_validated_report_consumers_require(tmp_path, mo
                         lambda *args, **kwargs: SimpleNamespace(to_payload=lambda: {"fixture": True}))
     monkeypatch.setattr(pilot, "evaluate_head", lambda *args, **kwargs:
                         dict(admitted=300, mean_positive_w64_regret=0.0))
+    monkeypatch.setattr(scale_fit, "evaluate_training_cache", lambda *args, **kwargs: {"admitted": 5})
     argv = ["scale_fit", "--rt5-pair", str(pair), "--packages", str(tmp_path),
             "--reference-report", str(pair), "--reference-sha", "d" * 64,
             "--report-dir", str(tmp_path), "--scratch-dir", str(tmp_path),
@@ -95,6 +96,39 @@ def test_first_fit_publishes_the_validated_report_consumers_require(tmp_path, mo
                      f"--{label}-sha", "a" * 64])
     monkeypatch.setattr(sys, "argv", argv)
     scale_fit.main()
-    report = json.loads((tmp_path / "scale-128-plain.json").read_bytes())
+    report = json.loads((tmp_path / "scale-128-plain-shard.json").read_bytes())
     assert report["passed"] is True and report["invalid"] == 0
     assert report["architecture"] == [128, 128]
+    assert report["schedule"] == "shard" and report["epochs"] == 8
+    assert report["train_metrics"] == {"admitted": 5}
+
+
+def test_shard_schedule_scales_optimizer_updates_with_encoded_shards(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch")
+    trunk = SimpleNamespace(package_sha256="rt5")
+    paths = []
+    for index, values in enumerate(((0.0, 1.0), (1.0, 0.0), (0.5, 0.7))):
+        path = tmp_path / f"{index}.npz"
+        np.savez(path, features=np.array([[index], [index + 1]], dtype=np.float32),
+                 choices=np.array([np.argmax(values)]), lengths=np.array([2]), values=np.array(values, dtype=np.float32))
+        paths.append(path)
+    cache = paths, 3, 6, np.zeros(1, np.float32), np.ones(1, np.float32)
+    real_step = torch.optim.AdamW.step
+    updates = []
+
+    def step(optimizer, *args, **kwargs):
+        updates.append(True)
+        return real_step(optimizer, *args, **kwargs)
+
+    monkeypatch.setattr(torch.optim.AdamW, "step", step)
+    options = dict(width=8, epochs=2, regret_aware=True, guard=lambda: None)
+    scale_fit.fit_cached(trunk, cache, schedule="pilot", **options)
+    assert len(updates) == 2
+    updates.clear()
+    head = scale_fit.fit_cached(trunk, cache, schedule="shard", **options)
+    assert len(updates) == 6
+    repeated = scale_fit.fit_cached(trunk, cache, schedule="shard", **options)
+    np.testing.assert_array_equal(head.hidden_weight, repeated.hidden_weight)
+    metrics = scale_fit.evaluate_training_cache(head, cache, guard=lambda: None)
+    assert metrics["admitted"] == 3 and 0 <= metrics["agreement"] <= 1
+    assert metrics["mean_positive_w64_regret"] >= 0

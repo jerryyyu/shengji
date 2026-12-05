@@ -14,6 +14,9 @@ from shengji.train.value_declare import PASS, candidate_outcomes
 
 from .distill_teacher import actor_view
 
+SCALE_SCHEDULE_EPOCHS = {"pilot": 60, "shard": 8}
+SCALE_SHARD_ORDER_SEED = 0
+
 
 class _PublicRound(SimpleNamespace):
     def is_attacker(self, seat):

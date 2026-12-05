@@ -164,7 +164,7 @@ def test_launcher_hold_then_guarded_resume_preserves_completed_shard(release50_p
                 files={str(_PATH): launcher.sha256(_PATH)}, lock=str(tmp_path/'lock'), release=str(release))
     spec['seal_policy'] = env['SHENGJI_BOT']
     # Test isolation substitutes the host census and allows an in-progress checkout.
-    monkeypatch.setattr(launcher, '_census', lambda: None)
+    monkeypatch.setattr(launcher, '_census', lambda *args: None)
     real_output = subprocess.check_output
     def checked_output(args, **kw):
         if args[:1] == ['git'] and 'status' in args:

@@ -1,6 +1,6 @@
 ---
 title: "Sheng Ji (Tractor) cheat sheet: card order, points and scoring"
-description: The rules of Sheng Ji (升级, Tractor) on one page: which cards are trump and in what order, the plays, how to follow, the points, the level table, declaring and burying, and ten tips for beginners.
+description: Sheng Ji (升级, Tractor) rules on one page: trump order, the plays, how to follow, points, the level table, declaring, burying, and ten beginner tips.
 slug: cheat-sheet
 order: 2
 related: [how-to-play, pairs-tractors-throws, scoring-and-levels, counting-cards, toughest-decisions]
@@ -11,7 +11,7 @@ lang: en
 schema: FAQPage
 ---
 
-Four players, two teams, partners opposite. Two decks with all four jokers: 108 cards, 25 each, 8 in the kitty. Each hand is played at the banker's team's level, and the cards of that rank, the level cards, are trump. Every section links to the guide that explains it. The [rules page](/rules) has the full text.
+Four players, two teams, partners opposite. Two decks with all four jokers: 108 cards, 25 each, 8 in the kitty. Each hand is played at the banker's team's level, and the cards of that rank, the level cards, are trump. The [rules page](/rules) has the full text.
 
 ## Card order
 
@@ -51,13 +51,13 @@ More in [how to play](/guides/how-to-play) and [declaring trump](/guides/declari
 | 10 | 10 | 8 cards, 80 points |
 | K | 10 | 8 cards, 80 points |
 
-200 points in all. Only the attackers collect: the points in every trick they win, whoever played them. The attackers need **80**. Points buried in the kitty count only if the attackers win the last trick (see scoring below).
+200 points in all. Only the attackers collect: the points in every trick they win, whoever played them. They need **80**. Points in the kitty count only if the attackers win the last trick (see scoring below).
 
 ## Plays
 
 - **Single:** any one card.
 - **Pair:** two identical cards, same suit and rank. ♠9♥9 is not a pair, and neither are two level cards of different suits.
-- **Tractor:** two or more pairs of one suit, next to each other in rank. The level rank leaves its suit and closes the gap: with 8 as the level rank, ♠7♠7♠9♠9 is a tractor. In trump, the highest trump-suit card that isn't a level card, the other level cards, the trump-suit level card, the little jokers and the big jokers are each one step. That card is the trump-suit A, or the K when Aces are the level.
+- **Tractor:** two or more pairs of one suit, next to each other in rank. The level rank leaves its suit and closes the gap: with 8 as the level rank, ♠7♠7♠9♠9 is a tractor. At the top of trump, each of these is one step: the highest plain trump-suit card (the A, or the K when Aces are the level), the other level cards, the trump-suit level card, the little jokers, the big jokers.
 - **Throw (甩牌):** several units of one suit led together, like ♠A♠A♠K. It stands only if nobody at the table, your partner included, could beat any unit of it with that suit.
 
 ```cards
@@ -94,7 +94,7 @@ others: SK SK
 caption: Someone holds ♠K♠K, so the ♠Q♠Q could be beaten. It is played alone, and the ♠A goes back to the hand.
 ```
 
-On playshengji.com a failed throw costs nothing else. Many tables add 10 points per card; see [names and variants](/guides/names-and-variants). The details are in [pairs, tractors and throws](/guides/pairs-tractors-throws).
+On playshengji.com a failed throw costs nothing else; many tables add 10 points per card (see [names and variants](/guides/names-and-variants)). Details are in [pairs, tractors and throws](/guides/pairs-tractors-throws).
 
 ## Following
 
@@ -148,26 +148,26 @@ If the attackers win the last trick, the kitty's points are added, multiplied by
 | A pair and a single | ×6 |
 | A tractor of two pairs | ×8 |
 
-If the defenders win the last trick, the kitty scores nothing. Some tables count the multiplier from the longest part of the lead instead; this site counts every card.
+If the defenders win the last trick, the kitty scores nothing. Some tables take the multiplier from the longest part of the lead; this site counts every card.
 
-Next banker: if the defenders win, the banker's partner; if the attackers win, the player after the banker. Levels run 2 up to A, and a team stops at A. To win the game, win a hand at A as the defenders. Full worked numbers are in [scoring and levels](/guides/scoring-and-levels), and the [score calculator](/guides/score-calculator) does any hand.
+Next banker: if the defenders win, the banker's partner; if the attackers win, the player after the banker. Levels run 2 up to A, and a team stops at A. To win the game, win a hand at A as the defenders. Worked numbers are in [scoring and levels](/guides/scoring-and-levels), and the [score calculator](/guides/score-calculator) does any hand.
 
 ## Declaring and burying
 
 - **Declaring:** while the cards are dealt, show a level card to make its suit trump. Each show must be stronger: one level card < a pair of level cards < two little jokers < two big jokers. A single can't replace a single, and a pair can't replace a pair. A single joker can't be shown.
 - **The window** on playshengji.com: until 5 seconds after the last card, or sooner once everyone passes, with at least 3 more seconds after each new show. If nobody shows, the first non-joker card in the kitty sets the trump suit.
 - **The first hand:** the player whose show stands becomes banker; if nobody showed, the player dealt the first card. After that the last result decides the banker, and declaring only picks trump.
-- **Burying:** the banker picks up the 8 kitty cards and puts any 8 back face down. Anything may be buried, trumps and points included. The banker leads the first trick.
+- **Burying:** the banker picks up the 8 kitty cards and puts any 8 back face down, trumps and points included. The banker leads the first trick.
 
 See [declaring trump](/guides/declaring-trump) and [burying the kitty](/guides/burying-the-kitty).
 
 ## Ten tips for your first games
 
-1. **Count before you call.** A suit hand has 36 trumps, about 8 in a 25-card hand. Jokers, the trump-suit level card and trump pairs win tricks; length alone doesn't. ([Declaring trump](/guides/declaring-trump))
+1. **Count before you call.** A suit hand has 36 trumps, about 8 in your 25 cards. Jokers, the trump-suit level card and trump pairs win tricks; length alone doesn't. ([Declaring trump](/guides/declaring-trump))
 2. **Don't overcall your partner** unless your suit is clearly better. A show usually means length in that suit.
-3. **Bury a short suit.** Empty a side suit of one to three cards, so you can ruff it. Keep trumps, pairs, and aces in the suits you keep. ([Burying the kitty](/guides/burying-the-kitty))
+3. **Bury a short suit.** Empty a side suit of one to three cards so you can ruff it. Keep trumps, pairs, and aces in the suits you keep. ([Burying the kitty](/guides/burying-the-kitty))
 4. **Don't bury points with fewer than about 10 trumps.** You probably won't win the last trick, and a pair led to it makes them worth four times as much.
-5. **Don't break pairs without a reason.** When a pair is led to you, you need a pair to stop a cheap win, and your own pairs force the others to answer in pairs.
+5. **Don't break pairs without a reason.** You need a pair to stop a cheap win when a pair is led, and your own pairs force the others to answer in pairs.
 6. **Ruff once you're out of a suit.** Your trumps take the 10s and Kings the others have to play. ([How to play](/guides/how-to-play))
 7. **Count trumps out:** 36, or 12 with no trump, minus yours, minus any you buried, minus each one played. Once both big jokers have gone, a little joker is the top card. ([Counting cards](/guides/counting-cards))
 8. **Count the led suit before you feed points.** If a higher card is still out and the player after you can use it, trump instead. ([Toughest decisions 3](/guides/tough-dont-feed-the-trick))
@@ -178,7 +178,7 @@ See [declaring trump](/guides/declaring-trump) and [burying the kitty](/guides/b
 
 ### What beats what in Sheng Ji?
 
-Trump beats every side suit. Inside trump the order is big jokers, little jokers, the level card of the trump suit, the other level cards (equal), then the rest of the trump suit from the top down: A, or K when Aces are the level. In a side suit A is high. A pair, tractor or throw is beaten only by the same shape: higher in the led suit, or in trump once a player is out of that suit.
+Trump beats every side suit. Inside trump the order is big jokers, little jokers, the trump suit's level card, the other level cards (equal), then the rest of the trump suit from the top: A, or K when Aces are the level. In a side suit A is high. A pair or tractor is beaten only by the same shape: higher in the led suit, or in trump once a player is out of that suit. A throw that stands is beaten only by trump in the same shape.
 
 ### How many points do you need to win in Tractor?
 
@@ -186,8 +186,8 @@ The attackers need 80 of the 200 points to take the deal, and 120 to go up a lev
 
 ### What is a tractor in Sheng Ji?
 
-Two or more pairs of the same suit next to each other in rank, such as ♠7♠7♠8♠8. It is led as one play, and the others must follow with a tractor of the same length in that suit if they have one. Only a higher tractor of the same length, or a trump tractor of that length, beats it.
+Two or more pairs of one suit next to each other in rank, such as ♠7♠7♠8♠8. It is led as one play, and the others must follow with a tractor of the same length in that suit if they have one. Only a higher tractor of that length, or a trump tractor of that length, beats it.
 
 ### What happens when a throw fails?
 
-If any other player could beat one unit of the throw with cards of the suit led, the throw fails. You play only the lowest unit that could be beaten and take the rest back. On playshengji.com there is no point penalty; many other tables charge 10 points per card.
+If any other player could beat one unit of the throw in the suit led, it fails. You play only the lowest unit that could be beaten and take the rest back. On playshengji.com there is no point penalty; many tables charge 10 points per card.

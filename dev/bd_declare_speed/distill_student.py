@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
+import math
 from types import SimpleNamespace
 
 import numpy as np
@@ -141,12 +142,19 @@ class DeclareHead:
         return outcomes[int(np.argmax(scores[:, 0]))][1], len(ballot)
 
 
-def fit_head(trunk, rows, *, epochs=60, width=32, seed=0, second_layer=False):
+def _positive_regret(option_values, chosen):
+    reference = option_values.gather(1, chosen[:, None])
+    return (reference - option_values).clamp_min(0)
+
+
+def fit_head(trunk, rows, *, epochs=60, width=32, seed=0, second_layer=False, regret_scale=None):
     """Fit an option logit and W64 value on shared, frozen actor features."""
     import torch
     from torch import nn
     from torch.nn import functional as F
 
+    if regret_scale is not None and (not math.isfinite(regret_scale) or regret_scale <= 0):
+        raise ValueError("regret scale must be finite and positive")
     rows = list(rows)
     if not rows or epochs <= 0:
         raise ValueError("fitting needs teacher examples and positive epochs")
@@ -174,12 +182,18 @@ def fit_head(trunk, rows, *, epochs=60, width=32, seed=0, second_layer=False):
     offsets = torch.tensor([0, *np.cumsum(lengths[:-1])])[:, None]
     option_indices = (offsets + options).masked_fill(~valid, 0)
     target_choice = torch.tensor(chosen)
+    regret_costs = None
+    if regret_scale is not None:
+        regret_costs = _positive_regret(values[option_indices], target_choice).masked_fill(~valid, 0)
+        regret_costs = regret_costs / regret_scale
     optimizer = torch.optim.AdamW(net.parameters(), lr=0.003)
     for _ in range(epochs):
         optimizer.zero_grad()
         predictions = net(x)
         logits = predictions[option_indices, 0].masked_fill(~valid, -torch.inf)
         loss = F.cross_entropy(logits, target_choice) + F.mse_loss(predictions[:, 1], values)
+        if regret_costs is not None:
+            loss = loss + (logits.softmax(dim=1) * regret_costs).sum(dim=1).mean()
         loss.backward()
         optimizer.step()
     params = [p.detach().numpy().copy() for p in net.parameters()]

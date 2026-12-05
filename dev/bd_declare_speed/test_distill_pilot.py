@@ -38,3 +38,44 @@ def test_panel_compares_the_published_choice_with_w64_values(monkeypatch):
     assert report["mean_positive_w64_regret"] == pytest.approx(0.05)
     assert not report["passed"]
     assert pilot.evaluate_head(None, predictor, [{**row, "choice": "PASS"}] * 256)["passed"]
+
+
+def test_successor_panel_from_collector_rejects_old_or_independent_labels(monkeypatch):
+    from shengji.train.seed_clearance import key_for_seed
+
+    kind = pilot.SUCCESSOR_PANEL
+    start = 23
+    size = 2
+    name = "fresh-panel-fixture"
+    keys = {key_for_seed(seed) for seed in range(start, start + size)}
+    digest = hashlib.sha256("\n".join(sorted(keys)).encode()).hexdigest()
+    monkeypatch.setattr(pilot, "COUNT", size)
+    monkeypatch.setattr(pilot, "SHARD", size)
+    monkeypatch.setitem(pilot.WINDOWS, kind, (name, "screen", start, digest))
+    monkeypatch.setattr(pilot.seeds, "load", lambda: {"windows": [
+        {"name": name, "purpose": "screen", "seed0": start, "clusters": size},
+    ]})
+    monkeypatch.setattr(pilot, "deal_rows", lambda *args, **kwargs: [{"choice": "PASS"}])
+    side = SimpleNamespace(make=lambda _: None)
+    packet = pilot.collect_shard(kind, 0, side, side, "rt5")
+    assert pilot.validate_window([packet], kind, "rt5") == (keys, [{"choice": "PASS"}] * size)
+    with pytest.raises(ValueError, match="shard identity"):
+        pilot.validate_window([dict(packet, kind="panel")], kind, "rt5")
+    with pytest.raises(ValueError, match="canonical W64 teacher"):
+        pilot.validate_window([dict(packet, teacher_seed_offset=1)], kind, "rt5")
+
+
+def test_reference_and_successor_use_one_feature_pass_and_the_same_ballots(monkeypatch):
+    views = []
+    monkeypatch.setattr(pilot, "ballot_features", lambda *args: views.append(args) or None)
+    prefer_pass = SimpleNamespace(predict=lambda _: np.array([[2.0, 0.0], [1.0, 0.0]]))
+    prefer_show = SimpleNamespace(predict=lambda _: np.array([[1.0, 0.0], [2.0, 0.0]]))
+    row = dict(actor={}, candidates=[{"cards": "PASS"}, {"cards": "S2"}],
+               values=[0.15, 0.2], choice="S2")
+    report = pilot.evaluate_head(None, prefer_show, [row], reference=prefer_pass)
+    assert len(views) == 1
+    assert report["agreement"] == 1 and report["mean_positive_w64_regret"] == 0
+    assert report["reference"] == pytest.approx({
+        "agreement": 0, "mean_positive_w64_regret": 0.05,
+        "successor_minus_reference_regret": -0.05, "changed_choices": 1,
+    })

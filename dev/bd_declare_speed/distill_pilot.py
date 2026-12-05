@@ -17,11 +17,14 @@ from .declare_duel import _bd64_baseline, _start_round_for
 from .distill_student import ballot_features, fit_head
 from .distill_teacher import deal_rows
 
+SUCCESSOR_PANEL = "successor_panel"
 WINDOWS = {
     "teacher": ("udv-teacher-pilot-2941410000", "trajectory", 2941410000,
                 "8df35d4cc5e36669e8c8bf8da804d49d7d8f727b3a31ef1562a62dbe81e8b19d"),
     "panel": ("udv-declare-panel-2941400000", "screen", 2941400000,
               "c78a45b4068805f83b3b6b88f6050294759e8aa578e3f246f639d86574de64a6"),
+    SUCCESSOR_PANEL: ("udv-successor-panel-2941430000", "screen", 2941430000,
+                      "a1b54f7b90be291abcf3e24cb6eb0c21bc37a2669851104451b9cccbc8b94708"),
 }
 COUNT = 2048
 SHARD = 64
@@ -70,6 +73,8 @@ def validate_window(packets, kind, model_sha):
     for shard, packet in zip(range(COUNT // SHARD), packets, strict=True):
         if (packet["kind"], packet["shard"], packet["model_sha"]) != (kind, shard, model_sha):
             raise ValueError("label shard identity differs")
+        if kind == SUCCESSOR_PANEL and packet.get("teacher_seed_offset", 0) != 0:
+            raise ValueError("successor panel uses the canonical W64 teacher seed stream")
         first = start + shard * SHARD
         if [deal["seed"] for deal in packet["deals"]] != list(range(first, first + SHARD)):
             raise ValueError("label shard has missing or reordered deals")
@@ -81,9 +86,11 @@ def validate_window(packets, kind, model_sha):
     return keys, [row for deal in deals for row in deal["rows"]]
 
 
-def evaluate_head(trunk, head, panel):
+def evaluate_head(trunk, head, panel, *, reference=None):
     agree = 0
+    reference_agree = changed = 0
     regret = []
+    reference_regret = []
     for row in panel:
         candidates = row["candidates"]
         features = ballot_features(trunk, row["actor"], candidates)
@@ -94,12 +101,22 @@ def evaluate_head(trunk, head, panel):
         if values.shape != (len(candidates),) or not np.isfinite(values).all():
             raise ValueError("panel values are incomplete or nonfinite")
         regret.append(max(0.0, float(values[chosen] - values[index])))
+        if reference is not None:
+            prior = int(np.argmax(reference.predict(features)[:, 0]))
+            reference_agree += candidates[prior]["cards"] == row["choice"]
+            changed += candidates[prior]["cards"] != candidates[index]["cards"]
+            reference_regret.append(max(0.0, float(values[chosen] - values[prior])))
     if not regret:
         raise ValueError("panel contains no admitted examples")
     n = len(regret)
     rate, loss = agree / n, float(np.mean(regret))
-    return dict(admitted=n, agreed=agree, agreement=rate, mean_positive_w64_regret=loss,
-                passed=n >= 256 and rate >= 0.98 and loss <= 0.005)
+    report = dict(admitted=n, agreed=agree, agreement=rate, mean_positive_w64_regret=loss,
+                  passed=n >= 256 and rate >= 0.98 and loss <= 0.005)
+    if reference is not None:
+        prior_loss = float(np.mean(reference_regret))
+        report["reference"] = dict(agreement=reference_agree / n, mean_positive_w64_regret=prior_loss,
+                                   successor_minus_reference_regret=loss - prior_loss, changed_choices=changed)
+    return report
 
 
 def main():

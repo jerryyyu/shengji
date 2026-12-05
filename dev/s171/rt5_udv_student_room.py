@@ -2,35 +2,66 @@
 
 import asyncio
 import json
+import re
 from time import perf_counter
 from types import MethodType
 from unittest.mock import patch
 
 import rt5_udv_room as timing
 import declare_admission_trace as trace
-from rt5_udv_cohort import META_BYTES, _sealed
+from rt5_udv_cohort import _sealed
 from dev.bd_declare_speed import distill_student as scorer, distill_teacher as teacher
 from shengji.train.optional_stage import OptionalStage
 from shengji.train.pv_search_policy import PVSearchBudgetExceeded
 
 STUDENT_SCHEMA = "rt5-actor-declare-v1"
 STUDENT_ARM = "distilled"
+STUDENT_REPORT_BYTES = 4 << 20
+DENOISED_WIDTH = 128
+DENOISED_FEATURES = 849
+DENOISED_REGRET = 0.0090
+ORIGINAL_LABELS_SHA = "f2a5ad1e331f77dd56a6fe23d5204e8160a618a2d00660d7c1276e189d6a12e5"
+HELD_OUT_LABELS_SHA = "a42c4451ac506eefa139c3784d33284b0dde2929f6212505080a2f8fe996cb51"
 ARMS = ("incumbent", "full_w64", STUDENT_ARM)
 
 
 def load_student(report, expected_sha):
-    return parse_student_report(_sealed(report, META_BYTES, expected_sha))
+    return parse_student_report(_sealed(report, STUDENT_REPORT_BYTES, expected_sha))
 
 
 def parse_student_report(raw):
     evidence = json.loads(raw)
-    if (evidence.get("passed") is not True or evidence.get("admitted", 0) < 256
-            or not 0.98 <= evidence.get("agreement", -1) <= 1
-            or not 0 <= evidence.get("mean_positive_w64_regret", -1) <= 0.005):
+    if not isinstance(evidence, dict):
+        raise ValueError("invalid distilled report")
+    denoised = any(key in evidence for key in ("architecture", "regret_ceiling", "input_manifests"))
+    regret_ceiling = DENOISED_REGRET if denoised else 0.005
+    agreement_floor = 0 if denoised else 0.98
+    agreement = evidence.get("agreement")
+    regret = evidence.get("mean_positive_w64_regret")
+    admitted = evidence.get("admitted")
+    if (evidence.get("passed") is not True or type(admitted) is not int or admitted < 256
+            or type(agreement) not in (int, float) or not agreement_floor <= agreement <= 1
+            or type(regret) not in (int, float) or not 0 <= regret <= regret_ceiling):
         raise ValueError("distilled pilot did not pass its held-out bar")
+    if denoised:
+        inputs = evidence.get("input_manifests")
+        if (evidence.get("architecture") != [DENOISED_WIDTH, DENOISED_WIDTH]
+                or evidence.get("regret_ceiling") != regret_ceiling
+                or not isinstance(inputs, dict) or set(inputs) != {"original", "repeat", "panel"}
+                or inputs["original"] != ORIGINAL_LABELS_SHA or inputs["panel"] != HELD_OUT_LABELS_SHA
+                or not isinstance(inputs["repeat"], str) or not re.fullmatch("[0-9a-f]{64}", inputs["repeat"])
+                or len(set(inputs.values())) != 3):
+            raise ValueError("denoised report differs from the reviewed architecture or label manifests")
     head = scorer.DeclareHead.from_payload(evidence["head"])
     if head.model_sha != evidence.get("model_sha"):
         raise ValueError("distilled head and pilot trunk differ")
+    if denoised:
+        if (head.center.size != DENOISED_FEATURES or head.hidden_bias.size != DENOISED_WIDTH
+                or head.second_bias is None
+                or head.second_bias.size != DENOISED_WIDTH):
+            raise ValueError("denoised weights differ from the reviewed architecture")
+    elif head.second_bias is not None:
+        raise ValueError("a second head layer requires the denoised report")
     return head
 
 

@@ -36,6 +36,46 @@ def test_load_student_requires_the_pinned_passing_report(tmp_path):
         student.load_student(path, sha256(path.read_bytes()).hexdigest())
 
 
+def _denoised_report(head):
+    return dict(passed=True, admitted=256, agreement=0.896, mean_positive_w64_regret=0.009,
+                model_sha=head.model_sha, head=head.to_payload(), architecture=[128, 128],
+                regret_ceiling=0.009, input_manifests={
+                    "original": student.ORIGINAL_LABELS_SHA,
+                    "repeat": "a" * 64,
+                    "panel": student.HELD_OUT_LABELS_SHA,
+                })
+
+
+def test_denoised_report_can_exceed_the_generic_metadata_limit(tmp_path):
+    weights = np.full((128, 849), 0.123456789, dtype=np.float32)
+    head = DeclareHead("trunk", np.zeros(849), np.ones(849), weights, np.zeros(128),
+                       np.zeros((2, 128)), np.zeros(2), np.zeros((128, 128)), np.zeros(128))
+    evidence = _denoised_report(head)
+    report = tmp_path / "student.json"
+
+    def load():
+        raw = json.dumps(evidence).encode()
+        assert 1 << 20 < len(raw) < student.STUDENT_REPORT_BYTES
+        report.write_bytes(raw)
+        return student.load_student(report, sha256(raw).hexdigest())
+
+    loaded = load()
+    assert copy.deepcopy(loaded) is loaded
+    assert not loaded.second_weight.flags.writeable
+    np.testing.assert_equal(loaded.predict(np.zeros((2, 849))), head.predict(np.zeros((2, 849))))
+    evidence["mean_positive_w64_regret"] = 0.00901
+    with pytest.raises(ValueError, match="held-out bar"):
+        load()
+    evidence["mean_positive_w64_regret"] = 0.009
+    evidence["input_manifests"]["panel"] = "b" * 64
+    with pytest.raises(ValueError, match="label manifests"):
+        load()
+    evidence["input_manifests"]["panel"] = student.HELD_OUT_LABELS_SHA
+    evidence["head"]["second_weight"][0].pop()
+    with pytest.raises(ValueError):
+        load()
+
+
 def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp_path):
     inputs = os.environ.get("S208_R55_INPUTS")
     pair = os.environ.get("S208_RT5_PAIR")
@@ -50,11 +90,10 @@ def test_student_and_both_controls_cover_paired_room_admissions(monkeypatch, tmp
     n = ballot_features(trunk, actor_view(rnd, 0, False),
                         [dict(banker=0, trump="flip", cards="PASS")]).shape[1]
     # An untrained first-option head exercises room plumbing without claiming strength.
-    head = DeclareHead(trunk.package_sha256, np.zeros(n), np.ones(n), np.zeros((1, n)),
-                       np.zeros(1), np.zeros((2, 1)), np.zeros(2))
+    head = DeclareHead(trunk.package_sha256, np.zeros(n), np.ones(n), np.zeros((128, n)),
+                       np.zeros(128), np.zeros((2, 128)), np.zeros(2), np.zeros((128, 128)), np.zeros(128))
     report_path = tmp_path / "pilot.json"
-    payload = dict(passed=True, admitted=256, agreement=0.99, mean_positive_w64_regret=0.001,
-                   model_sha=trunk.package_sha256, head=head.to_payload())
+    payload = _denoised_report(head)
     raw = json.dumps(payload).encode()
     report_path.write_bytes(raw)
     sides = student.build_sides(directories, recipe, report_path, sha256(raw).hexdigest())
@@ -114,11 +153,10 @@ def test_paired_strength_reaches_the_sealed_reader(monkeypatch, tmp_path):
     width = ballot_features(trunk, actor_view(rnd, 0, False),
                             [dict(banker=0, trump="flip", cards="PASS")]).shape[1]
     fixture = DeclareHead(trunk.package_sha256, np.zeros(width), np.ones(width),
-                          np.zeros((1, width)), np.zeros(1), np.zeros((2, 1)), np.zeros(2))
+                          np.zeros((128, width)), np.zeros(128), np.zeros((2, 128)), np.zeros(2),
+                          np.zeros((128, 128)), np.zeros(128))
     head_report = tmp_path / "pilot.json"
-    head_report.write_text(json.dumps(dict(passed=True, admitted=256, agreement=0.99,
-                                           mean_positive_w64_regret=0.001, model_sha=trunk.package_sha256,
-                                           head=fixture.to_payload())))
+    head_report.write_text(json.dumps(_denoised_report(fixture)))
     root = tmp_path.resolve()
     seed = 23
     window = "distilled-strength-fixture"

@@ -66,11 +66,11 @@ def freeze(inputs, pair_path, output, revision, *, student=None):
         pair[key] = str(GUEST_ROOT / path)
     support["rt5-pair.json"] = (json.dumps(pair, sort_keys=True).encode(), 0o600)
     if student:
-        from rt5_udv_cohort import META_BYTES, _sealed
+        from rt5_udv_cohort import _sealed
+        from rt5_udv_student_room import STUDENT_REPORT_BYTES, parse_student_report
 
         path, digest = student
-        raw = _sealed(Path(path).absolute(), META_BYTES, digest)
-        from rt5_udv_student_room import parse_student_report
+        raw = _sealed(Path(path).absolute(), STUDENT_REPORT_BYTES, digest)
 
         parse_student_report(raw)
         support["student-report.json"] = (raw, 0o600)

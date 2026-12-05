@@ -4,11 +4,13 @@ import argparse
 import json
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
 import torch
 
 from shengji.luna.atomic_io import publish_exclusive_bytes
-from shengji.train import belief_seq as bs, unified_seq as us
+from shengji.train import belief_seq as bs, unified_readout as ur, unified_seq as us
 from shengji.train.r55_declare_labels import pinned_json
 from shengji.train.rt6_declare_labels import open_leg
 from shengji.train.seed_clearance import STORE_DEAL_RECIPE_PREFIX
@@ -44,6 +46,10 @@ def _span(store):
     return start, start + count
 
 
+BOOTSTRAP_DRAWS = 4096
+BOOTSTRAP_SEED = 175
+
+
 def _check_exposure(recipe, declare, spans, guard):
     def forbid(start, stop):
         if any(start < hi and lo < stop for lo, hi in spans):
@@ -63,6 +69,8 @@ def _check_exposure(recipe, declare, spans, guard):
                 seen.add(store)
                 outcome, _ = inputs._read(store / "manifest.json")
                 forbid(*_span(outcome))
+    if declare is None:
+        return
     for store, terminal, digest in declare["legs"]:
         leg = open_leg(store, terminal, digest, model_sha=declare["model_sha"], before_read=guard)
         start = leg.manifest["seed0"]
@@ -74,20 +82,66 @@ def _check_exposure(recipe, declare, spans, guard):
             forbid(leg["start"], leg["stop"])
 
 
+def _check_seed_repeat(control, repeat):
+    if ("declare" in control or "declare" in repeat
+            or type(control.get("seed")) is not int or type(repeat.get("seed")) is not int
+            or control["seed"] == repeat["seed"] or dict(control, seed=repeat["seed"]) != repeat):
+        raise ValueError("expected play-only fit recipes differing only in their seed")
+
+    def selections(recipe):
+        train = ur._training_entries(SimpleNamespace(**recipe))
+        calib = us.calibration_entries(
+            recipe["calib_data"], max_rows=recipe["calib_rows"], seed=recipe["seed"],
+            exclude_seed_windows=recipe["exclude_seed_window"],
+        )
+        return [sorted(entry["path"] for entry in split) for split in (train, calib)]
+
+    if selections(control) != selections(repeat):
+        raise ValueError("control seed repeat changed selected training or calibration chunks")
+
+
+def _noise_margins(games, sums, counts, losses):
+    """Resample same-deal loss totals and target counts together."""
+    order = sorted(range(len(games)), key=games.__getitem__)
+    delta = (sums[:, 1] - sums[:, 0])[order]
+    counts = counts[order]
+    rng = np.random.default_rng(BOOTSTRAP_SEED)
+    draws = np.empty((BOOTSTRAP_DRAWS, len(held.LOSSES)))
+    for start in range(0, len(draws), 64):
+        batch = draws[start:start + 64]
+        selected = rng.integers(len(games), size=(len(batch), len(games)))
+        denominator = counts[selected].sum(axis=1)
+        if np.any(denominator <= 0):
+            raise ValueError("control seed repeat lacks deal support for a paired bootstrap")
+        batch[:] = delta[selected].sum(axis=1) / denominator
+    lo, hi = np.quantile(draws, [0.025, 0.975], axis=0)
+    return {
+        head: {
+            "bootstrap_ci95": [float(lo[i]), float(hi[i])],
+            "max_loss_increase": max(2 * abs(losses[head]["delta"]), float(hi[i] - lo[i]) / 2),
+        }
+        for i, head in enumerate(held.LOSSES)
+    }
+
+
 def measure(args, guard):
+    repeat = args.control_repeat is not None
+    comparison_fit = args.control_repeat if repeat else args.joint
     guard()
     control, control_saved, control_run, control_sha = _fit(*args.control, args.init_sha256)
     guard()
-    joint, joint_saved, joint_run, joint_sha = _fit(*args.joint, args.init_sha256)
-    declare = joint_run.get("declare")
-    if (not isinstance(declare, dict) or not declare.get("play_holdout_checked")
-            or {k: v for k, v in joint_run.items() if k != "declare"} != control_run
-            or _play_config(joint_saved) != _play_config(control_saved)
-            or joint_sha == control_sha):
+    candidate, candidate_saved, candidate_run, candidate_sha = _fit(*comparison_fit, args.init_sha256)
+    declare = candidate_run.get("declare")
+    if repeat:
+        _check_seed_repeat(control_run, candidate_run)
+    elif (not isinstance(declare, dict) or not declare.get("play_holdout_checked")
+          or {k: v for k, v in candidate_run.items() if k != "declare"} != control_run):
         raise ValueError("expected matched fit recipes differing only in declaration training")
+    if _play_config(candidate_saved) != _play_config(control_saved) or candidate_sha == control_sha:
+        raise ValueError("expected distinct fit checkpoints with the same play model configuration")
     if control_run.get("expected_epoch_updates") != args.expected_epoch_updates:
         raise ValueError("completed fits differ from the predeclared optimizer update schedule")
-    selected = (control_saved["epoch"], joint_saved["epoch"])
+    selected = (control_saved["epoch"], candidate_saved["epoch"])
     if any(type(epoch) is not int or not 1 <= epoch <= len(args.expected_epoch_updates) for epoch in selected):
         raise ValueError("selected epoch is outside the predeclared optimizer update schedule")
 
@@ -108,7 +162,7 @@ def measure(args, guard):
         sealed[extract] = {"rt4-extract/manifest.json": labels, "rt4-extract/hist/manifest.json": history,
                            "store/manifest.json": outcome}
         stores[store] = outcome
-    for fit, saved in ((args.control[0], control_saved), (args.joint[0], joint_saved)):
+    for fit, saved in ((args.control[0], control_saved), (comparison_fit[0], candidate_saved)):
         held._check_exposure(fit, saved, list(map(Path, sealed)))
     _check_exposure(control_run, declare, spans, guard)
     index = held._SealedOutcomeIndex((), stores, sidecar_only=True)
@@ -122,14 +176,23 @@ def measure(args, guard):
             guard()
             yield us.load_unified_part(entry, verified, index)
 
-    games, sums, counts = held.clustered_losses([control, joint], parts(), rounds_per_batch=16)
+    games, sums, counts = held.clustered_losses([control, candidate], parts(), rounds_per_batch=16)
     if len(games) != sum(hi - lo for lo, hi in spans):
         raise ValueError("fixed play holdout deal coverage differs from its reservation")
-    losses = held._comparison(sums, counts, ["joint"])["joint"]
+    losses = held._comparison(sums, counts, ["candidate"])["candidate"]
+    if repeat:
+        return dict(schema="shengji-rt6-control-seed-repeat-v1", status="DIAGNOSTIC",
+                    optimizer_updates_per_epoch=args.expected_epoch_updates, init_sha256=args.init_sha256,
+                    control_sha256=control_sha, repeat_sha256=candidate_sha,
+                    control_seed=control_run["seed"], repeat_seed=candidate_run["seed"],
+                    control_selected_epoch=selected[0], repeat_selected_epoch=selected[1],
+                    holdout_pins=sealed, rows_by_extract=coverage, deals=len(games), losses=losses,
+                    bootstrap_seed=BOOTSTRAP_SEED, bootstrap_draws=BOOTSTRAP_DRAWS,
+                    margins=_noise_margins(games, sums, counts, losses))
     result = dict(schema="shengji-rt6-declare-play-control-v1", status="DIAGNOSTIC",
                 optimizer_updates_per_epoch=args.expected_epoch_updates,
-                init_sha256=args.init_sha256, control_sha256=control_sha, joint_sha256=joint_sha,
-                control_selected_epoch=control_saved["epoch"], joint_selected_epoch=joint_saved["epoch"],
+                init_sha256=args.init_sha256, control_sha256=control_sha, joint_sha256=candidate_sha,
+                control_selected_epoch=control_saved["epoch"], joint_selected_epoch=candidate_saved["epoch"],
                 control_selected_updates=sum(args.expected_epoch_updates[:selected[0]]),
                 joint_selected_updates=sum(args.expected_epoch_updates[:selected[1]]),
                 holdout_pins=sealed, rows_by_extract=coverage, deals=len(games),
@@ -149,8 +212,10 @@ def measure(args, guard):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("control", "joint"):
-        parser.add_argument("--" + name, nargs=2, metavar=("FIT", "SETTINGS_SHA256"), required=True)
+    parser.add_argument("--control", nargs=2, metavar=("FIT", "SETTINGS_SHA256"), required=True)
+    comparison = parser.add_mutually_exclusive_group(required=True)
+    for name in ("joint", "control-repeat"):
+        comparison.add_argument("--" + name, nargs=2, metavar=("FIT", "SETTINGS_SHA256"))
     parser.add_argument("--init-sha256", required=True)
     parser.add_argument("--expected-epoch-updates", type=int, nargs="+", required=True)
     parser.add_argument("--holdout", nargs=4, action="append", required=True,
@@ -167,6 +232,8 @@ def main(argv=None):
     if min(args.expected_epoch_updates) < 1:
         parser.error("--expected-epoch-updates must be positive")
     if args.max_loss_increase is not None:
+        if args.control_repeat is not None:
+            parser.error("play-loss bounds apply to the joint comparison only")
         try:
             bounds = {head: float(bound) for head, bound in args.max_loss_increase}
         except ValueError:

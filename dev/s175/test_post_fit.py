@@ -136,6 +136,32 @@ def test_declare_off_play_control_uses_same_sealed_deals_and_refuses_label_overl
     assert strict_result["play_loss_gate"]["passed_by_head"] == {
         head: loss["delta_ci95"][1] <= 0 for head, loss in result["losses"].items()
     }
+    repeat = tmp_path / "control-repeat"
+    assert ur.main([*argv, "--out", str(repeat), "--seed", "9"]) == 0
+    repeat_run = json.loads((repeat / "run.json").read_text())
+    repeat_report = report.with_name("noise.json")
+    noise_args = compare.copy()
+    slot = noise_args.index("--joint")
+    noise_args[slot:slot + 3] = ["--control-repeat", str(repeat), post_fit.settings_digest(repeat_run)]
+    noise_args[-1] = str(repeat_report)
+    assert play_control.main(noise_args) == 0
+    noise = json.loads(repeat_report.read_text())
+    assert noise["schema"] == "shengji-rt6-control-seed-repeat-v1"
+    assert noise["repeat_seed"] == 9 and noise["control_seed"] != 9
+    assert noise["control_sha256"] == result["control_sha256"]
+    assert noise["holdout_pins"] == result["holdout_pins"]
+    assert noise["margins"].keys() == noise["losses"].keys() == result["losses"].keys()
+    for head, margin in noise["margins"].items():
+        lower, upper = margin["bootstrap_ci95"]
+        assert margin["max_loss_increase"] == max(2 * abs(noise["losses"][head]["delta"]), (upper - lower) / 2)
+
+    capped = dict(control_run, calib_rows=1)
+    first = us.calibration_entries([str(calib)], max_rows=1, seed=capped["seed"])
+    other_seed = next(seed for seed in range(20)
+                      if us.calibration_entries([str(calib)], max_rows=1, seed=seed) != first)
+    with pytest.raises(ValueError, match="changed selected training or calibration chunks"):
+        play_control._check_seed_repeat(capped, dict(capped, seed=other_seed))
+
     historical = tmp_path / "r55-checkpoint.json"
     historical.write_text(json.dumps(dict(legs=[dict(start=539, stop=541)])))
     declare = dict(joint_run["declare"], r55_prefix=["root", str(historical), us.sha256_file(historical)])

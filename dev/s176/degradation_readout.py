@@ -2,6 +2,8 @@
 
 from collections import Counter
 from functools import partial
+import json
+from pathlib import Path
 
 from duel import round_plan
 from s167_duel import play_mirror
@@ -97,3 +99,27 @@ def summarize_slots(slots, *, seed0, deals, kind, names):
                 reasons=core["reasons"] + reasons, deals=deals,
                 draw_degradation=census, phase_faults_by_side=phase,
                 clears_degradation_bar=valid and deals >= MIN_DEALS and passing)
+
+
+def write_seed(seed, slots, ctx):
+    """Publish a slot from the reserved matched control and candidate."""
+    from s167_worker import sides
+    from worker import publish
+
+    seed0, deals, kind = ctx["seed0"], ctx["deals"], ctx["kind"]
+    if type(seed) is not int or not seed0 <= seed < seed0 + deals:
+        raise ValueError(f"seed {seed!r} outside the degradation reservation")
+    directory = Path(slots) / str(seed)
+    directory.mkdir()
+    try:
+        defender, candidate = sides("F", ctx["directories"])
+        if {"def": defender.name, "ex": candidate.name} != ctx["names"]:
+            raise ValueError("degradation producer policies differ from the dispatch")
+        result = capture_slot(seed, seed0, kind, defender, candidate)
+        payload = json.dumps(result, allow_nan=False)
+    except Exception as exc:
+        failure = dict(schema=SCHEMA, seed=seed, arm=ARM, kind=kind, status="fault",
+                       error=type(exc).__name__, detail=str(exc)[:500])
+        publish(directory, json.dumps(failure))
+        raise
+    return seed, publish(directory, payload)

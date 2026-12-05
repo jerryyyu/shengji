@@ -1,3 +1,5 @@
+from hashlib import sha256
+import json
 import os
 from pathlib import Path
 
@@ -71,11 +73,39 @@ def test_padding_above_ceiling_cannot_clear(monkeypatch):
 
 
 @pytest.mark.skipif("S182_PACKAGE_DIR" not in os.environ, reason="requires a local release-55 package")
-def test_real_room_sampler_and_reader_agree():
-    defender, candidate = sides("F", [Path(os.environ["S182_PACKAGE_DIR"])])
-    slot = readout.capture_slot(23, 23, "pilot", defender, candidate)
-    result = readout.summarize_slots({23: slot}, seed0=23, deals=1, kind="pilot",
-                                     names={"def": defender.name, "ex": candidate.name})
+def test_real_room_sampler_and_reader_agree(tmp_path, monkeypatch, capsys):
+    from dev.s176 import reliability_lane as lane
+    from s167_supervisor import LoadGate
+
+    packages = os.environ["S182_PACKAGE_DIR"]
+    defender, candidate = sides("F", [Path(packages)])
+    root = tmp_path / "run"
+    reader = Path(lane.__file__).resolve()
+    window = lane.DEGRADATION_WINDOW
+    names = {"def": defender.name, "ex": candidate.name}
+    dispatch = dict(root=str(root), window=window, seed0=23, deals=1, kind="pilot",
+                    holds=[], workers=1, deal_max=6, host=lane.socket.gethostname(), package_dirs=[packages],
+                    degradation_names=names, reader=dict(name="codex", path=str(reader),
+                                                         sha256=sha256(reader.read_bytes()).hexdigest()))
+    monkeypatch.setattr(lane.seeds, "load", lambda: {"windows": [
+        dict(name=window, purpose="screen", seed0=23, clusters=1, span=[23, 24])]})
+    monkeypatch.setattr(lane, "LoadGate", lambda path, **kwargs: LoadGate(path, load=lambda: (0, 0, 0), **kwargs))
+    packet = tmp_path / "dispatch.json"
+    body = json.dumps(dispatch).encode()
+    packet.write_bytes(body)
+    argv = ["--dispatch", str(packet), "--dispatch-sha256", sha256(body).hexdigest()]
+    assert lane.main([*argv, "--capture"]) == 0
+    terminal = json.loads(capsys.readouterr().out)
+    assert terminal["status"] == "LANE DONE" and terminal["schema"] == lane.DEGRADATION_SCHEMA
+    digest = sha256((root / "terminal.json").read_bytes()).hexdigest()
+    with pytest.raises(ValueError, match="wrong named recovery reader"):
+        lane.main([*argv, "--read", digest, "someone-else"])
+    assert not (root / "readout").exists()
+    assert lane.main([*argv, "--read", digest, "codex"]) == 0
+    result = json.loads(capsys.readouterr().out)
     assert result["verdict"] == "VALID", result["reasons"]
     assert all(item["counts"]["draws"] > 0 for item in result["draw_degradation"].values())
     assert not result["clears_degradation_bar"]
+    (root / "slots/23/result.json").unlink()
+    assert lane.main([*argv, "--read", digest, "codex"]) == 0
+    assert json.loads(capsys.readouterr().out) == result

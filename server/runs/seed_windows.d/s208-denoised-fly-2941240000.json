@@ -1,0 +1,14 @@
+{
+  "name": "s208-denoised-fly-2941240000",
+  "purpose": "screen",
+  "seed0": 2941240000,
+  "clusters": 640,
+  "span": [
+    2941240000,
+    2941240640
+  ],
+  "created_at": "2026-12-05T10:10:28+00:00",
+  "host": "fly",
+  "git_head": "676968ba0b22883a52b212bd8a0fd7e2b34746f2",
+  "note": "Prelaunch candidate window, exposure-cleared against the pinned RT5 A/R55 inventories; disjoint from both distillation windows and the other evaluation window. Seat-swapped incumbent, full W64 and denoised single-worker candidate on isolated one-CPU performance-1x. Requires a qualified frozen report and host admission."
+}

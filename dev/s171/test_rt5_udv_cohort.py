@@ -10,7 +10,7 @@ import pytest
 import rt5_udv_cohort as cohort
 import rt5_udv_cpu as cpu
 import rt5_udv_finalize as acceptance
-from fly_declare_admission import APP, GUEST
+from fly_declare_admission import APP, GUEST, STUDENT_WAVE
 
 
 def seal_json(path, value):
@@ -335,7 +335,8 @@ def test_student_mode_binds_report_and_every_cpu_witness(tmp_path, monkeypatch, 
         assert len(report["timing_cpu_evidence"]) == (2 if kind == "complete" else 0)
 
 
-def test_full_student_dispatch_binds_fly_inventory_before_consumer_reads(tmp_path, monkeypatch):
+@pytest.mark.parametrize("parallel", [False, True])
+def test_full_student_dispatch_binds_fly_inventory_before_consumer_reads(tmp_path, monkeypatch, parallel):
     import rt5_udv_student_room as student
 
     root = tmp_path / "student"
@@ -367,6 +368,15 @@ def test_full_student_dispatch_binds_fly_inventory_before_consumer_reads(tmp_pat
             member.size = len(data)
             archive.addfile(member, io.BytesIO(data))
     plan["bundle_sha256"] = sha256(bundle.read_bytes()).hexdigest()
+    if parallel:
+        for start in range(0, len(plan["shards"]), 8):
+            group = plan["shards"][start:start + 8]
+            machines = [shard["machine"] for shard in group]
+            paths = [root / machine / "inventory.json" for machine in machines]
+            snapshot = dict(schema=STUDENT_WAVE, owned_ids=machines,
+                            machines=[json.loads(path.read_bytes())[0] for path in paths])
+            for shard, path in zip(group, paths, strict=True):
+                shard["inventory_sha256"] = seal_json(path, snapshot)
     samples = root / "sampler.txt"
     samples.write_text("100\ncpu 10 0 10 80 0 0 0 0 0 0\n120\ncpu 30 0 30 240 0 0 2 0 0 0\n")
     for shard in plan["shards"]:
@@ -385,12 +395,20 @@ def test_full_student_dispatch_binds_fly_inventory_before_consumer_reads(tmp_pat
     inventory = root / last["machine"] / "inventory.json"
     correct_inventory = inventory.read_bytes()
     wrong_cpu = json.loads(correct_inventory)
-    wrong_cpu[0]["config"]["guest"]["cpus"] = 2
+    guests = wrong_cpu["machines"] if parallel else wrong_cpu
+    guests[0]["config"]["guest"]["cpus"] = 2
     wrong_request = dict(request, shards=[*request["shards"][:-1],
                                           dict(last, inventory_sha256=seal_json(inventory, wrong_cpu))])
     with pytest.raises(ValueError, match="geometry"):
         acceptance.bind_student(root, seal_json(dispatch, wrong_request))
     assert not (root / "binding.json").exists()
+    if parallel:
+        split = [json.loads(correct_inventory)["machines"][-1]]
+        split_request = dict(request, shards=[*request["shards"][:-1],
+                                              dict(last, inventory_sha256=seal_json(inventory, split))])
+        with pytest.raises(ValueError, match="same sealed inventory"):
+            acceptance.bind_student(root, seal_json(dispatch, split_request))
+        assert not (root / "binding.json").exists()
     inventory.write_bytes(correct_inventory)
     binding_pin = acceptance.bind_student(root, seal_json(dispatch, request))
     digest = acceptance.finalize(root, binding_pin)

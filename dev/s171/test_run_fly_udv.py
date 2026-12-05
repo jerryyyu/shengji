@@ -13,8 +13,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.fixture
-def guest(tmp_path):
+@pytest.fixture(params=("async", "student"))
+def guest(tmp_path, request):
     directory = tmp_path.resolve() / "guest"
     app = tmp_path.resolve() / "app"
     tools = app / "server/.venv/bin"
@@ -33,11 +33,13 @@ def guest(tmp_path):
              producer: '''from pathlib import Path
 import sys
 assert sys.argv[sys.argv.index("--window") + 1] == "fixture-window"
-assert "--async-deal" in sys.argv
+assert ("--async-deal" in sys.argv) != ("--student-report" in sys.argv)
 Path("tape.jsonl").write_text("fixture record\\n")
 Path("receipt.json").write_text("fixture receipt\\n")
 ''',
              "image-source.sha256": sha256((app / "runtime").read_bytes()).hexdigest() + "  runtime\n"}
+    if request.param == "student":
+        files["student-report.json"] = "{}"
     for path, content in files.items():
         destination = directory / path
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -56,12 +58,16 @@ Path("receipt.json").write_text("fixture receipt\\n")
                              "auto_destroy": True, "restart": {"policy": "no"},
                              "init": {"cmd": ["/bin/sleep", "3600"]}}}]
     inventory_path = directory / "inventory.json"
+    if request.param == "student":
+        peer = dict(inventory[0], id="0013")
+        inventory = dict(schema="udv-student-wave-v1", owned_ids=[machine, peer["id"]],
+                         machines=[*inventory, peer])
     inventory_path.write_text(json.dumps(inventory))
     bundle_sha = sha256(bundle.read_bytes()).hexdigest()
     inventory_sha = sha256(inventory_path.read_bytes()).hexdigest()
     identity = sha256((sha256((directory / runner).read_bytes()).hexdigest()
                        + "  run_fly_udv.sh\n").encode()).hexdigest()
-    args = [bundle_sha, image, inventory_sha, "fixture-window", "5", "0", "1", "async"]
+    args = [bundle_sha, image, inventory_sha, "fixture-window", "5", "0", "1", request.param]
     release = " ".join([identity, bundle_sha, image, inventory_sha, machine, *args[3:]])
     env = {**os.environ, "FLY_MACHINE_ID": machine, "FLY_APP_NAME": "shengji-s171-timing"}
     return directory, ["bash", str(directory / runner), *args], env, release

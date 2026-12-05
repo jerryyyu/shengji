@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import tarfile
 
-from fly_declare_admission import APP, admit
+from fly_declare_admission import APP, admit, verify_wave_inventories
 import rt5_udv_cohort as cohort
 
 
@@ -69,20 +69,23 @@ def bind_student(root, candidate_sha):
                     if file_digest(member_stream, "sha256").hexdigest() != digest:
                         raise ValueError(f"Fly bundle member seal differs for {name}")
 
-    cursor, machines = 0, set()
+    cursor, inventories = 0, {}
     for shard in plan["shards"]:
         if shard.keys() != {"machine", "start", "count", "inventory_sha256"}:
             raise ValueError("expected an inventory-only Fly shard")
         machine = shard["machine"]
         count = shard["count"]
-        if (not re.fullmatch(r"[a-f0-9]+", machine) or machine in machines
+        if (not re.fullmatch(r"[a-f0-9]+", machine) or machine in inventories
                 or not cohort._span(shard["start"], count) or shard["start"] != cursor
                 or count > MAX_STUDENT_SHARD_DEALS):
             raise ValueError("Fly student shards must partition the reservation within the room cap")
         inventory = cohort._sealed(root / machine / "inventory.json", cohort.META_BYTES, shard["inventory_sha256"])
-        admit(json.loads(inventory), machine, plan["image"])
-        machines.add(machine)
+        snapshot = json.loads(inventory)
+        admit(snapshot, machine, plan["image"], student_wave=True)
+        members = snapshot["owned_ids"] if isinstance(snapshot, dict) else [machine]
+        inventories[machine] = (shard["inventory_sha256"], members)
         cursor += count
+    verify_wave_inventories(inventories)
     if cursor != plan["count"]:
         raise ValueError("Fly student shards do not cover the reservation")
     cohort._hold(root)

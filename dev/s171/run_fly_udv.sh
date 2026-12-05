@@ -13,10 +13,15 @@ count=$7
 mode=$8
 machine=${FLY_MACHINE_ID:?}
 [ "${FLY_APP_NAME:-}" = shengji-s171-timing ] || exit 6
+admission=(/app/server/.venv/bin/python -B dev/s171/fly_declare_admission.py inventory.json "$machine" "$image")
+mode_args=(--app "$FLY_APP_NAME")
 case "$mode" in
-  serial) mode_args=() ;;
-  async) mode_args=(--async-deal) ;;
-  student) mode_args=(--student-report "$PWD/student-report.json") ;;
+  serial) ;;
+  async) mode_args+=(--async-deal) ;;
+  student)
+    mode_args+=(--student-report "$PWD/student-report.json")
+    admission+=(--student-wave)
+    ;;
   *) exit 6 ;;
 esac
 
@@ -32,7 +37,7 @@ if [ "$mode" = student ]; then
 fi
 (cd /app && sha256sum --quiet --strict --check /tmp/shengji-udv/image-source.sha256) || exit 6
 [ "$(sha256sum inventory.json | cut -d ' ' -f 1)" = "$inventory_sha" ] || exit 6
-/app/server/.venv/bin/python -B dev/s171/fly_declare_admission.py inventory.json "$machine" "$image" || exit 6
+"${admission[@]}" || exit 6
 [ "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -ge 307200 ] || exit 6
 
 source server/scripts/lanes/lane_lib.sh
@@ -70,7 +75,7 @@ export SHENGJI_MODEL_SEARCH_CONCURRENCY=1
 export SHENGJI_DATA_DIR="$PWD" SHENGJI_LOG_DIR="$PWD/logs" SHENGJI_TELEMETRY_DIR="$PWD/telemetry"
 export SHENGJI_SEED_WINDOWS="$PWD/server/runs/seed_windows.json"
 lane_supervise "$LANE_PY" -IB dev/s171/rt5_udv_guest.py \
-  --app "$FLY_APP_NAME" --inputs "$PWD/models" --rt5-pair "$PWD/rt5-pair.json" \
+  --inputs "$PWD/models" --rt5-pair "$PWD/rt5-pair.json" \
   --scratch "$PWD" --window "$window" --seed0 "$seed0" --start-index "$start" --count "$count" \
   --out "$PWD/tape.jsonl" --shard-receipt "$PWD/receipt.json" "${mode_args[@]}" ||
   lane_abort "$?" "shard producer failed"

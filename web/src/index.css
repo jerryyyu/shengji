@@ -108,7 +108,7 @@ textarea:focus-visible {
 
 @media (hover: hover) and (pointer: fine) {
 .btn:hover:not(:disabled) {
-  background: var(--hover-face);
+  background: var(--raised-on);
   transform: translateY(-1px);
 }
 }
@@ -6913,7 +6913,7 @@ dialog.leave-sheet-backdrop {
     border: 0;
     border-top: 1px solid var(--edge-raised);
     border-radius: var(--r-sheet-phone) var(--r-sheet-phone) 0 0;
-    background: var(--sheet-bottom);
+    background: var(--page);
     animation-name: leave-sheet-up;
   }
   /* the grab bar marks it as a sheet; a tap on the scrim closes it */

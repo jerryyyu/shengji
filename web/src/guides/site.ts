@@ -1,9 +1,9 @@
-// The /guides pages: every guide in web/content/guides/<lang>/<slug>.md becomes
-// a static page under web/public/guides/ (English) or web/public/zh/guides/
-// (Chinese), plus a hub per language and the guides' sitemap entries. A guide
-// is written in both languages unless its front matter says `langs: en`; an
-// English-only page names no zh-Hans alternate and its language switch goes
-// to the Chinese hub. The header, footer and look are the /rules pages'.
+// The /guides pages: every guide in web/content/guides/<dir>/<slug>.md becomes
+// a static page under web/public/guides/ (English), web/public/zh/guides/
+// (Simplified Chinese) or web/public/zh-hant/guides/ (Traditional Chinese),
+// plus a hub per language and the guides' sitemap entries. A guide is written
+// in all three unless its front matter says `langs: en`; an English-only page
+// names no Chinese alternate and its language links go to the Chinese hubs. The header, footer and look are the /rules pages'.
 // scripts/build_guides.ts writes the files; --check and guides.test.ts compare
 // them with the sources.
 
@@ -36,10 +36,20 @@ const SITE_NAME = "Sheng Ji 升级";
 /** Safari's Smart App Banner, the same tag web/index.html carries. */
 const APP_STORE_SMART_BANNER = `app-id=${/id(\d+)$/.exec(APP_STORE_URL)![1]}`;
 
-export const GUIDE_DIRS: Record<Lang, string> = { en: "guides", zh: "zh/guides" };
+export const LANGS: readonly Lang[] = ["en", "zh", "hant"];
+
+export const GUIDE_DIRS: Record<Lang, string> = { en: "guides", zh: "zh/guides", hant: "zh-hant/guides" };
+
+/** Each language's directory under web/content/guides/. */
+export const CONTENT_DIRS: Record<Lang, string> = { en: "en", zh: "zh", hant: "zh-hant" };
+
+/** The hreflang values each language's pages answer to. Traditional Chinese
+ *  also names Taiwan and Hong Kong, since Google documents region codes as
+ *  supported and the script subtag only as allowed. */
+export const HREFLANGS: Record<Lang, readonly string[]> = { en: ["en"], zh: ["zh-Hans"], hant: ["zh-Hant", "zh-TW", "zh-HK"] };
 
 export function guidePath(lang: Lang, slug?: string): string {
-  const base = lang === "en" ? "/guides" : "/zh/guides";
+  const base = `/${GUIDE_DIRS[lang]}`;
   return slug ? `${base}/${slug}` : base;
 }
 
@@ -50,8 +60,8 @@ export function outputFile(path: string): string {
 
 const T = {
   en: {
-    htmlLang: "en",
-    switchLabel: "中文", switchLang: "zh-Hans",
+    htmlLang: "en", ogLocale: "en_US", switchLabel: "English",
+    crumbsLabel: "Breadcrumb", titleSuffix: " | Sheng Ji guides",
     play: "Play now",
     home: "Home", hub: "Guides",
     rules: "/rules", rulesText: "The full rules",
@@ -68,8 +78,8 @@ const T = {
     sep: " · ",
   },
   zh: {
-    htmlLang: "zh-Hans",
-    switchLabel: "English", switchLang: "en",
+    htmlLang: "zh-Hans", ogLocale: "zh_CN", switchLabel: "简体中文",
+    crumbsLabel: "导航", titleSuffix: " | 升级攻略",
     play: "开始游戏",
     home: "首页", hub: "攻略",
     rules: "/rules/zh", rulesText: "完整规则",
@@ -82,6 +92,24 @@ const T = {
     hubRules: "想看一页纸的完整规则，请看[规则页](/rules/zh)。",
     note: "本站禁止自动化对局：AI 代理和其他自动化程序不得加入、排队或进行游戏。阅读这些页面不受限制。详见 [llms.txt](/llms.txt) 和[隐私页面](/privacy)。",
     updated: "更新于",
+    by: "作者：",
+    sep: " · ",
+  },
+  hant: {
+    htmlLang: "zh-Hant", ogLocale: "zh_TW", switchLabel: "繁體中文",
+    crumbsLabel: "導覽", titleSuffix: " | 升級攻略",
+    play: "開始遊戲",
+    home: "首頁", hub: "攻略",
+    rules: "/rules/zh", rulesText: "完整規則",
+    related: "相關攻略",
+    toc: "目錄",
+    hubTitle: "升級（拖拉機）攻略：規則、計分和技巧 | Sheng Ji",
+    hubH1: "升級攻略",
+    hubSub: "升級（拖拉機）怎麼打、怎麼打好。每篇講一個環節，用真實的牌例說明。",
+    hubDescription: "升級（拖拉機、八十分）從入門到進階：一局完整牌例講規則，亮主、埋底、拖拉機和甩牌、計分升級怎麼算，還有 5 道難題。可在瀏覽器或 iPhone 免費玩。",
+    hubRules: "想看一頁紙的完整規則，請看[規則頁](/rules/zh)。",
+    note: "本站禁止自動化對局：AI 代理和其他自動化程式不得加入、排隊或進行遊戲。閱讀這些頁面不受限制。詳見 [llms.txt](/llms.txt) 和[隱私頁面](/privacy)。",
+    updated: "更新於",
     by: "作者：",
     sep: " · ",
   },
@@ -108,6 +136,7 @@ export const GUIDE_CSS = `
   .play { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 20px;
           border: 1.5px solid #f2c14e; border-radius: 14px; background: linear-gradient(180deg, #8a6a22, #6b5219);
           color: #fff3cf; font-size: 17px; font-weight: 700; text-decoration: none; }
+  .langs { display: flex; flex-wrap: wrap; gap: 4px 14px; }
   .lang { font-size: 14px; }
   .note { margin-top: 40px; padding-top: 16px; border-top: 1px solid #3a4150; font-size: 14px; color: #9aa3b2; }
   .crumbs { margin: 16px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; color: #9aa3b2; }
@@ -157,10 +186,11 @@ export const GUIDE_CSS = `
 ${APP_CARD_CSS}`;
 
 function head(opts: {
-  lang: Lang; title: string; description: string; url: string; enUrl: string; zhUrl: string | null;
+  lang: Lang; title: string; description: string; url: string; slug?: string; langs: readonly Lang[];
   ogTitle: string; ogType: string; ld: unknown;
 }): string {
-  const zhAlt = opts.zhUrl ? `\n<link rel="alternate" hreflang="zh-Hans" href="${opts.zhUrl}" />` : "";
+  const alternates = alternateLinks(opts.langs, opts.slug)
+    .map(([hreflang, href]) => `<link rel="alternate" hreflang="${hreflang}" href="${href}" />`).join("\n");
   return `<!doctype html>
 <html lang="${T[opts.lang].htmlLang}">
 <head>
@@ -174,8 +204,7 @@ function head(opts: {
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <link rel="canonical" href="${opts.url}" />
-<link rel="alternate" hreflang="en" href="${opts.enUrl}" />${zhAlt}
-<link rel="alternate" hreflang="x-default" href="${opts.enUrl}" />
+${alternates}
 <meta property="og:type" content="${opts.ogType}" />
 <meta property="og:site_name" content="${esc(SITE_NAME)}" />
 <meta property="og:url" content="${opts.url}" />
@@ -185,7 +214,7 @@ function head(opts: {
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:image:alt" content="${esc(IMAGE_ALT)}" />
-<meta property="og:locale" content="${opts.lang === "en" ? "en_US" : "zh_CN"}" />
+<meta property="og:locale" content="${T[opts.lang].ogLocale}" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="${esc(opts.ogTitle)}" />
 <meta name="twitter:description" content="${esc(opts.description)}" />
@@ -197,11 +226,28 @@ ${jsonLd(opts.ld)}
 </head>`;
 }
 
-function chrome(lang: Lang, otherPath: string): string {
-  const t = T[lang];
+/** Every (hreflang, absolute URL) pair for a page written in `langs`, the
+ *  English page also standing as x-default. Each page of a set names the same
+ *  list, its own URL included, so the alternates are reciprocal. */
+export function alternateLinks(langs: readonly Lang[], slug?: string): [string, string][] {
+  const out: [string, string][] = [];
+  for (const l of LANGS) {
+    if (langs.includes(l)) for (const h of HREFLANGS[l]) out.push([h, SITE_ORIGIN + guidePath(l, slug)]);
+  }
+  out.push(["x-default", SITE_ORIGIN + guidePath("en", slug)]);
+  return out;
+}
+
+/** The header: a link to each other language's version of the page (its hub
+ *  when the page is not written in that language), then Play. */
+function chrome(lang: Lang, langs: readonly Lang[], slug?: string): string {
+  const links = LANGS.filter((l) => l !== lang).map((l) => {
+    const href = slug !== undefined && langs.includes(l) ? guidePath(l, slug) : guidePath(l);
+    return `<a class="lang" href="${href}" hreflang="${T[l].htmlLang}" lang="${T[l].htmlLang}">${T[l].switchLabel}</a>`;
+  });
   return `<header>
-  <a class="lang" href="${otherPath}" hreflang="${t.switchLang}" lang="${t.switchLang}">${t.switchLabel}</a>
-  <a class="play" href="/">${t.play}</a>
+  <span class="langs">${links.join("\n  ")}</span>
+  <a class="play" href="/">${T[lang].play}</a>
 </header>`;
 }
 
@@ -210,7 +256,7 @@ function crumbs(lang: Lang, here?: string, hereAttrs = ""): string {
   const items = [`<li><a href="/">${t.home}</a></li>`,
     here ? `<li><a href="${guidePath(lang)}">${t.hub}</a></li>` : `<li>${t.hub}</li>`];
   if (here) items.push(`<li${hereAttrs}>${esc(here)}</li>`);
-  return `<nav aria-label="${lang === "en" ? "Breadcrumb" : "导航"}"><ol class="crumbs">${items.join("")}</ol></nav>`;
+  return `<nav aria-label="${t.crumbsLabel}"><ol class="crumbs">${items.join("")}</ol></nav>`;
 }
 
 function footer(lang: Lang): string {
@@ -270,11 +316,7 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   const { meta } = guide;
   const lang = meta.lang;
   const t = T[lang];
-  const other: Lang = lang === "en" ? "zh" : "en";
   const url = SITE_ORIGIN + guidePath(lang, meta.slug);
-  const enUrl = SITE_ORIGIN + guidePath("en", meta.slug);
-  const translated = meta.langs.includes(other);
-  const zhUrl = meta.langs.includes("zh") ? SITE_ORIGIN + guidePath("zh", meta.slug) : null;
   const title = plain(meta.title);
   const description = plain(meta.description);
   const seoTitle = meta.seotitle === undefined ? undefined : plain(meta.seotitle);
@@ -294,7 +336,7 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
       publisher: { "@type": "Organization", name: SITE_NAME, url: `${SITE_ORIGIN}/` },
       about: meta.about
         ? { "@type": "Thing", name: meta.about }
-        : { "@type": "Game", name: "Sheng Ji", alternateName: ["升级", "Tractor", "拖拉机", "八十分"] },
+        : { "@type": "Game", name: "Sheng Ji", alternateName: lang === "hant" ? ["升級", "Tractor", "拖拉機", "八十分"] : ["升级", "Tractor", "拖拉机", "八十分"] },
       isPartOf: { "@type": "WebSite", name: SITE_NAME, url: `${SITE_ORIGIN}/` },
     },
     breadcrumbLd(lang, url, title),
@@ -375,12 +417,12 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
     return `<li><a href="${guidePath(lang, slug)}">${esc(plain(g.meta.title))}</a></li>`;
   });
   return `${head({
-    lang, title: seoTitle ?? `${title}${lang === "en" ? " | Sheng Ji guides" : " | 升级攻略"}`, description, url, enUrl, zhUrl,
+    lang, title: seoTitle ?? `${title}${t.titleSuffix}`, description, url, slug: meta.slug, langs: meta.langs,
     ogTitle: seoTitle ?? title, ogType: "article", ld: { "@context": "https://schema.org", "@graph": graph },
   })}
 <body>
 <main>
-${chrome(lang, translated ? guidePath(other, meta.slug) : guidePath(other))}
+${chrome(lang, meta.langs, meta.slug)}
 ${crumbs(lang, title, titleAttrs)}
 <article>
 <h1${titleAttrs}>${esc(title)}</h1>
@@ -403,7 +445,6 @@ ${footer(lang)}
 
 export function hubPage(lang: Lang, guides: Guide[]): string {
   const t = T[lang];
-  const other: Lang = lang === "en" ? "zh" : "en";
   const url = SITE_ORIGIN + guidePath(lang);
   const graph = [
     {
@@ -427,12 +468,12 @@ export function hubPage(lang: Lang, guides: Guide[]): string {
 <p>${esc(plain(g.meta.description))}</p></li>`);
   return `${head({
     lang, title: t.hubTitle, description: t.hubDescription, url,
-    enUrl: SITE_ORIGIN + guidePath("en"), zhUrl: SITE_ORIGIN + guidePath("zh"),
+    langs: LANGS,
     ogTitle: t.hubH1, ogType: "website", ld: { "@context": "https://schema.org", "@graph": graph },
   })}
 <body>
 <main>
-${chrome(lang, guidePath(other))}
+${chrome(lang, LANGS)}
 ${crumbs(lang)}
 <h1>${t.hubH1}</h1>
 <p class="sub">${esc(t.hubSub)}</p>
@@ -451,25 +492,27 @@ ${footer(lang)}
 export function parseGuides(sources: Source[]): Guide[] {
   const guides: Guide[] = [];
   for (const src of sources) {
-    const m = /^(en|zh)\/([a-z0-9-]+)\.md$/.exec(src.path);
-    if (!m) throw new GuideError(`${src.path}: guides live at <en|zh>/<slug>.md`);
+    const m = /^(en|zh|zh-hant)\/([a-z0-9-]+)\.md$/.exec(src.path);
+    if (!m) throw new GuideError(`${src.path}: guides live at <en|zh|zh-hant>/<slug>.md`);
     const { meta, body } = parseFrontMatter(src.text, src.path);
-    if (meta.lang !== m[1] || meta.slug !== m[2]) throw new GuideError(`${src.path}: lang and slug must match the path`);
+    if (CONTENT_DIRS[meta.lang] !== m[1] || meta.slug !== m[2]) throw new GuideError(`${src.path}: lang and slug must match the path`);
     resetIds();
     const { html, headings } = render(body, meta.lang);
     guides.push({ meta, html, headings });
   }
   const order = (a: Guide, b: Guide) => a.meta.order - b.meta.order || a.meta.slug.localeCompare(b.meta.slug);
   guides.sort(order);
-  const en = new Set(guides.filter((g) => g.meta.lang === "en").map((g) => g.meta.slug));
-  const zh = new Set(guides.filter((g) => g.meta.lang === "zh").map((g) => g.meta.slug));
+  const written = (lang: Lang) => new Set(guides.filter((g) => g.meta.lang === lang).map((g) => g.meta.slug));
+  const has = Object.fromEntries(LANGS.map((l) => [l, written(l)])) as Record<Lang, Set<string>>;
   const englishOnly = new Set(guides.filter((g) => g.meta.langs.length === 1).map((g) => g.meta.slug));
-  for (const slug of new Set([...en, ...zh])) {
+  for (const slug of new Set(guides.map((g) => g.meta.slug))) {
     if (englishOnly.has(slug)) {
-      if (zh.has(slug)) throw new GuideError(`guide ${slug} has a zh source, so it cannot say langs: en`);
+      const chinese = LANGS.filter((l) => l !== "en" && has[l].has(slug));
+      if (chinese.length) throw new GuideError(`guide ${slug} has a ${CONTENT_DIRS[chinese[0]]} source, so it cannot say langs: en`);
       continue;
     }
-    if (!en.has(slug) || !zh.has(slug)) throw new GuideError(`guide ${slug} needs both an en and a zh source, or langs: en`);
+    const missing = LANGS.filter((l) => !has[l].has(slug));
+    if (missing.length) throw new GuideError(`guide ${slug} needs an en, a zh and a zh-hant source, or langs: en; it lacks ${missing.map((l) => CONTENT_DIRS[l]).join(", ")}`);
   }
   return guides;
 }
@@ -480,15 +523,15 @@ const SITEMAP_END = "  <!-- /guides -->";
 function sitemapEntries(guides: Guide[]): string {
   const slugs = [...new Set(guides.map((g) => g.meta.slug))];
   const updated = new Map(guides.map((g) => [`${g.meta.lang}/${g.meta.slug}`, g.meta.updated]));
-  const written = (slug?: string): Lang[] => (slug ? guides.find((g) => g.meta.slug === slug)!.meta.langs : ["en", "zh"]);
+  const written = (slug?: string): readonly Lang[] => (slug ? guides.find((g) => g.meta.slug === slug)!.meta.langs : LANGS);
   const entry = (lang: Lang, slug?: string) => {
-    const alt = [...written(slug).map((l) => [T[l].htmlLang, guidePath(l, slug)]), ["x-default", guidePath("en", slug)]]
-      .map(([hreflang, path]) => `    <xhtml:link rel="alternate" hreflang="${hreflang}" href="${SITE_ORIGIN}${path}" />`).join("\n");
+    const alt = alternateLinks(written(slug), slug)
+      .map(([hreflang, href]) => `    <xhtml:link rel="alternate" hreflang="${hreflang}" href="${href}" />`).join("\n");
     const lastmod = slug ? `\n    <lastmod>${updated.get(`${lang}/${slug}`)}</lastmod>` : "";
     return `  <url>\n    <loc>${SITE_ORIGIN}${guidePath(lang, slug)}</loc>${lastmod}\n${alt}\n  </url>`;
   };
   const out: string[] = [];
-  for (const lang of ["en", "zh"] as Lang[]) {
+  for (const lang of LANGS) {
     out.push(entry(lang));
     for (const slug of slugs) if (written(slug).includes(lang)) out.push(entry(lang, slug));
   }
@@ -511,9 +554,9 @@ const LLMS_END = "<!-- /guides -->";
 
 /** llms.txt with its guides section replaced: each guide in each language, one line apiece. */
 export function withGuidesInLlms(llms: string, guides: Guide[]): string {
-  const heading = { en: "## Guides (English)", zh: "## 攻略（中文）" };
+  const heading = { en: "## Guides (English)", zh: "## 攻略（简体中文）", hant: "## 攻略（繁體中文）" };
   const lines = [LLMS_START];
-  for (const lang of ["en", "zh"] as Lang[]) {
+  for (const lang of LANGS) {
     lines.push("", heading[lang], "");
     for (const g of guides.filter((x) => x.meta.lang === lang)) {
       lines.push(`- [${plain(g.meta.title)}](${SITE_ORIGIN}${guidePath(lang, g.meta.slug)}): ${plain(g.meta.description)}`);
@@ -531,7 +574,7 @@ export function buildSite(sources: Source[], sitemap: string, llms: string): Map
   const guides = parseGuides(sources);
   const byKey = new Map(guides.map((g) => [`${g.meta.lang}/${g.meta.slug}`, g]));
   const out = new Map<string, string>();
-  for (const lang of ["en", "zh"] as Lang[]) {
+  for (const lang of LANGS) {
     const mine = guides.filter((g) => g.meta.lang === lang);
     out.set(outputFile(guidePath(lang)), hubPage(lang, mine));
     for (const g of mine) out.set(outputFile(guidePath(lang, g.meta.slug)), guidePage(g, byKey));

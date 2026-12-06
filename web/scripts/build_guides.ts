@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GUIDE_DIRS, buildSite, type Source } from "../src/guides/site.ts";
+import { CONTENT_DIRS, GUIDE_DIRS, LANGS, buildSite, type Source } from "../src/guides/site.ts";
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CONTENT = join(WEB, "content", "guides");
@@ -14,11 +14,12 @@ const PUBLIC = join(WEB, "public");
 
 function readSources(): Source[] {
   const out: Source[] = [];
-  for (const lang of ["en", "zh"]) {
-    const dir = join(CONTENT, lang);
+  for (const lang of LANGS) {
+    const sub = CONTENT_DIRS[lang];
+    const dir = join(CONTENT, sub);
     if (!existsSync(dir)) continue;
     for (const name of readdirSync(dir).sort()) {
-      if (name.endsWith(".md")) out.push({ path: `${lang}/${name}`, text: readFileSync(join(dir, name), "utf8") });
+      if (name.endsWith(".md")) out.push({ path: `${sub}/${name}`, text: readFileSync(join(dir, name), "utf8") });
     }
   }
   return out;

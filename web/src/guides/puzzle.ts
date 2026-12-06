@@ -44,6 +44,19 @@ const T = {
       or: " 或 ",
     },
   },
+  hant: {
+    next: "下一題",
+    back: "回到題目列表",
+    start: "開始做題",
+    out: {
+      right: "答對了：你選 {p}，模擬結果支持 {f}。",
+      wrong: "你選了 {p}。模擬結果支持 {f}。",
+      progress: "已答對 {n} / {t} 題",
+      puzzle: "第 {n} 題",
+      comma: "、",
+      or: " 或 ",
+    },
+  },
 } as const;
 
 /** The `answer` front matter as option letters, e.g. "B C D". */
@@ -68,7 +81,7 @@ export function neutralTitle(meta: FrontMatter, headings: Heading[]): string {
 
 // An option's note of which bot played it, in either language; hidden until the pick.
 // Each is a whole sentence, so the option reads the same with it hidden.
-const BOT_PLAY = /\s*(This is (?:the rule-based|our) bot's play\.|这是(?:规则机器人|我们 AI )的出法。)/;
+const BOT_PLAY = /\s*(This is (?:the rule-based|our) bot's play\.|这是(?:规则机器人|我们 AI )的出法。|這是(?:規則機器人|我們 AI )的出法。)/;
 const LATER = (m: string) => `${/^\s/.test(m) ? " " : ""}<span data-pz-later>${m.trim()}</span>`;
 
 const OPTION_ITEM = /^<li><strong>([A-D])\.<\/strong>/;
@@ -83,7 +96,7 @@ function tableLevels(html: string, where: string): Map<string, number> {
   if (!table) throw new GuideError(`${where}: the answer needs a table of the options`);
   const cells = (row: string) => [...row.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((m) => textOf(m[1]));
   const rows = [...table[1].matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => cells(m[1]));
-  const col = rows[0].findIndex((c) => /Average levels|平均升级/.test(c));
+  const col = rows[0].findIndex((c) => /Average levels|平均升级|平均升級/.test(c));
   if (col < 0) throw new GuideError(`${where}: the option table needs an average-levels column`);
   const out = new Map<string, number>();
   for (const row of rows.slice(1)) {

@@ -47,10 +47,9 @@ def arm_names(arm=arms.STACK_ARM):
 def side_envs(directories, *, arm=arms.STACK_ARM):
     """Resolve all release packages and verify exactly the planned flag change."""
     manifest = releases.load(55)
-    if releases.fly_env() != manifest["env"]:
-        raise ValueError("fly.toml is not the pinned R55 environment")
+    reference_env = manifest["env"]
     mappings = arms.mappings(directories)
-    control = served_config.served_env(mappings=mappings)
+    control = served_config.served_env(base_env=reference_env, mappings=mappings)
     names = arm_names(arm)
     overrides = REDUCED_OVERRIDES if arm == arms.REDUCED_STACK_ARM else OVERRIDES
     treated = served_config.apply_overrides(control, overrides) | EXTRA_FLAGS
@@ -64,7 +63,7 @@ def side_envs(directories, *, arm=arms.STACK_ARM):
     if (control["SHENGJI_BOT"] != names["def"] or treated["SHENGJI_BOT"] != names["ex"]
             or served_config.registry_name(control) != names["def"]):
         raise ValueError("the registry did not build the pinned stack and served R55")
-    unexplained = served_config.unexplained_diff(control, mappings=mappings)
+    unexplained = served_config.unexplained_diff(control, base_env=reference_env, mappings=mappings)
     if unexplained:
         raise ValueError(f"R55 environment drift: {unexplained}")
     return control, treated, dict(

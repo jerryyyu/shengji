@@ -67,7 +67,7 @@ def full_verdict_kind(kind):
 
 
 def mappings(directories):
-    """fly.toml volume path -> verified local copy, for every release 55 package."""
+    """Release manifest volume path -> verified local copy, for every release 55 package."""
     manifest = releases.load(RELEASE)
     paths = {}
     for directory in directories:
@@ -75,7 +75,7 @@ def mappings(directories):
     if set(paths) != set(manifest["packages"]):
         raise ArmError(f"missing release {RELEASE} packages: {sorted(set(manifest['packages']) - set(paths))}")
     mapped = releases.local_env(manifest, paths)
-    return {v: mapped[k] for k, v in served_config.fly_env().items() if k in mapped and v != mapped[k]}
+    return {v: mapped[k] for k, v in manifest["env"].items() if k in mapped and v != mapped[k]}
 
 
 def side_envs(arm, directories):
@@ -84,13 +84,13 @@ def side_envs(arm, directories):
         raise ArmError(f"unknown arm {arm!r}")
     overrides = ARMS[arm][0]
     manifest = releases.load(RELEASE)
-    if releases.fly_env() != manifest["env"]:
-        raise ArmError(f"fly.toml is not release {RELEASE}'s env")
+    reference_env = manifest["env"]
     maps = mappings(directories)
-    defender = served_config.served_env(mappings=maps)
-    exploiter = served_config.served_env(mappings=maps, overrides=overrides)
-    bad = dict(defender=served_config.unexplained_diff(defender, mappings=maps),
-               exploiter=served_config.unexplained_diff(exploiter, overrides=overrides, mappings=maps))
+    defender = served_config.served_env(base_env=reference_env, mappings=maps)
+    exploiter = served_config.served_env(base_env=reference_env, mappings=maps, overrides=overrides)
+    bad = dict(defender=served_config.unexplained_diff(defender, base_env=reference_env, mappings=maps),
+               exploiter=served_config.unexplained_diff(exploiter, base_env=reference_env,
+                                                    overrides=overrides, mappings=maps))
     if bad["defender"] or bad["exploiter"]:
         raise ArmError(f"unexplained environment differences: {bad}")
     diff = served_config.env_diff(exploiter, defender)

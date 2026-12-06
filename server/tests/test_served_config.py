@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from shengji import releases
 from shengji.eval import served_config as sc
 
 SERVER = Path(__file__).resolve().parents[1]
@@ -60,6 +61,19 @@ def test_served_env_is_fly_toml_with_mapped_paths():
                                             "SHENGJI_PV_BELIEF_CKPT"})
     assert env["SHENGJI_PV_CKPT"] == "/local/pv.npz"
     assert sc.unexplained_diff(env, mappings=MAP) == []
+
+
+def test_pinned_release_supplies_the_reference_for_mapping_and_drift():
+    reference = releases.load(55)["env"]
+    mappings = {reference["SHENGJI_PV_UNIFIED_CKPT"]: "/local/r55-unified.npz"}
+    env = sc.served_env(base_env=reference, mappings=mappings)
+    assert env["SHENGJI_PV_UNIFIED_CKPT"] == "/local/r55-unified.npz"
+    assert env["SHENGJI_BOT"] == reference["SHENGJI_BOT"]
+    assert sc.unexplained_diff(env, base_env=reference, mappings=mappings) == []
+    env["SHENGJI_BOT"] = "different-policy"
+    assert sc.unexplained_diff(env, base_env=reference, mappings=mappings) == ["SHENGJI_BOT"]
+    with pytest.raises(sc.ServedConfigError, match="choose one reference"):
+        sc.served_env(base_env=reference, fly_toml=sc.FLY_TOML)
 
 
 def served_already(name: str) -> bool:

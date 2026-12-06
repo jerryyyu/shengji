@@ -84,8 +84,7 @@ def served_env(inputs=DEFAULT_INPUTS, overrides=()):
     from shengji import releases
     from shengji.eval import served_config
     manifest = releases.load(RELEASE)
-    if releases.fly_env() != manifest["env"]:
-        raise ValueError(f"fly.toml is not release {RELEASE}'s env")
+    reference_env = manifest["env"]
     paths = {}
     for directory in inputs:
         if Path(directory).is_dir():
@@ -98,9 +97,9 @@ def served_env(inputs=DEFAULT_INPUTS, overrides=()):
     if set(paths) != set(manifest["packages"]):
         raise ValueError(f"missing release {RELEASE} packages: {sorted(set(manifest['packages']) - set(paths))}")
     mapped = releases.local_env(manifest, paths)
-    maps = {v: mapped[k] for k, v in served_config.fly_env().items() if k in mapped and v != mapped[k]}
-    env = served_config.served_env(mappings=maps, overrides=tuple(overrides))
-    bad = served_config.unexplained_diff(env, mappings=maps, overrides=tuple(overrides))
+    maps = {v: mapped[k] for k, v in reference_env.items() if k in mapped and v != mapped[k]}
+    env = served_config.served_env(base_env=reference_env, mappings=maps, overrides=tuple(overrides))
+    bad = served_config.unexplained_diff(env, base_env=reference_env, mappings=maps, overrides=tuple(overrides))
     if bad:
         raise ValueError(f"unexplained environment differences: {bad}")
     if not overrides and env["SHENGJI_BOT"] != manifest["bot_name"]:

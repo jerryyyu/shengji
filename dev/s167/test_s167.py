@@ -71,7 +71,7 @@ def test_sides_differ_by_exactly_the_overrides(package_dirs):
     assert served_config.env_diff(exploiter, defender) == sorted(
         {"SHENGJI_PV_BELIEF_FAITHFUL", "SHENGJI_PV_HISTORY_VALID_FILL", "SHENGJI_BOT"})
     assert receipt["unexplained_diff"] == {"defender": [], "exploiter": []}
-    assert defender["SHENGJI_BOT"] == served_config.fly_env()["SHENGJI_BOT"] == DEF
+    assert defender["SHENGJI_BOT"] == releases.load(55)["bot_name"] == DEF
     assert exploiter["SHENGJI_BOT"] == EX and "SHENGJI_PV_PROPOSAL_CAPS" not in exploiter
 
 

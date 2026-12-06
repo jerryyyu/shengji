@@ -17,7 +17,7 @@ from shengji.rl.value_model import ValueModelConfig, ValueNetwork
 from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
 from shengji.luna.game import _round_from_snapshot, _state_snapshot
 from tests.test_cwv_static_public import _state_after
-from tests.test_world_shortlist import round_signature
+from tests.game_state_helpers import round_signature
 
 
 @pytest.mark.parametrize("plies", [1, 35, 70])

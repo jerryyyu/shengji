@@ -15,7 +15,7 @@ from shengji.train.cwv_double_shortlist import (
     DoubleShortlistError,
 )
 from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
-from tests.test_world_shortlist import play_state, round_signature
+from tests.game_state_helpers import play_state, round_signature
 
 
 class PointsNet:

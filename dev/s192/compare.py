@@ -133,10 +133,10 @@ def _sides(inputs):
 def _start_deal(seed, index):
     from dev.s171 import census
     from shengji.train.data import deal_key
-    from shengji.train.leaf_screen import _game_factory_for
+    from dev.s170.rounds import game_factory_for
 
     kind, rank, banker = census.round_plan(index)
-    game = _game_factory_for(rank, banker)(random.Random(seed))
+    game = game_factory_for(rank, banker)(random.Random(seed))
     rnd = game.start_round()
     if (rnd.trump_rank, rnd.banker, rnd.first_round) != (rank, banker, kind == "first"):
         raise ValueError("round does not match the mixed schedule")

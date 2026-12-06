@@ -52,7 +52,7 @@ def test_real_factory_keeps_flat_baseline_uncorrected_and_bury_mro(monkeypatch):
 def test_levels_shortlist_baseline_uses_same_selector_without_model_evaluation(monkeypatch):
     import random
     import numpy as np
-    from tests.test_world_shortlist import play_state
+    from tests.game_state_helpers import play_state
     from shengji.ai.memory import Memory
     calls = []
     def score(leaves, seat):

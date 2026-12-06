@@ -9,7 +9,7 @@ from shengji.ai.memory import Memory
 from shengji.ai.registry import make_bot
 from shengji.engine.legal import uniform_suit, validate_lead
 from shengji.harvest import room_log, trajectory
-from tests.test_world_shortlist import play_state
+from tests.game_state_helpers import play_state
 
 
 def _lead_state():

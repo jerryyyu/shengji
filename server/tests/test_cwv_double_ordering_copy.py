@@ -15,7 +15,7 @@ from tests.test_cwv_double_successor_reuse import (
     _real_bot, _scientific,
 )
 from tests.test_cwv_static_public import _state_after
-from tests.test_world_shortlist import round_signature
+from tests.game_state_helpers import round_signature
 
 
 def test_only_ordering_is_shared_and_trick_cache_aliases_stay_isolated():

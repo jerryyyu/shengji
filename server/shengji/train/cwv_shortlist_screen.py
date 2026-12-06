@@ -12,11 +12,16 @@ import math
 import os
 from pathlib import Path
 import platform
+import random
 import threading
 import time
+from collections.abc import Callable
 
 from ..ai.cwv_policy import shared_evaluator
 from ..ai.registry import REGISTRY, make_bot, register_pv_search_policies
+from ..engine.cards import RANKS
+from ..engine.game import Game
+from ..engine.round import Round
 from ..oracle import screen as duel
 from .cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
 from .cwv_double_shortlist import CWVDoubleShortlistBot
@@ -25,7 +30,6 @@ from .cwv_bury_policy import CWVBuryBot
 from .cwv_corrected_rollout import CWVCorrectedRolloutBot, CWVCorrectedRolloutBuryBot
 from .cwv_wide_tail import CWVWideTailBot, CWVWideTailConfig
 from .cwv_prior_admission import CWVPriorAdmissionBot, CWVPriorAdmissionConfig
-from .leaf_screen import _game_factory_for, parse_trump_ranks
 from .search_screen import (
     TimedPolicy, _publish, _run_pending, bind_output_config,
     execution_source_identity, exact_follow_points_summary, exact_follow_summary,
@@ -44,6 +48,42 @@ ARMS = ("learned", "uniform", "production", "identity", "policy")
 #: ever written to a config, so a "first" config and recipe are byte-identical
 #: to those written before the option.
 ROUND_KINDS = ("first", "fixed_banker")
+
+
+def parse_trump_ranks(text: str) -> tuple[str, ...]:
+    """Comma-separated ranks, each one of RANKS, distinct, non-empty."""
+    ranks = tuple(part.strip() for part in str(text).split(","))
+    if not ranks or any(not r for r in ranks):
+        raise ValueError("trump ranks must be a non-empty comma-separated list")
+    bad = [r for r in ranks if r not in RANKS]
+    if bad:
+        raise ValueError(f"unknown trump rank(s) {bad}; ranks are {list(RANKS)}")
+    if len(set(ranks)) != len(ranks):
+        raise ValueError("trump ranks must be distinct")
+    return ranks
+
+
+def _game_factory_for(rank: str, banker: int | None = None) -> Callable[[random.Random], Game]:
+    """``banker=None``: a first round, whose first declarer becomes banker.  ``banker`` a seat: a
+    later round of a game in progress, as ``Game.start_round`` builds it -- the banker is fixed,
+    ``rank`` is the banker team's level, and declaring only names the trump suit."""
+    if banker is not None and (type(banker) is not int or not 0 <= banker < 4):
+        raise ValueError(f"fixed banker must be a seat 0..3, got {banker!r}")
+
+    def game_factory(rng: random.Random) -> Game:
+        game = Game(rng)
+        game.level_idx = [RANKS.index(rank), RANKS.index(rank)]
+
+        # Game.start_round uses rank 2 while the banker is unknown; the first-round declaration rule
+        # stays and the trump rank cycles by cluster.  With a fixed banker this is exactly
+        # Game.start_round: Round(level of the banker's team, banker, rng).
+        def start() -> Round:
+            game.round = Round(rank, banker, game.rng)
+            game.round_no += 1
+            return game.round
+        game.start_round = start
+        return game
+    return game_factory
 
 
 class CWVWideTailBuryBot(CWVBuryBot, CWVWideTailBot):

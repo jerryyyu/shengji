@@ -446,7 +446,7 @@ def _shortlist_decision(checkpoint, *, encoding):
     from shengji.ai import cwv_static_encoding as static
     from shengji.ai.cwv_policy import CompleteWorldEvaluator
     from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
-    from tests.test_world_shortlist import play_state
+    from tests.game_state_helpers import play_state
 
     widths: list[int] = []
 

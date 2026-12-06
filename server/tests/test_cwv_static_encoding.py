@@ -17,7 +17,7 @@ from shengji.rl.value_afterstate import ValueAfterstateError, tensors_from_round
 from shengji.rl.value_model import ValueModelConfig, ValueNetwork
 from shengji.train import cwv_shortlist_screen as screen
 from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
-from tests.test_world_shortlist import play_state, round_signature
+from tests.game_state_helpers import play_state, round_signature
 from game_state_helpers import state_after as _state_after
 
 

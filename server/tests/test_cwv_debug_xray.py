@@ -18,7 +18,7 @@ from shengji.api import debug, model_serving
 from shengji.api.debug_play import MAX_CANDIDATES, play_analysis
 from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
 from tests.test_debug_xray import _lead_state, _RecordingBot
-from tests.test_world_shortlist import play_state, round_signature
+from tests.game_state_helpers import play_state, round_signature
 
 
 class Values:

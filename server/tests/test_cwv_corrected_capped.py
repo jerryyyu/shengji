@@ -5,7 +5,7 @@ import pytest
 from shengji.train import cwv_shortlist_screen as screen
 from shengji.train.cwv_corrected_rollout import CWVCorrectedRolloutBot
 from shengji.train.screen_deadline import DeadlineSession, RECIPE
-from tests.test_world_shortlist import play_state
+from tests.game_state_helpers import play_state
 from tests.test_cwv_shortlist_screen import cfg
 
 

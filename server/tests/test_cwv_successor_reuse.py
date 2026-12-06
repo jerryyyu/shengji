@@ -10,7 +10,7 @@ from shengji.ai.cwv_successor_reuse import TensorInputCache, WorldSuccessorCache
 from shengji.engine.round import actual_play_after
 from shengji.harvest.legal import enumerate_legal
 from shengji.rl.value_afterstate import tensors_from_round
-from tests.test_world_shortlist import play_state
+from tests.game_state_helpers import play_state
 
 
 def _world(rnd):

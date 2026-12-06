@@ -15,7 +15,7 @@ from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
 from shengji.train import cwv_shortlist_screen as screen
 from tests.test_cwv_static_public import _state_after
 from tests.test_cwv_shortlist_screen import cfg
-from tests.test_world_shortlist import round_signature
+from tests.game_state_helpers import round_signature
 
 
 @pytest.mark.parametrize("architecture,encoding", [

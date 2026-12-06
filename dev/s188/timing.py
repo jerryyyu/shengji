@@ -20,7 +20,7 @@ def time_deal(side, *, seed0, index, source_head, run_id):
     """Run the same mixed schedule as the identity capture without a scorer hook."""
     import duel
     from shengji.eval import served_config
-    from shengji.train.leaf_screen import _game_factory_for
+    from rounds import game_factory_for
 
     if index < 0:
         raise ValueError("deal index must be nonnegative")
@@ -28,7 +28,7 @@ def time_deal(side, *, seed0, index, source_head, run_id):
     load_start = list(os.getloadavg())
     seed = seed0 + index
     kind, rank, banker = duel.round_plan(index)
-    game = _game_factory_for(rank, banker)(random.Random(seed))
+    game = game_factory_for(rank, banker)(random.Random(seed))
     rnd = game.start_round()
     if (rnd.trump_rank, rnd.banker, rnd.first_round) != (rank, banker, kind == "first"):
         raise ValueError("round does not match the timing schedule")

@@ -40,11 +40,11 @@ def _cards(value):
 
 def _replay(deal, seed, seed0):
     from shengji.engine.game import Game
-    from shengji.train.leaf_screen import _game_factory_for
+    from dev.s170.rounds import game_factory_for
 
     kind, rank, fixed = census.round_plan(seed - seed0)
     _require((deal["round_kind"], deal["trump_rank"]) == (kind, rank), "round plan differs")
-    game = Game(random.Random(seed)) if fixed is None else _game_factory_for(rank, fixed)(random.Random(seed))
+    game = Game(random.Random(seed)) if fixed is None else game_factory_for(rank, fixed)(random.Random(seed))
     rnd = game.start_round()
     moves = iter(deal["moves"])
     end = object()

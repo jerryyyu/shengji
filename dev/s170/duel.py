@@ -15,13 +15,13 @@ from hashlib import sha256
 from unittest.mock import patch
 
 from shengji.ai.env import observe_committed_play
-from shengji.engine.cards import points, total_points
+from shengji.engine.cards import RANKS, points, total_points
 from shengji.engine.game import Game
 from shengji.eval import served_config
 from shengji.train.data import deal_key
-from shengji.train.leaf_screen import RANKS, _game_factory_for
 
 import site_evidence
+from rounds import game_factory_for
 
 SCHEMA = "s170-deal-v1"
 SEAT_SEED_STRIDE = 16
@@ -166,7 +166,7 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
     if kind == "first":
         game = Game(random.Random(deal_seed))
     else:
-        game = _game_factory_for(rank, fixed)(random.Random(deal_seed))
+        game = game_factory_for(rank, fixed)(random.Random(deal_seed))
     declares, calls = [], []
     details = [] if declare_details or declaration_only or declare_profile else None
     comparison = [] if declare_compare else None

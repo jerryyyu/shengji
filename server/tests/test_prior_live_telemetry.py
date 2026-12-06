@@ -25,7 +25,7 @@ from shengji.train.cwv_shortlist import CWVShortlistBot
 from shengji.train.cwv_shortlist import CWVShortlistConfig
 from tests.test_cwv_prior_admission import prior_ckpt, recipe  # noqa: F401
 from tests.test_cwv_shortlist import Values
-from tests.test_world_shortlist import play_state
+from tests.game_state_helpers import play_state
 
 
 def test_below_threshold_records_the_legal_count_without_claiming_admission(prior_ckpt):

@@ -12,7 +12,7 @@ from shengji.rl import encode_versions as ev
 from shengji.rl.encode_opponent_pairs import (N_OPPONENT_PAIR_COLUMNS, OPPONENT_PAIR_COLUMNS,
                                               opponent_pair_columns)
 from shengji.rl.encoder_identity import encoder_contract
-from tests.test_world_shortlist import play_state
+from tests.game_state_helpers import play_state
 # the trainer fixture family is module-local to test_cwv_train; importing registers it
 from tests.test_cwv_train import store_dir, other_dir, records, other_records, luna, blocks  # noqa: F401
 

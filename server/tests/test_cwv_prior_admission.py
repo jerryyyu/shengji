@@ -18,7 +18,7 @@ from shengji.train.cwv_prior_admission import CWVPriorAdmissionBot, CWVPriorAdmi
 from shengji.train.cwv_shortlist import CWVShortlistConfig
 from shengji.train.screen_deadline import _phases
 from tests.test_cwv_shortlist import Values
-from tests.test_world_shortlist import play_state, round_signature
+from tests.game_state_helpers import play_state, round_signature
 
 
 @pytest.fixture(scope="module")

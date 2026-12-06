@@ -12,7 +12,7 @@ from shengji.rl.value_model import ValueModelConfig, ValueNetwork
 from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
 from tests.test_cwv_successor_reuse import _accepted_candidates
 from tests.test_cwv_v2_static_widen import _state_after
-from tests.test_world_shortlist import play_state
+from tests.game_state_helpers import play_state
 
 
 def _evaluator(encoding="mlp-static", version=2):

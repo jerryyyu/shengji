@@ -71,7 +71,7 @@ RULE_FIELDS = ("lead_anchor_applied", "tiebreak_applied", "exact_follow_applied"
 def round_plan(index):
     if index % 10 in FIRST_INDICES:
         return ("first", "2", None)
-    from shengji.train.leaf_screen import RANKS
+    from shengji.engine.cards import RANKS
     return ("fixed_banker", RANKS[index % 13], index % 4)
 
 
@@ -278,11 +278,11 @@ def play_deal(deal_seed, seed0, side, *, instrument=True, dd=True):
     from shengji.ai.env import observe_committed_play
     from shengji.engine.game import Game
     from shengji.eval import served_config
-    from shengji.train.leaf_screen import _game_factory_for
+    from dev.s170.rounds import game_factory_for
     index = deal_seed - seed0
     kind, rank, fixed = round_plan(index)
     bots = [side.make(seat_seed(deal_seed, s)) for s in range(4)]
-    game = Game(random.Random(deal_seed)) if kind == "first" else _game_factory_for(rank, fixed)(random.Random(deal_seed))
+    game = Game(random.Random(deal_seed)) if kind == "first" else game_factory_for(rank, fixed)(random.Random(deal_seed))
     moves, declares, plays = [], [], []
     bury = None
     with served_config.process_env(side.env):

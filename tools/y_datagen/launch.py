@@ -78,7 +78,12 @@ def _s190_census_binding(spec):
             or tuple(words[variant:variant + len(baseline)]) != baseline):
         raise Refused('S190 co-run requires a labeled tranche and exact MPS command')
     bindings = {}
-    for name, arms in (('arms.r2', ('baseline', 'end-only', 'wide')), ('arms.r3', ('end-only', 'wide'))):
+    arm_sets = (
+        ('arms.r2', ('baseline', 'end-only', 'wide')),
+        ('arms.r3', ('end-only', 'wide')),
+        ('arms.r4', ('wide',)),
+    )
+    for name, arms in arm_sets:
         wrapper = lane / f'{name}.sh'
         sha = spec['files'].get(str(wrapper))
         if not sha:

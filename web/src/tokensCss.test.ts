@@ -88,13 +88,10 @@ describe("radii", () => {
   // the scale, a circle, square, a corner that follows its box (calc), and
   // hairline details too small for a step (a grab bar's 3px, a 1px tick)
   const OK = /^(?:var\(--(?:r-[\w-]+|ctl-r)\)|calc\(.*\)|50%|0|inherit|1px|1\.5px|3px)$/;
-  // corners within 2px of a step, kept as written so this change draws the
-  // same pixels; a later change snaps them (VISUAL.md "Decisions")
-  const SNAP_PENDING = new Set(["4px", "5px", "7px", "8px", "9px", "12px", "16px"]);
   it.each(CSS)("%s draws its corners from the --r-* scale", (f) => {
     const css = stripComments(read(f));
     const bad = decls(css, /^border(?:-[a-z]+)?-radius$/)
-      .flatMap(({ value, line }) => split(value, /\s/).filter((v) => !OK.test(v) && !SNAP_PENDING.has(v)).map((v) => `${f}:${line} ${v}`));
+      .flatMap(({ value, line }) => split(value, /\s/).filter((v) => !OK.test(v)).map((v) => `${f}:${line} ${v}`));
     expect(bad).toEqual([]);
   });
 });

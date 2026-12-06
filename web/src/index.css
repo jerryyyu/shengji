@@ -85,9 +85,9 @@ textarea:focus-visible {
 
 .panel {
   margin: auto; /* keeps overflowing panels scroll-reachable in short viewports */
-  background: linear-gradient(180deg, var(--panel) 0%, var(--page-lo) 100%);
+  background: linear-gradient(180deg, var(--page) 0%, var(--page-lo) 100%);
   border: 1px solid var(--edge);
-  border-radius: 16px;
+  border-radius: var(--r-l);
   box-shadow: var(--shadow-panel);
   padding: 32px;
 }
@@ -202,7 +202,7 @@ textarea:focus-visible {
 .btn.big {
   padding: 12px 24px;
   font-size: var(--fs-16);
-  border-radius: 12px;
+  border-radius: var(--r-m);
 }
 
 .team-dot {
@@ -333,7 +333,7 @@ textarea:focus-visible {
   border: 1px solid var(--danger);
   color: var(--danger-ink);
   padding: 8px 16px;
-  border-radius: 12px;
+  border-radius: var(--r-m);
   font-size: var(--fs-14);
   font-weight: 600;
   line-height: 1.3;
@@ -776,7 +776,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   height: 34px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-s);
   background: none;
   font-size: var(--fs-17);
   line-height: 1;
@@ -886,7 +886,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
 @media (max-width: 600px) and (pointer: coarse), (max-height: 500px) and (pointer: coarse) {
   .lobby-screen,
   .games-screen {
-    background: linear-gradient(180deg, var(--panel) 0%, var(--page-lo) 100%);
+    background: linear-gradient(180deg, var(--page) 0%, var(--page-lo) 100%);
   }
 
   .lobby-screen > .panel,
@@ -1114,7 +1114,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   display: flex;
   flex-direction: column;
   padding: 5px;
-  border-radius: 12px;
+  border-radius: var(--r-m);
   border: 1px solid var(--edge);
   background: var(--menu);       /* opaque: cards under a translucent menu read as menu rows */
   box-shadow: var(--shadow-menu);
@@ -1135,7 +1135,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   min-height: 44px;
   padding: 6px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-s);
   background: none;
   color: var(--text);
   font: 500 var(--fs-13) inherit;
@@ -1169,7 +1169,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 9px;
+  border-radius: var(--r-s);
   border: 1px solid var(--grp-edge);
   background: var(--well);
   color: var(--gold);
@@ -1191,7 +1191,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   flex: none;
   justify-content: center;
   border: 1px solid var(--edge-raised);
-  border-radius: 9px;
+  border-radius: var(--r-s);
   padding: 0 14px;
   font-weight: 600;
 }
@@ -1991,7 +1991,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
   border-radius: var(--r-pill);
   border: 1px solid var(--grp-edge);
   background: rgba(var(--ground-rgb), 0.9);
-  box-shadow: var(--shadow-away);
+  box-shadow: var(--elev-1);
   white-space: nowrap;
 }
 
@@ -2280,7 +2280,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   align-items: center;
   justify-content: center;
   height: 24px;
-  border-radius: 7px;
+  border-radius: var(--r-xs);
   border: 1.5px solid transparent;
   color: var(--muted-cool);
   font-size: var(--fs-13, 13px);
@@ -2934,7 +2934,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     flex: none;
     margin: 0 -5px -5px;
     padding: 6px 15px 11px;
-    border-radius: 0 0 12px 12px;
+    border-radius: 0 0 var(--r-m) var(--r-m);
     border-top: 1px solid var(--edge);
     background: var(--menu);
   }
@@ -3198,7 +3198,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     max-width: calc(var(--view-w) * 0.6);
     padding: 5px 10px;
     border: 1px solid var(--edge);
-    border-radius: 8px;
+    border-radius: var(--r-s);
     background: var(--menu);
     color: var(--text);
     font-size: var(--fs-12);
@@ -4029,7 +4029,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     max-width: 60vw;
     padding: 5px 10px;
     border: 1px solid var(--edge);
-    border-radius: 8px;
+    border-radius: var(--r-s);
     background: var(--menu);
     color: var(--text);
     font-size: max(var(--fs-13), calc(13 * var(--u)));
@@ -4521,7 +4521,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   font-weight: 700;
   letter-spacing: 0.06em;
   padding: 0 5px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: var(--xr-tag);
   color: var(--bot-ink);
   margin-left: 4px;
@@ -4554,7 +4554,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   max-height: min(380px, calc(100dvh - 80px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
   display: flex; flex-direction: column;
   background: var(--chat-ground); color: var(--chat-ink);
-  border: 1px solid rgba(var(--white-rgb), 0.16); border-radius: 12px;
+  border: 1px solid rgba(var(--white-rgb), 0.16); border-radius: var(--r-m);
   box-shadow: var(--shadow-popover);
 }
 .chat-head {
@@ -4633,7 +4633,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
 @media (prefers-reduced-transparency: reduce) {
   .modal-backdrop { backdrop-filter: none; background: var(--well); }
-  .hud-menu, .chat-panel, .xray-panel { background: var(--panel); }
+  .hud-menu, .chat-panel, .xray-panel { background: var(--page); }
 }
 
 /* Text-heavy surfaces scale with the user's default text size. Card geometry
@@ -4672,7 +4672,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   font-size: 10px;
   font-weight: 700;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
 }
 
 .xr-badge.ok {
@@ -4814,7 +4814,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   color: var(--text);
   background: rgba(var(--well-rgb), 0.5);
   border: 1px solid var(--edge);
-  border-radius: 12px;
+  border-radius: var(--r-m);
   padding: 10px 12px;
   font: inherit;
   min-width: 0;
@@ -4888,7 +4888,7 @@ button.games-row { cursor: pointer; }
   position: relative;
   height: 230px;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--r-m);
   background:
     radial-gradient(ellipse 130% 100% at 50% 40%, var(--felt-1) 0%, var(--felt-2) 55%, var(--felt-3) 100%);
   box-shadow: inset 0 0 60px rgba(var(--black-rgb), 0.45);
@@ -4936,7 +4936,7 @@ button.games-row { cursor: pointer; }
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--r-m);
   border: 1px solid var(--edge);
   font-size: var(--fs-14);
 }
@@ -5045,7 +5045,7 @@ button.games-row { cursor: pointer; }
   align-items: center;
   gap: 10px;
   padding: 14px 10px;
-  border-radius: 12px;
+  border-radius: var(--r-m);
   /* the table's felt without its bright centre, since text sits on this picture */
   background:
     radial-gradient(ellipse 130% 100% at 50% 40%, var(--felt-2) 0%, var(--felt-3) 100%);
@@ -5186,7 +5186,7 @@ button.games-row { cursor: pointer; }
   grid-template-columns: 64px 1fr;
   gap: 10px;
   padding: 4px 10px;
-  border-radius: 8px;
+  border-radius: var(--r-s);
   font-size: 13px;
   background: rgba(var(--well-rgb), 0.55);
   border-left: 3px solid var(--text-dim);
@@ -5607,7 +5607,7 @@ button.games-row { cursor: pointer; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .tabbar,
-  .topbar-tabs { background: var(--panel); }
+  .topbar-tabs { background: var(--page); }
 }
 /* The active tab's capsule: one tab's share of the pill, moved to the tab. */
 .tabbar-capsule {
@@ -5965,7 +5965,7 @@ body.keyboard-open .tabbar { display: none; }
   z-index: 2;
   margin: -6px -6px 0;
   padding: 6px;
-  border-radius: 16px;
+  border-radius: var(--r-l);
   background: var(--tp-led);
 }
 /* Stuck, the row's backing runs on down to the tab bar, so no setting shows
@@ -6198,7 +6198,7 @@ body.keyboard-open .tabbar { display: none; }
 .segmented-btn::before { content: ""; position: absolute; inset: -4px 0; }
 .segmented-btn.on { background: var(--raised-on); color: var(--text-strong); font-weight: 700; box-shadow: var(--knob); }
 
-.grp { flex: none; list-style: none; margin: 0; padding: 0; border-radius: 12px; overflow: hidden; background: var(--raised); }
+.grp { flex: none; list-style: none; margin: 0; padding: 0; border-radius: var(--r-m); overflow: hidden; background: var(--raised); }
 .grp > li + li { border-top: 0.5px solid var(--grp-line); }
 .grp-row {
   appearance: none;
@@ -6272,7 +6272,7 @@ button.grp-row:disabled { cursor: default; }
   margin-left: 6px;
   padding: 0 4px;
   border: 1px solid var(--gold-soft);
-  border-radius: 5px;
+  border-radius: var(--r-xs);
   color: var(--gold);
   font-size: var(--fs-11);
   font-weight: 600;
@@ -6362,10 +6362,10 @@ button.me-who .grp-value.chev { flex: none; }
 .me-spark-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .me-spark-axis span:first-child { transform: none; }
 .me-spark-axis span:last-child { transform: translateX(-100%); }
-.me-spark-chip { position: absolute; bottom: 2px; white-space: nowrap; padding: 3px 8px; border-radius: 8px; background: var(--raised); box-shadow: 0 0 0 1px var(--grp-edge); color: var(--text); font-size: var(--fs-12); font-variant-numeric: tabular-nums; pointer-events: none; }
+.me-spark-chip { position: absolute; bottom: 2px; white-space: nowrap; padding: 3px 8px; border-radius: var(--r-s); background: var(--raised); box-shadow: 0 0 0 1px var(--grp-edge); color: var(--text); font-size: var(--fs-12); font-variant-numeric: tabular-nums; pointer-events: none; }
 .me-spark-chip b { font-weight: 700; }
 .me-spark-when { color: var(--text-dim); }
-.me-tile { padding: 10px 8px 9px; border-radius: 12px; background: var(--raised); text-align: center; }
+.me-tile { padding: 10px 8px 9px; border-radius: var(--r-m); background: var(--raised); text-align: center; }
 .me-tile b { display: block; font-size: clamp(22px, calc(22 * var(--tu)), 28px); font-weight: 700; letter-spacing: -0.3px; color: var(--text-strong); font-variant-numeric: tabular-nums; }
 .me-tile span { font-size: var(--fs-12); color: var(--text-dim); }
 .ios-switch {
@@ -6386,7 +6386,7 @@ button.me-who .grp-value.chev { flex: none; }
   height: 27px;
   border-radius: 50%;
   background: var(--white);
-  box-shadow: var(--knob-ios);
+  box-shadow: var(--knob);
   transition: transform var(--dur-fast) var(--ease-out);
 }
 .ios-switch.on { background: var(--positive); }
@@ -6615,7 +6615,7 @@ button[role="switch"]:active .ios-switch {
 }
 .q-switch::after {
   content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
-  background: var(--white); box-shadow: var(--knob-q); transition: transform var(--dur-resize) ease;
+  background: var(--white); box-shadow: var(--knob); transition: transform var(--dur-resize) ease;
 }
 .q-wait[aria-checked="true"] .q-switch { background: var(--switch-on-ios); }
 .q-wait[aria-checked="true"] .q-switch::after { transform: translateX(12px); }
@@ -6632,7 +6632,7 @@ button[role="switch"]:active .ios-switch {
 .play-cool-line { margin: 0; font-size: var(--fs-14); color: var(--text-dim); }
 .tp {
   display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; box-sizing: border-box;
-  border-radius: 16px; border: 1px solid rgba(var(--table-rgb), 0.45);
+  border-radius: var(--r-l); border: 1px solid rgba(var(--table-rgb), 0.45);
   background: linear-gradient(rgba(var(--table-rgb), 0.16), rgba(var(--table-rgb), 0.08)), var(--page-lo);
   color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.25; text-align: left;
 }
@@ -6660,7 +6660,7 @@ button[role="switch"]:active .ios-switch {
 .tp-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .tp-seat {
   appearance: none; display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 52px;
-  box-sizing: border-box; padding: 6px 7px; border-radius: 12px; border: 1.5px solid var(--grp-edge);
+  box-sizing: border-box; padding: 6px 7px; border-radius: var(--r-m); border: 1.5px solid var(--grp-edge);
   background: var(--page); color: var(--text); font: inherit; text-align: left;
 }
 .tp-av {
@@ -6700,7 +6700,7 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
 .tp .q-wait { justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 0; font-size: var(--fs-16); color: var(--text-strong); }
 .tp .q-wait-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tp .q-switch { width: 51px; height: 31px; border-radius: var(--r-pill); }
-.tp .q-switch::after { width: 27px; height: 27px; box-shadow: var(--knob-ios); }
+.tp .q-switch::after { width: 27px; height: 27px; box-shadow: var(--knob); }
 .tp .q-wait[aria-checked="true"] .q-switch::after { transform: translateX(20px); }
 .tp-acts { display: flex; }
 /* Start's size and gold are Play's (the Primary rule); these are its own. */
@@ -6934,7 +6934,7 @@ dialog.leave-sheet-backdrop {
 
 @media (min-width: 700px) and (min-height: 501px) {
   .q-layer { justify-content: center; align-items: center; }
-  .q-sheet { width: 380px; padding-bottom: 18px; border-radius: 16px; box-shadow: var(--shadow-dialog), 0 0 0 0.5px rgba(var(--white-rgb), 0.14); }
+  .q-sheet { width: 380px; padding-bottom: 18px; border-radius: var(--r-l); box-shadow: var(--shadow-dialog), 0 0 0 0.5px rgba(var(--white-rgb), 0.14); }
   .q-grab { display: none; }
   .q-layer.q-in .q-sheet { animation: pop-in var(--dur-sheet) var(--ease-out); }
   .q-layer.q-out .q-sheet { animation: pop-out var(--dur-sheet) var(--ease-in) forwards; }
@@ -7030,7 +7030,7 @@ dialog.leave-sheet-backdrop {
   margin: 0;
   padding: 4px 10px;
   border: 1px solid rgba(var(--ground-rgb), 0.12);
-  border-radius: 12px;
+  border-radius: var(--r-m);
   background: var(--chat-bubble);
   color: var(--page);
   font: inherit;
@@ -7040,7 +7040,7 @@ dialog.leave-sheet-backdrop {
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: left;
-  box-shadow: var(--shadow-bubble);
+  box-shadow: var(--elev-1);
   cursor: pointer;
   /* a vertical drag still scrolls; a sideways one is the dismiss swipe */
   touch-action: pan-y;
@@ -7253,7 +7253,7 @@ dialog.leave-sheet-backdrop {
   min-width: 240px;
   max-width: calc(100% - 24px);
   padding: 8px 10px 10px;
-  border-radius: 12px;
+  border-radius: var(--r-m);
   background: rgba(var(--menu-rgb), 0.95);
   border: 1px solid rgba(var(--white-rgb), 0.14);
   box-shadow: var(--elev-2);
@@ -7318,7 +7318,7 @@ dialog.leave-sheet-backdrop {
 
 .last-trick-card {
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: var(--last-trick-face);
   color: var(--ink-dark);
   font-weight: 700;

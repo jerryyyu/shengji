@@ -36,7 +36,7 @@
 /* the selected mode's count when both modes have tables */
 .play-presence-hl {
   padding: 0 4px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: rgba(var(--gold-rgb), 0.18);
   color: var(--text-strong);
   font-weight: 700;
@@ -100,7 +100,7 @@
   justify-content: center;
   border-radius: var(--r-s);
   border: 1px solid var(--grp-edge);
-  background: var(--code-well);
+  background: var(--well);
   color: var(--gold);
   font-size: var(--fs-19, 19px);
   font-weight: 800;
@@ -117,7 +117,7 @@
   padding: 0 14px;
   border-radius: var(--r-s);
   border: 1px solid var(--grp-edge);
-  background: var(--code-well);
+  background: var(--well);
   color: var(--text);
   font: inherit;
   cursor: pointer;
@@ -276,5 +276,5 @@
 }
 /* drawn on the text's line, tapped at 44 */
 .play-presence-watch::after { content: ""; position: absolute; inset: -10px -6px; }
-.play-presence-watch:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
+.play-presence-watch:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: var(--r-xs); }
 .play-presence-chev { margin-left: 2px; }

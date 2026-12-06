@@ -68,9 +68,7 @@ The baselines every result is read against (names from `server/shengji/ai/regist
   The stateless `heuristic` is the rollout policy inside Monte Carlo.
 - **MC strong** (`mc-strong`): determinized Monte Carlo, N=30 worlds, heuristic rollouts, argmax that overrides
   SmartBot's pick only by a 5-point margin. Production before MC-LCB. Siblings differ in world count: `mc-lite` 5,
-  `mc` 10 (the source fallback), `mc-vstrong` 60 (no further gain).
-- **MC-SmartRoll** (`mc-smartroll`): `mc` with SmartBot rollouts, ~5× slower. Never screened as a production
-  candidate; a 4-world variant opposed the first policy/value pilot and proved weaker than MC-LCB.
+  `mc` 10 (the source fallback). An N=60 sibling showed no further gain.
 - **MC-LCB** (`mc-s0-report-lcb`): `mc-strong`'s 30 worlds nominate one challenger; challenger and incumbent replay
   on R=300 fresh shared worlds, and the challenger plays only if its one-sided paired lower confidence bound is ≥ 0.
   Production until 2026-09-08; now the rollback/reference policy. It was the common control of every ten-window
@@ -236,10 +234,10 @@ If this summary and `server/shengji/ai/registry.py` differ, the registry is auth
 | family | intended use | status |
 |---|---|---|
 | `heuristic` | Stateless legal baseline and stable Elo anchor. | Supported baseline, not production. |
-| `smart`, `smart-v1`, `smart-v2` | Public-memory heuristics: card counting, boss/void inference, point flow, safe throws, ruff risk, bury and endgame rules. | Supported baselines and rollout policies; lineage stays source-bound. |
-| `mc`, `mc-lite`, `mc-strong`, `mc-vstrong` | Determinized Monte Carlo at named work levels; `mc` is the source fallback, `mc-strong` (N=30) a historical rollback. | Supported. A legal sampler is not a calibrated belief model. |
+| `smart` | Public-memory heuristics: card counting, boss/void inference, point flow, safe throws, ruff risk, bury and endgame rules. | Supported baselines and rollout policies; lineage stays source-bound. |
+| `mc`, `mc-lite`, `mc-strong` | Determinized Monte Carlo at named work levels; `mc` is the source fallback, `mc-strong` (N=30) a historical rollback. | Supported. A legal sampler is not a calibrated belief model. |
 | `mc-s0-*`, nulls, prefix policies | Frozen search/report experiments and matched controls. | Experiment/reproduction only unless `fly.toml` names one. |
-| structured-bury, exact-endgame, point-banking, pair/throw and ballot variants | Mechanism-specific constructors; some stay outside the global registry to preserve evidence identity. | No production authority. |
+| structured-bury, point-banking, pair/throw and ballot variants | Mechanism-specific constructors; some stay outside the global registry to preserve evidence identity. | No production authority. |
 | learned checkpoint policies (`rl`, V11, teacher, Direct-Q and successors) | Offline diagnostics, bounded proposals/rankers, or reviewed experiments. | Lazy/opt-in only; production serves only the `pv-search` package. |
 | `mc-cwv-<ckpt8>-w<W>`, `mc-cwv-prior-<ckpt8>-w<W>` | One-ply search whose ENTIRE evaluator is the complete-world value net (`ai/cwv_policy.py`): production's ballot and sampler, every (candidate, world) afterstate over W worlds scored in one batch, argmax of the mean. The `prior` twin is the no-learning control (the training receipt's stratified prior as the value, in its own utility scale: PT0 integer levels for the `baselines` prior, exact terminals converted to match). Registered by `register_cwv_policies` or `SHENGJI_CWV_CKPT`; the checkpoint id is in the name, and a checkpoint whose encoder identity differs from `value_afterstate`'s is refused. | Dev screen only (`scripts/cwv_duel.py`, budget ladder 1x/3x/10x of production's wall). No strength claim; no production authority. |
 | `mc-s0-report-lcb-x3`, `-x10` | MC-LCB with selection and report doses scaled together (N=90/R=900, N=300/R=3000): its own compute curve, the bar a learned arm must beat at each budget. | Reference arms only. |

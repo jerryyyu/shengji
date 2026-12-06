@@ -16,7 +16,10 @@ row) and the trump each round settles.
 Pacing is set to zero, and the play, bury and belief-preparation budgets are lifted as
 the release wiring witness lifts them (`releases._lift_budgets`), so a slow host cannot
 turn a decision into a budget fallback.  Each engine has its own recording: on these
-seeds the pure and compiled engines do not make every decision alike.
+seeds the pure and compiled engines do not make every decision alike.  The recordings come
+from the CI runner (Linux x86-64).  On another platform the record digests can differ
+(floating-point rounding in the value nets) where the cards agree; ``check`` reports such
+rows as record changes, and only the CI run is the witness.
 
 Usage::
 

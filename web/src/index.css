@@ -6718,7 +6718,7 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
 .tp-acts:has(.tp-primary .timer-ring) { flex-wrap: wrap; }
 .tp-acts:has(.tp-primary .timer-ring) .tp-primary { flex: 3 0 auto; }
 .tp-acts:has(.tp-primary .timer-ring) .tp-secondary { flex: 1 0 auto; }
-.tp-primary:disabled { background: var(--tp-start-off); border-color: var(--edge-raised); color: var(--text-dim); cursor: default; }
+.tp-primary:disabled { background: var(--off); border-color: var(--edge); color: var(--off-text); cursor: default; }
 /* a joiner's Ready once tapped: a quiet button with the bots' ring, never
    dimmed (the seat's tick says it is in) */
 .tp-primary.waiting { background: transparent; border-color: var(--edge-raised); color: var(--text); }

@@ -13,10 +13,17 @@
 // rounds than a first session holds (a player new to this device only).
 import { useSyncExternalStore } from "react";
 
-export type HeardSource = "red" | "tiktok" | "app_store" | "friend" | "other" | "skip";
+export type HeardSource = "red" | "tiktok" | "app_store" | "web_search" | "friend" | "other" | "skip";
 
-/** The answers in the order the ask lists them (skip is the dismiss). */
-export const HEARD_OPTIONS: readonly Exclude<HeardSource, "skip">[] = ["red", "tiktok", "app_store", "friend", "other"];
+type Answer = Exclude<HeardSource, "skip">;
+
+/** The answers in the order the ask lists them (skip is the dismiss). The
+ *  app asks about App Store search; the website, whose visitors did not
+ *  come from the App Store, asks about web search under its own key, so the
+ *  two counts never mix. */
+export function heardOptions(app: boolean): readonly Answer[] {
+  return ["red", "tiktok", app ? "app_store" : "web_search", "friend", "other"];
+}
 
 export const HEARD_KEY = "shengji.heard";
 /** A signed-in account past this many rounds played elsewhere before it came here. */

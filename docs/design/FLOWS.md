@@ -929,7 +929,9 @@ once. One surface is added, `components/HeardSheet.tsx`: the confirm sheet's cen
 bottom sheet) at every width, holding the question "How did you hear about us?" (你是怎么知道我们的？ / 你是怎麼知道我們的？),
 five answers stacked full width (小红书 RED, TikTok, App Store search, A friend, Other; zh 小红书 / TikTok /
 App Store 搜索 / 朋友 / 其他, zh-Hant 小紅書 / App Store 搜尋) and a plain Skip (跳过 / 略過). Bare labels: no line
-under the question or any answer, no free text.
+under the question or any answer, no free text. On the website the third answer is "Google / web search"
+(Google / 网页搜索, Google / 網頁搜尋) instead of App Store search (Jerry 2026-12-06: web visitors did not come
+from the App Store); the app keeps App Store search.
 
 - **When:** the device's first session, the first time the Play tab settles (0.8 s) with no table, no queue, no
   link ask and no other sheet open, after a round was started on the device (finished or left). Not at a first open:
@@ -940,8 +942,8 @@ under the question or any answer, no free text.
   the app. One tap answers and closes; Skip, Escape and a tap on the scrim are a skip.
 - **Never:** offline or in a nearby game (the bundled page has no server), on a page a script drives, or for a
   signed-in account past 10 rounds (an existing player on a new device).
-- **What is kept:** a `heard` event with the answer's enum (`red`, `tiktok`, `app_store`, `friend`, `other`,
-  `skip`); the server counts it as that enum and the platform alone, in its own day file with no socket id or time
+- **What is kept:** a `heard` event with the answer's enum (`red`, `tiktok`, `app_store` in the app,
+  `web_search` on the website, `friend`, `other`, `skip`); the server counts it as that enum and the platform alone, in its own day file with no socket id or time
   (`server/shengji/api/telemetry.py`), one per socket.
 - **Reaches the app:** it is a web feature, in the app with the next web deploy.
 

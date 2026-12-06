@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "../auth";
-import { closeHeard, HEARD_OPTIONS, heardAsked, heardDue, openHeard, useHeardOpen, type HeardSource } from "../heardFrom";
+import { closeHeard, heardOptions, heardAsked, heardDue, openHeard, useHeardOpen, type HeardSource } from "../heardFrom";
 import { useT } from "../i18n";
 import { lastInputModality, trackInputModality } from "../inputModality";
 import { useModalHost } from "../modalHosts";
+import { isNative } from "../native";
 import { tapHandlers } from "../tap";
 import { automated, telemetry } from "../telemetry";
 import { playedBefore } from "../telemetryStamps";
@@ -12,6 +13,7 @@ trackInputModality();
 
 const LABEL = {
   red: "home.heardRed", tiktok: "home.heardTiktok", app_store: "home.heardAppStore",
+  web_search: "home.heardWebSearch",
   friend: "home.heardFriend", other: "home.heardOther",
 } as const;
 
@@ -119,7 +121,7 @@ export default function HeardSheet() {
       <div className="leave-sheet heard">
         <h2 id={titleId} className="leave-sheet-title">{t("home.heardTitle")}</h2>
         <div className="heard-options">
-          {HEARD_OPTIONS.map((source) => (
+          {heardOptions(isNative()).map((source) => (
             <button key={source} type="button" className="heard-option" data-source={source}
                     {...tapHandlers(() => answer(source))}>{t(LABEL[source])}</button>
           ))}

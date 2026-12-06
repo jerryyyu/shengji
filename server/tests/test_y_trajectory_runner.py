@@ -364,3 +364,82 @@ def test_launcher_hold_then_guarded_resume_preserves_completed_shard(release50_p
     archive.write_bytes(b'truncated')
     refused = subprocess.run([*archive_cmd, str(archive)], capture_output=True)
     assert refused.returncode and archive.read_bytes() == b'truncated'
+
+
+def test_archive_retains_targets_without_trajectory_shards(tmp_path):
+    import hashlib
+    import json
+    import subprocess
+    import sys
+
+    import numpy as np
+
+    from shengji.train import belief_history, belief_labels, belief_seq, unified_seq
+    from test_belief_labels import synthetic_cluster
+
+    store = tmp_path / "raw"
+    shards = store / "shards"
+    shards.mkdir(parents=True)
+    seed = 1003
+    records = synthetic_cluster(seed)
+    tape = shards / "cluster-000000.jsonl"
+    tape.write_text("".join(json.dumps(record) + "\n" for record in records))
+    tape_sha = hashlib.sha256(tape.read_bytes()).hexdigest()
+    rounds = []
+    for mirror in (0, 1):
+        rows = [record for record in records if int(record["source_ref"].split(":")[2]) == mirror]
+        rounds.append({"mirror": mirror, "seed": seed, "banker": rows[0]["setup"]["banker"],
+                       "decisions": len(rows), "attacker_points": 75 + 10 * mirror})
+    sidecar = shards / "cluster-000000.json"
+    sidecar.write_text(json.dumps({"cluster": 0, "sha256": tape_sha, "rounds": rounds}))
+    manifest = dict(schema="shengji-trajectory-manifest-v1", seed0=seed, run_id="synthetic",
+                    shards=[dict(cluster=0, path="shards/cluster-000000.jsonl", sha256=tape_sha,
+                                 bytes=tape.stat().st_size, sidecar="shards/cluster-000000.json",
+                                 sidecar_sha256=hashlib.sha256(sidecar.read_bytes()).hexdigest(), seed=seed)])
+    (store / "manifest.json").write_text(json.dumps(manifest))
+    seal = {"rounds": 2}
+    for name in ("manifest", "run", "runtime"):
+        path = store / f"{name}.json"
+        if name != "manifest":
+            path.write_text("{}")
+        seal[f"{name}_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    terminal = tmp_path / "terminal.json"
+    terminal.write_text(json.dumps({"status": "completed", "returncode": 0,
+                                   "lock_retained": False, "leg_seal": seal}))
+    terminal_sha = hashlib.sha256(terminal.read_bytes()).hexdigest()
+
+    extract = tmp_path / "extract"
+    belief_labels.extract([str(store)], str(extract), cluster_stride=1, cluster_offset=0,
+                          max_clusters_per_store=None, calib=0.0, test=0.0, sampler_worlds=0,
+                          sampler_splits=(), sampler_stride=1, workers=1, task_clusters=10)
+    belief_history.extract([str(extract)], str(store.parent), workers=1)
+    [entry] = unified_seq.entries_for([str(extract)], "train")
+    expected = unified_seq.load_unified_part(entry, belief_seq._Verified(), unified_seq.OutcomeIndex())
+
+    outcome_store = (tmp_path / "outcomes").resolve()
+    archive = tmp_path / "leg.tar.zst"
+    script = _PATH.parents[2] / "tools" / "y_datagen" / "archive_leg.py"
+    command = [sys.executable, "-B", str(script), str(store), str(terminal), terminal_sha,
+               str(archive), "--outcome-store", str(outcome_store)]
+    report = json.loads(subprocess.check_output(command))["outcomes"]
+    assert report["sidecars"] == 1
+    assert not (outcome_store / "shards" / tape.name).exists()
+    assert json.loads(subprocess.check_output(command))["outcomes"] == report
+
+    index = unified_seq.OutcomeIndex(store_map=[(str(store), str(outcome_store))],
+                                     pinned_manifests={str(outcome_store): seal["manifest_sha256"]})
+    retained = unified_seq.load_unified_part(entry, belief_seq._Verified(), index)
+    np.testing.assert_array_equal(retained["q_target"], expected["q_target"])
+    assert set(index.manifests) == {str(outcome_store)}
+
+    tampered = outcome_store / "shards" / sidecar.name
+    tampered.chmod(0o600)
+    tampered.write_bytes(tampered.read_bytes() + b"\n")
+    refused = subprocess.run(command, capture_output=True, text=True)
+    assert refused.returncode and "outcome member digest differs" in refused.stderr
+
+    sidecar.write_bytes(sidecar.read_bytes() + b"\n")
+    fresh = tmp_path / "fresh-outcomes"
+    refused = subprocess.run([*command[:-1], str(fresh)], capture_output=True, text=True)
+    assert refused.returncode and "outcome member digest differs" in refused.stderr
+    assert not fresh.exists()

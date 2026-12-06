@@ -45,13 +45,12 @@ def check_seed_window(seed0):
 def control_env(directories):
     """Resolve the release packages once for a cohort of paired arms."""
     manifest = releases.load(s170_arms.RELEASE)
-    if releases.fly_env() != manifest["env"]:
-        raise ValueError("fly.toml does not match release 55")
+    reference_env = manifest["env"]
     maps = s170_arms.mappings(directories)
-    defender = served_config.served_env(mappings=maps)
+    defender = served_config.served_env(base_env=reference_env, mappings=maps)
     if (defender["SHENGJI_BOT"] != manifest["bot_name"]
             or served_config.registry_name(defender) != defender["SHENGJI_BOT"]
-            or served_config.unexplained_diff(defender, mappings=maps)):
+            or served_config.unexplained_diff(defender, base_env=reference_env, mappings=maps)):
         raise ValueError("defender environment does not match R55")
     return defender, maps
 
@@ -71,9 +70,10 @@ def expected_names():
 def candidate_env(arm, defender, maps):
     """Construct each arm through the same production registry as R55."""
     overrides = ARMS[arm]
-    candidate = served_config.served_env(mappings=maps, overrides=overrides)
+    reference_env = releases.load(s170_arms.RELEASE)["env"]
+    candidate = served_config.served_env(base_env=reference_env, mappings=maps, overrides=overrides)
     expected = sorted(served_config.override_keys(overrides) | {"SHENGJI_BOT"})
-    if (served_config.unexplained_diff(candidate, mappings=maps, overrides=overrides)
+    if (served_config.unexplained_diff(candidate, base_env=reference_env, mappings=maps, overrides=overrides)
             or served_config.env_diff(candidate, defender) != expected):
         raise ValueError(f"{arm}: the environment does not match the R55 comparison plan")
     if arm in DEV_ARMS and names(defender, candidate) != expected_names()[arm]:

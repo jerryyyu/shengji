@@ -108,14 +108,18 @@ def override_keys(names: Iterable[str]) -> set[str]:
 
 
 def served_env(*, fly_toml: str | os.PathLike | None = None,
+               base_env: Mapping[str, str] | None = None,
                mappings: Mapping[str, str] | None = None,
                overrides: Iterable[str] = (), derive_name: bool = True) -> dict[str, str]:
-    """The served environment: ``fly.toml`` with every value equal to a ``mappings`` key
+    """The Fly config or explicit release environment with every mapped value
     replaced by its local path, then the named ``overrides``.  With overrides and
     ``derive_name``, ``SHENGJI_BOT`` is re-derived from the overridden recipe (the name
     the server would register), which reads the mapped packages."""
+    if fly_toml is not None and base_env is not None:
+        raise ServedConfigError("choose one reference environment")
     mappings = dict(mappings or {})
-    env = {k: mappings.get(v, v) for k, v in fly_env(fly_toml).items()}
+    reference = fly_env(fly_toml) if base_env is None else base_env
+    env = {k: mappings.get(v, v) for k, v in reference.items()}
     overrides = tuple(overrides)
     env = apply_overrides(env, overrides)
     if overrides and derive_name:
@@ -130,11 +134,13 @@ def env_diff(env: Mapping[str, str], base: Mapping[str, str]) -> list[str]:
 
 def unexplained_diff(env: Mapping[str, str], *, overrides: Iterable[str] = (),
                      mappings: Mapping[str, str] | None = None,
-                     fly_toml: str | os.PathLike | None = None) -> list[str]:
-    """Keys where ``env`` differs from ``fly.toml`` other than by the named overrides, the
+                     fly_toml: str | os.PathLike | None = None,
+                     base_env: Mapping[str, str] | None = None) -> list[str]:
+    """Keys where ``env`` differs from its reference other than by the named overrides, the
     mapped paths, the re-derived ``SHENGJI_BOT`` (with overrides) and the write paths."""
     overrides = tuple(overrides)
-    base = served_env(fly_toml=fly_toml, mappings=mappings, overrides=overrides, derive_name=False)
+    base = served_env(fly_toml=fly_toml, base_env=base_env, mappings=mappings,
+                      overrides=overrides, derive_name=False)
     allowed = set(WRITE_KEYS) | ({"SHENGJI_BOT"} if overrides else set())
     return [k for k in env_diff(env, base) if k not in allowed]
 

@@ -18,6 +18,7 @@ import sealed_reader
 import site_evidence
 import supervisor
 import worker
+from shengji import releases
 from shengji.eval import served_config
 
 REPO = Path(__file__).resolve().parents[2]
@@ -60,7 +61,7 @@ def test_sides_differ_by_exactly_the_override(arm, package_dirs):
         served_config.override_keys(overrides) | {"SHENGJI_BOT"})
     assert all(exploiter[k] == "1" for k in served_config.override_keys(overrides))
     assert receipt["unexplained_diff"] == {"defender": [], "exploiter": []}
-    assert defender["SHENGJI_BOT"] == served_config.fly_env()["SHENGJI_BOT"]
+    assert defender["SHENGJI_BOT"] == releases.load(55)["bot_name"]
     assert exploiter["SHENGJI_BOT"] == defender["SHENGJI_BOT"] + arms.ARMS[arm][1]
 
 

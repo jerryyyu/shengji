@@ -13,6 +13,7 @@ import read_timing
 import supervise
 import timing
 
+from shengji import releases
 from shengji.engine.round import HAND_SIZE, Round
 
 
@@ -119,8 +120,10 @@ def test_six_paired_rounds_produce_a_readable_seal(tmp_path, monkeypatch):
     archive_sha = hashlib.sha256(archive).hexdigest()
     (tmp_path / "m2fly.tgz").write_bytes(archive)
     (tmp_path / "launcher.RELEASE").write_text(f"{archive_sha} {machine}\n")
-    repo = Path(__file__).resolve().parents[3]
-    (tmp_path / "fly.toml").write_bytes((repo / "fly.toml").read_bytes())
+    reference = releases.load(55)["env"]
+    assert reference["SHENGJI_BOT"] == timing.A_NAME
+    config = ["[env]", *(f"{key} = {json.dumps(value)}" for key, value in reference.items())]
+    (tmp_path / "fly.toml").write_text("\n".join(config) + "\n")
 
     def child(argv, *, env, **kwargs):
         if Path(argv[0]).name == "uvicorn":

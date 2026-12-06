@@ -168,10 +168,19 @@ def fake_basedpyright(repo: Path, bin_dir: Path, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
 
 
+def pyright_json(repo: Path, rows: tuple[tuple[str, str, str], ...], *,
+                 analyzed: int = 3, errors: int | None = None) -> dict[str, object]:
+    """A basedpyright report with ``(path, rule, severity)`` rows and its summary."""
+    diagnostics = [{"file": str(repo / path), "rule": rule, "severity": level}
+                   for path, rule, level in rows]
+    counted = sum(level == "error" for _, _, level in rows) if errors is None else errors
+    return {"generalDiagnostics": diagnostics,
+            "summary": {"filesAnalyzed": analyzed, "errorCount": counted}}
+
+
 def pyright_report(repo: Path, *rows: tuple[str, str, str]) -> str:
     """``echo`` of a basedpyright JSON report with ``(path, rule, severity)`` rows."""
-    report = {"generalDiagnostics": [{"file": str(repo / path), "rule": rule, "severity": level}
-                                     for path, rule, level in rows]}
+    report = pyright_json(repo, rows)
     return f"echo '{json.dumps(report)}'; exit 1"
 
 
@@ -206,3 +215,24 @@ def test_a_failed_type_check_writes_nothing(repo: Path, tmp_path_factory: pytest
     before = (repo / ratchet.BASELINE).read_bytes()
     assert run(repo, "--tool", "basedpyright", "--update") == 2
     assert (repo / ratchet.BASELINE).read_bytes() == before
+
+
+@pytest.mark.parametrize("report", [
+    {"generalDiagnostics": [], "summary": {"filesAnalyzed": 0, "errorCount": 0}},
+    {"generalDiagnostics": []},
+    {"generalDiagnostics": [], "summary": {"filesAnalyzed": 3, "errorCount": 2}},
+])
+def test_an_empty_or_inconsistent_type_check_writes_nothing(
+        repo: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str], report: dict[str, object]) -> None:
+    """A misspelled include root: basedpyright exits 0 with valid JSON and no files."""
+    baseline = json.loads((repo / ratchet.BASELINE).read_text())
+    baseline["types:server/shengji"] = {"reportArgumentType": 4}
+    (repo / ratchet.BASELINE).write_text(json.dumps(baseline))
+    fake_basedpyright(repo, tmp_path_factory.mktemp("bin"), monkeypatch,
+                      f"echo '{json.dumps(report)}'; exit 0")
+    before = (repo / ratchet.BASELINE).read_bytes()
+    assert run(repo, "--tool", "basedpyright") == 2
+    assert run(repo, "--tool", "basedpyright", "--update") == 2
+    assert (repo / ratchet.BASELINE).read_bytes() == before
+    assert "measurement failed" in capsys.readouterr().err

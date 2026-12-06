@@ -116,12 +116,22 @@ def basedpyright_findings(repo: Path) -> list[tuple[str, str]]:
         raise MeasurementError(f"no {python}: run `uv sync --frozen --group dev` in server/")
     report = _linter_json(["basedpyright", "--outputjson", "--project", "server",
                            "--pythonpath", str(python)], repo)
-    diagnostics: Any = (cast("dict[str, Any]", report).get("generalDiagnostics")
-                        if isinstance(report, dict) else None)
-    if not isinstance(diagnostics, list):
-        raise MeasurementError("basedpyright printed JSON without a generalDiagnostics list")
-    return [(str(Path(row["file"]).relative_to(repo)), row.get("rule") or "error")
-            for row in cast("list[Any]", diagnostics) if row["severity"] == "error"]
+    fields: dict[str, Any] = cast("dict[str, Any]", report) if isinstance(report, dict) else {}
+    diagnostics: Any = fields.get("generalDiagnostics")
+    summary: Any = fields.get("summary")
+    if not isinstance(diagnostics, list) or not isinstance(summary, dict):
+        raise MeasurementError("basedpyright printed JSON without generalDiagnostics and summary")
+    analyzed: Any = cast("dict[str, Any]", summary).get("filesAnalyzed")
+    reported: Any = cast("dict[str, Any]", summary).get("errorCount")
+    errors = [(str(Path(row["file"]).relative_to(repo)), row.get("rule") or "error")
+              for row in cast("list[Any]", diagnostics) if row["severity"] == "error"]
+    # a misspelled include root analyses nothing and still exits 0
+    if not isinstance(analyzed, int) or analyzed < 1:
+        raise MeasurementError(f"basedpyright analysed {analyzed!r} files")
+    if reported != len(errors):
+        raise MeasurementError(f"basedpyright's summary counts {reported!r} errors, "
+                               f"its diagnostics {len(errors)}")
+    return errors
 
 
 def findings_of(tool: str, repo: Path) -> list[tuple[str, str]]:

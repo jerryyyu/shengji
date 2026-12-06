@@ -86,6 +86,26 @@ def test_the_digest_ignores_wall_clock_fields_only() -> None:
     assert replay.record_digest(record) != replay.record_digest(changed)
 
 
+def test_the_digest_masks_network_floats_and_keeps_their_shape() -> None:
+    record = {"value_means": [0.5832960291421307, 0.5556749537512236], "worlds": 64}
+    other_cpu = {"value_means": [0.5832960291421306, 0.5556749537512233], "worlds": 64}
+    assert replay.record_digest(record) == replay.record_digest(other_cpu)
+    one_fewer = {"value_means": [0.5832960291421307], "worlds": 64}
+    assert replay.record_digest(record) != replay.record_digest(one_fewer)
+    counted = {"value_means": [0.5832960291421307, 0.5556749537512236], "worlds": 63}
+    assert replay.record_digest(record) != replay.record_digest(counted)
+
+
+def test_the_digest_masks_floats_and_keeps_everything_else() -> None:
+    record = {"value_means": [0.9985982653236627, 1.25], "selected_index": 3,
+              "exact_lead_status": "complete", "work_complete": True}
+    rounded = {**record, "value_means": [0.9985980003817719, 1.25]}
+    assert replay.record_digest(record) == replay.record_digest(rounded)
+    for changed in ({**record, "selected_index": 4}, {**record, "exact_lead_status": "abandoned"},
+                    {**record, "work_complete": False}, {**record, "value_means": [0.99]}):
+        assert replay.record_digest(record) != replay.record_digest(changed)
+
+
 def test_differences_tell_a_changed_decision_from_a_changed_record() -> None:
     head = {"schema": replay.SCHEMA, "release": 56, "bot_name": "b", "games": [[5, 2]],
             "bot_seed": 13}

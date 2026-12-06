@@ -8,17 +8,18 @@ the release wiring witness builds it).  Seeded games run through the server's de
 (`server.run_deal`, which calls `_bot_declares`) and its bot pump (`server.pump_bots`:
 `_paced_bot_step` deep-copies the bot and the round as `_snapshot_bot_turn` does, and
 `_commit_bot_turn` commits).  Every declare call, bury and play is one row: the cards the
-bot chose and a digest of its decision record with the wall-clock fields removed.  Every
-action the server then commits is a row too, from the room's own log events: the cards the
-engine applied (a failed throw plays fewer than were chosen; a refused declaration has no
-row) and the trump each round settles.
+bot chose and a digest of its decision record with the wall-clock fields removed and every
+float masked (`_digest_form`): network outputs differ in their last bits between BLAS builds
+and runner CPUs, so the digest covers what decides (indices, counts, statuses, flags) and the
+cards cover the decision itself.  Every action the server then commits is a row too, from the
+room's own log events: the cards the engine applied (a failed throw plays fewer than were
+chosen; a refused declaration has no row) and the trump each round settles.
 
-Pacing is set to zero, and every wall-clock budget of a decision is lifted (`_lift`), so
-a slow host or the pure engine cannot cut a search short.  Each engine has its own recording: on these
-seeds the pure and compiled engines do not make every decision alike.  The recordings come
-from the CI runner (Linux x86-64).  On another platform the record digests can differ
-(floating-point rounding in the value nets) where the cards agree; ``check`` reports such
-rows as record changes, and only the CI run is the witness.
+Pacing is set to zero, and every wall-clock budget of a decision is lifted to
+`LIFTED_SECONDS` (`_lift`).  The pure engine is too slow for the deep exact lead to finish
+even then (its soft deadline is 0.8 of the lifted play budget), so the pure replay stops
+after `PLAY_LIMIT` plays, before any such endgame, and each engine has its own recording.
+The recordings come from the CI runner (Linux x86-64).
 
 Usage::
 
@@ -68,6 +69,8 @@ LIFTED_SECONDS = 600.0
 SELF_REGISTERING = ("shengji.train.pv_search_policy", "shengji.eval.served_config")
 #: a record field holding a wall-clock measurement is named ``seconds`` or ends so
 CLOCK_SUFFIXES = ("seconds", "_ms")
+#: what a float becomes in the digested record
+FLOAT = "<float>"
 
 type Row = list[object]
 
@@ -119,9 +122,21 @@ def _without_clocks(value: object) -> object:
     return _without_clocks(tolist()) if callable(tolist) else value
 
 
+def _digest_form(value: object) -> object:
+    """The record as the digest sees it: each float becomes ``FLOAT``.  Network outputs
+    differ in their last bits between BLAS builds and runner CPUs, so a float names no
+    decision; the cards, indices, counts, statuses and flags around it do."""
+    if isinstance(value, dict):
+        return {key: _digest_form(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_digest_form(item) for item in value]
+    return FLOAT if isinstance(value, float) else value
+
+
 def record_digest(record: object) -> str:
-    """The first 16 hex digits of the sha256 of the record without its clock fields."""
-    text = json.dumps(_without_clocks(record), sort_keys=True, default=repr)
+    """The first 16 hex digits of the sha256 of the record without its clock fields,
+    floats masked."""
+    text = json.dumps(_digest_form(_without_clocks(record)), sort_keys=True, default=repr)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 

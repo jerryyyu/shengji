@@ -88,7 +88,7 @@ textarea:focus-visible {
   background: linear-gradient(180deg, var(--page) 0%, var(--page-lo) 100%);
   border: 1px solid var(--edge);
   border-radius: var(--r-l);
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--elev-3);
   padding: 32px;
 }
 
@@ -1117,7 +1117,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   border-radius: var(--r-m);
   border: 1px solid var(--edge);
   background: var(--menu);       /* opaque: cards under a translucent menu read as menu rows */
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--elev-2);
   /* the rows scroll within the visible screen below the button, never past
      its foot; vh first for a browser without dvh, which is taller than the
      page while Mobile Safari's toolbar shows */
@@ -4386,7 +4386,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   font-size: 12px;
   line-height: 1.5;
   color: var(--xr-ink);
-  box-shadow: var(--shadow-xray);
+  box-shadow: var(--elev-3);
 }
 
 .xr-titlebar {
@@ -4555,7 +4555,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   display: flex; flex-direction: column;
   background: var(--chat-ground); color: var(--chat-ink);
   border: 1px solid rgba(var(--white-rgb), 0.16); border-radius: var(--r-m);
-  box-shadow: var(--shadow-popover);
+  box-shadow: var(--elev-2);
 }
 .chat-head {
   display: flex; justify-content: space-between; align-items: center;
@@ -5603,7 +5603,7 @@ button.games-row { cursor: pointer; }
   background: rgba(var(--bar-rgb), 0.55);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
-  box-shadow: inset 0 0 0 1px rgba(var(--white-rgb), 0.1), var(--shadow-tabbar);
+  box-shadow: inset 0 0 0 1px rgba(var(--white-rgb), 0.1), var(--elev-2);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .tabbar,
@@ -5688,7 +5688,7 @@ body.keyboard-open .tabbar { display: none; }
   background: rgba(var(--bar-rgb), 0.55);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
-  box-shadow: inset 0 0 0 1px rgba(var(--white-rgb), 0.1), var(--shadow-topbar);
+  box-shadow: inset 0 0 0 1px rgba(var(--white-rgb), 0.1), var(--elev-2);
 }
 .topbar-tab {
   appearance: none;
@@ -6770,7 +6770,7 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
   max-height: calc(100% - max(8px, env(safe-area-inset-top, 0px)));
   padding: 6px 0 calc(16px + env(safe-area-inset-bottom, 0px));
   border-radius: var(--r-l) var(--r-l) 0 0; background: var(--page); color: var(--text);
-  box-shadow: var(--shadow-sheet-up); outline: none;
+  box-shadow: var(--elev-3-up); outline: none;
   /* a phone held sideways keeps the portrait sheet under the portrait column */
   align-self: center; width: 100%; max-width: 520px; box-sizing: border-box;
 }
@@ -6934,7 +6934,7 @@ dialog.leave-sheet-backdrop {
 
 @media (min-width: 700px) and (min-height: 501px) {
   .q-layer { justify-content: center; align-items: center; }
-  .q-sheet { width: 380px; padding-bottom: 18px; border-radius: var(--r-l); box-shadow: var(--shadow-dialog), 0 0 0 0.5px rgba(var(--white-rgb), 0.14); }
+  .q-sheet { width: 380px; padding-bottom: 18px; border-radius: var(--r-l); box-shadow: var(--elev-3), 0 0 0 0.5px rgba(var(--white-rgb), 0.14); }
   .q-grab { display: none; }
   .q-layer.q-in .q-sheet { animation: pop-in var(--dur-sheet) var(--ease-out); }
   .q-layer.q-out .q-sheet { animation: pop-out var(--dur-sheet) var(--ease-in) forwards; }

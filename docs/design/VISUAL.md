@@ -42,7 +42,7 @@ block aside). A translucent colour is its role's triplet with an alpha, `rgba(va
 | menu | `--menu` | `#0a0c11` | opaque menus over cards |
 | edges | `--edge` / `--edge-raised` | `#2b323e` / `#3a4250` | wells, panels, menus / raised controls |
 | danger | `--danger` | `#e05563` | error stroke, invalid field, badge |
-| destructive words | `--danger-text` | `#f08a96` | the ⋯ menu's Leave game |
+| destructive words | `--danger-text` | `#f08a96` | Leave game, Delete account, Remove from my games, error lines |
 | danger surfaces | `--danger-wash` `-face` `-edge` `-ink` | `#3a1e24` `#5a1f27` `#a23a48` `#ffd7dc` | error toast, confirm Leave face, its edge, ink on red |
 | low time | `--felt-danger` | `#ff6b5b` | the low timer ring; `--danger` is 2.3:1 on the felt |
 | gold | `--gold`, `--gold-soft` | `#f2c14e` | ranked, selection, focus, whose turn, the timer ring |
@@ -55,8 +55,7 @@ block aside). A translucent colour is its role's triplet with an alpha, `rgba(va
 | cards | `--card-face*`, `--card-back-*`, `--card-red`, `--card-black` | | faces opaque under their gradient |
 
 Component values with one owner (the X-ray panel's `--xr-*`, chat's `--chat-*`, seat tags, the
-Leaderboard medals) are named in `tokens.css` beside the roles. A block there lists the values a later
-visible change retires; each is used only where that change lands.
+Leaderboard medals) are named in `tokens.css` beside the roles.
 
 **Companion art** has its own palettes, kept out of the UI system: `companion/palette.ts` (the
 Tractor's colours) and `companion/storePalette.ts` (every other character). A new colourway is an entry
@@ -218,6 +217,23 @@ Values kept apart on purpose:
 - Suit reds on dark (`--trump-red-ink`, `--xr-suit-red`) are named, not merged.
 - Companion art, card faces and backs, and Google's mark keep their own colours.
 
-Pending a visible change (each listed in `tokens.css`'s "later visible change" block): the 13 approved
-changes and the snap of radii and small shadows within 2px of a step, which the per-pixel pass showed
-at corners and so moved out of the invisible change.
+The 13 visible changes approved on 12-06, one commit each so a reversal is one revert:
+
+| # | change | from → to |
+|---|---|---|
+| 1 | One red for destructive words | `#f08a7e`, `#f0a0aa`, `#ff6b6b`, `#ff8a97` → `--danger-text` `#f08a96` |
+| 2 | Danger grounds share the Leave face | red button edge `#5a2b33` → `--danger-face`; Leave ink `#ffd0d6` → `--danger-ink`; chat badge `#d9534f` → `--danger` |
+| 3 | One secondary grey | `--muted` `#8a929f`, `#8a93a3`, `#aab2bf`, `#aab3c2`, `#8c96a6` → `--text-dim` `#9aa3b2` |
+| 4 | One raised edge | `--grp-edge` `#333b49` → `--edge-raised` `#3a4250` |
+| 5 | Sheets on one ground | phone sheet `#232832` → `--page`; button hover `#313a48` → `--raised-on` |
+| 6 | Sheet corners 18 | phone confirm sheet 22, queue sheet 14 → `--r-l` |
+| 7 | Every button 14 | `.btn` 10 → `--r-m` |
+| 8 | Disabled Start looks like disabled Play | `#2a2f38` / grey → `--off` / `--off-text`, `--edge` |
+| 9 | One switch green | Wait for people's `#34c759` → `--positive` |
+| 10 | One gold wash for tags | host, away tags and the warning pill → `--gold-wash` |
+| 11 | Guides use the app's blue and label grey | How to play's `#7fb2ff` → `--team0`, `#d3d8e0` → `--text-2` |
+| 12 | Dialogs fade in 200 ms | 250 ms fades → `--dur-enter`; tab capsule 250 → `--dur-reflow` 280 |
+| 13 | Three overlay shadows | menus, popovers, tab and top bars → `--elev-2`; dialogs, sheets, X-ray → `--elev-3` |
+
+With them went the snap of radii and small shadows within 2px of a step, and `--panel` into `--page`:
+merges the proposal counted as invisible that the per-pixel pass showed at corners and edges.

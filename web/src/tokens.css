@@ -134,9 +134,6 @@
   --watch-kitty: rgba(10, 26, 20, 0.94);
 
   /* Values a later visible change retires (VISUAL.md "Decisions") */
-  --host-tag: #5a4a1e;
-  --away-tag: #4a3d1e;
-  --warn-pill: #3f3415;
 
   /* High contrast (prefers-contrast: more) */
   --hc-text-dim: #dce2eb;

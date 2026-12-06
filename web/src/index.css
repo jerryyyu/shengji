@@ -247,7 +247,7 @@ textarea:focus-visible {
 }
 
 .host-tag {
-  background: var(--host-tag);
+  background: var(--gold-wash);
   color: var(--gold);
 }
 
@@ -270,7 +270,7 @@ textarea:focus-visible {
 
 /* a present player the move timer marked away: the bot plays for them */
 .away-tag {
-  background: var(--away-tag);
+  background: var(--gold-wash);
   color: var(--gold);
 }
 
@@ -6741,7 +6741,7 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
 .table-pill { position: relative; }
 .table-pill::after { content: ""; position: absolute; inset: -2px 0; }
 .table-pill:has(.timer-ring) { padding-right: 4px; }
-.table-pill.warn { background: var(--warn-pill); border-color: var(--gold-wash-edge); }
+.table-pill.warn { background: var(--gold-wash); border-color: var(--gold-wash-edge); }
 .table-pill-dot {
   width: 8px; height: 8px; flex: none; border-radius: 50%;
   background: var(--table); box-shadow: 0 0 0 3px rgba(var(--table-rgb), 0.25);

@@ -15,6 +15,7 @@ import { isZh } from "./i18n";
 import { DeviceStamps, playedBefore, type Lang } from "./telemetryStamps";
 import { setInviteReporter, type InviteStep, type InviteVia } from "./codes";
 import type { CompanionKind } from "./companion/look";
+import type { HeardSource } from "./heardFrom";
 
 export type Screen =
   | "play" | "howto" | "name_sheet" | "duo_sheet" | "room" | "waiting_table"
@@ -140,7 +141,8 @@ type Event =
   | ({ e: "companion_round"; t: number } & CompanionRound)
   | { e: "watch_open"; t: number; kind: WatchKind; from: WatchFrom }
   | { e: "watch_leave"; t: number; by: WatchBy; secs: number; kind?: WatchKind }
-  | { e: "watch_to_play"; t: number; secs: number; by: WatchBy };
+  | { e: "watch_to_play"; t: number; secs: number; by: WatchBy }
+  | { e: "heard"; t: number; source: HeardSource };
 
 export const FLUSH_MS = 10_000;
 export const FLUSH_AT = 20;
@@ -492,6 +494,14 @@ export class Telemetry {
   /** An online round began `secs` after a watch that ended `by`. */
   watchToPlay(secs: number, by: WatchBy): void {
     this.push({ e: "watch_to_play", t: now(), secs: clamp(secs, 0, MAX_WATCH_SECS), by });
+  }
+
+  /** The one install-source answer (heardFrom.ts), or "skip" for a
+   *  dismiss; sent at once, and counted by the server apart from every
+   *  other event. */
+  heard(source: HeardSource): void {
+    this.push({ e: "heard", t: now(), source });
+    this.flush();
   }
 
   turnDone(turn: TurnDone): void {

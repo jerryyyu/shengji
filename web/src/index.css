@@ -6438,7 +6438,8 @@ button.me-who .grp-value.chev { flex: none; }
 .tp-invite,
 .table-pill,
 .reconnect-retry,
-.leave-sheet-actions button {
+.leave-sheet-actions button,
+.heard-option {
   transition: transform var(--dur-fast) var(--ease-out);
 }
 .tp-primary:active:not(:disabled):not(:focus-visible),
@@ -6446,7 +6447,8 @@ button.me-who .grp-value.chev { flex: none; }
 .tp-invite:active:not(:disabled):not(:focus-visible),
 .table-pill:active:not(:disabled):not(:focus-visible),
 .reconnect-retry:active:not(:disabled):not(:focus-visible),
-.leave-sheet-actions button:active:not([aria-disabled="true"]):not(:focus-visible) {
+.leave-sheet-actions button:active:not([aria-disabled="true"]):not(:focus-visible),
+.heard-option:active:not(:focus-visible) {
   transform: scale(0.97);
 }
 button.tp-seat,
@@ -6457,7 +6459,8 @@ button.tp-seat,
 button.q-link,
 .account-pill,
 .last-trick-close,
-.rating-signin {
+.rating-signin,
+.heard-skip {
   transition: opacity var(--dur-instant) var(--ease-out);
 }
 button.tp-seat:active:not(:disabled),
@@ -6468,7 +6471,8 @@ button.tp-seat:active:not(:disabled),
 button.q-link:active,
 .account-pill:active,
 .last-trick-close:active,
-.rating-signin:active {
+.rating-signin:active,
+.heard-skip:active {
   opacity: 0.55;
   transition-duration: 0ms;
 }
@@ -6524,6 +6528,8 @@ button[role="switch"]:active .ios-switch {
   .table-pill,
   .reconnect-retry,
   .leave-sheet-actions button,
+  .heard-option,
+  .heard-skip,
   button.tp-seat,
   .tp-chat,
   .tp-settings,
@@ -6537,7 +6543,8 @@ button[role="switch"]:active .ios-switch {
   .tp-invite:active:not(:disabled):not(:focus-visible),
   .table-pill:active:not(:disabled):not(:focus-visible),
   .reconnect-retry:active:not(:disabled):not(:focus-visible),
-  .leave-sheet-actions button:active:not([aria-disabled="true"]):not(:focus-visible) { transform: none; }
+  .leave-sheet-actions button:active:not([aria-disabled="true"]):not(:focus-visible),
+  .heard-option:active:not(:focus-visible) { transform: none; }
   .hud-menu.pop-in,
   .chat-panel.pop-in,
   .hud-menu.pop-out,
@@ -6900,6 +6907,36 @@ dialog.leave-sheet-backdrop {
 }
 .leave-sheet-actions button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
 .leave-sheet-error { margin: 0; font-size: 14px; line-height: 1.4; color: var(--danger-text); text-align: center; }
+/* The one install-source ask (HeardSheet.tsx): the confirm card, its
+   answers stacked full width as an iOS alert stacks its buttons, then a
+   plain Skip. */
+.heard { gap: 12px; text-align: center; }
+.heard-options { display: flex; flex-direction: column; gap: 8px; }
+.heard-option {
+  height: var(--ctl-h);
+  border-radius: var(--ctl-r);
+  border: 1px solid var(--edge-raised);
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-17);
+  font-weight: 600;
+  cursor: pointer;
+}
+.heard-skip {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--ctl-r);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-15);
+  cursor: pointer;
+}
+.heard-option:focus-visible, .heard-skip:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.leave-sheet-backdrop[data-pointer-open] .heard button:focus-visible { outline: none; }
 @keyframes leave-sheet-in {
   from { opacity: 0; transform: scale(1.06); }
   to { opacity: 1; transform: none; }

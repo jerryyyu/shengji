@@ -5,6 +5,7 @@ Source of truth: /Users/jerryyu/.claude/jobs/d0498cda/tmp/unify/SPEC.md (includi
 unified Play table. All frames are drawn HTML: no screenshot shows the decided design end to end.
 """
 import pathlib
+import heard
 
 import build as b
 from build import (B, FONT, G, GOLD, O, btn, chip, grp, chev, sw, ghead, phone, sheet, shot, seat,
@@ -769,7 +770,6 @@ Each row is one flow, click by click: the label above a frame is the tap that le
     print(f"wrote {out} {len(page.encode()):,} bytes")
 
 
-
 # One account in the iOS app (FLOWS.md "One account in the iOS app"): the approved frames, today | built.
 
 DEVICE = ("Gentle Tractor", "1,000", "G")
@@ -986,7 +986,7 @@ def f_account():
     return [("One account from the first tap (recommended path)", steps)]
 
 
-FLOWS.append(("account", "One account from the first tap", f_account))
+FLOWS += [("account", "One account from the first tap", f_account), heard.flow(lambda o: play_tab(DEVICE, overlay=o), round_end)]
 
 
 if __name__ == "__main__":

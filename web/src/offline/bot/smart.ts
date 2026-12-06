@@ -19,13 +19,13 @@ export class SmartBot extends HeuristicBot {
   }
 
   // ---------------------------------------------------------------- bury
-  protected buryPointsMult(trumpCount: number, hasBigJoker: boolean): number {
+  protected override buryPointsMult(trumpCount: number, hasBigJoker: boolean): number {
     if (trumpCount >= 11 && hasBigJoker) return 1.5;
     if (trumpCount < 9 || !hasBigJoker) return 6.0;
     return 2.5;
   }
 
-  protected buryShortBonus(suitLen: number): number {
+  protected override buryShortBonus(suitLen: number): number {
     if (suitLen <= 3) return ({ 1: 15.0, 2: 12.0, 3: 8.0 } as Record<number, number>)[suitLen];
     return super.buryShortBonus(suitLen);
   }
@@ -50,7 +50,7 @@ export class SmartBot extends HeuristicBot {
   }
 
   // ---------------------------------------------------------------- lead
-  protected lead(view: BotView, o: Ordering): Card[] {
+  protected override lead(view: BotView, o: Ordering): Card[] {
     const mem = new Memory(view, o);
     const hand = view.hand;
     const opps = [0, 1, 2, 3].filter((s) => s % 2 !== view.seat % 2);
@@ -137,7 +137,7 @@ export class SmartBot extends HeuristicBot {
   }
 
   // -------------------------------------------------------------- follow
-  protected follow(view: BotView, o: Ordering): Card[] {
+  protected override follow(view: BotView, o: Ordering): Card[] {
     const mem = new Memory(view, o);
     const hand = view.hand;
     const seat = view.seat;

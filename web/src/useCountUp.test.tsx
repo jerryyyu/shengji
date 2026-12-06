@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DUR } from "./motion";
 import { useCountUp } from "./useCountUp";
 
-function Probe({ target, snapDown }: { target: number; snapDown?: boolean }) {
+function Probe({ target, snapDown }: { target: number; snapDown?: boolean | undefined }) {
   return <span>{Math.round(useCountUp(target, { snapDown }))}</span>;
 }
 

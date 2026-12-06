@@ -6769,7 +6769,7 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
   position: relative; display: flex; flex-direction: column; gap: 12px;
   max-height: calc(100% - max(8px, env(safe-area-inset-top, 0px)));
   padding: 6px 0 calc(16px + env(safe-area-inset-bottom, 0px));
-  border-radius: var(--r-m) var(--r-m) 0 0; background: var(--page); color: var(--text);
+  border-radius: var(--r-l) var(--r-l) 0 0; background: var(--page); color: var(--text);
   box-shadow: var(--shadow-sheet-up); outline: none;
   /* a phone held sideways keeps the portrait sheet under the portrait column */
   align-self: center; width: 100%; max-width: 520px; box-sizing: border-box;
@@ -6912,7 +6912,7 @@ dialog.leave-sheet-backdrop {
     padding: 10px 16px calc(20px + env(safe-area-inset-bottom, 0px));
     border: 0;
     border-top: 1px solid var(--edge-raised);
-    border-radius: var(--r-sheet-phone) var(--r-sheet-phone) 0 0;
+    border-radius: var(--r-l) var(--r-l) 0 0;
     background: var(--page);
     animation-name: leave-sheet-up;
   }

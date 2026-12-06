@@ -212,6 +212,46 @@ def test_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, mon
         readout.main(args)
     sidecar.write_bytes(original_sidecar)
 
+    if fit_arm == "A":
+        baseline_sha = _hash(scratch / "baseline/selected.pt")
+        monkeypatch.setattr(readout, "SEALED_BASELINE", baseline_sha)
+        lane = tmp_path / "combo-lane"
+        lane.mkdir()
+        launcher = lane / "arms.r5.sh"
+        launcher.write_text("# synthetic supervisor\n")
+        supervisor_sha = _hash(launcher)
+        (scratch / "combo.child.json").write_text(json.dumps(selection) + "\n")
+        status = lane / "arms.r5.status"
+        events = [
+            f"ARMS START self={supervisor_sha} pid=1",
+            f"sealed baseline selected={baseline_sha}",
+            f"ARM DONE-WITNESS variant=combo selected={selection['selected_sha256']}",
+            "ARMS DONE-WITNESS all=combo",
+            "Darkbloom RESUMED: fixture",
+            "ARMS EXIT rc=0",
+        ]
+        combo_args = [
+            *common, "--scratch", str(scratch), "--max-rows", "2000", "--reply-cap", "16",
+            *args[-5:], "--combo-lane", str(lane.resolve()), "--combo-supervisor-sha256", supervisor_sha,
+        ]
+
+        def write_status(rows):
+            status.write_text("".join(f"2026-01-01T00:00:00Z {event}\n" for event in rows))
+
+        write_status(events)
+        assert readout.main(combo_args) == 0
+        combo = json.loads(capsys.readouterr().out)
+        assert set(combo["candidates"]) == {"combo"}
+        assert combo["candidates"]["combo"]["trick_end_value"]["deals"] == 4
+        assert combo["candidates"]["combo"]["delta"] <= 1
+        write_status(events[:-2] + events[-1:])
+        with pytest.raises(ValueError, match="restoration"):
+            readout.main(combo_args)
+        write_status(events)
+        (scratch / "combo.child.json").write_text(json.dumps(dict(selection, selected_sha256=fit_sha)))
+        with pytest.raises(ValueError, match="child receipt"):
+            readout.main(combo_args)
+
     def payload_opened(*_, **__):
         pytest.fail("blocked trial opened held-out payload")
 

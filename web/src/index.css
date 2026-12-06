@@ -6617,7 +6617,7 @@ button[role="switch"]:active .ios-switch {
   content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
   background: var(--white); box-shadow: var(--knob); transition: transform var(--dur-resize) ease;
 }
-.q-wait[aria-checked="true"] .q-switch { background: var(--switch-on-ios); }
+.q-wait[aria-checked="true"] .q-switch { background: var(--positive); }
 .q-wait[aria-checked="true"] .q-switch::after { transform: translateX(12px); }
 @media (prefers-reduced-motion: reduce) { .q-switch, .q-switch::after { transition: none; } }
 .q-wait:disabled { opacity: 0.45; cursor: default; }

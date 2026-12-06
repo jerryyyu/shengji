@@ -1,0 +1,59 @@
+# Rules the code is held to.  Existing findings are counted in lint_baseline.json and may only
+# fall (server/scripts/check_lint_ratchet.py); a new file meets every rule from its first commit.
+target-version = "py312"
+line-length = 120
+extend-exclude = [
+    # The bytes of these files are the served encoder identity (rl/encoder_identity.py,
+    # ai/cwv_policy.py AFTERSTATE_SOURCE_PATHS): no fix, automatic or by hand, may touch them.
+    "server/shengji/engine/cards.py",
+    "server/shengji/engine/combos.py",
+    "server/shengji/engine/round.py",
+    "server/shengji/ai/memory.py",
+    "server/shengji/rl/encode.py",
+    "server/shengji/rl/encode_versions.py",
+    "server/shengji/rl/value_afterstate.py",
+    "server/shengji/rl/douzero_micro.py",
+    "server/shengji/rl/public_history.py",
+    "server/shengji/harvest/rebuild.py",
+    "server/shengji/teacher_v1.py",
+]
+
+[lint]
+preview = true
+explicit-preview-rules = true
+select = [
+    "F", "E4", "E7", "E9",  # names, imports, syntax
+    "B", "PIE", "PLE", "PLW", "RUF",  # likely bugs
+    "C90", "PLR09", "PLR1702",  # size: complexity, branches, statements, arguments, returns, nesting
+    "PLR0914", "PLR0916",  # size: locals, boolean operands
+    "SIM", "RET", "C4", "UP", "PERF",  # the shorter form
+    "ANN",  # every parameter and return is annotated
+    "FBT",  # no boolean switch as a positional parameter
+    "ARG", "ERA",  # no unused parameter, no commented-out code
+    "BLE", "S110", "S112", "TRY002", "TRY203", "TRY400",  # no swallowed or blanket exception
+    "PLC0415",  # imports at module top: a deferred import hides a layering edge
+    "PGH003", "PGH004",  # a suppression names its rule
+    "T10",  # no debugger call
+]
+ignore = [
+    "PLR0904",  # public-method count: not a branch or size measure
+    "RUF001", "RUF002", "RUF003",  # card suits and Chinese text are intended characters
+]
+
+[lint.mccabe]
+max-complexity = 10
+
+[lint.pylint]
+max-branches = 10
+max-statements = 40
+max-args = 5
+max-positional-args = 3
+max-returns = 5
+max-nested-blocks = 3
+max-locals = 12
+max-bool-expr = 4
+
+[lint.per-file-ignores]
+# A test names its fixtures and builds its cases inline.
+"**/test_*.py" = ["ANN", "ARG", "FBT", "PLC0415", "PLR0913", "PLR0914", "PLR0915", "PLR0917", "S110"]
+"**/tests/**" = ["ANN", "ARG", "FBT", "PLC0415", "PLR0913", "PLR0914", "PLR0915", "PLR0917", "S110"]

@@ -111,6 +111,26 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: python3 server/scripts/check_lifecycle_checklist.py --base ${{ github.event.pull_request.base.sha }} --body-env PR_BODY
 
+  # Lint debt only falls: ruff's findings per area and rule stay at or below lint_baseline.json,
+  # the baseline stays at or below the base's, and a file the branch adds meets every rule.
+  lint-ratchet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ruff
+        run: python -m pip install ruff==0.17.6
+      - name: Check Python lint debt against the baseline
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python server/scripts/check_lint_ratchet.py ${BASE_SHA:+--base "$BASE_SHA"}
+
   # Stdlib checks on agent-maintained docs, on every push and PR (docs-only PRs included): the
   # Atlas page rebuilds from registry.json (the archive-sha check skips archives not on the
   # runner), and every test name LIFECYCLE_CHECKLIST.md cites still exists.
@@ -214,6 +234,7 @@ jobs:
           tests/test_check_doc_claims.py
           tests/test_check_lane_scripts.py
           tests/test_check_lifecycle_checklist.py
+          tests/test_check_lint_ratchet.py
           tests/test_affected_tests.py
           tests/test_ci_selection_planner.py
           tests/test_pv_exact_follow.py
@@ -1164,6 +1185,8 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - name: Check web lint debt against the baseline
+        run: python3 ../server/scripts/check_lint_ratchet.py --tool oxlint
       - run: npm test
       - run: npm run build
       - run: node scripts/audit.mjs

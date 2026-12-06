@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "../auth";
-import { closeHeard, HEARD_OPTIONS, heardDue, openHeard, useHeardOpen, type HeardSource } from "../heardFrom";
+import { closeHeard, HEARD_OPTIONS, heardAsked, heardDue, openHeard, useHeardOpen, type HeardSource } from "../heardFrom";
 import { useT } from "../i18n";
 import { lastInputModality, trackInputModality } from "../inputModality";
 import { useModalHost } from "../modalHosts";
@@ -19,6 +19,10 @@ const LABEL = {
  *  has settled, and a tap already on its way to Play goes first. */
 export const HEARD_DELAY_MS = 800;
 
+function modalOpen(): boolean {
+  return document.querySelector("[aria-modal='true']") !== null;
+}
+
 /** Mounted once by App: opens the ask at its moment (heardFrom.ts) and draws
  *  it while open. `calm` is the Play tab with no table, queue or link ask. */
 export function HeardAsk({ calm }: { calm: boolean }) {
@@ -26,14 +30,33 @@ export function HeardAsk({ calm }: { calm: boolean }) {
   const account = useAuth();
   const rounds = account.status === "in" ? account.user?.rounds_played ?? null : null;
   useEffect(() => {
-    if (!calm) return;
-    const timer = setTimeout(() => {
-      const facts = { online: telemetry.enabledNow(), automated: automated(), session: telemetry.stamps.sessionN(),
-                      played: playedBefore(), calm: document.querySelector("[aria-modal='true']") === null,
-                      accountRounds: rounds };
-      if (heardDue(facts)) openHeard();
-    }, HEARD_DELAY_MS);
-    return () => clearTimeout(timer);
+    // once this device was asked, nothing here watches the page again
+    if (!calm || heardAsked()) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    // Each change to the page while Play is calm starts the delay again once
+    // no sheet is open, so a sheet that was open when the delay ran out
+    // (the identity sheet, a queue sheet) hands the moment on when it closes.
+    const arm = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      if (modalOpen()) return;
+      timer = setTimeout(() => {
+        timer = null;
+        const facts = { online: telemetry.enabledNow(), automated: automated(), session: telemetry.stamps.sessionN(),
+                        played: playedBefore(), calm: !modalOpen(), accountRounds: rounds };
+        if (heardDue(facts)) openHeard();
+      }, HEARD_DELAY_MS);
+    };
+    const watch = new MutationObserver(() => {
+      if (heardAsked()) watch.disconnect();
+      else if (timer === null || modalOpen()) arm();
+    });
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-modal"] });
+    arm();
+    return () => {
+      watch.disconnect();
+      if (timer !== null) clearTimeout(timer);
+    };
   }, [calm, rounds]);
   return isOpen ? <HeardSheet /> : null;
 }

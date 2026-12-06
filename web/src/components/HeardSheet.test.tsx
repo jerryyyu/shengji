@@ -125,6 +125,34 @@ describe("its moment", () => {
     other.remove();
   });
 
+  it("rises once a sheet that was open through its delay closes, with Play unchanged", async () => {
+    const other = document.createElement("div");
+    other.setAttribute("aria-modal", "true");
+    document.body.appendChild(other);
+    act(() => root.render(<HeardAsk calm />));
+    act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS * 2); });
+    expect(document.querySelector("dialog.heard-sheet")).toBeNull();
+    other.remove();
+    await act(async () => { await Promise.resolve(); });
+    act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS); });
+    expect(document.querySelector("dialog.heard-sheet")).not.toBeNull();
+  });
+
+  it("waits again when a sheet opens during its delay", async () => {
+    act(() => root.render(<HeardAsk calm />));
+    act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS / 2); });
+    const other = document.createElement("div");
+    other.setAttribute("aria-modal", "true");
+    document.body.appendChild(other);
+    await act(async () => { await Promise.resolve(); });
+    act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS * 2); });
+    expect(document.querySelector("dialog.heard-sheet")).toBeNull();
+    other.remove();
+    await act(async () => { await Promise.resolve(); });
+    act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS); });
+    expect(document.querySelector("dialog.heard-sheet")).not.toBeNull();
+  });
+
   it("never asks a device that has not started a round", () => {
     localStorage.removeItem(PLAYED_KEY);
     act(() => root.render(<HeardAsk calm />));

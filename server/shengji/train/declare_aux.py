@@ -95,11 +95,12 @@ def backward_with_trunk_gradient_witness(loss, trunk):
     import torch
 
     params = [p for p in trunk.parameters() if p.requires_grad]
-    play = [p.grad.detach().norm(dtype=torch.float32) for p in params if p.grad is not None]
+    play = [torch.linalg.vector_norm(p.grad.detach(), dtype=torch.float32)
+            for p in params if p.grad is not None]
     declare = []
 
     def observe(grad):
-        declare.append(grad.detach().norm(dtype=torch.float32))
+        declare.append(torch.linalg.vector_norm(grad.detach(), dtype=torch.float32))
 
     handles = [p.register_hook(observe) for p in params]
     try:

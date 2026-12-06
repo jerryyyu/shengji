@@ -599,7 +599,11 @@ def test_a_stopped_run_resumes_to_the_uninterrupted_runs_weights(world, tmp_path
             assert not (out / "best.pt").exists()
 
 
-def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(world, tmp_path, monkeypatch):
+@pytest.mark.parametrize("device", [
+    "cpu",
+    pytest.param("mps", marks=pytest.mark.skipif(not torch.backends.mps.is_available(), reason="MPS unavailable")),
+])
+def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(world, tmp_path, monkeypatch, device):
     from shengji import seeds
     from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
     from shengji.train import declare_aux, r55_declare_labels as historical
@@ -663,7 +667,7 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
                     model=initializer.state_dict()), checkpoint)
     digest = us.sha256_file(checkpoint)
     argv = ["train", "--data", str(data), "--calib-data", str(calibration),
-            "--init-readout-ckpt", str(checkpoint), "--init-sha256", digest,
+            "--init-readout-ckpt", str(checkpoint), "--init-sha256", digest, "--device", device,
             "--threads", "1", "--loader-threads", "1", "--rounds-per-batch", "2", "--microbatch-rounds", "1",
             "--head-warmup-buffers", "1", "--buffer-chunks", "1", "--report-buffer", "1",
             "--capacity-stats", "--save-every", "0", *declare_args]
@@ -689,7 +693,7 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     def check_initializer(model, *args, **kwargs):
         if not seen:
             for name, weight in initializer.state_dict().items():
-                assert torch.equal(model.state_dict()[name], weight)
+                assert torch.equal(model.state_dict()[name].cpu(), weight)
             assert hasattr(model, "declare_head")
         seen.append(True)
         return evaluate(model, *args, **kwargs)

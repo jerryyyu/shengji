@@ -1,0 +1,311 @@
+/* Every colour, radius, elevation, spacing step and duration the app's own
+   CSS uses is named here, once per role (docs/design/VISUAL.md section 2).
+   index.css imports this file first. tokensCss.test.ts fails on a raw hex
+   or rgb() colour anywhere else under web/src (card art, companion art and
+   the forced-colors block aside), and src/tokens.ts mirrors the values the
+   static guide pages need. A translucent colour is its role's `-rgb`
+   triplet with an alpha: `rgb(var(--gold-rgb) / 0.25)`. */
+
+:root {
+  /* Text */
+  --text-strong: #ffffff;           /* titles, big numbers, ink on colour */
+  --text: #e9ecf2;                  /* body text on chrome */
+  --text-2: #c3cad6;                /* a panel's status line, Details */
+  --text-dim: #9aa3b2;              /* secondary text on chrome */
+  --text-faint: #6c7585;            /* chevrons, separators, placeholders */
+  /* secondary text drawn straight on the felt, where --text-dim is too dark */
+  --felt-text-dim: #b8bfca;
+
+  /* Grounds and surfaces */
+  --ground: #14171e;                /* body, a table's page edge, theme-color */
+  --page: #1b1f27;                  /* home pages, sheets, dialogs */
+  --page-lo: #171b22;               /* where a panel's top-down gradient ends */
+  --raised: #242a35;                /* tapped controls, grouped rows, tiles */
+  --raised-on: #2f3a4d;             /* the selected segment */
+  --well: #10131a;                  /* typed in or switched */
+  --off: #1f242d;                   /* an unavailable control */
+  --off-text: #7a8494;
+  --menu: #0a0c11;                  /* opaque menus over cards */
+  --edge: #2b323e;                  /* wells, panels, menus */
+  --edge-raised: #3a4250;           /* raised controls */
+  --grab: #4a5262;                  /* grab bars */
+  --white: #ffffff;                 /* a knob, a light mark: white that is not text */
+  --black: #000000;
+  --grp-line: rgb(var(--white-rgb) / 0.12);
+
+  /* Red: the signal, words, and the felt's own */
+  --danger: #e05563;                /* error stroke, invalid field, badge */
+  --danger-text: #f08a96;           /* destructive words (the ⋯ menu's Leave game) */
+  --danger-wash: #3a1e24;           /* the error toast's ground */
+  --danger-face: #5a1f27;           /* the confirm sheet's Leave face */
+  --danger-edge: #a23a48;
+  --danger-ink: #ffd7dc;            /* ink on red */
+  --felt-danger: #ff6b5b;           /* the low timer on the felt */
+
+  /* Gold: ranked, selection, focus, whose turn */
+  --gold: #f2c14e;
+  --gold-soft: rgb(var(--gold-rgb) / 0.35);
+  --gold-face-hi: #8a6a22;          /* the gold action */
+  --gold-face-lo: #6b5219;
+  --gold-face-hover-hi: #7a5d1e;
+  --gold-face-hover-lo: #5c4615;
+  --gold-ink: #fff3cf;
+  --gold-wash: #4a3a12;             /* tag and warning grounds */
+  --gold-wash-edge: #9a6f12;
+  --gold-tag-ink: #201703;          /* ink on a gold tag */
+
+  /* Teams, the table panel, positive */
+  --team0: #5b9dff;
+  --team1: #ff9d4d;
+  --table: #4fb27a;                 /* the table panel, presence dot */
+  --table-pill: #1f4a33;            /* the Your table pill */
+  --table-pill-edge: #2f7a52;
+  --positive: #5cc488;              /* switch on, rating up */
+  --negative: #e07a5f;              /* rating down */
+  --green-face-hi: #3f8f63;         /* the green primary button */
+  --green-face-lo: #2e6f4b;
+  --green-face-hover-hi: #48a171;
+  --green-face-hover-lo: #357e56;
+  --green-edge: #4da377;
+
+  /* The felt and the cards */
+  --felt-1: #35845a;
+  --felt-2: #1d5638;
+  --felt-3: #123a26;
+  --card-red: #cf2f44;
+  --card-black: #23252e;
+  --card-face: #f7f6ee;
+  --card-face-hi: #fdfdf7;
+  --card-face-lo: #f1f0e6;
+  --card-back-hi: #33538b;
+  --card-back-lo: #253d67;
+  --card-back-edge: #4a679c;
+  --ink-dark: #1a1a1a;              /* text on a light face (a gold turn, a small card) */
+  --last-trick-face: #f6f3ea;
+  --last-trick-red: #c0262d;
+  --scrim: rgba(6, 10, 8, 0.62);    /* behind a dialog */
+  --leave-scrim: rgba(8, 10, 14, 0.55); /* behind the confirm sheet */
+
+  /* Suit and trump ink on dark */
+  --trump-red-ink: #ff6b7c;
+  --trump-black-ink: #f4f6fa;
+  --trump-none-ink: #d3d9e2;
+
+  /* Seat and line tags */
+  --you-tag: #2e5a3f;
+  --you-tag-ink: #a9e2bf;
+  --bot-tag: rgba(51, 64, 82, 0.5);
+  --bot-ink: #9db6d8;
+  --off-tag: #55232b;
+  --ready-ink: #7fdda6;
+  --ready-mark: #e9f7ee;
+  --lead-tag-ink: #dfe5ee;
+
+  /* Chat */
+  --chat-ground: #101612;
+  --chat-launch: rgba(20, 28, 22, 0.92);
+  --chat-ink: #eeeeee;
+  --chat-mine-name: #8fd18f;
+  --chat-bubble: #f7f4ea;
+  --chat-bubble-mine: #dcebd9;
+
+  /* The X-ray panel */
+  --xr-ink: #cfd6e1;
+  --xr-rule: #1d2430;
+  --xr-tag: #2b3646;
+  --xr-ok-wash: #1f3a2a;
+  --xr-ok-ink: #8fdcaa;
+  --xr-warn-wash: #4a2a12;
+  --xr-warn-ink: #ffb36b;
+  --xr-decided: #2f2a46;
+  --xr-decided-ink: #c5b6ff;
+  --xr-suit-red: #ff7585;
+  --xr-error: #ff8a97;
+
+  /* The table panel, Leaderboard, watch */
+  --tp-led: #1b2729;
+  --tp-led-ink: #bfe9cf;
+  --tp-start-off: #2a2f38;
+  --struck-text: #5a6270;
+  --muted-cool: #8a93a3;            /* the X-ray panel and the ladder's ranks */
+  --nav-bar: #161a22;               /* a collapsed nav bar; the tab bar pip cut-out */
+  --lb-me: #2d3a2f;
+  --medal-2: #c9d1dc;
+  --medal-3: #d08a4e;
+  --ring-low-on-gold: #a8231a;
+  --watch-bar: rgba(10, 16, 22, 0.86);
+  --watch-kitty: rgba(10, 26, 20, 0.94);
+  --watch-dim: #8c96a6;
+
+  /* Values a later visible change retires (VISUAL.md "Decisions") */
+  --muted: #8a929f;
+  --tab-label: #aab2bf;
+  --grp-edge: #333b49;
+  --destructive: #f08a7e;
+  --danger-label: #f0a0aa;
+  --danger-btn-edge: #5a2b33;
+  --leave-ink: #ffd0d6;
+  --chat-badge: #d9534f;
+  --opp-danger: #ff6b6b;
+  --sheet-bottom: #232832;
+  --hover-face: #313a48;
+  --host-tag: #5a4a1e;
+  --away-tag: #4a3d1e;
+  --warn-pill: #3f3415;
+  --switch-on-ios: #34c759;
+  --panel: #1c2129;                 /* the dialog panel's top; folds into --page */
+
+  /* High contrast (prefers-contrast: more) */
+  --hc-text-dim: #dce2eb;
+  --hc-edge: #aab7c8;
+  --hc-border: #b8c4d4;
+  --hc-scrim: #080b0e;
+
+  /* The static guide pages (src/guides, through src/tokens.ts) */
+  --guide-team: #7fb2ff;
+  --guide-team-lo: #4a6fa8;
+  --guide-label: #d3d8e0;
+  --guide-good: #3f9d6b;
+  --guide-good-ink: #7bd69e;
+  --guide-good-wash: #1f3328;
+  --guide-bad: #c2414f;
+  --guide-bad-ink: #ff8a98;
+  --guide-red-ink: #ff7a8a;
+  --guide-pick: #3a3320;
+  --guide-here: #2c2a1c;
+  --guide-felt-hi: #2a7049;
+  --guide-felt-lo: #164530;
+  --appcard-face: #ffffff;
+  --appcard-edge: #e3e3e6;
+  --appcard-ink: #111111;
+  --appcard-dim: #6e6e73;
+  --appcard-get: #eef0f4;
+  --appcard-link: #0062cc;
+  --appcard-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+
+  /* Rgb triplets, for a role's colour with an alpha */
+  --white-rgb: 255 255 255;
+  --black-rgb: 0 0 0;
+  --gold-rgb: 242 193 78;
+  --well-rgb: 16 19 26;
+  --ground-rgb: 20 23 30;
+  --page-rgb: 27 31 39;
+  --menu-rgb: 10 12 17;
+  --table-rgb: 79 178 122;
+  --team0-rgb: 91 157 255;
+  --team1-rgb: 255 157 77;
+  --felt-danger-rgb: 255 107 91;
+  --bar-rgb: 28 33 41;              /* the glass tab bar and top bar */
+  --nav-bar-rgb: 22 26 34;
+  --felt-ink-rgb: 8 20 14;          /* the dark green under pills and tags on the felt */
+  --guide-good-rgb: 63 157 107;
+
+  /* Radius: pick by what the element is */
+  --r-xs: 6px;                      /* marks inside a line: tags, badges, highlights, bones */
+  --r-s: 10px;                      /* small controls and rows inside a surface */
+  --r-m: 14px;                      /* every 44–52 px control, inputs, grouped lists, menus, toasts, seats */
+  --r-l: 18px;                      /* surfaces that hold controls: panels, sheets, dialogs, tiles */
+  --r-pill: 999px;                  /* chips, pills, the tab bar, switch tracks */
+  --r-sheet-phone: 22px;            /* the phone confirm sheet's top corners; a later visible change folds it into --r-l */
+
+  /* Elevation: depth only; gold rings mark state */
+  --elev-1: 0 2px 6px rgb(var(--black-rgb) / 0.35);     /* lifted on the felt: cards, chips */
+  --elev-2: 0 8px 24px rgb(var(--black-rgb) / 0.45);    /* floating: menus, popovers, toasts, tab bar */
+  --elev-3: 0 18px 50px rgb(var(--black-rgb) / 0.5);    /* modal: dialogs, centred sheets */
+  --elev-3-up: 0 -18px 50px rgb(var(--black-rgb) / 0.5); /* a bottom sheet casts upward */
+  --knob: 0 1px 3px rgb(var(--black-rgb) / 0.3);        /* switch knobs, the segment thumb */
+  /* overlay shadows a later visible change folds into --elev-2 / --elev-3 */
+  --shadow-panel: 0 18px 50px rgb(var(--black-rgb) / 0.45);
+  --shadow-menu: 0 12px 30px rgb(var(--black-rgb) / 0.5);
+  --shadow-xray: 0 12px 40px rgb(var(--black-rgb) / 0.6);
+  --shadow-popover: 0 8px 28px rgb(var(--black-rgb) / 0.45);
+  --shadow-lift: 0 6px 16px rgb(var(--black-rgb) / 0.45);    /* a lifted card on the felt */
+  --shadow-tabbar: 0 10px 30px rgb(var(--black-rgb) / 0.35);
+  --shadow-topbar: 0 6px 18px rgb(var(--black-rgb) / 0.25);
+  --shadow-dialog: 0 20px 50px rgb(var(--black-rgb) / 0.5);
+  --shadow-sheet-up: 0 -10px 40px rgb(var(--black-rgb) / 0.5);
+  /* small shadows a later change folds into --elev-1 / --knob */
+  --shadow-away: 0 4px 14px rgb(var(--black-rgb) / 0.35);
+  --shadow-bubble: 0 2px 8px rgb(var(--black-rgb) / 0.35);
+  --knob-ios: 0 2px 4px rgb(var(--black-rgb) / 0.3);
+  --knob-q: 0 1px 2px rgb(var(--black-rgb) / 0.35);
+
+  /* Spacing: a 2 px grid named by size */
+  --sp-2: 2px;
+  --sp-4: 4px;
+  --sp-6: 6px;
+  --sp-8: 8px;
+  --sp-10: 10px;
+  --sp-12: 12px;
+  --sp-14: 14px;                    /* a panel's inner padding */
+  --sp-16: 16px;
+  --sp-20: 20px;
+  --sp-24: 24px;
+  --sp-32: 32px;
+
+  /* Motion, mirrored by DUR and EASE in src/motion.ts */
+  --dur-stagger: 60ms;              /* per-pair delay */
+  --dur-instant: 80ms;              /* fades on press, the delay before a lift */
+  --dur-fast: 120ms;                /* press, hover colour */
+  --dur-resize: 180ms;              /* a card growing; small slides */
+  --dur-enter: 200ms;               /* toast, popover and dialog fade-in, sheet drag release */
+  --dur-reflow: 280ms;              /* reflow, tab swipe, pull to refresh */
+  --dur-sheet: 320ms;               /* a sheet in and out */
+  --dur-flight: 340ms;              /* a card to the trick; chip pop */
+  --dur-lift: 400ms;
+  --dur-sweep: 400ms;               /* the trick sweep, a toast's fade-out */
+  --dur-count: 500ms;               /* count-up; How to play's haul */
+  --dur-pulse: 900ms;               /* the coach pulse */
+  /* durations a later visible change folds into --dur-enter / --dur-reflow */
+  --dur-fade: 250ms;                /* dialog fade-in, How to play's highlights */
+  --dur-capsule: 250ms;             /* the tab bar's capsule slide */
+  /* How to play's scripted kitty move: a story beat, not a UI response */
+  --dur-scripted: 600ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in: cubic-bezier(0.32, 0, 0.67, 0);           /* a sheet closing */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-back: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* Type */
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Chrome text (lobby, buttons, labels, menus, seat labels, toasts) follows
+     the reader's text size, up to 1.3x; card faces and the table's geometry
+     stay in px. --tu is one px at the default size: 1rem is the browser's
+     default (16px), or in WebKit the Dynamic Type body size (17px at the
+     default setting, see the @supports block below). */
+  --tu: calc(1rem / 16);
+  --fs-10: clamp(10px, calc(10 * var(--tu)), 13px);
+  --fs-11: clamp(11px, calc(11 * var(--tu)), 14.3px);
+  --fs-12: clamp(12px, calc(12 * var(--tu)), 15.6px);
+  --fs-13: clamp(13px, calc(13 * var(--tu)), 16.9px);
+  --fs-14: clamp(14px, calc(14 * var(--tu)), 18.2px);
+  --fs-15: clamp(15px, calc(15 * var(--tu)), 19.5px);
+  --fs-16: clamp(16px, calc(16 * var(--tu)), 20.8px);
+  --fs-17: clamp(17px, calc(17 * var(--tu)), 22.1px);
+  --fs-18: clamp(18px, calc(18 * var(--tu)), 23.4px);
+  --fs-20: clamp(20px, calc(20 * var(--tu)), 26px);
+
+  /* Controls: actions are 52 tall, the mode switch 44; one radius */
+  --ctl-h: 52px;
+  --ctl-h-sm: 44px;
+  --ctl-r: var(--r-m);
+  --ctl-gap: var(--sp-8);
+}
+
+/* WebKit reports Dynamic Type through the system body font; the root takes
+   it so 1rem follows the setting. */
+@supports (font: -apple-system-body) {
+  html {
+    font: -apple-system-body;
+  }
+
+  :root {
+    --tu: calc(1rem / 17);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root { --text-dim: var(--hc-text-dim); --edge: var(--hc-edge); }
+}

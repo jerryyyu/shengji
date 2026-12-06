@@ -21,42 +21,50 @@ one live status line and its buttons (`FLOWS.md` "Copy rule"). Dark only: `index
 
 ## 2. Color roles
 
-All core tokens sit on `:root` in `index.css:3-62`, plus the home-page set at `index.css:5633-5642`.
-Use the token; a raw hex beside an existing token is drift (see the last section).
+Every colour, radius, shadow, spacing step and duration is a token in `web/src/tokens.css`, which
+`index.css` imports first. Use the token; `tokensCss.test.ts` fails on a hex or `rgb()` literal anywhere
+else under `web/src` (card art, companion art, Google's mark, two developer pages and the forced-colors
+block aside). A translucent colour is its role's triplet with an alpha: `rgb(var(--gold-rgb) / 0.25)`.
 
-| role | token / value | defined | notes |
+| role | token | value | use |
 |---|---|---|---|
-| felt, light → dark | `--felt-1` `#35845a`, `--felt-2` `#1d5638`, `--felt-3` `#123a26` | `index.css:4-6` | one radial gradient, light at 30–40% height (`index.css:628`, `:1317`, `:4967`); `--felt-3` is the page ground at a table (`:103`) |
-| chrome ground | `--chrome` `#14171e` | `:7` | body background, `theme-color` |
-| home page ground | `--page` `#1b1f27` | `:5634` | Play, Leaderboard, Me |
-| panel / card surface | `--panel` `#1c2129`, edge `--panel-edge` `#2b323e` | `:8-9` | `.panel` fades to `#171b22` (`:161`) |
-| grouped list rows | `--grp` `#242a35`, `--grp-edge` `#333b49`, `--grp-line` 12% white | `:5635-5637` | iOS inset-grouped lists |
-| raised control | `--ctl-raised` `#242a35`, edge `#3a4250` | `:57-58` | the second action (Pass, Clear, Details) |
-| well (typed in / switched) | `--ctl-well` `#10131a`, edge `#2b323e` | `:59-60` | inputs, segmented tracks |
-| off control | `--ctl-off` `#1f242d`, text `#7a8494` | `:61-62` | a switch's off face |
-| text | `--text` `#e9ecf2` | `:10` | |
-| secondary text | `--text-dim` `#9aa3b2` | `:11` | on chrome |
-| secondary text on felt | `--felt-text-dim` `#b8bfca` | `:13` | `--text-dim` fails AA on felt (`a11yCss.test.ts`) |
-| muted (home pages) | `--muted` `#8a929f`, `--muted-2` `#6c7585` | `:5639-5640` | |
-| accent, the one gold | `--gold` `#f2c14e`, glow `--gold-soft` | `:14-15` | ranked, selection, focus ring, whose turn, the timer ring |
-| gold action face | `#8a6a22` → `#6b5219`, ink `#fff3cf` | `:225-235` | `.btn.gold`; ink holds 4.5:1 |
-| teams | `--team0` blue `#5b9dff`, `--team1` orange `#ff9d4d` | `:16-17` | in a game the class is the seat's team (`seat % 2`, `Table.tsx:167`); the waiting panel draws Us in `--team0` (`:6741`) |
-| table panel accent | green `#4fb27a` (rgba 79,178,122) | `:6717-6720`, `:6767` | the green panel's edge, tag, open-seat dashes; no token |
-| card face | `#fdfdf7` → `#f1f0e6` on `#f7f6ee` | `:2096` | opaque so cards never show through |
-| suit ink | `--card-red` `#cf2f44`, `--card-black` `#23252e` | `:18-19` | |
-| card back | blue `#33538b` → `#253d67`, crosshatch | `:2191` | |
-| danger / error | `--danger` `#e05563`; error toast `#3a1e24` / ink `#ffd7dc` | `:20`, `:405` | |
-| destructive label | `--destructive` `#f08a7e` | `:5641` | Leave, Delete in lists |
-| low time | `#ff6b5b` | `:2028` | `.timer-ring.low` |
-| table pills | `--pill-bg` rgba(8,20,14,.72) | `:2773` | HUD groups and seat pills on the felt |
+| strong text | `--text-strong` | `#ffffff` | titles, big numbers, ink on colour |
+| text | `--text` | `#e9ecf2` | body text on chrome |
+| second text | `--text-2` | `#c3cad6` | a panel's status line, Details |
+| secondary text | `--text-dim` | `#9aa3b2` | on chrome; `--felt-text-dim` `#b8bfca` on the felt, where `--text-dim` fails AA |
+| faint text | `--text-faint` | `#6c7585` | chevrons, separators, placeholders |
+| ground | `--ground` | `#14171e` | body, `theme-color`, a table's page edge |
+| page | `--page` | `#1b1f27` | Play, Leaderboard, Me, sheets, dialogs; `--page-lo` `#171b22` ends a panel's gradient |
+| raised | `--raised` | `#242a35` | tapped controls, grouped rows, tiles |
+| selected | `--raised-on` | `#2f3a4d` | the selected segment |
+| well | `--well` | `#10131a` | typed in or switched |
+| unavailable | `--off` / `--off-text` | `#1f242d` / `#7a8494` | an unavailable control |
+| menu | `--menu` | `#0a0c11` | opaque menus over cards |
+| edges | `--edge` / `--edge-raised` | `#2b323e` / `#3a4250` | wells, panels, menus / raised controls |
+| danger | `--danger` | `#e05563` | error stroke, invalid field, badge |
+| destructive words | `--danger-text` | `#f08a96` | the ⋯ menu's Leave game |
+| danger surfaces | `--danger-wash` `-face` `-edge` `-ink` | `#3a1e24` `#5a1f27` `#a23a48` `#ffd7dc` | error toast, confirm Leave face, its edge, ink on red |
+| low time | `--felt-danger` | `#ff6b5b` | the low timer ring; `--danger` is 2.3:1 on the felt |
+| gold | `--gold`, `--gold-soft` | `#f2c14e` | ranked, selection, focus, whose turn, the timer ring |
+| gold action | `--gold-face-hi` / `-lo`, `--gold-ink` | `#8a6a22` → `#6b5219`, `#fff3cf` | `.btn.gold`; ink holds 4.5:1 |
+| gold wash | `--gold-wash` / `-edge` | `#4a3a12` / `#9a6f12` | tag and warning grounds |
+| teams | `--team0` / `--team1` | `#5b9dff` / `#ff9d4d` | Us / Them |
+| table panel | `--table`, `--table-pill`, `--table-pill-edge` | `#4fb27a`, `#1f4a33`, `#2f7a52` | the green panel, presence dot, Your table pill |
+| positive / negative | `--positive` / `--negative` | `#5cc488` / `#e07a5f` | switch on and rating up / rating down |
+| felt | `--felt-1/2/3` | `#35845a` `#1d5638` `#123a26` | one radial gradient; `--felt-3` is the table's ground |
+| cards | `--card-face*`, `--card-back-*`, `--card-red`, `--card-black` | | faces opaque under their gradient |
+
+Component values with one owner (the X-ray panel's `--xr-*`, chat's `--chat-*`, seat tags, the
+Leaderboard medals) are named in `tokens.css` beside the roles. A block there lists the values a later
+visible change retires; each is used only where that change lands.
 
 **Companion art** has its own palettes, kept out of the UI system: `companion/palette.ts` (the
 Tractor's colours) and `companion/storePalette.ts` (every other character). A new colourway is an entry
-there. **Guide pages** render static HTML with their own constants (`guides/howto.ts:30-33` and the
-`.hw-*` block below it), copied from these tokens.
+there. **Guide pages** render static HTML; they read the values from `src/tokens.ts`, a mirror that
+`tokensCss.test.ts` holds equal to `tokens.css`.
 
-**High contrast.** `prefers-contrast: more` lifts `--text-dim` and `--panel-edge` (`index.css:4721`);
-`prefers-reduced-transparency` drops blurs (`:4707`); `forced-colors` draws system colours (`:2448`).
+**High contrast.** `prefers-contrast: more` lifts `--text-dim` and `--edge` (`tokens.css`, last block);
+`prefers-reduced-transparency` drops blurs; `forced-colors` draws system colours.
 
 ## 3. Typography
 
@@ -106,8 +114,14 @@ there. **Guide pages** render static HTML with their own constants (`guides/howt
 - **Column caps:** the generic home column 680 (`.home-col`, `:6137`); the wide Play lobby 420
   (`.home-wide .play-tab > .lobby-panel`, `:5834-5836`); Me / Leaderboard / Collection 560 (`:6147`),
   sheets 520 (`:6859`, `:6995`), tab bar 480, side gutters `max(16px, safe-area)` (`:6132`).
-- **Rhythm:** gaps of 4, 6, 8, 10, 12, 14 are the ones in use; `--ctl-gap` 8 between controls; a panel's
-  inner padding 14. On the felt, `--space-xs/s/m/l` 4/8/12/16 (`:2777-2780`).
+- **Rhythm:** a 2px grid, `--sp-2` … `--sp-32` in `tokens.css`; gaps of 4, 6, 8, 10, 12, 14 are the ones
+  in use; `--ctl-gap` 8 between controls; a panel's inner padding 14. On the felt, `--space-xs/s/m/l`
+  4/8/12/16.
+- **Radius:** pick by what the element is: `--r-xs` 6 (marks inside a line: tags, badges), `--r-s` 10
+  (small controls and rows inside a surface), `--r-m` 14 (every 44–52px control, inputs, grouped lists,
+  menus, toasts, seats; `--ctl-r` is the same), `--r-l` 18 (surfaces that hold controls: panels, sheets,
+  dialogs, tiles), `--r-pill` (chips, pills, the tab bar, switch tracks). Circles stay 50%; card corners
+  stay 0.11 × card width.
 - **Felt geometry** is computed from the viewport and safe areas (`:2760-2860`): `--hand-cw`, `--trick-cw`,
   `--lift`. Read those before adding a fixed size to anything on the table.
 - **A page is one layer** on its ground; real surfaces (the table panel, sheets, dialogs, grouped rows,
@@ -117,21 +131,27 @@ there. **Guide pages** render static HTML with their own constants (`guides/howt
 
 Four levels, darkest shadow highest:
 
-1. **Ground**: `--chrome` / `--page`, or the felt with an inset vignette.
+1. **Ground**: `--ground` / `--page`, or the felt with an inset vignette.
 2. **Surface**: panels and grouped rows, a 1px edge, no shadow.
-3. **Lifted on the felt**: cards `0 2px 6px rgba(0,0,0,.35)` (`:2099`); a selected card adds the gold ring.
-4. **Overlay**: toasts `0 8px 24px /.45`, menus `0 12px 30px /.5`, the `.panel` dialog `0 18px 50px /.45`,
-   behind a scrim `rgba(6,10,8,.62)` with a 3px blur (`.modal-backdrop`, `:2201`).
+3. **Lifted on the felt**: `--elev-1` (`0 2px 6px /.35`), cards and chips; a selected card adds the gold
+   ring over `--shadow-lift`.
+4. **Overlay**: `--elev-2` (`0 8px 24px /.45`) for menus, popovers, toasts and the tab bar; `--elev-3`
+   (`0 18px 50px /.5`, `--elev-3-up` for a bottom sheet) for dialogs and sheets; behind a dialog the
+   `--scrim` with a 3px blur.
 
-Gold rings mark state (selected, focused, on turn), never depth.
+`--knob` is part of a switch, not depth. Gold rings mark state (selected, focused, on turn), never depth.
+`tokensCss.test.ts` holds every black drop shadow to a named token.
 
 ## 7. Motion
 
-- **Tokens:** `--dur-*` and `--ease-*` (`index.css:21-33`), mirrored by `DUR` and `EASE` in `motion.ts:10-29`
-  and held equal by `motionTokens.test.ts`. `fast` 120 (press, fades), `resize` 180 (a card growing to
-  new content), `reflow` 280, `flight` 340 (a card flying to the trick), `lift` / `sweep` 400, `count` 500,
-  `pulse` 900. Easings: `out-expo` for flights and reflow, `back` for lifts and chip pops, `in-out` for the
-  trick sweep.
+- **Tokens:** `--dur-*` and `--ease-*` (`tokens.css`), mirrored by `DUR` and `EASE` in `motion.ts`
+  and held equal by `motionTokens.test.ts`. `stagger` 60 (per pair), `instant` 80 (a fade on press),
+  `fast` 120 (press, hover colour), `resize` 180 (a card growing to new content), `enter` 200 (toast,
+  popover and dialog fade-in, a sheet let go), `reflow` 280 (reflow, tab swipe, pull to refresh),
+  `sheet` 320, `flight` 340 (a card flying to the trick), `lift` / `sweep` 400, `count` 500, `pulse` 900.
+  Easings: `out` for most entrances, `in` for a sheet closing, `out-expo` for flights and reflow, `back`
+  for lifts and chip pops, `in-out` for the trick sweep. Loops (a spinner, the deck pulse) keep their own
+  period; `tokensCss.test.ts` holds every other UI duration to a token.
 - **Deal:** one card every 0.2 s, server-paced (`server/shengji/api/server.py:147`; offline
   `offline/server/server.ts:43`).
 - **Helpers** (`motion.ts`) are visual only: they never delay or gate a state update, and do nothing under
@@ -186,29 +206,18 @@ row, and screenshots at phone portrait, the sideways table and desktop. Quick ma
 | a status at the table | the panel's one line or a toast |
 | a team | `--team0` / `--team1`; words say Us / Them (`FLOWS.md` "Grammar") |
 
-## Drift found
+## Decisions
 
-Candidates for a later tokens PR; nothing here is fixed yet.
+The drift list this file kept is closed by the token cleanup: one value per role, the literals in
+`tokens.css`, and `tokensCss.test.ts` keeping it so. Merges under ΔE2000 2 drew the same screens,
+measured per pixel by `web/scripts/token_shots.mjs`.
 
-- **Token values written as hex:** `#9aa3b2` (`--text-dim`) 14 times, `#10131a` (`--ctl-well`) 12,
-  `#e9ecf2` (`--text`) 11, `#14171e` (`--chrome`) 8, `#333b49` (`--grp-edge`) 8, `#3a4250`
-  (`--ctl-raised-edge`) 7, `#1b1f27` (`--page`) 5, `#f2c14e` (`--gold`) 5, e.g. `index.css:430`, `:799`,
-  `:6747-6748`, `queue/playLines.css:102`, `watch/watch.css:37`.
-- **Two names for one value:** `--grp` = `--ctl-raised` = `#242a35`; `--panel-edge` = `--ctl-well-edge` =
-  `#2b323e`.
-- **Near-duplicate greys:** secondary text as `#9aa3b2`, `#8a93a3` (`:4502`…`:4828`), `#8a929f` (`--muted`)
-  and `#c4ccd8` / `#c3cad6`; white text as `#e9ecf2`, `#eef1f6` (`:6144`), `#e8ecf2` (guides).
-- **Surfaces:** `--panel` `#1c2129` vs `--page` `#1b1f27`; bottom sheet `#232832` (`:7000`) vs `.q-sheet`
-  `#1b1f27`; grab bars `#4a5262` vs `#4a5263`.
-- **Reds:** `--danger` `#e05563`, `--destructive` `#f08a7e`, menu Leave `#f08a96` (`:1225`), `.btn.danger`
-  ink `#f0a0aa`, low timer `#ff6b5b`; error toast ground `#3a1e24`.
-- **Untokenised accents:** the table panel's green `#4fb27a` (8 uses); `--gold` fallback `#d9a441`
-  (`:874`, `:2304`) differs from the token; guides use blue `#7fb2ff` for a team where the app uses
-  `--team0` `#5b9dff`.
-- **Radii:** `.btn` 10, `.btn.big` 12, controls `--ctl-r` 14; bottom sheets 22 (`.leave-sheet`) vs 14
-  (`.q-sheet`); `.leave-sheet` card 18 vs `.panel` 16 vs `.hud-menu` 12. 39 distinct values in use.
-- **Shadows:** eight different overlay shadows (`0 8px 24px`, `0 8px 28px`, `0 12px 30px`, `0 12px 40px`,
-  `0 18px 50px`, `0 20px 50px`, at .45–.6); no elevation token.
-- **Durations:** `--ease-out` is not in `EASE`; modals 0.25s, toasts 0.2s / 0.4s, sheets 320ms, the tab
-  capsule 250ms and the tab swipe 280ms are literals beside the tokens.
-- **Spacing:** `--space-*` exists only on the felt; chrome writes px gaps directly.
+Values kept apart on purpose:
+
+- `--felt-danger` stays its own red: `--danger` reads 2.3:1 on the felt, under the 3:1 a ring needs.
+- Suit reds on dark (`--trump-red-ink`, `--xr-suit-red`) are named, not merged.
+- Companion art, card faces and backs, and Google's mark keep their own colours.
+
+Pending a visible change (each listed in `tokens.css`'s "later visible change" block): the 13 approved
+changes and the snap of radii and small shadows within 2px of a step, which the per-pixel pass showed
+at corners and so moved out of the invisible change.

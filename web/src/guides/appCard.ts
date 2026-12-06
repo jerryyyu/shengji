@@ -8,6 +8,7 @@
 
 import { appStoreUrl } from "../appStore.ts";
 import { esc, type Lang } from "./cards.ts";
+import { TOK } from "../tokens.ts";
 
 export const APP_NAME = "Sheng Ji – Play Tractor";
 
@@ -35,13 +36,13 @@ const T = {
 export const APP_CARD_CSS = `
   .app-card { margin: 28px 0; }
   .app-row { box-sizing: border-box; display: flex; align-items: center; gap: 14px; max-width: 480px; padding: 10px 14px;
-             border: 1px solid #e3e3e6; border-radius: 18px; background: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
-             color: #111; text-decoration: none; }
-  .app-row:focus-visible { outline: 2px solid #f2c14e; outline-offset: 3px; }
+             border: 1px solid ${TOK.appcardEdge}; border-radius: 18px; background: ${TOK.appcardFace}; box-shadow: ${TOK.appcardShadow};
+             color: ${TOK.appcardInk}; text-decoration: none; }
+  .app-row:focus-visible { outline: 2px solid ${TOK.gold}; outline-offset: 3px; }
   .app-row img { flex: 0 0 auto; width: 56px; height: 56px; border-radius: 13px; }
-  .app-n { flex: 1; min-width: 0; font: 700 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; color: #111; }
-  .app-n small { display: block; margin-top: 2px; font-weight: 500; font-size: 14px; color: #6e6e73; }
-  .app-get { flex: 0 0 auto; padding: 8px 18px; border-radius: 999px; background: #eef0f4; color: #0062cc;
+  .app-n { flex: 1; min-width: 0; font: 700 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; color: ${TOK.appcardInk}; }
+  .app-n small { display: block; margin-top: 2px; font-weight: 500; font-size: 14px; color: ${TOK.appcardDim}; }
+  .app-get { flex: 0 0 auto; padding: 8px 18px; border-radius: 999px; background: ${TOK.appcardGet}; color: ${TOK.appcardLink};
              font: 800 16px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
   .app-card p { margin: 8px 0 0; font-size: 15px; }
 `;

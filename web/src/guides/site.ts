@@ -16,6 +16,7 @@ import { CALCULATOR_SLUG, calculatorHtml } from "./calculator.ts";
 import { esc, resetIds, type Lang } from "./cards.ts";
 import { PUZZLE_CSS, PUZZLE_HUB, favouredOptions, neutralTitle, puzzleBody, puzzleHubHtml, puzzleScript } from "./puzzle.ts";
 import { GuideError, parseFrontMatter, plain, render, type FrontMatter, type Heading } from "./markdown.ts";
+import { TOK } from "../tokens.ts";
 
 export interface Source {
   /** Path under web/content/guides/, e.g. "en/how-to-play.md". */
@@ -123,36 +124,36 @@ export function jsonLd(data: unknown): string {
 
 export const GUIDE_CSS = `
   :root { color-scheme: dark; }
-  html, body { margin: 0; background: #14171e; color: #e8ecf2; }
+  html, body { margin: 0; background: ${TOK.ground}; color: ${TOK.text}; }
   body { font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { box-sizing: border-box; max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
   header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-  h1 { margin: 8px 0 4px; font-size: 30px; line-height: 1.2; color: #f2c14e; }
-  h2 { margin: 32px 0 8px; font-size: 20px; color: #f2c14e; }
+  h1 { margin: 8px 0 4px; font-size: 30px; line-height: 1.2; color: ${TOK.gold}; }
+  h2 { margin: 32px 0 8px; font-size: 20px; color: ${TOK.gold}; }
   h3 { margin: 18px 0 4px; font-size: 16px; }
-  p, li { color: #d3d8e0; }
-  .sub { margin: 0; color: #9aa3b2; }
-  a { color: #f2c14e; }
+  p, li { color: ${TOK.guideLabel}; }
+  .sub { margin: 0; color: ${TOK.textDim}; }
+  a { color: ${TOK.gold}; }
   .play { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 20px;
-          border: 1.5px solid #f2c14e; border-radius: 14px; background: linear-gradient(180deg, #8a6a22, #6b5219);
-          color: #fff3cf; font-size: 17px; font-weight: 700; text-decoration: none; }
+          border: 1.5px solid ${TOK.gold}; border-radius: 14px; background: linear-gradient(180deg, ${TOK.goldFaceHi}, ${TOK.goldFaceLo});
+          color: ${TOK.goldInk}; font-size: 17px; font-weight: 700; text-decoration: none; }
   .langs { display: flex; flex-wrap: wrap; gap: 4px 14px; }
   .lang { font-size: 14px; }
-  .note { margin-top: 40px; padding-top: 16px; border-top: 1px solid #3a4150; font-size: 14px; color: #9aa3b2; }
-  .crumbs { margin: 16px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; color: #9aa3b2; }
-  .crumbs li { color: #9aa3b2; }
+  .note { margin-top: 40px; padding-top: 16px; border-top: 1px solid ${TOK.edgeRaised}; font-size: 14px; color: ${TOK.textDim}; }
+  .crumbs { margin: 16px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; color: ${TOK.textDim}; }
+  .crumbs li { color: ${TOK.textDim}; }
   .crumbs li + li::before { content: "/"; margin-right: 6px; }
-  .red { color: #ff7a8a; }
-  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; color: #e8ecf2; }
-  .aside { margin: 16px 0; padding: 10px 14px; border-left: 3px solid #f2c14e; background: #1b2029; border-radius: 0 8px 8px 0; }
+  .red { color: ${TOK.guideRedInk}; }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; color: ${TOK.text}; }
+  .aside { margin: 16px 0; padding: 10px 14px; border-left: 3px solid ${TOK.gold}; background: ${TOK.page}; border-radius: 0 8px 8px 0; }
   .table { overflow-x: auto; margin: 12px 0; }
   table { border-collapse: collapse; min-width: 100%; font-size: 15px; }
-  th, td { padding: 7px 10px; border-bottom: 1px solid #3a4150; text-align: left; vertical-align: top; color: #d3d8e0; }
-  th { color: #e8ecf2; font-weight: 700; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid ${TOK.edgeRaised}; text-align: left; vertical-align: top; color: ${TOK.guideLabel}; }
+  th { color: ${TOK.text}; font-weight: 700; }
   .gv { margin: 18px 0; padding: 0; }
   .gv-svg { display: block; width: 100%; max-width: var(--gv-w); height: auto; border-radius: 12px;
-            background: radial-gradient(ellipse at 50% 35%, #2a7049 0%, #1d5638 60%, #164530 100%); }
-  .gv figcaption { margin-top: 6px; font-size: 14px; color: #9aa3b2; }
+            background: radial-gradient(ellipse at 50% 35%, ${TOK.guideFeltHi} 0%, ${TOK.felt2} 60%, ${TOK.guideFeltLo} 100%); }
+  .gv figcaption { margin-top: 6px; font-size: 14px; color: ${TOK.textDim}; }
   .gv-anim .gv-p, .gv-anim .gv-win, .gv-anim .gv-back, .gv-anim .gv-stay, .gv-anim .gv-tl,
   .gv-anim .gv-lv, .gv-anim .gv-chg { animation-duration: 9s; animation-iteration-count: infinite;
                                       animation-timing-function: ease-out; animation-fill-mode: both; }
@@ -173,8 +174,8 @@ export const GUIDE_CSS = `
   @keyframes gv-lv { 0%, 20% { transform: translateX(var(--dx)); } 55%, 100% { transform: none; } }
   @keyframes gv-chg { 0%, 52% { opacity: 0; } 60%, 100% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .gv-anim * { animation: none !important; } }
-  .toc { margin: 18px 0; padding: 10px 14px; border: 1px solid #3a4150; border-radius: 12px; background: #1b2029; font-size: 15px; }
-  .toc-h { min-height: 32px; font-size: 15px; font-weight: 700; color: #9aa3b2; cursor: pointer; }
+  .toc { margin: 18px 0; padding: 10px 14px; border: 1px solid ${TOK.edgeRaised}; border-radius: 12px; background: ${TOK.page}; font-size: 15px; }
+  .toc-h { min-height: 32px; font-size: 15px; font-weight: 700; color: ${TOK.textDim}; cursor: pointer; }
   .toc ol { margin-top: 4px; }
   .toc ol { margin: 0; padding-left: 22px; columns: 2 220px; column-gap: 24px; }
   .toc li { margin: 2px 0; break-inside: avoid; }
@@ -196,7 +197,7 @@ function head(opts: {
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta name="theme-color" content="#14171e" />
+<meta name="theme-color" content="${TOK.ground}" />
 <meta name="color-scheme" content="dark" />
 <meta name="apple-itunes-app" content="${APP_STORE_SMART_BANNER}" />
 <title>${esc(opts.title)}</title>

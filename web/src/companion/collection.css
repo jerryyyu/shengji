@@ -117,9 +117,9 @@
   white-space: nowrap;
   min-height: 36px;
   padding: 0 clamp(7px, 3vw, 12px);
-  border: 1px solid var(--ctl-well-edge, #2b323e);
+  border: 1px solid var(--edge);
   border-radius: 999px;
-  background: var(--ctl-well, #212632);
+  background: var(--well);
   color: var(--text, #e8ede8);
   font: inherit;
   font-size: var(--fs-13, 13px);
@@ -196,7 +196,7 @@
   padding: 0 0 10px;
   border: 0;
   border-radius: 16px;
-  background: var(--grp);
+  background: var(--raised);
   color: var(--text);
   font: inherit;
   cursor: pointer;
@@ -207,7 +207,7 @@
 /* a store character's tile, for sale or owned: a foil edge and a slow sheen across its felt, no words */
 .coll-tile.foil {
   border: 2px solid transparent;
-  background: linear-gradient(var(--grp), var(--grp)) padding-box,
+  background: linear-gradient(var(--raised), var(--raised)) padding-box,
     conic-gradient(from 210deg, #f2c14e, #fff6d0, #c98a2a, #f7e3a0, #a8dadc, #fff6d0, #f2c14e) border-box;
 }
 .coll-tile.foil .coll-tile-stage { border-radius: 14px 14px 12px 12px; overflow: hidden; }
@@ -238,7 +238,7 @@
 }
 .coll-tile-stage .coll-tick { position: absolute; top: 8px; right: 8px; }
 .coll-tile-name { font-weight: 600; font-size: var(--fs-15); text-align: center; }
-.coll-tile-sub { font-size: var(--fs-13); color: var(--muted-2); font-variant-numeric: tabular-nums; }
+.coll-tile-sub { font-size: var(--fs-13); color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .coll-tile-sub.gold { color: var(--gold); font-weight: 600; }
 /* a tile just bought rises into Yours */
 .coll-tile.arrive { animation: coll-arrive 0.5s cubic-bezier(0.3, 0.7, 0.3, 1) 1; }

@@ -22,15 +22,16 @@ import CASES from "./__fixtures__/howto_cases.json" with { type: "json" };
 import { card, DiagramError, esc, spoken, type Lang } from "./cards.ts";
 import { SPOT, useCard } from "./interactive.ts";
 import { RANKS, score, type Rank } from "./scoreCalc.ts";
+import { TOK } from "../tokens.ts";
 
 type Inline = (text: string) => string;
 const W = 50;
 const H = 70;
 const STEP = 19;
-const GOLD = "#f2c14e";
-const BLUE = "#7fb2ff";
-const LABEL = "#d3d8e0";
-const DIM = "#9aa3b2";
+const GOLD = TOK.gold;
+const BLUE = TOK.guideTeam;
+const LABEL = TOK.guideLabel;
+const DIM = TOK.textDim;
 const SUIT_SIGN: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
 
 export interface HowtoCases {
@@ -136,7 +137,7 @@ export function renderSeats(f: Record<string, string>, lang: Lang, inline: Inlin
   const Ht = 300;
   const seat = (k: string, x: number, y: number, team: "d" | "a") => {
     const color = team === "d" ? GOLD : BLUE;
-    return `<g><rect x="${x - 50}" y="${y - 22}" width="100" height="44" rx="10" fill="#14171e" fill-opacity=".8" stroke="${color}" stroke-width="2"/>`
+    return `<g><rect x="${x - 50}" y="${y - 22}" width="100" height="44" rx="10" fill="${TOK.ground}" fill-opacity=".8" stroke="${color}" stroke-width="2"/>`
       + `<text x="${x}" y="${y - 4}" fill="${color}" font-size="13" font-weight="800" text-anchor="middle">${esc(t.seat[k])}</text>`
       + `<text x="${x}" y="${y + 13}" fill="${LABEL}" font-size="11" text-anchor="middle">${esc(team === "d" ? t.defend : t.attack)} · ${esc(t.cards)}</text></g>`;
   };
@@ -153,7 +154,7 @@ export function renderSeats(f: Record<string, string>, lang: Lang, inline: Inlin
   const arrows = [-q, 0, q, Math.PI].map((a) => arc(a + 0.32, a + q - 0.32)).join("");
   const svg = `<svg class="hw-seats" viewBox="0 0 ${Wd} ${Ht}" role="img" aria-label="${esc(t.seatsAlt)}" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">`
     + `<defs><marker id="hw-ar" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="${DIM}"/></marker></defs>`
-    + `<rect width="${Wd}" height="${Ht}" rx="14" fill="#1d5638"/>`
+    + `<rect width="${Wd}" height="${Ht}" rx="14" fill="${TOK.felt2}"/>`
     + arrows + kitty
     + `<text x="${cx}" y="${cy + 48}" fill="${LABEL}" font-size="11" text-anchor="middle">${esc(t.kitty)}</text>`
     + seat("N", cx, 32, "d") + seat("S", cx, Ht - 30, "d") + seat("W", 58, cy, "a") + seat("E", Wd - 58, cy, "a")
@@ -328,62 +329,62 @@ export function renderTimeline(f: Record<string, string>, lang: Lang, inline: In
 export const HOWTO_CSS = `
   .hw-seats { display: block; width: 100%; max-width: 420px; height: auto; margin: 0 auto; }
   .hw-verdicts ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
-  .hw-case { padding: 8px; border: 1px solid #3a4150; border-radius: 12px; background: #252b37; }
-  .hw-q { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; color: #e8ecf2; }
+  .hw-case { padding: 8px; border: 1px solid ${TOK.edgeRaised}; border-radius: 12px; background: ${TOK.raised}; }
+  .hw-q { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; color: ${TOK.text}; }
   .hw-q button { all: unset; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; cursor: pointer; }
-  .hw-q button:focus-visible { outline: 2px solid #f2c14e; outline-offset: 3px; border-radius: 8px; }
+  .hw-q button:focus-visible { outline: 2px solid ${TOK.gold}; outline-offset: 3px; border-radius: 8px; }
   .hw-fan { display: block; height: auto; }
-  .hw-lv { font-size: 12px; color: #f2c14e; }
+  .hw-lv { font-size: 12px; color: ${TOK.gold}; }
   .hw-a { margin: 6px 0 0; font-size: 14px; }
-  .hw-yes .hw-a strong { color: #7bd69e; } .hw-no .hw-a strong { color: #ff8a98; }
+  .hw-yes .hw-a strong { color: ${TOK.guideGoodInk}; } .hw-no .hw-a strong { color: ${TOK.guideBadInk}; }
   .gi-js .hw-case:not(.hw-open) .hw-a { display: none; }
-  .hw-tap { margin: 0 0 8px; font-size: 14px; color: #9aa3b2; }
-  .hw-sl label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; color: #d3d8e0; }
-  .hw-sl output { min-width: 3ch; font-weight: 800; color: #f2c14e; }
-  .hw-sl input { flex: 1 1 200px; min-height: 44px; accent-color: #f2c14e; }
+  .hw-tap { margin: 0 0 8px; font-size: 14px; color: ${TOK.textDim}; }
+  .hw-sl label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; color: ${TOK.guideLabel}; }
+  .hw-sl output { min-width: 3ch; font-weight: 800; color: ${TOK.gold}; }
+  .hw-sl input { flex: 1 1 200px; min-height: 44px; accent-color: ${TOK.gold}; }
   .hw-track { position: relative; display: grid; grid-template-columns: repeat(13, 1fr); gap: 2px; margin: 18px 0 4px; }
-  .hw-rk { padding: 4px 0; border-radius: 5px; background: #252b37; color: #d3d8e0; font-size: 12px; font-weight: 700; text-align: center; }
+  .hw-rk { padding: 4px 0; border-radius: 5px; background: ${TOK.raised}; color: ${TOK.guideLabel}; font-size: 12px; font-weight: 700; text-align: center; }
   .hw-mk { position: absolute; top: -12px; left: calc((var(--i) + .5) * 100% / 13); width: 0; height: 0; transform: translateX(-6px);
-           border: 6px solid transparent; border-top-color: #f2c14e; transition: left .3s ease-out; }
-  .hw-mk.hw-a { border-top-color: #7fb2ff; }
-  .hw-out { margin: 8px 0 0; font-weight: 700; color: #e8ecf2; }
-  .hw-here td { background: #2c2a1c; }
-  .hw-tag { font-size: 12px; color: #f2c14e; }
+           border: 6px solid transparent; border-top-color: ${TOK.gold}; transition: left .3s ease-out; }
+  .hw-mk.hw-a { border-top-color: ${TOK.guideTeam}; }
+  .hw-out { margin: 8px 0 0; font-weight: 700; color: ${TOK.text}; }
+  .hw-here td { background: ${TOK.guideHere}; }
+  .hw-tag { font-size: 12px; color: ${TOK.gold}; }
   .hw-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .hw-chips button, .hw-card { min-height: 44px; border: 1px solid #3a4150; border-radius: 12px; background: #252b37; color: #e8ecf2; font: 600 14px system-ui, sans-serif; cursor: pointer; }
+  .hw-chips button, .hw-card { min-height: 44px; border: 1px solid ${TOK.edgeRaised}; border-radius: 12px; background: ${TOK.raised}; color: ${TOK.text}; font: 600 14px system-ui, sans-serif; cursor: pointer; }
   .hw-chips button { padding: 0 12px; }
-  .hw-chips button[aria-pressed="true"] { border-color: #f2c14e; background: #3a3320; }
-  .hw-lead { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: 14px; color: #9aa3b2; }
+  .hw-chips button[aria-pressed="true"] { border-color: ${TOK.gold}; background: ${TOK.guidePick}; }
+  .hw-lead { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: 14px; color: ${TOK.textDim}; }
   .hw-leadfan { height: 60px; }
-  .hw-leadtext { font-size: 15px; font-weight: 700; color: #e8ecf2; }
+  .hw-leadtext { font-size: 15px; font-weight: 700; color: ${TOK.text}; }
   .hw-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .hw-hand { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; }
   .hw-card { padding: 0; background: none; border-color: transparent; }
   .hw-card svg { display: block; width: 100%; height: auto; transition: transform .15s; }
   .hw-card[aria-pressed="true"] svg { transform: translateY(-10px); }
-  .hw-card[aria-pressed="true"] { border-color: #f2c14e; }
-  .hw-card:focus-visible, .hw-chips button:focus-visible, .hw-cell:focus-visible { outline: 2px solid #f2c14e; outline-offset: 2px; }
-  .hw-status { min-height: 1.6em; margin: 10px 0 0; font-weight: 700; color: #e8ecf2; }
-  .hw-status.hw-bad { color: #ff8a98; } .hw-status.hw-good { color: #7bd69e; }
+  .hw-card[aria-pressed="true"] { border-color: ${TOK.gold}; }
+  .hw-card:focus-visible, .hw-chips button:focus-visible, .hw-cell:focus-visible { outline: 2px solid ${TOK.gold}; outline-offset: 2px; }
+  .hw-status { min-height: 1.6em; margin: 10px 0 0; font-weight: 700; color: ${TOK.text}; }
+  .hw-status.hw-bad { color: ${TOK.guideBadInk}; } .hw-status.hw-good { color: ${TOK.guideGoodInk}; }
   .hw-legal { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
-  .hw-statichand { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: #9aa3b2; }
+  .hw-statichand { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: ${TOK.textDim}; }
   .gi-js .hw-legal, .gi-js .hw-statichand { display: none; }
-  .hw-meter { position: relative; height: 14px; margin: 4px 0; border-radius: 7px; background: #252b37; overflow: hidden; }
+  .hw-meter { position: relative; height: 14px; margin: 4px 0; border-radius: 7px; background: ${TOK.raised}; overflow: hidden; }
   .hw-tr, .hw-kt { position: absolute; top: 0; bottom: 0; }
-  .hw-tr { left: 0; background: #7fb2ff; } .hw-kt { background: repeating-linear-gradient(45deg, #7fb2ff, #7fb2ff 4px, #4a6fa8 4px, #4a6fa8 8px); }
-  .hw-80 { position: absolute; top: 0; bottom: 0; width: 2px; background: #f2c14e; }
-  .hw-sum { margin: 2px 0 10px; font-size: 13px; color: #9aa3b2; }
+  .hw-tr { left: 0; background: ${TOK.guideTeam}; } .hw-kt { background: repeating-linear-gradient(45deg, ${TOK.guideTeam}, ${TOK.guideTeam} 4px, ${TOK.guideTeamLo} 4px, ${TOK.guideTeamLo} 8px); }
+  .hw-80 { position: absolute; top: 0; bottom: 0; width: 2px; background: ${TOK.gold}; }
+  .hw-sum { margin: 2px 0 10px; font-size: 13px; color: ${TOK.textDim}; }
   .hw-cells { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; }
   .hw-cell { width: 100%; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 2px;
-             border: 2px solid #3a4150; border-radius: 10px; background: #252b37; color: #e8ecf2; font: 700 13px system-ui, sans-serif; cursor: pointer; }
-  .hw-cell.hw-att { border-color: #7fb2ff; } .hw-cell.hw-def { border-color: #8a6a22; }
-  .hw-cell.hw-mark { box-shadow: inset 0 -3px 0 #f2c14e; }
-  .hw-cell[aria-pressed="true"] { background: #3a3320; }
-  .hw-n { font-size: 11px; font-weight: 600; color: #9aa3b2; } .hw-p { min-height: 1em; color: #f2c14e; }
+             border: 2px solid ${TOK.edgeRaised}; border-radius: 10px; background: ${TOK.raised}; color: ${TOK.text}; font: 700 13px system-ui, sans-serif; cursor: pointer; }
+  .hw-cell.hw-att { border-color: ${TOK.guideTeam}; } .hw-cell.hw-def { border-color: ${TOK.goldFaceHi}; }
+  .hw-cell.hw-mark { box-shadow: inset 0 -3px 0 ${TOK.gold}; }
+  .hw-cell[aria-pressed="true"] { background: ${TOK.guidePick}; }
+  .hw-n { font-size: 11px; font-weight: 600; color: ${TOK.textDim}; } .hw-p { min-height: 1em; color: ${TOK.gold}; }
   .hw-view p { margin: 6px 0 0; font-size: 14px; }
-  .hw-rows summary { cursor: pointer; color: #f2c14e; font-weight: 700; min-height: 32px; margin-top: 10px; }
-  .trust { margin: 32px 0 0; padding: 14px 16px; border: 1px solid #3a4150; border-radius: 12px; font-size: 15px; }
-  .trust p { margin: 0 0 6px; } .trust p:last-child { margin: 0; color: #9aa3b2; font-size: 14px; }
+  .hw-rows summary { cursor: pointer; color: ${TOK.gold}; font-weight: 700; min-height: 32px; margin-top: 10px; }
+  .trust { margin: 32px 0 0; padding: 14px 16px; border: 1px solid ${TOK.edgeRaised}; border-radius: 12px; font-size: 15px; }
+  .trust p { margin: 0 0 6px; } .trust p:last-child { margin: 0; color: ${TOK.textDim}; font-size: 14px; }
   @media (prefers-reduced-motion: reduce) { .hw-mk, .hw-card svg { transition: none !important; } }
 `;
 

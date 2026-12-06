@@ -11,6 +11,7 @@
 
 import { esc, type Lang } from "./cards.ts";
 import { GuideError, type FrontMatter, type Heading } from "./markdown.ts";
+import { TOK, alpha } from "../tokens.ts";
 
 /** The page that lists the puzzles. */
 export const PUZZLE_HUB = "toughest-decisions";
@@ -189,28 +190,28 @@ export function puzzleHubHtml(lang: Lang, firstPath: string): string {
 }
 
 export const PUZZLE_CSS = `
-  .pz-state { list-style: none; margin: 12px 0; padding: 12px 14px; border: 1px solid #3a4150; border-radius: 14px; background: #1b2029; }
+  .pz-state { list-style: none; margin: 12px 0; padding: 12px 14px; border: 1px solid ${TOK.edgeRaised}; border-radius: 14px; background: ${TOK.page}; }
   .pz-state li { margin: 0; padding: 4px 0; }
-  .pz-state li + li { border-top: 1px solid #3a4150; }
-  .pz-state strong { color: #f2c14e; }
+  .pz-state li + li { border-top: 1px solid ${TOK.edgeRaised}; }
+  .pz-state strong { color: ${TOK.gold}; }
   .pz-js .pz-opts { list-style: none; padding: 0; display: grid; gap: 10px; }
   .pz-js .pz-opts li { margin: 0; }
   .pz-opt { box-sizing: border-box; display: block; width: 100%; min-height: 52px; padding: 12px 14px; text-align: left;
-            font: inherit; color: #d3d8e0; background: #1b2029; border: 1.5px solid #3a4150; border-radius: 14px; cursor: pointer; }
-  .pz-opt strong { color: #e8ecf2; }
-  .pz-opt:hover { border-color: #9aa3b2; }
-  .pz-opt:active { background: #14171e; }
-  .pz-opt:focus-visible { outline: 3px solid #f2c14e; outline-offset: 2px; }
-  .pz-opt[aria-pressed="true"] { border-color: #f2c14e; }
-  .pz-opt.pz-good { border-color: #3f9d6b; box-shadow: inset 4px 0 0 #3f9d6b; }
-  .pz-opt.pz-bad { border-color: #c2414f; box-shadow: inset 4px 0 0 #c2414f; }
-  .pz-verdict { margin: 16px 0 0; padding: 10px 14px; border-left: 3px solid #f2c14e; background: #1b2029; border-radius: 0 8px 8px 0;
-                font-weight: 700; color: #f2c14e; }
-  .pz-reveal tr.pz-row-good td { background: rgba(63, 157, 107, 0.16); }
-  .pz-reveal tr.pz-row-pick td:first-child { box-shadow: inset 3px 0 0 #f2c14e; }
+            font: inherit; color: ${TOK.guideLabel}; background: ${TOK.page}; border: 1.5px solid ${TOK.edgeRaised}; border-radius: 14px; cursor: pointer; }
+  .pz-opt strong { color: ${TOK.text}; }
+  .pz-opt:hover { border-color: ${TOK.textDim}; }
+  .pz-opt:active { background: ${TOK.ground}; }
+  .pz-opt:focus-visible { outline: 3px solid ${TOK.gold}; outline-offset: 2px; }
+  .pz-opt[aria-pressed="true"] { border-color: ${TOK.gold}; }
+  .pz-opt.pz-good { border-color: ${TOK.guideGood}; box-shadow: inset 4px 0 0 ${TOK.guideGood}; }
+  .pz-opt.pz-bad { border-color: ${TOK.guideBad}; box-shadow: inset 4px 0 0 ${TOK.guideBad}; }
+  .pz-verdict { margin: 16px 0 0; padding: 10px 14px; border-left: 3px solid ${TOK.gold}; background: ${TOK.page}; border-radius: 0 8px 8px 0;
+                font-weight: 700; color: ${TOK.gold}; }
+  .pz-reveal tr.pz-row-good td { background: ${alpha(TOK.guideGood, 0.16)}; }
+  .pz-reveal tr.pz-row-pick td:first-child { box-shadow: inset 3px 0 0 ${TOK.gold}; }
   .pz-next { margin: 28px 0 0; font-size: 18px; font-weight: 700; }
   .pz-hub { margin: 16px 0; font-size: 18px; font-weight: 700; }
-  .pz-progress { margin-left: 8px; font-size: 15px; font-weight: 400; color: #9aa3b2; }
+  .pz-progress { margin-left: 8px; font-size: 15px; font-weight: 400; color: ${TOK.textDim}; }
 `;
 
 // Plain ES2017, no imports. It finds its elements by their data-pz-*

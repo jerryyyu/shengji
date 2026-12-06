@@ -17,7 +17,7 @@
   --cross-bottom: calc(var(--zone-bottom) + var(--space-s));
   --cross-avail: calc(var(--view-h) - var(--header-bottom) - var(--zone-bottom));
 }
-.watch-round { display: inline-flex; align-items: center; gap: 5px; color: #aab3c2; }
+.watch-round { display: inline-flex; align-items: center; gap: 5px; color: var(--tab-label); }
 .watch-close { display: inline-flex; align-items: center; justify-content: center; }
 .watch-round svg,
 .watch-close svg,
@@ -25,28 +25,28 @@
   stroke-linecap: round; stroke-linejoin: round; }
 .watch-tabs-row { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr); align-items: center;
   gap: 8px; width: 100%; padding: 0 8px; box-sizing: border-box; height: var(--watch-row, 38px); }
-.watch-controls { justify-self: end; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 16px;
-  background: rgba(10, 16, 22, 0.86); }
+.watch-controls { justify-self: end; display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--r-pill);
+  background: var(--watch-bar); }
 .watch-kitty-slot { justify-self: start; width: 34px; height: 30px; }
-.watch-ctl { position: relative; min-width: 34px; height: 28px; padding: 0 6px; border: 0; border-radius: 14px;
-  background: transparent; color: #fff; display: inline-flex; align-items: center;
+.watch-ctl { position: relative; min-width: 34px; height: 28px; padding: 0 6px; border: 0; border-radius: var(--r-pill);
+  background: transparent; color: var(--text-strong); display: inline-flex; align-items: center;
   justify-content: center; font: 700 12px/1 inherit; cursor: pointer; }
 .watch-ctl::after { content: ""; position: absolute; inset: -8px -1px; }
 .watch-ctl:disabled { opacity: 0.4; cursor: default; }
 .watch-ctl:focus-visible, .watch-tab:focus-visible, .watch-kitty:focus-visible {
-  outline: 2px solid #f2c14e; outline-offset: 2px; }
+  outline: 2px solid var(--gold); outline-offset: 2px; }
 .watch-speed { font-variant-numeric: tabular-nums; min-width: 38px; }
-.watch-tabs { display: flex; gap: 2px; padding: 2px; border-radius: 16px; background: rgba(10, 16, 22, 0.86); min-width: 0; }
-.watch-tab { position: relative; height: 28px; padding: 0 10px; border: 0; border-radius: 14px; background: transparent;
-  color: #aab3c2; font: 700 13px/28px inherit; display: inline-flex; align-items: center; gap: 5px;
+.watch-tabs { display: flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--watch-bar); min-width: 0; }
+.watch-tab { position: relative; height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-pill); background: transparent;
+  color: var(--tab-label); font: 700 13px/28px inherit; display: inline-flex; align-items: center; gap: 5px;
   white-space: nowrap; cursor: pointer; min-width: 0; }
 .watch-tab::after { content: ""; position: absolute; inset: -8px -1px; }
-.watch-tab.on { background: #2e3648; color: #fff; }
+.watch-tab.on { background: var(--raised-on); color: var(--text-strong); }
 .watch-tab .seat-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-.watch-tab .seat-dot.t0 { background: var(--team0, #5b9dff); }
-.watch-tab .seat-dot.t1 { background: var(--team1, #ff9d4d); }
+.watch-tab .seat-dot.t0 { background: var(--team0, var(--team0)); }
+.watch-tab .seat-dot.t1 { background: var(--team1, var(--team1)); }
 .watch-tab .banker-crown { font-size: 12px; }
-.watch-tab-n { color: #8c96a6; font-weight: 600; font-variant-numeric: tabular-nums; }
+.watch-tab-n { color: var(--watch-dim); font-weight: 600; font-variant-numeric: tabular-nums; }
 .watch-tab-name { max-width: 6em; min-width: 1.5em; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .watch-tab { flex: 0 1 auto; }
 /* no overflow clip here: it would cut the tabs' 44px tap reach; the names shrink instead */
@@ -72,29 +72,29 @@
 }
 /* the wide table draws its controls larger; the row keeps its place above the hand */
 :root:not(.phone-landscape) .watch-tabs-row { height: 48px; margin-bottom: 6px; }
-:root:not(.phone-landscape) .watch-ctl { min-width: 44px; height: 38px; border-radius: 19px; font-size: 14px; }
+:root:not(.phone-landscape) .watch-ctl { min-width: 44px; height: 38px; border-radius: var(--r-pill); font-size: 14px; }
 :root:not(.phone-landscape) .watch-ctl svg { width: 20px; height: 20px; }
-:root:not(.phone-landscape) .watch-tab { height: 38px; padding: 0 14px; border-radius: 19px; font-size: 15px; line-height: 38px; }
-:root:not(.phone-landscape) .watch-controls, :root:not(.phone-landscape) .watch-tabs { border-radius: 21px; }
+:root:not(.phone-landscape) .watch-tab { height: 38px; padding: 0 14px; border-radius: var(--r-pill); font-size: 15px; line-height: 38px; }
+:root:not(.phone-landscape) .watch-controls, :root:not(.phone-landscape) .watch-tabs { border-radius: var(--r-pill); }
 /* the wide table: the watcher's row and the hand stack, centred; the hand never runs past the screen */
 .watch-screen .you-area { display: flex; flex-direction: column; align-items: center; width: 100%; min-width: 0; }
 .watch-screen .you-area > .watch-hand { max-width: 100%; }
-.watch-hand { animation: watch-fade 0.3s ease-out; }
+.watch-hand { animation: watch-fade var(--dur-reflow) ease-out; }
 @keyframes watch-fade { from { opacity: 0.3; } to { opacity: 1; } }
 .watch-kitty-peek { position: fixed; inset: 0; z-index: 400; display: flex; align-items: center;
-  justify-content: center; background: rgba(0, 0, 0, 0.35); }
-.watch-kitty-cards { position: relative; display: flex; gap: 4px; padding: 14px 40px 14px 14px; border-radius: 14px;
-  background: rgba(10, 26, 20, 0.94); --cw: 52px; }
+  justify-content: center; background: rgb(var(--black-rgb) / 0.35); }
+.watch-kitty-cards { position: relative; display: flex; gap: 4px; padding: 14px 40px 14px 14px; border-radius: var(--r-m);
+  background: var(--watch-kitty); --cw: 52px; }
 .watch-kitty-cards .card { width: var(--cw); }
 .watch-kitty-cards .last-trick-close { position: absolute; top: 6px; right: 8px; }
-.watch-caught-up { margin: 0; text-align: center; color: var(--muted, #6b7380); }
+.watch-caught-up { margin: 0; text-align: center; color: var(--muted, var(--text-faint)); }
 .watch-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
 .watch-none { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .watch-hand { animation: none; } }
 /* The watcher's strip holds the points itself (a player's points chip closes
    the pill from the next group), so the strip is the whole pill: round at
    both ends, the points chip inside it flat. */
-:root .watch-screen .watch-hud .hud-bar > .hud-group:nth-child(2) { border-radius: 999px; padding-right: 8px; }
+:root .watch-screen .watch-hud .hud-bar > .hud-group:nth-child(2) { border-radius: var(--r-pill); padding-right: 8px; }
 :root .watch-screen .watch-hud .hud-bar > .hud-group:nth-child(2) .points-chip { border-radius: 0; }
 /* The phone table's header clips its overflow across (index.css), and iOS
    WebKit then leaves a menu opened below it undrawn, though its rows take

@@ -267,10 +267,12 @@ describe("the guide visuals", () => {
     expect(play).toContain("min-height: 52px;");
     expect(play).toContain("border-radius: 14px;");
     expect(play).toContain("font-size: 17px; font-weight: 700;");
-    // the app's shared gold rule draws the same face and label
+    // the app's shared gold rule draws the same face and label, from the tokens the guides mirror
     const app = readFileSync(join(WEB, "src", "index.css"), "utf8");
-    expect(app).toContain(`background: ${face};`);
-    expect(app).toContain("color: #fff3cf;");
+    expect(app).toContain("background: linear-gradient(180deg, var(--gold-face-hi), var(--gold-face-lo));");
+    expect(app).toContain("color: var(--gold-ink);");
+    const tokens = readFileSync(join(WEB, "src", "tokens.css"), "utf8");
+    for (const decl of ["--gold-face-hi: #8a6a22;", "--gold-face-lo: #6b5219;", "--gold-ink: #fff3cf;"]) expect(tokens).toContain(decl);
     const lum = (hex: string) => {
       const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
         .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));

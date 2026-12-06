@@ -124,7 +124,7 @@ def test_cli_accounts_for_priced_and_refused_census_roots(
                               evaluator=RootCardEvaluator(seat, actions[1][0]),
                               version=2, config=config, checkpoint="/dev/null", seed=0)
             bot.unified_sha256 = value_sha
-            bot.unified_value_served = bot.unified_reply_served = 0
+            bot.unified_value_other = bot.unified_reply_served = 0
             yield bot
 
     bots = fixture_bots()

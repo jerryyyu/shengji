@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Decision replay: the served bot, built and driven as the server drives it, decides the
+same as the recording.
+
+The bot comes from a `Room` built from the release manifest's env (the server's own
+registration and ``make_bot``).  Seeded games run through the server's deal task
+(`server.run_deal`, which calls `_bot_declares`) and its bot pump (`server.pump_bots`:
+`_paced_bot_step` deep-copies the bot and the round as `_snapshot_bot_turn` does, and
+`_commit_bot_turn` commits).  Every declare call, bury and play is one row: the cards and
+a digest of the decision record with its wall-clock fields removed.
+
+Pacing is set to zero, and the play, bury and belief-preparation budgets are lifted as
+the release wiring witness lifts them (`releases._lift_budgets`), so a slow host cannot
+turn a decision into a budget fallback.  The rows are the same in the pure and compiled
+engines.
+
+Usage::
+
+    decision_replay.py record OUT --package-dir DIR   # write the recording
+    decision_replay.py check FILE --package-dir DIR   # exit 1 on any differing row
+
+``check --out PATH`` also writes what this tree decided, for a diff against ``FILE``.
+Exit 2: the bot could not be built or a round did not finish.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import importlib
+import json
+import os
+import random
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import ModuleType
+
+SERVER = Path(__file__).resolve().parents[1]
+if str(SERVER) not in sys.path:
+    sys.path.insert(0, str(SERVER))
+
+SCHEMA = "decision-replay-v1"
+RELEASE = 56
+#: (game seed, rounds): consecutive rounds carry the bot's memory and the levels forward
+GAMES = ((5, 2), (11, 2))
+BOT_SEED = 13
+#: a record field holding a wall-clock measurement is named ``seconds`` or ends so
+CLOCK_SUFFIXES = ("seconds", "_ms")
+
+type Row = list[object]
+
+
+class ReplayError(RuntimeError):
+    """The replay could not run: the bot did not build or a round did not finish."""
+
+
+def _without_clocks(value: object) -> object:
+    """``value`` with every wall-clock field removed and arrays as lists, for hashing."""
+    if isinstance(value, dict):
+        return {str(key): _without_clocks(item) for key, item in value.items()
+                if not str(key).endswith(CLOCK_SUFFIXES)}
+    if isinstance(value, (list, tuple)):
+        return [_without_clocks(item) for item in value]
+    tolist = getattr(value, "tolist", None)
+    return _without_clocks(tolist()) if callable(tolist) else value
+
+
+def record_digest(record: object) -> str:
+    """The first 16 hex digits of the sha256 of the record without its clock fields."""
+    text = json.dumps(_without_clocks(record), sort_keys=True, default=repr)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+@dataclass
+class _Capture:
+    """The rows of one replay, appended in decision order."""
+
+    rows: list[Row] = field(default_factory=list)
+
+    def declare(self, seat: int, *, final: bool, cards: object, record: object) -> None:
+        self.rows.append(["declare", seat, final, list(cards or []), record_digest(record)])
+
+    def turn(self, phase: str, seat: int, *, cards: list[str], record: object) -> None:
+        self.rows.append([phase, seat, cards, record_digest(record)])
+
+
+def _engine() -> str:
+    legal = importlib.import_module("shengji.engine.legal")
+    pure = legal.validate_follow.__module__ == "shengji.engine.legal"
+    if os.environ.get("SHENGJI_FAST") == "1" and pure:
+        raise ReplayError("SHENGJI_FAST=1 but the compiled engine is not active")
+    return "pure" if pure else "compiled"
+
+
+def _served_env(package_dir: Path) -> tuple[dict[str, str], str]:
+    releases = importlib.import_module("shengji.releases")
+    manifest = releases.load(RELEASE)
+    env = releases.local_env(manifest, releases.package_paths(manifest, package_dir))
+    return ({k: v for k, v in env.items() if k not in releases.PROCESS_KEYS},
+            manifest["bot_name"])
+
+
+def _instrument(server: ModuleType, capture: _Capture, bot: object) -> None:
+    """Zero pacing, and record each declare call and each committed bury or play."""
+    server.DEAL_DELAY = server.BOT_DELAY = server.DECLARE_GRACE = 0.0
+    commit: Callable[[object, object], bool] = server._commit_bot_turn
+
+    def recorded_commit(room: object, prepared: object) -> bool:
+        acted = commit(room, prepared)
+        decision = prepared.decision
+        snapshot = decision.snapshot
+        name = "last_bury_record" if snapshot.phase == "bury" else "last_decision_record"
+        if acted:
+            capture.turn(snapshot.phase, snapshot.seat, cards=list(decision.cards),
+                         record=getattr(snapshot.bot_copy, name, None))
+        return acted
+
+    server._commit_bot_turn = recorded_commit
+    cls = type(bot)
+    decide_declare = cls.decide_declare
+
+    def recorded_declare(self: object, rnd: object, seat: int, *, final: bool = False) -> object:
+        cards = decide_declare(self, rnd, seat, final=final)
+        capture.declare(seat, final=final, cards=cards,
+                        record=getattr(self, "last_declare_record", None))
+        return cards
+
+    cls.decide_declare = recorded_declare
+
+
+async def _play_games(server: ModuleType, capture: _Capture, log_dir: Path) -> set[str]:
+    """Plays `GAMES`; returns the names of the bots the rooms built."""
+    game_module = importlib.import_module("shengji.engine.game")
+    names: set[str] = set()
+    for index, (game_seed, rounds) in enumerate(GAMES):
+        room = server.Room(code="REPLAY", game=game_module.Game(random.Random(game_seed)),
+                           bot_seed=BOT_SEED, log_dir=log_dir,
+                           seats=[server.Seat(str(seat), is_bot=True) for seat in range(4)])
+        names.add(str(getattr(room.bot, "policy_name", None)))
+        _lift(room.bot)
+        if index == 0:
+            _instrument(server, capture, room.bot)
+        room.log_event = lambda _kind, **_data: None
+        for _ in range(rounds):
+            room.game.start_round()
+            room.index_round()
+            await server.run_deal(room)
+            if room.bot_task is not None:
+                await room.bot_task
+            if room.round.phase != "round_end":
+                raise ReplayError(f"game {game_seed}: a round stopped in {room.round.phase} "
+                                  f"({room.task_exits})")
+    return names
+
+
+def _lift(bot: object) -> None:
+    releases = importlib.import_module("shengji.releases")
+    belief = importlib.import_module("shengji.ai.belief_numpy")
+    releases._lift_budgets(bot)
+    belief.PREP_SECONDS = 60.0
+
+
+def replay(package_dir: Path, log_dir: Path) -> dict[str, object]:
+    """The recording this tree produces: the release, the bot's name and every row."""
+    env, bot_name = _served_env(package_dir)
+    os.environ.update(env)
+    server = importlib.import_module("shengji.api.server")
+    print(f"engine: {_engine()}", flush=True)
+    capture = _Capture()
+    built = asyncio.run(_play_games(server, capture, log_dir))
+    if built != {bot_name}:
+        raise ReplayError(f"the rooms built {sorted(built)}, not the manifest's {bot_name}")
+    return {"schema": SCHEMA, "release": RELEASE, "bot_name": bot_name,
+            "games": [list(game) for game in GAMES], "bot_seed": BOT_SEED,
+            "rows": capture.rows}
+
+
+def dump(recording: dict[str, object]) -> str:
+    """JSON with one row per line, so a changed decision is one changed line."""
+    head = {key: value for key, value in recording.items() if key != "rows"}
+    rows = recording["rows"]
+    assert isinstance(rows, list)
+    body = ",\n".join(json.dumps(row) for row in rows)
+    return json.dumps(head, sort_keys=True)[:-1] + ', "rows": [\n' + body + "\n]}\n"
+
+
+def differences(expected: dict[str, object], observed: dict[str, object]) -> list[str]:
+    """One line per differing header field or row; a row whose cards agree and whose
+    record digest differs is reported as a record change."""
+    problems = [f"{key}: recorded {expected.get(key)!r}, observed {observed.get(key)!r}"
+                for key in ("schema", "release", "bot_name", "games", "bot_seed")
+                if expected.get(key) != observed.get(key)]
+    want, got = expected["rows"], observed["rows"]
+    assert isinstance(want, list) and isinstance(got, list)
+    if len(want) != len(got):
+        problems.append(f"rows: recorded {len(want)}, observed {len(got)}")
+    for index, (old, new) in enumerate(zip(want, got, strict=False)):
+        if old != new:
+            what = "record" if old[:-1] == new[:-1] else "decision"
+            problems.append(f"row {index} {what}: recorded {old}, observed {new}")
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("command", choices=("record", "check"))
+    parser.add_argument("file", type=Path)
+    parser.add_argument("--package-dir", type=Path, required=True)
+    parser.add_argument("--log-dir", type=Path, default=Path("/tmp/decision-replay-logs"))
+    parser.add_argument("--out", type=Path, help="check: also write the observed recording")
+    args = parser.parse_args(argv)
+    args.log_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        observed = replay(args.package_dir, args.log_dir)
+    except ReplayError as error:
+        print(f"REFUSING: {error}", file=sys.stderr)
+        return 2
+    rows = observed["rows"]
+    assert isinstance(rows, list)
+    if args.command == "record":
+        args.file.write_text(dump(observed))
+        print(f"wrote {len(rows)} rows to {args.file}")
+        return 0
+    if args.out is not None:
+        args.out.write_text(dump(observed))
+    problems = differences(json.loads(args.file.read_text()), observed)
+    for problem in problems[:40]:
+        print(problem)
+    if problems:
+        print(f"{len(problems)} difference(s) from {args.file}")
+        return 1
+    print(f"replay holds: {len(rows)} rows identical to {args.file}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

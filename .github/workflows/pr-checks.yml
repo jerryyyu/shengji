@@ -633,6 +633,27 @@ jobs:
           uv run --frozen --group rl python scripts/test_checkout.py --engine compiled -- -q -p no:cacheprovider
           tests/test_release_manifests.py
           tests/test_y_trajectory_runner.py
+      # The served release-56 bot, built by a Room from the manifest env, plays seeded rounds
+      # through run_deal and pump_bots (the snapshot and commit path) and must decide as its
+      # recording for each engine does. A changed recording is uploaded below.
+      - name: Replay the served bot's decisions through the server path, both engines
+        if: matrix.kind == 'compiled'
+        env:
+          SHENGJI_REQUIRE_PV_PACKAGE: "1"
+          SHENGJI_RELEASE_PACKAGE_DIR: /tmp/shengji-packages
+          SHENGJI_REPLAY_OUT_DIR: ${{ github.workspace }}/replay-observed
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 2 -- uv run python scripts/test_checkout.py --engine compiled -- -q -p no:cacheprovider tests/test_decision_replay.py
+          python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 2 -- uv run python scripts/test_checkout.py --engine pure -- -q -p no:cacheprovider tests/test_decision_replay.py
+      - name: Upload the observed decision replay
+        if: ${{ failure() && matrix.kind == 'compiled' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: replay-observed-${{ strategy.job-index }}
+          path: replay-observed
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload recorded test durations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

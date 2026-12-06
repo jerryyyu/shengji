@@ -116,13 +116,6 @@ dev/s158screen/test_screen.py
 # s167: Imports duel from a sibling suite.
 dev/s167/test_s167.py
 
-# s174: Imports seed_worker from a sibling suite.
-dev/s174/test_ballot.py
-dev/s174/test_frontier.py
-dev/s174/test_recovery.py
-dev/s174/test_run.py
-dev/s174/test_stage_a.py
-
 # s176: Imports s167_worker from a sibling suite.
 dev/s176/test_accepted_throw_truth.py
 dev/s176/test_accepted_tractor_mask.py
@@ -145,11 +138,6 @@ dev/s176/test_refusal_cases.py
 dev/s176/test_scheduled_replay.py
 dev/s176/test_short_pair_caps.py
 dev/s176/test_single_witness.py
-
-# s179: The R55 trace fixture imports test_pv_search_serving from server/tests.
-dev/s179/test_contention.py
-dev/s179/test_decision_trace.py
-dev/s179/test_load_witness.py
 
 # s204: Imports r50_flag_positions from a sibling suite.
 dev/s204/test_warmed_batches.py

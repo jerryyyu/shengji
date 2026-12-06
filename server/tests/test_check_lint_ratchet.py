@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -104,3 +105,52 @@ def test_a_new_file_meets_every_rule(repo: Path, monkeypatch: pytest.MonkeyPatch
     out = capsys.readouterr().out
     assert "server/shengji/new.py B006: a new file meets every rule" in out
     assert f"server/shengji/new.py {ratchet.LINES}: a new file has at most" in out
+
+
+MEASURE_RUFF = ratchet.ruff_findings
+
+
+def fake_ruff(bin_dir: Path, monkeypatch: pytest.MonkeyPatch, script: str) -> None:
+    """Put a ``ruff`` running ``script`` first on PATH and measure through it."""
+    tool = bin_dir / "ruff"
+    tool.write_text(f"#!/bin/sh\n{script}\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setattr(ratchet, "ruff_findings", MEASURE_RUFF)
+
+
+@pytest.mark.parametrize("script", ["echo 'error: bad config' >&2; exit 2",
+                                    "exit 1",
+                                    "echo '{\"not\": \"a list\"}'; exit 0"])
+def test_a_failed_measurement_checks_and_writes_nothing(
+        repo: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str], script: str) -> None:
+    fake_ruff(tmp_path_factory.mktemp("bin"), monkeypatch, script)
+    before = (repo / ratchet.BASELINE).read_bytes()
+    assert run(repo) == 2
+    assert run(repo, "--base", "main") == 2
+    assert run(repo, "--update") == 2
+    assert (repo / ratchet.BASELINE).read_bytes() == before
+    assert "measurement failed" in capsys.readouterr().err
+
+
+def test_a_clean_ruff_run_is_measured(repo: Path, tmp_path_factory: pytest.TempPathFactory,
+                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_ruff(tmp_path_factory.mktemp("bin"), monkeypatch, "echo '[]'; exit 0")
+    assert run(repo, "--base", "main") == 0
+
+
+def test_a_base_git_cannot_resolve_is_a_failed_measurement(repo: Path) -> None:
+    assert run(repo, "--base", "no-such-ref") == 2
+
+
+def test_a_base_without_a_baseline_is_the_first_one(
+        repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    git(repo, "checkout", "-q", "--orphan", "first")
+    git(repo, "rm", "-q", "--cached", ratchet.BASELINE)
+    git(repo, "commit", "-q", "-m", "before the ratchet")
+    git(repo, "checkout", "-q", "-b", "adds-ratchet")
+    git(repo, "add", ratchet.BASELINE)
+    git(repo, "commit", "-q", "-m", "ratchet")
+    assert run(repo, "--base", "first") == 0
+    assert "first records no lint_baseline.json" in capsys.readouterr().out

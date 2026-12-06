@@ -37,6 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
+from typing import Protocol
 
 SERVER = Path(__file__).resolve().parents[1]
 if str(SERVER) not in sys.path:
@@ -51,6 +52,34 @@ BOT_SEED = 13
 CLOCK_SUFFIXES = ("seconds", "_ms")
 
 type Row = list[object]
+
+
+class _Snapshot(Protocol):
+    phase: str
+    seat: int
+    bot_copy: object
+
+
+class _Decision(Protocol):
+    snapshot: _Snapshot
+    cards: list[str]
+
+
+class _Prepared(Protocol):
+    """The server's ``_PreparedBotTurn``, as far as the replay reads it."""
+
+    decision: _Decision
+
+
+class _Declarer(Protocol):
+    def decide_declare(self, rnd: object, seat: int, *, final: bool = False
+                       ) -> list[str] | None: ...
+
+
+def _set(owner: object, **values: object) -> None:
+    """Assign attributes of a module or class imported by name (typed only as an object)."""
+    for name, value in values.items():
+        setattr(owner, name, value)
 
 
 class ReplayError(RuntimeError):
@@ -80,8 +109,9 @@ class _Capture:
 
     rows: list[Row] = field(default_factory=list)
 
-    def declare(self, seat: int, *, final: bool, cards: object, record: object) -> None:
-        self.rows.append(["declare", seat, final, list(cards or []), record_digest(record)])
+    def declare(self, seat: int, *, final: bool, cards: list[str] | None, record: object) -> None:
+        row: Row = ["declare", seat, final, list(cards or []), record_digest(record)]
+        self.rows.append(row)
 
     def turn(self, phase: str, seat: int, *, cards: list[str], record: object) -> None:
         self.rows.append([phase, seat, cards, record_digest(record)])
@@ -103,12 +133,12 @@ def _served_env(package_dir: Path) -> tuple[dict[str, str], str]:
             manifest["bot_name"])
 
 
-def _instrument(server: ModuleType, capture: _Capture, bot: object) -> None:
+def _instrument(server: ModuleType, capture: _Capture, bot: _Declarer) -> None:
     """Zero pacing, and record each declare call and each committed bury or play."""
-    server.DEAL_DELAY = server.BOT_DELAY = server.DECLARE_GRACE = 0.0
-    commit: Callable[[object, object], bool] = server._commit_bot_turn
+    _set(server, DEAL_DELAY=0.0, BOT_DELAY=0.0, DECLARE_GRACE=0.0)
+    commit: Callable[[object, _Prepared], bool] = server._commit_bot_turn
 
-    def recorded_commit(room: object, prepared: object) -> bool:
+    def recorded_commit(room: object, prepared: _Prepared) -> bool:
         acted = commit(room, prepared)
         decision = prepared.decision
         snapshot = decision.snapshot
@@ -118,17 +148,18 @@ def _instrument(server: ModuleType, capture: _Capture, bot: object) -> None:
                          record=getattr(snapshot.bot_copy, name, None))
         return acted
 
-    server._commit_bot_turn = recorded_commit
+    _set(server, _commit_bot_turn=recorded_commit)
     cls = type(bot)
     decide_declare = cls.decide_declare
 
-    def recorded_declare(self: object, rnd: object, seat: int, *, final: bool = False) -> object:
+    def recorded_declare(self: _Declarer, rnd: object, seat: int, *, final: bool = False
+                         ) -> list[str] | None:
         cards = decide_declare(self, rnd, seat, final=final)
         capture.declare(seat, final=final, cards=cards,
                         record=getattr(self, "last_declare_record", None))
         return cards
 
-    cls.decide_declare = recorded_declare
+    _set(cls, decide_declare=recorded_declare)
 
 
 async def _play_games(server: ModuleType, capture: _Capture, log_dir: Path) -> set[str]:
@@ -160,7 +191,7 @@ def _lift(bot: object) -> None:
     releases = importlib.import_module("shengji.releases")
     belief = importlib.import_module("shengji.ai.belief_numpy")
     releases._lift_budgets(bot)
-    belief.PREP_SECONDS = 60.0
+    _set(belief, PREP_SECONDS=60.0)
 
 
 def replay(package_dir: Path, log_dir: Path) -> dict[str, object]:

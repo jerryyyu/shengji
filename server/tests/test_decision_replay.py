@@ -59,7 +59,8 @@ def test_the_served_bot_decides_as_recorded(tmp_path: Path) -> None:
     observed.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "check", str(RECORDING), "--package-dir", str(directory),
-         "--log-dir", str(tmp_path / "logs"), "--out", str(observed)],
+         "--log-dir", str(tmp_path / "logs"), "--out", str(observed),
+         "--records", str(observed.with_suffix(".records.json"))],
         capture_output=True, text=True, check=False, cwd=SERVER)
     assert result.returncode == 0, result.stdout[-6000:] + result.stderr[-6000:]
     assert "replay holds" in result.stdout

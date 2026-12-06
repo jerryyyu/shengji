@@ -136,15 +136,19 @@ class _Capture:
     (attempted cards and record digest), and each action the server then committed."""
 
     rows: list[Row] = field(default_factory=list)
+    #: each digested record without its clock fields, for ``--records``
+    records: list[object] = field(default_factory=list)
     play_limit: int | None = None
     plays: int = 0
 
     def declare(self, seat: int, *, final: bool, cards: list[str] | None, record: object) -> None:
         row: Row = ["declare", seat, final, list(cards or []), record_digest(record)]
         self.rows.append(row)
+        self.records.append(_without_clocks(record))
 
     def turn(self, phase: str, seat: int, *, cards: list[str], record: object) -> None:
         self.rows.append([phase, seat, cards, record_digest(record)])
+        self.records.append(_without_clocks(record))
         self.plays += phase == "play"
         if self.plays == self.play_limit:
             raise _PlayLimit
@@ -299,12 +303,12 @@ def replay(package_dir: Path, log_dir: Path) -> dict[str, object]:
     return {"schema": SCHEMA, "release": RELEASE, "bot_name": served.bot_name,
             "games": [list(game) for game in games], "play_limit": PLAY_LIMIT[engine],
             "bot_seed": BOT_SEED,
-            "rows": capture.rows}
+            "rows": capture.rows, "records": capture.records}
 
 
 def dump(recording: dict[str, object]) -> str:
     """JSON with one row per line, so a changed decision is one changed line."""
-    head = {key: value for key, value in recording.items() if key != "rows"}
+    head = {key: value for key, value in recording.items() if key not in ("rows", "records")}
     rows = recording["rows"]
     assert isinstance(rows, list)
     body = ",\n".join(json.dumps(row) for row in rows)
@@ -336,6 +340,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--package-dir", type=Path, required=True)
     parser.add_argument("--log-dir", type=Path, default=Path("/tmp/decision-replay-logs"))
     parser.add_argument("--out", type=Path, help="check: also write the observed recording")
+    parser.add_argument("--records", type=Path,
+                        help="also write the digested records (clock fields removed), one "
+                             "per decision row, to explain a changed digest")
     args = parser.parse_args(argv)
     args.log_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -345,6 +352,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     rows = observed["rows"]
     assert isinstance(rows, list)
+    if args.records is not None:
+        args.records.write_text(json.dumps(observed["records"], default=repr) + "\n")
     if args.command == "record":
         args.file.write_text(dump(observed))
         print(f"wrote {len(rows)} rows to {args.file}")

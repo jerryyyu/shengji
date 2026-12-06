@@ -75,8 +75,10 @@ refuse() {
   exit 1
 }
 
-# check_with_paths WEB_SHA REPO PATH...: each PATH is a file in WEB_SHA, outside web/,
-# and not fly.toml (the served release's serving env must ship unchanged).
+# check_with_paths WEB_SHA REPO PATH...: each PATH is a regular (non-executable,
+# non-symlink) file in WEB_SHA, outside web/, not fly.toml (the served release's serving
+# env must ship unchanged), and free of whitespace and glob characters, so the receipt and
+# the pathspecs name exactly it.
 check_with_paths() {
   local web=$1 repo=$2 path
   shift 2
@@ -85,12 +87,18 @@ check_with_paths() {
       web|web/*) say "--with $path: web/ is taken whole already"; return 1 ;;
       fly.toml) say "--with fly.toml: the served release's fly.toml always ships"; return 1 ;;
       /*|*..*|"") say "--with $path: give a repo-relative file path"; return 1 ;;
+      *[[:space:]*?\[\]:]*) say "--with $path: no whitespace, glob or colon characters"; return 1 ;;
     esac
-    if [ "$(git -C "$repo" cat-file -t "$web:$path" 2>/dev/null)" != blob ]; then
-      say "--with $path: not a file at $web"
+    if [ "$(entry_of "$repo" "$web" "$path" | cut -d' ' -f1-2)" != "100644 blob" ]; then
+      say "--with $path: not a regular file at $web"
       return 1
     fi
   done
+}
+
+# entry_of REPO COMMIT PATH: "<mode> <type> <object>" of PATH's tree entry, or nothing.
+entry_of() {
+  git -C "$1" ls-tree "$2" -- ":(literal)$3" | awk -F'\t' -v p="$3" '$2 == p { print $1 }'
 }
 
 # build_deploy_tree REPO SERVED_SHA WEB_SHA WORKTREE BRANCH [PATH...]
@@ -113,7 +121,7 @@ build_deploy_tree() {
   git -C "$wt" rm -r -q --ignore-unmatch -- web >&2
   git -C "$wt" checkout "$web" -- web >&2
   for path in "$@"; do
-    git -C "$wt" checkout "$web" -- "$path" >&2
+    git -C "$wt" checkout "$web" -- ":(literal)$path" >&2
   done
   if git -C "$wt" diff --cached --quiet; then
     say "web/ at $web is already identical to the served commit; nothing to deploy"
@@ -151,8 +159,8 @@ check_deploy_tree() {
     return 1
   fi
   for path in "$@"; do
-    if [ "$(git -C "$repo" rev-parse "$deploy:$path")" != "$(git -C "$repo" rev-parse "$web:$path")" ]; then
-      say "--with $path differs from the web ref"
+    if [ "$(entry_of "$repo" "$deploy" "$path")" != "$(entry_of "$repo" "$web" "$path")" ]; then
+      say "--with $path differs from the web ref (mode, type or content)"
       return 1
     fi
   done
@@ -377,7 +385,7 @@ write_receipt() {
   R_VA=$FLY_VERSION_AFTER R_IB=$FLY_IMAGE_BEFORE R_IA=$FLY_IMAGE_AFTER R_SM=$STARTED_MACHINES \
   R_BB=$BUNDLES_BEFORE R_BA=$BUNDLES_AFTER R_MARKER=$MARKER R_MF=$MARKER_FOUND \
   R_LD=$LOCAL_DIST R_LE=$LOCAL_ENTRIES R_SE=$SERVED_ENTRIES \
-  R_MA=$MARKER_ASSET R_MD=$MARKER_DETAIL R_WITH="${WITH[*]-}" \
+  R_MA=$MARKER_ASSET R_MD=$MARKER_DETAIL R_WITH="$(printf '%s\n' ${WITH[@]+"${WITH[@]}"})" \
   R_ROLLBACK=$ROLLBACK_CMD R_PUSHED=$PUSHED R_DEPLOYED=$DEPLOYED \
   python3 - "$RECEIPT" <<'PY'
 import json, os, sys, datetime
@@ -394,7 +402,7 @@ receipt = {
     "dry_run": e["R_DRY"] == "1",
     "app": e["R_APP"], "url": e["R_URL"],
     "served_sha": e["R_SERVED"], "web_ref": e["R_WEB_REF"], "web_ref_sha": e["R_WEB"],
-    "with_paths": e["R_WITH"].split(),
+    "with_paths": e["R_WITH"].splitlines(),
     "deploy_commit": e["R_DEPLOY"], "tree_sha": e["R_TREE"],
     "branch": e["R_BRANCH"], "worktree": e["R_WT"],
     "pushed": e["R_PUSHED"] == "1", "fly_deploy_ran": e["R_DEPLOYED"] == "1",

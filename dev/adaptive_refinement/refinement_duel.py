@@ -9,15 +9,19 @@ from pathlib import Path
 import numpy as np
 
 from dev.adaptive_refinement.bot import wrap_with_adaptive_refinement
-from dev.adaptive_refinement.refinement import AdaptiveRefinementConfig
+from dev.adaptive_refinement.refinement import (
+    ARMS,
+    SCHEMA,
+    AdaptiveRefinementConfig,
+    arm_config,
+    validate_tape_identity,
+)
 from dev.s175 import screen_duel
 from dev.s198 import role_replacements as matched
 from shengji import releases, seeds
 from shengji.engine import fast, rules_profile
 from shengji.train.seed_clearance import key_for_seed
 
-SCHEMA = "adaptive-refinement-paired-duel-v1"
-ARMS = ("contender_w256", "contender_w256_lcc32")
 DEALS = 1_000
 PLAY_CAP = 300
 MIN_MEAN = 0.015
@@ -33,19 +37,11 @@ _TELEMETRY = (
     "fallback_world_draws",
     "lead_confirm_attempted",
     "lead_confirm_applied",
-    "lead_confirm_reused_worlds",
+    "lead_confirm_independent_worlds",
     "soft_stops",
     "errors",
     "fallbacks",
 )
-
-
-def arm_config(arm: str) -> AdaptiveRefinementConfig:
-    if arm == "contender_w256":
-        return AdaptiveRefinementConfig(lead_confirm_k=0, fail_closed=True)
-    if arm == "contender_w256_lcc32":
-        return AdaptiveRefinementConfig(lead_confirm_k=32, fail_closed=True)
-    raise ValueError(f"unknown arm: {arm!r}")
 
 
 class Candidate:
@@ -98,17 +94,7 @@ def _row(arm: str, seed: int, start: int, baseline, policy):
 
 
 def _validate(row, arm: str, seed: int, seed0: int, policy):
-    if (
-        not isinstance(row, dict)
-        or row.get("schema") != SCHEMA
-        or row.get("arm") != arm
-        or type(row.get("seed")) is not int
-        or row["seed"] != seed
-        or type(row.get("seed0")) is not int
-        or row["seed0"] != seed0
-        or row.get("release_sha256") != policy["manifest_sha256"]
-    ):
-        raise ValueError(f"seed {seed}: wrong adaptive-refinement tape identity")
+    validate_tape_identity(row, arm, seed, seed0, policy)
     mirrors = matched.validate_mirrors(seed, seed0, row.get("mirrors"), {"ex": policy, "def": policy})
     if any(mirror["deal_key"] != key_for_seed(seed) for mirror in mirrors):
         raise ValueError(f"seed {seed}: deal differs from the reserved generator")

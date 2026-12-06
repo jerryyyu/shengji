@@ -61,7 +61,6 @@ class AdaptiveRefinementMixin:
     _ref_proposal = None
     _ref_proposal_rnd = None
     _ref_proposal_seat: int | None = None
-    _ref_fresh_cache: dict | None = None
     _ref_fields: dict | None = None
     _ref_totals: dict | None = None
     _ref_latencies: list[float] | None = None
@@ -79,7 +78,7 @@ class AdaptiveRefinementMixin:
                 "fallback_world_draws": 0,
                 "lead_confirm_attempted": 0,
                 "lead_confirm_applied": 0,
-                "lead_confirm_reused_worlds": 0,
+                "lead_confirm_independent_worlds": 0,
                 "soft_stops": 0,
                 "errors": 0,
                 "fallbacks": 0,
@@ -208,7 +207,6 @@ class AdaptiveRefinementMixin:
     def _value_means(self, rnd, seat, actions, worlds, check_budget=None):
         """Served ``PVSearchBot._value_means`` with paired contender refinement."""
         cfg = self.refinement_config
-        self._ref_fresh_cache = None
 
         if self._in_exact_stage(rnd, actions) or len(actions) <= 1 or cfg.extra_rounds == 0:
             means, batches = super()._value_means(rnd, seat, actions, worlds, check_budget)
@@ -323,15 +321,6 @@ class AdaptiveRefinementMixin:
             refined_winner = int(np.argmax(means))
             extra_worlds_count = len(all_extra_worlds)
             extra_evals = int(extra_mat.size)
-            self._ref_fresh_cache = {
-                "rnd": rnd,
-                "seat": int(seat),
-                "worlds": all_extra_worlds,
-                "scores_by_key": {
-                    _action_key(actions[arm]): extra_mat[:, pos].copy()
-                    for pos, arm in enumerate(sel.contenders)
-                },
-            }
         else:
             means = base_means
             refined_winner = sel.leader
@@ -359,7 +348,7 @@ class AdaptiveRefinementMixin:
         self, rnd, seat, actions, preferences, chosen, worlds, started,
         check_budget, winner, played, single_fast,
     ):
-        """Cached-proposal held-out lead confirmation reusing Arm 1's fresh worlds."""
+        """Cached-proposal held-out lead confirmation on an independent world sample."""
         cfg = self.refinement_config
         if cfg.lead_confirm_k <= 0:
             return super()._lead_confirm_decision(
@@ -380,7 +369,7 @@ class AdaptiveRefinementMixin:
             "lead_confirm_applied": False,
             "lead_confirm_to": None,
             "lead_confirm_seconds": 0.0,
-            "lead_confirm_reused_worlds": 0,
+            "lead_confirm_independent_worlds": 0,
             "lead_confirm_cached_draws": 0,
         }
         self._lead_confirm = state
@@ -428,12 +417,11 @@ class AdaptiveRefinementMixin:
         )
         kept = (getattr(self, "_leaf_greedy", None), getattr(self, "_leaf_greedy_pruned", frozenset()))
         served = admitted[winner]
-        served_key = _action_key(served)
         confirmed = None
         extra_evals_lc = 0
         cached_draws_lc = 0
         fallback_draws_lc = 0
-        reused_worlds = 0
+        independent_worlds = 0
 
         try:
             with stage:
@@ -457,56 +445,29 @@ class AdaptiveRefinementMixin:
                     lead_confirm_screen_margins=[float(margins[j]) for j in picks],
                 )
                 if picks:
-                    fresh_worlds: list = []
-                    served_fresh_chunks: list[np.ndarray] = []
-                    cache = self._ref_fresh_cache
-                    if cache is not None and cache["rnd"] is rnd and cache["seat"] == int(seat):
-                        fresh_worlds = list(cache["worlds"])
-                        reused_worlds = len(fresh_worlds)
-                        cached_served = cache["scores_by_key"].get(served_key)
-                        if cached_served is not None and len(cached_served) == len(fresh_worlds):
-                            served_fresh_chunks.append(cached_served)
-
-                    min_fresh = cfg.lead_confirm_rounds * self.worlds
-                    extra_needed_worlds: list = []
-                    while len(fresh_worlds) + len(extra_needed_worlds) < min_fresh:
+                    # Draw an independent confirmation batch through the cached root proposal
+                    # AFTER both incumbent and challengers are fixed so no world used to select
+                    # the incumbent or screen challengers enters the confirmation test.
+                    confirm_worlds: list = []
+                    for _ in range(cfg.lead_confirm_rounds):
                         chunk_w, used_cached = self._draw_cached_belief_worlds(rnd, seat, guard)
                         if used_cached:
                             cached_draws_lc += 1
                         else:
                             fallback_draws_lc += 1
-                        extra_needed_worlds.extend(chunk_w)
+                        confirm_worlds.extend(chunk_w)
 
-                    all_fresh = fresh_worlds + extra_needed_worlds
-                    state["lead_confirm_worlds"] = len(all_fresh)
-                    state["lead_confirm_reused_worlds"] = reused_worlds
+                    independent_worlds = len(confirm_worlds)
+                    state["lead_confirm_worlds"] = independent_worlds
+                    state["lead_confirm_independent_worlds"] = independent_worlds
                     state["lead_confirm_cached_draws"] = cached_draws_lc
                     chall_actions = [actions[pool[j]] for j in picks]
-
-                    if served_fresh_chunks and not extra_needed_worlds:
-                        # Reuse served scores from Arm 1 directly; score only challengers!
-                        served_fresh = served_fresh_chunks[0]
-                        chall_fresh, _ = self._score_matrix_on_worlds(
-                            rnd, seat, chall_actions, all_fresh, guard
-                        )
-                        extra_evals_lc += int(chall_fresh.size)
-                    elif served_fresh_chunks and extra_needed_worlds:
-                        # Score served only on the newly added worlds; challengers on all_fresh.
-                        served_add, _ = self._score_matrix_on_worlds(
-                            rnd, seat, [served], extra_needed_worlds, guard
-                        )
-                        served_fresh = np.concatenate([served_fresh_chunks[0], served_add[:, 0]], axis=0)
-                        chall_fresh, _ = self._score_matrix_on_worlds(
-                            rnd, seat, chall_actions, all_fresh, guard
-                        )
-                        extra_evals_lc += int(served_add.size + chall_fresh.size)
-                    else:
-                        joint, _ = self._score_matrix_on_worlds(
-                            rnd, seat, [served] + chall_actions, all_fresh, guard
-                        )
-                        extra_evals_lc += int(joint.size)
-                        served_fresh = joint[:, 0]
-                        chall_fresh = joint[:, 1:]
+                    joint, _ = self._score_matrix_on_worlds(
+                        rnd, seat, [served] + chall_actions, confirm_worlds, guard
+                    )
+                    extra_evals_lc += int(joint.size)
+                    served_fresh = joint[:, 0]
+                    chall_fresh = joint[:, 1:]
 
                     res = evaluate_heldout_challengers(
                         served_fresh,
@@ -537,7 +498,7 @@ class AdaptiveRefinementMixin:
             self._ref_fields["refinement_fallback_draws"] = (
                 int(self._ref_fields.get("refinement_fallback_draws", 0)) + fallback_draws_lc
             )
-            self._ref_fields["lead_confirm_reused_worlds"] = reused_worlds
+            self._ref_fields["lead_confirm_independent_worlds"] = independent_worlds
             self._ref_fields["lead_confirm_attempted"] = True
             self._ref_fields["lead_confirm_applied"] = confirmed is not None
 
@@ -560,7 +521,6 @@ class AdaptiveRefinementMixin:
         self._ref_proposal = None
         self._ref_proposal_rnd = None
         self._ref_proposal_seat = None
-        self._ref_fresh_cache = None
         self._ref_fields = None
         if self._ref_latencies is None:
             self._ref_latencies = []
@@ -607,7 +567,7 @@ class AdaptiveRefinementMixin:
                 t["lead_confirm_attempted"] += 1
             if fields.get("lead_confirm_applied"):
                 t["lead_confirm_applied"] += 1
-            t["lead_confirm_reused_worlds"] += int(fields.get("lead_confirm_reused_worlds", 0))
+            t["lead_confirm_independent_worlds"] += int(fields.get("lead_confirm_independent_worlds", 0))
             if fields.get("refinement_soft_stopped"):
                 t["soft_stops"] += 1
             if fields.get("refinement_error"):
@@ -618,7 +578,6 @@ class AdaptiveRefinementMixin:
             self._ref_proposal = None
             self._ref_proposal_rnd = None
             self._ref_proposal_seat = None
-            self._ref_fresh_cache = None
         return action
 
     def decide_play(self, rnd: Round, seat: int):
@@ -628,6 +587,15 @@ class AdaptiveRefinementMixin:
 
 
 _WRAPPED_CLASSES: dict[type, type] = {}
+
+
+def _make_play_wrapper(inner_func):
+    """Build a deepcopy-safe method wrapper around an unbound ``decide_play``."""
+    def _wrapped_decide_play(self, rnd, seat, _inner_fn=inner_func):
+        return self._run_decide_play(lambda r, s: _inner_fn(self, r, s), rnd, seat)
+
+    _wrapped_decide_play._adaptive_refinement_wrapped = True
+    return _wrapped_decide_play
 
 
 def wrap_with_adaptive_refinement(
@@ -653,14 +621,12 @@ def wrap_with_adaptive_refinement(
             )
             _WRAPPED_CLASSES[base_cls] = sub_cls
         wrapped.__class__ = sub_cls
-    # If unified_slots bound an instance decide_play, wrap it instead of being shadowed by it.
+    # Preserve unified_slots's instance-bound decide_play via its UNBOUND function so
+    # subsequent copy.deepcopy(wrapped) calls rebind self cleanly to each copy.
     inst_decide = wrapped.__dict__.get("decide_play")
     if inst_decide is not None and not getattr(inst_decide, "_adaptive_refinement_wrapped", False):
-        def _wrapped_decide_play(self, rnd, seat, _inner=inst_decide):
-            return self._run_decide_play(_inner, rnd, seat)
-
-        _wrapped_decide_play._adaptive_refinement_wrapped = True
-        wrapped.decide_play = types.MethodType(_wrapped_decide_play, wrapped)
+        inner_func = inst_decide.__func__ if isinstance(inst_decide, types.MethodType) else inst_decide
+        wrapped.decide_play = types.MethodType(_make_play_wrapper(inner_func), wrapped)
     wrapped.refinement_config = cfg
     if cfg.lead_confirm_k > 0:
         wrapped.lead_confirm = int(cfg.lead_confirm_k)
@@ -677,5 +643,4 @@ def wrap_with_adaptive_refinement(
     wrapped._ref_proposal = None
     wrapped._ref_proposal_rnd = None
     wrapped._ref_proposal_seat = None
-    wrapped._ref_fresh_cache = None
     return wrapped

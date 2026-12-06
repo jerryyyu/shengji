@@ -168,11 +168,13 @@ describe("custom properties", () => {
 
 describe("the guides' mirror", () => {
   it("tokens.ts holds each value equal to its token in tokens.css", () => {
-    const kebab = (k: string) => `--${k.replace(/[A-Z]|\d+/g, (c) => `-${c.toLowerCase()}`)}`;
+    // a key is its token's name in camelCase: --text-2 is text2, --team0 team0
+    const camel = (n: string) => n.slice(2).replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+    const byKey = new Map(Object.keys(TOKENS).map((n) => [camel(n), n]));
     for (const [k, v] of Object.entries(TOK)) {
-      const css = TOKENS[kebab(k)];
-      expect(css, kebab(k)).toBeDefined();
-      expect(resolveVars(css!, TOKENS), kebab(k)).toBe(v);
+      const name = byKey.get(k);
+      expect(name, k).toBeDefined();
+      expect(resolveVars(TOKENS[name!], TOKENS), name).toBe(v);
     }
   });
 });

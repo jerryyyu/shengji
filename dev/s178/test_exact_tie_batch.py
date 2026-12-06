@@ -124,7 +124,7 @@ def test_cli_accounts_for_priced_and_refused_census_roots(
                               evaluator=RootCardEvaluator(seat, actions[1][0]),
                               version=2, config=config, checkpoint="/dev/null", seed=0)
             bot.unified_sha256 = value_sha
-            bot.unified_value_served = bot.unified_reply_served = 0
+            bot.unified_value_other = bot.unified_reply_served = 0
             yield bot
 
     bots = fixture_bots()
@@ -132,10 +132,13 @@ def test_cli_accounts_for_priced_and_refused_census_roots(
     monkeypatch.setattr(batch.price.census, "served_env", lambda paths, overrides: None)
     monkeypatch.setattr(batch.price.census, "Side", lambda env: side)
     monkeypatch.setattr(batch.price, "LeafFrame", lambda *args: object())
+    monkeypatch.setattr(batch.price, "perf_counter", lambda: 3.0)
     args = ["--manifest", str(manifest), "--manifest-sha256", digest,
             "--log-dir", str(tmp_path), "--inputs", str(tmp_path),
             "--room-index", str(index_path), "--room-index-sha256", index_sha]
-    assert batch.main(args) == 2
+    tape = tmp_path / "original.jsonl"
+    pin = ["--execution-sha256", "a" * 64]
+    assert batch.main([*args, "--tape", str(tape), *pin]) == 2
     report = json.loads(capsys.readouterr().out)
     assert report["status"] == "INCOMPLETE" and report["manifest_sha256"] == digest
     assert report["room_index_sha256"] == index_sha
@@ -151,6 +154,52 @@ def test_cli_accounts_for_priced_and_refused_census_roots(
     assert report["by_site"]["lead"]["scheduled"] == 2
     assert report["by_site"]["follow"]["scheduled"] == 0
     assert "complete logged legal action inventory" in report["rows"][1]["reason"]
+
+    original = tape.read_bytes().splitlines(keepends=True)
+    prefix = tmp_path / "prefix.jsonl"
+    priced = batch._target
+
+    def capacity(side, target, logs, *, true_deal=False):
+        assert target["round"] == 1
+        return priced(side, target, logs, true_deal=true_deal)
+
+    capacity_args = [*args, "--tape", str(prefix), *pin, "--capacity-roots"]
+    with pytest.raises(ValueError, match="proper prefix"):
+        batch.main([*capacity_args, "2"])
+    assert not prefix.exists()
+    with monkeypatch.context() as patch:
+        patch.setattr(batch, "_target", capacity)
+        assert batch.main([*capacity_args, "1"]) == 0
+    capacity_note = json.loads(capsys.readouterr().out)
+    assert capacity_note["schema"] == batch.CAPACITY_SCHEMA
+    assert capacity_note["status"] == "CAPACITY_COMPLETE"
+    assert (capacity_note["prefix_roots"], capacity_note["scheduled_roots"]) == (1, 2)
+    assert capacity_note["tape_bytes"] == len(original[0])
+    assert (capacity_note["prefix_value_rows"], capacity_note["scheduled_value_rows"]) == (2, 4)
+    assert capacity_note["scan_wall_seconds"] >= 0
+    assert capacity_note["pricing_wall_seconds"] >= 0
+    assert "rows" not in capacity_note
+    continued = tmp_path / "continued.jsonl"
+    resume_args = [*args, "--tape", str(continued), *pin, "--prefix", str(prefix)]
+    with pytest.raises(ValueError, match="prefix SHA-256 differs"):
+        batch.main([*resume_args, "--prefix-sha256", "0" * 64])
+    assert not continued.exists()
+    with pytest.raises(ValueError, match="execution identity or order"):
+        batch.main([*resume_args, "--true-deal", "--prefix-sha256", sha256(original[0]).hexdigest()])
+    assert not continued.exists()
+    resume_args += ["--prefix-sha256", sha256(original[0]).hexdigest()]
+    def remainder(side, target, logs, *, true_deal=False):
+        assert target["round"] == 2
+        return priced(side, target, logs, true_deal=true_deal)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(batch, "_target", remainder)
+        assert batch.main(resume_args) == 2
+        assert json.loads(capsys.readouterr().out) == report
+        with pytest.raises(FileExistsError):
+            batch.main(resume_args)
+    assert continued.read_bytes() == tape.read_bytes()
+    assert prefix.read_bytes() == original[0]
 
     (tmp_path / "SYNTH.jsonl").write_bytes(cohort[2])
     index_path, index_sha = _publish_index(

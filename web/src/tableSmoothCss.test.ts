@@ -5,8 +5,11 @@
 // grows, and the points float stills under Reduce Motion.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { cssTokens, resolveVars } from "./cssTokens";
 
-const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+// the token values filled in, so a rule's colours read as the hex it draws
+const css = resolveVars(read("./index.css"), cssTokens(read("./tokens.css")));
 function decls(selector: string): string {
   const re = /([^{}]+)\{([^{}]*)\}/g;
   for (let m = re.exec(css); m; m = re.exec(css)) {

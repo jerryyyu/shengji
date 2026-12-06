@@ -6,8 +6,12 @@
 // menu and chat pop with its Reduce Motion fallback.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { cssTokens, resolveVars } from "./cssTokens";
 
-const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+// durations and the panel colour read as their values; easings keep their names
+const values = Object.fromEntries(Object.entries(cssTokens(read("./tokens.css"))).filter(([n]) => /^--dur-|^--panel$/.test(n)));
+const css = resolveVars(read("./index.css"), values);
 /** Every rule body whose selector list (comments stripped) is exactly `selector`. */
 function all(selector: string, source = css): string[] {
   const re = /([^{}]+)\{([^{}]*)\}/g;

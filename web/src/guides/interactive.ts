@@ -22,13 +22,14 @@
 
 import { card, DiagramError, esc, onResetIds, spoken, zhText, type Lang } from "./cards.ts";
 import { HOWTO_JS, howtoConfig } from "./howto.ts";
+import { TOK } from "../tokens.ts";
 
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
 const W = 50;
 const H = 70;
 const STEP = 19;
-const GOLD = "#f2c14e";
-const LABEL = "#d3d8e0";
+const GOLD = TOK.gold;
+const LABEL = TOK.guideLabel;
 
 type Inline = (text: string) => string;
 
@@ -225,7 +226,7 @@ export function renderPlay(f: Record<string, string>, lang: Lang, inline: Inline
     const s = SPOT[seat];
     const tag = b.attack.includes(i) ? (lang === "en" ? "att" : zhText(lang, "闲", "閒")) : (lang === "en" ? "def" : zhText(lang, "庄", "莊"));
     parts.push(`<text x="${s.cx}" y="${s.ly}" fill="${LABEL}" font-size="12" font-weight="600" text-anchor="middle">${esc(b.names[i])}`
-      + `<tspan fill="#9aa3b2" font-weight="400"> · ${tag}</tspan></text>`);
+      + `<tspan fill="${TOK.textDim}" font-weight="400"> · ${tag}</tspan></text>`);
   });
   // the winner's ring, drawn under the cards
   const wgw = groupWidth(b.plays[b.winner].length);
@@ -241,7 +242,7 @@ export function renderPlay(f: Record<string, string>, lang: Lang, inline: Inline
   const attWins = b.attack.includes(b.winner);
   const result = pts === 0 ? t.none : fill(attWins ? t.toAtt : t.toDef, { p: pts });
   const cy = (SPOT.N.top + H + SPOT.S.top) / 2;
-  parts.push(`<g class="gi-pre gi-sum" data-from="${total}"><rect x="${TABLE_W / 2 - 52}" y="${cy - 24}" width="104" height="48" rx="10" fill="#14171e" fill-opacity=".88" stroke="${GOLD}"/>`
+  parts.push(`<g class="gi-pre gi-sum" data-from="${total}"><rect x="${TABLE_W / 2 - 52}" y="${cy - 24}" width="104" height="48" rx="10" fill="${TOK.ground}" fill-opacity=".88" stroke="${GOLD}"/>`
     + `<text x="${TABLE_W / 2}" y="${cy - 2}" fill="${GOLD}" font-size="18" font-weight="800" text-anchor="middle">${pts ? `+${pts}` : "0"}</text>`
     + `<text x="${TABLE_W / 2}" y="${cy + 15}" fill="${LABEL}" font-size="10.5" text-anchor="middle">${esc(attWins ? t.sumAtt : t.sumDef)}</text></g>`);
   const alt = b.plays.map((p, i) => `${b.names[i]}${colon(lang)}${spokenList(p, lang)}`).join(lang === "en" ? "; " : "；");
@@ -405,12 +406,12 @@ export function renderQuiz(f: Record<string, string>, lang: Lang, inline: Inline
 // ------------------------------------------------------------ page support
 
 export const INTERACTIVE_CSS = `
-  .gi { margin: 20px 0; padding: 12px; border: 1px solid #3a4150; border-radius: 14px; background: #1b2029; }
-  .gi figcaption { margin-top: 8px; font-size: 14px; color: #9aa3b2; }
+  .gi { margin: 20px 0; padding: 12px; border: 1px solid ${TOK.edgeRaised}; border-radius: 14px; background: ${TOK.page}; }
+  .gi figcaption { margin-top: 8px; font-size: 14px; color: ${TOK.textDim}; }
   .gi svg { display: block; height: auto; }
   .gi-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
   .gi-table { width: 100%; max-width: 420px; margin: 0 auto; border-radius: 12px;
-              background: radial-gradient(ellipse at 50% 45%, #2a7049 0%, #1d5638 60%, #164530 100%); }
+              background: radial-gradient(ellipse at 50% 45%, ${TOK.guideFeltHi} 0%, ${TOK.felt2} 60%, ${TOK.guideFeltLo} 100%); }
   .gi-play:not(.gi-js) .gi-pre { display: none; }
   .gi-c { transition: transform .45s ease-out, opacity .45s ease-out; }
   .gi-js .gi-c[data-off], .gi-js .gi-ring[data-off], .gi-js .gi-sum[data-off] { opacity: 0; }
@@ -418,53 +419,53 @@ export const INTERACTIVE_CSS = `
   .gi-js.gi-done .gi-c:not(.gi-pre) { transform: translate(var(--dx), var(--dy)) scale(.92); opacity: .35; }
   .gi-ring, .gi-sum { transition: opacity .3s; }
   .gi-steps { margin: 10px 0 0; padding-left: 22px; }
-  .gi-steps li { margin: 0 0 10px; color: #d3d8e0; }
+  .gi-steps li { margin: 0 0 10px; color: ${TOK.guideLabel}; }
   .gi-steps p { margin: 0 0 4px; }
   .gi-js .gi-steps { list-style: none; padding: 0; min-height: 132px; }
   .gi-js .gi-steps li:not([data-now]) { display: none; }
-  .gi-hold { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: #9aa3b2; }
+  .gi-hold { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: ${TOK.textDim}; }
   .gi-row { width: calc(var(--gi-w) * .72); max-width: 100%; }
-  .gi-res { font-size: 15px; color: #f2c14e; }
-  .gi-res strong { color: #e8ecf2; margin-left: 6px; }
+  .gi-res { font-size: 15px; color: ${TOK.gold}; }
+  .gi-res strong { color: ${TOK.text}; margin-left: 6px; }
   .gi-ctl[hidden], .gi-lctl[hidden] { display: none; }
   .gi-ctl { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
-  .gi-ctl button, .gi-lctl button { min-width: 44px; min-height: 44px; border: 1px solid #3a4150; border-radius: 12px;
-                    background: #252b37; color: #e8ecf2; font: 700 20px/1 system-ui, sans-serif; cursor: pointer; }
+  .gi-ctl button, .gi-lctl button { min-width: 44px; min-height: 44px; border: 1px solid ${TOK.edgeRaised}; border-radius: 12px;
+                    background: ${TOK.raised}; color: ${TOK.text}; font: 700 20px/1 system-ui, sans-serif; cursor: pointer; }
   .gi-ctl button:focus-visible, .gi-lctl button:focus-visible, .gi-lctl select:focus-visible, .gi-opts button:focus-visible,
-  .gi-ans summary:focus-visible { outline: 2px solid #f2c14e; outline-offset: 2px; }
+  .gi-ans summary:focus-visible { outline: 2px solid ${TOK.gold}; outline-offset: 2px; }
   .gi-ctl button:disabled { opacity: .4; cursor: default; }
-  .gi-n { margin-left: auto; font-size: 14px; color: #9aa3b2; }
+  .gi-n { margin-left: auto; font-size: 14px; color: ${TOK.textDim}; }
   .gi-lctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
   .gi-lctl [role="group"] { display: flex; gap: 6px; }
   .gi-lctl button { font-size: 18px; padding: 0 10px; }
-  .gi-lctl button.red { color: #ff7a8a; }
-  .gi-lctl button[aria-pressed="true"] { border-color: #f2c14e; background: #3a3320; }
-  .gi-lctl label { font-size: 15px; color: #d3d8e0; }
-  .gi-lctl select { min-height: 44px; margin-left: 4px; padding: 0 8px; border: 1px solid #3a4150; border-radius: 10px;
-                    background: #252b37; color: #e8ecf2; font-size: 16px; }
+  .gi-lctl button.red { color: ${TOK.guideRedInk}; }
+  .gi-lctl button[aria-pressed="true"] { border-color: ${TOK.gold}; background: ${TOK.guidePick}; }
+  .gi-lctl label { font-size: 15px; color: ${TOK.guideLabel}; }
+  .gi-lctl select { min-height: 44px; margin-left: 4px; padding: 0 8px; border: 1px solid ${TOK.edgeRaised}; border-radius: 10px;
+                    background: ${TOK.raised}; color: ${TOK.text}; font-size: 16px; }
   .gi-rungs { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 6px; margin: 0; padding: 0; list-style: none; }
-  .gi-rungs li { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: #d3d8e0; text-align: center; }
+  .gi-rungs li { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: ${TOK.guideLabel}; text-align: center; }
   .gi-rungs li { position: relative; }
   .gi-rungs li + li { padding-left: 14px; }
-  .gi-rungs li + li::before { content: "›"; position: absolute; left: 1px; top: 18px; color: #f2c14e; font-size: 18px; font-weight: 700; }
+  .gi-rungs li + li::before { content: "›"; position: absolute; left: 1px; top: 18px; color: ${TOK.gold}; font-size: 18px; font-weight: 700; }
   .gi-rungs svg { width: calc(var(--gi-w) * .8); }
-  .gi-sides { margin: 8px 0 0; font-size: 14px; color: #9aa3b2; }
+  .gi-sides { margin: 8px 0 0; font-size: 14px; color: ${TOK.textDim}; }
   .gi-anim-in .gi-rungs li { animation: gi-in .35s ease-out both; }
   .gi-anim-in .gi-rungs li:nth-child(2) { animation-delay: .05s; } .gi-anim-in .gi-rungs li:nth-child(3) { animation-delay: .1s; }
   .gi-anim-in .gi-rungs li:nth-child(4) { animation-delay: .15s; } .gi-anim-in .gi-rungs li:nth-child(5) { animation-delay: .2s; }
   @keyframes gi-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-  .gi-ask { margin: 0 0 8px; color: #e8ecf2; }
-  .gi-qtrick, .gi-qhand { margin: 6px 0; font-size: 13px; color: #9aa3b2; }
+  .gi-ask { margin: 0 0 8px; color: ${TOK.text}; }
+  .gi-qtrick, .gi-qhand { margin: 6px 0; font-size: 13px; color: ${TOK.textDim}; }
   .gi-qtrick ul { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 0; padding: 0; list-style: none; }
   .gi-qtrick li { display: flex; flex-direction: column; align-items: center; font-size: 12px; }
   .gi-opts { margin: 8px 0; padding-left: 0; list-style: none; }
   .gi-opts li { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
   .gi-opts button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 4px 10px; text-align: left;
-                    border: 1px solid #3a4150; border-radius: 12px; background: #252b37; color: #e8ecf2; font: inherit; cursor: pointer; }
-  .gi-opts button[aria-pressed="true"] { border-color: #c2414f; }
-  .gi-opts .gi-good button, .gi-opts button.gi-good { border-color: #3f9d6b; background: #1f3328; }
-  .gi-ol { font-size: 15px; color: #d3d8e0; }
-  .gi-ans summary { cursor: pointer; color: #f2c14e; font-weight: 700; min-height: 32px; }
+                    border: 1px solid ${TOK.edgeRaised}; border-radius: 12px; background: ${TOK.raised}; color: ${TOK.text}; font: inherit; cursor: pointer; }
+  .gi-opts button[aria-pressed="true"] { border-color: ${TOK.guideBad}; }
+  .gi-opts .gi-good button, .gi-opts button.gi-good { border-color: ${TOK.guideGood}; background: ${TOK.guideGoodWash}; }
+  .gi-ol { font-size: 15px; color: ${TOK.guideLabel}; }
+  .gi-ans summary { cursor: pointer; color: ${TOK.gold}; font-weight: 700; min-height: 32px; }
   .gi-ans p { margin: 6px 0 0; }
   @media (prefers-reduced-motion: reduce) {
     .gi *, .gi-c { transition: none !important; animation: none !important; }

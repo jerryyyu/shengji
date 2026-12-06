@@ -7,8 +7,9 @@
 // but for the named exceptions. A new control joins its list.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { cssTokens, resolveVars } from "./cssTokens";
 
-const files = ["./index.css", "./queue/playLines.css", "./components/ChatPanel.css", "./watch/watch.css"];
+const files = ["./tokens.css", "./index.css", "./queue/playLines.css", "./components/ChatPanel.css", "./watch/watch.css"];
 const sources = files.map((f) => readFileSync(new URL(f, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""));
 const css = sources.join("\n");
 
@@ -39,9 +40,12 @@ const reduced = (() => {
 })();
 const bodies = (sel: string) => rules.filter((r) => r.sels.includes(sel)).map((r) => r.body);
 const px = (v: string) => (v === "0" ? 0 : Number(/^(-?\d+(?:\.\d+)?)px$/.exec(v)?.[1] ?? NaN));
-/** The control tokens on :root, in px. */
-const tokens: Record<string, number> = Object.fromEntries(
-  rules.filter((r) => r.sels.includes(":root")).flatMap((r) => [...r.body.matchAll(/(--ctl-[\w-]+): (\d+)px;/g)]).map((m) => [m[1], Number(m[2])]));
+/** The control tokens in tokens.css, in px. */
+const tokens: Record<string, number> = (() => {
+  const all = cssTokens(sources[0]);
+  return Object.fromEntries(Object.entries(all).filter(([n]) => n.startsWith("--ctl-"))
+    .map(([n, v]) => [n, px(resolveVars(v, all))]).filter(([, v]) => !Number.isNaN(v)));
+})();
 /** Every drawn height a body declares, in px: a literal, or one of the control tokens. */
 const drawnHeights = (body: string) =>
   [...body.matchAll(/(?:^|[ ;])(?:min-)?height: (?:(\d+)px|var\((--ctl-[\w-]+)\))/g)].map((m) => (m[1] ? Number(m[1]) : tokens[m[2]]));
@@ -105,7 +109,7 @@ describe("hand cards", () => {
       .flatMap((r) => r.sels).filter((x) => /\.card\b/.test(x));
     expect(shadowed).toEqual([".howto-frame .howto-cards .card", ".howto-felt .trick-cards .card"]);
     const layer = bodies(".hand .card::before").join(";");
-    expect(layer).toContain("box-shadow: 0 0 0 2px var(--gold), 0 6px 16px rgba(0, 0, 0, 0.45);");
+    expect(layer).toContain("box-shadow: 0 0 0 2px var(--gold), var(--shadow-lift);");
     expect(layer).toContain("opacity: 0;");
     expect(layer).toContain("transition: opacity var(--dur-fast);");
     expect(bodies(".hand .card.selected::before").join(";")).toContain("opacity: 1;");
@@ -113,7 +117,7 @@ describe("hand cards", () => {
   });
 
   it("a card that clips its face draws the chosen ring on itself, where the clip cannot hide it", () => {
-    const ring = "box-shadow: 0 0 0 2px var(--gold), 0 6px 16px rgba(0, 0, 0, 0.45);";
+    const ring = "box-shadow: 0 0 0 2px var(--gold), var(--shadow-lift);";
     const clipping = rules.filter((r) => /overflow: hidden/.test(r.body))
       .flatMap((r) => r.sels).filter((x) => /^\.card\.[\w-]+$/.test(x)).map((x) => x.slice(".card".length));
     expect(clipping).toEqual([".joker"]);
@@ -187,7 +191,7 @@ describe("controls", () => {
     ".action-bar .btn.primary:where(:not(.bury-btn))",
   ];
   const MAIN = [".btn.gold", ...MAIN_PRIMARY];
-  const GOLD_FACE = "background: linear-gradient(180deg, #8a6a22, #6b5219);";
+  const GOLD_FACE = "background: linear-gradient(180deg, var(--gold-face-hi), var(--gold-face-lo));";
 
   it("the tokens: actions 52 tall, the mode switch 44, one radius of 14", () => {
     expect(tokens["--ctl-h"]).toBe(52);
@@ -209,10 +213,10 @@ describe("controls", () => {
   });
 
   it("the primary gold is the gold action's and Start's alone: a dismissal in Play's place is neutral", () => {
-    const gold = rules.filter((r) => r.body.includes("border: 1.5px solid var(--gold);") && r.body.includes("linear-gradient(180deg, #8a6a22, #6b5219)"));
+    const gold = rules.filter((r) => r.body.includes("border: 1.5px solid var(--gold);") && r.body.includes("linear-gradient(180deg, var(--gold-face-hi), var(--gold-face-lo))"));
     expect(gold.length).toBeGreaterThan(0);
     for (const r of gold) for (const s of r.sels) expect(s === ".tp-primary" || /\.gold\b/.test(s.replace(/:not\([^)]*\)/g, "")), s).toBe(true);
-    const neutral = rules.find((r) => r.sels.includes(".play-tab .btn.play-duo") && r.body.includes("background: var(--ctl-raised);"));
+    const neutral = rules.find((r) => r.sels.includes(".play-tab .btn.play-duo") && r.body.includes("background: var(--raised);"));
     expect(neutral?.sels).toContain(".play-tab .btn.play-main:where(:not(.gold))");
   });
 
@@ -220,9 +224,9 @@ describe("controls", () => {
     const shared = rules.find((r) => r.sels.includes(".btn.gold") && r.body.includes(GOLD_FACE));
     expect(shared?.sels).toEqual(MAIN);
     expect(shared?.body).toContain("border-color: var(--gold);");
-    expect(shared?.body).toContain("color: #fff3cf;");
+    expect(shared?.body).toContain("color: var(--gold-ink);");
     // the green is .btn.primary's alone; each main .primary outranks it, at rest and on hover
-    const green = rules.filter((r) => r.body.includes("#3f8f63") || r.body.includes("#48a171"));
+    const green = rules.filter((r) => r.body.includes("var(--green-face-hi)") || r.body.includes("var(--green-face-hover-hi)"));
     expect(green.flatMap((r) => r.sels).sort()).toEqual([".btn.primary", ".btn.primary:hover:not(:disabled)"]);
     const hover = rules.find((r) => r.sels.includes(".btn.gold:hover:not(:disabled)"));
     for (const s of MAIN_PRIMARY) expect(hover?.sels, s).toContain(`${s}:hover:not(:disabled)`);
@@ -233,8 +237,8 @@ describe("controls", () => {
   });
 
   it("the round end's Leave game and the sheet's Stay are the raised neutral", () => {
-    expect(bodies(".round-end-actions > .dialog-leave-btn").join(";")).toContain("background: var(--ctl-raised);");
-    expect(bodies(".leave-sheet-actions .leave-sheet-stay").join(";")).toContain("background: var(--ctl-raised);");
+    expect(bodies(".round-end-actions > .dialog-leave-btn").join(";")).toContain("background: var(--raised);");
+    expect(bodies(".leave-sheet-actions .leave-sheet-stay").join(";")).toContain("background: var(--raised);");
     expect(bodies(".leave-sheet-actions .leave-sheet-leave.confirm-sheet-go").join(";")).toContain("border: 1.5px solid var(--gold);");
   });
 
@@ -257,9 +261,9 @@ describe("controls", () => {
   it("Pass and Clear, Done and an ended game's Leave are the raised neutral; Your turn is raised with a gold label", () => {
     const neutral = rules.find((r) => r.sels.includes(".btn.secondary"));
     expect(neutral?.sels).toEqual([".btn.secondary", ".action-bar .btn:where(:not(.primary, .gold))"]);
-    expect(neutral?.body).toContain("background: var(--ctl-raised);");
+    expect(neutral?.body).toContain("background: var(--raised);");
     const turn = bodies(".phase-play .action-bar .btn.primary.your-turn:disabled").join(";");
-    expect(turn).toContain("background: var(--ctl-raised);");
+    expect(turn).toContain("background: var(--raised);");
     expect(turn).toContain("color: var(--gold);");
     expect(turn).not.toContain("border-color: var(--gold)");
     // the coach's line beside it is neutral, not gold
@@ -272,7 +276,7 @@ describe("controls", () => {
     expect(track).toContain("padding: 3px;");
     expect(track).toContain("border: 1px solid var(--ctl-well-edge);");
     expect(track).toContain("border-radius: var(--ctl-r);");
-    expect(track).toContain("background: var(--ctl-well);");
+    expect(track).toContain("background: var(--well);");
     expect(bodies(".segmented-btn").join(";")).toContain("border-radius: calc(var(--ctl-r) - 4px);");
   });
 
@@ -287,10 +291,10 @@ describe("controls", () => {
     expect(own).toContain("border-radius: var(--ctl-r);");
     if (SMALL[sel] === "well") {
       expect(own).toContain("border: 1px solid var(--ctl-well-edge);");
-      expect(own).toMatch(/background(?:-color)?: var\(--ctl-well\);/);
+      expect(own).toMatch(/background(?:-color)?: var\(--well\);/);
     } else {
-      expect(own).toContain("border-color: var(--ctl-raised-edge);");
-      expect(own).toContain("background: var(--ctl-raised);");
+      expect(own).toContain("border-color: var(--edge-raised);");
+      expect(own).toContain("background: var(--raised);");
     }
     const others = rules.filter((r) => r.sels.some((x) => (x === sel || x.startsWith(`${sel}:`) || x.endsWith(` ${sel}`)) && !TIGHT.test(x)));
     for (const r of others) {
@@ -314,7 +318,7 @@ describe("controls", () => {
   });
 
   it("the chat's quick phrases stay pills", () => {
-    expect(bodies(".chat-quick-btn").join(";")).toContain("border-radius: 18px;");
+    expect(bodies(".chat-quick-btn").join(";")).toContain("border-radius: var(--r-pill);");
   });
 
   it("the felt's Last trick is drawn 32 tall at radius 10 and 13px, in every table layout but the tablet's 44", () => {

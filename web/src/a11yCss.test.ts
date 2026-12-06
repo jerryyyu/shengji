@@ -6,8 +6,13 @@
 // reader's text size through the --fs-* tokens.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { cssTokens, resolveVars } from "./cssTokens";
 
-const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const TOKENS = cssTokens(read("./tokens.css"));
+const css = read("./tokens.css") + read("./index.css");
+// the same with the token values filled in, so a rule's colours read as the hex it draws
+const cssHex = resolveVars(css, TOKENS);
 const AA = 4.5;
 
 /** The body of the first rule whose selector (comments stripped) is exactly `selector`. */
@@ -19,11 +24,11 @@ function decls(selector: string): string {
   throw new Error(`no rule ${selector}`);
 }
 
-/** A colour token's hex value from the first :root block. */
+/** A colour token's hex value from tokens.css. */
 function token(name: string): string {
-  const m = new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})\\s*;`).exec(decls(":root"));
-  if (!m) throw new Error(`no colour token --${name}`);
-  return m[1];
+  const v = resolveVars(TOKENS[`--${name}`] ?? "", TOKENS);
+  if (!/^#[0-9a-fA-F]{6}$/.test(v)) throw new Error(`no colour token --${name}`);
+  return v;
 }
 
 function luminance(hex: string): number {
@@ -50,7 +55,7 @@ describe("text tokens meet AA on their ground", () => {
   it("the table panel's seat sub-line is --text-dim on the panel", () => {
     expect(decls(".tp-seat-sub")).toContain("color: var(--text-dim)");
     expect(contrast(token("text-dim"), token("panel"))).toBeGreaterThanOrEqual(AA);
-    expect(contrast(token("text-dim"), token("chrome"))).toBeGreaterThanOrEqual(AA);
+    expect(contrast(token("text-dim"), token("ground"))).toBeGreaterThanOrEqual(AA);
   });
 
   it("the How to play picture's felt has no bright centre, so its text holds AA everywhere on it", () => {
@@ -92,7 +97,7 @@ describe("small labels follow the reader's text size", () => {
 });
 
 describe("the panel's controls hold AA without dimming", () => {
-  const playLines = readFileSync(new URL("./queue/playLines.css", import.meta.url), "utf8");
+  const playLines = read("./queue/playLines.css");
   const ruleIn = (src: string, selector: string): string => {
     const re = /([^{}]+)\{([^{}]*)\}/g;
     for (let m = re.exec(src); m; m = re.exec(src)) {
@@ -100,13 +105,13 @@ describe("the panel's controls hold AA without dimming", () => {
     }
     throw new Error(`no rule ${selector}`);
   };
-  const color = (body: string) => /(?:^|;)\s*color:\s*(#[0-9a-fA-F]{6})/.exec(body)?.[1] ?? "";
+  const color = (body: string) => /(?:^|;)\s*color:\s*(#[0-9a-fA-F]{6})/.exec(resolveVars(body, TOKENS))?.[1] ?? "";
   // the gold face's lighter end, where its text is hardest to read
   const GOLD_TOP = "#8a6a22";
 
   it("the gold panel button's text and its ring's seconds are at least 4.5:1 on the gold", () => {
     // Start's ink is the shared primary rule's, whose selector list names .tp-primary
-    const shared = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    const shared = [...cssHex.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .find((m) => m[1].replace(/\/\*[\s\S]*?\*\//g, "").split(",").map((s) => s.trim()).includes(".tp-primary") && color(m[2]));
     const button = color(shared?.[2] ?? "");
     expect(shared?.[2]).toContain("linear-gradient(180deg, #8a6a22, #6b5219)");
@@ -115,7 +120,7 @@ describe("the panel's controls hold AA without dimming", () => {
   });
 
   it("the shared gold of every other main action (.btn.gold, Next round, Next, Save) holds 4.5:1 on its face", () => {
-    const shared = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    const shared = [...cssHex.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .find((m) => m[1].replace(/\/\*[\s\S]*?\*\//g, "").split(",").map((s) => s.trim()).includes(".btn.gold") && color(m[2]));
     expect(shared?.[2]).toContain("linear-gradient(180deg, #8a6a22, #6b5219)");
     expect(contrast(color(shared?.[2] ?? ""), GOLD_TOP)).toBeGreaterThanOrEqual(AA);
@@ -125,7 +130,7 @@ describe("the panel's controls hold AA without dimming", () => {
   // it is drawn in: at rest, hovered, pressed and focused, on every selector
   // that takes the gold face.
   it("every state of every shared primary keeps its light ink at 4.5:1 on its worst stop", () => {
-    const all = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+    const all = [...cssHex.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
       sels: m[1].replace(/\/\*[\s\S]*?\*\//g, "").split(",").map((x) => x.trim().replace(/\s+/g, " ")).filter(Boolean),
       body: m[2],
     }));
@@ -163,7 +168,7 @@ describe("the panel's controls hold AA without dimming", () => {
 
   it("Bury is drawn at full opacity with light text on opaque filled and empty parts", () => {
     expect(decls(".btn.primary.bury-btn:disabled")).toContain("opacity: 1");
-    const bury = decls(".btn.primary.bury-btn, .btn.primary.bury-btn:hover:not(:disabled)");
+    const bury = resolveVars(decls(".btn.primary.bury-btn, .btn.primary.bury-btn:hover:not(:disabled)"), TOKENS);
     const text = color(bury);
     // both stops are opaque colours, so the face is what is drawn whatever the felt under it
     const stops = /linear-gradient\(90deg, (#[0-9a-fA-F]{6}) var\(--bury-fill, 0%\), (#[0-9a-fA-F]{6}) var\(--bury-fill, 0%\)\)/.exec(bury);
@@ -178,7 +183,7 @@ describe("the panel's controls hold AA without dimming", () => {
 describe("the leaderboard's marks hold AA on their rows", () => {
   it("the medal discs' digits", () => {
     for (const n of [2, 3]) {
-      const disc = /background:\s*(#[0-9a-fA-F]{6})/.exec(decls(`.lb-rank.medal-${n}`))![1];
+      const disc = /background:\s*(#[0-9a-fA-F]{6})/.exec(resolveVars(decls(`.lb-rank.medal-${n}`), TOKENS))![1];
       expect(contrast("#14171e", disc)).toBeGreaterThanOrEqual(AA);
     }
     expect(contrast("#14171e", token("gold"))).toBeGreaterThanOrEqual(AA);

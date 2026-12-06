@@ -6,6 +6,7 @@
 
 import { esc, type Lang } from "./cards.ts";
 import { MAX_LEAD, RANKS } from "./scoreCalc.ts";
+import { TOK } from "../tokens.ts";
 
 export const CALCULATOR_SLUG = "score-calculator";
 
@@ -223,16 +224,16 @@ if (typeof document !== "undefined") {
 `;
 
 const CSS = `
-  .calc { margin: 20px 0 8px; padding: 16px; border: 1px solid #3a4150; border-radius: 14px; background: #1b2029; }
+  .calc { margin: 20px 0 8px; padding: 16px; border: 1px solid ${TOK.edgeRaised}; border-radius: 14px; background: ${TOK.page}; }
   .calc h2 { margin-top: 0; }
   .calc fieldset { margin: 0 0 12px; padding: 0; border: 0; display: grid; grid-template-columns: 1fr; gap: 10px; }
-  .calc legend { padding: 0; margin-bottom: 6px; font-weight: 700; color: #e8ecf2; }
-  .calc label { display: grid; gap: 4px; font-size: 15px; color: #d3d8e0; }
-  .calc input, .calc select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 10px; font: inherit; color: #e8ecf2;
-                              background: #14171e; border: 1px solid #3a4150; border-radius: 10px; }
+  .calc legend { padding: 0; margin-bottom: 6px; font-weight: 700; color: ${TOK.text}; }
+  .calc label { display: grid; gap: 4px; font-size: 15px; color: ${TOK.guideLabel}; }
+  .calc input, .calc select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 10px; font: inherit; color: ${TOK.text};
+                              background: ${TOK.ground}; border: 1px solid ${TOK.edgeRaised}; border-radius: 10px; }
   .calc select:disabled, .calc input:disabled { opacity: 0.5; }
-  .calc-out { margin-top: 4px; padding: 12px 14px; border-left: 3px solid #f2c14e; background: #14171e; border-radius: 0 8px 8px 0; }
-  .calc-out .calc-head { margin: 0; font-size: 18px; font-weight: 700; color: #f2c14e; }
+  .calc-out { margin-top: 4px; padding: 12px 14px; border-left: 3px solid ${TOK.gold}; background: ${TOK.ground}; border-radius: 0 8px 8px 0; }
+  .calc-out .calc-head { margin: 0; font-size: 18px; font-weight: 700; color: ${TOK.gold}; }
   .calc-out ul { margin: 6px 0 0; padding-left: 20px; }
   @media (min-width: 560px) { .calc fieldset { grid-template-columns: 1fr 1fr; } .calc legend { grid-column: 1 / -1; } }
 `;

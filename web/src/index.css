@@ -1,79 +1,6 @@
 /* ============ Sheng Ji — global styles ============ */
 
-:root {
-  --felt-1: #35845a;
-  --felt-2: #1d5638;
-  --felt-3: #123a26;
-  --chrome: #14171e;
-  --panel: #1c2129;
-  --panel-edge: #2b323e;
-  --text: #e9ecf2;
-  --text-dim: #9aa3b2;
-  /* secondary text drawn straight on the felt, where --text-dim is too dark */
-  --felt-text-dim: #b8bfca;
-  --gold: #f2c14e;
-  --gold-soft: rgba(242, 193, 78, 0.35);
-  --team0: #5b9dff;
-  --team1: #ff9d4d;
-  --card-red: #cf2f44;
-  --card-black: #23252e;
-  --danger: #e05563;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  /* Motion tokens, mirrored by DUR and EASE in src/motion.ts. */
-  --dur-fast: 120ms;
-  --dur-resize: 180ms;
-  --dur-lift: 400ms;
-  --dur-flight: 340ms;
-  --dur-reflow: 280ms;
-  --dur-sweep: 400ms;
-  --dur-count: 500ms;
-  --dur-pulse: 900ms;
-  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-back: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  /* Chrome text (lobby, buttons, labels, menus, seat labels, toasts) follows
-     the reader's text size, up to 1.3x; card faces and the table's geometry
-     stay in px. --tu is one px at the default size: 1rem is the browser's
-     default (16px), or in WebKit the Dynamic Type body size (17px at the
-     default setting, see the @supports block below). */
-  --tu: calc(1rem / 16);
-  --fs-10: clamp(10px, calc(10 * var(--tu)), 13px);
-  --fs-11: clamp(11px, calc(11 * var(--tu)), 14.3px);
-  --fs-12: clamp(12px, calc(12 * var(--tu)), 15.6px);
-  --fs-13: clamp(13px, calc(13 * var(--tu)), 16.9px);
-  --fs-14: clamp(14px, calc(14 * var(--tu)), 18.2px);
-  --fs-15: clamp(15px, calc(15 * var(--tu)), 19.5px);
-  --fs-16: clamp(16px, calc(16 * var(--tu)), 20.8px);
-  --fs-17: clamp(17px, calc(17 * var(--tu)), 22.1px);
-  --fs-18: clamp(18px, calc(18 * var(--tu)), 23.4px);
-  --fs-20: clamp(20px, calc(20 * var(--tu)), 26px);
-  /* Controls: actions are 52 tall, the mode switch 44; one radius. Raised
-     surfaces are tapped; wells are typed in or switched. */
-  --ctl-h: 52px;
-  --ctl-h-sm: 44px;
-  --ctl-r: 14px;
-  --ctl-gap: 8px;
-  --ctl-raised: #242a35;
-  --ctl-raised-edge: #3a4250;
-  --ctl-well: #10131a;
-  --ctl-well-edge: #2b323e;
-  --ctl-off: #1f242d;
-  --ctl-off-text: #7a8494;
-}
-
-/* WebKit reports Dynamic Type through the system body font; the root takes
-   it so 1rem follows the setting. */
-@supports (font: -apple-system-body) {
-  html {
-    font: -apple-system-body;
-  }
-
-  :root {
-    --tu: calc(1rem / 17);
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  }
-}
+@import "./tokens.css";
 
 * {
   box-sizing: border-box;
@@ -88,7 +15,7 @@ body,
 
 body {
   font-size: var(--fs-16);
-  background: var(--chrome);
+  background: var(--ground);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
 }
@@ -158,30 +85,30 @@ textarea:focus-visible {
 
 .panel {
   margin: auto; /* keeps overflowing panels scroll-reachable in short viewports */
-  background: linear-gradient(180deg, var(--panel) 0%, #171b22 100%);
-  border: 1px solid var(--panel-edge);
+  background: linear-gradient(180deg, var(--panel) 0%, var(--page-lo) 100%);
+  border: 1px solid var(--edge);
   border-radius: 16px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-panel);
   padding: 32px;
 }
 
 .btn {
   appearance: none;
-  border: 1px solid var(--panel-edge);
-  background: #262d38;
+  border: 1px solid var(--edge);
+  background: var(--raised);
   color: var(--text);
   padding: 9px 18px;
-  border-radius: 10px;
+  border-radius: var(--r-s);
   cursor: pointer;
   font-weight: 600;
   font-size: var(--fs-14);
   letter-spacing: 0.02em;
-  transition: background 150ms ease, transform var(--dur-fast) var(--ease-out), box-shadow 150ms ease;
+  transition: background var(--dur-fast) ease, transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
 .btn:hover:not(:disabled) {
-  background: #313a48;
+  background: var(--hover-face);
   transform: translateY(-1px);
 }
 }
@@ -193,13 +120,13 @@ textarea:focus-visible {
 }
 
 .btn.primary {
-  background: linear-gradient(180deg, #3f8f63, #2e6f4b);
-  border-color: #4da377;
+  background: linear-gradient(180deg, var(--green-face-hi), var(--green-face-lo));
+  border-color: var(--green-edge);
 }
 
 @media (hover: hover) and (pointer: fine) {
 .btn.primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #48a171, #357e56);
+  background: linear-gradient(180deg, var(--green-face-hover-hi), var(--green-face-hover-lo));
 }
 }
 
@@ -209,8 +136,8 @@ textarea:focus-visible {
 .btn.primary.bury-btn,
 .btn.primary.bury-btn:hover:not(:disabled) {
   border-color: var(--gold);
-  background: linear-gradient(90deg, #8a6a22 var(--bury-fill, 0%), #242a35 var(--bury-fill, 0%));
-  color: #fff3cf;
+  background: linear-gradient(90deg, var(--gold-face-hi) var(--bury-fill, 0%), var(--raised) var(--bury-fill, 0%));
+  color: var(--gold-ink);
   font-weight: 700;
 }
 
@@ -227,9 +154,9 @@ textarea:focus-visible {
 .howto-buttons > .btn.primary,
 .btn.primary.name-edit-save,
 .action-bar .btn.primary:where(:not(.bury-btn)) {
-  background: linear-gradient(180deg, #8a6a22, #6b5219);
+  background: linear-gradient(180deg, var(--gold-face-hi), var(--gold-face-lo));
   border-color: var(--gold);
-  color: #fff3cf;
+  color: var(--gold-ink);
 }
 
 /* hover darkens the face, so the light ink only gains contrast */
@@ -239,7 +166,7 @@ textarea:focus-visible {
 .howto-buttons > .btn.primary:hover:not(:disabled),
 .btn.primary.name-edit-save:hover:not(:disabled),
 .action-bar .btn.primary:where(:not(.bury-btn)):hover:not(:disabled) {
-  background: linear-gradient(180deg, #7a5d1e, #5c4615);
+  background: linear-gradient(180deg, var(--gold-face-hover-hi), var(--gold-face-hover-lo));
 }
 }
 
@@ -251,19 +178,19 @@ textarea:focus-visible {
    Clear) and a lone dismissal (Done, Leave once the game is over). */
 .btn.secondary,
 .action-bar .btn:where(:not(.primary, .gold)) {
-  border-color: var(--ctl-raised-edge);
-  background: var(--ctl-raised);
+  border-color: var(--edge-raised);
+  background: var(--raised);
   color: var(--text);
 }
 
 .btn.danger {
-  border-color: #5a2b33;
-  color: #f0a0aa;
+  border-color: var(--danger-btn-edge);
+  color: var(--danger-label);
 }
 
 @media (hover: hover) and (pointer: fine) {
 .btn.danger:hover:not(:disabled) {
-  background: #3a1e24;
+  background: var(--danger-wash);
   border-color: var(--danger);
 }
 }
@@ -304,29 +231,29 @@ textarea:focus-visible {
   font-weight: 700;
   letter-spacing: 0.08em;
   padding: 2px 6px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   margin-left: 6px;
   vertical-align: middle;
 }
 
 .bot-tag {
-  background: #33405280;
-  color: #9db6d8;
+  background: var(--bot-tag);
+  color: var(--bot-ink);
 }
 
 .you-tag {
-  background: #2e5a3f;
-  color: #a9e2bf;
+  background: var(--you-tag);
+  color: var(--you-tag-ink);
 }
 
 .host-tag {
-  background: #5a4a1e;
+  background: var(--host-tag);
   color: var(--gold);
 }
 
 .off-tag {
-  background: #55232b;
-  color: #f0a0aa;
+  background: var(--off-tag);
+  color: var(--danger-label);
 }
 
 /* the seat's countdown ticks each second beside an ellipsized name: fixed
@@ -336,14 +263,14 @@ textarea:focus-visible {
 }
 
 .ready-tag {
-  background: #1f4a35;
-  color: #7fdda6;
+  background: var(--table-pill);
+  color: var(--ready-ink);
   text-transform: uppercase;
 }
 
 /* a present player the move timer marked away: the bot plays for them */
 .away-tag {
-  background: #4a3d1e;
+  background: var(--away-tag);
   color: var(--gold);
 }
 
@@ -369,7 +296,7 @@ textarea:focus-visible {
 
 .nearby-link-dot.linked {
   background: var(--felt-1);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+  box-shadow: 0 0 0 1px rgba(var(--white-rgb), 0.35);
 }
 
 .nearby-link-dot.reconnecting {
@@ -402,9 +329,9 @@ textarea:focus-visible {
   width: max-content;
   max-width: calc(100vw - 32px);
   box-sizing: border-box;
-  background: #3a1e24;
+  background: var(--danger-wash);
   border: 1px solid var(--danger);
-  color: #ffd7dc;
+  color: var(--danger-ink);
   padding: 8px 16px;
   border-radius: 12px;
   font-size: var(--fs-14);
@@ -412,22 +339,22 @@ textarea:focus-visible {
   line-height: 1.3;
   text-align: center;
   text-wrap: balance;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--elev-2);
   /* the fade ends as the toast unmounts: --toast-ms is the state timer */
-  animation: toast-in 0.2s ease-out, toast-out 0.4s ease-in calc(var(--toast-ms, 4000ms) - 0.4s) forwards;
+  animation: toast-in var(--dur-enter) ease-out, toast-out var(--dur-sweep) ease-in calc(var(--toast-ms, 4000ms) - var(--dur-sweep)) forwards;
   z-index: 80;
   pointer-events: none;
 }
 
 /* held until released, then faded over the time it has left */
-.toast.held { animation: toast-in 0.2s ease-out; }
-.toast.leaving { animation: toast-out 0.4s ease-in calc(var(--toast-ms) - 0.4s) forwards; }
+.toast.held { animation: toast-in var(--dur-enter) ease-out; }
+.toast.leaving { animation: toast-out var(--dur-sweep) ease-in calc(var(--toast-ms) - var(--dur-sweep)) forwards; }
 
 .toast small {
   display: block;
   font-size: var(--fs-13);
   font-weight: 400;
-  color: #9aa3b2;
+  color: var(--text-dim);
 }
 
 .toast-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--team0); }
@@ -464,11 +391,11 @@ textarea:focus-visible {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  background: #4a3a12;
+  background: var(--gold-wash);
   border: 1px solid var(--gold);
   color: var(--gold);
   padding: 7px 16px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   font-size: var(--fs-13);
   font-weight: 600;
   white-space: nowrap;
@@ -511,9 +438,9 @@ textarea:focus-visible {
   min-height: 28px;
   padding: 0 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   background: var(--gold);
-  color: #1b1f27;
+  color: var(--page);
   font: inherit;
   font-weight: 700;
   cursor: pointer;
@@ -537,13 +464,13 @@ textarea:focus-visible {
   justify-content: center;
   gap: 14px;
   padding: max(32px, env(safe-area-inset-top, 0px)) 32px max(32px, env(safe-area-inset-bottom, 0px));
-  background: var(--chrome);
+  background: var(--ground);
   color: var(--text);
   text-align: center;
 }
 
 dialog.conn-lost:not([open]) { display: none; }
-dialog.conn-lost::backdrop { background: var(--chrome); }
+dialog.conn-lost::backdrop { background: var(--ground); }
 
 .conn-lost-mark {
   display: flex;
@@ -566,7 +493,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 .conn-lost-body {
   margin: 0;
   max-width: 34ch;
-  color: #c3cad6;
+  color: var(--text-2);
   font-size: var(--fs-15);
   line-height: 1.45;
 }
@@ -593,7 +520,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   font-size: 52px;
   letter-spacing: 0.05em;
   color: var(--gold);
-  text-shadow: 0 2px 12px rgba(242, 193, 78, 0.25);
+  text-shadow: 0 2px 12px rgba(var(--gold-rgb), 0.25);
 }
 
 .game-title-en {
@@ -617,8 +544,8 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   width: 100%;
   aspect-ratio: 1200 / 630;
   overflow: hidden;
-  border-radius: 10px;
-  border: 1px solid var(--panel-edge);
+  border-radius: var(--r-s);
+  border: 1px solid var(--edge);
   margin-top: -4px;
   container-type: inline-size;
   pointer-events: none;
@@ -626,7 +553,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   -webkit-user-select: none;
   background:
     radial-gradient(ellipse 130% 100% at 50% 30%, var(--felt-1) 0%, var(--felt-2) 55%, var(--felt-3) 100%);
-  box-shadow: inset 0 0 48px rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 0 48px rgba(var(--black-rgb), 0.5);
 }
 
 /* The live preview: a 1200x630 stage in units of --u, so it scales with the
@@ -662,7 +589,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 }
 
 .lp-fan .card {
-  box-shadow: 0 calc(var(--u) * 6) calc(var(--u) * 14) rgba(0, 0, 0, 0.35);
+  box-shadow: 0 calc(var(--u) * 6) calc(var(--u) * 14) rgba(var(--black-rgb), 0.35);
 }
 
 .lp-flip {
@@ -679,8 +606,8 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   translate: -50% -50%;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  box-shadow: 0 calc(var(--u) * 12) calc(var(--u) * 26) rgba(0, 0, 0, 0.36),
-    0 calc(var(--u) * 2) calc(var(--u) * 6) rgba(0, 0, 0, 0.3);
+  box-shadow: 0 calc(var(--u) * 12) calc(var(--u) * 26) rgba(var(--black-rgb), 0.36),
+    0 calc(var(--u) * 2) calc(var(--u) * 6) rgba(var(--black-rgb), 0.3);
 }
 
 .lp-flip .lp-back {
@@ -696,7 +623,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   aspect-ratio: 5 / 7;
   translate: -50% -50%;
   border-radius: calc(var(--cw) * 0.11);
-  box-shadow: 0 0 0 calc(var(--u) * 3) var(--gold), 0 0 calc(var(--u) * 30) rgba(242, 193, 78, 0.7);
+  box-shadow: 0 0 0 calc(var(--u) * 3) var(--gold), 0 0 calc(var(--u) * 30) rgba(var(--gold-rgb), 0.7);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   opacity: 0;
@@ -716,7 +643,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   font-size: max(8px, calc(var(--u) * 13));
   padding: max(2px, calc(var(--u) * 4)) max(6px, calc(var(--u) * 12));
   white-space: nowrap;
-  box-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 12) rgba(0, 0, 0, 0.3);
+  box-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 12) rgba(var(--black-rgb), 0.3);
   opacity: 0;
   transform: translate(-50%, -50%) scale(0.5);
   transition: opacity var(--dur-fast) ease-in, transform var(--dur-fast) ease-in;
@@ -725,23 +652,23 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 .lp-chip .win-tag.shown {
   opacity: 1;
   transform: translate(-50%, -50%) scale(1);
-  transition: opacity var(--dur-reflow) var(--ease-back) 80ms, transform var(--dur-reflow) var(--ease-back) 80ms;
+  transition: opacity var(--dur-reflow) var(--ease-back) var(--dur-instant), transform var(--dur-reflow) var(--ease-back) var(--dur-instant);
 }
 
 /* A card's flight: x and y ease differently so the path bows, while the
    card turns face up. The second card of a pair leaves a beat later. */
 .lp-stage[data-phase="play"] .lp-x,
 .lp-stage[data-phase="won"] .lp-x {
-  transition: transform calc(var(--dur-flight) + var(--dur-fast)) var(--ease-out) calc(var(--pair) * 60ms);
+  transition: transform calc(var(--dur-flight) + var(--dur-fast)) var(--ease-out) calc(var(--pair) * var(--dur-stagger));
 }
 
 .lp-stage[data-phase="play"] .lp-y,
 .lp-stage[data-phase="won"] .lp-y {
-  transition: transform calc(var(--dur-flight) + var(--dur-fast)) var(--ease-out-expo) calc(var(--pair) * 60ms);
+  transition: transform calc(var(--dur-flight) + var(--dur-fast)) var(--ease-out-expo) calc(var(--pair) * var(--dur-stagger));
 }
 
 .lp-stage[data-phase="play"] .lp-flip {
-  transition: transform calc(var(--dur-flight) + var(--dur-fast)) var(--ease-out) calc(var(--pair) * 60ms);
+  transition: transform calc(var(--dur-flight) + var(--dur-fast)) var(--ease-out) calc(var(--pair) * var(--dur-stagger));
 }
 
 .lp-stage[data-phase="won"] .lp-flip {
@@ -796,12 +723,12 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 .field input,
 .field select,
 .room-input {
-  background: #10131a;
-  border: 1px solid var(--panel-edge);
-  border-radius: 10px;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-s);
   color: var(--text);
   padding: 11px 14px;
-  transition: border-color 0.15s;
+  transition: border-color var(--dur-fast);
 }
 
 /* a field's focus is its border alone: one ring, not the border plus the
@@ -829,7 +756,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 
 /* Some platforms render the popup with system colors unless told otherwise. */
 .field select option {
-  background: #10131a;
+  background: var(--well);
   color: var(--text);
 }
 
@@ -855,10 +782,10 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   line-height: 1;
   opacity: 0.7;
   cursor: pointer;
-  transition: opacity 150ms ease, background 150ms ease;
+  transition: opacity var(--dur-fast) ease, background var(--dur-fast) ease;
 }
 @media (hover: hover) and (pointer: fine) {
-  .name-reroll:hover { opacity: 1; background: rgba(255, 255, 255, 0.06); }
+  .name-reroll:hover { opacity: 1; background: rgba(var(--white-rgb), 0.06); }
 }
 .name-reroll:active { scale: 0.92; }
 .name-reroll:focus-visible { opacity: 1; outline: 2px solid var(--gold); outline-offset: 1px; }
@@ -871,7 +798,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 
 .games-chip {
   font-weight: 700;
-  color: var(--gold, #d9a441);
+  color: var(--gold);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -928,9 +855,9 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 .name-edit-input {
   width: 100%;
   box-sizing: border-box;
-  background: #10131a;
-  border: 1px solid var(--panel-edge);
-  border-radius: 10px;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-s);
   color: var(--text);
   padding: 9px 12px;
   font: inherit;
@@ -938,13 +865,13 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 .name-edit-input:focus { border-color: var(--team0); outline: none; }
 .name-edit-actions { display: flex; gap: 8px; }
 .name-edit-actions .btn { padding: 6px 12px; font-size: var(--fs-13); }
-.name-edit-error { color: #f0a0aa; font-size: var(--fs-12); }
+.name-edit-error { color: var(--danger-label); font-size: var(--fs-12); }
 
 .lobby-error {
-  background: #3a1e24;
+  background: var(--danger-wash);
   border: 1px solid var(--danger);
-  color: #ffd7dc;
-  border-radius: 10px;
+  color: var(--danger-ink);
+  border-radius: var(--r-s);
   padding: 9px 12px;
   font-size: var(--fs-13);
   font-weight: 600;
@@ -959,7 +886,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 @media (max-width: 600px) and (pointer: coarse), (max-height: 500px) and (pointer: coarse) {
   .lobby-screen,
   .games-screen {
-    background: linear-gradient(180deg, var(--panel) 0%, #171b22 100%);
+    background: linear-gradient(180deg, var(--panel) 0%, var(--page-lo) 100%);
   }
 
   .lobby-screen > .panel,
@@ -984,8 +911,8 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 }
 
 .hud {
-  background: linear-gradient(180deg, #191d25, #14171e);
-  border-bottom: 1px solid var(--panel-edge);
+  background: linear-gradient(180deg, var(--page), var(--ground));
+  border-bottom: 1px solid var(--edge);
   padding: calc(8px + env(safe-area-inset-top, 0px))
     calc(18px + env(safe-area-inset-right, 0px)) 6px
     calc(18px + env(safe-area-inset-left, 0px));
@@ -1009,9 +936,9 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  background: #10131a;
-  border: 1px solid var(--panel-edge);
-  border-radius: 999px;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-pill);
   padding: 5px 13px;
   font-size: var(--fs-13);
   font-weight: 600;
@@ -1019,11 +946,11 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 }
 
 .level-chip.team0 {
-  border-color: rgba(91, 157, 255, 0.45);
+  border-color: rgba(var(--team0-rgb), 0.45);
 }
 
 .level-chip.team1 {
-  border-color: rgba(255, 157, 77, 0.45);
+  border-color: rgba(var(--team1-rgb), 0.45);
 }
 
 .level-value,
@@ -1038,7 +965,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 @keyframes level-pulse {
   25% {
     border-color: var(--gold);
-    box-shadow: 0 0 0 2px var(--gold-soft), 0 0 16px rgba(242, 193, 78, 0.55);
+    box-shadow: 0 0 0 2px var(--gold-soft), 0 0 16px rgba(var(--gold-rgb), 0.55);
     color: var(--gold);
   }
 }
@@ -1050,18 +977,18 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 
 /* a plain statement, light enough to read at 4.5:1 or more on the strip */
 .trump-chip.none {
-  color: #d3d9e2;
+  color: var(--trump-none-ink);
   font-size: var(--fs-12);
   font-weight: 600;
 }
 
 .trump-suit.red {
-  color: #ff6b7c;
+  color: var(--trump-red-ink);
   font-size: var(--fs-18);
 }
 
 .trump-suit.black {
-  color: #f4f6fa;
+  color: var(--trump-black-ink);
   font-size: var(--fs-18);
 }
 
@@ -1121,9 +1048,9 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   height: 34px;
   margin-left: auto;
   padding: 0 11px;
-  border-radius: 999px;
-  border: 1px solid var(--panel-edge);
-  background: #10131a;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--edge);
+  background: var(--well);
   color: var(--text);
   font: 600 var(--fs-14)/1 inherit;
   font-variant-numeric: tabular-nums;
@@ -1141,9 +1068,9 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   height: 34px;
   min-width: 40px;
   padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--panel-edge);
-  background: #10131a;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--edge);
+  background: var(--well);
   color: var(--text);
   font-family: inherit;
   font-size: var(--fs-18);
@@ -1188,9 +1115,9 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   flex-direction: column;
   padding: 5px;
   border-radius: 12px;
-  border: 1px solid var(--panel-edge);
-  background: #0a0c11;       /* opaque: cards under a translucent menu read as menu rows */
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  border: 1px solid var(--edge);
+  background: var(--menu);       /* opaque: cards under a translucent menu read as menu rows */
+  box-shadow: var(--shadow-menu);
   /* the rows scroll within the visible screen below the button, never past
      its foot; vh first for a browser without dvh, which is taller than the
      page while Mobile Safari's toolbar shows */
@@ -1219,12 +1146,12 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 
 .hud-menu-row[aria-disabled="true"] { cursor: default; }
 @media (hover: hover) and (pointer: fine) {
-  .hud-menu-row:not([aria-disabled="true"]):hover { background: rgba(255, 255, 255, 0.06); }
+  .hud-menu-row:not([aria-disabled="true"]):hover { background: rgba(var(--white-rgb), 0.06); }
 }
 .hud-menu-row:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
-.hud-menu-row.leave { color: #f08a96; }
+.hud-menu-row.leave { color: var(--danger-text); }
 .hud-menu-chev { color: var(--text-dim); font-size: var(--fs-16); }
-.hud-menu .ios-switch { width: 36px; height: 22px; border-radius: 11px; }
+.hud-menu .ios-switch { width: 36px; height: 22px; border-radius: var(--r-pill); }
 .hud-menu .ios-switch::after { width: 18px; height: 18px; }
 .hud-menu .ios-switch.on::after { transform: translateX(14px); }
 
@@ -1243,8 +1170,8 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   align-items: center;
   justify-content: center;
   border-radius: 9px;
-  border: 1px solid #333b49;
-  background: #11141a;
+  border: 1px solid var(--grp-edge);
+  background: var(--well);
   color: var(--gold);
   font-size: var(--fs-16);
   font-weight: 800;
@@ -1263,16 +1190,16 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 .hud-menu-row.hud-menu-invite {
   flex: none;
   justify-content: center;
-  border: 1px solid #3a4250;
+  border: 1px solid var(--edge-raised);
   border-radius: 9px;
   padding: 0 14px;
   font-weight: 600;
 }
-.hud-menu-sep { height: 1px; margin: 4px 6px; background: var(--panel-edge); }
+.hud-menu-sep { height: 1px; margin: 4px 6px; background: var(--edge); }
 
 .points-target {
   margin-left: -3px;
-  color: #c4ccd8;
+  color: var(--text-2);
   font-size: var(--fs-12);
 }
 
@@ -1291,7 +1218,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   font-size: var(--fs-15);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  text-shadow: 0 1px 4px rgba(var(--black-rgb), 0.7);
   white-space: nowrap;
   animation: points-pop 1100ms var(--ease-out) forwards;
 }
@@ -1315,7 +1242,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   overflow: hidden;
   background:
     radial-gradient(ellipse 130% 100% at 50% 30%, var(--felt-1) 0%, var(--felt-2) 55%, var(--felt-3) 100%);
-  box-shadow: inset 0 0 120px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 0 120px rgba(var(--black-rgb), 0.45);
 }
 
 .table-emblem {
@@ -1325,7 +1252,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   transform: translate(-50%, -50%);
   font-size: 90px;
   font-weight: 800;
-  color: rgba(255, 255, 255, 0.06);
+  color: rgba(var(--white-rgb), 0.06);
   letter-spacing: 0.2em;
   pointer-events: none;
   user-select: none;
@@ -1339,13 +1266,13 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  background: rgba(16, 19, 26, 0.82);
-  border: 1px solid var(--panel-edge);
+  background: rgba(var(--well-rgb), 0.82);
+  border: 1px solid var(--edge);
   border-top-width: 3px;
-  border-radius: 14px;
+  border-radius: var(--r-m);
   padding: 12px 18px;
   min-width: 150px;
-  transition: box-shadow 0.25s, border-color 0.25s;
+  transition: box-shadow var(--dur-fade), border-color var(--dur-fade);
 }
 
 .opponent.team0 {
@@ -1393,7 +1320,7 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 
 .banker-crown {
   font-size: var(--fs-15);
-  filter: drop-shadow(0 0 6px rgba(242, 193, 78, 0.8));
+  filter: drop-shadow(0 0 6px rgba(var(--gold-rgb), 0.8));
 }
 
 .opp-cards {
@@ -1514,13 +1441,13 @@ dialog.conn-lost::backdrop { background: var(--chrome); }
 }
 
 .trick-play.winner .trick-cards .card {
-  box-shadow: 0 0 0 2px var(--gold), 0 0 18px rgba(242, 193, 78, 0.65);
+  box-shadow: 0 0 0 2px var(--gold), 0 0 18px rgba(var(--gold-rgb), 0.65);
 }
 
 /* while the trick is open, the play taking it so far: a quiet ring, less
    than the finished winner's glow */
 .trick-play.winning .trick-cards .card {
-  box-shadow: 0 0 0 2px rgba(242, 193, 78, 0.8), 0 2px 6px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 0 0 2px rgba(var(--gold-rgb), 0.8), var(--elev-1);
 }
 
 .trump-none-short { display: none; }
@@ -1532,7 +1459,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
 }
 
 .trick-play.winner .win-tag {
-  animation: chip-pop 350ms var(--ease-back) 80ms both;
+  animation: chip-pop var(--dur-flight) var(--ease-back) var(--dur-instant) both;
 }
 
 @keyframes win-lift {
@@ -1562,21 +1489,21 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
   letter-spacing: 0.1em;
   text-transform: uppercase;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
 }
 
 .lead-tag {
-  background: rgba(255, 255, 255, 0.14);
-  color: #dfe5ee;
+  background: rgba(var(--white-rgb), 0.14);
+  color: var(--lead-tag-ink);
 }
 
 .win-tag {
   background: var(--gold);
-  color: #201703;
+  color: var(--gold-tag-ink);
 }
 
 .declare-tag {
-  background: rgba(242, 193, 78, 0.2);
+  background: rgba(var(--gold-rgb), 0.2);
   color: var(--gold);
   text-transform: none;
   letter-spacing: 0.02em;
@@ -1601,20 +1528,20 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
   display: flex;
   align-items: center;
   gap: 8px;
-  background: rgba(16, 19, 26, 0.82);
-  border: 1px solid var(--panel-edge);
-  border-radius: 999px;
+  background: rgba(var(--well-rgb), 0.82);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-pill);
   padding: 5px 16px;
   font-weight: 700;
   font-size: var(--fs-14);
 }
 
 .you-tagline.team0 {
-  border-color: rgba(91, 157, 255, 0.55);
+  border-color: rgba(var(--team0-rgb), 0.55);
 }
 
 .you-tagline.team1 {
-  border-color: rgba(255, 157, 77, 0.55);
+  border-color: rgba(var(--team1-rgb), 0.55);
 }
 
 .you-tagline.on-turn {
@@ -1709,8 +1636,8 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
     content: attr(data-declare-label);
     align-self: center;
     padding: 6px 10px;
-    border-radius: 999px;
-    background: rgba(8, 20, 14, 0.78);
+    border-radius: var(--r-pill);
+    background: rgba(var(--felt-ink-rgb), 0.78);
     color: var(--gold);
     font-size: var(--fs-12);
     font-weight: 700;
@@ -1783,7 +1710,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
   position: absolute;
   inset: -1px;
   border-radius: inherit;
-  box-shadow: 0 0 0 2px var(--gold), 0 6px 16px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 0 0 2px var(--gold), var(--shadow-lift);
   pointer-events: none;
   opacity: 0;
   transition: opacity var(--dur-fast);
@@ -1796,7 +1723,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
 /* A joker clips its face (overflow: hidden), and the layer's ring with it:
    a chosen joker draws the ring on the card itself, without the fade. */
 .hand .card.joker.selected {
-  box-shadow: 0 0 0 2px var(--gold), 0 6px 16px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 0 0 2px var(--gold), var(--shadow-lift);
 }
 
 /* Hover-lift is a mouse nicety only — tap/click alone selects on touch. */
@@ -1857,15 +1784,15 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
   margin: 0;
   transform: translateX(-50%);
   padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(8, 20, 14, 0.88);
+  border-radius: var(--r-pill);
+  background: rgba(var(--felt-ink-rgb), 0.88);
   border: 1px solid var(--gold-soft);
   color: var(--text);
   font-size: var(--fs-13);
   font-weight: 600;
   white-space: nowrap;
   pointer-events: none;
-  animation: hand-line-in 160ms var(--ease-out) both;
+  animation: hand-line-in var(--dur-resize) var(--ease-out) both;
 }
 
 /* the line stays back while your own slot shows cards (a finished trick
@@ -1881,12 +1808,12 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
 /* a newcomer's first turns: the coach line in gold; an idle turn pulses it
    and the cards that follow the lead. No card is dimmed, legal or not. */
 .hand-line.coach {
-  border-color: var(--ctl-raised-edge);
+  border-color: var(--edge-raised);
   color: var(--text);
 }
 
 .hand-line.coach.nudge {
-  animation: hand-line-in 160ms var(--ease-out) both;
+  animation: hand-line-in var(--dur-resize) var(--ease-out) both;
 }
 
 /* The glow is drawn once on a layer over the border box and only its
@@ -1911,7 +1838,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
    a first game's chosen hint keeps the same ring, with no pulse */
 .hand-line.coach.nudge ~ .hand .hand-slot.lit .card.selected,
 .hand.hinted .hand-slot.lit .card.selected {
-  box-shadow: 0 0 0 2px var(--gold), 0 6px 16px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 0 0 2px var(--gold), var(--shadow-lift);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1939,7 +1866,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
    with it. */
 .timer-ring {
   --ring: var(--gold);
-  --track: rgba(255, 255, 255, 0.18);
+  --track: rgba(var(--white-rgb), 0.18);
   --size: 44px;
   --band: 4px;
   position: relative;
@@ -1950,7 +1877,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
   width: var(--size);
   height: var(--size);
   border-radius: 50%;
-  background: rgba(0, 0, 0, 0.35);
+  background: rgba(var(--black-rgb), 0.35);
   color: var(--ring);
   font-size: calc((var(--size) - 4 * var(--band) - 4px) / 1.4);
   font-weight: 700;
@@ -1970,8 +1897,8 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
   inset: 0;
   border-radius: 50%;
   background: var(--track);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--band) - 0.5px), #000 calc(100% - var(--band)));
-  mask: radial-gradient(farthest-side, transparent calc(100% - var(--band) - 0.5px), #000 calc(100% - var(--band)));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--band) - 0.5px), var(--black) calc(100% - var(--band)));
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--band) - 0.5px), var(--black) calc(100% - var(--band)));
 }
 
 .timer-ring-half {
@@ -2025,7 +1952,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
 }
 
 .timer-ring.low {
-  --ring: #ff6b5b;
+  --ring: var(--felt-danger);
 }
 
 /* someone else's clock: a thin ring on their seat pill */
@@ -2038,7 +1965,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
 
 .action-bar.clock-low .btn.primary,
 .btn.primary.clock-low {
-  box-shadow: 0 0 0 3px rgba(255, 107, 91, 0.35);
+  box-shadow: 0 0 0 3px rgba(var(--felt-danger-rgb), 0.35);
 }
 
 .btn.big .timer-ring {
@@ -2061,10 +1988,10 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
   min-height: 56px;
   box-sizing: border-box;
   padding: 0 8px 0 18px;
-  border-radius: 28px;
-  border: 1px solid #333b49;
-  background: rgba(20, 23, 30, 0.9);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  border-radius: var(--r-pill);
+  border: 1px solid var(--grp-edge);
+  background: rgba(var(--ground-rgb), 0.9);
+  box-shadow: var(--shadow-away);
   white-space: nowrap;
 }
 
@@ -2078,7 +2005,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
 .away-pill-text b {
   font-size: var(--fs-16);
   font-weight: 600;
-  color: #fff;
+  color: var(--text-strong);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2093,10 +2020,10 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
   aspect-ratio: 5 / 7;
   /* the solid colour paints the face even where the gradient does not, so a
      card is never see-through to the cards and felt under it */
-  background: linear-gradient(160deg, #fdfdf7 0%, #f1f0e6 100%) #f7f6ee;
-  border: 1px solid rgba(0, 0, 0, 0.22);
+  background: linear-gradient(160deg, var(--card-face-hi) 0%, var(--card-face-lo) 100%) var(--card-face);
+  border: 1px solid rgba(var(--black-rgb), 0.22);
   border-radius: calc(var(--cw, 70px) * 0.11);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--elev-1);
   flex-shrink: 0;
   user-select: none;
   -webkit-user-select: none;
@@ -2190,10 +2117,10 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
 
 .card.back {
   background:
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.09) 0 3px, transparent 3px 8px),
-    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.09) 0 3px, transparent 3px 8px),
-    linear-gradient(160deg, #33538b 0%, #253d67 100%);
-  border-color: #4a679c;
+    repeating-linear-gradient(45deg, rgba(var(--white-rgb), 0.09) 0 3px, transparent 3px 8px),
+    repeating-linear-gradient(-45deg, rgba(var(--white-rgb), 0.09) 0 3px, transparent 3px 8px),
+    linear-gradient(160deg, var(--card-back-hi) 0%, var(--card-back-lo) 100%);
+  border-color: var(--card-back-edge);
 }
 
 /* ---------- Round end modal ---------- */
@@ -2208,7 +2135,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
   margin: 0;
   border: 0;
   color: inherit;
-  background: rgba(6, 10, 8, 0.62);
+  background: var(--scrim);
   backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
@@ -2220,7 +2147,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
     max(12px, env(safe-area-inset-left, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: fade-in 0.25s ease-out;
+  animation: fade-in var(--dur-fade) ease-out;
 }
 
 dialog.modal-backdrop:not([open]) { display: none; }
@@ -2242,7 +2169,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   flex-direction: column;
   gap: 20px;
   text-align: center;
-  animation: modal-in 0.25s ease-out;
+  animation: modal-in var(--dur-fade) ease-out;
 }
 
 @keyframes modal-in {
@@ -2279,7 +2206,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   align-self: center;
   font-size: 44px;
   line-height: 1;
-  filter: drop-shadow(0 0 18px rgba(242, 193, 78, 0.8));
+  filter: drop-shadow(0 0 18px rgba(var(--gold-rgb), 0.8));
 }
 
 /* a won game's crown arrives once, with the game's haptic, only when the
@@ -2301,7 +2228,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 .result-games {
   font-size: var(--fs-14);
   font-weight: 700;
-  color: var(--gold, #d9a441);
+  color: var(--gold);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2355,7 +2282,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   height: 24px;
   border-radius: 7px;
   border: 1.5px solid transparent;
-  color: #8b93a3;
+  color: var(--muted-cool);
   font-size: var(--fs-13, 13px);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -2370,7 +2297,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
 .lane-cell.now {
   background: var(--lane);
-  color: #11141a;
+  color: var(--well);
   font-weight: 800;
 }
 
@@ -2395,7 +2322,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 .points-bar.team1 { --bar: var(--team1); }
 
 .points-bar-n {
-  color: var(--bar, #c4ccd8);
+  color: var(--bar, var(--text-2));
   font-size: var(--fs-15);
   font-weight: 800;
   text-align: left;
@@ -2405,15 +2332,15 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 .points-bar-track {
   position: relative;
   height: 8px;
-  border-radius: 4px;
-  background: #2a303b;
+  border-radius: var(--r-pill);
+  background: var(--edge);
 }
 
 .points-bar-fill {
   position: absolute;
   inset: 0;
-  border-radius: 4px;
-  background: var(--bar, #c4ccd8);
+  border-radius: var(--r-pill);
+  background: var(--bar, var(--text-2));
   transform-origin: left center;
 }
 
@@ -2425,7 +2352,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   height: 18px;
   margin-left: -1px;
   border-radius: 1px;
-  background: #e9ecf2;
+  background: var(--text);
 }
 
 .points-bar-80 {
@@ -2433,7 +2360,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   left: 50%;
   top: 13px;
   transform: translateX(-50%);
-  color: #9aa3b2;
+  color: var(--text-dim);
   font-size: var(--fs-11, 11px);
   font-weight: 600;
   line-height: 1;
@@ -2511,7 +2438,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 
 .result-line .result-next-banker {
-  color: #c4ccd8;
+  color: var(--text-2);
   font-weight: 400;
 }
 
@@ -2541,8 +2468,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 .round-end-actions > .dialog-leave-btn {
   margin: 0;
   flex: none;
-  border-color: var(--ctl-raised-edge);
-  background: var(--ctl-raised);
+  border-color: var(--edge-raised);
+  background: var(--raised);
 }
 
 /* Details, a button on the row: Details and Levels swap the kitty and the
@@ -2553,9 +2480,9 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   margin: 0;
   flex: none;
   padding: 0 14px;
-  border-color: var(--ctl-raised-edge);
-  background: var(--ctl-raised);
-  color: #c4ccd8;
+  border-color: var(--edge-raised);
+  background: var(--raised);
+  color: var(--text-2);
 }
 
 .round-end-view-words {
@@ -2673,7 +2600,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: #c4ccd8;
+  color: var(--text-2);
   font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
 }
@@ -2706,7 +2633,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 
 .round-end-play.winner .round-end-play-cards {
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   outline: 2px solid var(--gold);
   outline-offset: 1px;
 }
@@ -2770,7 +2697,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     --safe-w: calc(var(--view-w) - var(--safe-l) - var(--safe-r));
     --header-h: 32px;
     /* every header pill: the level strip, the top seat, the mode chip, Chat, the menu */
-    --pill-bg: rgba(8, 20, 14, 0.72);
+    --pill-bg: rgba(var(--felt-ink-rgb), 0.72);
     /* Chat's slot in the header (40px and its gap); offline has no Chat */
     --chat-w: calc(40px + var(--space-s));
     /* one spacing scale for the whole table */
@@ -2925,7 +2852,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     gap: 0;
     height: var(--header-h);
     background: var(--pill-bg);
-    border-radius: 999px 0 0 999px;
+    border-radius: var(--r-pill) 0 0 var(--r-pill);
     padding: 0 2px 0 6px;
   }
 
@@ -2945,7 +2872,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     position: relative;
     height: var(--header-h);
     border: 0;
-    border-radius: 0 999px 999px 0;
+    border-radius: 0 var(--r-pill) var(--r-pill) 0;
     padding: 0 14px 0 6px;
     line-height: 1;
     background: var(--pill-bg);
@@ -2977,7 +2904,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     min-width: 36px;
     min-height: var(--header-h);
     padding: 0 8px;
-    border-radius: 999px;
+    border-radius: var(--r-pill);
     border: 0;
     background: var(--pill-bg);
     color: var(--text);
@@ -3008,8 +2935,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     margin: 0 -5px -5px;
     padding: 6px 15px 11px;
     border-radius: 0 0 12px 12px;
-    border-top: 1px solid var(--panel-edge);
-    background: #0a0c11;
+    border-top: 1px solid var(--edge);
+    background: var(--menu);
   }
   .hud-menu-sep:has(+ .hud-menu-row.leave) { display: none; }
 
@@ -3022,7 +2949,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     height: var(--header-h);
     padding: 0 6px;            /* the team dot or crown sits in the label: the name gets the room */
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--r-pill);
     background: var(--pill-bg);
     z-index: 2;
   }
@@ -3041,7 +2968,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     flex-shrink: 0;
     width: 8px;
     height: 8px;
-    border-radius: 999px;
+    border-radius: var(--r-pill);
   }
 
   .opponent .seat-dot.t0 { background: var(--team0); }
@@ -3055,17 +2982,17 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   }
 
   .opponent.on-turn .opp-name {
-    color: #1a1a1a;
+    color: var(--ink-dark);
   }
 
   /* the gold turn pill carries the ring in the pill's own dark ink */
   .opponent.on-turn .timer-ring.thin {
-    --ring: #1a1a1a;
-    --track: rgba(0, 0, 0, 0.2);
+    --ring: var(--ink-dark);
+    --track: rgba(var(--black-rgb), 0.2);
   }
 
   .opponent.on-turn .timer-ring.thin.low {
-    --ring: #a8231a;
+    --ring: var(--ring-low-on-gold);
   }
 
   /* Nothing in or beside the label moves when the turn comes: the team dot
@@ -3148,8 +3075,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     height: 14px;
     margin: 0;
     padding: 0;
-    border-radius: 999px;
-    background: #2f7a4f;
+    border-radius: var(--r-pill);
+    background: var(--table-pill-edge);
     font-size: 0;
     line-height: 14px;
     text-align: center;
@@ -3157,7 +3084,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
   .opponent .ready-tag::before {
     content: "\2713";
-    color: #e9f7ee;
+    color: var(--ready-mark);
     font-size: 10px;
     font-weight: 800;
   }
@@ -3270,9 +3197,9 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     z-index: 20;
     max-width: calc(var(--view-w) * 0.6);
     padding: 5px 10px;
-    border: 1px solid var(--panel-edge);
+    border: 1px solid var(--edge);
     border-radius: 8px;
-    background: #0a0c11;
+    background: var(--menu);
     color: var(--text);
     font-size: var(--fs-12);
     font-weight: 600;
@@ -3367,7 +3294,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   }
 
   .trick-play.winner .trick-cards .card {
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    box-shadow: var(--elev-1);
   }
 
   /* felt text sits on the HUD's dark pill, so it stays readable */
@@ -3380,15 +3307,15 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   }
 
   .lead-tag {
-    background: rgba(8, 20, 14, 0.78);
-    color: #e9ecf2;
+    background: rgba(var(--felt-ink-rgb), 0.78);
+    color: var(--text);
   }
 
   .declare-tag {
     font-size: 12px;
     line-height: 15px;
     padding: 2px 9px;
-    background: rgba(8, 20, 14, 0.78);
+    background: rgba(var(--felt-ink-rgb), 0.78);
   }
 
   .table-emblem {
@@ -3440,8 +3367,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     overflow: hidden;
     min-width: 72px;
     padding: 3px 10px 5px;
-    border-radius: 999px;
-    background: rgba(8, 20, 14, 0.78);
+    border-radius: var(--r-pill);
+    background: rgba(var(--felt-ink-rgb), 0.78);
     color: var(--text);
     font-size: 12px;
     font-weight: 700;
@@ -3462,7 +3389,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     background: var(--gold);
     transform: scaleX(var(--dealt, 0));
     transform-origin: left;
-    transition: transform 0.2s ease;
+    transition: transform var(--dur-enter) ease;
   }
 
   /* --- Your area: spans the felt; only its controls and the hand take taps --- */
@@ -3525,8 +3452,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
   .phase-play .action-bar .btn.primary.your-turn:disabled {
     opacity: 1;
-    border-color: var(--ctl-raised-edge);
-    background: var(--ctl-raised);
+    border-color: var(--edge-raised);
+    background: var(--raised);
     color: var(--gold);
     font-weight: 700;
   }
@@ -3548,8 +3475,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     padding: 0;
     gap: 0;
     border: 0;
-    border-radius: 999px;
-    background: rgba(8, 20, 14, 0.72);
+    border-radius: var(--r-pill);
+    background: rgba(var(--felt-ink-rgb), 0.72);
     box-shadow: none;
   }
 
@@ -3630,8 +3557,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     content: attr(data-declare-label);
     align-self: center;
     padding: 6px 10px;
-    border-radius: 999px;
-    background: rgba(8, 20, 14, 0.78);
+    border-radius: var(--r-pill);
+    background: rgba(var(--felt-ink-rgb), 0.78);
     color: var(--gold);
     font-size: var(--fs-12);
     font-weight: 700;
@@ -3646,7 +3573,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   /* a declare option pops in, and the shell plays a haptic tick */
   .phase-deal .action-bar .btn.gold,
   .phase-declare .action-bar .btn.gold {
-    animation: declare-in 120ms var(--ease-back) both;
+    animation: declare-in var(--dur-fast) var(--ease-back) both;
   }
 
   /* --- Hand: width-scaled pitch, 16px under the home indicator --- */
@@ -3743,7 +3670,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     text-align: left;
     line-height: 15px;
     padding: 4px 12px;
-    border-radius: 14px;
+    border-radius: var(--r-m);
   }
 
   /* Burying, the cross is play's, so the side seats' labels stand level
@@ -3755,7 +3682,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     text-wrap: pretty;
     text-align: center;
     line-height: 15px;
-    border-radius: 14px;
+    border-radius: var(--r-m);
   }
 
   .phase-play .action-bar .play-wrap {
@@ -3827,7 +3754,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     position: sticky;
     bottom: 0;
     z-index: 1;
-    background: #171b22;
+    background: var(--page-lo);
   }
 
   .game-won-crown {
@@ -3856,7 +3783,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     height: var(--header-h);
     border: 0;
     background: var(--pill-bg);
-    border-radius: 999px;
+    border-radius: var(--r-pill);
     font-size: var(--fs-15);
   }
 
@@ -4101,9 +4028,9 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     z-index: 20;
     max-width: 60vw;
     padding: 5px 10px;
-    border: 1px solid var(--panel-edge);
+    border: 1px solid var(--edge);
     border-radius: 8px;
-    background: #0a0c11;
+    background: var(--menu);
     color: var(--text);
     font-size: max(var(--fs-13), calc(13 * var(--u)));
     font-weight: 600;
@@ -4286,7 +4213,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
       height: var(--l1-tag-h);
       padding: 0 calc(14 * var(--u));
       border-top-width: 1px;
-      border-radius: 999px;
+      border-radius: var(--r-pill);
     }
 
     .opponent .seat-dot {
@@ -4294,7 +4221,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
       flex-shrink: 0;
       width: calc(8 * var(--u));
       height: calc(8 * var(--u));
-      border-radius: 999px;
+      border-radius: var(--r-pill);
     }
 
     /* a long name gives way to the count, ending in an ellipsis */
@@ -4309,7 +4236,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
     /* the dot carries the team, so the edge is one colour all round */
     .opponent:not(.on-turn) {
-      border-top-color: var(--panel-edge);
+      border-top-color: var(--edge);
     }
 
     .opponent .seat-dot.t0 { background: var(--team0); }
@@ -4451,15 +4378,15 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   max-width: 92vw;
   z-index: 90;
   overflow-y: auto;
-  background: rgba(10, 12, 17, 0.94);
-  border: 1px solid #3a4250;
-  border-radius: 10px;
+  background: rgba(var(--menu-rgb), 0.94);
+  border: 1px solid var(--edge-raised);
+  border-radius: var(--r-s);
   padding: 10px 12px;
   font-family: "SF Mono", "Menlo", "Consolas", monospace;
   font-size: 12px;
   line-height: 1.5;
-  color: #cfd6e1;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+  color: var(--xr-ink);
+  box-shadow: var(--shadow-xray);
 }
 
 .xr-titlebar {
@@ -4474,9 +4401,9 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 .xr-close {
   appearance: none;
   background: transparent;
-  border: 1px solid #3a4250;
-  border-radius: 6px;
-  color: #cfd6e1;
+  border: 1px solid var(--edge-raised);
+  border-radius: var(--r-xs);
+  color: var(--xr-ink);
   font-size: 14px;
   line-height: 1;
   width: 22px;
@@ -4487,7 +4414,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
 @media (hover: hover) and (pointer: fine) {
 .xr-close:hover {
-  background: #262d38;
+  background: var(--raised);
 }
 }
 
@@ -4499,18 +4426,18 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-size: 10px;
-  color: #8a93a3;
+  color: var(--muted-cool);
   margin-bottom: 3px;
 }
 
 .xr-dim {
-  color: #6e7787;
+  color: var(--text-faint);
   text-transform: none;
   letter-spacing: normal;
 }
 
 .xr-error {
-  color: #ff8a97;
+  color: var(--xr-error);
 }
 
 .xr-row {
@@ -4521,7 +4448,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 
 .xr-label {
-  color: #8a93a3;
+  color: var(--muted-cool);
   min-width: 72px;
 }
 
@@ -4533,12 +4460,12 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
 .xr-code.red,
 .xr-suit.red {
-  color: #ff7585;
+  color: var(--xr-suit-red);
 }
 
 .xr-code.black,
 .xr-suit.black {
-  color: #e6ebf2;
+  color: var(--text);
 }
 
 .xr-suit.trump {
@@ -4561,15 +4488,15 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 .xr-table th {
   text-align: left;
   font-size: 10px;
-  color: #8a93a3;
+  color: var(--muted-cool);
   font-weight: 400;
-  border-bottom: 1px solid #2b323e;
+  border-bottom: 1px solid var(--edge);
   padding: 1px 6px 1px 0;
 }
 
 .xr-table td {
   padding: 2px 6px 2px 0;
-  border-bottom: 1px solid #1d2430;
+  border-bottom: 1px solid var(--xr-rule);
   vertical-align: top;
 }
 
@@ -4585,7 +4512,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 
 .xr-table tr.bot td {
-  background: rgba(242, 193, 78, 0.09);
+  background: rgba(var(--gold-rgb), 0.09);
 }
 
 .xr-tag {
@@ -4595,14 +4522,14 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   letter-spacing: 0.06em;
   padding: 0 5px;
   border-radius: 4px;
-  background: #2b3646;
-  color: #9db6d8;
+  background: var(--xr-tag);
+  color: var(--bot-ink);
   margin-left: 4px;
 }
 
 .xr-tag.bot {
   background: var(--gold);
-  color: #201703;
+  color: var(--gold-tag-ink);
 }
 
 /* ---- Chat: toggled overlay (the table fills landscape screens) ---- */
@@ -4611,12 +4538,12 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   right: calc(14px + env(safe-area-inset-right, 0px));
   bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   width: 46px; height: 46px; border-radius: 50%;
-  background: rgba(20, 28, 22, 0.92); border: 1px solid rgba(255,255,255,0.18);
+  background: var(--chat-launch); border: 1px solid rgba(var(--white-rgb), 0.18);
   font-size: var(--fs-20); cursor: pointer;
 }
 .chat-badge {
   position: absolute; top: -4px; right: -4px;
-  background: #d9534f; color: #fff; border-radius: 10px;
+  background: var(--chat-badge); color: var(--text-strong); border-radius: var(--r-s);
   font-size: 11px; padding: 1px 5px; font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .chat-panel {
@@ -4626,17 +4553,17 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   width: min(320px, 82vw);
   max-height: min(380px, calc(100dvh - 80px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
   display: flex; flex-direction: column;
-  background: #101612; color: #eee;
-  border: 1px solid rgba(255,255,255,0.16); border-radius: 12px;
-  box-shadow: 0 8px 28px rgba(0,0,0,0.45);
+  background: var(--chat-ground); color: var(--chat-ink);
+  border: 1px solid rgba(var(--white-rgb), 0.16); border-radius: 12px;
+  box-shadow: var(--shadow-popover);
 }
 .chat-head {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 8px 12px; border-bottom: 1px solid rgba(255,255,255,0.12);
+  padding: 8px 12px; border-bottom: 1px solid rgba(var(--white-rgb), 0.12);
   font-size: var(--fs-13); letter-spacing: 0.04em; text-transform: uppercase;
   opacity: 0.85;
 }
-.chat-close { background: none; border: none; color: #eee; font-size: var(--fs-20); cursor: pointer; }
+.chat-close { background: none; border: none; color: var(--chat-ink); font-size: var(--fs-20); cursor: pointer; }
 .chat-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px; font-size: var(--fs-14); }
 .chat-head, .chat-input { flex-shrink: 0; }
 .chat-msg { margin: 4px 0; word-break: break-word; }
@@ -4647,25 +4574,25 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   display: inline-block; max-width: 100%; vertical-align: top;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.chat-msg.mine .chat-name { color: #8fd18f; }
-.chat-input { display: flex; gap: var(--ctl-gap); padding: 8px; border-top: 1px solid rgba(255,255,255,0.12); }
+.chat-msg.mine .chat-name { color: var(--chat-mine-name); }
+.chat-input { display: flex; gap: var(--ctl-gap); padding: 8px; border-top: 1px solid rgba(var(--white-rgb), 0.12); }
 /* The field is a dark well and Send the raised neutral, as on the Play tab. */
 .chat-input input {
   flex: 1; min-width: 0; min-height: var(--ctl-h-sm); padding: 0 14px; border-radius: var(--ctl-r);
-  border: 1px solid var(--ctl-well-edge); background: var(--ctl-well); color: var(--text);
+  border: 1px solid var(--ctl-well-edge); background: var(--well); color: var(--text);
 }
 .chat-input input:focus { border-color: var(--team0); }
 .chat-input input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .chat-input .btn {
   flex: none; min-height: var(--ctl-h-sm); padding: 0 16px; border-radius: var(--ctl-r);
-  border-color: var(--ctl-raised-edge); background: var(--ctl-raised);
+  border-color: var(--edge-raised); background: var(--raised);
   font-size: var(--fs-17); font-weight: 700;
 }
 .chat-input .btn:disabled {
   opacity: 1;
   border-color: var(--ctl-well-edge);
-  background: var(--ctl-off);
-  color: var(--ctl-off-text);
+  background: var(--off);
+  color: var(--off-text);
 }
 
 /* System lines in chat (joins / leaves / seat claims) */
@@ -4702,10 +4629,10 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
 .hud-more-btn:active,
 .hud-menu-row:not([aria-disabled="true"]):active, .chat-close:active,
-.xr-close:active, .chat-launch:active { background-color: #394452; }
+.xr-close:active, .chat-launch:active { background-color: var(--edge-raised); }
 
 @media (prefers-reduced-transparency: reduce) {
-  .modal-backdrop { backdrop-filter: none; background: #10131a; }
+  .modal-backdrop { backdrop-filter: none; background: var(--well); }
   .hud-menu, .chat-panel, .xray-panel { background: var(--panel); }
 }
 
@@ -4719,25 +4646,24 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 .modal-title { line-height: 1.2; letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
 
 @media (prefers-contrast: more) {
-  :root { --text-dim: #dce2eb; --panel-edge: #aab7c8; }
-  .panel, .hud, .hud-menu, .chat-panel, .xray-panel { background: #14171e; }
-  .modal-backdrop { background: #080b0e; backdrop-filter: none; }
+  .panel, .hud, .hud-menu, .chat-panel, .xray-panel { background: var(--ground); }
+  .modal-backdrop { background: var(--hc-scrim); backdrop-filter: none; }
   .btn, .field input, .field select, .chat-input input,
-  .chat-panel, .hud-menu { border-color: #b8c4d4; }
+  .chat-panel, .hud-menu { border-color: var(--hc-border); }
   .chat-head, .chat-msg .chat-name { opacity: 1; }
 }
 
 /* X-ray verdict: the at-a-glance block above each decision's raw detail */
 .xr-verdict {
-  border: 1px solid #2b323e;
-  border-radius: 6px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-xs);
   padding: 6px 8px;
   margin: 4px 0 6px;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--white-rgb), 0.02);
 }
 
 .xr-summary {
-  color: #e6ebf2;
+  color: var(--text);
   margin: 3px 0;
 }
 
@@ -4750,27 +4676,27 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 
 .xr-badge.ok {
-  background: #1f3a2a;
-  color: #8fdcaa;
+  background: var(--xr-ok-wash);
+  color: var(--xr-ok-ink);
 }
 
 .xr-badge.warn {
-  background: #4a2a12;
-  color: #ffb36b;
+  background: var(--xr-warn-wash);
+  color: var(--xr-warn-ink);
 }
 
 .xr-badge.na {
-  background: #2b323e;
-  color: #8a93a3;
+  background: var(--edge);
+  color: var(--muted-cool);
 }
 
 .xr-tag.decided {
-  background: #2f2a46;
-  color: #c5b6ff;
+  background: var(--xr-decided);
+  color: var(--xr-decided-ink);
 }
 
 .xr-tag.changed {
-  background: #4a3a12;
+  background: var(--gold-wash);
   color: var(--gold);
 }
 
@@ -4781,11 +4707,11 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 
 .xr-warnings li.warn {
-  color: #ffb36b;
+  color: var(--xr-warn-ink);
 }
 
 .xr-warnings li.info {
-  color: #8a93a3;
+  color: var(--muted-cool);
 }
 
 .xr-top {
@@ -4796,17 +4722,17 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   display: grid;
   grid-template-columns: 1fr 64px 48px 64px;
   gap: 4px;
-  border-bottom: 1px solid #1d2430;
+  border-bottom: 1px solid var(--xr-rule);
   padding: 1px 0;
 }
 
 .xr-top-row.bot {
-  background: rgba(242, 193, 78, 0.09);
+  background: rgba(var(--gold-rgb), 0.09);
 }
 
 .xr-top-head {
   font-size: 10px;
-  color: #8a93a3;
+  color: var(--muted-cool);
 }
 
 .xr-pipeline {
@@ -4825,7 +4751,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
 .xr-raw > summary {
   cursor: pointer;
-  color: #8a93a3;
+  color: var(--muted-cool);
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -4886,8 +4812,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   gap: 4px;
   text-align: left;
   color: var(--text);
-  background: rgba(16, 19, 26, 0.5);
-  border: 1px solid var(--panel-edge);
+  background: rgba(var(--well-rgb), 0.5);
+  border: 1px solid var(--edge);
   border-radius: 12px;
   padding: 10px 12px;
   font: inherit;
@@ -4916,7 +4842,7 @@ button.games-row { cursor: pointer; }
 .games-tag {
   color: var(--gold);
   border: 1px solid var(--gold-soft);
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   padding: 0 8px;
   font-size: var(--fs-12);
   text-transform: uppercase;
@@ -4927,8 +4853,8 @@ button.games-row { cursor: pointer; }
   align-items: center;
   gap: 10px;
   padding: 6px 4px 6px 12px;
-  border: 1px solid var(--panel-edge);
-  border-radius: 10px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-s);
 }
 .games-round-n { font-weight: 700; white-space: nowrap; }
 .games-round-res { flex: 1; min-width: 0; color: var(--text-dim); font-size: var(--fs-14); }
@@ -4947,9 +4873,9 @@ button.games-row { cursor: pointer; }
   gap: 6px;
   min-width: 0;
   padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(16, 19, 26, 0.6);
-  border: 1px solid var(--panel-edge);
+  border-radius: var(--r-pill);
+  background: rgba(var(--well-rgb), 0.6);
+  border: 1px solid var(--edge);
   font-size: var(--fs-13);
 }
 .replay-seat.team0 { border-left: 3px solid var(--team0); }
@@ -4965,7 +4891,7 @@ button.games-row { cursor: pointer; }
   border-radius: 12px;
   background:
     radial-gradient(ellipse 130% 100% at 50% 40%, var(--felt-1) 0%, var(--felt-2) 55%, var(--felt-3) 100%);
-  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 0 60px rgba(var(--black-rgb), 0.45);
 }
 .replay-felt .trick-area {
   top: 50%;
@@ -4987,10 +4913,10 @@ button.games-row { cursor: pointer; }
 .replay-jump {
   grid-column: 1 / -1;
   width: 100%;
-  background: #10131a;
+  background: var(--well);
   color: var(--text);
-  border: 1px solid var(--panel-edge);
-  border-radius: 10px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-s);
   padding: 8px 12px;
   font-size: var(--fs-16);
 }
@@ -5011,7 +4937,7 @@ button.games-row { cursor: pointer; }
   gap: 4px;
   padding: 10px 12px;
   border-radius: 12px;
-  border: 1px solid var(--panel-edge);
+  border: 1px solid var(--edge);
   font-size: var(--fs-14);
 }
 .replay-result.won { border-color: var(--gold); }
@@ -5123,7 +5049,7 @@ button.games-row { cursor: pointer; }
   /* the table's felt without its bright centre, since text sits on this picture */
   background:
     radial-gradient(ellipse 130% 100% at 50% 40%, var(--felt-2) 0%, var(--felt-3) 100%);
-  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 0 60px rgba(var(--black-rgb), 0.45);
   min-width: 0;
 }
 
@@ -5136,12 +5062,12 @@ button.games-row { cursor: pointer; }
 .howto-cards.lg { --cw: 60px; }
 .howto-cards .card + .card { margin-left: calc(var(--cw) * -0.35); }
 .howto-cards.tight .card + .card { margin-left: calc(var(--cw) * -0.55); }
-.howto-cards .card.glow { box-shadow: 0 0 0 2px var(--gold), 0 0 18px rgba(242, 193, 78, 0.65); }
+.howto-cards .card.glow { box-shadow: 0 0 0 2px var(--gold), 0 0 18px rgba(var(--gold-rgb), 0.65); }
 .howto-cards.sm:has(.lifted) { padding-top: 8px; }
-.howto-cards .card.lifted { transform: translateY(-8px); box-shadow: 0 0 0 2px var(--gold), 0 6px 16px rgba(0, 0, 0, 0.45); }
+.howto-cards .card.lifted { transform: translateY(-8px); box-shadow: 0 0 0 2px var(--gold), var(--shadow-lift); }
 
 .howto-group { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 0; }
-.howto-cap { font-size: 12px; line-height: 1.25; color: var(--text); text-align: center; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+.howto-cap { font-size: 12px; line-height: 1.25; color: var(--text); text-align: center; text-shadow: 0 1px 2px rgba(var(--black-rgb), 0.6); }
 .howto-cap b { color: var(--gold); margin-right: 2px; }
 .howto-note { font-size: var(--fs-11); color: var(--felt-text-dim); text-align: center; }
 .howto-order { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 12px 14px; }
@@ -5167,7 +5093,7 @@ button.games-row { cursor: pointer; }
   font-size: 30px;
   font-weight: 800;
   letter-spacing: 0.2em;
-  color: rgba(255, 255, 255, 0.08);
+  color: rgba(var(--white-rgb), 0.08);
 }
 .howto-ladder { margin-top: 6px; display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 3px; width: 100%; }
 .howto-rung {
@@ -5177,9 +5103,9 @@ button.games-row { cursor: pointer; }
   align-items: center;
   gap: 3px;
   padding: 5px 0 6px;
-  border-radius: 6px;
-  background: rgba(16, 19, 26, 0.6);
-  border: 1px solid var(--panel-edge);
+  border-radius: var(--r-xs);
+  background: rgba(var(--well-rgb), 0.6);
+  border: 1px solid var(--edge);
   font-size: 12px;
   font-weight: 700;
   min-height: 38px;
@@ -5194,14 +5120,14 @@ button.games-row { cursor: pointer; }
   align-items: center;
   gap: 10px;
   padding: 6px 10px;
-  border-radius: 10px;
-  background: rgba(16, 19, 26, 0.55);
-  border: 1px solid var(--panel-edge);
+  border-radius: var(--r-s);
+  background: rgba(var(--well-rgb), 0.55);
+  border: 1px solid var(--edge);
 }
 .howto-declare-row .howto-cards { justify-content: flex-start; }
 .howto-declare-what { font-size: 13px; font-weight: 600; }
 
-.howto-pill { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: rgba(16, 19, 26, 0.6); border: 1px solid var(--panel-edge); }
+.howto-pill { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: var(--r-pill); background: rgba(var(--well-rgb), 0.6); border: 1px solid var(--edge); }
 .howto-pill.def { border-color: var(--text-dim); }
 .howto-crown { margin-right: 4px; font-size: 11px; }
 .howto-pill.att { border-color: var(--gold); color: var(--gold); }
@@ -5223,9 +5149,9 @@ button.games-row { cursor: pointer; }
   gap: 3px;
   width: 100%;
   padding: 8px 10px;
-  border-radius: 10px;
-  background: rgba(16, 19, 26, 0.55);
-  border: 1px solid var(--panel-edge);
+  border-radius: var(--r-s);
+  background: rgba(var(--well-rgb), 0.55);
+  border: 1px solid var(--edge);
   font-size: 12px;
   text-align: center;
 }
@@ -5233,11 +5159,11 @@ button.games-row { cursor: pointer; }
 .howto-kitty-mult b { color: var(--gold); }
 
 /* Scoring: a 0..200 bar with the 80 line, then each band's level change */
-.howto-scale { margin-top: 14px; position: relative; display: flex; width: 100%; height: 18px; border-radius: 999px; overflow: visible; }
+.howto-scale { margin-top: 14px; position: relative; display: flex; width: 100%; height: 18px; border-radius: var(--r-pill); overflow: visible; }
 .howto-band { height: 100%; border-right: 1px solid var(--felt-3); }
-.howto-band:first-child { border-radius: 999px 0 0 999px; }
-.howto-band:nth-child(6) { border-radius: 0 999px 999px 0; border-right: 0; }
-.howto-band.def { background: rgba(16, 19, 26, 0.7); }
+.howto-band:first-child { border-radius: var(--r-pill) 0 0 var(--r-pill); }
+.howto-band:nth-child(6) { border-radius: 0 var(--r-pill) var(--r-pill) 0; border-right: 0; }
+.howto-band.def { background: rgba(var(--well-rgb), 0.7); }
 .howto-band.def:nth-child(1) { min-width: 6px; }
 .howto-band.att { background: var(--gold-soft); }
 .howto-scale-line { position: absolute; top: -6px; bottom: -6px; width: 2px; background: var(--gold); translate: -1px 0; }
@@ -5262,7 +5188,7 @@ button.games-row { cursor: pointer; }
   padding: 4px 10px;
   border-radius: 8px;
   font-size: 13px;
-  background: rgba(16, 19, 26, 0.55);
+  background: rgba(var(--well-rgb), 0.55);
   border-left: 3px solid var(--text-dim);
 }
 .howto-bands li.att { border-left-color: var(--gold); }
@@ -5279,8 +5205,8 @@ button.games-row { cursor: pointer; }
   flex-shrink: 0;
   width: 8px;
   height: 8px;
-  border-radius: 999px;
-  background: var(--panel-edge);
+  border-radius: var(--r-pill);
+  background: var(--edge);
 }
 .howto-dot.on::before { width: 20px; background: var(--gold); }
 .howto-buttons { display: grid; grid-template-columns: 1fr; gap: 10px; }
@@ -5313,12 +5239,12 @@ button.games-row { cursor: pointer; }
   width: 36px;
   height: 36px;
   padding: 0;
-  border-radius: 10px;
-  border: 1px solid var(--panel-edge);
-  background: rgba(16, 19, 26, 0.55);
+  border-radius: var(--r-s);
+  border: 1px solid var(--edge);
+  background: rgba(var(--well-rgb), 0.55);
   color: var(--text-dim);
   cursor: pointer;
-  transition: color 150ms ease, background 150ms ease;
+  transition: color var(--dur-fast) ease, background var(--dur-fast) ease;
 }
 .howto-anim-btn::after {
   content: "";
@@ -5329,26 +5255,26 @@ button.games-row { cursor: pointer; }
 .howto-anim-btn svg[fill="none"] { fill: none; }
 .howto-anim-btn.on { color: var(--gold); border-color: var(--gold-soft); }
 @media (hover: hover) and (pointer: fine) {
-  .howto-anim-btn:hover { color: var(--text); background: rgba(16, 19, 26, 0.8); }
+  .howto-anim-btn:hover { color: var(--text); background: rgba(var(--well-rgb), 0.8); }
 }
 .howto-anim-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 
 .howto-out { visibility: hidden; opacity: 0; }
-.howto-in { animation: howto-in 320ms var(--ease-out) backwards; }
+.howto-in { animation: howto-in var(--dur-sheet) var(--ease-out) backwards; }
 @keyframes howto-in { from { opacity: 0; transform: translateY(6px) scale(0.94); } }
 .howto-visual .level-chip,
 .howto-ladder .team-dot,
-.howto-count-up { animation: chip-pop 300ms var(--ease-back) backwards; }
+.howto-count-up { animation: chip-pop var(--dur-reflow) var(--ease-back) backwards; }
 .howto-count-up { display: inline-block; min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Declare: the declaration standing now. */
-.howto-declare-row { transition: box-shadow 250ms ease; }
-.howto-declare-row.standing { box-shadow: inset 0 0 0 1px var(--gold), 0 0 12px rgba(242, 193, 78, 0.25); }
+.howto-declare-row { transition: box-shadow var(--dur-fade) ease; }
+.howto-declare-row.standing { box-shadow: inset 0 0 0 1px var(--gold), 0 0 12px rgba(var(--gold-rgb), 0.25); }
 
 /* Kitty: slides down into the banker's hand, comes back as the buried 8. */
-.howto-kitty-cards { transition: transform 600ms var(--ease-in-out), opacity 600ms ease; }
+.howto-kitty-cards { transition: transform var(--dur-scripted) var(--ease-in-out), opacity var(--dur-scripted) ease; }
 .howto-kitty-cards.taken { transform: translateY(72px) scale(0.9); opacity: 0; }
-.howto-frame .howto-cards .card { transition: transform 200ms var(--ease-out), box-shadow 200ms ease; }
+.howto-frame .howto-cards .card { transition: transform var(--dur-enter) var(--ease-out), box-shadow var(--dur-enter) ease; }
 
 /* Play a trick: TrickArea flies each play in from these seat anchors. */
 .howto-felt .table-emblem { display: none; }
@@ -5369,38 +5295,38 @@ button.games-row { cursor: pointer; }
 .howto-felt .howto-anchor.pos-right { right: 10px; left: auto; top: 50%; }
 .howto-felt .howto-anchor.pos-top { top: 8px; left: 50%; }
 .howto-felt .howto-anchor.you-tagline { bottom: 8px; left: 50%; }
-.howto-felt .trick-cards .card { transition: box-shadow 250ms ease; }
+.howto-felt .trick-cards .card { transition: box-shadow var(--dur-fade) ease; }
 .howto-felt[data-leading="1"] .trick-play[data-seat="1"] .card,
 .howto-felt[data-leading="2"] .trick-play[data-seat="2"] .card,
 .howto-felt[data-leading="3"] .trick-play[data-seat="3"] .card {
-  box-shadow: 0 0 0 2px rgba(242, 193, 78, 0.55), 0 0 12px rgba(242, 193, 78, 0.35);
+  box-shadow: 0 0 0 2px rgba(var(--gold-rgb), 0.55), 0 0 12px rgba(var(--gold-rgb), 0.35);
 }
 
 /* Scoring a round: point cards fly into the attackers' count and the bar
    fills toward the final total. */
 .howto-score { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; width: 100%; height: 64px; }
 .howto-haul-slot { display: flex; justify-content: center; align-items: center; min-width: 0; }
-.howto-haul { animation: howto-haul 520ms var(--ease-in-out) both; }
+.howto-haul { animation: howto-haul var(--dur-count) var(--ease-in-out) both; }
 @keyframes howto-haul {
   0% { opacity: 0; transform: translateY(8px) scale(0.9); }
   25%, 50% { opacity: 1; transform: none; }
   100% { opacity: 0; transform: translate(var(--fx, 0), var(--fy, 0)) scale(0.4); }
 }
-.howto-result { white-space: nowrap; animation: chip-pop 350ms var(--ease-back) both; }
+.howto-result { white-space: nowrap; animation: chip-pop var(--dur-flight) var(--ease-back) both; }
 .howto-scale-fill {
   position: absolute;
   left: 0;
   top: 5px;
   height: 8px;
-  border-radius: 999px;
-  background: #eef2f7;
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.35);
+  border-radius: var(--r-pill);
+  background: var(--text);
+  box-shadow: 0 0 8px rgba(var(--white-rgb), 0.35);
   transform-origin: left;
 }
-.howto-scale-line { z-index: 1; transition: box-shadow 250ms ease; }
+.howto-scale-line { z-index: 1; transition: box-shadow var(--dur-fade) ease; }
 .howto-scale-line.crossed { box-shadow: 0 0 10px 2px var(--gold); }
-.howto-bands li { transition: background 250ms ease, box-shadow 250ms ease; }
-.howto-bands li.on { background: rgba(242, 193, 78, 0.16); }
+.howto-bands li { transition: background var(--dur-fade) ease, box-shadow var(--dur-fade) ease; }
+.howto-bands li.on { background: rgba(var(--gold-rgb), 0.16); }
 .howto-bands li.final { box-shadow: inset 0 0 0 1px var(--gold); }
 
 /* The still image: the last frame, drawn without any movement. */
@@ -5577,12 +5503,12 @@ button.games-row { cursor: pointer; }
   font: inherit;
   font-size: var(--fs-16);
   line-height: 1.45;
-  background: #10131a;
-  border: 1px solid var(--panel-edge);
-  border-radius: 10px;
+  background: var(--well);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-s);
   color: var(--text);
   padding: 11px 14px;
-  transition: border-color 0.15s;
+  transition: border-color var(--dur-fast);
 }
 .support-message:focus { border-color: var(--team0); outline: none; }
 .support-form .field input[aria-invalid="true"] { border-color: var(--danger); }
@@ -5599,10 +5525,10 @@ button.games-row { cursor: pointer; }
 }
 .support-error {
   margin: 0;
-  background: #3a1e24;
+  background: var(--danger-wash);
   border: 1px solid var(--danger);
-  color: #ffd7dc;
-  border-radius: 10px;
+  color: var(--danger-ink);
+  border-radius: var(--r-s);
   padding: 9px 12px;
   font-size: var(--fs-13);
   font-weight: 600;
@@ -5618,8 +5544,8 @@ button.games-row { cursor: pointer; }
 }
 .support-thanks-title { margin: 0; font-size: var(--fs-20); font-weight: 700; color: var(--gold); }
 
-.delta-up { color: #5cc488; }
-.delta-dn { color: #e07a5f; }
+.delta-up { color: var(--positive); }
+.delta-dn { color: var(--negative); }
 .delta-flat { color: var(--text-dim); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -5630,16 +5556,6 @@ button.games-row { cursor: pointer; }
    tab bar (49px over the home-indicator inset); at 700px and up a top bar.
    Leaderboard and Me are iOS-style pages: a large title, 32px segmented
    controls and inset-grouped lists of 44px rows on charcoal. */
-:root {
-  --page: #1b1f27;
-  --grp: #242a35;
-  --grp-edge: #333b49;
-  --grp-line: rgba(255, 255, 255, 0.12);
-  --seg-on: #2f3a4d;
-  --muted: #8a929f;
-  --muted-2: #6c7585;
-  --destructive: #f08a7e;
-}
 .home { height: 100%; display: flex; flex-direction: column; background: var(--page); }
 .home-body { flex: 1; min-height: 0; position: relative; }
 .home-body > .screen { height: 100%; }
@@ -5648,7 +5564,7 @@ button.games-row { cursor: pointer; }
    transform; the frame clips it meanwhile so the page never scrolls sideways. */
 .home:has(> .home-body[data-tab-swipe]) { overflow: clip; }
 .home-body[data-tab-swipe] { transform: translate3d(var(--tab-swipe-x, 0px), 0, 0); will-change: transform; }
-.home-body[data-tab-swipe="settle"] { transition: transform 280ms var(--ease-out); }
+.home-body[data-tab-swipe="settle"] { transition: transform var(--dur-reflow) var(--ease-out); }
 @media (prefers-reduced-motion: reduce) {
   .home-body[data-tab-swipe] { transform: none; transition: none; }
 }
@@ -5683,15 +5599,15 @@ button.games-row { cursor: pointer; }
   align-items: stretch;
   padding: 6px;
   box-sizing: border-box;
-  border-radius: 32px;
-  background: rgba(28, 33, 41, 0.55);
+  border-radius: var(--r-pill);
+  background: rgba(var(--bar-rgb), 0.55);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 30px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 0 0 1px rgba(var(--white-rgb), 0.1), var(--shadow-tabbar);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .tabbar,
-  .topbar-tabs { background: #1c2129; }
+  .topbar-tabs { background: var(--panel); }
 }
 /* The active tab's capsule: one tab's share of the pill, moved to the tab. */
 .tabbar-capsule {
@@ -5700,10 +5616,10 @@ button.games-row { cursor: pointer; }
   bottom: 6px;
   left: 6px;
   width: calc((100% - 12px) / var(--tab-count, 3));
-  border-radius: 26px;
-  background: rgba(255, 255, 255, 0.1);
+  border-radius: var(--r-pill);
+  background: rgba(var(--white-rgb), 0.1);
   transform: translateX(calc(var(--tab-index, 0) * 100%));
-  transition: transform 250ms var(--ease-out-expo);
+  transition: transform var(--dur-capsule) var(--ease-out-expo);
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -5744,7 +5660,7 @@ body.keyboard-open .tabbar { display: none; }
 .tabbar-item.on { color: var(--gold); }
 .tabbar-item.on svg { fill: currentColor; stroke-width: 1.3; }
 .tabbar-item.on svg .nofill { fill: none; }
-.tabbar-item.on svg .pip { fill: #161a22; stroke: none; }
+.tabbar-item.on svg .pip { fill: var(--nav-bar); stroke: none; }
 .tabbar-item .avatar { width: 26px; height: 26px; font-size: 12px; }
 .tabbar-initial::before { content: attr(data-initial); }
 .tabbar-item.on .avatar { box-shadow: 0 0 0 1.5px var(--gold); }
@@ -5768,20 +5684,20 @@ body.keyboard-open .tabbar { display: none; }
   display: flex;
   gap: 2px;
   padding: 4px;
-  border-radius: 22px;
-  background: rgba(28, 33, 41, 0.55);
+  border-radius: var(--r-pill);
+  background: rgba(var(--bar-rgb), 0.55);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 6px 18px rgba(0, 0, 0, 0.25);
+  box-shadow: inset 0 0 0 1px rgba(var(--white-rgb), 0.1), var(--shadow-topbar);
 }
 .topbar-tab {
   appearance: none;
   height: 36px;
   padding: 0 18px;
   border: 0;
-  border-radius: 18px;
+  border-radius: var(--r-pill);
   background: none;
-  color: #aab2bf;
+  color: var(--tab-label);
   font-size: var(--fs-15);
   font-weight: 500;
   cursor: pointer;
@@ -5789,7 +5705,7 @@ body.keyboard-open .tabbar { display: none; }
 /* drawn 36px tall; ::before makes the tap area 44px */
 .topbar-tab { position: relative; }
 .topbar-tab::before { content: ""; position: absolute; inset: -4px 0; }
-.topbar-tab.on { color: var(--gold); background: rgba(255, 255, 255, 0.1); font-weight: 600; }
+.topbar-tab.on { color: var(--gold); background: rgba(var(--white-rgb), 0.1); font-weight: 600; }
 .topbar-end { grid-column: 3; justify-self: end; display: flex; align-items: center; min-width: 0; }
 .topbar-end > .topbar-tab { height: 56px; }
 
@@ -5801,7 +5717,7 @@ body.keyboard-open .tabbar { display: none; }
   place-items: center;
   border-radius: 50%;
   object-fit: cover;
-  background: #3a4150;
+  background: var(--edge-raised);
   color: var(--gold);
   font-size: 13px;
   font-weight: 700;
@@ -5810,8 +5726,8 @@ body.keyboard-open .tabbar { display: none; }
   width: 64px;
   height: 64px;
   font-size: 26px;
-  background: linear-gradient(#3a4150, #2a303c);
-  box-shadow: 0 0 0 2px rgba(242, 193, 78, 0.25);
+  background: linear-gradient(var(--edge-raised), var(--edge));
+  box-shadow: 0 0 0 2px rgba(var(--gold-rgb), 0.25);
 }
 .avatar-guest { color: var(--muted); box-shadow: none; }
 
@@ -5900,16 +5816,16 @@ body.keyboard-open .tabbar { display: none; }
 .play-tab .btn.play-main:where(.gold),
 .tp-primary {
   border: 1.5px solid var(--gold);
-  background: linear-gradient(180deg, #8a6a22, #6b5219);
-  color: #fff3cf;
+  background: linear-gradient(180deg, var(--gold-face-hi), var(--gold-face-lo));
+  color: var(--gold-ink);
 }
 /* Secondary: Duo, Join, Leave, and a dismissal in Play's place (a lone OK). */
 .play-tab .btn.play-main:where(:not(.gold)),
 .play-tab .btn.play-duo,
 .play-tab .join-row .btn,
 .tp-secondary {
-  border: 1px solid var(--ctl-raised-edge);
-  background: var(--ctl-raised);
+  border: 1px solid var(--edge-raised);
+  background: var(--raised);
   color: var(--text);
 }
 /* Duo and Join share a width, so the two rows share their columns. */
@@ -5920,7 +5836,7 @@ body.keyboard-open .tabbar { display: none; }
    above Rejoin Duo (or the pair's Play) and Leave Duo. */
 .play-tab .btn.play-duo.play-pair-leave { width: auto; padding: 0 16px; }
 .play-pair-label { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: var(--fs-17); font-weight: 600; color: #e9ecf2; }
+  font-size: var(--fs-17); font-weight: 600; color: var(--text); }
 /* A guest's line under Play: unrated, and the way to sign in. */
 .play-guest-line {
   margin: 0;
@@ -5944,9 +5860,9 @@ body.keyboard-open .tabbar { display: none; }
 /* Unavailable controls keep their place and shape, greyed rather than faded. */
 .play-tab .btn:disabled {
   opacity: 1;
-  background: var(--ctl-off);
+  background: var(--off);
   border-color: var(--ctl-well-edge);
-  color: var(--ctl-off-text);
+  color: var(--off-text);
 }
 /* The code box is a well, as the mode switch's track is; focus keeps its blue border. */
 .play-tab .room-input {
@@ -5954,11 +5870,11 @@ body.keyboard-open .tabbar { display: none; }
   padding: 0 14px;
   border: 1px solid var(--ctl-well-edge);
   border-radius: var(--ctl-r);
-  background: var(--ctl-well);
+  background: var(--well);
   font-size: var(--fs-17);
 }
 .play-tab .room-input:focus { border-color: var(--team0); }
-.play-tab .room-input:disabled { background: #1a1e26; color: #7a8494; }
+.play-tab .room-input:disabled { background: var(--page); color: var(--off-text); }
 /* Text links: How to play and Play offline. The 44px box is the tap area;
    the row's negative margin keeps the page's height. */
 .play-tab .howto-entry {
@@ -5977,7 +5893,7 @@ body.keyboard-open .tabbar { display: none; }
   text-decoration: none;
 }
 .play-tab .howto-link::after { content: none; }
-.play-tab .howto-sep { margin: 0; color: #6b7484; }
+.play-tab .howto-sep { margin: 0; color: var(--text-faint); }
 
 /* A phone's Play tab fits its first view at rest: everything from the title
    to How to play sits between the status bar and the tab bar. The panel is
@@ -6037,7 +5953,7 @@ body.keyboard-open .tabbar { display: none; }
 .home-narrow .play-table-up .tp-chat::before {
   content: ""; position: absolute; inset: -2px 0;
 }
-.home-narrow .play-table-up .tp .q-switch { width: 44px; height: 26px; border-radius: 13px; }
+.home-narrow .play-table-up .tp .q-switch { width: 44px; height: 26px; border-radius: var(--r-pill); }
 .home-narrow .play-table-up .tp .q-switch::after { width: 22px; height: 22px; }
 .home-narrow .play-table-up .tp .q-wait[aria-checked="true"] .q-switch::after { transform: translateX(18px); }
 .home-narrow .play-table-up .tp-acts,
@@ -6050,7 +5966,7 @@ body.keyboard-open .tabbar { display: none; }
   margin: -6px -6px 0;
   padding: 6px;
   border-radius: 16px;
-  background: #1b2729;
+  background: var(--tp-led);
 }
 /* Stuck, the row's backing runs on down to the tab bar, so no setting shows
    in the 16px between them. The panel clips it: at rest it covers only the
@@ -6064,7 +5980,7 @@ body.keyboard-open .tabbar { display: none; }
   right: 0;
   top: calc(100% - 16px);
   height: 32px;
-  background: #1b2729;
+  background: var(--tp-led);
   z-index: -1;
 }
 
@@ -6078,11 +5994,11 @@ body.keyboard-open .tabbar { display: none; }
   width: 100%;
   max-width: 400px;
   min-height: 44px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   opacity: 1;
-  background: #1f242d;
-  border: 1px solid var(--panel-edge);
-  color: #7a8494;
+  background: var(--off);
+  border: 1px solid var(--edge);
+  color: var(--off-text);
 }
 .signin-unavailable { gap: 8px; }
 .signin-unavailable .signin-upsell { margin: 0; }
@@ -6099,8 +6015,8 @@ body.keyboard-open .tabbar { display: none; }
   height: 40px;
   padding: 0 14px 0 6px;
   border: 1px solid var(--grp-edge);
-  border-radius: 20px;
-  background: var(--grp);
+  border-radius: var(--r-pill);
+  background: var(--raised);
   color: var(--text);
   font: inherit;
   font-size: var(--fs-15);
@@ -6141,7 +6057,7 @@ body.keyboard-open .tabbar { display: none; }
   flex-direction: column;
   gap: 14px;
   padding-bottom: 16px;
-  color: #eef1f6;
+  color: var(--text);
 }
 /* Me and the Leaderboard are the phone's column at every width, centred */
 .me-page .home-col, .lb-page .home-col, .coll-page .home-col { max-width: 560px; }
@@ -6167,7 +6083,7 @@ body.keyboard-open .tabbar { display: none; }
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.4px;
-  color: #fff;
+  color: var(--text-strong);
 }
 /* A phone's home pages: a 44 pt bar, sticky at the top of the page's own
    scroller and over the safe-area inset, empty while the large title shows
@@ -6190,22 +6106,22 @@ body.keyboard-open .tabbar { display: none; }
   border-bottom: 0.5px solid transparent;
 }
 .nav-bar.collapsed {
-  background: rgba(22, 26, 34, 0.94);
+  background: rgba(var(--nav-bar-rgb), 0.94);
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
-  border-bottom-color: rgba(255, 255, 255, 0.14);
+  border-bottom-color: rgba(var(--white-rgb), 0.14);
 }
 .nav-bar-title {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   font: 600 17px/1.2 system-ui, -apple-system, sans-serif;
-  color: #fff;
+  color: var(--text-strong);
   opacity: 0;
 }
 .nav-bar.collapsed .nav-bar-title { opacity: 1; }
-.nav-animate .nav-bar { transition: background-color 200ms ease, border-color 200ms ease; }
-.nav-animate .nav-bar-title { transition: opacity 200ms ease; }
+.nav-animate .nav-bar { transition: background-color var(--dur-enter) ease, border-color var(--dur-enter) ease; }
+.nav-animate .nav-bar-title { transition: opacity var(--dur-enter) ease; }
 
 /* Pull to refresh (usePullToRefresh.ts): the hook writes the pull, after
    resistance, to --ptr and its share of the threshold to --ptr-p. The column
@@ -6238,7 +6154,7 @@ body.keyboard-open .tabbar { display: none; }
   width: 3px;
   height: 7.5px;
   border-radius: 1.5px;
-  background: #c5ccd8;
+  background: var(--text-2);
   transform-origin: 1.5px 12px;
 }
 /* the brightest spoke leads clockwise, the dimmer ones trail behind it */
@@ -6252,8 +6168,8 @@ body.keyboard-open .tabbar { display: none; }
 .ptr-spinner i:nth-child(8) { opacity: 0.86; }
 .ptr-refreshing .ptr-spinner { opacity: 1; }
 .has-nav.ptr-on .home-col { transform: translateY(var(--ptr, 0px)); }
-.nav-animate.ptr-on:not(.ptr-drag) .home-col { transition: transform 300ms var(--ease-out); }
-.nav-animate.ptr-on:not(.ptr-drag) .ptr-spinner { transition: translate 300ms var(--ease-out), opacity 300ms ease; }
+.nav-animate.ptr-on:not(.ptr-drag) .home-col { transition: transform var(--dur-reflow) var(--ease-out); }
+.nav-animate.ptr-on:not(.ptr-drag) .ptr-spinner { transition: translate var(--dur-reflow) var(--ease-out), opacity var(--dur-reflow) ease; }
 @keyframes ptr-spin { to { transform: rotate(360deg); } }
 .nav-animate.ptr-refreshing .ptr-spinner { animation: ptr-spin 800ms steps(8) infinite; }
 @media (prefers-reduced-motion: reduce) {
@@ -6264,7 +6180,7 @@ body.keyboard-open .tabbar { display: none; }
 }
 /* The Play tab's mode switch: a 44px well (36 + 2x3 + the border), and
    segments of radius 10 (14 less the padding and border) */
-.segmented { flex: none; display: flex; height: var(--ctl-h-sm); padding: 3px; border: 1px solid var(--ctl-well-edge); border-radius: var(--ctl-r); background: var(--ctl-well); }
+.segmented { flex: none; display: flex; height: var(--ctl-h-sm); padding: 3px; border: 1px solid var(--ctl-well-edge); border-radius: var(--ctl-r); background: var(--well); }
 /* the buttons draw 36px inside the track; ::before stretches each tap area
    to 44px, the track's own height */
 .segmented-btn {
@@ -6274,15 +6190,15 @@ body.keyboard-open .tabbar { display: none; }
   border: 0;
   border-radius: calc(var(--ctl-r) - 4px);
   background: none;
-  color: #aab2bf;
+  color: var(--tab-label);
   font-size: var(--fs-15);
   font-weight: 600;
   cursor: pointer;
 }
 .segmented-btn::before { content: ""; position: absolute; inset: -4px 0; }
-.segmented-btn.on { background: var(--seg-on); color: #fff; font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+.segmented-btn.on { background: var(--raised-on); color: var(--text-strong); font-weight: 700; box-shadow: var(--knob); }
 
-.grp { flex: none; list-style: none; margin: 0; padding: 0; border-radius: 12px; overflow: hidden; background: var(--grp); }
+.grp { flex: none; list-style: none; margin: 0; padding: 0; border-radius: 12px; overflow: hidden; background: var(--raised); }
 .grp > li + li { border-top: 0.5px solid var(--grp-line); }
 .grp-row {
   appearance: none;
@@ -6294,17 +6210,17 @@ body.keyboard-open .tabbar { display: none; }
   padding: 0 16px;
   border: 0;
   background: none;
-  color: #eef1f6;
+  color: var(--text);
   font: inherit;
   font-size: var(--fs-17);
   text-align: left;
   text-decoration: none;
 }
 button.grp-row, a.grp-row { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-button.grp-row:active, a.grp-row:active { background: rgba(255, 255, 255, 0.06); }
+button.grp-row:active, a.grp-row:active { background: rgba(var(--white-rgb), 0.06); }
 button.grp-row:disabled { cursor: default; }
 @media (hover: hover) and (pointer: fine) {
-  button.grp-row:hover:not(:disabled), a.grp-row:hover { background: rgba(255, 255, 255, 0.04); }
+  button.grp-row:hover:not(:disabled), a.grp-row:hover { background: rgba(var(--white-rgb), 0.04); }
 }
 .grp-label { flex: 1; min-width: 0; }
 .grp-value {
@@ -6313,10 +6229,10 @@ button.grp-row:disabled { cursor: default; }
   align-items: center;
   gap: 6px;
   min-width: 0;
-  color: #9aa3b2;
+  color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
-.grp-value.chev::after { content: "›"; color: var(--muted-2); font-size: 22px; line-height: 1; }
+.grp-value.chev::after { content: "›"; color: var(--text-faint); font-size: 22px; line-height: 1; }
 /* Edit name keeps its label on one line; a long name ends in an ellipsis
    before the chevron */
 .me-edit .grp-label { flex: none; white-space: nowrap; }
@@ -6338,15 +6254,15 @@ button.grp-row:disabled { cursor: default; }
 .lb-note { margin: 0; text-align: center; color: var(--text-dim); font-size: var(--fs-13); }
 
 .lb-list .lb-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 16px; font-size: var(--fs-17); }
-.lb-rank { width: 26px; flex: none; text-align: right; color: #9aa3b2; font-size: var(--fs-15); font-weight: 600; font-variant-numeric: tabular-nums; }
+.lb-rank { width: 26px; flex: none; text-align: right; color: var(--text-dim); font-size: var(--fs-15); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* the top three's ranks on filled discs: gold, silver, bronze, dark digits */
 .lb-rank.top {
-  display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 999px;
-  color: #14171e; font-weight: 800; text-align: center;
+  display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-pill);
+  color: var(--ground); font-weight: 800; text-align: center;
 }
 .lb-rank.medal-1 { background: var(--gold); }
-.lb-rank.medal-2 { background: #c9d1dc; }
-.lb-rank.medal-3 { background: #d08a4e; }
+.lb-rank.medal-2 { background: var(--medal-2); }
+.lb-rank.medal-3 { background: var(--medal-3); }
 /* This week's movement at the row's end: up green, down red, a dash for none */
 .lb-name { flex: 1; min-width: 0; display: flex; align-items: center; }
 .lb-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -6372,8 +6288,8 @@ button.grp-row:disabled { cursor: default; }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.lb-rating { flex: none; min-width: 46px; white-space: nowrap; text-align: right; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
-.lb-list .lb-row.me { background: #2d3a2f; box-shadow: inset 3px 0 0 var(--gold); }
+.lb-rating { flex: none; min-width: 46px; white-space: nowrap; text-align: right; font-weight: 600; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.lb-list .lb-row.me { background: var(--lb-me); box-shadow: inset 3px 0 0 var(--gold); }
 /* below 360px a row tighter by 20px, so your own row's "(you)", "new" and
    streak still fit and the name keeps its first letter */
 @media (max-width: 359px) {
@@ -6386,7 +6302,7 @@ button.grp-row:disabled { cursor: default; }
   margin-top: auto;
   margin-bottom: -16px;
   padding: 28px 0 16px;
-  background: linear-gradient(rgba(27, 31, 39, 0), var(--page) 28px);
+  background: linear-gradient(rgba(var(--page-rgb), 0), var(--page) 28px);
 }
 
 .lb-page .lb-rated { margin-top: 16px; }
@@ -6416,26 +6332,26 @@ button.me-who .grp-value.chev { flex: none; }
 .me-who-text { min-width: 0; }
 /* the name stays on one line and ends in an ellipsis, like a seat's */
 .me-name {
-  min-width: 0; font-size: clamp(22px, calc(22 * var(--tu)), 28px); font-weight: 700; line-height: 1.15; color: #fff;
+  min-width: 0; font-size: clamp(22px, calc(22 * var(--tu)), 28px); font-weight: 700; line-height: 1.15; color: var(--text-strong);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 /* the name and its day streak on one line; the name truncates before it */
 .me-name-line { display: flex; align-items: baseline; min-width: 0; }
 .me-name-line .streak-chip { margin-left: 8px; font-size: var(--fs-17); }
-.me-sub { margin-top: 2px; font-size: var(--fs-15); color: #9aa3b2; font-variant-numeric: tabular-nums; }
+.me-sub { margin-top: 2px; font-size: var(--fs-15); color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .me-sub b { font-weight: 600; }
 .me-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 /* a guest's tiles before any ranked round: the labels, each with a dash */
-.me-tiles-empty .me-tile b { color: #9aa3b2; }
+.me-tiles-empty .me-tile b { color: var(--text-dim); }
 /* Me's rating history: one gold line, a faint fill, the latest point */
 .me-spark { position: relative; height: 56px; margin: 0 0 2px; padding: 0; }
 .me-spark svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.me-spark-fill { fill: rgba(242, 193, 78, 0.16); stroke: none; }
+.me-spark-fill { fill: rgba(var(--gold-rgb), 0.16); stroke: none; }
 .me-spark-line { fill: none; stroke: var(--gold); stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .me-spark-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--gold); pointer-events: none; }
 /* the chart scrubs on a horizontal drag; a vertical one still scrolls the page */
 .me-spark { touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; outline: none; }
-.me-spark:focus-visible { box-shadow: 0 0 0 2px var(--gold-soft); border-radius: 6px; }
+.me-spark:focus-visible { box-shadow: 0 0 0 2px var(--gold-soft); border-radius: var(--r-xs); }
 .me-spark-guide { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -0.5px; background: var(--gold-soft); pointer-events: none; }
 .me-spark.scrubbing .me-spark-dot { width: 10px; height: 10px; margin: -5px 0 0 -5px; box-shadow: 0 0 0 3px var(--gold-soft); }
 /* the readout floats just over the chart's top edge while a round is picked,
@@ -6446,20 +6362,20 @@ button.me-who .grp-value.chev { flex: none; }
 .me-spark-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .me-spark-axis span:first-child { transform: none; }
 .me-spark-axis span:last-child { transform: translateX(-100%); }
-.me-spark-chip { position: absolute; bottom: 2px; white-space: nowrap; padding: 3px 8px; border-radius: 8px; background: var(--grp); box-shadow: 0 0 0 1px var(--grp-edge); color: var(--text); font-size: var(--fs-12); font-variant-numeric: tabular-nums; pointer-events: none; }
+.me-spark-chip { position: absolute; bottom: 2px; white-space: nowrap; padding: 3px 8px; border-radius: 8px; background: var(--raised); box-shadow: 0 0 0 1px var(--grp-edge); color: var(--text); font-size: var(--fs-12); font-variant-numeric: tabular-nums; pointer-events: none; }
 .me-spark-chip b { font-weight: 700; }
 .me-spark-when { color: var(--text-dim); }
-.me-tile { padding: 10px 8px 9px; border-radius: 12px; background: var(--grp); text-align: center; }
-.me-tile b { display: block; font-size: clamp(22px, calc(22 * var(--tu)), 28px); font-weight: 700; letter-spacing: -0.3px; color: #fff; font-variant-numeric: tabular-nums; }
-.me-tile span { font-size: var(--fs-12); color: #9aa3b2; }
+.me-tile { padding: 10px 8px 9px; border-radius: 12px; background: var(--raised); text-align: center; }
+.me-tile b { display: block; font-size: clamp(22px, calc(22 * var(--tu)), 28px); font-weight: 700; letter-spacing: -0.3px; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.me-tile span { font-size: var(--fs-12); color: var(--text-dim); }
 .ios-switch {
   flex: none;
   position: relative;
   width: 51px;
   height: 31px;
-  border-radius: 16px;
-  background: #3a4350;
-  transition: background 150ms ease;
+  border-radius: var(--r-pill);
+  background: var(--edge-raised);
+  transition: background var(--dur-fast) ease;
 }
 .ios-switch::after {
   content: "";
@@ -6469,18 +6385,18 @@ button.me-who .grp-value.chev { flex: none; }
   width: 27px;
   height: 27px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
-  transition: transform 150ms var(--ease-out);
+  background: var(--white);
+  box-shadow: var(--knob-ios);
+  transition: transform var(--dur-fast) var(--ease-out);
 }
-.ios-switch.on { background: #5fc78b; }
+.ios-switch.on { background: var(--positive); }
 .ios-switch.on::after { transform: translateX(20px); }
 
 .games-days { display: flex; flex-direction: column; gap: 14px; }
 .grp .games-day-row { min-height: 60px; padding: 8px 16px; }
 .games-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.games-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fff; }
-.games-row-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 1px; font-size: var(--fs-13); color: #9aa3b2; }
+.games-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); }
+.games-row-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 1px; font-size: var(--fs-13); color: var(--text-dim); }
 
 /* Native feel. A long press anywhere outside a field or a chat message
    selects nothing and raises no Copy / Look Up callout or Save Image sheet
@@ -6505,7 +6421,7 @@ button.me-who .grp-value.chev { flex: none; }
 .topbar-tab,
 .segmented-btn,
 .howto-link {
-  transition: opacity 80ms var(--ease-out);
+  transition: opacity var(--dur-instant) var(--ease-out);
 }
 .tabbar-item:active,
 .topbar-tab:active,
@@ -6542,7 +6458,7 @@ button.q-link,
 .account-pill,
 .last-trick-close,
 .rating-signin {
-  transition: opacity 80ms var(--ease-out);
+  transition: opacity var(--dur-instant) var(--ease-out);
 }
 button.tp-seat:active:not(:disabled),
 .tp-chat:active:not(:disabled),
@@ -6572,7 +6488,7 @@ button.q-link:active,
 .play-presence { font-variant-numeric: tabular-nums; }
 
 .ios-switch {
-  transition: background 150ms ease, opacity 80ms var(--ease-out);
+  transition: background var(--dur-fast) ease, opacity var(--dur-instant) var(--ease-out);
 }
 button[role="switch"]:active .ios-switch {
   opacity: 0.7;
@@ -6587,11 +6503,11 @@ button[role="switch"]:active .ios-switch {
 .chat-panel { transform-origin: bottom right; }
 .hud-menu.pop-in,
 .chat-panel.pop-in {
-  animation: pop-in 200ms var(--ease-out);
+  animation: pop-in var(--dur-enter) var(--ease-out);
 }
 .hud-menu.pop-out,
 .chat-panel.pop-out {
-  animation: pop-out 200ms ease-in forwards;
+  animation: pop-out var(--dur-enter) ease-in forwards;
   pointer-events: none;
 }
 
@@ -6633,7 +6549,7 @@ button[role="switch"]:active .ios-switch {
 /* The viewer's rating change in a game: a figure column at the row's end. */
 .rating-change { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .games-row-rating { flex: none; display: flex; flex-direction: column; align-items: flex-end; font-size: var(--fs-14); }
-.games-row-rating-after { font-size: var(--fs-12); color: #9aa3b2; font-variant-numeric: tabular-nums; }
+.games-row-rating-after { font-size: var(--fs-12); color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .games-round-delta { flex: none; font-size: var(--fs-13); }
 .games-actions .btn { flex: 1; min-height: 44px; }
 
@@ -6668,7 +6584,7 @@ button[role="switch"]:active .ios-switch {
 .games-screen .replay-seat,
 .games-screen .replay-info .chip,
 .games-screen .replay-jump {
-  background: var(--grp);
+  background: var(--raised);
   border-color: var(--grp-edge);
 }
 .games-screen .replay-result.won { border-color: var(--gold); }
@@ -6676,7 +6592,7 @@ button[role="switch"]:active .ios-switch {
 .games-screen .replay-seat.team1 { border-left-color: var(--team1); }
 .games-screen .replay-seat.on-turn { border-color: var(--gold); }
 .games-screen .btn.subtle:not(.games-back) {
-  background: var(--grp);
+  background: var(--raised);
   border-color: var(--grp-edge);
 }
 .games-screen .btn.subtle:not(.games-back):disabled { opacity: 0.45; }
@@ -6690,18 +6606,18 @@ button[role="switch"]:active .ios-switch {
 
 .q-wait {
   appearance: none; flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 28px;
-  padding: 2px 0; border: 0; background: none; color: #fff;
+  padding: 2px 0; border: 0; background: none; color: var(--text-strong);
   font: inherit; font-size: var(--fs-13); font-weight: 600; white-space: nowrap; cursor: pointer;
 }
 .q-switch {
-  position: relative; flex: none; width: 30px; height: 18px; border-radius: 9px;
-  background: rgba(255, 255, 255, 0.28); transition: background-color 160ms ease;
+  position: relative; flex: none; width: 30px; height: 18px; border-radius: var(--r-pill);
+  background: rgba(var(--white-rgb), 0.28); transition: background-color var(--dur-resize) ease;
 }
 .q-switch::after {
   content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
-  background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35); transition: transform 160ms ease;
+  background: var(--white); box-shadow: var(--knob-q); transition: transform var(--dur-resize) ease;
 }
-.q-wait[aria-checked="true"] .q-switch { background: #34c759; }
+.q-wait[aria-checked="true"] .q-switch { background: var(--switch-on-ios); }
 .q-wait[aria-checked="true"] .q-switch::after { transform: translateX(12px); }
 @media (prefers-reduced-motion: reduce) { .q-switch, .q-switch::after { transition: none; } }
 .q-wait:disabled { opacity: 0.45; cursor: default; }
@@ -6716,21 +6632,21 @@ button[role="switch"]:active .ios-switch {
 .play-cool-line { margin: 0; font-size: var(--fs-14); color: var(--text-dim); }
 .tp {
   display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; box-sizing: border-box;
-  border-radius: 16px; border: 1px solid rgba(79, 178, 122, 0.45);
-  background: linear-gradient(rgba(79, 178, 122, 0.16), rgba(79, 178, 122, 0.08)), #171b22;
+  border-radius: 16px; border: 1px solid rgba(var(--table-rgb), 0.45);
+  background: linear-gradient(rgba(var(--table-rgb), 0.16), rgba(var(--table-rgb), 0.08)), var(--page-lo);
   color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.25; text-align: left;
 }
 /* a name in the title moves to the next line whole, a CJK one included;
    only a name longer than the line breaks inside */
 .tp-title {
-  margin: 0; font-size: var(--fs-20); font-weight: 700; color: #fff;
+  margin: 0; font-size: var(--fs-20); font-weight: 700; color: var(--text-strong);
   word-break: keep-all; overflow-wrap: anywhere;
 }
-.tp-line { margin: 0; font-size: var(--fs-14); color: #c3cad6; }
+.tp-line { margin: 0; font-size: var(--fs-14); color: var(--text-2); }
 /* the mode tag sits tight above the title */
 .tp-tag {
   margin: 0 0 -6px; font-size: var(--fs-11); font-weight: 700; letter-spacing: 0.12em;
-  text-transform: uppercase; color: #4fb27a;
+  text-transform: uppercase; color: var(--table);
 }
 .tp-line.warn { color: var(--gold); }
 .tp-teams {
@@ -6744,12 +6660,12 @@ button[role="switch"]:active .ios-switch {
 .tp-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .tp-seat {
   appearance: none; display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 52px;
-  box-sizing: border-box; padding: 6px 7px; border-radius: 12px; border: 1.5px solid #333b49;
-  background: #1b1f27; color: #e9ecf2; font: inherit; text-align: left;
+  box-sizing: border-box; padding: 6px 7px; border-radius: 12px; border: 1.5px solid var(--grp-edge);
+  background: var(--page); color: var(--text); font: inherit; text-align: left;
 }
 .tp-av {
   width: 24px; height: 24px; flex: none; display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 50%; font-size: 10px; font-weight: 700; color: #fff;
+  border-radius: 50%; font-size: 10px; font-weight: 700; color: var(--text-strong);
 }
 .tp-seat .tp-av.tp-av-portrait { background: none; overflow: hidden; }
 .tp-av-portrait > .portrait { width: 100%; height: 100%; }
@@ -6761,30 +6677,30 @@ button[role="switch"]:active .ios-switch {
 .tp-seat-name, .tp-seat-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tp-seat-name { font-size: var(--fs-14); font-weight: 600; line-height: 1.15; }
 .tp-seat-sub { font-size: var(--fs-11); line-height: 1.2; color: var(--text-dim); }
-.tp-tick { color: #4fb27a; }
+.tp-tick { color: var(--table); }
 .tp-seat.you, .tp-seat.friend { border-color: var(--gold); }
 .tp-seat.you .tp-seat-name, .tp-seat.friend .tp-seat-name { color: var(--gold); }
-.tp-seat.open { border: 1.5px dashed #4fb27a; background: transparent; }
-.tp-seat.open .tp-av { background: transparent; border: 1.5px dashed #4fb27a; color: #4fb27a; font-size: 14px; }
-.tp-seat.open .tp-seat-name { color: #4fb27a; }
+.tp-seat.open { border: 1.5px dashed var(--table); background: transparent; }
+.tp-seat.open .tp-av { background: transparent; border: 1.5px dashed var(--table); color: var(--table); font-size: 14px; }
+.tp-seat.open .tp-seat-name { color: var(--table); }
 /* an open seat with no name (not a dropped player's) is its dashed box and
    one "+" in the middle */
 .tp-seat.open.bare { justify-content: center; }
 .tp-seat.open.bare .tp-av { border: 0; font-size: 20px; font-weight: 500; }
-.tp-seat.bot .tp-seat-name { color: #9aa3b2; }
+.tp-seat.bot .tp-seat-name { color: var(--text-dim); }
 /* the seat a Duo holds for its friend: dashed gold, never a stranger's to take */
-.tp-seat.held { border: 1.5px dashed rgba(242, 193, 78, 0.7); background: rgba(242, 193, 78, 0.06); }
-.tp-seat.held .tp-av { background: transparent; border: 1.5px dashed rgba(242, 193, 78, 0.7); color: var(--gold); }
+.tp-seat.held { border: 1.5px dashed rgba(var(--gold-rgb), 0.7); background: rgba(var(--gold-rgb), 0.06); }
+.tp-seat.held .tp-av { background: transparent; border: 1.5px dashed rgba(var(--gold-rgb), 0.7); color: var(--gold); }
 .tp-seat.held .tp-seat-name { color: var(--gold); }
 button.tp-seat { cursor: pointer; }
 /* the narrowest phones give the seat's words the avatar's room */
 @media (max-width: 359px) { .tp .tp-seat:not(.bare) .tp-av { display: none; } }
 button.tp-seat:disabled { opacity: 0.6; cursor: default; }
 button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-.tp .q-wait { justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 0; font-size: var(--fs-16); color: #fff; }
+.tp .q-wait { justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 0; font-size: var(--fs-16); color: var(--text-strong); }
 .tp .q-wait-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tp .q-switch { width: 51px; height: 31px; border-radius: 16px; }
-.tp .q-switch::after { width: 27px; height: 27px; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3); }
+.tp .q-switch { width: 51px; height: 31px; border-radius: var(--r-pill); }
+.tp .q-switch::after { width: 27px; height: 27px; box-shadow: var(--knob-ios); }
 .tp .q-wait[aria-checked="true"] .q-switch::after { transform: translateX(20px); }
 .tp-acts { display: flex; }
 /* Start's size and gold are Play's (the Primary rule); these are its own. */
@@ -6795,42 +6711,42 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
 /* the offer's clock on Join */
 .tp-primary .timer-ring { --size: 32px; --band: 2.5px; margin: -6px 10px -6px 0; vertical-align: middle; }
 /* its seconds in the button's light ink: gold on the gold face fell under 4.5:1 */
-.tp-primary .timer-ring-secs { color: #fff3cf; }
+.tp-primary .timer-ring-secs { color: var(--gold-ink); }
 /* Join never squeezes its ring over its word: in a narrow column (a sideways
    phone) Keep looking takes the next line instead; on one line Join keeps
    most of the room */
 .tp-acts:has(.tp-primary .timer-ring) { flex-wrap: wrap; }
 .tp-acts:has(.tp-primary .timer-ring) .tp-primary { flex: 3 0 auto; }
 .tp-acts:has(.tp-primary .timer-ring) .tp-secondary { flex: 1 0 auto; }
-.tp-primary:disabled { background: #2a2f38; border-color: #3a4250; color: #8a929f; cursor: default; }
+.tp-primary:disabled { background: var(--tp-start-off); border-color: var(--edge-raised); color: var(--muted); cursor: default; }
 /* a joiner's Ready once tapped: a quiet button with the bots' ring, never
    dimmed (the seat's tick says it is in) */
-.tp-primary.waiting { background: transparent; border-color: #3a4250; color: #e9ecf2; }
+.tp-primary.waiting { background: transparent; border-color: var(--edge-raised); color: var(--text); }
 /* Leave's size and fill are Duo's (the Secondary rule); these are its own. */
 .tp-secondary {
   appearance: none; flex: none; font-family: inherit; line-height: inherit; cursor: pointer; white-space: nowrap;
 }
 .tp-secondary:disabled { opacity: 0.45; cursor: default; }
-.tp-led { margin: 0; min-height: 44px; display: flex; align-items: center; justify-content: center; color: #bfe9cf; font-size: var(--fs-15); }
+.tp-led { margin: 0; min-height: 44px; display: flex; align-items: center; justify-content: center; color: var(--tp-led-ink); font-size: var(--fs-15); }
 /* the bots' countdown for the Duo member who does not lead */
 .tp-led .timer-ring { --size: 32px; --band: 2.5px; margin-right: 10px; }
 /* The Your table pill on a tab other than Play: in the top bar's end on a
    wide layout, at the end of the large title's row on a phone. */
 .table-pill {
   appearance: none; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 40px;
-  margin-right: 12px; padding: 0 16px 0 14px; border-radius: 20px; background: #1f4a33; border: 1px solid #2f7a52;
-  color: #fff; font: inherit; font-size: var(--fs-15); font-weight: 600; font-variant-numeric: tabular-nums;
+  margin-right: 12px; padding: 0 16px 0 14px; border-radius: var(--r-pill); background: var(--table-pill); border: 1px solid var(--table-pill-edge);
+  color: var(--text-strong); font: inherit; font-size: var(--fs-15); font-weight: 600; font-variant-numeric: tabular-nums;
   white-space: nowrap; cursor: pointer;
 }
 .table-pill { position: relative; }
 .table-pill::after { content: ""; position: absolute; inset: -2px 0; }
 .table-pill:has(.timer-ring) { padding-right: 4px; }
-.table-pill.warn { background: #3f3415; border-color: #9a6f12; }
+.table-pill.warn { background: var(--warn-pill); border-color: var(--gold-wash-edge); }
 .table-pill-dot {
   width: 8px; height: 8px; flex: none; border-radius: 50%;
-  background: #4fb27a; box-shadow: 0 0 0 3px rgba(79, 178, 122, 0.25);
+  background: var(--table); box-shadow: 0 0 0 3px rgba(var(--table-rgb), 0.25);
 }
-.table-pill.warn .table-pill-dot { background: var(--gold); box-shadow: 0 0 0 3px rgba(242, 193, 78, 0.25); }
+.table-pill.warn .table-pill-dot { background: var(--gold); box-shadow: 0 0 0 3px rgba(var(--gold-rgb), 0.25); }
 .table-pill .timer-ring { --size: 32px; --band: 2.5px; }
 .large-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .large-title-row .large-title { min-width: 0; }
@@ -6846,19 +6762,19 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
 }
 
 .q-layer { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; justify-content: flex-end; }
-.q-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); }
+.q-scrim { position: absolute; inset: 0; background: rgba(var(--black-rgb), 0.55); }
 /* A short screen (a keyboard up, a landscape phone) caps the sheet below the
    top inset; the grab handle and header stay put and the body scrolls. */
 .q-sheet {
   position: relative; display: flex; flex-direction: column; gap: 12px;
   max-height: calc(100% - max(8px, env(safe-area-inset-top, 0px)));
   padding: 6px 0 calc(16px + env(safe-area-inset-bottom, 0px));
-  border-radius: 14px 14px 0 0; background: #1b1f27; color: #eef1f6;
-  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.5); outline: none;
+  border-radius: var(--r-m) var(--r-m) 0 0; background: var(--page); color: var(--text);
+  box-shadow: var(--shadow-sheet-up); outline: none;
   /* a phone held sideways keeps the portrait sheet under the portrait column */
   align-self: center; width: 100%; max-width: 520px; box-sizing: border-box;
 }
-.q-grab { flex: none; width: 36px; height: 5px; margin: 0 auto 2px; border-radius: 3px; background: #4a5263; }
+.q-grab { flex: none; width: 36px; height: 5px; margin: 0 auto 2px; border-radius: 3px; background: var(--grab); }
 .q-sheet-body {
   flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 12px;
   overflow-y: auto; overscroll-behavior: contain;
@@ -6870,11 +6786,11 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
 @keyframes q-sheet-out { to { transform: translate3d(0, 100%, 0); } }
 @keyframes q-scrim-in { from { opacity: 0; } }
 @keyframes q-scrim-out { to { opacity: 0; } }
-.q-layer.q-in .q-sheet { animation: q-sheet-in 320ms var(--ease-out); }
-.q-layer.q-in .q-scrim { animation: q-scrim-in 320ms var(--ease-out); }
+.q-layer.q-in .q-sheet { animation: q-sheet-in var(--dur-sheet) var(--ease-out); }
+.q-layer.q-in .q-scrim { animation: q-scrim-in var(--dur-sheet) var(--ease-out); }
 .q-layer.q-out { pointer-events: none; }
-.q-layer.q-out .q-sheet { animation: q-sheet-out 320ms cubic-bezier(0.32, 0, 0.67, 0) forwards; }
-.q-layer.q-out .q-scrim { animation: q-scrim-out 320ms cubic-bezier(0.32, 0, 0.67, 0) forwards; }
+.q-layer.q-out .q-sheet { animation: q-sheet-out var(--dur-sheet) var(--ease-in) forwards; }
+.q-layer.q-out .q-scrim { animation: q-scrim-out var(--dur-sheet) var(--ease-in) forwards; }
 .q-layer[data-sheet-drag] .q-sheet,
 .q-layer[data-sheet-drag] .q-scrim { animation: none; }
 /* A phone sheet dragged down: it follows --sheet-drag-y and the scrim fades
@@ -6882,11 +6798,11 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
 .q-layer[data-sheet-drag] .q-sheet { transform: translate3d(0, var(--sheet-drag-y, 0px), 0); will-change: transform; }
 .q-layer[data-sheet-drag] .q-scrim { opacity: var(--sheet-scrim, 1); }
 .q-layer[data-sheet-drag="settle"] .q-sheet,
-.q-layer[data-sheet-drag="out"] .q-sheet { transition: transform 200ms var(--ease-out); }
+.q-layer[data-sheet-drag="out"] .q-sheet { transition: transform var(--dur-enter) var(--ease-out); }
 .q-layer[data-sheet-drag="settle"] .q-scrim,
-.q-layer[data-sheet-drag="out"] .q-scrim { transition: opacity 200ms var(--ease-out); }
+.q-layer[data-sheet-drag="out"] .q-scrim { transition: opacity var(--dur-enter) var(--ease-out); }
 .q-sheet-head { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 8px; }
-.q-sheet-head h2 { margin: 0; font-size: var(--fs-17); font-weight: 600; color: #fff; }
+.q-sheet-head h2 { margin: 0; font-size: var(--fs-17); font-weight: 600; color: var(--text-strong); }
 .q-link { appearance: none; justify-self: start; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--gold); font: inherit; font-size: var(--fs-17); cursor: pointer; }
 .q-hidden { visibility: hidden; }
 .q-sheet-pad { display: flex; flex-direction: column; gap: 10px; padding: 0 16px; }
@@ -6913,23 +6829,23 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
    title, at most one line, then cancel and confirm side by side. A centred
    card at the table; elsewhere it rises from the bottom of a phone. */
 dialog.leave-sheet-backdrop {
-  background: rgba(8, 10, 14, 0.55);
+  background: var(--leave-scrim);
   backdrop-filter: none;
   z-index: 90;
-  animation: fade-in 0.2s ease-out;
+  animation: fade-in var(--dur-enter) ease-out;
 }
 .leave-sheet {
   box-sizing: border-box;
   width: 360px;
   max-width: calc(100vw - 32px);
   padding: 18px 16px 16px;
-  border-radius: 18px;
-  border: 1px solid #333b49;
-  background: #1b1f27;
+  border-radius: var(--r-l);
+  border: 1px solid var(--grp-edge);
+  background: var(--page);
   display: flex;
   flex-direction: column;
   gap: 14px;
-  animation: leave-sheet-in 0.2s var(--ease-out);
+  animation: leave-sheet-in var(--dur-enter) var(--ease-out);
 }
 .leave-sheet-text {
   display: flex;
@@ -6943,14 +6859,14 @@ dialog.leave-sheet-backdrop {
   font-weight: 700;
   line-height: 1.3;
   text-wrap: balance;
-  color: #e9ecf2;
+  color: var(--text);
 }
 .leave-sheet-line {
   margin: 0;
   font-size: 14px;
   line-height: 1.4;
   text-wrap: balance;
-  color: #c3cad6;
+  color: var(--text-2);
 }
 .leave-sheet-actions {
   display: flex;
@@ -6969,21 +6885,21 @@ dialog.leave-sheet-backdrop {
 /* opened from a tap: the first, programmatic focus paints no ring (a key press clears the attribute) */
 .leave-sheet-backdrop[data-pointer-open] .leave-sheet-actions button:focus-visible { outline: none; }
 .leave-sheet-actions .leave-sheet-stay {
-  border: 1px solid var(--ctl-raised-edge);
-  background: var(--ctl-raised);
+  border: 1px solid var(--edge-raised);
+  background: var(--raised);
   color: var(--text);
 }
 .leave-sheet-actions .leave-sheet-leave {
-  border: 1px solid #a23a48;
-  background: #5a1f27;
-  color: #ffd0d6;
+  border: 1px solid var(--danger-edge);
+  background: var(--danger-face);
+  color: var(--leave-ink);
 }
 /* a confirm that is not a way out (move, take a seat) is the panel's gold */
 .leave-sheet-actions .leave-sheet-leave.confirm-sheet-go {
-  border: 1.5px solid var(--gold); background: linear-gradient(#8a6a22, #6b5219); color: #fff3cf;
+  border: 1.5px solid var(--gold); background: linear-gradient(var(--gold-face-hi), var(--gold-face-lo)); color: var(--gold-ink);
 }
 .leave-sheet-actions button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
-.leave-sheet-error { margin: 0; font-size: 14px; line-height: 1.4; color: #f0a0aa; text-align: center; }
+.leave-sheet-error { margin: 0; font-size: 14px; line-height: 1.4; color: var(--danger-label); text-align: center; }
 @keyframes leave-sheet-in {
   from { opacity: 0; transform: scale(1.06); }
   to { opacity: 1; transform: none; }
@@ -6995,9 +6911,9 @@ dialog.leave-sheet-backdrop {
     max-width: 520px;
     padding: 10px 16px calc(20px + env(safe-area-inset-bottom, 0px));
     border: 0;
-    border-top: 1px solid #333b49;
-    border-radius: 22px 22px 0 0;
-    background: #232832;
+    border-top: 1px solid var(--grp-edge);
+    border-radius: var(--r-sheet-phone) var(--r-sheet-phone) 0 0;
+    background: var(--sheet-bottom);
     animation-name: leave-sheet-up;
   }
   /* the grab bar marks it as a sheet; a tap on the scrim closes it */
@@ -7007,7 +6923,7 @@ dialog.leave-sheet-backdrop {
     width: 36px;
     height: 5px;
     border-radius: 3px;
-    background: #4a5262;
+    background: var(--grab);
   }
   .leave-sheet-bottom .leave-sheet-title { font-size: 19px; }
 }
@@ -7018,10 +6934,10 @@ dialog.leave-sheet-backdrop {
 
 @media (min-width: 700px) and (min-height: 501px) {
   .q-layer { justify-content: center; align-items: center; }
-  .q-sheet { width: 380px; padding-bottom: 18px; border-radius: 16px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.14); }
+  .q-sheet { width: 380px; padding-bottom: 18px; border-radius: 16px; box-shadow: var(--shadow-dialog), 0 0 0 0.5px rgba(var(--white-rgb), 0.14); }
   .q-grab { display: none; }
-  .q-layer.q-in .q-sheet { animation: pop-in 320ms var(--ease-out); }
-  .q-layer.q-out .q-sheet { animation: pop-out 320ms cubic-bezier(0.32, 0, 0.67, 0) forwards; }
+  .q-layer.q-in .q-sheet { animation: pop-in var(--dur-sheet) var(--ease-out); }
+  .q-layer.q-out .q-sheet { animation: pop-out var(--dur-sheet) var(--ease-in) forwards; }
 }
 @media (prefers-reduced-motion: reduce) {
   .q-layer[data-sheet-drag] .q-sheet { transform: none; transition: none; }
@@ -7047,7 +6963,7 @@ dialog.leave-sheet-backdrop {
   vertical-align: middle;
   height: 0.8em;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
 }
 /* the shimmer is a band three times the bone's width, slid across it by a
    transform: a loop that never repaints */
@@ -7058,7 +6974,7 @@ dialog.leave-sheet-backdrop {
   left: 0;
   width: 300%;
   height: 100%;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.07) 30%, rgba(255, 255, 255, 0.14) 50%, rgba(255, 255, 255, 0.07) 70%);
+  background: linear-gradient(90deg, rgba(var(--white-rgb), 0.07) 30%, rgba(var(--white-rgb), 0.14) 50%, rgba(var(--white-rgb), 0.07) 70%);
   animation: skel-shimmer 1.4s ease-in-out infinite;
 }
 .avatar.skel { height: 28px; border-radius: 50%; }
@@ -7084,8 +7000,8 @@ dialog.leave-sheet-backdrop {
 /* the newcomer's own pill */
 .btn.join-leave {
   position: relative;
-  min-height: 40px; padding: 0 16px; border-radius: 14px; border: 1px solid #4a5262;
-  background: rgba(255, 255, 255, 0.06); color: #e9ecf2; font-size: var(--fs-15); font-weight: 600;
+  min-height: 40px; padding: 0 16px; border-radius: var(--r-m); border: 1px solid var(--grab);
+  background: rgba(var(--white-rgb), 0.06); color: var(--text); font-size: var(--fs-15); font-weight: 600;
 }
 .btn.join-leave::after { content: ""; position: absolute; inset: -2px 0; }
 .rating-unranked { margin: 0; font-size: var(--fs-14); color: var(--text-dim); }
@@ -7095,7 +7011,7 @@ dialog.leave-sheet-backdrop {
   appearance: none; position: relative; display: inline-flex; align-items: center; gap: 6px;
   min-height: 20px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
 }
-.rating-signin::after { content: "›"; color: var(--muted-2); font-size: 20px; line-height: 1; }
+.rating-signin::after { content: "›"; color: var(--text-faint); font-size: 20px; line-height: 1; }
 .rating-signin::before { content: ""; position: absolute; inset: -12px -8px; }
 /* Live chat beside the seat that said it: one ellipsized line for a few
    seconds, then it fades. The layer passes taps through; a tap or a sideways
@@ -7113,10 +7029,10 @@ dialog.leave-sheet-backdrop {
   box-sizing: border-box;
   margin: 0;
   padding: 4px 10px;
-  border: 1px solid rgba(20, 23, 30, 0.12);
+  border: 1px solid rgba(var(--ground-rgb), 0.12);
   border-radius: 12px;
-  background: #f7f4ea;
-  color: #1b1f27;
+  background: var(--chat-bubble);
+  color: var(--page);
   font: inherit;
   font-size: var(--fs-13);
   line-height: 1.3;
@@ -7124,7 +7040,7 @@ dialog.leave-sheet-backdrop {
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: left;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-bubble);
   cursor: pointer;
   /* a vertical drag still scrolls; a sideways one is the dismiss swipe */
   touch-action: pan-y;
@@ -7136,7 +7052,7 @@ dialog.leave-sheet-backdrop {
 .chat-bubble[data-side="below"] { border-top-left-radius: 3px; }
 .chat-bubble[data-side="above"] { border-bottom-left-radius: 3px; }
 .chat-bubble.mine {
-  background: #dcebd9;
+  background: var(--chat-bubble-mine);
 }
 .chat-bubble-who {
   position: absolute;
@@ -7167,8 +7083,8 @@ dialog.leave-sheet-backdrop {
   gap: 2px;
   height: 34px;
   padding: 0 0 0 6px;
-  border-radius: 999px 0 0 999px;
-  background: #10131a;
+  border-radius: var(--r-pill) 0 0 var(--r-pill);
+  background: var(--well);
 }
 :root:not(.phone-landscape) .hud-bar > .hud-group:nth-child(2) .chip,
 :root:not(.phone-landscape) .hud-bar .points-chip {
@@ -7178,9 +7094,9 @@ dialog.leave-sheet-backdrop {
 }
 :root:not(.phone-landscape) .hud-bar > .hud-group:nth-child(2) + .hud-group { margin-left: -12px; }
 :root:not(.phone-landscape) .hud-bar .points-chip {
-  border-radius: 0 999px 999px 0;
+  border-radius: 0 var(--r-pill) var(--r-pill) 0;
   padding-left: 8px;
-  background: #10131a;
+  background: var(--well);
 }
 :root:not(.phone-landscape) .hud-bar .trump-chip { font-size: var(--fs-14); }
 :root:not(.phone-landscape) .hud-bar .trump-suit.red,
@@ -7196,9 +7112,9 @@ dialog.leave-sheet-backdrop {
   z-index: 11;
   width: 40px;
   height: 34px;
-  border-radius: 999px;
-  border: 1px solid var(--panel-edge);
-  background: #10131a;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--edge);
+  background: var(--well);
   font-size: var(--fs-15);
 }
 :root:not(.phone-landscape) .table-screen .chat-launch::after {
@@ -7219,7 +7135,7 @@ dialog.leave-sheet-backdrop {
 /* A toast that informs rather than warns: the panel and the gold outline of
    "Your turn", announced politely. */
 .toast.toast-info {
-  background: #0a0c11;
+  background: var(--menu);
   border-color: var(--gold);
   color: var(--gold);
 }
@@ -7245,8 +7161,8 @@ dialog.leave-sheet-backdrop {
   padding: 0 10px;
   gap: 5px;
   border: 0;
-  border-radius: 999px;
-  background: rgba(8, 20, 14, 0.72);
+  border-radius: var(--r-pill);
+  background: rgba(var(--felt-ink-rgb), 0.72);
   box-shadow: none;
   pointer-events: auto;
 }
@@ -7264,7 +7180,7 @@ dialog.leave-sheet-backdrop {
 }
 
 .opp-name-text.left-tag {
-  color: #f0a0aa;
+  color: var(--danger-label);
   font-style: italic;
 }
 
@@ -7275,7 +7191,7 @@ dialog.leave-sheet-backdrop {
   max-width: min(560px, calc(100vw - 32px));
   text-align: center;
   font-weight: 500;
-  border-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(var(--white-rgb), 0.18);
 }
 
 .bury-points {
@@ -7300,7 +7216,7 @@ dialog.leave-sheet-backdrop {
   min-height: 32px;
   border-radius: calc(var(--ctl-r) - 4px);
   font-size: var(--fs-13);
-  background: rgba(8, 20, 14, 0.72);
+  background: rgba(var(--felt-ink-rgb), 0.72);
 }
 
 :where(.phone-landscape) .last-trick-btn {
@@ -7338,9 +7254,9 @@ dialog.leave-sheet-backdrop {
   max-width: calc(100% - 24px);
   padding: 8px 10px 10px;
   border-radius: 12px;
-  background: rgba(10, 14, 20, 0.95);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  background: rgba(var(--menu-rgb), 0.95);
+  border: 1px solid rgba(var(--white-rgb), 0.14);
+  box-shadow: var(--elev-2);
   color: var(--text);
   font-size: var(--fs-13);
 }
@@ -7403,13 +7319,13 @@ dialog.leave-sheet-backdrop {
 .last-trick-card {
   padding: 1px 5px;
   border-radius: 4px;
-  background: #f6f3ea;
-  color: #1a1a1a;
+  background: var(--last-trick-face);
+  color: var(--ink-dark);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-.last-trick-card.red { color: #c0262d; }
+.last-trick-card.red { color: var(--last-trick-red); }
 
 .last-trick-tag {
   margin-left: 6px;
@@ -7423,9 +7339,9 @@ dialog.leave-sheet-backdrop {
 .last-trick-tag.win {
   margin: 0;
   padding: 1px 6px;
-  border-radius: 6px;
+  border-radius: var(--r-xs);
   background: var(--gold);
-  color: #1a1a1a;
+  color: var(--ink-dark);
 }
 
 /* burying, the declaration gives way where your row or the help line would

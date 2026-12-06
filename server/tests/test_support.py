@@ -269,6 +269,7 @@ def test_llms_txt_states_the_automated_play_clause(tmp_path):
     assert AGENT_CLAUSE in text
     assert "https://playshengji.com/rules" in text and "https://playshengji.com/rules/zh" in text
     assert "https://playshengji.com/guides" in text and "https://playshengji.com/zh/guides" in text
+    assert "https://playshengji.com/zh-hant/guides" in text
 
 
 @pytest.mark.parametrize("page, lang, other", [
@@ -331,20 +332,27 @@ def _translated_slugs() -> list[str]:
     return [s for s in _guide_slugs() if s not in _english_only_slugs()]
 
 
-def test_there_are_guides_in_both_languages():
+# The Chinese guide directories, as URL prefixes and as content folders.
+CHINESE = (("/zh/guides", "zh"), ("/zh-hant/guides", "zh-hant"))
+
+
+def test_there_are_guides_in_every_language():
     slugs = _translated_slugs()
     assert len(slugs) >= 6
-    zh = PUBLIC.parent / "content" / "guides" / "zh"
-    assert sorted(p.stem for p in zh.glob("*.md")) == slugs
+    for _, folder in CHINESE:
+        content = PUBLIC.parent / "content" / "guides" / folder
+        assert sorted(p.stem for p in content.glob("*.md")) == slugs, folder
 
 
 def _guide_routes():
     yield "/guides"
-    yield "/zh/guides"
+    for base, _ in CHINESE:
+        yield base
     for slug in _guide_slugs():
         yield f"/guides/{slug}"
         if slug not in _english_only_slugs():
-            yield f"/zh/guides/{slug}"
+            for base, _ in CHINESE:
+                yield f"{base}/{slug}"
 
 
 @pytest.mark.parametrize("path", list(_guide_routes()))
@@ -377,7 +385,8 @@ def test_guide_pages_have_their_own_routes(tmp_path):
 
 def test_an_unknown_guide_is_a_404_not_the_app(tmp_path):
     c = _public_client(tmp_path)
-    for path in ("/guides/no-such-guide", "/zh/guides/no-such-guide", "/guides/../rules/zh/x"):
+    for path in ("/guides/no-such-guide", "/zh/guides/no-such-guide", "/zh-hant/guides/no-such-guide",
+                 "/guides/../rules/zh/x"):
         r = c.get(path, follow_redirects=False)
         assert r.status_code == 404, path
         assert "<title>Sheng Ji</title>" not in r.text
@@ -439,7 +448,7 @@ def test_the_sitemap_gives_each_language_pair_an_x_default(tmp_path):
     root = ET.fromstring(_public_client(tmp_path).get("/sitemap.xml").content)
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9", "x": "http://www.w3.org/1999/xhtml"}
     paired = [u for u in root.findall("s:url", ns) if u.findall("x:link", ns)]
-    assert len(paired) == 2 + 2 + len(_guide_slugs()) + len(_translated_slugs())
+    assert len(paired) == 2 + 3 + len(_guide_slugs()) + 2 * len(_translated_slugs())
     english_only = {f"https://playshengji.com/guides/{s}" for s in _english_only_slugs()}
     for url in paired:
         loc = url.find("s:loc", ns).text
@@ -447,19 +456,25 @@ def test_the_sitemap_gives_each_language_pair_an_x_default(tmp_path):
         if loc in english_only:
             assert alts == {"en": loc, "x-default": loc}, loc
             continue
-        assert set(alts) == {"en", "zh-Hans", "x-default"}, loc
-        assert alts["x-default"] == alts["en"] and loc in (alts["en"], alts["zh-Hans"])
+        if "/rules" in loc:
+            assert set(alts) == {"en", "zh-Hans", "x-default"}, loc
+            assert alts["x-default"] == alts["en"] and loc in (alts["en"], alts["zh-Hans"])
+            continue
+        assert set(alts) == {"en", "zh-Hans", "zh-Hant", "zh-TW", "zh-HK", "x-default"}, loc
+        assert alts["x-default"] == alts["en"] and loc in (alts["en"], alts["zh-Hans"], alts["zh-Hant"])
+        assert alts["zh-TW"] == alts["zh-HK"] == alts["zh-Hant"], loc
 
 
 def test_llms_txt_lists_every_guide_in_its_languages(tmp_path):
     text = _public_client(tmp_path).get("/llms.txt").text
     for path in _guide_routes():
-        if path in ("/guides", "/zh/guides"):
+        if path in ("/guides", "/zh/guides", "/zh-hant/guides"):
             continue
         [line] = [ln for ln in text.splitlines() if f"(https://playshengji.com{path})" in ln]
         assert line.startswith("- [") and len(line.split("): ", 1)[1]) >= 20, line
     for slug in _english_only_slugs():
         assert f"https://playshengji.com/zh/guides/{slug})" not in text
+        assert f"https://playshengji.com/zh-hant/guides/{slug})" not in text
 
 
 @pytest.mark.parametrize("page", ["rules/index.html", "rules/zh/index.html"])

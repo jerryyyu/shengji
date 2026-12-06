@@ -7,9 +7,11 @@ throw or a declaration carries its trump suit and level rank, and the engine
 recomputes what the diagram claims. The worked hands in the prose come from
 seeded deals played by SmartBot in all four seats (the same per-card declare
 calls the server makes). The numbers the guides publish, the tables and the
-quoted figures, are read out of the English and Chinese sources and compared
-with those replays and with the engine's scoring, so editing a published
-number, or a SmartBot change that moves one, fails here.
+quoted figures, are read out of the English and Simplified Chinese sources and
+compared with those replays and with the engine's scoring, so editing a
+published number, or a SmartBot change that moves one, fails here. The
+Traditional Chinese sources must carry the Simplified ones' numbers, cards and
+Latin text in the same order, so the same checks hold for them.
 """
 
 from __future__ import annotations
@@ -133,7 +135,7 @@ def test_each_diagram_claim_holds_in_the_engine(where, fields):
         for i, group in enumerate(groups):
             levels = [o.level(c) for c in group]
             assert levels == sorted(levels, reverse=True), (where, group)
-            if i < len(labels) and re.search(r"equal|一样大", labels[i]):
+            if i < len(labels) and re.search(r"equal|一样大|一樣大", labels[i]):
                 assert len(set(levels)) == 1, (where, group)
         for upper, lower in zip(groups, groups[1:]):
             assert min(map(o.level, upper)) > max(map(o.level, lower)), (where, upper, lower)
@@ -191,7 +193,7 @@ QUIZZES = [b for b in BLOCKS if b[1].get("kind") == "quiz"]
 
 
 def test_the_interactive_figures_exist():
-    for lang in ("en", "zh"):
+    for lang in ("en", "zh", "zh-hant"):
         where = f"{lang}/how-to-play.md"
         assert sum(w == where for w, _ in PLAYS) >= 5, where
         assert sum(w == where for w, _ in QUIZZES) >= 3, where
@@ -226,7 +228,7 @@ def test_each_trick_player_holds_in_the_engine(where, fields):
         assert after == before + (pts if winner in attack else 0), where
     # the caption and the result line quote this trick's points (a per-card house penalty aside)
     for text in (fields.get("caption", ""), _bars(fields["say"])[-1]):
-        for n in re.findall(r"(?<!\d)(\d+) points(?! per card)|(?<!罚 )(?<!每张 )(?<!\d)(\d+) 分", text):
+        for n in re.findall(r"(?<!\d)(\d+) points(?! per card)|(?<!罚 )(?<!罰 )(?<!每张 )(?<!每張 )(?<!\d)(\d+) 分", text):
             assert int(n[0] or n[1]) == pts, (where, text)
 
 
@@ -354,11 +356,11 @@ def test_the_howto_fixture_is_the_engine():
         assert row["plays"] == [[seats[p.seat], p.cards] for p in t.plays]
         assert row["winner"] == seats[t.winner] and row["points"] == t.points
     assert committed["walkthrough"][-1]["final"] == walk["rnd"].attacker_points == 75
-    for lang in ("en", "zh"):
+    for lang in ("en", "zh", "zh-hant"):
         text = _source(lang, "how-to-play")
         assert "kind: timeline" in text and "kind: follow" in text
         n = len(tricks)
-        assert (f"{n} tricks" if lang == "en" else f"一共 {n} 轮") in text
+        assert {"en": f"{n} tricks", "zh": f"一共 {n} 轮", "zh-hant": f"一共 {n} 輪"}[lang] in text
 
 
 def test_the_ladder_fixture_is_the_engine_order():
@@ -554,17 +556,17 @@ def _finish(points: int, level: str = "5") -> tuple[int, int]:
     return result.winner_team, result.level_change
 
 
-@pytest.mark.parametrize("lang", ["en", "zh"])
+@pytest.mark.parametrize("lang", ["en", "zh", "zh-hant"])
 def test_the_published_bury_replay_table(lang):
     walk = _hand(121)
     banker_cards = walk["dealt"][2] + walk["kitty"]
-    rows = _table(_source(lang, "burying-the-kitty"), r"Void made|做出绝门")
+    rows = _table(_source(lang, "burying-the-kitty"), r"Void made|做出绝门|做出絕門")
     assert len(rows) == 4
-    void_word = {"none": None, "没有": None, "spades": "S", "黑桃": "S", "diamonds": "D", "方块": "D"}
+    void_word = {"none": None, "没有": None, "沒有": None, "spades": "S", "黑桃": "S", "diamonds": "D", "方块": "D", "方塊": "D"}
     for bury_cell, points_cell, void_cell, score_cell in rows:
         bury = _cards_in(bury_cell)
         if not bury:
-            suit = "D" if re.search(r"diamonds|方块", bury_cell) else None
+            suit = "D" if re.search(r"diamonds|方块|方塊", bury_cell) else None
             assert suit, bury_cell
             bury = [c for c in banker_cards if c[0] == suit and card_rank(c) != "2"]
         assert len(bury) == 8, bury_cell
@@ -576,40 +578,41 @@ def test_the_published_bury_replay_table(lang):
         assert _int(score_cell) == hand["rnd"].attacker_points, (lang, bury_cell)
 
 
-@pytest.mark.parametrize("lang", ["en", "zh"])
+@pytest.mark.parametrize("lang", ["en", "zh", "zh-hant"])
 def test_the_published_kitty_risk_table(lang):
     text = _source(lang, "burying-the-kitty")
-    rows = _table(text, r"Buried 15 is worth|底里 15 分变成")
-    cards_led = {"A single": 1, "A pair": 2, "A tractor of two pairs": 4, "单张": 1, "对子": 2, "两连对": 4}
+    rows = _table(text, r"Buried 15 is worth|底里 15 分变成|底裡 15 分變成")
+    cards_led = {"A single": 1, "A pair": 2, "A tractor of two pairs": 4, "单张": 1, "对子": 2, "两连对": 4,
+                 "單張": 1, "對子": 2, "兩連對": 4}
     assert [cards_led[r[0]] for r in rows] == [1, 2, 4]
     for lead, worth in rows:
         assert _int(worth) == 15 * KITTY_MULTIPLIER * cards_led[lead], (lang, lead)
 
 
 @pytest.mark.parametrize("slug", ["scoring-and-levels", "cheat-sheet"])
-@pytest.mark.parametrize("lang", ["en", "zh"])
+@pytest.mark.parametrize("lang", ["en", "zh", "zh-hant"])
 def test_the_published_scoring_table(lang, slug):
-    rows = _table(_source(lang, slug), r"Attackers' points|闲家得分")
+    rows = _table(_source(lang, slug), r"Attackers' points|闲家得分|閒家得分")
     assert len(rows) == 8
     expected_low = 0
     for points_cell, result in rows:
         bounds = [int(n) for n in re.findall(r"\d+", points_cell)]
         assert bounds[0] == expected_low, (lang, points_cell)
         expected_low = bounds[-1] + 5
-        attackers = bool(re.match(r"Attackers|闲家", result))
-        gain = re.search(r"up (\d+)|升 (\d+) 级", result)
+        attackers = bool(re.match(r"Attackers|闲家|閒家", result))
+        gain = re.search(r"up (\d+)|升 (\d+) [级級]", result)
         levels = int(next(g for g in gain.groups() if g)) if gain else 0
         if not gain:
-            assert re.search(r"no level change|不升级", result), result
+            assert re.search(r"no level change|不升[级級]", result), result
         for points in bounds:
             assert _finish(points) == (int(attackers), levels), (lang, points_cell, points)
 
 
-@pytest.mark.parametrize("lang", ["en", "zh"])
+@pytest.mark.parametrize("lang", ["en", "zh", "zh-hant"])
 def test_the_cheat_sheet_tables(lang):
     text = _source(lang, "cheat-sheet")
     deck = make_deck()
-    rows = _table(text, r"In two decks|两副牌里")
+    rows = _table(text, r"In two decks|两副牌里|兩副牌裡")
     assert [r[0] for r in rows] == ["5", "10", "K"]
     for rank, points, total in rows:
         each = total_points([f"S{rank}"])
@@ -618,7 +621,7 @@ def test_the_cheat_sheet_tables(lang):
     assert sum(total_points([c]) for c in deck) == 200 and re.search(r"200 (points|分)", text)
     rows = _table(text, r"Kitty points|底分乘")
     cards_led = {"A single": 1, "A pair": 2, "A pair and a single": 3, "A tractor of two pairs": 4,
-                 "单张": 1, "对子": 2, "一对加一张": 3, "两连对": 4}
+                 "单张": 1, "对子": 2, "一对加一张": 3, "两连对": 4, "單張": 1, "對子": 2, "一對加一張": 3, "兩連對": 4}
     assert [cards_led[r[0]] for r in rows] == [1, 2, 3, 4]
     for lead, times in rows:
         assert _int(times) == KITTY_MULTIPLIER * cards_led[lead], (lang, lead)
@@ -765,10 +768,41 @@ def test_each_published_number_matches_the_engine(slug, en, zh, fact):
                 assert got == (), (lang, slug, m.group(0))
 
 
+# Another name for a game, which the Traditional guides give Taiwan and Hong
+# Kong readers wherever the game is named; dropped from both sides.
+HANT_ONLY = ("（大老二）", "（紅心大戰）")
+CHINESE_NUMERALS = "〇零一二三四五六七八九十百千万两半"
+HANT_NUMERALS = str.maketrans({"萬": "万", "兩": "两"})
+
+
+def _fact_tokens(text: str, hant: bool) -> list[str]:
+    """Every number, card, symbol and Latin word in a Chinese source, in order:
+    what a script conversion must leave unchanged. The page dates are the
+    Traditional page's own."""
+    text = re.sub(r"^(updated|published): .*$", "", text, flags=re.M)
+    for extra in HANT_ONLY:
+        text = text.replace(extra, "").replace(extra.replace("紅心大戰", "红心大战"), "")
+    if hant:
+        text = text.translate(HANT_NUMERALS).replace("/zh-hant/", "/zh/").replace("lang: hant", "lang: zh")
+    return re.findall(rf"[0-9]+|[♠♥♦♣]|[A-Za-z]+|[−+×=%]|[{CHINESE_NUMERALS}]", text)
+
+
+@pytest.mark.parametrize("slug", sorted(p.stem for p in (GUIDES / "zh").glob("*.md")))
+def test_each_traditional_guide_states_the_simplified_ones_facts(slug):
+    zh = _fact_tokens(_source("zh", slug), hant=False)
+    hant = _fact_tokens(_source("zh-hant", slug), hant=True)
+    assert hant == zh, next((i, zh[i - 3:i + 3], hant[i - 3:i + 3]) for i in range(min(len(zh), len(hant)) + 1)
+                           if i >= min(len(zh), len(hant)) or zh[i] != hant[i])
+
+
+def test_every_simplified_guide_has_a_traditional_one():
+    assert sorted(p.name for p in (GUIDES / "zh").glob("*.md")) == sorted(p.name for p in (GUIDES / "zh-hant").glob("*.md"))
+
+
 def test_the_published_levels_diagrams():
     walk = _hand(121)
     _, change = _finish(walk["rnd"].attacker_points, "2")
-    for lang in ("en", "zh"):
+    for lang in ("en", "zh", "zh-hant"):
         body = re.search(r"kind: levels\nfrom: (\w+)\nto: (\w+)", _source(lang, "how-to-play"))
         assert body.groups() == ("2", str(2 + change))
         body = re.search(r"kind: levels\nfrom: (\w+)\nto: (\w+)", _source(lang, "names-and-variants"))

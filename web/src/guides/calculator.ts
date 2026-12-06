@@ -9,7 +9,9 @@ import { MAX_LEAD, RANKS } from "./scoreCalc.ts";
 
 export const CALCULATOR_SLUG = "score-calculator";
 
-const SEATS = { en: ["North", "East", "South", "West"], zh: ["北家", "东家", "南家", "西家"] } as const;
+const SEATS = {
+  en: ["North", "East", "South", "West"], zh: ["北家", "东家", "南家", "西家"], hant: ["北家", "東家", "南家", "西家"],
+} as const;
 
 const T = {
   en: {
@@ -87,6 +89,44 @@ const T = {
       errBoth: "牌面得分加底分最多 200 分",
       errLead: "首家出牌在 1 到 25 张之间",
       errLargest: "最大的一部分是 1 张（单张）、2 张（对子）或 4、6……张（拖拉机），而且不超过出牌张数",
+    },
+  },
+  hant: {
+    heading: "算一局",
+    table: "牌桌",
+    hand: "這一局",
+    banker: "莊家",
+    level0: "南北打幾",
+    level1: "東西打幾",
+    tricks: "閒家牌面得分",
+    last: "最後一輪誰贏",
+    attackers: "閒家",
+    defenders: "莊家方",
+    kitty: "底牌裡的分",
+    leadCards: "最後一輪首家出了幾張",
+    leadLargest: "其中最大的一部分幾張",
+    rule: "摳底怎麼算",
+    ruleSite: "本站：按首家出牌張數翻倍",
+    ruleLargest: "按最大部分：按最大的一部分翻倍",
+    noscript: "計算器需要 JavaScript。下面「結果怎麼算」裡的表，手算也能得到同樣的結果。",
+    out: {
+      teams: ["南北", "東西"],
+      seats: SEATS.hant,
+      kitty: "摳底：{k} × {m} = {b} 分",
+      kittyNone: "摳底：沒有，最後一輪莊家方贏了",
+      total: "閒家共得 {t} 分",
+      deal: "{w}上台，不升級。",
+      up: "{w}升 {n} 級，打到 {r}。",
+      upCapped: "{w}升 {n} 級，到 A 封頂。",
+      won: "{w}守住了 A，贏下這一盤。",
+      next: "下局莊家：{s}。",
+      levels: "現在：{a}打 {x}，{b}打 {y}。",
+      bad: "請檢查輸入：{e}。",
+      errTricks: "牌面得分在 0 到 200 之間，以 5 為單位",
+      errKitty: "底牌裡最多 80 分，以 5 為單位",
+      errBoth: "牌面得分加底分最多 200 分",
+      errLead: "首家出牌在 1 到 25 張之間",
+      errLargest: "最大的一部分是 1 張（單張）、2 張（對子）或 4、6……張（拖拉機），而且不超過出牌張數",
     },
   },
 } as const;

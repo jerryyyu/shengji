@@ -26,7 +26,7 @@ export interface FrontMatter {
   author: string;
   lang: Lang;
   schema?: string;
-  /** The languages the guide is written in: both unless `langs: en` says only English. */
+  /** The languages the guide is written in: all three unless `langs: en` says only English. */
   langs: Lang[];
   /** What the page is about when that is not Sheng Ji, e.g. "Trick-taking card games". */
   about?: string;
@@ -62,15 +62,15 @@ export function parseFrontMatter(src: string, where: string): { meta: FrontMatte
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.updated)) throw new GuideError(`${where}: updated must be YYYY-MM-DD`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw.published)) throw new GuideError(`${where}: published must be YYYY-MM-DD`);
   if (raw.published > raw.updated) throw new GuideError(`${where}: published is after updated`);
-  if (raw.lang !== "en" && raw.lang !== "zh") throw new GuideError(`${where}: lang must be en or zh`);
+  if (raw.lang !== "en" && raw.lang !== "zh" && raw.lang !== "hant") throw new GuideError(`${where}: lang must be en, zh or hant`);
   if (raw.toc !== undefined && raw.toc !== "yes") throw new GuideError(`${where}: toc may only be yes`);
   if (raw.langs !== undefined && raw.langs !== "en") throw new GuideError(`${where}: langs may only be en`);
   if (raw.langs === "en" && raw.lang !== "en") throw new GuideError(`${where}: an English-only guide has lang en`);
-  const langs: Lang[] = raw.langs === "en" ? ["en"] : ["en", "zh"];
+  const langs: Lang[] = raw.langs === "en" ? ["en"] : ["en", "zh", "hant"];
   return {
     meta: {
       title: raw.title, seotitle: raw.seotitle, description: raw.description, slug: raw.slug, order, related,
-      updated: raw.updated, published: raw.published, author: raw.author, lang: raw.lang, schema: raw.schema, answer: raw.answer,
+      updated: raw.updated, published: raw.published, author: raw.author, lang: raw.lang as Lang, schema: raw.schema, answer: raw.answer,
       langs, about: raw.about, toc: raw.toc === "yes", trust: raw.trust === "yes",
     },
     body: src.slice(m[0].length),
@@ -217,7 +217,7 @@ export function render(body: string, lang: Lang): Rendered {
     }
     const para: string[] = [];
     while (i < lines.length && !isBlank(lines[i]) && !(para.length && startsBlock(lines[i]))) para.push(lines[i++].trim());
-    const text = para.join(lang === "zh" ? "" : " ");
+    const text = para.join(lang === "en" ? " " : "");
     const last = headings[headings.length - 1];
     if (last && !last.firstParagraph) last.firstParagraph = text;
     html.push(`<p>${inline(text)}</p>`);

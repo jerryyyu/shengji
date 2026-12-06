@@ -20,7 +20,7 @@
 // checks __fixtures__/ladders.json, which the ladder script is tested on, for
 // every suit and level.
 
-import { card, DiagramError, esc, onResetIds, spoken, type Lang } from "./cards.ts";
+import { card, DiagramError, esc, onResetIds, spoken, zhText, type Lang } from "./cards.ts";
 import { HOWTO_JS, howtoConfig } from "./howto.ts";
 
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
@@ -59,11 +59,11 @@ function groupWidth(n: number): number {
 }
 
 function colon(lang: Lang): string {
-  return lang === "zh" ? "：" : ": ";
+  return lang === "en" ? ": " : "：";
 }
 
 function spokenList(cards: string[], lang: Lang): string {
-  return cards.map((c) => spoken(c, lang)).join(lang === "zh" ? "、" : ", ");
+  return cards.map((c) => spoken(c, lang)).join(lang === "en" ? ", " : "、");
 }
 
 function points(cards: string[]): number {
@@ -130,6 +130,21 @@ const T = {
     suitName: { S: "黑桃", H: "红桃", D: "方块", C: "梅花" },
     status: "{s}做主，打 {r}：108 张里有 {n} 张主。",
     statusNt: "无主，打 {r}：108 张里有 {n} 张主。",
+    controls: "播放控制",
+  },
+  hant: {
+    replay: "重播", back: "上一步", next: "下一步", play: "播放", pause: "暫停",
+    step: "第 {n}/{t} 步", holds: "{who}手裡這門的牌", out: "{who}這門已經沒了，手裡有",
+    tally: "閒家 {a} → {b} 分", toAtt: "閒家 +{p} 分", toDef: "{p} 分沒讓閒家拿到",
+    none: "這一輪沒有分", sumAtt: "歸閒家", sumDef: "莊家方守住",
+    answer: "答案", pick: "選一手", right: "答對了。", wrong: "不是這手。",
+    suit: "主花色", level: "級牌", nt: "無主", trumpOf: "108 張裡有 {n} 張主。",
+    you: "你的手牌", trick: "這一輪已經出的牌",
+    sides: "然後是各門副牌，A 最大。", sidesLevel: "然後是各門副牌，{r} 已經算主，不在裡面。",
+    g: { bj: "大王", lj: "小王", main: "{c}", other: "副 {r}，一樣大", all: "所有 {r}，一樣大", run: "其餘{s}，從 {top} 往下" },
+    suitName: { S: "黑桃", H: "紅心", D: "方塊", C: "梅花" },
+    status: "{s}做主，打 {r}：108 張裡有 {n} 張主。",
+    statusNt: "無主，打 {r}：108 張裡有 {n} 張主。",
     controls: "播放控制",
   },
 } as const;
@@ -208,7 +223,7 @@ export function renderPlay(f: Record<string, string>, lang: Lang, inline: Inline
   const parts: string[] = [];
   b.seats.forEach((seat, i) => {
     const s = SPOT[seat];
-    const tag = b.attack.includes(i) ? (lang === "zh" ? "闲" : "att") : (lang === "zh" ? "庄" : "def");
+    const tag = b.attack.includes(i) ? (lang === "en" ? "att" : zhText(lang, "闲", "閒")) : (lang === "en" ? "def" : zhText(lang, "庄", "莊"));
     parts.push(`<text x="${s.cx}" y="${s.ly}" fill="${LABEL}" font-size="12" font-weight="600" text-anchor="middle">${esc(b.names[i])}`
       + `<tspan fill="#9aa3b2" font-weight="400"> · ${tag}</tspan></text>`);
   });
@@ -229,7 +244,7 @@ export function renderPlay(f: Record<string, string>, lang: Lang, inline: Inline
   parts.push(`<g class="gi-pre gi-sum" data-from="${total}"><rect x="${TABLE_W / 2 - 52}" y="${cy - 24}" width="104" height="48" rx="10" fill="#14171e" fill-opacity=".88" stroke="${GOLD}"/>`
     + `<text x="${TABLE_W / 2}" y="${cy - 2}" fill="${GOLD}" font-size="18" font-weight="800" text-anchor="middle">${pts ? `+${pts}` : "0"}</text>`
     + `<text x="${TABLE_W / 2}" y="${cy + 15}" fill="${LABEL}" font-size="10.5" text-anchor="middle">${esc(attWins ? t.sumAtt : t.sumDef)}</text></g>`);
-  const alt = b.plays.map((p, i) => `${b.names[i]}${colon(lang)}${spokenList(p, lang)}`).join(lang === "zh" ? "；" : "; ");
+  const alt = b.plays.map((p, i) => `${b.names[i]}${colon(lang)}${spokenList(p, lang)}`).join(lang === "en" ? "; " : "；");
   const svg = `<svg class="gi-table" viewBox="0 0 ${TABLE_W} ${TABLE_H}" role="img" aria-labelledby="${id}t" `
     + `font-family="system-ui, -apple-system, 'Segoe UI', sans-serif"><title id="${id}t">${esc(alt)}</title>${parts.join("")}</svg>`;
 
@@ -249,7 +264,7 @@ export function renderPlay(f: Record<string, string>, lang: Lang, inline: Inline
   }
   for (let i = 1; i < 4; i++) steps.push(`<li data-step="${pre + i}"><p>${inline(b.say[i])}</p>${hold(i, b.plays[i])}</li>`);
   const tallyLine = b.tally ? ` <strong>${esc(fill(t.tally, { a: b.tally[0], b: b.tally[1] }))}</strong>` : "";
-  steps.push(`<li data-step="${total}"><p>${inline(b.say[4])}</p><p class="gi-res">${esc(result)}${lang === "zh" ? "。" : "."}${tallyLine}</p></li>`);
+  steps.push(`<li data-step="${total}"><p>${inline(b.say[4])}</p><p class="gi-res">${esc(result)}${lang === "en" ? "." : "。"}${tallyLine}</p></li>`);
 
   const controls = `<div class="gi-ctl" role="group" aria-label="${t.controls}" hidden>`
     + `<button type="button" data-gi="replay" aria-label="${t.replay}">⟲</button>`
@@ -328,7 +343,7 @@ export function renderLadder(f: Record<string, string>, lang: Lang, inline: Inli
   if (!["S", "H", "D", "C", "NT"].includes(trump) || !RANKS.includes(rank)) throw new DiagramError("ladder needs trump and rank");
   const t = T[lang];
   const rungs = ladderRungs(trump, rank, lang);
-  const spokenRungs = rungs.map((r) => `${r.label}${colon(lang)}${spokenList(r.cards, lang)}`).join(lang === "zh" ? "；" : "; ");
+  const spokenRungs = rungs.map((r) => `${r.label}${colon(lang)}${spokenList(r.cards, lang)}`).join(lang === "en" ? "; " : "；");
   const suitButtons = ["S", "H", "D", "C", "NT"].map((s) => `<button type="button" data-suit="${s}" aria-pressed="${s === trump}"`
     + `${s === "NT" ? "" : ` aria-label="${t.suitName[s as "S"]}"`}${s === "H" || s === "D" ? ' class="red"' : ""}>${s === "NT" ? t.nt : SUIT_SIGN[s]}</button>`).join("");
   const options = RANKS.map((r) => `<option value="${r}"${r === rank ? " selected" : ""}>${r}</option>`).join("");
@@ -591,7 +606,7 @@ function jsonText(data: unknown): string {
 
 export function interactiveScript(lang: Lang): string {
   const t = T[lang];
-  const config = { sep: lang === "zh" ? "；" : "; ", step: t.step, play: t.play, pause: t.pause, g: t.g, suitName: t.suitName, sign: SUIT_SIGN,
+  const config = { sep: lang === "en" ? "; " : "；", step: t.step, play: t.play, pause: t.pause, g: t.g, suitName: t.suitName, sign: SUIT_SIGN,
     sidesLevel: t.sidesLevel, status: t.status, statusNt: t.statusNt };
   return SCRIPT.replace("__CONFIG__", jsonText({ ...config, ...howtoConfig(lang) })).replace("__LIB__", LADDER_JS.trim())
     .replace("__HOWTO__", HOWTO_JS.trim());

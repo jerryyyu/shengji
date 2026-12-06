@@ -154,3 +154,55 @@ def test_a_base_without_a_baseline_is_the_first_one(
     git(repo, "commit", "-q", "-m", "ratchet")
     assert run(repo, "--base", "first") == 0
     assert "first records no lint_baseline.json" in capsys.readouterr().out
+
+
+def fake_basedpyright(repo: Path, bin_dir: Path, monkeypatch: pytest.MonkeyPatch,
+                      script: str) -> None:
+    """A dev environment and a ``basedpyright`` running ``script`` first on PATH."""
+    python = repo / "server" / ".venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("")
+    tool = bin_dir / "basedpyright"
+    tool.write_text(f"#!/bin/sh\n{script}\n")
+    tool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+
+
+def pyright_report(repo: Path, *rows: tuple[str, str, str]) -> str:
+    """``echo`` of a basedpyright JSON report with ``(path, rule, severity)`` rows."""
+    report = {"generalDiagnostics": [{"file": str(repo / path), "rule": rule, "severity": level}
+                                     for path, rule, level in rows]}
+    return f"echo '{json.dumps(report)}'; exit 1"
+
+
+def test_type_errors_are_counted_apart_from_ruff_and_start_against_the_base(
+        repo: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    fake_basedpyright(repo, tmp_path_factory.mktemp("bin"), monkeypatch, pyright_report(
+        repo, ("server/shengji/old.py", "reportArgumentType", "error"),
+        ("server/shengji/old.py", "reportAny", "warning")))
+    assert run(repo, "--tool", "basedpyright", "--update") == 0
+    recorded = json.loads((repo / ratchet.BASELINE).read_text())
+    assert recorded["types:server/shengji"] == {"reportArgumentType": 1}
+    assert recorded["server/shengji"] == {"B006": 2, ratchet.LINES: LONG}   # ruff's, untouched
+    git(repo, "add", ratchet.BASELINE)
+    git(repo, "commit", "-q", "-m", "type baseline")
+    assert run(repo, "--tool", "basedpyright", "--base", "main") == 0
+    assert "main records no types:server/shengji" in capsys.readouterr().out
+
+
+def test_a_new_type_error_is_refused(repo: Path, tmp_path_factory: pytest.TempPathFactory,
+                                     monkeypatch: pytest.MonkeyPatch,
+                                     capsys: pytest.CaptureFixture[str]) -> None:
+    fake_basedpyright(repo, tmp_path_factory.mktemp("bin"), monkeypatch, pyright_report(
+        repo, ("server/scripts/x.py", "reportCallIssue", "error")))
+    assert run(repo, "--tool", "basedpyright") == 1
+    assert "types:server/scripts reportCallIssue: measured 1 > 0" in capsys.readouterr().out
+
+
+def test_a_failed_type_check_writes_nothing(repo: Path, tmp_path_factory: pytest.TempPathFactory,
+                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_basedpyright(repo, tmp_path_factory.mktemp("bin"), monkeypatch, "exit 3")
+    before = (repo / ratchet.BASELINE).read_bytes()
+    assert run(repo, "--tool", "basedpyright", "--update") == 2
+    assert (repo / ratchet.BASELINE).read_bytes() == before

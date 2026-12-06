@@ -185,7 +185,7 @@ textarea:focus-visible {
 
 .btn.danger {
   border-color: var(--danger-btn-edge);
-  color: var(--danger-label);
+  color: var(--danger-text);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -253,7 +253,7 @@ textarea:focus-visible {
 
 .off-tag {
   background: var(--off-tag);
-  color: var(--danger-label);
+  color: var(--danger-text);
 }
 
 /* the seat's countdown ticks each second beside an ellipsized name: fixed
@@ -865,7 +865,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
 .name-edit-input:focus { border-color: var(--team0); outline: none; }
 .name-edit-actions { display: flex; gap: 8px; }
 .name-edit-actions .btn { padding: 6px 12px; font-size: var(--fs-13); }
-.name-edit-error { color: var(--danger-label); font-size: var(--fs-12); }
+.name-edit-error { color: var(--danger-text); font-size: var(--fs-12); }
 
 .lobby-error {
   background: var(--danger-wash);
@@ -4437,7 +4437,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 
 .xr-error {
-  color: var(--xr-error);
+  color: var(--danger-text);
 }
 
 .xr-row {
@@ -6243,10 +6243,10 @@ button.grp-row:disabled { cursor: default; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .me-edit .grp-value.chev::after { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
-.grp-row.destructive { color: var(--destructive); }
+.grp-row.destructive { color: var(--danger-text); }
 .grp-row[aria-busy="true"] { cursor: progress; }
 .me-saving { font-size: var(--fs-15); }
-.grp-error { margin: 0; padding: 0 16px 10px; font-size: var(--fs-13); line-height: 1.35; color: var(--destructive); }
+.grp-error { margin: 0; padding: 0 16px 10px; font-size: var(--fs-13); line-height: 1.35; color: var(--danger-text); }
 .grp-head { margin: 4px 16px -6px; font-size: var(--fs-13); font-weight: 400; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
 .grp-foot { margin: -4px 16px 0; font-size: var(--fs-13); line-height: 1.35; color: var(--muted); }
 .grp-inset { padding: 4px 16px 12px; }
@@ -6899,7 +6899,7 @@ dialog.leave-sheet-backdrop {
   border: 1.5px solid var(--gold); background: linear-gradient(var(--gold-face-hi), var(--gold-face-lo)); color: var(--gold-ink);
 }
 .leave-sheet-actions button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
-.leave-sheet-error { margin: 0; font-size: 14px; line-height: 1.4; color: var(--danger-label); text-align: center; }
+.leave-sheet-error { margin: 0; font-size: 14px; line-height: 1.4; color: var(--danger-text); text-align: center; }
 @keyframes leave-sheet-in {
   from { opacity: 0; transform: scale(1.06); }
   to { opacity: 1; transform: none; }
@@ -7180,7 +7180,7 @@ dialog.leave-sheet-backdrop {
 }
 
 .opp-name-text.left-tag {
-  color: var(--danger-label);
+  color: var(--danger-text);
   font-style: italic;
 }
 

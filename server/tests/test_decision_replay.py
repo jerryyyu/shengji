@@ -70,6 +70,7 @@ def test_the_recording_names_the_release_and_covers_every_decision_kind() -> Non
     assert recording["schema"] == replay.SCHEMA
     assert recording["release"] == replay.RELEASE
     assert recording["games"] == [list(game) for game in replay.GAMES[ENGINE]]
+    assert recording["play_limit"] == replay.PLAY_LIMIT[ENGINE]
     kinds = {"declare", "bury", "play", *replay.COMMITTED.values(), "trump"}
     assert {row[0] for row in recording["rows"]} == kinds
     # a declaration was made, not only passed

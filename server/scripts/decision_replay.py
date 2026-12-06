@@ -43,18 +43,24 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 SERVER = Path(__file__).resolve().parents[1]
 if str(SERVER) not in sys.path:
     sys.path.insert(0, str(SERVER))
 
+if TYPE_CHECKING:
+    from shengji.api.server import Room
+
 SCHEMA = "decision-replay-v1"
 RELEASE = 56
 #: engine -> (game seed, rounds): consecutive rounds carry the bot's memory and the levels
-#: forward; with no wall clock deciding, the pure engine searches long enough that one
-#: round fits a CI job
+#: forward
 GAMES = {"compiled": ((5, 2), (11, 2)), "pure": ((5, 1),)}
+#: engine -> plays after which the replay stops (``None``: every play).  With no wall clock
+#: deciding, the pure engine's endgame searches run for minutes; its replay covers the
+#: deal's declare calls, the bury and the opening tricks.
+PLAY_LIMIT: dict[str, int | None] = {"compiled": None, "pure": 12}
 BOT_SEED = 13
 #: every wall-clock budget of a replayed decision (`_lift`)
 LIFTED_SECONDS = 600.0
@@ -98,6 +104,10 @@ class ReplayError(RuntimeError):
     """The replay could not run: the bot did not build or a round did not finish."""
 
 
+class _PlayLimit(Exception):
+    """The engine's play limit is reached: the replay stops after this commit."""
+
+
 def _without_clocks(value: object) -> object:
     """``value`` with every wall-clock field removed and arrays as lists, for hashing."""
     if isinstance(value, dict):
@@ -126,6 +136,8 @@ class _Capture:
     (attempted cards and record digest), and each action the server then committed."""
 
     rows: list[Row] = field(default_factory=list)
+    play_limit: int | None = None
+    plays: int = 0
 
     def declare(self, seat: int, *, final: bool, cards: list[str] | None, record: object) -> None:
         row: Row = ["declare", seat, final, list(cards or []), record_digest(record)]
@@ -133,6 +145,9 @@ class _Capture:
 
     def turn(self, phase: str, seat: int, *, cards: list[str], record: object) -> None:
         self.rows.append([phase, seat, cards, record_digest(record)])
+        self.plays += phase == "play"
+        if self.plays == self.play_limit:
+            raise _PlayLimit
 
     def log(self, kind: str, **data: object) -> None:
         """A room's ``log_event``: keeps the committed actions and the trump."""
@@ -226,15 +241,27 @@ async def _play_games(server: ModuleType, games: tuple[tuple[int, int], ...], *,
             _instrument(server, capture, room.bot)
         room.log_event = capture.log
         for _ in range(rounds):
-            room.game.start_round()
-            room.index_round()
-            await server.run_deal(room)
-            if room.bot_task is not None:
-                await room.bot_task
-            if room.round.phase != "round_end":
-                raise ReplayError(f"game {game_seed}: a round stopped in {room.round.phase} "
-                                  f"({room.task_exits})")
+            if not await _play_round(server, room):
+                return names
     return names
+
+
+async def _play_round(server: ModuleType, room: Room) -> bool:
+    """One round through the deal task and the bot pump; ``False`` once the play limit
+    stops the replay."""
+    assert room.game is not None
+    room.game.start_round()
+    room.index_round()
+    await server.run_deal(room)
+    try:
+        if room.bot_task is not None:
+            await room.bot_task
+    except _PlayLimit:
+        return False
+    phase = room.round.phase if room.round is not None else None
+    if phase != "round_end":
+        raise ReplayError(f"a round stopped in {phase} ({room.task_exits})")
+    return True
 
 
 def _lift(bot: object) -> None:
@@ -263,14 +290,15 @@ def replay(package_dir: Path, log_dir: Path) -> dict[str, object]:
     engine = _engine()
     print(f"engine: {engine}; boot registrations: {'all' if served.full else 'pv-search'}",
           flush=True)
-    capture = _Capture()
+    capture = _Capture(play_limit=PLAY_LIMIT[engine])
     games = GAMES[engine]
     built = asyncio.run(_play_games(server, games, capture=capture, served=served,
                                     log_dir=log_dir))
     if built != {served.bot_name}:
         raise ReplayError(f"the rooms built {sorted(built)}, not the manifest's {served.bot_name}")
     return {"schema": SCHEMA, "release": RELEASE, "bot_name": served.bot_name,
-            "games": [list(game) for game in games], "bot_seed": BOT_SEED,
+            "games": [list(game) for game in games], "play_limit": PLAY_LIMIT[engine],
+            "bot_seed": BOT_SEED,
             "rows": capture.rows}
 
 
@@ -287,7 +315,7 @@ def differences(expected: dict[str, object], observed: dict[str, object]) -> lis
     """One line per differing header field or row; a row whose cards agree and whose
     record digest differs is reported as a record change."""
     problems = [f"{key}: recorded {expected.get(key)!r}, observed {observed.get(key)!r}"
-                for key in ("schema", "release", "bot_name", "games", "bot_seed")
+                for key in ("schema", "release", "bot_name", "games", "play_limit", "bot_seed")
                 if expected.get(key) != observed.get(key)]
     want, got = expected["rows"], observed["rows"]
     assert isinstance(want, list) and isinstance(got, list)

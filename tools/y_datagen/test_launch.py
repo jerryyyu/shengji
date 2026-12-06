@@ -201,6 +201,28 @@ def test_progress_counts_only_published_pairs_and_reports_eta(tmp_path, monkeypa
     assert got['deadline_headroom_seconds'] == 580
 
 
+
+def test_resume_eta_uses_only_rounds_produced_by_this_attempt(tmp_path, monkeypatch):
+    shards = tmp_path / 'shards'
+    shards.mkdir()
+    for cluster in range(2):
+        for suffix in ('jsonl', 'json'):
+            (shards / f'cluster-{cluster:06d}.{suffix}').touch()
+    monkeypatch.setattr(launch.subprocess, 'check_output', lambda *a, **k: '')
+    spec = dict(output=str(tmp_path), rounds=10, workers=4, max_seconds=600)
+    starting_rounds = launch._completed_rounds(tmp_path)
+    assert launch.progress(spec, 123, 20, starting_rounds=starting_rounds)['eta_seconds'] is None
+
+    (shards / 'cluster-000002.jsonl').touch()
+    assert launch.progress(spec, 123, 20, starting_rounds=starting_rounds)['eta_seconds'] is None
+
+    (shards / 'cluster-000002.json').touch()
+    got = launch.progress(spec, 123, 20, starting_rounds=starting_rounds)
+    assert got['completed_rounds'] == 6
+    assert got['eta_seconds'] == 40
+    assert got['deadline_headroom_seconds'] == 580
+
+
 def admission_spec(tmp_path, monkeypatch):
     monkeypatch.setattr(launch, '_census', lambda: None)
     real = launch.subprocess.check_output

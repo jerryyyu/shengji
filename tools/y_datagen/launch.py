@@ -316,10 +316,16 @@ def attempt_paths(out):
     attempt = max(used) + 1
     return attempt, Path(f'{out}.log.{attempt}'), Path(f'{out}.terminal.{attempt}.json')
 
-def progress(spec, pid, elapsed):
-    shards = Path(spec['output']) / 'shards'
-    completed = sum(1 for p in shards.glob('cluster-*.jsonl')
-                    if p.with_suffix('.json').is_file()) * 2
+def _completed_rounds(out):
+    return 2 * sum(1 for p in (out / 'shards').glob('cluster-*.jsonl')
+                   if p.with_suffix('.json').is_file())
+
+
+def progress(spec, pid, elapsed, *, starting_rounds=0):
+    completed = _completed_rounds(Path(spec['output']))
+    produced = completed - starting_rounds
+    remaining = max(0, spec['rounds'] - completed)
+    eta = elapsed * remaining / produced if produced > 0 else None
     workers = None
     try:
         rows = subprocess.check_output(['ps', '-axo', 'ppid=,args='], text=True)
@@ -331,7 +337,7 @@ def progress(spec, pid, elapsed):
     return {'event': 'progress', 'stage': 'generation', 'completed_rounds': completed,
             'total_rounds': spec['rounds'], 'percent': 100 * completed / spec['rounds'],
             'elapsed_seconds': elapsed,
-            'eta_seconds': elapsed * (spec['rounds'] - completed) / completed if completed else None,
+            'eta_seconds': eta,
             'worker_limit': spec['workers'], 'live_worker_processes': workers,
             'deadline_headroom_seconds': max(0, spec['max_seconds'] - elapsed)}
 
@@ -490,6 +496,7 @@ def execute(spec, spec_sha, launcher):
                     raise Refused(f"existing shard {fault['shard']}: {fault['reason']}")
         if requested or any(present(path) for path in spec['holds']):
             raise Refused('stop requested before dispatch')
+        starting_rounds = _completed_rounds(out) if spec.get('resume') else 0
         with log_path.open('x') as log:
             proc = subprocess.Popen(command(spec), cwd=spec['source_dir'], stdout=log,
                                     stderr=subprocess.STDOUT, start_new_session=True)
@@ -521,7 +528,8 @@ def execute(spec, spec_sha, launcher):
                 break
             now = time.monotonic()
             if now >= next_progress:
-                print(json.dumps(progress(spec, proc.pid, now - started)), flush=True)
+                print(json.dumps(progress(spec, proc.pid, now - started,
+                                          starting_rounds=starting_rounds)), flush=True)
                 next_progress = now + 60
             time.sleep(1)
         until = time.monotonic()+30

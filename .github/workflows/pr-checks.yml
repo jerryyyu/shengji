@@ -219,8 +219,6 @@ jobs:
           uv run python scripts/test_checkout.py --engine pure -- -q -p no:cacheprovider --durations=10
           tests/test_test_checkout_reexec.py
           tests/test_release_ladder.py
-          tests/test_prepared_panel_runner.py
-          tests/test_sol_release_gate.py
           tests/test_engine_parity.py
           tests/test_pybot_inputs.py
           tests/test_ios_flavor_guard.py
@@ -250,12 +248,6 @@ jobs:
           tests/test_pv_exact_follow.py
           tests/test_test_checkout.py
           tests/test_decision_diagram.py
-          tests/test_prepare_llm_panel_roots.py
-          tests/test_panel_root_import.py
-          tests/test_launch_sol_recovery.py
-          tests/test_sol_recovery_memory_wait.py
-          tests/test_sealed_panel_reader.py
-          tests/test_sealed_readout_wrapper.py
           tests/test_offline_bot.py
           tests/test_bot_scheduler.py
           tests/test_server_ws.py
@@ -285,13 +277,7 @@ jobs:
           tests/test_fast_parity.py
           tests/test_production_package_gate.py
           tests/test_search_models.py
-          tests/test_panel_forfeit_alignment.py
-          tests/test_panel_memory_reader.py
-          tests/test_production_llm_panel_readout.py
-          tests/test_production_llm_panel.py
-          tests/test_launch_production_llm_panel.py
           tests/test_sol_linux_memory_guard.py
-          tests/test_stage1_seal_plan.py
           tests/test_engine.py
           tests/test_heuristic_lowest.py
           tests/test_heuristic_suit_groups.py
@@ -335,7 +321,6 @@ jobs:
           tests/test_paired_window_stats.py
           tests/test_comparator_bank.py
           tests/test_benchmark_*.py
-          tests/test_llm_benchmark_*.py
       # Every test module importing the engine boundary must also run here (or in
       # another compiled step); check_ci_test_selection.py enforces it.
       - name: Test compiled engine and policy parity
@@ -345,16 +330,9 @@ jobs:
         run: >-
           python3 scripts/ci/parallel.py --sessions 2 --shard ${{ matrix.shard }} --shards 2 --
           uv run python scripts/test_checkout.py --engine compiled -- -q -p no:cacheprovider --durations=10
-          tests/test_benchmark_final*.py
-          tests/test_stage1_seal_plan.py
           tests/test_mistake_dashboard.py
           tests/test_relaxed_bots.py
           tests/test_ranked_bots.py
-          tests/test_prepared_panel_runner.py
-          tests/test_llm_benchmark_rollouts.py
-          tests/test_production_llm_panel_readout.py
-          tests/test_llm_benchmark_games.py
-          tests/test_benchmark_terminal.py
           tests/test_engine_parity.py
           tests/test_fast_parity.py
           tests/test_offline_fixture_gen.py
@@ -370,9 +348,6 @@ jobs:
           tests/test_structured_bury.py
           tests/test_report_world_reuse.py
           tests/test_mc_benchmark_normalization.py
-          tests/test_benchmark_legacy_evidence.py
-          tests/test_benchmark_rollout_proof.py
-          tests/test_llm_benchmark_policy.py
           tests/test_engine.py
           tests/test_heuristic_suit_groups.py
           tests/test_memory.py
@@ -1033,9 +1008,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The Luna collector prompt profiles (compiled, one session per job) and the
-  # shared observation and ballot suite (pure, two sessions per job), each split
-  # across the two jobs by recorded time and run side by side as parallel steps.
+  # The observation and ballot suite (pure, two sessions per job), split across
+  # the two jobs by recorded time.
   luna-profiles:
     needs: changes
     if: needs.changes.outputs.selected == 'all' || fromJSON(needs.changes.outputs.jobs)['luna-profiles']
@@ -1066,110 +1040,36 @@ jobs:
           key: uv-0.10.4-dev-rl-${{ runner.os }}-${{ hashFiles('server/uv.lock') }}
       - name: Install locked development and RL environment
         run: python -m pip install uv==0.10.4 && uv sync --frozen --group dev --group rl
-      # The compiled engine serves only the Luna collector step. With no
-      # tests/test_luna_* module selected that step selects nothing and runs
-      # without SHENGJI_FAST, so the build is skipped.
-      - name: Build compiled engine
-        if: needs.changes.outputs.selected == 'all' || contains(needs.changes.outputs.selected, 'tests/test_luna_')
-        run: uv run python setup.py build_ext --inplace
       # Run any fallback fetch before the concurrent pytest sessions.
       - name: Review ledger guard before concurrent tests
         working-directory: server/tests
         run: python3 -c 'import sys; from pathlib import Path; sys.path.insert(0, "."); from review_ledger_guard import enforce_pr_head_extends_base; enforce_pr_head_extends_base(Path.cwd().parents[1])'
-      - parallel:
-          - name: Test Luna collector prompt profiles
-            env:
-              SHENGJI_FAST: ${{ (needs.changes.outputs.selected == 'all' || contains(needs.changes.outputs.selected, 'tests/test_luna_')) && '1' || '' }}
-            run: python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 2 -- uv run pytest -q -p no:cacheprovider tests/test_luna_attempt.py tests/test_luna_supervisor.py tests/test_luna_cli.py tests/test_luna_cli_reopen.py tests/test_luna_transport.py
-          - name: Test observation evidence and process containment
-            run: >-
-              python3 scripts/ci/parallel.py --sessions 2 --shard ${{ matrix.shard }} --shards 2 --
-              uv run python -B -m pytest -q -p no:cacheprovider --durations=10
-              tests/test_luna_attempt.py
-              tests/test_luna_supervisor.py
-              tests/test_s11_report_integration.py
-              tests/test_s11_model.py
-              tests/test_s11_persistence.py
-              tests/test_s11_phases.py
-              tests/test_s11_collection_phase.py
-              tests/test_s11_host_phase.py
-              tests/test_sealed_s11_readout.py
-              tests/test_s11_inventory.py
-              tests/test_s11_reconstruction.py
-              tests/test_s11_manifest.py
-              tests/test_s11_input_join.py
-              tests/test_s11_inputs.py
-              tests/test_s11_admission_once.py
-              tests/test_s11_staging.py
-              tests/test_s11_input_phase.py
-              tests/test_m9_panel_execution.py
-              tests/test_m9_panel_admission.py
-              tests/test_m9_panel_persistence.py
-              tests/test_panel_rank_root.py
-              tests/test_panel_rank_worker_reader_integration.py
-              tests/test_panel_rank_worker_authenticated_integration.py
-              tests/test_panel_rank_worker_isolated_integration.py
-              tests/test_m9_panel_publication.py
-              tests/test_observation_partial_evidence.py
-              tests/test_public_refusal_history.py
-              tests/test_bench_policy_rows_rss.py
-              tests/test_observation_process_cli.py
-              tests/test_observation_runtime.py
-              tests/test_observation_admission.py
-              tests/test_luna_startup_cleanup.py
-              tests/test_luna_cli.py
-              tests/test_luna_cli_reopen.py
-              tests/test_luna_transport.py
-              tests/test_observation_opportunity_integration.py
-              tests/test_ballot_selection.py
-              tests/test_ballot_matrix.py
-              tests/test_ballot_full_pool.py
-              tests/test_ballot_points_selection.py
-              tests/test_fixed_tape_capture.py
-              tests/test_fixed_tape_policy.py
-              tests/test_s11_report_summary.py
-              tests/test_s11_collection.py
-              tests/test_s11_once.py
-              tests/test_s11_schedule.py
-              tests/test_s11_cost_handoff.py
-              tests/test_s11_saved_readout.py
-              tests/test_s11_public_view.py
-              tests/test_s11_shard.py
-              tests/test_s11_selection.py
-              tests/test_s11_input_bundle.py
-              tests/test_s11_handoff.py
-              tests/test_s11_input_guard.py
-              tests/test_s11_input_worker.py
-              tests/test_s11_input_transfer.py
-              tests/test_fixed_tape_panel.py
-              tests/test_public_fixture_panel.py
-              tests/test_m9_replay_binding.py
-              tests/test_m9_panel_plan.py
-              tests/test_m9_capacity_timing.py
-              tests/test_m9_panel_recipe.py
-              tests/test_m9_panel_inputs.py
-              tests/test_m9_panel_authenticated_worker.py
-              tests/test_m9_panel_factory_preflight.py
-              tests/test_observation_queue_m9.py
-              tests/test_m9_panel_worker.py
-              tests/test_m9_panel_readout.py
-              tests/test_m9_panel_completion.py
-              tests/test_m9_panel_artifact_reader.py
-              tests/test_selected_panel_reader.py
-              tests/test_panel_rank_worker.py
-              tests/test_m9_panel_readout_worker.py
-              tests/test_m9_readout_persistence_roundtrip.py
-              tests/test_observation_summary.py
-              tests/test_tactical_public_observations.py
-              tests/test_observation_process.py
-              tests/test_ops_hostinfo.py
-              tests/test_observation_recipe.py
-              tests/test_observation_numeric_recipe.py
-              tests/test_observation_control_rejections.py
-              tests/test_observation_lease.py
-              tests/test_observation_runtime_fence.py
-              tests/test_observation_queue.py
-              tests/test_observation_worker.py
+      - name: Test observation evidence and process containment
+        run: >-
+          python3 scripts/ci/parallel.py --sessions 2 --shard ${{ matrix.shard }} --shards 2 --
+          uv run python -B -m pytest -q -p no:cacheprovider --durations=10
+          tests/test_panel_rank_root.py
+          tests/test_observation_partial_evidence.py
+          tests/test_public_refusal_history.py
+          tests/test_bench_policy_rows_rss.py
+          tests/test_observation_opportunity_integration.py
+          tests/test_ballot_matrix.py
+          tests/test_ballot_full_pool.py
+          tests/test_ballot_points_selection.py
+          tests/test_fixed_tape_capture.py
+          tests/test_fixed_tape_policy.py
+          tests/test_fixed_tape_panel.py
+          tests/test_public_fixture_panel.py
+          tests/test_m9_replay_binding.py
+          tests/test_m9_panel_plan.py
+          tests/test_observation_queue_m9.py
+          tests/test_m9_panel_worker.py
+          tests/test_m9_panel_readout.py
+          tests/test_m9_panel_completion.py
+          tests/test_tactical_public_observations.py
+          tests/test_ops_hostinfo.py
+          tests/test_observation_lease.py
+          tests/test_observation_queue.py
       - name: Upload recorded test durations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

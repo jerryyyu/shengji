@@ -46,26 +46,11 @@ server/tests/test_human_shards.py
 server/tests/test_invariants.py
 server/tests/test_luna_atomic_io.py
 server/tests/test_luna_game.py
-server/tests/test_luna_gameplay_tranches.py
-server/tests/test_luna_historical_analyze.py
-server/tests/test_luna_historical_compare.py
 server/tests/test_luna_historical_panel.py
-server/tests/test_luna_journal.py
-server/tests/test_luna_quality_analyze.py
-server/tests/test_luna_quality_compare.py
-server/tests/test_luna_quality_games.py
-server/tests/test_luna_quality_games_analyze.py
-server/tests/test_luna_quality_panel.py
-server/tests/test_luna_runtime.py
-server/tests/test_luna_timeout_cleanup.py
-server/tests/test_luna_token_batch.py
-server/tests/test_luna_token_pilot.py
-server/tests/test_luna_turn.py
 server/tests/test_net_rollout.py
 server/tests/test_pair_ballot_retention.py
 server/tests/test_parallel_decode.py
 server/tests/test_pilot_freezer.py
-server/tests/test_pinned_watchdog_adapter.py
 server/tests/test_prior_live_telemetry.py
 server/tests/test_provenance_admission.py
 server/tests/test_report_fold_throw_fail.py
@@ -98,7 +83,6 @@ server/tests/test_value_trajectory_core.py
 server/tests/test_vleaf_leaf.py
 server/tests/test_vleaf_screen.py
 server/tests/test_vleaf_variants.py
-server/tests/test_w32_llm_benchmark_cli.py
 server/tests/test_wide_tail_deadline_population.py
 server/tests/test_world_shortlist.py
 

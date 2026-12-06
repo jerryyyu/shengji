@@ -52,11 +52,11 @@ export interface OfferView {
   partner: { seat: number; name: string } | null;
 }
 
-export interface QueueNote { id: number; title: string; sub?: string }
+export interface QueueNote { id: number; title: string; sub?: string | undefined }
 
 /** The Play tab's counts: open tables (split by mode when the server
  *  says), people at them, people queued. */
-export type Presence = Omit<PresenceMsg, "type">;
+export type Presence = Omit<PresenceMsg, "type" | "ranked" | "casual"> & { ranked?: number | undefined; casual?: number | undefined };
 
 /** Where the Play tab's Ranked / Casual choice is kept on this device. */
 export const PLAY_MODE_KEY = "shengji.playMode";

@@ -164,7 +164,7 @@ describe("the Collection tab", () => {
     name: "Jerry Yu", email: "j@x", picture: null, display_name: null, name_shown: "Jerry",
     rounds_played: 14, ranked_wins: 14, ranked_games: 0, look: "tractor/red", companions: "team", features: { collection: true },
   };
-  const fetches: { url: string; init?: RequestInit }[] = [];
+  const fetches: { url: string; init?: RequestInit | undefined }[] = [];
   beforeEach(() => {
     fetches.length = 0;
     globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {

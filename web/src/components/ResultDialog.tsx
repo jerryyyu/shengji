@@ -6,7 +6,7 @@ import { useModalHost } from "../modalHosts";
  * `onDismiss` (a watcher's card, which acknowledges nothing): a tap on the
  * backdrop outside the card, or Escape, closes it. */
 export default function ResultDialog({ children, titleId, onDismiss }: {
-  children: ReactNode; titleId: string; onDismiss?: () => void;
+  children: ReactNode; titleId: string; onDismiss?: (() => void) | undefined;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useModalHost(ref);

@@ -5,7 +5,7 @@ import type { TweenClock } from "./motion";
 export interface CountUpOptions {
   duration?: number;
   /** Jump straight to a lower value (a new round resets points to 0). */
-  snapDown?: boolean;
+  snapDown?: boolean | undefined;
   clock?: TweenClock;
 }
 

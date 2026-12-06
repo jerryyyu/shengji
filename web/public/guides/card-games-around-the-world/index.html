@@ -142,6 +142,7 @@
   .play { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 20px;
           border: 1.5px solid #f2c14e; border-radius: 14px; background: linear-gradient(180deg, #8a6a22, #6b5219);
           color: #fff3cf; font-size: 17px; font-weight: 700; text-decoration: none; }
+  .langs { display: flex; flex-wrap: wrap; gap: 4px 14px; }
   .lang { font-size: 14px; }
   .note { margin-top: 40px; padding-top: 16px; border-top: 1px solid #3a4150; font-size: 14px; color: #9aa3b2; }
   .crumbs { margin: 16px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; color: #9aa3b2; }
@@ -205,7 +206,8 @@
 <body>
 <main>
 <header>
-  <a class="lang" href="/zh/guides" hreflang="zh-Hans" lang="zh-Hans">中文</a>
+  <span class="langs"><a class="lang" href="/zh/guides" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+  <a class="lang" href="/zh-hant/guides" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a></span>
   <a class="play" href="/">Play now</a>
 </header>
 <nav aria-label="Breadcrumb"><ol class="crumbs"><li><a href="/">Home</a></li><li><a href="/guides">Guides</a></li><li>Card games around the world: the game 8 countries play</li></ol></nav>

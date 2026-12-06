@@ -79,6 +79,24 @@ const T = {
     kittyRow: "底牌，闲家赢了最后一轮", att: "闲家", def: "庄家方", shown: "上文演示过",
     total: "轮次 {t} 分 + 抠底 {k} 分 = {f} 分", goal: "80 分上台",
   },
+  hant: {
+    seat: { N: "北家", E: "東家", S: "南家", W: "西家" } as Record<string, string>,
+    defend: "莊家方", attack: "閒家", cards: "25 張", kitty: "底牌 8 張",
+    seatsAlt: "從上往下看牌桌：南北是對家，是莊家方；東西是對家，是閒家。每人 25 張，中間扣著 8 張底牌。本站順時針出牌：北、東、南、西。",
+    yesPair: "是對子", yesTractor: "是拖拉機", no: "不是", level: "打 {r}", tap: "點一下看答案",
+    pts: "閒家得分", outcome: {
+      d3: "莊家方升 3 級", d2: "莊家方升 2 級", d1: "莊家方升 1 級", a0: "閒家上台", a: "閒家上台，升 {n} 級",
+    } as Record<string, string>,
+    band: "閒家得分", result: "結果", thisHand: "這一局",
+    lead: "首家出", hand: "你的手牌", legalPlays: "可以出的", anyN: "任意 {n} 張", positions: "首家出",
+    status: { ok: "可以。", win: "可以，而且能管上首家。", suit: "你手裡還有這門，得跟這門。",
+      pair: "你有這門的對子，得出對子。", tractor: "你有這門的拖拉機，得出拖拉機。",
+      all: "這門的牌得先全部跟出。", count: "選 {n} 張。" } as Record<string, string>,
+    leads: { single: "單張", pair: "對子", odd: "對子，你沒有對子", trump: "主對子", tractor: "拖拉機", void: "你沒有的花色" } as Record<string, string>,
+    trick: "輪", leader: "首家", won: "贏家", points: "分", pointsIn: "分", running: "閒家累計",
+    kittyRow: "底牌，閒家贏了最後一輪", att: "閒家", def: "莊家方", shown: "上文演示過",
+    total: "輪次 {t} 分 + 摳底 {k} 分 = {f} 分", goal: "80 分上台",
+  },
 } as const;
 
 function fill(s: string, v: Record<string, string | number>): string {
@@ -101,7 +119,7 @@ function cardsText(cards: string[], lang: Lang): string {
     if (c === "BJ" || c === "LJ") return esc(spoken(c, lang));
     const t = SUIT_SIGN[c[0]] + c.slice(1);
     return c[0] === "H" || c[0] === "D" ? `<span class="red">${t}</span>` : t;
-  }).join(cards.some((c) => c === "BJ" || c === "LJ") ? (lang === "zh" ? "、" : ", ") : "");
+  }).join(cards.some((c) => c === "BJ" || c === "LJ") ? (lang === "en" ? ", " : "、") : "");
 }
 
 function fan(cards: string[], scale = 0.72): string {
@@ -235,14 +253,14 @@ export function renderFollow(f: Record<string, string>, lang: Lang, inline: Inli
     const legal = Object.entries(c.plays).filter(([, v]) => v === "ok" || v === "win").map(([k]) => k.split(",").map((i) => hand[Number(i)]));
     const list = legal.length > 6
       ? esc(fill(t.anyN, { n: c.lead.length }))
-      : legal.map((cards) => cardsText(cards, lang)).join(lang === "zh" ? "、" : ", ");
+      : legal.map((cards) => cardsText(cards, lang)).join(lang === "en" ? ", " : "、");
     return `<li data-case="${id}"><strong>${esc(t.leads[id])}</strong>: ${esc(t.lead)} ${cardsText(c.lead, lang)}. ${esc(t.legalPlays)}: ${list}.</li>`;
   }).join("");
   // each lead also as text, so the shown lead has a text alternative beside its picture
   const data = Object.fromEntries(ids.map((id) => {
     const c = HOWTO_CASES.follow[id];
     return [id, { ...c, text: c.lead.map((x) => (x === "BJ" || x === "LJ" ? spoken(x, lang) : SUIT_SIGN[x[0]] + x.slice(1))).join(""),
-      said: c.lead.map((x) => spoken(x, lang)).join(lang === "zh" ? "、" : ", ") }];
+      said: c.lead.map((x) => spoken(x, lang)).join(lang === "en" ? ", " : "、") }];
   }));
   const caption = f.caption ? `<figcaption>${inline(f.caption)}</figcaption>` : "";
   return `<figure class="gi hw-follow" data-gi-follow data-cases='${JSON.stringify(data).replace(/'/g, "&#39;")}'>`
@@ -473,6 +491,10 @@ export function hasHowto(html: string): boolean {
 
 /** Who wrote the page, how it is checked, when it changed, where to report a mistake. */
 export function trustBlock(lang: Lang, updated: string): string {
+  if (lang === "hant") {
+    return `<aside class="trust" aria-label="關於本頁"><p>作者 Jerry Yu，《Sheng Ji – Play Tractor》開發者。本頁所有牌例都經過遊戲規則引擎校驗。</p>`
+      + `<p>最後更新：<time datetime="${updated}">${updated}</time> · <a href="/support">發現錯誤？告訴我們</a></p></aside>`;
+  }
   return lang === "zh"
     ? `<aside class="trust" aria-label="关于本页"><p>作者 Jerry Yu，《Sheng Ji – Play Tractor》开发者。本页所有牌例都经过游戏规则引擎校验。</p>`
       + `<p>最后更新：<time datetime="${updated}">${updated}</time> · <a href="/support">发现错误？告诉我们</a></p></aside>`

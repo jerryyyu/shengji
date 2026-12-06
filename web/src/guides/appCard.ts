@@ -24,6 +24,12 @@ const T = {
     line: "约朋友打，或者跟机器人练；三缺一，机器人补位。",
     label: `在 App Store 获取 ${APP_NAME}`,
   },
+  hant: {
+    category: "遊戲",
+    get: "取得",
+    line: "約朋友打，或者跟機器人練；三缺一，機器人補位。",
+    label: `在 App Store 取得 ${APP_NAME}`,
+  },
 } as const;
 
 export const APP_CARD_CSS = `

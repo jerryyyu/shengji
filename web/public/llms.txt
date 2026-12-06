@@ -47,7 +47,7 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 - [Card games for 4 players: 8 of the best, and how long each takes to learn](https://playshengji.com/guides/card-games-for-4-players): Eight card games for 4 players: Spades, Hearts, Euchre, Sheng Ji, Big Two, Durak, Jass and Bridge, with teams, decks and how long each takes to learn.
 - [Card games like Euchre and Spades: 10 partnership games to play next](https://playshengji.com/guides/card-games-like-euchre): Ten partnership games for Euchre or Spades fans: Five Hundred, Pinochle, Twenty-Nine, Jass, Sueca, Bid Whist, Tarneeb, Bridge, Sheng Ji and Tichu.
 
-## 攻略（中文）
+## 攻略（简体中文）
 
 - [升级（拖拉机、八十分）规则：怎么打，一局牌讲清楚](https://playshengji.com/zh/guides/how-to-play): 升级（拖拉机、80分）规则：先用一分钟看懂玩法，再用一局真实的牌，从发牌、亮主、埋底，一直讲到最后一轮抠底和算分升级。
 - [升级（拖拉机）速查表：牌的大小、分牌和计分规则](https://playshengji.com/zh/guides/cheat-sheet): 一页看完升级（拖拉机）规则：主牌从大到小的顺序、对子拖拉机和甩牌、跟牌规矩、分牌、升级计分表、亮主和埋底，外加十条新手要点。
@@ -69,6 +69,29 @@ Reading, summarising and linking to the public pages below is fine. If someone w
 - [难题精选 5：最后六张、三对方块，全甩](https://playshengji.com/zh/guides/tough-last-trick-throw): 你是闲家，先出，手里 ♦3♦3 ♦6♦6 ♦8♦8，你方 20 分。出单张、出一对，还是六张一起甩？数一下方块：只有 ♦J♦J 压得住你。模拟 256 局检验。
 - [100种纸牌游戏排行榜：从 S 级排到 D 级](https://playshengji.com/zh/guides/card-game-tier-list): 把全世界 100 种纸牌游戏按 S、A、B、C、D 排了一遍：升级、桥牌、斗地主、掼蛋在 S 级，红心大战、锄大地在 A 级，德州扑克只排到 C 级。每种写清哪国的、几个人玩、为什么排在这。
 - [4人局除了麻将还能玩什么？8种四人纸牌](https://playshengji.com/zh/guides/card-games-for-4-players): 四个人凑一桌，除了麻将还能打什么牌？升级、掼蛋、桥牌、红心大战、锄大地，再加三个国外的四人牌局，每个写清几副牌、怎么组队、多久能学会。斗地主为什么不算也说清楚。
+
+## 攻略（繁體中文）
+
+- [升級（拖拉機、八十分）規則：怎麼打，一局牌講清楚](https://playshengji.com/zh-hant/guides/how-to-play): 升級（拖拉機、80分）規則：先用一分鐘看懂玩法，再用一局真實的牌，從發牌、亮主、埋底，一直講到最後一輪摳底和算分升級。
+- [升級（拖拉機）速查表：牌的大小、分牌和計分規則](https://playshengji.com/zh-hant/guides/cheat-sheet): 一頁看完升級（拖拉機）規則：主牌從大到小的順序、對子拖拉機和甩牌、跟牌規矩、分牌、升級計分表、亮主和埋底，外加十條新手要點。
+- [升級、拖拉機、八十分有什麼區別？叫法和規矩對照](https://playshengji.com/zh-hant/guides/names-and-variants): 升級、拖拉機、雙升、八十分（80分）是同一種四人兩副牌的遊戲，找朋友是五人以上的變體。一張表對照各地規矩：摳底翻倍、甩牌罰分、打A，附英文叫法和摜蛋的區別。
+- [亮主怎麼亮：什麼時候亮、怎麼反、亮哪門](https://playshengji.com/zh-hant/guides/declaring-trump): 摸牌時怎麼亮主、什麼能反什麼，怎麼數一門值不值得亮，以及什麼時候別反對家。
+- [扣底（埋底）怎麼埋：該埋什麼、為什麼](https://playshengji.com/zh-hant/guides/burying-the-kitty): 莊家拿底後怎麼扣底、挑哪 8 張埋下去：用一手真實的 33 張牌，講摳底的風險、做絕門和該留的牌。
+- [對子、拖拉機和甩牌：怎麼出、怎麼跟、甩失敗怎麼辦](https://playshengji.com/zh-hant/guides/pairs-tractors-throws): 什麼算對子、什麼算拖拉機、什麼算甩牌，跟牌時必須怎麼跟，甩牌失敗會怎樣。
+- [升級怎麼算分：分牌、扣底摳底翻倍和升幾級](https://playshengji.com/zh-hant/guides/scoring-and-levels): 分怎麼數，扣底的分怎麼算、摳底怎麼翻倍，閒家多少分對應升降幾級，用實際的數一步步算給你看。
+- [升級算分器：誰升級、升幾級、下局誰坐莊](https://playshengji.com/zh-hant/guides/score-calculator): 填上閒家得分、底牌分數和最後一輪的出牌，馬上算出這一局的結果：哪方贏、升幾級、下局誰坐莊、這一盤是不是贏了。
+- [升級的數字：對子、拖拉機、大小王和底牌的機率](https://playshengji.com/zh-hant/guides/sheng-ji-by-the-numbers): 升級（拖拉機）一手牌有多大機會拿到對子、拖拉機或一對大王，底牌平均幾分，一盤要打多少局。每個數都寫明樣本和算法。
+- [記牌與算分：數主、算分、記絕門、看底牌](https://playshengji.com/zh-hant/guides/counting-cards): 升級（拖拉機）裡該記什麼、怎麼記：主還剩幾張、外面還有多少分、誰哪門絕了、底裡埋了什麼。附一份簡短的口訣，和一手真實的牌：數清一門就定了這一輪。
+- [升級怎麼贏？老手的 6 個習慣](https://playshengji.com/zh-hant/guides/how-to-win): 規則會了，升級（拖拉機）的輸贏就看這 6 個習慣：數分、記主、開局怎麼出、埋底不亂埋分、對家拿穩了才送分、大主留到最後。附一手真實的牌，每一步都問過高級機器人。
+- [牌爛怎麼打？升級爛牌5招](https://playshengji.com/zh-hant/guides/bad-hand): 主少、沒對子、分還散著，這手升級（拖拉機）牌怎麼打？5 招：送分、跟小牌、出對家缺的門、短門出完就斃、當莊不埋分。每個局面都問過 app 裡的高級機器人。
+- [難題精選：五個升級實戰局面，逐一模擬檢驗](https://playshengji.com/zh-hant/guides/toughest-decisions): 從我們 AI 的對局裡挑出的五個升級（拖拉機）難題：一次扣底、四次出牌。每種出法都模擬打完 256 局，每篇給出數字和道理。
+- [難題精選 1：短門寧可帶分也要埋絕](https://playshengji.com/zh-hant/guides/tough-bury-short-suits): 你是莊家，無主，手裡 33 張。埋 20 分把兩門短門埋絕，還是一分不埋？模擬 256 局，埋絕短門的埋法平均每局多升 0.6 級。
+- [難題精選 2：對家的甩牌穩了，把分墊上去](https://playshengji.com/zh-hant/guides/tough-feed-partners-throw): 對家甩了五張梅花，你一張梅花都沒有。墊 45 分，還是墊五張空牌？模擬 256 局，你方每局都贏下這一輪，墊分平均每局多 0.9 級。
+- [難題精選 3：最後一家還管得上，就別送分](https://playshengji.com/zh-hant/guides/tough-dont-feed-the-trick): 對家的 ♠10 暫時最大，你黑桃已絕。墊 ♥10，還是斃？數一下就知道：比 ♠10 大的黑桃只剩一張。模擬 256 局檢驗。
+- [難題精選 4：大王留著守最後一輪](https://playshengji.com/zh-hant/guides/tough-keep-the-big-jokers): 你是莊家，最後出，一對大王穩拿這一輪 10 分。拿，還是讓？模擬 256 局，留著大王平均每局多升大約三分之二級。
+- [難題精選 5：最後六張、三對方塊，全甩](https://playshengji.com/zh-hant/guides/tough-last-trick-throw): 你是閒家，先出，手裡 ♦3♦3 ♦6♦6 ♦8♦8，你方 20 分。出單張、出一對，還是六張一起甩？數一下方塊：只有 ♦J♦J 壓得住你。模擬 256 局檢驗。
+- [100種紙牌遊戲排行榜：從 S 級排到 D 級](https://playshengji.com/zh-hant/guides/card-game-tier-list): 把全世界 100 種紙牌遊戲按 S、A、B、C、D 排了一遍：升級、橋牌、鬥地主、摜蛋在 S 級，傷心小棧、鋤大地在 A 級，德州撲克只排到 C 級。每種寫清哪國的、幾個人玩、為什麼排在這。
+- [4人局除了麻將還能玩什麼？8種四人紙牌](https://playshengji.com/zh-hant/guides/card-games-for-4-players): 四個人湊一桌，除了麻將還能打什麼牌？升級、摜蛋、橋牌、傷心小棧、鋤大地，再加三個國外的四人牌局，每個寫清幾副牌、怎麼組隊、多久能學會。鬥地主為什麼不算也說清楚。
 
 <!-- /guides -->
 

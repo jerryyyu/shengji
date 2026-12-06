@@ -1,0 +1,14 @@
+{
+  "name": "rt6-mini-leg14-3001065060",
+  "purpose": "trajectory",
+  "seed0": 3001065060,
+  "clusters": 5000,
+  "span": [
+    3001065060,
+    3001070060
+  ],
+  "created_at": "2026-12-06T22:49:22Z",
+  "host": "mini",
+  "git_head": "2f793e9b4cde678aa42dc4741c1ae78cd7cf1fbf",
+  "note": "RT6 Mini unlabeled R56 trajectory window for the next fit. Admit after the preceding leg is archived and restore-verified."
+}

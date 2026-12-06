@@ -13,9 +13,8 @@ action the server then commits is a row too, from the room's own log events: the
 engine applied (a failed throw plays fewer than were chosen; a refused declaration has no
 row) and the trump each round settles.
 
-Pacing is set to zero, and the play, bury and belief-preparation budgets are lifted as
-the release wiring witness lifts them (`releases._lift_budgets`), so a slow host cannot
-turn a decision into a budget fallback.  Each engine has its own recording: on these
+Pacing is set to zero, and every wall-clock budget of a decision is lifted (`_lift`), so
+a slow host or the pure engine cannot cut a search short.  Each engine has its own recording: on these
 seeds the pure and compiled engines do not make every decision alike.  The recordings come
 from the CI runner (Linux x86-64).  On another platform the record digests can differ
 (floating-point rounding in the value nets) where the cards agree; ``check`` reports such
@@ -55,6 +54,8 @@ RELEASE = 56
 #: (game seed, rounds): consecutive rounds carry the bot's memory and the levels forward
 GAMES = ((5, 2), (11, 2))
 BOT_SEED = 13
+#: every wall-clock budget of a replayed decision (`_lift`)
+LIFTED_SECONDS = 600.0
 #: modules that register bots from the environment when imported
 SELF_REGISTERING = ("shengji.train.pv_search_policy", "shengji.eval.served_config")
 #: a record field holding a wall-clock measurement is named ``seconds`` or ends so
@@ -235,10 +236,15 @@ async def _play_games(server: ModuleType, *, capture: _Capture, served: _Served,
 
 
 def _lift(bot: object) -> None:
+    """No wall clock decides: the play, bury and exact-lead budgets and the belief
+    preparation are `LIFTED_SECONDS`, so a decision the served caps let complete is
+    unchanged and a slow engine or host cannot cut a search short."""
     releases = importlib.import_module("shengji.releases")
     belief = importlib.import_module("shengji.ai.belief_numpy")
     releases._lift_budgets(bot)
-    _set(belief, PREP_SECONDS=60.0)
+    _set(bot, serving_budget_seconds=LIFTED_SECONDS, bury_serving_budget_seconds=LIFTED_SECONDS,
+         exact_lead_max_seconds=LIFTED_SECONDS)
+    _set(belief, PREP_SECONDS=LIFTED_SECONDS)
 
 
 def replay(package_dir: Path, log_dir: Path) -> dict[str, object]:

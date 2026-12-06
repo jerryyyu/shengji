@@ -84,6 +84,32 @@ def test_s190_census_requires_exact_released_child(s190_spec, monkeypatch, name,
         launch._census(s190=bindings)
 
 
+def test_s190_reader_admits_only_the_named_single_thread_process(s190_spec, monkeypatch):
+    lane, spec = s190_spec
+    wrapper = lane / 'read.r1.sh'
+    reader = Path.home() / 'Projects/shengji-wt/codex-s190-sidecar-reader/dev/s190/selected_readout.py'
+    spec['files'].update({str(wrapper): 'wrapper_pin', str(reader): 'reader_pin'})
+    spec['output'] = str(Path.home() / 'fleet/codex-rt6-tranche2-leg12-prep/store')
+    spec['seed'] = 3000055000
+    argv = '/bin/python -B -m dev.s190.selected_readout --scratch /tmp/claude-s190 --threads 1'
+    spec['s190_reader'] = {'pid': 3002, 'parent_pid': 3001, 'argv': argv}
+    binding = launch._s190_reader_binding(spec)
+    parent, child = f'3001 1 bash bash {wrapper}', f'3002 3001 Python {argv}'
+    rows = [parent, child]
+    monkeypatch.setattr(launch.subprocess, 'check_output', lambda *args, **kw: '\n'.join(rows))
+    launch._census(s190_reader=binding)
+    for changed in ([child], [parent + ' --changed', child],
+                    [parent, child + ' --changed'], [parent, child.replace('3002', '3003')],
+                    [parent, child, f'3003 3001 Python {argv}']):
+        rows[:] = changed
+        with pytest.raises(launch.Refused, match='competing process'):
+            launch._census(s190_reader=binding)
+    with pytest.raises(launch.Refused, match='exact single-thread command'):
+        launch._s190_reader_binding(dict(spec, s190_reader=dict(spec['s190_reader'], argv=argv[:-1] + '2')))
+    with pytest.raises(launch.Refused, match='pinned reader'):
+        launch._s190_reader_binding(dict(spec, files={str(wrapper): 'wrapper_pin'}))
+
+
 def test_s190_binding_requires_pinned_labeled_tranche_and_canonical_argv(s190_spec):
     lane, spec = s190_spec
     argv = spec['s190_baseline_argv']

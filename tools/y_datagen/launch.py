@@ -37,7 +37,7 @@ def _release(path, launcher_sha, spec_sha):
 def present(path):
     return os.path.lexists(path)
 
-def _census(observer_argv=None, *, s190=None):
+def _census(observer_argv=None, *, s190=None, s190_reader=None):
     # ucomm keeps the executable name when macOS truncates a long executable path.
     rows = subprocess.check_output(['ps', '-axww', '-o', 'pid=,ppid=,ucomm=,args='], text=True)
     parsed = [r.split(None, 3) for r in rows.splitlines() if r.strip()]
@@ -57,6 +57,12 @@ def _census(observer_argv=None, *, s190=None):
         exe = Path(comm).name.lower()
         if 'python' in exe and argv == observer_argv:
             continue
+        if s190_reader and 'python' in exe and not matched_s190:
+            reader_pid, parent_pid, expected_parent, expected_argv = s190_reader
+            if ((int(raw_pid), int(raw_parent)) == (reader_pid, parent_pid)
+                    and commands.get(parent_pid) == expected_parent and argv == expected_argv):
+                matched_s190 = True
+                continue
         if s190 and 'python' in exe and not matched_s190:
             binding = s190.get((commands.get(int(raw_parent)), argv))
             if binding is not None:
@@ -97,6 +103,29 @@ def _s190_census_binding(spec):
     if not bindings:
         raise Refused('S190 co-run requires a pinned supervisor')
     return bindings
+
+
+def _s190_reader_binding(spec):
+    binding = spec['s190_reader']
+    if not isinstance(binding, dict) or set(binding) != {'pid', 'parent_pid', 'argv'}:
+        raise Refused('expected one exact S190 reader command and process pair')
+    pid, parent, argv = binding['pid'], binding['parent_pid'], binding['argv']
+    home = Path.home()
+    wrapper = home / 'fleet/claude-s190-corun/read.r1.sh'
+    reader = home / 'Projects/shengji-wt/codex-s190-sidecar-reader/dev/s190/selected_readout.py'
+    out = home / 'fleet/codex-rt6-tranche2-leg12-prep/store'
+    words = argv.split() if isinstance(argv, str) else []
+    thread = words.index('--threads') if words.count('--threads') == 1 else len(words)
+    if ('tranche_reservation' not in spec or 'declare_teacher' not in spec
+            or spec['output'] != str(out) or spec['seed'] != 3000055000
+            or type(pid) is not int or type(parent) is not int or min(pid, parent) <= 1
+            or pid == parent or argv != ' '.join(words)
+            or words[1:4] != ['-B', '-m', 'dev.s190.selected_readout']
+            or words[thread:thread + 2] != ['--threads', '1']):
+        raise Refused('S190 reader census requires the labeled leg12 and an exact single-thread command')
+    if any(path.resolve() != path or str(path) not in spec['files'] for path in (wrapper, reader)):
+        raise Refused('S190 reader census requires canonical pinned reader and supervisor paths')
+    return pid, parent, ('bash', f'bash {wrapper}'), argv
 
 
 def _check_s190_release(release, sha):
@@ -247,7 +276,13 @@ def _admit(spec):
     if 's190_baseline_argv' in spec:
         if observer is not None:
             raise Refused('choose one census exception')
-        _census(s190=_s190_census_binding(spec))
+        bindings = _s190_census_binding(spec)
+        if 's190_reader' in spec:
+            _census(s190=bindings, s190_reader=_s190_reader_binding(spec))
+        else:
+            _census(s190=bindings)
+    elif 's190_reader' in spec:
+        raise Refused('S190 reader census requires the existing labeled co-run guards')
     elif observer is None:
         _census()
     else:

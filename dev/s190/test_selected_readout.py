@@ -162,6 +162,21 @@ def test_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, mon
         _, best = ur.load_checkpoint(scratch / "end-only" / "best.pt")
         assert "diagnose_shard_memory" not in best["run"]["polish"]
 
+    if fit_arm == "A":
+        scores = iter(float(i) for i in range(post_fit.POLISH_EPOCHS + 1))
+        monkeypatch.setattr(ur, "polish_eval", select_epoch)
+        assert scratch_polish.main([
+            *produce_args, "--variant", "combo", "--prefetch", "2", "--defer-stats", "--resident-shard",
+        ]) == 0
+        selected = scratch / "combo" / "selected.pt"
+        selection = json.loads(capsys.readouterr().out.splitlines()[-1])
+        assert selection["selected_epoch"] == 0
+        assert selection["selected_sha256"] == _hash(selected) != fit_sha
+        _, saved = ur.load_checkpoint(selected)
+        settings = saved["run"]["polish"]
+        assert settings["double_readout_width"] and settings["end_of_trick_value_only"]
+        assert all(option not in settings for option in ur.POLISH_SPEED_OPTIONS)
+
     assert {path: _hash(path) for path in fit_files} == fit_files
     assert {path: _hash(path) for path in cache_files} == cache_files
     assert not (scratch / "baseline/selected.pt").samefile(checkpoint)

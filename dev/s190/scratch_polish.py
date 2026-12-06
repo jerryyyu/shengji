@@ -23,6 +23,9 @@ class _RUsageInfoV0(ctypes.Structure):
     ]
 
 
+POLISH_VARIANTS = {**VARIANTS, "combo": (True, True)}
+
+
 def _memory_sampler(device, status):
     """Sample the polish process without changing allocator settings or flushing the cache."""
     import torch
@@ -114,9 +117,12 @@ def main(argv=None):
     parser.add_argument("--init-sha256", required=True)
     parser.add_argument("--cache-encode-sha256", required=True)
     parser.add_argument("--scratch", required=True, type=Path, help="pre-created S190 output root outside the RT5 fit")
-    parser.add_argument("--variant", choices=VARIANTS, required=True)
+    parser.add_argument("--variant", choices=POLISH_VARIANTS, required=True)
     parser.add_argument("--device", choices=("cpu", "mps"), required=True)
     parser.add_argument("--threads", type=int, default=16)
+    parser.add_argument("--prefetch", type=int, default=0, metavar="DEPTH")
+    parser.add_argument("--defer-stats", action="store_true")
+    parser.add_argument("--resident-shard", action="store_true")
     parser.add_argument("--diagnose-shard-memory", action="store_true",
                         help="record macOS footprint, RSS and MPS allocations at shard boundaries")
     parser.add_argument("--trim-mps-at-shard-end", action="store_true",
@@ -128,6 +134,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.threads < 1:
         parser.error("threads must be positive")
+    if args.prefetch < 0:
+        parser.error("--prefetch must be nonnegative")
     if args.diagnose_shard_memory and args.finish_selection:
         parser.error("shard memory diagnostics require a polish invocation")
     if args.trim_mps_at_shard_end and (args.device != "mps" or args.finish_selection):
@@ -156,7 +164,7 @@ def main(argv=None):
     if placement and post_fit.overlapping_directories(Path(placement["external"]).parent, scratch):
         raise ValueError("S190 scratch overlaps the external RT5 cache")
 
-    wide, end_only = VARIANTS[args.variant]
+    wide, end_only = POLISH_VARIANTS[args.variant]
     observer = _shard_observer(args.device, status, diagnose=args.diagnose_shard_memory,
                                trim=args.trim_mps_at_shard_end, limit=args.diagnose_shard_limit)
     rc = post_fit.polish_checkpoint(
@@ -164,6 +172,7 @@ def main(argv=None):
         expected_sample=receipt, expected_cache_encode=encode, placement=placement, epoch_checkpoint=True,
         device=args.device, threads=args.threads, finish_selection=args.finish_selection,
         copy_initial_selection=True, double_readout_width=wide, end_of_trick_value_only=end_only,
+        prefetch=args.prefetch, defer_stats=args.defer_stats, resident_shard=args.resident_shard,
         shard_observer=observer,
     )
     if rc:

@@ -2,8 +2,9 @@
 """Decision replay: the served bot, built and driven as the server drives it, decides the
 same as the recording.
 
-The bot comes from a `Room` built from the release manifest's env (the server's own
-registration and ``make_bot``).  Seeded games run through the server's deal task
+The bot is built from the release manifest's env as a server ``Room`` builds it: the
+server's boot registrations, then ``make_bot(SHENGJI_BOT, seed)`` (`releases._build`, as
+the release wiring witness builds it).  Seeded games run through the server's deal task
 (`server.run_deal`, which calls `_bot_declares`) and its bot pump (`server.pump_bots`:
 `_paced_bot_step` deep-copies the bot and the round as `_snapshot_bot_turn` does, and
 `_commit_bot_turn` commits).  Every declare call, bury and play is one row: the cards and
@@ -48,6 +49,8 @@ RELEASE = 56
 #: (game seed, rounds): consecutive rounds carry the bot's memory and the levels forward
 GAMES = ((5, 2), (11, 2))
 BOT_SEED = 13
+#: modules that register bots from the environment when imported
+SELF_REGISTERING = ("shengji.train.pv_search_policy", "shengji.eval.served_config")
 #: a record field holding a wall-clock measurement is named ``seconds`` or ends so
 CLOCK_SUFFIXES = ("seconds", "_ms")
 
@@ -125,12 +128,34 @@ def _engine() -> str:
     return "pure" if pure else "compiled"
 
 
-def _served_env(package_dir: Path) -> tuple[dict[str, str], str]:
+@dataclass(frozen=True)
+class _Served:
+    """The release's env on the local packages, and how the bot is built from it."""
+
+    env: dict[str, str]
+    bot_name: str
+    #: every package is local: the build makes all the server's boot registrations
+    full: bool
+
+
+def _served(package_dir: Path) -> _Served:
+    """A package absent from ``package_dir`` keeps its volume path, as in
+    `releases.wiring`; the CI runners hold every package the stages name but not the
+    release-28 shortlist package, which only boot registrations of other bots name."""
     releases = importlib.import_module("shengji.releases")
     manifest = releases.load(RELEASE)
-    env = releases.local_env(manifest, releases.package_paths(manifest, package_dir))
-    return ({k: v for k, v in env.items() if k not in releases.PROCESS_KEYS},
-            manifest["bot_name"])
+    paths = releases.package_paths(manifest, package_dir)
+    env = releases.local_env(manifest, paths)
+    return _Served(env={k: v for k, v in env.items() if k not in releases.PROCESS_KEYS},
+                   bot_name=manifest["bot_name"], full=set(paths) == set(manifest["packages"]))
+
+
+def _build_bot(served: _Served) -> object:
+    """The served bot as the server's ``Room`` makes it (``make_bot(SHENGJI_BOT, seed)``),
+    after the server's boot registrations (`releases._build`)."""
+    releases = importlib.import_module("shengji.releases")
+    _registration, bot = releases._build(served.env, served.full, BOT_SEED)
+    return bot
 
 
 def _instrument(server: ModuleType, capture: _Capture, bot: _Declarer) -> None:
@@ -162,13 +187,14 @@ def _instrument(server: ModuleType, capture: _Capture, bot: _Declarer) -> None:
     _set(cls, decide_declare=recorded_declare)
 
 
-async def _play_games(server: ModuleType, capture: _Capture, log_dir: Path) -> set[str]:
-    """Plays `GAMES`; returns the names of the bots the rooms built."""
+async def _play_games(server: ModuleType, *, capture: _Capture, served: _Served,
+                      log_dir: Path) -> set[str]:
+    """Plays `GAMES`, a freshly built bot per room; returns the names of those bots."""
     game_module = importlib.import_module("shengji.engine.game")
     names: set[str] = set()
     for index, (game_seed, rounds) in enumerate(GAMES):
         room = server.Room(code="REPLAY", game=game_module.Game(random.Random(game_seed)),
-                           bot_seed=BOT_SEED, log_dir=log_dir,
+                           bot=_build_bot(served), bot_seed=BOT_SEED, log_dir=log_dir,
                            seats=[server.Seat(str(seat), is_bot=True) for seat in range(4)])
         names.add(str(getattr(room.bot, "policy_name", None)))
         _lift(room.bot)
@@ -196,15 +222,22 @@ def _lift(bot: object) -> None:
 
 def replay(package_dir: Path, log_dir: Path) -> dict[str, object]:
     """The recording this tree produces: the release, the bot's name and every row."""
-    env, bot_name = _served_env(package_dir)
-    os.environ.update(env)
+    served = _served(package_dir)
+    # Imported before the env is set, as in the release wiring tests: these modules also
+    # register bots from the env at import, which `_build_bot` does explicitly, and no
+    # module reads a release-56 key at import.  A package absent here (keeping its volume
+    # path) is then only named, never opened.
     server = importlib.import_module("shengji.api.server")
-    print(f"engine: {_engine()}", flush=True)
+    for module in SELF_REGISTERING:
+        importlib.import_module(module)
+    os.environ.update(served.env)
+    print(f"engine: {_engine()}; boot registrations: {'all' if served.full else 'pv-search'}",
+          flush=True)
     capture = _Capture()
-    built = asyncio.run(_play_games(server, capture, log_dir))
-    if built != {bot_name}:
-        raise ReplayError(f"the rooms built {sorted(built)}, not the manifest's {bot_name}")
-    return {"schema": SCHEMA, "release": RELEASE, "bot_name": bot_name,
+    built = asyncio.run(_play_games(server, capture=capture, served=served, log_dir=log_dir))
+    if built != {served.bot_name}:
+        raise ReplayError(f"the rooms built {sorted(built)}, not the manifest's {served.bot_name}")
+    return {"schema": SCHEMA, "release": RELEASE, "bot_name": served.bot_name,
             "games": [list(game) for game in GAMES], "bot_seed": BOT_SEED,
             "rows": capture.rows}
 

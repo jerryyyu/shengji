@@ -21,7 +21,8 @@ import pytest
 SERVER = Path(__file__).resolve().parents[1]
 SCRIPT = SERVER / "scripts" / "decision_replay.py"
 ENGINE = "compiled" if os.environ.get("SHENGJI_FAST") == "1" else "pure"
-RECORDING = SERVER / "releases" / f"r56.replay.{ENGINE}.json"
+# a subdirectory: readers glob ``releases/r*.json`` as manifests
+RECORDING = SERVER / "releases" / "replay" / f"r56.{ENGINE}.json"
 REQUIRE_PACKAGE = os.environ.get("SHENGJI_REQUIRE_PV_PACKAGE") == "1"
 
 spec = importlib.util.spec_from_file_location("decision_replay", SCRIPT)

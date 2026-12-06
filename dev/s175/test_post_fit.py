@@ -19,9 +19,10 @@ from shengji.ai.heuristic import HeuristicBot
 from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
 from shengji.train import belief_seq as bs, unified_readout as ur, unified_seq as us
 from tests.test_unified_readout import _readout_ckpt
-from tests.test_unified_seq import extract_dir, synthetic_cluster, write_store
+from tests.test_unified_seq import _declare_leg_fixture, extract_dir, synthetic_cluster, write_store
 
 import capacity_report
+import declare_play_control as play_control
 import heldout_loss
 import post_fit
 import post_fit_plan
@@ -55,6 +56,155 @@ def run_fit(root, arm, init, train, calibration):
     return fit, ["--fit", str(fit), "--arm", arm, "--fit-settings-sha256",
                  post_fit.settings_digest(ur._run_identity(ur.build_parser().parse_args(argv))),
                  "--init-sha256", ur.us.sha256_file(init), "--cache-sample-rows", "2000", "--device", "cpu"]
+
+
+def test_declare_off_play_control_uses_same_sealed_deals_and_refuses_label_overlap(tmp_path, capsys):
+    def seeded_extract(root, start, count, calib):
+        store = write_store(root / "store", [synthetic_cluster(seed) for seed in range(start, start + count)],
+                            seed0=start, seeded=True)
+        return extract_dir(store, root / "rt4-extract", calib=calib, task_clusters=1)
+
+    train = seeded_extract(tmp_path / "train", 500, 9, .4)
+    calib = seeded_extract(tmp_path / "calib", 520, 6, .5)
+    reserve = tmp_path / "reserved"
+    holdout = seeded_extract(reserve, 540, 4, .25)
+    initializer = _readout_ckpt(tmp_path)
+    digest = us.sha256_file(initializer)
+    label_args, _ = _declare_leg_fixture(tmp_path, train)
+    argv = ["train", "--data", str(train), "--calib-data", str(calib), "--init-readout-ckpt", str(initializer),
+            "--init-sha256", digest, "--threads", "1", "--loader-threads", "1", "--epochs", "1",
+            "--rounds-per-batch", "2", "--buffer-chunks", "1", "--report-buffer", "1"]
+    preview = tmp_path / "preview"
+    assert ur.main([*argv, "--out", str(preview), "--preview-epoch-updates", "--preview-repeat-seed", "9"]) == 0
+    planned = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert planned["repeat_seed"] == 9 and planned["control_seed"] != 9
+    assert planned["calibration_chunks"] == len(us.entries_for([str(calib)], "calib"))
+    updates, = planned["expected_epoch_updates"]
+    assert updates == len(us.entries_for([str(train)], "train"))
+    assert not preview.exists()
+    argv.extend(("--expected-epoch-updates", str(updates)))
+    control, joint = tmp_path / "control", tmp_path / "joint"
+    short = tmp_path / "short"
+    assert ur.main([*argv, "--out", str(short), "--max-steps", "1"]) == 1
+    assert "executed 1 optimizer updates" in (short / "status.log").read_text()
+    assert not (short / "best.pt").exists()
+    assert ur.main([*argv, "--out", str(control), "--pause-at-report"]) == 7
+    assert ur.main([*argv, "--out", str(control)]) == 0
+    assert ur.main([*argv, "--out", str(joint), *label_args]) == 0
+    control_run, joint_run = [json.loads((root / "run.json").read_text()) for root in (control, joint)]
+    report = tmp_path / "play-control.json"
+    hold = tmp_path / "HOLD"
+    compare = ["--control", str(control), post_fit.settings_digest(control_run),
+               "--joint", str(joint), post_fit.settings_digest(joint_run), "--init-sha256", digest,
+               "--expected-epoch-updates", str(updates),
+               "--holdout", str(reserve), us.sha256_file(holdout / "manifest.json"),
+               us.sha256_file(holdout / "hist/manifest.json"), us.sha256_file(reserve / "store/manifest.json"),
+               "--max-rows", "4000", "--hold", str(hold), "--report", str(report)]
+    with pytest.raises(SystemExit, match="2"):
+        play_control.main([*compare, "--max-loss-increase", "belief", "0"])
+    assert not report.exists()
+
+    def loss_bounds(bound):
+        return [arg for head in heldout_loss.LOSSES for arg in ("--max-loss-increase", head, bound)]
+
+    with pytest.raises(SystemExit, match="2"):
+        play_control.main([*compare, *loss_bounds("nan")])
+    assert not report.exists()
+    bounded = [*compare, *loss_bounds("10")]
+    hold.touch()
+    with pytest.raises(ValueError, match="HOLD"):
+        play_control.main(bounded)
+    hold.unlink()
+    wrong = bounded.copy()
+    wrong[wrong.index("--expected-epoch-updates") + 1] = str(updates + 1)
+    with pytest.raises(ValueError, match="predeclared optimizer update schedule"):
+        play_control.main(wrong)
+    for path in (reserve / "store/shards").glob("*.jsonl"):
+        path.unlink()
+    assert play_control.main(bounded) == 0
+    result = json.loads(report.read_text())
+    assert result["optimizer_updates_per_epoch"] == [updates]
+    assert result["control_selected_updates"] == result["joint_selected_updates"] == updates
+    assert result["deals"] == 4 and result["losses"].keys() == heldout_loss.LOSSES.keys()
+    assert result["joint_sha256"] == us.sha256_file(joint / "best.pt")
+    assert result["play_loss_gate"] == {
+        "status": "PASS", "max_loss_increase": dict.fromkeys(heldout_loss.LOSSES, 10.0),
+        "passed_by_head": dict.fromkeys(heldout_loss.LOSSES, True),
+    }
+    failed_report = report.with_name("play-control-fail.json")
+    assert play_control.main([*compare[:-1], str(failed_report), *loss_bounds("0")]) == 0
+    strict_result = json.loads(failed_report.read_text())
+    assert strict_result["play_loss_gate"]["status"] == "FAIL"
+    assert strict_result["play_loss_gate"]["passed_by_head"] == {
+        head: loss["delta_ci95"][1] <= 0 for head, loss in result["losses"].items()
+    }
+    repeat = tmp_path / "control-repeat"
+    assert ur.main([*argv, "--out", str(repeat), "--seed", "9"]) == 0
+    repeat_run = json.loads((repeat / "run.json").read_text())
+    repeat_report = report.with_name("noise.json")
+    noise_args = compare.copy()
+    slot = noise_args.index("--joint")
+    noise_args[slot:slot + 3] = ["--control-repeat", str(repeat), post_fit.settings_digest(repeat_run)]
+    noise_args[-1] = str(repeat_report)
+    assert play_control.main(noise_args) == 0
+    noise = json.loads(repeat_report.read_text())
+    assert noise["schema"] == "shengji-rt6-control-seed-repeat-v1"
+    assert noise["repeat_seed"] == 9 and noise["control_seed"] != 9
+    assert noise["control_sha256"] == result["control_sha256"]
+    assert noise["holdout_pins"] == result["holdout_pins"]
+    assert noise["margins"].keys() == noise["losses"].keys() == result["losses"].keys()
+    for head, margin in noise["margins"].items():
+        lower, upper = margin["bootstrap_ci95"]
+        assert margin["max_loss_increase"] == max(2 * abs(noise["losses"][head]["delta"]), (upper - lower) / 2)
+
+    qualified = report.with_name("play-control-from-repeat.json")
+    noise_sha = us.sha256_file(repeat_report)
+    qualification_args = [*compare[:-1], str(qualified), "--noise-report", str(repeat_report), noise_sha]
+    assert play_control.main(qualification_args) == 0
+    gate = json.loads(qualified.read_text())["play_loss_gate"]
+    assert gate["noise_report_sha256"] == noise_sha
+    assert gate["max_loss_increase"] == {
+        head: margin["max_loss_increase"] for head, margin in noise["margins"].items()
+    }
+    assert gate["passed_by_head"] == {
+        head: result["losses"][head]["delta_ci95"][1] <= bound
+        for head, bound in gate["max_loss_increase"].items()
+    }
+
+    unused_joint = qualification_args.copy()
+    unused_joint[unused_joint.index("--joint") + 1] = str(tmp_path / "unused-joint")
+    unused_report = report.with_name("must-not-publish.json")
+    unused_joint[unused_joint.index("--report") + 1] = str(unused_report)
+    with pytest.raises(ValueError, match="input seal differs"):
+        play_control.main([*unused_joint[:-1], "0" * 64])
+    foreign = report.with_name("foreign-noise.json")
+    foreign.write_text(json.dumps(dict(noise, holdout_pins={})))
+    with pytest.raises(ValueError, match="differs from the frozen control or holdout"):
+        play_control.main([*unused_joint[:-2], str(foreign), us.sha256_file(foreign)])
+    inconsistent = report.with_name("inconsistent-noise.json")
+    changed = dict(noise["margins"])
+    changed["belief"] = dict(changed["belief"], max_loss_increase=changed["belief"]["max_loss_increase"] + 1)
+    inconsistent.write_text(json.dumps(dict(noise, margins=changed)))
+    with pytest.raises(ValueError, match="invalid seed-repeat bound"):
+        play_control.main([*unused_joint[:-2], str(inconsistent), us.sha256_file(inconsistent)])
+    assert not unused_report.exists()
+
+    capped = dict(control_run, calib_rows=1)
+    first = us.calibration_entries([str(calib)], max_rows=1, seed=capped["seed"])
+    other_seed = next(seed for seed in range(20)
+                      if us.calibration_entries([str(calib)], max_rows=1, seed=seed) != first)
+    with pytest.raises(ValueError, match="changed selected training or calibration chunks"):
+        play_control._check_seed_repeat(capped, dict(capped, seed=other_seed))
+    with pytest.raises(ValueError, match="changed selected training or calibration chunks"):
+        ur.main([*argv, "--out", str(preview), "--calib-rows", "1", "--preview-epoch-updates",
+                 "--preview-repeat-seed", str(other_seed)])
+    assert not preview.exists()
+
+    historical = tmp_path / "r55-checkpoint.json"
+    historical.write_text(json.dumps(dict(legs=[dict(start=539, stop=541)])))
+    declare = dict(joint_run["declare"], r55_prefix=["root", str(historical), us.sha256_file(historical)])
+    with pytest.raises(ValueError, match="overlaps"):
+        play_control._check_exposure(control_run, declare, [(540, 544)], lambda: None)
 
 
 def emulate_external_volume(monkeypatch, mount):

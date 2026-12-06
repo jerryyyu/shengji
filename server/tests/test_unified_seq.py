@@ -284,6 +284,56 @@ def test_every_row_gets_its_rounds_outcome_from_the_actors_side(world):
     assert rec["manifest_sha256"] == hashlib.sha256((world["store"] / "manifest.json").read_bytes()).hexdigest()
 
 
+def test_archive_retains_targets_without_trajectory_shards(world, tmp_path):
+    import shutil
+    import subprocess
+    import sys
+
+    source = tmp_path / "raw"
+    shutil.copytree(world["store"], source)
+    seal = {"rounds": 2 * len(world["clusters"])}
+    for name in ("manifest", "run", "runtime"):
+        path = source / f"{name}.json"
+        if name != "manifest":
+            path.write_text("{}")
+        seal[f"{name}_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    terminal = tmp_path / "terminal.json"
+    terminal.write_text(json.dumps({"status": "completed", "returncode": 0,
+                                   "lock_retained": False, "leg_seal": seal}))
+    terminal_sha = hashlib.sha256(terminal.read_bytes()).hexdigest()
+    outcome_store = (tmp_path / "outcomes").resolve()
+    archive = tmp_path / "leg.tar.zst"
+    script = Path(__file__).resolve().parents[2] / "tools" / "y_datagen" / "archive_leg.py"
+    command = [sys.executable, "-B", str(script), str(source), str(terminal), terminal_sha,
+               str(archive), "--outcome-store", str(outcome_store)]
+
+    report = json.loads(subprocess.check_output(command))["outcomes"]
+    assert report["sidecars"] == len(world["clusters"])
+    assert not list(outcome_store.rglob("*.jsonl"))
+    assert json.loads(subprocess.check_output(command))["outcomes"] == report
+
+    index = us.OutcomeIndex(store_map=[(str(world["store"]), str(outcome_store))],
+                            pinned_manifests={str(outcome_store): seal["manifest_sha256"]})
+    entries = us.entries_for([str(world["data"])], "train") + us.entries_for([str(world["data"])], "calib")
+    parts = [us.load_unified_part(entry, bs._Verified(), index) for entry in entries]
+    expected, _ = _loaded(world)
+    np.testing.assert_array_equal(bs.concat_parts(parts)["q_target"], expected["q_target"])
+    assert set(index.manifests) == {str(outcome_store)}
+
+    tampered = outcome_store / "shards" / "cluster-000000.json"
+    tampered.chmod(0o600)
+    tampered.write_bytes(tampered.read_bytes() + b"\n")
+    refused = subprocess.run(command, capture_output=True, text=True)
+    assert refused.returncode and "outcome member digest differs" in refused.stderr
+
+    bad_source = source / "shards" / "cluster-000000.json"
+    bad_source.write_bytes(bad_source.read_bytes() + b"\n")
+    fresh = tmp_path / "fresh-outcomes"
+    refused = subprocess.run([*command[:-1], str(fresh)], capture_output=True, text=True)
+    assert refused.returncode and "outcome member digest differs" in refused.stderr
+    assert not fresh.exists()
+
+
 @pytest.mark.parametrize("fault", ["seed", "banker", "decisions", "sidecar_bytes"])
 def test_the_join_refuses_a_sidecar_that_disagrees(world, tmp_path, fault):
     import shutil

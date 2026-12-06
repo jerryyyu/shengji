@@ -191,6 +191,103 @@ def test_dirty_worktree_is_refused(repo, tmp_path, env):
     assert "stray.txt" in r.stderr
 
 
+@pytest.fixture
+def routed(repo, env):
+    """main also changes a route file outside web/ that new pages need."""
+    work = repo["work"]
+    _write(work, "server/routes.py", "GUIDES = ['/guides', '/zh-hant/guides']\n")
+    _git(work, "add", "server/routes.py", env=env)
+    _git(work, "commit", "-q", "-m", "route the new pages", env=env)
+    _git(work, "push", "-q", "origin", "main", env=env)
+    return {**repo, "main": _git(work, "rev-parse", "HEAD", env=env)}
+
+
+def test_with_takes_the_named_file_and_nothing_else_outside_web(routed, tmp_path, env):
+    wt = tmp_path / "wt"
+    r = _call("build_deploy_tree", routed["work"], routed["served"], routed["main"], wt,
+              "claude/deploy-with", "server/routes.py", env=env)
+    assert r.returncode == 0, r.stderr
+    deploy = r.stdout.strip()
+    assert (wt / "server/routes.py").read_text() == "GUIDES = ['/guides', '/zh-hant/guides']\n"
+    assert (wt / "server/app.py").read_text() == "served = True\n"
+    ok = _call("check_deploy_tree", routed["work"], deploy, routed["served"], routed["main"], "server/routes.py", env=env)
+    assert ok.returncode == 0, ok.stderr
+    # without naming it, the same tree is refused
+    bare = _call("check_deploy_tree", routed["work"], deploy, routed["served"], routed["main"], env=env)
+    assert bare.returncode != 0 and "server/routes.py" in bare.stderr
+
+
+def test_with_refuses_a_second_unnamed_change_and_a_named_file_unlike_the_web_ref(routed, tmp_path, env):
+    wt = tmp_path / "wt"
+    r = _call("build_deploy_tree", routed["work"], routed["served"], routed["main"], wt,
+              "claude/deploy-with", "server/routes.py", env=env)
+    assert r.returncode == 0, r.stderr
+    _write(wt, "server/app.py", "served = False\n")
+    _git(wt, "commit", "-q", "-am", "stray", env=env)
+    stray = _git(wt, "rev-parse", "HEAD", env=env)
+    r = _call("check_deploy_tree", routed["work"], stray, routed["served"], routed["main"], "server/routes.py", env=env)
+    assert r.returncode != 0 and "server/app.py" in r.stderr
+    _git(wt, "reset", "-q", "--hard", "HEAD^", env=env)
+    _write(wt, "server/routes.py", "GUIDES = []\n")
+    _git(wt, "commit", "-q", "-am", "hand edit", env=env)
+    edited = _git(wt, "rev-parse", "HEAD", env=env)
+    r = _call("check_deploy_tree", routed["work"], edited, routed["served"], routed["main"], "server/routes.py", env=env)
+    assert r.returncode != 0 and "--with server/routes.py differs" in r.stderr
+
+
+@pytest.mark.parametrize("path, why", [("fly.toml", "fly.toml always ships"), ("web/src/App.tsx", "taken whole"),
+                                       ("server/missing.py", "not a regular file"), ("server", "not a regular file"),
+                                       ("../x", "repo-relative"), ("server/routes .py", "no whitespace"),
+                                       ("server/*.py", "no whitespace, glob")])
+def test_with_refuses_fly_toml_web_and_non_files(routed, tmp_path, env, path, why):
+    r = _call("build_deploy_tree", routed["work"], routed["served"], routed["main"], tmp_path / "wt",
+              "claude/deploy-with", path, env=env)
+    assert r.returncode != 0
+    assert why in r.stderr
+    assert not (tmp_path / "wt").exists()
+
+
+def _commit_on_main(repo, env, msg, *cmds):
+    work = repo["work"]
+    for c in cmds:
+        c(work)
+    _git(work, "add", "-A", env=env)
+    _git(work, "commit", "-q", "-m", msg, env=env)
+    _git(work, "push", "-q", "origin", "main", env=env)
+    return {**repo, "main": _git(work, "rev-parse", "HEAD", env=env)}
+
+
+def test_with_refuses_a_symlink_and_an_executable_at_the_web_ref(routed, tmp_path, env):
+    linked = _commit_on_main(routed, env, "link", lambda w: (w / "server/link.py").symlink_to("routes.py"))
+    r = _call("build_deploy_tree", linked["work"], linked["served"], linked["main"], tmp_path / "wt1",
+              "claude/deploy-link", "server/link.py", env=env)
+    assert r.returncode != 0 and "not a regular file" in r.stderr
+    execd = _commit_on_main(linked, env, "exec", lambda w: (w / "server/routes.py").chmod(0o755))
+    r = _call("build_deploy_tree", execd["work"], execd["served"], execd["main"], tmp_path / "wt2",
+              "claude/deploy-exec", "server/routes.py", env=env)
+    assert r.returncode != 0 and "not a regular file" in r.stderr
+
+
+def test_with_refuses_a_deploy_tree_whose_named_file_mode_differs(routed, tmp_path, env):
+    wt = tmp_path / "wt"
+    r = _call("build_deploy_tree", routed["work"], routed["served"], routed["main"], wt,
+              "claude/deploy-with", "server/routes.py", env=env)
+    assert r.returncode == 0, r.stderr
+    (wt / "server/routes.py").chmod(0o755)
+    _git(wt, "commit", "-q", "-am", "mode only", env=env)
+    moded = _git(wt, "rev-parse", "HEAD", env=env)
+    r = _call("check_deploy_tree", routed["work"], moded, routed["served"], routed["main"], "server/routes.py", env=env)
+    assert r.returncode != 0 and "--with server/routes.py differs" in r.stderr
+
+
+def test_dry_run_with_a_route_file_records_it(routed, tmp_path, env):
+    site = _site(tmp_path)
+    r, data, log = _run(routed, tmp_path, env, site, "--dry-run", "--with", "server/routes.py")
+    assert r.returncode == 0, r.stderr
+    assert data["status"] == "dry-run-ok" and data["with_paths"] == ["server/routes.py"]
+    assert "deploy" not in log.split()
+
+
 def test_build_refuses_when_web_is_unchanged(repo, tmp_path, env):
     r = _call("build_deploy_tree", repo["work"], repo["served"], repo["served"],
               tmp_path / "wt", "claude/deploy-same", env=env)

@@ -3,12 +3,14 @@
 #
 # Usage:
 #   server/scripts/deploy_web_only.sh --served-sha <sha> [--web-ref origin/main]
-#       [--branch name] [--worktree dir] [--marker text] [--receipt file]
+#       [--with path]... [--branch name] [--worktree dir] [--marker text] [--receipt file]
 #       [--app shengji] [--url https://shengji.fly.dev] [--repo dir] [--dry-run]
 #
 # Steps: build a worktree at the served commit, replace web/ with the web ref's web/,
-# commit; refuse unless every path outside web/ is byte-identical to the served commit
-# and web/ is identical to the web ref; refuse on a dirty worktree; read /healthz and
+# and each --with file (one named file outside web/, such as the route table that
+# serves new static pages; never fly.toml) with the web ref's copy, commit; refuse
+# unless every other path outside web/ is byte-identical to the served commit, web/
+# and each --with file are identical to the web ref; refuse on a dirty worktree; read /healthz and
 # refuse unless rooms == 0; push the branch; fly deploy --ha=false; re-read /healthz and
 # refuse (printing the rollback command, never running it) if the bot identity changed;
 # require exactly one started machine; with --marker, build web/ of the deploy tree
@@ -31,6 +33,7 @@ WEB_REF=origin/main
 BRANCH=
 WORKTREE=
 MARKER=
+WITH=()
 RECEIPT=
 REPO=
 DRY_RUN=0
@@ -72,11 +75,40 @@ refuse() {
   exit 1
 }
 
-# build_deploy_tree REPO SERVED_SHA WEB_SHA WORKTREE BRANCH
+# check_with_paths WEB_SHA REPO PATH...: each PATH is a regular (non-executable,
+# non-symlink) file in WEB_SHA, outside web/, not fly.toml (the served release's serving
+# env must ship unchanged), and free of whitespace and glob characters, so the receipt and
+# the pathspecs name exactly it.
+check_with_paths() {
+  local web=$1 repo=$2 path
+  shift 2
+  for path in "$@"; do
+    case "$path" in
+      web|web/*) say "--with $path: web/ is taken whole already"; return 1 ;;
+      fly.toml) say "--with fly.toml: the served release's fly.toml always ships"; return 1 ;;
+      /*|*..*|"") say "--with $path: give a repo-relative file path"; return 1 ;;
+      *[[:space:]*?\[\]:]*) say "--with $path: no whitespace, glob or colon characters"; return 1 ;;
+    esac
+    if [ "$(entry_of "$repo" "$web" "$path" | cut -d' ' -f1-2)" != "100644 blob" ]; then
+      say "--with $path: not a regular file at $web"
+      return 1
+    fi
+  done
+}
+
+# entry_of REPO COMMIT PATH: "<mode> <type> <object>" of PATH's tree entry, or nothing.
+entry_of() {
+  git -C "$1" ls-tree "$2" -- ":(literal)$3" | awk -F'\t' -v p="$3" '$2 == p { print $1 }'
+}
+
+# build_deploy_tree REPO SERVED_SHA WEB_SHA WORKTREE BRANCH [PATH...]
 # Creates WORKTREE on a new BRANCH at SERVED_SHA and replaces web/ with WEB_SHA's web/
-# (files removed upstream are removed here too), then commits. Prints the commit sha.
+# (files removed upstream are removed here too) and each PATH with WEB_SHA's copy, then
+# commits. Prints the commit sha.
 build_deploy_tree() {
-  local repo=$1 served=$2 web=$3 wt=$4 branch=$5
+  local repo=$1 served=$2 web=$3 wt=$4 branch=$5 path
+  shift 5
+  check_with_paths "$web" "$repo" "$@" || return 1
   if [ -e "$wt" ]; then
     say "worktree path already exists: $wt"
     return 1
@@ -88,6 +120,9 @@ build_deploy_tree() {
   git -C "$repo" worktree add -q -b "$branch" "$wt" "$served" >&2
   git -C "$wt" rm -r -q --ignore-unmatch -- web >&2
   git -C "$wt" checkout "$web" -- web >&2
+  for path in "$@"; do
+    git -C "$wt" checkout "$web" -- ":(literal)$path" >&2
+  done
   if git -C "$wt" diff --cached --quiet; then
     say "web/ at $web is already identical to the served commit; nothing to deploy"
     return 1
@@ -96,24 +131,39 @@ build_deploy_tree() {
   git -C "$wt" rev-parse HEAD
 }
 
-# check_deploy_tree REPO DEPLOY_SHA SERVED_SHA WEB_SHA
-# Succeeds only when every root entry except web/ has the served commit's object id,
-# web/ has the web ref's tree id, and the deploy commit's parent is the served commit.
+# check_deploy_tree REPO DEPLOY_SHA SERVED_SHA WEB_SHA [PATH...]
+# Succeeds only when every path outside web/ and the PATHs has the served commit's
+# object id (root entries holding no PATH compared whole), web/ has the web ref's tree
+# id, each PATH has the web ref's blob, and the deploy commit's parent is the served
+# commit.
 check_deploy_tree() {
-  local repo=$1 deploy=$2 served=$3 web=$4 differ
-  differ=$(git -C "$repo" diff --name-only "$served" "$deploy" -- . ':(exclude)web')
+  local repo=$1 deploy=$2 served=$3 web=$4 differ path
+  shift 4
+  check_with_paths "$web" "$repo" "$@" || return 1
+  local excludes=(':(exclude)web') roots=" web "
+  for path in "$@"; do
+    excludes+=(":(exclude,literal)$path")
+    roots="$roots${path%%/*} "
+  done
+  differ=$(git -C "$repo" diff --name-only "$served" "$deploy" -- . "${excludes[@]}")
   if [ -n "$differ" ]; then
     say "paths outside web/ differ from the served commit:"
     printf '  %s\n' $differ >&2
     return 1
   fi
   local a b
-  a=$(git -C "$repo" ls-tree "$served" | awk -F'\t' '$2 != "web"')
-  b=$(git -C "$repo" ls-tree "$deploy" | awk -F'\t' '$2 != "web"')
+  a=$(git -C "$repo" ls-tree "$served" | awk -F'\t' -v r="$roots" 'index(r, " " $2 " ") == 0')
+  b=$(git -C "$repo" ls-tree "$deploy" | awk -F'\t' -v r="$roots" 'index(r, " " $2 " ") == 0')
   if [ "$a" != "$b" ]; then
     say "root entries outside web/ differ from the served commit"
     return 1
   fi
+  for path in "$@"; do
+    if [ "$(entry_of "$repo" "$deploy" "$path")" != "$(entry_of "$repo" "$web" "$path")" ]; then
+      say "--with $path differs from the web ref (mode, type or content)"
+      return 1
+    fi
+  done
   if [ "$(git -C "$repo" rev-parse "$deploy:web")" != "$(git -C "$repo" rev-parse "$web:web")" ]; then
     say "web/ differs from the web ref:"
     git -C "$repo" diff --name-only "$web" "$deploy" -- web >&2
@@ -335,7 +385,7 @@ write_receipt() {
   R_VA=$FLY_VERSION_AFTER R_IB=$FLY_IMAGE_BEFORE R_IA=$FLY_IMAGE_AFTER R_SM=$STARTED_MACHINES \
   R_BB=$BUNDLES_BEFORE R_BA=$BUNDLES_AFTER R_MARKER=$MARKER R_MF=$MARKER_FOUND \
   R_LD=$LOCAL_DIST R_LE=$LOCAL_ENTRIES R_SE=$SERVED_ENTRIES \
-  R_MA=$MARKER_ASSET R_MD=$MARKER_DETAIL \
+  R_MA=$MARKER_ASSET R_MD=$MARKER_DETAIL R_WITH="$(printf '%s\n' ${WITH[@]+"${WITH[@]}"})" \
   R_ROLLBACK=$ROLLBACK_CMD R_PUSHED=$PUSHED R_DEPLOYED=$DEPLOYED \
   python3 - "$RECEIPT" <<'PY'
 import json, os, sys, datetime
@@ -352,6 +402,7 @@ receipt = {
     "dry_run": e["R_DRY"] == "1",
     "app": e["R_APP"], "url": e["R_URL"],
     "served_sha": e["R_SERVED"], "web_ref": e["R_WEB_REF"], "web_ref_sha": e["R_WEB"],
+    "with_paths": e["R_WITH"].splitlines(),
     "deploy_commit": e["R_DEPLOY"], "tree_sha": e["R_TREE"],
     "branch": e["R_BRANCH"], "worktree": e["R_WT"],
     "pushed": e["R_PUSHED"] == "1", "fly_deploy_ran": e["R_DEPLOYED"] == "1",
@@ -381,6 +432,7 @@ main() {
       --branch) BRANCH=$2; shift 2 ;;
       --worktree) WORKTREE=$2; shift 2 ;;
       --marker) MARKER=$2; shift 2 ;;
+      --with) WITH+=("$2"); shift 2 ;;
       --receipt) RECEIPT=$2; shift 2 ;;
       --app) APP=$2; shift 2 ;;
       --url) URL=${2%/}; shift 2 ;;
@@ -405,12 +457,13 @@ main() {
   [ -n "$RECEIPT" ] || RECEIPT="$HOME/shengji-archive/deploy-web/$(date -u +%Y%m%dT%H%M%SZ)-${SERVED_SHA:0:8}-${WEB_SHA:0:8}.json"
   say "served $SERVED_SHA, web/ from $WEB_REF = $WEB_SHA"
 
-  DEPLOY_SHA=$(build_deploy_tree "$REPO" "$SERVED_SHA" "$WEB_SHA" "$WORKTREE" "$BRANCH") \
+  [ ${#WITH[@]} = 0 ] || say "also from $WEB_REF: ${WITH[*]}"
+  DEPLOY_SHA=$(build_deploy_tree "$REPO" "$SERVED_SHA" "$WEB_SHA" "$WORKTREE" "$BRANCH" ${WITH[@]+"${WITH[@]}"}) \
     || refuse "could not build the deploy tree"
   TREE_SHA=$(git -C "$WORKTREE" rev-parse "HEAD^{tree}")
-  check_deploy_tree "$REPO" "$DEPLOY_SHA" "$SERVED_SHA" "$WEB_SHA" \
-    || refuse "deploy tree is not served tree + web/ only"
-  say "deploy commit $DEPLOY_SHA (tree $TREE_SHA): outside web/ identical to served, web/ identical to $WEB_REF"
+  check_deploy_tree "$REPO" "$DEPLOY_SHA" "$SERVED_SHA" "$WEB_SHA" ${WITH[@]+"${WITH[@]}"} \
+    || refuse "deploy tree is not served tree + web/ (+ --with files) only"
+  say "deploy commit $DEPLOY_SHA (tree $TREE_SHA): outside web/ identical to served, web/${WITH[*]+ and ${WITH[*]}} identical to $WEB_REF"
   check_clean_worktree "$WORKTREE" || refuse "dirty worktree $WORKTREE"
 
   if [ -n "$MARKER" ]; then

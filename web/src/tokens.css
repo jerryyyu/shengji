@@ -4,7 +4,7 @@
    or rgb() colour anywhere else under web/src (card art, companion art and
    the forced-colors block aside), and src/tokens.ts mirrors the values the
    static guide pages need. A translucent colour is its role's `-rgb`
-   triplet with an alpha: `rgb(var(--gold-rgb) / 0.25)`. */
+   triplet with an alpha: `rgba(var(--gold-rgb), 0.25)`. */
 
 :root {
   /* Text */
@@ -23,6 +23,7 @@
   --raised: #242a35;                /* tapped controls, grouped rows, tiles */
   --raised-on: #2f3a4d;             /* the selected segment */
   --well: #10131a;                  /* typed in or switched */
+  --code-well: #11141a;             /* the table panel's code box and Invite row */
   --off: #1f242d;                   /* an unavailable control */
   --off-text: #7a8494;
   --menu: #0a0c11;                  /* opaque menus over cards */
@@ -31,7 +32,7 @@
   --grab: #4a5262;                  /* grab bars */
   --white: #ffffff;                 /* a knob, a light mark: white that is not text */
   --black: #000000;
-  --grp-line: rgb(var(--white-rgb) / 0.12);
+  --grp-line: rgba(var(--white-rgb), 0.12);
 
   /* Red: the signal, words, and the felt's own */
   --danger: #e05563;                /* error stroke, invalid field, badge */
@@ -44,7 +45,7 @@
 
   /* Gold: ranked, selection, focus, whose turn */
   --gold: #f2c14e;
-  --gold-soft: rgb(var(--gold-rgb) / 0.35);
+  --gold-soft: rgba(var(--gold-rgb), 0.35);
   --gold-face-hi: #8a6a22;          /* the gold action */
   --gold-face-lo: #6b5219;
   --gold-face-hover-hi: #7a5d1e;
@@ -184,21 +185,21 @@
   --appcard-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
 
   /* Rgb triplets, for a role's colour with an alpha */
-  --white-rgb: 255 255 255;
-  --black-rgb: 0 0 0;
-  --gold-rgb: 242 193 78;
-  --well-rgb: 16 19 26;
-  --ground-rgb: 20 23 30;
-  --page-rgb: 27 31 39;
-  --menu-rgb: 10 12 17;
-  --table-rgb: 79 178 122;
-  --team0-rgb: 91 157 255;
-  --team1-rgb: 255 157 77;
-  --felt-danger-rgb: 255 107 91;
-  --bar-rgb: 28 33 41;              /* the glass tab bar and top bar */
-  --nav-bar-rgb: 22 26 34;
-  --felt-ink-rgb: 8 20 14;          /* the dark green under pills and tags on the felt */
-  --guide-good-rgb: 63 157 107;
+  --white-rgb: 255, 255, 255;
+  --black-rgb: 0, 0, 0;
+  --gold-rgb: 242, 193, 78;
+  --well-rgb: 16, 19, 26;
+  --ground-rgb: 20, 23, 30;
+  --page-rgb: 27, 31, 39;
+  --menu-rgb: 10, 12, 17;
+  --table-rgb: 79, 178, 122;
+  --team0-rgb: 91, 157, 255;
+  --team1-rgb: 255, 157, 77;
+  --felt-danger-rgb: 255, 107, 91;
+  --bar-rgb: 28, 33, 41;              /* the glass tab bar and top bar */
+  --nav-bar-rgb: 22, 26, 34;
+  --felt-ink-rgb: 8, 20, 14;          /* the dark green under pills and tags on the felt */
+  --guide-good-rgb: 63, 157, 107;
 
   /* Radius: pick by what the element is */
   --r-xs: 6px;                      /* marks inside a line: tags, badges, highlights, bones */
@@ -209,26 +210,26 @@
   --r-sheet-phone: 22px;            /* the phone confirm sheet's top corners; a later visible change folds it into --r-l */
 
   /* Elevation: depth only; gold rings mark state */
-  --elev-1: 0 2px 6px rgb(var(--black-rgb) / 0.35);     /* lifted on the felt: cards, chips */
-  --elev-2: 0 8px 24px rgb(var(--black-rgb) / 0.45);    /* floating: menus, popovers, toasts, tab bar */
-  --elev-3: 0 18px 50px rgb(var(--black-rgb) / 0.5);    /* modal: dialogs, centred sheets */
-  --elev-3-up: 0 -18px 50px rgb(var(--black-rgb) / 0.5); /* a bottom sheet casts upward */
-  --knob: 0 1px 3px rgb(var(--black-rgb) / 0.3);        /* switch knobs, the segment thumb */
+  --elev-1: 0 2px 6px rgba(var(--black-rgb), 0.35);     /* lifted on the felt: cards, chips */
+  --elev-2: 0 8px 24px rgba(var(--black-rgb), 0.45);    /* floating: menus, popovers, toasts, tab bar */
+  --elev-3: 0 18px 50px rgba(var(--black-rgb), 0.5);    /* modal: dialogs, centred sheets */
+  --elev-3-up: 0 -18px 50px rgba(var(--black-rgb), 0.5); /* a bottom sheet casts upward */
+  --knob: 0 1px 3px rgba(var(--black-rgb), 0.3);        /* switch knobs, the segment thumb */
   /* overlay shadows a later visible change folds into --elev-2 / --elev-3 */
-  --shadow-panel: 0 18px 50px rgb(var(--black-rgb) / 0.45);
-  --shadow-menu: 0 12px 30px rgb(var(--black-rgb) / 0.5);
-  --shadow-xray: 0 12px 40px rgb(var(--black-rgb) / 0.6);
-  --shadow-popover: 0 8px 28px rgb(var(--black-rgb) / 0.45);
-  --shadow-lift: 0 6px 16px rgb(var(--black-rgb) / 0.45);    /* a lifted card on the felt */
-  --shadow-tabbar: 0 10px 30px rgb(var(--black-rgb) / 0.35);
-  --shadow-topbar: 0 6px 18px rgb(var(--black-rgb) / 0.25);
-  --shadow-dialog: 0 20px 50px rgb(var(--black-rgb) / 0.5);
-  --shadow-sheet-up: 0 -10px 40px rgb(var(--black-rgb) / 0.5);
+  --shadow-panel: 0 18px 50px rgba(var(--black-rgb), 0.45);
+  --shadow-menu: 0 12px 30px rgba(var(--black-rgb), 0.5);
+  --shadow-xray: 0 12px 40px rgba(var(--black-rgb), 0.6);
+  --shadow-popover: 0 8px 28px rgba(var(--black-rgb), 0.45);
+  --shadow-lift: 0 6px 16px rgba(var(--black-rgb), 0.45);    /* a lifted card on the felt */
+  --shadow-tabbar: 0 10px 30px rgba(var(--black-rgb), 0.35);
+  --shadow-topbar: 0 6px 18px rgba(var(--black-rgb), 0.25);
+  --shadow-dialog: 0 20px 50px rgba(var(--black-rgb), 0.5);
+  --shadow-sheet-up: 0 -10px 40px rgba(var(--black-rgb), 0.5);
   /* small shadows a later change folds into --elev-1 / --knob */
-  --shadow-away: 0 4px 14px rgb(var(--black-rgb) / 0.35);
-  --shadow-bubble: 0 2px 8px rgb(var(--black-rgb) / 0.35);
-  --knob-ios: 0 2px 4px rgb(var(--black-rgb) / 0.3);
-  --knob-q: 0 1px 2px rgb(var(--black-rgb) / 0.35);
+  --shadow-away: 0 4px 14px rgba(var(--black-rgb), 0.35);
+  --shadow-bubble: 0 2px 8px rgba(var(--black-rgb), 0.35);
+  --knob-ios: 0 2px 4px rgba(var(--black-rgb), 0.3);
+  --knob-q: 0 1px 2px rgba(var(--black-rgb), 0.35);
 
   /* Spacing: a 2 px grid named by size */
   --sp-2: 2px;
@@ -290,6 +291,8 @@
   --ctl-h: 52px;
   --ctl-h-sm: 44px;
   --ctl-r: var(--r-m);
+  /* a typed-in or switched control's edge; it stays dark under prefers-contrast: more */
+  --ctl-well-edge: #2b323e;
   --ctl-gap: var(--sp-8);
 }
 

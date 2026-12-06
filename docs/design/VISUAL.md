@@ -24,7 +24,7 @@ one live status line and its buttons (`FLOWS.md` "Copy rule"). Dark only: `index
 Every colour, radius, shadow, spacing step and duration is a token in `web/src/tokens.css`, which
 `index.css` imports first. Use the token; `tokensCss.test.ts` fails on a hex or `rgb()` literal anywhere
 else under `web/src` (card art, companion art, Google's mark, two developer pages and the forced-colors
-block aside). A translucent colour is its role's triplet with an alpha: `rgb(var(--gold-rgb) / 0.25)`.
+block aside). A translucent colour is its role's triplet with an alpha, `rgba(var(--gold-rgb), 0.25)`.
 
 | role | token | value | use |
 |---|---|---|---|

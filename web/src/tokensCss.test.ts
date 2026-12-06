@@ -114,7 +114,7 @@ describe("shadows", () => {
 
   it("every elevation token is a black drop shadow", () => {
     for (const [n, v] of Object.entries(TOKENS).filter(([k]) => /^--(?:elev-|shadow-|knob)/.test(k) && !k.startsWith("--shadow-appcard"))) {
-      expect(v, n).toMatch(/^0 -?\d+px \d+px rgb\(var\(--black-rgb\) \/ 0?\.\d+\)$/);
+      expect(v, n).toMatch(/^0 -?\d+px \d+px rgba\(var\(--black-rgb\), 0?\.\d+\)$/);
     }
   });
 });
@@ -159,10 +159,10 @@ describe("custom properties", () => {
 
   it("each -rgb triplet is three channels, and its role's hex where both exist", () => {
     for (const [n, v] of Object.entries(TOKENS).filter(([k]) => k.endsWith("-rgb"))) {
-      expect(v, n).toMatch(/^\d{1,3} \d{1,3} \d{1,3}$/);
+      expect(v, n).toMatch(/^\d{1,3}, \d{1,3}, \d{1,3}$/);
       const hex = TOKENS[n.slice(0, -4)];
       if (hex && /^#[0-9a-f]{6}$/i.test(hex)) {
-        const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ");
+        const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ");
         expect(v, n).toBe(rgb);
       }
     }

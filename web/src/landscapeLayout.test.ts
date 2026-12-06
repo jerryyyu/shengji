@@ -662,9 +662,9 @@ describe("phone controls", () => {
 
   it("puts felt text on the dark pill", () => {
     for (const sel of [".lead-tag", ".declare-tag", ".deal-deck-count"]) {
-      expect(rule(block, sel).background).toMatch(/^rgb\(var\(--felt-ink-rgb\) \/ 0\.7\d\)$/);
+      expect(rule(block, sel).background).toMatch(/^rgba\(var\(--felt-ink-rgb\), 0\.7\d\)$/);
     }
-    expect(css).toContain("--felt-ink-rgb: 8 20 14;");
+    expect(css).toContain("--felt-ink-rgb: 8, 20, 14;");
   });
 });
 

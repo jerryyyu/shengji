@@ -274,7 +274,7 @@ describe("controls", () => {
     const track = bodies(".segmented").join(";");
     expect(track).toContain("height: var(--ctl-h-sm);");
     expect(track).toContain("padding: 3px;");
-    expect(track).toContain("border: 1px solid var(--edge);");
+    expect(track).toContain("border: 1px solid var(--ctl-well-edge);");
     expect(track).toContain("border-radius: var(--ctl-r);");
     expect(track).toContain("background: var(--well);");
     expect(bodies(".segmented-btn").join(";")).toContain("border-radius: calc(var(--ctl-r) - 4px);");
@@ -290,7 +290,7 @@ describe("controls", () => {
     expect(own).toContain("min-height: var(--ctl-h-sm);");
     expect(own).toContain("border-radius: var(--ctl-r);");
     if (SMALL[sel] === "well") {
-      expect(own).toContain("border: 1px solid var(--edge);");
+      expect(own).toContain("border: 1px solid var(--ctl-well-edge);");
       expect(own).toMatch(/background(?:-color)?: var\(--well\);/);
     } else {
       expect(own).toContain("border-color: var(--edge-raised);");
@@ -335,7 +335,7 @@ describe("controls", () => {
     const track = bodies(".play-mode").join(";");
     expect(opt).toContain(36);
     expect(track).toContain("padding: 3px;");
-    expect(track).toContain("border: 1px solid var(--edge);");
+    expect(track).toContain("border: 1px solid var(--ctl-well-edge);");
     expect(track).toContain("border-radius: var(--ctl-r);");
     expect(36 + 2 * 3 + 2 * 1).toBe(tokens["--ctl-h-sm"]);
   });

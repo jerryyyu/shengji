@@ -19,7 +19,7 @@
   margin-top: calc((1.35em - 8px) / 2);
   border-radius: 50%;
   background: var(--table);
-  box-shadow: 0 0 0 3px rgb(var(--table-rgb) / 0.25);
+  box-shadow: 0 0 0 3px rgba(var(--table-rgb), 0.25);
 }
 /* grey until the socket opens: the counts are not known yet */
 .play-presence.connecting .play-presence-dot {
@@ -37,7 +37,7 @@
 .play-presence-hl {
   padding: 0 4px;
   border-radius: 4px;
-  background: rgb(var(--gold-rgb) / 0.18);
+  background: rgba(var(--gold-rgb), 0.18);
   color: var(--text-strong);
   font-weight: 700;
 }
@@ -47,7 +47,7 @@
 .play-mode {
   display: flex;
   padding: 3px;            /* 36 + 2x3 + the border = var(--ctl-h-sm) */
-  border: 1px solid var(--edge);
+  border: 1px solid var(--ctl-well-edge);
   border-radius: var(--ctl-r);
   background: var(--well);
 }
@@ -100,7 +100,7 @@
   justify-content: center;
   border-radius: var(--r-s);
   border: 1px solid var(--grp-edge);
-  background: var(--well);
+  background: var(--code-well);
   color: var(--gold);
   font-size: var(--fs-19, 19px);
   font-weight: 800;
@@ -117,7 +117,7 @@
   padding: 0 14px;
   border-radius: var(--r-s);
   border: 1px solid var(--grp-edge);
-  background: var(--well);
+  background: var(--code-well);
   color: var(--text);
   font: inherit;
   cursor: pointer;
@@ -156,7 +156,7 @@
   min-height: var(--ctl-h-sm);
   padding: 0 34px 0 14px;
   border-radius: var(--ctl-r);
-  border: 1px solid var(--edge);
+  border: 1px solid var(--ctl-well-edge);
   background-color: var(--well);
   background-image: linear-gradient(45deg, transparent 50%, var(--text-dim) 50%),
                     linear-gradient(135deg, var(--text-dim) 50%, transparent 50%);
@@ -227,7 +227,7 @@
   padding: 0 10px;
   border-radius: var(--r-s);
   border: 1px solid var(--grp-edge);
-  background: rgb(var(--well-rgb) / 0.55);
+  background: rgba(var(--well-rgb), 0.55);
   color: var(--text);
   font: inherit;
   text-align: left;

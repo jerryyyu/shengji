@@ -82,7 +82,7 @@
 .watch-hand { animation: watch-fade var(--dur-reflow) ease-out; }
 @keyframes watch-fade { from { opacity: 0.3; } to { opacity: 1; } }
 .watch-kitty-peek { position: fixed; inset: 0; z-index: 400; display: flex; align-items: center;
-  justify-content: center; background: rgb(var(--black-rgb) / 0.35); }
+  justify-content: center; background: rgba(var(--black-rgb), 0.35); }
 .watch-kitty-cards { position: relative; display: flex; gap: 4px; padding: 14px 40px 14px 14px; border-radius: var(--r-m);
   background: var(--watch-kitty); --cw: 52px; }
 .watch-kitty-cards .card { width: var(--cw); }

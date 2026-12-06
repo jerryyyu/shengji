@@ -69,7 +69,7 @@ def test_the_recording_names_the_release_and_covers_every_decision_kind() -> Non
     recording = json.loads(RECORDING.read_text())
     assert recording["schema"] == replay.SCHEMA
     assert recording["release"] == replay.RELEASE
-    assert recording["games"] == [list(game) for game in replay.GAMES]
+    assert recording["games"] == [list(game) for game in replay.GAMES[ENGINE]]
     kinds = {"declare", "bury", "play", *replay.COMMITTED.values(), "trump"}
     assert {row[0] for row in recording["rows"]} == kinds
     # a declaration was made, not only passed

@@ -51,8 +51,10 @@ if str(SERVER) not in sys.path:
 
 SCHEMA = "decision-replay-v1"
 RELEASE = 56
-#: (game seed, rounds): consecutive rounds carry the bot's memory and the levels forward
-GAMES = ((5, 2), (11, 2))
+#: engine -> (game seed, rounds): consecutive rounds carry the bot's memory and the levels
+#: forward; with no wall clock deciding, the pure engine searches long enough that one
+#: round fits a CI job
+GAMES = {"compiled": ((5, 2), (11, 2)), "pure": ((5, 1),)}
 BOT_SEED = 13
 #: every wall-clock budget of a replayed decision (`_lift`)
 LIFTED_SECONDS = 600.0
@@ -209,12 +211,12 @@ def _instrument(server: ModuleType, capture: _Capture, bot: _Declarer, *,
     assign(cls, decide_declare=recorded_declare)
 
 
-async def _play_games(server: ModuleType, *, capture: _Capture, served: _Served,
-                      log_dir: Path) -> set[str]:
-    """Plays `GAMES`, a freshly built bot per room; returns the names of those bots."""
+async def _play_games(server: ModuleType, games: tuple[tuple[int, int], ...], *,
+                      capture: _Capture, served: _Served, log_dir: Path) -> set[str]:
+    """Plays ``games``, a freshly built bot per room; returns the names of those bots."""
     game_module = importlib.import_module("shengji.engine.game")
     names: set[str] = set()
-    for index, (game_seed, rounds) in enumerate(GAMES):
+    for index, (game_seed, rounds) in enumerate(games):
         room = server.Room(code="REPLAY", game=game_module.Game(random.Random(game_seed)),
                            bot=_build_bot(served), bot_seed=BOT_SEED, log_dir=log_dir,
                            seats=[server.Seat(str(seat), is_bot=True) for seat in range(4)])
@@ -258,14 +260,17 @@ def replay(package_dir: Path, log_dir: Path) -> dict[str, object]:
     for module in SELF_REGISTERING:
         importlib.import_module(module)
     os.environ.update(served.env)
-    print(f"engine: {_engine()}; boot registrations: {'all' if served.full else 'pv-search'}",
+    engine = _engine()
+    print(f"engine: {engine}; boot registrations: {'all' if served.full else 'pv-search'}",
           flush=True)
     capture = _Capture()
-    built = asyncio.run(_play_games(server, capture=capture, served=served, log_dir=log_dir))
+    games = GAMES[engine]
+    built = asyncio.run(_play_games(server, games, capture=capture, served=served,
+                                    log_dir=log_dir))
     if built != {served.bot_name}:
         raise ReplayError(f"the rooms built {sorted(built)}, not the manifest's {served.bot_name}")
     return {"schema": SCHEMA, "release": RELEASE, "bot_name": served.bot_name,
-            "games": [list(game) for game in GAMES], "bot_seed": BOT_SEED,
+            "games": [list(game) for game in games], "bot_seed": BOT_SEED,
             "rows": capture.rows}
 
 

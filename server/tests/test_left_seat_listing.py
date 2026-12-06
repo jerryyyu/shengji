@@ -25,8 +25,10 @@ def test_a_left_seat_lists_under_its_bots_name_and_a_present_or_dropped_one_unde
     assert srv.listed_seat(srv.Seat(name="Bot 3", is_bot=True), 3) == ("Bot 3", True)
 
 
-def test_a_seat_left_mid_game_is_the_bots_in_the_round_log_and_the_open_table_view(client):
+def test_a_seat_left_mid_game_is_the_bots_in_the_round_log_and_the_open_table_view(request):
     from shengji.api import server as srv
+
+    client = request.getfixturevalue("client")
 
     with client.websocket_connect("/ws") as a:
         code, room = _start_game(client, a, to_play=True)

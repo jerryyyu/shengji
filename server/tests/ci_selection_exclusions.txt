@@ -33,13 +33,9 @@ server/tests/test_exploit_policy.py
 server/tests/test_fetch_fly_logs.py
 server/tests/test_game_state_helpers.py
 server/tests/test_grid_trunk.py
-server/tests/test_harvest_highn.py
 server/tests/test_harvest_human.py
 server/tests/test_harvest_labels.py
 server/tests/test_harvest_legal.py
-server/tests/test_harvest_luna.py
-server/tests/test_harvest_luna_quality.py
-server/tests/test_harvest_pt1.py
 server/tests/test_harvest_report.py
 server/tests/test_harvest_room_log.py
 server/tests/test_harvest_schema.py

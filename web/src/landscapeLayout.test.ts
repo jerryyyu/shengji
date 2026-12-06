@@ -973,7 +973,7 @@ describe("the lobby on a phone, upright or sideways", () => {
     const i = css.indexOf("@media (max-width: 600px) and (pointer: coarse), (max-height: 500px) and (pointer: coarse) {\n  .lobby-screen,");
     expect(i).toBeGreaterThan(-1);
     const block = css.slice(i, css.indexOf("\n}\n", i));
-    expect(block).toContain("background: linear-gradient(180deg, var(--panel)");
+    expect(block).toContain("background: linear-gradient(180deg, var(--page)");
     expect(block).toMatch(/\.lobby-screen > \.panel,[\s\S]*border: 0;[\s\S]*box-shadow: none;/);
   });
 });

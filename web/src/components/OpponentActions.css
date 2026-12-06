@@ -46,7 +46,7 @@
 }
 
 .opp-actions-row.danger {
-  color: var(--opp-danger);
+  color: var(--danger-text);
 }
 
 .opp-actions-row.cancel {

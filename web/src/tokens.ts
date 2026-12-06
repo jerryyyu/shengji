@@ -30,11 +30,12 @@ export const TOK = {
   guideLabel: "#d3d8e0",
   guidePick: "#3a3320",
   guideRedInk: "#ff7a8a",
-  guideTeam: "#7fb2ff",
   guideTeamLo: "#4a6fa8",
   page: "#1b1f27",
   raised: "#242a35",
+  team0: "#5b9dff",
   text: "#e9ecf2",
+  text2: "#c3cad6",
   textDim: "#9aa3b2",
 } as const;
 

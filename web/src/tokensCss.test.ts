@@ -88,13 +88,10 @@ describe("radii", () => {
   // the scale, a circle, square, a corner that follows its box (calc), and
   // hairline details too small for a step (a grab bar's 3px, a 1px tick)
   const OK = /^(?:var\(--(?:r-[\w-]+|ctl-r)\)|calc\(.*\)|50%|0|inherit|1px|1\.5px|3px)$/;
-  // corners within 2px of a step, kept as written so this change draws the
-  // same pixels; a later change snaps them (VISUAL.md "Decisions")
-  const SNAP_PENDING = new Set(["4px", "5px", "7px", "8px", "9px", "12px", "16px"]);
   it.each(CSS)("%s draws its corners from the --r-* scale", (f) => {
     const css = stripComments(read(f));
     const bad = decls(css, /^border(?:-[a-z]+)?-radius$/)
-      .flatMap(({ value, line }) => split(value, /\s/).filter((v) => !OK.test(v) && !SNAP_PENDING.has(v)).map((v) => `${f}:${line} ${v}`));
+      .flatMap(({ value, line }) => split(value, /\s/).filter((v) => !OK.test(v)).map((v) => `${f}:${line} ${v}`));
     expect(bad).toEqual([]);
   });
 });
@@ -171,11 +168,13 @@ describe("custom properties", () => {
 
 describe("the guides' mirror", () => {
   it("tokens.ts holds each value equal to its token in tokens.css", () => {
-    const kebab = (k: string) => `--${k.replace(/[A-Z]|\d+/g, (c) => `-${c.toLowerCase()}`)}`;
+    // a key is its token's name in camelCase: --text-2 is text2, --team0 team0
+    const camel = (n: string) => n.slice(2).replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+    const byKey = new Map(Object.keys(TOKENS).map((n) => [camel(n), n]));
     for (const [k, v] of Object.entries(TOK)) {
-      const css = TOKENS[kebab(k)];
-      expect(css, kebab(k)).toBeDefined();
-      expect(resolveVars(css!, TOKENS), kebab(k)).toBe(v);
+      const name = byKey.get(k);
+      expect(name, k).toBeDefined();
+      expect(resolveVars(TOKENS[name!], TOKENS), name).toBe(v);
     }
   });
 });

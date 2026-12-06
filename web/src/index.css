@@ -85,10 +85,10 @@ textarea:focus-visible {
 
 .panel {
   margin: auto; /* keeps overflowing panels scroll-reachable in short viewports */
-  background: linear-gradient(180deg, var(--panel) 0%, var(--page-lo) 100%);
+  background: linear-gradient(180deg, var(--page) 0%, var(--page-lo) 100%);
   border: 1px solid var(--edge);
-  border-radius: 16px;
-  box-shadow: var(--shadow-panel);
+  border-radius: var(--r-l);
+  box-shadow: var(--elev-3);
   padding: 32px;
 }
 
@@ -98,7 +98,7 @@ textarea:focus-visible {
   background: var(--raised);
   color: var(--text);
   padding: 9px 18px;
-  border-radius: var(--r-s);
+  border-radius: var(--r-m);
   cursor: pointer;
   font-weight: 600;
   font-size: var(--fs-14);
@@ -108,7 +108,7 @@ textarea:focus-visible {
 
 @media (hover: hover) and (pointer: fine) {
 .btn:hover:not(:disabled) {
-  background: var(--hover-face);
+  background: var(--raised-on);
   transform: translateY(-1px);
 }
 }
@@ -184,8 +184,8 @@ textarea:focus-visible {
 }
 
 .btn.danger {
-  border-color: var(--danger-btn-edge);
-  color: var(--danger-label);
+  border-color: var(--danger-face);
+  color: var(--danger-text);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -202,7 +202,7 @@ textarea:focus-visible {
 .btn.big {
   padding: 12px 24px;
   font-size: var(--fs-16);
-  border-radius: 12px;
+  border-radius: var(--r-m);
 }
 
 .team-dot {
@@ -247,13 +247,13 @@ textarea:focus-visible {
 }
 
 .host-tag {
-  background: var(--host-tag);
+  background: var(--gold-wash);
   color: var(--gold);
 }
 
 .off-tag {
   background: var(--off-tag);
-  color: var(--danger-label);
+  color: var(--danger-text);
 }
 
 /* the seat's countdown ticks each second beside an ellipsized name: fixed
@@ -270,7 +270,7 @@ textarea:focus-visible {
 
 /* a present player the move timer marked away: the bot plays for them */
 .away-tag {
-  background: var(--away-tag);
+  background: var(--gold-wash);
   color: var(--gold);
 }
 
@@ -333,7 +333,7 @@ textarea:focus-visible {
   border: 1px solid var(--danger);
   color: var(--danger-ink);
   padding: 8px 16px;
-  border-radius: 12px;
+  border-radius: var(--r-m);
   font-size: var(--fs-14);
   font-weight: 600;
   line-height: 1.3;
@@ -776,7 +776,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   height: 34px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-s);
   background: none;
   font-size: var(--fs-17);
   line-height: 1;
@@ -865,7 +865,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
 .name-edit-input:focus { border-color: var(--team0); outline: none; }
 .name-edit-actions { display: flex; gap: 8px; }
 .name-edit-actions .btn { padding: 6px 12px; font-size: var(--fs-13); }
-.name-edit-error { color: var(--danger-label); font-size: var(--fs-12); }
+.name-edit-error { color: var(--danger-text); font-size: var(--fs-12); }
 
 .lobby-error {
   background: var(--danger-wash);
@@ -886,7 +886,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
 @media (max-width: 600px) and (pointer: coarse), (max-height: 500px) and (pointer: coarse) {
   .lobby-screen,
   .games-screen {
-    background: linear-gradient(180deg, var(--panel) 0%, var(--page-lo) 100%);
+    background: linear-gradient(180deg, var(--page) 0%, var(--page-lo) 100%);
   }
 
   .lobby-screen > .panel,
@@ -1114,10 +1114,10 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   display: flex;
   flex-direction: column;
   padding: 5px;
-  border-radius: 12px;
+  border-radius: var(--r-m);
   border: 1px solid var(--edge);
   background: var(--menu);       /* opaque: cards under a translucent menu read as menu rows */
-  box-shadow: var(--shadow-menu);
+  box-shadow: var(--elev-2);
   /* the rows scroll within the visible screen below the button, never past
      its foot; vh first for a browser without dvh, which is taller than the
      page while Mobile Safari's toolbar shows */
@@ -1135,7 +1135,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   min-height: 44px;
   padding: 6px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-s);
   background: none;
   color: var(--text);
   font: 500 var(--fs-13) inherit;
@@ -1169,8 +1169,8 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 9px;
-  border: 1px solid var(--grp-edge);
+  border-radius: var(--r-s);
+  border: 1px solid var(--edge-raised);
   background: var(--well);
   color: var(--gold);
   font-size: var(--fs-16);
@@ -1191,7 +1191,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   flex: none;
   justify-content: center;
   border: 1px solid var(--edge-raised);
-  border-radius: 9px;
+  border-radius: var(--r-s);
   padding: 0 14px;
   font-weight: 600;
 }
@@ -1272,7 +1272,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   border-radius: var(--r-m);
   padding: 12px 18px;
   min-width: 150px;
-  transition: box-shadow var(--dur-fade), border-color var(--dur-fade);
+  transition: box-shadow var(--dur-enter), border-color var(--dur-enter);
 }
 
 .opponent.team0 {
@@ -1989,9 +1989,9 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
   box-sizing: border-box;
   padding: 0 8px 0 18px;
   border-radius: var(--r-pill);
-  border: 1px solid var(--grp-edge);
+  border: 1px solid var(--edge-raised);
   background: rgba(var(--ground-rgb), 0.9);
-  box-shadow: var(--shadow-away);
+  box-shadow: var(--elev-1);
   white-space: nowrap;
 }
 
@@ -2147,7 +2147,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
     max(12px, env(safe-area-inset-left, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: fade-in var(--dur-fade) ease-out;
+  animation: fade-in var(--dur-enter) ease-out;
 }
 
 dialog.modal-backdrop:not([open]) { display: none; }
@@ -2169,7 +2169,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   flex-direction: column;
   gap: 20px;
   text-align: center;
-  animation: modal-in var(--dur-fade) ease-out;
+  animation: modal-in var(--dur-enter) ease-out;
 }
 
 @keyframes modal-in {
@@ -2280,9 +2280,9 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   align-items: center;
   justify-content: center;
   height: 24px;
-  border-radius: 7px;
+  border-radius: var(--r-xs);
   border: 1.5px solid transparent;
-  color: var(--muted-cool);
+  color: var(--text-dim);
   font-size: var(--fs-13, 13px);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -2934,7 +2934,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     flex: none;
     margin: 0 -5px -5px;
     padding: 6px 15px 11px;
-    border-radius: 0 0 12px 12px;
+    border-radius: 0 0 var(--r-m) var(--r-m);
     border-top: 1px solid var(--edge);
     background: var(--menu);
   }
@@ -3198,7 +3198,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     max-width: calc(var(--view-w) * 0.6);
     padding: 5px 10px;
     border: 1px solid var(--edge);
-    border-radius: 8px;
+    border-radius: var(--r-s);
     background: var(--menu);
     color: var(--text);
     font-size: var(--fs-12);
@@ -4029,7 +4029,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     max-width: 60vw;
     padding: 5px 10px;
     border: 1px solid var(--edge);
-    border-radius: 8px;
+    border-radius: var(--r-s);
     background: var(--menu);
     color: var(--text);
     font-size: max(var(--fs-13), calc(13 * var(--u)));
@@ -4386,7 +4386,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   font-size: 12px;
   line-height: 1.5;
   color: var(--xr-ink);
-  box-shadow: var(--shadow-xray);
+  box-shadow: var(--elev-3);
 }
 
 .xr-titlebar {
@@ -4426,7 +4426,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-size: 10px;
-  color: var(--muted-cool);
+  color: var(--text-dim);
   margin-bottom: 3px;
 }
 
@@ -4437,7 +4437,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 
 .xr-error {
-  color: var(--xr-error);
+  color: var(--danger-text);
 }
 
 .xr-row {
@@ -4448,7 +4448,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 
 .xr-label {
-  color: var(--muted-cool);
+  color: var(--text-dim);
   min-width: 72px;
 }
 
@@ -4488,7 +4488,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 .xr-table th {
   text-align: left;
   font-size: 10px;
-  color: var(--muted-cool);
+  color: var(--text-dim);
   font-weight: 400;
   border-bottom: 1px solid var(--edge);
   padding: 1px 6px 1px 0;
@@ -4521,7 +4521,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   font-weight: 700;
   letter-spacing: 0.06em;
   padding: 0 5px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: var(--xr-tag);
   color: var(--bot-ink);
   margin-left: 4px;
@@ -4543,7 +4543,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 .chat-badge {
   position: absolute; top: -4px; right: -4px;
-  background: var(--chat-badge); color: var(--text-strong); border-radius: var(--r-s);
+  background: var(--danger); color: var(--text-strong); border-radius: var(--r-s);
   font-size: 11px; padding: 1px 5px; font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .chat-panel {
@@ -4554,8 +4554,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   max-height: min(380px, calc(100dvh - 80px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
   display: flex; flex-direction: column;
   background: var(--chat-ground); color: var(--chat-ink);
-  border: 1px solid rgba(var(--white-rgb), 0.16); border-radius: 12px;
-  box-shadow: var(--shadow-popover);
+  border: 1px solid rgba(var(--white-rgb), 0.16); border-radius: var(--r-m);
+  box-shadow: var(--elev-2);
 }
 .chat-head {
   display: flex; justify-content: space-between; align-items: center;
@@ -4579,7 +4579,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 /* The field is a dark well and Send the raised neutral, as on the Play tab. */
 .chat-input input {
   flex: 1; min-width: 0; min-height: var(--ctl-h-sm); padding: 0 14px; border-radius: var(--ctl-r);
-  border: 1px solid var(--ctl-well-edge); background: var(--well); color: var(--text);
+  border: 1px solid var(--edge); background: var(--well); color: var(--text);
 }
 .chat-input input:focus { border-color: var(--team0); }
 .chat-input input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
@@ -4590,7 +4590,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 .chat-input .btn:disabled {
   opacity: 1;
-  border-color: var(--ctl-well-edge);
+  border-color: var(--edge);
   background: var(--off);
   color: var(--off-text);
 }
@@ -4633,7 +4633,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
 @media (prefers-reduced-transparency: reduce) {
   .modal-backdrop { backdrop-filter: none; background: var(--well); }
-  .hud-menu, .chat-panel, .xray-panel { background: var(--panel); }
+  .hud-menu, .chat-panel, .xray-panel { background: var(--page); }
 }
 
 /* Text-heavy surfaces scale with the user's default text size. Card geometry
@@ -4672,7 +4672,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   font-size: 10px;
   font-weight: 700;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
 }
 
 .xr-badge.ok {
@@ -4687,7 +4687,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
 .xr-badge.na {
   background: var(--edge);
-  color: var(--muted-cool);
+  color: var(--text-dim);
 }
 
 .xr-tag.decided {
@@ -4711,7 +4711,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 
 .xr-warnings li.info {
-  color: var(--muted-cool);
+  color: var(--text-dim);
 }
 
 .xr-top {
@@ -4732,7 +4732,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
 .xr-top-head {
   font-size: 10px;
-  color: var(--muted-cool);
+  color: var(--text-dim);
 }
 
 .xr-pipeline {
@@ -4751,7 +4751,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
 .xr-raw > summary {
   cursor: pointer;
-  color: var(--muted-cool);
+  color: var(--text-dim);
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -4814,7 +4814,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   color: var(--text);
   background: rgba(var(--well-rgb), 0.5);
   border: 1px solid var(--edge);
-  border-radius: 12px;
+  border-radius: var(--r-m);
   padding: 10px 12px;
   font: inherit;
   min-width: 0;
@@ -4888,7 +4888,7 @@ button.games-row { cursor: pointer; }
   position: relative;
   height: 230px;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--r-m);
   background:
     radial-gradient(ellipse 130% 100% at 50% 40%, var(--felt-1) 0%, var(--felt-2) 55%, var(--felt-3) 100%);
   box-shadow: inset 0 0 60px rgba(var(--black-rgb), 0.45);
@@ -4936,7 +4936,7 @@ button.games-row { cursor: pointer; }
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--r-m);
   border: 1px solid var(--edge);
   font-size: var(--fs-14);
 }
@@ -5045,7 +5045,7 @@ button.games-row { cursor: pointer; }
   align-items: center;
   gap: 10px;
   padding: 14px 10px;
-  border-radius: 12px;
+  border-radius: var(--r-m);
   /* the table's felt without its bright centre, since text sits on this picture */
   background:
     radial-gradient(ellipse 130% 100% at 50% 40%, var(--felt-2) 0%, var(--felt-3) 100%);
@@ -5186,7 +5186,7 @@ button.games-row { cursor: pointer; }
   grid-template-columns: 64px 1fr;
   gap: 10px;
   padding: 4px 10px;
-  border-radius: 8px;
+  border-radius: var(--r-s);
   font-size: 13px;
   background: rgba(var(--well-rgb), 0.55);
   border-left: 3px solid var(--text-dim);
@@ -5268,7 +5268,7 @@ button.games-row { cursor: pointer; }
 .howto-count-up { display: inline-block; min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Declare: the declaration standing now. */
-.howto-declare-row { transition: box-shadow var(--dur-fade) ease; }
+.howto-declare-row { transition: box-shadow var(--dur-enter) ease; }
 .howto-declare-row.standing { box-shadow: inset 0 0 0 1px var(--gold), 0 0 12px rgba(var(--gold-rgb), 0.25); }
 
 /* Kitty: slides down into the banker's hand, comes back as the buried 8. */
@@ -5295,7 +5295,7 @@ button.games-row { cursor: pointer; }
 .howto-felt .howto-anchor.pos-right { right: 10px; left: auto; top: 50%; }
 .howto-felt .howto-anchor.pos-top { top: 8px; left: 50%; }
 .howto-felt .howto-anchor.you-tagline { bottom: 8px; left: 50%; }
-.howto-felt .trick-cards .card { transition: box-shadow var(--dur-fade) ease; }
+.howto-felt .trick-cards .card { transition: box-shadow var(--dur-enter) ease; }
 .howto-felt[data-leading="1"] .trick-play[data-seat="1"] .card,
 .howto-felt[data-leading="2"] .trick-play[data-seat="2"] .card,
 .howto-felt[data-leading="3"] .trick-play[data-seat="3"] .card {
@@ -5323,9 +5323,9 @@ button.games-row { cursor: pointer; }
   box-shadow: 0 0 8px rgba(var(--white-rgb), 0.35);
   transform-origin: left;
 }
-.howto-scale-line { z-index: 1; transition: box-shadow var(--dur-fade) ease; }
+.howto-scale-line { z-index: 1; transition: box-shadow var(--dur-enter) ease; }
 .howto-scale-line.crossed { box-shadow: 0 0 10px 2px var(--gold); }
-.howto-bands li { transition: background var(--dur-fade) ease, box-shadow var(--dur-fade) ease; }
+.howto-bands li { transition: background var(--dur-enter) ease, box-shadow var(--dur-enter) ease; }
 .howto-bands li.on { background: rgba(var(--gold-rgb), 0.16); }
 .howto-bands li.final { box-shadow: inset 0 0 0 1px var(--gold); }
 
@@ -5603,11 +5603,11 @@ button.games-row { cursor: pointer; }
   background: rgba(var(--bar-rgb), 0.55);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
-  box-shadow: inset 0 0 0 1px rgba(var(--white-rgb), 0.1), var(--shadow-tabbar);
+  box-shadow: inset 0 0 0 1px rgba(var(--white-rgb), 0.1), var(--elev-2);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .tabbar,
-  .topbar-tabs { background: var(--panel); }
+  .topbar-tabs { background: var(--page); }
 }
 /* The active tab's capsule: one tab's share of the pill, moved to the tab. */
 .tabbar-capsule {
@@ -5619,7 +5619,7 @@ button.games-row { cursor: pointer; }
   border-radius: var(--r-pill);
   background: rgba(var(--white-rgb), 0.1);
   transform: translateX(calc(var(--tab-index, 0) * 100%));
-  transition: transform var(--dur-capsule) var(--ease-out-expo);
+  transition: transform var(--dur-reflow) var(--ease-out-expo);
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -5643,7 +5643,7 @@ body.keyboard-open .tabbar { display: none; }
   padding: 0;
   border: 0;
   background: none;
-  color: var(--muted);
+  color: var(--text-dim);
   font: 500 10px/1.2 system-ui, -apple-system, sans-serif;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -5688,7 +5688,7 @@ body.keyboard-open .tabbar { display: none; }
   background: rgba(var(--bar-rgb), 0.55);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
-  box-shadow: inset 0 0 0 1px rgba(var(--white-rgb), 0.1), var(--shadow-topbar);
+  box-shadow: inset 0 0 0 1px rgba(var(--white-rgb), 0.1), var(--elev-2);
 }
 .topbar-tab {
   appearance: none;
@@ -5697,7 +5697,7 @@ body.keyboard-open .tabbar { display: none; }
   border: 0;
   border-radius: var(--r-pill);
   background: none;
-  color: var(--tab-label);
+  color: var(--text-dim);
   font-size: var(--fs-15);
   font-weight: 500;
   cursor: pointer;
@@ -5729,7 +5729,7 @@ body.keyboard-open .tabbar { display: none; }
   background: linear-gradient(var(--edge-raised), var(--edge));
   box-shadow: 0 0 0 2px rgba(var(--gold-rgb), 0.25);
 }
-.avatar-guest { color: var(--muted); box-shadow: none; }
+.avatar-guest { color: var(--text-dim); box-shadow: none; }
 
 /* Play on a phone: the lobby keeps the plain screen's top padding (the
    status-bar inset or 12px) and drops the panel's bottom padding; it scrolls
@@ -5861,14 +5861,14 @@ body.keyboard-open .tabbar { display: none; }
 .play-tab .btn:disabled {
   opacity: 1;
   background: var(--off);
-  border-color: var(--ctl-well-edge);
+  border-color: var(--edge);
   color: var(--off-text);
 }
 /* The code box is a well, as the mode switch's track is; focus keeps its blue border. */
 .play-tab .room-input {
   height: var(--ctl-h);
   padding: 0 14px;
-  border: 1px solid var(--ctl-well-edge);
+  border: 1px solid var(--edge);
   border-radius: var(--ctl-r);
   background: var(--well);
   font-size: var(--fs-17);
@@ -5965,7 +5965,7 @@ body.keyboard-open .tabbar { display: none; }
   z-index: 2;
   margin: -6px -6px 0;
   padding: 6px;
-  border-radius: 16px;
+  border-radius: var(--r-l);
   background: var(--tp-led);
 }
 /* Stuck, the row's backing runs on down to the tab bar, so no setting shows
@@ -6014,7 +6014,7 @@ body.keyboard-open .tabbar { display: none; }
   max-width: 100%;
   height: 40px;
   padding: 0 14px 0 6px;
-  border: 1px solid var(--grp-edge);
+  border: 1px solid var(--edge-raised);
   border-radius: var(--r-pill);
   background: var(--raised);
   color: var(--text);
@@ -6180,7 +6180,7 @@ body.keyboard-open .tabbar { display: none; }
 }
 /* The Play tab's mode switch: a 44px well (36 + 2x3 + the border), and
    segments of radius 10 (14 less the padding and border) */
-.segmented { flex: none; display: flex; height: var(--ctl-h-sm); padding: 3px; border: 1px solid var(--ctl-well-edge); border-radius: var(--ctl-r); background: var(--well); }
+.segmented { flex: none; display: flex; height: var(--ctl-h-sm); padding: 3px; border: 1px solid var(--edge); border-radius: var(--ctl-r); background: var(--well); }
 /* the buttons draw 36px inside the track; ::before stretches each tap area
    to 44px, the track's own height */
 .segmented-btn {
@@ -6190,7 +6190,7 @@ body.keyboard-open .tabbar { display: none; }
   border: 0;
   border-radius: calc(var(--ctl-r) - 4px);
   background: none;
-  color: var(--tab-label);
+  color: var(--text-dim);
   font-size: var(--fs-15);
   font-weight: 600;
   cursor: pointer;
@@ -6198,7 +6198,7 @@ body.keyboard-open .tabbar { display: none; }
 .segmented-btn::before { content: ""; position: absolute; inset: -4px 0; }
 .segmented-btn.on { background: var(--raised-on); color: var(--text-strong); font-weight: 700; box-shadow: var(--knob); }
 
-.grp { flex: none; list-style: none; margin: 0; padding: 0; border-radius: 12px; overflow: hidden; background: var(--raised); }
+.grp { flex: none; list-style: none; margin: 0; padding: 0; border-radius: var(--r-m); overflow: hidden; background: var(--raised); }
 .grp > li + li { border-top: 0.5px solid var(--grp-line); }
 .grp-row {
   appearance: none;
@@ -6243,12 +6243,12 @@ button.grp-row:disabled { cursor: default; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .me-edit .grp-value.chev::after { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
-.grp-row.destructive { color: var(--destructive); }
+.grp-row.destructive { color: var(--danger-text); }
 .grp-row[aria-busy="true"] { cursor: progress; }
 .me-saving { font-size: var(--fs-15); }
-.grp-error { margin: 0; padding: 0 16px 10px; font-size: var(--fs-13); line-height: 1.35; color: var(--destructive); }
-.grp-head { margin: 4px 16px -6px; font-size: var(--fs-13); font-weight: 400; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
-.grp-foot { margin: -4px 16px 0; font-size: var(--fs-13); line-height: 1.35; color: var(--muted); }
+.grp-error { margin: 0; padding: 0 16px 10px; font-size: var(--fs-13); line-height: 1.35; color: var(--danger-text); }
+.grp-head { margin: 4px 16px -6px; font-size: var(--fs-13); font-weight: 400; letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-dim); }
+.grp-foot { margin: -4px 16px 0; font-size: var(--fs-13); line-height: 1.35; color: var(--text-dim); }
 .grp-inset { padding: 4px 16px 12px; }
 .grp-section { display: flex; flex-direction: column; gap: 12px; }
 .lb-note { margin: 0; text-align: center; color: var(--text-dim); font-size: var(--fs-13); }
@@ -6272,7 +6272,7 @@ button.grp-row:disabled { cursor: default; }
   margin-left: 6px;
   padding: 0 4px;
   border: 1px solid var(--gold-soft);
-  border-radius: 5px;
+  border-radius: var(--r-xs);
   color: var(--gold);
   font-size: var(--fs-11);
   font-weight: 600;
@@ -6362,10 +6362,10 @@ button.me-who .grp-value.chev { flex: none; }
 .me-spark-axis span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .me-spark-axis span:first-child { transform: none; }
 .me-spark-axis span:last-child { transform: translateX(-100%); }
-.me-spark-chip { position: absolute; bottom: 2px; white-space: nowrap; padding: 3px 8px; border-radius: 8px; background: var(--raised); box-shadow: 0 0 0 1px var(--grp-edge); color: var(--text); font-size: var(--fs-12); font-variant-numeric: tabular-nums; pointer-events: none; }
+.me-spark-chip { position: absolute; bottom: 2px; white-space: nowrap; padding: 3px 8px; border-radius: var(--r-s); background: var(--raised); box-shadow: 0 0 0 1px var(--edge-raised); color: var(--text); font-size: var(--fs-12); font-variant-numeric: tabular-nums; pointer-events: none; }
 .me-spark-chip b { font-weight: 700; }
 .me-spark-when { color: var(--text-dim); }
-.me-tile { padding: 10px 8px 9px; border-radius: 12px; background: var(--raised); text-align: center; }
+.me-tile { padding: 10px 8px 9px; border-radius: var(--r-m); background: var(--raised); text-align: center; }
 .me-tile b { display: block; font-size: clamp(22px, calc(22 * var(--tu)), 28px); font-weight: 700; letter-spacing: -0.3px; color: var(--text-strong); font-variant-numeric: tabular-nums; }
 .me-tile span { font-size: var(--fs-12); color: var(--text-dim); }
 .ios-switch {
@@ -6386,7 +6386,7 @@ button.me-who .grp-value.chev { flex: none; }
   height: 27px;
   border-radius: 50%;
   background: var(--white);
-  box-shadow: var(--knob-ios);
+  box-shadow: var(--knob);
   transition: transform var(--dur-fast) var(--ease-out);
 }
 .ios-switch.on { background: var(--positive); }
@@ -6585,7 +6585,7 @@ button[role="switch"]:active .ios-switch {
 .games-screen .replay-info .chip,
 .games-screen .replay-jump {
   background: var(--raised);
-  border-color: var(--grp-edge);
+  border-color: var(--edge-raised);
 }
 .games-screen .replay-result.won { border-color: var(--gold); }
 .games-screen .replay-seat.team0 { border-left-color: var(--team0); }
@@ -6593,7 +6593,7 @@ button[role="switch"]:active .ios-switch {
 .games-screen .replay-seat.on-turn { border-color: var(--gold); }
 .games-screen .btn.subtle:not(.games-back) {
   background: var(--raised);
-  border-color: var(--grp-edge);
+  border-color: var(--edge-raised);
 }
 .games-screen .btn.subtle:not(.games-back):disabled { opacity: 0.45; }
 
@@ -6615,9 +6615,9 @@ button[role="switch"]:active .ios-switch {
 }
 .q-switch::after {
   content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
-  background: var(--white); box-shadow: var(--knob-q); transition: transform var(--dur-resize) ease;
+  background: var(--white); box-shadow: var(--knob); transition: transform var(--dur-resize) ease;
 }
-.q-wait[aria-checked="true"] .q-switch { background: var(--switch-on-ios); }
+.q-wait[aria-checked="true"] .q-switch { background: var(--positive); }
 .q-wait[aria-checked="true"] .q-switch::after { transform: translateX(12px); }
 @media (prefers-reduced-motion: reduce) { .q-switch, .q-switch::after { transition: none; } }
 .q-wait:disabled { opacity: 0.45; cursor: default; }
@@ -6632,7 +6632,7 @@ button[role="switch"]:active .ios-switch {
 .play-cool-line { margin: 0; font-size: var(--fs-14); color: var(--text-dim); }
 .tp {
   display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 14px; box-sizing: border-box;
-  border-radius: 16px; border: 1px solid rgba(var(--table-rgb), 0.45);
+  border-radius: var(--r-l); border: 1px solid rgba(var(--table-rgb), 0.45);
   background: linear-gradient(rgba(var(--table-rgb), 0.16), rgba(var(--table-rgb), 0.08)), var(--page-lo);
   color: var(--text); font-variant-numeric: tabular-nums; line-height: 1.25; text-align: left;
 }
@@ -6660,7 +6660,7 @@ button[role="switch"]:active .ios-switch {
 .tp-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .tp-seat {
   appearance: none; display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 52px;
-  box-sizing: border-box; padding: 6px 7px; border-radius: 12px; border: 1.5px solid var(--grp-edge);
+  box-sizing: border-box; padding: 6px 7px; border-radius: var(--r-m); border: 1.5px solid var(--edge-raised);
   background: var(--page); color: var(--text); font: inherit; text-align: left;
 }
 .tp-av {
@@ -6700,7 +6700,7 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
 .tp .q-wait { justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 0; font-size: var(--fs-16); color: var(--text-strong); }
 .tp .q-wait-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tp .q-switch { width: 51px; height: 31px; border-radius: var(--r-pill); }
-.tp .q-switch::after { width: 27px; height: 27px; box-shadow: var(--knob-ios); }
+.tp .q-switch::after { width: 27px; height: 27px; box-shadow: var(--knob); }
 .tp .q-wait[aria-checked="true"] .q-switch::after { transform: translateX(20px); }
 .tp-acts { display: flex; }
 /* Start's size and gold are Play's (the Primary rule); these are its own. */
@@ -6718,7 +6718,7 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
 .tp-acts:has(.tp-primary .timer-ring) { flex-wrap: wrap; }
 .tp-acts:has(.tp-primary .timer-ring) .tp-primary { flex: 3 0 auto; }
 .tp-acts:has(.tp-primary .timer-ring) .tp-secondary { flex: 1 0 auto; }
-.tp-primary:disabled { background: var(--tp-start-off); border-color: var(--edge-raised); color: var(--muted); cursor: default; }
+.tp-primary:disabled { background: var(--off); border-color: var(--edge); color: var(--off-text); cursor: default; }
 /* a joiner's Ready once tapped: a quiet button with the bots' ring, never
    dimmed (the seat's tick says it is in) */
 .tp-primary.waiting { background: transparent; border-color: var(--edge-raised); color: var(--text); }
@@ -6741,7 +6741,7 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
 .table-pill { position: relative; }
 .table-pill::after { content: ""; position: absolute; inset: -2px 0; }
 .table-pill:has(.timer-ring) { padding-right: 4px; }
-.table-pill.warn { background: var(--warn-pill); border-color: var(--gold-wash-edge); }
+.table-pill.warn { background: var(--gold-wash); border-color: var(--gold-wash-edge); }
 .table-pill-dot {
   width: 8px; height: 8px; flex: none; border-radius: 50%;
   background: var(--table); box-shadow: 0 0 0 3px rgba(var(--table-rgb), 0.25);
@@ -6769,8 +6769,8 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
   position: relative; display: flex; flex-direction: column; gap: 12px;
   max-height: calc(100% - max(8px, env(safe-area-inset-top, 0px)));
   padding: 6px 0 calc(16px + env(safe-area-inset-bottom, 0px));
-  border-radius: var(--r-m) var(--r-m) 0 0; background: var(--page); color: var(--text);
-  box-shadow: var(--shadow-sheet-up); outline: none;
+  border-radius: var(--r-l) var(--r-l) 0 0; background: var(--page); color: var(--text);
+  box-shadow: var(--elev-3-up); outline: none;
   /* a phone held sideways keeps the portrait sheet under the portrait column */
   align-self: center; width: 100%; max-width: 520px; box-sizing: border-box;
 }
@@ -6840,7 +6840,7 @@ dialog.leave-sheet-backdrop {
   max-width: calc(100vw - 32px);
   padding: 18px 16px 16px;
   border-radius: var(--r-l);
-  border: 1px solid var(--grp-edge);
+  border: 1px solid var(--edge-raised);
   background: var(--page);
   display: flex;
   flex-direction: column;
@@ -6892,14 +6892,14 @@ dialog.leave-sheet-backdrop {
 .leave-sheet-actions .leave-sheet-leave {
   border: 1px solid var(--danger-edge);
   background: var(--danger-face);
-  color: var(--leave-ink);
+  color: var(--danger-ink);
 }
 /* a confirm that is not a way out (move, take a seat) is the panel's gold */
 .leave-sheet-actions .leave-sheet-leave.confirm-sheet-go {
   border: 1.5px solid var(--gold); background: linear-gradient(var(--gold-face-hi), var(--gold-face-lo)); color: var(--gold-ink);
 }
 .leave-sheet-actions button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
-.leave-sheet-error { margin: 0; font-size: 14px; line-height: 1.4; color: var(--danger-label); text-align: center; }
+.leave-sheet-error { margin: 0; font-size: 14px; line-height: 1.4; color: var(--danger-text); text-align: center; }
 @keyframes leave-sheet-in {
   from { opacity: 0; transform: scale(1.06); }
   to { opacity: 1; transform: none; }
@@ -6911,9 +6911,9 @@ dialog.leave-sheet-backdrop {
     max-width: 520px;
     padding: 10px 16px calc(20px + env(safe-area-inset-bottom, 0px));
     border: 0;
-    border-top: 1px solid var(--grp-edge);
-    border-radius: var(--r-sheet-phone) var(--r-sheet-phone) 0 0;
-    background: var(--sheet-bottom);
+    border-top: 1px solid var(--edge-raised);
+    border-radius: var(--r-l) var(--r-l) 0 0;
+    background: var(--page);
     animation-name: leave-sheet-up;
   }
   /* the grab bar marks it as a sheet; a tap on the scrim closes it */
@@ -6934,7 +6934,7 @@ dialog.leave-sheet-backdrop {
 
 @media (min-width: 700px) and (min-height: 501px) {
   .q-layer { justify-content: center; align-items: center; }
-  .q-sheet { width: 380px; padding-bottom: 18px; border-radius: 16px; box-shadow: var(--shadow-dialog), 0 0 0 0.5px rgba(var(--white-rgb), 0.14); }
+  .q-sheet { width: 380px; padding-bottom: 18px; border-radius: var(--r-l); box-shadow: var(--elev-3), 0 0 0 0.5px rgba(var(--white-rgb), 0.14); }
   .q-grab { display: none; }
   .q-layer.q-in .q-sheet { animation: pop-in var(--dur-sheet) var(--ease-out); }
   .q-layer.q-out .q-sheet { animation: pop-out var(--dur-sheet) var(--ease-in) forwards; }
@@ -7030,7 +7030,7 @@ dialog.leave-sheet-backdrop {
   margin: 0;
   padding: 4px 10px;
   border: 1px solid rgba(var(--ground-rgb), 0.12);
-  border-radius: 12px;
+  border-radius: var(--r-m);
   background: var(--chat-bubble);
   color: var(--page);
   font: inherit;
@@ -7040,7 +7040,7 @@ dialog.leave-sheet-backdrop {
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: left;
-  box-shadow: var(--shadow-bubble);
+  box-shadow: var(--elev-1);
   cursor: pointer;
   /* a vertical drag still scrolls; a sideways one is the dismiss swipe */
   touch-action: pan-y;
@@ -7180,7 +7180,7 @@ dialog.leave-sheet-backdrop {
 }
 
 .opp-name-text.left-tag {
-  color: var(--danger-label);
+  color: var(--danger-text);
   font-style: italic;
 }
 
@@ -7253,7 +7253,7 @@ dialog.leave-sheet-backdrop {
   min-width: 240px;
   max-width: calc(100% - 24px);
   padding: 8px 10px 10px;
-  border-radius: 12px;
+  border-radius: var(--r-m);
   background: rgba(var(--menu-rgb), 0.95);
   border: 1px solid rgba(var(--white-rgb), 0.14);
   box-shadow: var(--elev-2);
@@ -7318,7 +7318,7 @@ dialog.leave-sheet-backdrop {
 
 .last-trick-card {
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: var(--last-trick-face);
   color: var(--ink-dark);
   font-weight: 700;

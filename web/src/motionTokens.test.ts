@@ -25,9 +25,8 @@ describe("tokens", () => {
   });
 
   it("every --ease-* has its EASE entry; every --dur-* below a second its DUR entry or a named reason", () => {
-    // fade and capsule are folded into enter and reflow by a later change;
     // scripted is How to play's story beat, set in CSS alone
-    const CSS_ONLY = new Set(["fade", "capsule", "scripted"]);
+    const CSS_ONLY = new Set(["scripted"]);
     const ease = Object.keys(tokens).filter((n) => n.startsWith("--ease-")).map((n) => n.slice(7));
     expect(ease.sort()).toEqual(Object.keys(EASE).map(kebab).sort());
     for (const n of Object.keys(tokens).filter((x) => x.startsWith("--dur-"))) {

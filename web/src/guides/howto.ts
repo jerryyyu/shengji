@@ -29,8 +29,8 @@ const W = 50;
 const H = 70;
 const STEP = 19;
 const GOLD = TOK.gold;
-const BLUE = TOK.guideTeam;
-const LABEL = TOK.guideLabel;
+const BLUE = TOK.team0;
+const LABEL = TOK.text2;
 const DIM = TOK.textDim;
 const SUIT_SIGN: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
 
@@ -339,14 +339,14 @@ export const HOWTO_CSS = `
   .hw-yes .hw-a strong { color: ${TOK.guideGoodInk}; } .hw-no .hw-a strong { color: ${TOK.guideBadInk}; }
   .gi-js .hw-case:not(.hw-open) .hw-a { display: none; }
   .hw-tap { margin: 0 0 8px; font-size: 14px; color: ${TOK.textDim}; }
-  .hw-sl label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; color: ${TOK.guideLabel}; }
+  .hw-sl label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; color: ${TOK.text2}; }
   .hw-sl output { min-width: 3ch; font-weight: 800; color: ${TOK.gold}; }
   .hw-sl input { flex: 1 1 200px; min-height: 44px; accent-color: ${TOK.gold}; }
   .hw-track { position: relative; display: grid; grid-template-columns: repeat(13, 1fr); gap: 2px; margin: 18px 0 4px; }
-  .hw-rk { padding: 4px 0; border-radius: 5px; background: ${TOK.raised}; color: ${TOK.guideLabel}; font-size: 12px; font-weight: 700; text-align: center; }
+  .hw-rk { padding: 4px 0; border-radius: 5px; background: ${TOK.raised}; color: ${TOK.text2}; font-size: 12px; font-weight: 700; text-align: center; }
   .hw-mk { position: absolute; top: -12px; left: calc((var(--i) + .5) * 100% / 13); width: 0; height: 0; transform: translateX(-6px);
            border: 6px solid transparent; border-top-color: ${TOK.gold}; transition: left .3s ease-out; }
-  .hw-mk.hw-a { border-top-color: ${TOK.guideTeam}; }
+  .hw-mk.hw-a { border-top-color: ${TOK.team0}; }
   .hw-out { margin: 8px 0 0; font-weight: 700; color: ${TOK.text}; }
   .hw-here td { background: ${TOK.guideHere}; }
   .hw-tag { font-size: 12px; color: ${TOK.gold}; }
@@ -371,13 +371,13 @@ export const HOWTO_CSS = `
   .gi-js .hw-legal, .gi-js .hw-statichand { display: none; }
   .hw-meter { position: relative; height: 14px; margin: 4px 0; border-radius: 7px; background: ${TOK.raised}; overflow: hidden; }
   .hw-tr, .hw-kt { position: absolute; top: 0; bottom: 0; }
-  .hw-tr { left: 0; background: ${TOK.guideTeam}; } .hw-kt { background: repeating-linear-gradient(45deg, ${TOK.guideTeam}, ${TOK.guideTeam} 4px, ${TOK.guideTeamLo} 4px, ${TOK.guideTeamLo} 8px); }
+  .hw-tr { left: 0; background: ${TOK.team0}; } .hw-kt { background: repeating-linear-gradient(45deg, ${TOK.team0}, ${TOK.team0} 4px, ${TOK.guideTeamLo} 4px, ${TOK.guideTeamLo} 8px); }
   .hw-80 { position: absolute; top: 0; bottom: 0; width: 2px; background: ${TOK.gold}; }
   .hw-sum { margin: 2px 0 10px; font-size: 13px; color: ${TOK.textDim}; }
   .hw-cells { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; }
   .hw-cell { width: 100%; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 2px;
              border: 2px solid ${TOK.edgeRaised}; border-radius: 10px; background: ${TOK.raised}; color: ${TOK.text}; font: 700 13px system-ui, sans-serif; cursor: pointer; }
-  .hw-cell.hw-att { border-color: ${TOK.guideTeam}; } .hw-cell.hw-def { border-color: ${TOK.goldFaceHi}; }
+  .hw-cell.hw-att { border-color: ${TOK.team0}; } .hw-cell.hw-def { border-color: ${TOK.goldFaceHi}; }
   .hw-cell.hw-mark { box-shadow: inset 0 -3px 0 ${TOK.gold}; }
   .hw-cell[aria-pressed="true"] { background: ${TOK.guidePick}; }
   .hw-n { font-size: 11px; font-weight: 600; color: ${TOK.textDim}; } .hw-p { min-height: 1em; color: ${TOK.gold}; }

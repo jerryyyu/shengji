@@ -54,7 +54,7 @@ describe("the contrast helper", () => {
 describe("text tokens meet AA on their ground", () => {
   it("the table panel's seat sub-line is --text-dim on the panel", () => {
     expect(decls(".tp-seat-sub")).toContain("color: var(--text-dim)");
-    expect(contrast(token("text-dim"), token("panel"))).toBeGreaterThanOrEqual(AA);
+    expect(contrast(token("text-dim"), token("page"))).toBeGreaterThanOrEqual(AA);
     expect(contrast(token("text-dim"), token("ground"))).toBeGreaterThanOrEqual(AA);
   });
 
@@ -162,7 +162,7 @@ describe("the panel's controls hold AA without dimming", () => {
     const held = ruleIn(playLines, ".play-section .play-mode-opt:disabled:not(.on)");
     expect(held).toContain("opacity: 1");
     expect(held).toContain("color: var(--text-dim)");
-    expect(contrast(token("text-dim"), token("panel"))).toBeGreaterThanOrEqual(AA);
+    expect(contrast(token("text-dim"), token("page"))).toBeGreaterThanOrEqual(AA);
     expect(ruleIn(playLines, ".play-section .play-mode-opt:disabled:not(.on)::before")).toMatch(/mask: url\(/);
   });
 

@@ -23,7 +23,6 @@
   --raised: #242a35;                /* tapped controls, grouped rows, tiles */
   --raised-on: #2f3a4d;             /* the selected segment */
   --well: #10131a;                  /* typed in or switched */
-  --code-well: #11141a;             /* the table panel's code box and Invite row */
   --off: #1f242d;                   /* an unavailable control */
   --off-text: #7a8494;
   --menu: #0a0c11;                  /* opaque menus over cards */
@@ -121,14 +120,11 @@
   --xr-decided: #2f2a46;
   --xr-decided-ink: #c5b6ff;
   --xr-suit-red: #ff7585;
-  --xr-error: #ff8a97;
 
   /* The table panel, Leaderboard, watch */
   --tp-led: #1b2729;
   --tp-led-ink: #bfe9cf;
-  --tp-start-off: #2a2f38;
   --struck-text: #5a6270;
-  --muted-cool: #8a93a3;            /* the X-ray panel and the ladder's ranks */
   --nav-bar: #161a22;               /* a collapsed nav bar; the tab bar pip cut-out */
   --lb-me: #2d3a2f;
   --medal-2: #c9d1dc;
@@ -136,25 +132,6 @@
   --ring-low-on-gold: #a8231a;
   --watch-bar: rgba(10, 16, 22, 0.86);
   --watch-kitty: rgba(10, 26, 20, 0.94);
-  --watch-dim: #8c96a6;
-
-  /* Values a later visible change retires (VISUAL.md "Decisions") */
-  --muted: #8a929f;
-  --tab-label: #aab2bf;
-  --grp-edge: #333b49;
-  --destructive: #f08a7e;
-  --danger-label: #f0a0aa;
-  --danger-btn-edge: #5a2b33;
-  --leave-ink: #ffd0d6;
-  --chat-badge: #d9534f;
-  --opp-danger: #ff6b6b;
-  --sheet-bottom: #232832;
-  --hover-face: #313a48;
-  --host-tag: #5a4a1e;
-  --away-tag: #4a3d1e;
-  --warn-pill: #3f3415;
-  --switch-on-ios: #34c759;
-  --panel: #1c2129;                 /* the dialog panel's top; folds into --page */
 
   /* High contrast (prefers-contrast: more) */
   --hc-text-dim: #dce2eb;
@@ -163,7 +140,6 @@
   --hc-scrim: #080b0e;
 
   /* The static guide pages (src/guides, through src/tokens.ts) */
-  --guide-team: #7fb2ff;
   --guide-team-lo: #4a6fa8;
   --guide-label: #d3d8e0;
   --guide-good: #3f9d6b;
@@ -207,7 +183,6 @@
   --r-m: 14px;                      /* every 44–52 px control, inputs, grouped lists, menus, toasts, seats */
   --r-l: 18px;                      /* surfaces that hold controls: panels, sheets, dialogs, tiles */
   --r-pill: 999px;                  /* chips, pills, the tab bar, switch tracks */
-  --r-sheet-phone: 22px;            /* the phone confirm sheet's top corners; a later visible change folds it into --r-l */
 
   /* Elevation: depth only; gold rings mark state */
   --elev-1: 0 2px 6px rgba(var(--black-rgb), 0.35);     /* lifted on the felt: cards, chips */
@@ -215,21 +190,7 @@
   --elev-3: 0 18px 50px rgba(var(--black-rgb), 0.5);    /* modal: dialogs, centred sheets */
   --elev-3-up: 0 -18px 50px rgba(var(--black-rgb), 0.5); /* a bottom sheet casts upward */
   --knob: 0 1px 3px rgba(var(--black-rgb), 0.3);        /* switch knobs, the segment thumb */
-  /* overlay shadows a later visible change folds into --elev-2 / --elev-3 */
-  --shadow-panel: 0 18px 50px rgba(var(--black-rgb), 0.45);
-  --shadow-menu: 0 12px 30px rgba(var(--black-rgb), 0.5);
-  --shadow-xray: 0 12px 40px rgba(var(--black-rgb), 0.6);
-  --shadow-popover: 0 8px 28px rgba(var(--black-rgb), 0.45);
   --shadow-lift: 0 6px 16px rgba(var(--black-rgb), 0.45);    /* a lifted card on the felt */
-  --shadow-tabbar: 0 10px 30px rgba(var(--black-rgb), 0.35);
-  --shadow-topbar: 0 6px 18px rgba(var(--black-rgb), 0.25);
-  --shadow-dialog: 0 20px 50px rgba(var(--black-rgb), 0.5);
-  --shadow-sheet-up: 0 -10px 40px rgba(var(--black-rgb), 0.5);
-  /* small shadows a later change folds into --elev-1 / --knob */
-  --shadow-away: 0 4px 14px rgba(var(--black-rgb), 0.35);
-  --shadow-bubble: 0 2px 8px rgba(var(--black-rgb), 0.35);
-  --knob-ios: 0 2px 4px rgba(var(--black-rgb), 0.3);
-  --knob-q: 0 1px 2px rgba(var(--black-rgb), 0.35);
 
   /* Spacing: a 2 px grid named by size */
   --sp-2: 2px;
@@ -257,9 +218,6 @@
   --dur-sweep: 400ms;               /* the trick sweep, a toast's fade-out */
   --dur-count: 500ms;               /* count-up; How to play's haul */
   --dur-pulse: 900ms;               /* the coach pulse */
-  /* durations a later visible change folds into --dur-enter / --dur-reflow */
-  --dur-fade: 250ms;                /* dialog fade-in, How to play's highlights */
-  --dur-capsule: 250ms;             /* the tab bar's capsule slide */
   /* How to play's scripted kitty move: a story beat, not a UI response */
   --dur-scripted: 600ms;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -291,8 +249,6 @@
   --ctl-h: 52px;
   --ctl-h-sm: 44px;
   --ctl-r: var(--r-m);
-  /* a typed-in or switched control's edge; it stays dark under prefers-contrast: more */
-  --ctl-well-edge: #2b323e;
   --ctl-gap: var(--sp-8);
 }
 

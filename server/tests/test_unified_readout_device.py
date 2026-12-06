@@ -457,6 +457,20 @@ def test_joint_fit_and_cache_use_pinned_outcomes_without_raw_shards(data, tmp_pa
     with pytest.raises(ur.us.UnifiedSeqError, match="outcome manifest differs"):
         ur.main([*cache, *wrong, "--out", str(tmp_path / "wrong")])
 
+    index = ur.us.OutcomeIndex(pinned_manifests={str(local): digest})
+    with pytest.raises(ur.us.UnifiedSeqError, match="cluster index is outside the store"):
+        index.rounds(str(local), -1)
+
+    malformed = json.loads((local / manifest.name).read_bytes())
+    first = min(malformed["shards"], key=lambda shard: Path(shard["path"]).name)
+    first["cluster"] = len(malformed["shards"])
+    (local / first["sidecar"]).unlink()
+    raw = json.dumps(malformed).encode()
+    (local / manifest.name).write_bytes(raw)
+    index = ur.us.OutcomeIndex(pinned_manifests={str(local): hashlib.sha256(raw).hexdigest()})
+    with pytest.raises(ur.us.UnifiedSeqError, match="manifest cluster order differs"):
+        index.rounds(str(local), 0)
+
 
 @pytest.mark.parametrize("wrong_scope", ["unused", "missing"])
 def test_outcome_pins_cover_resolved_stores_even_with_raw_shards(data, cpu_root, tmp_path, wrong_scope):

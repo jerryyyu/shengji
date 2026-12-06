@@ -1272,7 +1272,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   border-radius: var(--r-m);
   padding: 12px 18px;
   min-width: 150px;
-  transition: box-shadow var(--dur-fade), border-color var(--dur-fade);
+  transition: box-shadow var(--dur-enter), border-color var(--dur-enter);
 }
 
 .opponent.team0 {
@@ -2147,7 +2147,7 @@ h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a
     max(12px, env(safe-area-inset-left, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: fade-in var(--dur-fade) ease-out;
+  animation: fade-in var(--dur-enter) ease-out;
 }
 
 dialog.modal-backdrop:not([open]) { display: none; }
@@ -2169,7 +2169,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   flex-direction: column;
   gap: 20px;
   text-align: center;
-  animation: modal-in var(--dur-fade) ease-out;
+  animation: modal-in var(--dur-enter) ease-out;
 }
 
 @keyframes modal-in {
@@ -5268,7 +5268,7 @@ button.games-row { cursor: pointer; }
 .howto-count-up { display: inline-block; min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
 
 /* Declare: the declaration standing now. */
-.howto-declare-row { transition: box-shadow var(--dur-fade) ease; }
+.howto-declare-row { transition: box-shadow var(--dur-enter) ease; }
 .howto-declare-row.standing { box-shadow: inset 0 0 0 1px var(--gold), 0 0 12px rgba(var(--gold-rgb), 0.25); }
 
 /* Kitty: slides down into the banker's hand, comes back as the buried 8. */
@@ -5295,7 +5295,7 @@ button.games-row { cursor: pointer; }
 .howto-felt .howto-anchor.pos-right { right: 10px; left: auto; top: 50%; }
 .howto-felt .howto-anchor.pos-top { top: 8px; left: 50%; }
 .howto-felt .howto-anchor.you-tagline { bottom: 8px; left: 50%; }
-.howto-felt .trick-cards .card { transition: box-shadow var(--dur-fade) ease; }
+.howto-felt .trick-cards .card { transition: box-shadow var(--dur-enter) ease; }
 .howto-felt[data-leading="1"] .trick-play[data-seat="1"] .card,
 .howto-felt[data-leading="2"] .trick-play[data-seat="2"] .card,
 .howto-felt[data-leading="3"] .trick-play[data-seat="3"] .card {
@@ -5323,9 +5323,9 @@ button.games-row { cursor: pointer; }
   box-shadow: 0 0 8px rgba(var(--white-rgb), 0.35);
   transform-origin: left;
 }
-.howto-scale-line { z-index: 1; transition: box-shadow var(--dur-fade) ease; }
+.howto-scale-line { z-index: 1; transition: box-shadow var(--dur-enter) ease; }
 .howto-scale-line.crossed { box-shadow: 0 0 10px 2px var(--gold); }
-.howto-bands li { transition: background var(--dur-fade) ease, box-shadow var(--dur-fade) ease; }
+.howto-bands li { transition: background var(--dur-enter) ease, box-shadow var(--dur-enter) ease; }
 .howto-bands li.on { background: rgba(var(--gold-rgb), 0.16); }
 .howto-bands li.final { box-shadow: inset 0 0 0 1px var(--gold); }
 
@@ -5619,7 +5619,7 @@ button.games-row { cursor: pointer; }
   border-radius: var(--r-pill);
   background: rgba(var(--white-rgb), 0.1);
   transform: translateX(calc(var(--tab-index, 0) * 100%));
-  transition: transform var(--dur-capsule) var(--ease-out-expo);
+  transition: transform var(--dur-reflow) var(--ease-out-expo);
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {

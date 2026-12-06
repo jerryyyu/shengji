@@ -229,9 +229,6 @@
   --dur-sweep: 400ms;               /* the trick sweep, a toast's fade-out */
   --dur-count: 500ms;               /* count-up; How to play's haul */
   --dur-pulse: 900ms;               /* the coach pulse */
-  /* durations a later visible change folds into --dur-enter / --dur-reflow */
-  --dur-fade: 250ms;                /* dialog fade-in, How to play's highlights */
-  --dur-capsule: 250ms;             /* the tab bar's capsule slide */
   /* How to play's scripted kitty move: a story beat, not a UI response */
   --dur-scripted: 600ms;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);

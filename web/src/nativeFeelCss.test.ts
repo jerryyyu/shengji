@@ -69,9 +69,9 @@ describe("menu and chat pop", () => {
 });
 
 describe("the tab bar's capsule", () => {
-  it("slides to the tapped tab over 250 ms, and jumps under Reduce Motion", () => {
+  it("slides to the tapped tab over 280 ms, as the tab swipe settles, and jumps under Reduce Motion", () => {
     expect(has(".tabbar-capsule", "transform: translateX(calc(var(--tab-index, 0) * 100%));")).toBe(true);
-    expect(has(".tabbar-capsule", "transition: transform 250ms var(--ease-out-expo);")).toBe(true);
+    expect(has(".tabbar-capsule", "transition: transform 280ms var(--ease-out-expo);")).toBe(true);
     expect(has(".tabbar-capsule", "transition: none;", reduced)).toBe(true);
   });
 

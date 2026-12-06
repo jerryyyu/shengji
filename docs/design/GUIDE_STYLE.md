@@ -1,6 +1,6 @@
 # Guide style
 
-Applies to every page under `web/content/guides/{en,zh}/`, the guide hubs (`web/src/guides/site.ts`), and the static intro in `web/index.html`. The aim is a page that reads as if an experienced player wrote it at the table, and that a stranger can check against the game.
+Applies to every page under `web/content/guides/{en,zh,zh-hant}/`, the guide hubs (`web/src/guides/site.ts`), and the static intro in `web/index.html`. The aim is a page that reads as if an experienced player wrote it at the table, and that a stranger can check against the game.
 
 ## Voice
 
@@ -142,3 +142,19 @@ The zh pages follow this table. Where it is more specific than the one above (�
 | Replay / Back / Next / Play / Pause | 重播 / 上一步 / 下一步 / 播放 / 暂停 | |
 | table of contents | 目录 | |
 | cheat sheet | 速查表 | |
+
+### Traditional Chinese (zh-hant) pages
+
+Each zh-hant guide is the zh guide converted with OpenCC `s2twp` (Taiwan phrasing), then read through by hand. It keeps the zh guide's numbers, cards and Latin text in the same order (`test_guide_examples.py` compares them), so a zh edit is copied to zh-hant in the same change. The terms are the zh table's in Traditional characters (莊家、閒家、摳底、斃、墊牌、甩牌), with these differences:
+
+| Simplified | Traditional | Why |
+|---|---|---|
+| 红桃 | 紅心 | Taiwan and Hong Kong name hearts 紅心; the app does too. |
+| 获取 | 取得 | The App Store's Traditional Chinese button. |
+| 高级机器人 | 高級機器人 | The app's difficulty label; not s2twp's 高階. |
+| 算法 (scoring) | 算法 | Not s2twp's 演算法, which means a computer algorithm. |
+| “ ” | 「 」 | Taiwan and Hong Kong quotation marks. |
+| 锄大地、红心大战 | 鋤大地（大老二）、傷心小棧（紅心大戰） | Hong Kong and Taiwan names differ; give both at the first mention. |
+| 大王、小王 | 大王、小王 | As in the app; how-to-play notes 大鬼、小鬼 once. |
+
+Country and place names follow Taiwan usage (義大利、奈及利亞、澳洲). 台 is written 台, as in 上台.

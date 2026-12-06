@@ -94,7 +94,7 @@ const T = {
       all: "這門的牌得先全部跟出。", count: "選 {n} 張。" } as Record<string, string>,
     leads: { single: "單張", pair: "對子", odd: "對子，你沒有對子", trump: "主對子", tractor: "拖拉機", void: "你沒有的花色" } as Record<string, string>,
     trick: "輪", leader: "首家", won: "贏家", points: "分", pointsIn: "分", running: "閒家累計",
-    kittyRow: "底牌，閒家贏了最後一輪", att: "閒家", def: "莊家方", shown: "上文演示過",
+    kittyRow: "底牌，閒家贏了最後一輪", att: "閒家", def: "莊家方", shown: "上文示範過",
     total: "輪次 {t} 分 + 摳底 {k} 分 = {f} 分", goal: "80 分上台",
   },
 } as const;

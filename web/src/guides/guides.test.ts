@@ -11,6 +11,7 @@ import { CAMPAIGN_TOKEN_MAX } from "../appStore";
 import { CALCULATOR_SLUG } from "./calculator";
 import { PUZZLE_HUB } from "./puzzle";
 import { appCard } from "./appCard";
+import { SIMPLIFIED_ONLY } from "../i18n/scriptChars";
 
 const WEB = new URL("../..", import.meta.url).pathname;
 const CONTENT = join(WEB, "content", "guides");
@@ -453,6 +454,16 @@ describe("the sitemap", () => {
         .toEqual(en ? ['hreflang="en"', 'hreflang="x-default"']
           : ['hreflang="en"', 'hreflang="zh-Hans"', 'hreflang="zh-Hant"', 'hreflang="zh-TW"', 'hreflang="zh-HK"', 'hreflang="x-default"']);
     }
+  });
+});
+
+describe("the Traditional Chinese pages", () => {
+  it("write no Simplified-only character, in the page or its sources", () => {
+    const simplified = (text: string) => [...new Set([...text].filter((c) => SIMPLIFIED_ONLY.has(c)))].join("");
+    // the site's name is one brand in every language, and the Simplified page's link names itself in its own script
+    const own = (html: string) => html.replaceAll("Sheng Ji 升级", "").replace(/>简体中文<\/a>/, "");
+    for (const [p, html] of pages.filter(([p]) => langOf(p) === "hant")) expect(simplified(own(html)), p).toBe("");
+    for (const src of sources().filter((s) => s.path.startsWith("zh-hant/"))) expect(simplified(src.text), src.path).toBe("");
   });
 });
 

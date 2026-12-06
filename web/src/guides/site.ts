@@ -336,7 +336,7 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
       publisher: { "@type": "Organization", name: SITE_NAME, url: `${SITE_ORIGIN}/` },
       about: meta.about
         ? { "@type": "Thing", name: meta.about }
-        : { "@type": "Game", name: "Sheng Ji", alternateName: ["升级", "Tractor", "拖拉机", "八十分"] },
+        : { "@type": "Game", name: "Sheng Ji", alternateName: lang === "hant" ? ["升級", "Tractor", "拖拉機", "八十分"] : ["升级", "Tractor", "拖拉机", "八十分"] },
       isPartOf: { "@type": "WebSite", name: SITE_NAME, url: `${SITE_ORIGIN}/` },
     },
     breadcrumbLd(lang, url, title),

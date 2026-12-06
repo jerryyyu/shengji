@@ -17,7 +17,7 @@
   --cross-bottom: calc(var(--zone-bottom) + var(--space-s));
   --cross-avail: calc(var(--view-h) - var(--header-bottom) - var(--zone-bottom));
 }
-.watch-round { display: inline-flex; align-items: center; gap: 5px; color: var(--tab-label); }
+.watch-round { display: inline-flex; align-items: center; gap: 5px; color: var(--text-dim); }
 .watch-close { display: inline-flex; align-items: center; justify-content: center; }
 .watch-round svg,
 .watch-close svg,
@@ -38,7 +38,7 @@
 .watch-speed { font-variant-numeric: tabular-nums; min-width: 38px; }
 .watch-tabs { display: flex; gap: 2px; padding: 2px; border-radius: var(--r-pill); background: var(--watch-bar); min-width: 0; }
 .watch-tab { position: relative; height: 28px; padding: 0 10px; border: 0; border-radius: var(--r-pill); background: transparent;
-  color: var(--tab-label); font: 700 13px/28px inherit; display: inline-flex; align-items: center; gap: 5px;
+  color: var(--text-dim); font: 700 13px/28px inherit; display: inline-flex; align-items: center; gap: 5px;
   white-space: nowrap; cursor: pointer; min-width: 0; }
 .watch-tab::after { content: ""; position: absolute; inset: -8px -1px; }
 .watch-tab.on { background: var(--raised-on); color: var(--text-strong); }
@@ -46,7 +46,7 @@
 .watch-tab .seat-dot.t0 { background: var(--team0, var(--team0)); }
 .watch-tab .seat-dot.t1 { background: var(--team1, var(--team1)); }
 .watch-tab .banker-crown { font-size: 12px; }
-.watch-tab-n { color: var(--watch-dim); font-weight: 600; font-variant-numeric: tabular-nums; }
+.watch-tab-n { color: var(--text-dim); font-weight: 600; font-variant-numeric: tabular-nums; }
 .watch-tab-name { max-width: 6em; min-width: 1.5em; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .watch-tab { flex: 0 1 auto; }
 /* no overflow clip here: it would cut the tabs' 44px tap reach; the names shrink instead */
@@ -87,7 +87,7 @@
   background: var(--watch-kitty); --cw: 52px; }
 .watch-kitty-cards .card { width: var(--cw); }
 .watch-kitty-cards .last-trick-close { position: absolute; top: 6px; right: 8px; }
-.watch-caught-up { margin: 0; text-align: center; color: var(--muted, var(--text-faint)); }
+.watch-caught-up { margin: 0; text-align: center; color: var(--text-dim); }
 .watch-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
 .watch-none { margin: 0; }
 @media (prefers-reduced-motion: reduce) { .watch-hand { animation: none; } }

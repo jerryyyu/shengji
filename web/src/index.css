@@ -2282,7 +2282,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   height: 24px;
   border-radius: var(--r-xs);
   border: 1.5px solid transparent;
-  color: var(--muted-cool);
+  color: var(--text-dim);
   font-size: var(--fs-13, 13px);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -4426,7 +4426,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-size: 10px;
-  color: var(--muted-cool);
+  color: var(--text-dim);
   margin-bottom: 3px;
 }
 
@@ -4448,7 +4448,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 
 .xr-label {
-  color: var(--muted-cool);
+  color: var(--text-dim);
   min-width: 72px;
 }
 
@@ -4488,7 +4488,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 .xr-table th {
   text-align: left;
   font-size: 10px;
-  color: var(--muted-cool);
+  color: var(--text-dim);
   font-weight: 400;
   border-bottom: 1px solid var(--edge);
   padding: 1px 6px 1px 0;
@@ -4687,7 +4687,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
 .xr-badge.na {
   background: var(--edge);
-  color: var(--muted-cool);
+  color: var(--text-dim);
 }
 
 .xr-tag.decided {
@@ -4711,7 +4711,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 
 .xr-warnings li.info {
-  color: var(--muted-cool);
+  color: var(--text-dim);
 }
 
 .xr-top {
@@ -4732,7 +4732,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
 .xr-top-head {
   font-size: 10px;
-  color: var(--muted-cool);
+  color: var(--text-dim);
 }
 
 .xr-pipeline {
@@ -4751,7 +4751,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 
 .xr-raw > summary {
   cursor: pointer;
-  color: var(--muted-cool);
+  color: var(--text-dim);
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -5643,7 +5643,7 @@ body.keyboard-open .tabbar { display: none; }
   padding: 0;
   border: 0;
   background: none;
-  color: var(--muted);
+  color: var(--text-dim);
   font: 500 10px/1.2 system-ui, -apple-system, sans-serif;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
@@ -5697,7 +5697,7 @@ body.keyboard-open .tabbar { display: none; }
   border: 0;
   border-radius: var(--r-pill);
   background: none;
-  color: var(--tab-label);
+  color: var(--text-dim);
   font-size: var(--fs-15);
   font-weight: 500;
   cursor: pointer;
@@ -5729,7 +5729,7 @@ body.keyboard-open .tabbar { display: none; }
   background: linear-gradient(var(--edge-raised), var(--edge));
   box-shadow: 0 0 0 2px rgba(var(--gold-rgb), 0.25);
 }
-.avatar-guest { color: var(--muted); box-shadow: none; }
+.avatar-guest { color: var(--text-dim); box-shadow: none; }
 
 /* Play on a phone: the lobby keeps the plain screen's top padding (the
    status-bar inset or 12px) and drops the panel's bottom padding; it scrolls
@@ -6190,7 +6190,7 @@ body.keyboard-open .tabbar { display: none; }
   border: 0;
   border-radius: calc(var(--ctl-r) - 4px);
   background: none;
-  color: var(--tab-label);
+  color: var(--text-dim);
   font-size: var(--fs-15);
   font-weight: 600;
   cursor: pointer;
@@ -6247,8 +6247,8 @@ button.grp-row:disabled { cursor: default; }
 .grp-row[aria-busy="true"] { cursor: progress; }
 .me-saving { font-size: var(--fs-15); }
 .grp-error { margin: 0; padding: 0 16px 10px; font-size: var(--fs-13); line-height: 1.35; color: var(--danger-text); }
-.grp-head { margin: 4px 16px -6px; font-size: var(--fs-13); font-weight: 400; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
-.grp-foot { margin: -4px 16px 0; font-size: var(--fs-13); line-height: 1.35; color: var(--muted); }
+.grp-head { margin: 4px 16px -6px; font-size: var(--fs-13); font-weight: 400; letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-dim); }
+.grp-foot { margin: -4px 16px 0; font-size: var(--fs-13); line-height: 1.35; color: var(--text-dim); }
 .grp-inset { padding: 4px 16px 12px; }
 .grp-section { display: flex; flex-direction: column; gap: 12px; }
 .lb-note { margin: 0; text-align: center; color: var(--text-dim); font-size: var(--fs-13); }
@@ -6718,7 +6718,7 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
 .tp-acts:has(.tp-primary .timer-ring) { flex-wrap: wrap; }
 .tp-acts:has(.tp-primary .timer-ring) .tp-primary { flex: 3 0 auto; }
 .tp-acts:has(.tp-primary .timer-ring) .tp-secondary { flex: 1 0 auto; }
-.tp-primary:disabled { background: var(--tp-start-off); border-color: var(--edge-raised); color: var(--muted); cursor: default; }
+.tp-primary:disabled { background: var(--tp-start-off); border-color: var(--edge-raised); color: var(--text-dim); cursor: default; }
 /* a joiner's Ready once tapped: a quiet button with the bots' ring, never
    dimmed (the seat's tick says it is in) */
 .tp-primary.waiting { background: transparent; border-color: var(--edge-raised); color: var(--text); }

@@ -126,7 +126,6 @@
   --tp-led-ink: #bfe9cf;
   --tp-start-off: #2a2f38;
   --struck-text: #5a6270;
-  --muted-cool: #8a93a3;            /* the X-ray panel and the ladder's ranks */
   --nav-bar: #161a22;               /* a collapsed nav bar; the tab bar pip cut-out */
   --lb-me: #2d3a2f;
   --medal-2: #c9d1dc;
@@ -134,11 +133,8 @@
   --ring-low-on-gold: #a8231a;
   --watch-bar: rgba(10, 16, 22, 0.86);
   --watch-kitty: rgba(10, 26, 20, 0.94);
-  --watch-dim: #8c96a6;
 
   /* Values a later visible change retires (VISUAL.md "Decisions") */
-  --muted: #8a929f;
-  --tab-label: #aab2bf;
   --grp-edge: #333b49;
   --sheet-bottom: #232832;
   --hover-face: #313a48;

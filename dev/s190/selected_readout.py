@@ -35,22 +35,58 @@ def _metadata(path):
     return path.read_bytes()
 
 
+def _child_receipt(path):
+    tail_bytes = 8192
+    if path.resolve() != path or not path.is_file():
+        raise ValueError(f"{path}: expected canonical child metadata")
+    with path.open("rb") as stream:
+        size = stream.seek(0, 2)
+        if not 0 < size <= 16_000_000:
+            raise ValueError(f"{path}: child receipt is empty or above its size cap")
+        start = max(0, size - tail_bytes)
+        stream.seek(start)
+        tail = stream.read(tail_bytes).rstrip(b"\r\n")
+    line_start = tail.rfind(b"\n")
+    if start and line_start < 0:
+        raise ValueError(f"{path}: final child record exceeds the tail limit")
+    return json.loads(tail[line_start + 1:])
+
+
+def _successful_attempt(events, launcher_sha):
+    starts = [index for index, event in enumerate(events) if event.startswith("ARMS START ")]
+    if not starts or not re.fullmatch(
+            rf"ARMS START self={re.escape(launcher_sha)} pid=[1-9][0-9]*", events[starts[-1]]):
+        raise ValueError("S190 combo lacks a matching final supervisor start")
+    dispatch = ("ARM START ", "child combo ", "ARM DONE-WITNESS ", "ARMS DONE-WITNESS ")
+    refusal = ("ARMS ABORT ", "CHAIN END: ")
+    for start, stop in zip(starts, starts[1:]):
+        earlier = events[start + 1:stop]
+        if earlier and re.fullmatch(r"ARMS EXIT rc=[0-9]+", earlier[-1]):
+            earlier = earlier[:-1]
+        if earlier and earlier[-1].startswith("Darkbloom RESUMED: "):
+            earlier = earlier[:-1]
+        if (not earlier or not earlier[-1].startswith(refusal)
+                or any(event.startswith(dispatch) for event in earlier)):
+            raise ValueError("S190 combo earlier attempt was not a pre-dispatch refusal")
+    if starts[0] != 0:
+        raise ValueError("S190 combo status has unbound events before its first start")
+    return events[starts[-1] + 1:]
+
+
 def _combo_pins(lane, scratch, launcher_sha, fit_sha):
     if hashlib.sha256(_metadata(lane / "arms.r5.sh")).hexdigest() != launcher_sha:
         raise ValueError("S190 combo supervisor differs from the reviewed digest")
     status = _metadata(lane / "arms.r5.status").decode().splitlines()
     events = [line.partition(" ")[2] for line in status]
-    starts = [event for event in events if event.startswith("ARMS START ")]
+    events = _successful_attempt(events, launcher_sha)
     finish = "ARMS DONE-WITNESS all=combo"
-    if (len(starts) != 1
-            or not re.fullmatch(f"ARMS START self={launcher_sha} pid=[1-9][0-9]*", starts[0])
-            or events.count(finish) != 1 or events[-1:] != ["ARMS EXIT rc=0"]
+    if (events.count(finish) != 1 or events[-1:] != ["ARMS EXIT rc=0"]
             or any(event.startswith("ARMS EXIT ") for event in events[:-1])):
         raise ValueError("S190 combo lacks the exact successful terminal")
-    start, end = events.index(starts[0]), events.index(finish)
-    if start >= end or not any(event.startswith("Darkbloom RESUMED: ") for event in events[end + 1:-1]):
+    end = events.index(finish)
+    if not any(event.startswith("Darkbloom RESUMED: ") for event in events[end + 1:-1]):
         raise ValueError("S190 combo lacks the ordered completion and restoration")
-    completed = events[start + 1:end]
+    completed = events[:end]
     if completed.count(f"sealed baseline selected={SEALED_BASELINE}") != 1:
         raise ValueError("S190 combo did not bind the sealed baseline")
     witnesses = [event for event in completed if event.startswith("ARM DONE-WITNESS ")]
@@ -58,10 +94,7 @@ def _combo_pins(lane, scratch, launcher_sha, fit_sha):
             r"ARM DONE-WITNESS variant=combo selected=[0-9a-f]{64}", witnesses[0]):
         raise ValueError("S190 combo lacks one selected-checkpoint witness")
     combo_sha = witnesses[0].rsplit("=", 1)[1]
-    receipt_lines = _metadata(scratch / "combo.child.json").splitlines()
-    if not receipt_lines:
-        raise ValueError("S190 combo child receipt is empty")
-    receipt = json.loads(receipt_lines[-1])
+    receipt = _child_receipt(scratch / "combo.child.json")
     if (receipt["variant"], receipt["fit_sha256"], receipt["selected_sha256"]) != ("combo", fit_sha, combo_sha):
         raise ValueError("S190 combo child receipt differs from its reservation or witness")
     return {"baseline": SEALED_BASELINE, "combo": combo_sha}

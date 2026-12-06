@@ -220,7 +220,10 @@ def test_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, mon
         launcher = lane / "arms.r5.sh"
         launcher.write_text("# synthetic supervisor\n")
         supervisor_sha = _hash(launcher)
-        (scratch / "combo.child.json").write_text(json.dumps(selection) + "\n")
+        child_receipt = scratch / "combo.child.json"
+        with child_receipt.open("w") as stream:
+            stream.write(("POLISH MEMORY " + "x" * 220 + "\n") * 28_000)
+            stream.write(json.dumps(selection) + "\n")
         status = lane / "arms.r5.status"
         events = [
             f"ARMS START self={supervisor_sha} pid=1",
@@ -238,17 +241,23 @@ def test_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, mon
         def write_status(rows):
             status.write_text("".join(f"2026-01-01T00:00:00Z {event}\n" for event in rows))
 
-        write_status(events)
+        refused = [
+            events[0], "ARMS ABORT census safety at dispatch", "Darkbloom RESUMED: fixture", "ARMS EXIT rc=3",
+        ]
+        write_status(refused + events)
         assert readout.main(combo_args) == 0
         combo = json.loads(capsys.readouterr().out)
         assert set(combo["candidates"]) == {"combo"}
         assert combo["candidates"]["combo"]["trick_end_value"]["deals"] == 4
         assert combo["candidates"]["combo"]["delta"] <= 1
+        write_status(refused[:1] + ["ARM START combo", "child combo pid=42"] + refused[1:] + events)
+        with pytest.raises(ValueError, match="pre-dispatch refusal"):
+            readout.main(combo_args)
         write_status(events[:-2] + events[-1:])
         with pytest.raises(ValueError, match="restoration"):
             readout.main(combo_args)
         write_status(events)
-        (scratch / "combo.child.json").write_text(json.dumps(dict(selection, selected_sha256=fit_sha)))
+        child_receipt.write_text(json.dumps(dict(selection, selected_sha256=fit_sha)))
         with pytest.raises(ValueError, match="child receipt"):
             readout.main(combo_args)
 

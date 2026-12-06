@@ -46,12 +46,14 @@ def _polish_output(root, cache_root, post_root):
 
 
 def polish(root, output, recipe_path, *, encode_rounds=CACHE_DEFAULT_ENCODE_ROUNDS, finish_selection=False,
-           device="cpu", epoch_checkpoint=False, post_root=None):
+           device="cpu", epoch_checkpoint=False, post_root=None,
+           prefetch=0, defer_stats=False, resident_shard=False):
     checkpoint, cache, recipe = inputs(root, output, recipe_path, encode_rounds)
     post = _polish_output(root, output, post_root)
     return polish_checkpoint(checkpoint, cache, recipe, post / "A/polish", epochs=8, lr=1e-3,
                              expected_sample=RT4_SAMPLE, expected_encode_rounds=encode_rounds,
-                             finish_selection=finish_selection, device=device, epoch_checkpoint=epoch_checkpoint)
+                             finish_selection=finish_selection, device=device, epoch_checkpoint=epoch_checkpoint,
+                             prefetch=prefetch, defer_stats=defer_stats, resident_shard=resident_shard)
 
 
 def check_cache_storage(root, cache_root, volume_uuid, cache_gib, internal_gib):
@@ -100,6 +102,9 @@ def main():
                         help="separate output root for polish or selection recovery")
     parser.add_argument("--epoch-checkpoint", action="store_true",
                         help="save and resume completed polish epochs on the same cache and device")
+    parser.add_argument("--prefetch", type=int, default=0)
+    parser.add_argument("--defer-stats", action="store_true")
+    parser.add_argument("--resident-shard", action="store_true")
     stage = parser.add_mutually_exclusive_group(required=True)
     stage.add_argument("--worker", type=int, choices=range(WORKERS))
     stage.add_argument("--polish", action="store_true")
@@ -119,7 +124,9 @@ def main():
             return polish(root, cache_root, rt4m_joint.RECIPE,
                           encode_rounds=args.encode_rounds_per_batch, finish_selection=args.finish_selection,
                           device=args.polish_device or "cpu", epoch_checkpoint=args.epoch_checkpoint,
-                          post_root=post if args.post_root is not None else None)
+                          post_root=post if args.post_root is not None else None,
+                          prefetch=args.prefetch, defer_stats=args.defer_stats,
+                          resident_shard=args.resident_shard)
         return partition(root, cache_root, args.worker, rt4m_joint.RECIPE,
                          encode_rounds=args.encode_rounds_per_batch)
     except (OSError, ValueError) as exc:

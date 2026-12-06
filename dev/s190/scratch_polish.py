@@ -26,14 +26,16 @@ def _cache_inputs(cache, checkpoint, recipe, encode_sha):
             calibration_only_internal=placement["layout"] == "calibration-only-internal",
         )
     compress = recorded.get("compression") == "deflate"
+    selective = recorded.get("compression") == "selective-deflate1"
     cache_args = ur.build_parser().parse_args(post_fit.partition_args(
         checkpoint, cache, recipe, 0, encode_rounds=post_fit.MEDIUM_ENCODE_ROUNDS,
         sample_rows=recorded["sample"]["receipt"]["cap_rows"], use_recipe_calibration=True,
-        compress_cache=compress,
+        compress_cache=compress, selective_compress=selective,
     ))
     _, receipt, sample, calibration = ur.cache_input_binding(cache_args)
     expected = ur.cache_encode_settings(cache_args.encode_rounds_per_batch, sample=sample,
-                                        calibration=calibration, compress=compress, placement=placement)
+                                        calibration=calibration, compress=compress,
+                                        selective_compress=selective, placement=placement)
     if expected != recorded:
         raise ValueError("B cache encoding is inconsistent with the matched fit recipe")
     return receipt, expected, placement
@@ -52,6 +54,9 @@ def main(argv=None):
     parser.add_argument("--threads", type=int, default=16)
     parser.add_argument("--finish-selection", action="store_true",
                         help="recover selection after an already completed polish")
+    parser.add_argument("--prefetch", type=int, default=0)
+    parser.add_argument("--defer-stats", action="store_true")
+    parser.add_argument("--resident-shard", action="store_true")
     args = parser.parse_args(argv)
     if args.threads < 1:
         parser.error("threads must be positive")
@@ -83,6 +88,7 @@ def main(argv=None):
         expected_sample=receipt, expected_cache_encode=encode, placement=placement, epoch_checkpoint=True,
         device=args.device, threads=args.threads, finish_selection=args.finish_selection,
         copy_initial_selection=True, double_readout_width=wide, end_of_trick_value_only=end_only,
+        prefetch=args.prefetch, defer_stats=args.defer_stats, resident_shard=args.resident_shard,
     )
     if rc:
         return rc

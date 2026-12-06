@@ -1,6 +1,7 @@
 """Stream a completed RT6 leg's declaration ballots from its sealed sidecars."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import lru_cache
 from hashlib import sha256
 import json
 import math
@@ -63,6 +64,24 @@ def _checked_rows(rows, rank):
     return rows
 
 
+@lru_cache(maxsize=64)
+def _read_verified_sidecar(path_str: str, expected_sha: str, run_id: str, index: int, seed: int, model_sha: str, draw_trump: str):
+    side = _read_pinned(Path(path_str), expected_sha)
+    if (side["schema"], side["run_id"], side["cluster"], side["seed"]) != (
+            SHARD_SCHEMA, run_id, index, seed):
+        raise ValueError("RT6 declaration sidecar identity differs")
+    capture = side.get("declare_teacher")
+    if not isinstance(capture, dict) or capture.get("model_sha") != model_sha:
+        raise ValueError("RT6 declaration sidecar teacher differs")
+    mirrors = capture["rounds"]
+    if ([(entry["mirror"], entry["seed"]) for entry in mirrors] != [(0, seed), (1, seed)]
+            or any(not _valid_number(entry["seconds"]) or entry["seconds"] < 0 for entry in mirrors)):
+        raise ValueError("RT6 declaration mirror coverage differs")
+    rows = [_checked_rows(entry["rows"], draw_trump) for entry in mirrors]
+    return (tuple(rows[0] + rows[1]), (len(rows[0]), len(rows[1])),
+            sum(entry["seconds"] for entry in mirrors))
+
+
 @dataclass(frozen=True)
 class Leg:
     store: Path
@@ -78,21 +97,12 @@ class Leg:
         if (shard["cluster"], shard["seed"], shard["sidecar"]) != (index, seed, relative):
             raise ValueError("RT6 declaration sidecar inventory differs")
         before_read()
-        side = _read_pinned(self.store / relative, shard["sidecar_sha256"])
-        if (side["schema"], side["run_id"], side["cluster"], side["seed"]) != (
-                SHARD_SCHEMA, self.manifest["run_id"], index, seed):
-            raise ValueError("RT6 declaration sidecar identity differs")
-        capture = side.get("declare_teacher")
-        if not isinstance(capture, dict) or capture.get("model_sha") != self.model_sha:
-            raise ValueError("RT6 declaration sidecar teacher differs")
-        mirrors = capture["rounds"]
-        if ([(entry["mirror"], entry["seed"]) for entry in mirrors] != [(0, seed), (1, seed)]
-                or any(not _valid_number(entry["seconds"]) or entry["seconds"] < 0 for entry in mirrors)):
-            raise ValueError("RT6 declaration mirror coverage differs")
-        rows = [_checked_rows(entry["rows"], self.draws[index][0]) for entry in mirrors]
-        return dict(seed=seed, key=self.keys[index], rows=rows[0] + rows[1],
-                    mirror_counts=[len(rows[0]), len(rows[1])],
-                    teacher_seconds=sum(entry["seconds"] for entry in mirrors))
+        rows, counts, secs = _read_verified_sidecar(
+            str(self.store / relative), shard["sidecar_sha256"],
+            self.manifest["run_id"], index, seed, self.model_sha, self.draws[index][0],
+        )
+        return dict(seed=seed, key=self.keys[index], rows=list(rows),
+                    mirror_counts=list(counts), teacher_seconds=secs)
 
 
 def open_leg(store, terminal, terminal_sha, *, model_sha, excluded_keys=(), before_read=lambda: None):

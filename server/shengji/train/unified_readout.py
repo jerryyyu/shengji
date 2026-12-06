@@ -706,9 +706,9 @@ def _train(args, out: Path, status: str) -> int:
                 if g.get("freeze_in_warmup"):
                     g["lr"] = 0.0             # the new readout fits a frozen trunk first
         if getattr(args, "microbatch_rounds", None) is None:
+            opt.zero_grad()
             loss = losses(model, us.to_device(b, device), bf16=args.bf16,
                           ordinal_sigma=recipe.ordinal_sigma, balance_reply_seats=recipe.balance_reply_seats)
-            opt.zero_grad()
             objective(loss, args).backward()
             pending_stats.append(_loss_vector(loss))
         else:
@@ -1001,11 +1001,31 @@ BODY_PREFIXES = ("stem.", "ln.", "up.", "down.", "out_ln.", "value.", "reply.")
 CACHE_DEFAULT_ENCODE_ROUNDS = 32
 
 
+def save_cache_npz_selective(path: Path, arrays: dict[str, np.ndarray]) -> None:
+    """Write a standard .npz archive storing dense float16 projections uncompressed
+    and deflating sparse integer/bool leaf arrays at level 1."""
+    import io
+    import zipfile
+
+    uncompressed = frozenset(("S", "c"))
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, arr in arrays.items():
+            buf = io.BytesIO()
+            np.save(buf, arr, allow_pickle=False)
+            if name in uncompressed:
+                zf.writestr(f"{name}.npy", buf.getvalue(), compress_type=zipfile.ZIP_STORED)
+            else:
+                zf.writestr(f"{name}.npy", buf.getvalue(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=1)
+
+
 def cache_arrays(model, part, *, rounds_per_batch: int = CACHE_DEFAULT_ENCODE_ROUNDS,
-                 device="cpu") -> dict[str, np.ndarray]:
+                 device="cpu", bf16: bool = False) -> dict[str, np.ndarray]:
     """One part's rows as the polish reads them: the frozen per-decision projections (float16) and
     every leaf (row index, planes, scalars, outcome target, reply)."""
     import torch
+    dev = torch.device(device)
+    if bf16 and dev.type == "cpu":
+        raise UnifiedReadoutError("--bf16 cache encoding requires a non-CPU device")
     n = len(part["X"])
     dp, dc = model.config["readout"]["dp"], model.config["readout"]["dc"]
     out = {"S": np.zeros((n, N_CARDS, dp), np.float16), "c": np.zeros((n, dc), np.float16)}
@@ -1013,14 +1033,17 @@ def cache_arrays(model, part, *, rounds_per_batch: int = CACHE_DEFAULT_ENCODE_RO
     leaf_offsets = []
     if "row_w" in part:
         leaves["w"] = []                                 # (L, 2): the value and reply corpus weights
+    trunk_keys = ("card_feat", "tok_int", "tok_f", "tok_cards", "tok_att", "banker",
+                  "rr", "seat", "ply", "row_card", "X", "M")
     with torch.no_grad():
         for rids, rows in bs.round_batches(part, rounds_per_batch, None):
             b = make_batch(part, rids, rows)
-            tb = us.to_device(b, device)
-            _, _, q, g = us.trunk_forward(model.trunk, tb)
-            S, c = model.readout.project(q, g)
-            out["S"][rows] = S.cpu().numpy().astype(np.float16)
-            out["c"][rows] = c.cpu().numpy().astype(np.float16)
+            tb = us.to_device({k: b[k] for k in trunk_keys if k in b}, dev)
+            with torch.amp.autocast(dev.type, dtype=torch.bfloat16, enabled=bf16):
+                _, _, q, g = us.trunk_forward(model.trunk, tb)
+                S, c = model.readout.project(q, g)
+            out["S"][rows] = S.float().cpu().numpy().astype(np.float16)
+            out["c"][rows] = c.float().cpu().numpy().astype(np.float16)
             leaves["row"].append(np.asarray(rows, np.int64)[b["leaf_row"]].astype(np.int32))
             leaves["planes"].append(b["leaf_planes"].astype(np.uint8))
             leaves["scalars"].append(b["leaf_scalars"].astype(np.float32))
@@ -1159,8 +1182,10 @@ def cache_train_shards(cache: Path, placement) -> list[Path]:
     return sorted(shards, key=lambda path: path.name)
 
 
-def cache_encode_settings(rounds, *, sample=None, calibration=None, compress=False, placement=None,
-                          outcome_pins=None, joint=None):
+def cache_encode_settings(rounds, *, sample=None, calibration=None, compress=False, selective_compress=False,
+                          bf16=False, placement=None, outcome_pins=None, joint=None):
+    if compress and selective_compress:
+        raise UnifiedReadoutError("--compress-cache and --selective-compress are mutually exclusive")
     settings = {"rounds_per_batch": rounds}
     if sample is not None:
         settings["sample"] = sample
@@ -1168,6 +1193,10 @@ def cache_encode_settings(rounds, *, sample=None, calibration=None, compress=Fal
         settings["calibration"] = calibration
     if compress:
         settings["compression"] = "deflate"
+    elif selective_compress:
+        settings["compression"] = "selective-deflate1"
+    if bf16:
+        settings["bf16"] = True
     if placement:
         settings["placement"] = placement
     if outcome_pins:
@@ -1199,7 +1228,8 @@ def check_cache_placement(cache: Path, placement) -> None:
 
 
 def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration=None, compress=False,
-                             placement=None, outcome_pins=None, joint=None) -> None:
+                             selective_compress=False, bf16=False, placement=None, outcome_pins=None,
+                             joint=None) -> None:
     """Bind the cache encoder, sampled shard layout and explicit calibration inputs."""
     marker = out / CACHE_ENCODE
     if not marker.exists() and _cache_has_output(out) and not marker.exists():
@@ -1209,8 +1239,10 @@ def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration
             raise UnifiedReadoutError(f"cache {out}: existing shards lack an outcome manifest binding")
         if placement:
             raise UnifiedReadoutError(f"cache {out}: existing shards lack a placement binding")
-        if compress:
+        if compress or selective_compress:
             raise UnifiedReadoutError(f"cache {out}: existing shards lack a compression binding")
+        if bf16:
+            raise UnifiedReadoutError(f"cache {out}: existing shards lack a precision binding")
         if rounds != CACHE_DEFAULT_ENCODE_ROUNDS:
             raise UnifiedReadoutError(f"cache {out}: existing shards have the default encode batch size")
         if sample is not None:
@@ -1227,7 +1259,8 @@ def bind_cache_encode_rounds(out: Path, rounds: int, *, sample=None, calibration
             if isinstance(record, dict) and "sample" in record:
                 raise UnifiedReadoutError(f"cache {out}: existing shards come from an unbound sampled cache")
     expected = cache_encode_settings(rounds, sample=sample, calibration=calibration, compress=compress,
-                                     placement=placement, outcome_pins=outcome_pins, joint=joint)
+                                     selective_compress=selective_compress, bf16=bf16, placement=placement,
+                                     outcome_pins=outcome_pins, joint=joint)
     if (placement or outcome_pins or joint is not None) and marker.is_symlink():
         raise UnifiedReadoutError(f"cache {out}: linked placement binding")
     record = _cache_marker(out, CACHE_ENCODE, expected)
@@ -1407,8 +1440,11 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
     out.mkdir(parents=True, exist_ok=True)
     bind_cache_device(out, args.device)
     compress = getattr(args, "compress_cache", False)
+    selective_compress = getattr(args, "selective_compress", False)
+    cache_bf16 = getattr(args, "bf16", False)
     bind_cache_encode_rounds(out, args.encode_rounds_per_batch, sample=binding, calibration=calibration,
-                             compress=compress, placement=placement, outcome_pins=index.pinned_manifests, joint=joint)
+                             compress=compress, selective_compress=selective_compress, bf16=cache_bf16,
+                             placement=placement, outcome_pins=index.pinned_manifests, joint=joint)
     if placement:
         cache_train_shards(out, placement)
     if device.type != "cpu":
@@ -1418,15 +1454,20 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
     def write(path, part):
         prefix = "." if placement else ""
         tmp = path.with_name(f"{prefix}{path.stem}.tmp.npz")
-        save = np.savez_compressed if compress else np.savez
-        arrays = cache_arrays(model, part, rounds_per_batch=args.encode_rounds_per_batch, device=device)
+        arrays = cache_arrays(model, part, rounds_per_batch=args.encode_rounds_per_batch,
+                              device=device, bf16=cache_bf16)
         if placement and path.parent != out:
             _require_separate_cache_device(out, path.parent)
         if placement:
             floor = write_floors[path.parent]
             if shutil.disk_usage(path.parent).free < floor * 2**30:
                 raise UnifiedReadoutError(f"{path.parent} has less than the required {floor} GiB free")
-        save(tmp, **arrays)
+        if selective_compress:
+            save_cache_npz_selective(tmp, arrays)
+        elif compress:
+            np.savez_compressed(tmp, **arrays)
+        else:
+            np.savez(tmp, **arrays)
         os.replace(tmp, path)
 
     calib_path = out / "calib-0000.npz"
@@ -1438,21 +1479,27 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
                               threads=calibration_threads, exclude_seed_windows=args.exclude_seed_window)
         write(calib_path, calib)
         del calib
+    from concurrent.futures import ThreadPoolExecutor
+    load_workers = min(4, max(1, int(getattr(args, "threads", 1))))
     written = []
-    for gi in range(args.worker, len(groups), args.workers):
-        path = cache_shard_path(out, placement, f"train-{gi:04d}.npz")
-        if path.exists():
-            written.append(gi)
-            continue
-        parts = [us.load_unified_part(e, verified, index) for e in groups[gi]]
-        parts = [p for p in parts if len(p["X"])]
-        if parts:
-            group = bs.concat_parts(parts)
-            del parts
-            write(path, group)
-            written.append(gi)
-            del group
-        print(f"[cache] {path.stem} of {len(groups)}", flush=True)
+    with ThreadPoolExecutor(max_workers=load_workers) as pool:
+        for gi in range(args.worker, len(groups), args.workers):
+            path = cache_shard_path(out, placement, f"train-{gi:04d}.npz")
+            if path.exists():
+                written.append(gi)
+                continue
+            if load_workers > 1 and len(groups[gi]) > 1:
+                parts = list(pool.map(lambda e: us.load_unified_part(e, verified, index), groups[gi]))
+            else:
+                parts = [us.load_unified_part(e, verified, index) for e in groups[gi]]
+            parts = [p for p in parts if len(p["X"])]
+            if parts:
+                group = bs.concat_parts(parts)
+                del parts
+                write(path, group)
+                written.append(gi)
+                del group
+            print(f"[cache] {path.stem} of {len(groups)}", flush=True)
     done = {"groups": len(groups), "chunks": len(entries)}
     if joint is not None:
         done.update(joint_declare=joint, train_groups=written)
@@ -1477,10 +1524,13 @@ def _polish_tensors(z, pick=None, device="cpu"):
     return t if torch.device(device).type == "cpu" else tuple(x.to(device) for x in t)
 
 
-def _polish_terms(readout, t, *, ordinal_sigma: float = 0.0, balance_reply_seats: bool = False):
+def _polish_terms(readout, t, *, ordinal_sigma: float = 0.0, balance_reply_seats: bool = False,
+                  bf16: bool = False):
     import torch
     S, c, planes, scalars, target, reply, hand, has = t
-    v, r = readout.body(S, c, planes, scalars)
+    with torch.amp.autocast(S.device.type, dtype=torch.bfloat16, enabled=bf16):
+        v, r = readout.body(S, c, planes, scalars)
+    v, r = v.float(), r.float()
     v_ce = ru.value_ce(v, target, num_classes=OUTCOME_CLASSES, ordinal_sigma=ordinal_sigma)
     rl = torch.log_softmax(r.masked_fill(~hand, -1e9), -1)
     r_ce = -((reply / reply.sum(-1, keepdim=True).clamp_min(1.0)) * rl).sum(-1) * has
@@ -1502,9 +1552,12 @@ def polish_objective(v, r, has, reply_weight, leaf_w=None, *, end=None,
     import torch
     lw = None
     if leaf_w is not None:
-        lw = torch.from_numpy(np.asarray(leaf_w, np.float32))
-        if v.device.type != "cpu":
-            lw = lw.to(v.device)
+        if torch.is_tensor(leaf_w):
+            lw = leaf_w if leaf_w.device == v.device else leaf_w.to(v.device)
+        else:
+            lw = torch.from_numpy(np.asarray(leaf_w, np.float32))
+            if v.device.type != "cpu":
+                lw = lw.to(v.device)
         v, r = v * lw[:, 0], r * lw[:, 1]
     if normalize_corpus_weights and lw is not None:
         return ru.polish_objective_normalized((v, r, has), lw, reply_weight=reply_weight, end=end)
@@ -1559,9 +1612,11 @@ def _polish_shard_batches(shards, shard_order, rng, batch, weighted, *, resident
         skip_value = [end_rows is not None and not end_rows[pick].any() for pick in picks]
         if resident:
             arrays = {k: z[k] for k in _RESIDENT_KEYS}
+            if weighted:
+                arrays["leaf_w"] = np.asarray(z["leaf_w"], np.float32)
             if teacher is not None:
                 arrays["leaf_teacher"] = teacher
-            item = (arrays, z["leaf_w"] if weighted else None, picks, skip_value, use_teacher)
+            item = (arrays, weighted, picks, skip_value, use_teacher)
             z = order = picks = end_rows = arrays = teacher = None
             yield "shard", item
             item = None
@@ -1620,6 +1675,7 @@ def _polish_step(readout, body, opt, stats, args, batch, *, ema: ru.ModelEMA | N
         readout, t,
         ordinal_sigma=float(getattr(args, "ordinal_sigma", 0.0)),
         balance_reply_seats=bool(getattr(args, "balance_reply_seats", False)),
+        bf16=bool(getattr(args, "bf16", False)),
     )
     loss = polish_objective(
         v, r, has, args.reply_weight, lw,
@@ -1668,14 +1724,14 @@ def _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_
 
 def _polish_resident_shard(readout, body, opt, stats, args, device, item, *, ema: ru.ModelEMA | None = None):
     import torch
-    arrays, leaf_w, picks, skip_value, use_teacher = item
+    arrays, weighted, picks, skip_value, use_teacher = item
     shard = {k: torch.from_numpy(a).to(device) for k, a in arrays.items()}
     for pick, skip, teach in zip(picks, skip_value, use_teacher):
         index = torch.from_numpy(pick).to(device)
         t = _resident_tensors(shard, index)
+        lw = shard["leaf_w"][index] if weighted else None
         teacher = shard["leaf_teacher"][index] if teach else None
-        _polish_step(readout, body, opt, stats, args, (t, None if leaf_w is None else leaf_w[pick], skip, teacher),
-                     ema=ema)
+        _polish_step(readout, body, opt, stats, args, (t, lw, skip, teacher), ema=ema)
 
 
 def _polish_file_stamp(path):
@@ -1843,14 +1899,24 @@ def polish(args, *, placement=None) -> int:
     frozen = [n for n, p in readout.named_parameters() if not n.startswith(BODY_PREFIXES)]
     if sorted(frozen) != ["card_ln.bias", "card_ln.weight", "card_proj.bias", "card_proj.weight", "ctx.bias", "ctx.weight"]:
         raise UnifiedReadoutError(f"unexpected frozen readout parameters {frozen}")
-    weighted = {"leaf_w" in np.load(f).files for f in shards}
+    weighted = set()
+    for f in shards:
+        with np.load(f) as archive:
+            weighted.add("leaf_w" in archive.files)
     if len(weighted) != 1:
         raise UnifiedReadoutError("the cache mixes shards with and without corpus weights")
     weighted = weighted.pop()
-    calib = dict(np.load(calib_path))
+    with np.load(calib_path) as archive:
+        calib = {k: archive[k] for k in archive.files}
+    polish_bf16 = getattr(args, "bf16", False)
+    if polish_bf16 and device.type == "cpu":
+        raise UnifiedReadoutError("--bf16 polish requires a non-CPU device")
+    polish_fused = getattr(args, "fused_adamw", False)
+    if polish_fused and device.type != "mps":
+        raise UnifiedReadoutError("--fused-adamw polish requires --device mps")
     readout.train()
     opt = ru.build_polish_optimizer(named_body, lr=args.lr, weight_decay=args.weight_decay,
-                                    decoupled_wd=recipe.decoupled_wd)
+                                    decoupled_wd=recipe.decoupled_wd, fused=polish_fused)
     ema = ru.ModelEMA(body, recipe.ema_decay) if recipe.ema_decay > 0.0 else None
     total = args.epochs * len(shards)
     rng = np.random.default_rng(args.seed)
@@ -2130,6 +2196,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="maximum rounds per trunk forward for cache training and calibration shards")
     c.add_argument("--max-groups", type=int, default=None, help="only the first groups (smoke)")
     c.add_argument("--compress-cache", action="store_true", help="losslessly deflate NPZ members on disk")
+    c.add_argument("--selective-compress", action="store_true",
+                   help="store dense float16 projections uncompressed and deflate sparse leaf arrays at level 1")
+    c.add_argument("--bf16", action="store_true", help="autocast cache trunk forward in bfloat16 on non-CPU devices")
     c.add_argument("--sample-train-rows", type=int,
                    help="cache a seeded sample of whole train chunks within this manifest row cap")
     c.add_argument("--worker", type=int, default=0)
@@ -2166,6 +2235,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--resident-shard", action="store_true", default=argparse.SUPPRESS,
                    help="copy each shard to the device once and gather its minibatches there")
     ru.add_polish_recipe_arguments(p)
+    p.add_argument("--bf16", action="store_true", default=argparse.SUPPRESS,
+                   help="autocast readout body forward in bfloat16 on non-CPU devices (losses stay float32)")
+    p.add_argument("--fused-adamw", action="store_true", default=argparse.SUPPRESS,
+                   help="use fused AdamW for MPS polish")
     m = sub.add_parser("mixpolish")
     m.add_argument("--ckpt", required=True)
     m.add_argument("--mix", required=True, help="sampled-world shards: train-*.npz and calib-*.npz")

@@ -19,4 +19,8 @@ beforeEach(async () => {
   // key, which draws the Tractor in red, keeps a guest's screens the same in
   // every test that does not set its own.
   try { window.localStorage.setItem("shengji.device", "abcdefghijklmnopqrstuv"); } catch { /* no DOM */ }
+  // The one install-source ask (heardFrom.ts) shows once on a new device's
+  // first return to the Play tab; every test's device has been asked, and
+  // the ask's own tests clear this.
+  try { window.localStorage.setItem("shengji.heard", "1"); } catch { /* no DOM */ }
 });

@@ -49,7 +49,7 @@ export function axisPoints(n: number): number[] {
 const W = 300;
 const H = 56;
 
-export default function RatingSparkline({ history, at }: { history: readonly number[]; at?: readonly number[] }) {
+export default function RatingSparkline({ history, at }: { history: readonly number[]; at?: readonly number[] | undefined }) {
   const t = useT();
   const [active, setActive] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);

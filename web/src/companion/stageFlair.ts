@@ -72,7 +72,7 @@ export interface StageOptions {
   moments?: readonly StageMoment[];
   rest?: number;
   range?: readonly [number, number];
-  roam?: Roam;
+  roam?: Roam | undefined;
   sampler?: TierSampler;
 }
 

@@ -50,7 +50,7 @@ const user: AuthUser = {
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
-const fetches: { url: string; init?: RequestInit }[] = [];
+const fetches: { url: string; init?: RequestInit | undefined }[] = [];
 const plugin = {
   products: vi.fn(async () => ({ products: [
     { id: LAMB, displayName: "Goat", displayPrice: "$3.99" },

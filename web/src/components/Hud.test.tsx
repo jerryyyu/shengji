@@ -370,7 +370,9 @@ describe("a seat taken mid-round: one held toast and the menu's word", () => {
     expect(word.textContent).toBe("Unranked this round");
     expect(word.className).toBe("hud-menu-mode unranked");
     // the round ends: the frame stops saying so, and the next round is ranked
-    view.rerender(joined({ phase: "round_end", joined_round: false, took_seat: undefined }));
+    const ended = joined({ phase: "round_end", joined_round: false });
+    delete ended.took_seat;
+    view.rerender(ended);
     expect(view.host.querySelector(".hud-menu-mode")!.textContent).toBe("Ranked");
     view.rerender(makeState({ room: `J${n}`, you: 2, matched: true, joined_round: false }));
     expect(view.host.querySelector(".hud-menu-mode")!.textContent).toBe("Ranked");

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import { haptic } from "../native";
-import { prefersReducedMotion } from "../motion";
+import { DUR, prefersReducedMotion } from "../motion";
 import { openTab } from "./route";
 import type { Tab } from "./route";
 
@@ -23,7 +23,7 @@ export const SWIPE_COMMIT = 0.35;
  *  however short the drag. */
 export const SWIPE_FLICK = 0.5;
 /** How long the page eases to rest after a release. */
-export const SWIPE_SETTLE_MS = 280;
+export const SWIPE_SETTLE_MS = DUR.reflow;
 /** Velocity is measured over this much of the drag's end. */
 const VELOCITY_WINDOW_MS = 100;
 

@@ -162,7 +162,7 @@ export function Tick() {
  *  hears each colour's name alone. */
 export function Swatches({ entries, shown, inUse, user, size, className = "", fresh = [], onPick }: {
   entries: readonly LookEntry[]; shown: string; inUse: string; user: AuthUser | null; size: number; className?: string;
-  fresh?: readonly string[]; onPick: (entry: LookEntry) => void;
+  fresh?: readonly string[] | undefined; onPick: (entry: LookEntry) => void;
 }) {
   const t = useT();
   return (

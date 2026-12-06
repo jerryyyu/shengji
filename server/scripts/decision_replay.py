@@ -7,13 +7,16 @@ server's boot registrations, then ``make_bot(SHENGJI_BOT, seed)`` (`releases._bu
 the release wiring witness builds it).  Seeded games run through the server's deal task
 (`server.run_deal`, which calls `_bot_declares`) and its bot pump (`server.pump_bots`:
 `_paced_bot_step` deep-copies the bot and the round as `_snapshot_bot_turn` does, and
-`_commit_bot_turn` commits).  Every declare call, bury and play is one row: the cards and
-a digest of the decision record with its wall-clock fields removed.
+`_commit_bot_turn` commits).  Every declare call, bury and play is one row: the cards the
+bot chose and a digest of its decision record with the wall-clock fields removed.  Every
+action the server then commits is a row too, from the room's own log events: the cards the
+engine applied (a failed throw plays fewer than were chosen; a refused declaration has no
+row) and the trump each round settles.
 
 Pacing is set to zero, and the play, bury and belief-preparation budgets are lifted as
 the release wiring witness lifts them (`releases._lift_budgets`), so a slow host cannot
-turn a decision into a budget fallback.  The rows are the same in the pure and compiled
-engines.
+turn a decision into a budget fallback.  Each engine has its own recording: on these
+seeds the pure and compiled engines do not make every decision alike.
 
 Usage::
 
@@ -106,9 +109,15 @@ def record_digest(record: object) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
+#: the room-log events of a committed action, and the row each becomes: what the engine
+#: applied, which a failed throw or a refused declaration makes differ from the attempt
+COMMITTED = {"declare": "declared", "bury": "buried", "play": "played"}
+
+
 @dataclass
 class _Capture:
-    """The rows of one replay, appended in decision order."""
+    """The rows of one replay in the order they happen: each decision the bot made
+    (attempted cards and record digest), and each action the server then committed."""
 
     rows: list[Row] = field(default_factory=list)
 
@@ -118,6 +127,13 @@ class _Capture:
 
     def turn(self, phase: str, seat: int, *, cards: list[str], record: object) -> None:
         self.rows.append([phase, seat, cards, record_digest(record)])
+
+    def log(self, kind: str, **data: object) -> None:
+        """A room's ``log_event``: keeps the committed actions and the trump."""
+        if kind in COMMITTED:
+            self.rows.append([COMMITTED[kind], data.get("seat"), data.get("cards")])
+        elif kind == "trump":
+            self.rows.append(["trump", data.get("suit"), data.get("rank"), data.get("banker")])
 
 
 def _engine() -> str:
@@ -158,9 +174,11 @@ def _build_bot(served: _Served) -> object:
     return bot
 
 
-def _instrument(server: ModuleType, capture: _Capture, bot: _Declarer) -> None:
-    """Zero pacing, and record each declare call and each committed bury or play."""
-    _set(server, DEAL_DELAY=0.0, BOT_DELAY=0.0, DECLARE_GRACE=0.0)
+def _instrument(server: ModuleType, capture: _Capture, bot: _Declarer, *,
+                assign: Callable[..., None] = _set) -> None:
+    """Zero pacing, and record each declare call and each bury or play the server
+    commits.  ``assign(owner, **values)`` sets the patched attributes."""
+    assign(server, DEAL_DELAY=0.0, BOT_DELAY=0.0, DECLARE_GRACE=0.0)
     commit: Callable[[object, _Prepared], bool] = server._commit_bot_turn
 
     def recorded_commit(room: object, prepared: _Prepared) -> bool:
@@ -173,7 +191,7 @@ def _instrument(server: ModuleType, capture: _Capture, bot: _Declarer) -> None:
                          record=getattr(snapshot.bot_copy, name, None))
         return acted
 
-    _set(server, _commit_bot_turn=recorded_commit)
+    assign(server, _commit_bot_turn=recorded_commit)
     cls = type(bot)
     decide_declare = cls.decide_declare
 
@@ -184,7 +202,7 @@ def _instrument(server: ModuleType, capture: _Capture, bot: _Declarer) -> None:
                         record=getattr(self, "last_declare_record", None))
         return cards
 
-    _set(cls, decide_declare=recorded_declare)
+    assign(cls, decide_declare=recorded_declare)
 
 
 async def _play_games(server: ModuleType, *, capture: _Capture, served: _Served,
@@ -200,7 +218,7 @@ async def _play_games(server: ModuleType, *, capture: _Capture, served: _Served,
         _lift(room.bot)
         if index == 0:
             _instrument(server, capture, room.bot)
-        room.log_event = lambda _kind, **_data: None
+        room.log_event = capture.log
         for _ in range(rounds):
             room.game.start_round()
             room.index_round()

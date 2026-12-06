@@ -642,10 +642,13 @@ jobs:
           SHENGJI_REQUIRE_PV_PACKAGE: "1"
           SHENGJI_RELEASE_PACKAGE_DIR: /tmp/shengji-packages
           SHENGJI_REPLAY_OUT_DIR: ${{ github.workspace }}/replay-observed
+        # both engines run even when the first fails, so both observed recordings upload
         run: |
-          set -euo pipefail
-          python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 2 -- uv run python scripts/test_checkout.py --engine compiled -- -q -p no:cacheprovider tests/test_decision_replay.py
-          python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 2 -- uv run python scripts/test_checkout.py --engine pure -- -q -p no:cacheprovider tests/test_decision_replay.py
+          set -uo pipefail
+          rc=0
+          python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 2 -- uv run python scripts/test_checkout.py --engine compiled -- -q -p no:cacheprovider tests/test_decision_replay.py || rc=1
+          python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 2 -- uv run python scripts/test_checkout.py --engine pure -- -q -p no:cacheprovider tests/test_decision_replay.py || rc=1
+          exit $rc
       - name: Upload the observed decision replay
         if: ${{ failure() && matrix.kind == 'compiled' }}
         uses: actions/upload-artifact@v4

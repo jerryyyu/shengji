@@ -9,14 +9,21 @@ recording: the two engines do not make every decision alike on these seeds.
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 import json
 import os
+import random
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from shengji.api import server as srv
+from shengji.engine.game import Game
+from shengji.engine.round import Round
+from test_action_semantics import _failed_throw_round
 
 SERVER = Path(__file__).resolve().parents[1]
 SCRIPT = SERVER / "scripts" / "decision_replay.py"
@@ -92,3 +99,88 @@ def test_dump_is_one_row_per_line_and_round_trips() -> None:
     text = replay.dump(recording)
     assert json.loads(text) == recording
     assert '\n["bury", 0, ["3S"], "d"]\n' in text
+
+
+class _Scripted:
+    """A bot that plays and declares the cards it was given."""
+
+    policy_name = "scripted"
+
+    def __init__(self, *, play: list[str] | None = None, declare: list[str] | None = None) -> None:
+        self.play = play or []
+        self.declare = declare
+        self.last_decision_record: dict[str, object] | None = None
+        self.last_declare_record: dict[str, object] | None = None
+
+    def decide_play(self, rnd: Round, seat: int) -> list[str]:
+        self.last_decision_record = {"played": list(self.play)}
+        return list(self.play)
+
+    def decide_declare(self, rnd: Round, seat: int, *, final: bool = False) -> list[str] | None:
+        self.last_declare_record = {"seat": seat, "final": final}
+        return self.declare
+
+
+def _recorded_room(rnd: Round, bot: _Scripted, tmp_path: Path,
+                   monkeypatch: pytest.MonkeyPatch) -> tuple[srv.Room, list[list[object]]]:
+    """A room of bots on ``rnd`` whose server path the replay records."""
+    def assign(owner: object, **values: object) -> None:
+        for name, value in values.items():
+            monkeypatch.setattr(owner, name, value)
+
+    game = Game(random.Random(7))
+    game.round = rnd
+    room = srv.Room(code="REPLAYT", game=game, bot=bot, log_dir=tmp_path,
+                    seats=[srv.Seat(str(seat), is_bot=True) for seat in range(4)])
+    room.ids = [dict(enumerate(hand)) for hand in rnd.hands]
+    room._kitty_given = True
+    capture = replay._Capture()
+    replay._instrument(srv, capture, bot, assign=assign)
+    room.log_event = capture.log
+    return room, capture.rows
+
+
+THROW = ["C7", "C7", "D7", "D7", "H7", "H7"]
+
+
+@pytest.mark.parametrize(("second_hand", "applied"), [
+    (["LJ", "LJ"], ["D7", "D7"]),      # a trump pair beats the residual pair: the throw fails
+    (["S9", "S9"], THROW),             # nothing beats a component: the throw stands
+])
+def test_a_failed_throw_shows_in_the_applied_row(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, second_hand: list[str],
+        applied: list[str]) -> None:
+    rnd = _failed_throw_round()
+    rnd.hands[1] = second_hand
+    room, rows = _recorded_room(rnd, _Scripted(play=THROW), tmp_path, monkeypatch)
+
+    async def turn() -> None:
+        prepared = await srv._paced_bot_step(room, 0, minimum_turn_seconds=0)
+        assert prepared is not None
+        async with room.lock:
+            assert srv._commit_bot_turn(room, prepared)
+
+    asyncio.run(turn())
+    assert [row[:3] for row in rows] == [["played", 0, applied], ["play", 0, THROW]]
+
+
+def _dealt_until_declarable(seat: int) -> tuple[Round, list[str]]:
+    """A dealing round in which ``seat`` holds a legal declaration."""
+    rnd = Game(random.Random(5)).start_round()
+    while not rnd.declare_options(seat):
+        rnd.deal_next()
+    return rnd, rnd.declare_options(seat)[0]
+
+
+@pytest.mark.parametrize("legal", [True, False])
+def test_a_refused_declaration_has_no_committed_row(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legal: bool) -> None:
+    rnd, option = _dealt_until_declarable(0)
+    wrong = [card for card in rnd.hands[0] if card[1:] != option[0][1:]][:1]
+    cards = option if legal else wrong
+    room, rows = _recorded_room(rnd, _Scripted(declare=cards), tmp_path, monkeypatch)
+    assert asyncio.run(srv._bot_declares(room, [0]))
+    attempted = ["declare", 0, False, cards]
+    assert [row[:4] for row in rows] == ([attempted, ["declared", 0, cards]] if legal
+                                         else [attempted])
+

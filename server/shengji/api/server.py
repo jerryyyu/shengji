@@ -1288,35 +1288,36 @@ def seat_look(sd: Seat) -> str | None:
     return None if sd.is_bot or sd.left_by_choice else accounts.account_look(sd.user_id, sd.device)
 
 
+def listed_seat(sd: Seat, index: int) -> tuple[str, bool]:
+    """A seat's name and bot flag wherever who sits where is listed: a seat
+    left by choice is the bot's, under the name a bot seat has there."""
+    if not sd.is_bot and sd.left_by_choice and not sd.connected:
+        return sd.bot_name or f"Bot {index}", True
+    return sd.name, sd.is_bot
+
+
 def room_seats_json(room: Room, device: str | None = None,
                     user_id: int | None = None) -> dict:
     """Who sits where in ``room``, for a peek: each seat's name, whether a
     joiner may claim it and what plays it now. Never a token or an account.
 
-    A seat its owner left by choice is the bot's (the bot plays it at once),
-    so it shows as a bot seat under the bot's name, never the leaver's. At a
+    A seat left by choice lists as the bot's (``listed_seat``). At a
     casual table the peeking ``device`` or account that left it takes it back
     (``_join_room``'s left-seat rule): for them it is claimable and marked
     ``yours``, the seat their Join takes. A ranked table offers no leaver its
     seat. For anyone else its claim follows the reservation as for a drop."""
-    # A ranked table's invite: its open seats only, and
-    # whether there is none.
-    ranked_open = (_open_seats(room, invite=True)
-                   if room.matched else None)
-    own_left = (_left_seat_of(room, device, user_id)
-                if not room.matched else None)
+    # A ranked table's invite: its open seats only, and whether there is none.
+    ranked_open = _open_seats(room, invite=True) if room.matched else None
+    own_left = _left_seat_of(room, device, user_id) if not room.matched else None
 
     def seat_json(i: int, sd: Seat) -> dict:
         claimable = (i in ranked_open if ranked_open is not None
                      else i not in room.pending_joins
                      and (sd is own_left or sd.is_bot or (
                          not sd.connected and not _reserved(room, i))))
-        gone = not sd.is_bot and sd.left_by_choice and not sd.connected
-        return {"seat": i,
-                "name": (sd.bot_name or f"Bot {i}") if gone else sd.name,
-                "is_bot": sd.is_bot or gone,
-                "connected": sd.connected,
-                "team": i % 2,
+        name, is_bot = listed_seat(sd, i)
+        gone = is_bot and not sd.is_bot
+        return {"seat": i, "name": name, "is_bot": is_bot, "connected": sd.connected, "team": i % 2,
                 # What the lobby actually needs to know:
                 # a dropped human's seat can be taken too.
                 "claimable": claimable,
@@ -1811,10 +1812,8 @@ async def advance_if_all_ready(room: Room) -> bool:
 def _log_round_start(room: Room) -> int | None:
     rnd, game = room.round, room.game
     assert rnd is not None and game is not None
-    players = [
-        {"seat": i, "name": seat.name, "is_bot": seat.is_bot}
-        for i, seat in enumerate(room.seats)
-    ]
+    players = [{"seat": i, "name": name, "is_bot": is_bot} for i, seat in enumerate(room.seats)
+               if seat is not None for name, is_bot in [listed_seat(seat, i)]]
     # Room logs never carry account ids (test_no_log_record_carries_the_account);
     # seats map to accounts through the game_players links instead.
     # ``bot_policy`` names what plays the bot seats, so a relaxed room's
@@ -4239,9 +4238,10 @@ def open_tables() -> list[dict]:
             continue
         view = []
         for i, sd in enumerate(room.seats):
-            pj = room.pending_joins.get(i)
-            view.append({"name": pj.name if pj else sd.name,
-                         "bot": sd.is_bot and pj is None,
+            assert sd is not None          # a game in play has every seat filled
+            pj, (name, is_bot) = room.pending_joins.get(i), listed_seat(sd, i)
+            view.append({"name": pj.name if pj else name,
+                         "bot": is_bot and pj is None,
                          "away": i in seats and not sd.is_bot,
                          "open": i in seats, "team": i % 2,
                          "queue_id": pj.uid if pj else sd.queue_id,

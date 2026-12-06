@@ -240,8 +240,9 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
      table and in a game: a room seat by the device's resume token (the link waits for it; a refused
      resume goes on to the panel), a waiting-table seat by the device (its peek marks the seat `you`).
      A reload keeps the name the table shows, so nobody hears "X left the table." A Leave stays a leave:
-     it forgets the seat, and a seat left by choice reads as the bot's seat in the panel, under the bot's
-     name, never the leaver's.
+     it forgets the seat, and a seat left by choice reads as the bot's seat under the bot's name, never
+     the leaver's, in the panel, the queue's open-table offer and the round log that watching and replays
+     draw (`server.listed_seat`); the live table alone names it "Bot (Alice left)".
    - Seat back after Leave (Jerry 2026-11-26, decision mocks section 4, option B): at a casual table
      reached by code or link, someone who tapped Leave gets the Join panel with their old seat glowing
      (the bot holds it meanwhile; the peek marks it `yours` and Join takes only that seat); one tap, Join,

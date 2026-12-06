@@ -57,8 +57,10 @@ def _census(observer_argv=None, *, s190=None):
         exe = Path(comm).name.lower()
         if 'python' in exe and argv == observer_argv:
             continue
-        if s190 is not None and 'python' in exe and argv == s190[1]:
-            if not matched_s190 and commands.get(int(raw_parent)) == ('bash', s190[0]):
+        if s190 and 'python' in exe and not matched_s190:
+            binding = s190.get((commands.get(int(raw_parent)), argv))
+            if binding is not None:
+                _check_s190_release(*binding)
                 matched_s190 = True
                 continue
         if ('python' in exe and any(s in argv for s in ('shengji', 'trajectory', 'gen-hybrid', 'claude-'))
@@ -68,20 +70,34 @@ def _census(observer_argv=None, *, s190=None):
 def _s190_census_binding(spec):
     child = spec['s190_baseline_argv']
     lane = Path.home() / 'fleet' / 'claude-s190-corun'
-    wrapper = lane / 'arms.r2.sh'
-    sha = spec['files'].get(str(wrapper))
     words = child.split() if isinstance(child, str) else []
     baseline = ('--variant', 'baseline', '--device', 'mps', '--threads', '1')
     variant = words.index('--variant') if words.count('--variant') == 1 else len(words)
-    if ('tranche_reservation' not in spec or 'declare_teacher' not in spec or not sha
-            or wrapper.resolve() != wrapper or words[1:4] != ['-B', '-m', 'dev.s190.scratch_polish']
+    if ('tranche_reservation' not in spec or 'declare_teacher' not in spec or child != ' '.join(words)
+            or words[1:4] != ['-B', '-m', 'dev.s190.scratch_polish']
             or tuple(words[variant:variant + len(baseline)]) != baseline):
-        raise Refused('S190 co-run requires the pinned baseline supervisor and exact MPS command')
-    release = lane / 'arms.r2.baseline.RELEASE'
+        raise Refused('S190 co-run requires a labeled tranche and exact MPS command')
+    bindings = {}
+    for name, arms in (('arms.r2', ('baseline', 'end-only', 'wide')), ('arms.r3', ('end-only', 'wide'))):
+        wrapper = lane / f'{name}.sh'
+        sha = spec['files'].get(str(wrapper))
+        if not sha:
+            continue
+        if wrapper.resolve() != wrapper:
+            raise Refused('S190 supervisor path is not canonical')
+        parent = ('bash', f'bash {wrapper}')
+        for arm in arms:
+            argv = child.replace(' --variant baseline ', f' --variant {arm} ', 1)
+            bindings[parent, argv] = lane / f'{name}.{arm}.RELEASE', sha
+    if not bindings:
+        raise Refused('S190 co-run requires a pinned supervisor')
+    return bindings
+
+
+def _check_s190_release(release, sha):
     if (release.resolve() != release or not release.is_file() or release.stat().st_size != 65
             or release.read_text() != f'{sha}\n'):
-        raise Refused('S190 baseline RELEASE does not match the pinned supervisor')
-    return f'bash {wrapper}', child
+        raise Refused('S190 arm RELEASE does not match the pinned supervisor')
 
 def _volume(uuid, *, internal):
     info = plistlib.loads(subprocess.check_output(

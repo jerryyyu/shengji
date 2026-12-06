@@ -1,4 +1,4 @@
-"""Score S190's three selected polish checkpoints on reserved RT5 holdouts.
+"""Score S190's selected polish checkpoints on reserved RT5 holdouts.
 
 Run as python -m dev.s190.selected_readout from the checkout root. The scratch
 root holds baseline/, wide/ and end-only/ outputs from the same fitted RT5 model
@@ -11,6 +11,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import re
 
 import torch
 
@@ -22,6 +23,81 @@ from shengji.train import unified_seq as us
 
 
 VARIANTS = {"baseline": (False, False), "wide": (True, False), "end-only": (False, True)}
+
+
+COMBO_VARIANTS = {"baseline": VARIANTS["baseline"], "combo": (True, True)}
+SEALED_BASELINE = "a293937cb30147e50ef8bae9c4a4590383d5b00124980e43b36f3cb63ee4c046"
+
+
+def _metadata(path):
+    if path.resolve() != path or not path.is_file() or path.stat().st_size > 2_000_000:
+        raise ValueError(f"{path}: expected bounded canonical metadata")
+    return path.read_bytes()
+
+
+def _child_receipt(path):
+    tail_bytes = 8192
+    if path.resolve() != path or not path.is_file():
+        raise ValueError(f"{path}: expected canonical child metadata")
+    with path.open("rb") as stream:
+        size = stream.seek(0, 2)
+        if not 0 < size <= 16_000_000:
+            raise ValueError(f"{path}: child receipt is empty or above its size cap")
+        start = max(0, size - tail_bytes)
+        stream.seek(start)
+        tail = stream.read(tail_bytes).rstrip(b"\r\n")
+    line_start = tail.rfind(b"\n")
+    if start and line_start < 0:
+        raise ValueError(f"{path}: final child record exceeds the tail limit")
+    return json.loads(tail[line_start + 1:])
+
+
+def _successful_attempt(events, launcher_sha):
+    starts = [index for index, event in enumerate(events) if event.startswith("ARMS START ")]
+    if not starts or not re.fullmatch(
+            rf"ARMS START self={re.escape(launcher_sha)} pid=[1-9][0-9]*", events[starts[-1]]):
+        raise ValueError("S190 combo lacks a matching final supervisor start")
+    dispatch = ("ARM START ", "child combo ", "ARM DONE-WITNESS ", "ARMS DONE-WITNESS ")
+    refusal = ("ARMS ABORT ", "CHAIN END: ")
+    for start, stop in zip(starts, starts[1:]):
+        earlier = events[start + 1:stop]
+        if earlier and re.fullmatch(r"ARMS EXIT rc=[0-9]+", earlier[-1]):
+            earlier = earlier[:-1]
+        if earlier and earlier[-1].startswith("Darkbloom RESUMED: "):
+            earlier = earlier[:-1]
+        if (not earlier or not earlier[-1].startswith(refusal)
+                or any(event.startswith(dispatch) for event in earlier)):
+            raise ValueError("S190 combo earlier attempt was not a pre-dispatch refusal")
+    if starts[0] != 0:
+        raise ValueError("S190 combo status has unbound events before its first start")
+    return events[starts[-1] + 1:]
+
+
+def _combo_pins(lane, scratch, launcher_sha, fit_sha):
+    if hashlib.sha256(_metadata(lane / "arms.r5.sh")).hexdigest() != launcher_sha:
+        raise ValueError("S190 combo supervisor differs from the reviewed digest")
+    status = _metadata(lane / "arms.r5.status").decode().splitlines()
+    events = [line.partition(" ")[2] for line in status]
+    events = _successful_attempt(events, launcher_sha)
+    finish = "ARMS DONE-WITNESS all=combo"
+    if (events.count(finish) != 1 or events[-1:] != ["ARMS EXIT rc=0"]
+            or any(event.startswith("ARMS EXIT ") for event in events[:-1])):
+        raise ValueError("S190 combo lacks the exact successful terminal")
+    end = events.index(finish)
+    if not any(event.startswith("Darkbloom RESUMED: ") for event in events[end + 1:-1]):
+        raise ValueError("S190 combo lacks the ordered completion and restoration")
+    completed = events[:end]
+    if completed.count(f"sealed baseline selected={SEALED_BASELINE}") != 1:
+        raise ValueError("S190 combo did not bind the sealed baseline")
+    witnesses = [event for event in completed if event.startswith("ARM DONE-WITNESS ")]
+    if len(witnesses) != 1 or not re.fullmatch(
+            r"ARM DONE-WITNESS variant=combo selected=[0-9a-f]{64}", witnesses[0]):
+        raise ValueError("S190 combo lacks one selected-checkpoint witness")
+    combo_sha = witnesses[0].rsplit("=", 1)[1]
+    receipt = _child_receipt(scratch / "combo.child.json")
+    if (receipt["variant"], receipt["fit_sha256"], receipt["selected_sha256"]) != ("combo", fit_sha, combo_sha):
+        raise ValueError("S190 combo child receipt differs from its reservation or witness")
+    return {"baseline": SEALED_BASELINE, "combo": combo_sha}
 
 
 def _checkpoint_bytes(path, expected_sha):
@@ -84,7 +160,9 @@ def main(argv=None):
     parser.add_argument("--init-sha256", required=True)
     parser.add_argument("--scratch", type=Path, required=True)
     for name in VARIANTS:
-        parser.add_argument(f"--{name}-sha256", required=True)
+        parser.add_argument(f"--{name}-sha256")
+    parser.add_argument("--combo-lane", type=Path)
+    parser.add_argument("--combo-supervisor-sha256")
     parser.add_argument("--holdout", action="append", nargs=4, required=True,
                         metavar=("LEG_ROOT", "EXTRACT_SHA256", "HISTORY_SHA256", "STORE_SHA256"))
     parser.add_argument("--max-rows", type=int, required=True)
@@ -98,6 +176,17 @@ def main(argv=None):
     fit_root, scratch = (path.resolve(strict=True) for path in (args.fit, args.scratch))
     if fit_root.name not in ("A", "B") or post_fit.overlapping_directories(fit_root.parent, scratch):
         raise ValueError("expected an RT5 A or B fit and separate S190 scratch root")
+
+    supplied = {name: getattr(args, name.replace("-", "_") + "_sha256") for name in VARIANTS}
+    if args.combo_lane is not None or args.combo_supervisor_sha256 is not None:
+        if (args.combo_lane is None or args.combo_supervisor_sha256 is None or any(supplied.values())):
+            parser.error("combo requires its lane and supervisor SHA, without manual selected pins")
+        variants = COMBO_VARIANTS
+        selected_pins = _combo_pins(args.combo_lane, scratch, args.combo_supervisor_sha256, args.fit_sha256)
+    else:
+        if not all(supplied.values()):
+            parser.error("baseline, wide and end-only selected pins are required")
+        variants, selected_pins = VARIANTS, supplied
 
     sealed, pins = {}, {}
     for root, labels, history, store in args.holdout:
@@ -119,11 +208,11 @@ def main(argv=None):
     fit_width = fit_meta["config"]["readout"]["width"]
     models, digests, epochs = {}, {}, {}
     common = None
-    for name, (wide, end_only) in VARIANTS.items():
+    for name, (wide, end_only) in variants.items():
         directory = scratch / name
         if directory.is_symlink() or not directory.is_dir():
             raise ValueError(f"{directory}: expected a local polish directory")
-        sha = getattr(args, name.replace("-", "_") + "_sha256")
+        sha = selected_pins[name]
         model, saved, settings, epoch = _selected(directory, fit, recipe, fit_sha, fit_width, sha,
                                                    wide=wide, end_only=end_only)
         if common is not None and common != settings:
@@ -132,7 +221,7 @@ def main(argv=None):
         held._check_exposure(directory / "selected.pt", saved, roots)
         models[name], digests[name], epochs[name] = model, sha, epoch
 
-    index = held._SealedOutcomeIndex([], pins)
+    index = held._SealedOutcomeIndex([], pins, sidecar_only=True)
     entries, coverage = held._entries(list(sealed), sealed=sealed, index=index)
     if sum(entry["rows"] for entry in entries) > args.max_rows:
         raise ValueError("held-out extract exceeds the reserved row cap")

@@ -186,6 +186,10 @@ def test_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, mon
     labels = extract_dir(store, held / "rt4-extract", calib=.25, test=.25)
     args += ["--holdout", str(held), _hash(labels / "manifest.json"),
              _hash(labels / "hist/manifest.json"), _hash(store / "manifest.json")]
+    trajectories = list((store / "shards").glob("*.jsonl"))
+    assert trajectories
+    for path in trajectories:
+        path.unlink()
     capsys.readouterr()
     assert readout.main(args) == 0
     report = json.loads(capsys.readouterr().out)
@@ -199,6 +203,63 @@ def test_cache_polish_selections_reach_the_heldout_metrics(tmp_path, capsys, mon
     for candidate in report["candidates"].values():
         assert candidate["trick_end_value"]["deals"] == 4
         assert candidate["candidate_recall_at_4"] <= 1
+
+    manifest = json.loads((store / "manifest.json").read_text())
+    sidecar = store / manifest["shards"][0]["sidecar"]
+    original_sidecar = sidecar.read_bytes()
+    sidecar.write_bytes(original_sidecar + b" ")
+    with pytest.raises(readout.us.UnifiedSeqError, match="sidecar sha256 differs"):
+        readout.main(args)
+    sidecar.write_bytes(original_sidecar)
+
+    if fit_arm == "A":
+        baseline_sha = _hash(scratch / "baseline/selected.pt")
+        monkeypatch.setattr(readout, "SEALED_BASELINE", baseline_sha)
+        lane = tmp_path / "combo-lane"
+        lane.mkdir()
+        launcher = lane / "arms.r5.sh"
+        launcher.write_text("# synthetic supervisor\n")
+        supervisor_sha = _hash(launcher)
+        child_receipt = scratch / "combo.child.json"
+        with child_receipt.open("w") as stream:
+            stream.write(("POLISH MEMORY " + "x" * 220 + "\n") * 28_000)
+            stream.write(json.dumps(selection) + "\n")
+        status = lane / "arms.r5.status"
+        events = [
+            f"ARMS START self={supervisor_sha} pid=1",
+            f"sealed baseline selected={baseline_sha}",
+            f"ARM DONE-WITNESS variant=combo selected={selection['selected_sha256']}",
+            "ARMS DONE-WITNESS all=combo",
+            "Darkbloom RESUMED: fixture",
+            "ARMS EXIT rc=0",
+        ]
+        combo_args = [
+            *common, "--scratch", str(scratch), "--max-rows", "2000", "--reply-cap", "16",
+            *args[-5:], "--combo-lane", str(lane.resolve()), "--combo-supervisor-sha256", supervisor_sha,
+        ]
+
+        def write_status(rows):
+            status.write_text("".join(f"2026-01-01T00:00:00Z {event}\n" for event in rows))
+
+        refused = [
+            events[0], "ARMS ABORT census safety at dispatch", "Darkbloom RESUMED: fixture", "ARMS EXIT rc=3",
+        ]
+        write_status(refused + events)
+        assert readout.main(combo_args) == 0
+        combo = json.loads(capsys.readouterr().out)
+        assert set(combo["candidates"]) == {"combo"}
+        assert combo["candidates"]["combo"]["trick_end_value"]["deals"] == 4
+        assert combo["candidates"]["combo"]["delta"] <= 1
+        write_status(refused[:1] + ["ARM START combo", "child combo pid=42"] + refused[1:] + events)
+        with pytest.raises(ValueError, match="pre-dispatch refusal"):
+            readout.main(combo_args)
+        write_status(events[:-2] + events[-1:])
+        with pytest.raises(ValueError, match="restoration"):
+            readout.main(combo_args)
+        write_status(events)
+        child_receipt.write_text(json.dumps(dict(selection, selected_sha256=fit_sha)))
+        with pytest.raises(ValueError, match="child receipt"):
+            readout.main(combo_args)
 
     def payload_opened(*_, **__):
         pytest.fail("blocked trial opened held-out payload")

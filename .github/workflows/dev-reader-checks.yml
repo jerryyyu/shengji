@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [alphamu_endgame, asymmetric_ppo_rnad, bd_declare_speed, gumbel_puct, rl_targets_belief, s156/fly_timing, s158b, s165, s168, s169, s170, s171, s175, s177, s178, s188, s190, s192, s197, s198, s201]
+        suite: [adaptive_refinement, alphamu_endgame, asymmetric_ppo_rnad, bd_declare_speed, gumbel_puct, rl_targets_belief, s156/fly_timing, s158b, s165, s168, s169, s170, s171, s175, s177, s178, s188, s190, s192, s197, s198, s201]
         engine: [pure, compiled]
     env:
       OMP_NUM_THREADS: "1"

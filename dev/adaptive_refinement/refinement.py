@@ -7,6 +7,9 @@ from typing import Sequence
 
 import numpy as np
 
+SCHEMA = "adaptive-refinement-paired-duel-v1"
+ARMS = ("contender_w256", "contender_w256_lcc32")
+
 
 @dataclass(frozen=True)
 class AdaptiveRefinementConfig:
@@ -68,6 +71,30 @@ class AdaptiveRefinementConfig:
             raise ValueError("lead_confirm_soft_fraction must satisfy 0 < soft <= 1")
         if self.lead_confirm_k > 0 and self.start_fraction > self.lead_confirm_soft_fraction:
             raise ValueError("lead_confirm_soft_fraction must satisfy start_fraction <= soft <= 1")
+
+
+def arm_config(arm: str) -> AdaptiveRefinementConfig:
+    if arm == "contender_w256":
+        return AdaptiveRefinementConfig(lead_confirm_k=0, fail_closed=True)
+    if arm == "contender_w256_lcc32":
+        return AdaptiveRefinementConfig(lead_confirm_k=32, fail_closed=True)
+    raise ValueError(f"unknown arm: {arm!r}")
+
+
+def validate_tape_identity(row, arm: str, seed: int, seed0: int, policy: dict) -> None:
+    """Verify top-level schema, arm, seed, and release manifest identity of a duel row."""
+    arm_config(arm)
+    if (
+        not isinstance(row, dict)
+        or row.get("schema") != SCHEMA
+        or row.get("arm") != arm
+        or type(row.get("seed")) is not int
+        or row["seed"] != seed
+        or type(row.get("seed0")) is not int
+        or row["seed0"] != seed0
+        or row.get("release_sha256") != policy["manifest_sha256"]
+    ):
+        raise ValueError(f"seed {seed}: wrong adaptive-refinement tape identity")
 
 
 @dataclass(frozen=True)

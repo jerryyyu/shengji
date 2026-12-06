@@ -10,9 +10,9 @@ model weights:
    ``BeliefProposal`` marginals (zero extra trunk forwards) for only the
    statistically unresolved contenders (typically 2-4 actions).
 2. **Cached-proposal held-out lead confirmation (LCC32):** screens policy
-   ranks 9..32 on 32 base worlds and confirms up to 2 challengers on fresh
-   held-out paired worlds (reusing Arm 1's fresh worlds when drawn, zero
-   extra trunk forwards, paired z >= 1.0 gate).
+   ranks 9..32 on 32 base worlds and confirms up to 2 challengers on an
+   independent held-out paired world batch drawn through the cached root
+   proposal (zero extra trunk forwards, paired z >= 1.0 gate).
 """
 from .bot import AdaptiveRefinementMixin, wrap_with_adaptive_refinement
 from .refinement import (

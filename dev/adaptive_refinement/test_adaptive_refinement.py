@@ -14,14 +14,12 @@ from dev.adaptive_refinement import (
     select_contenders,
     wrap_with_adaptive_refinement,
 )
-from dev.adaptive_refinement import duel
+from dev.adaptive_refinement.refinement import ARMS, SCHEMA, arm_config, validate_tape_identity
 from shengji.ai.belief_numpy import BeliefNumpy, DIMS, expected_shapes
 from shengji.ai.heuristic import HeuristicBot
 from shengji.train.pv_search_policy import PVSearchBot, PVSearchConfig
 from tests.test_pv_search_serving import _play_state
 
-
-# ------------------------------------------------------------------ pure math tests
 
 def test_config_validation_refuses_invalid_bounds():
     AdaptiveRefinementConfig()
@@ -113,8 +111,6 @@ def test_evaluate_heldout_challengers_applies_paired_z_gate():
     res_none = evaluate_heldout_challengers(served, c0[:, None], z_threshold=2.0)
     assert res_none.winner_pos is None
 
-
-# ------------------------------------------------------------------ real PVSearchBot integration
 
 def _tiny_belief_model():
     cfg = {"d": 16, "heads": 4, "enc_layers": 1, "xattn_layers": 1, "x_hidden": 16, "card_self_attn": True}
@@ -352,13 +348,17 @@ def test_exact_stage_is_skipped_and_untouched():
     assert wrapped._ref_totals["fallbacks"] == 0
 
 
-def test_arm2_heldout_lcc32_reuses_fresh_worlds_with_zero_extra_trunk_forwards():
+def test_arm2_heldout_lcc32_draws_independent_confirmation_worlds_via_cached_proposal():
+    """Lead confirmation draws an independent confirmation batch through the cached
+    root proposal AFTER incumbent and challengers are fixed: zero extra trunk
+    forwards, and zero world-ID overlap with base, refinement, or screen worlds."""
     rnd = _midgame_lead_state()
     seat = rnd.turn
     belief = _CountingBeliefModel(_tiny_belief_model())
 
-    # Make the 5th legal lead (outside K=4 ballot!) strongly superior on both screen & held-out fresh worlds.
-    legal = _make_served_bot(lambda *a: 0.0, worlds=4, candidates=4)._legal(rnd, seat, [HeuristicBot().decide_play(rnd, seat)])
+    legal = _make_served_bot(lambda *a: 0.0, worlds=4, candidates=4)._legal(
+        rnd, seat, [HeuristicBot().decide_play(rnd, seat)]
+    )
     assert len(legal.actions) >= 6
     target_key = tuple(sorted(legal.actions[5]))
 
@@ -366,8 +366,6 @@ def test_arm2_heldout_lcc32_reuses_fresh_worlds_with_zero_extra_trunk_forwards()
         key = tuple(sorted(act))
         if key == target_key:
             return 1.25 + (0.01 if wi % 2 == 0 else -0.01)
-        # Base top-4 are tied -> triggers Arm 1 contender refinement (draws 3*8=24 fresh worlds)
-        # AND Arm 2 reuses all 24 fresh worlds without drawing or running the trunk again!
         return 0.0
 
     bot = _make_served_bot(score_fn, worlds=8, candidates=4, belief_model=belief)
@@ -383,27 +381,69 @@ def test_arm2_heldout_lcc32_reuses_fresh_worlds_with_zero_extra_trunk_forwards()
             lead_confirm_z=1.0,
         ),
     )
+
+    # Record exact world object IDs scored at every stage in call order:
+    # 0 = base W=8 pass, 1..3 = Arm 1 contender refinement (3x8=24 worlds),
+    # 4 = LCC32 challenger screen (8 worlds from base), 5 = LCC32 confirmation (2x8=16 fresh worlds).
+    stage_world_ids: list[set[int]] = []
+    orig_score_leaves = wrapped._score_leaves
+
+    def recording_score_leaves(r, s, acts, ws, check_budget=None, capture=None):
+        stage_world_ids.append({id(w) for w in ws})
+        return orig_score_leaves(r, s, acts, ws, check_budget=check_budget, capture=capture)
+
+    wrapped._score_leaves = recording_score_leaves
+
     chosen = wrapped.decide_play(copy.deepcopy(rnd), seat)
     assert tuple(sorted(chosen)) == target_key
-    # Still ONLY ONE belief trunk forward across base + Arm 1 (24 fresh) + Arm 2 LCC32!
+    # Still ONLY ONE belief trunk forward across base + Arm 1 (3x8) + Arm 2 confirmation (2x8).
     assert belief.marginals_calls == 1
+    assert len(stage_world_ids) == 6
+    base_ids = stage_world_ids[0]
+    refine_ids = stage_world_ids[1] | stage_world_ids[2] | stage_world_ids[3]
+    screen_ids = stage_world_ids[4]
+    confirm_ids = stage_world_ids[5]
+    assert len(confirm_ids) == 16
+    assert confirm_ids.isdisjoint(base_ids)
+    assert confirm_ids.isdisjoint(refine_ids)
+    assert confirm_ids.isdisjoint(screen_ids)
+
     totals = wrapped._ref_totals
     assert totals["lead_confirm_attempted"] == 1
     assert totals["lead_confirm_applied"] == 1
-    assert totals["lead_confirm_reused_worlds"] == 24
-    assert totals["cached_proposal_draws"] == 3  # 0 extra draws needed for LCC32!
+    assert totals["lead_confirm_independent_worlds"] == 16
+    assert totals["cached_proposal_draws"] == 5  # 3 refinement + 2 independent confirm draws
     assert totals["fallbacks"] == 0
 
 
+def test_deepcopy_wrapped_play_bot_isolates_totals():
+    rnd = _midgame_lead_state()
+    seat = rnd.turn
+    belief = _CountingBeliefModel(_tiny_belief_model())
+    base = _make_served_bot(lambda wi, act, w: 0.0, worlds=4, candidates=4, belief_model=belief)
+    # Simulate an instance-bound decide_play (as installed by unified_slots).
+    import types
+    base_play = type(base).decide_play
+    base.decide_play = types.MethodType(lambda self, r, s: base_play(self, r, s), base)
+
+    wrapped = wrap_with_adaptive_refinement(base, AdaptiveRefinementConfig(extra_rounds=1))
+    clone = copy.deepcopy(wrapped)
+    clone.decide_play(copy.deepcopy(rnd), seat)
+    assert clone._ref_totals["decisions"] == 1
+    assert wrapped._ref_totals is None
+
+
 def test_duel_arm_config_and_validation_guards():
-    c1 = duel.arm_config("contender_w256")
-    c2 = duel.arm_config("contender_w256_lcc32")
+    assert ARMS == ("contender_w256", "contender_w256_lcc32")
+    assert SCHEMA == "adaptive-refinement-paired-duel-v1"
+    c1 = arm_config("contender_w256")
+    c2 = arm_config("contender_w256_lcc32")
     assert c1.lead_confirm_k == 0 and c1.extra_rounds == 3
     assert c2.lead_confirm_k == 32 and c2.extra_rounds == 3
     with pytest.raises(ValueError, match="unknown arm"):
-        duel.arm_config("bogus")
+        arm_config("bogus")
 
     policy = {"manifest_sha256": "f" * 64}
     bad_row = {"schema": "wrong", "arm": "contender_w256", "seed": 1, "seed0": 1, "release_sha256": "f" * 64}
     with pytest.raises(ValueError, match="wrong adaptive-refinement tape identity"):
-        duel._validate(bad_row, "contender_w256", 1, 1, policy)
+        validate_tape_identity(bad_row, "contender_w256", 1, 1, policy)

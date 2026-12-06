@@ -89,6 +89,56 @@ def verify_extraction(store, terminal_sha, receipt, expected_sha):
             "history_manifest_sha256": extraction["history_manifest_sha256"]}
 
 
+def retain_outcomes(store, terminal, terminal_sha, destination):
+    """Publish the sealed manifest and sidecars needed by the pinned outcome join."""
+    store = store.resolve(strict=True)
+    destination = destination.parent.resolve(strict=True) / destination.name
+    if destination.resolve().is_relative_to(store):
+        raise ValueError("outcome store must be outside the raw store")
+    members, seal = sealed_members(store, terminal, terminal_sha)
+    outcomes = {name: pin for name, pin in members.items()
+                if name.startswith("shards/") and name.endswith(".json")}
+    if not outcomes or 2 * len(outcomes) != seal["rounds"]:
+        raise ValueError("outcome inventory differs from the sealed paired rounds")
+    files = {"manifest.json": seal["manifest_sha256"], **outcomes}
+    receipt = {"status": "PASS", "terminal_sha256": terminal_sha,
+               "manifest_sha256": seal["manifest_sha256"], "source_store": str(store),
+               "outcome_store": str(destination), "sidecars": len(outcomes)}
+
+    def read_member(root, name, pin):
+        path = root / name
+        if path.resolve(strict=True) != path or not path.is_file():
+            raise ValueError(f"expected a regular, unlinked outcome member: {name}")
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != pin:
+            raise ValueError(f"outcome member digest differs: {name}")
+        return raw
+
+    with destination.with_name(destination.name + ".lock").open("a+b") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if destination.is_symlink():
+            raise ValueError("linked outcome store")
+        if destination.exists():
+            existing = destination / "outcome-copy.json"
+            if existing.is_symlink() or json.loads(existing.read_bytes()) != receipt:
+                raise ValueError("existing outcome receipt differs")
+            for name, pin in files.items():
+                read_member(destination, name, pin)
+        else:
+            with tempfile.TemporaryDirectory(dir=destination.parent) as scratch:
+                staged = Path(scratch) / "outcomes"
+                (staged / "shards").mkdir(parents=True)
+                for name, pin in files.items():
+                    member = staged / name
+                    member.write_bytes(read_member(store, name, pin))
+                    member.chmod(0o444)
+                record = staged / "outcome-copy.json"
+                record.write_text(json.dumps(receipt, sort_keys=True) + "\n")
+                record.chmod(0o444)
+                staged.rename(destination)
+    return receipt
+
+
 def archive_leg(store, terminal, expected_sha, destination):
     members, seal = sealed_members(store, terminal, expected_sha)
     destination = destination.parent.resolve(strict=True) / destination.name
@@ -146,6 +196,8 @@ if __name__ == "__main__":
     parser.add_argument("destination", type=Path)
     parser.add_argument("--extraction-receipt", nargs=2, metavar=("PATH", "SHA256"),
                         help="require a pinned sealed extraction of this raw leg before archiving")
+    parser.add_argument("--outcome-store", type=Path,
+                        help="retain a separate manifest and outcome-sidecar store after archive verification")
     args = parser.parse_args()
     extraction = None
     if args.extraction_receipt:
@@ -154,4 +206,6 @@ if __name__ == "__main__":
     result = archive_leg(args.store, args.terminal, args.terminal_sha256, args.destination)
     if extraction is not None:
         result["extraction"] = extraction
+    if args.outcome_store is not None:
+        result["outcomes"] = retain_outcomes(args.store, args.terminal, args.terminal_sha256, args.outcome_store)
     print(json.dumps(result))

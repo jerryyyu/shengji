@@ -123,6 +123,7 @@ rule marked *none* counts as a repeat. "Hook": Claude's PreToolUse guard (outsid
 | lanes build on `lane_lib.sh`: RELEASE token = launcher identity, HOLD stops, one lane per host, bounded waits, a running launcher never edited | `test_lane_lib.py`, `check_lane_scripts.py` (CI); older lanes: the Claude template |
 | a DEV or screen reader applies equal fault ceilings to every arm and checks worlds delivered, declare completion and per-row consistency before any outcome | `expert_labels/validity.py`; the `adversarial_battery.py` table in the ask (script not on `main`); not CI |
 | the named reader reads only sealed, reserved output, once | the pinned reader's refusals; *once* is judgement |
+| lint and type debt per area only fall; a file a branch adds meets every rule (`ruff.toml`, `[tool.basedpyright]`, `web/.oxlintrc.json`) | `check_lint_ratchet.py` (CI; `--update` records a fall) |
 | Atlas HTML is generated from `registry.json` | `build_v2.py --check`, `test_build_v2.py` (CI); the archive-sha part runs locally only |
 | a room, table or Nearby change walks `docs/dev/LIFECYCLE_CHECKLIST.md`; its cited tests exist | `check_lifecycle_checklist.py` (CI) |
 | UI: every dialog/sheet/modal and leave/join site is listed; the copy rule; cut copy stays cut; flow changes edit `FLOWS.md` or the core mock | `flows.test.ts`, `copyRule.test.tsx`, `copyCuts.test.ts` (own list, not `COPY_CUTS.md`), `check_flow_map.py` (CI) |

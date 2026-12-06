@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Lint debt may fall and never rise.
 
-``ruff.toml`` and ``web/.oxlintrc.json`` select rules the existing code does not
-yet meet.  This check counts every finding per area and rule, and refuses:
+``ruff.toml``, ``web/.oxlintrc.json`` and ``[tool.basedpyright]`` in
+``server/pyproject.toml`` select rules the existing code does not yet meet.  This
+check counts every finding per area and rule, and refuses:
 
 * a count above the one recorded in ``lint_baseline.json``;
 * with ``--base REF``: a recorded count above the one ``REF`` records, and any
@@ -12,10 +13,13 @@ yet meet.  This check counts every finding per area and rule, and refuses:
 ``LINES`` is one more rule: the total length of an area's files longer than
 `MAX_FILE_LINES`, so a long file can shrink or split and never grow.
 
-Usage: ``check_lint_ratchet.py [--tool ruff|oxlint] [--base REF] [--update]``.
-``--tool ruff`` (the default) measures the Python areas and ``--tool oxlint``
-measures ``web/src`` (run it where ``web/node_modules`` is installed); each
-leaves the other tool's recorded counts alone.  ``--update`` rewrites the
+Usage: ``check_lint_ratchet.py [--tool ruff|oxlint|basedpyright] [--base REF] [--update]``.
+``--tool ruff`` (the default) measures the Python areas, ``--tool oxlint``
+measures ``web/src`` (run it where ``web/node_modules`` is installed) and
+``--tool basedpyright`` type-checks ``server/shengji`` and ``server/scripts``
+against the dev environment in ``server/.venv`` (``uv sync --group dev``),
+recording its errors under ``types:<area>``; each tool leaves the others'
+recorded counts alone.  ``--update`` rewrites the
 measured areas of the baseline.  Exit 1 lists every refusal as
 ``area rule: measured > allowed``.  Exit 2 means the measurement itself failed
 (a tool or Git command exited with an error or printed no valid JSON); nothing
@@ -44,7 +48,12 @@ BASELINE = "lint_baseline.json"
 AREAS = {
     "ruff": ("server/shengji", "server/scripts", "server/tests", "dev", "tools", "docs"),
     "oxlint": ("web/src",),
+    "basedpyright": ("server/shengji", "server/scripts"),
 }
+#: a tool whose areas another tool also measures records them under its own key
+KEY_PREFIX = {"basedpyright": "types:"}
+#: the tools that also own the ``LINES`` budget of their areas
+SIZED = ("ruff", "oxlint")
 MAX_FILE_LINES = 800
 LINES = "LINES"
 
@@ -100,6 +109,48 @@ def oxlint_findings(repo: Path) -> list[tuple[str, str]]:
     return [(f"web/{row['filename']}", row["code"]) for row in cast("list[Any]", diagnostics)]
 
 
+def basedpyright_findings(repo: Path) -> list[tuple[str, str]]:
+    """``(repository-relative path, rule)`` for every basedpyright error."""
+    python = repo / "server" / ".venv" / "bin" / "python"
+    if not python.exists():
+        raise MeasurementError(f"no {python}: run `uv sync --frozen --group dev` in server/")
+    # the areas are named on the command line, so the config's include list cannot drop
+    # one, and every tracked file in them must be analysed
+    expected = sum(path.endswith(".py") for path in
+                   _run(["git", "ls-files", "--", *AREAS["basedpyright"]], repo).splitlines())
+    report = _linter_json(["basedpyright", "--outputjson", "--project", "server",
+                           "--pythonpath", str(python), *AREAS["basedpyright"]], repo)
+    fields: dict[str, Any] = cast("dict[str, Any]", report) if isinstance(report, dict) else {}
+    diagnostics: Any = fields.get("generalDiagnostics")
+    summary: Any = fields.get("summary")
+    if not isinstance(diagnostics, list) or not isinstance(summary, dict):
+        raise MeasurementError("basedpyright printed JSON without generalDiagnostics and summary")
+    analyzed: Any = cast("dict[str, Any]", summary).get("filesAnalyzed")
+    reported: Any = cast("dict[str, Any]", summary).get("errorCount")
+    errors = [(str(Path(row["file"]).relative_to(repo)), row.get("rule") or "error")
+              for row in cast("list[Any]", diagnostics) if row["severity"] == "error"]
+    # a misspelled or missing root analyses fewer files and still exits 0
+    if not isinstance(analyzed, int) or analyzed < 1 or analyzed != expected:
+        raise MeasurementError(f"basedpyright analysed {analyzed!r} files, "
+                               f"not the {expected} tracked in {AREAS['basedpyright']}")
+    if reported != len(errors):
+        raise MeasurementError(f"basedpyright's summary counts {reported!r} errors, "
+                               f"its diagnostics {len(errors)}")
+    return errors
+
+
+def findings_of(tool: str, repo: Path) -> list[tuple[str, str]]:
+    match tool:
+        case "ruff":
+            return ruff_findings(repo)
+        case "oxlint":
+            return oxlint_findings(repo)
+        case "basedpyright":
+            return basedpyright_findings(repo)
+        case _:
+            raise ValueError(f"unknown tool {tool!r}")
+
+
 def long_files(repo: Path, areas: tuple[str, ...]) -> dict[str, int]:
     """Path -> line count, for tracked source files longer than `MAX_FILE_LINES`."""
     tracked = _run(["git", "ls-files", "--", *areas], repo).splitlines()
@@ -143,14 +194,19 @@ def raised_records(repo: Path, base: str, recorded: Counts) -> list[str]:
     """One line per recorded count above the one ``base`` records.
 
     A base that resolves but has no baseline is the commit before the ratchet
-    existed; any recorded count is then the first one.
+    existed; any recorded count is then the first one.  Likewise for an area the
+    base's baseline does not have.
     """
     commit = _run(["git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"], repo).strip()
     if not _run(["git", "ls-tree", "--name-only", commit, "--", BASELINE], repo).strip():
         print(f"{base} records no {BASELINE}; this branch sets the first baseline")
         return []
-    return increases(recorded, json.loads(_run(["git", "show", f"{commit}:{BASELINE}"], repo)),
-                     "recorded")
+    base_counts: Counts = json.loads(_run(["git", "show", f"{commit}:{BASELINE}"], repo))
+    # an area the base never recorded (a tool added to `AREAS`) starts here
+    for area in sorted(set(recorded) - set(base_counts)):
+        print(f"{base} records no {area}; this branch sets its first counts")
+    return increases({area: rules for area, rules in recorded.items() if area in base_counts},
+                     base_counts, "recorded")
 
 
 def new_file_refusals(added: set[str], findings: list[tuple[str, str]],
@@ -169,9 +225,10 @@ def _check(repo: Path, recorded: Counts, *, tool: str, base: str | None,
     Every measurement completes before the baseline is written.
     """
     areas = AREAS[tool]
-    findings = ruff_findings(repo) if tool == "ruff" else oxlint_findings(repo)
-    sizes = long_files(repo, areas)
-    measured = measure(findings, sizes, areas)
+    findings = findings_of(tool, repo)
+    sizes = long_files(repo, areas) if tool in SIZED else {}
+    prefix = KEY_PREFIX.get(tool, "")
+    measured = {prefix + area: rules for area, rules in measure(findings, sizes, areas).items()}
     if update:
         (repo / BASELINE).write_text(json.dumps(recorded | measured, indent=1, sort_keys=True)
                                      + "\n")

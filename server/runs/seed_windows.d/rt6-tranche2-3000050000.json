@@ -1,0 +1,14 @@
+{
+  "name": "rt6-tranche2-3000050000",
+  "purpose": "trajectory",
+  "seed0": 3000050000,
+  "clusters": 50000,
+  "span": [
+    3000050000,
+    3000100000
+  ],
+  "created_at": "2026-12-06T15:32:04Z",
+  "host": "ultra",
+  "git_head": "9ce5c9c04bf73f8e6b17cc7c70bdbc3721f682a8",
+  "note": "RT6 tranche 2 with the fixed R56 candidate and RT5 A W64 declare teacher: ten 5,000-deal mirrored legs (100,000 rounds). Registry reservation only."
+}

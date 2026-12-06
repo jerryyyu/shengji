@@ -9,6 +9,7 @@ export const home = defineMessages({
   "home.heardRed": { en: "小红书 RED", zh: "小红书", hant: "小紅書" },
   "home.heardTiktok": { en: "TikTok", zh: "TikTok", hant: "TikTok" },
   "home.heardAppStore": { en: "App Store search", zh: "App Store 搜索", hant: "App Store 搜尋" },
+  "home.heardWebSearch": { en: "Google / web search", zh: "Google / 网页搜索", hant: "Google / 網頁搜尋" },
   "home.heardFriend": { en: "A friend", zh: "朋友", hant: "朋友" },
   "home.heardOther": { en: "Other", zh: "其他", hant: "其他" },
   "home.heardSkip": { en: "Skip", zh: "跳过", hant: "略過" },

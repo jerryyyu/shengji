@@ -71,7 +71,8 @@ neighbouring row's exact second nor a row's place among exact-second rows
 can then date the sign-in to an account's last sign-in.
 
 The one-tap "How did you hear about us?" answer (``heard``: ``red``,
-``tiktok``, ``app_store``, ``friend``, ``other``, or ``skip`` for a dismiss)
+``tiktok``, ``app_store`` (the app), ``web_search`` (the website), ``friend``,
+``other``, or ``skip`` for a dismiss)
 is never written as an event of its socket. Each socket counts one answer at
 most, a batch that says ``automated`` counts none, and the count row holds
 the answer and the batch's ``platform`` alone (no ``sid``, ``ts``, ``who``,
@@ -185,7 +186,7 @@ DEVICE_STEPS = frozenset({"created", "restored", "fell_back_guest", "linked",
 REVIEW_TRIGGERS = frozenset({"ranked2", "casual3", "casual5"})
 # Where a new player heard of the game (web/src/heardFrom.ts), or ``skip``
 # when the one ask was dismissed.
-HEARD_SOURCES = frozenset({"red", "tiktok", "app_store", "friend", "other", "skip"})
+HEARD_SOURCES = frozenset({"red", "tiktok", "app_store", "web_search", "friend", "other", "skip"})
 QUEUE_EVENTS = frozenset({"join", "leave", "start", "start_failed"})
 QUEUE_MODES = frozenset({"ranked", "casual"})
 # The client's view of a round: a ranked (matched) table, a casual queue

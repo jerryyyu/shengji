@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HEARD_KEY, HEARD_OPTIONS, closeHeard, heardAsked, heardDue, openHeard, type HeardFacts } from "../heardFrom";
+import { HEARD_KEY, closeHeard, heardAsked, heardDue, openHeard, type HeardFacts } from "../heardFrom";
 import { setLanguageChoice } from "../i18n";
 import { Telemetry, telemetry } from "../telemetry";
 import { PLAYED_KEY } from "../telemetryStamps";
@@ -49,12 +49,20 @@ describe("when the ask is due", () => {
 describe("the ask", () => {
   const options = () => [...document.querySelectorAll<HTMLButtonElement>(".heard-option")];
 
-  it("lists the five answers and Skip under one question, in English and Chinese", () => {
+  const inApp = (on: boolean) => {
+    const w = window as unknown as { Capacitor?: { isNativePlatform: () => boolean } };
+    if (on) w.Capacitor = { isNativePlatform: () => true };
+    else delete w.Capacitor;
+  };
+  afterEach(() => inApp(false));
+
+  it("lists the app's five answers and Skip under one question, in English and Chinese", () => {
+    inApp(true);
     act(() => root.render(<HeardSheet />));
     const dialog = document.querySelector("dialog.heard-sheet")!;
     expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(dialog.querySelector("h2")!.textContent).toBe("How did you hear about us?");
-    expect(options().map((b) => b.dataset.source)).toEqual([...HEARD_OPTIONS]);
+    expect(options().map((b) => b.dataset.source)).toEqual(["red", "tiktok", "app_store", "friend", "other"]);
     expect(options().map((b) => b.textContent)).toEqual(["小红书 RED", "TikTok", "App Store search", "A friend", "Other"]);
     expect(dialog.querySelector(".heard-skip")!.textContent).toBe("Skip");
     // bare labels: nothing but the question, the answers and Skip
@@ -64,6 +72,24 @@ describe("the ask", () => {
     expect(options().map((b) => b.textContent)).toEqual(["小红书", "TikTok", "App Store 搜索", "朋友", "其他"]);
     act(() => setLanguageChoice("zh-Hant"));
     expect(options().map((b) => b.textContent)).toEqual(["小紅書", "TikTok", "App Store 搜尋", "朋友", "其他"]);
+  });
+
+  it("asks the website about web search under its own key, in every language", () => {
+    act(() => root.render(<HeardSheet />));
+    expect(options().map((b) => b.dataset.source)).toEqual(["red", "tiktok", "web_search", "friend", "other"]);
+    expect(options().map((b) => b.textContent)).toEqual(["小红书 RED", "TikTok", "Google / web search", "A friend", "Other"]);
+    act(() => setLanguageChoice("zh-Hans"));
+    expect(options()[2].textContent).toBe("Google / 网页搜索");
+    act(() => setLanguageChoice("zh-Hant"));
+    expect(options()[2].textContent).toBe("Google / 網頁搜尋");
+  });
+
+  it("sends the website's web search answer as its own key", () => {
+    const heard = vi.spyOn(telemetry, "heard").mockImplementation(() => {});
+    act(() => root.render(<HeardAsk calm={false} />));
+    act(() => openHeard());
+    act(() => { document.querySelector<HTMLButtonElement>(".heard-option[data-source=web_search]")!.click(); });
+    expect(heard.mock.calls).toEqual([["web_search"]]);
   });
 
   it("sends one tap's answer once and closes", () => {

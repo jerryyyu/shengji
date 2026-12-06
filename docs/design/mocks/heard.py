@@ -9,6 +9,7 @@ from build import shot
 HEARD = {
     "en": ("How did you hear about us?", ["小红书 RED", "TikTok", "App Store search", "A friend", "Other"], "Skip"),
     "zh": ("你是怎么知道我们的？", ["小红书", "TikTok", "App Store 搜索", "朋友", "其他"], "跳过"),
+    "web": ("How did you hear about us?", ["小红书 RED", "TikTok", "Google / web search", "A friend", "Other"], "Skip"),
 }
 OPTION = ('<div style="height:52px;border-radius:12px;background:#242a35;border:1px solid #3a4250;display:flex;'
           'align-items:center;justify-content:center;font-size:17px;font-weight:600">{}</div>')
@@ -38,6 +39,8 @@ def flow(play: Callable[[str], str], round_end: Callable[[], str]) -> tuple[str,
                  "answers, Skip. Once per device."),
             shot(play(heard_card("zh")), 390, 844, "2. 中文",
                  "Same card in zh-Hans; zh-Hant 小紅書 / App Store 搜尋 / 略過."),
+            shot(play(heard_card("web")), 390, 844, "2. On the website",
+                 "The third answer is Google / web search (its own count); the app keeps App Store search."),
             shot(play(""), 390, 844, "3. One tap or Skip",
                  "Closes at once; never asked again on this device, answered or not."),
         ])]

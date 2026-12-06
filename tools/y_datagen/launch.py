@@ -37,27 +37,51 @@ def _release(path, launcher_sha, spec_sha):
 def present(path):
     return os.path.lexists(path)
 
-def _census(observer_argv=None):
+def _census(observer_argv=None, *, s190=None):
     # ucomm keeps the executable name when macOS truncates a long executable path.
     rows = subprocess.check_output(['ps', '-axww', '-o', 'pid=,ppid=,ucomm=,args='], text=True)
     parsed = [r.split(None, 3) for r in rows.splitlines() if r.strip()]
     if not parsed or any(len(r) != 4 for r in parsed):
         raise Refused('incomplete process census')
     parents = {int(r[0]): int(r[1]) for r in parsed}
+    commands = {int(pid): (Path(comm).name.lower(), argv) for pid, _, comm, argv in parsed}
     ignored = set()
     pid = os.getpid()
     while pid and pid not in ignored:
         ignored.add(pid)
         pid = parents.get(pid, 0)
-    for raw_pid, _, comm, argv in parsed:
+    matched_s190 = False
+    for raw_pid, raw_parent, comm, argv in parsed:
         if int(raw_pid) in ignored:
             continue
         exe = Path(comm).name.lower()
         if 'python' in exe and argv == observer_argv:
             continue
+        if s190 is not None and 'python' in exe and argv == s190[1]:
+            if not matched_s190 and commands.get(int(raw_parent)) == ('bash', s190[0]):
+                matched_s190 = True
+                continue
         if ('python' in exe and any(s in argv for s in ('shengji', 'trajectory', 'gen-hybrid', 'claude-'))
                 or exe in ('bash', 'sh', 'zsh') and '--arm' in argv):
             raise Refused(f'competing process {raw_pid}: {argv[:180]}')
+
+def _s190_census_binding(spec):
+    child = spec['s190_baseline_argv']
+    lane = Path.home() / 'fleet' / 'claude-s190-corun'
+    wrapper = lane / 'arms.r2.sh'
+    sha = spec['files'].get(str(wrapper))
+    words = child.split() if isinstance(child, str) else []
+    baseline = ('--variant', 'baseline', '--device', 'mps', '--threads', '1')
+    variant = words.index('--variant') if words.count('--variant') == 1 else len(words)
+    if ('tranche_reservation' not in spec or 'declare_teacher' not in spec or not sha
+            or wrapper.resolve() != wrapper or words[1:4] != ['-B', '-m', 'dev.s190.scratch_polish']
+            or tuple(words[variant:variant + len(baseline)]) != baseline):
+        raise Refused('S190 co-run requires the pinned baseline supervisor and exact MPS command')
+    release = lane / 'arms.r2.baseline.RELEASE'
+    if (release.resolve() != release or not release.is_file() or release.stat().st_size != 65
+            or release.read_text() != f'{sha}\n'):
+        raise Refused('S190 baseline RELEASE does not match the pinned supervisor')
+    return f'bash {wrapper}', child
 
 def _volume(uuid, *, internal):
     info = plistlib.loads(subprocess.check_output(
@@ -199,7 +223,11 @@ def _admit(spec):
             raise Refused('reserved leg must pin the live shard quality checker')
     _check_reservation(spec)
     observer = spec.get('observer_argv')
-    if observer is None:
+    if 's190_baseline_argv' in spec:
+        if observer is not None:
+            raise Refused('choose one census exception')
+        _census(s190=_s190_census_binding(spec))
+    elif observer is None:
         _census()
     else:
         dashboard = Path.home() / 'shengji-ops/app/serve.py'

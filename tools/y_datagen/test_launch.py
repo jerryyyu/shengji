@@ -38,6 +38,42 @@ def test_census_excludes_only_the_exact_dashboard_command(monkeypatch):
     launch._census(observer)
 
 
+def test_census_excludes_only_one_exact_child_of_s190_supervisor(monkeypatch):
+    supervisor = 'bash /tmp/claude-s190-corun/arms.r2.sh'
+    child = '/bin/python -B -m dev.s190.scratch_polish --scratch /tmp/claude-s190'
+    parent = f'3001 1 bash {supervisor}'
+    baseline = f'3002 3001 Python {child}'
+    rows = [parent, baseline]
+    monkeypatch.setattr(launch.subprocess, 'check_output', lambda *a, **kw: '\n'.join(rows))
+    launch._census(s190=(supervisor, child))
+    for replacement in ([baseline], [parent + ' --changed', baseline],
+                        [parent, baseline + ' --changed'],
+                        [parent, baseline, f'3003 3001 Python {child}'],
+                        [parent, baseline, '3003 1 Python /bin/python shengji-gen.py']):
+        rows[:] = replacement
+        with pytest.raises(launch.Refused, match='competing process'):
+            launch._census(s190=(supervisor, child))
+
+
+def test_s190_census_binding_requires_pinned_released_baseline(tmp_path, monkeypatch):
+    monkeypatch.setattr(launch.Path, 'home', lambda: tmp_path)
+    lane = tmp_path / 'fleet' / 'claude-s190-corun'
+    lane.mkdir(parents=True)
+    wrapper = lane / 'arms.r2.sh'
+    wrapper.write_text('#!/bin/bash\n')
+    sha = launch.sha256(wrapper)
+    marker = lane / 'arms.r2.baseline.RELEASE'
+    marker.write_text(f'{sha}\n')
+    argv = '/bin/python -B -m dev.s190.scratch_polish --variant baseline --device mps --threads 1'
+    spec = dict(tranche_reservation={}, declare_teacher={}, files={str(wrapper): sha}, s190_baseline_argv=argv)
+    assert launch._s190_census_binding(spec) == (f'bash {wrapper}', argv)
+    with pytest.raises(launch.Refused, match='exact MPS command'):
+        launch._s190_census_binding(dict(spec, s190_baseline_argv=argv.replace('baseline', 'wide')))
+    marker.write_text(f'{"0" * 64}\n')
+    with pytest.raises(launch.Refused, match='RELEASE does not match'):
+        launch._s190_census_binding(spec)
+
+
 def test_spec_sha_is_exact(tmp_path):
     path = tmp_path / 'spec.json'
     path.write_text('{"x": 1}\n')

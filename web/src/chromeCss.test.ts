@@ -8,7 +8,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+// tokens.css first, as index.css imports it
+const css = readFileSync(new URL("./tokens.css", import.meta.url), "utf8") + readFileSync(new URL("./index.css", import.meta.url), "utf8");
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 /** The body of the first rule whose selector (comments stripped) is exactly `selector`. */
 function decls(selector: string, source = css): string {
@@ -21,14 +22,15 @@ function decls(selector: string, source = css): string {
 
 describe("the error toast", () => {
   it("fades out over its last 0.4 s, timed from the same number that unmounts it", () => {
-    expect(decls(".toast")).toContain("toast-out 0.4s ease-in calc(var(--toast-ms, 4000ms) - 0.4s) forwards");
+    expect(decls(".toast")).toContain("toast-out var(--dur-sweep) ease-in calc(var(--toast-ms, 4000ms) - var(--dur-sweep)) forwards");
+    expect(decls(":root")).toContain("--dur-sweep: 400ms;");
     expect(css).toContain(".toast { animation: toast-out 0.01ms linear calc(var(--toast-ms, 4000ms) - 0.01ms) forwards; }");
     expect(css).not.toMatch(/toast-out[^;]*3\.6s/);
   });
 
   it("a held toast only fades in; released, it fades over the time it has left, still under Reduce Motion", () => {
-    expect(decls(".toast.held").trim()).toBe("animation: toast-in 0.2s ease-out;");
-    expect(decls(".toast.leaving")).toContain("toast-out 0.4s ease-in calc(var(--toast-ms) - 0.4s) forwards");
+    expect(decls(".toast.held").trim()).toBe("animation: toast-in var(--dur-enter) ease-out;");
+    expect(decls(".toast.leaving")).toContain("toast-out var(--dur-sweep) ease-in calc(var(--toast-ms) - var(--dur-sweep)) forwards");
     expect(css).toContain(".toast.leaving { animation: toast-out 0.01ms linear calc(var(--toast-ms) - 0.01ms) forwards; }");
     expect(css).toContain(".toast.held { animation: none; }");
   });
@@ -176,7 +178,7 @@ describe("the charcoal page", () => {
     const chrome = rules().find(([s]) => s.startsWith(".games-screen .games-row.static,"));
     expect(chrome?.[0]).toContain(".games-screen .replay-seat");
     expect(chrome?.[0]).toContain(".games-screen .replay-jump");
-    expect(chrome?.[1]).toMatch(/background: var\(--grp\);/);
+    expect(chrome?.[1]).toMatch(/background: var\(--raised\);/);
   });
 });
 

@@ -6,8 +6,12 @@
 // menu and chat pop with its Reduce Motion fallback.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { cssTokens, resolveVars } from "./cssTokens";
 
-const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+// durations and the page colour read as their values; easings keep their names
+const values = Object.fromEntries(Object.entries(cssTokens(read("./tokens.css"))).filter(([n]) => /^--dur-|^--page$/.test(n)));
+const css = resolveVars(read("./index.css"), values);
 /** Every rule body whose selector list (comments stripped) is exactly `selector`. */
 function all(selector: string, source = css): string[] {
   const re = /([^{}]+)\{([^{}]*)\}/g;
@@ -65,16 +69,16 @@ describe("menu and chat pop", () => {
 });
 
 describe("the tab bar's capsule", () => {
-  it("slides to the tapped tab over 250 ms, and jumps under Reduce Motion", () => {
+  it("slides to the tapped tab over 280 ms, as the tab swipe settles, and jumps under Reduce Motion", () => {
     expect(has(".tabbar-capsule", "transform: translateX(calc(var(--tab-index, 0) * 100%));")).toBe(true);
-    expect(has(".tabbar-capsule", "transition: transform 250ms var(--ease-out-expo);")).toBe(true);
+    expect(has(".tabbar-capsule", "transition: transform 280ms var(--ease-out-expo);")).toBe(true);
     expect(has(".tabbar-capsule", "transition: none;", reduced)).toBe(true);
   });
 
   it("is glass where the browser can blur, and an opaque pill where it cannot", () => {
     expect(has(".tabbar", "backdrop-filter: blur(24px) saturate(180%);")).toBe(true);
     const fallback = /@supports not \(\(backdrop-filter: blur\(1px\)\) or \(-webkit-backdrop-filter: blur\(1px\)\)\) \{([^}]*\})/.exec(css);
-    expect(fallback?.[1].replace(/\s+/g, " ")).toContain(".tabbar, .topbar-tabs { background: #1c2129; }");
+    expect(fallback?.[1].replace(/\s+/g, " ")).toContain(".tabbar, .topbar-tabs { background: #1b1f27; }");
   });
 
   it("steps aside while the keyboard is up", () => {

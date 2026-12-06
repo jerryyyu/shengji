@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { canAnimate } from "../motion";
+import { DUR, EASE, canAnimate } from "../motion";
 import type { ReactNode, TouchEvent } from "react";
 import type { GameState, Trick } from "../protocol";
 import Card from "../components/Card";
@@ -440,7 +440,7 @@ function ScoringPicture({ f }: { f: ScoreFrame }) {
     fillW.current = now;
     if (was >= 0 && now > 0 && was !== now && canAnimate(el) && !el.closest(".howto-still")) {
       el.animate([{ transform: `scaleX(${Math.round((was / now) * 1000) / 1000})` }, { transform: "none" }],
-        { duration: 380, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+        { duration: DUR.lift, easing: EASE.out });
     }
   }, [f.points]);
   const band = BANDS.findIndex((b) => f.points >= b.from && f.points < b.to);

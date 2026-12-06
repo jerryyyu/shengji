@@ -96,13 +96,13 @@ def test_encode_ballots_batches_trunk_calls_with_exact_parity():
 
     rnd = Round("2", None, random.Random(0))
     rnd.hands[2] = ["S2", "H2"]
-    row = dict(actor=actor_view(rnd, 2, False), choice="PASS", values=[-0.5, 1.0],
-               candidates=[dict(banker=2, trump="S", cards="S2"),
-                           dict(banker=0, trump="flip", cards="PASS")])
+    row = {"actor": actor_view(rnd, 2, False), "choice": "PASS", "values": [-0.5, 1.0],
+           "candidates": [{"banker": 2, "trump": "S", "cards": "S2"},
+                          {"banker": 0, "trump": "flip", "cards": "PASS"}]}
     rows = [json.loads(json.dumps(row)) for _ in range(5)]
 
     batched_trunk = BatchCountingTrunk()
-    x_batched, l_b, c_b, v_b = encode_ballots(batched_trunk, rows, batch_size=3)
+    _, l_b, c_b, v_b = encode_ballots(batched_trunk, rows, batch_size=3)
     assert batched_trunk.batch_sizes == [3, 2]
 
     # Single-item batch_size=1 must match on every feature when states are index-independent.

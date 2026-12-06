@@ -53,6 +53,7 @@ import numpy as np
 from . import belief_seq as bs
 from . import recipe_upgrades as ru
 from . import unified_seq as us
+from ._cache_io import save_cache_npz_selective
 from ._prefetch import _Prefetch
 from .belief_eval import _block_slice, known_counts, masked_softmax, mean_ll
 from .belief_history import TOKEN_FLOAT
@@ -1001,23 +1002,6 @@ BODY_PREFIXES = ("stem.", "ln.", "up.", "down.", "out_ln.", "value.", "reply.")
 CACHE_DEFAULT_ENCODE_ROUNDS = 32
 
 
-def save_cache_npz_selective(path: Path, arrays: dict[str, np.ndarray]) -> None:
-    """Write a standard .npz archive storing dense float16 projections uncompressed
-    and deflating sparse integer/bool leaf arrays at level 1."""
-    import io
-    import zipfile
-
-    uncompressed = frozenset(("S", "c"))
-    with zipfile.ZipFile(path, "w") as zf:
-        for name, arr in arrays.items():
-            buf = io.BytesIO()
-            np.save(buf, arr, allow_pickle=False)
-            if name in uncompressed:
-                zf.writestr(f"{name}.npy", buf.getvalue(), compress_type=zipfile.ZIP_STORED)
-            else:
-                zf.writestr(f"{name}.npy", buf.getvalue(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=1)
-
-
 def cache_arrays(model, part, *, rounds_per_batch: int = CACHE_DEFAULT_ENCODE_ROUNDS,
                  device="cpu", bf16: bool = False) -> dict[str, np.ndarray]:
     """One part's rows as the polish reads them: the frozen per-decision projections (float16) and
@@ -1182,8 +1166,8 @@ def cache_train_shards(cache: Path, placement) -> list[Path]:
     return sorted(shards, key=lambda path: path.name)
 
 
-def cache_encode_settings(rounds, *, sample=None, calibration=None, compress=False, selective_compress=False,
-                          bf16=False, placement=None, outcome_pins=None, joint=None):
+def cache_encode_settings(rounds, *, sample=None, calibration=None, compress=False, selective_compress: bool = False,
+                          bf16: bool = False, placement=None, outcome_pins=None, joint=None):
     if compress and selective_compress:
         raise UnifiedReadoutError("--compress-cache and --selective-compress are mutually exclusive")
     settings = {"rounds_per_batch": rounds}

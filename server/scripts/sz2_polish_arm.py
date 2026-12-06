@@ -15,7 +15,7 @@ from sz2_cache_arm import FLEET, GROUP_CHUNKS, JOINT, RECIPE, RECIPE_SHA, WORKER
 
 def polish_arm(joint, arm, cache_root, output, recipe_path, recipe_sha, *,
                double_readout_width=False, end_of_trick_value_only=False, finish_selection=False,
-               prefetch=0, defer_stats=False, resident_shard=False):
+               prefetch: int = 0, defer_stats: bool = False, resident_shard: bool = False):
     checkpoint, cache, recipe = arm_inputs(joint, arm, cache_root, recipe_path, recipe_sha)
     return polish_checkpoint(checkpoint, cache, recipe, output / arm / cache.name, epochs=2, lr=3e-4,
                              double_readout_width=double_readout_width, end_of_trick_value_only=end_of_trick_value_only,

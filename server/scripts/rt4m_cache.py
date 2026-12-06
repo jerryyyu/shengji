@@ -47,7 +47,7 @@ def _polish_output(root, cache_root, post_root):
 
 def polish(root, output, recipe_path, *, encode_rounds=CACHE_DEFAULT_ENCODE_ROUNDS, finish_selection=False,
            device="cpu", epoch_checkpoint=False, post_root=None,
-           prefetch=0, defer_stats=False, resident_shard=False):
+           prefetch: int = 0, defer_stats: bool = False, resident_shard: bool = False):
     checkpoint, cache, recipe = inputs(root, output, recipe_path, encode_rounds)
     post = _polish_output(root, output, post_root)
     return polish_checkpoint(checkpoint, cache, recipe, post / "A/polish", epochs=8, lr=1e-3,

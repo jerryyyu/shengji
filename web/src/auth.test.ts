@@ -11,7 +11,7 @@ vi.mock("./ws", () => ({ conn: { reconnect } }));
 
 type Route = { status: number; body?: unknown };
 const routes = new Map<string, Route>();
-const calls: { url: string; init?: RequestInit }[] = [];
+const calls: { url: string; init?: RequestInit | undefined }[] = [];
 
 function mockFetch() {
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

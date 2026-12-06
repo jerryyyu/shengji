@@ -423,7 +423,7 @@ export class HeuristicBot {
   lowest(
     cards: readonly Card[],
     o: Ordering,
-    opts: { avoidPoints?: boolean; seekPoints?: boolean; avoid?: ReadonlySet<Card> } = {},
+    opts: { avoidPoints?: boolean; seekPoints?: boolean; avoid?: ReadonlySet<Card> | undefined } = {},
   ): Card {
     if (cards.length === 1) return cards[0];
     const avoid = opts.avoid ?? new Set<Card>();

@@ -218,7 +218,7 @@ function useTabClearsError(active: Tab): void {
  *  `seatedAt` names a game you sit at, for the Your table pill that
  *  the top bar (wide) or the page's title row (a phone) shows on other tabs. */
 export default function HomeShell({ active, section, seatedAt = null, children }: {
-  active: Tab; section?: MeSection; seatedAt?: SeatedAt; children: ReactNode;
+  active: Tab; section?: MeSection | undefined; seatedAt?: SeatedAt; children: ReactNode;
 }) {
   const wide = useMediaQuery(WIDE);
   const body = useRef<HTMLDivElement | null>(null);

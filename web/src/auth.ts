@@ -30,9 +30,9 @@ export interface AuthUser {
   rounds_played?: number | null;
   /** False for an account with no Google or Apple identity (the iOS app's
    *  own); absent when the server does not say. */
-  linked?: boolean;
+  linked?: boolean | undefined;
   /** The equipped companion, `"<companion>/<colour>"`; absent from older servers. */
-  look?: string;
+  look?: string | undefined;
   /** Rated rounds the account's team won, which unlock a colour. */
   ranked_wins?: number;
   /** Ranked games won, the count that unlocks the Tractor's colours. */
@@ -40,9 +40,9 @@ export interface AuthUser {
   /** Every look and whether this account has unlocked it. */
   looks?: LookEntry[];
   /** The looks this account has put in use, the latest first. */
-  recent_looks?: string[];
+  recent_looks?: string[] | undefined;
   /** Where this account's own screen draws companions. */
-  companions?: CompanionMode;
+  companions?: CompanionMode | undefined;
   /** The App Store products this account owns (verified by the server). */
   products?: string[];
   /** The date (`YYYY-MM-DD`, UTC) each owned product was bought. */
@@ -51,7 +51,7 @@ export interface AuthUser {
   gifts?: string[];
   /** The UUID every purchase carries as its `appAccountToken`, so Apple
    *  signs which account paid; sent only where the store is on. */
-  store_token?: string;
+  store_token?: string | undefined;
   /** What the server has turned on for this account. */
   features?: { collection?: boolean; store?: boolean };
 }
@@ -107,7 +107,7 @@ export interface AuthState {
    *  and the account's `features`, read once at load, so a secret change
    *  reaches an open page. An identity change clears it until the new
    *  socket says. */
-  collectionLive?: boolean;
+  collectionLive?: boolean | undefined;
 }
 
 const GIS_SRC = "https://accounts.google.com/gsi/client";

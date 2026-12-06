@@ -157,11 +157,12 @@ describe("live numbers", () => {
 describe("press feedback", () => {
   const SCALE = [
     ".btn", ".tp-primary", ".tp-secondary", ".tp-invite", ".table-pill", ".reconnect-retry",
-    ".leave-sheet-actions button",
+    ".leave-sheet-actions button", ".heard-option",
   ];
   const DIM = [
     ".tabbar-item", ".topbar-tab", ".segmented-btn", ".howto-link", "button.tp-seat", ".tp-chat", ".tp-settings",
     ".play-mode-opt", ".chat-quick-btn", "button.q-link", ".account-pill", ".last-trick-close", ".rating-signin",
+    ".heard-skip",
   ];
   const active = (sel: string) => rules.filter((r) => r.sels.some((s) => s.startsWith(`${sel}:active`)));
 
@@ -183,6 +184,7 @@ describe("controls", () => {
   const CONTROLS = [
     ".play-tab .btn.play-main", ".play-tab .btn.play-duo", ".play-tab .join-row .btn", ".play-tab .room-input",
     ".tp-primary", ".tp-secondary", ".round-end-actions > .btn.big", ".howto-buttons > .btn", ".leave-sheet-actions button",
+    ".heard-option",
   ];
   // The main actions drawn in the shared gold, and the .primary ones among
   // them, which the green .btn.primary must not reach.
@@ -355,7 +357,7 @@ describe("the rating chart", () => {
 describe("tap targets", () => {
   // controls drawn at 44px or more
   const DRAWN = [".tp-primary", ".tp-secondary", ".tp-seat", ".tp-invite", ".q-link", ".leave-sheet-actions button", ".app-store-badge",
-    ".play-tab .howto-link", ".me-spark"];
+    ".play-tab .howto-link", ".me-spark", ".heard-option", ".heard-skip"];
   it.each(DRAWN)("%s is drawn at least 44px tall", (sel) => {
     const h = bodies(sel).flatMap(drawnHeights);
     expect(h.length).toBeGreaterThan(0);

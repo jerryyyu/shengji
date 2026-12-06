@@ -922,6 +922,29 @@ keeps the table on screen.
   everyone; then every person there has the default portrait.
 - Not yet: the store characters, the Shop, rating finishes.
 
+## Where players heard of us (Jerry 2026-12-06: "Yea add let's how you hear about us")
+
+With no links on TikTok or RED and no Apple search terms, installs cannot be told apart, so a new player is asked
+once. One surface is added, `components/HeardSheet.tsx`: the confirm sheet's centred card (an iOS alert, not a
+bottom sheet) at every width, holding the question "How did you hear about us?" (你是怎么知道我们的？ / 你是怎麼知道我們的？),
+five answers stacked full width (小红书 RED, TikTok, App Store search, A friend, Other; zh 小红书 / TikTok /
+App Store 搜索 / 朋友 / 其他, zh-Hant 小紅書 / App Store 搜尋) and a plain Skip (跳过 / 略過). Bare labels: no line
+under the question or any answer, no free text.
+
+- **When:** the device's first session, the first time the Play tab settles (0.8 s) with no table, no queue, no
+  link ask and no other sheet open, after a round was started on the device (finished or left). Not at a first open:
+  the newcomer's first look at Play stays the Play button (22 of 49 new players already quit inside their first
+  round, growth snapshot 12-06). Not on the round end: that card has its own Next round, timers at matched tables
+  and the rating sheet's moment.
+- **Once:** the device is marked when the card shows, so it never asks again, answered, skipped or closed with
+  the app. One tap answers and closes; Skip, Escape and a tap on the scrim are a skip.
+- **Never:** offline or in a nearby game (the bundled page has no server), on a page a script drives, or for a
+  signed-in account past 10 rounds (an existing player on a new device).
+- **What is kept:** a `heard` event with the answer's enum (`red`, `tiktok`, `app_store`, `friend`, `other`,
+  `skip`); the server counts it as that enum and the platform alone, in its own day file with no socket id or time
+  (`server/shengji/api/telemetry.py`), one per socket.
+- **Reaches the app:** it is a web feature, in the app with the next web deploy.
+
 ## Polish checklist (UI review)
 A UI review ask walks this list after the copy rule and the flow-map row. This file, `COPY_CUTS.md` and the felt (the hand and the table, where reading a card beats a uniform press) win over any item here. Adapted from `jakubkrehel/make-interfaces-feel-better` at `6d9f2f1df10e8ce2ae1708598a73b0506fb98794` (MIT, copyright Jakub Krehel); its framework snippets, image outlines, RTL rules and shadow-for-border swap do not apply here.
 

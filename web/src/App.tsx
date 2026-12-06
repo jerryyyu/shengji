@@ -29,6 +29,7 @@ import MePage from "./components/MePage";
 import HomeShell from "./home/HomeShell";
 import CollectionPage from "./components/CollectionPage";
 import { IdentitySheet } from "./components/GuestChip";
+import { HeardAsk } from "./components/HeardSheet";
 import { openTab, useHomeRoute } from "./home/route";
 import { noteReceipt } from "./stateReceipt";
 import { haptic, hideSplash, lockFor, setBackGesture, setGameMode, startShell } from "./native";
@@ -438,6 +439,8 @@ export default function App() {
       {screenIsTable ? null : <Toast />}
       {/* the one identity sheet: a guest's chip, Edit name and every Sign in */}
       <IdentitySheet />
+      {/* the one install-source ask, on the Play tab after a new player's first table */}
+      <HeardAsk calm={playNoTable && status === "open" && !offline && linkPrompt === null} />
       {linkPrompt && status === "open" && seatedAnywhere ? (
         // a link to another table while seated: the leave sheet, asked about the link
         <LeaveSheet context={linkLeaveContext(game, q)} title={t("roundend.leaveToJoin", { code: linkPrompt })}

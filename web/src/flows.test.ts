@@ -42,6 +42,7 @@ const SURFACES = [
   "components/ConfirmSheet.tsx", // the one "are you sure": leave, move, take a seat, delete account, remove a game
   "components/ConnectionPill.tsx", // the full-screen "No connection" state, at LOST_AFTER_MS (30 s, the server's seat hold)
   "components/GuestChip.tsx", // the one identity sheet: a guest's name and sign-in, mounted once by App
+  "components/HeardSheet.tsx", // the one "How did you hear about us?", once per device after a new player's first table
   "components/LastTrickPanel.tsx", // the last trick played, over the table
   "components/OpponentActions.tsx", // a player's options at the table
   "components/ResultDialog.tsx", // the round end's modal frame

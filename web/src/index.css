@@ -184,7 +184,7 @@ textarea:focus-visible {
 }
 
 .btn.danger {
-  border-color: var(--danger-btn-edge);
+  border-color: var(--danger-face);
   color: var(--danger-text);
 }
 
@@ -4543,7 +4543,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
 }
 .chat-badge {
   position: absolute; top: -4px; right: -4px;
-  background: var(--chat-badge); color: var(--text-strong); border-radius: var(--r-s);
+  background: var(--danger); color: var(--text-strong); border-radius: var(--r-s);
   font-size: 11px; padding: 1px 5px; font-weight: 600; font-variant-numeric: tabular-nums;
 }
 .chat-panel {
@@ -6892,7 +6892,7 @@ dialog.leave-sheet-backdrop {
 .leave-sheet-actions .leave-sheet-leave {
   border: 1px solid var(--danger-edge);
   background: var(--danger-face);
-  color: var(--leave-ink);
+  color: var(--danger-ink);
 }
 /* a confirm that is not a way out (move, take a seat) is the panel's gold */
 .leave-sheet-actions .leave-sheet-leave.confirm-sheet-go {

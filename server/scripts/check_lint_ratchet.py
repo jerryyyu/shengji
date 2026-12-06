@@ -114,8 +114,12 @@ def basedpyright_findings(repo: Path) -> list[tuple[str, str]]:
     python = repo / "server" / ".venv" / "bin" / "python"
     if not python.exists():
         raise MeasurementError(f"no {python}: run `uv sync --frozen --group dev` in server/")
+    # the areas are named on the command line, so the config's include list cannot drop
+    # one, and every tracked file in them must be analysed
+    expected = sum(path.endswith(".py") for path in
+                   _run(["git", "ls-files", "--", *AREAS["basedpyright"]], repo).splitlines())
     report = _linter_json(["basedpyright", "--outputjson", "--project", "server",
-                           "--pythonpath", str(python)], repo)
+                           "--pythonpath", str(python), *AREAS["basedpyright"]], repo)
     fields: dict[str, Any] = cast("dict[str, Any]", report) if isinstance(report, dict) else {}
     diagnostics: Any = fields.get("generalDiagnostics")
     summary: Any = fields.get("summary")
@@ -125,9 +129,10 @@ def basedpyright_findings(repo: Path) -> list[tuple[str, str]]:
     reported: Any = cast("dict[str, Any]", summary).get("errorCount")
     errors = [(str(Path(row["file"]).relative_to(repo)), row.get("rule") or "error")
               for row in cast("list[Any]", diagnostics) if row["severity"] == "error"]
-    # a misspelled include root analyses nothing and still exits 0
-    if not isinstance(analyzed, int) or analyzed < 1:
-        raise MeasurementError(f"basedpyright analysed {analyzed!r} files")
+    # a misspelled or missing root analyses fewer files and still exits 0
+    if not isinstance(analyzed, int) or analyzed < 1 or analyzed != expected:
+        raise MeasurementError(f"basedpyright analysed {analyzed!r} files, "
+                               f"not the {expected} tracked in {AREAS['basedpyright']}")
     if reported != len(errors):
         raise MeasurementError(f"basedpyright's summary counts {reported!r} errors, "
                                f"its diagnostics {len(errors)}")

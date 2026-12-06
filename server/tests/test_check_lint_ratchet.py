@@ -169,7 +169,7 @@ def fake_basedpyright(repo: Path, bin_dir: Path, monkeypatch: pytest.MonkeyPatch
 
 
 def pyright_json(repo: Path, rows: tuple[tuple[str, str, str], ...], *,
-                 analyzed: int = 3, errors: int | None = None) -> dict[str, object]:
+                 analyzed: int = 1, errors: int | None = None) -> dict[str, object]:
     """A basedpyright report with ``(path, rule, severity)`` rows and its summary."""
     diagnostics = [{"file": str(repo / path), "rule": rule, "severity": level}
                    for path, rule, level in rows]
@@ -220,12 +220,17 @@ def test_a_failed_type_check_writes_nothing(repo: Path, tmp_path_factory: pytest
 @pytest.mark.parametrize("report", [
     {"generalDiagnostics": [], "summary": {"filesAnalyzed": 0, "errorCount": 0}},
     {"generalDiagnostics": []},
-    {"generalDiagnostics": [], "summary": {"filesAnalyzed": 3, "errorCount": 2}},
+    {"generalDiagnostics": [], "summary": {"filesAnalyzed": 1, "errorCount": 2}},
+    # one area dropped: the other area's files alone were analysed
+    {"generalDiagnostics": [], "summary": {"filesAnalyzed": 1, "errorCount": 0}, "area": 2},
 ])
 def test_an_empty_or_inconsistent_type_check_writes_nothing(
         repo: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str], report: dict[str, object]) -> None:
-    """A misspelled include root: basedpyright exits 0 with valid JSON and no files."""
+    """A misspelled include root: basedpyright exits 0 with valid JSON and fewer files."""
+    if report.pop("area", None):
+        write(repo, "server/scripts/tool.py")
+        git(repo, "add", "server/scripts/tool.py")
     baseline = json.loads((repo / ratchet.BASELINE).read_text())
     baseline["types:server/shengji"] = {"reportArgumentType": 4}
     (repo / ratchet.BASELINE).write_text(json.dumps(baseline))

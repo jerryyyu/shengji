@@ -1,0 +1,14 @@
+{
+  "name": "s212-transitivity-3120000000",
+  "purpose": "screen",
+  "seed0": 3120000000,
+  "clusters": 2000,
+  "span": [
+    3120000000,
+    3120002000
+  ],
+  "created_at": "2026-12-07T06:00:00Z",
+  "host": "mini",
+  "git_head": "8a94cccf2e995a5daaca086b1eb2ae646e7a18df",
+  "note": "Transitivity duel: release 56 against release 52 as served, paired seat-swapped rank-mixed deals under the 300 s play cap, read once by dev/s212/reader.py. Board #1263 row S212 (Jerry 12-07). This reservation grants no launch authority."
+}

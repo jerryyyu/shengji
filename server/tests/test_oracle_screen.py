@@ -509,7 +509,7 @@ def test_knobs_arm_accepts_only_candidate_generator_knobs_and_refuses_the_rest_b
         "TRACTOR_LOCK": "0",
         # Not work, still not whitelisted: refused by name all the same.
         "V3_LEAD_RANDOM": "1", "WIDE_FOLLOW_BALLOT": "0", "BURY_VOID": "0",
-        "ACE_SEQ": "1",
+        "CONTEST_PTS": "9",
     }
     assert set(WORK_REPORT_CONTROLS) <= set(refused)
     with pytest.raises(S.OracleScreenError, match="amount of search"):

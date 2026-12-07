@@ -7,12 +7,8 @@ var (default "smart")."""
 from __future__ import annotations
 
 from .heuristic import HeuristicBot
-from .mcbot import MCBot, MCSmartRoll
+from .mcbot import MCBot
 from .smart import SmartBot
-
-
-def _smart_variant(name: str, **attrs):
-    return type(name, (SmartBot,), attrs)
 
 
 class MCStrongNull(MCBot):
@@ -22,28 +18,6 @@ class MCStrongNull(MCBot):
 
     def __init__(self, seed: int | None = None):
         super().__init__(None if seed is None else seed + 999_983)
-
-
-class MCStrongS0EV2Null(MCBot):
-    """S0e-v2 null with no cross-cluster overlap in the frozen 148M block."""
-
-    N_DETERMINIZATIONS = 30
-    NULL_SEED_OFFSET = 50_000_003
-
-    def __init__(self, seed: int | None = None):
-        shifted = None if seed is None else seed + self.NULL_SEED_OFFSET
-        super().__init__(shifted)
-
-
-class MCStrongRLCBC1Null(MCBot):
-    """Fresh RLCB-C1 null with no overlap with any matched role stream."""
-
-    N_DETERMINIZATIONS = 30
-    NULL_SEED_OFFSET = 60_000_011
-
-    def __init__(self, seed: int | None = None):
-        shifted = None if seed is None else seed + self.NULL_SEED_OFFSET
-        super().__init__(shifted)
 
 
 class MCNull(MCBot):
@@ -69,44 +43,11 @@ REGISTRY: dict[str, type] = {
     "mc": MCBot,  # determinized Monte Carlo; ~30ms/decision (N=10 worlds)
     "mc-strong": type("MCStrong", (MCBot,), {"N_DETERMINIZATIONS": 30}),
     "mc-lite": type("MCLite", (MCBot,), {"N_DETERMINIZATIONS": 5}),
-    "mc-vstrong": type("MCVStrong", (MCBot,), {"N_DETERMINIZATIONS": 60}),
-    # NULL for the N=60-vs-N=30 lane: identical to mc-strong, different RNG
-    # stream. The N=10 `mc-null` cannot serve here — a null must match the
-    # OPPONENT, or it measures a dose step instead of the noise floor.
+    # NULL for an N=30 opponent: identical to mc-strong, different RNG stream. The N=10
+    # `mc-null` cannot serve here — a null must match the OPPONENT, or it measures a dose
+    # step instead of the noise floor.
     "mc-strong-null": MCStrongNull,
-    "mc-strong-null-s0e-v2": MCStrongS0EV2Null,
-    "mc-strong-null-rlcb-c1": MCStrongRLCBC1Null,
     "mc-null": MCNull,  # null control: same policy, different RNG stream
-    "mc-argmax": type("MCArgmax", (MCBot,), {"MARGIN": 0.0}),
-    "mc-smartroll": MCSmartRoll,  # SmartBot rollouts, ~5x slower/decision
-    # the pre-throws config (2026-07-31, 66% vs heuristic), for reproducibility:
-    "smart-v1": _smart_variant("SmartV1", SAFE_THROWS=False, RESERVE_LAST=False,
-                               BURY_VOID=False, DECLARE_MIN=9, DECLARE_FINAL=7,
-                               ENDGAME_CONTROL=False, BURY_TRUMP_GATE=False),
-    # v2 = throws-era config without the research-derived endgame/bury rules:
-    "smart-v2": _smart_variant("SmartV2", ENDGAME_CONTROL=False,
-                               BURY_TRUMP_GATE=False),
-    # Generational snapshots, named <policy>-<yyyymmdd> = the live head
-    # on that date; bare names are always the current head. (Flags-only
-    # reconstruction — shared engine/Memory fixes are NOT ablated):
-    # pre-overnight-adoptions smart (before CONTROL_LEADS/TEMPO_GUARD/
-    # LATE_TRUMP_PAIRS/VOID_DUMP, night of 2026-08-01):
-    "smart-20260801": _smart_variant("Smart20260801", CONTROL_LEADS=False,
-                                 TEMPO_GUARD=False, LATE_TRUMP_PAIRS=False,
-                                 VOID_DUMP=False),
-    # start-of-day mc (2026-08-02 morning, pre-WIDE_LEAD_BALLOT):
-    "mc-20260802am": type("MC20260802am", (MCBot,), {"WIDE_LEAD_BALLOT": False}),
-    # pre-overnight mc (narrow ballot + pre-adoption smart layer):
-    "mc-20260801": type("MC20260801", (MCBot,), {"WIDE_LEAD_BALLOT": False,
-                                         "CONTROL_LEADS": False,
-                                         "TEMPO_GUARD": False,
-                                         "LATE_TRUMP_PAIRS": False,
-                                         "VOID_DUMP": False}),
-    # measured-but-rejected variants, kept reproducible:
-    "smart-trumpdrain": _smart_variant("SmartTrumpDrain", TRUMP_DRAIN=True),
-    "smart-feedtrump": _smart_variant("SmartFeedTrump", FEED_ON_TRUMP=True),
-    "smart-anytractor": _smart_variant("SmartAnyTractor", SAFE_TRACTOR_ONLY=False),
-    "smart-reserve": _smart_variant("SmartReserve", RESERVE_LAST=True),
 }
 
 # S0 v1: one frozen report dose and explicit, separable mechanisms. Production
@@ -118,13 +59,6 @@ REGISTRY: dict[str, type] = {
 # 300 was the first dose to retain half with zero N=300-negative supports.
 S0_REPORT_WORLDS = 300
 REGISTRY.update({
-    "mc-s0-report-mean": type("MCS0ReportMean", (MCBot,), {
-        "N_DETERMINIZATIONS": 30,
-        "REQUIRE_EXACT_WORK": True,
-        "REPORT_FOLD_WORLDS": S0_REPORT_WORLDS,
-        "REPORT_RULE": "mean",
-        "REPORT_MIN_GAIN": 0.0,
-    }),
     "mc-s0-report-lcb": type("MCS0ReportLCB", (MCBot,), {
         "N_DETERMINIZATIONS": 30,
         "REQUIRE_EXACT_WORK": True,
@@ -140,14 +74,6 @@ REGISTRY.update({
         "REPORT_RULE": "lcb",
         "REPORT_MIN_GAIN": 0.0,
     }),
-    "mc-s0-adaptive-mean": type("MCS0AdaptiveMean", (MCBot,), {
-        "N_DETERMINIZATIONS": 30,
-        "REQUIRE_EXACT_WORK": True,
-        "ADAPTIVE_ALLOCATION": True,
-        "REPORT_FOLD_WORLDS": S0_REPORT_WORLDS,
-        "REPORT_RULE": "mean",
-        "REPORT_MIN_GAIN": 0.0,
-    }),
     "mc-s0-random": type("MCS0Random", (MCBot,), {
         "N_DETERMINIZATIONS": 30,
         "REQUIRE_EXACT_WORK": True,
@@ -155,15 +81,6 @@ REGISTRY.update({
         "RANDOM_ALLOCATION": True,
         "REPORT_FOLD_WORLDS": S0_REPORT_WORLDS,
         "REPORT_RULE": "lcb",
-        "REPORT_MIN_GAIN": 0.0,
-    }),
-    "mc-s0-random-mean": type("MCS0RandomMean", (MCBot,), {
-        "N_DETERMINIZATIONS": 30,
-        "REQUIRE_EXACT_WORK": True,
-        "ADAPTIVE_ALLOCATION": True,
-        "RANDOM_ALLOCATION": True,
-        "REPORT_FOLD_WORLDS": S0_REPORT_WORLDS,
-        "REPORT_RULE": "mean",
         "REPORT_MIN_GAIN": 0.0,
     }),
     "mc-s0-uniform-work": type("MCS0UniformWork", (MCBot,), {
@@ -233,43 +150,6 @@ for _base_policy, _treatment_policy in STRUCTURED_BURY_POLICIES.items():
     REGISTRY[_treatment_policy] = _make_structured_bury_policy(_base_policy)
 
 
-def _make_exact_endgame_policy(base_policy: str):
-    """Enable only the bounded S3b continuation on a named search policy.
-
-    The terminal S0 result can leave any of three policies in production.
-    Constructing that exact named policy first keeps its ballot, sampling dose,
-    report fold and allocation rule intact.  The treatment then changes one
-    switch only: heuristic rollouts become exact partnership-minimax once the
-    fully determinized world reaches the proved four-card boundary.
-    """
-    def make(**kw):
-        bot = make_bot(base_policy, **kw)
-        if any(getattr(bot, field, False) for field in
-               ("MC_BURY", "STRUCTURED_BURY", "EXACT_ENDGAME")):
-            raise RuntimeError(
-                f"S3b base policy {base_policy!r} enables another S3 feature")
-        bot.EXACT_ENDGAME = True
-        bot.EXACT_ENDGAME_MAX_CARDS = 4
-        bot.EXACT_ENDGAME_MAX_NODES = 250_000
-        # Lower-case provenance is deliberately outside the policy's uppercase
-        # behavioural contract.  Runners can still prove which terminal policy
-        # was cloned without introducing another gameplay knob.
-        bot.exact_endgame_base_policy = base_policy
-        return bot
-    return make
-
-
-# Reachable terminal-S0 champions, each with exactly one feature-on S3b clone.
-# These registrations authorize experiments only; production remains unchanged.
-REGISTRY.update({
-    "mc-exact-endgame": _make_exact_endgame_policy("mc-strong"),
-    "mc-s0-report-lcb-exact-endgame": _make_exact_endgame_policy(
-        "mc-s0-report-lcb"),
-    "mc-s0-adaptive-exact-endgame": _make_exact_endgame_policy(
-        "mc-s0-adaptive"),
-})
-
-
 def make_bot(name: str, **kw):
     """Build a policy by name, FORWARDING kwargs (notably seed=).
 
@@ -308,22 +188,6 @@ def make_bot(name: str, **kw):
     except (AttributeError, TypeError):
         pass
     return bot
-
-
-def _make_v3(random_fill: bool):
-    def f(**kw):
-        from ..ai.mcbot import MCBot as _MC
-        b = _MC(seed=kw.get("seed"))
-        b.V3_LEAD_SINGLES = True
-        b.V3_LEAD_RANDOM = random_fill
-        return b
-    return f
-
-
-# Ballot V3, lead layer: one single per DISTINCT effective level instead of
-# only top + lowest-non-point per suit. Recovers 51 of 93 missed human leads.
-REGISTRY["mc-v3lead"] = _make_v3(False)
-REGISTRY["mc-v3lead-rand"] = _make_v3(True)   # the control
 
 
 def register_cwv_policies(checkpoint: str, worlds, *, finish_trick: bool = True,

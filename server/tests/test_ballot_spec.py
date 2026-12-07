@@ -60,12 +60,13 @@ def test_policies_that_run_no_search_do_not_claim_an_mc_ballot():
         assert ballot_for_policy(name) is NO_BALLOT
 
 
-def test_narrow_historical_mc_is_a_different_ballot_from_current_mc():
-    """mc-20260802am disables WIDE_LEAD_BALLOT. Both previously reported v1."""
-    assert ballot_for_policy("mc").digest != \
-        ballot_for_policy("mc-20260802am").digest
-    assert ballot_for_policy("mc").digest != \
-        ballot_for_policy("mc-20260801").digest
+def test_narrow_lead_ballot_is_a_different_ballot_from_current_mc():
+    """Turning WIDE_LEAD_BALLOT off changes the ballot, not only how hard it is priced."""
+    from shengji.ai.mcbot import MCBot
+
+    narrow = MCBot(seed=1)
+    narrow.WIDE_LEAD_BALLOT = False
+    assert mc_ballot(narrow).digest != mc_ballot(MCBot(seed=1)).digest
 
 
 def test_search_width_alone_is_the_same_ballot():

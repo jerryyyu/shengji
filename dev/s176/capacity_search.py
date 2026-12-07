@@ -15,8 +15,6 @@ from shengji.train.pv_search_policy import PVSearchPolicyError
 
 def _bind_capacity_draw(bot, *, max_attempts):
     """Bind the published snapshot law to the private bot for this replay."""
-    if bot.oracle_worlds or bot.oracle_mix_k or bot.oracle_pin_q:
-        raise ValueError("capacity replay requires public belief inputs")
     if not (bot.world_history_legal and bot.belief_worlds and bot.refusal_constraints):
         raise ValueError("capacity search requires history and learned belief worlds")
     max_attempts = index(max_attempts)

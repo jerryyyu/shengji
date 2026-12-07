@@ -362,18 +362,10 @@ def test_exact_flag_identity_and_incompatible_recipes(package):
     assert '-ele-' in name and on[name](seed=1).exact_lead_endgame
     with pytest.raises(pv.PVSearchPolicyError):
         pv.pv_env_recipe({**env, 'SHENGJI_PV_EXACT_LEAD_ENDGAME':'yes'})
-    for other in ('adaptive_worlds', 'adaptive_worlds_leads', 'oracle_worlds'):
+    for other in ('adaptive_worlds', 'adaptive_worlds_leads'):
         with pytest.raises(pv.PVSearchPolicyError, match='excludes'):
             pv.recipe_payload(pv.PVSearchConfig(checkpoint_sha256=sha,
                                                exact_lead_endgame=True, **{other: True}))
-    for other, value in [('oracle_mix_k', 4), ('oracle_pin_q', 0.5)]:
-        config = pv.PVSearchConfig(checkpoint_sha256=sha, exact_lead_endgame=True,
-                                   **{other: value})
-        with pytest.raises(pv.PVSearchPolicyError, match='excludes'):
-            pv.recipe_payload(config)
-        with pytest.raises(pv.PVSearchPolicyError, match='excludes'):
-            pv.PVSearchBot(predict, evaluator=ZeroEvaluator(), version=2,
-                           config=config, checkpoint='/dev/null', seed=7)
 
 
 def test_exact_failure_preserves_completed_base_and_selection_state(package, monkeypatch):

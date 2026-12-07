@@ -124,7 +124,7 @@ def test_declared_and_refused_twins_keep_both_public_holders(monkeypatch):
     from shengji.ai.memory import iter_known
     from shengji.train.belief_labels import belief_features, CARD_INDEX
     from shengji.train.belief_eval import known_counts
-    from shengji.train.pv_soft_oracle import hidden_layout
+    from shengji.train.world_weighting import hidden_layout
 
     rnd = Game(random.Random(5)).start_round()
     h = HeuristicBot()

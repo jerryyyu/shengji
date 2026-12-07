@@ -82,7 +82,7 @@ class BankerSupportSide:
         if not self.enabled:
             return bot
         if (bot.policy_name != self.base.name or not bot.belief_worlds
-                or not bot.world_history_legal or bot.belief_declarations or bot._oracle_on()):
+                or not bot.world_history_legal or bot.belief_declarations):
             raise BankerSupportError("expected a standard R55 belief-search bot")
         _bind_play(bot)
         bot.policy_name = self.name

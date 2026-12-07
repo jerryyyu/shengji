@@ -345,15 +345,6 @@ def test_env_flag_refuses_anything_but_0_or_1(bad):
         pv.pv_env_recipe({**PRODUCTION_ENV, "SHENGJI_PV_WORLD_HISTORY_LEGAL": bad})
 
 
-@pytest.mark.parametrize("oracle", [dict(oracle_worlds=True), dict(oracle_mix_k=4),
-                                    dict(oracle_pin_q=0.5)])
-def test_refused_with_the_oracle_diagnostics(oracle):
-    config = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, world_history_legal=True,
-                               **oracle)
-    with pytest.raises(pv.PVSearchPolicyError, match="world_history_legal and the oracle"):
-        pv.recipe_payload(config)
-
-
 def test_decision_record_carries_the_rule_fields_when_on():
     start, now, seat = fixture()
     bot = served(world_history_legal=True)

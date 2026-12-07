@@ -146,10 +146,6 @@ def test_recipe_carries_the_rule_only_when_on():
         with pytest.raises(pv.PVSearchPolicyError, match="two_trick_max_seconds must be"):
             pv.recipe_payload(pv.PVSearchConfig(**base, two_trick_lead=True,
                                                 two_trick_max_seconds=bad))
-    from shengji.train.pv_tree_config import PVTreeConfig
-    with pytest.raises(pv.PVSearchPolicyError, match="does not combine with the tree"):
-        pv._check_two_trick(pv.PVSearchConfig(**base, two_trick_lead=True,
-                                              tree=PVTreeConfig(sims=8)))
     assert "two_trick_lead" not in pv.RULE_FLAGS.values()
     assert pv.PVSearchBot.two_trick_lead is False and pv.PVSearchBot._two_trick is None
 

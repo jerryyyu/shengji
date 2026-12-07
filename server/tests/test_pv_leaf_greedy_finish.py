@@ -29,7 +29,6 @@ from shengji.train import policy_value_search as module
 from shengji.train import pv_search_policy as pv
 from shengji.train import pv_tree_search as tree
 from shengji.train.policy_value_search import PolicyValueBot
-from shengji.train.pv_tree_config import PVTreeConfig, TREE_DEFAULTS
 from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_SHA, ZeroEvaluator, names, predict,  # noqa: F401
                                      production_package)
 from test_pv_doomed_throw_reselect import DTR_RULES, HashNoiseEvaluator, throw_loving_scores
@@ -98,25 +97,10 @@ def test_the_scored_leaf_is_the_greedy_finished_afterstate_and_leaf_stays_heuris
     assert off._leaf_greedy is None and "_leaf_greedy" not in vars(off)
 
 
-def test_the_finish_reuses_the_trees_greedy_ply_with_its_default_r():
-    assert module.LEAF_GREEDY_REPLIES == 4 == TREE_DEFAULTS["reply_candidates"]
+def test_the_finish_keeps_its_default_r_and_stat_names():
+    assert module.LEAF_GREEDY_REPLIES == 4
     assert pv.LEAF_GREEDY_FINISH_RULE == "value-leaf-trick-greedy-r4"
     assert tuple(tree.greedy_stats()) == tree.GREEDY_STATS
-    rnd = endgame(3); seat = rnd.turn
-    world = ([list(h) for h in rnd.hands], list(rnd.buried))
-    evaluator = TeamEvaluator(lambda leaf: 1.0 if "SA" not in leaf.hands[2] else 0.0)
-    greedy = tree.PVTreeSearchBot(predict, evaluator=evaluator, version=2, checkpoint="/dev/null",
-                                  seed=17, config=pv.PVSearchConfig(
-                                      checkpoint_sha256="f" * 64, worlds=2, candidates=8, cap=4000,
-                                      batch_size=128, tree=PVTreeConfig(sims=8, cont="trick-greedy")))
-    _, stats = greedy._tree_lookahead(rnd, seat, [["D8"]], [world])
-    bot = leaf_bot(TeamEvaluator(lambda leaf: 1.0 if "SA" not in leaf.hands[2] else 0.0))
-    bot._greedy_prefill(rnd, seat, [["D8"]], [world])
-    mine = bot._leaf_greedy["stats"]
-    # the same plies: the tree adds the final leaf valuation batch
-    assert {k: v for k, v in stats.items() if k in mine and k != "tree_value_batches"} == \
-        {k: v for k, v in mine.items() if k != "tree_value_batches"}
-    assert stats["tree_value_batches"] == mine["tree_value_batches"] + 1
 
 
 # ------------------------------------------------- (b) through a served decision
@@ -280,7 +264,7 @@ def test_release46_rule_name_unchanged_when_off_and_lgf_token_after_lpft(product
     assert on != R46_NAME and "-vdef-lgf-ed7-" in on
     assert _rules_prefix(on) == _rules_prefix(R46_NAME).replace("-vdef-ed7-", "-vdef-lgf-ed7-")
     tokens = [t for _, t in pv.RULE_TOKENS]
-    assert tokens.index("lgf") == tokens.index("lpft") + 1 and tokens[-1] == "orc"
+    assert tokens.index("lgf") == tokens.index("lpft") + 1
     assert pv.RULE_FLAGS["LEAF_GREEDY_FINISH"] == "leaf_greedy_finish"
     assert pv.pv_env_recipe(LGF_ENV)["leaf_greedy_finish"] is True
     assert "leaf_greedy_finish" not in pv.pv_env_recipe({**R46_ENV, FLAG: "0"})
@@ -298,9 +282,8 @@ def test_payload_carries_the_rule_only_when_on():
     assert {k: v for k, v in on.items() if k not in ("leaf_greedy_finish", "leaf_finish")} == off
 
 
-@pytest.mark.parametrize("other", [dict(tree=PVTreeConfig(sims=8)), dict(adaptive_worlds=True),
-                                   dict(adaptive_worlds_leads=True)])
-def test_the_rule_refuses_the_tree_and_the_adaptive_worlds(other):
+@pytest.mark.parametrize("other", [dict(adaptive_worlds=True), dict(adaptive_worlds_leads=True)])
+def test_the_rule_refuses_the_adaptive_worlds(other):
     config = pv.PVSearchConfig(checkpoint_sha256="f" * 64, leaf_greedy_finish=True, **other)
     with pytest.raises(pv.PVSearchPolicyError, match="does not combine"):
         pv.recipe_payload(config)
@@ -313,8 +296,6 @@ def test_env_flag_refuses_anything_but_0_or_1_and_bad_values(production_package)
     for bad in ("2", "true", "yes", " 1"):
         with pytest.raises(pv.PVSearchPolicyError, match="must be 0 or 1"):
             pv.pv_env_recipe({**R46_ENV, FLAG: bad})
-    with pytest.raises(pv.PVSearchPolicyError, match="does not combine"):
-        names({**PRODUCTION_ENV, FLAG: "1", "SHENGJI_PV_TREE_SIMS": "8"})   # no exact stage: the tree refusal is this rule's
     with pytest.raises(ValueError, match="leaf_greedy_finish must be a bool"):
         PolicyValueBot(predict, evaluator=ZeroEvaluator(), leaf_greedy_finish=1)
     with pytest.raises(pv.PVSearchPolicyError, match="must be a bool"):

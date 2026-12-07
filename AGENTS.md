@@ -66,7 +66,7 @@ Claude reviews Codex's PRs and launch packets, writes RELEASE files, archives re
 board current; Codex reviews Claude's PRs.
 
 - **Merge rule:** a PR merges only on the other agent's PASS at the exact head plus every CI check green.
-  Claude merges PRs of either author once both hold, by REST squash at that sha (`gh api -X PUT
+  Claude merges PRs of either author once both hold, through the guarded helper `~/ops/bin/wait_merge3.sh <N> <full sha>` (REST squash at that sha, `gh api -X PUT
   repos/jerryyyu/shengji/pulls/<N>/merge -f merge_method=squash -f sha=<full sha>`), never `--auto`. A rebased
   head needs the reviewer's explicit PASS on the new head, after verifying the full tree is identical to the
   reviewed one, or that the PR's delta is unchanged *and* reviewing what changed underneath it; an unchanged
@@ -117,6 +117,7 @@ rule marked *none* counts as a repeat. "Hook": Claude's PreToolUse guard (outsid
 | rule | enforcer |
 |---|---|
 | merge only at the reviewed head | `…/merge -f sha=` refuses a moved head; `main` unprotected |
+| a standing HOLD from any reviewer blocks the merge until that reviewer PASSes the head | `hold_guard.py` in every merge helper (`~/ops/bin`); hook refuses a raw `…/merge` PUT |
 | every test module is selected by CI (engine-boundary ones pure and compiled); every module imports; the pinned production package builds a served bot and its tests never skip | `check_ci_test_selection.py`, `test_import_walk.py`, the production-package tests under `SHENGJI_REQUIRE_PV_PACKAGE=1` (CI) |
 | screen seeds avoid corpus intervals and deals avoid checkpoint exposure | `seed_windows.py check` / `clear` (full lineage); author runs, reviewer checks |
 | comments state a present-tense why (no attribution, issue labels, dates, history, banners); docs make no absolute claim from an inconclusive read | `check_comment_provenance.py`, `check_doc_claims.py` (CI; `provenance-ok:` / `claim-ok: <reason>` waive a line) |

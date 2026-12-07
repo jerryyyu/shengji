@@ -1,3 +1,4 @@
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -74,7 +75,17 @@ def fixture_sides(monkeypatch):
     monkeypatch.setattr(generality, "_SIDES", {})
     monkeypatch.setattr(generality, "build_side", lambda member, directories: FixtureSide(
         member, seen, faults.get(member, ())))
+    monkeypatch.setattr(reader, "expected_identity", lambda member: FixtureSide(member, [], ()).identity())
     return seen, faults
+
+
+def reseal(root):
+    """Recompute terminal.json's digests over the slots as they now are (what a forger would do)."""
+    terminal = json.loads((root / "terminal.json").read_text())
+    digests = {name: sha256((root / "slots" / f"{name}.json").read_bytes()).hexdigest()
+               for name in terminal["digests"]}
+    terminal.update(digests=digests, slots_sha256=sha256(json.dumps(digests, sort_keys=True).encode()).hexdigest())
+    (root / "terminal.json").write_text(json.dumps(terminal))
 
 
 def produce(tmp_path, pairings, registry, rehearsal=False):
@@ -130,7 +141,7 @@ def test_reader_gives_verdicts_once_and_refuses_rehearsals_and_tampering(tmp_pat
 
 def test_tampered_slot_is_refused(tmp_path, fixture_sides):
     registry = registry_file(tmp_path)
-    root, _ = produce(tmp_path, ["T1"], registry)
+    root, _ = produce(tmp_path, list(generality.ORDER), registry)
     path = generality.slot_path(root, "T1", 3120000001)
     path.write_text(path.read_text().replace('"complete"', '"complete" '))
     with pytest.raises(reader.ReadError, match="digest"):
@@ -141,7 +152,7 @@ def test_fault_ceiling_is_the_same_for_every_side(tmp_path, fixture_sides):
     _, faults = fixture_sides
     faults[52] = ("play",)
     registry = registry_file(tmp_path)
-    root, _ = produce(tmp_path, ["T1"], registry)
+    root, _ = produce(tmp_path, list(generality.ORDER), registry)
     report = reader.read(root, registry)
     t1 = report["pairings"]["T1"]
     assert not t1["valid"] and not t1["fault_ceilings"]["def.play_fallback"]["ok"]
@@ -151,12 +162,50 @@ def test_fault_ceiling_is_the_same_for_every_side(tmp_path, fixture_sides):
 
 def test_partial_plan_is_refused(tmp_path, fixture_sides):
     registry = registry_file(tmp_path)
-    root, _ = produce(tmp_path, ["T1"], registry)
+    root, _ = produce(tmp_path, list(generality.ORDER), registry)
     terminal = json.loads((root / "terminal.json").read_text())
     terminal["plan"][0]["deals"] = 3
     (root / "terminal.json").write_text(json.dumps(terminal))
-    with pytest.raises(reader.ReadError, match="full registered reservation"):
+    with pytest.raises(reader.ReadError, match="full registered reservations"):
         reader.read(root, registry)
+    assert not (root / "read.claimed").exists()
+
+
+def test_omitted_whole_pairing_is_refused_before_the_claim(tmp_path, fixture_sides):
+    registry = registry_file(tmp_path)
+    root, _ = produce(tmp_path, [p for p in generality.ORDER if p != "A55-mc-strong"], registry)
+    with pytest.raises(reader.ReadError, match="nine pairings"):
+        reader.read(root, registry)
+    assert not (root / "read.claimed").exists()
+
+
+def test_resealed_wrong_score_is_refused(tmp_path, fixture_sides):
+    registry = registry_file(tmp_path)
+    root, _ = produce(tmp_path, list(generality.ORDER), registry)
+    path = generality.slot_path(root, "T1", 3120000000)
+    slot = json.loads(path.read_text())
+    for mirror in slot["mirrors"]:
+        mirror["ex_levels"] = 999
+    path.write_text(json.dumps(slot))
+    reseal(root)
+    with pytest.raises(reader.ReadError, match="completed hand"):
+        reader.read(root, registry)
+
+
+def test_wrong_release_identity_is_refused(tmp_path, fixture_sides, monkeypatch):
+    registry = registry_file(tmp_path)
+    root, _ = produce(tmp_path, list(generality.ORDER), registry)
+    monkeypatch.setattr(reader, "expected_identity", lambda member: {"kind": "anchor", "name": member}
+                        if isinstance(member, str) else {"kind": "release", "release": member, "name": "other",
+                                                         "manifest_sha256": "1" * 64})
+    with pytest.raises(reader.ReadError, match="'name': 'other'"):
+        reader.read(root, registry)
+
+
+def test_committed_manifests_give_the_expected_release_identity():
+    identity = reader.expected_identity(56)
+    assert identity["name"].endswith("-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv")
+    assert len(identity["manifest_sha256"]) == 64
 
 
 def test_verdict_rules():

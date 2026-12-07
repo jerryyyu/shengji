@@ -41,6 +41,8 @@ for _path in (ROOT / "server", ROOT / "dev/s170", ROOT):
 
 from dev.s175 import screen_duel  # noqa: E402
 from dev.s212 import generality  # noqa: E402
+import duel  # noqa: E402  (dev/s170, put on the path above)
+from shengji.train.seed_clearance import key_for_seed  # noqa: E402
 
 SCHEMA = "s212-verdict-v1"
 #: ladder rows 22, 24, 25 of AI_POLICIES.md: the confirmed fresh-seed steps R52->R53, R54->R55, R55->R56
@@ -117,17 +119,42 @@ def _check_slot_identity(slot: Json, pairing: str, seed: int, *, seed0: int) -> 
         raise ReadError(f"{pairing}/{seed}: slot identity mismatch")
     exploiter, defender, _ = generality.PAIRINGS[pairing]
     for side, member in (("ex", exploiter), ("def", defender)):
-        got = slot["sides"][side]
-        if isinstance(member, str):
-            ok = got == {"kind": "anchor", "name": member}
-        else:
-            ok = got.get("kind") == "release" and got.get("release") == member
-        if not ok:
-            raise ReadError(f"{pairing}/{seed}: {side} is {got}, not {member}")
+        got, want = slot["sides"][side], expected_identity(member)
+        if got != want:
+            raise ReadError(f"{pairing}/{seed}: {side} is {got}, not {want}")
+
+
+def expected_identity(member: int | str) -> Json:
+    """The side identity a slot must carry: an anchor by name; a release by its committed manifest's bot name and
+    byte digest (so a side built from any other recipe is refused)."""
+    if isinstance(member, str):
+        return {"kind": "anchor", "name": member}
+    manifest, digest = generality.manifest(member)
+    return {"kind": "release", "release": member, "name": manifest["bot_name"], "manifest_sha256": digest}
+
+
+def _check_outcome(mirror: Json, where: str, *, index: int, plan: tuple[str, str, int | None]) -> None:
+    """The signed result must be the one the completed hand implies (`Game.finish_round`'s rule), the round the
+    plan dealt, and the seats the mirror assigns; nothing is taken from the recorded score fields on trust."""
+    kind, rank, fixed = plan
+    banker, points, ex_team = mirror["banker"], mirror["attacker_points"], mirror["ex_team"]
+    seen = (ex_team, mirror.get("round_kind"), mirror.get("trump_rank"), mirror.get("planned_banker"))
+    if seen != (index, kind, rank, fixed) or fixed not in (None, banker):
+        raise ReadError(f"{where}: seats or round differ from the plan {plan}")
+    banker_team = banker % 2
+    if points >= 80:
+        winner, gain = 1 - banker_team, (points - 80) // 40
+    else:
+        winner, gain = banker_team, 3 if points == 0 else 2 if points < 40 else 1
+    expected = {"winner_team": winner, "level_change": gain, "ex_levels": gain if winner == ex_team else -gain,
+                "ex_role": "banker" if banker_team == ex_team else "attacker"}
+    got = {key: mirror.get(key) for key in expected}
+    if got != expected:
+        raise ReadError(f"{where}: recorded result {got} is not the completed hand's {expected}")
 
 
 def _check_mirrors(slot: Json, where: str) -> str:
-    """Validate a complete deal's two mirrors; return its deal key."""
+    """Validate a complete deal's two mirrors against the seed's scheduled deal; return its deal key."""
     if slot["status"] != "complete" or len(slot["mirrors"]) != 2:
         raise ReadError(f"{where}: not a complete two-mirror deal")
     names = {side: slot["sides"][side]["name"] for side in SIDES}
@@ -135,13 +162,16 @@ def _check_mirrors(slot: Json, where: str) -> str:
         if mirror.get("mirror") != index:
             raise ReadError(f"{where}: mirror order")
         screen_duel._validate_score(mirror, f"{where}/m{index}")
+        _check_outcome(mirror, f"{where}/m{index}", index=index,
+                       plan=duel.round_plan(slot["seed"] - slot["seed0"]))
         if mirror.get("names") != names:
             raise ReadError(f"{where}/m{index}: bots {mirror.get('names')} are not the pairing's {names}")
         if mirror.get("play_cap") != generality.PLAY_CAP_SECONDS:
             raise ReadError(f"{where}/m{index}: play cap {mirror.get('play_cap')} is not "
                             f"{generality.PLAY_CAP_SECONDS}")
-    if slot["mirrors"][0]["deal_key"] != slot["mirrors"][1]["deal_key"]:
-        raise ReadError(f"{where}: the two mirrors dealt different cards")
+    key = key_for_seed(slot["seed"])
+    if any(mirror.get("deal_key") != key for mirror in slot["mirrors"]):
+        raise ReadError(f"{where}: a mirror dealt other cards than the seed's scheduled deal")
     return slot["mirrors"][0]["deal_key"]
 
 
@@ -236,9 +266,14 @@ def read(root: Path | str, registry: Path | None = None) -> Json:
     digests = terminal["digests"]
     if sha256(json.dumps(digests, sort_keys=True).encode()).hexdigest() != terminal["slots_sha256"]:
         raise ReadError("terminal.json slot manifest digest")
-    for entry in terminal["plan"]:
-        if generality.reservation(entry["pairing"], registry) != (entry["seed0"], entry["deals"]):
-            raise ReadError(f"{entry['pairing']}: plan is not its full registered reservation")
+    expected_plan = [{"pairing": pairing, "seed0": seed0, "deals": deals}
+                     for pairing in generality.ORDER
+                     for seed0, deals in [generality.reservation(pairing, registry)]]
+    if terminal["plan"] != expected_plan:
+        raise ReadError("plan is not the nine pairings on their full registered reservations, in order")
+    expected_slots = {f"{e['pairing']}/{seed}" for e in expected_plan for seed in range(e["seed0"], e["seed0"] + e["deals"])}
+    if set(digests) != expected_slots or terminal.get("slots") != len(expected_slots):
+        raise ReadError("terminal.json does not seal exactly the planned slots")
     _claim(root, terminal_raw)
     results, scores, keys = {}, {}, {}
     for entry in terminal["plan"]:

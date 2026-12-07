@@ -52,8 +52,8 @@ Checkpoint metadata contract (the training build, claude/cwv-train, writes
 the checkpoint must declare the afterstate encoder it was trained against.
 :func:`afterstate_encoder_identity` is that recipe -- schema
 ``shengji-cwv-encoder-identity-v1`` over the executable closure of
-``tensors_from_round`` -- and uses the training module's function when it
-imports, so there is one source of truth.  Accepted declarations, any one of
+``tensors_from_round`` -- computed here, a replica of the training module's function
+(the replica tests hold the two equal).  Accepted declarations, any one of
 which must equal the live ``implementation_sha256`` (or, for hand-made checkpoints, the sha256 of
 ``value_afterstate.py`` itself):
 
@@ -274,20 +274,10 @@ def bind_encoder_version(metadata: Mapping[str, Any], model: Any, *,
 def afterstate_encoder_identity(version: int = 1) -> dict[str, Any]:
     """Rehash the afterstate encoder's executable closure on every call.
 
-    The training build's ``cwv_encoder_identity`` is the single source of
-    truth when it imports; otherwise the local replica (same schema, same
-    files, same payload) stands in.
+    Always the local replica, so serving never imports the training build;
+    tests/test_cwv_encoder_v2.py holds it equal to ``cwv_data.cwv_encoder_identity``.
     """
-    try:
-        from ..train.cwv_data import cwv_encoder_identity
-    except ImportError:
-        return local_encoder_identity(version)
-    identity = dict(cwv_encoder_identity(version))
-    if identity.get("identity_schema") != AFTERSTATE_IDENTITY_SCHEMA \
-            or not isinstance(identity.get("implementation_sha256"), str) \
-            or not isinstance(identity.get("source_sha256s"), Mapping):
-        raise CWVError("the training build's encoder identity schema drifted")
-    return identity
+    return local_encoder_identity(version)
 
 
 _DECLARATION_KEYS = ("implementation_sha256", "afterstate_sha256",

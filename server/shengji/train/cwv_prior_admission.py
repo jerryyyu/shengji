@@ -88,7 +88,7 @@ def load_prior_checked(path: str, sha256: str):
                 # the package's own encoder version (`prior_encoder_version`); bind only
                 # a package whose trunk reads exactly that version's layout, or the
                 # first wide decision would fail.
-                from .policy_prior import input_dim
+                from .prior_rows import input_dim
                 from ..ai.cwv_numpy import N_CARDS, PERSPECTIVE_DIM, WORLD_RECEIVERS
                 width = model.public_dim + WORLD_RECEIVERS * N_CARDS + PERSPECTIVE_DIM
                 if model.enc_version not in JOINT_NUMPY_VERSIONS \
@@ -121,7 +121,7 @@ def prior_encoder_version(kind: str, net, payload) -> int:
     joint package (public 617 → 889-column rows) fed v2 rows (833) would fail at its first
     wide decision, and a silent default to v2 is exactly the mismatch the bound width
     check below refuses."""
-    from .policy_prior import ENC_VERSION, input_dim
+    from .prior_rows import ENC_VERSION, input_dim
     if kind == "separate":
         version = int(payload.get("enc_version", ENC_VERSION))
         width = int(payload.get("input_dim", input_dim(version)))
@@ -164,7 +164,7 @@ def prior_rows(rnd, seat, worlds, version):
     """The prior's input: ONE ``policy_prior.flat_input(root_tensors(...))`` row per
     sampled world, built on a root clone carrying that world's hands and kitty
     (``float32``, ``(worlds, input_dim(version))``)."""
-    from .policy_prior import flat_input, root_tensors   # torch-free module level
+    from .prior_rows import flat_input, root_tensors   # torch-free module level
     return np.stack([flat_input(root_tensors(root_clone(rnd, hands, buried), seat, version), version)
                      for hands, buried in worlds]).astype(np.float32)
 
@@ -174,7 +174,7 @@ def action_scores(log_odds, actions):
     score(action) = sum over its cards of the card log-odds (a multiplicity
     matrix; a pair counts its card twice).  ``float32`` product, ``float64`` out,
     exactly the admission's arithmetic."""
-    from .policy_prior import CARD_INDEX, N_CARDS
+    from .prior_rows import CARD_INDEX, N_CARDS
     log_odds = np.asarray(log_odds)
     if log_odds.ndim != 2 or log_odds.shape[1] != N_CARDS or not np.isfinite(log_odds).all():
         raise ValueError("prior log-odds must be finite, one row per world")

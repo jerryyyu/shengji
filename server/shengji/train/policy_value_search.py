@@ -736,7 +736,7 @@ class PolicyValueBot(PolicyWorldBot):
         # lazy: the tree module imports this module's served consumers.  The
         # policy rows are encoded at the served bot's ``version``; the harness
         # bot (no ``version``) encodes at `policy_prior.ENC_VERSION`, as `scores`
-        from .policy_prior import ENC_VERSION
+        from .prior_rows import ENC_VERSION
         from .pv_tree_search import greedy_finish_current_trick
         # the optional switches are passed only when on: the call is otherwise
         # the switch-off one (tests replace this function with that signature)

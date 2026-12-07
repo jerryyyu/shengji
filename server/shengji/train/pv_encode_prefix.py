@@ -839,7 +839,7 @@ def reply_rows(clones, seat, version, prefix):
     row it does not cover; one batched check stands for the reference's
     per-row ``validate``, and any failure re-encodes the whole call by the
     reference."""
-    from .policy_prior import flat_input, root_tensors
+    from .prior_rows import flat_input, root_tensors
 
     def reference():
         return [flat_input(root_tensors(clone, seat, version), version) for clone in clones]
@@ -851,7 +851,7 @@ def reply_rows(clones, seat, version, prefix):
         if prefix.native is not None:
             built = native_arrays(prefix, clones, [seat] * len(clones), version)
             if built is not None and _valid_stacked(*built, version):
-                from .policy_prior import input_dim
+                from .prior_rows import input_dim
                 public, world, perspective = built
                 # flat_input of each row: its fields concatenated, as float32
                 flat = np.concatenate((public, world.reshape(len(clones), -1), perspective),
@@ -1080,7 +1080,7 @@ def prior_rows(rnd, seat, worlds, version):
     float32: one ``flat_input(root_tensors(root_clone(...)))`` row per world."""
     # lazy: policy_prior -> harvest.rebuild -> registry is a cycle at import time
     from .cwv_prior_admission import root_clone
-    from .policy_prior import flat_input, root_tensors
+    from .prior_rows import flat_input, root_tensors
 
     def reference():
         return np.stack([flat_input(root_tensors(root_clone(rnd, hands, buried), seat, version),

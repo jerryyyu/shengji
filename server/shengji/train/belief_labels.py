@@ -72,7 +72,7 @@ from ..engine.cards import SUITS, TRUMP
 from ..harvest.rebuild import round_from_setup
 from ..rl.encode import CARD_INDEX, N_CARDS
 from ..rl.encode_versions import OBS_DIM_BY_VERSION, encode_obs
-from .data import deal_key
+from .deal_identity import deal_key
 
 SCHEMA = "shengji-belief-labels-v1"
 TASK_RECEIPT_SCHEMA = "shengji-belief-label-task-receipt-v1"
@@ -882,7 +882,7 @@ def verify_extract(store: str, extract_dir: str, *, chunks: int, max_deals: int,
     """Replay deals of ``store`` that the gen5 extract ``extract_dir`` holds and
     compare, row by row, the extract's world block ``X[:, 561:831]`` with
     ``world_block`` and its public block ``X[:, :561]`` with the rebuilt v2 row."""
-    from .policy_prior import flat_input, root_tensors
+    from .prior_rows import flat_input, root_tensors
     rows_by_key: dict[str, list[np.ndarray]] = {}
     ext = Path(extract_dir)
     manifest = json.loads((ext / "manifest.json").read_text())

@@ -265,6 +265,7 @@ jobs:
           tests/test_matchmaking.py
           tests/test_table_frame.py
           tests/test_harvest_trajectory.py
+          tests/test_deal_identity.py
           tests/test_human_pointer_attribution.py
           tests/test_harvest_ballot_capture.py
           tests/test_ci_review_ledger_step.py

@@ -221,7 +221,7 @@ def event_log_probs(predict, version: int, event: PlayEvent, since: Sequence[Cou
     Returns ``{"listwise": (W,), "bernoulli": (W,), "legal": (W,) int}``."""
     from ..harvest.legal import enumerate_legal
     from .cwv_prior_admission import root_clone
-    from .policy_prior import flat_input, root_tensors
+    from .prior_rows import flat_input, root_tensors
     rows, legal_sets, hand_counts = [], [], []
     target = np.zeros(N_CARDS, np.float64)
     for card in event.attempted:

@@ -143,7 +143,7 @@ from ..engine.round import actual_play_after
 from ..harvest.legal import DEFAULT_CAP, LegalSet, enumerate_legal, is_legal
 from ..harvest.rebuild import RebuildError, actor_role, deck_from_seed, round_from_setup
 from ..harvest.schema import SCHEMA, SchemaError, canonical_json, validate_record
-from .data import TrainDataError, deal_key
+from .deal_identity import TrainDataError, deal_key
 from ..harvest.trajectory import (SERVER, _source_tree_digest, action_values_from_record,
                                   allocation_from_record, environment_identity)
 

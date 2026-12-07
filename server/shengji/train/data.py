@@ -157,19 +157,19 @@ from typing import Any, Callable, Collection, Iterator, Mapping, Sequence
 import numpy as np
 from numpy.lib import format as npy_format
 
-from ..engine.cards import make_deck
 from ..harvest.common import action_key, sha256_file
 from ..harvest.rebuild import RebuildError, state_for_record
 from ..harvest.schema import SCHEMA, SchemaError, record_sha256, validate_record
 from ..harvest.trajectory import (MANIFEST_SCHEMA as TRAJECTORY_MANIFEST_SCHEMA,
                                   SHARD_SCHEMA, TrajectoryError,
                                   preference_from_record)
-from ..rl.encode import (ACT_DIM, CARD_INDEX, ENCODER_IMPLEMENTATION_SHA256,
+from ..rl.encode import (ACT_DIM, ENCODER_IMPLEMENTATION_SHA256,
                          ENCODER_SOURCE_SHA256S, N_CARDS, OBS_DIM, encode_action)
 from ..rl.encode_versions import (ENC_VERSION, OBS_DIM_BY_VERSION,
                                   OBS_SCHEMA_BY_VERSION, check_version, encode_obs,
                                   encoder_version_for)
 from ..rl.encoder_identity import encoder_contract
+from .deal_identity import DEAL_KEY_SCHEMA, TrainDataError, deal_key
 
 #: v3: + deal_key column, nbytes / witness_every / witness_sampled in meta;
 #: v4: obs / candidate features stored PACKED (module docstring), ``packing``
@@ -177,11 +177,6 @@ from ..rl.encoder_identity import encoder_contract
 CACHE_SCHEMA = "shengji-train-cache-v4"
 HARVEST_MANIFEST_SCHEMA = "shengji-harvest-manifest-v1"
 LAYOUTS = ("shard-store", "merged", "jsonl")
-#: the deal identity recipe; MUST equal ``rl.value_afterstate.DEAL_KEY_SCHEMA``
-#: (pinned by ``tests/test_train_v0.py``): sha256 over the schema string and
-#: the dealt deck's card codes, each length-prefixed (2 bytes, big endian)
-DEAL_KEY_SCHEMA = "shengji-value-deal-key-v1"
-DECK_SIZE = len(make_deck())
 #: 25 tricks x 4 seats: a round has 100 plays; ply thirds are the phases
 PLAYS_PER_ROUND = 100
 PRIVACY_TRIALS = 2
@@ -196,10 +191,6 @@ CACHE_WORKERS_CAP = 8
 SPLIT_PARTS = ("train", "val", "test")
 #: default residency budget: this share of physical memory
 DEFAULT_RESIDENT_FRACTION = 0.4
-
-
-class TrainDataError(RuntimeError):
-    """The data cannot be loaded as specified (fail closed)."""
 
 
 def _window_groups(order: Sequence[int], sizes: Sequence[int], budget: int | None,
@@ -255,22 +246,6 @@ def encoder_cache_key(version: int = ENC_VERSION) -> str:
     land on the same path.
     """
     return f"v{check_version(version)}-{ENCODER_IMPLEMENTATION_SHA256[:12]}"
-
-
-def deal_key(deck: Sequence[str]) -> str:
-    """The canonical identity of a deal: ``deck:<sha256>`` over the dealt
-    108-card order (``DEAL_KEY_SCHEMA``; the recipe of
-    ``rl.value_afterstate._deal_key``).  Independent of run id, policy,
-    knobs, mirror and source: the same deal keys the same everywhere."""
-    if (type(deck) is not list or len(deck) != DECK_SIZE
-            or any(type(card) is not str or card not in CARD_INDEX for card in deck)):
-        raise TrainDataError("deal key: the deck is not the dealt 108-card order")
-    digest = hashlib.sha256(DEAL_KEY_SCHEMA.encode("ascii"))
-    for card in deck:
-        encoded = card.encode("ascii")
-        digest.update(len(encoded).to_bytes(2, "big"))
-        digest.update(encoded)
-    return f"deck:{digest.hexdigest()}"
 
 
 def physical_memory_bytes() -> int | None:

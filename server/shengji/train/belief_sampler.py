@@ -617,7 +617,7 @@ def latency(stores: Sequence[str], package: str, *, n: int, worlds: int, seed: i
     on held-out (test-split) store decisions."""
     from .belief_labels import cluster_paths, iter_decisions, split_of, _read_records
     from .belief_seq import project_sizes, sample_worlds
-    from .data import deal_key
+    from .deal_identity import deal_key
     from .world_weighting import CALIB, TEST
     model = load_belief_numpy(package)
     rng = np.random.default_rng(seed)

@@ -278,7 +278,7 @@ def top_fill(base, off, need, row, cap):
     ``need``-sub-multiset of its other cards (`iter_follow_actions`), so the
     best one adds the ``need`` highest log-odds; unique when the distinct
     cards' log-odds are apart, and complete when the count is within ``cap``."""
-    from .policy_prior import CARD_INDEX
+    from .prior_rows import CARD_INDEX
     counts = Counter(off)
     if count_multiset_subsets(list(counts.values()), need) > cap:
         return None
@@ -321,7 +321,7 @@ def legal_replies(bot, clone, seat, cache):
     The legal set is a function of the seat's hand and the trick's lead under
     one trump ordering, so within a decision it is computed once per distinct
     (hand, lead) -- contenders share worlds, hence most hands."""
-    from .policy_prior import CARD_INDEX, N_CARDS
+    from .prior_rows import CARD_INDEX, N_CARDS
     plays = clone.trick.plays
     key = (tuple(sorted(clone.hands[seat])), tuple(plays[0].cards) if plays else None)
     hit = None if cache is None else cache.get(key)
@@ -353,7 +353,7 @@ def legal_replies(bot, clone, seat, cache):
 
 
 def _card_names():
-    from .policy_prior import CARD_INDEX
+    from .prior_rows import CARD_INDEX
     names = [None] * len(CARD_INDEX)
     for card, index in CARD_INDEX.items():
         names[index] = card
@@ -371,7 +371,7 @@ class CompactReplies:
     _names = None
 
     def __init__(self, legal, leads: bool):
-        from .policy_prior import CARD_INDEX
+        from .prior_rows import CARD_INDEX
         self.cards = np.fromiter((CARD_INDEX[card] for action in legal for card in action),
                                  dtype=np.int8)
         self.offsets = np.zeros(len(legal) + 1, dtype=np.int32)
@@ -399,7 +399,7 @@ class CompactReplies:
         """The matrix `legal_replies` builds for this listing, by the same
         operations (integer counts accumulated into float64 zeros; leads
         divided by their row sums), so its products are the same floats."""
-        from .policy_prior import N_CARDS
+        from .prior_rows import N_CARDS
         n = len(self)
         multiplicity = np.zeros((n, N_CARDS), dtype=np.float64)
         rows = np.repeat(np.arange(n), np.diff(self.offsets))
@@ -701,7 +701,7 @@ def greedy_reply_ply(bot, active, gate, cache, stats, keep, version, legal_fn, v
     ``children_fn(clone, seat, candidates)``, when given, builds and finishes
     all of one clone's children in one call (`reply_children_fast`: the same
     children) in its place."""
-    from .policy_prior import N_CARDS, flat_input, root_tensors
+    from .prior_rows import N_CARDS, flat_input, root_tensors
     seat = active[0].turn
     if any(clone.turn != seat for clone in active):
         raise PVSearchPolicyError("greedy ply: the clones disagree on the seat to act")
@@ -1073,7 +1073,7 @@ class PVTreeMixin:
         """The package policy's top-scoring legal action for the seat to act in
         each clone (its own world): ``(actions, model_rows)``.  One forward per
         ``batch_size`` rows; a seat with a single legal action needs no row."""
-        from .policy_prior import N_CARDS, flat_input, root_tensors
+        from .prior_rows import N_CARDS, flat_input, root_tensors
         choices = [None] * len(clones)
         rows, pending = [], []
         for index, clone in enumerate(clones):

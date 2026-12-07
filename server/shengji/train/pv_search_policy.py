@@ -3742,7 +3742,7 @@ class PVSearchBot(PolicyValueBot):
         """As the harness, with the package's encoder version threaded through."""
         # lazy: policy_prior -> harvest.rebuild -> registry -> (env registration) -> this module
         # is a cycle when the rows extractor is imported first with SHENGJI_PV_* set
-        from .policy_prior import CARD_INDEX, N_CARDS, flat_input, root_tensors
+        from .prior_rows import CARD_INDEX, N_CARDS, flat_input, root_tensors
         if self.encode_prefix_cache:
             # the same rows, the public block encoded once (`pv_encode_prefix`)
             from .pv_encode_prefix import prior_rows

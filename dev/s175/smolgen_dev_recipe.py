@@ -54,7 +54,10 @@ def pin_selected_outcomes(match: dict[str, Any], inventory: dict[str, Any]) -> d
     stores = sorted({index.resolve(store, entry["dir"]) for entry in (*train, *calib) for store in entry["stores"]})
     pins = {}
     for store in stores:
-        digest = inventory.get(store, {}).get("sha256")
+        canonical = str(Path(store).resolve(strict=True))
+        digest = inventory.get(canonical, {}).get("sha256")
+        if store in inventory and inventory[store].get("sha256") != digest:
+            raise ValueError(f"outcome alias disagrees with the canonical input pin: {store}")
         if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise ValueError(f"outcome store is missing an exact input pin: {store}")
         pins[store] = digest

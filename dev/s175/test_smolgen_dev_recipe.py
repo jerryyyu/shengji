@@ -66,9 +66,11 @@ def test_archived_store_uses_the_same_pinned_outcome_in_both_arms(tmp_path: Path
     ])
     (store / "shards").mkdir()
     (store / sidecar).write_bytes(raw)
+    alias = tmp_path / "original-key"
+    alias.symlink_to(store, target_is_directory=True)
     extract = tmp_path / "extract"
     chunk = {"file": "chunk.npz", "sha256": "a" * 64, "rows": 2}
-    features = write_manifest(extract, stores=[str(store)], chunks=[{"files": {"train": chunk, "calib": chunk}}])
+    features = write_manifest(extract, stores=[str(alias)], chunks=[{"files": {"train": chunk, "calib": chunk}}])
     write_manifest(extract / "hist", schema=bs.HIST_SCHEMA, source_extract_manifest_sha256=features,
                    files={"chunk.npz": "b" * 64})
     parser = ur.build_parser()
@@ -87,4 +89,4 @@ def test_archived_store_uses_the_same_pinned_outcome_in_both_arms(tmp_path: Path
     for argv in commands.values():
         parsed = parser.parse_args(argv[4:])
         index = ur._outcome_index(parsed, train)
-        assert index.rounds(str(store), 0, str(extract)) == rounds
+        assert index.rounds(str(alias), 0, str(extract)) == rounds

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import copy
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -148,7 +147,7 @@ class _StubEval:
 
     def values(self, positions, seats):
         self.calls += 1
-        return np.asarray([self.score_fn(pos, seat) for pos, seat in zip(positions, seats)], dtype=np.float64)
+        return np.asarray([self.score_fn(pos, seat) for pos, seat in zip(positions, seats, strict=True)], dtype=np.float64)
 
 
 class _StubPrior:
@@ -424,7 +423,7 @@ def test_deepcopy_wrapped_play_bot_isolates_totals():
     # Simulate an instance-bound decide_play (as installed by unified_slots).
     import types
     base_play = type(base).decide_play
-    base.decide_play = types.MethodType(lambda self, r, s: base_play(self, r, s), base)
+    base.decide_play = types.MethodType(base_play, base)
 
     wrapped = wrap_with_adaptive_refinement(base, AdaptiveRefinementConfig(extra_rounds=1))
     clone = copy.deepcopy(wrapped)
@@ -446,4 +445,121 @@ def test_duel_arm_config_and_validation_guards():
     policy = {"manifest_sha256": "f" * 64}
     bad_row = {"schema": "wrong", "arm": "contender_w256", "seed": 1, "seed0": 1, "release_sha256": "f" * 64}
     with pytest.raises(ValueError, match="wrong adaptive-refinement tape identity"):
-        validate_tape_identity(bad_row, "contender_w256", 1, 1, policy)
+        validate_tape_identity(bad_row, "contender_w256", 1, seed0=1, policy=policy)
+
+
+def test_combined_arm_reader_requires_completed_lead_confirmation_batch(monkeypatch):
+    """Producer-to-reader exercise gate: a completed rejection passes, while no-challenger
+    and abandoned confirmation calls fail even when lead_confirm_attempted > 0."""
+    from dev.adaptive_refinement import refinement_duel
+    from shengji.train.seed_clearance import key_for_seed
+
+    rnd = _midgame_lead_state()
+    seat = rnd.turn
+    legal = _make_served_bot(lambda *a: 0.0, worlds=4, candidates=4)._legal(
+        rnd, seat, [HeuristicBot().decide_play(rnd, seat)]
+    )
+    assert len(legal.actions) >= 6
+    target_key = tuple(sorted(legal.actions[5]))
+
+    cfg = AdaptiveRefinementConfig(
+        z_trigger=2.0,
+        extra_rounds=1,
+        lead_confirm_k=32,
+        lead_screen_worlds=4,
+        lead_max_challengers=2,
+        lead_confirm_rounds=1,
+        lead_confirm_z=2.0,
+    )
+
+    policy = {"manifest_sha256": "f" * 64}
+    seed = 500_000
+
+    def _tape_row(totals):
+        cand = {k: int(totals.get(k, 0)) for k in refinement_duel._TELEMETRY}
+        mirrors = [
+            {
+                "mirror": m,
+                "deal_key": key_for_seed(seed),
+                "play_cap": refinement_duel.PLAY_CAP,
+                "ex_levels": 0.0,
+                "plays": ([("ex", 0, 0, [], 0.1)] if m == 0 else []) + [("def", 1, 0, [], 0.1)],
+            }
+            for m in (0, 1)
+        ]
+        return {
+            "schema": SCHEMA,
+            "arm": "contender_w256_lcc32",
+            "seed": seed,
+            "seed0": seed,
+            "release_sha256": policy["manifest_sha256"],
+            "mirrors": mirrors,
+            "candidate": cand,
+        }
+
+    monkeypatch.setattr(refinement_duel.matched, "validate_mirrors", lambda _s, _s0, ms, _p: ms)
+
+    # Case 1: Completed confirmation rejection (screen picks challenger, confirmation rejects it).
+    stage_calls = [0]
+
+    def reject_score(wi, act, _world):
+        if tuple(sorted(act)) == target_key:
+            # Stage 1 = base, Stage 2 = Arm 1 refine, Stage 3 = screen (+1.0), Stage 4 = confirm (-1.0).
+            return 1.0 if stage_calls[0] <= 3 else -1.0
+        return 0.0
+
+    bot_rej = wrap_with_adaptive_refinement(
+        _make_served_bot(reject_score, worlds=4, candidates=4, belief_model=_CountingBeliefModel(_tiny_belief_model())),
+        cfg,
+    )
+    orig_sl = bot_rej._score_leaves
+
+    def track_sl(*a, **kw):
+        stage_calls[0] += 1
+        return orig_sl(*a, **kw)
+
+    bot_rej._score_leaves = track_sl
+    bot_rej.decide_play(copy.deepcopy(rnd), seat)
+    assert bot_rej._lead_confirm["lead_confirm_status"] == "rejected"
+    assert bot_rej._ref_totals["lead_confirm_attempted"] == 1
+    assert bot_rej._ref_totals["lead_confirm_completed"] == 1
+    assert bot_rej._ref_totals["lead_confirm_applied"] == 0
+    summary = refinement_duel.summarize([_tape_row(bot_rej._ref_totals)], "contender_w256_lcc32", seed, deals=1, policy=policy)
+    assert summary["telemetry"]["lead_confirm_completed"] == 1
+
+    # Case 2: No-challenger only (screen finds no positive challenger -> attempted=1, completed=0).
+    bot_none = wrap_with_adaptive_refinement(
+        _make_served_bot(lambda wi, act, _w: 0.0, worlds=4, candidates=4, belief_model=_CountingBeliefModel(_tiny_belief_model())),
+        cfg,
+    )
+    bot_none.decide_play(copy.deepcopy(rnd), seat)
+    assert bot_none._lead_confirm["lead_confirm_status"] == "no_challenger"
+    assert bot_none._ref_totals["lead_confirm_attempted"] == 1
+    assert bot_none._ref_totals["lead_confirm_completed"] == 0
+    with pytest.raises(ValueError, match="did not complete a held-out lead confirmation batch"):
+        refinement_duel.summarize([_tape_row(bot_none._ref_totals)], "contender_w256_lcc32", seed, deals=1, policy=policy)
+
+    # Case 3: Abandoned confirmation stage (fails during confirmation draw -> attempted=1, completed=0).
+    bot_ab = wrap_with_adaptive_refinement(
+        _make_served_bot(
+            lambda wi, act, _w: 1.0 if tuple(sorted(act)) == target_key else 0.0,
+            worlds=4, candidates=4, belief_model=_CountingBeliefModel(_tiny_belief_model()),
+        ),
+        cfg,
+    )
+    orig_draw = bot_ab._draw_cached_belief_worlds
+    draw_n = [0]
+
+    def fail_on_confirm_draw(r, s, cb):
+        draw_n[0] += 1
+        if draw_n[0] >= 2:  # 1st draw is Arm 1 refinement, 2nd draw is LCC32 confirmation
+            raise RuntimeError("injected confirm abandon")
+        return orig_draw(r, s, cb)
+
+    bot_ab._draw_cached_belief_worlds = fail_on_confirm_draw
+    bot_ab.decide_play(copy.deepcopy(rnd), seat)
+    assert bot_ab._lead_confirm["lead_confirm_status"] == "abandoned"
+    assert bot_ab._ref_totals["lead_confirm_attempted"] == 1
+    assert bot_ab._ref_totals["lead_confirm_completed"] == 0
+    with pytest.raises(ValueError, match="did not complete a held-out lead confirmation batch"):
+        refinement_duel.summarize([_tape_row(bot_ab._ref_totals)], "contender_w256_lcc32", seed, deals=1, policy=policy)

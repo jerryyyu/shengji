@@ -1,14 +1,25 @@
 """Pure statistical selectors for Adaptive Contender Refinement and Held-Out LCC."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 import math
-from typing import Sequence
+from typing import Any
 
 import numpy as np
 
 SCHEMA = "adaptive-refinement-paired-duel-v1"
 ARMS = ("contender_w256", "contender_w256_lcc32")
+
+
+def _check_finite_min(name: str, value: float, minimum: float) -> None:
+    if not math.isfinite(value) or value < minimum:
+        raise ValueError(f"{name} must be finite and >= {minimum}")
+
+
+def _check_int_min(name: str, value: int, minimum: int) -> None:
+    if type(value) is not int or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}")
 
 
 @dataclass(frozen=True)
@@ -45,28 +56,24 @@ class AdaptiveRefinementConfig:
     fail_closed: bool = True
 
     def __post_init__(self) -> None:
-        if not math.isfinite(self.z_trigger) or self.z_trigger < 0.0:
-            raise ValueError("z_trigger must be finite and >= 0")
-        if not math.isfinite(self.contender_z) or self.contender_z < self.z_trigger:
-            raise ValueError("contender_z must be finite and >= z_trigger")
-        if type(self.max_contenders) is not int or self.max_contenders < 2:
-            raise ValueError("max_contenders must be an integer >= 2")
-        if type(self.extra_rounds) is not int or self.extra_rounds < 0:
-            raise ValueError("extra_rounds must be a non-negative integer")
+        for name, val, minimum in (
+            ("z_trigger", self.z_trigger, 0.0),
+            ("contender_z", self.contender_z, self.z_trigger),
+            ("lead_confirm_z", self.lead_confirm_z, 0.0),
+            ("lead_confirm_margin", self.lead_confirm_margin, 0.0),
+        ):
+            _check_finite_min(name, val, minimum)
+        for name, val, minimum in (
+            ("max_contenders", self.max_contenders, 2),
+            ("extra_rounds", self.extra_rounds, 0),
+            ("lead_confirm_k", self.lead_confirm_k, 0),
+            ("lead_screen_worlds", self.lead_screen_worlds, 1),
+            ("lead_max_challengers", self.lead_max_challengers, 1),
+            ("lead_confirm_rounds", self.lead_confirm_rounds, 1),
+        ):
+            _check_int_min(name, val, minimum)
         if not (0.0 < self.start_fraction <= self.soft_fraction <= 1.0):
             raise ValueError("start_fraction and soft_fraction must satisfy 0 < start <= soft <= 1")
-        if type(self.lead_confirm_k) is not int or self.lead_confirm_k < 0:
-            raise ValueError("lead_confirm_k must be a non-negative integer")
-        if type(self.lead_screen_worlds) is not int or self.lead_screen_worlds < 1:
-            raise ValueError("lead_screen_worlds must be >= 1")
-        if type(self.lead_max_challengers) is not int or self.lead_max_challengers < 1:
-            raise ValueError("lead_max_challengers must be >= 1")
-        if type(self.lead_confirm_rounds) is not int or self.lead_confirm_rounds < 1:
-            raise ValueError("lead_confirm_rounds must be >= 1")
-        if not math.isfinite(self.lead_confirm_z) or self.lead_confirm_z < 0.0:
-            raise ValueError("lead_confirm_z must be finite and >= 0")
-        if not math.isfinite(self.lead_confirm_margin) or self.lead_confirm_margin < 0.0:
-            raise ValueError("lead_confirm_margin must be finite and >= 0")
         if not (0.0 < self.lead_confirm_soft_fraction <= 1.0):
             raise ValueError("lead_confirm_soft_fraction must satisfy 0 < soft <= 1")
         if self.lead_confirm_k > 0 and self.start_fraction > self.lead_confirm_soft_fraction:
@@ -81,19 +88,22 @@ def arm_config(arm: str) -> AdaptiveRefinementConfig:
     raise ValueError(f"unknown arm: {arm!r}")
 
 
-def validate_tape_identity(row, arm: str, seed: int, seed0: int, policy: dict) -> None:
+def validate_tape_identity(row: Any, arm: str, seed: int, *, seed0: int, policy: dict[str, Any]) -> None:  # noqa: ANN401
     """Verify top-level schema, arm, seed, and release manifest identity of a duel row."""
     arm_config(arm)
-    if (
-        not isinstance(row, dict)
-        or row.get("schema") != SCHEMA
-        or row.get("arm") != arm
-        or type(row.get("seed")) is not int
-        or row["seed"] != seed
-        or type(row.get("seed0")) is not int
-        or row["seed0"] != seed0
-        or row.get("release_sha256") != policy["manifest_sha256"]
-    ):
+    ok = (
+        isinstance(row, dict)
+        and row.get("schema") == SCHEMA
+        and row.get("arm") == arm
+        and type(row.get("seed")) is int
+        and row["seed"] == seed
+    )
+    ok = ok and (
+        type(row.get("seed0")) is int
+        and row["seed0"] == seed0
+        and row.get("release_sha256") == policy["manifest_sha256"]
+    )
+    if not ok:
         raise ValueError(f"seed {seed}: wrong adaptive-refinement tape identity")
 
 
@@ -128,6 +138,30 @@ def _paired_se(diff: np.ndarray) -> float:
     return float(np.std(diff, ddof=1) / math.sqrt(n))
 
 
+def _collect_contenders(
+    mat: np.ndarray,
+    means: np.ndarray,
+    order: list[int],
+    *,
+    contender_z: float,
+    cap: int,
+) -> tuple[tuple[int, ...], tuple[float, ...], tuple[float, ...]]:
+    leader, runner_up = order[0], order[1]
+    margin = float(means[leader] - means[runner_up])
+    se_ab = _paired_se(mat[:, leader] - mat[:, runner_up])
+    contenders, gaps, ses = [leader, runner_up], [0.0, margin], [0.0, se_ab]
+    for idx in order[2:]:
+        if len(contenders) >= cap:
+            break
+        gap = float(means[leader] - means[idx])
+        se_i = _paired_se(mat[:, leader] - mat[:, idx])
+        if gap <= contender_z * se_i or (gap == 0.0 and se_i == 0.0):
+            contenders.append(idx)
+            gaps.append(gap)
+            ses.append(se_i)
+    return tuple(contenders), tuple(gaps), tuple(ses)
+
+
 def select_contenders(
     base_matrix: np.ndarray,
     *,
@@ -142,54 +176,23 @@ def select_contenders(
     mat = np.asarray(base_matrix, dtype=np.float64)
     if mat.ndim != 2 or mat.shape[0] < 1 or mat.shape[1] < 2 or not np.isfinite(mat).all():
         raise ValueError("base_matrix must be a finite 2D array with W >= 1 and K >= 2")
-    n_worlds, n_arms = mat.shape
     means = mat.mean(axis=0)
-    order = sorted(range(n_arms), key=lambda i: (-float(means[i]), i))
-    leader = order[0]
-    runner_up = order[1]
+    order = sorted(range(mat.shape[1]), key=lambda i: (-float(means[i]), i))
+    leader, runner_up = order[0], order[1]
     margin = float(means[leader] - means[runner_up])
     se_ab = _paired_se(mat[:, leader] - mat[:, runner_up])
-
-    if n_worlds < 2:
-        triggered = False
-    else:
-        triggered = (margin < z_trigger * se_ab) or (margin == 0.0 and se_ab == 0.0)
-
+    triggered = mat.shape[0] >= 2 and (margin < z_trigger * se_ab or (margin == 0.0 and se_ab == 0.0))
     if not triggered:
         return ContenderSelection(
-            triggered=False,
-            leader=leader,
-            runner_up=runner_up,
-            margin=margin,
-            se=se_ab,
-            contenders=(leader,),
-            gaps=(0.0,),
-            ses=(0.0,),
+            triggered=False, leader=leader, runner_up=runner_up, margin=margin,
+            se=se_ab, contenders=(leader,), gaps=(0.0,), ses=(0.0,),
         )
-
-    contenders = [leader, runner_up]
-    gaps = [0.0, margin]
-    ses = [0.0, se_ab]
-    cap = min(int(max_contenders), n_arms)
-    for idx in order[2:]:
-        if len(contenders) >= cap:
-            break
-        gap = float(means[leader] - means[idx])
-        se_i = _paired_se(mat[:, leader] - mat[:, idx])
-        if gap <= contender_z * se_i or (gap == 0.0 and se_i == 0.0):
-            contenders.append(idx)
-            gaps.append(gap)
-            ses.append(se_i)
-
+    contenders, gaps, ses = _collect_contenders(
+        mat, means, order, contender_z=contender_z, cap=min(int(max_contenders), mat.shape[1]),
+    )
     return ContenderSelection(
-        triggered=True,
-        leader=leader,
-        runner_up=runner_up,
-        margin=margin,
-        se=se_ab,
-        contenders=tuple(contenders),
-        gaps=tuple(gaps),
-        ses=tuple(ses),
+        triggered=True, leader=leader, runner_up=runner_up, margin=margin,
+        se=se_ab, contenders=contenders, gaps=gaps, ses=ses,
     )
 
 
@@ -216,12 +219,10 @@ def combine_contender_means(
         raise ValueError("contenders must be distinct valid arm indices")
 
     means = base.mean(axis=0).copy()
-    w_extra = extra.shape[0]
-    if w_extra == 0 or not c_list:
+    if extra.shape[0] == 0 or not c_list:
         return means
 
-    w_base = base.shape[0]
-    w_total = w_base + w_extra
+    w_total = base.shape[0] + extra.shape[0]
     for pos, arm in enumerate(c_list):
         means[arm] = float((base[:, arm].sum() + extra[:, pos].sum()) / w_total)
 
@@ -248,24 +249,19 @@ def evaluate_heldout_challengers(
     if chall.ndim != 2 or chall.shape[0] != len(served) or not np.isfinite(chall).all():
         raise ValueError("challenger_fresh must be finite 2D matching served_fresh length")
     n_worlds, n_chall = chall.shape
-    if n_chall == 0:
-        return HeldOutChallengeResult(winner_pos=None, deltas=(), ses=(), fresh_worlds=n_worlds)
-
-    paired = chall - served[:, None]
-    deltas = paired.mean(axis=0)
-    if n_worlds >= 2:
-        ses = paired.std(axis=0, ddof=1) / math.sqrt(n_worlds)
-    else:
-        ses = np.full(n_chall, np.inf, dtype=np.float64)
-
-    passed = [
-        idx for idx in range(n_chall)
-        if float(deltas[idx]) > z_threshold * float(ses[idx]) + margin
-    ]
-    winner = min(passed, key=lambda idx: (-float(deltas[idx]), idx)) if passed else None
+    deltas: list[float] = []
+    ses: list[float] = []
+    best_pos: int | None = None
+    best_delta = -math.inf
+    for j in range(n_chall):
+        diff = chall[:, j] - served
+        delta = float(diff.mean()) if n_worlds > 0 else 0.0
+        se = _paired_se(diff)
+        deltas.append(delta)
+        ses.append(se)
+        if n_worlds >= 2 and delta > margin and delta > z_threshold * se and delta > best_delta:
+            best_delta = delta
+            best_pos = j
     return HeldOutChallengeResult(
-        winner_pos=winner,
-        deltas=tuple(float(v) for v in deltas),
-        ses=tuple(float(v) for v in ses),
-        fresh_worlds=n_worlds,
+        winner_pos=best_pos, deltas=tuple(deltas), ses=tuple(ses), fresh_worlds=int(n_worlds),
     )

@@ -25,7 +25,7 @@ ICON_PATHS = {
 }
 
 
-def icon(name, size=16):
+def icon(name: str, size: int = 16) -> str:
     return (f'<svg viewBox="0 0 24 24" width="{size}" height="{size}" fill="none" stroke="currentColor" stroke-width="2" '
             f'stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex:none"><path d="{ICON_PATHS[name]}"/></svg>')
 

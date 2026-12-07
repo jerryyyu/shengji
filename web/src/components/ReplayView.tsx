@@ -11,7 +11,6 @@ import Hand from "./Hand";
 import type { HandRects } from "./Hand";
 import TrickArea from "./TrickArea";
 import { GamesHead, GamesNotice, GamesUnavailable, SignInPrompt } from "./GamesStatus";
-import { LineIcon } from "../LineIcon";
 
 const NO_SELECTION = new Set<number>();
 const noToggle = () => {};
@@ -170,14 +169,14 @@ export function ReplayBoard({ replay }: { replay: Replay }) {
       <p className="replay-caption" aria-live="polite">{caption(replay, frame)}</p>
       <div className="replay-controls">
         <button className="btn subtle" aria-label={t("watch.back")} disabled={at === 0}
-                onClick={() => go(stepTrick(replay, at, -1))}><LineIcon name="first" /></button>
+                onClick={() => go(stepTrick(replay, at, -1))}>⏮</button>
         <button className="btn subtle" aria-label={t("me.replay.prevPlay")} disabled={at === 0}
-                onClick={() => go(at - 1)}><LineIcon name="back" /></button>
+                onClick={() => go(at - 1)}>◀</button>
         <span className="replay-step">{at + 1}/{last + 1}</span>
         <button className="btn subtle" aria-label={t("me.replay.nextPlay")} disabled={at === last}
-                onClick={() => go(at + 1)}><LineIcon name="forward" /></button>
+                onClick={() => go(at + 1)}>▶</button>
         <button className="btn subtle" aria-label={t("watch.forward")} disabled={at === last}
-                onClick={() => go(stepTrick(replay, at, 1))}><LineIcon name="last" /></button>
+                onClick={() => go(stepTrick(replay, at, 1))}>⏭</button>
         {replay.trickCount > 0 ? (
           <select className="replay-jump" aria-label={t("me.replay.jump")}
                   value={frame.trickNo > 0 ? String(frame.trickNo) : ""}

@@ -141,7 +141,7 @@ describe("signed in", () => {
     STATS_BODY = { ...STATS, day_streak: 6 } as Partial<typeof STATS>;
     await render();
     const line = host.querySelector(".me-name-line")!;
-    expect([...line.children].map((c) => [c.className, c.textContent])).toEqual([["me-name", "Jerry"], ["streak-chip", "6"]]);
+    expect([...line.children].map((c) => [c.className, c.textContent])).toEqual([["me-name", "Jerry"], ["streak-chip", "🔥6"]]);
     expect(host.querySelector(".me-sub")?.textContent).toBe("1,532 · #12 all time · ▲ 8 this week");
   });
 

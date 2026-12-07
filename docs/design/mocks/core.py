@@ -794,8 +794,8 @@ def play_tab_today(u=GUEST):
 
 
 def streak_chip(n, size=13):
-    """The day streak as Leaderboard.tsx's DayStreak draws it: a gold line flame and N, from 2 days on."""
-    return (f'<span style="flex:none;margin-left:6px;color:{GOLD};font-size:{size}px;font-weight:700">{icon("flame", size)}{n}</span>'
+    """The day streak as Leaderboard.tsx's DayStreak draws it: a gold flame and N, from 2 days on."""
+    return (f'<span style="flex:none;margin-left:6px;color:{GOLD};font-size:{size}px;font-weight:700">\U0001F525{n}</span>'
             if n >= 2 else "")
 
 
@@ -905,7 +905,7 @@ def name_sheet(name="Gentle Tractor", device_line=True):
     """The one identity sheet (components/GuestChip.tsx IdentitySheet): name with the die, sign-in, terms, Done."""
     field = ('<div style="height:48px;border-radius:12px;background:#11141a;border:1.5px solid #f2c14e;display:flex;align-items:center;'
              f'justify-content:space-between;padding:0 8px 0 14px;font-size:17px"><span>{name}<span style="display:inline-block;width:2px;height:20px;'
-             'background:#f2c14e;margin-left:2px;vertical-align:middle"></span></span>' + icon("die", 20) + '</div>')
+             'background:#f2c14e;margin-left:2px;vertical-align:middle"></span></span><span style="font-size:20px">🎲</span></div>')
     status = '<div style="font-size:13px;color:#9aa3b2;text-align:center">On this iPhone only</div>' if device_line else ""
     signin = ('<div style="display:flex;flex-direction:column;gap:8px">' + provider_btn("Sign in with Apple", "apple")
               + provider_btn("Sign in with Google", "google") + '</div>')

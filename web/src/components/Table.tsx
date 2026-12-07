@@ -838,8 +838,7 @@ function TableContent({ state }: { state: GameState }) {
         </Suspense>
       ) : null}
       {chatHere && (
-        <button className="chat-launch" onClick={() => setChatOpen((o) => !o)}
-                aria-label={t("table.chat")}>
+        <button className="chat-launch" onClick={() => setChatOpen((o) => !o)} aria-label={t("table.chat")}>
           <LineIcon name="chat" />{unread > 0 && <span className="chat-badge">{unread}</span>}
         </button>
       )}

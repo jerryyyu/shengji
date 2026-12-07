@@ -121,7 +121,7 @@ function NameField({ name, onChange, onDone, error, focus = true }: {
         />
         <button type="button" className="name-reroll" aria-label={t("home.randomName")}
                 title={t("home.randomName")} onClick={() => onChange(randomName(name))}>
-          <LineIcon name="die" />
+          <span aria-hidden="true">🎲</span>
         </button>
       </div>
       {error ? <p className="grp-error" id={`${id}-error`} role="alert">{error}</p> : null}

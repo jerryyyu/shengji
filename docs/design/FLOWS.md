@@ -51,9 +51,10 @@ this spec wins.
 - Play joins a table of the chosen mode first, else opens your own table in that mode.
 - Casual Play never seats you at a ranked table.
 - A casual room with Allow joiners on and a person present is an open table.
-- **Presence line:** one count that changes the next move: people waiting, else tables with a seat, else
-  "Nobody is playing right now…". When both modes have tables it counts the selected mode's ("2 ranked tables
-  have a seat"). "· N playing" shows only as the way in to watching (Jerry 2026-12-07, UI smells audit).
+- **Presence line:** keep today's metadata (tables with a seat, people playing, people waiting / "players
+  online"). Split by mode only when both have tables: "3 tables have a seat · 2 ranked, 1 casual · 5 playing",
+  with the selected mode highlighted. Otherwise "2 ranked tables have a seat · 3 playing", or "Nobody is
+  playing right now…".
 - The "Play bots" row is replaced by Casual Play. Create room stays the way to get a code for friends.
 
 **Section 3, one Leave sheet everywhere.** It has a one-line consequence per context and the same buttons.
@@ -98,7 +99,7 @@ so the bot covers the seat at once instead of after a dropped seat's 30 s and a 
 Collection is shown to has four, Collection third (Jerry 2026-11-26, below). Stats and
 Games become a switch inside Me. The Leaderboard is the phone's column at every width, centred and capped like
 Me; your own row keeps "(you)" in view when a long name truncates (Jerry 11-15). Every row, your own
-included, ends its name with the day streak, a gold line flame and N, no word (the same in Chinese), when N is 2 or
+included, ends its name with the day streak, a gold "🔥N" and no word (the same in Chinese), when N is 2 or
 more: consecutive US Eastern days with at least one finished online round, today or yesterday the latest,
 computed on the server (Jerry 12-02). Offline and Nearby rounds do not count. Me's header shows the
 viewer's own streak the same way after the name, the same server number (`day_streak` on the stats call), and

@@ -2196,24 +2196,25 @@ describe("the unified table on the client", () => {
   const FAKE_SENT = () => FakeWS.all.flatMap((w) => w.sent);
   const presence = () => q(".play-presence");
 
-  it("the presence line: waiting first, then open tables, else nobody; counts only and not a button", async () => {
+  it("the presence line: waiting first, then open tables split by mode, else nobody; counts only and not a button", async () => {
     await renderApp();
     expect(presence()?.textContent).toBe("Nobody is playing right now");
     expect(presence()?.querySelector(".play-presence-dot")?.getAttribute("aria-hidden")).toBe("true");
     expect(presence()?.closest("button")).toBeNull();
     say({ type: "presence", tables: 2, playing: 3, waiting: 0, ranked: 2, casual: 0 });
-    expect(presence()?.textContent).toBe("2 ranked tables have a seat");
+    expect(presence()?.textContent).toBe("2 ranked tables have a seat · 3 playing");
     say({ type: "presence", tables: 1, playing: 1, waiting: 0, ranked: 0, casual: 1 });
-    expect(presence()?.textContent).toBe("1 casual table has a seat");
+    expect(presence()?.textContent).toBe("1 casual table has a seat · 1 playing");
     say({ type: "presence", tables: 3, playing: 5, waiting: 0, ranked: 2, casual: 1 });
-    expect(presence()?.textContent).toBe("2 ranked tables have a seat");
+    expect(presence()?.textContent).toBe("3 tables have a seat · 2 ranked, 1 casual · 5 playing");
+    expect(presence()?.querySelector(".play-presence-hl")?.textContent).toBe("2 ranked");
     say({ type: "presence", tables: 1, playing: 1, waiting: 1, ranked: 1, casual: 0 });
     expect(presence()?.textContent).toBe("1 person is waiting for a game");
     say({ type: "presence", tables: 0, playing: 0, waiting: 3, ranked: 0, casual: 0 });
     expect(presence()?.textContent).toBe("3 people are waiting for a game");
     // an older server sends no split
     say({ type: "presence", tables: 2, playing: 4, waiting: 0 });
-    expect(presence()?.textContent).toBe("2 tables have a seat");
+    expect(presence()?.textContent).toBe("2 tables have a seat · 4 playing");
     say({ type: "presence", tables: 0, playing: 0, waiting: 0 });
     expect(presence()?.textContent).toBe("Nobody is playing right now");
     // the panel takes Play's place, and the line with it
@@ -2221,21 +2222,22 @@ describe("the unified table on the client", () => {
     expect(presence()).toBeNull();
   });
 
-  it("with tables in both modes, the presence line counts the selected mode's", async () => {
+  it("the presence line splits by mode only when both have tables, the selected mode's count lit", async () => {
     await renderApp();
-    say({ type: "presence", tables: 3, playing: 3, waiting: 0, ranked: 1, casual: 2 });
-    expect(presence()?.textContent).toBe("1 ranked table has a seat");
+    say({ type: "presence", tables: 2, playing: 3, waiting: 0, ranked: 1, casual: 1 });
+    expect(presence()?.textContent).toBe("2 tables have a seat · 1 ranked, 1 casual · 3 playing");
+    expect([...presence()!.querySelectorAll(".play-presence-hl")].map((b) => b.textContent)).toEqual(["1 ranked"]);
     click(button("Casual", q(".play-mode")!));
-    expect(presence()?.textContent).toBe("2 casual tables have a seat");
+    expect([...presence()!.querySelectorAll(".play-presence-hl")].map((b) => b.textContent)).toEqual(["1 casual"]);
     say({ type: "presence", tables: 1, playing: 2, waiting: 0, ranked: 0, casual: 1 });
-    expect(presence()?.textContent).toBe("1 casual table has a seat");
+    expect(presence()!.querySelector(".play-presence-hl")).toBeNull();
   });
 
   it("a guest sees the same presence line", async () => {
     signedIn = false;
     await renderApp();
     say({ type: "presence", tables: 1, playing: 2, waiting: 0, ranked: 1, casual: 0 });
-    expect(presence()?.textContent).toBe("1 ranked table has a seat");
+    expect(presence()?.textContent).toBe("1 ranked table has a seat · 2 playing");
   });
 
   it("the presence line hides during a cooldown and on a reconnect forgets old counts", async () => {

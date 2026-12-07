@@ -45,6 +45,13 @@ describe("no emoji as decoration", () => {
     "guides/cards.ts ☆": [1, "the black joker's star on a guide's drawn card"],
     "components/SettingsList.tsx ✓": [1, "marks the chosen language"],
     "queue/TablePanel.tsx ✓": [1, "marks a seat that is ready"],
+    "components/Leaderboard.tsx 🔥": [1, "the day streak's flame is part of the game's voice, warm beside a plain number"],
+    "components/GuestChip.tsx 🎲": [1, "the random-name die reads as play, which suits a name picked for fun"],
+    "components/ReplayView.tsx ⏮": [1, "replay transport: the familiar media marks players already read"],
+    "components/ReplayView.tsx ◀": [1, "replay transport: the familiar media marks players already read"],
+    "components/ReplayView.tsx ▶": [1, "replay transport: the familiar media marks players already read"],
+    "components/ReplayView.tsx ⏭": [1, "replay transport: the familiar media marks players already read"],
+    "guides/interactive.ts ▶": [1, "the guide's play mark, the same media mark as the replay controls"],
   };
   // the stars are named because Unicode versions disagree on whether they are pictographic
   const PICTO = /\p{Extended_Pictographic}|[\u2605\u2606\u2700-\u27BF]|\uFE0F/gu;

@@ -380,7 +380,7 @@ def f4_room():
 def f5_game():
     your = felt(actions=ring(52, .87, 34) + btn("Play", grow=False, h=40, extra="padding:0 26px"))
     other = felt(right=pill("Li", O, turn=ring(37, .62, 24)), center=card("K", "♠") + card("K", "♠"))
-    dec = felt(points="ATTACKERS 0 / 80", levels=("2", "No trump", "2"), last_trick=False,
+    dec = felt(points="ATTACKERS 0 / 80", levels=("2", "♥ 2", "2"), last_trick=False,
                center='<div style="display:flex;flex-direction:column;align-items:center;gap:8px">' + card("2", "♥")
                       + '<span style="padding:3px 10px;border-radius:999px;background:rgba(17,20,26,.85);font:700 12px ' + FONT + ';color:#f2c14e">You declared ♥2</span></div>',
                actions=ring(5, 1, 32, RED) + btn("Pass", "ghost", grow=False, h=38))
@@ -433,7 +433,7 @@ def f5_game():
     rend_open = felt(overlay=card_box("You &amp; Alice win the round",
                                       ladder([("US", B, "2", "3"), ("THEM", O, None, "2")], 35, O, swap=details_open) + "Next banker: Alice.",
                                       rend_open_buttons, w=440))
-    deal = felt(levels=("3", "No trump", "2"), points="ATTACKERS 0 / 80", last_trick=False,
+    deal = felt(levels=("3", "No trump yet", "2"), points="ATTACKERS 0 / 80", last_trick=False,
                 center='<div style="width:46px;height:66px;border-radius:6px;background:repeating-linear-gradient(45deg,#3b5ba5 0 4px,#4a6cc0 4px 8px);border:2px solid #dfe6f5"></div>',
                 hand_html=hand())
     return [

@@ -538,15 +538,6 @@ describe("points pop", () => {
   });
 });
 
-it("says plainly that no trump is declared yet, with no placeholder mark", () => {
-  const view = render(makeState({ trump: null, phase: "deal" }));
-  const chip = view.host.querySelector(".trump-chip.none")!;
-  expect(chip.querySelector(".trump-none-long")!.textContent).toBe("No trump yet");
-  expect(chip.querySelector(".trump-none-short")!.textContent).toBe("No trump");
-  expect(chip.textContent).not.toContain("?");
-  view.unmount();
-});
-
 describe("leaving a ranked table", () => {
   const leave = (host: HTMLElement) => {
     act(() => host.querySelector<HTMLButtonElement>(".hud-more-btn")!.click());

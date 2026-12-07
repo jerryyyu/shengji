@@ -1450,8 +1450,6 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   box-shadow: 0 0 0 2px rgba(var(--gold-rgb), 0.8), var(--elev-1);
 }
 
-.trump-none-short { display: none; }
-
 h2[tabindex="-1"]:focus { outline: none; }  /* focused for screen readers, not a control */
 
 .trick-play.winner .trick-cards {
@@ -2819,9 +2817,6 @@ dialog.modal-backdrop::backdrop { background: transparent; }
   .hud-bar > .hud-group:last-child {
     display: contents;
   }
-
-  .trump-none-long { display: none; }
-  .trump-none-short { display: inline; }
 
   .chip {
     padding: 2px 9px;

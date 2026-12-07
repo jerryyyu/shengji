@@ -18,8 +18,8 @@ from ..rl.value_afterstate_v2 import tensors_from_round as tensors_at
 if TYPE_CHECKING:
     from ..engine.round import Round
 
-__all__ = ["CARD_INDEX", "ENC_VERSION", "INPUT_DIM", "N_CARDS", "PolicyPriorError", "flat_input",
-           "input_dim", "root_tensors"]
+__all__ = ["CARD_INDEX", "ENC_VERSION", "INPUT_DIM", "N_CARDS", "WORLD_RECEIVERS", "PolicyPriorError",
+           "flat_input", "input_dim", "root_tensors"]
 
 ENC_VERSION = 2
 

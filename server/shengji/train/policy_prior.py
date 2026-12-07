@@ -68,8 +68,8 @@ import numpy as np
 
 from ..harvest.rebuild import state_for_record
 from .deal_identity import deal_key
-from .prior_rows import (CARD_INDEX, ENC_VERSION, INPUT_DIM, N_CARDS, PolicyPriorError, flat_input,
-                         input_dim, root_tensors)
+from .prior_rows import (CARD_INDEX, ENC_VERSION, INPUT_DIM, N_CARDS, WORLD_RECEIVERS,  # noqa: F401
+                         PolicyPriorError, flat_input, input_dim, root_tensors)
 from .data import ShardRef, discover_store, iter_records
 
 SCHEMA = "shengji-policy-prior-v1"

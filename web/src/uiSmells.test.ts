@@ -31,46 +31,48 @@ describe("no emoji as decoration", () => {
   const SKIP = new Set(["components/XrayPanel.tsx"]);
   // card suits are the game's own symbols, in any text
   const SUITS = new Set(["♠", "♥", "♦", "♣"]);
-  /** `file char` → why the mark is there. */
-  const ALLOWED: Record<string, string> = {
-    "components/Table.tsx 👑": "marks the banker's seat, a game state",
-    "components/RoundEndModal.tsx 👑": "marks the team that won the game on its level lane",
-    "components/ReplayView.tsx 👑": "marks the banker's seat in a replay",
-    "watch/WatchScreen.tsx 👑": "marks the banker's seat for a spectator",
-    "howto/HowTo.tsx 👑": "the banker's mark as the table draws it, taught in How to play",
-    "components/Card.tsx ★": "the joker's star, part of the card face",
-    "guides/cards.ts ★": "the joker's star on a guide's drawn card",
-    "components/SettingsList.tsx ✓": "marks the chosen language",
-    "queue/TablePanel.tsx ✓": "marks a seat that is ready",
+  /** `file char` → [uses, why the mark is there]. The count is exact, so a
+   *  new use of a listed mark in the same file fails until it is listed. */
+  const ALLOWED: Record<string, [number, string]> = {
+    "components/Table.tsx 👑": [2, "marks the banker's seat (an opponent's and your own), a game state"],
+    "components/RoundEndModal.tsx 👑": [2, "marks the team that won the game: its level lane and the game-won line"],
+    "components/ReplayView.tsx 👑": [1, "marks the banker's seat in a replay"],
+    "watch/WatchScreen.tsx 👑": [1, "marks the banker's seat for a spectator"],
+    "howto/HowTo.tsx 👑": [1, "the banker's mark as the table draws it, taught in How to play"],
+    "components/Card.tsx ★": [1, "the red joker's star, part of the card face"],
+    "components/Card.tsx ☆": [1, "the black joker's star, part of the card face"],
+    "guides/cards.ts ★": [1, "the red joker's star on a guide's drawn card"],
+    "guides/cards.ts ☆": [1, "the black joker's star on a guide's drawn card"],
+    "components/SettingsList.tsx ✓": [1, "marks the chosen language"],
+    "queue/TablePanel.tsx ✓": [1, "marks a seat that is ready"],
   };
-  /** Marks still to replace, each with its proposed fix; the fix removes the
-   *  entry. */
-  const KNOWN: Record<string, string> = {
-    "components/Table.tsx 💬": "chat button: a currentColor SVG speech bubble from icons.svg",
-    "components/Leaderboard.tsx 🔥": "day streak: the number alone, or one SVG mark shared with Me",
-    "components/GuestChip.tsx ✎": "name chip: an SVG pencil, or no glyph (the chip itself is the control)",
-    "components/AccountChip.tsx ✎": "name chip: the same SVG pencil as GuestChip",
-    "components/GuestChip.tsx 🎲": "random-name button: an SVG die",
-    "components/ReplayView.tsx ⏮": "replay controls: one SVG set (first, back, play, next)",
-    "components/ReplayView.tsx ◀": "replay controls: one SVG set",
-    "components/ReplayView.tsx ▶": "replay controls: one SVG set",
-    "components/ReplayView.tsx ⏭": "replay controls: one SVG set",
-    "guides/interactive.ts ▶": "guide play button: the same SVG play mark",
+  /** Marks still to replace, each with its uses and proposed fix; the fix
+   *  removes the entry. */
+  const KNOWN: Record<string, [number, string]> = {
+    "components/Table.tsx 💬": [1, "chat button: a currentColor SVG speech bubble from icons.svg"],
+    "components/Leaderboard.tsx 🔥": [1, "day streak: the number alone, or one SVG mark shared with Me"],
+    "components/GuestChip.tsx ✎": [1, "name chip: an SVG pencil, or no glyph (the chip itself is the control)"],
+    "components/AccountChip.tsx ✎": [1, "name chip: the same SVG pencil as GuestChip"],
+    "components/GuestChip.tsx 🎲": [1, "random-name button: an SVG die"],
+    "components/ReplayView.tsx ⏮": [1, "replay controls: one SVG set (first, back, play, next)"],
+    "components/ReplayView.tsx ◀": [1, "replay controls: one SVG set"],
+    "components/ReplayView.tsx ▶": [1, "replay controls: one SVG set"],
+    "components/ReplayView.tsx ⏭": [1, "replay controls: one SVG set"],
+    "guides/interactive.ts ▶": [1, "guide play button: the same SVG play mark"],
   };
-  const PICTO = /\p{Extended_Pictographic}|[\u2700-\u27BF]|\uFE0F/gu;
+  // the stars are named because Unicode versions disagree on whether they are pictographic
+  const PICTO = /\p{Extended_Pictographic}|[\u2605\u2606\u2700-\u27BF]|\uFE0F/gu;
 
-  it("only the suits, the listed state marks and the known cases appear in UI source", () => {
-    const found = new Set<string>();
+  it("only the suits, the listed state marks and the known cases appear in UI source, as often as listed", () => {
+    const found: Record<string, number> = {};
     for (const f of walk(SRC, (n) => /\.tsx?$/.test(n) && !/\.test\.tsx?$/.test(n) && !n.endsWith(".d.ts"))) {
       const file = rel(f);
       if (SKIP.has(file)) continue;
       const code = readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
-      for (const m of code.matchAll(PICTO)) if (!SUITS.has(m[0])) found.add(`${file} ${m[0]}`);
+      for (const m of code.matchAll(PICTO)) if (!SUITS.has(m[0])) found[`${file} ${m[0]}`] = (found[`${file} ${m[0]}`] ?? 0) + 1;
     }
-    const unlisted = [...found].filter((k) => !(k in ALLOWED) && !(k in KNOWN));
-    expect(unlisted, "Emoji decorate; use an SVG icon in currentColor (VISUAL.md, 'Motivated elements')").toEqual([]);
-    const stale = [...Object.keys(ALLOWED), ...Object.keys(KNOWN)].filter((k) => !found.has(k));
-    expect(stale, "This mark is gone: remove its entry").toEqual([]);
+    const listed = Object.fromEntries(Object.entries({ ...ALLOWED, ...KNOWN }).map(([k, [n]]) => [k, n]));
+    expect(found, "Emoji decorate; use an SVG icon in currentColor (VISUAL.md, 'Motivated elements'). A fixed mark removes its entry").toEqual(listed);
   });
 });
 
@@ -103,7 +105,33 @@ describe("no animation on a badge or chip at rest", () => {
     ".howto-visual .level-chip": "pops as the How to play demo reaches that level",
     ".howto-ladder .team-dot": "pops as the How to play demo moves the team",
   };
-  const BADGE = /\.[\w-]*(?:badge|chip|pill|tag|dot)(?![\w])/;
+  /** Whether the element a selector styles is a badge: a class of its last
+   *  compound, outside :not() (which excludes), is named for one. */
+  const isBadge = (sel: string) => {
+    const bare = sel.replace(/:not\([^)]*\)/g, "").replace(/::?[\w-]+(?:\([^)]*\))?/g, "").trim();
+    const subject = bare.split(/\s*[>+~]\s*|\s+/).pop() ?? "";
+    return [...subject.matchAll(/\.([\w-]+)/g)].some(([, c]) => /(?:^|-)(?:badge|chip|pill|tag|dot)$/.test(c));
+  };
+  /** A selector list split on its top-level commas. */
+  const selectors = (list: string) => {
+    const out = [""];
+    let depth = 0;
+    for (const ch of list.trim().replace(/\s+/g, " ")) {
+      if (ch === "(") depth++;
+      if (ch === ")") depth--;
+      if (ch === "," && depth === 0) out.push("");
+      else out[out.length - 1] += ch;
+    }
+    return out.map((x) => x.trim());
+  };
+
+  it("reads the styled element's own classes", () => {
+    expect([".chat-badge", ".level-chip.level-up", ".trick-play.winner .win-tag", ".nearby-link-dot.reconnecting::after", ".tag"]
+      .map(isBadge)).toEqual([true, true, true, true, true]);
+    expect([".badge-container", ".panel:not(.tag)", ".chip-row .card", ".dotted", ".tagline", ".chip-row > .card:hover"]
+      .map(isBadge)).toEqual([false, false, false, false, false, false]);
+    expect(selectors(".a, .b:is(.c, .d) .e")).toEqual([".a", ".b:is(.c, .d) .e"]);
+  });
 
   it("only the listed live states animate a badge, chip, pill, tag or dot", () => {
     const found = new Set<string>();
@@ -112,7 +140,7 @@ describe("no animation on a badge or chip at rest", () => {
       for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
         const anim = /(?:^|[;\s])animation(?:-name)?\s*:\s*([^;]+)/.exec(m[2]);
         if (!anim || /^\s*none\b/.test(anim[1])) continue;
-        m[1].trim().replace(/\s+/g, " ").split(/\s*,\s*/).filter((sel) => BADGE.test(sel)).forEach((sel) => found.add(sel));
+        selectors(m[1]).filter(isBadge).forEach((sel) => found.add(sel));
       }
     }
     const unlisted = [...found].filter((s) => !(s in LIVE));

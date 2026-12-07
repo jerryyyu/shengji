@@ -5949,6 +5949,56 @@
    "takeaway": "Non-inferior on both bars: async udv is +0.0001 [-0.0064, +0.0065] vs R56 and -0.0010 [-0.0020, -0.0001] vs sync W64; a cadence fix, not a gain.",
    "note": "Read once by Codex (reader rt5_udv_strength_packet.py sha256 18248b1b02fba60ec27f3d68b823f6ff5ee88c4a85be64b8031fee66811ab44a) on the sealed 259-shard terminal, VALID / PASS on both predeclared non-inferiority bars at -0.010. vs R56: n 3920, mean +0.00013, CI95 [-0.00638, +0.00651], LB80 -0.00268, sd 0.2087; declare changed in 705/7,840 rooms. vs sync W64: mean -0.00102, CI95 [-0.00204, -0.00013] (excludes zero; small negative), LB80 -0.00140, sd 0.0319; declare changed in 5/7,840 rooms. 64/64 worlds on every admission; zero declare abandons, bury receipt faults, play and belief fallbacks. Async: 302/14,027 superseded admissions, 545/12,403 mid-deal commits from older snapshots. Ultra 50 ms cadence (not Fly latency): card-gap p99 52.17 ms async, 52.15 incumbent, 104.92 sync W64; max 414.5, 98.5, 305.4 ms; candidate admitted-compute p99 235.7 async, 63.9 incumbent, 242.2 ms sync W64; defender drain in 772/7,840 async rooms (814 waits, 57.6 s, wait p99 215.4 ms). Claim limits: non-inferiority, not a gain; the R56 direction is unresolved; the Fly perf-1x admitted p99 <= 150 ms gate and the longest-per-room card-gap comparison remain open; the R56 release decision is Jerry's. Terminal 152e52009707e888a2185fc713a2311aef0c71e5babb0116e0ab16d8b66a6bcb; reservation 92ddf675182649cce4b430f42649414c7784fc94006a73610d5b64dfa17e2815; result sha256 c729b34c19111ad40917f4ce394b825de19cd389020a9cf55fc4eba891070316; receipt sha256 184b5d062021740c4bd1319c3cc1d0d1290c7a4d6483266588c0313582d073c6. Archive readouts/s208-udv-strength-ultra/.",
    "ref": "https://github.com/jerryyyu/shengji/issues/2202#issuecomment-7431342502"
+  },
+  {
+   "status": "sealed",
+   "box": "mini",
+   "form": "card play",
+   "instrument_kind": "matched-deals",
+   "confidence": null,
+   "date": "2026-12-07",
+   "id": "s212",
+   "title": "S212 generality: R56 vs R52, releases vs anchors",
+   "candidate": "Releases 50, 52, 55 and 56 built from their committed manifests on main 90e0384f (each decision under its own side's environment)",
+   "comparator": "T1: release 52 (manifest); T2: SmartBot (smart) and mc-strong as fixed anchors",
+   "vs": 52,
+   "vs_group": "T1 is a direct paired R56 vs R52 duel; T2 rows are each release against a fixed anchor on one shared 1,000-deal cohort, not head-to-head between releases",
+   "named_comparator": "release 52 (T1)",
+   "instrument": "Paired seat-swapped rank-mixed deals on the Mac mini (W4), 300 s per-mirror play cap: T1 2,000 deals from 3120000000; T2 1,000 shared deals from 3120010000 for all eight pairings; equal fault ceilings (faulted deals <= 0.5%, each fault type <= 0.01% of that stage's decisions); predeclared bars on #1263",
+   "seeds": "3120000000 3120010000 (mini)",
+   "family": "one direct transitivity contrast plus eight release-vs-anchor reads",
+   "results": [
+    {
+     "arm": "T1",
+     "label": "R56 vs R52 (T1, PASS)",
+     "role": "primary",
+     "confidence": 0.95,
+     "point": 0.148,
+     "lo": 0.12727,
+     "hi": 0.16873
+    },
+    {
+     "arm": "R56-R55 vs smart",
+     "label": "R56 - R55 vs SmartBot, paired",
+     "role": "secondary",
+     "confidence": 0.95,
+     "point": 0.0275,
+     "lo": -0.00272,
+     "hi": 0.05772
+    },
+    {
+     "arm": "R56-R55 vs mc-strong",
+     "label": "R56 - R55 vs mc-strong, paired",
+     "role": "secondary",
+     "confidence": 0.95,
+     "point": 0.0225,
+     "lo": -0.01094,
+     "hi": 0.05594
+    }
+   ],
+   "takeaway": "R56 beats R52 by +0.148 (92% of summed steps, PASS); anchor bar FAILS only on R52 < R50 vs SmartBot by 0.006.",
+   "note": "Read once by dev/s212/reader.py (Claude; Codex PASS 7474254661 and freeze PASS) on the sealed 10,000-slot terminal 058b45019a16c4864bf226942f60b5a289f1dca361f157a7e765ff888d1a298a; verdict sha256 a84186db80f283af4c8177a4e88af1bb667e123281c1c25584288455d77474c4. All nine pairings VALID: 0 faulted deals, 0 play/belief/bury/declare fallbacks, 0 declaration-census problems. T1 bar mean >= +0.0804 (50% of +0.16075 = R53 +0.0521 + R55 +0.0612 + R56 +0.04745) with LB95 > 0. T2 means vs mc-strong R50 +0.6365, R52 +0.6525, R55 +0.7335, R56 +0.756 (monotone; R56-R55 LB80 +0.008, PASS); vs SmartBot R50 +0.815, R52 +0.809, R55 +0.849, R56 +0.8765 (not monotone; R56-R55 LB80 +0.0145). Claim limits: R50/R52 on today's tree, not their served bytes; anchors read release generality vs fixed heuristics, not strength vs humans; the R52-R50 paired difference was not predeclared and is not computed. Lane terminal ABORT rc=4 came from a post-read summary-line quoting bug after the reader's rc 0. Exploiter probe proposed, not run. Archive readouts/s212/ (SHA256SUMS 842f0a93).",
+   "ref": "https://github.com/jerryyyu/shengji/issues/1263#issuecomment-7483624472"
   }
  ],
  "context_screens": [

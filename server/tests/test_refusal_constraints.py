@@ -166,7 +166,7 @@ def test_declared_and_refused_twins_keep_both_public_holders(monkeypatch):
     for hands, _ in worlds:
         assert hands[0].count('C2') == hands[1].count('C2') == 1
         assert R.refusal_consistent(rnd, hands, refusal)
-    layout = hidden_layout(bot, rnd, 2, mem, rnd.hands, rnd.buried)
+    layout = hidden_layout(bot, rnd, 2, mem=mem, deal=(rnd.hands, rnd.buried))
     assert 'C2' not in layout.free
     x = belief_features(rnd, 2, [refusal], mem=mem)
     counts = known_counts(x[None])[0, CARD_INDEX['C2']]

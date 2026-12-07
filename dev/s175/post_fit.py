@@ -54,7 +54,13 @@ def fit_inputs(fit, settings_sha256, init_sha256, *, source_fit=None):
             raise ValueError("fit checkpoint differs from the trainer terminal")
         stream.seek(0)
         metadata = torch.load(stream, weights_only=True, map_location="meta")
-    if metadata.get("schema") != ur.CKPT_SCHEMA or metadata.get("run") != recipe:
+    recorded = metadata.get("run")
+    if "declare" in recipe and isinstance(recorded, dict) and isinstance(recorded.get("declare"), dict):
+        # The selected joint checkpoint records exposure at selection separately from the recipe.
+        cursor = recorded["declare"].get("deals_seen")
+        if type(cursor) is int and cursor > 0:
+            recorded = dict(recorded, declare={k: v for k, v in recorded["declare"].items() if k != "deals_seen"})
+    if metadata.get("schema") != ur.CKPT_SCHEMA or recorded != recipe:
         raise ValueError("fit checkpoint settings differ from the trainer recipe")
     return checkpoint, recipe, terminal[2]
 

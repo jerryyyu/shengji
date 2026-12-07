@@ -24,7 +24,7 @@ export interface ToastMsg {
 }
 
 export interface ToastOpts {
-  sub?: string;
+  sub?: string | undefined;
   info?: boolean;
   dot?: 0 | 1;
   /** Stay up until `releaseToast` (then at least TOAST_MS in all), not TOAST_MS. */

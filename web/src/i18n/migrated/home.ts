@@ -4,6 +4,7 @@ export const FILES: string[] = [
   "components/Lobby.tsx",
   "components/LobbyPreview.tsx",
   "components/GuestChip.tsx",
+  "components/HeardSheet.tsx",
   "components/AccountChip.tsx",
   "components/NameEditForm.tsx",
   "components/GoogleSignIn.tsx",

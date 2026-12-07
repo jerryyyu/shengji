@@ -103,7 +103,7 @@ export default function CollectionPage() {
   // Buy's answer belongs to the product it was for, Restore's to its row:
   // each is said on its own line, and a late answer never reaches another stage;
   // `hide` takes Buy away when another account holds it (a retry is refused the same way)
-  const [bought, setBought] = useState<{ product: string; text: string; hide?: boolean } | null>(null);
+  const [bought, setBought] = useState<{ product: string; text: string; hide?: boolean | undefined } | null>(null);
   const [restored, setRestored] = useState("");
   const [cheer, setCheer] = useState(0);
   // a selection the player made swaps the stage with a short crossfade

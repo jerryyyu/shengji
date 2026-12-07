@@ -11,6 +11,7 @@
 
 import { esc, type Lang } from "./cards.ts";
 import { GuideError, type FrontMatter, type Heading } from "./markdown.ts";
+import { TOK, alpha } from "../tokens.ts";
 
 /** The page that lists the puzzles. */
 export const PUZZLE_HUB = "toughest-decisions";
@@ -44,6 +45,19 @@ const T = {
       or: " 或 ",
     },
   },
+  hant: {
+    next: "下一題",
+    back: "回到題目列表",
+    start: "開始做題",
+    out: {
+      right: "答對了：你選 {p}，模擬結果支持 {f}。",
+      wrong: "你選了 {p}。模擬結果支持 {f}。",
+      progress: "已答對 {n} / {t} 題",
+      puzzle: "第 {n} 題",
+      comma: "、",
+      or: " 或 ",
+    },
+  },
 } as const;
 
 /** The `answer` front matter as option letters, e.g. "B C D". */
@@ -68,7 +82,7 @@ export function neutralTitle(meta: FrontMatter, headings: Heading[]): string {
 
 // An option's note of which bot played it, in either language; hidden until the pick.
 // Each is a whole sentence, so the option reads the same with it hidden.
-const BOT_PLAY = /\s*(This is (?:the rule-based|our) bot's play\.|这是(?:规则机器人|我们 AI )的出法。)/;
+const BOT_PLAY = /\s*(This is (?:the rule-based|our) bot's play\.|这是(?:规则机器人|我们 AI )的出法。|這是(?:規則機器人|我們 AI )的出法。)/;
 const LATER = (m: string) => `${/^\s/.test(m) ? " " : ""}<span data-pz-later>${m.trim()}</span>`;
 
 const OPTION_ITEM = /^<li><strong>([A-D])\.<\/strong>/;
@@ -83,7 +97,7 @@ function tableLevels(html: string, where: string): Map<string, number> {
   if (!table) throw new GuideError(`${where}: the answer needs a table of the options`);
   const cells = (row: string) => [...row.matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map((m) => textOf(m[1]));
   const rows = [...table[1].matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => cells(m[1]));
-  const col = rows[0].findIndex((c) => /Average levels|平均升级/.test(c));
+  const col = rows[0].findIndex((c) => /Average levels|平均升级|平均升級/.test(c));
   if (col < 0) throw new GuideError(`${where}: the option table needs an average-levels column`);
   const out = new Map<string, number>();
   for (const row of rows.slice(1)) {
@@ -176,28 +190,28 @@ export function puzzleHubHtml(lang: Lang, firstPath: string): string {
 }
 
 export const PUZZLE_CSS = `
-  .pz-state { list-style: none; margin: 12px 0; padding: 12px 14px; border: 1px solid #3a4150; border-radius: 14px; background: #1b2029; }
+  .pz-state { list-style: none; margin: 12px 0; padding: 12px 14px; border: 1px solid ${TOK.edgeRaised}; border-radius: 14px; background: ${TOK.page}; }
   .pz-state li { margin: 0; padding: 4px 0; }
-  .pz-state li + li { border-top: 1px solid #3a4150; }
-  .pz-state strong { color: #f2c14e; }
+  .pz-state li + li { border-top: 1px solid ${TOK.edgeRaised}; }
+  .pz-state strong { color: ${TOK.gold}; }
   .pz-js .pz-opts { list-style: none; padding: 0; display: grid; gap: 10px; }
   .pz-js .pz-opts li { margin: 0; }
   .pz-opt { box-sizing: border-box; display: block; width: 100%; min-height: 52px; padding: 12px 14px; text-align: left;
-            font: inherit; color: #d3d8e0; background: #1b2029; border: 1.5px solid #3a4150; border-radius: 14px; cursor: pointer; }
-  .pz-opt strong { color: #e8ecf2; }
-  .pz-opt:hover { border-color: #9aa3b2; }
-  .pz-opt:active { background: #14171e; }
-  .pz-opt:focus-visible { outline: 3px solid #f2c14e; outline-offset: 2px; }
-  .pz-opt[aria-pressed="true"] { border-color: #f2c14e; }
-  .pz-opt.pz-good { border-color: #3f9d6b; box-shadow: inset 4px 0 0 #3f9d6b; }
-  .pz-opt.pz-bad { border-color: #c2414f; box-shadow: inset 4px 0 0 #c2414f; }
-  .pz-verdict { margin: 16px 0 0; padding: 10px 14px; border-left: 3px solid #f2c14e; background: #1b2029; border-radius: 0 8px 8px 0;
-                font-weight: 700; color: #f2c14e; }
-  .pz-reveal tr.pz-row-good td { background: rgba(63, 157, 107, 0.16); }
-  .pz-reveal tr.pz-row-pick td:first-child { box-shadow: inset 3px 0 0 #f2c14e; }
+            font: inherit; color: ${TOK.guideLabel}; background: ${TOK.page}; border: 1.5px solid ${TOK.edgeRaised}; border-radius: 14px; cursor: pointer; }
+  .pz-opt strong { color: ${TOK.text}; }
+  .pz-opt:hover { border-color: ${TOK.textDim}; }
+  .pz-opt:active { background: ${TOK.ground}; }
+  .pz-opt:focus-visible { outline: 3px solid ${TOK.gold}; outline-offset: 2px; }
+  .pz-opt[aria-pressed="true"] { border-color: ${TOK.gold}; }
+  .pz-opt.pz-good { border-color: ${TOK.guideGood}; box-shadow: inset 4px 0 0 ${TOK.guideGood}; }
+  .pz-opt.pz-bad { border-color: ${TOK.guideBad}; box-shadow: inset 4px 0 0 ${TOK.guideBad}; }
+  .pz-verdict { margin: 16px 0 0; padding: 10px 14px; border-left: 3px solid ${TOK.gold}; background: ${TOK.page}; border-radius: 0 8px 8px 0;
+                font-weight: 700; color: ${TOK.gold}; }
+  .pz-reveal tr.pz-row-good td { background: ${alpha(TOK.guideGood, 0.16)}; }
+  .pz-reveal tr.pz-row-pick td:first-child { box-shadow: inset 3px 0 0 ${TOK.gold}; }
   .pz-next { margin: 28px 0 0; font-size: 18px; font-weight: 700; }
   .pz-hub { margin: 16px 0; font-size: 18px; font-weight: 700; }
-  .pz-progress { margin-left: 8px; font-size: 15px; font-weight: 400; color: #9aa3b2; }
+  .pz-progress { margin-left: 8px; font-size: 15px; font-weight: 400; color: ${TOK.textDim}; }
 `;
 
 // Plain ES2017, no imports. It finds its elements by their data-pz-*

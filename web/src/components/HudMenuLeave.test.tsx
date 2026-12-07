@@ -115,7 +115,7 @@ describe("the leave sheet's first focus", () => {
     const leave = phone.slice(phone.indexOf(".hud-menu-row.leave {"), phone.indexOf("}", phone.indexOf(".hud-menu-row.leave {")));
     expect(phone.indexOf(".hud-menu-row.leave {")).toBeGreaterThan(0);
     expect(leave).toContain("position: sticky;");
-    expect(leave).toContain("background: #0a0c11;");
+    expect(leave).toContain("background: var(--menu);");
   });
 
   it("the stylesheet drops the ring only while the alert is marked tap-opened", () => {

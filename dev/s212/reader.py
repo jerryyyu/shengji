@@ -42,6 +42,7 @@ for _path in (ROOT / "server", ROOT / "dev/s170", ROOT):
 from dev.s175 import screen_duel  # noqa: E402
 from dev.s212 import generality  # noqa: E402
 import duel  # noqa: E402  (dev/s170, put on the path above)
+import readout as s170_readout  # noqa: E402  (dev/s170: the declare-call census the S170 screens use)
 from shengji.train.seed_clearance import key_for_seed  # noqa: E402
 
 SCHEMA = "s212-verdict-v1"
@@ -81,6 +82,7 @@ class FaultTally:
     """Per side: fault counts by type and decisions by stage, over the deals of one pairing."""
 
     def __init__(self) -> None:
+        self.census: list[str] = []
         self.counts = {side: dict.fromkeys(FAULT_TYPES, 0) for side in SIDES}
         self.decisions = {side: {"play": 0, "bury": 0, "declare": 0} for side in SIDES}
 
@@ -96,9 +98,11 @@ class FaultTally:
             if bury["side"] == side:
                 decisions["bury"] += 1
                 counts["bury_fallback"] += bury.get("fallback_reason") is not None
+            # the denominator is the gate's admitted population (the census), never the emitted rows
+            decisions["declare"] += sum(1 for call in mirror["declare_calls"]
+                                        if call[3] and _side_of(call[1], mirror["ex_team"]) == side)
             for declare in mirror["declares"]:
                 if declare["side"] == side:
-                    decisions["declare"] += 1
                     counts["declare_fallback"] += (declare.get("fallback_reason") is not None
                                                    or "fault" in (declare.get("receipt") or {}))
 
@@ -111,6 +115,26 @@ class FaultTally:
                 out[f"{side}.{fault}"] = {"count": count, "decisions": denominator,
                                           "ok": count <= FAULT_SHARE * denominator}
         return out
+
+
+def _side_of(seat: int, ex_team: int) -> str:
+    return "ex" if seat % 2 == ex_team else "def"
+
+
+def declaration_census(mirror: Json, where: str, *, anchor_sides: Iterable[str]) -> list[str]:
+    """Problems binding the emitted declarations to the independent declare-call census: S170's accounting (every
+    dealt card's call then one final per seat; exactly one declaration per admitted call at its seat and finality,
+    none other), each row's side the side its seat plays in this mirror, and no admission at an anchor's seat."""
+    problems = list(s170_readout._declare_accounting(where, mirror))
+    if problems:
+        return problems
+    ex_team = mirror["ex_team"]
+    problems += [f"{where}: declaration at call {declare['call']} names side {declare.get('side')!r}"
+                 for declare in mirror["declares"] if declare.get("side") != _side_of(declare["seat"], ex_team)]
+    anchors = set(anchor_sides)
+    problems += [f"{where}: call {call[0]} admitted at an anchor's seat {call[1]}" for call in mirror["declare_calls"]
+                 if call[3] and _side_of(call[1], ex_team) in anchors]
+    return problems
 
 
 def _check_slot_identity(slot: Json, pairing: str, seed: int, *, seed0: int) -> None:
@@ -197,12 +221,17 @@ def read_pairing(root: Path, entry: Json, digests: Mapping[str, str]) -> tuple[J
             faulted.append({"seed": seed, "error": slot.get("error")})
             continue
         keys[seed] = _check_mirrors(slot, f"{pairing}/{seed}")
+        for index, mirror in enumerate(slot["mirrors"]):
+            tally.census += declaration_census(mirror, f"{pairing}/{seed}/m{index}",
+                                               anchor_sides=set(SIDES) - set(served))
         for side in served:
             tally.add(slot["mirrors"], side)
         scores[seed] = sum(m["ex_levels"] for m in slot["mirrors"]) / 2
     ceilings = tally.ceilings()
-    valid = len(faulted) <= FAULTED_DEAL_SHARE * entry["deals"] and all(c["ok"] for c in ceilings.values())
+    valid = (len(faulted) <= FAULTED_DEAL_SHARE * entry["deals"] and all(c["ok"] for c in ceilings.values())
+             and not tally.census)
     result = {"pairing": pairing, "valid": valid, "faulted": faulted, "fault_ceilings": ceilings,
+              "declaration_census": {"problems": len(tally.census), "first": tally.census[:5]},
               "summary": summary(list(scores.values())) if len(scores) > 1 else None}
     return result, scores, keys
 
@@ -255,9 +284,13 @@ def _claim(root: Path, terminal_raw: bytes) -> None:
         handle.write(sha256(terminal_raw).hexdigest() + "\n")
 
 
-def read(root: Path | str, registry: Path | None = None) -> Json:
+def read(root: Path | str, registry: Path | None = None, *, terminal_sha256: str) -> Json:
+    """``terminal_sha256`` is the digest the launcher recorded when the producer sealed; nothing is claimed or
+    opened unless terminal.json still has it."""
     root = Path(root)
     terminal_raw = (root / "terminal.json").read_bytes()
+    if sha256(terminal_raw).hexdigest() != terminal_sha256:
+        raise ReadError("terminal.json is not the terminal the launcher sealed")
     terminal = json.loads(terminal_raw)
     if terminal.get("schema") != generality.TERMINAL_SCHEMA:
         raise ReadError("terminal.json schema")
@@ -288,10 +321,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--registry", type=Path)
+    parser.add_argument("--terminal-sha256", required=True, help="the digest the launcher recorded at the seal")
     args = parser.parse_args(argv)
     if args.out.exists():
         parser.error(f"{args.out} exists")
-    report = read(args.root, args.registry)
+    report = read(args.root, args.registry, terminal_sha256=args.terminal_sha256)
     raw = json.dumps(report, indent=1, sort_keys=True) + "\n"
     with open(args.out, "x") as handle:
         handle.write(raw)

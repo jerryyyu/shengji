@@ -144,7 +144,7 @@ lane_say STEP "sealed terminal=$TSHA slots=$(lane_count_files "$ROOT/slots" '*.j
 readmit read
 LANE_LOG=$S/logs/$MODE-reader.log; LANE_MAX_SECONDS=$READ_MAX; LANE_PAUSE_NOTE="reader"
 OUT=$S/out/$MODE-verdict.json
-lane_supervise "$PY" -B -m dev.s212.reader --root "$ROOT" --out "$OUT"; rc=$?
+lane_supervise "$PY" -B -m dev.s212.reader --root "$ROOT" --out "$OUT" --terminal-sha256 "$TSHA"; rc=$?
 echo "$rc" > "$S/out/$MODE-reader.rc" || lane_abort 4 "cannot record the reader rc"
 if [ "$MODE" = rehearse ]; then
   [ "$rc" != 0 ] && grep -q "rehearsal root carries no verdict" "$LANE_LOG" && [ ! -e "$OUT" ] \

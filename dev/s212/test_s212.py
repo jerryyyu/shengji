@@ -79,6 +79,10 @@ def fixture_sides(monkeypatch):
     return seen, faults
 
 
+def tsha(root):
+    return sha256((root / "terminal.json").read_bytes()).hexdigest()
+
+
 def reseal(root):
     """Recompute terminal.json's digests over the slots as they now are (what a forger would do)."""
     terminal = json.loads((root / "terminal.json").read_text())
@@ -124,19 +128,19 @@ def test_reader_gives_verdicts_once_and_refuses_rehearsals_and_tampering(tmp_pat
     registry = registry_file(tmp_path)
     root, terminal = produce(tmp_path, list(generality.ORDER), registry)
     assert terminal["slots"] == 4 + 8 * 4
-    report = reader.read(root, registry)
+    report = reader.read(root, registry, terminal_sha256=tsha(root))
     assert set(report["verdicts"]) == {"T1", "T2"}
     assert report["verdicts"]["T1"]["step_sum"] == pytest.approx(0.16075)
     assert report["verdicts"]["T1"]["bar_mean"] == pytest.approx(0.080375)
     assert all(p["valid"] for p in report["pairings"].values())
     with pytest.raises(reader.ReadError, match="already been read"):
-        reader.read(root, registry)
+        reader.read(root, registry, terminal_sha256=tsha(root))
 
     other = tmp_path / "rehearse"
     other.mkdir()
     _, _ = produce(other, ["T1"], registry, rehearsal=True)
     with pytest.raises(reader.ReadError, match="rehearsal"):
-        reader.read(other / "run", registry)
+        reader.read(other / "run", registry, terminal_sha256=tsha(other / "run"))
 
 
 def test_tampered_slot_is_refused(tmp_path, fixture_sides):
@@ -145,7 +149,7 @@ def test_tampered_slot_is_refused(tmp_path, fixture_sides):
     path = generality.slot_path(root, "T1", 3120000001)
     path.write_text(path.read_text().replace('"complete"', '"complete" '))
     with pytest.raises(reader.ReadError, match="digest"):
-        reader.read(root, registry)
+        reader.read(root, registry, terminal_sha256=tsha(root))
 
 
 def test_fault_ceiling_is_the_same_for_every_side(tmp_path, fixture_sides):
@@ -153,7 +157,7 @@ def test_fault_ceiling_is_the_same_for_every_side(tmp_path, fixture_sides):
     faults[52] = ("play",)
     registry = registry_file(tmp_path)
     root, _ = produce(tmp_path, list(generality.ORDER), registry)
-    report = reader.read(root, registry)
+    report = reader.read(root, registry, terminal_sha256=tsha(root))
     t1 = report["pairings"]["T1"]
     assert not t1["valid"] and not t1["fault_ceilings"]["def.play_fallback"]["ok"]
     assert t1["fault_ceilings"]["ex.play_fallback"]["count"] == 0
@@ -167,7 +171,7 @@ def test_partial_plan_is_refused(tmp_path, fixture_sides):
     terminal["plan"][0]["deals"] = 3
     (root / "terminal.json").write_text(json.dumps(terminal))
     with pytest.raises(reader.ReadError, match="full registered reservations"):
-        reader.read(root, registry)
+        reader.read(root, registry, terminal_sha256=tsha(root))
     assert not (root / "read.claimed").exists()
 
 
@@ -175,7 +179,7 @@ def test_omitted_whole_pairing_is_refused_before_the_claim(tmp_path, fixture_sid
     registry = registry_file(tmp_path)
     root, _ = produce(tmp_path, [p for p in generality.ORDER if p != "A55-mc-strong"], registry)
     with pytest.raises(reader.ReadError, match="nine pairings"):
-        reader.read(root, registry)
+        reader.read(root, registry, terminal_sha256=tsha(root))
     assert not (root / "read.claimed").exists()
 
 
@@ -189,7 +193,7 @@ def test_resealed_wrong_score_is_refused(tmp_path, fixture_sides):
     path.write_text(json.dumps(slot))
     reseal(root)
     with pytest.raises(reader.ReadError, match="completed hand"):
-        reader.read(root, registry)
+        reader.read(root, registry, terminal_sha256=tsha(root))
 
 
 def test_wrong_release_identity_is_refused(tmp_path, fixture_sides, monkeypatch):
@@ -199,7 +203,7 @@ def test_wrong_release_identity_is_refused(tmp_path, fixture_sides, monkeypatch)
                         if isinstance(member, str) else {"kind": "release", "release": member, "name": "other",
                                                          "manifest_sha256": "1" * 64})
     with pytest.raises(reader.ReadError, match="'name': 'other'"):
-        reader.read(root, registry)
+        reader.read(root, registry, terminal_sha256=tsha(root))
 
 
 def test_committed_manifests_give_the_expected_release_identity():
@@ -237,3 +241,46 @@ def test_release_sides_build_from_the_manifests_when_packages_exist():
     for release in generality.RELEASES:
         side = generality.ReleaseSide(release, directories)
         assert side.name == generality.manifest(release)[0]["bot_name"]
+
+
+def test_terminal_must_be_the_one_the_launcher_sealed(tmp_path, fixture_sides):
+    registry = registry_file(tmp_path)
+    root, _ = produce(tmp_path, list(generality.ORDER), registry)
+    with pytest.raises(reader.ReadError, match="launcher sealed"):
+        reader.read(root, registry, terminal_sha256="0" * 64)
+    assert not (root / "read.claimed").exists()
+
+
+def test_admitted_declaration_without_a_record_makes_the_pairing_invalid(tmp_path, fixture_sides):
+    registry = registry_file(tmp_path)
+    root, _ = produce(tmp_path, list(generality.ORDER), registry)
+    path = generality.slot_path(root, "T1", 3120000000)
+    slot = json.loads(path.read_text())
+    mirror = slot["mirrors"][0]
+    seat = next(s for s in range(4) if s % 2 == mirror["ex_team"])
+    final = next(call for call in mirror["declare_calls"] if call[2] and call[1] == seat)
+    final[3] = True
+    path.write_text(json.dumps(slot))
+    reseal(root)
+    report = reader.read(root, registry, terminal_sha256=tsha(root))
+    t1 = report["pairings"]["T1"]
+    assert not t1["valid"] and t1["declaration_census"]["problems"] == 1
+    assert report["verdicts"]["T1"]["verdict"] == "INVALID"
+
+
+def test_declaration_on_the_wrong_side_is_a_census_problem(tmp_path, fixture_sides):
+    registry = registry_file(tmp_path)
+    root, _ = produce(tmp_path, list(generality.ORDER), registry)
+    path = generality.slot_path(root, "T1", 3120000000)
+    slot = json.loads(path.read_text())
+    mirror = slot["mirrors"][0]
+    seat = next(s for s in range(4) if s % 2 == mirror["ex_team"])
+    final = next(call for call in mirror["declare_calls"] if call[2] and call[1] == seat)
+    final[3] = True
+    mirror["declares"].append({"call": final[0], "seat": seat, "side": "def", "final": True, "seconds": 0.0,
+                               "fallback_reason": None, "receipt": {}})
+    path.write_text(json.dumps(slot))
+    reseal(root)
+    report = reader.read(root, registry, terminal_sha256=tsha(root))
+    assert report["pairings"]["T1"]["declaration_census"]["problems"] == 1
+    assert report["verdicts"]["T1"]["verdict"] == "INVALID"

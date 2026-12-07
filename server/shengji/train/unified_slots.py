@@ -32,6 +32,7 @@ import types
 import numpy as np
 
 from ..ai.heuristic import HeuristicBot
+from . import _slots_fast
 
 TOKEN = "uprior"
 SHARED_TOKEN = "ushare"
@@ -124,15 +125,15 @@ def shared_trunk_belief(belief_model, model):
 
         def logits(self, inp, enc=None):
             u = self.unified
-            w = self.w
+            w, wt = self.w, self._wt
             if enc is None:
                 enc = u.trunk.encode_history(inp)
             q, g = u.card_states(inp, enc)
             self.shared.clear()
             self.shared.update(q=q, g=g, seat=int(inp["seat"]), plays=len(inp["tok_int"]))
-            out = (g @ w["x_logits.weight"].T + w["x_logits.bias"]).reshape(N_CARDS, 4)
+            out = (g @ wt["x_logits.weight"] + w["x_logits.bias"]).reshape(N_CARDS, 4)
             o = _ln(q, w["out.0.weight"], w["out.0.bias"])
-            return out + o @ w["out.1.weight"].T + w["out.1.bias"]
+            return out + o @ wt["out.1.weight"] + w["out.1.bias"]
 
     if type(belief_model) is not BeliefNumpy:
         raise UnifiedSlotError("the bot's belief model is not a served BeliefNumpy")
@@ -588,7 +589,7 @@ def readout_evaluator(evaluator, bot, model):
                 if todo:
                     planes = np.stack([parts[p][2][i] for p, i in todo.values()])
                     scalars = np.stack([parts[p][3][i] for p, i in todo.values()])
-                    rows = m.leaf_value_probs_fused(frame.fused(m), planes, scalars) @ self.support
+                    rows = m.leaf_value_expected_fused(frame.fused(m), planes, scalars, support=self.support)
                     for key, row in zip(todo, rows):
                         memo[key] = row
                 out.extend(parts)
@@ -602,6 +603,10 @@ def readout_evaluator(evaluator, bot, model):
             if ahead and len(ahead[0][0]) == len(positions) and all(a is b for a, b in zip(ahead[0][0], positions)):
                 _, mine, planes, scalars, keys, new = ahead.pop(0)
             else:
+                if (cached := _slots_fast.score_finished_values(
+                        frame, positions, seats, evaluator=self,
+                        fallback=lambda p, s: self._score_many_fast(frame, p, s, **kw))) is not None:
+                    return cached
                 mine, planes, scalars, keys = leaf_features_fast(frame, positions)
                 new = None
             covered = set(mine)
@@ -622,7 +627,8 @@ def readout_evaluator(evaluator, bot, model):
             if new is None:
                 fused = frame.fused(m)
                 expected, hits = memo_rows(frame.value_memo, keys,
-                                           lambda rows: m.leaf_value_probs_fused(fused, planes[rows], scalars[rows]) @ self.support)
+                                           lambda rows: m.leaf_value_expected_fused(fused, planes[rows], scalars[rows],
+                                                                                    support=self.support))
             else:
                 expected, hits = [frame.value_memo[key] for key in keys], len(keys) - new
             sign = np.asarray([1.0 if (int(seat) - frame.seat) % 2 == 0 else -1.0 for seat in seats])
@@ -781,10 +787,11 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
         all_planes.append(planes)
         all_scalars.append(scalars)
         sign += [1.0 if (int(seats[i]) - frame.seat) % 2 == 0 else -1.0 for i in rows]
-    probs = m.leaf_value_probs_grouped(caches, np.concatenate(all_planes), np.concatenate(all_scalars),
-                                      group_sizes=group_sizes)
+    expected = m.leaf_value_expected_grouped(
+        caches, (np.concatenate(all_planes), np.concatenate(all_scalars)),
+        support=evaluator.support, group_sizes=group_sizes)
     values = np.empty(len(positions), dtype=np.float64)
-    values[order] = np.asarray(sign) * (probs @ evaluator.support)
+    values[order] = np.asarray(sign) * expected
     if not np.isfinite(values).all():
         raise UnifiedSlotError(f"{site['site']}: the readout returned a non-finite value")
     site["rows"] += len(positions)
@@ -910,32 +917,7 @@ def _projected_reply_features(frame, items):
 
 
 def _projectable_reply_clone(clone, pos, search, fast):
-    trick = clone.trick
-    if (getattr(clone, "_trusted_rollout", False) is not True or type(trick) is not search.Trick
-            or type(trick.plays) is not list or len(trick.plays) != pos
-            or type(clone.ordering) is not fast.Ordering
-            or type(clone.turn) is not int or type(trick.leader) is not int
-            or not 0 <= trick.leader < 4 or clone.turn != (trick.leader + pos) % 4
-            or type(clone.banker) is not int or not 0 <= clone.banker < 4
-            or type(clone.attacker_points) is not int
-            or type(clone.hands) is not list or len(clone.hands) != 4
-            or any(type(hand) is not list or len(hand) > search.engine_round.HAND_SIZE
-                   for hand in clone.hands)):
-        return False
-    first = trick.plays[0]
-    if type(first) is not search.TrickPlay or type(first.cards) is not list:
-        return False
-    width = len(first.cards)
-    if not width or any(len(clone.hands[(trick.leader + i) % 4]) <= width for i in range(pos, 4)):
-        return False
-    inc, points = trick.incumbent, trick.running_points
-    return (type(inc) is tuple and len(inc) == 3 and type(inc[0]) is int and 0 <= inc[0] < 4
-            and type(inc[1]) is str and inc[1] in ("S", "H", "D", "C", "T")
-            and type(inc[2]) is int and -1 <= inc[2] <= 15
-            and type(points) is int and 0 <= points <= 200
-            and all(type(play) is search.TrickPlay and play.seat == (trick.leader + i) % 4
-                    and type(play.cards) is list and len(play.cards) == width
-                    for i, play in enumerate(trick.plays)))
+    return _slots_fast.projectable_reply_clone(clone, pos, search=search, fast=fast)
 
 
 def _projected_reply_callbacks(bot, frame, active, planes, index_of, values_fn, args, kw):
@@ -975,7 +957,7 @@ def _projected_reply_callbacks(bot, frame, active, planes, index_of, values_fn, 
         finisher = search.default_finisher()
         if type(finisher) is not HeuristicBot or vars(finisher) or HeuristicBot.decide_play is not _STANDARD_DECIDE_PLAY:
             return None
-        decide = finisher.decide_play
+        decide = (finisher.decide_play, finisher._follow)
     eligible = set()
     for clone in active:
         trick = clone.trick
@@ -993,6 +975,7 @@ def _projected_reply_callbacks(bot, frame, active, planes, index_of, values_fn, 
 
     # Sampled hands can share the same public plays throughout a reply ply.
     public_prefixes = {}
+    clone_spans = [] if pos == 3 else None
 
     def children(clone, seat, candidates):
         if id(clone) not in eligible:
@@ -1017,23 +1000,14 @@ def _projected_reply_callbacks(bot, frame, active, planes, index_of, values_fn, 
             if actual[1] is None:
                 return search._STANDARD_REPLY_CHILDREN(clone, seat, candidates)
             result = project(clone, seat, candidates, frame.seat, parent, plane_maps, pts,
-                             actual, prior_points, decide, legal.beats, search.TrickPlay, memo_heuristic=True)
+                             actual, prior_points, decide[len(lead) == 1],
+                             legal.beats, search.TrickPlay, memo_heuristic=True)
             if result is None:
                 return search._STANDARD_REPLY_CHILDREN(clone, seat, candidates)
             return result
-        incumbent, suit, top = actual
-        rel = (seat - frame.seat) % 4
-        lookup = plane_maps[rel].__getitem__
-        result = []
-        for cards in candidates:
-            move = (rel, tuple(cards))
-            if move not in replies:
-                won = suit is not None and legal.beats(cards, lead, suit, top, clone.ordering)[0]
-                winner = rel if won else (incumbent - frame.seat) % 4
-                points = prior_points + sum(map(pts.__getitem__, cards))
-                replies[move] = (tuple(map(lookup, cards)), points, winner)
-            result.append((parent, *replies[move]))
-        return result
+        return _slots_fast.project_fourth_ply(
+            clone, seat, candidates,
+            context=(frame.seat, parent, plane_maps, pts, legal.beats, actual, prior_points, replies, clone_spans))
 
     def values(items, seat, gate=None):
         evaluator = bot.evaluator
@@ -1051,7 +1025,10 @@ def _projected_reply_callbacks(bot, frame, active, planes, index_of, values_fn, 
             _, _, counts, scalars, keys, new = next(ahead)
             return evaluator._covered_values(frame, counts, scalars, keys, new, [seat] * len(part))
 
-        return search.value_batches(items, seat, bot.batch_size, gate, score)
+        vals, batches = search.value_batches(items, seat, bot.batch_size, gate, score)
+        if clone_spans is not None:
+            _slots_fast.record_finished_values(frame, clone_spans, vals, seat=seat)
+        return vals, batches
 
     return children, values
 
@@ -1106,6 +1083,9 @@ def readout_reply_ply(served_ply):
         at = [0]
 
         def predict(chunk):
+            pre_new = 0
+            if fast and at[0] == 0 and len(pending) > len(chunk):
+                pre_new = _slots_fast.prescore_reply_ply(frame, model, pending, features=(planes, scalars, keys))
             take = pending[at[0]:at[0] + len(chunk)]
             at[0] += len(chunk)
             if len(take) != len(chunk):
@@ -1117,7 +1097,7 @@ def readout_reply_ply(served_ply):
                 rows, hits = memo_rows(frame.reply_memo, [keys[i] for i in take],
                                        lambda sub: model.leaf_reply_logits_fused(fused, planes[at_rows[sub]],
                                                                                  scalars[at_rows[sub]]))
-                bot.unified_reply_memo += hits
+                bot.unified_reply_memo += hits - pre_new
                 return np.stack(rows) if rows else np.zeros((0, N_CARDS), np.float32)
             return model.leaf_reply_logits(frame.cache(model), planes[take], scalars[take])
         served_predict = bot.predict

@@ -164,6 +164,12 @@ class BeliefNumpy:
             # Shared package weights need immutable storage, even through ndarray.setflags.
             w[k] = np.ndarray(a.shape, dtype=a.dtype, buffer=a.tobytes(order="C"))
         self.w = w
+        self._wt = {}
+        for k, v in w.items():
+            if v.ndim == 2:
+                vt = np.ascontiguousarray(v.T)
+                vt.setflags(write=False)
+                self._wt[k] = vt
         self.dtype = np.dtype(dtype)
         self._eye = {n: np.eye(n, dtype=dtype) for n in (4, 5)}
         self.d = int(self.config["d"])
@@ -178,14 +184,14 @@ class BeliefNumpy:
     # ---------------------------------------------------------------- forward
     def _mha(self, prefix: str, x: np.ndarray, mask: np.ndarray | None,
              *, attn_bias: np.ndarray | None = None) -> np.ndarray:
-        w = self.w
+        w, wt = self.w, self._wt
         d = self.d
-        qkv = x @ w[prefix + "in_proj_weight"].T + w[prefix + "in_proj_bias"]
+        qkv = x @ wt[prefix + "in_proj_weight"] + w[prefix + "in_proj_bias"]
         if attn_bias is not None and mask is None:
             out = _sg.attend_biased(qkv, self.heads, attn_bias, softmax=_softmax)
         else:
             out = _attend(qkv[..., :d], qkv[..., d:2 * d], qkv[..., 2 * d:], self.heads, mask)
-        return out @ w[prefix + "out_proj.weight"].T + w[prefix + "out_proj.bias"]
+        return out @ wt[prefix + "out_proj.weight"] + w[prefix + "out_proj.bias"]
 
     def _smolgen_bias(self, x: np.ndarray, activation: Callable[[np.ndarray], np.ndarray] = _gelu) -> np.ndarray | None:
         """Board-dependent ``(..., heads, 54, 54)`` attention bias for card self-attention."""
@@ -195,7 +201,7 @@ class BeliefNumpy:
 
     def encode_history(self, inp: Mapping[str, np.ndarray]) -> np.ndarray:
         """``(T, d)``: the actor-frame encoder states of the plays before the decision."""
-        w = self.w
+        w, wt = self.w, self._wt
         ti = np.asarray(inp["tok_int"], np.int64)
         T = len(ti)
         if T == 0:
@@ -208,10 +214,12 @@ class BeliefNumpy:
         f = self.dtype
         meta = np.concatenate([self._eye[4][pos], self._eye[5][lead],
                                np.asarray(inp["tok_f"], f), self._eye[4][role]], -1)
-        x = (meta @ w["tok_meta.weight"].T + w["tok_meta.bias"] + w["trick_emb.weight"][trick]
+        tok_att = np.asarray(inp["tok_att"], f)
+        x = (meta @ wt["tok_meta.weight"] + w["tok_meta.bias"] + w["trick_emb.weight"][trick]
              + np.asarray(inp["tok_cards"], f) @ ce
-             + (np.asarray(inp["tok_att"], f) @ ce) @ w["att_proj.weight"].T
              + w["pos_emb.weight"][:T])
+        if tok_att.any():
+            x = x + (tok_att @ ce) @ wt["att_proj.weight"]
         x = x + w["rel_emb.weight"][(seat - int(inp["seat"])) % 4]
         causal = np.tril(np.ones((T, T), bool))
         for i in range(int(self.config["enc_layers"])):
@@ -219,48 +227,48 @@ class BeliefNumpy:
             x = x + self._mha(p + "self_attn.", _ln(x, w[p + "norm1.weight"], w[p + "norm1.bias"]),
                               causal)
             h = _ln(x, w[p + "norm2.weight"], w[p + "norm2.bias"])
-            h = np.maximum(h @ w[p + "linear1.weight"].T + w[p + "linear1.bias"], 0.0)
-            x = x + h @ w[p + "linear2.weight"].T + w[p + "linear2.bias"]
+            h = np.maximum(h @ wt[p + "linear1.weight"] + w[p + "linear1.bias"], 0.0)
+            x = x + h @ wt[p + "linear2.weight"] + w[p + "linear2.bias"]
         return _ln(x, w["enc_norm.weight"], w["enc_norm.bias"])
 
     def _card_table(self, inp) -> np.ndarray:
         w = self.w
-        return (w["card_id"] + np.asarray(inp["card_feat"], self.dtype) @ w["card_feat.weight"].T
+        return (w["card_id"] + np.asarray(inp["card_feat"], self.dtype) @ self._wt["card_feat.weight"]
                 + w["card_feat.bias"])
 
     def logits(self, inp: Mapping[str, np.ndarray], enc: np.ndarray | None = None) -> np.ndarray:
         """``(54, 4)`` raw logits for one decision (``decision_inputs``)."""
-        w = self.w
+        w, wt = self.w, self._wt
         d, h = self.d, self.heads
         if enc is None:
             enc = self.encode_history(inp)
         ce = self._card_table(inp)
         X = np.asarray(inp["X"], self.dtype)
-        g = np.maximum(X @ w["x_mlp.0.weight"].T + w["x_mlp.0.bias"], 0.0)
-        g = np.maximum(g @ w["x_mlp.2.weight"].T + w["x_mlp.2.bias"], 0.0)
-        out = (g @ w["x_logits.weight"].T + w["x_logits.bias"]).reshape(N_CARDS, N_RECV)
+        g = np.maximum(X @ wt["x_mlp.0.weight"] + w["x_mlp.0.bias"], 0.0)
+        g = np.maximum(g @ wt["x_mlp.2.weight"] + w["x_mlp.2.bias"], 0.0)
+        out = (g @ wt["x_logits.weight"] + w["x_logits.bias"]).reshape(N_CARDS, N_RECV)
         M = np.asarray(inp["M"], bool)
         rc = np.concatenate([np.asarray(inp["row_card"], self.dtype), M.astype(self.dtype)], -1)
-        q = ce + rc @ w["row_card.weight"].T + w["row_card.bias"] + (
-            g @ w["x_to_q.weight"].T + w["x_to_q.bias"])
+        q = ce + rc @ wt["row_card.weight"] + w["row_card.bias"] + (
+            g @ wt["x_to_q.weight"] + w["x_to_q.bias"])
         mem = np.concatenate([w["null_kv"][0], enc], 0)                      # T+1, d
         for i in range(int(self.config["xattn_layers"])):
-            kv = mem @ w[f"kv.{i}.weight"].T + w[f"kv.{i}.bias"]
+            kv = mem @ wt[f"kv.{i}.weight"] + w[f"kv.{i}.bias"]
             qi = _ln(q, w[f"ln_q.{i}.weight"], w[f"ln_q.{i}.bias"])
-            qi = qi @ w[f"xattn.{i}.q.weight"].T + w[f"xattn.{i}.q.bias"]
+            qi = qi @ wt[f"xattn.{i}.q.weight"] + w[f"xattn.{i}.q.bias"]
             a = _attend(qi, kv[:, :d], kv[:, d:], h, None)
-            q = q + a @ w[f"xattn.{i}.o.weight"].T + w[f"xattn.{i}.o.bias"]
+            q = q + a @ wt[f"xattn.{i}.o.weight"] + w[f"xattn.{i}.o.bias"]
             f = _ln(q, w[f"ff.{i}.0.weight"], w[f"ff.{i}.0.bias"])
-            f = _gelu(f @ w[f"ff.{i}.1.weight"].T + w[f"ff.{i}.1.bias"])
-            q = q + f @ w[f"ff.{i}.3.weight"].T + w[f"ff.{i}.3.bias"]
+            f = _gelu(f @ wt[f"ff.{i}.1.weight"] + w[f"ff.{i}.1.bias"])
+            q = q + f @ wt[f"ff.{i}.3.weight"] + w[f"ff.{i}.3.bias"]
         if self.config["card_self_attn"]:
             x = _ln(q, w["self_ln.weight"], w["self_ln.bias"])
             q = q + self._mha("self_attn.", x, None, attn_bias=self._smolgen_bias(x))
             f = _ln(q, w["self_ff.0.weight"], w["self_ff.0.bias"])
-            f = _gelu(f @ w["self_ff.1.weight"].T + w["self_ff.1.bias"])
-            q = q + f @ w["self_ff.3.weight"].T + w["self_ff.3.bias"]
+            f = _gelu(f @ wt["self_ff.1.weight"] + w["self_ff.1.bias"])
+            q = q + f @ wt["self_ff.3.weight"] + w["self_ff.3.bias"]
         o = _ln(q, w["out.0.weight"], w["out.0.bias"])
-        return out + o @ w["out.1.weight"].T + w["out.1.bias"]
+        return out + o @ wt["out.1.weight"] + w["out.1.bias"]
 
     def marginals(self, inp: Mapping[str, np.ndarray]) -> np.ndarray:
         """``(54, 4)``: per hidden copy, a distribution over its feasible
@@ -324,7 +332,7 @@ def history_tokens(rnd, refusals: Sequence[Any] = ()) -> dict[str, np.ndarray]:
     from collections import Counter
     from ..engine.cards import SUITS, TRUMP, points
     from ..rl.encode import CARD_INDEX
-    from ..train.belief_history import N_TOKEN_FLOAT, _winner_so_far
+    from ..train.belief_history import N_TOKEN_FLOAT, trick_winners
     eff_order = tuple(SUITS) + (TRUMP,)
     o = rnd.ordering
     attempts = {(int(r.trick_index), int(r.seat)): tuple(r.attempted) for r in refusals}
@@ -332,15 +340,14 @@ def history_tokens(rnd, refusals: Sequence[Any] = ()) -> dict[str, np.ndarray]:
     ints, fs, cards, atts = [], [], [], []
     for t_index, trick in enumerate(tricks):
         lead_eff = o.eff_suit(trick.plays[0].cards[0])
-        for pos, tp in enumerate(trick.plays):
+        prior_pts = 0
+        for pos, (tp, (prev_winner, now_winner)) in enumerate(
+                zip(trick.plays, trick_winners(trick, o), strict=True)):
             played = list(tp.cards)
-            before = type(trick)(leader=trick.leader, plays=list(trick.plays[:pos]))
-            after = type(trick)(leader=trick.leader, plays=list(trick.plays[:pos + 1]))
-            prev_winner = _winner_so_far(before, o) if pos else None
-            now_winner = _winner_so_far(after, o)
             attempted = attempts.get((t_index, int(tp.seat))) if pos == 0 else None
             failed = attempted is not None and Counter(attempted) != Counter(played)
             n_lead = sum(o.eff_suit(c) == lead_eff for c in played)
+            play_pts = sum(points(c) for c in played)
             f = np.zeros(N_TOKEN_FLOAT, np.float32)
             f[0] = len(played) / 8.0
             f[1] = n_lead / len(played)
@@ -350,9 +357,10 @@ def history_tokens(rnd, refusals: Sequence[Any] = ()) -> dict[str, np.ndarray]:
             if prev_winner is not None:
                 f[5] = (prev_winner - tp.seat) % 4 == 2
                 f[6] = (prev_winner - tp.seat) % 2 == 1
-            f[7] = sum(points(c) for c in played) / 25.0
-            f[8] = sum(points(c) for p in trick.plays[:pos] for c in p.cards) / 50.0
+            f[7] = play_pts / 25.0
+            f[8] = prior_pts / 50.0
             f[9] = failed
+            prior_pts += play_pts
             c = np.zeros(N_CARDS, np.float32)
             for code in played:
                 c[CARD_INDEX[code]] += 1

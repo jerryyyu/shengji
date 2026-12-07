@@ -862,15 +862,45 @@ def round_play(rnd, seat, cards):
     if type(trick) is not _TRICK_CLS:
         return _PURE_PLAY(rnd, seat, cards)
     plays = trick.plays
-    if (type(plays) is not list or not plays or len(plays) >= 4
+    if (type(plays) is not list or len(plays) >= 4
             or type(cards) is not list or not cards
             or len(cards) > MAX_CARDS or type(seat) is not int):
         return _PURE_PLAY(rnd, seat, cards)
-    inc = trick.incumbent
-    pts_run = trick.running_points
     ordering = rnd.ordering
     hands = rnd.hands
     banker = rnd.banker
+    if not plays:
+        # Non-throw 1-card and identical-pair leads have no throw penalty.
+        if (len(cards) > 2 or (len(cards) == 2 and cards[0] != cards[1])
+                or getattr(rnd, "notice", None) is not None
+                or type(banker) is not int or not 0 <= banker <= 3
+                or type(hands) is not list or len(hands) != 4
+                or type(hands[0]) is not list or type(hands[1]) is not list
+                or type(hands[2]) is not list or type(hands[3]) is not list
+                or not 0 <= seat < 4
+                or (_POLICY_ORDERING_TYPE is not None
+                    and type(ordering) is not _POLICY_ORDERING_TYPE)
+                or rnd.phase != "play" or rnd.turn != seat):
+            return _PURE_PLAY(rnd, seat, cards)
+        hand = hands[seat]
+        c0 = cards[0]
+        if (_CODE2ID is None or type(c0) is not str or c0 not in _CODE2ID
+                or (<list>hand).count(c0) < len(cards)):
+            return _PURE_PLAY(rnd, seat, cards)
+        suit0 = ordering.eff_suit(c0)
+        level0 = ordering.level(c0)
+        rnd.message = None
+        (<list>hand).remove(c0)
+        if len(cards) == 2:
+            (<list>hand).remove(c0)
+        played = list(cards)
+        plays.append(_TRICKPLAY_CLS(seat, played))
+        trick.running_points = _PTS[<int>_CODE2ID[c0]] * len(cards)
+        trick.incumbent = (seat, suit0, level0)
+        rnd.turn = (seat + 1) % 4
+        return None
+    inc = trick.incumbent
+    pts_run = trick.running_points
     if (type(inc) is not tuple or len(inc) != 3
             or type(inc[0]) is not int or not 0 <= <object>inc[0] <= 3
             or type(inc[2]) is not int or not -1 <= <object>inc[2] <= 15

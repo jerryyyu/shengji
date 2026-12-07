@@ -100,11 +100,13 @@ class HeuristicBot:
         if not rnd.trick.plays:
             return self._lead(rnd, seat)
         play = self._follow(rnd, seat)
+        lead = rnd.trick.plays[0].cards
+        if len(lead) == 1 and getattr(rnd, "_trusted_rollout", False):
+            return play
         try:
-            validate_follow(play, rnd.hands[seat], rnd.trick.plays[0].cards, rnd.ordering)
+            validate_follow(play, rnd.hands[seat], lead, rnd.ordering)
         except IllegalPlay:
-            play = self._forced_follow(rnd.hands[seat], rnd.trick.plays[0].cards,
-                                       rnd.ordering, prefer_points=False)
+            play = self._forced_follow(rnd.hands[seat], lead, rnd.ordering, prefer_points=False)
         return play
 
     # ------------------------------------------------------------------- lead

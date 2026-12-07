@@ -111,10 +111,10 @@ class UnifiedNumpy:
 
     # ---------------------------------------------------------------- trunk internals
     def row_context(self, inp) -> np.ndarray:
-        w = self.trunk.w
+        w, wt = self.trunk.w, self.trunk._wt
         X = np.asarray(inp["X"], self.dtype)
-        g = np.maximum(X @ w["x_mlp.0.weight"].T + w["x_mlp.0.bias"], 0.0)
-        return np.maximum(g @ w["x_mlp.2.weight"].T + w["x_mlp.2.bias"], 0.0)
+        g = np.maximum(X @ wt["x_mlp.0.weight"] + w["x_mlp.0.bias"], 0.0)
+        return np.maximum(g @ wt["x_mlp.2.weight"] + w["x_mlp.2.bias"], 0.0)
 
     @cached_property
     def _first_lead_attention(self):
@@ -123,10 +123,10 @@ class UnifiedNumpy:
         w = t.w
         projected = []
         for i in range(int(t.config["xattn_layers"])):
-            kv = w["null_kv"][0] @ w[f"kv.{i}.weight"].T + w[f"kv.{i}.bias"]
+            kv = w["null_kv"][0] @ t._wt[f"kv.{i}.weight"] + w[f"kv.{i}.bias"]
             # Keep the full projection shape and the caller's bias-add order for numerical parity.
             values = np.repeat(kv[:, t.d:], N_CARDS, axis=0)
-            projected.append(values @ w[f"xattn.{i}.o.weight"].T)
+            projected.append(values @ t._wt[f"xattn.{i}.o.weight"])
         return projected
 
     def card_states(self, inp, enc: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -158,40 +158,40 @@ class UnifiedNumpy:
 
     def _card_queries(self, ce, rc, g, mem, activation) -> np.ndarray:
         t = self.trunk
-        w = t.w
+        w, wt = t.w, t._wt
         d, heads = t.d, t.heads
-        q = ce + rc @ w["row_card.weight"].T + w["row_card.bias"] + (
-            g @ w["x_to_q.weight"].T + w["x_to_q.bias"])[..., None, :]
+        q = ce + rc @ wt["row_card.weight"] + w["row_card.bias"] + (
+            g @ wt["x_to_q.weight"] + w["x_to_q.bias"])[..., None, :]
         for i in range(int(t.config["xattn_layers"])):
             if len(mem) == 1 and mem.dtype == self.dtype:
                 projection = self._first_lead_attention[i]
             else:
-                kv = mem @ w[f"kv.{i}.weight"].T + w[f"kv.{i}.bias"]
+                kv = mem @ wt[f"kv.{i}.weight"] + w[f"kv.{i}.bias"]
                 qi = _ln(q, w[f"ln_q.{i}.weight"], w[f"ln_q.{i}.bias"])
-                qi = qi @ w[f"xattn.{i}.q.weight"].T + w[f"xattn.{i}.q.bias"]
+                qi = qi @ wt[f"xattn.{i}.q.weight"] + w[f"xattn.{i}.q.bias"]
                 a = _attend(qi, kv[:, :d], kv[:, d:], heads, None)
-                projection = a @ w[f"xattn.{i}.o.weight"].T
+                projection = a @ wt[f"xattn.{i}.o.weight"]
             q = q + projection + w[f"xattn.{i}.o.bias"]
             f = _ln(q, w[f"ff.{i}.0.weight"], w[f"ff.{i}.0.bias"])
-            f = activation(f @ w[f"ff.{i}.1.weight"].T + w[f"ff.{i}.1.bias"])
-            q = q + f @ w[f"ff.{i}.3.weight"].T + w[f"ff.{i}.3.bias"]
+            f = activation(f @ wt[f"ff.{i}.1.weight"] + w[f"ff.{i}.1.bias"])
+            q = q + f @ wt[f"ff.{i}.3.weight"] + w[f"ff.{i}.3.bias"]
         if t.config["card_self_attn"]:
             x = _ln(q, w["self_ln.weight"], w["self_ln.bias"])
             q = q + t._mha("self_attn.", x, None, attn_bias=t._smolgen_bias(x, activation=activation))
             f = _ln(q, w["self_ff.0.weight"], w["self_ff.0.bias"])
-            f = activation(f @ w["self_ff.1.weight"].T + w["self_ff.1.bias"])
-            q = q + f @ w["self_ff.3.weight"].T + w["self_ff.3.bias"]
+            f = activation(f @ wt["self_ff.1.weight"] + w["self_ff.1.bias"])
+            q = q + f @ wt["self_ff.3.weight"] + w["self_ff.3.bias"]
         return q
 
     def belief_logits(self, inp, enc=None) -> np.ndarray:
         """``(54, 4)``: equal to ``BeliefNumpy.logits`` (the served belief head)."""
-        w = self.trunk.w
+        w, wt = self.trunk.w, self.trunk._wt
         if enc is None:
             enc = self.trunk.encode_history(inp)
         q, g = self.card_states(inp, enc)
-        out = (g @ w["x_logits.weight"].T + w["x_logits.bias"]).reshape(N_CARDS, 4)
+        out = (g @ wt["x_logits.weight"] + w["x_logits.bias"]).reshape(N_CARDS, 4)
         o = _ln(q, w["out.0.weight"], w["out.0.bias"])
-        return out + o @ w["out.1.weight"].T + w["out.1.bias"]
+        return out + o @ wt["out.1.weight"] + w["out.1.bias"]
 
     # ---------------------------------------------------------------- heads
     def policy_logits(self, inp, enc=None) -> np.ndarray:

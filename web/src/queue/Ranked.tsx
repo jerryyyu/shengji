@@ -45,7 +45,7 @@ function GuestLine({ online }: { online: boolean }) {
 }
 
 /** The counts under Play and Duo: who is about, never a button. When both
- *  modes have tables, the selected mode's count is lit. Until the socket
+ *  modes have tables, it counts the selected mode's. Until the socket
  *  opens it is Play's connection status: "Connecting…", then, with `offline`
  *  (the offline controls), a grey "Offline". */
 export function PresenceLine({ q, online, offline = false }: {
@@ -74,7 +74,7 @@ export function PresenceLine({ q, online, offline = false }: {
                 {part.text.replace(/^\s*·\s*/, "")}<span className="play-presence-chev" aria-hidden="true">›</span>
               </button>
             </span>
-          ) : part.hl ? <b key={i} className="play-presence-hl">{part.text}</b> : <span key={i}>{part.text}</span>
+          ) : <span key={i}>{part.text}</span>
         ))}
       </span>
     </p>

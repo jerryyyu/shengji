@@ -217,12 +217,13 @@
   inset: -10% -40%;
   background: linear-gradient(105deg, transparent 44%, rgba(255, 255, 255, 0.5) 50%, transparent 56%);
   transform: translateX(-120%);
-  animation: coll-sheen 6s ease-in-out infinite;
+  /* one pass as the page opens, then the foil rests */
+  animation: coll-sheen var(--dur-pulse) ease-in-out var(--dur-reflow) both;
   pointer-events: none;
 }
 @keyframes coll-sheen {
-  0%, 78% { transform: translateX(-120%); }
-  94%, 100% { transform: translateX(120%); }
+  from { transform: translateX(-120%); }
+  to { transform: translateX(120%); }
 }
 @media (prefers-reduced-motion: reduce) {
   .coll-tile.foil .coll-tile-stage::after { animation: none; }

@@ -17,6 +17,18 @@ RED = "#ff6b6b"
 
 # ---------- parts ----------
 
+# web/src/lineIcons.ts: the app's line icons, one 2px stroke in the text's colour
+ICON_PATHS = {
+    "chat": "M5.5 4.5h13a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 3.5V16h-1A1.5 1.5 0 0 1 4 14.5V6a1.5 1.5 0 0 1 1.5-1.5z",
+    "die": "M6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-11A2.5 2.5 0 0 1 6.5 4zM9 9h.01M12 12h.01M15 15h.01",
+    "flame": "M12 3.5c.6 3 4.5 4.8 4.5 9.5a4.5 4.5 0 0 1-9 0c0-2.2 1.2-3.7 2.2-4.6.2 1.5.9 2.4 1.8 2.9.6-2.8-.4-5.2.5-7.8z",
+}
+
+
+def icon(name, size=16):
+    return (f'<svg viewBox="0 0 24 24" width="{size}" height="{size}" fill="none" stroke="currentColor" stroke-width="2" '
+            f'stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex:none"><path d="{ICON_PATHS[name]}"/></svg>')
+
 def ring(secs, frac, size=28, color=GOLD, on_dark=True):
     """The one timer: a 3 px ring that drains; the seconds left sit inside with clear space to the stroke."""
     hole = size - 6
@@ -463,7 +475,7 @@ def ipad_fill(w=1376, h=1032):
     tcw = round(hcw * .72)
     hud = (f'<div style="position:absolute;left:0;right:0;top:0;height:60px;background:#171a21;border-bottom:1px solid #2b323e;display:flex;align-items:center;'
            f'justify-content:space-between;padding:0 24px;font:700 15px {FONT}"><span><span style="color:{B}">●</span> Us 2 &nbsp; ♣ 2 &nbsp; '
-           f'<span style="color:{O}">●</span> Them 2 &nbsp; <span style="color:{O}">35</span>/80</span><span>💬 &nbsp; ⋯</span></div>')
+           f'<span style="color:{O}">●</span> Them 2 &nbsp; <span style="color:{O}">35</span>/80</span><span>{icon("chat")} &nbsp; ⋯</span></div>')
 
     def seat_panel(name, team, x=None, right=None, y=0):
         pos = f"left:{x}px" if x is not None else f"right:{right}px"
@@ -538,8 +550,8 @@ def f7_connection():
 
 
 def offline_panel():
-    gchat = ('<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;background:rgba(17,20,26,.4);border:1px solid #333b49;opacity:.45">'
-             '<span style="font-size:15px">💬</span><span style="font-size:13px;font-weight:700">Chat</span></div>')
+    gchat = ('<div style="display:flex;align-items:center;gap:10px;min-height:40px;opacity:.45">'
+             '<span style="font-size:16px">Chat</span></div>')
     return play_tab(GUEST, "Casual", offline=True, panel=tpanel("Offline", "You and 3 bots", [], [bot(2), you()], [bot(1, O), bot(3, O)],
                                                                   btn("Start") + LEAVE, extra=gchat))
 
@@ -747,7 +759,7 @@ def build_core():
     for i, (anchor, title, fn) in enumerate(FLOWS, 1):
         rows = "".join(b.row(lbl, steps, "proposed") for lbl, steps in fn())
         if anchor == "game-over":
-            rows = rows.replace('<span class="tag proposed">proposed</span>', '<span class="tag undecided">proposed — not decided</span>')
+            rows = rows.replace('<span class="tag proposed">Proposed</span>', '<span class="tag undecided">Proposed, not decided</span>')
         secs.append(f'<section id="{anchor}" class="flow"><h2><span class="num">{i}</span>{title}</h2><div class="rows">{rows}</div></section>')
     toc = "".join(f'<li><a href="#{a}">{t}</a></li>' for a, t, _ in FLOWS)
     qs = "".join(f"<li>{q}</li>" for q in QUESTIONS)
@@ -794,9 +806,9 @@ def play_tab_today(u=GUEST):
 
 
 def streak_chip(n, size=13):
-    """The day streak as Leaderboard.tsx's DayStreak draws it: a gold flame and
-    the number, no words, only from 2 days on."""
-    return (f'<span style="flex:none;margin-left:6px;color:{GOLD};font-size:{size}px;font-weight:700">\U0001F525{n}</span>'
+    """The day streak as Leaderboard.tsx's DayStreak draws it: a gold line flame
+    and the number, no words, only from 2 days on."""
+    return (f'<span style="flex:none;margin-left:6px;color:{GOLD};font-size:{size}px;font-weight:700">{icon("flame", size)}{n}</span>'
             if n >= 2 else "")
 
 
@@ -906,7 +918,7 @@ def name_sheet(name="Gentle Tractor", device_line=True):
     """The one identity sheet (components/GuestChip.tsx IdentitySheet): name with the die, sign-in, terms, Done."""
     field = ('<div style="height:48px;border-radius:12px;background:#11141a;border:1.5px solid #f2c14e;display:flex;align-items:center;'
              f'justify-content:space-between;padding:0 8px 0 14px;font-size:17px"><span>{name}<span style="display:inline-block;width:2px;height:20px;'
-             'background:#f2c14e;margin-left:2px;vertical-align:middle"></span></span><span style="font-size:20px">🎲</span></div>')
+             'background:#f2c14e;margin-left:2px;vertical-align:middle"></span></span>' + icon("die", 20) + '</div>')
     status = '<div style="font-size:13px;color:#9aa3b2;text-align:center">On this iPhone only</div>' if device_line else ""
     signin = ('<div style="display:flex;flex-direction:column;gap:8px">' + provider_btn("Sign in with Apple", "apple")
               + provider_btn("Sign in with Google", "google") + '</div>')

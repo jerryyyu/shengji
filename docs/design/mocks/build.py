@@ -134,7 +134,7 @@ ARROW = '<div class="arrow">→</div>'
 
 
 def row(label, steps, kind="today"):
-    return (f'<div class="sbrow {kind}"><div class="rowlabel"><span class="tag {kind}">{kind}</span> {label}</div>'
+    return (f'<div class="sbrow {kind}"><div class="rowlabel"><span class="tag {kind}">{kind.capitalize()}</span> {label}</div>'
             f'<div class="strip">{ARROW.join(steps)}</div></div>')
 
 
@@ -227,7 +227,8 @@ def phone(body, active="Play", title=None, user="G", overlay="", tabs=TABS):
 
 
 def chip(name, sub="Guest", initial="G", edit=False):
-    pen = '<span style="color:#9aa3b2;font-size:13px">✎</span>' if edit else ""
+    pen = ('<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#9aa3b2" stroke-width="2" stroke-linecap="round" '
+           'stroke-linejoin="round"><path d="M4.5 19.5l1-4L15.5 5.5l3 3-10 10zM13.5 7.5l3 3"/></svg>') if edit else ""
     return (f'<div style="align-self:center;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;'
             f'background:#242a35;border:1px solid #333b49;font-size:14px;font-weight:600">'
             f'<span style="width:24px;height:24px;border-radius:12px;background:#2f3a4d;display:flex;align-items:center;justify-content:center;font-size:11px">{initial}</span>'
@@ -485,8 +486,8 @@ def chat_row(last="", unread=0):
     if not last:
         cut("chat row placeholder", "Say hi to the table")
     txt = last
-    return ('<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;background:rgba(17,20,26,.55);border:1px solid #333b49">'
-            '<span style="font-size:15px">💬</span><span style="font-size:13px;font-weight:700">Chat</span>'
+    return ('<div style="display:flex;align-items:center;gap:10px;min-height:40px">'
+            '<span style="font-size:16px">Chat</span>'
             f'<span style="flex:1;font-size:12px;color:#9aa3b2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{txt}</span>{badge}'
             '<span style="color:#9aa3b2">›</span></div>')
 
@@ -611,7 +612,7 @@ def one_table_ui():
         shot(in_game, 844, 390, "The game starts", "The same log carries into the game (bubbles and the chat button, as today) and through every Next game."),
     ], "proposed")
 
-    group = ('<div class="grouphead"><span class="tag proposed">proposed</span> Proposed: one table UI for Play and rooms</div>'
+    group = ('<div class="grouphead"><span class="tag proposed">Proposed</span> One table UI for Play and rooms</div>'
              '<p class="cap">Not two screens that look alike, but one panel component. A room is a Play table with a code. It sits where Play sits, '
              'on every device; a link lands in it; it holds the whole evening from waiting to Leave; and it has the same chat. '
              'Today neither the room lobby (<code>Room.tsx</code>) nor the Play panel (<code>queue/TablePanel.tsx</code>) has chat; '
@@ -1271,7 +1272,7 @@ section h2{font-family:var(--display);font-size:24px;margin:0 0 8px;display:flex
 .screen{overflow:hidden;border-radius:10px;border:1px solid var(--line);background:var(--panel)}
 .note{font-size:12px;color:var(--muted);line-height:1.35}
 .arrow{align-self:center;color:#6b7484;font-size:22px;padding:0 2px;flex-shrink:0}
-.tag{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:2px 8px;border-radius:999px;border:1px solid var(--line);margin-right:4px}
+.tag{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;border:1px solid var(--line);margin-right:4px}
 .tag.today{color:var(--muted)}
 .tag.proposed{color:var(--blue);border-color:var(--blue)}
 .decide{margin-top:16px;padding:14px 18px;border-radius:14px;background:var(--panel);border:1px solid var(--line);max-width:110ch}
@@ -1304,7 +1305,7 @@ def build():
 "drawn from code" have no screenshot and are built from the cited lines), then one proposed path in the green table panel that is live on Play today. Every proposal keeps
 Jerry's rules: phone sideways in game and portrait in the lobby, iPad uses the desktop layout, guests match signed-in minus rating, leaderboard and saved games, few ways to play,
 Us / Them, the join penalty said up front (relaxed 11-14: 1 minute, ranked only), and (Jerry 11-14) Allow joiners ON by default in created rooms: strangers pressing Play can take a bot's seat unless the opener switches it off.</p>
-<div class="legend"><span><span class="tag today">today</span> how it works on <code>main</code> (ecdbea6f)</span><span><span class="tag proposed">proposed</span> a mock for a decision</span></div>
+<div class="legend"><span><span class="tag today">Today</span> how it works on <code>main</code> (ecdbea6f)</span><span><span class="tag proposed">Proposed</span> a mock for a decision</span></div>
 </header>
 <nav class="toc" aria-label="Sections"><ol>{toc}</ol></nav>
 {''.join(sections)}

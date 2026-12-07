@@ -62,19 +62,19 @@ def projectable_reply_clone(clone: Any, pos: int, *, search: Any, fast: Any) -> 
 
 def record_finished_values(
     frame: Any,  # noqa: ANN401
-    clone_spans: list[tuple[int, int]],
+    clone_spans: list[tuple[Any, int]],
     vals: Any,  # noqa: ANN401
     *,
     seat: int,
 ) -> None:
-    """Store winning Ply-3 trick values (in ``frame.seat`` team sign) keyed by clone id."""
+    """Store ``(clone, value)`` for Ply-3 trick values (in ``frame.seat`` team sign) keyed by clone id."""
     if sum(n for _, n in clone_spans) != len(vals):
         return
     sign_team = 1.0 if (int(seat) - frame.seat) % 2 == 0 else -1.0
-    finished: dict[int, float] = {}
+    finished: dict[int, tuple[Any, float]] = {}
     cursor = 0
-    for cid, cnt in clone_spans:
-        finished[cid] = sign_team * float(max(vals[cursor:cursor + cnt]))
+    for clone, cnt in clone_spans:
+        finished[id(clone)] = (clone, sign_team * float(max(vals[cursor:cursor + cnt])))
         cursor += cnt
     frame.finished_values = finished
 
@@ -110,7 +110,7 @@ def project_fourth_ply(
         if move not in replies:
             replies[move] = _fourth_reply_entry(cards, clone, rel, ctx=context)
         result.append((parent, *replies[move]))
-    context[8].append((id(clone), len(result)))
+    context[8].append((clone, len(result)))
     return result
 
 
@@ -150,7 +150,9 @@ def lookup_finished_values(
     for i, pos in enumerate(positions):
         val = None
         if pos.phase == "play" and len(pos.history) == expected_tricks and not (pos.trick is not None and pos.trick.plays):
-            val = cache.get(id(pos))
+            entry = cache.get(id(pos))
+            if entry is not None and entry[0] is pos:
+                val = entry[1]
         if val is not None:
             hit_idx.append(i)
             hit_vals.append(val)

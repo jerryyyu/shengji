@@ -59,26 +59,6 @@ def _validate_world(rnd: Round, world, world_index: int, max_hand_cards: int):
     return copied, list(buried)
 
 
-def _solve_lead_leaf(
-    session: CompactWorldSession,
-    leaf: Round,
-    *,
-    key: object,
-    level: bool,
-    keys: dict[object, int],
-) -> int:
-    if leaf.phase == "round_end":
-        return leaf.attacker_points
-    if not level:
-        return session.solve(leaf).attacker_points
-    if key is not None and key in keys:
-        return keys[key]
-    points = session.solve_level(leaf)
-    if key is not None:
-        keys[key] = points
-    return points
-
-
 def exact_root_means(
         rnd: Round, seat: int, actions: Sequence[Sequence[str]], worlds,
         leaf_fn: Callable, check_budget: Callable | None, *,
@@ -125,19 +105,18 @@ def exact_root_means(
         session = CompactWorldSession(
             world_root, max_hand_cards=max_hand_cards, max_nodes=max_nodes,
             check_budget=check_budget, alpha_beta=True, level=level)
-        keys: dict[object, int] = {}
         for action_index, action in enumerate(candidate_actions):
             leaf = leaf_fn(world_root, seat, hands, buried, action, world_index)
             if type(leaf) is not Round:
                 _refuse("leaf_fn must return a Round")
             if check_budget is not None:
                 check_budget()
-            play_key = (
-                session.play_key(world_root, action)
-                if level and leaf.trick is not None and len(leaf.trick.plays) == 1
-                else None
-            )
-            points = _solve_lead_leaf(session, leaf, key=play_key, level=level, keys=keys)
+            if leaf.phase == 'round_end':
+                points = leaf.attacker_points
+            elif level:
+                points = session.solve_level(leaf)
+            else:
+                points = session.solve(leaf).attacker_points
             means[action_index] += category_signed_level(
                 signed_level_category(points, leaf.is_attacker(seat)))
         completed += 1

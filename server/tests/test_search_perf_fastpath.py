@@ -13,7 +13,7 @@ from shengji.ai.heuristic import HeuristicBot
 from shengji.engine import fast
 from shengji.engine.game import Game
 from shengji.engine.round import Round
-from shengji.train import _slots_fast, pv_exact_deep, pv_tree_search as search, unified_slots as us
+from shengji.train import _slots_fast, pv_tree_search as search, unified_slots as us
 
 
 def _tiny_readout_model() -> urn.UnifiedReadoutNumpy:
@@ -143,7 +143,7 @@ def test_encode_history_refused_throw_exact_addition_order() -> None:
     inp_att["tok_att"][0, 17] = 1.0
 
     # Reference computation preserving exact left-to-right addition before pos_emb.
-    w, wt = model.w, model._wt
+    w = model.w
     ti = np.asarray(inp_att["tok_int"], np.int64)
     n_tok = len(ti)
     ce = model._card_table(inp_att)
@@ -152,17 +152,18 @@ def test_encode_history_refused_throw_exact_addition_order() -> None:
     f = model.dtype
     meta = np.concatenate([model._eye[4][pos], model._eye[5][lead],
                            np.asarray(inp_att["tok_f"], f), model._eye[4][role]], -1)
-    x = (meta @ wt["tok_meta.weight"] + w["tok_meta.bias"] + w["trick_emb.weight"][trick]
+    x = (meta @ w["tok_meta.weight"].T + w["tok_meta.bias"] + w["trick_emb.weight"][trick]
          + np.asarray(inp_att["tok_cards"], f) @ ce
-         + (np.asarray(inp_att["tok_att"], f) @ ce) @ wt["att_proj.weight"]
-         + w["pos_emb.weight"][:n_tok] + w["rel_emb.weight"][(seat - int(inp_att["seat"])) % 4])
+         + (np.asarray(inp_att["tok_att"], f) @ ce) @ w["att_proj.weight"].T
+         + w["pos_emb.weight"][:n_tok])
+    x = x + w["rel_emb.weight"][(seat - int(inp_att["seat"])) % 4]
     causal = np.tril(np.ones((n_tok, n_tok), bool))
     for i in range(int(model.config["enc_layers"])):
         p = f"encoder.layers.{i}."
         x = x + model._mha(p + "self_attn.", bn._ln(x, w[p + "norm1.weight"], w[p + "norm1.bias"]), causal)
         h = bn._ln(x, w[p + "norm2.weight"], w[p + "norm2.bias"])
-        h = np.maximum(h @ wt[p + "linear1.weight"] + w[p + "linear1.bias"], 0.0)
-        x = x + h @ wt[p + "linear2.weight"] + w[p + "linear2.bias"]
+        h = np.maximum(h @ w[p + "linear1.weight"].T + w[p + "linear1.bias"], 0.0)
+        x = x + h @ w[p + "linear2.weight"].T + w[p + "linear2.bias"]
     ref = bn._ln(x, w["enc_norm.weight"], w["enc_norm.bias"])
     np.testing.assert_array_equal(model.encode_history(inp_att), ref)
 
@@ -252,42 +253,20 @@ def test_readout_reply_ply_respects_batch_gate_and_memo_accounting(monkeypatch: 
     assert bot.unified_reply_memo == 0
 
 
-def test_exact_deep_play_key_deduplicates_interchangeable_leads(monkeypatch: pytest.MonkeyPatch) -> None:
-    rnd = _advance_deal(77777, plies=76)
-    while rnd.phase == "play" and (rnd.trick.plays or max(len(h) for h in rnd.hands) > 5):
-        rnd.play(rnd.turn, HeuristicBot().decide_play(rnd, rnd.turn))
-    if rnd.phase != "play" or rnd.trick.plays:
-        pytest.skip("seed did not land on a <=5-card lead")
-    seat = rnd.turn
-    actions = [[c] for c in rnd.hands[seat][:3]]
-    world = ([list(h) for h in rnd.hands], list(rnd.buried))
-
-    def lead_only(world_root: Round, s: int, _h: object, _b: object, act: list[str], _wi: int) -> Round:
-        child = copy.deepcopy(world_root)
-        child.play(s, list(act))
-        return child
-
-    orig_play_key = pv_exact_deep.CompactWorldSession.play_key
-    monkeypatch.setattr(pv_exact_deep.CompactWorldSession, "play_key", lambda _self, _r, _c: None)
-    ref_means, _ = pv_exact_deep.exact_root_means(
-        rnd, seat, actions, [world], lead_only, None, max_hand_cards=5, max_nodes=200_000, level=True,
-    )
-    monkeypatch.setattr(pv_exact_deep.CompactWorldSession, "play_key", orig_play_key)
-    dedup_means, _ = pv_exact_deep.exact_root_means(
-        rnd, seat, actions, [world], lead_only, None, max_hand_cards=5, max_nodes=200_000, level=True,
-    )
-    np.testing.assert_allclose(dedup_means, ref_means, atol=0.0, rtol=0.0)
-
-
-def test_slots_fast_partial_finished_lookup() -> None:
+def test_slots_fast_partial_finished_lookup_and_recycled_id_miss() -> None:
     hit_pos = SimpleNamespace(phase="play", history=[0, 1, 2], trick=SimpleNamespace(plays=[]))
     miss_pos = SimpleNamespace(phase="play", history=[0, 1, 2], trick=SimpleNamespace(plays=[]))
-    frame = SimpleNamespace(tricks=2, seat=1, finished_values={id(hit_pos): 0.75})
+    other_pos = SimpleNamespace(phase="play", history=[0, 1, 2], trick=SimpleNamespace(plays=[]))
+    frame = SimpleNamespace(tricks=2, seat=1, finished_values={})
+    _slots_fast.record_finished_values(frame, [(hit_pos, 2)], [0.25, 0.75], seat=1)
+    # A different object colliding on the same id key must miss, not inherit stale values.
+    frame.finished_values[id(other_pos)] = (hit_pos, 9.99)
     bot = SimpleNamespace(unified_value_rows=0, unified_value_memo=0)
     evaluator = SimpleNamespace(unified_bot=bot, positions=0, model_rows=0)
-    res = _slots_fast.lookup_finished_values(frame, [hit_pos, miss_pos], [1, 2], evaluator=evaluator)
+    res = _slots_fast.lookup_finished_values(frame, [hit_pos, miss_pos, other_pos], [1, 2, 1], evaluator=evaluator)
     assert res is not None
     missing, vals = res
-    assert missing == [1]
+    assert missing == [1, 2]
     assert vals[0] == 0.75
     assert (evaluator.positions, evaluator.model_rows, bot.unified_value_rows, bot.unified_value_memo) == (1, 1, 1, 1)
+    assert _slots_fast.lookup_finished_values(frame, [other_pos], [1], evaluator=evaluator) is None

@@ -27,12 +27,13 @@ from . import belief_numpy as bn
 from .unified_numpy import PACKAGE_MAX_BYTES, UnifiedNumpy, UnifiedNumpyError, _ln
 
 try:
-    from ._cwv_math import (
-        bias_relu_inplace as _bias_relu,
-        residual_add_bias_inplace as _residual_add_bias,
-    )
+    from ._cwv_math import bias_relu_inplace as _bias_relu
 except ImportError:
     _bias_relu = None
+
+try:
+    from ._cwv_math import residual_add_bias_inplace as _residual_add_bias
+except ImportError:
     _residual_add_bias = None
 
 SCHEMA = "shengji-unified-readout-numpy-v1"

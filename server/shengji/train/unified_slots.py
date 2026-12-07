@@ -125,15 +125,15 @@ def shared_trunk_belief(belief_model, model):
 
         def logits(self, inp, enc=None):
             u = self.unified
-            w, wt = self.w, self._wt
+            w = self.w
             if enc is None:
                 enc = u.trunk.encode_history(inp)
             q, g = u.card_states(inp, enc)
             self.shared.clear()
             self.shared.update(q=q, g=g, seat=int(inp["seat"]), plays=len(inp["tok_int"]))
-            out = (g @ wt["x_logits.weight"] + w["x_logits.bias"]).reshape(N_CARDS, 4)
+            out = (g @ w["x_logits.weight"].T + w["x_logits.bias"]).reshape(N_CARDS, 4)
             o = _ln(q, w["out.0.weight"], w["out.0.bias"])
-            return out + o @ wt["out.1.weight"] + w["out.1.bias"]
+            return out + o @ w["out.1.weight"].T + w["out.1.bias"]
 
     if type(belief_model) is not BeliefNumpy:
         raise UnifiedSlotError("the bot's belief model is not a served BeliefNumpy")

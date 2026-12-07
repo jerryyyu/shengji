@@ -24,6 +24,7 @@ import hashlib
 import json
 import math
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -33,6 +34,9 @@ try:
     from ._cwv_math import erf_array as _native_erf
 except ImportError:
     _native_erf = None
+
+from . import _smolgen_numpy as _sg
+from ._smolgen_numpy import SMOLGEN_COMPRESS as SMOLGEN_COMPRESS
 
 SCHEMA = "shengji-belief-numpy-v1"
 N_CARDS = 54
@@ -123,6 +127,7 @@ def expected_shapes(config: Mapping[str, Any], *, feature_dim: int, n_card_featu
                     "self_ff.0.weight": (d,), "self_ff.0.bias": (d,),
                     "self_ff.1.weight": (2 * d, d), "self_ff.1.bias": (2 * d,),
                     "self_ff.3.weight": (d, 2 * d), "self_ff.3.bias": (d,)})
+    out.update(_sg.smolgen_expected_shapes(config, BeliefNumpyError))
     return out
 
 
@@ -139,6 +144,9 @@ class BeliefNumpy:
     def __init__(self, config: Mapping[str, Any], weights: Mapping[str, np.ndarray],
                  metadata: Mapping[str, Any], dtype=np.float32):
         self.config = {k: config[k] for k in CONFIG_KEYS}
+        self.smolgen_dim = _sg.parse_smolgen_dim(config, BeliefNumpyError)
+        if self.smolgen_dim > 0:
+            self.config["smolgen_dim"] = self.smolgen_dim
         self.metadata = dict(metadata)
         self.temperature = float(self.metadata.get("temperature", 1.0))
         if not (0.1 <= self.temperature <= 10.0):
@@ -160,6 +168,7 @@ class BeliefNumpy:
         self._eye = {n: np.eye(n, dtype=dtype) for n in (4, 5)}
         self.d = int(self.config["d"])
         self.heads = int(self.config["heads"])
+        self._smolgen_t: dict[str, np.ndarray] = _sg.build_smolgen_transposes(w, self.smolgen_dim)
         self.package_sha256: str | None = None
 
     def __deepcopy__(self, memo):
@@ -167,12 +176,22 @@ class BeliefNumpy:
         return self
 
     # ---------------------------------------------------------------- forward
-    def _mha(self, prefix: str, x: np.ndarray, mask: np.ndarray | None) -> np.ndarray:
+    def _mha(self, prefix: str, x: np.ndarray, mask: np.ndarray | None,
+             *, attn_bias: np.ndarray | None = None) -> np.ndarray:
         w = self.w
         d = self.d
         qkv = x @ w[prefix + "in_proj_weight"].T + w[prefix + "in_proj_bias"]
-        out = _attend(qkv[..., :d], qkv[..., d:2 * d], qkv[..., 2 * d:], self.heads, mask)
+        if attn_bias is not None and mask is None:
+            out = _sg.attend_biased(qkv, self.heads, attn_bias, softmax=_softmax)
+        else:
+            out = _attend(qkv[..., :d], qkv[..., d:2 * d], qkv[..., 2 * d:], self.heads, mask)
         return out @ w[prefix + "out_proj.weight"].T + w[prefix + "out_proj.bias"]
+
+    def _smolgen_bias(self, x: np.ndarray, activation: Callable[[np.ndarray], np.ndarray] = _gelu) -> np.ndarray | None:
+        """Board-dependent ``(..., heads, 54, 54)`` attention bias for card self-attention."""
+        return _sg.compute_smolgen_bias(
+            x, params=(self.w, self._smolgen_t), dims=(self.heads, self.smolgen_dim), ops=(_ln, activation),
+        )
 
     def encode_history(self, inp: Mapping[str, np.ndarray]) -> np.ndarray:
         """``(T, d)``: the actor-frame encoder states of the plays before the decision."""
@@ -236,7 +255,7 @@ class BeliefNumpy:
             q = q + f @ w[f"ff.{i}.3.weight"].T + w[f"ff.{i}.3.bias"]
         if self.config["card_self_attn"]:
             x = _ln(q, w["self_ln.weight"], w["self_ln.bias"])
-            q = q + self._mha("self_attn.", x, None)
+            q = q + self._mha("self_attn.", x, None, attn_bias=self._smolgen_bias(x))
             f = _ln(q, w["self_ff.0.weight"], w["self_ff.0.bias"])
             f = _gelu(f @ w["self_ff.1.weight"].T + w["self_ff.1.bias"])
             q = q + f @ w["self_ff.3.weight"].T + w["self_ff.3.bias"]

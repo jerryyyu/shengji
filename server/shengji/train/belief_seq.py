@@ -60,6 +60,8 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
+from . import _smolgen as _sg
+from ._smolgen import SMOLGEN_COMPRESS as SMOLGEN_COMPRESS, SMOLGEN_WEIGHT_NAMES as SMOLGEN_WEIGHT_NAMES
 from .belief_eval import (SUBSETS, copy_terms, deal_bootstrap, fit_scalar, masked_softmax,
                           mean_ll, permute_within_strata, reliability, residualize,
                           sampler_probs, strata_of, summarize, uniform_probs)
@@ -275,9 +277,10 @@ def make_batch(part: Mapping[str, Any], round_ids: np.ndarray, rows: np.ndarray,
 # ------------------------------------------------------------------ model
 
 def build_model(*, d: int = 64, heads: int = 4, enc_layers: int = 1, xattn_layers: int = 2,
-                x_hidden: int = 256, card_self_attn: bool = True):
+                x_hidden: int = 256, card_self_attn: bool = True, smolgen_dim: int = 0):
     import torch
     from torch import nn
+    _sg.validate_smolgen_dim(smolgen_dim, card_self_attn=card_self_attn)
 
     class Attn(nn.Module):
         """Multi-head attention with separately supplied (precomputed) K/V."""
@@ -328,6 +331,8 @@ def build_model(*, d: int = 64, heads: int = 4, enc_layers: int = 1, xattn_layer
             self.grouped_xattn = False
             self.config = dict(d=d, heads=heads, enc_layers=enc_layers, xattn_layers=xattn_layers,
                                x_hidden=x_hidden, card_self_attn=card_self_attn)
+            if smolgen_dim > 0:
+                self.config["smolgen_dim"] = smolgen_dim
             self.card_id = nn.Parameter(torch.randn(N_CARDS, d) * 0.1)
             self.card_feat = nn.Linear(N_CARD_FEATURES, d)
             self.att_proj = nn.Linear(d, d, bias=False)
@@ -355,7 +360,12 @@ def build_model(*, d: int = 64, heads: int = 4, enc_layers: int = 1, xattn_layer
                 self.self_attn = nn.MultiheadAttention(d, heads, batch_first=True)
                 self.self_ff = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 2 * d), nn.GELU(),
                                              nn.Linear(2 * d, d))
+                if smolgen_dim > 0:
+                    _sg.init_smolgen_modules(self, d=d, heads=heads, smolgen_dim=smolgen_dim)
             self.out = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, N_RECV))
+
+        def _smolgen_bias(self, x: torch.Tensor) -> torch.Tensor:
+            return _sg.compute_smolgen_bias(self, x, heads=heads, smolgen_dim=smolgen_dim)
 
         def forward(self, b):
             R, T = b["tok_int"].shape[:2]
@@ -398,9 +408,7 @@ def build_model(*, d: int = 64, heads: int = 4, enc_layers: int = 1, xattn_layer
                     q = q + self.xattn[i](self.ln_q[i](q), k, v, mask)
                     q = q + self.ff[i](q)
             if hasattr(self, "self_attn"):
-                x = self.self_ln(q)
-                q = q + self.self_attn(x, x, x, need_weights=False)[0]
-                q = q + self.self_ff(q)
+                q = _sg.apply_card_self_attn(self, q, h)
             # the output heads stay fp32 under a bf16 autocast (a no-op in fp32)
             with torch.autocast("cpu", enabled=False):
                 return (self.x_logits(g.float()).view(B, N_CARDS, N_RECV)
@@ -537,6 +545,8 @@ def load_init(path: str) -> dict[str, Any]:
     if not isinstance(saved, Mapping) or "model" not in saved or "config" not in saved:
         raise BeliefSeqError(f"--init {path}: not a belief_seq checkpoint (no model/config)")
     config = {k: saved["config"][k] for k in CONFIG_KEYS}
+    if saved["config"].get("smolgen_dim", 0):
+        config["smolgen_dim"] = int(saved["config"]["smolgen_dim"])
     weights = {k: v.detach().cpu().float().numpy() for k, v in saved["model"].items()}
     # a checkpoint records no widths: its weight shapes are checked against this trainer's
     return {"kind": "checkpoint", "path": str(path), "sha256": hashlib.sha256(raw).hexdigest(),
@@ -593,20 +603,9 @@ def resolve_arch(args, init_config: Mapping[str, Any] | None) -> dict[str, Any]:
     return arch
 
 
-def apply_init(model, init: Mapping[str, Any]) -> None:
+def apply_init(model, init: Mapping[str, Any], *, allow_missing_smolgen: bool = False) -> None:
     """Load ``init``'s weights into ``model`` (strict: same names and shapes)."""
-    import torch
-    sd = model.state_dict()
-    w = init["weights"]
-    if set(sd) != set(w):
-        raise BeliefSeqError(f"--init weights differ from the model: "
-                             f"{sorted(set(sd) ^ set(w))[:3]}")
-    new = {}
-    for k, ref in sd.items():
-        if tuple(w[k].shape) != tuple(ref.shape):
-            raise BeliefSeqError(f"--init {k}: shape {tuple(w[k].shape)} != {tuple(ref.shape)}")
-        new[k] = torch.from_numpy(np.array(w[k], np.float32)).to(ref.dtype)
-    model.load_state_dict(new, strict=True)
+    _sg.apply_init_weights(model, init, allow_missing_smolgen=allow_missing_smolgen, error_cls=BeliefSeqError)
 
 
 # ------------------------------------------------------------------ streaming

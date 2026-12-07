@@ -50,6 +50,7 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
+from . import _smolgen as _sg
 from . import belief_seq as bs
 from . import recipe_upgrades as ru
 from . import unified_seq as us
@@ -543,6 +544,8 @@ def _run_identity(args, *, declare_data=None) -> dict:
         keys += ("microbatch_rounds",)
     if getattr(args, "suit_aug", False):
         keys += ("suit_aug",)
+    if getattr(args, "smolgen_dim", 0):
+        keys += ("smolgen_dim",)
     if getattr(args, "bf16", False):
         keys += ("bf16",)
     if getattr(args, "require_finite_grad", False):
@@ -580,7 +583,12 @@ def train(args) -> int:
         return 1
 
 
+def _attach_zero_smolgen(saved: Mapping[str, Any], smolgen_dim: int):
+    return _sg.attach_zero_smolgen(saved, smolgen_dim, build_fn=build, error_cls=UnifiedReadoutError)
+
+
 def _train(args, out: Path, status: str) -> int:
+    smolgen_dim = _sg.validate_smolgen_arg(args, UnifiedReadoutError)
     if getattr(args, "microbatch_rounds", None) is not None and args.microbatch_rounds < 1:
         raise UnifiedReadoutError("--microbatch-rounds must be positive")
     recipe = ru.validate_train_recipe(args, UnifiedReadoutError)
@@ -616,6 +624,7 @@ def _train(args, out: Path, status: str) -> int:
         from .declare_aux import auxiliary_loss_terms, declare_loss_summary, declare_loss_vector, make_head
         from .rt6_declare_labels import read_excluded_keys
 
+        _sg.refuse_smolgen_with_declare(smolgen_dim, has_declare=True, error_cls=UnifiedReadoutError)
         if not args.init_readout_ckpt or not args.init_sha256:
             raise UnifiedReadoutError("joint declare requires an exact whole-readout initializer")
         excluded = read_excluded_keys(*declare["excluded_keys"])
@@ -626,16 +635,8 @@ def _train(args, out: Path, status: str) -> int:
         # a trunk of another size, from random weights: no package can warm it
         if args.init or args.init_ckpt or args.init_readout_ckpt:
             raise UnifiedReadoutError("--scratch-arch takes no init")
-        arch = dict(bs.DEFAULT_ARCH)
-        outcome_history_width = None
-        for item in args.scratch_arch.split(","):
-            k, v = item.split("=")
-            if k == "outcome_history_width":
-                outcome_history_width = int(v)
-                continue
-            if k not in arch:
-                raise UnifiedReadoutError(f"--scratch-arch: unknown key {k}")
-            arch[k] = type(arch[k])(int(v))
+        arch, outcome_history_width = _sg.parse_scratch_arch(
+            args.scratch_arch, bs.DEFAULT_ARCH, smolgen_dim, error_cls=UnifiedReadoutError)
         model = build(arch, outcome_history_width=outcome_history_width)
         layout = dict(arch)
         if "outcome_history_width" in model.config["heads"]:
@@ -644,18 +645,14 @@ def _train(args, out: Path, status: str) -> int:
     elif args.init_readout_ckpt:
         if args.init or args.init_ckpt:
             raise UnifiedReadoutError("--init-readout-ckpt is the whole init")
-        if args.init_sha256:
-            with Path(args.init_readout_ckpt).open("rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                if digest != args.init_sha256:
-                    raise UnifiedReadoutError(f"--init readout sha256 {digest} != --init-sha256 {args.init_sha256}")
-                stream.seek(0)
-                model, _ = load_checkpoint(stream)
-        else:
-            model, _ = load_checkpoint(args.init_readout_ckpt)
-            digest = us.sha256_file(args.init_readout_ckpt)
-        if hasattr(model, "declare_head"):
-            raise UnifiedReadoutError("readout initializer must precede joint declaration training")
+        with Path(args.init_readout_ckpt).open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if args.init_sha256 and digest != args.init_sha256:
+                raise UnifiedReadoutError(f"--init readout sha256 {digest} != --init-sha256 {args.init_sha256}")
+            stream.seek(0)
+            model, saved_init = load_checkpoint(stream)
+        model = _sg.prepare_readout_ckpt_init((model, saved_init), smolgen_dim, has_declare=declare is not None,
+                                              build_fn=build, error_cls=UnifiedReadoutError)
         if declare is not None:
             model.declare_head = make_head(model.config["trunk"], declare["width"])
             model.config["heads"]["declare_width"] = declare["width"]
@@ -667,13 +664,12 @@ def _train(args, out: Path, status: str) -> int:
             raise UnifiedReadoutError(f"--init sha256 {init['sha256']} != --init-sha256 {args.init_sha256}")
         bs.check_init_identity(init, args.data)
         arch = {k: init["config"][k] for k in bs.DEFAULT_ARCH}
+        allow_missing = _sg.merge_init_smolgen(arch, init["config"], smolgen_dim, error_cls=UnifiedReadoutError)
         model = build(arch)
-        bs.apply_init(model.trunk, init)
+        bs.apply_init(model.trunk, init, allow_missing_smolgen=allow_missing)
     if args.init_ckpt:
         warm, _ = us.load_checkpoint(args.init_ckpt)
-        for a, b_ in zip(model.trunk.state_dict().values(), warm.trunk.state_dict().values()):
-            if not torch.equal(a, b_):
-                raise UnifiedReadoutError("--init-ckpt's trunk is not --init's trunk")
+        _sg.check_warm_trunk_match(model, warm, UnifiedReadoutError)
         model.q_head.load_state_dict(warm.q_head.state_dict())
         model.p_head.load_state_dict(warm.p_head.state_dict())
     if device.type != "cpu":
@@ -2065,6 +2061,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--loader-threads", type=int, default=3)
     t.add_argument("--buffer-chunks", type=int, default=24)
     t.add_argument("--suit-aug", action="store_true", help="uniformly relabel suits in each training batch")
+    t.add_argument("--smolgen-dim", type=int, default=0, help="zero-init card attention bias width (0 disables)")
     t.add_argument("--microbatch-rounds", type=int, help="maximum rounds per backward pass within a logical batch")
     t.add_argument("--rounds-per-batch", type=int, default=16)
     t.add_argument("--max-train-rows", type=int, default=None)

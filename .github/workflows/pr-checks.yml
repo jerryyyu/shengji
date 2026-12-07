@@ -331,6 +331,9 @@ jobs:
           tests/test_ranked_bots.py
           tests/test_engine_parity.py
           tests/test_fast_parity.py
+          tests/test_heuristic_follow_native.py
+          tests/test_heuristic_lead_native.py
+          tests/test_round_play_native.py
           tests/test_offline_fixture_gen.py
           tests/test_offline_server_fixture_gen.py
           tests/test_offline_bot.py
@@ -1035,8 +1038,6 @@ jobs:
             tests/test_harvest_legal.py \
             tests/test_harvest_report.py \
             tests/test_harvest_schema.py \
-            tests/test_heuristic_follow_native.py \
-            tests/test_heuristic_lead_native.py \
             tests/test_heuristic_lead_prefilter.py \
             tests/test_human_shards.py \
             tests/test_invariants.py \
@@ -1047,7 +1048,6 @@ jobs:
             tests/test_provenance_admission.py \
             tests/test_report_fold_throw_fail.py \
             tests/test_rl.py \
-            tests/test_round_play_native.py \
             tests/test_s0_search.py \
             tests/test_sampler_constraints.py \
             tests/test_sampler_voids.py \

@@ -1,0 +1,19 @@
+name: claude-probe-2520
+on:
+  push:
+    branches: [claude/probe-2520-seedwindows]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: seed-window probe
+        run: bash server/scripts/claude_probe_2520.sh

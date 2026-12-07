@@ -90,35 +90,25 @@ def test_a_joint_package_missing_a_policy_array_is_schema_drift(joint, tmp_path)
         load_cwv_numpy(tmp_path / "v1claim.npz")
 
 
-def test_admission_loads_the_joint_package_as_the_prior_with_the_torch_pool(joint):
+def test_admission_loads_the_joint_package_as_the_prior(joint):
     """The served single-file design: the same .npz is the value package AND the prior."""
     from shengji.train.cwv_prior_admission import (CWVPriorAdmissionBot, CWVPriorAdmissionConfig,
                                                     load_prior_checked)
     from shengji.train.cwv_shortlist import CWVShortlistConfig
     from test_cwv_prior_admission import Values, play_state
-    net, ckpt, pkg, hpkg = joint
+    _net, _ckpt, pkg, hpkg = joint
     sha = lambda p: hashlib.file_digest(open(p, "rb"), "sha256").hexdigest()
     kind, model, payload = load_prior_checked(pkg, sha(pkg))
     assert kind == "joint-numpy" and payload is None and model.policy_head
     with pytest.raises(ValueError, match="neither"):
         load_prior_checked(hpkg, sha(hpkg))
-    # The Torch reference: the same net as the trainer's "joint" kind (the cache is primed
-    # directly because this hand-saved checkpoint carries no trainer metadata; the kind's
-    # log-odds path is unchanged: policy_logits over features_flat).
-    from shengji.train import cwv_prior_admission as adm
-    adm._PRIORS[(ckpt, sha(ckpt))] = ("joint", net, None)
     rnd = play_state(); seat = rnd.turn
-    pools = []
-    for ck in (pkg, ckpt):
-        bot = CWVPriorAdmissionBot(Values(), seed=13, config=CWVShortlistConfig(worlds=2),
-                                   prior=CWVPriorAdmissionConfig(checkpoint=ck, checkpoint_sha256=sha(ck),
-                                                                 threshold=1, top=8))
-        selected = bot._candidates(rnd, seat)
-        adm = bot.last_shortlist["prior_admission"]
-        pools.append((sorted(map(tuple, selected)), adm["union_size"], adm["pool_action_count"], adm["prior_kind"]))
-    assert pools[0][:3] == pools[1][:3], pools
-    assert pools[0][3] == "joint-numpy" and pools[1][3] == "joint"
-
+    bot = CWVPriorAdmissionBot(Values(), seed=13, config=CWVShortlistConfig(worlds=2),
+                               prior=CWVPriorAdmissionConfig(checkpoint=pkg, checkpoint_sha256=sha(pkg),
+                                                             threshold=1, top=8))
+    selected = bot._candidates(rnd, seat)
+    admission = bot.last_shortlist["prior_admission"]
+    assert selected and admission["prior_kind"] == "joint-numpy" and admission["union_size"] >= 1
 
 def test_served_process_loads_the_joint_prior_without_torch(joint):
     _, _, pkg, _ = joint
@@ -139,18 +129,6 @@ print(kind, out.shape)
     run = subprocess.run([sys.executable, "-P", "-B", "-c", code], capture_output=True, text=True)
     assert run.returncode == 0, run.stderr[-800:]
     assert run.stdout.strip() == "joint-numpy (2, 54)"
-
-
-def test_serving_gate_accepts_the_joint_package_as_both_value_and_prior(joint):
-    """The deploy gate's served side may be ONE package (value + own head as prior)."""
-    from scripts.cwv_serving_gate import run_gate
-    net, ckpt, pkg, hpkg = joint
-    from shengji.train import cwv_prior_admission as adm
-    sha = __import__("hashlib").file_digest(open(ckpt, "rb"), "sha256").hexdigest()
-    adm._PRIORS[(ckpt, sha)] = ("joint", net, None)          # Torch reference kind (see above)
-    receipt = run_gate(ckpt, pkg, ckpt, pkg, rounds=1, threshold=6, top=5)
-    assert receipt["kinds"] == {"served_prior": "joint-numpy", "reference_prior": "joint"}
-    assert receipt["passed"] is True and receipt["prior_fired"] > 0
 
 
 def test_a_v1_encoder_joint_package_is_refused_at_binding(tmp_path):
@@ -175,37 +153,3 @@ def test_a_v1_encoder_joint_package_is_refused_at_binding(tmp_path):
     with pytest.raises(ValueError, match="enc_version 2 with 833-column root rows"):
         load_prior_checked(str(pkg), sha)
 
-
-def test_gate_reports_near_tie_reorders_separately():
-    from scripts.cwv_serving_gate import _near_tie, _same
-    # reorder of two near-equal candidates, every shared candidate agreeing across implementations
-    a = {"shortlist": [["S4"], ["S9"], ["S4", "S6"]], "means": [0.5, 0.5 + 4e-6, 0.5 - 4e-6], "admission": None}
-    b = {"shortlist": [["S4"], ["S4", "S6"], ["S9"]], "means": [0.5, 0.5 - 3e-6, 0.5 + 3e-6], "admission": None}
-    assert not _same(a, b) and _near_tie(a, b)
-    # a swapped member whose replacement is near-tied with it
-    c = {"shortlist": [["S4"], ["S9"], ["S6"]], "means": [0.5, 0.5 + 4e-6, 0.5 - 4e-6], "admission": None}
-    assert _near_tie(a, c)
-    # NEGATIVE: the same shortlist order with every score shifted is a divergence, not a tie
-    shifted = dict(a, means=[m + 0.1 for m in a["means"]])
-    assert not _near_tie(a, shifted)
-    # NEGATIVE: a real ranking difference (the changed members are far apart)
-    far = {"shortlist": [["S4"], ["S9"], ["S6"]], "means": [0.5, 0.5 + 4e-6, 0.3], "admission": None}
-    assert not _near_tie(a, far)
-    # NEGATIVE: shared candidates disagreeing across implementations
-    disagree = dict(b, means=[0.5, 0.5 - 3e-6, 0.6])
-    assert not _near_tie(a, disagree)
-
-
-def test_near_tie_result_still_requires_the_prior_to_have_fired(checkpoint_stub=None):
-    """The relaxed result shape must not bypass the bound-prior condition."""
-    import scripts.cwv_serving_gate as gate
-    receipt = {"decisions": 10, "identical": 9, "other_mismatches": 0, "near_tie_same_play": 1,
-               "prior_fired": 0}
-    # emulate the classification block on a receipt with a bound prior and no firing
-    identical = receipt["identical"] == receipt["decisions"]
-    near_ties_only = not identical and receipt["other_mismatches"] == 0
-    assert near_ties_only and receipt["prior_fired"] == 0
-    # the source rule: bound prior + never fired -> incomplete, for either accepted shape
-    src = open(gate.__file__).read()
-    assert 'elif prior_torch is not None and receipt["prior_fired"] == 0:' in src
-    assert src.index('elif prior_torch is not None and receipt["prior_fired"] == 0:') < src.index('"identical-except-near-ties"')

@@ -209,7 +209,7 @@ def test_smolgen_attach_and_init_strict_guards(tmp_path):
         _sg.merge_scratch_smolgen(dict(ARCH), 32, 16, error_cls=ur.UnifiedReadoutError)
 
 
-def test_smolgen_refuses_joint_declaration_training(world, tmp_path):
+def test_smolgen_refuses_joint_declaration_training(world, tmp_path, monkeypatch):
     data = extract_dir(world["store"], tmp_path / "decl-data", calib=0.5, task_clusters=1)
     ckpt = _readout_ckpt(tmp_path, seed=9)
     _, saved = ur.load_checkpoint(str(ckpt))
@@ -233,6 +233,18 @@ def test_smolgen_refuses_joint_declaration_training(world, tmp_path):
     ])
     with pytest.raises(ur.UnifiedReadoutError, match="Smolgen trunk is not supported with joint declaration training"):
         ur._train(args_ur, tmp_path / "ur-out", str(tmp_path / "ur-out" / "status.log"))
+
+    # unified_readout._train also refuses a Smolgen --init-readout-ckpt even without --smolgen-dim.
+    monkeypatch.setattr(us, "_open_declare_data", lambda *_a, **_kw: object())
+    args_ur_inherited = ur.build_parser().parse_args([
+        "train", "--data", str(data), "--out", str(tmp_path / "ur-inherited-out"),
+        "--init-readout-ckpt", str(smolgen_ckpt), "--init-sha256", us.sha256_file(smolgen_ckpt),
+        "--declare-leg", *fake_leg, "--declare-model-sha", "c" * 64,
+        "--declare-excluded-keys", str(excluded), excluded_sha, "--declare-weight", "0.5",
+    ])
+    with pytest.raises(ur.UnifiedReadoutError, match="Smolgen trunk is not supported with joint declaration training"):
+        ur._train(args_ur_inherited, tmp_path / "ur-inherited-out",
+                  str(tmp_path / "ur-inherited-out" / "status.log"))
 
     # unified_seq._train refuses a Smolgen --init checkpoint when declare training is configured.
     smolgen_trunk_ckpt = tmp_path / "smolgen-trunk.pt"

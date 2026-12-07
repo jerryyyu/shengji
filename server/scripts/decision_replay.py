@@ -26,7 +26,8 @@ Usage::
     decision_replay.py record OUT --package-dir DIR   # write the recording
     decision_replay.py check FILE --package-dir DIR   # exit 1 on any differing row
 
-``check --out PATH`` also writes what this tree decided, for a diff against ``FILE``.
+``check --out PATH`` also writes what this tree decided, for a diff against ``FILE``;
+``--modules PATH`` writes the shengji modules the replay loaded.
 Exit 2: the bot could not be built or a round did not finish.
 """
 
@@ -358,6 +359,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--records", type=Path,
                         help="also write the digested records (clock fields removed), one "
                              "per decision row, to explain a changed digest")
+    parser.add_argument("--modules", type=Path,
+                        help="also write the sorted names of the shengji modules loaded once the "
+                             "replay ends: the served bot's runtime import closure")
     args = parser.parse_args(argv)
     args.log_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -369,6 +373,9 @@ def main(argv: list[str] | None = None) -> int:
     assert isinstance(rows, list)
     if args.records is not None:
         args.records.write_text(json.dumps(observed["records"], default=repr) + "\n")
+    if args.modules is not None:
+        loaded = sorted(name for name in sys.modules if name.split(".")[0] == "shengji")
+        args.modules.write_text(json.dumps(loaded, indent=0) + "\n")
     if args.command == "record":
         args.file.write_text(dump(observed))
         print(f"wrote {len(rows)} rows to {args.file}")

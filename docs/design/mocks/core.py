@@ -794,8 +794,7 @@ def play_tab_today(u=GUEST):
 
 
 def streak_chip(n, size=13):
-    """The day streak as Leaderboard.tsx's DayStreak draws it: a gold flame and
-    the number, no words, only from 2 days on."""
+    """The day streak as Leaderboard.tsx's DayStreak draws it: a gold flame and N, from 2 days on."""
     return (f'<span style="flex:none;margin-left:6px;color:{GOLD};font-size:{size}px;font-weight:700">\U0001F525{n}</span>'
             if n >= 2 else "")
 

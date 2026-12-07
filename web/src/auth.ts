@@ -302,9 +302,8 @@ async function signInAnswer(status: number, body: SignInBody | null): Promise<Au
   if (status === 409 && typeof detail === "object" && detail?.code === "account_exists") {
     throw new AccountExists(typeof detail.name === "string" && detail.name ? detail.name : t("home.holderFallback"));
   }
-  if (status !== 200 || !body) {
-    throw status === 429 ? new Error(t("roundend.srvSlowDown")) : failed("home.signInFailedStatus", status, detail);
-  }
+  if (status === 429) throw new Error(t("roundend.srvSlowDown"));
+  if (status !== 200 || !body) throw failed("home.signInFailedStatus", status, detail);
   if (typeof body.device_token === "string" && body.device_token && deviceAccountsApply()) {
     await keepDeviceSecret(body.device_token);
   }

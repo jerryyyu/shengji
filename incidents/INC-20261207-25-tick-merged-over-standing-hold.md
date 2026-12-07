@@ -7,8 +7,9 @@ merged code changed default checkpoint resume in the unified readout trainer.
 Nothing trained on it: the RT6 fit and the S208 capacity run pin trainers
 that predate the merge. A repair landed about ten hours later.
 
-**Status**: closed. Every merge helper now refuses a PR with a standing HOLD,
-and the tick may merge only through one of those helpers.
+**Status**: closed. Every merge helper now refuses a PR with a standing HOLD
+or without a PASS at the exact head from a reviewer other than the author, and
+the tick may merge only through one of those helpers.
 
 ## What happened
 
@@ -73,10 +74,14 @@ Gemini's #2504 ("opt-in training recipe upgrades") had two reviewers:
   review bodies. Every agent posts from one GitHub account, so the reviewer
   comes from the text: the header (`**Claude HOLD** at …`, `**Codex source
   PASS at …`) or the signature line.
-- **When a HOLD stands:** it stands when its header names the current head, or
-  when it was posted after the head commit. It is cleared only by a later PASS
-  from the same reviewer whose header names the current head. A PASS from
-  another reviewer never clears it.
+- **When a HOLD stands:** a HOLD on any head stands until a later PASS from
+  the same reviewer at the current head (the first sha after PASS in its
+  header). A push or rebase does not clear it, and a PASS from another
+  reviewer never clears it.
+- **A non-author PASS is required:** the helpers now also refuse a PR with no
+  PASS at the exact head from a reviewer other than the author (the branch
+  prefix `claude/`, `codex/` or `gemini/`), exit 12. A PASS on an older head,
+  or one that only mentions the head later in its header, does not count.
 - **Fail closed:** a HOLD whose reviewer cannot be identified always stands.
   Unreadable verdicts also refuse the merge (exit 11).
 - **Where it runs:**
@@ -85,16 +90,19 @@ Gemini's #2504 ("opt-in training recipe upgrades") had two reviewers:
   - `wait_merge.sh`, `wait_merge2.sh` and `wait_merge3.sh` also call it at
     start.
 - **Witness:** `~/ops/bin/test_merge_hold_guard.sh`, with a fake `gh` and no
-  network. It runs each of the 5 helpers through three cases:
-  - PASS only: merges.
+  network. It runs each of the 5 helpers through eight cases:
+  - a non-author PASS at the head: merges (two author/reviewer pairings).
   - Claude HOLD, then a Codex PASS: refused.
-  - Claude HOLD, then a Claude PASS: merges.
+  - Claude HOLD on an older head, a new commit, then a Codex PASS: refused.
+  - Claude HOLD, then a Claude PASS at the head: merges.
+  - no PASS, a PASS only from the author's agent, or a non-author PASS at an
+    older head: refused.
 
-  It also has 10 guard-rule fixtures, including the exact #2504 sequence.
-  Result: 25 ok. Against the pre-fix helpers, all 5 refusal cases fail
-  (each merged).
-- **History check:** run over the last 80 merged PRs at their merged heads, the
-  guard flags only #2504.
+  It also has 24 guard-rule fixtures, including the exact #2504 sequence and
+  the rebase case. Result: 64 ok. Against the pre-fix helpers, all 5 HOLD
+  refusal cases fail (each merged).
+- **History check:** run over the last 40 merged PRs at their merged heads, the
+  final guard refuses only #2504.
 - **The tick prompt** now merges only through `merge_when_green.sh`. It never
   calls the merge API directly, and it lists a refused PR for the interactive
   session.
@@ -102,7 +110,9 @@ Gemini's #2504 ("opt-in training recipe upgrades") had two reviewers:
 ## Rule
 
 A standing HOLD from any reviewer blocks the merge, whatever another
-reviewer's PASS says. Enforcer: `hold_guard.py` in every merge helper.
-Remaining gap: a session that calls `gh api … /merge` directly bypasses it.
-Proposed follow-up: a hook rule that refuses a raw merge call outside the
-helpers (Jerry's call; it changes the PreToolUse hook).
+reviewer's PASS says, and a merge needs a PASS at the exact head from a
+reviewer other than the author. Enforcers: `hold_guard.py` in every merge
+helper, and Claude's PreToolUse hook, which refuses a raw
+`gh api -X PUT …/pulls/<N>/merge` call. Remaining gap: the hook is blind to
+scripts and `eval`, and Codex has no hook, so a raw merge call there is
+judgement.

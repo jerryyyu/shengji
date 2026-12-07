@@ -117,7 +117,7 @@ rule marked *none* counts as a repeat. "Hook": Claude's PreToolUse guard (outsid
 | rule | enforcer |
 |---|---|
 | merge only at the reviewed head | `…/merge -f sha=` refuses a moved head; `main` unprotected |
-| a standing HOLD from any reviewer blocks the merge until that reviewer PASSes the head | `hold_guard.py` in every merge helper (`~/ops/bin`); hook refuses a raw `…/merge` PUT |
+| a standing HOLD from any reviewer blocks the merge until that reviewer PASSes the head; a merge needs a non-author PASS at the exact head | `hold_guard.py` in every merge helper (`~/ops/bin`); hook refuses a raw `…/merge` PUT |
 | every test module is selected by CI (engine-boundary ones pure and compiled); every module imports; the pinned production package builds a served bot and its tests never skip | `check_ci_test_selection.py`, `test_import_walk.py`, the production-package tests under `SHENGJI_REQUIRE_PV_PACKAGE=1` (CI) |
 | screen seeds avoid corpus intervals and deals avoid checkpoint exposure | `seed_windows.py check` / `clear` (full lineage); author runs, reviewer checks |
 | comments state a present-tense why (no attribution, issue labels, dates, history, banners); docs make no absolute claim from an inconclusive read | `check_comment_provenance.py`, `check_doc_claims.py` (CI; `provenance-ok:` / `claim-ok: <reason>` waive a line) |

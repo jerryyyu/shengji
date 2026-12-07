@@ -62,10 +62,9 @@ _PRIORS: dict[tuple[str, str], tuple] = {}
 
 
 def load_prior_checked(path: str, sha256: str):
-    """The prior, verified against the bound SHA256 (cached per process): either a
-    standalone ``policy_prior`` checkpoint (``("separate", net, payload)``) or a
-    value checkpoint carrying a policy head (joint net; ``("joint", model,
-    None)``), whose head reads the trunk features of the flat root row."""
+    """The prior, verified against the bound SHA256 (cached per process): a NumPy
+    package (``"separate-numpy"`` or ``"joint-numpy"``) or a standalone torch
+    ``policy_prior`` checkpoint (``("separate", net, payload)``)."""
     key = (path, sha256)
     if key not in _PRIORS:
         with open(path, "rb") as handle:
@@ -100,23 +99,15 @@ def load_prior_checked(path: str, sha256: str):
                         f"{model.enc_version} ({width} columns)")
                 _PRIORS[key] = ("joint-numpy", model, None)
             return _PRIORS[key]
-        from .policy_prior import PolicyPriorError, load_prior
-        try:
-            net, payload = load_prior(path)
-            _PRIORS[key] = ("separate", net, payload)
-        except PolicyPriorError:
-            from .train_cwv import load_cwv_checkpoint
-            model, _meta, _aux = load_cwv_checkpoint(path, "cpu")
-            if not getattr(model.config, "policy_head", False):
-                raise ValueError("prior checkpoint is neither a policy prior nor a value net with a policy head")
-            model.eval()
-            _PRIORS[key] = ("joint", model, None)
+        from .policy_prior import load_prior
+        net, payload = load_prior(path)
+        _PRIORS[key] = ("separate", net, payload)
     return _PRIORS[key]
 
 
 def prior_encoder_version(kind: str, net, payload) -> int:
     """The encoder version the prior's rows must be built at, read from the prior itself
-    (policy rows carry it; a joint value net declares it in ``config.enc_version``).  The
+    (policy rows carry it; a joint NumPy package declares it as ``enc_version``).  The
     admission builds ``policy_prior.root_tensors``/``flat_input`` at THIS version: a v5
     joint package (public 617 → 889-column rows) fed v2 rows (833) would fail at its first
     wide decision, and a silent default to v2 is exactly the mismatch the bound width
@@ -131,10 +122,6 @@ def prior_encoder_version(kind: str, net, payload) -> int:
         from ..ai.cwv_numpy import N_CARDS, PERSPECTIVE_DIM, WORLD_RECEIVERS
         version = int(net.enc_version)
         width = int(net.public_dim) + WORLD_RECEIVERS * N_CARDS + PERSPECTIVE_DIM
-    elif kind == "joint":
-        from ..ai.cwv_numpy import N_CARDS, PERSPECTIVE_DIM, WORLD_RECEIVERS
-        version = int(net.config.enc_version)
-        width = int(net.config.public_dim) + WORLD_RECEIVERS * N_CARDS + PERSPECTIVE_DIM
     else:
         raise ValueError(f"unknown prior kind {kind!r}")
     if width != input_dim(version):
@@ -240,9 +227,6 @@ class CWVPriorAdmissionBot(CWVShortlistBot):
             return self._prior_net.log_odds(X)
         if self._prior_kind == "joint-numpy":
             return np.asarray(self._prior_net.policy_log_odds(X), dtype=np.float64)
-        if self._prior_kind == "joint":
-            from .policy_rows import policy_log_odds
-            return np.asarray(policy_log_odds(self._prior_net, X, "cpu"), dtype=np.float64)
         from .policy_prior import predict_log_odds
         return np.asarray(predict_log_odds(self._prior_net, self._prior_payload, X), dtype=np.float64)
 

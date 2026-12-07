@@ -410,18 +410,6 @@ def _register_pv_search_from_env() -> None:
         REGISTRY.update(unified_registry_entries(checkpoint=checkpoint, **recipe))
 
 
-def _register_netroll_from_env() -> None:
-    """``SHENGJI_NETROLL_CKPT`` (+ ``_TRICKS``/``_STAGES``/``_RECEIPT``) registers
-    the net-rollout arms (``mc-netroll-<ckpt8>-k<K>[-all]`` and their
-    ``mc-netroll-prior-...`` controls; ``train.net_rollout``) at import."""
-    import os
-    if not os.environ.get("SHENGJI_NETROLL_CKPT"):
-        return
-    from ..train.net_rollout import register_netroll_from_env
-    register_netroll_from_env()
-
-
-_register_netroll_from_env()
 _register_cwv_shortlist_from_env()
 _register_pv_search_from_env()
 _register_cwv_bury_from_env()

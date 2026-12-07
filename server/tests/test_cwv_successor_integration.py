@@ -1,9 +1,6 @@
 """Witness bounded reuse in real shortlist → evaluator → MC wiring."""
 from __future__ import annotations
 
-import copy
-import json
-
 import pytest
 
 from scripts.cwv_shortlist_cost import ScoreTrace
@@ -12,9 +9,7 @@ from shengji.ai.cwv_policy import CompleteWorldEvaluator
 from shengji.harvest.legal import enumerate_legal
 from shengji.rl.value_model import ValueModelConfig, ValueNetwork
 from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
-from shengji.train import cwv_shortlist_screen as screen
 from tests.test_cwv_static_public import _state_after
-from tests.trajectory_fixtures import cfg
 from tests.game_state_helpers import round_signature
 
 
@@ -82,38 +77,6 @@ def test_real_decision_reuses_work_but_keeps_cross_world_batches(architecture, e
     assert receipt["tensor_hits"] == legal_count * 3 - counts_b["encode"]
     assert 0 < receipt["peak_entries"] <= 128
     assert 0 < receipt["peak_tensor_entries"] <= 128
-
-
-def test_screen_cli_worker_and_resume_bind_opt_in(tmp_path, monkeypatch):
-    evaluator = type("Evaluator", (), {
-        "checkpoint_sha256": "fixture-sha", "identity": lambda self: {"fixture": True}})()
-    monkeypatch.setattr(screen, "shared_evaluator", lambda *args, **kwargs: evaluator)
-    monkeypatch.setattr(screen, "_run_pending", lambda *args, **kwargs: None)
-    monkeypatch.setenv("SHENGJI_REQUIRE_VOIDS", "1")
-    out = tmp_path / "out"
-    assert screen.main(["--arm", "learned", "--checkpoint", "fixture.pt",
-                        "--seed0", "17", "--out", str(out),
-                        "--reuse-successors"]) == 0
-    # Inspect the actual published config, not the parser Namespace alone.
-    config = json.loads((out / "config.json").read_text())
-    assert config["reuse_successors"] is True
-    assert screen.make_side(config, "arm", 13).reuse_successors is True
-    assert not hasattr(screen.make_side(config, "baseline", 13), "reuse_successors")
-    assert screen._recipe(config)["reuse_successors"] is True
-    legacy = cfg("learned", checkpoint="fixture.pt", checkpoint_sha256="fixture-sha")
-    assert screen.make_side(legacy, "arm", 13).reuse_successors is False
-    assert "reuse_successors" not in screen._recipe(legacy)
-    shard = {"schema": "cwv-shortlist-shard-v1", "cluster": 0, "seed": 17,
-             "rank": "2", "recipe": screen._recipe(config),
-             "records": [{"cluster": 0, "seed": 17, "mirror": m,
-                          "trump_rank": "2", "arm": "learned"} for m in (0, 1)]}
-    path = tmp_path / "cluster-00000.json"
-    path.write_text(json.dumps(shard))
-    assert screen.reopen_shard(path, config, 0) == shard
-    changed = copy.deepcopy(config)
-    changed["reuse_successors"] = False
-    with pytest.raises(ValueError, match="^completed shard does not match"):
-        screen.reopen_shard(path, changed, 0)
 
 
 def test_uniform_cannot_silently_accept_reuse():

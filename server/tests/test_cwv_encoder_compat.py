@@ -125,20 +125,6 @@ def test_composed_migrations_still_refuse_unproven_changes(tmp_path, monkeypatch
         cwv_policy.verify_checkpoint_identity({'encoder': _combined_identity(2)}, identity=current)
 
 
-def test_combined_legacy_checkpoint_loads_through_trainer_export_and_evaluator(tmp_path):
-    from test_encoder_round_compat import _trainer_checkpoint
-    from shengji.train.train_cwv import load_cwv_checkpoint
-    from scripts.export_cwv_numpy import export_cwv_numpy
-    from shengji.ai.cwv_numpy_evaluator import NumpyCompleteWorldEvaluator
-    checkpoint = _trainer_checkpoint(tmp_path, W32_IDENTITY)
-    model, metadata, _ = load_cwv_checkpoint(checkpoint)
-    assert model.config.enc_version == 2
-    assert metadata['encoder']['implementation_sha256'] == W32_IDENTITY
-    package = tmp_path / 'combined.npz'
-    export_cwv_numpy(checkpoint, package)
-    assert NumpyCompleteWorldEvaluator(package).enc_version == 2
-
-
 @pytest.mark.parametrize('seed', [98260924, 98260925])
 def test_both_migrations_together_preserve_replayed_tensors(monkeypatch, seed):
     from test_encoder_round_compat import _trace, PROVEN_VERSIONS

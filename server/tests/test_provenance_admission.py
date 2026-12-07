@@ -90,9 +90,6 @@ def test_provenance_must_be_an_object():
         validate_record(finalize_record(fields))
 
 
-def test_the_source_is_admitted_but_not_a_default():
+def test_the_source_is_admitted():
     from shengji.harvest.schema import SOURCES
-    from shengji.train.harvest_labels import DEFAULT_SOURCES, SOURCE_FILES
     assert "luna-quality" in SOURCES
-    assert SOURCE_FILES["luna-quality"].endswith(".private.jsonl")
-    assert "luna-quality" not in DEFAULT_SOURCES

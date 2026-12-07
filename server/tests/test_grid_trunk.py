@@ -3,7 +3,7 @@ level table in front of the residual blocks.
 
 The layout must agree with the engine's ordering for every trump, the block
 must be parameter-matched to M1's residual twin at the G1 cell, archived
-payloads must be untouched, and the trainer must build and seal it."""
+payloads must be untouched."""
 import numpy as np
 import pytest
 import torch
@@ -15,20 +15,32 @@ from shengji.engine.cards import RANKS, SUITS, TRUMP, Ordering
 from shengji.engine.game import Game
 from shengji.rl.card_grid import (GRID_COLS, GRID_ROWS, PAD, TRUMP_CHOICES, grid_slots,
                                   grid_table)
+from shengji.rl.douzero_micro import HISTORY_MAX_EVENTS
 from shengji.rl.encode import CARD_INDEX, N_CARDS
+from shengji.rl.value_afterstate_v2 import public_dim
 from shengji.rl.value_inference import tensors_for_model
 from shengji.rl.value_model import ValueModelConfig, ValueModelError, ValueNetwork
-from shengji.train import train_cwv
-from tests.test_cwv_train import store_dir, other_dir, records, other_records, luna, blocks  # noqa: F401
-from tests.test_cwv_train import THIRDS, train_v0
 
 CODES = {index: code for code, index in CARD_INDEX.items()}
 
 
+def mlp_config(hidden, *, trunk_layers=2, trunk_block="plain", grid_channels=0,
+               search_head=False, encoder_version=2):
+    """The ``mlp`` value-net shape behind ``--hidden H``: an ``[H, H // 2]`` trunk."""
+    config = ValueModelConfig(
+        architecture="mlp", width=int(hidden) // 2, history_layers=1,
+        trunk_layers=int(trunk_layers), trunk_block=str(trunk_block),
+        grid_channels=int(grid_channels), search_head=bool(search_head), policy_head=False,
+        policy_tower_layers=0, policy_tower_width=0, attention_heads=1,
+        feedforward_width=int(hidden), dropout=0.1, max_history=HISTORY_MAX_EVENTS,
+        public_dim=public_dim(encoder_version), enc_version=encoder_version)
+    config.validate()
+    return config
+
+
 def _cfg(block="grid", channels=44, layers=3, hidden=330, search_head=True):
-    return train_cwv.model_config("mlp", hidden=hidden, trunk_layers=layers, trunk_block=block,
-                                  grid_channels=channels, search_head=search_head,
-                                  encoder_version=2)
+    return mlp_config(hidden, trunk_layers=layers, trunk_block=block, grid_channels=channels,
+                      search_head=search_head)
 
 
 @pytest.mark.parametrize("suit", TRUMP_CHOICES)
@@ -90,8 +102,7 @@ def test_grid_of_a_real_round_matches_the_hand_by_effective_suit():
 def test_g1_cell_is_parameter_matched_to_m1s_residual_twin_and_has_both_heads():
     def n(cfg):
         return sum(p.numel() for p in ValueNetwork(cfg).parameters())
-    m1 = train_cwv.model_config("mlp", hidden=330, trunk_layers=4, trunk_block="residual",
-                                search_head=True, encoder_version=2)
+    m1 = mlp_config(330, trunk_layers=4, trunk_block="residual", search_head=True)
     assert n(m1) == 644_568                          # M1 (A-d4-2h-176k, ckpt 3cb9cd62)
     g1 = n(_cfg())
     assert abs(g1 - 644_568) / 644_568 < 0.005 and g1 == 644_423   # lean block, 44 channels
@@ -136,17 +147,12 @@ def test_window_read_equals_a_kernel_3_convolution_along_the_row():
 
 
 def test_grid_requires_its_channels_and_other_blocks_refuse_them():
-    with pytest.raises(train_cwv.TrainError):
+    with pytest.raises(ValueModelError):
         _cfg(channels=0)
-    with pytest.raises(train_cwv.TrainError):
+    with pytest.raises(ValueModelError):
         _cfg(block="residual", channels=40)
-    with pytest.raises(train_cwv.TrainError):          # Codex #412 review: a negative count
+    with pytest.raises(ValueModelError):          # a negative count
         _cfg(block="residual", channels=-1)
-    with pytest.raises(train_cwv.TrainError):          # Codex #412 review: seq silently ignored grid
-        train_cwv.model_config("seq", trunk_block="grid", grid_channels=40, encoder_version=2)
-    with pytest.raises(train_cwv.TrainError):
-        train_cwv.model_config("seq", trunk_layers=4, trunk_block="residual", encoder_version=2)
-    assert train_cwv.model_config("seq", encoder_version=2).architecture != "mlp"
     base = _cfg().payload()
     for change in ({"grid_channels": 0}, {"trunk_block": "residual"}, {"grid_channels": 2048}):
         with pytest.raises(ValueModelError):
@@ -155,8 +161,7 @@ def test_grid_requires_its_channels_and_other_blocks_refuse_them():
 
 def test_payloads_of_existing_shapes_carry_no_grid_field_and_grid_round_trips():
     for block, layers in (("plain", 2), ("residual", 4)):
-        cfg = train_cwv.model_config("mlp", hidden=64, trunk_layers=layers, trunk_block=block,
-                                     encoder_version=2)
+        cfg = mlp_config(64, trunk_layers=layers, trunk_block=block)
         assert "grid_channels" not in cfg.payload()
         assert ValueModelConfig.from_payload(cfg.payload()) == cfg
     cfg = _cfg(channels=16, hidden=64)
@@ -166,21 +171,3 @@ def test_payloads_of_existing_shapes_carry_no_grid_field_and_grid_round_trips():
     bad = dict(payload); bad["grid_channels"] = 0
     with pytest.raises(ValueModelError):
         ValueModelConfig.from_payload(bad)
-
-
-def test_trainer_builds_seals_and_reloads_a_grid_net(store_dir, luna, tmp_path):  # noqa: F811
-    luna_path, _ = luna
-    train_v0.train(data=[str(store_dir)], out=tmp_path / "public", device="cpu", epochs=1,
-                   seed=7, batch_size=64, n_boot=10, log=None, cache_workers=1,
-                   encoder_version=train_cwv.DEFAULTS["encoder_version"], **THIRDS)
-    result = train_cwv.train(data=[str(store_dir)], eval_luna=str(luna_path), arch="mlp",
-                             device="cpu", epochs=1, seed=7, batch_size=64, n_boot=10, hidden=32,
-                             trunk_layers=2, trunk_block="grid", grid_channels=8, search_head=False,
-                             log=None, cache_workers=1, eval_workers=1, bench_batch=32,
-                             public_head=str(tmp_path / "public" / "best.pt"),
-                             out=tmp_path / "grid", **THIRDS)
-    mc = result["model"]["config"]
-    assert mc["trunk_block"] == "grid" and mc["grid_channels"] == 8
-    model, meta, _aux = train_cwv.load_cwv_checkpoint(tmp_path / "grid" / "best.pt")
-    assert model.config.trunk_block == "grid" and model.config.grid_channels == 8
-    assert result["model"]["parameters"] == sum(p.numel() for p in model.parameters())

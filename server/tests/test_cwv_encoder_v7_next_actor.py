@@ -11,7 +11,7 @@ What is pinned here, through the paths the work actually takes (not only the tab
   reserved archived version, claims;
 * the witness: at a boundary, flipping the next leader changes v7 in exactly the new columns
   and leaves v2 identical;
-* training: ``tensors_from_round``, the bridge, the cache and its reference check at v7;
+* training tensors: ``tensors_from_round`` and ``widen_to`` at v7;
 * serving: the static adapter equals the reference, a v7 joint package exports, loads, scores
   through the NumPy evaluator and constructs and plays as the served pv-search bot, while a v2
   package still loads at v2 and a mismatched version refuses;
@@ -30,7 +30,6 @@ from shengji.engine.game import Game
 from shengji.rl import encode_versions as ev
 from shengji.rl.encode_next_actor import N_NEXT_ACTOR_COLUMNS, next_actor_columns
 from shengji.rl.value_afterstate_v2 import public_dim, tensors_from_round
-from tests.trajectory_fixtures import records, store_dir  # noqa: F401  (shared corpus fixtures)
 
 V2 =ev.OBS_DIM_BY_VERSION[2]
 BLOCK = slice(V2, V2 + N_NEXT_ACTOR_COLUMNS)
@@ -208,30 +207,6 @@ def test_a_change_to_the_v7_module_moves_only_the_v7_identity(monkeypatch):
     after = {v: cwv_policy.local_encoder_identity(v)["implementation_sha256"] for v in (2, 6, 7)}
     assert after[2] == before[2] and after[6] == before[6]
     assert after[7] != before[7]
-
-
-# ----------------------------------------------------------------- training
-
-def test_the_bridge_and_the_cache_build_v7_rows(tmp_path, records, store_dir):
-    from shengji.train import cwv_data
-    from shengji.train.data import discover_store
-    store = discover_store(str(store_dir), limit_clusters=None)
-    shard = store.shards[0]
-    p7, counts7 = cwv_data.build_cache(shard, tmp_path, version=7, reference_every=1)
-    p2, counts2 = cwv_data.build_cache(shard, tmp_path, version=2)
-    assert p7 != p2 and counts7["encoded"] == counts2["encoded"] > 0
-    assert counts7["reference_checked"] == counts7["encoded"], "every v7 row re-derived"
-    b7 = cwv_data.load_block(p7, shard_sha256=shard.sha256)
-    b2 = cwv_data.load_block(p2, shard_sha256=shard.sha256)
-    assert b7.public.shape == (b2.n, 565) and b7.meta["encoder"]["enc_version"] == 7
-    assert b7.public[:, :V2].tobytes() == b2.public[:, :V2].tobytes()
-    assert b7.public[:, -1].tobytes() == b2.public[:, -1].tobytes()
-    live = b7.public[:, -1] == 0.0
-    assert np.all(b7.public[live][:, BLOCK].sum(axis=1) == 1.0)
-    for name in ("target", "world", "perspective", "deal_key", "source_ref"):
-        assert np.array_equal(getattr(b7, name), getattr(b2, name)), name
-    with pytest.raises(cwv_data.TrainDataError):
-        cwv_data.check_public_width({"public": b2.public}, b7.meta, path=p7)
 
 
 # ------------------------------------------------------------------ serving

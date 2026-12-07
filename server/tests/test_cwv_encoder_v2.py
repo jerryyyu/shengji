@@ -1,6 +1,6 @@
 """Complete-world nets at observation-encoder v2, one level above the freeze.
 
-``rl/value_afterstate.py`` and the other eight ``CWV_SOURCE_PATHS`` files are
+``rl/value_afterstate.py`` and the other ``AFTERSTATE_SOURCE_PATHS`` files are
 frozen: archived complete-world checkpoints are accepted on their digest.
 v2 therefore lives in the files that are NOT in that closure -- the model
 config carries its width, the tensors are a subclass, the identity gate
@@ -26,7 +26,6 @@ from shengji.rl.encode_versions import encode_obs, encode_obs_v2_columns
 from shengji.rl.value_afterstate import PUBLIC_DIM, ValueAfterstateError
 from shengji.rl.value_checkpoint import load_checkpoint, save_checkpoint
 from shengji.rl.value_model import ValueModelConfig, ValueModelError, ValueNetwork
-from shengji.train.data import TrainDataError
 
 # An archived complete-world checkpoint for the real-checkpoint test, named by the environment
 # (no machine-specific default; #688). SHENGJI_CWV_REAL_CKPT is honoured for older invocations.
@@ -235,16 +234,3 @@ def test_mis_routed_rows_are_refused_before_the_net_sees_them():
     with pytest.raises(CWVError, match="\\[561\\] != the net's 532"):
         evaluator1.probabilities([v2.tensors_from_round(rnd, seat, version=2)])
 
-
-# ------------------------------------------------- 6. cache rows at the version's width
-
-def test_cache_rows_must_be_their_declared_versions_width():
-    from shengji.train import cwv_data
-    ok2 = {"public": np.zeros((3, 561), np.float32)}
-    ok1 = {"public": np.zeros((3, 532), np.float32)}
-    cwv_data.check_public_width(ok2, {"encoder": {"enc_version": 2}}, path="c")
-    cwv_data.check_public_width(ok1, {"encoder": {}}, path="c")           # archived meta: v1
-    with pytest.raises(TrainDataError, match="532 wide, encoder v2 rows are 561"):
-        cwv_data.check_public_width(ok1, {"encoder": {"enc_version": 2}}, path="c")
-    with pytest.raises(TrainDataError, match="561 wide, encoder v1 rows are 532"):
-        cwv_data.check_public_width(ok2, {"encoder": {"enc_version": 1}}, path="c")

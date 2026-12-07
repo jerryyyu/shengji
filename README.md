@@ -208,7 +208,7 @@ server/shengji/rl/       encoders, action enumeration, the value/policy model, t
 server/shengji/harvest/  self-play trajectory corpora (the training data)
 server/shengji/eval/     diagnostic panels, readers and the tactical fixture runner
 server/shengji/api/      FastAPI WebSocket server (rooms, bots, per-seat state)
-server/scripts/          export_cwv_numpy.py, cwv_serving_gate.py, cwv_serving_smoke.py,
+server/scripts/          export_cwv_numpy.py, cwv_serving_smoke.py,
                          replay.py, xray.py
 server/tests/            unit tests + randomized self-play soak tests
 web/                     React + TypeScript UI (Vite)

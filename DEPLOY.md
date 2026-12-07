@@ -437,9 +437,7 @@ Web-only deploys: `server/scripts/deploy_web_only.sh`.
 **Completion criterion:** `/healthz` reports the expected `bot`, `pv_search.sha256` and `prior`, and the first
 live room completes a game with no rollback trigger.
 
-A shortlist package (releases 22–28, now only a rollback path) also needs the decision-identity gate before the
-smoke: `server/scripts/cwv_serving_gate.py --serving --threshold 1000` (last run for release 28; never run for a
-`pv-search` release). The older generic smoke is `server/scripts/cwv_serving_smoke.py`.
+The older generic smoke is `server/scripts/cwv_serving_smoke.py`.
 
 ### Layout and menus: the iOS Simulator smoke
 

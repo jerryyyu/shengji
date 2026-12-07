@@ -120,7 +120,6 @@ def test_v6_is_complete_in_every_version_table_and_identity_closure():
     """
     from shengji.rl import encode_versions as ev
     from shengji.rl.encoder_identity import source_paths
-    from shengji.train import cwv_data
     from shengji.ai import cwv_policy
 
     assert ev.ENC_VERSION_MAX == 7
@@ -135,15 +134,10 @@ def test_v6_is_complete_in_every_version_table_and_identity_closure():
     schemas = list(ev.OBS_SCHEMA_BY_VERSION.values())
     assert len(set(schemas)) == len(schemas), f"duplicate obs schema: {schemas}"
 
-    # v6 EXECUTES encode_banker_kitty_corrected, so all THREE identity closures must hash it
+    # v6 EXECUTES encode_banker_kitty_corrected, so both identity closures must hash it
     # or a change to the correction leaves stale caches validating -- the hazard #476 fixed.
     for paths, where in ((source_paths(6), "encoder_identity"),
-                         (cwv_data._encoder_source_paths(6)
-                          if hasattr(cwv_data, "_encoder_source_paths") else None, "cwv_data"),
-                         (cwv_policy._encoder_source_paths(6)
-                          if hasattr(cwv_policy, "_encoder_source_paths") else None, "cwv_policy")):
-        if paths is None:
-            continue
+                         (cwv_policy.afterstate_source_paths(6), "cwv_policy")):
         assert "encode_banker_kitty_corrected" in paths, (
             f"{where} does not hash v6's module; a change to it would not move the identity")
         assert "encode_banker_kitty" not in paths, f"{where} hashes v5's module for v6"

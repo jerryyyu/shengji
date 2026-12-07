@@ -1,6 +1,6 @@
 """Train a TINY complete-world value checkpoint for development only.
 
-Real checkpoints come from ``train_cwv.py`` and load through the same API.
+Real checkpoints (from the retired ``train_cwv.py``) load through the same API.
 This script fits a small ``ValueNetwork`` on a handful of reduced-work
 self-play rounds so the evaluator, the one-ply bot, the calibration and the
 duel driver can be exercised end to end.  Its metadata carries everything the play-time side

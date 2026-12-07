@@ -46,9 +46,9 @@ _PV_DIAGNOSTIC_FLAGS = ("SHENGJI_PV_ORACLE_WORLDS",
 def _refuse_pv_diagnostics(environ=None) -> None:
     """The served process REFUSES a pv-search diagnostic flag at import, before
     any room can build a bot: ``SHENGJI_PV_ORACLE_WORLDS`` prices plays over
-    the TRUE hidden hands and belongs to `train.cwv_shortlist_screen` only
+    the TRUE hidden hands and belongs to research harnesses only
     (`train.pv_search_policy`: the registry factory refuses it too, without
-    the harness's hook).  Unset, empty and ``0`` are off; anything else raises."""
+    a harness's hook).  Unset, empty and ``0`` are off; anything else raises."""
     env = os.environ if environ is None else environ
     for flag in _PV_DIAGNOSTIC_FLAGS:
         if env.get(flag) not in (None, "", "0"):

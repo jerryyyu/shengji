@@ -91,14 +91,14 @@ def deal_id(rnd) -> str:
 
 
 def deal_fraction(rnd) -> float:
-    """The split hash of ``cwv_data.split_deals`` (seed 1) as a fraction in [0, 1)."""
+    """The split hash of ``data.split_deals`` (seed 1) as a fraction in [0, 1)."""
     return int(hashlib.sha256(f"1|{deal_key(list(rnd.deck))}".encode()).hexdigest(), 16) / 16 ** 64
 
 
 # ----------------------------------------------------------------- extraction
 
 def _value_units_scale() -> dict:
-    from .cwv_data import VALUE_UNITS_SCALE   # local: cwv_data is heavy (import cycle)
+    from .cwv_data import VALUE_UNITS_SCALE   # local: an import cycle through harvest.rebuild
     return VALUE_UNITS_SCALE
 
 
@@ -152,9 +152,9 @@ def _shard_rows(args: tuple) -> list[tuple]:
         # whose within-decision gaps (~0.02) softmax to a uniform target at T=1 -- the 16
         # PV corpora would teach the policy head "all candidates are equal".  An unknown
         # units tag refuses the whole extract rather than being scaled by guess.
-        from .cwv_data import search_means_points, value_units   # local: cwv_data is a
-        units = value_units(rec)             # heavier module, and a top-level import here
-        got = search_means_points(rec)       # risks an import cycle
+        from .cwv_data import search_means_points, value_units   # local: import cycle
+        units = value_units(rec)
+        got = search_means_points(rec)
         if got is not None:
             for _i, _m in zip(got[0], got[1]):
                 means_raw[_i] = _m

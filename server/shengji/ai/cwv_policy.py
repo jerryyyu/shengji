@@ -47,13 +47,12 @@ the shortlist to production's full-rollout report fold):
     values = evaluator.score_many(positions, seats)      # per-row perspective
         # row i from seats[i]'s team (the two-ply reply plies), still ONE batch
 
-Checkpoint metadata contract (the training build, claude/cwv-train, writes
-``metadata["encoder"] = shengji.train.cwv_data.cwv_encoder_identity()``):
-the checkpoint must declare the afterstate encoder it was trained against.
-:func:`afterstate_encoder_identity` is that recipe -- schema
-``shengji-cwv-encoder-identity-v1`` over the executable closure of
-``tensors_from_round`` -- computed here, a replica of the training module's function
-(the replica tests hold the two equal).  Accepted declarations, any one of
+Checkpoint metadata contract (the retired training build wrote
+``metadata["encoder"]`` with this identity): the checkpoint must declare the afterstate
+encoder it was trained against.  :func:`afterstate_encoder_identity` is that recipe --
+schema ``shengji-cwv-encoder-identity-v1`` over the executable closure of
+``tensors_from_round`` -- and tests/test_encoder_bytes_golden.py pins its value per
+version (``CURRENT_CWV``).  Accepted declarations, any one of
 which must equal the live ``implementation_sha256`` (or, for hand-made checkpoints, the sha256 of
 ``value_afterstate.py`` itself):
 
@@ -119,15 +118,14 @@ def _versioned_encoder(builder, version):
     return partial(builder, version=version)
 
 
-#: The training build's identity schema (``shengji.train.cwv_data``); the
-#: recipe below reproduces it byte for byte until the branches merge.
+#: The identity schema every published CWV checkpoint declares.
 AFTERSTATE_IDENTITY_SCHEMA = "shengji-cwv-encoder-identity-v1"
 PRIOR_STRATA = tuple(f"{phase}|{role}" for phase in ("early", "middle", "late")
                      for role in ("attacker", "defender"))
 
 _SHENGJI = Path(__file__).resolve().parents[1]
 #: The executable closure of ``tensors_from_round`` and the training bridge
-#: (the same files as ``cwv_data.CWV_SOURCE_PATHS``): the afterstate
+#: the afterstate
 #: module, the public observation encoder and its Memory, the public-history
 #: encoder, the card/combo/round engine and the record rebuild/utility
 #: helpers.  Editing any of these changes what a checkpoint is scored on, so
@@ -147,7 +145,7 @@ AFTERSTATE_SOURCE_PATHS = {
 
 
 def afterstate_source_paths(version: int = 1) -> dict[str, Path]:
-    """Replica of ``cwv_data.cwv_source_paths``: v1/v2 hash the frozen ten
+    """The closure per encoder version: v1/v2 hash the frozen ten
     files; v4 also binds the two files that compute its public columns."""
     paths = dict(AFTERSTATE_SOURCE_PATHS)
     version = check_version(version)
@@ -183,7 +181,7 @@ def file_sha256(path: str | os.PathLike[str]) -> str:
     return digest.hexdigest()
 
 
-#: Replica of ``cwv_data.PUBLISHED_SOURCE_SHA256``; keep the two tables identical
+#: The same table as ``rl.encode.PUBLISHED_SOURCE_SHA256``
 #: (tests/test_encoder_bytes_golden.py asserts it).
 PUBLISHED_SOURCE_SHA256 = {
     "memory": "905873b332fd54471070b25ce24f100b813c9a9f234c1b50254d00895140cf51",
@@ -193,26 +191,20 @@ PUBLISHED_SOURCE_SHA256 = {
 
 
 def local_encoder_identity(version: int = 1) -> dict[str, Any]:
-    """This module's replica of the training build's identity recipe.
+    """The CWV encoder identity recipe that published checkpoints declare.
 
     v1 is the historical payload, byte for byte; a later encoder version
-    appends ``enc_version:<n>`` to the payload before the source digests
-    (``train.cwv_data.cwv_encoder_identity``), so the same frozen
-    files hash to a DIFFERENT identity per version."""
+    appends ``enc_version:<n>`` to the payload before the source digests, so the
+    same frozen files hash to a DIFFERENT identity per version."""
     version = check_version(version)
     sources = {name: file_sha256(path)
                for name, path in afterstate_source_paths(version).items()}
-    # Replica of ``cwv_data.PUBLISHED_DISPATCHER_SHA256``: a published version
-    # pins the dispatcher digest it shipped with, so adding a later version does
-    # not orphan its caches or refuse its checkpoints.  Kept as a literal rather
-    # than imported: this module is the INDEPENDENT check on the training build,
-    # and a shared constant would let one edit move both sides at once.
-    # Replica of ``cwv_data.PUBLISHED_SOURCE_SHA256``: memory.py,
-    # encode.py and encode_versions.py were edited for speed with output proven
-    # byte-identical (tests/test_encoder_bytes_golden.py is the guard), so they
-    # are hashed at their pre-change digests and archived checkpoints keep
-    # matching.  Applied BEFORE the dispatcher pin below so a
-    # published version's dispatcher digest still wins.  Literal, not imported (see below).
+    # PUBLISHED_SOURCE_SHA256: memory.py, encode.py and encode_versions.py were edited
+    # for speed with output proven byte-identical (tests/test_encoder_bytes_golden.py is
+    # the guard), so they are hashed at their pre-change digests and archived checkpoints
+    # keep matching.  Applied BEFORE the dispatcher pin below, so a published version's
+    # dispatcher digest still wins: a published version pins the dispatcher digest it
+    # shipped with, so adding a later version does not refuse its checkpoints.
     for name, digest in PUBLISHED_SOURCE_SHA256.items():
         if name in sources:
             sources[name] = digest
@@ -275,7 +267,7 @@ def afterstate_encoder_identity(version: int = 1) -> dict[str, Any]:
     """Rehash the afterstate encoder's executable closure on every call.
 
     Always the local replica, so serving never imports the training build;
-    tests/test_cwv_encoder_v2.py holds it equal to ``cwv_data.cwv_encoder_identity``.
+    tests/test_encoder_bytes_golden.py pins its value per version.
     """
     return local_encoder_identity(version)
 
@@ -649,7 +641,7 @@ PRIOR_SCALES = ("level", "pt0")
 
 def pt0_level(signed_level: float) -> float:
     """The PT0 integer utility of a ``category_signed_level`` value: ``sign * max(1,
-    floor(|u|))`` -- the training build's ``cwv_data.pt0_level`` recipe."""
+    floor(|u|))`` -- the same recipe as ``train.cwv_data.pt0_level``."""
     value = float(signed_level)
     if not math.isfinite(value) or value == 0.0:
         raise CWVError("PT0 level needs a finite, non-zero signed level")
@@ -673,7 +665,7 @@ def prior_table_from(value: Mapping[str, Any]) -> tuple[dict[str, float], float,
     (``global_probability`` + ``strata_probability``; scale ``level``); a
     plain map ``{"strata": {stratum: level | {"expected_signed_level":
     level}}, "global": level}`` (scale ``level``, or ``value["scale"]``); and
-    ``baselines.StratifiedPrior.to_dict()`` (``cells`` of
+    the retired trainer's ``StratifiedPrior.to_dict()`` (``cells`` of
     ``phase|role|points`` PT0 means with the producer's ``banker-team`` /
     ``attacker-team`` roles, collapsed over the points bin by count; scale
     ``pt0``).

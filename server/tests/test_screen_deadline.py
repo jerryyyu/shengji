@@ -1,7 +1,6 @@
 """Real spawned workers and real engine continuation, with short test budgets."""
 import copy
 import ctypes
-import json
 import os
 import random
 import time
@@ -10,10 +9,9 @@ import pytest
 
 from shengji.ai.registry import make_bot
 from shengji.ai.smart import SmartBot
-from shengji.train import cwv_shortlist_screen as S
-from shengji.train.screen_deadline import DeadlineSession, RECIPE, latency_summary
+from shengji.train.screen_deadline import DeadlineSession, latency_summary
+from shengji.train.search_screen import TimedPolicy
 from tests.game_state_helpers import play_state
-from tests.trajectory_fixtures import cfg
 
 
 class ProbeBot(SmartBot):
@@ -67,8 +65,24 @@ class ProbeBot(SmartBot):
         return actions[0]
 
 
+class ShortlistTimedPolicy(TimedPolicy):
+    """``TimedPolicy`` plus the probe's ``last_shortlist`` in its trace, so a test
+    can see whether a partial shortlist crossed the deadline."""
+
+    def decide_play(self, rnd, seat):
+        before = len(self.decisions)
+        try:
+            return super().decide_play(rnd, seat)
+        finally:
+            detail = copy.deepcopy(getattr(self.bot, "last_shortlist", None))
+            if detail is not None:
+                if len(self.decisions) <= before:
+                    self.decisions.append({"seat": seat, "trick": len(rnd.history), "forced": True})
+                self.decisions[-1]["cwv_shortlist"] = detail
+
+
 def probe_factory(mode):
-    return S.CwvTimedPolicy(ProbeBot(mode))
+    return ShortlistTimedPolicy(ProbeBot(mode))
 
 
 @pytest.mark.parametrize("phase", ["enumeration", "sampling", "ranking", "selection", "report"])
@@ -124,7 +138,7 @@ def real_factory():
     bot = make_bot("mc-s0-report-lcb", seed=713)
     bot.N_DETERMINIZATIONS = 1
     bot.REPORT_FOLD_WORLDS = 30
-    return S.CwvTimedPolicy(bot)
+    return TimedPolicy(bot)
 
 
 def without_times(value):
@@ -153,47 +167,6 @@ def test_real_mc_success_preserves_action_rng_and_receipts():
         session.close()
 
 
-class FirstTrickBlocked(type(make_bot("mc-s0-report-lcb"))):
-    def decide_play(self, rnd, seat):
-        if not rnd.history:
-            ctypes.PyDLL(None).sleep(10)
-        self.last_decision_record = None
-        return SmartBot().decide_play(rnd, seat)
-
-
-def screen_factory(config, side, seed):
-    return S.CwvTimedPolicy(FirstTrickBlocked(seed))
-
-
-def test_real_cluster_both_sides_fallback_outcomes_and_summary(monkeypatch, tmp_path):
-    # Real mirrored game driver and summary. Only policy work/budget is made tiny.
-    recipe = dict(RECIPE, seconds=.05)
-    monkeypatch.setattr(S, "DEADLINE_RECIPE", recipe)
-    monkeypatch.setattr(S, "_deadline_side", screen_factory)
-    # Fast tests use a 2s play budget so restart/import fits; native block is 10s.
-    recipe["seconds"] = 2
-    config = cfg("identity", decision_deadline=recipe)
-    shard = S.run_cluster(config, 0)
-    assert len(shard["records"]) == 2
-    assert all(row["plays"] > 4 for row in shard["records"])
-    summary = S.summary_for([shard], config)
-    assert summary["complete"] and summary["completed_clusters"] == 1
-    for side in ("arm", "baseline"):
-        stats = summary["decision_latency"][side]
-        assert stats["timeouts"] == 4
-        assert stats["decisions"] > stats["timeouts"]
-        assert stats["timeout_fraction"] == 4 / stats["decisions"]
-    assert summary["arm_over_baseline_decision_cpu"] is None
-    assert not summary["work_accounting_complete"]
-    path = tmp_path / "cluster.json"
-    path.write_text(json.dumps(shard))
-    assert S.reopen_shard(path, config, 0) == shard
-    legacy = dict(config)
-    del legacy["decision_deadline"]
-    with pytest.raises(ValueError, match="^completed shard does not match its mirrored pair and recipe$"):
-        S.reopen_shard(path, legacy, 0)
-
-
 def test_latency_bins_exact_and_separate():
     def trace(side, seconds, timeout):
         return {"side": side, "decisions": [{"deadline": {
@@ -219,17 +192,3 @@ def test_child_crash_is_not_mislabeled_timeout_or_success():
         assert policy.timeout_count == 0 and policy.decisions == []
     finally:
         session.close()
-
-
-@pytest.mark.parametrize("extra,enabled", [([], True), (["--decision-deadline", "0"], False)])
-def test_cli_binds_default_cap_and_explicit_legacy_mode(monkeypatch, tmp_path, extra, enabled):
-    monkeypatch.setenv("SHENGJI_REQUIRE_VOIDS", "1")
-    seen = []
-    monkeypatch.setattr(S, "_run_pending", lambda config, *a, **kw: seen.append(config))
-    assert S.main(["--arm", "identity", "--clusters", "1", "--workers", "1",
-                   "--seed0", "17", "--out", str(tmp_path), *extra]) == 0
-    saved = json.loads((tmp_path / "config.json").read_text())
-    assert saved == seen[0]
-    assert ("decision_deadline" in saved) is enabled
-    if enabled:
-        assert saved["decision_deadline"] == RECIPE

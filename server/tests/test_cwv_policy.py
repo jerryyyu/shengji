@@ -537,21 +537,38 @@ def test_prior_table_forms_and_control_scores_by_stratum():
         StratifiedPriorEvaluator({}, 0.0, source="t", scale="points")
 
 
-def test_real_producer_prior_drives_the_control_in_pt0_units(tmp_path):
-    """Codex repro: train.baselines.StratifiedPrior.to_dict() -> registry
-    control -> terminal and non-terminal rows in one explicit scale."""
-    from shengji.train.baselines import StratifiedPrior
+def _producer_prior_dict():
+    """The ``StratifiedPrior.to_dict()`` cells form a training build stored, for outcomes 1.0,
+    2.0 and -1.0 at (ply 10, attacker, 0 points), (ply 20, attacker, 50) and (ply 70, banker,
+    90): 18 phase x role x points cells, an empty cell carrying the global mean."""
+    global_mean = 2.0 / 3.0
+    filled = {"early|attacker-team|0-39": 1.0, "early|attacker-team|40-79": 2.0,
+              "late|banker-team|80+": -1.0}
+    labels = [f"{phase}|{role}|{points}" for phase in ("early", "middle", "late")
+              for role in ("banker-team", "attacker-team") for points in ("0-39", "40-79", "80+")]
+    return {
+        "strata": "phase(ply thirds) x role x attacker points so far (0-39/40-79/80+)",
+        "global_mean": global_mean,
+        "n": 3,
+        "empty_cells": 15,
+        "cells": [{"stratum": label, "n": int(label in filled),
+                   "mean": filled.get(label, global_mean)} for label in labels],
+        "sums": [filled.get(label, 0.0) for label in labels],
+        "counts": [int(label in filled) for label in labels],
+    }
 
-    producer = StratifiedPrior()
-    producer.add([10, 20, 70], [True, True, False], [0, 50, 90], [1.0, 2.0, -1.0])
-    serialized = producer.to_dict()
+
+def test_real_producer_prior_drives_the_control_in_pt0_units(tmp_path):
+    """Codex repro: a training build's stratified-prior cells -> registry
+    control -> terminal and non-terminal rows in one explicit scale."""
+    serialized = _producer_prior_dict()
     assert {c["stratum"].split("|")[1] for c in serialized["cells"]} == {
         "banker-team", "attacker-team"}
     table, default, scale = cwv_policy.prior_table_from_metadata(
         {"baselines": {"stratified_prior": serialized}})
     assert scale == "pt0" and table["early|attacker"] == pytest.approx(1.5)
     assert table["late|defender"] == pytest.approx(-1.0)
-    assert default == pytest.approx(producer.global_mean)
+    assert default == pytest.approx(2.0 / 3.0)
 
     config = ValueModelConfig(architecture="gru", width=8, history_layers=1,
                               attention_heads=2, feedforward_width=16)

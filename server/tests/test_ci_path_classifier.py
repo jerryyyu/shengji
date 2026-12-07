@@ -69,7 +69,6 @@ def test_the_changes_job_runs_the_selector():
     ("server/tests/test_cwv_pack.py", True),
     ("server/tests/test_screen_deadline_child.py", True),
     # helpers selected modules import as `from tests.test_x import ...`
-    ("server/tests/test_world_shortlist.py", True),
     ("server/tests/test_screen_deadline.py", True),
     ("fly.toml", True),
     (".github/workflows/pr-checks.yml", True),

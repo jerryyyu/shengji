@@ -9,7 +9,7 @@ from shengji.engine import round as round_module
 from shengji.train.cwv_bury_policy import CWVBuryConfig, make_cwv_bury_bot
 from shengji.train import cwv_bury
 from tests.test_cwv_bury_policy import _bury_state, _Evaluator
-from tests.test_world_shortlist import round_signature
+from tests.game_state_helpers import round_signature
 
 
 class ReferenceHeuristic(HeuristicBot):

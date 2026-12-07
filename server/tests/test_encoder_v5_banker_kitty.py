@@ -16,7 +16,7 @@ from shengji.rl.encode_banker_kitty import (BANKER_KITTY_COLUMNS, KITTY_POINTS_S
                                             banker_kitty_known)
 from shengji.rl.encoder_identity import PUBLISHED_DISPATCHER_SHA256, encoder_contract
 from shengji.train.cwv_data import cache_path
-from tests.test_world_shortlist import play_state
+from tests.game_state_helpers import play_state
 
 V2_DIM = 560
 KITTY_SLICE = slice(V2_DIM, V2_DIM + N_BANKER_KITTY_COLUMNS)

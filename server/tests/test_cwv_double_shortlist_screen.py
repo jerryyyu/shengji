@@ -9,7 +9,7 @@ from shengji.train.cwv_double_shortlist import CWVDoubleShortlistBot
 from shengji.train.cwv_shortlist import CWVShortlistBot
 from tests.test_cwv_double_shortlist import PointsNet
 from tests.test_cwv_shortlist_screen import cfg
-from tests.test_world_shortlist import play_state
+from tests.game_state_helpers import play_state
 
 
 class Evaluator(PointsNet):

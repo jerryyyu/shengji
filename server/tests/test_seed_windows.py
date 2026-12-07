@@ -254,31 +254,6 @@ def test_cwv_calibrate_registers_a_calibration_window(registry, tmp_path):
                                              "checkpoint": "/nonexistent"}))
 
 
-# ---------------------------------------------------- vleaf screen wiring
-
-@pytest.mark.parametrize("script", ["vleaf_screen"])
-def test_screen_scripts_refuse_before_any_arm(registry, tmp_path, script):
-    cli = _load_script(script)
-    out = tmp_path / "screen"
-    args = argparse.Namespace(seed0=45260904, clusters=4, allow_seed_overlap=False)
-    with pytest.raises(seeds.SeedWindowError, match="run-E"):
-        cli._screen_window(args, out)
-    args = argparse.Namespace(seed0=70260904, clusters=256, allow_seed_overlap=False)
-    with pytest.raises(seeds.SeedWindowError, match="screen-70260904"):
-        cli._screen_window(args, out)
-    args.allow_seed_overlap = True
-    receipt = cli._screen_window(args, out)
-    assert {c["name"] for c in receipt["conflicts"]} >= {"screen-70260904"}
-    assert receipt["name"].startswith(script.split("_")[0] + "-screen:")
-    assert cli._screen_window(args, out)["resumed"]            # the identical rerun
-    cal = cli._calibration_window(argparse.Namespace(seed0=88261904, clusters=2), out / "cal")
-    assert [c["name"] for c in cal["conflicts"]] == ["calibration-88261904"]
-    assert json.loads((out / "cal" / "seed_window.json").read_text()) == cal
-    ns = cli.parser().parse_args(["run", "--checkpoint", "x", "--out", "y",
-                                  "--allow-seed-overlap"] + (["--prior", "p"] if script == "vleaf_screen" else []))
-    assert ns.allow_seed_overlap
-
-
 # ---------------------------------------------------------------- CLI
 
 def test_seed_windows_cli(registry, capsys):

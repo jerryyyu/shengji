@@ -19,7 +19,6 @@ from shengji.engine.game import Game
 from shengji.engine.round import Round
 from shengji.train import cwv_screen_queue as Q
 from shengji.train import cwv_shortlist_screen as S
-from shengji.train import leaf_screen
 
 
 def cfg(**overrides):
@@ -51,7 +50,7 @@ def deterministic(obj):
 
 
 def legacy_game_factory_for(rank):
-    """``leaf_screen._game_factory_for`` exactly as it was before the option."""
+    """The screen's first-round factory exactly as it was before the option."""
     def game_factory(rng):
         game = Game(rng)
         game.level_idx = [RANKS.index(rank), RANKS.index(rank)]
@@ -134,7 +133,7 @@ def test_queue_forwards_round_kind_only_when_not_default(tmp_path, monkeypatch):
 def test_fixed_banker_round_is_what_game_start_round_deals():
     for banker in range(4):
         for rank in ("2", "7", "A"):
-            screen_game = leaf_screen._game_factory_for(rank, banker)(random.Random(5))
+            screen_game = S._game_factory_for(rank, banker)(random.Random(5))
             ours = screen_game.start_round()
             game = Game(random.Random(5))
             game.banker = banker
@@ -144,13 +143,13 @@ def test_fixed_banker_round_is_what_game_start_round_deals():
             assert (real.banker, real.trump_rank, real.first_round) == (banker, rank, False)
             assert ours.deck == real.deck and ours.kitty == real.kitty
     with pytest.raises(ValueError, match="seat"):
-        leaf_screen._game_factory_for("2", 4)
+        S._game_factory_for("2", 4)
 
 
 def test_fixed_banker_declare_window_kitty_and_records(monkeypatch):
     config = cfg(**FIXED)
     seen = []
-    real_factory = leaf_screen._game_factory_for
+    real_factory = S._game_factory_for
 
     def spying_factory(rank, banker=None):
         assert banker is not None

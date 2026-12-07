@@ -108,13 +108,13 @@ def capture_deal(side, *, seed0, index, source_head):
     import duel
     from shengji.eval import served_config
     from shengji.train import unified_slots
-    from shengji.train.leaf_screen import _game_factory_for
+    from rounds import game_factory_for
 
     if index < 0:
         raise ValueError("deal index must be nonnegative")
     seed = seed0 + index
     _, rank, fixed = duel.round_plan(index)
-    game = _game_factory_for(rank, fixed)(random.Random(seed))
+    game = game_factory_for(rank, fixed)(random.Random(seed))
     rnd = game.start_round()
     decisions = []
     calls = []

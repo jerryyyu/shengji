@@ -21,7 +21,7 @@ from shengji.ai.env import observe_committed_play
 from shengji.engine.cards import points
 from shengji.engine.game import Game
 from shengji.eval import served_config
-from shengji.train.leaf_screen import _game_factory_for
+from rounds import game_factory_for
 
 from duel import FALLBACK_SCHEMAS, PlayCapExceeded, Side, _json_safe, _receipt, declare_observer, round_plan, seat_seed
 
@@ -63,7 +63,7 @@ def play_mirror(deal_seed, seed0, mirror, defender, exploiter, play_cap=None, *,
     if kind == "first":
         game = Game(random.Random(deal_seed))
     else:
-        game = _game_factory_for(rank, fixed)(random.Random(deal_seed))
+        game = game_factory_for(rank, fixed)(random.Random(deal_seed))
     declares, calls = [], []
 
     def observer(seat):

@@ -13,7 +13,7 @@ from shengji.harvest.legal import enumerate_legal
 from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
 from shengji.train.cwv_wide_tail import CWVWideTailBot, CWVWideTailConfig
 from tests.test_cwv_shortlist import Values
-from tests.test_world_shortlist import play_state, round_signature
+from tests.game_state_helpers import play_state, round_signature
 
 
 def test_recipe_is_strict_and_capture_is_refused():

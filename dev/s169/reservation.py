@@ -7,7 +7,7 @@ import random
 
 from shengji.engine.game import Game
 from shengji.train.data import deal_key
-from shengji.train.leaf_screen import _game_factory_for
+from rounds import game_factory_for
 from shengji.train.seed_clearance import key_for_seed
 
 from duel import round_plan
@@ -62,7 +62,7 @@ def candidate():
             for index in range(count):
                 seed = first + index
                 round_kind, rank, banker = round_plan(index)
-                factory = Game if round_kind == "first" else _game_factory_for(rank, banker)
+                factory = Game if round_kind == "first" else game_factory_for(rank, banker)
                 rnd = factory(random.Random(seed)).start_round()
                 key = deal_key(rnd.deck)
                 if key != key_for_seed(seed):

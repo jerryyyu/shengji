@@ -18,7 +18,7 @@ from shengji.rl import value_afterstate, value_afterstate_v2 as v2
 from shengji.rl.value_afterstate import ValueAfterstateError
 from shengji.rl.value_model import ValueModelConfig, ValueNetwork
 from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
-from tests.test_world_shortlist import round_signature
+from tests.game_state_helpers import round_signature
 
 
 def _state_after(seed: int, plies: int):

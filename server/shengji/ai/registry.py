@@ -6,10 +6,6 @@ var (default "smart")."""
 
 from __future__ import annotations
 
-import hashlib
-import os
-from pathlib import Path
-
 from .heuristic import HeuristicBot
 from .mcbot import MCBot, MCSmartRoll
 from .smart import SmartBot
@@ -330,152 +326,6 @@ REGISTRY["mc-v3lead"] = _make_v3(False)
 REGISTRY["mc-v3lead-rand"] = _make_v3(True)   # the control
 
 
-# ---------------------------------------------------------------------------
-# Value-at-leaf screen arms (DEV; shengji/train/leaf_policy.py).  The arm is
-# the production search class with ONE override — its rollout leaf — and its
-# strength depends entirely on the points head that evaluates truncated
-# leaves, so the checkpoint id is part of the policy name.  Nothing is
-# registered by default: the arms appear only through `register_vleaf_arms`
-# (the screen driver) or when the
-# environment names the artifacts, so `scripts/evaluate.py` can drive them by
-# name while the default registry stays production-only.
-VLEAF_BASE_POLICY = "mc-s0-report-lcb"
-VLEAF_LEAF_TRICKS = (0, 1, 2, 4)
-#: which net evaluates the truncated leaf: ``public`` = the search head's
-#: auxiliary points column on the PUBLIC observation; ``cwv`` = the
-#: complete-world value net's auxiliary points head on the determinized
-#: clone itself (its afterstate tensors: the sampled world IS the input).
-VLEAF_LEAF_MODELS = ("public", "cwv")
-#: where the leaf is consulted: ``all`` (every rollout) or ``report`` (only
-#: the report fold's paired worlds; selection rollouts are production's).
-VLEAF_LEAF_STAGES = ("all", "report")
-VLEAF_CHECKPOINT_ENV = "SHENGJI_VLEAF_CKPT"
-VLEAF_PRIOR_ENV = "SHENGJI_VLEAF_PRIOR"
-VLEAF_ALLOW_LEGACY_ENV = "SHENGJI_VLEAF_ALLOW_LEGACY"
-VLEAF_LEAF_MODEL_ENV = "SHENGJI_VLEAF_LEAF_MODEL"
-
-
-def vleaf_checkpoint_sha256(path: str | os.PathLike) -> str:
-    h = hashlib.sha256()
-    try:
-        with open(path, "rb") as fh:
-            for chunk in iter(lambda: fh.read(1 << 20), b""):
-                h.update(chunk)
-    except OSError as exc:
-        raise RuntimeError(f"value-at-leaf artifact {path} is unreadable: {exc}") from exc
-    return h.hexdigest()
-
-
-def vleaf_policy_suffix(*, leaf_stage: str = "all") -> str:
-    """The variant flag in the policy name: ``""`` for the default (every
-    rollout), ``-report`` for the report-fold-only leaf."""
-    if leaf_stage not in VLEAF_LEAF_STAGES:
-        raise ValueError(f"leaf_stage must be one of {VLEAF_LEAF_STAGES}")
-    return "-report" if leaf_stage == "report" else ""
-
-
-def vleaf_policy_name(*, leaf_tricks: int, checkpoint_id: str | None = None,
-                      leaf_model: str = "public", leaf_stage: str = "all") -> str:
-    """`mc-vleaf-<ckpt8>-t<T>` (public points head),
-    `mc-vleaf-cwv-clamp-<ckpt8>-t<T>` (complete-world points head floored at
-    the clone's banked attacker points, ``leaf_policy.POINTS_CLAMP``; the
-    unclamped `mc-vleaf-cwv-<ckpt8>-t<T>` is retired, its scores differ) or
-    `mc-vleaf-prior-t<T>` (control), plus :func:`vleaf_policy_suffix`
-    (``-report``)."""
-    if type(leaf_tricks) is not int or leaf_tricks not in VLEAF_LEAF_TRICKS:
-        raise ValueError(f"leaf_tricks must be one of {VLEAF_LEAF_TRICKS}")
-    if leaf_model not in VLEAF_LEAF_MODELS:
-        raise ValueError(f"leaf_model must be one of {VLEAF_LEAF_MODELS}")
-    suffix = vleaf_policy_suffix(leaf_stage=leaf_stage)
-    if checkpoint_id is None:
-        return f"mc-vleaf-prior-t{leaf_tricks}{suffix}"
-    if leaf_model == "cwv":
-        return f"mc-vleaf-cwv-clamp-{checkpoint_id}-t{leaf_tricks}{suffix}"
-    return f"mc-vleaf-{checkpoint_id}-t{leaf_tricks}{suffix}"
-
-
-def _make_vleaf_learned(checkpoint: str, sha256: str, leaf_tricks: int,
-                        allow_legacy: bool, leaf_model: str = "public",
-                        leaf_stage: str = "all"):
-    def make(**kw):
-        from ..train.leaf_policy import make_vleaf_bot
-        return make_vleaf_bot(checkpoint=checkpoint, leaf_tricks=leaf_tricks,
-                              seed=kw.get("seed"), allow_legacy=allow_legacy,
-                              expected_sha256=sha256, leaf_model=leaf_model,
-                              leaf_stage=leaf_stage)
-    make.vleaf_artifact = (checkpoint, sha256)
-    return make
-
-
-def _make_vleaf_prior(prior: str, sha256: str, leaf_tricks: int, leaf_stage: str = "all"):
-    def make(**kw):
-        from ..train.leaf_policy import make_vleaf_prior_bot
-        return make_vleaf_prior_bot(prior=prior, leaf_tricks=leaf_tricks,
-                                    seed=kw.get("seed"), expected_sha256=sha256,
-                                    leaf_stage=leaf_stage)
-    make.vleaf_artifact = (prior, sha256)
-    return make
-
-
-def register_vleaf_arms(*, checkpoint: str | os.PathLike | None = None,
-                        prior: str | os.PathLike | None = None,
-                        leaf_tricks=VLEAF_LEAF_TRICKS, allow_legacy: bool = False,
-                        registry: dict | None = None,
-                        leaf_model: str = "public", leaf_stage: str = "all") -> dict[str, str]:
-    """Register the screen arms by name; returns ``{name: kind}`` (``learned``
-    for the public head, ``cwv`` for the complete-world head, ``prior``).
-
-    Idempotent for the same artifact bytes.  A name already bound to a
-    different file refuses: a registry name is a policy identity, and a
-    control silently rebound to another prior table would not be the control
-    the record names.
-    """
-    registry = REGISTRY if registry is None else registry
-    if leaf_model not in VLEAF_LEAF_MODELS:
-        raise ValueError(f"leaf_model must be one of {VLEAF_LEAF_MODELS}")
-    variant = {"leaf_stage": leaf_stage}
-    vleaf_policy_suffix(**variant)     # refuses an unknown stage
-    names: dict[str, str] = {}
-    artifacts = []
-    if checkpoint is not None:
-        path = str(Path(checkpoint).resolve())
-        kind = "cwv" if leaf_model == "cwv" else "learned"
-        artifacts.append((kind, path, vleaf_checkpoint_sha256(path)))
-    if prior is not None:
-        path = str(Path(prior).resolve())
-        artifacts.append(("prior", path, vleaf_checkpoint_sha256(path)))
-    for t in leaf_tricks:
-        for kind, path, sha in artifacts:
-            if kind != "prior":
-                name = vleaf_policy_name(leaf_tricks=t, checkpoint_id=sha[:8],
-                                         leaf_model=leaf_model, **variant)
-                factory = _make_vleaf_learned(path, sha, t, bool(allow_legacy), leaf_model,
-                                              **variant)
-            else:
-                name = vleaf_policy_name(leaf_tricks=t, **variant)
-                factory = _make_vleaf_prior(path, sha, t, **variant)
-            existing = registry.get(name)
-            bound = getattr(existing, "vleaf_artifact", None)
-            if existing is not None and bound is None:
-                raise RuntimeError(f"{name!r} is already a registered policy")
-            if bound is not None and bound[1] != sha:
-                raise RuntimeError(
-                    f"{name!r} is bound to {bound[0]} ({bound[1][:12]}); refusing "
-                    f"to rebind it to {path} ({sha[:12]})")
-            if existing is None:
-                registry[name] = factory
-            names[name] = kind
-    return names
-
-
-if os.environ.get(VLEAF_CHECKPOINT_ENV) or os.environ.get(VLEAF_PRIOR_ENV):
-    register_vleaf_arms(
-        checkpoint=os.environ.get(VLEAF_CHECKPOINT_ENV) or None,
-        prior=os.environ.get(VLEAF_PRIOR_ENV) or None,
-        allow_legacy=os.environ.get(VLEAF_ALLOW_LEGACY_ENV) == "1",
-        leaf_model=os.environ.get(VLEAF_LEAF_MODEL_ENV) or "public")
-
-
 def register_cwv_policies(checkpoint: str, worlds, *, finish_trick: bool = True,
                           lcb: float = 0.0, receipt: str | None = None,
                           plies: int | None = None) -> list[str]:
@@ -696,40 +546,6 @@ def _register_pv_search_from_env() -> None:
         REGISTRY.update(unified_registry_entries(checkpoint=checkpoint, **recipe))
 
 
-def register_exploit_policies(checkpoint: str, *, sha256: str, **recipe) -> list[str]:
-    """The exploitability probe's attacker (`train.exploit_policy`) as a registry
-    policy: ``<pv-search name>-exploit-<recipe12>``.  It is a DIAGNOSTIC, never a
-    served arm; it is here so the existing screen harness can run it with no new
-    instrument."""
-    from ..train.exploit_policy import exploit_registry_entries
-
-    entries = exploit_registry_entries(checkpoint, sha256=sha256, **recipe)
-    REGISTRY.update(entries)
-    return sorted(entries)
-
-
-def _register_exploit_from_env() -> None:
-    """``SHENGJI_EXPLOIT_FLOOR`` (+ ``_TEMPERATURE`` / ``_SCOPE``) on top of the
-    ``SHENGJI_PV_*`` recipe registers the exploiter arm at import.
-
-    WITHOUT ``SHENGJI_EXPLOIT_FLOOR`` THIS DOES NOTHING, which is the point: the
-    probe is inert in every process that has not deliberately asked for it, so
-    no served path can reach it by accident.
-    """
-    import os
-    import sys
-    if not os.environ.get("SHENGJI_EXPLOIT_FLOOR") or not os.environ.get("SHENGJI_PV_CKPT"):
-        return
-    module = sys.modules.get("shengji.train.exploit_policy")
-    if module is not None and not hasattr(module, "exploit_env_recipe"):
-        return
-    from ..train.exploit_policy import exploit_env_recipe
-    from ..train.pv_search_policy import pv_env_recipe
-    recipe = pv_env_recipe()
-    recipe.update(exploit_env_recipe())
-    register_exploit_policies(recipe.pop("checkpoint"), **recipe)
-
-
 def _register_netroll_from_env() -> None:
     """``SHENGJI_NETROLL_CKPT`` (+ ``_TRICKS``/``_STAGES``/``_RECEIPT``) registers
     the net-rollout arms (``mc-netroll-<ckpt8>-k<K>[-all]`` and their
@@ -744,7 +560,6 @@ def _register_netroll_from_env() -> None:
 _register_netroll_from_env()
 _register_cwv_shortlist_from_env()
 _register_pv_search_from_env()
-_register_exploit_from_env()
 _register_cwv_bury_from_env()
 
 

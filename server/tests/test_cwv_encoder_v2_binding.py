@@ -20,7 +20,6 @@ from shengji.ai import cwv_policy
 from shengji.ai.cwv_policy import CWVCheckpointMismatch
 from shengji.rl.value_model import ValueModelConfig, ValueNetwork
 from shengji.train import cwv_data, train_cwv, train_v0
-from shengji.train.leaf_policy import CompleteWorldPointsHead, CompleteWorldPointsLeaf
 from shengji.train.model import ValuePriorNet
 from tests.test_cwv_encoder_v2 import REAL_CHECKPOINT, _played_state
 
@@ -93,33 +92,6 @@ def test_a_v1_model_with_no_declared_version_is_v1(tmp_path, label, loader, erro
 def test_the_archived_checkpoint_still_loads_through_both_loaders(label, loader, error):
     model = loader(REAL_CHECKPOINT)[0]
     assert model.config.enc_version == 1 and model.config.public_dim == 532
-
-
-# -------------------------------------------------------------------- F2
-
-def test_a_v2_points_head_predicts_a_real_leaf_at_its_own_width(tmp_path):
-    aux = train_cwv.AuxPointsHead(8)
-    path = _save(tmp_path / "v2-aux.pt", 2, 2, extra={"aux_points_head": aux.payload()})
-    head = CompleteWorldPointsHead.from_checkpoint(path)
-    assert head.input_dim == 833 and head.enc_version == 2
-    rnd, seat = _played_state()
-    value, raw, banked = CompleteWorldPointsLeaf(head).predict(rnd, seat)   # never raised
-    assert np.isfinite(value) and np.isfinite(raw)
-
-
-def test_a_v1_points_head_still_predicts_the_historical_804_row(tmp_path):
-    from shengji.train.leaf_policy import cwv_leaf_inputs, cwv_reference_inputs
-
-    aux = train_cwv.AuxPointsHead(8)
-    path = _save(tmp_path / "v1-aux.pt", 1, 1, extra={"aux_points_head": aux.payload()})
-    head = CompleteWorldPointsHead.from_checkpoint(path)
-    assert head.input_dim == 804 and head.enc_version == 1
-    rnd, seat = _played_state()
-    assert cwv_leaf_inputs(rnd, seat).tobytes() == cwv_reference_inputs(rnd, seat).tobytes()
-    assert cwv_leaf_inputs(rnd, seat, version=1).tobytes() == cwv_leaf_inputs(rnd, seat).tobytes()
-    wide = cwv_leaf_inputs(rnd, seat, version=2)
-    assert wide.shape == (833,) and wide[:531].tobytes() == cwv_leaf_inputs(rnd, seat)[:531].tobytes()
-    CompleteWorldPointsLeaf(head).predict(rnd, seat)
 
 
 # -------------------------------------------------------------------- F1

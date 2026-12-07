@@ -32,7 +32,7 @@ def test_bad_subset_refuses(ids):
 
 @pytest.mark.parametrize('advance', [False, True])
 def test_real_world_sampling_and_point_level_signs(monkeypatch, advance):
-    from tests.test_world_shortlist import play_state, round_signature
+    from tests.game_state_helpers import play_state, round_signature
     from shengji.ai.registry import REGISTRY
     from shengji.rl.value_afterstate import category_signed_level, signed_level_category
     rnd = play_state()
@@ -59,7 +59,7 @@ def test_cli_publishes_reusable_matrix_and_resumes_without_rollouts(tmp_path, mo
     from shengji.ai import cwv_policy
     from shengji.ai.registry import REGISTRY
     from shengji.luna.game import _state_snapshot
-    from tests.test_world_shortlist import play_state
+    from tests.game_state_helpers import play_state
     rnd = play_state()
     action = [rnd.hands[rnd.turn][0]]
     states = tmp_path / 'states.json'
@@ -89,7 +89,7 @@ def test_cli_publishes_reusable_matrix_and_resumes_without_rollouts(tmp_path, mo
 
 
 def test_unpatched_production_rollout_accepts_sampled_world_shape():
-    from tests.test_world_shortlist import play_state
+    from tests.game_state_helpers import play_state
     rnd = play_state()
     class Evaluator:
         def score(self, leaves, seat):

@@ -16,7 +16,7 @@ from shengji.train.cwv_double_shortlist import CWVDoubleShortlistBot, DoubleShor
 from shengji.train.cwv_shortlist import CWVShortlistConfig
 from tests.test_cwv_double_shortlist import PointsNet
 from tests.test_cwv_static_public import _state_after
-from tests.test_world_shortlist import round_signature
+from tests.game_state_helpers import round_signature
 
 
 class _TraceEvaluator:

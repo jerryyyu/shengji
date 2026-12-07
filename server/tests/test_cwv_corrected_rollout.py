@@ -7,7 +7,7 @@ from shengji.ai.memory import Memory
 from shengji.train.cwv_corrected_rollout import CWVCorrectedRolloutBot
 from shengji.train.cwv_shortlist import CWVShortlistConfig
 from shengji.rl.value_afterstate import category_signed_level, signed_level_category
-from tests.test_world_shortlist import play_state, round_signature
+from tests.game_state_helpers import play_state, round_signature
 
 
 class ZeroEvaluator:

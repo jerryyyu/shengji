@@ -27,9 +27,6 @@ server/tests/test_encoder_v4_opponent_pairs.py
 server/tests/test_encoder_v5_banker_kitty.py
 server/tests/test_eval_block_skip.py
 server/tests/test_evaluation_lib.py
-server/tests/test_exploit_belief.py
-server/tests/test_exploit_integration.py
-server/tests/test_exploit_policy.py
 server/tests/test_fetch_fly_logs.py
 server/tests/test_game_state_helpers.py
 server/tests/test_grid_trunk.py
@@ -80,11 +77,7 @@ server/tests/test_trunk_depth.py
 server/tests/test_two_head_value.py
 server/tests/test_v6_tensor_layer_gap.py
 server/tests/test_value_trajectory_core.py
-server/tests/test_vleaf_leaf.py
-server/tests/test_vleaf_screen.py
-server/tests/test_vleaf_variants.py
 server/tests/test_wide_tail_deadline_population.py
-server/tests/test_world_shortlist.py
 
 # Research suites with cross-suite imports outside this CI harness.
 

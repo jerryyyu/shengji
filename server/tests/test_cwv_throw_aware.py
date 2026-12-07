@@ -9,7 +9,7 @@ from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
 from shengji.train.cwv_throw_aware import CWVThrowComponentsBot
 from shengji.train import cwv_shortlist_screen as screen
 from tests.test_cwv_shortlist_screen import cfg
-from tests.test_world_shortlist import play_state
+from tests.game_state_helpers import play_state
 
 
 def bot():

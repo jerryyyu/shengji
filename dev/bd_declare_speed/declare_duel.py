@@ -287,7 +287,7 @@ def _start_round_for(seed: int, seed0: int):
     if kind == "first":
         game = Game(random.Random(seed))
     else:
-        game = screen_duel.duel._game_factory_for(rank, fixed)(random.Random(seed))
+        game = screen_duel.duel.game_factory_for(rank, fixed)(random.Random(seed))
     return game.start_round(), kind
 
 

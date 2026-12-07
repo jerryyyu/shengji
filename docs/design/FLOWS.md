@@ -959,6 +959,7 @@ The look (colour roles, type, radii, elevation, motion tokens, breakpoints) is `
 Tests hold the mechanical rules, so review does not restate them: `web/src/polishCss.test.ts` (no `transition: all`; every live number in its list has tabular digits; every control in its list has a press state; every listed control reaches 44px, drawn or with an inset extender, in every state its CSS draws, read from the style rules, except the named compact-chat quick phrases at about 35px), with `motionTokens.test.ts`, `chromeCss.test.ts` and `nativeFeelCss.test.ts`. A new live number or control joins that test's list. These are literal style guards; a rendered hit-test is a separate check, run in a browser when a tap area's reach is in doubt.
 
 The reviewer judges:
+- **Motivated.** Each element added helps the player orient, read state or act; the review names any of the eight smells it shows (`VISUAL.md`, "Motivated elements").
 - **Motion restraint.** An action repeated every trick or every few seconds gets little or no motion; motion marks a change the player would otherwise miss.
 - **A static cue beside motion.** What motion shows is also visible at rest (the counter after the pop, the ring after the pulse), so a missed frame or Reduce Motion loses nothing.
 - **Reduced motion.** Every animation has a `prefers-reduced-motion` rule that removes it or cuts it to a fade.

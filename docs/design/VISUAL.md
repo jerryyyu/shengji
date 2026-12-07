@@ -177,6 +177,15 @@ Four levels, darkest shadow highest:
 
 ## 9. Do's and don'ts
 
+**Motivated elements.** Every visual element helps the player orient, read state or act; one that only
+shows it could be built is cut. The smells to look for (birep's "LLM UI Smells",
+`gist.github.com/birep/bb865b2799d3f86d55fde62d7911afbb`): eyebrow labels (small monospace or tracked
+capitals over a title); backend, model or prompt details in copy; pulsing badges or dots on a state that
+is not changing; purple or aurora gradients; cards nested in cards; emoji as decoration; marketing copy on
+a working screen; and a stock "tasteful" look (cream, editorial serif, terracotta) in place of this one.
+`uiSmells.test.ts` holds three: emoji in UI source, internals in messages, and animation on a badge,
+chip, pill, tag or dot that marks no live state, each against an exact list.
+
 - Do reach for a token first; add one to `:root` when a role has none, then use it everywhere it applies.
 - Do give a screen one gold main action, and keep gold for ranked, selection, focus and whose turn.
 - Do keep every hand card at full strength; selection and preselection mark with gold rings, and only

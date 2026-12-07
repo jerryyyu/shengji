@@ -199,8 +199,8 @@ def build_train_param_groups(
     *,
     has_declare: bool,
     decoupled_wd: bool,
-) -> list[dict[str, Any]]:
-    """Build joint-training optimizer parameter groups, optionally splitting no-decay params."""
+) -> tuple[list[dict[str, Any]], list[int]]:
+    """Build optimizer groups and keep warmup roles outside their checkpoint state."""
     specs: list[tuple[list[tuple[str, Any]], float, bool]] = [
         (list(model.trunk.named_parameters()), args.lr, True),
         (list(model.q_head.named_parameters()) + list(model.p_head.named_parameters()), args.head_lr, True),
@@ -209,19 +209,16 @@ def build_train_param_groups(
     if has_declare:
         specs.append((list(model.declare_head.named_parameters()), args.head_lr, False))
     groups: list[dict[str, Any]] = []
+    warmup_frozen = []
     for named, base_lr, freeze in specs:
         if decoupled_wd:
-            for group in decoupled_param_groups(named, lr=base_lr, weight_decay=args.weight_decay):
-                group["freeze_in_warmup"] = freeze
-                groups.append(group)
+            param_groups = decoupled_param_groups(named, lr=base_lr, weight_decay=args.weight_decay)
         else:
-            groups.append({
-                "params": [param for _, param in named],
-                "lr": base_lr,
-                "base_lr": base_lr,
-                "freeze_in_warmup": freeze,
-            })
-    return groups
+            param_groups = [{"params": [param for _, param in named], "lr": base_lr, "base_lr": base_lr}]
+        if freeze:
+            warmup_frozen.extend(range(len(groups), len(groups) + len(param_groups)))
+        groups.extend(param_groups)
+    return groups, warmup_frozen
 
 
 def build_polish_optimizer(

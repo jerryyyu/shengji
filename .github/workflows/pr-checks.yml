@@ -922,7 +922,7 @@ jobs:
           else
             export SHENGJI_FAST=1
           fi
-          python3 scripts/ci/parallel.py --sessions 2 --shard ${{ matrix.shard }} --shards 3 -- uv run python -B -m pytest -q -p no:cacheprovider --durations=10 \
+          python3 scripts/ci/parallel.py --sessions 2 --shard ${{ matrix.shard }} --shards 3 -- uv run python -B -m pytest -q -p no:cacheprovider --durations=10 -o faulthandler_timeout=300 \
             tests/test_pv_lead_confirm.py \
             tests/test_belief_history.py \
             tests/test_world_history_legal.py \

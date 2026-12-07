@@ -161,7 +161,7 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
     if confirmation or s208 or s181 or rider:
         name = screen_duel.S208_WINDOW if s208 else screen_duel.S181_WINDOW if s181 else reservation["window"]
         _require(isinstance(name, str) and name, "comparison requires a named registered window")
-        _require(arm != screen_duel.COMBO_ARM or name == screen_duel.COMBO_WINDOW,
+        _require(arm != screen_duel.COMBO_ARM or name in (screen_duel.COMBO_WINDOW, screen_duel.COMBO_R2_WINDOW),
                  "the combo requires its own reserved window")
         registry = seeds.load(seeds.DEFAULT_REGISTRY)
         entry = seeds.find(registry, name)

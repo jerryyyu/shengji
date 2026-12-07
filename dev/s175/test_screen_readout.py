@@ -595,10 +595,10 @@ def test_play_riders_use_the_registered_pair_and_symmetric_strength_bar(produced
     assert reader.read_once(root, saved_only=True, **pins) == result
 
 @pytest.mark.parametrize("produced", [duel.COMBO_ARM], indirect=True)
-def test_combo_sealed_readout_binds_per_arm_model_and_new_bar(produced, monkeypatch):
+@pytest.mark.parametrize("window", [duel.COMBO_WINDOW, duel.COMBO_R2_WINDOW, "other-screen"])
+def test_combo_sealed_readout_binds_per_arm_model_and_new_bar(produced, monkeypatch, window):
     root, _, slots = produced
     arm = duel.COMBO_ARM
-    window = duel.COMBO_WINDOW
     monkeypatch.setattr(duel, "COMBO_SHA256", "c" * 64)
     monkeypatch.setattr(duel, "WIDE_BURY_DEALS", len(slots))
     monkeypatch.setattr(reader.seeds, "load", lambda _: {"windows": [
@@ -614,6 +614,12 @@ def test_combo_sealed_readout_binds_per_arm_model_and_new_bar(produced, monkeypa
     pins = sealed(root, b"".join(json.dumps(row).encode() + b"\n" for row in slots),
                   rehearsal=False, reservation_change=combo_reservation)
     pins["arm"] = arm
+    if window == "other-screen":
+        with pytest.raises(ValueError, match="the combo requires its own reserved window"):
+            reader.read_once(root, **pins)
+        assert not (root / "readout").exists()
+        return
+
     outcome = reader.read_once(root, **pins)
     assert outcome["bar"] == {"mean": 0.015, "lb80": 0}
     assert outcome["play_timing"]["R56"]["n"] > 0 and outcome["window"] == window

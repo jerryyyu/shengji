@@ -1,0 +1,14 @@
+{
+  "name": "s190-combo-r2-2941261000",
+  "purpose": "screen",
+  "seed0": 2941261000,
+  "clusters": 1000,
+  "span": [
+    2941261000,
+    2941262000
+  ],
+  "created_at": "2026-12-07T08:17:58Z",
+  "host": "mini",
+  "git_head": "90e0384ff489472245c1fd038041e2b0e09fe6cf",
+  "note": "Fresh paired R56 versus R56 with the S190 combo unified package after the first DEV was invalid."
+}

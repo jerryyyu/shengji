@@ -195,6 +195,7 @@ jobs:
           tests/test_offline_bot.py
           tests/test_bot_scheduler.py
           tests/test_server_ws.py
+          tests/test_left_seat_listing.py
           tests/test_online_soak.py
           tests/test_health_activity.py
           tests/test_accounts.py
@@ -301,6 +302,7 @@ jobs:
           tests/test_seo_calc_cases.py
           tests/test_banker_sampler.py
           tests/test_bot_scheduler.py
+          tests/test_left_seat_listing.py
           tests/test_duel_factories_seeded.py
           tests/test_structured_bury.py
           tests/test_report_world_reuse.py

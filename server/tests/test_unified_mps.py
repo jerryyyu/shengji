@@ -85,10 +85,14 @@ def test_mps_first_lead_projector_matches_numpy_reference(smolgen_dim: int, devi
     np.testing.assert_allclose(got_g, ref_g, atol=1e-5, rtol=0.0)
 
 
-def test_mps_first_lead_projector_rejects_history_and_bad_batch() -> None:
+def test_mps_first_lead_projector_rejects_history_unhashed_and_bad_batch() -> None:
     model = _tiny_model()
     with pytest.raises(un.UnifiedNumpyError, match="batch_size"):
         unified_mps.MPSFirstLeadProjector(model, device="cpu", batch_size=0)
+    unhashed = _tiny_model()
+    unhashed.package_sha256 = None
+    with pytest.raises(un.UnifiedNumpyError, match="hashed"):
+        unified_mps.MPSFirstLeadProjector(unhashed, device="cpu", batch_size=4)
     projector = unified_mps.MPSFirstLeadProjector(model, device="cpu", batch_size=4)
     with pytest.raises(un.UnifiedNumpyError, match="at least one input"):
         projector.project_inputs([])
@@ -122,12 +126,68 @@ def test_site_values_uses_first_lead_project_and_batch_size() -> None:
         seen_batches.append(len(inps))
         return projector.project_inputs(inps)
 
-    site_fast: dict[str, object] = {
-        "site": "bury", "frames": {}, "trunk": 0, "rows": 0, "error": None,
-        "first_lead_project": spy_project,
-        "first_lead_batch_size": 5,
-    }
+    proj_cfg = dict(projector.site_projection(), first_lead_project=spy_project)
+    site_fast: dict[str, object] = {"site": "bury", "frames": {}, "trunk": 0, "rows": 0, "error": None, **proj_cfg}
     fast_vals = us.site_values(evaluator, leaves, seats, site_fast)
     assert seen_batches == [5]
     assert site_fast["trunk"] == 5
     np.testing.assert_allclose(fast_vals, ref_vals, atol=1e-5, rtol=0.0)
+
+
+def test_site_values_refuses_foreign_package_and_records_backend() -> None:
+    model_a = _tiny_model(smolgen_dim=8)
+    model_a.package_sha256 = "a" * 64
+    model_b = _tiny_model(smolgen_dim=8)
+    model_b.package_sha256 = "b" * 64
+
+    bot = HeuristicBot()
+    leaves: list[Round] = []
+    for rnd in _first_lead_rounds(2):
+        for _ in range(4):
+            rnd.play(rnd.turn, bot.decide_play(rnd, rnd.turn))
+        leaves.append(rnd)
+    seats = [int(leaf.banker) for leaf in leaves]
+    support = np.linspace(-4.0, 4.0, 204, dtype=np.float64)
+    fake_bot = SimpleNamespace(unified_value_model=model_a, unified_fast=False, last_bury_record={})
+    evaluator = SimpleNamespace(unified_bot=fake_bot, unified_model=model_a, support=support, positions=0, model_rows=0)
+
+    foreign_proj = unified_mps.MPSFirstLeadProjector(model_b, device="cpu", batch_size=4)
+    foreign_calls = 0
+
+    def spy_foreign(inps: list[dict[str, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+        nonlocal foreign_calls
+        foreign_calls += 1
+        return foreign_proj.project_inputs(inps)
+
+    bad_site: dict[str, object] = {
+        "site": "bury", "frames": {}, "trunk": 0, "rows": 0, "error": None,
+        **foreign_proj.site_projection(),
+        "first_lead_project": spy_foreign,
+    }
+    with pytest.raises(us.UnifiedSlotError, match="package sha256"):
+        us.site_values(evaluator, leaves, seats, bad_site)
+    assert foreign_calls == 0
+    assert bad_site["error"] == "UnifiedSlotError"
+
+    # Bookkeeping keys in unified_site_projection are ignored and backend/package are stamped.
+    good_proj = unified_mps.MPSFirstLeadProjector(model_a, device="cpu", batch_size=4)
+    fake_bot.unified_site_projection = {
+        **good_proj.site_projection(),
+        "frames": "corrupted",
+        "error": "corrupted",
+        "rows": 999,
+        "trunk": 999,
+    }
+
+    def fake_bury(self: SimpleNamespace, _rnd: object, _seat: int) -> list[str]:
+        us.site_values(evaluator, leaves, seats, self.unified_site)
+        return []
+
+    wrapped = us._site_decision("bury", fake_bury)
+    wrapped(fake_bot, leaves[0], seats[0])
+    stamped = fake_bot.last_bury_record[us.SITE_RECORD_KEY]
+    assert stamped["package"] == "aaaaaaaa"
+    assert stamped["projection_backend"] == "cpu"
+    assert stamped["projection_package"] == "aaaaaaaa"
+    assert stamped["rows"] == 2
+    assert stamped["error"] is None

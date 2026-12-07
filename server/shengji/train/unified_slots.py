@@ -32,6 +32,7 @@ import types
 import numpy as np
 
 from ..ai.heuristic import HeuristicBot
+from ..ai.unified_mps import apply_site_projection, resolve_site_projector, stamp_site_projection
 
 TOKEN = "uprior"
 SHARED_TOKEN = "ushare"
@@ -751,7 +752,7 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
     batch_size = max(1, int(site.get("first_lead_batch_size", 8)))
     starts = list(missing.items())
     build_inputs = site.get("first_lead_inputs", decision_inputs)
-    project_states = site.get("first_lead_project", m.first_lead_card_states)
+    project_states = resolve_site_projector(site, m, UnifiedSlotError)
 
     def project(batch):
         return project_states([build_inputs(start, start.banker, ()) for _, start in batch])
@@ -797,9 +798,9 @@ def _site_decision(name, method):
     value leaves; the decision's record gains `SITE_RECORD_KEY` when it scored any or fell back."""
     def decide(self, rnd, seat, *args, **kw):
         site = {"site": name, "frames": {}, "trunk": 0, "rows": 0, "error": None}
-        site.update(getattr(self, "unified_site_projection", ()))
+        apply_site_projection(site, getattr(self, "unified_site_projection", None))
         if name == "declare":
-            site.update(getattr(self, "unified_declare_projection", ()))
+            apply_site_projection(site, getattr(self, "unified_declare_projection", None))
         self.unified_site = site
         try:
             cards = method(self, rnd, seat, *args, **kw)
@@ -807,9 +808,10 @@ def _site_decision(name, method):
             self.unified_site = None
         record = getattr(self, "last_bury_record" if name == "bury" else "last_declare_record", None)
         if isinstance(record, dict) and (site["rows"] or site["error"]):
-            record[SITE_RECORD_KEY] = {"package": self.unified_value_model.package_sha256[:8],
-                                       "rows": site["rows"], "trunk_forwards": site["trunk"],
-                                       "error": site["error"]}
+            entry = {"package": self.unified_value_model.package_sha256[:8], "rows": site["rows"],
+                     "trunk_forwards": site["trunk"], "error": site["error"]}
+            stamp_site_projection(entry, site)
+            record[SITE_RECORD_KEY] = entry
         return cards
     return decide
 

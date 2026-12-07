@@ -8,6 +8,7 @@ NumPy serving path.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import importlib
 from typing import Any
 
 import numpy as np
@@ -16,6 +17,42 @@ from ._smolgen_numpy import N_CARDS, SMOLGEN_COMPRESS
 from .unified_numpy import UnifiedNumpy, UnifiedNumpyError
 
 LAYERNORM_EPS = 1e-5
+SITE_PROJECTION_KEYS = frozenset((
+    "first_lead_inputs", "first_lead_map", "first_lead_project",
+    "first_lead_batch_size", "first_lead_package_sha256", "first_lead_backend",
+))
+
+
+def apply_site_projection(site: dict[str, Any], source: Any) -> None:  # noqa: ANN401 - duck-typed bot attr
+    """Copy only allowed projection keys onto ``site`` so internal bookkeeping cannot be overwritten."""
+    if isinstance(source, Mapping):
+        for key in SITE_PROJECTION_KEYS:
+            if key in source:
+                site[key] = source[key]
+
+
+def resolve_site_projector(site: Mapping[str, Any], model: Any, error_cls: type[Exception]) -> Any:  # noqa: ANN401
+    """Return ``first_lead_project`` after verifying its bound package SHA matches ``model``."""
+    custom = site.get("first_lead_project")
+    if custom is None:
+        return model.first_lead_card_states
+    expected = getattr(model, "package_sha256", None)
+    got = site.get("first_lead_package_sha256")
+    if not expected or got != expected:
+        raise error_cls("first_lead_project package sha256 differs from installed readout")
+    return custom
+
+
+def stamp_site_projection(entry: dict[str, Any], site: Mapping[str, Any]) -> None:
+    """Record custom projection backend and package identity on the decision record."""
+    if site.get("first_lead_project") is not None:
+        entry["projection_backend"] = str(site.get("first_lead_backend") or "custom")
+        pkg = site.get("first_lead_package_sha256")
+        entry["projection_package"] = pkg[:8] if isinstance(pkg, str) else None
+
+
+def _load_torch() -> Any:  # noqa: ANN401 - optional runtime dependency
+    return importlib.import_module("torch")
 
 
 class MPSFirstLeadProjector:
@@ -24,12 +61,15 @@ class MPSFirstLeadProjector:
     def __init__(self, model: UnifiedNumpy, *, device: str = "mps", batch_size: int = 64) -> None:
         if batch_size < 1:
             raise UnifiedNumpyError("batch_size must be positive")
-        import torch  # noqa: PLC0415 - optional torch backend
-
+        sha = getattr(model, "package_sha256", None)
+        if not isinstance(sha, str) or len(sha) != 64:
+            raise UnifiedNumpyError("first-lead projector requires a hashed unified model package")
+        torch = _load_torch()
         if device == "mps" and not torch.backends.mps.is_available():
             raise UnifiedNumpyError("MPS device requested but torch.backends.mps is unavailable")
         self._torch = torch
         self.device = torch.device(device)
+        self.backend = str(device)
         self.batch_size = int(batch_size)
         trunk = model.trunk
         self.d = trunk.d
@@ -38,7 +78,7 @@ class MPSFirstLeadProjector:
         self.xattn_layers = int(trunk.config["xattn_layers"])
         self.card_self_attn = bool(trunk.config["card_self_attn"])
         self.smolgen_dim = int(trunk.smolgen_dim)
-        self.package_sha256 = model.package_sha256
+        self.package_sha256 = sha
         # Copy immutable read-only NumPy arrays before moving to torch tensors.
         self._w = {
             k: torch.from_numpy(np.ascontiguousarray(v, np.float32).copy()).to(self.device)
@@ -149,4 +189,6 @@ class MPSFirstLeadProjector:
         return {
             "first_lead_project": self.project_inputs,
             "first_lead_batch_size": self.batch_size,
+            "first_lead_package_sha256": self.package_sha256,
+            "first_lead_backend": self.backend,
         }

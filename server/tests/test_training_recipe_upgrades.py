@@ -11,6 +11,7 @@ import torch
 from shengji.train import declare_aux as da
 from shengji.train import recipe_upgrades as ru
 from shengji.train import unified_readout as ur
+from test_unified_seq import SMALL, extract_dir, world as world
 
 ARCH = {"d": 32, "heads": 4, "enc_layers": 1, "xattn_layers": 1, "x_hidden": 32, "card_self_attn": True}
 READOUT = {"dp": 8, "dc": 12, "width": 24, "hidden": 40, "blocks": 2}
@@ -402,3 +403,44 @@ def test_declare_aux_regret_loss_and_shuffled_batches(monkeypatch):
 
     exposed = [rec["rows"][0] for rec in batches.unique_prefix(5, guard=lambda: None)]
     assert exposed == epoch0[:5]
+
+
+@pytest.mark.parametrize("decoupled", [False, True])
+def test_readout_resume_from_unmarked_optimizer_groups_keeps_warmup_frozen(world, tmp_path, decoupled):
+    from shengji.ai import belief_numpy as bn
+    from shengji.train import belief_seq as bs, unified_seq as us
+
+    data = extract_dir(world["store"], tmp_path / "warmup-data", calib=0.5, task_clusters=1)
+    assert len(us.entries_for([str(data)], "train")) >= 2
+    torch.manual_seed(0)
+    trunk = bs.build_model(**SMALL)
+    init = tmp_path / "warmup-init.npz"
+    bn.save_package(init, trunk.config, {k: v.detach().numpy() for k, v in trunk.state_dict().items()},
+                    {"temperature": 1.0})
+    out = tmp_path / "warmup"
+    out.mkdir()
+    (out / "STOP").touch()
+    argv = ["train", "--data", str(data), "--init", str(init), "--out", str(out),
+            "--threads", "1", "--loader-threads", "1", "--rounds-per-batch", "1",
+            "--buffer-chunks", "1", "--head-warmup-buffers", "100", "--save-every", "0"]
+    if decoupled:
+        argv.append("--decoupled-wd")
+    assert ur.main(argv) == 3
+    checkpoint = out / "checkpoint.pt"
+    first = torch.load(checkpoint, weights_only=False)
+    assert first["state"]["buffer"] == 1
+
+    # Older checkpoints have optimizer state but no warmup role metadata.
+    for group in first["opt"]["param_groups"]:
+        group.pop("freeze_in_warmup", None)
+    torch.save(first, checkpoint)
+
+    assert ur.main(argv) == 0
+    assert "RESUME epoch 0 buffer 1" in (out / "status.log").read_text()
+    resumed = torch.load(checkpoint, weights_only=False)
+    frozen = [name for name in first["model"] if name.startswith(("trunk.", "q_head.", "p_head."))]
+    readout = [name for name in first["model"] if name.startswith("readout.")]
+    assert frozen and readout
+    assert all(torch.equal(first["model"][name], resumed["model"][name]) for name in frozen)
+    assert any(not torch.equal(first["model"][name], resumed["model"][name]) for name in readout)
+    assert all("freeze_in_warmup" not in group for group in resumed["opt"]["param_groups"])

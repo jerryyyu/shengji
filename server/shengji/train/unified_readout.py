@@ -685,8 +685,8 @@ def _train(args, out: Path, status: str) -> int:
     calib = us.load_calib(args.calib_data or args.data, verified, index, max_rows=args.calib_rows, seed=args.seed,
                           exclude_seed_windows=args.exclude_seed_window)
     started = time.time()
-    groups = ru.build_train_param_groups(model, args, has_declare=declare_data is not None,
-                                         decoupled_wd=recipe.decoupled_wd)
+    groups, warmup_frozen = ru.build_train_param_groups(
+        model, args, has_declare=declare_data is not None, decoupled_wd=recipe.decoupled_wd)
     opt = _train_optimizer(groups, weight_decay=args.weight_decay, device=device,
                            fused_adamw=getattr(args, "fused_adamw", False))
     ema = ru.ModelEMA(model.parameters(), recipe.ema_decay) if recipe.ema_decay > 0.0 else None
@@ -706,9 +706,8 @@ def _train(args, out: Path, status: str) -> int:
         for g in opt.param_groups:
             g["lr"] = g["base_lr"] * scale
         if step < args.head_warmup_buffers and not args.scratch_arch and not args.init_readout_ckpt:
-            for g in opt.param_groups:
-                if g.get("freeze_in_warmup"):
-                    g["lr"] = 0.0             # the new readout fits a frozen trunk first
+            for index in warmup_frozen:
+                opt.param_groups[index]["lr"] = 0.0
         if getattr(args, "microbatch_rounds", None) is None:
             opt.zero_grad()
             loss = losses(model, us.to_device(b, device), bf16=args.bf16,
@@ -758,7 +757,7 @@ def _train(args, out: Path, status: str) -> int:
             raise UnifiedReadoutError(f"resume: expected epoch 0 buffer {expect_resume_buffer}, "
                                       f"found epoch {state['epoch']} buffer {state['buffer']}")
         model.load_state_dict(saved["model"])
-        opt.load_state_dict(saved["opt"])
+        ru.restore_train_optimizer(opt, saved["opt"])
         if ema is not None and "ema" in saved:
             ema.load_state_dict(saved["ema"])
         _status(status, f"RESUME epoch {state['epoch']} buffer {state['buffer']}"

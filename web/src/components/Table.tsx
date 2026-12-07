@@ -1,4 +1,4 @@
-import { Suspense, createContext, useContext, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, createContext, useContext, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import type { GameState, HandCard, LastTrick, ServerMsg, StatePlayer } from "../protocol";
 import { conn } from "../ws";
@@ -25,6 +25,7 @@ import Toast from "./Toast";
 import HandLine from "./HandLine";
 import { leadToFollow } from "../follow";
 import { followHint, followsSuit } from "../followRules";
+import { shownHand } from "../dealTrump";
 import { CountdownRing, TimerRing } from "./MoveClock";
 import { LOW_SECS, MOVE_SECS, useMoveClockSample } from "../useMoveClock";
 import { NUDGE_MS, coachFor, coachShows, isNewcomer, playsMade, recordPlay, subscribeCoach, useAccountNewcomer, useCoachSetting } from "../firstTurns";
@@ -653,6 +654,9 @@ function TableContent({ state }: { state: GameState }) {
     });
   }, [touched]);
 
+  // The hand as drawn: a declaration during the deal sorts it for that trump.
+  const hand = useMemo(() => shownHand(state), [state]);
+
   // Selected ids in hand (sorted) order.
   const selectedIds = state.hand.filter((c) => selected.has(c.id)).map((c) => c.id);
 
@@ -821,7 +825,7 @@ function TableContent({ state }: { state: GameState }) {
           {/* the one line between the trick and your hand */}
           <HandLine parts={{ reason: hint?.text ?? blocked, help: phaseHelp, coach: coach && nothingChosen ? coach.text : null }}
                     tap={hint?.n ?? 0} nudge={nudge} />
-          <Hand hand={state.hand} selected={selected} selectable={selectable} onToggle={toggle}
+          <Hand hand={hand} selected={selected} selectable={selectable} onToggle={toggle}
                 rects={handRects} lit={hinted ?? coach?.follow ?? null} hinted={hinted !== null} />
         </div>
       </div>

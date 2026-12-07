@@ -322,6 +322,9 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
      The banker's bury hand is one plain hand: kitty cards carry no mark (Jerry 11-14). The status line in the button row ("Waiting
      for Li", "Dealing cards…") is gone: the seat on turn glows and says "their turn", and the hand fills
      as it is dealt.
+     A declaration made while cards are dealt already names trump: the header's trump chip shows its suit (NT for
+     jokers) and the round's level, and the hand sorts the provisional trumps last as they will sit once trump is
+     fixed; before any declaration the chip reads "No trump yet", never a bare "No trump" that reads as NT (Jerry 2026-12-07).
      A bot on turn is its seat's gold edge and, on desktop, one plain line of banter; the "Considering the
      next play…" line and the progress bar are gone, and that status is read to screen readers only (Jerry 11-15).
      The bury button reads "Bury (3/8)"; "Burying 10 points" is teaching and shows only while the coach shows (Jerry 11-15).

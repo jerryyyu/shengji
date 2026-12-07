@@ -163,7 +163,6 @@ export const table = defineMessages({
 
   // the header
   "table.noTrumpYet": { en: "No trump yet", zh: "未亮主", hant: "未亮主" },
-  "table.noTrump": { en: "No trump", zh: "未亮主", hant: "未亮主" },
   "table.ourLevel": { en: "Your team's level", zh: "我方打几", hant: "我方打幾" },
   "table.theirLevel": { en: "The other team's level", zh: "对方打几", hant: "對方打幾" },
   "table.gamesAria": {

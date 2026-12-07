@@ -28,11 +28,11 @@ def test_a_left_seat_lists_under_its_bots_name_and_a_present_or_dropped_one_unde
 def test_a_seat_left_mid_game_is_the_bots_in_the_round_log_and_the_open_table_view(request):
     from shengji.api import server as srv
 
-    client = request.getfixturevalue("client")
+    tc = request.getfixturevalue("client")
 
-    with client.websocket_connect("/ws") as a:
-        code, room = _start_game(client, a, to_play=True)
-        with client.websocket_connect("/ws") as b:
+    with tc.websocket_connect("/ws") as a:
+        code, room = _start_game(tc, a, to_play=True)
+        with tc.websocket_connect("/ws") as b:
             want = next(i for i, sd in enumerate(room.seats) if sd.is_bot)
             b.send_json({"type": "table_join", "expect": "room", "code": code, "name": "james", "seat": want})
             _drain(b, "state")

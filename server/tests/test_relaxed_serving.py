@@ -16,10 +16,8 @@ from pathlib import Path
 import pytest
 
 from test_encoder_round_compat import REQUIRE_PACKAGE
-from test_release50_fly_config import release50_packages  # noqa: F401
-from test_release53_fly_config import served_bot
-from test_release55_fly_config import RELEASE55, release55_pair  # noqa: F401
-from test_release46_fly_config import fly_env as served_env
+from release_fixtures import release_env, r53_served_bot as served_bot, RELEASE55
+from release_fixtures import release50_packages, release55_pair  # noqa: F401
 from test_unified_serving import served_functions  # noqa: F401
 
 SF_VAR = "SHENGJI_RELAXED_SF_PACKAGE_PATH"
@@ -57,7 +55,7 @@ def test_a_relaxed_room_on_the_served_release_plays_the_scorer_through_the_serve
     from shengji.api import server
     from shengji.train import relaxed_play as rp
 
-    name, served = served_bot(release50_packages, release55_pair, monkeypatch, env=served_env())
+    name, served = served_bot(release50_packages, release55_pair, monkeypatch, env=release_env(55))
     assert name == served.policy_name == RELEASE55 == os.environ["SHENGJI_BOT"]
     monkeypatch.setattr(server, "RELAXED_SF_PACKAGE", str(relaxed_package))
     relaxed_name = f"{name}-{server.RELAXED_BOT}"

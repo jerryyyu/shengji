@@ -5,7 +5,7 @@ import random
 from pathlib import Path
 
 import pytest
-from test_release50_fly_config import release50_packages  # noqa: F401
+from release_fixtures import release50_packages  # noqa: F401
 
 from scripts import lead_admission_diagnostic as collector
 from shengji.ai.refusal import RefusalLedger
@@ -491,7 +491,7 @@ def test_calibration_shards_require_every_planned_collection(tmp_path):
 
 
 def test_capture_constructs_real_release50(release50_packages):
-    from test_release50_fly_config import local_env, RELEASE50, VALUE_SHA
+    from release_fixtures import r50_local_env as local_env, RELEASE50, VALUE_SHA
     from shengji.eval.singleton_challenger import SingletonChallengerBuryBot
     env = local_env(release50_packages)
     bots, identity = collector.served_capture_bots(env['SHENGJI_PV_CKPT'], VALUE_SHA, 7, env)

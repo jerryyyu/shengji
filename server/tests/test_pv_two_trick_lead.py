@@ -23,10 +23,9 @@ from shengji.train import pv_encode_prefix
 from shengji.train import pv_search_policy as pv
 from shengji.train import pv_two_trick as tt2
 from test_r50_flag_off_parity import assert_decision
-from test_release50_fly_config import fly_env  # release 50's env, lcc32 on
-from test_release50_fly_config import (BELIEF_SHA, BELIEF_VOLUME_PATH, PRIOR_SHA,  # noqa: F401
-                                       PRIOR_VOLUME_PATH, RELEASE50, VALUE_SHA, VALUE_VOLUME_PATH,
-                                       release50_packages, served_bot)
+from release_fixtures import (release_env, BELIEF_SHA, BELIEF_VOLUME_PATH, PRIOR_SHA, PRIOR_VOLUME_PATH, RELEASE50,
+                              VALUE_SHA, VALUE_VOLUME_PATH, r50_served_bot as served_bot)
+from release_fixtures import release50_packages  # noqa: F401
 
 PINS = json.loads(P.PINNED.read_text())
 FLAG = "SHENGJI_PV_TT2"
@@ -52,12 +51,12 @@ def names(monkeypatch, extra):
                BELIEF_VOLUME_PATH: BELIEF_SHA}
     monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
     monkeypatch.setattr(pv, "file_sha256", lambda path: by_path[str(path)])
-    return list(pv.singleton_registry_entries(**pv.pv_env_recipe({**fly_env(), **extra})))
+    return list(pv.singleton_registry_entries(**pv.pv_env_recipe({**release_env(50), **extra})))
 
 
 def on_bot(packages, monkeypatch, extra=None):
     name, bot = served_bot(packages, monkeypatch,
-                           env={**fly_env(), FLAG: "1", "SHENGJI_BOT": TT250, **(extra or {})},
+                           env={**release_env(50), FLAG: "1", "SHENGJI_BOT": TT250, **(extra or {})},
                            seed=P.SEED)
     assert name == bot.policy_name == TT250 and bot.two_trick_lead is True
     return P.lift(bot)
@@ -177,7 +176,7 @@ def test_served_name_gains_tt2_only_when_on(monkeypatch):
 
 @pytest.mark.parametrize("key,trick,pos", P.POSITIONS, ids=[P.label(*p) for p in P.POSITIONS])
 def test_flag_off_at_zero_decides_as_main(release50_packages, monkeypatch, key, trick, pos):
-    name, bot = served_bot(release50_packages, monkeypatch, env={**fly_env(), FLAG: "0"},
+    name, bot = served_bot(release50_packages, monkeypatch, env={**release_env(50), FLAG: "0"},
                            seed=P.SEED)
     assert name == bot.policy_name == RELEASE50
     assert "two_trick_lead" not in vars(bot) and bot._two_trick is None

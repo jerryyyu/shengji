@@ -8,7 +8,7 @@ import pytest
 from shengji.eval.fixed_tape_policy import capture_policy_ranks, release38_admission
 from shengji.train.pv_search_policy import PVSearchBot
 from test_policy_world_search import state
-from test_release46_fly_config import COMBO_KEYS
+from release_fixtures import COMBO_KEYS
 
 
 def setup():
@@ -283,5 +283,5 @@ def test_budget_expiry_before_or_after_prediction_returns_no_result(expire_at):
 def _r49_env():
     """Release 49's ``fly.toml`` env: the repo's, with release 50 rolled back (the
     release-49 recipe the identities in this module are derived from)."""
-    from test_release49_fly_config import fly_env
-    return fly_env()
+    from release_fixtures import release_env
+    return release_env(49)

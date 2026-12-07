@@ -24,10 +24,9 @@ from shengji.rl.value_afterstate import category_signed_level, signed_level_cate
 from shengji.train import pv_search_policy as pv
 from shengji.train.cwv_prior_admission import root_clone
 from shengji.train.pv_exact_deep import exact_root_means
-from test_release50_fly_config import fly_env  # release 50's env, lcc32 on
-from test_release50_fly_config import (BELIEF_SHA, BELIEF_VOLUME_PATH, PRIOR_SHA,  # noqa: F401
-                                       PRIOR_VOLUME_PATH, RELEASE50, VALUE_SHA, VALUE_VOLUME_PATH,
-                                       release50_packages, served_bot)
+from release_fixtures import (release_env, BELIEF_SHA, BELIEF_VOLUME_PATH, PRIOR_SHA, PRIOR_VOLUME_PATH, RELEASE50,
+                              VALUE_SHA, VALUE_VOLUME_PATH, r50_served_bot as served_bot)
+from release_fixtures import release50_packages  # noqa: F401
 
 FLAG = "SHENGJI_PV_EXACT_LEAD_FULL_MINIMAX"
 TIE = "SHENGJI_PV_EXACT_LEAD_TIE_BASELINE"
@@ -54,7 +53,7 @@ def names(monkeypatch, extra):
                BELIEF_VOLUME_PATH: BELIEF_SHA}
     monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
     monkeypatch.setattr(pv, "file_sha256", lambda path: by_path[str(path)])
-    return list(pv.singleton_registry_entries(**pv.pv_env_recipe({**fly_env(), **extra})))
+    return list(pv.singleton_registry_entries(**pv.pv_env_recipe({**release_env(50), **extra})))
 
 
 def attacker_points(rnd, seat, action) -> int:
@@ -144,7 +143,7 @@ def test_served_bot_leads_the_truly_better_card_only_with_the_variant(release50_
                                                                       monkeypatch):
     rnd = P.replay(*MISPRICED)
     seat = rnd.turn
-    env = fly_env()
+    env = release_env(50)
     picks = {}
     for label, extra, expected_name in (("off", {}, RELEASE50), ("elt", {TIE: "1"}, ELT50),
                                         ("elm", {TIE: "1", FLAG: "1"}, ELM50)):
@@ -173,7 +172,7 @@ def test_lower_cap_reaches_minimax_and_keeps_baseline_on_expiry(
     import copy
     import numpy as np
     from shengji.train import pv_exact_deep
-    from test_release50_fly_config import local_env
+    from release_fixtures import r50_local_env as local_env
 
     env = {**local_env(release50_packages), TIE: '1', FLAG: '1',
            'SHENGJI_PV_EXACT_LEAD_MAX_SECONDS': str(cap)}
@@ -241,11 +240,10 @@ def test_combo_lead_keeps_serving_budgets_through_server_commit(
     import time
     from shengji.api import server as srv
     from shengji.engine.game import Game
-    from test_release46_fly_config import fly_env, release52_env
-    from test_release50_fly_config import local_env
+    from release_fixtures import r50_local_env as local_env
     from shengji.eval.served_config import registry_name
 
-    control = {k: v for k, v in release52_env(fly_env()).items() if k not in COMBO51}
+    control = {k: v for k, v in release_env(52).items() if k not in COMBO51}
     env = {**control, **COMBO51} if candidate else control
     assert candidate or not set(COMBO51) & set(env)
     env["SHENGJI_BOT"] = registry_name(local_env(release50_packages, env))

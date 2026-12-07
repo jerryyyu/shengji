@@ -20,11 +20,9 @@ import pytest
 from shengji.rl.replay_log import rebuild_round
 from shengji.train import pv_search_policy as pv
 from shengji.train.pv_tree_config import PVTreeConfig
-from test_release46_fly_config import fly_env as served_env, release52_env
-from test_release50_fly_config import (BELIEF_SHA, BELIEF_VOLUME_PATH, PRIOR_SHA,  # noqa: F401
-                                       PRIOR_VOLUME_PATH, VALUE_SHA, VALUE_VOLUME_PATH,
-                                       release50_packages, served_bot)
-from test_release52_fly_config import RELEASE52
+from release_fixtures import (release_env, BELIEF_SHA, BELIEF_VOLUME_PATH, PRIOR_SHA, PRIOR_VOLUME_PATH, VALUE_SHA,
+                              VALUE_VOLUME_PATH, r50_served_bot as served_bot, RELEASE52)
+from release_fixtures import release50_packages  # noqa: F401
 
 FLAG = "SHENGJI_PV_LAST_SEAT_POINTS"
 FIXTURES = json.loads((Path(__file__).parent / "fixtures" / "pv_point_leaks.json").read_text())
@@ -36,7 +34,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "point_leak_counters.
 
 def release52_fly_env() -> dict:
     """Release 52's ``fly.toml`` ``[env]``: the repo's with release 53's rollback applied."""
-    return release52_env(served_env())
+    return release_env(52)
 
 
 

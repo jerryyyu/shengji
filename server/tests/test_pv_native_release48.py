@@ -23,9 +23,9 @@ import pytest
 
 from shengji.ai.heuristic import HeuristicBot
 from test_encoder_round_compat import pinned_production_package  # noqa: F401
-from test_release48_fly_config import fly_env
-from test_release48_fly_config import (RELEASE48, apply_to_process, local_env,  # noqa: F401
-                                       pinned_release48_belief_package, served_entries)
+from release_fixtures import (release_env, RELEASE48, apply_to_process, r48_local_env as local_env,
+                              r48_entries as served_entries)
+from release_fixtures import pinned_release48_belief_package  # noqa: F401
 
 #: the native latency switches, by bot attribute
 NATIVE_SWITCHES = ("legal_native", "encode_native", "leaf_cache_release", "leaf_clone_fast",
@@ -100,7 +100,7 @@ def test_the_native_switches_decide_exactly_as_release48_through_the_server_path
         assert env[pv.LATENCY_SWITCH_ENV[attr]] == "1"
         monkeypatch.delenv(pv.LATENCY_SWITCH_ENV[attr], raising=False)
     _, name, factory = served_entries(pinned_production_package, pinned_release48_belief_package)
-    assert name == RELEASE48 == fly_env()["SHENGJI_BOT"]
+    assert name == RELEASE48 == release_env(48)["SHENGJI_BOT"]
     bot = _lift(factory(seed=seed))
     if not compiled:
         # the pure engine's exact solvers take minutes per endgame unbudgeted:

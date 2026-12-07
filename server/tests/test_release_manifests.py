@@ -1,62 +1,50 @@
-"""Per-release model manifests (`shengji.releases`, ``server/releases/r<N>.json``).
+"""The served release (56) and its rollback (55): manifests, ``fly.toml`` and the bot built from them.
 
-* ``fly.toml``'s served env is release 56's manifest env, key for key: editing one
-  without the other fails here.
-* The schema refuses a manifest whose null value, null prior or non-belief worlds
-  carry no ``why``, that names an unknown package, or whose hashes disagree with
-  its env.
-* The wiring witness builds each release's served bot from its manifest env as the
-  server builds it, plays the seeded round, and finds exactly the manifest's stage
-  table: no package reaches a stage the manifest does not list, none it lists is
-  missing, and every decision record's ``model_ids`` agree.  Release 49's witness
-  runs on the hash-pinned CI packages and fails, never skips, under
-  ``SHENGJI_REQUIRE_PV_PACKAGE=1``.  The witnesses of releases 50, 51 and 52 run on their
-  three ``serving-packages`` assets (``test_release50_fly_config``'s pinned paths, or
-  ``SHENGJI_RELEASE_PACKAGE_DIR``) and fails, never skips, under the same flag; release
-  53's adds the unified pair (``test_release53_fly_config``'s pinned paths).  Release 53's
-  play stages name the unified package, witnessed through its actual value, root-prior
-  and reply forwards, with the same model IDs in their records; release 54 is release 53
-  with the 3 s bury budget, witnessed the same way; release 55 is release 54 with RT4's
-  unified and belief pair (``test_release55_fly_config``'s pinned paths), witnessed the same
-  way.
+* ``fly.toml``'s served env is release 56's manifest env, key for key: editing one without the
+  other fails here.  Release 56 differs from release 55 only in the unified and belief pair and the
+  unified bury value; each release's name is the one the registry derives from its env.
+* The schema refuses a manifest whose null value, null prior or non-belief worlds carry no ``why``,
+  that names an unknown package, or whose hashes disagree with its env.
+* The wiring witness builds each release's served bot from its manifest env as the server builds
+  it, plays the seeded round, and finds exactly the manifest's stage table: no package reaches a
+  stage the manifest does not list, none it lists is missing, and every decision record's
+  ``model_ids`` agree.
+* The served bot, built as the server builds it on the hash-pinned packages, binds the RT5 pair,
+  and one served lead goes through the server's own snapshot and commit path with every unified
+  slot filled from one trunk forward; the rollback's env builds release 55 on RT4's pair.
+
+The package tests fail, never skip, under ``SHENGJI_REQUIRE_PV_PACKAGE=1`` (the CI package-gate
+step, which runs ``SHENGJI_FAST=1`` on the compiled engine, the image's runtime).
 """
+import asyncio
 import copy
-from hashlib import file_digest
 import os
+import random
 from pathlib import Path
 
 import pytest
 
 from shengji import releases
 from shengji.eval import served_config
-from test_encoder_round_compat import REQUIRE_PACKAGE, pinned_production_package  # noqa: F401
-from test_release48_fly_config import pinned_release48_belief_package  # noqa: F401
-from test_release50_fly_config import release50_packages  # noqa: F401
-from test_release53_fly_config import release53_pair  # noqa: F401
-from test_release55_fly_config import release55_pair  # noqa: F401
+from release_fixtures import (PRIOR_SHA, RELEASE55, RT4_BELIEF_SHA, RT4_SHA, RT5_BELIEF_SHA, RT5_SHA, VALUE_SHA,
+                              apply_to_process, r53_served_bot, release_env)
+from release_fixtures import release50_packages, release55_pair, release56_pair  # noqa: F401
 from test_unified_serving import served_functions  # noqa: F401
+from test_pv_search_serving import _play_state
 
 FLY_TOML = Path(__file__).parents[2] / "fly.toml"
-#: a directory holding packages by basename (the release-50 candidate's among them)
+#: a directory holding packages by basename
 PACKAGE_DIR = os.environ.get("SHENGJI_RELEASE_PACKAGE_DIR")
-
-
-@pytest.fixture(scope="module")
-def release56_pair():
-    env = releases.load(56)["env"]
-    pair = {}
-    for role in ("unified", "belief"):
-        variable = f"SHENGJI_PV_RT5_{role.upper()}_PACKAGE_PATH"
-        path = os.environ.get(variable)
-        if not path:
-            if REQUIRE_PACKAGE:
-                pytest.fail(f"SHENGJI_REQUIRE_PV_PACKAGE=1 but {variable} is unset")
-            pytest.skip(f"set {variable} to the release-56 {role} package")
-        path = Path(path).resolve(strict=True)
-        with path.open("rb") as stream:
-            assert file_digest(stream, "sha256").hexdigest() == env[f"SHENGJI_PV_{role.upper()}_SHA256"]
-        pair[role] = path
-    return pair
+#: the play-side latency switches ``/healthz`` reports, by their env lines
+LATENCY_KEYS = {"encode_prefix_cache": "SHENGJI_PV_ENCODE_PREFIX_CACHE",
+                "leaf_greedy_stream": "SHENGJI_PV_LEAF_GREEDY_STREAM",
+                "encode_batch_fast": "SHENGJI_PV_ENCODE_BATCH_FAST",
+                "encode_native": "SHENGJI_PV_ENCODE_NATIVE",
+                "legal_native": "SHENGJI_PV_LEGAL_NATIVE",
+                "leaf_cache_release": "SHENGJI_PV_LEAF_CACHE_RELEASE",
+                "leaf_clone_fast": "SHENGJI_PV_LEAF_CLONE_FAST",
+                "leaf_trick_cache": "SHENGJI_PV_LEAF_TRICK_CACHE",
+                "world_fast": "SHENGJI_PV_WORLD_FAST"}
 
 
 def r49():
@@ -111,112 +99,6 @@ def test_manifests_validate_and_name_their_packages(release):
     manifest = releases.load(release)
     assert manifest["release"] == release
     assert tuple(manifest["stages"]) == releases.STAGES
-
-
-def test_release50_is_release49_with_new_packages_and_belief_bury_worlds():
-    a, b = r49(), releases.load(50)
-    changed = {k for k in set(a["env"]) | set(b["env"]) if a["env"].get(k) != b["env"].get(k)}
-    assert changed == {"SHENGJI_BOT", "SHENGJI_PV_CKPT", "SHENGJI_PV_SHA256",
-                       "SHENGJI_PV_PRIOR_CKPT", "SHENGJI_PV_PRIOR_SHA256",
-                       "SHENGJI_PV_BELIEF_CKPT", "SHENGJI_PV_BELIEF_SHA256",
-                       "SHENGJI_PV_BURY_BELIEF_WORLDS"}
-    assert b["packages"]["g3a-e04-f4f4127e"]["sha256"].startswith("f4f4127e")
-    assert b["packages"]["p0-ft1-1fa201b2"]["sha256"].startswith("1fa201b2")
-    assert b["packages"]["b1a-028131a0"]["sha256"].startswith("028131a0")
-    # the belief package moves from S58 to B1a, and the bury draws on it too (bbw)
-    for stage in releases.STAGES:
-        if stage == "bury":
-            assert (a["stages"][stage]["worlds"], b["stages"][stage]["worlds"]) == (
-                "mcbot-split", "belief:b1a-028131a0")
-        elif stage == "declare":
-            assert a["stages"][stage]["worlds"] == b["stages"][stage]["worlds"] == "uniform-declare"
-        else:
-            assert (a["stages"][stage]["worlds"], b["stages"][stage]["worlds"]) == (
-                "belief:s58-e6-42444515", "belief:b1a-028131a0")
-
-
-def test_release51_is_release50_with_lead_confirmation_off():
-    a, b = releases.load(50), releases.load(51)
-    changed = {k for k in set(a["env"]) | set(b["env"]) if a["env"].get(k) != b["env"].get(k)}
-    assert changed == {"SHENGJI_BOT", "SHENGJI_PV_LEAD_CONFIRM"}
-    assert (a["env"]["SHENGJI_PV_LEAD_CONFIRM"], b["env"]["SHENGJI_PV_LEAD_CONFIRM"]) == ("32", "0")
-    assert "-lcc32-" in a["bot_name"] and "lcc" not in b["bot_name"]
-    # same packages, same stage table
-    assert (a["packages"], a["stages"]) == (b["packages"], b["stages"])
-
-
-def test_release52_is_release51_with_the_combo51_lines():
-    a, b = releases.load(51), releases.load(52)
-    changed = {k for k in set(a["env"]) | set(b["env"]) if a["env"].get(k) != b["env"].get(k)}
-    assert changed == {"SHENGJI_BOT", "SHENGJI_PV_EXACT_LEAD_TIE_BASELINE",
-                       "SHENGJI_PV_EXACT_LEAD_FULL_MINIMAX", "SHENGJI_PV_EXACT_LEAD_MAX_SECONDS",
-                       "SHENGJI_PV_WORLD_HISTORY_THROWS", "SHENGJI_PV_REFUSAL_EVENT_COMPLETE"}
-    assert not set(b["env"]) - changed - set(a["env"]) and set(a["env"]) <= set(b["env"])
-    assert {k: b["env"][k] for k in changed - {"SHENGJI_BOT"}} == {
-        "SHENGJI_PV_EXACT_LEAD_TIE_BASELINE": "1", "SHENGJI_PV_EXACT_LEAD_FULL_MINIMAX": "1",
-        "SHENGJI_PV_EXACT_LEAD_MAX_SECONDS": "1.6", "SHENGJI_PV_WORLD_HISTORY_THROWS": "1",
-        "SHENGJI_PV_REFUSAL_EVENT_COMPLETE": "1"}
-    assert "-elt-elm-" in b["bot_name"] and "-els1600-" in b["bot_name"]
-    # same packages, same stage worlds and packages
-    assert a["packages"] == b["packages"]
-    for stage in releases.STAGES:
-        drop = lambda row: {k: v for k, v in row.items() if k != "why"}
-        assert drop(a["stages"][stage]) == drop(b["stages"][stage])
-
-
-def test_release53_is_release52_with_the_unified_model():
-    a, b = releases.load(52), releases.load(53)
-    changed = {k for k in set(a["env"]) | set(b["env"]) if a["env"].get(k) != b["env"].get(k)}
-    assert changed == {"SHENGJI_BOT", "SHENGJI_PV_BELIEF_CKPT", "SHENGJI_PV_BELIEF_SHA256",
-                       "SHENGJI_PV_UNIFIED_CKPT", "SHENGJI_PV_UNIFIED_SHA256", "SHENGJI_PV_UNIFIED_FAST"}
-    assert set(a["env"]) <= set(b["env"])
-    assert b["bot_name"].endswith("-sc8-ushare97c07be8-uvalue97c07be8-ureply97c07be8-ufast")
-    # B1a leaves; the unified pair joins; G3 A, FT1 and JS-M1 stay
-    assert set(a["packages"]) - set(b["packages"]) == {"b1a-028131a0"}
-    assert set(b["packages"]) - set(a["packages"]) == {"ut-all-97c07be8", "ut-all-belief-1b1fd2de"}
-    for name in ("g3a-e04-f4f4127e", "js-m1-0d17fd03"):
-        assert a["packages"][name] == b["packages"][name]
-    # declare unchanged; bury and play draw on the unified belief package; play runs no served net
-    assert a["stages"]["declare"] == b["stages"]["declare"]
-    assert b["stages"]["bury"]["value"] == "g3a-e04-f4f4127e"
-    for stage in ("bury", "lead", "follow", "endgame"):
-        assert b["stages"][stage]["worlds"] == "belief:ut-all-belief-1b1fd2de"
-    for stage in ("lead", "follow", "endgame"):
-        assert b["stages"][stage]["value"] == b["stages"][stage]["prior"] == "ut-all-97c07be8"
-
-
-def test_release54_is_release53_with_the_bury_budget_at_3s():
-    a, b = releases.load(53), releases.load(54)
-    changed = {k for k in set(a["env"]) | set(b["env"]) if a["env"].get(k) != b["env"].get(k)}
-    assert changed == {"SHENGJI_BOT", "SHENGJI_PV_BURY_SERVING_BUDGET_SECONDS"}
-    assert (a["env"]["SHENGJI_PV_BURY_SERVING_BUDGET_SECONDS"],
-            b["env"]["SHENGJI_PV_BURY_SERVING_BUDGET_SECONDS"]) == ("2", "3")
-    # the budget enters the bury identity: only the bury digest of the name moves
-    assert a["bot_name"].replace("-1b1a47f5dd8b-", "-3a676f3c01ea-") == b["bot_name"]
-    # the release-28 rollback keys keep release 28's 2 s budget
-    assert b["env"]["SHENGJI_CWV_BURY_SERVING_BUDGET_SECONDS"] == "2"
-    assert a["packages"] == b["packages"]
-    for stage in releases.STAGES:
-        drop = lambda row: {k: v for k, v in row.items() if k != "why"}
-        assert drop(a["stages"][stage]) == drop(b["stages"][stage])
-
-
-def test_release55_is_release54_with_the_rt4_pairs():
-    a, b = releases.load(54), releases.load(55)
-    changed = {k for k in set(a["env"]) | set(b["env"]) if a["env"].get(k) != b["env"].get(k)}
-    assert changed == {"SHENGJI_BOT", "SHENGJI_PV_BELIEF_CKPT", "SHENGJI_PV_BELIEF_SHA256",
-                       "SHENGJI_PV_UNIFIED_CKPT", "SHENGJI_PV_UNIFIED_SHA256"}
-    names = {"ut-all-97c07be8": "ut-rt4-e2951d35", "ut-all-belief-1b1fd2de": "ut-rt4-belief-35e225cf"}
-    assert set(a["packages"]) - set(names) == set(b["packages"]) - set(names.values())
-    for old, new in names.items():
-        assert a["packages"][old]["env_path"] == b["packages"][new]["env_path"]
-        assert a["packages"][old]["env_sha256"] == b["packages"][new]["env_sha256"]
-    for stage in releases.STAGES:
-        swap = lambda row: {k: names.get(v, v) if isinstance(v, str) and not k == "why" else v
-                            for k, v in row.items() if k != "why"}
-        renamed = {k: (v.replace("ut-all-belief-1b1fd2de", "ut-rt4-belief-35e225cf") if k == "worlds" and v else v)
-                   for k, v in swap(a["stages"][stage]).items()}
-        assert renamed == {k: v for k, v in b["stages"][stage].items() if k != "why"}
 
 
 def test_release56_candidate_changes_only_the_tested_model_pair_and_bury_scorer():
@@ -351,34 +233,9 @@ def _check_wiring(manifest, paths):
     return report
 
 
-def test_release49_wiring_matches_its_manifest(pinned_production_package,
-                                               pinned_release48_belief_package):
-    manifest = r49()
-    paths = {"smv3out-491ee4bf": pinned_production_package,
-             "s58-e6-42444515": pinned_release48_belief_package}
-    if PACKAGE_DIR:
-        paths.update(releases.package_paths(manifest, PACKAGE_DIR))
-    _check_wiring(manifest, paths)
-
-
-@pytest.mark.parametrize("release", [50, 51, 52])
-def test_release50_package_wiring_matches_its_manifest(release50_packages, release):
-    manifest = releases.load(release)
-    paths = {"g3a-e04-f4f4127e": release50_packages["value"],
-             "p0-ft1-1fa201b2": release50_packages["prior"],
-             "b1a-028131a0": release50_packages["belief"]}
-    if PACKAGE_DIR:
-        paths.update(releases.package_paths(manifest, PACKAGE_DIR))
-    _check_wiring(manifest, paths)
-
-
-@pytest.mark.parametrize("release", [53, 54, 55])
-def test_release53_wiring_matches_its_manifest(release50_packages, release53_pair, release55_pair,
-                                               served_functions, release):
-    manifest = releases.load(release)
-    unified, belief, pair = (("ut-rt4-e2951d35", "ut-rt4-belief-35e225cf", release55_pair)
-                             if release == 55 else
-                             ("ut-all-97c07be8", "ut-all-belief-1b1fd2de", release53_pair))
+def test_release55_wiring_matches_its_manifest(release50_packages, release55_pair, served_functions):
+    manifest = releases.load(55)
+    unified, belief, pair = "ut-rt4-e2951d35", "ut-rt4-belief-35e225cf", release55_pair
     paths = {"g3a-e04-f4f4127e": release50_packages["value"],
              "p0-ft1-1fa201b2": release50_packages["prior"],
              unified: pair["unified"], belief: pair["belief"]}
@@ -495,15 +352,15 @@ def test_a_report_with_fewer_stamps_than_decisions_is_a_mismatch():
 
 
 @pytest.mark.parametrize("fault", [None, "wrong_ids", "missing_ids", "unobserved_value"])
-def test_release53_wiring_cli_requires_unified_provenance(
-        release50_packages, release53_pair, served_functions, tmp_path, monkeypatch, capsys, fault):
+def test_wiring_cli_requires_unified_provenance(
+        release50_packages, release56_pair, served_functions, tmp_path, monkeypatch, capsys, fault):
     from shengji.train import pv_search_policy as pv
 
-    manifest = releases.load(53)
+    manifest = releases.load(56)
     paths = {"g3a-e04-f4f4127e": release50_packages["value"],
              "p0-ft1-1fa201b2": release50_packages["prior"],
-             "ut-all-97c07be8": release53_pair["unified"],
-             "ut-all-belief-1b1fd2de": release53_pair["belief"]}
+             "ut-rt5-a-d87eed7e": release56_pair["unified"],
+             "ut-rt5-a-belief-1885595c": release56_pair["belief"]}
     for name, path in paths.items():
         (tmp_path / manifest["packages"][name]["basename"]).symlink_to(path)
     ids = pv.PVSearchBot.model_ids
@@ -518,11 +375,160 @@ def test_release53_wiring_cli_requires_unified_provenance(
         tag = releases._Witness._tag
 
         def omit_value(self, role, sha, n=1):
-            if role != "value" or sha != manifest["packages"]["ut-all-97c07be8"]["sha256"]:
+            if role != "value" or sha != manifest["packages"]["ut-rt5-a-d87eed7e"]["sha256"]:
                 tag(self, role, sha, n)
         monkeypatch.setattr(releases._Witness, "_tag", omit_value)
-    rc = releases._main(["wiring", str(Path(__file__).parents[1] / "releases" / "r53.json"),
+    rc = releases._main(["wiring", str(Path(__file__).parents[1] / "releases" / "r56.json"),
                          "--package-dir", str(tmp_path)])
     captured = capsys.readouterr()
     assert rc == (0 if fault is None else 1), captured.err
     assert ("MISMATCH" in captured.err) == (fault is not None)
+
+
+@pytest.mark.parametrize("release", [55, 56])
+def test_the_volume_paths_derive_the_served_name(monkeypatch, release):
+    """The name the server registers from the release's env (volume paths, hashes standing in
+    for the files) is the manifest's, byte for byte."""
+    from shengji.ai import cwv_policy
+    from shengji.train import pv_search_policy as pv
+    from shengji.train import unified_serving as serving
+
+    manifest = releases.load(release)
+    env = manifest["env"]
+    by_path = {releases.VOLUME_PREFIX + package["basename"]: package["sha256"]
+               for package in manifest["packages"].values()}
+    monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
+    monkeypatch.setattr(pv, "file_sha256", lambda path: by_path[str(path)])
+    served, = pv.singleton_registry_entries(**pv.pv_env_recipe(env))
+    path, sha = serving.unified_env(env)
+    assert by_path[path] == sha == (RT5_SHA if release == 56 else RT4_SHA)
+    name = serving.unified_name(served, sha, fast=serving.unified_fast(env), sites=serving.unified_sites(env))
+    assert name == env["SHENGJI_BOT"] == manifest["bot_name"]
+    flag = "SHENGJI_PV_POLICY_FALLBACK"
+    assert pv.pv_env_recipe({**env, flag: "0"}) == pv.pv_env_recipe(env)
+    assert pv.pv_env_recipe({**env, flag: "1"})["policy_fallback"] is True
+    with pytest.raises(pv.PVSearchPolicyError, match="POLICY_FALLBACK must be 0 or 1"):
+        pv.pv_env_recipe({**env, flag: "true"})
+
+
+def test_healthz_reports_the_value_package_and_the_latency_switches(release50_packages, monkeypatch):
+    from native_switches import NATIVE_OFF
+    from shengji.api import server as srv
+
+    env = release_env(56)
+    monkeypatch.setenv("SHENGJI_PV_CKPT", str(release50_packages["value"]))
+    apply_to_process(monkeypatch, {key: env[key] for key in LATENCY_KEYS.values()})
+    health = srv._pv_search_health()
+    assert health["sha256"] == VALUE_SHA
+    assert health["latency_switches"] == {
+        "encode_prefix_cache": True, "single_candidate_fast": False,
+        "leaf_greedy_stream": True, "encode_batch_fast": True, **dict.fromkeys(NATIVE_OFF, True)}
+
+
+def test_served_bot_is_release56(release50_packages, release56_pair, monkeypatch, served_functions):
+    import weakref
+
+    import numpy as np
+
+    from shengji.ai import registry
+    from shengji.ai.belief_numpy import decision_inputs
+    from shengji.eval.singleton_challenger import SingletonChallengerBuryBot
+    from shengji.train import pv_search_policy as pv
+    from shengji.train.unified_serving import load_unified
+
+    monkeypatch.setattr(pv, "_BELIEF_MODELS", {})
+    standalone = pv._load_belief(release56_pair["belief"], RT5_BELIEF_SHA)
+    model = load_unified(release56_pair["unified"], RT5_SHA)
+    assert all(standalone.w[key] is not weight for key, weight in model.trunk.w.items())
+    previous = [weakref.ref(weight) for weight in standalone.w.values()]
+    metadata = standalone.metadata.copy()
+    temperature = standalone.temperature
+    rnd = _play_state()
+    inputs = decision_inputs(rnd, rnd.turn, ())
+    logits = standalone.logits(inputs)
+
+    name, bot = r53_served_bot(release50_packages, release56_pair, monkeypatch, env=release_env(56))
+    assert name == bot.policy_name == releases.load(56)["bot_name"]
+    assert isinstance(bot, SingletonChallengerBuryBot)
+    assert bot.public_forced_singleton is False
+    assert bot.unified_fast is True and bot.unified_sha256 == RT5_SHA
+    assert bot.model_ids("play")["belief"] == RT5_BELIEF_SHA[:8]
+    assert bot.model_ids("play")["prior"] == RT5_SHA[:8] != PRIOR_SHA[:8]
+    assert bot.model_ids("bury")["value"] == RT5_SHA[:8]
+    assert bot.serving_budget_seconds == 3.0 and bot.bury_serving_budget_seconds == 3.0
+    assert bot.exact_lead_max_seconds == 1.6 and bot.lead_confirm == 0
+    assert pv._load_belief(release56_pair["belief"], RT5_BELIEF_SHA) is standalone
+    assert bot.unified_prior_model is model
+    assert standalone.w is not model.trunk.w
+    assert all(ref() is None for ref in previous)
+    assert all(standalone.w[key] is bot.belief_model.w[key] and standalone.w[key] is not weight
+               and standalone.w[key].base is weight.base and not weight.flags.writeable
+               for key, weight in model.trunk.w.items())
+    with pytest.raises(ValueError, match="WRITEABLE flag"):
+        standalone.w["null_kv"].setflags(write=True)
+    assert standalone.metadata == metadata and standalone.temperature == temperature
+    assert standalone.package_sha256 == RT5_BELIEF_SHA
+    np.testing.assert_array_equal(standalone.logits(inputs), logits)
+
+    another = registry.make_bot(name, seed=7)
+    bot.belief_model.logits(inputs)
+    assert bot.belief_model.shared and another.belief_model.shared == {}
+
+
+def test_served_lead_runs_on_the_unified_slots_through_the_server_path(
+        release50_packages, release56_pair, tmp_path, monkeypatch, served_functions):
+    """A lead above the exact bound through ``_paced_bot_step`` / ``_commit_bot_turn``: the search
+    completes on the belief worlds, and every root prior, value row and reply row of the decision
+    comes from the unified package, none left to the served nets."""
+    from shengji.ai import belief_numpy as bn
+    from shengji.api import server as srv
+    from shengji.engine.game import Game
+    from shengji.train import pv_search_policy as pv
+
+    served = releases.load(56)["bot_name"]
+    monkeypatch.setattr(bn, "PREP_SECONDS", 60.0)
+    name, bot = r53_served_bot(release50_packages, release56_pair, monkeypatch, env=release_env(56), seed=7)
+    assert name == served
+    bot.leaf_greedy_deadline_ms = 0
+    bot.serving_budget_seconds = None
+    rnd = _play_state()
+    assert not rnd.trick.plays and max(map(len, rnd.hands)) > 7
+    seat = rnd.turn
+
+    async def scenario():
+        game = Game(random.Random(0))
+        game.round = rnd
+        room = srv.Room(code="R56", game=game, bot=bot,
+                        seats=[srv.Seat(str(s), is_bot=True) for s in range(4)], log_dir=tmp_path)
+        room.ids = [dict(enumerate(hand)) for hand in rnd.hands]
+        room._kitty_given = True
+        room.log_event = lambda kind, **data: None
+        before = len(rnd.hands[seat])
+        prepared = await srv._paced_bot_step(room, seat, minimum_turn_seconds=0)
+        assert prepared is not None
+        searched = prepared.decision.snapshot.bot_copy
+        assert searched.policy_name == served
+        record = copy.deepcopy(searched.last_decision_record)
+        cards = list(prepared.decision.cards)
+        assert srv._commit_bot_turn(room, prepared)
+        assert len(rnd.hands[seat]) == before - len(cards)
+        return record
+
+    record = asyncio.run(scenario())
+    assert record["schema"] == pv.RECORD_SCHEMA and record["work_complete"]
+    assert record["belief_fallback"] == 0 and record["belief_proposed"] >= 64
+    unified = record["unified"]
+    assert unified["package"] == RT5_SHA[:8]
+    assert unified["shared"] == 1 and unified["missed"] == 0 and unified["trunk"] == 0
+    assert unified["value_rows"] > 0 and unified["value_left"] == 0
+    assert unified["reply_left"] == 0
+    assert "singleton_challenger_applied" in record and "lead_confirm_status" not in record
+
+
+def test_rollback_to_release55_restores_the_rt4_pair(
+        release50_packages, release55_pair, monkeypatch, served_functions):
+    name, bot = r53_served_bot(release50_packages, release55_pair, monkeypatch, env=release_env(55))
+    assert name == bot.policy_name == RELEASE55
+    assert bot.unified_sha256 == RT4_SHA
+    assert bot.model_ids("play")["belief"] == RT4_BELIEF_SHA[:8]
+    assert bot.bury_serving_budget_seconds == 3.0

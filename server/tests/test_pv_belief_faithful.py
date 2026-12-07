@@ -338,13 +338,13 @@ def test_release55_name_with_the_flag(monkeypatch):
     ``-bw`` and nothing else moves but the two digests."""
     from shengji.ai import cwv_policy
     from shengji.train import unified_serving as serving
-    from test_release50_fly_config import PRIOR_SHA, PRIOR_VOLUME_PATH, VALUE_SHA, VALUE_VOLUME_PATH
-    from test_release55_fly_config import RELEASE55, RT4_BELIEF_SHA, RT4_BELIEF_VOLUME_PATH, served_env
+    from release_fixtures import (PRIOR_SHA, PRIOR_VOLUME_PATH, VALUE_SHA, VALUE_VOLUME_PATH, release_env, RELEASE55,
+                                  RT4_BELIEF_SHA, RT4_BELIEF_VOLUME_PATH)
     by_path = {VALUE_VOLUME_PATH: VALUE_SHA, PRIOR_VOLUME_PATH: PRIOR_SHA,
                RT4_BELIEF_VOLUME_PATH: RT4_BELIEF_SHA}
     monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
     monkeypatch.setattr(pv, "file_sha256", lambda path: by_path[str(path)])
-    env = served_env()
+    env = release_env(55)
     for value, want_on in (("0", False), ("1", True)):
         flagged = {**env, FLAG: value}
         entry, = pv.singleton_registry_entries(**pv.pv_env_recipe(flagged))

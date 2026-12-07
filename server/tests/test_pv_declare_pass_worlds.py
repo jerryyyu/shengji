@@ -43,8 +43,7 @@ from test_encoder_round_compat import PACKAGE_SHA, pinned_production_package  # 
 from test_pv_admission_rules import names, production_package  # noqa: F401
 from test_pv_search_serving import package  # noqa: F401
 from test_pv_value_declare import NT_CASE, drive, fresh, state_at
-from test_release46_fly_config import fly_env as rollback_env, without_combo
-from test_release55_fly_config import RELEASE55
+from release_fixtures import release45_env
 
 FLAG = "SHENGJI_PV_VALUE_DECLARE_PASS_WORLDS"
 HEURISTIC = HeuristicBot()
@@ -60,9 +59,7 @@ TAPE_SEEDS = (0, 3, 5, 22)
 
 
 def fly_env():
-    env = rollback_env()
-    assert env["SHENGJI_BOT"] == RELEASE55
-    return without_combo(env)
+    return release45_env()
 
 
 class KittyEvaluator:

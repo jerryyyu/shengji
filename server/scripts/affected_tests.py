@@ -70,10 +70,7 @@ ENGINE_TESTS = (
     "test_action_semantics", "test_offline_fixture_gen", "test_offline_server_fixture_gen",
     "test_encoder_round_compat",
 )
-RELEASE_IDENTITY_TESTS = (
-    "test_release_manifests", "test_release51_fly_config", "test_release52_fly_config",
-    "test_served_config", "test_bury_fly_config", "test_deploy_web_only",
-)
+RELEASE_IDENTITY_TESTS = ("test_release_manifests", "test_served_config", "test_deploy_web_only")
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -96,7 +93,7 @@ RULES: tuple[Rule, ...] = (
     Rule("fly.toml is the served release's configuration and identity",
          ("fly.toml",),
          pure=RELEASE_IDENTITY_TESTS,
-         compiled=("test_release_manifests", "test_release51_fly_config", "test_release52_fly_config")),
+         compiled=("test_release_manifests",)),
     Rule("engine and encoder closure files run under both engines and bind checkpoint identity",
          ENGINE_CLOSURE,
          pure=ENGINE_TESTS, compiled=ENGINE_TESTS, web=("vitest-offline",)),

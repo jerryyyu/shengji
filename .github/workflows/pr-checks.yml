@@ -267,7 +267,6 @@ jobs:
           tests/test_harvest_trajectory.py
           tests/test_human_pointer_attribution.py
           tests/test_harvest_ballot_capture.py
-          tests/test_bury_fly_config.py
           tests/test_ci_review_ledger_step.py
           tests/test_safe_rm.py
           tests/test_sz2_gpu_smoke.py
@@ -300,14 +299,7 @@ jobs:
           tests/test_relaxed_bots.py
           tests/test_ranked_bots.py
           tests/test_structured_bury.py
-          tests/test_release46_fly_config.py
-          tests/test_release48_fly_config.py
-          tests/test_release49_fly_config.py
-          tests/test_release50_fly_config.py
-          tests/test_release51_fly_config.py
-          tests/test_release52_fly_config.py
-          tests/test_release53_fly_config.py
-          tests/test_release55_fly_config.py
+          tests/test_pv_release55_variants.py
           tests/test_check_comment_provenance.py
           tests/test_lane_lib.py
           tests/test_ci_path_classifier.py
@@ -558,14 +550,7 @@ jobs:
           tests/test_pv_belief_capacity_release48.py
           tests/test_pv_leaf_greedy_top_release48.py
           tests/test_pv_lead_confirm_release48.py
-          tests/test_release46_fly_config.py
-          tests/test_release48_fly_config.py
-          tests/test_release49_fly_config.py
-          tests/test_release50_fly_config.py
-          tests/test_release51_fly_config.py
-          tests/test_release52_fly_config.py
-          tests/test_release53_fly_config.py
-          tests/test_release55_fly_config.py
+          tests/test_pv_release55_variants.py
           tests/test_unified_serving.py
           tests/test_pv_latency_switches_release46.py
           tests/test_pv_leaf_greedy_stream.py

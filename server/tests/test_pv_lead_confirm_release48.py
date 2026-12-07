@@ -10,8 +10,8 @@ import copy
 from shengji.ai import belief_numpy as bn
 from test_pv_belief_worlds import _SHAS, names, production_package  # noqa: F401
 from test_encoder_round_compat import pinned_production_package  # noqa: F401
-from test_release48_fly_config import RELEASE48, pinned_release48_belief_package, served_entries  # noqa: F401
-from test_release48_fly_config import fly_env
+from release_fixtures import RELEASE48, r48_entries as served_entries, release_env
+from release_fixtures import pinned_release48_belief_package  # noqa: F401
 
 LCC = "SHENGJI_PV_LEAD_CONFIRM"
 R48_LCC32 = ("pv-search-491ee4bf-w64-k8-div-rc-whl-whd-bw-tb-ele-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-xf7-"
@@ -25,7 +25,7 @@ def r48_names(env):
 
 
 def test_release48_name_unchanged_off_and_the_s71_arms(production_package):
-    env = fly_env()
+    env = release_env(48)
     _SHAS["s58.npz"] = env["SHENGJI_PV_BELIEF_SHA256"]
     try:
         assert r48_names(env) == [RELEASE48]
@@ -47,7 +47,7 @@ def test_release48_lcc32_plays_a_lead_through_the_server_path(
     from test_pv_search_serving import _play_state
 
     monkeypatch.setattr(bn, "PREP_SECONDS", 60.0)
-    env = {**fly_env(), LCC: "32"}
+    env = {**release_env(48), LCC: "32"}
     _, name, factory = served_entries(pinned_production_package, pinned_release48_belief_package, env)
     assert "-xfcompactlevel-lcc32-r" in name
     bot = factory(seed=7)
@@ -95,12 +95,12 @@ def test_lead_confirm_keeps_its_server_decision_with_native_paths(
     from shengji.engine.game import Game
     from shengji.train import pv_search_policy as pv
     from test_pv_native_release48 import NATIVE_SWITCHES, _comparable, _counters
-    from test_release48_fly_config import apply_to_process, local_env
+    from release_fixtures import apply_to_process, r48_local_env as local_env
     from test_pv_search_serving import _play_state
 
     monkeypatch.setattr(bn, "PREP_SECONDS", 60.0)
     for k in (0, 32):
-        env = {**fly_env(), LCC: str(k)}
+        env = {**release_env(48), LCC: str(k)}
         apply_to_process(monkeypatch, local_env(
             pinned_production_package, pinned_release48_belief_package, env))
         results = []

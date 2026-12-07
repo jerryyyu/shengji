@@ -359,5 +359,5 @@ def test_pinned_serving_factory_snapshot_and_commit(pinned_production_package, p
 def _r49_env():
     """Release 49's ``fly.toml`` env: the repo's, with release 50 rolled back (the
     release-49 recipe the identities in this module are derived from)."""
-    from test_release49_fly_config import fly_env
-    return fly_env()
+    from release_fixtures import release_env
+    return release_env(49)

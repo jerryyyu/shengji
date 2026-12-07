@@ -19,12 +19,7 @@ from shengji.train import pv_search_policy as pv
 from test_pv_admission_rules import predict, ZeroEvaluator
 from test_pv_search_serving import package  # noqa: F401
 from test_encoder_round_compat import pinned_production_package, PACKAGE_SHA  # noqa: F401
-from test_release46_fly_config import fly_env, without_combo
-
-
-def release45_env():
-    """Use the pinned rollback chain for the historical search recipe."""
-    return without_combo(fly_env())
+from release_fixtures import release45_env
 
 
 def root(cards=8):

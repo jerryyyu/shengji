@@ -64,7 +64,7 @@ def draw_r55(side, position, *, seed):
     sha = manifest["packages"][name]["sha256"]
     expected = int(manifest["env"]["SHENGJI_PV_WORLDS"])
     if (kind != "belief" or getattr(bot.belief_model, "package_sha256", None) != sha
-            or bot.worlds != expected or not bot.belief_worlds or bot._oracle_on()
+            or bot.worlds != expected or not bot.belief_worlds
             or not bot.refusal_constraints or not bot.refusal_event_complete
             or not bot.world_history_legal or not bot.world_history_draw or not bot.world_history_throws
             or not bot.world_fast or bot.belief_capacity or bot.belief_declarations

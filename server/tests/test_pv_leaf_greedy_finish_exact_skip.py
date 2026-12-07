@@ -180,7 +180,7 @@ def test_lgf_name_unchanged_when_off_and_lgfx_token_after_lgf(production_package
     assert on != lgf_name and "-vdef-lgf-lgfx-ed7-" in on
     assert _rules_prefix(on) == _rules_prefix(lgf_name).replace("-lgf-", "-lgf-lgfx-")
     tokens = [t for _, t in pv.RULE_TOKENS]
-    assert tokens.index("lgfx") == tokens.index("lgf") + 1 and tokens[-1] == "orc"
+    assert tokens.index("lgfx") == tokens.index("lgf") + 1 and tokens[-1] == "lgfx"
     assert pv.RULE_FLAGS["LEAF_GREEDY_FINISH_EXACT_SKIP"] == "leaf_greedy_finish_exact_skip"
     assert pv.pv_env_recipe(LGFX_ENV)["leaf_greedy_finish_exact_skip"] is True
     assert "leaf_greedy_finish_exact_skip" not in pv.pv_env_recipe({**LGF_ENV, FLAG: "0"})

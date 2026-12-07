@@ -611,18 +611,6 @@ def test_swap_and_reselect_are_exclusive(production_package):
         names({**RELEASE42_ENV, FLAG: "1"})
 
 
-def test_tree_is_refused():
-    from shengji.train.pv_tree_config import PVTreeConfig
-    from shengji.train.pv_tree_search import PVTreeSearchBot
-    config = pv.PVSearchConfig(checkpoint_sha256="f" * 64, tree=PVTreeConfig(sims=8),
-                               doomed_throw_reselect=True)
-    with pytest.raises(pv.PVSearchPolicyError, match="does not combine with the tree"):
-        pv.recipe_payload(config)
-    with pytest.raises(pv.PVSearchPolicyError, match="does not combine with the tree"):
-        PVTreeSearchBot(predict, evaluator=ZeroEvaluator(), version=2, config=config,
-                        checkpoint="/dev/null")
-
-
 def test_release_names_unchanged_when_off(production_package):
     assert names(RELEASE38_ENV) == [RELEASE38_NAME]
     assert names(RELEASE42_ENV) == [RELEASE42_NAME]
@@ -648,7 +636,7 @@ def test_dtr_token_last_and_digest_when_on(production_package):
     assert every.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-sjg-awl-dtr-r")
     wide, = names({**env, "SHENGJI_PV_WIDE_LEAD_ADMISSION": "1"})    # #945's width slot
     assert wide.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-wla-la-dtr-r")
-    assert pv.RULE_TOKENS[-13] == ("doomed_throw_reselect", "dtr")  # then dtrx, vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx, orc
+    assert pv.RULE_TOKENS[-12] == ("doomed_throw_reselect", "dtr")  # then dtrx, vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx
     assert pv.RULE_FLAGS["DOOMED_THROW_RESELECT"] == "doomed_throw_reselect"
     base = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0)
     swap = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0,

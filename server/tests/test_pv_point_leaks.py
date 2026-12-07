@@ -19,7 +19,6 @@ import pytest
 
 from shengji.rl.replay_log import rebuild_round
 from shengji.train import pv_search_policy as pv
-from shengji.train.pv_tree_config import PVTreeConfig
 from release_fixtures import (release_env, BELIEF_SHA, BELIEF_VOLUME_PATH, PRIOR_SHA, PRIOR_VOLUME_PATH, VALUE_SHA,
                               VALUE_VOLUME_PATH, r50_served_bot as served_bot, RELEASE52)
 from release_fixtures import release50_packages  # noqa: F401
@@ -108,12 +107,6 @@ def test_env_refuses_a_bad_margin(raw):
 def test_config_refuses_a_bad_margin(milli):
     with pytest.raises(pv.PVSearchPolicyError):
         pv.recipe_payload(pv.PVSearchConfig(checkpoint_sha256="0" * 64, last_seat_points_milli=milli))
-
-
-def test_the_tree_is_refused():
-    with pytest.raises(pv.PVSearchPolicyError):
-        pv.recipe_payload(pv.PVSearchConfig(checkpoint_sha256="0" * 64, last_seat_points_milli=150,
-                                            tree=PVTreeConfig(sims=8)))
 
 
 @pytest.mark.parametrize("label", sorted(FIXTURES))

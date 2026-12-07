@@ -309,7 +309,9 @@ async function signInAnswer(status: number, body: SignInBody | null): Promise<Au
     throw new AccountExists(typeof detail.name === "string" && detail.name ? detail.name : t("home.holderFallback"));
   }
   if (status !== 200 || !body) {
-    throw typeof detail === "string" ? new Error(detail) : failed("home.signInFailedStatus", status);
+    // the server's reason ("Sign-in rejected (bad_audience).") is for a developer, not the player
+    if (typeof detail === "string") console.warn(`sign-in refused: ${detail}`);
+    throw status === 429 ? new Error(t("roundend.srvSlowDown")) : failed("home.signInFailedStatus", status);
   }
   if (typeof body.device_token === "string" && body.device_token && deviceAccountsApply()) {
     await keepDeviceSecret(body.device_token);

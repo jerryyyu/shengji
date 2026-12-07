@@ -77,7 +77,7 @@ describe("the API wrappers", () => {
     expect(await fetchMe()).toMatchObject({ display_name: "Cap", name_shown: "Cap", rounds_played: 12 });
     expect(calls.every((c) => c.init?.credentials === "same-origin")).toBe(true);
   });
-  it("login posts JSON with the credential and nonce; a refusal throws its detail", async () => {
+  it("login posts JSON with the credential and nonce; a refusal says sign-in failed, never the provider's reason", async () => {
     routes.set("POST /api/auth/google", { status: 200, body: {
       name: "J", email: "j@x", picture: "p", display_name: null, name_shown: "J", rounds_played: 0 } });
     expect(await loginWithGoogle("tok", "n1")).toEqual({
@@ -86,7 +86,11 @@ describe("the API wrappers", () => {
     expect(JSON.parse(post.init!.body as string)).toEqual({ credential: "tok", nonce: "n1" });
     expect((post.init!.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
     routes.set("POST /api/auth/google", { status: 401, body: { detail: "Sign-in rejected (bad_audience)." } });
-    await expect(loginWithGoogle("tok", "n1")).rejects.toThrow("bad_audience");
+    const refused = await loginWithGoogle("tok", "n1").then(() => null, (e: Error) => e.message);
+    expect(refused).toBe("Sign-in failed. Try again.");
+    expect(refused).not.toMatch(/bad_audience|rejected/);
+    routes.set("POST /api/auth/google", { status: 429, body: { detail: "Too many sign-in attempts; try again in a minute." } });
+    await expect(loginWithGoogle("tok", "n1")).rejects.toThrow("Too many requests; wait a minute.");
     routes.set("POST /api/auth/google", { status: 404 });
     await expect(loginWithGoogle("tok", "n1")).rejects.toThrow("Sign-in failed. Try again.");
   });
@@ -105,7 +109,7 @@ describe("the API wrappers", () => {
     routes.set("POST /api/auth/apple", { status: 401, body: { detail: "Sign-in rejected (nonce)." } });
     await expect(loginWithApple({
       identityToken: "t", nonce: "n", authorizationCode: null, givenName: null, familyName: null,
-    })).rejects.toThrow("nonce");
+    })).rejects.toThrow("Sign-in failed. Try again.");
   });
   it("sha256Hex is the lowercase hex digest", async () => {
     expect(await sha256Hex("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");

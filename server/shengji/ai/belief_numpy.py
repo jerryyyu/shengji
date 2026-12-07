@@ -216,11 +216,10 @@ class BeliefNumpy:
                                np.asarray(inp["tok_f"], f), self._eye[4][role]], -1)
         tok_att = np.asarray(inp["tok_att"], f)
         x = (meta @ wt["tok_meta.weight"] + w["tok_meta.bias"] + w["trick_emb.weight"][trick]
-             + np.asarray(inp["tok_cards"], f) @ ce
-             + w["pos_emb.weight"][:T])
+             + np.asarray(inp["tok_cards"], f) @ ce)
         if tok_att.any():
             x = x + (tok_att @ ce) @ wt["att_proj.weight"]
-        x = x + w["rel_emb.weight"][(seat - int(inp["seat"])) % 4]
+        x = x + w["pos_emb.weight"][:T] + w["rel_emb.weight"][(seat - int(inp["seat"])) % 4]
         causal = np.tril(np.ones((T, T), bool))
         for i in range(int(self.config["enc_layers"])):
             p = f"encoder.layers.{i}."

@@ -13,7 +13,7 @@ from shengji.ai.heuristic import HeuristicBot
 from shengji.engine import fast
 from shengji.engine.game import Game
 from shengji.engine.round import Round
-from shengji.train import _slots_fast, pv_exact_deep
+from shengji.train import _slots_fast, pv_exact_deep, pv_tree_search as search, unified_slots as us
 
 
 def _tiny_readout_model() -> urn.UnifiedReadoutNumpy:
@@ -43,8 +43,8 @@ def _tiny_readout_model() -> urn.UnifiedReadoutNumpy:
     return urn.UnifiedReadoutNumpy(cfg, trunk_w, head_w, readout_w, {"temperature": 1.0})
 
 
-def test_cwv_math_residual_and_softmax_expected_parity() -> None:
-    if urn._residual_add_bias is None or urn._softmax_expected is None:
+def test_cwv_math_residual_add_bias_parity() -> None:
+    if urn._residual_add_bias is None:
         pytest.skip("compiled _cwv_math extension unavailable")
     rng = np.random.default_rng(7)
     h_ref = rng.standard_normal((19, 32)).astype(np.float32)
@@ -59,25 +59,8 @@ def test_cwv_math_residual_and_softmax_expected_parity() -> None:
     with pytest.raises(ValueError, match="residual_add_bias"):
         urn._residual_add_bias(h_fast, u, bias[:16])
 
-    logits = (rng.standard_normal((23, 204)) * 20.0).astype(np.float32)
-    v_bias = rng.standard_normal((204,)).astype(np.float32)
-    support = np.linspace(-4.0, 4.0, 204, dtype=np.float64)
-    z = (logits + v_bias).astype(np.float64)
-    z -= z.max(-1, keepdims=True)
-    probs = np.exp(z)
-    probs /= probs.sum(-1, keepdims=True)
-    np.testing.assert_allclose(
-        urn._softmax_expected(logits, v_bias, support),
-        probs @ support,
-        atol=1e-13,
-        rtol=0.0,
-    )
 
-    with pytest.raises(ValueError, match="softmax_expected_value"):
-        urn._softmax_expected(logits, v_bias[:10], support)
-
-
-def test_readout_expected_fused_grouped_and_non_aliasing() -> None:
+def test_readout_non_aliasing_and_near_tie_value_ordering() -> None:
     model = _tiny_readout_model()
     rng = np.random.default_rng(13)
     s_mat = rng.standard_normal((54, 4)).astype(np.float32)
@@ -87,7 +70,6 @@ def test_readout_expected_fused_grouped_and_non_aliasing() -> None:
     scalars_a = rng.standard_normal((12, 12)).astype(np.float32)
     planes_b = (rng.random((12, 486)) < 0.08).astype(np.uint8)
     scalars_b = rng.standard_normal((12, 12)).astype(np.float32)
-    support = np.linspace(-4.0, 4.0, 204, dtype=np.float64)
 
     # Consecutive leaf_hidden_fused calls must not alias reusable scratch memory.
     h_a = model.leaf_hidden_fused(fused, planes_a, scalars_a)
@@ -95,19 +77,16 @@ def test_readout_expected_fused_grouped_and_non_aliasing() -> None:
     _ = model.leaf_hidden_fused(fused, planes_b, scalars_b)
     np.testing.assert_array_equal(h_a, h_a_copy)
 
-    np.testing.assert_allclose(
-        model.leaf_value_expected_fused(fused, planes_a, scalars_a, support=support),
-        model.leaf_value_probs_fused(fused, planes_a, scalars_a) @ support,
-        atol=1e-13,
-        rtol=0.0,
-    )
-    caches = [(s_mat, ctx), (s_mat * 0.5, ctx * 0.5)]
-    np.testing.assert_allclose(
-        model.leaf_value_expected_grouped(caches, (planes_a, scalars_a), support=support, group_sizes=[5, 7]),
-        model.leaf_value_probs_grouped(caches, planes_a, scalars_a, group_sizes=[5, 7]) @ support,
-        atol=1e-6,
-        rtol=0.0,
-    )
+    # Symmetric near-tie probabilities keep exact served float64 reduction ordering.
+    support = np.linspace(-4.0, 4.0, 204, dtype=np.float64)
+    probs = model.leaf_value_probs_fused(fused, planes_a[:2], scalars_a[:2])
+    z = (model.leaf_hidden_fused(fused, planes_a[:2], scalars_a[:2]) @ model._t["value.weight"]
+         + model.r["value.bias"]).astype(np.float64)
+    z -= z.max(-1, keepdims=True)
+    ref_probs = np.exp(z)
+    ref_probs /= ref_probs.sum(-1, keepdims=True)
+    np.testing.assert_array_equal(probs, ref_probs)
+    assert int(np.argmax(probs @ support)) == int(np.argmax(ref_probs @ support))
 
 
 def _advance_deal(seed: int, plies: int) -> Round:
@@ -155,27 +134,122 @@ def test_incremental_history_tokens_matches_reference() -> None:
     assert idx == len(tokens["tok_int"])
 
 
-def test_trusted_rollout_non_throw_lead_matches_pure_round_play() -> None:
-    rnd = _advance_deal(54321, plies=4)
-    assert rnd.trick is not None and not rnd.trick.plays
+def test_encode_history_refused_throw_exact_addition_order() -> None:
+    model = _tiny_readout_model().trunk
+    rnd = _advance_deal(24680, plies=12)
+    inp = bn.decision_inputs(rnd, rnd.turn, ())
+    inp_att = {k: (v.copy() if isinstance(v, np.ndarray) else v) for k, v in inp.items()}
+    inp_att["tok_att"][0, 3] = 1.0
+    inp_att["tok_att"][0, 17] = 1.0
+
+    # Reference computation preserving exact left-to-right addition before pos_emb.
+    w, wt = model.w, model._wt
+    ti = np.asarray(inp_att["tok_int"], np.int64)
+    n_tok = len(ti)
+    ce = model._card_table(inp_att)
+    seat, pos, trick, lead = ti[:, 0], ti[:, 1], ti[:, 2], ti[:, 3]
+    role = (seat - int(inp_att["banker"])) % 4
+    f = model.dtype
+    meta = np.concatenate([model._eye[4][pos], model._eye[5][lead],
+                           np.asarray(inp_att["tok_f"], f), model._eye[4][role]], -1)
+    x = (meta @ wt["tok_meta.weight"] + w["tok_meta.bias"] + w["trick_emb.weight"][trick]
+         + np.asarray(inp_att["tok_cards"], f) @ ce
+         + (np.asarray(inp_att["tok_att"], f) @ ce) @ wt["att_proj.weight"]
+         + w["pos_emb.weight"][:n_tok] + w["rel_emb.weight"][(seat - int(inp_att["seat"])) % 4])
+    causal = np.tril(np.ones((n_tok, n_tok), bool))
+    for i in range(int(model.config["enc_layers"])):
+        p = f"encoder.layers.{i}."
+        x = x + model._mha(p + "self_attn.", bn._ln(x, w[p + "norm1.weight"], w[p + "norm1.bias"]), causal)
+        h = bn._ln(x, w[p + "norm2.weight"], w[p + "norm2.bias"])
+        h = np.maximum(h @ wt[p + "linear1.weight"] + w[p + "linear1.bias"], 0.0)
+        x = x + h @ wt[p + "linear2.weight"] + w[p + "linear2.bias"]
+    ref = bn._ln(x, w["enc_norm.weight"], w["enc_norm.bias"])
+    np.testing.assert_array_equal(model.encode_history(inp_att), ref)
+
+
+def test_trusted_single_card_follow_matches_validated_heuristic() -> None:
+    rnd = _advance_deal(54321, plies=5)
+    assert rnd.trick is not None and len(rnd.trick.plays) == 1
+    assert len(rnd.trick.plays[0].cards) == 1
     seat = rnd.turn
-    hand = rnd.hands[seat]
-    single = [hand[0]]
-    pair = next(([c, c] for c in hand if hand.count(c) >= 2), None)
-    cases = [single] + ([pair] if pair is not None else [])
-    pure_play = fast._PURE_PLAY if fast.is_active() and hasattr(fast, "_PURE_PLAY") else Round.play
-    for action in cases:
-        a = copy.deepcopy(rnd)
-        b = copy.deepcopy(rnd)
-        a._trusted_rollout = True
-        b._trusted_rollout = True
-        a.play(seat, list(action))
-        pure_play(b, seat, list(action))
-        assert a.hands == b.hands
-        assert a.turn == b.turn
-        assert a.trick.running_points == b.trick.running_points
-        assert a.trick.incumbent == b.trick.incumbent
-        assert [(p.seat, p.cards) for p in a.trick.plays] == [(p.seat, p.cards) for p in b.trick.plays]
+    bot = HeuristicBot()
+    untrusted = copy.deepcopy(rnd)
+    untrusted._trusted_rollout = False
+    trusted = copy.deepcopy(rnd)
+    trusted._trusted_rollout = True
+    assert bot.decide_play(trusted, seat) == bot.decide_play(untrusted, seat)
+    assert isinstance(fast.is_active(), bool)
+
+
+def test_readout_reply_ply_respects_batch_gate_and_memo_accounting(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _BudgetStopError(RuntimeError):
+        pass
+
+    model = _tiny_readout_model()
+    model.package_sha256 = "0" * 64
+    call_sizes: list[int] = []
+    orig_reply = model.leaf_reply_logits_fused
+
+    def counting_reply(fused: object, planes: np.ndarray, scalars: np.ndarray) -> np.ndarray:
+        call_sizes.append(len(planes))
+        return orig_reply(fused, planes, scalars)
+
+    monkeypatch.setattr(model, "leaf_reply_logits_fused", counting_reply)
+
+    base = _advance_deal(98765, plies=5)
+    assert base.trick is not None and len(base.trick.plays) == 1
+    clones = [copy.deepcopy(base) for _ in range(5)]
+    seat = base.turn
+    # Give each clone a distinct hand so all 5 produce distinct reply keys.
+    for i, c in enumerate(clones):
+        c.hands[seat] = list(c.hands[seat])
+        c.hands[(seat + 1) % 4] = list(c.hands[(seat + 1) % 4])
+        if i > 0:
+            c.hands[seat][0], c.hands[(seat + 1) % 4][i - 1] = c.hands[(seat + 1) % 4][i - 1], c.hands[seat][0]
+
+    bot = SimpleNamespace(
+        batch_size=2,
+        unified_reply_model=model,
+        unified_reply_rows=0,
+        unified_reply_served=0,
+        unified_reply_memo=0,
+        predict=None,
+        evaluator=SimpleNamespace(),
+    )
+    rng = np.random.default_rng(11)
+    fused = model.fused_stem((rng.standard_normal((54, 4)).astype(np.float32),
+                              rng.standard_normal((8,)).astype(np.float32)))
+    bot.unified_frame = SimpleNamespace(
+        fast=True,
+        seat=base.trick.leader,
+        tricks=len(base.history),
+        pos=0,
+        reply_memo={},
+        fused=lambda _m: fused,
+    )
+
+    batches_seen = 0
+
+    def gate() -> None:
+        nonlocal batches_seen
+        batches_seen += 1
+        if batches_seen >= 2:
+            raise _BudgetStopError("batch 2 refused")
+
+    def legal_fn(clone: Round, _seat: int, _cache: object) -> tuple[list[list[str]], np.ndarray]:
+        return [[clone.hands[seat][0]], [clone.hands[seat][1]]], np.eye(2, 54, dtype=np.float32)
+
+    ply = us.readout_reply_ply(search.greedy_reply_ply)
+    stats = {
+        "tree_policy_rows": 0, "tree_forced_plays": 0, "tree_value_batches": 0,
+        "tree_reply_evaluations": 0, "tree_reply_plays": 0,
+        "tree_reply_differs_heuristic": 0, "tree_reply_differs_policy": 0,
+    }
+    with pytest.raises(_BudgetStopError):
+        ply(bot, clones, gate, {}, stats, 2, 1, legal_fn, lambda *_a, **_kw: (np.zeros(0), 0))
+    assert call_sizes == [2]
+    assert bot.unified_reply_rows == 2
+    assert bot.unified_reply_memo == 0
 
 
 def test_exact_deep_play_key_deduplicates_interchangeable_leads(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -205,34 +279,10 @@ def test_exact_deep_play_key_deduplicates_interchangeable_leads(monkeypatch: pyt
     np.testing.assert_allclose(dedup_means, ref_means, atol=0.0, rtol=0.0)
 
 
-def test_slots_fast_prescore_and_partial_finished_lookup() -> None:
-    model = _tiny_readout_model()
-    rng = np.random.default_rng(99)
-    s_mat = rng.standard_normal((54, 4)).astype(np.float32)
-    ctx = rng.standard_normal((8,)).astype(np.float32)
-    fused = model.fused_stem((s_mat, ctx))
-    frame = SimpleNamespace(
-        reply_memo={},
-        fused=lambda _m: fused,
-        tricks=2,
-        seat=1,
-        finished_values={},
-    )
-    planes = (rng.random((6, 486)) < 0.08).astype(np.uint8)
-    scalars = rng.standard_normal((6, 12)).astype(np.float32)
-    keys = [b"k0", b"k1", b"k0", b"k2", b"k1", b"k3"]
-    new_count = _slots_fast.prescore_reply_ply(
-        frame, model, [0, 1, 2, 3, 4, 5], features=(planes, scalars, keys),
-    )
-    assert new_count == 4
-    assert set(frame.reply_memo) == {b"k0", b"k1", b"k2", b"k3"}
-    assert _slots_fast.prescore_reply_ply(
-        frame, model, [0, 2, 5], features=(planes, scalars, keys),
-    ) == 0
-
+def test_slots_fast_partial_finished_lookup() -> None:
     hit_pos = SimpleNamespace(phase="play", history=[0, 1, 2], trick=SimpleNamespace(plays=[]))
     miss_pos = SimpleNamespace(phase="play", history=[0, 1, 2], trick=SimpleNamespace(plays=[]))
-    frame.finished_values[id(hit_pos)] = 0.75
+    frame = SimpleNamespace(tricks=2, seat=1, finished_values={id(hit_pos): 0.75})
     bot = SimpleNamespace(unified_value_rows=0, unified_value_memo=0)
     evaluator = SimpleNamespace(unified_bot=bot, positions=0, model_rows=0)
     res = _slots_fast.lookup_finished_values(frame, [hit_pos, miss_pos], [1, 2], evaluator=evaluator)

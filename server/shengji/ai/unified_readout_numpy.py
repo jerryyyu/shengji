@@ -30,12 +30,10 @@ try:
     from ._cwv_math import (
         bias_relu_inplace as _bias_relu,
         residual_add_bias_inplace as _residual_add_bias,
-        softmax_expected_value as _softmax_expected,
     )
 except ImportError:
     _bias_relu = None
     _residual_add_bias = None
-    _softmax_expected = None
 
 SCHEMA = "shengji-unified-readout-numpy-v1"
 N_CARDS = 54
@@ -266,49 +264,6 @@ class UnifiedReadoutNumpy(UnifiedNumpy):
         np.exp(e, out=e)
         e /= e.sum(-1, keepdims=True)
         return e
-
-    def leaf_value_expected_fused(
-        self, fused: tuple[np.ndarray, np.ndarray, np.ndarray], planes: np.ndarray,
-        scalars: np.ndarray, *, support: np.ndarray,
-    ) -> np.ndarray:
-        """`leaf_value_probs_fused(...) @ support` without allocating a float64 probability matrix."""
-        if _softmax_expected is not None and self.dtype == np.float32:
-            z = self._leaf_hidden_fused_buf(fused, planes, scalars) @ self._t["value.weight"]
-            return _softmax_expected(np.ascontiguousarray(z, np.float32), self.r["value.bias"],
-                                     np.ascontiguousarray(support, np.float64))
-        return self.leaf_value_probs_fused(fused, planes, scalars) @ support
-
-    def leaf_value_expected_grouped(
-        self, caches: list[tuple[np.ndarray, np.ndarray]], rows: tuple[np.ndarray, np.ndarray],
-        *, support: np.ndarray, group_sizes: list[int],
-    ) -> np.ndarray:
-        """`leaf_value_probs_grouped(...) @ support` reusing fused C residual/softmax kernels."""
-        planes, scalars = rows
-        if _softmax_expected is None or self.dtype != np.float32:
-            return self.leaf_value_probs_grouped(caches, planes, scalars, group_sizes=group_sizes) @ support
-        n = len(planes)
-        if len(group_sizes) != len(caches) or any(size < 0 for size in group_sizes) or sum(group_sizes) != n:
-            raise ValueError("group sizes must partition the leaf rows in cache order")
-        planes_f = np.asarray(planes, self.dtype).reshape(n, N_PLANES, N_CARDS)
-        pooled = np.empty((n, N_PLANES * caches[0][0].shape[1]), self.dtype)
-        context = np.empty((n, len(caches[0][1])), self.dtype)
-        slices = (slice(a, b) for a, b in pairwise(accumulate(group_sizes, initial=0)))
-        for (S, c), span in zip(caches, slices, strict=True):
-            block = planes_f[span]
-            if len(block):
-                pooled[span] = (block.reshape(len(block) * N_PLANES, N_CARDS) @ S).reshape(len(block), -1)
-                context[span] = c
-        pooled *= self.dtype.type(POOL_SCALE)
-        h = np.concatenate([planes_f.reshape(n, -1), np.asarray(scalars, self.dtype), pooled, context], 1)
-        h = h @ self._t["stem.weight"]
-        if _bias_relu is not None:
-            _bias_relu(h, self.r["stem.bias"])
-        else:
-            h += self.r["stem.bias"]
-            np.maximum(h, 0.0, out=h)
-        z = self._run_fused_blocks(h) @ self._t["value.weight"]
-        return _softmax_expected(np.ascontiguousarray(z, np.float32), self.r["value.bias"],
-                                 np.ascontiguousarray(support, np.float64))
 
     def leaf_reply_logits_fused(self, fused, planes, scalars) -> np.ndarray:
         """`leaf_reply_logits` through `leaf_hidden_fused`."""

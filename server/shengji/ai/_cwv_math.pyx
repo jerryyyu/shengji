@@ -134,36 +134,3 @@ def residual_add_bias_inplace(
         for i in range(height):
             for j in range(width):
                 h[i, j] = (h[i, j] + u[i, j]) + bias[j]
-
-
-@cython.boundscheck(False)
-@cython.wraparound(False)
-@cython.cdivision(True)
-def softmax_expected_value(
-    const float[:, ::1] logits not None,
-    const float[::1] bias not None,
-    const double[::1] support not None,
-):
-    """Compute ``softmax(logits + bias) @ support`` per row without allocating a float64 matrix."""
-    cdef Py_ssize_t i, j, height = logits.shape[0], width = logits.shape[1]
-    if bias.shape[0] != width or support.shape[0] != width:
-        raise ValueError("softmax_expected_value dimensions differ")
-    out_arr = np.empty(height, dtype=np.float64)
-    cdef double[::1] out = out_arr
-    cdef double row_max, z, e, denom, acc
-    with nogil:
-        for i in range(height):
-            row_max = <double>(logits[i, 0] + bias[0])
-            for j in range(1, width):
-                z = <double>(logits[i, j] + bias[j])
-                if z > row_max:
-                    row_max = z
-            denom = 0.0
-            acc = 0.0
-            for j in range(width):
-                z = <double>(logits[i, j] + bias[j])
-                e = exp(z - row_max)
-                denom += e
-                acc += e * support[j]
-            out[i] = acc / denom
-    return out_arr

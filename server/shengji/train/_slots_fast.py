@@ -60,30 +60,6 @@ def projectable_reply_clone(clone: Any, pos: int, *, search: Any, fast: Any) -> 
     return _valid_trick_state(trick, width=width, search=search)
 
 
-def prescore_reply_ply(
-    frame: Any,  # noqa: ANN401
-    model: Any,  # noqa: ANN401
-    pending: list[int],
-    *,
-    features: tuple[Any, Any, Any],
-) -> int:
-    """Populate ``frame.reply_memo`` for all pending clones in one ply-wide forward; return new keys scored."""
-    planes, scalars, keys = features
-    memo = frame.reply_memo
-    missing: dict[bytes, int] = {}
-    for idx in pending:
-        key = keys[idx]
-        if key not in memo and key not in missing:
-            missing[key] = idx
-    if not missing:
-        return 0
-    rows = np.asarray(list(missing.values()), dtype=np.int64)
-    logits = model.leaf_reply_logits_fused(frame.fused(model), planes[rows], scalars[rows])
-    for key, row in zip(missing, logits, strict=True):
-        memo[key] = row
-    return len(missing)
-
-
 def record_finished_values(
     frame: Any,  # noqa: ANN401
     clone_spans: list[tuple[int, int]],

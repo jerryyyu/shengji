@@ -589,7 +589,7 @@ def readout_evaluator(evaluator, bot, model):
                 if todo:
                     planes = np.stack([parts[p][2][i] for p, i in todo.values()])
                     scalars = np.stack([parts[p][3][i] for p, i in todo.values()])
-                    rows = m.leaf_value_expected_fused(frame.fused(m), planes, scalars, support=self.support)
+                    rows = m.leaf_value_probs_fused(frame.fused(m), planes, scalars) @ self.support
                     for key, row in zip(todo, rows):
                         memo[key] = row
                 out.extend(parts)
@@ -627,8 +627,8 @@ def readout_evaluator(evaluator, bot, model):
             if new is None:
                 fused = frame.fused(m)
                 expected, hits = memo_rows(frame.value_memo, keys,
-                                           lambda rows: m.leaf_value_expected_fused(fused, planes[rows], scalars[rows],
-                                                                                    support=self.support))
+                                           lambda rows: m.leaf_value_probs_fused(fused, planes[rows], scalars[rows])
+                                           @ self.support)
             else:
                 expected, hits = [frame.value_memo[key] for key in keys], len(keys) - new
             sign = np.asarray([1.0 if (int(seat) - frame.seat) % 2 == 0 else -1.0 for seat in seats])
@@ -787,11 +787,10 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
         all_planes.append(planes)
         all_scalars.append(scalars)
         sign += [1.0 if (int(seats[i]) - frame.seat) % 2 == 0 else -1.0 for i in rows]
-    expected = m.leaf_value_expected_grouped(
-        caches, (np.concatenate(all_planes), np.concatenate(all_scalars)),
-        support=evaluator.support, group_sizes=group_sizes)
+    probs = m.leaf_value_probs_grouped(caches, np.concatenate(all_planes), np.concatenate(all_scalars),
+                                       group_sizes=group_sizes)
     values = np.empty(len(positions), dtype=np.float64)
-    values[order] = np.asarray(sign) * expected
+    values[order] = np.asarray(sign) * (probs @ evaluator.support)
     if not np.isfinite(values).all():
         raise UnifiedSlotError(f"{site['site']}: the readout returned a non-finite value")
     site["rows"] += len(positions)
@@ -1083,9 +1082,6 @@ def readout_reply_ply(served_ply):
         at = [0]
 
         def predict(chunk):
-            pre_new = 0
-            if fast and at[0] == 0 and len(pending) > len(chunk):
-                pre_new = _slots_fast.prescore_reply_ply(frame, model, pending, features=(planes, scalars, keys))
             take = pending[at[0]:at[0] + len(chunk)]
             at[0] += len(chunk)
             if len(take) != len(chunk):
@@ -1097,7 +1093,7 @@ def readout_reply_ply(served_ply):
                 rows, hits = memo_rows(frame.reply_memo, [keys[i] for i in take],
                                        lambda sub: model.leaf_reply_logits_fused(fused, planes[at_rows[sub]],
                                                                                  scalars[at_rows[sub]]))
-                bot.unified_reply_memo += hits - pre_new
+                bot.unified_reply_memo += hits
                 return np.stack(rows) if rows else np.zeros((0, N_CARDS), np.float32)
             return model.leaf_reply_logits(frame.cache(model), planes[take], scalars[take])
         served_predict = bot.predict

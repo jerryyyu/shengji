@@ -217,7 +217,7 @@ describe("a game", () => {
     await mount({ page: "game", id: "g1" });
     await click(button("Remove from my games"));
     await click(button("Remove"));
-    expect(q("[role=alert]")?.textContent).toContain("Could not remove the game (500)");
+    expect(q("[role=alert]")?.textContent).toBe("Could not remove the game.");
     expect(q(".games-title")?.textContent).toBe("Game");
   });
 

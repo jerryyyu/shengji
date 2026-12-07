@@ -88,7 +88,7 @@ describe("the API wrappers", () => {
     routes.set("POST /api/auth/google", { status: 401, body: { detail: "Sign-in rejected (bad_audience)." } });
     await expect(loginWithGoogle("tok", "n1")).rejects.toThrow("bad_audience");
     routes.set("POST /api/auth/google", { status: 404 });
-    await expect(loginWithGoogle("tok", "n1")).rejects.toThrow("404");
+    await expect(loginWithGoogle("tok", "n1")).rejects.toThrow("Sign-in failed. Try again.");
   });
   it("Apple login posts the token, raw nonce, code and first-sign-in name; a refusal throws", async () => {
     routes.set("POST /api/auth/apple", { status: 200, body: {
@@ -149,7 +149,7 @@ describe("display names", () => {
     expect((err as NameRejected).reason).toBe("reserved");
     expect((err as Error).message).toContain("reserved");
     routes.set("PATCH /api/me", { status: 401 });
-    await expect(updateDisplayName("X")).rejects.toThrow("401");
+    await expect(updateDisplayName("X")).rejects.toThrow("Could not save the name.");
     // clearing sends null
     routes.set("PATCH /api/me", { status: 200, body: { ...user, display_name: null, name_shown: "Jerry" } });
     await updateDisplayName(null);
@@ -237,7 +237,7 @@ describe("sign-out honesty (Codex review1155 P2)", () => {
     auth.signedIn({ name: "Jerry", email: "j@example.test", picture: null, display_name: null, name_shown: "Jerry" });
     reconnect.mockClear();
     routes.set("POST /api/auth/logout", { status: 500, body: { detail: "database unavailable" } });
-    await expect(auth.signOut()).rejects.toThrow("Sign-out failed (500)");
+    await expect(auth.signOut()).rejects.toThrow("Sign-out failed. Try again.");
     expect(auth.state.status).toBe("in");
     expect(auth.state.user?.name).toBe("Jerry");
     expect(reconnect).not.toHaveBeenCalled();

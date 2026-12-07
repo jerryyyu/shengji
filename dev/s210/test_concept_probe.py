@@ -1,10 +1,14 @@
 import hashlib
 import json
 from pathlib import Path
+import sys
 
 import numpy as np
 import pytest
 import torch
+
+# The shared unified fixtures import their sibling test modules by bare name.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "server" / "tests"))
 
 from dev.s210 import concept_probe as cp
 from shengji.engine.cards import Ordering

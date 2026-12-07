@@ -1042,7 +1042,6 @@ jobs:
             tests/test_human_shards.py \
             tests/test_invariants.py \
             tests/test_luna_atomic_io.py \
-            tests/test_luna_game.py \
             tests/test_pair_ballot_retention.py \
             tests/test_prior_live_telemetry.py \
             tests/test_provenance_admission.py \

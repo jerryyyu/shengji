@@ -139,8 +139,10 @@ def test_the_v2_class_pins_561_and_the_v1_class_still_pins_532():
 
 # ------------------------------------------------ 4a. identity replicas per version
 
-def test_the_policy_replica_reproduces_the_training_identity_at_both_versions():
-    for version in (1, 2):
+def test_the_policy_replica_reproduces_the_training_identity_at_every_version():
+    from shengji.rl.encode_versions import OBS_DIM_BY_VERSION
+
+    for version in sorted(OBS_DIM_BY_VERSION):
         replica = cwv_policy.local_encoder_identity(version)
         build = cwv_data.cwv_encoder_identity(version)
         assert replica["implementation_sha256"] == build["implementation_sha256"]

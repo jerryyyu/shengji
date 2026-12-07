@@ -29,14 +29,14 @@ def test_scratch_selections_feed_the_existing_leaf_timer(tmp_path, capsys, monke
     train = extract(tmp_path, "training", 501)
     calib = extract(tmp_path, "calibration", 511)
     init = _readout_ckpt(fit_root)
-    fit_b, fit_argv = run_fit(fit_root, "B", init, train, calib)
+    fit_b, fit_argv = run_fit(fit_root, "A", init, train, calib)
     post_fit, ur = selected_readout.post_fit, selected_readout.ur
     for worker in range(post_fit.WORKERS):
         assert post_fit.main([*fit_argv, "--cache-worker", str(worker)]) == 0
     cache = fit_b / "cache"
     shard = cache / "train-0000.npz"
     pin = _hash(shard)
-    common = ["--fit-b", str(fit_b), "--fit-sha256", _hash(fit_b / "best.pt"),
+    common = ["--fit", str(fit_b), "--fit-sha256", _hash(fit_b / "best.pt"),
               "--fit-settings-sha256", post_fit.settings_digest(json.loads((fit_b / "run.json").read_text())),
               "--init-sha256", _hash(init), "--scratch", str(scratch)]
     producer = [*common, "--cache-encode-sha256", _hash(cache / ur.CACHE_ENCODE),
@@ -120,7 +120,7 @@ time.perf_counter_ns = count(0, 100).__next__
     wrong = args.copy()
     wrong[wrong.index("--cache-shard") + 1] = str(off_cache)
     assert leaf_timing.main(wrong) == 2
-    assert "timed shard is outside the matched B cache" in capsys.readouterr().err
+    assert "timed shard is outside the matched RT5 cache" in capsys.readouterr().err
 
     from shengji.ai import unified_readout_numpy as rn
 

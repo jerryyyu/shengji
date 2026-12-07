@@ -1,7 +1,7 @@
 """Score S190's three selected polish checkpoints on reserved RT5 holdouts.
 
 Run as python -m dev.s190.selected_readout from the checkout root. The scratch
-root holds baseline/, wide/ and end-only/ outputs from the same fitted B model
+root holds baseline/, wide/ and end-only/ outputs from the same fitted RT5 model
 and cache. Outcome and feature payloads are opened only after the selected
 artifacts and holdout pins agree.
 """
@@ -78,7 +78,7 @@ def _selected(directory, fit, recipe, fit_sha, fit_width, selected_sha, *, wide,
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fit-b", type=Path, required=True)
+    parser.add_argument("--fit", "--fit-b", type=Path, required=True)
     parser.add_argument("--fit-sha256", required=True)
     parser.add_argument("--fit-settings-sha256", required=True)
     parser.add_argument("--init-sha256", required=True)
@@ -95,15 +95,15 @@ def main(argv=None):
     if min(args.max_rows, args.rounds_per_batch, args.threads) < 1 or args.reply_cap < reply_recall.TOP_K:
         parser.error("expected positive row, batch and thread limits and a reply cap of at least four")
 
-    fit_b, scratch = (path.resolve(strict=True) for path in (args.fit_b, args.scratch))
-    if fit_b.name != "B" or post_fit.overlapping_directories(fit_b.parent, scratch):
-        raise ValueError("expected a B fit and separate S190 scratch root")
+    fit_root, scratch = (path.resolve(strict=True) for path in (args.fit, args.scratch))
+    if fit_root.name not in ("A", "B") or post_fit.overlapping_directories(fit_root.parent, scratch):
+        raise ValueError("expected an RT5 A or B fit and separate S190 scratch root")
 
     sealed, pins = {}, {}
     for root, labels, history, store in args.holdout:
         root = Path(root).resolve(strict=True)
         if (str(root / "store") in pins
-                or any(post_fit.overlapping_directories(root, path) for path in (fit_b.parent, scratch))):
+                or any(post_fit.overlapping_directories(root, path) for path in (fit_root.parent, scratch))):
             raise ValueError("held-out legs must be distinct and outside fit and scratch roots")
         sealed[str(root / "rt4-extract")] = {
             "rt4-extract/manifest.json": labels, "rt4-extract/hist/manifest.json": history,
@@ -112,9 +112,9 @@ def main(argv=None):
     roots = [Path(root) for root in sealed]
 
     torch.set_num_threads(args.threads)
-    fit, recipe, fit_sha = post_fit.fit_inputs(fit_b, args.fit_settings_sha256, args.init_sha256)
+    fit, recipe, fit_sha = post_fit.fit_inputs(fit_root, args.fit_settings_sha256, args.init_sha256)
     if fit_sha != args.fit_sha256:
-        raise ValueError("B fit differs from its reserved checkpoint")
+        raise ValueError("fit differs from its reserved checkpoint")
     fit_meta = torch.load(fit, weights_only=True, map_location="meta", mmap=True)
     fit_width = fit_meta["config"]["readout"]["width"]
     models, digests, epochs = {}, {}, {}

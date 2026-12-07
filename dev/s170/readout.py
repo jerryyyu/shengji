@@ -203,8 +203,9 @@ def validate_mirrors(slots, *, arm, kind, seed0, deals, names, sites, suffix, pl
                 receipt = bury.get("receipt")
                 if side in unified_bury_sides and isinstance(receipt, dict) and (receipt.get("value") or {}).get("error"):
                     fallbacks["unified_error"] += 1
+                bury_model = unified_model[side] if isinstance(unified_model, dict) else unified_model
                 reasons += _site_reasons(f"{w} bury", "bury", receipt, side in unified_bury_sides and "bury" in sites,
-                                         unified_model=unified_model)
+                                         unified_model=bury_model)
             decl_reasons = _declare_accounting(w, m)
             if decl_reasons:
                 reasons += decl_reasons

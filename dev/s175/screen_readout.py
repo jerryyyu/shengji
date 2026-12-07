@@ -97,7 +97,7 @@ def source_digests(arm=None):
     paths.extend(screen_duel.ROOT / name for name in ("server/shengji/engine/cards.py",
                                                      "server/shengji/engine/round.py"))
     paths.append(Path(__file__).with_name("screen_seal.py").resolve())
-    paths.append(screen_duel.releases.manifest_path(55).resolve())
+    paths.append(screen_duel.releases.manifest_path(56 if arm == screen_duel.COMBO_ARM else 55).resolve())
     if arm == screen_duel.CAPACITY_ARM:
         paths.extend((screen_duel.ROOT / "dev" / "s176" / name).resolve()
                      for name in ("capacity_search.py", "independent_worlds.py", "capacity_mass.py",
@@ -124,7 +124,7 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
         _require(arm in ("B", *screen_duel.PAIRED_ARMS) and reservation["fault_policy"] == screen_duel.REVISED_FAULT_POLICY
                  and reservation.get("rehearsal") is False, "wrong fault policy for this screen")
         required.add("fault_policy")
-    rider = arm == screen_duel.PLAY_RIDER_ARM and reservation.get("rehearsal") is False
+    rider = arm in screen_duel.WINDOWED_DEV_ARMS and reservation.get("rehearsal") is False
     if rider:
         required.add("window")
     _require(reservation.keys() == required and reservation["schema"] == RESERVATION_SCHEMA
@@ -135,7 +135,7 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
     reader_path = Path(__file__).absolute() if producer_reader is None else _canonical(producer_reader)
     reader_ref = dict(name=reader, path=str(reader_path), sha256=_sha(_regular_bytes(reader_path, META_BYTES)))
     _require(reader and reservation["reader"] == reader_ref, "named reader path or digest differs")
-    local = source_digests(arm) if arm == screen_duel.CAPACITY_ARM else source_digests()
+    local = source_digests(arm) if arm in (screen_duel.CAPACITY_ARM, screen_duel.COMBO_ARM) else source_digests()
     if producer_reader is not None:
         _require(reader_path.parts[-3:] == ("dev", "s175", "screen_readout.py"),
                  "original reader is outside its producer tree")
@@ -161,6 +161,8 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
     if confirmation or s208 or s181 or rider:
         name = screen_duel.S208_WINDOW if s208 else screen_duel.S181_WINDOW if s181 else reservation["window"]
         _require(isinstance(name, str) and name, "comparison requires a named registered window")
+        _require(arm != screen_duel.COMBO_ARM or name == screen_duel.COMBO_WINDOW,
+                 "the combo requires its own reserved window")
         registry = seeds.load(seeds.DEFAULT_REGISTRY)
         entry = seeds.find(registry, name)
         _require(entry is not None and (entry["purpose"], entry["seed0"], entry["clusters"])
@@ -176,12 +178,15 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
     package_dirs, package_env = reservation["package_dirs"], reservation["package_env"]
     _require(isinstance(package_dirs, list) and package_dirs and all(isinstance(item, str) for item in package_dirs)
              and len(set(package_dirs)) == len(package_dirs), "invalid reserved control package directories")
-    _require(isinstance(package_env, dict) and package_env.keys() == screen_duel.PAIR_KEYS
+    _require(isinstance(package_env, dict) and package_env.keys() == screen_duel.package_keys(arm)
              and all(isinstance(value, str) and value for value in package_env.values())
              and all(HEX.fullmatch(value) for key, value in package_env.items() if key.endswith("_SHA256"))
              and all(Path(path).is_absolute() for key, path in package_env.items() if key.endswith("_CKPT"))
              and all(Path(path).is_absolute() for path in package_dirs),
              "invalid reserved package pins")
+
+    _require(arm != screen_duel.COMBO_ARM or package_env["SHENGJI_PV_UNIFIED_SHA256"] == screen_duel.COMBO_SHA256,
+             "reserved S190 combo package differs")
 
     return reservation, reader_ref
 
@@ -192,7 +197,7 @@ def terminal_identity(reservation, reservation_sha256):
         keys += ("stage", "window", "fault_policy")
     elif "fault_policy" in reservation:
         keys += ("fault_policy",)
-        if reservation["arm"] == screen_duel.PLAY_RIDER_ARM:
+        if reservation["arm"] in screen_duel.WINDOWED_DEV_ARMS:
             keys += ("window",)
     return dict(schema=TERMINAL_SCHEMA, status="LANE DONE", reservation_sha256=reservation_sha256,
                 **{key: reservation[key] for key in keys})
@@ -285,7 +290,7 @@ def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_o
         identity.update(stage=terminal["stage"], window=terminal["window"], fault_policy=terminal["fault_policy"])
     elif "fault_policy" in terminal:
         identity["fault_policy"] = terminal["fault_policy"]
-        if arm == screen_duel.PLAY_RIDER_ARM:
+        if arm in screen_duel.WINDOWED_DEV_ARMS:
             identity["window"] = terminal["window"]
     output = root / "readout"
     if revised:

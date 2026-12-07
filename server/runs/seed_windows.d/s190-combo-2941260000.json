@@ -1,0 +1,14 @@
+{
+  "name": "s190-combo-2941260000",
+  "purpose": "screen",
+  "seed0": 2941260000,
+  "clusters": 1000,
+  "span": [
+    2941260000,
+    2941261000
+  ],
+  "host": "mini",
+  "created_at": "2026-12-07T00:51:00-05:00",
+  "git_head": "8a94cccf2e995a5daaca086b1eb2ae646e7a18df",
+  "note": "Paired S190-combo DEV against R56 as served, with only the unified readout package swapped."
+}

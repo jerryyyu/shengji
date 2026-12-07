@@ -39,10 +39,13 @@ def produced(tmp_path, capsys, monkeypatch, request):
                     leaf_first_trick_fallbacks=0, model_ids={"value": "c"*8},
                     unified_value=dict(package="c"*8, rows=32, trunk_forwards=1, error=None),
                 )
-            elif (arm in (duel.UNIFIED_DECLARE_ARM, duel.CAPACITY_ARM, duel.PLAY_RIDER_ARM)
+            elif (arm in (duel.UNIFIED_DECLARE_ARM, duel.CAPACITY_ARM, *duel.WINDOWED_DEV_ARMS)
                   or (name == "fixture-challenger" and arm in duel.BURY_ARMS)):
                 self.last_bury_record = dict(self.last_bury_record, model_ids={"value": "c"*8},
                                              unified_value=dict(package="c"*8, rows=64, trunk_forwards=1, error=None))
+                if arm == duel.COMBO_ARM and name == "fixture-control":
+                    self.last_bury_record["model_ids"]["value"] = "d87eed7e"
+                    self.last_bury_record["unified_value"]["package"] = "d87eed7e"
 
         def decide_play(self, rnd, seat):
             if hasattr(self, "capacity_draw_receipts"):
@@ -103,6 +106,8 @@ def produced(tmp_path, capsys, monkeypatch, request):
     argv = ["--out-root", str(root), "--arm", arm, "--r55-inputs-sha256", "0"*64,
             "--fit-settings-sha256", "0"*64, "--init-sha256", "0"*64, "--baseline-sha256", "0"*64,
             "--package-dir", str(root), "--seed0", "10", "--deals", "1"]
+    if arm == duel.COMBO_ARM:
+        del argv[4:12]
     for seed in ("10", "11"):
         assert duel.main([*argv, "--start-seed", seed]) == 0
     captured = capsys.readouterr()
@@ -588,3 +593,36 @@ def test_play_riders_use_the_registered_pair_and_symmetric_strength_bar(produced
     assert result["window"] == window
     assert result["play_timing"]["A_ubv"]["n"] > 0
     assert reader.read_once(root, saved_only=True, **pins) == result
+
+@pytest.mark.parametrize("produced", [duel.COMBO_ARM], indirect=True)
+def test_combo_sealed_readout_binds_per_arm_model_and_new_bar(produced, monkeypatch):
+    root, _, slots = produced
+    arm = duel.COMBO_ARM
+    window = duel.COMBO_WINDOW
+    monkeypatch.setattr(duel, "COMBO_SHA256", "c" * 64)
+    monkeypatch.setattr(duel, "WIDE_BURY_DEALS", len(slots))
+    monkeypatch.setattr(reader.seeds, "load", lambda _: {"windows": [
+        {"name": window, "purpose": "screen", "seed0": 10, "clusters": 2, "span": [10, 12]},
+    ]})
+
+    def combo_reservation(row):
+        row.update(arm=arm, window=window, fault_policy=duel.REVISED_FAULT_POLICY,
+                   source_sha256=reader.source_digests(arm),
+                   package_env={"SHENGJI_PV_UNIFIED_CKPT": str(root / "combo.npz"),
+                                "SHENGJI_PV_UNIFIED_SHA256": "c" * 64})
+
+    pins = sealed(root, b"".join(json.dumps(row).encode() + b"\n" for row in slots),
+                  rehearsal=False, reservation_change=combo_reservation)
+    pins["arm"] = arm
+    outcome = reader.read_once(root, **pins)
+    assert outcome["bar"] == {"mean": 0.015, "lb80": 0}
+    assert outcome["play_timing"]["R56"]["n"] > 0 and outcome["window"] == window
+    assert reader.read_once(root, saved_only=True, **pins) == outcome
+
+    bury = next(mirror["bury"] for row in slots for mirror in row["mirrors"] if mirror["bury"]["side"] == "def")
+    bury["receipt"]["model"] = "c" * 8
+    invalid = duel.analyze_records(((row["seed"], row) for row in slots), arm=arm, seed0=10, deals=2,
+                                  names=duel._names([], {}, arm), rehearsal=False,
+                                  unified_model=duel.bury_model(arm, {"SHENGJI_PV_UNIFIED_SHA256": "c" * 64}),
+                                  fault_policy=duel.REVISED_FAULT_POLICY)
+    assert invalid["verdict"] == "DEV_INVALID" and "outcome" not in invalid

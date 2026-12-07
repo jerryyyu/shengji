@@ -43,9 +43,10 @@ def _producer_args(plan, reservation):
             options[arm_flag.replace("-", "_")] = True
     if reservation["arm"] == "B" and reservation.get("fault_policy") and flags.count("--arm-b-only") != 1:
         raise ValueError("the B screen requires its B-only held-out gate")
+    fit_flags = ("--r55-inputs-sha256", "--fit-settings-sha256", "--init-sha256", "--baseline-sha256")
+    pins = [required(flag) for flag in fit_flags if reservation["arm"] != contract.screen_duel.COMBO_ARM or flag in flags]
     packages = contract.screen_duel.eligible_screen_env(
-        Path(required("--out-root")), reservation["arm"], required("--r55-inputs-sha256"),
-        required("--fit-settings-sha256"), required("--init-sha256"), required("--baseline-sha256"), **options,
+        Path(required("--out-root")), reservation["arm"], *pins, **options,
     )
     if packages != reservation["package_env"]:
         raise ValueError("eligible candidate package pair differs from the reservation")

@@ -73,11 +73,13 @@ can then date the sign-in to an account's last sign-in.
 The one-tap "How did you hear about us?" answer (``heard``: ``red``,
 ``tiktok``, ``app_store`` (the app), ``web_search`` (the website), ``friend``,
 ``other``, or ``skip`` for a dismiss)
-is never written as an event of its socket. Each socket counts one answer at
-most, a batch that says ``automated`` counts none, and the count row holds
-the answer and the batch's ``platform`` alone (no ``sid``, ``ts``, ``who``,
-build, buckets or app version), in a day file of its own,
-``ui-src-YYYYMMDD.jsonl``, so no other row can be joined to it.
+is never written as an event of its socket, and neither is ``heard_shown``,
+sent when the ask is drawn, so the answers can be read against the asks.
+Each socket counts one of each at most, a batch that says ``automated``
+counts none, and each count row holds the answer (if any) and the batch's
+``platform`` alone (no ``sid``, ``ts``, ``who``, build, buckets or app
+version), in a day file of its own, ``ui-src-YYYYMMDD.jsonl``, so no other
+row can be joined to it.
 
 A successful sign-in is also counted server-side (``signin_count``): its
 provider and whether it made the account, with no ``sid`` and no ``ts``, in
@@ -304,15 +306,20 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "watch_to_play": {"secs": _int(0, MAX_WATCH_SECS), "by": _enum(WATCH_BY)},
     # counted apart from the socket's rows (``receive``), never written as an event
     "heard": {"source": _enum(HEARD_SOURCES)},
+    "heard_shown": {},
 }
+# Counted apart from the socket's rows (``receive``): the install-source ask
+# drawn, and its answer.
+SOURCE_EVENTS = ("heard_shown", "heard")
 # The field without which an event says nothing; missing or invalid drops it.
-REQUIRED = {"screen": "name", "turn_done": "phase", "tap": "id", "notice": "code",
+# None: the event's name is all it says.
+REQUIRED: dict[str, str | None] = {"screen": "name", "turn_done": "phase", "tap": "id", "notice": "code",
             "signin": "step", "device_account": "step", "review_prompt": "trigger",
             "app_open": "cold", "round_start": "mode", "round_finish": "by",
             "offline_digest": "rounds_started", "howto_step": "step", "invite": "step",
             "companions": "shown", "companion_round": "walk_taps",
             "watch_open": "kind", "watch_leave": "by", "watch_to_play": "secs",
-            "heard": "source"}
+            "heard": "source", "heard_shown": None}
 
 # Server-side queue events (``queue_event``): field -> check.
 QUEUE_FIELDS: dict[str, Any] = {
@@ -369,14 +376,14 @@ class SocketTelemetry:
     """Per-socket state: the random sid, the hourly event budget and the
     app version read at the handshake."""
 
-    __slots__ = ("sid", "window_start", "count", "app_version", "automated", "heard")
+    __slots__ = ("sid", "window_start", "count", "app_version", "automated", "counted")
 
     def __init__(self) -> None:
         self.sid = secrets.token_hex(8)
         self.app_version: str | None = None
         self.automated = False
-        # this socket's one install-source answer has been counted
-        self.heard = False
+        # the SOURCE_EVENTS this socket has had counted, one of each at most
+        self.counted: set[str] = set()
         self.window_start = time.monotonic()
         self.count = 0
 
@@ -437,7 +444,8 @@ def clean_event(raw: Any) -> dict[str, Any] | None:
             value = check(raw[field])
             if value is not None:
                 out[field] = value
-    if REQUIRED[name] not in out:
+    need = REQUIRED[name]
+    if need is not None and need not in out:
         return None
     return out
 
@@ -578,10 +586,11 @@ def receive(conn: Any, msg: Any, kind: str) -> int:
         st = state_for(conn)
         if stamps.pop("automated", False):
             st.automated = True
-        heard = [ev for ev in events if ev["e"] == "heard"]
-        if heard:
-            events = [ev for ev in events if ev["e"] != "heard"]
-            _count_heard(st, heard[0]["source"], stamps.get("platform"))
+        source = [ev for ev in events if ev["e"] in SOURCE_EVENTS]
+        if source:
+            events = [ev for ev in events if ev["e"] not in SOURCE_EVENTS]
+            for ev in source:
+                _count_source(st, ev, stamps.get("platform"))
         if not events:
             return 0
         # classified before the quota cut: a dropped identity event still
@@ -596,13 +605,17 @@ def receive(conn: Any, msg: Any, kind: str) -> int:
         return 0
 
 
-def _count_heard(st: SocketTelemetry, source: str, platform: str | None) -> bool:
-    """One install-source answer: its enum and the platform, nothing else,
-    in the source file. A socket counts one; an automated one counts none."""
-    if st.heard or st.automated or not st.take(1):
+def _count_source(st: SocketTelemetry, ev: dict[str, Any], platform: str | None) -> bool:
+    """One install-source ask drawn or answered: the event's name, the
+    answer's enum and the platform, nothing else, in the source file. A
+    socket counts one of each; an automated one counts none."""
+    name = ev["e"]
+    if name in st.counted or st.automated or not st.take(1):
         return False
-    st.heard = True
-    rec: dict[str, Any] = {"e": "heard", "source": source}
+    st.counted.add(name)
+    rec: dict[str, Any] = {"e": name}
+    if name == "heard":
+        rec["source"] = ev["source"]
     if platform is not None:
         rec["platform"] = platform
     return write([rec], source=True)

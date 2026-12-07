@@ -142,7 +142,8 @@ type Event =
   | { e: "watch_open"; t: number; kind: WatchKind; from: WatchFrom }
   | { e: "watch_leave"; t: number; by: WatchBy; secs: number; kind?: WatchKind }
   | { e: "watch_to_play"; t: number; secs: number; by: WatchBy }
-  | { e: "heard"; t: number; source: HeardSource };
+  | { e: "heard"; t: number; source: HeardSource }
+  | { e: "heard_shown"; t: number };
 
 export const FLUSH_MS = 10_000;
 export const FLUSH_AT = 20;
@@ -501,6 +502,14 @@ export class Telemetry {
    *  other event. */
   heard(source: HeardSource): void {
     this.push({ e: "heard", t: now(), source });
+    this.flush();
+  }
+
+  /** The install-source ask was drawn (heardFrom.ts), so its answers can be
+   *  read against the asks; sent at once, since the page may close with the
+   *  ask open, and counted by the server apart from every other event. */
+  heardShown(): void {
+    this.push({ e: "heard_shown", t: now() });
     this.flush();
   }
 

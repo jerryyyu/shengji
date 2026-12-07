@@ -948,7 +948,8 @@ from the App Store); the app keeps App Store search.
   signed-in account past 10 rounds (an existing player on a new device).
 - **What is kept:** a `heard` event with the answer's enum (`red`, `tiktok`, `app_store` in the app,
   `web_search` on the website, `friend`, `other`, `skip`); the server counts it as that enum and the platform alone, in its own day file with no socket id or time
-  (`server/shengji/api/telemetry.py`), one per socket.
+  (`server/shengji/api/telemetry.py`), one per socket. A bare `heard_shown` when the card is drawn is counted the
+  same way, platform alone, so the answers read against the asks.
 - **Reaches the app:** it is a web feature, in the app with the next web deploy.
 
 ## Polish checklist (UI review)

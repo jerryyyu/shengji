@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import time
 
 import numpy as np
 import pytest
@@ -264,7 +265,7 @@ def test_cached_belief_proposal_uses_zero_extra_trunk_forwards_and_flips_close_d
     assert totals["errors"] == 0
 
 
-def test_resolved_decision_draws_zero_extra_worlds_and_matches_base_r55():
+def test_resolved_decision_draws_zero_extra_worlds_and_matches_base_r56():
     rnd = _midgame_lead_state()
     seat = rnd.turn
     belief_base = _CountingBeliefModel(_tiny_belief_model())
@@ -338,7 +339,7 @@ def test_exact_stage_is_skipped_and_untouched():
     bot = _make_served_bot(
         lambda wi, act, w: 0.0, worlds=4, candidates=4, belief_model=belief, exact_lead_endgame=True
     )
-    # Mark exact skip directly as served R55 does for exact-eligible endgames.
+    # Mark exact skip directly as served R56 does for exact-eligible endgames.
     bot._leaf_greedy_exact_skipped = True
     wrapped = wrap_with_adaptive_refinement(bot, AdaptiveRefinementConfig(extra_rounds=3))
     action = wrapped.decide_play(copy.deepcopy(rnd), seat)
@@ -497,7 +498,7 @@ def test_combined_arm_reader_requires_completed_lead_confirmation_batch(monkeypa
             "candidate": cand,
         }
 
-    monkeypatch.setattr(refinement_duel.matched, "validate_mirrors", lambda _s, _s0, ms, _p: ms)
+    monkeypatch.setattr(refinement_duel, "_validate_mirrors", lambda _s, _s0, ms, *, policy: ms)
 
     # Case 1: Completed confirmation rejection (screen picks challenger, confirmation rejects it).
     stage_calls = [0]
@@ -539,7 +540,7 @@ def test_combined_arm_reader_requires_completed_lead_confirmation_batch(monkeypa
     with pytest.raises(ValueError, match="did not complete a held-out lead confirmation batch"):
         refinement_duel.summarize([_tape_row(bot_none._ref_totals)], "contender_w256_lcc32", seed, deals=1, policy=policy)
 
-    # Case 3: Abandoned confirmation stage (fails during confirmation draw -> attempted=1, completed=0).
+    # Case 3: Crash inside confirmation stage records a fault (errors=1), refused by _validate.
     bot_ab = wrap_with_adaptive_refinement(
         _make_served_bot(
             lambda wi, act, _w: 1.0 if tuple(sorted(act)) == target_key else 0.0,
@@ -559,7 +560,166 @@ def test_combined_arm_reader_requires_completed_lead_confirmation_batch(monkeypa
     bot_ab._draw_cached_belief_worlds = fail_on_confirm_draw
     bot_ab.decide_play(copy.deepcopy(rnd), seat)
     assert bot_ab._lead_confirm["lead_confirm_status"] == "abandoned"
+    assert bot_ab._lead_confirm["lead_confirm_abandon_reason"] == "error"
     assert bot_ab._ref_totals["lead_confirm_attempted"] == 1
     assert bot_ab._ref_totals["lead_confirm_completed"] == 0
-    with pytest.raises(ValueError, match="did not complete a held-out lead confirmation batch"):
+    assert bot_ab._ref_totals["errors"] == 1
+    assert bot_ab._ref_totals["soft_stops"] == 0
+    with pytest.raises(ValueError, match="invalid adaptive-refinement telemetry or fault evidence"):
         refinement_duel.summarize([_tape_row(bot_ab._ref_totals)], "contender_w256_lcc32", seed, deals=1, policy=policy)
+
+    # Case 4: Soft-deadline abandonment stays a soft stop (errors=0), passes _validate,
+    # and is only refused by the exercise gate when no deal completes confirmation.
+    base_soft = _make_served_bot(
+        lambda wi, act, _w: 1.0 if tuple(sorted(act)) == target_key else 0.0,
+        worlds=4, candidates=4, belief_model=_CountingBeliefModel(_tiny_belief_model()),
+    )
+    base_soft.serving_budget_seconds = 10.0
+    bot_soft = wrap_with_adaptive_refinement(base_soft, cfg)
+    orig_soft_draw = bot_soft._draw_cached_belief_worlds
+    real_clock = time.perf_counter
+    clock_offset = [0.0]
+    soft_draw_n = [0]
+    monkeypatch.setattr("dev.adaptive_refinement.bot.time.perf_counter", lambda: real_clock() + clock_offset[0])
+
+    def expire_on_confirm_draw(r, s, cb):
+        soft_draw_n[0] += 1
+        if soft_draw_n[0] >= 2:
+            clock_offset[0] = 9.0
+            cb()
+        return orig_soft_draw(r, s, cb)
+
+    bot_soft._draw_cached_belief_worlds = expire_on_confirm_draw
+    bot_soft.decide_play(copy.deepcopy(rnd), seat)
+    assert bot_soft._lead_confirm["lead_confirm_status"] == "abandoned"
+    assert bot_soft._lead_confirm["lead_confirm_abandon_reason"] == "soft_budget"
+    assert bot_soft._ref_totals["lead_confirm_attempted"] == 1
+    assert bot_soft._ref_totals["lead_confirm_completed"] == 0
+    assert bot_soft._ref_totals["errors"] == 0
+    assert bot_soft._ref_totals["soft_stops"] == 1
+    row_soft = _tape_row(bot_soft._ref_totals)
+    refinement_duel._validate(row_soft, "contender_w256_lcc32", seed, seed0=seed, policy=policy)
+    with pytest.raises(ValueError, match="did not complete a held-out lead confirmation batch"):
+        refinement_duel.summarize([row_soft], "contender_w256_lcc32", seed, deals=1, policy=policy)
+
+
+def _synthetic_reader_row(
+    seed: int,
+    seed0: int,
+    *,
+    arm: str = "contender_w256",
+    policy: dict[str, str],
+    ex_levels: float = 1.0,
+    play_cap: int | None = None,
+    deal_key: str | None = None,
+    telemetry: dict[str, int] | None = None,
+) -> dict:
+    from dev.adaptive_refinement import refinement_duel
+    from shengji.train.seed_clearance import key_for_seed
+
+    dk = key_for_seed(seed) if deal_key is None else deal_key
+    cap = refinement_duel.PLAY_CAP if play_cap is None else play_cap
+    cand = dict.fromkeys(refinement_duel._TELEMETRY, 0)
+    cand.update(decisions=2, applied=2, triggered=1, extra_worlds=64)
+    if telemetry:
+        cand.update(telemetry)
+    mirrors = [
+        {
+            "mirror": m,
+            "deal_key": dk,
+            "play_cap": cap,
+            "ex_levels": ex_levels,
+            "plays": [("ex", "search", 64, 0, 0.1), ("def", "search", 64, 0, 0.1)],
+        }
+        for m in (0, 1)
+    ]
+    return {
+        "schema": SCHEMA,
+        "arm": arm,
+        "seed": seed,
+        "seed0": seed0,
+        "release_sha256": policy["manifest_sha256"],
+        "mirrors": mirrors,
+        "candidate": cand,
+    }
+
+
+def test_reader_refuses_faults_exercise_gaps_arm_leak_and_bad_mirrors(monkeypatch):
+    from dev.adaptive_refinement import refinement_duel
+
+    assert refinement_duel.BASELINE_RELEASE == 56
+    with pytest.raises(TypeError, match="PVSearchBot"):
+        wrap_with_adaptive_refinement(HeuristicBot())
+
+    monkeypatch.setattr(refinement_duel, "_validate_mirrors", lambda _s, _s0, ms, *, policy: ms)
+    policy = {"manifest_sha256": "e" * 64}
+    seed0 = 600_000
+
+    # Fault ceiling: errors > 0 and fallbacks > 0 are each refused.
+    for fault in ({"errors": 1}, {"fallbacks": 1}):
+        row = _synthetic_reader_row(seed0, seed0, policy=policy, telemetry=fault)
+        with pytest.raises(ValueError, match="invalid adaptive-refinement telemetry or fault evidence"):
+            refinement_duel.summarize([row], "contender_w256", seed0, deals=1, policy=policy)
+
+    # Exercise refusal when applied, triggered, or extra_worlds is zero.
+    for gap in ({"applied": 0, "triggered": 0}, {"triggered": 0}, {"extra_worlds": 0}):
+        row = _synthetic_reader_row(seed0, seed0, policy=policy, telemetry=gap)
+        with pytest.raises(ValueError, match="did not exercise its required contender refinement stage"):
+            refinement_duel.summarize([row], "contender_w256", seed0, deals=1, policy=policy)
+
+    # contender_w256 refuses any nonzero lead-confirm count.
+    for leak in (
+        {"lead_confirm_attempted": 1},
+        {"lead_confirm_attempted": 1, "lead_confirm_completed": 1},
+        {"lead_confirm_attempted": 1, "lead_confirm_completed": 1, "lead_confirm_applied": 1},
+    ):
+        row = _synthetic_reader_row(seed0, seed0, arm="contender_w256", policy=policy, telemetry=leak)
+        with pytest.raises(ValueError, match="invalid adaptive-refinement telemetry or fault evidence"):
+            refinement_duel.summarize([row], "contender_w256", seed0, deals=1, policy=policy)
+
+    # Wrong deal_key and wrong play_cap are each refused.
+    bad_deal = _synthetic_reader_row(seed0, seed0, policy=policy, deal_key="deck:" + "0" * 64)
+    with pytest.raises(ValueError, match="deal differs from the reserved generator"):
+        refinement_duel.summarize([bad_deal], "contender_w256", seed0, deals=1, policy=policy)
+    bad_cap = _synthetic_reader_row(seed0, seed0, policy=policy, play_cap=120)
+    with pytest.raises(ValueError, match="wrong play cap"):
+        refinement_duel.summarize([bad_cap], "contender_w256", seed0, deals=1, policy=policy)
+
+
+def test_reader_cli_sha_mismatch_and_dev_pass_gating(monkeypatch, tmp_path, capsys):
+    import hashlib
+    import json
+
+    from dev.adaptive_refinement import refinement_duel
+
+    monkeypatch.setattr(refinement_duel, "_validate_mirrors", lambda _s, _s0, ms, *, policy: ms)
+    policy = refinement_duel.matched.load_policy(56)
+    seed0 = 700_000
+    rows = [_synthetic_reader_row(seed0 + i, seed0, policy=policy, ex_levels=1.0) for i in range(2)]
+
+    # Partial deals (< DEALS) leave dev_pass as None; exact DEALS evaluates bool.
+    partial = refinement_duel.summarize(rows[:1], "contender_w256", seed0, deals=1, policy=policy)
+    assert partial["dev_pass"] is None
+    monkeypatch.setattr(refinement_duel, "DEALS", 2)
+    full = refinement_duel.summarize(rows, "contender_w256", seed0, deals=2, policy=policy)
+    assert full["dev_pass"] is True
+
+    # CLI read refuses a tape SHA-256 mismatch and succeeds on the exact SHA-256.
+    tape = tmp_path / "tape.jsonl"
+    raw = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows).encode()
+    tape.write_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    monkeypatch.setattr(refinement_duel.matched, "reservation", lambda _w, _r: (seed0, 2))
+
+    with pytest.raises(ValueError, match="duel tape SHA-256 differs"):
+        refinement_duel.main([
+            "read", "--arm", "contender_w256", "--window", "dummy-win",
+            "--tape", str(tape), "--tape-sha256", "0" * 64,
+        ])
+
+    assert refinement_duel.main([
+        "read", "--arm", "contender_w256", "--window", "dummy-win",
+        "--tape", str(tape), "--tape-sha256", digest,
+    ]) == 0
+    parsed = json.loads(capsys.readouterr().out)
+    assert parsed["deals"] == 2 and parsed["dev_pass"] is True

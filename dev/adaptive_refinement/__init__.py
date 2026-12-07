@@ -1,10 +1,9 @@
 """Zero-retrain Adaptive Contender World Refinement + Held-Out Lead Confirmation.
 
-Spends R55's unused serving headroom on the two search levers that drove
-X1-R55's +0.0425 [+0.010, +0.074] gain over served R55 without changing any
-model weights:
+Spends served R56's unused serving headroom on two search levers without
+changing any model weights:
 
-1. **Contender-only paired world refinement (W=64 -> W=256):** keeps R55's
+1. **Contender-only paired world refinement (W=64 -> W=256):** keeps R56's
    exact W=64 x K=8 base pass (zero premature pruning) and exact endgames
    (ed7/xf7), then draws fresh paired batches from the ALREADY-COMPUTED
    ``BeliefProposal`` marginals (zero extra trunk forwards) for only the

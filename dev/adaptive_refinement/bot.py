@@ -6,7 +6,7 @@ any production module under ``server/shengji/``.
 - Captures the root ``BeliefProposal`` built during the base W=64 draw so extra
   paired world batches refill directly from its already-computed belief
   marginals ``Q`` with ZERO extra trunk forwards.
-- Preserves R55's exact W=64 x K=8 base pass, exact lead/follow endgame stages
+- Preserves R56's exact W=64 x K=8 base pass, exact lead/follow endgame stages
   (``ed7``/``xf7``), serving deadlines, and ``FALLBACK_SCHEMA`` records.
 - Uses an anytime soft deadline for both contender refinement and held-out
   lead confirmation so budget pressure cleanly keeps completed chunks (or the
@@ -235,7 +235,7 @@ class AdaptiveRefinementMixin:
         worlds: Sequence[Any],
         check_budget: Callable[[], None] | None,
     ) -> tuple[np.ndarray, int]:
-        """Score ``subset_actions`` on ``worlds`` through R55's served leaf pipeline."""
+        """Score ``subset_actions`` on ``worlds`` through R56's served leaf pipeline."""
         if check_budget is not None:
             check_budget()
         if getattr(self, "leaf_greedy_finish", False) and not getattr(self, "_leaf_greedy_exact_skipped", False):
@@ -606,18 +606,24 @@ class AdaptiveRefinementMixin:
         state["lead_confirm_completed"] = completed
         self._record_confirm_fields(counts, completed=completed, applied=bool(confirmed is not None and not stage.abandoned))
         if stage.abandoned:
-            state.update(
-                lead_confirm_abandon_reason=(
-                    "leaf_deadline" if stage.reason == "error" and stage.error == _LeadConfirmLeafCut.__name__ else stage.reason
-                ),
-                lead_confirm_abandon_error=stage.error,
-            )
-            if self._ref_fields is not None:
-                self._ref_fields["refinement_soft_stopped"] = True
+            self._record_confirm_abandon(stage, state)
             return finish("abandoned")
         if confirmed is not None:
             return finish("applied", confirmed)
         return finish("rejected" if state["lead_confirm_challengers"] else "no_challenger")
+
+    def _record_confirm_abandon(self, stage: OptionalStage, state: dict[str, Any]) -> None:
+        is_leaf_cut = stage.reason == "error" and stage.error == _LeadConfirmLeafCut.__name__
+        state.update(
+            lead_confirm_abandon_reason="leaf_deadline" if is_leaf_cut else stage.reason,
+            lead_confirm_abandon_error=stage.error,
+        )
+        if self._ref_fields is None:
+            return
+        if stage.reason == "error" and not is_leaf_cut:
+            self._ref_fields["refinement_error"] = stage.error or "confirm_error"
+        else:
+            self._ref_fields["refinement_soft_stopped"] = True
 
     def _run_decide_play(self, inner_decide_play: Callable[[Round, int], Any], rnd: Round, seat: int) -> Any:  # noqa: ANN401
         """Play entrypoint preserving served ``PVSearchBot`` and ``unified_slots`` wrappers."""
@@ -670,6 +676,8 @@ def wrap_with_adaptive_refinement(
     config: AdaptiveRefinementConfig | None = None,
 ) -> PVSearchBot:
     """Return a deep-copied clone of served ``bot`` composed with ``AdaptiveRefinementMixin``."""
+    if not isinstance(bot, PVSearchBot):
+        raise TypeError(f"adaptive refinement requires a PVSearchBot play bot, got {type(bot).__name__}")
     cfg = config or AdaptiveRefinementConfig()
     wrapped = copy.deepcopy(bot)
     base_cls = type(bot)

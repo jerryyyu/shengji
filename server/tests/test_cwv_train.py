@@ -46,7 +46,7 @@ from shengji.rl.value_inference import predict_round, predict_tensors  # noqa: E
 from shengji.train import cwv_data, cwv_eval, train_cwv, train_v0  # noqa: E402
 from shengji.train.model import ValuePriorNet  # noqa: E402
 from shengji.train.data import TrainDataError, discover_store  # noqa: E402
-from tests.trajectory_fixtures import N_LUNA, THIRDS, _records  # noqa: E402
+from tests.trajectory_fixtures import EXPLORE, N_LUNA, SEED0, THIRDS, WORK, _records  # noqa: E402, F401
 from tests.trajectory_fixtures import luna, other_dir, other_records, records, store_dir  # noqa: E402, F401
 
 @pytest.fixture(scope="module")

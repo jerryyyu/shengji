@@ -1,0 +1,14 @@
+{
+  "name": "s212-anchors-3120010000",
+  "purpose": "screen",
+  "seed0": 3120010000,
+  "clusters": 1000,
+  "span": [
+    3120010000,
+    3120011000
+  ],
+  "created_at": "2026-12-07T06:00:00Z",
+  "host": "mini",
+  "git_head": "8a94cccf2e995a5daaca086b1eb2ae646e7a18df",
+  "note": "Shared fixed-anchor cohort: releases 50, 52, 55 and 56 each against SmartBot and against mc-strong on the same deals, both mirrors, 300 s play cap, read once by dev/s212/reader.py. Board #1263 row S212 (Jerry 12-07). This reservation grants no launch authority."
+}

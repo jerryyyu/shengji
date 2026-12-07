@@ -1,0 +1,14 @@
+{
+  "name": "s212-rehearsal-3120020000",
+  "purpose": "screen",
+  "seed0": 3120020000,
+  "clusters": 40,
+  "span": [
+    3120020000,
+    3120020040
+  ],
+  "created_at": "2026-12-07T06:00:00Z",
+  "host": "mini",
+  "git_head": "8a94cccf2e995a5daaca086b1eb2ae646e7a18df",
+  "note": "Rehearsal and rate-probe deals for the S212 lane; outcomes are never read and never enter a verdict. Board #1263 row S212 (Jerry 12-07). This reservation grants no launch authority."
+}

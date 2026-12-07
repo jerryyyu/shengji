@@ -16,8 +16,8 @@ def test_gradient_witness_measures_auxiliary_contribution_without_changing_accum
     trunk = torch.nn.Linear(2, 1, bias=False)
     trunk.weight.grad = torch.tensor([[3.0, 4.0]])
     witness = backward_with_trunk_gradient_witness(2 * trunk.weight.sum(), trunk)
-    assert witness == pytest.approx(dict(play_trunk_l2=5, weighted_declare_trunk_l2=8 ** 0.5,
-                                         weighted_declare_to_play=8 ** 0.5 / 5))
+    assert witness == pytest.approx({"play_trunk_l2": 5, "weighted_declare_trunk_l2": 8 ** 0.5,
+                                         "weighted_declare_to_play": 8 ** 0.5 / 5})
     torch.testing.assert_close(trunk.weight.grad, torch.tensor([[5.0, 6.0]]))
 
 

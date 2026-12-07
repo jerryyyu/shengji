@@ -21,6 +21,7 @@ torch = pytest.importorskip("torch")
 
 import test_belief_labels as tbl  # noqa: E402
 from test_belief_labels import synthetic_cluster  # noqa: E402
+from tests.unified_declare_witness import assert_capacity_and_history  # noqa: E402
 
 from shengji.ai import unified_numpy as un  # noqa: E402
 from shengji.harvest.rebuild import round_from_setup  # noqa: E402
@@ -714,24 +715,8 @@ def test_joint_declare_runs_through_full_readout_and_exports_both_consumers(worl
     (out / "STOP").unlink()
     assert ur.main([*argv, "--out", str(out)]) == 0
     final = torch.load(out / "checkpoint.pt", weights_only=False)
-    assert final["state"]["declare_cursor"] > stopped["state"]["declare_cursor"]
     assert not detach_modes[-1]
-    capacity, = [json.loads(line.split(" CAPACITY ", 1)[1]) for line in (out / "status.log").read_text().splitlines()
-                 if " CAPACITY " in line]
-    warmup = capacity["declare_gradient_warmup_witness"]
-    assert warmup == dict(status="measured", **stopped["state"]["declare_warmup_witness"])
-    assert warmup["global_buffer_index"] == 0
-    assert warmup["play_trunk_l2"] > 0
-    assert warmup["weighted_declare_trunk_l2"] == warmup["weighted_declare_to_play"] == 0
-    witness = capacity["declare_gradient_witness"]
-    assert witness["status"] == "measured" and witness["global_buffer_index"] == 1
-    assert witness["declare_ballots"] > 0 and witness["declare_candidates"] >= witness["declare_ballots"]
-    assert witness["weighted_declare_to_play"] > 0
-    train = final["state"]["history"][-1]["train"]
-    assert train["declare_ballots"] > stopped["state"]["epoch_declare_sums"][2]
-    assert train["declare_candidates"] >= train["declare_ballots"]
-    assert train["declare_choice_ce"] > 0 and train["declare_value_mse"] > 0
-    assert any("declare_ballots" in line for line in (out / "status.log").read_text().splitlines() if " EPOCH " in line)
+    assert_capacity_and_history(out, stopped["state"], final["state"])
     assert historical_reads == [0]
     for name in ("trunk.card_feat.weight", "q_head.1.weight", "p_head.1.weight", "readout.value.weight"):
         assert not torch.equal(final["model"][name], initializer.state_dict()[name])

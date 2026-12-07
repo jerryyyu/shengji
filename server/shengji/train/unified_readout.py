@@ -534,27 +534,7 @@ def _outcome_index(args, train_entries, *, excluded_deal_keys=()):
 
 
 def _run_identity(args, *, declare_data=None) -> dict:
-    keys = ("data", "init", "init_sha256", "init_ckpt", "init_readout_ckpt", "scratch_arch", "calib_data", "store_map", "epochs", "lr", "head_lr", "readout_lr",
-            "head_warmup_buffers", "weight_decay", "belief_weight", "q_weight", "policy_weight", "value_weight",
-            "reply_weight", "seed", "buffer_chunks", "rounds_per_batch", "max_train_rows", "calib_rows",
-            "exclude_seed_window")
-    if getattr(args, "outcome_manifest_pin", ()):
-        keys += ("outcome_manifest_pin",)
-    if getattr(args, "microbatch_rounds", None) is not None:
-        keys += ("microbatch_rounds",)
-    if getattr(args, "suit_aug", False):
-        keys += ("suit_aug",)
-    if getattr(args, "smolgen_dim", 0):
-        keys += ("smolgen_dim",)
-    if getattr(args, "bf16", False):
-        keys += ("bf16",)
-    if getattr(args, "require_finite_grad", False):
-        keys += ("require_finite_grad",)
-    if getattr(args, "bind_optimizer_mode", False):
-        keys += ("fused_adamw",)
-    if getattr(args, "corpus_weight", None):
-        keys += ("corpus_weight",)
-    keys += ru.train_recipe_identity_keys(args)
+    keys = ru.readout_recipe_identity_keys(args)
     run = {k: getattr(args, k) for k in keys}
     if getattr(args, "device", "cpu") != "cpu":
         run["device"] = args.device          # absent means cpu: a CPU run keeps the identity it always had
@@ -622,7 +602,7 @@ def _train(args, out: Path, status: str) -> int:
     excluded = ()
     if declare is not None:
         from .declare_aux import (auxiliary_loss_terms, backward_with_trunk_gradient_witness, declare_loss_summary,
-                                  declare_loss_vector, make_head)
+                                  declare_loss_vector, gradient_capacity_fields, make_head)
         from .rt6_declare_labels import read_excluded_keys
 
         _sg.refuse_smolgen_with_declare(smolgen_dim, has_declare=True, error_cls=UnifiedReadoutError)
@@ -834,13 +814,7 @@ def _train(args, out: Path, status: str) -> int:
         if require_finite_grad:
             sample["grad_checked"] = True
         if declare_data is not None:
-            warmup = state.get("declare_warmup_witness")
-            sample["declare_gradient_warmup_witness"] = (dict(status="measured", **warmup)
-                                                         if warmup is not None
-                                                         else {"status": "no_warmup_update"})
-            sample["declare_gradient_witness"] = (dict(status="measured", **declare_witness)
-                                                   if declare_witness is not None
-                                                   else {"status": "no_post_warmup_update"})
+            sample.update(gradient_capacity_fields(state.get("declare_warmup_witness"), declare_witness))
         if device.type == "mps":
             sample.update(post_step_max_tensor_bytes=tensor_bytes, post_step_max_driver_bytes=driver_bytes)
         return sample

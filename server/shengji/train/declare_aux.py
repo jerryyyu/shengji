@@ -1,12 +1,19 @@
 """Differentiable declaration ballots for joint unified-trunk training."""
 
+from __future__ import annotations
+
 from contextlib import nullcontext
 import math
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from . import recipe_upgrades as ru
 from .declare_features import _trunk_input, ballot_layout
+
+
+if TYPE_CHECKING:
+    import torch
 
 
 def card_states(trunk, inputs):
@@ -94,17 +101,19 @@ def declare_loss_summary(sums):
                 declare_ballots=int(ballots), declare_candidates=int(candidates))
 
 
-def backward_with_trunk_gradient_witness(loss, trunk):
+def backward_with_trunk_gradient_witness(
+    loss: torch.Tensor, trunk: torch.nn.Module,
+) -> dict[str, float | None]:
     """Measure the two pre-clip trunk gradient norms without a second backward pass."""
-    import torch
+    torch_api = ru._torch()
 
     params = [p for p in trunk.parameters() if p.requires_grad]
-    play = [torch.linalg.vector_norm(p.grad.detach(), dtype=torch.float32)
+    play = [torch_api.linalg.vector_norm(p.grad.detach(), dtype=torch_api.float32)
             for p in params if p.grad is not None]
-    declare = []
+    declare: list[torch.Tensor] = []
 
-    def observe(grad):
-        declare.append(torch.linalg.vector_norm(grad.detach(), dtype=torch.float32))
+    def observe(grad: torch.Tensor) -> None:
+        declare.append(torch_api.linalg.vector_norm(grad.detach(), dtype=torch_api.float32))
 
     handles = [p.register_hook(observe) for p in params]
     try:
@@ -112,12 +121,23 @@ def backward_with_trunk_gradient_witness(loss, trunk):
     finally:
         for handle in handles:
             handle.remove()
-    play_norm = float(torch.stack(play).norm()) if play else 0.0
-    declare_norm = float(torch.stack(declare).norm()) if declare else 0.0
+    play_norm = float(torch_api.stack(play).norm()) if play else 0.0
+    declare_norm = float(torch_api.stack(declare).norm()) if declare else 0.0
     if not (math.isfinite(play_norm) and math.isfinite(declare_norm)):
         raise ValueError("nonfinite declaration gradient witness")
-    return dict(play_trunk_l2=play_norm, weighted_declare_trunk_l2=declare_norm,
-                weighted_declare_to_play=declare_norm / play_norm if play_norm else None)
+    return {"play_trunk_l2": play_norm, "weighted_declare_trunk_l2": declare_norm,
+            "weighted_declare_to_play": declare_norm / play_norm if play_norm else None}
+
+
+def gradient_capacity_fields(
+    warmup: dict | None, attached: dict | None,
+) -> dict[str, dict]:
+    return {
+        "declare_gradient_warmup_witness": ({"status": "measured", **warmup}
+                                            if warmup is not None else {"status": "no_warmup_update"}),
+        "declare_gradient_witness": ({"status": "measured", **attached}
+                                     if attached is not None else {"status": "no_post_warmup_update"}),
+    }
 
 
 def make_head(trunk_config, width):

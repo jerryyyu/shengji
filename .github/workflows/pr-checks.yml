@@ -171,28 +171,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 server/scripts/check_lifecycle_checklist.py
 
-  # The review-authority inventory reads HANDOFF_REVIEW.md and the commit its rotation archive
-  # names, so it needs the full history; stdlib and pytest only.
-  review-authority:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install pytest
-        run: python -m pip install pytest==9.1.1
-      - name: Test the review-authority inventory
-        working-directory: server
-        env:
-          HANDOFF_REVIEW_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HANDOFF_REVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python -B -m pytest -q -p no:cacheprovider tests/test_review_authority_inventory.py
-
   # The server suites, split by recorded per-module time (shard_plan.py;
   # server/scripts/ci/test_durations.json). `pure` jobs run the core suite in
   # pure mode; `compiled` jobs run the compiled-parity list, the production
@@ -297,6 +275,7 @@ jobs:
           tests/test_human_pointer_attribution.py
           tests/test_harvest_ballot_capture.py
           tests/test_ci_review_ledger_step.py
+          tests/test_review_authority_inventory.py
           tests/test_safe_rm.py
           tests/test_sz2_gpu_smoke.py
           tests/test_pr_ship.py

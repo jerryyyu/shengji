@@ -208,7 +208,7 @@ def test_deadline_instrumentation_marks_the_prior_phase_with_the_full_population
 
 
 def test_screen_wiring_binds_the_prior_recipe_on_the_arm_only(prior_ckpt, monkeypatch):
-    from tests.test_cwv_shortlist_screen import cfg
+    from tests.trajectory_fixtures import cfg
     path, sha = prior_ckpt
 
     class Evaluator:
@@ -236,7 +236,7 @@ def test_a_value_checkpoint_with_a_policy_head_serves_as_the_prior(prior_ckpt, t
     import hashlib
     from shengji.train import policy_prior as pp, train_cwv
     from shengji.train.cwv_prior_admission import load_prior_checked
-    from tests.test_cwv_train import THIRDS
+    from tests.trajectory_fixtures import THIRDS
     from shengji.harvest import trajectory
     store = tmp_path / "store"
     trajectory.generate(rounds=6, seed0=4_100_000, out_dir=store, workers=1, merge=False,
@@ -344,7 +344,7 @@ def test_the_prior_rows_are_built_at_the_priors_own_encoder_version(prior_ckpt, 
     import hashlib
     from shengji.train import policy_prior as pp, train_cwv
     from shengji.train.cwv_prior_admission import load_prior_checked, prior_encoder_version
-    from tests.test_cwv_train import THIRDS
+    from tests.trajectory_fixtures import THIRDS
     from shengji.harvest import trajectory
     store = tmp_path / "store"
     trajectory.generate(rounds=6, seed0=4_100_000, out_dir=store, workers=1, merge=False,

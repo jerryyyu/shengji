@@ -29,7 +29,7 @@ from shengji.train import policy_prior as pp  # noqa: E402
 from shengji.train import train_cwv  # noqa: E402
 from shengji.train.policy_rows import (PolicyRows, PolicyRowsStream, explore_row_weights,  # noqa: E402
                                        policy_losses)
-from tests.test_cwv_train import THIRDS, store_dir, other_dir, records  # noqa: F401, E402
+from tests.trajectory_fixtures import THIRDS, store_dir, other_dir, records  # noqa: F401, E402
 
 NAN = float("nan")
 

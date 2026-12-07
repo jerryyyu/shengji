@@ -17,7 +17,7 @@ from shengji.train import policy_prior as pp
 from shengji.train.cwv_data import (POINTS_PER_LEVEL, POINTS_VALUE_UNITS, PV_VALUE_UNITS,
                                     TrainDataError, VALUE_UNITS_SCALE, search_means,
                                     search_means_points, value_units)
-from tests.test_cwv_train import store_dir  # noqa: F401
+from tests.trajectory_fixtures import store_dir  # noqa: F401
 
 
 def _rec(means, units=None):

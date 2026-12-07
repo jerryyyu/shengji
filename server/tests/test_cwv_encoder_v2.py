@@ -26,7 +26,6 @@ from shengji.rl.encode_versions import encode_obs, encode_obs_v2_columns
 from shengji.rl.value_afterstate import PUBLIC_DIM, ValueAfterstateError
 from shengji.rl.value_checkpoint import load_checkpoint, save_checkpoint
 from shengji.rl.value_model import ValueModelConfig, ValueModelError, ValueNetwork
-from shengji.train import cwv_data
 from shengji.train.data import TrainDataError
 
 # An archived complete-world checkpoint for the real-checkpoint test, named by the environment
@@ -139,16 +138,14 @@ def test_the_v2_class_pins_561_and_the_v1_class_still_pins_532():
 
 # ------------------------------------------------ 4a. identity replicas per version
 
-def test_the_policy_replica_reproduces_the_training_identity_at_every_version():
-    from shengji.rl.encode_versions import OBS_DIM_BY_VERSION
+def test_the_served_identity_is_the_published_one_at_every_version():
+    from tests.test_encoder_bytes_golden import CURRENT_CWV
 
-    for version in sorted(OBS_DIM_BY_VERSION):
+    for version, published in CURRENT_CWV.items():
         replica = cwv_policy.local_encoder_identity(version)
-        build = cwv_data.cwv_encoder_identity(version)
-        assert replica["implementation_sha256"] == build["implementation_sha256"]
-        assert replica["source_sha256s"] == build["source_sha256s"]
-        assert cwv_policy.afterstate_encoder_identity(version)["implementation_sha256"] \
-            == build["implementation_sha256"]
+        assert replica["implementation_sha256"] == published
+        assert set(replica["source_sha256s"]) == set(cwv_policy.afterstate_source_paths(version))
+        assert cwv_policy.afterstate_encoder_identity(version)["implementation_sha256"] == published
     assert cwv_policy.local_encoder_identity(1)["implementation_sha256"] \
         != cwv_policy.local_encoder_identity(2)["implementation_sha256"]
     # v1's payload is the historical one: the identity of an archived checkpoint
@@ -158,8 +155,8 @@ def test_the_policy_replica_reproduces_the_training_identity_at_every_version():
 # --------------------------------------------- 4b. the gate dispatches on the version
 
 def test_the_identity_gate_accepts_each_version_only_as_itself():
-    one = cwv_data.cwv_encoder_identity(1)
-    two = cwv_data.cwv_encoder_identity(2)
+    one = cwv_policy.local_encoder_identity(1)
+    two = cwv_policy.local_encoder_identity(2)
     v1_meta = {"encoder": {"implementation_sha256": one["implementation_sha256"],
                            "source_sha256s": one["source_sha256s"]}}      # archived shape
     v2_meta = {"encoder": {"implementation_sha256": two["implementation_sha256"],
@@ -242,6 +239,7 @@ def test_mis_routed_rows_are_refused_before_the_net_sees_them():
 # ------------------------------------------------- 6. cache rows at the version's width
 
 def test_cache_rows_must_be_their_declared_versions_width():
+    from shengji.train import cwv_data
     ok2 = {"public": np.zeros((3, 561), np.float32)}
     ok1 = {"public": np.zeros((3, 532), np.float32)}
     cwv_data.check_public_width(ok2, {"encoder": {"enc_version": 2}}, path="c")

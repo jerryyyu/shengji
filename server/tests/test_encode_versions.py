@@ -127,12 +127,12 @@ def test_encode_py_may_change_only_behind_the_source_pin_and_the_golden():
     encoder must not grow v2's columns."""
     from shengji.ai.cwv_encoder_compat import round_notice_identity
     from shengji.rl import encode as encode_v1
-    from shengji.train.cwv_data import PUBLISHED_SOURCE_SHA256, cwv_encoder_identity
+    from shengji.ai.cwv_policy import PUBLISHED_SOURCE_SHA256, local_encoder_identity
     from tests.test_encoder_bytes_golden import CURRENT_CWV, PRISTINE
     # the identities this tree computes, and the named round.py migration back to the ones the
     # archived checkpoints (release 30's package among them) declare
     for version in (2, 4):
-        current = cwv_encoder_identity(version)
+        current = local_encoder_identity(version)
         assert current["implementation_sha256"] == CURRENT_CWV[version]
         assert round_notice_identity(current) == PRISTINE[f"cwv_v{version}"]
     assert PRISTINE["cwv_v2"].startswith("a56679bbd170") and PRISTINE["cwv_v4"].startswith("d99e7836cc4c")
@@ -206,8 +206,8 @@ def test_cache_keys_differ_between_versions_and_are_stable_within_one():
     # v1's CWV identity payload is frozen: ai/cwv_policy keeps an independent
     # replica of the recipe and archived CWV checkpoints are accepted on it.
     from shengji.ai.cwv_policy import local_encoder_identity
-    assert cwv_data.cwv_encoder_identity(1)["implementation_sha256"] \
-        == local_encoder_identity()["implementation_sha256"]
+    from tests.test_encoder_bytes_golden import CURRENT_CWV
+    assert local_encoder_identity()["implementation_sha256"] == CURRENT_CWV[1]
 
     for bad in (0, 3, True, "1", None):
         with pytest.raises(ValueError):

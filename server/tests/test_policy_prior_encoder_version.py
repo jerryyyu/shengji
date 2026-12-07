@@ -18,7 +18,7 @@ from shengji.engine.game import Game
 from shengji.rl.value_afterstate_v2 import public_dim
 from shengji.train import policy_prior as pp
 from shengji.train.policy_rows import PolicyEval, PolicyRowsStream, open_policy_rows
-from tests.test_cwv_train import store_dir, other_dir, records, other_records, luna, blocks  # noqa: F401
+from tests.trajectory_fixtures import store_dir, other_dir, records, other_records, luna  # noqa: F401
 
 
 def _round(seed=5, plays=0):

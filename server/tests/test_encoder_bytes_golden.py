@@ -1,4 +1,4 @@
-"""The guard behind PUBLISHED_SOURCE_SHA256 (cwv_data / cwv_policy).
+"""The guard behind PUBLISHED_SOURCE_SHA256 (rl.encode / cwv_policy).
 
 memory.py, encode.py and encode_versions.py are hashed into every identity at their PRE-CHANGE
 digests, because a 2026-09-19 speed change (one Memory per encode instead of two or three) was
@@ -93,10 +93,10 @@ def test_encoder_bytes_and_memory_surface_match_the_pre_change_golden():
 
 def test_pinned_source_digests_are_the_pre_change_ones_and_the_two_tables_agree():
     from shengji.ai import cwv_policy
-    from shengji.train import cwv_data
-    assert cwv_data.PUBLISHED_SOURCE_SHA256 == cwv_policy.PUBLISHED_SOURCE_SHA256
-    assert set(cwv_data.PUBLISHED_SOURCE_SHA256) == {"memory", "encode", "encode_versions"}
-    for digest in cwv_data.PUBLISHED_SOURCE_SHA256.values():
+    from shengji.rl import encode
+    assert encode.PUBLISHED_SOURCE_SHA256 == cwv_policy.PUBLISHED_SOURCE_SHA256
+    assert set(cwv_policy.PUBLISHED_SOURCE_SHA256) == {"memory", "encode", "encode_versions"}
+    for digest in cwv_policy.PUBLISHED_SOURCE_SHA256.values():
         assert len(digest) == 64 and int(digest, 16) >= 0
 
 
@@ -156,12 +156,10 @@ def test_identity_pins_and_named_round_migration(version):
     from shengji.rl import encoder_identity
     from shengji.rl.encode import ENCODER_IMPLEMENTATION_SHA256
     from shengji.train import data
-    from shengji.train.cwv_data import cwv_encoder_identity
     cwv = CURRENT_CWV[version]
-    current = cwv_encoder_identity(version)
+    current = local_encoder_identity(version)
     assert current["implementation_sha256"] == cwv
     assert afterstate_encoder_identity(version)["implementation_sha256"] == cwv
-    assert local_encoder_identity(version)["implementation_sha256"] == cwv
     assert current["source_sha256s"]["round"] == (
         "089fe1c8e13013e3945c2323467eb012d933c708e9df74c2199ed2f882f4af0b")
     if version == 6:
@@ -180,8 +178,7 @@ def test_identity_pins_and_named_round_migration(version):
 def test_the_source_pin_is_one_table_everywhere():
     from shengji.ai import cwv_policy
     from shengji.rl import encode
-    from shengji.train import cwv_data
-    assert encode.PUBLISHED_SOURCE_SHA256 == cwv_data.PUBLISHED_SOURCE_SHA256 == cwv_policy.PUBLISHED_SOURCE_SHA256
+    assert encode.PUBLISHED_SOURCE_SHA256 == cwv_policy.PUBLISHED_SOURCE_SHA256
 
 
 def test_an_archived_public_head_checkpoint_still_passes_both_public_head_gates(tmp_path):

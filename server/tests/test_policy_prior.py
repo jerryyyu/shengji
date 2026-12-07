@@ -12,7 +12,7 @@ from shengji.engine.game import Game
 from shengji.rl.encode import CARD_INDEX
 from shengji.train import policy_prior as pp
 from shengji.train.cwv_data import tensors_at
-from tests.test_cwv_train import store_dir, other_dir, records, other_records, luna, blocks  # noqa: F401
+from tests.trajectory_fixtures import store_dir, other_dir, records, other_records, luna  # noqa: F401
 
 
 def _round_in_play(seed, plays=0):

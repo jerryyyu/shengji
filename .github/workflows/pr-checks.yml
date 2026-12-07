@@ -1026,12 +1026,14 @@ jobs:
             tests/test_banker_kitty_sampler.py \
             tests/test_bury_arms.py \
             tests/test_debug_xray.py \
+            tests/test_douzero_micro.py \
             tests/test_encode_banker_kitty_corrected.py \
             tests/test_encode_versions.py \
             tests/test_encoder_default_version.py \
             tests/test_encoder_identity.py \
             tests/test_encoder_v4_opponent_pairs.py \
             tests/test_encoder_v5_banker_kitty.py \
+            tests/test_eval_block_skip.py \
             tests/test_evaluation_lib.py \
             tests/test_fetch_fly_logs.py \
             tests/test_game_state_helpers.py \
@@ -1056,11 +1058,14 @@ jobs:
             tests/test_search_inference.py \
             tests/test_search_screen.py \
             tests/test_seed_windows.py \
+            tests/test_selfplay_contract.py \
             tests/test_shortlist_score_capture.py \
+            tests/test_synchronous_selfplay.py \
             tests/test_tactical_fixtures.py \
             tests/test_teacher_v1_module.py \
             tests/test_trick_incumbent.py \
             tests/test_v6_tensor_layer_gap.py \
+            tests/test_value_trajectory_core.py \
             tests/test_wide_tail_deadline_population.py \
             tests/test_belief_sampler.py
       - name: Upload recorded test durations

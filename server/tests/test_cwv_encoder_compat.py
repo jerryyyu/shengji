@@ -64,12 +64,12 @@ def test_legacy_exception_refuses_real_semantic_drift(tmp_path, monkeypatch, mut
         cwv_policy.verify_checkpoint_identity({"encoder": legacy}, identity=current)
 
 
-def test_training_and_serving_hash_actual_extracted_dependency():
-    from shengji.train.cwv_data import cwv_encoder_identity
+def test_serving_hashes_the_actual_extracted_dependency():
+    from tests.test_encoder_bytes_golden import CURRENT_CWV
     for version in (1, 2):
         actual = cwv_policy.local_encoder_identity(version)
         assert "public_history" in actual["source_sha256s"]
-        assert actual["implementation_sha256"] == cwv_encoder_identity(version)["implementation_sha256"]
+        assert actual["implementation_sha256"] == CURRENT_CWV[version]
 
 
 W32_IDENTITY = "c4c6b7c30203ccf33ddbf549fa500d94659149d69bd368533e67db620b4a78dc"
@@ -152,12 +152,3 @@ def test_both_migrations_together_preserve_replayed_tensors(monkeypatch, seed):
         assert seat_a == seat_b
         for version in PROVEN_VERSIONS:
             assert tensors_a[version].tobytes() == tensors_b[version].tobytes()
-
-
-def test_afterstate_closure_matches_training_closure():
-    from shengji.rl.encode_versions import OBS_DIM_BY_VERSION
-    from shengji.train.cwv_data import CWV_SOURCE_PATHS, cwv_source_paths
-
-    assert cwv_policy.AFTERSTATE_SOURCE_PATHS == CWV_SOURCE_PATHS
-    for version in sorted(OBS_DIM_BY_VERSION):
-        assert cwv_policy.afterstate_source_paths(version) == cwv_source_paths(version)

@@ -1424,11 +1424,13 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
     out = Path(args.out)
     if placement and binding is None:
         raise UnifiedReadoutError("striped cache requires a sampled training set")
-    out.mkdir(parents=True, exist_ok=True)
-    bind_cache_device(out, args.device)
     compress = getattr(args, "compress_cache", False)
     selective_compress = getattr(args, "selective_compress", False)
     cache_bf16 = getattr(args, "bf16", False)
+    if cache_bf16 and device.type == "cpu":
+        raise UnifiedReadoutError("--bf16 cache encoding requires a non-CPU device")
+    out.mkdir(parents=True, exist_ok=True)
+    bind_cache_device(out, args.device)
     bind_cache_encode_rounds(out, args.encode_rounds_per_batch, sample=binding, calibration=calibration,
                              compress=compress, selective_compress=selective_compress, bf16=cache_bf16,
                              placement=placement, outcome_pins=index.pinned_manifests, joint=joint)
@@ -1461,27 +1463,21 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
                               threads=calibration_threads, exclude_seed_windows=args.exclude_seed_window)
         write(calib_path, calib)
         del calib
-    from concurrent.futures import ThreadPoolExecutor
-    load_workers = min(4, max(1, int(getattr(args, "threads", 1))))
     written = []
-    with ThreadPoolExecutor(max_workers=load_workers) as pool:
-        for gi in range(args.worker, len(groups), args.workers):
-            path = cache_shard_path(out, placement, f"train-{gi:04d}.npz")
-            if path.exists():
-                written.append(gi)
-                continue
-            if load_workers > 1 and len(groups[gi]) > 1:
-                parts = list(pool.map(lambda e: us.load_unified_part(e, verified, index), groups[gi]))
-            else:
-                parts = [us.load_unified_part(e, verified, index) for e in groups[gi]]
-            parts = [p for p in parts if len(p["X"])]
-            if parts:
-                group = bs.concat_parts(parts)
-                del parts
-                write(path, group)
-                written.append(gi)
-                del group
-            print(f"[cache] {path.stem} of {len(groups)}", flush=True)
+    for gi in range(args.worker, len(groups), args.workers):
+        path = cache_shard_path(out, placement, f"train-{gi:04d}.npz")
+        if path.exists():
+            written.append(gi)
+            continue
+        parts = [us.load_unified_part(e, verified, index) for e in groups[gi]]
+        parts = [p for p in parts if len(p["X"])]
+        if parts:
+            group = bs.concat_parts(parts)
+            del parts
+            write(path, group)
+            written.append(gi)
+            del group
+        print(f"[cache] {path.stem} of {len(groups)}", flush=True)
     done = {"groups": len(groups), "chunks": len(entries)}
     if joint is not None:
         done.update(joint_declare=joint, train_groups=written)

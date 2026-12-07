@@ -54,9 +54,6 @@ def main(argv=None):
     parser.add_argument("--threads", type=int, default=16)
     parser.add_argument("--finish-selection", action="store_true",
                         help="recover selection after an already completed polish")
-    parser.add_argument("--prefetch", type=int, default=0)
-    parser.add_argument("--defer-stats", action="store_true")
-    parser.add_argument("--resident-shard", action="store_true")
     args = parser.parse_args(argv)
     if args.threads < 1:
         parser.error("threads must be positive")
@@ -88,7 +85,6 @@ def main(argv=None):
         expected_sample=receipt, expected_cache_encode=encode, placement=placement, epoch_checkpoint=True,
         device=args.device, threads=args.threads, finish_selection=args.finish_selection,
         copy_initial_selection=True, double_readout_width=wide, end_of_trick_value_only=end_only,
-        prefetch=args.prefetch, defer_stats=args.defer_stats, resident_shard=args.resident_shard,
     )
     if rc:
         return rc

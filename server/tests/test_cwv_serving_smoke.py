@@ -44,10 +44,10 @@ FLY = """
 
 @pytest.fixture(scope="module")
 def packages(checkpoint, prior_ckpt, tmp_path_factory):
-    from scripts.export_cwv_numpy import export_cwv_numpy
     from scripts.export_policy_prior_numpy import export_policy_prior_numpy
     d = tmp_path_factory.mktemp("smoke")
-    export_cwv_numpy(checkpoint, d / "value.npz")
+    # the shared fixture is already the exported value package
+    (d / "value.npz").write_bytes(Path(checkpoint).read_bytes())
     export_policy_prior_numpy(prior_ckpt[0], d / "prior.npz")
     return {"/data/models/value.npz": str(d / "value.npz"), "/data/models/prior.npz": str(d / "prior.npz")}
 

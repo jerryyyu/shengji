@@ -175,26 +175,6 @@ def test_non_mlp_fast_request_falls_back_to_reference(monkeypatch):
     assert evaluator.score([rnd], 0).shape == (1,)
 
 
-def test_shared_evaluator_cache_separates_requested_modes(monkeypatch):
-    from shengji.ai import cwv_policy
-
-    made = []
-
-    class Evaluator:
-        def __init__(self, *args, **kwargs):
-            made.append(kwargs["encoding"])
-
-    cwv_policy._shared_evaluator.cache_clear()
-    monkeypatch.setattr(cwv_policy, "CompleteWorldEvaluator", Evaluator)
-    reference = cwv_policy._shared_evaluator("checkpoint", 1, 1, 1, 8, "reference")
-    assert reference is cwv_policy._shared_evaluator(
-        "checkpoint", 1, 1, 1, 8, "reference")
-    fast = cwv_policy._shared_evaluator("checkpoint", 1, 1, 1, 8, "mlp-static")
-    assert fast is not reference
-    assert made == ["reference", "mlp-static"]
-    cwv_policy._shared_evaluator.cache_clear()
-
-
 def test_whole_shortlist_candidates_are_seeded_and_batch_order_parity(model):
     class RecordedEvaluator(CompleteWorldEvaluator):
         def __init__(self, encoding):

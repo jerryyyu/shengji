@@ -41,7 +41,7 @@ def test_registered_identity_binds_play_and_bury_and_full_checkpoint(checkpoint,
         assert bot.rng.getstate() == base.rng.getstate()
         assert bot.shortlist_config == base.shortlist_config
         assert bot.REPORT_FOLD_WORLDS == base.REPORT_FOLD_WORLDS == 30
-        assert bot.evaluator is base.evaluator
+        assert bot.evaluator.model is base.evaluator.model  # one set of package weights
         assert bot.MC_BURY is False  # do not recurse into the inherited chooser
         identity = bot.bury_recipe_identity
         assert identity["checkpoint_sha256"] == file_sha256(checkpoint)

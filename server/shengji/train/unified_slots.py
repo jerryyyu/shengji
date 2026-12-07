@@ -749,10 +749,9 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
         if key not in frames:
             missing.setdefault(key, start)
         groups.setdefault(key, []).append(i)
-    batch_size = max(1, int(site.get("first_lead_batch_size", 8)))
     starts = list(missing.items())
     build_inputs = site.get("first_lead_inputs", decision_inputs)
-    project_states = resolve_site_projector(site, m, UnifiedSlotError)
+    project_states, batch_size = resolve_site_projector(site, m, UnifiedSlotError)
 
     def project(batch):
         return project_states([build_inputs(start, start.banker, ()) for _, start in batch])

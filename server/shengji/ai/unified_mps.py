@@ -7,7 +7,8 @@ NumPy serving path.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 import importlib
 from typing import Any
 
@@ -17,10 +18,35 @@ from ._smolgen_numpy import N_CARDS, SMOLGEN_COMPRESS
 from .unified_numpy import UnifiedNumpy, UnifiedNumpyError
 
 LAYERNORM_EPS = 1e-5
-SITE_PROJECTION_KEYS = frozenset((
-    "first_lead_inputs", "first_lead_map", "first_lead_project",
-    "first_lead_batch_size", "first_lead_package_sha256", "first_lead_backend",
-))
+DEFAULT_SITE_BATCH_SIZE = 8
+SITE_PROJECTION_KEYS = frozenset(("first_lead_inputs", "first_lead_map", "first_lead_projector"))
+
+
+@dataclass(frozen=True, slots=True)
+class FirstLeadProjection:
+    """Inseparable first-lead projection callable and its bound package/backend identity."""
+
+    project: Callable[[Sequence[Mapping[str, Any]]], tuple[np.ndarray, np.ndarray]]
+    package_sha256: str
+    backend: str
+    batch_size: int = 64
+
+    def __post_init__(self) -> None:
+        if not callable(self.project):
+            raise UnifiedNumpyError("first_lead_projector.project must be callable")
+        if not isinstance(self.package_sha256, str) or len(self.package_sha256) != 64:
+            raise UnifiedNumpyError("first_lead_projector requires a 64-hex package_sha256")
+        if not isinstance(self.backend, str) or not self.backend:
+            raise UnifiedNumpyError("first_lead_projector requires a non-empty backend name")
+        if type(self.batch_size) is not int or self.batch_size < 1:
+            raise UnifiedNumpyError("first_lead_projector.batch_size must be a positive int")
+        owner = getattr(self.project, "__self__", None)
+        owner_sha = getattr(owner, "package_sha256", None)
+        if owner_sha is not None and owner_sha != self.package_sha256:
+            raise UnifiedNumpyError("first_lead_projector callable owner package differs from claimed sha256")
+        owner_backend = getattr(owner, "backend", None)
+        if owner_backend is not None and owner_backend != self.backend:
+            raise UnifiedNumpyError("first_lead_projector callable owner backend differs from claimed backend")
 
 
 def apply_site_projection(site: dict[str, Any], source: Any) -> None:  # noqa: ANN401 - duck-typed bot attr
@@ -31,24 +57,29 @@ def apply_site_projection(site: dict[str, Any], source: Any) -> None:  # noqa: A
                 site[key] = source[key]
 
 
-def resolve_site_projector(site: Mapping[str, Any], model: Any, error_cls: type[Exception]) -> Any:  # noqa: ANN401
-    """Return ``first_lead_project`` after verifying its bound package SHA matches ``model``."""
-    custom = site.get("first_lead_project")
-    if custom is None:
-        return model.first_lead_card_states
+def resolve_site_projector(
+    site: Mapping[str, Any],
+    model: Any,  # noqa: ANN401
+    error_cls: type[Exception],
+) -> tuple[Any, int]:
+    """Return ``(project_fn, batch_size)`` after verifying any bound ``FirstLeadProjection``."""
+    proj = site.get("first_lead_projector")
+    if proj is None:
+        return model.first_lead_card_states, DEFAULT_SITE_BATCH_SIZE
+    if not isinstance(proj, FirstLeadProjection):
+        raise error_cls("first_lead_projector must be a FirstLeadProjection")
     expected = getattr(model, "package_sha256", None)
-    got = site.get("first_lead_package_sha256")
-    if not expected or got != expected:
-        raise error_cls("first_lead_project package sha256 differs from installed readout")
-    return custom
+    if not expected or proj.package_sha256 != expected:
+        raise error_cls("first_lead_projector package sha256 differs from installed readout")
+    return proj.project, proj.batch_size
 
 
 def stamp_site_projection(entry: dict[str, Any], site: Mapping[str, Any]) -> None:
-    """Record custom projection backend and package identity on the decision record."""
-    if site.get("first_lead_project") is not None:
-        entry["projection_backend"] = str(site.get("first_lead_backend") or "custom")
-        pkg = site.get("first_lead_package_sha256")
-        entry["projection_package"] = pkg[:8] if isinstance(pkg, str) else None
+    """Record bound projection backend and package identity on the decision record."""
+    proj = site.get("first_lead_projector")
+    if isinstance(proj, FirstLeadProjection):
+        entry["projection_backend"] = proj.backend
+        entry["projection_package"] = proj.package_sha256[:8]
 
 
 def _load_torch() -> Any:  # noqa: ANN401 - optional runtime dependency
@@ -187,8 +218,10 @@ class MPSFirstLeadProjector:
     def site_projection(self) -> dict[str, Any]:
         """Return ``unified_site_projection`` / ``unified_declare_projection`` config dict."""
         return {
-            "first_lead_project": self.project_inputs,
-            "first_lead_batch_size": self.batch_size,
-            "first_lead_package_sha256": self.package_sha256,
-            "first_lead_backend": self.backend,
+            "first_lead_projector": FirstLeadProjection(
+                project=self.project_inputs,
+                package_sha256=self.package_sha256,
+                backend=self.backend,
+                batch_size=self.batch_size,
+            ),
         }

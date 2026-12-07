@@ -126,15 +126,20 @@ def test_site_values_uses_first_lead_project_and_batch_size() -> None:
         seen_batches.append(len(inps))
         return projector.project_inputs(inps)
 
-    proj_cfg = dict(projector.site_projection(), first_lead_project=spy_project)
-    site_fast: dict[str, object] = {"site": "bury", "frames": {}, "trunk": 0, "rows": 0, "error": None, **proj_cfg}
+    bound = unified_mps.FirstLeadProjection(
+        project=spy_project, package_sha256=model.package_sha256, backend="cpu", batch_size=5,
+    )
+    site_fast: dict[str, object] = {
+        "site": "bury", "frames": {}, "trunk": 0, "rows": 0, "error": None,
+        "first_lead_projector": bound,
+    }
     fast_vals = us.site_values(evaluator, leaves, seats, site_fast)
     assert seen_batches == [5]
     assert site_fast["trunk"] == 5
     np.testing.assert_allclose(fast_vals, ref_vals, atol=1e-5, rtol=0.0)
 
 
-def test_site_values_refuses_foreign_package_and_records_backend() -> None:
+def test_site_values_refuses_foreign_package_partial_retag_and_records_backend() -> None:
     model_a = _tiny_model(smolgen_dim=8)
     model_a.package_sha256 = "a" * 64
     model_b = _tiny_model(smolgen_dim=8)
@@ -148,10 +153,18 @@ def test_site_values_refuses_foreign_package_and_records_backend() -> None:
         leaves.append(rnd)
     seats = [int(leaf.banker) for leaf in leaves]
     support = np.linspace(-4.0, 4.0, 204, dtype=np.float64)
-    fake_bot = SimpleNamespace(unified_value_model=model_a, unified_fast=False, last_bury_record={})
+    fake_bot = SimpleNamespace(
+        unified_value_model=model_a, unified_fast=False, last_bury_record={}, last_declare_record={},
+    )
     evaluator = SimpleNamespace(unified_bot=fake_bot, unified_model=model_a, support=support, positions=0, model_rows=0)
 
     foreign_proj = unified_mps.MPSFirstLeadProjector(model_b, device="cpu", batch_size=4)
+    # Forging a FirstLeadProjection with model_b's bound method and model_a's SHA must fail at construction.
+    with pytest.raises(un.UnifiedNumpyError, match="owner package"):
+        unified_mps.FirstLeadProjection(
+            project=foreign_proj.project_inputs, package_sha256="a" * 64, backend="cpu", batch_size=4,
+        )
+
     foreign_calls = 0
 
     def spy_foreign(inps: list[dict[str, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
@@ -159,15 +172,25 @@ def test_site_values_refuses_foreign_package_and_records_backend() -> None:
         foreign_calls += 1
         return foreign_proj.project_inputs(inps)
 
-    bad_site: dict[str, object] = {
-        "site": "bury", "frames": {}, "trunk": 0, "rows": 0, "error": None,
-        **foreign_proj.site_projection(),
-        "first_lead_project": spy_foreign,
+    bad_proj = unified_mps.FirstLeadProjection(
+        project=spy_foreign, package_sha256="b" * 64, backend="cpu", batch_size=4,
+    )
+    # Inherited common projector for B + partial declare override cannot retag B as A.
+    fake_bot.unified_site_projection = {"first_lead_projector": bad_proj}
+    fake_bot.unified_declare_projection = {
+        "first_lead_inputs": bn.decision_inputs,
+        "first_lead_package_sha256": "a" * 64,
+        "first_lead_backend": "cpu",
     }
+
+    def fake_declare(self: SimpleNamespace, _rnd: object, _seat: int) -> list[str]:
+        us.site_values(evaluator, leaves, seats, self.unified_site)
+        return []
+
+    wrapped_declare = us._site_decision("declare", fake_declare)
     with pytest.raises(us.UnifiedSlotError, match="package sha256"):
-        us.site_values(evaluator, leaves, seats, bad_site)
+        wrapped_declare(fake_bot, leaves[0], seats[0])
     assert foreign_calls == 0
-    assert bad_site["error"] == "UnifiedSlotError"
 
     # Bookkeeping keys in unified_site_projection are ignored and backend/package are stamped.
     good_proj = unified_mps.MPSFirstLeadProjector(model_a, device="cpu", batch_size=4)

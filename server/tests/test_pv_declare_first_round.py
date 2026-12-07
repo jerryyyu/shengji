@@ -40,7 +40,7 @@ from test_pv_adaptive_worlds import RELEASE42_ENV, RELEASE42_NAME
 from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_SHA, ZeroEvaluator, names,
                                      production_package)  # noqa: F401
 from test_pv_value_declare import NTEvaluator, RaisingEvaluator, served
-from test_release46_fly_config import COMBO_KEYS
+from release_fixtures import COMBO_KEYS
 
 VD = "SHENGJI_PV_VALUE_DECLARE"
 VDEF = "SHENGJI_PV_VALUE_DECLARE_EVERY_FIRST"
@@ -544,5 +544,5 @@ def test_the_screen_wrapper_carries_both_records():
 def _r49_env():
     """Release 49's ``fly.toml`` env: the repo's, with release 50 rolled back (the
     release-49 recipe the identities in this module are derived from)."""
-    from test_release49_fly_config import fly_env
-    return fly_env()
+    from release_fixtures import release_env
+    return release_env(49)

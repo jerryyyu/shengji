@@ -23,10 +23,9 @@ from shengji.ai.endgame_compact import CompactWorldSession
 from shengji.ai.mcbot import MCBot
 from shengji.ai.memory import Memory
 from shengji.train import pv_search_policy as pv
-from test_release50_fly_config import fly_env  # release 50's env, lcc32 on
-from test_release50_fly_config import (BELIEF_SHA, BELIEF_VOLUME_PATH, PRIOR_SHA,  # noqa: F401
-                                       PRIOR_VOLUME_PATH, RELEASE50, VALUE_SHA, VALUE_VOLUME_PATH,
-                                       release50_packages, served_bot)
+from release_fixtures import (release_env, BELIEF_SHA, BELIEF_VOLUME_PATH, PRIOR_SHA, PRIOR_VOLUME_PATH, RELEASE50,
+                              VALUE_SHA, VALUE_VOLUME_PATH, r50_served_bot as served_bot)
+from release_fixtures import release50_packages  # noqa: F401
 
 FLAG = "SHENGJI_PV_WORLD_HISTORY_THROWS"
 #: release 50 with this rule on
@@ -64,7 +63,7 @@ def names(monkeypatch, extra):
                BELIEF_VOLUME_PATH: BELIEF_SHA}
     monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
     monkeypatch.setattr(pv, "file_sha256", lambda path: by_path[str(path)])
-    return list(pv.singleton_registry_entries(**pv.pv_env_recipe({**fly_env(), **extra})))
+    return list(pv.singleton_registry_entries(**pv.pv_env_recipe({**release_env(50), **extra})))
 
 
 def draw(rnd, seed, **kw):
@@ -148,7 +147,7 @@ def test_served_bot_drops_the_contradicting_worlds_and_changes_the_lead(release5
     rnd = P.replay(*AFTER_THROW)
     seat = rnd.turn
     throws = hl.throw_events(rnd)
-    env = fly_env()
+    env = release_env(50)
     seen = {}
     for label, extra, expected_name in (("off", {}, RELEASE50), ("wht", {FLAG: "1"}, WHT50)):
         name, bot = served_bot(release50_packages, monkeypatch,
@@ -196,7 +195,7 @@ def test_valid_fill_identity_and_dependency(monkeypatch):
 
 
 def test_valid_fill_factory_reaches_sampler(release50_packages, monkeypatch):
-    from test_release50_fly_config import local_env
+    from release_fixtures import r50_local_env as local_env
 
     env = local_env(release50_packages)
     env["SHENGJI_PV_HISTORY_VALID_FILL"] = "1"
@@ -227,8 +226,7 @@ def test_valid_fill_production_prefixes(release50_packages, monkeypatch):
     from pathlib import Path
     from shengji.rl.replay_log import rebuild_round
     from shengji.ai.refusal import Refusal, refusal_consistent
-    from test_release46_fly_config import release52_env
-    from test_release50_fly_config import local_env, production_env
+    from release_fixtures import r50_local_env as local_env
 
     fixtures = json.loads((Path(__file__).parent / "fixtures/history_valid_fill.json").read_text())
     for fixture, expected_bad, expected_valid in zip(fixtures, (4, 13, 0), (60, 50, 64)):
@@ -239,7 +237,7 @@ def test_valid_fill_production_prefixes(release50_packages, monkeypatch):
         seat = fixture["seat"]
         refs = [Refusal(s, tuple(a), tuple(f), t) for s, a, f, t in fixture["refusals"]]
         for enabled in (False, True):
-            env = local_env(release50_packages, release52_env(production_env()))
+            env = local_env(release50_packages, release_env(52))
             env["SHENGJI_PV_HISTORY_VALID_FILL"] = str(int(enabled))
             bot = next(iter(pv.singleton_registry_entries(**pv.pv_env_recipe(env)).values()))(seed=17)
             monkeypatch.setattr(bot.sampler.rng, "getrandbits", lambda n: fixture["belief_seed"])

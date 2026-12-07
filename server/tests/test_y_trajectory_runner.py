@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from test_release50_fly_config import release50_packages  # noqa: F401
+from release_fixtures import release50_packages  # noqa: F401
 from test_release_manifests import release56_pair  # noqa: F401
 
 

@@ -1,7 +1,7 @@
 """Release 50 with its opt-in rules off is main's release 50, name and decisions.
 
 The served bot is built from release 50's env (``fly.toml`` with release 51 undone) exactly as the server
-builds it (`test_release50_fly_config.served_bot`) on the hash-pinned
+builds it (`release_fixtures.r50_served_bot`) on the hash-pinned
 release-50 packages, and decides the ten fixed production positions of
 `r50_flag_positions`.  Its played cards, base worlds and decision record (less
 the fields that measure the run) must match ``fixtures/r50_flag_off_decisions.json``. Structure and discrete
@@ -18,10 +18,9 @@ import math
 import pytest
 
 import r50_flag_positions as P
-from test_release50_fly_config import fly_env  # release 50's env, lcc32 on
-from test_release50_fly_config import (BELIEF_SHA, BELIEF_VOLUME_PATH, PRIOR_SHA,  # noqa: F401
-                                       PRIOR_VOLUME_PATH, RELEASE50, VALUE_SHA, VALUE_VOLUME_PATH,
-                                       release50_packages, served_bot)
+from release_fixtures import (release_env, BELIEF_SHA, BELIEF_VOLUME_PATH, PRIOR_SHA, PRIOR_VOLUME_PATH, RELEASE50,
+                              VALUE_SHA, VALUE_VOLUME_PATH, r50_served_bot as served_bot)
+from release_fixtures import release50_packages  # noqa: F401
 
 PINS = json.loads(P.PINNED.read_text())
 
@@ -44,7 +43,7 @@ def test_unset_rule_flags_at_zero_keep_the_recipe_and_the_name(monkeypatch):
     from shengji.ai import cwv_policy
     from shengji.train import pv_search_policy as pv
 
-    env = fly_env()
+    env = release_env(50)
     zeros = unset_rule_flags_at_zero(env)
     assert len(zeros) >= 10
     by_path = {VALUE_VOLUME_PATH: VALUE_SHA, PRIOR_VOLUME_PATH: PRIOR_SHA,
@@ -66,7 +65,7 @@ def test_flag_off_decisions_are_mains(release50_packages, monkeypatch, key, tric
 
 
 def test_flag_off_at_zero_decides_as_main(release50_packages, monkeypatch):
-    env = fly_env()
+    env = release_env(50)
     name, bot = served_bot(release50_packages, monkeypatch, env={**env, **unset_rule_flags_at_zero(env)},
                            seed=P.SEED)
     assert name == bot.policy_name == RELEASE50

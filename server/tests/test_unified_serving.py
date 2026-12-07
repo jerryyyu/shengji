@@ -30,17 +30,11 @@ import pytest
 
 import r50_flag_positions as P
 from test_pv_search_serving import package  # noqa: F401
-from test_release46_fly_config import fly_env as served_env, release52_env
-from test_release48_fly_config import apply_to_process
-from test_release50_fly_config import (BELIEF_VOLUME_PATH, PRIOR_SHA, PRIOR_VOLUME_PATH, VALUE_SHA,
-                                       VALUE_VOLUME_PATH, local_env, release50_packages)  # noqa: F401
-from test_release52_fly_config import RELEASE52
+from release_fixtures import (UNIFIED_BELIEF_SHA, UNIFIED_BELIEF_VOLUME_PATH, UNIFIED_SHA,
+                              apply_to_process, BELIEF_VOLUME_PATH, PRIOR_SHA, PRIOR_VOLUME_PATH, VALUE_SHA,
+                              VALUE_VOLUME_PATH, r50_local_env as local_env, release_env, RELEASE52)
+from release_fixtures import release50_packages  # noqa: F401
 
-#: the screened pair (arm ALL): the unified readout package and the belief package carrying its trunk
-UNIFIED_SHA = "97c07be8614ed5c42e47882ff2ad4e68ffb6f174d071f14469f1d0a96f5490af"
-UNIFIED_BELIEF_SHA = "1b1fd2deb43b109bd4577af6ffdb98977ad90525de8914c6cbae20e0d5ac77f4"
-UNIFIED_VOLUME_PATH = "/data/models/ut-all-97c07be8.npz"
-UNIFIED_BELIEF_VOLUME_PATH = "/data/models/ut-all-belief-1b1fd2de.npz"
 #: the exploiter's name in the screen's recipe (the duel adapter's), byte for byte
 SCREENED = ("pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-"
             "dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-r09a10415-bury-"
@@ -55,9 +49,7 @@ CONFIG = {"trunk": TRUNK, "heads": {"q_hidden": 8, "policy_hidden": 8},
 
 
 def release52_fly_env() -> dict:
-    """Release 52's ``fly.toml`` ``[env]``: the repo's with release 53's rollback applied."""
-    return release52_env(served_env())
-
+    return release_env(52)
 
 
 def _random_pair(root, config=CONFIG):
@@ -1004,7 +996,7 @@ def test_served_trajectory_capture_preserves_unified_decisions_and_labels(
     from shengji.harvest import trajectory as tr
 
     # the capture refuses any bury budget but the served one: production's env, not release 52's
-    env = unified_env(release50_packages, pair, base=served_env())
+    env = unified_env(release50_packages, pair, base=release_env(55))
     registry = register(monkeypatch, env)
     config = tr.build_config(policy=env["SHENGJI_BOT"], seed0=0,
                              explore_rate=0, explore_k=0, round_mix="sampled",

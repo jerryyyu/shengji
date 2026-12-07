@@ -25,10 +25,9 @@ from shengji.api import debug
 from shengji.api.debug_play import MAX_CANDIDATES, PV_FALLBACK_SCHEMA, PV_SCHEMA, play_analysis
 from shengji.engine.game import Game
 from test_encoder_round_compat import pinned_production_package, PACKAGE_SHA  # noqa: F401
-from test_release48_fly_config import pinned_release48_belief_package  # noqa: F401
-from test_release50_fly_config import (BELIEF_SHA as R50_BELIEF_SHA, PRIOR_SHA as R50_PRIOR_SHA,
-                                       RELEASE50, VALUE_SHA as R50_VALUE_SHA,
-                                       release50_packages, served_bot)  # noqa: F401
+from release_fixtures import (BELIEF_SHA as R50_BELIEF_SHA, PRIOR_SHA as R50_PRIOR_SHA, RELEASE50,
+                              VALUE_SHA as R50_VALUE_SHA, r50_served_bot as served_bot)
+from release_fixtures import pinned_release48_belief_package, release50_packages  # noqa: F401
 
 
 def _pv_record(**extra):
@@ -391,8 +390,8 @@ def test_production_overlay_keeps_the_panel_fixtures_shape(pinned_production_pac
 def _r49_env():
     """Release 49's ``fly.toml`` env: the repo's, with release 50 rolled back (the
     release-49 recipe the identities in this module are derived from)."""
-    from test_release49_fly_config import fly_env
-    return fly_env()
+    from release_fixtures import release_env
+    return release_env(49)
 
 
 # ---------------------------------------------- release 50, the served recipe

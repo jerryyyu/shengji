@@ -1,7 +1,7 @@
 """Release-54 play decisions along fixed self-play deals: the flag-off identity witness of rules
 added to the release-54 search.
 
-One release-54 bot, built as the server builds it (`test_release53_fly_config.served_bot` on the
+One release-54 bot, built as the server builds it (`release_fixtures.r53_served_bot` on the
 repo's ``fly.toml``), with its clocks lifted (`r50_flag_positions.lift`; the belief preparation
 budget by `test_unified_serving.served_functions`), plays all four seats of the deals ``SEEDS`` from the deal through the last trick.  Every
 play decision is projected as `r50_flag_positions.decision` projects it (played cards, base-world

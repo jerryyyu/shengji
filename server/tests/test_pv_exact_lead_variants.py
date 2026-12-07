@@ -370,8 +370,8 @@ def served_name(monkeypatch, **extra):
     """The registry name release 48's fly.toml env (plus ``extra``) resolves to,
     with the package hashes stubbed: names and digests read no package bytes."""
     from shengji.ai import cwv_policy
-    from test_release48_fly_config import fly_env
-    env = fly_env()
+    from release_fixtures import release_env
+    env = release_env(48)
     by_path = {env['SHENGJI_PV_CKPT']: env['SHENGJI_PV_SHA256'],
                env['SHENGJI_PV_BELIEF_CKPT']: env['SHENGJI_PV_BELIEF_SHA256']}
     monkeypatch.setattr(cwv_policy, 'file_sha256', lambda path: by_path[str(path)])
@@ -395,7 +395,7 @@ def test_cap_defaults_are_the_served_constants():
 
 
 def test_served_name_is_unchanged_at_the_default_caps(monkeypatch):
-    from test_release48_fly_config import RELEASE48
+    from release_fixtures import RELEASE48
     for extra in ({}, {SECONDS: '', NODES: ''}, {SECONDS: '2.25', NODES: '50000000'}):
         assert served_name(monkeypatch, **extra) == RELEASE48
 
@@ -412,7 +412,7 @@ def test_default_caps_leave_the_payload_byte_identical():
 
 
 def test_lifted_caps_change_the_name_and_digest(monkeypatch):
-    from test_release48_fly_config import RELEASE48
+    from release_fixtures import RELEASE48
     import re
     base_digest, = re.findall(r'-r([0-9a-f]{8})-bury-', RELEASE48)
     names = {}

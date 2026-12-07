@@ -22,10 +22,12 @@ from shengji.api import debug
 from shengji.train import cwv_bury_policy as policy
 from shengji.train import pv_search_policy as pv
 from shengji.train.cwv_bury_diagnostic import capture_state, reopen_state
-from test_bury_fly_config import RELEASE38, SERVED_PV_SHA
+from test_encoder_round_compat import PACKAGE_SHA as SERVED_PV_SHA
 from test_cwv_bury_policy import _Evaluator, _Helper, _bury_state
 from test_cwv_bury_serving import Evaluator
-from test_release46_fly_config import COMBO_KEYS
+from release_fixtures import COMBO_KEYS
+
+RELEASE38 = "pv-search-491ee4bf-w64-k8-div-rc-tb-la-r7092480e-bury-hybrid-5517ddbd7457"
 
 
 def _fly_env():
@@ -277,5 +279,5 @@ def test_value_arm_xray_shows_the_ranked_pool_without_mc_columns():
 def _r49_env():
     """Release 49's ``fly.toml`` env: the repo's, with release 50 rolled back (the
     release-49 recipe the identities in this module are derived from)."""
-    from test_release49_fly_config import fly_env
-    return fly_env()
+    from release_fixtures import release_env
+    return release_env(49)

@@ -65,7 +65,7 @@ def test_a_matchmaking_change_runs_its_own_tests():
 
 def test_fly_toml_requires_the_release_identity_tests():
     plan = at.plan_for(["fly.toml"])
-    assert {"test_release_manifests", "test_release51_fly_config", "test_release52_fly_config"} <= set(plan.pure)
+    assert {"test_release_manifests", "test_served_config"} <= set(plan.pure)
     assert "test_release_manifests" in plan.compiled
     assert plan.web == [] and plan.checks == []
 
@@ -104,7 +104,7 @@ def test_commands_are_grouped_per_engine_and_tool():
     lines = shell_lines("fly.toml", "server/shengji/api/server.py")
     pure = [line for line in lines if "--engine pure" in line]
     assert len(pure) == 1 and pure[0].startswith("cd server && ")
-    assert "tests/test_offline_server_fixture_gen.py" in pure[0] and "tests/test_release52_fly_config.py" in pure[0]
+    assert "tests/test_offline_server_fixture_gen.py" in pure[0] and "tests/test_release_manifests.py" in pure[0]
     assert "cd web && npx vitest run src/offline" in lines
     assert any(line.endswith("server/scripts/check_comment_provenance.py --base origin/main") for line in lines)
 

@@ -49,7 +49,7 @@ from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_SHA, names,
                                      production_package)  # noqa: F401
 from test_pv_declare_first_round import RELEASE43_VD, drive as drive_declare, fresh as fresh_deal
 from test_pv_value_declare import NTEvaluator
-from test_release46_fly_config import COMBO_KEYS
+from release_fixtures import COMBO_KEYS
 
 FLAG = "SHENGJI_PV_LEAF_POLICY_FIRST_TRICK"
 VD = "SHENGJI_PV_VALUE_DECLARE"
@@ -774,5 +774,5 @@ def test_the_screen_wrapper_carries_the_leaf_keys():
 def _r49_env():
     """Release 49's ``fly.toml`` env: the repo's, with release 50 rolled back (the
     release-49 recipe the identities in this module are derived from)."""
-    from test_release49_fly_config import fly_env
-    return fly_env()
+    from release_fixtures import release_env
+    return release_env(49)

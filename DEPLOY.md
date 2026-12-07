@@ -294,11 +294,10 @@ Release 55 changes four `fly.toml` lines and the name, and adds two packages (Ro
 
 1. **Review and CI.** A non-author PASS on the release PR at its exact head, and all CI checks green. The
    package-gate step fetches the pinned packages from the `serving-packages` release, sha256-verifies them, and
-   runs `server/tests/test_release51_fly_config.py` and `test_release50_fly_config.py` (`test_release49_fly_config.py`, `test_release48_fly_config.py`
-   and `test_release46_fly_config.py` for the rollbacks), which builds the served bot from the `fly.toml` env through
-   the server path (name, every knob, the value, prior and belief packages, compiled solver, latency switches, one
-   play and one bury with no fallback), and the release manifest's wiring witness (`test_release_manifests.py`).
-   `server/tests/test_bury_fly_config.py` pins the served name.
+   runs `server/tests/test_release_manifests.py`: `fly.toml` against the served release's manifest, the served
+   name derived from its env, the served bot built through the server path on the pinned packages (one lead
+   committed with no fallback), the rollback release's bot, and both releases' wiring witnesses. A release PR
+   moves that module's served and rollback numbers forward.
 2. **Package upload, before the `fly.toml` switch.** The policy registers at server import and refuses a missing
    or mismatched package, so a deploy without it does not boot the served bot. The running machine does not read
    the new file. Release 50 uploads three packages, each an asset of the `serving-packages` release:

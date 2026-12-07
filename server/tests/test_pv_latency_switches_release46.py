@@ -4,7 +4,7 @@ decides exactly as with them off, on the hash-pinned production and belief
 packages.
 
 The bot is built from the repo's ``fly.toml`` as the server builds it
-(`test_release46_fly_config.served_entries`).  Over two seeded rounds every
+(`release_fixtures.r46_entries`).  Over two seeded rounds every
 play decision of the switched bot is the plain bot's: the cards played, the
 decision record (the skipped pass's own fields aside on a one-candidate
 decision), the sampler state after it, and, with the encoding switch alone, the
@@ -21,7 +21,8 @@ import pytest
 from shengji.train import policy_value_search, pv_search_policy
 from test_encoder_round_compat import pinned_production_package  # noqa: F401
 from test_pv_search_serving import _play_state
-from test_release46_fly_config import RELEASE46, pinned_belief_package, served_entries  # noqa: F401
+from release_fixtures import RELEASE46, r46_entries as served_entries, release_env
+from release_fixtures import pinned_belief_package  # noqa: F401
 
 PREFIX = "SHENGJI_PV_ENCODE_PREFIX_CACHE"
 SINGLE = "SHENGJI_PV_SINGLE_CANDIDATE_FAST"
@@ -105,9 +106,9 @@ def test_the_switched_release46_bot_decides_exactly_as_the_plain_one(
 def test_the_switches_leave_the_served_name_unchanged(monkeypatch, pinned_production_package,
                                                       pinned_belief_package):  # noqa: F811
     from shengji.train import pv_search_policy as pv
-    from test_release46_fly_config import PACKAGE_SHA, fly_env, release46_env
+    from release_fixtures import PACKAGE_SHA
 
-    base = {**release46_env(fly_env()), "SHENGJI_PV_CKPT": str(pinned_production_package),
+    base = {**release_env(46), "SHENGJI_PV_CKPT": str(pinned_production_package),
             "SHENGJI_PV_SHA256": PACKAGE_SHA,
             "SHENGJI_PV_BELIEF_CKPT": str(pinned_belief_package)}
     for extra in ({}, {PREFIX: "1"}, {SINGLE: "1"}, {PREFIX: "1", SINGLE: "1"},

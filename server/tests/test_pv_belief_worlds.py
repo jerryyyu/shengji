@@ -266,15 +266,15 @@ def test_prep_telemetry_is_an_opt_in_served_identity(monkeypatch):
     from shengji.ai import cwv_policy
     from shengji.eval import served_config
     from shengji.train import unified_serving
-    from test_release50_fly_config import PRIOR_SHA, PRIOR_VOLUME_PATH, VALUE_SHA, VALUE_VOLUME_PATH
-    from test_release55_fly_config import RELEASE55, RT4_BELIEF_SHA, RT4_BELIEF_VOLUME_PATH, served_env
+    from release_fixtures import (PRIOR_SHA, PRIOR_VOLUME_PATH, VALUE_SHA, VALUE_VOLUME_PATH, release_env, RELEASE55,
+                                  RT4_BELIEF_SHA, RT4_BELIEF_VOLUME_PATH)
 
     by_path = {VALUE_VOLUME_PATH: VALUE_SHA, PRIOR_VOLUME_PATH: PRIOR_SHA,
                RT4_BELIEF_VOLUME_PATH: RT4_BELIEF_SHA}
     monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
     monkeypatch.setattr(pv, "file_sha256", lambda path: by_path[str(path)])
     flag = "SHENGJI_PV_BELIEF_PREP_TELEMETRY"
-    env = served_env()
+    env = release_env(55)
 
     def name(recipe_env):
         singleton, = pv.singleton_registry_entries(**pv.pv_env_recipe(recipe_env))
@@ -432,5 +432,5 @@ def test_the_proposal_never_deals_a_forbidden_twin(package, monkeypatch):
 def _r49_env():
     """Release 49's ``fly.toml`` env: the repo's, with release 50 rolled back (the
     release-49 recipe the identities in this module are derived from)."""
-    from test_release49_fly_config import fly_env
-    return fly_env()
+    from release_fixtures import release_env
+    return release_env(49)

@@ -31,13 +31,13 @@ from test_pv_doomed_throw_reselect import (DECISIONS, DTR_RULES, RULE_KEYS, SEAT
                                            yjqj)
 from test_pv_finish_lead import root
 from test_pv_small_joker_lead import _fresh_round
-from test_release46_fly_config import RELEASE46, V92_CANDIDATE_ENV
+from release_fixtures import RELEASE46, V92_CANDIDATE_ENV
 
 FLAG = "SHENGJI_PV_DOOMED_THROW_RESELECT_EXACT_GUARD"
 DTR_FLAG = "SHENGJI_PV_DOOMED_THROW_RESELECT"
 GUARD_KEYS = {"doomed_throw_reselect_exact_guarded", "doomed_throw_reselect_exact_floor_excluded"}
 #: release 46's rule env without its belief worlds (whose package this
-#: package-free module cannot bind; `test_release46_fly_config` pins the served
+#: package-free module cannot bind; `server/releases/r46.json` pins the served
 #: name with it): release 42 without its swap, plus the combo's exact and
 #: declare rules and the re-select
 R46_ENV = {k: v for k, v in RELEASE42_ENV.items() if k != "SHENGJI_PV_DOOMED_THROW_SWAP"}

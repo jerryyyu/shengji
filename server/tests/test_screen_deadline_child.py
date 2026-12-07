@@ -365,8 +365,8 @@ def served_recipe(package):
     """
     # imported here, not at module level: the spawned deadline child imports this module to
     # unpickle its factories, and its startup counts against the decision deadline
-    from tests.test_release46_fly_config import fly_env, without_combo
-    env = without_combo(fly_env())
+    from tests.release_fixtures import release45_env
+    env = release45_env()
     env = {k: v for k, v in env.items() if k.startswith("SHENGJI_PV_")}
     env.update(SHENGJI_PV_CKPT=str(package), SHENGJI_PV_SHA256=PACKAGE_SHA,
                SHENGJI_PV_SERVING_BUDGET_SECONDS="1e9",

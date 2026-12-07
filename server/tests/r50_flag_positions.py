@@ -8,7 +8,7 @@ them: leads and follows, above and within the exact stages' seven-card bound,
 after accepted throws (ADKY round 3 trick 11, SDUS round 2 tricks 4 and 7) and
 after a refused one (WJLB round 2 trick 16).
 
-The bot is release 50 as the server builds it (`test_release50_fly_config.served_bot`:
+The bot is release 50 as the server builds it (`release_fixtures.r50_served_bot`:
 fly.toml's env, the registry's import-time registration, ``make_bot``), with
 its three clocks lifted (``lift``) so a slow engine never cuts a stage and the
 decision is a function of the code alone.  ``decision`` returns the played

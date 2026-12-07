@@ -21,8 +21,8 @@ from test_encoder_round_compat import pinned_production_package  # noqa: F401
 
 FLAG = "SHENGJI_PV_BELIEF_CAPACITY"
 
-from test_release48_fly_config import RELEASE48, pinned_release48_belief_package, served_entries  # noqa: E402,F401
-from test_release48_fly_config import fly_env  # noqa: E402
+from release_fixtures import RELEASE48, r48_entries as served_entries, release_env  # noqa: E402
+from release_fixtures import pinned_release48_belief_package  # noqa: E402,F401
 
 
 #: release 48 with ``SHENGJI_PV_BELIEF_CAPACITY=1``
@@ -37,7 +37,7 @@ def r48_names(env):
 def test_release48_name_unchanged_off_and_bwc_on(production_package):
     """Off (unset or 0), release 48's served name is byte for byte; on, only
     ``-bwc`` after ``-bw`` and the recipe digest move."""
-    env = fly_env()
+    env = release_env(48)
     _SHAS["s58.npz"] = env["SHENGJI_PV_BELIEF_SHA256"]
     try:
         assert r48_names(env) == [RELEASE48]
@@ -90,7 +90,7 @@ def test_release48_with_bwc_plays_through_the_server_path(
     from test_pv_search_serving import _play_state
 
     monkeypatch.setattr(bn, "PREP_SECONDS", 60.0)
-    env = {**fly_env(), FLAG: "1"}
+    env = {**release_env(48), FLAG: "1"}
     _, name, factory = served_entries(pinned_production_package, pinned_release48_belief_package, env)
     assert "-whl-whd-bw-bwc-tb-" in name and name != RELEASE48
     bot = factory(seed=7)

@@ -299,8 +299,7 @@ def test_decisions_rng_and_records_are_unchanged(budget, rules):
 
 def test_served_recipe_and_name_are_unchanged():
     """No config field moved: the default recipe payload has no new key and
-    the production name is still the release-36 one (also pinned by
-    ``test_bury_fly_config``)."""
+    the production name is still the release-36 one."""
     config = pv.PVSearchConfig(checkpoint_sha256="f" * 64)
     assert not any(key.endswith("_delta") or key.startswith("error_")
                    for key in pv.recipe_payload(config))

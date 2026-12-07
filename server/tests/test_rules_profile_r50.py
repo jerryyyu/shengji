@@ -10,10 +10,9 @@ import pytest
 import r50_flag_positions as P
 from shengji.engine import rules_profile as rp
 from test_r50_flag_off_parity import PINS, assert_decision
-from test_release50_fly_config import fly_env
-from test_release50_fly_config import (BELIEF_SHA, BELIEF_VOLUME_PATH, PRIOR_SHA,  # noqa: F401
-                                       PRIOR_VOLUME_PATH, RELEASE50, VALUE_SHA, VALUE_VOLUME_PATH,
-                                       release50_packages, served_bot)
+from release_fixtures import (release_env, BELIEF_SHA, BELIEF_VOLUME_PATH, PRIOR_SHA, PRIOR_VOLUME_PATH, RELEASE50,
+                              VALUE_SHA, VALUE_VOLUME_PATH, r50_served_bot as served_bot)
+from release_fixtures import release50_packages  # noqa: F401
 
 #: the late WJLB position: the exact stages run, over a kitty holding points
 POSITION = ("WJLB2", 18, 1)
@@ -28,7 +27,7 @@ def lift_belief_preparation_clock(monkeypatch):
 
 
 def test_production_env_names_no_rules_profile():
-    assert rp.ENV not in fly_env()
+    assert rp.ENV not in release_env(50)
     assert rp.active() == rp.DEFAULT
 
 
@@ -36,7 +35,7 @@ def test_the_profile_is_outside_the_recipe_and_the_name(monkeypatch):
     from shengji.ai import cwv_policy
     from shengji.train import pv_search_policy as pv
 
-    env = fly_env()
+    env = release_env(50)
     by_path = {VALUE_VOLUME_PATH: VALUE_SHA, PRIOR_VOLUME_PATH: PRIOR_SHA,
                BELIEF_VOLUME_PATH: BELIEF_SHA}
     monkeypatch.setattr(cwv_policy, "checkpoint_id", lambda path: by_path[str(path)][:8])
@@ -54,7 +53,7 @@ def test_the_position_buries_points():
 
 
 def test_an_empty_profile_decides_as_main(release50_packages, monkeypatch):
-    name, bot = served_bot(release50_packages, monkeypatch, env={**fly_env(), rp.ENV: ""},
+    name, bot = served_bot(release50_packages, monkeypatch, env={**release_env(50), rp.ENV: ""},
                            seed=P.SEED)
     assert name == bot.policy_name == RELEASE50
     rp.install_from_env()

@@ -100,6 +100,7 @@ def score_record(record: Mapping[str, Any]) -> dict[str, Any]:
     pool = record.get("action_values", {}).get("bury_search", {}).get("candidate_pool") or []
     return {
         "deal": int(record["round_seed"]),
+        "mirror": int(str(record["source_ref"]).split(":")[-3]),
         "points": total,
         "avoidable": heavy and avoidable_count(hand, len(voids), order),
         "same_set": heavy and point_free_bury(hand, voids, order),
@@ -138,23 +139,52 @@ def _pin_digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def _shard_rows(path: Path, name: str, data: bytes, *, shards: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The bury rows of one shard, after its bytes and record count match the manifest entry."""
+    shard = shards.get(name)
+    if (shard is None or hashlib.sha256(data).hexdigest() != shard["sha256"]
+            or len(data.splitlines()) != shard["records"]):
+        raise ValueError(f"{path}: shard {name} is not the manifest's")
+    # a cheap byte test skips the play records; the parsed kind decides
+    return [score_record(r) for line in data.splitlines() if b'"bury"' in line
+            if (r := json.loads(line))["decision_kind"] == "bury"]
+
+
+def _check_cohort(path: Path, rows: Sequence[Mapping[str, Any]], manifest: Mapping[str, Any]) -> None:
+    """One bury per deal and mirror, every round accounted for, every deal inside the seed window."""
+    seed0, clusters = manifest["seed0"], manifest["clusters"]
+    keys = {(row["deal"], row["mirror"]) for row in rows}
+    expected = {manifest["rounds"], 2 * clusters, manifest["counts"]["bury_records"]}
+    if len(keys) != len(rows) or expected != {len(rows)}:
+        raise ValueError(f"{path}: expected one bury per deal and mirror, {manifest['rounds']} in all")
+    if any(not seed0 <= deal < seed0 + clusters or mirror not in (0, 1) for deal, mirror in keys):
+        raise ValueError(f"{path}: bury deals fall outside the pinned seed window")
+
+
 def read_input(path: Path, sha256: str, seed0: int) -> list[dict[str, Any]]:
-    """Every bury row of one pinned input, after the pin and seed checks."""
+    """Every bury row of one pinned input, after the pin, inventory, seed and cohort checks."""
     if _pin_digest(path) != sha256:
         raise ValueError(f"{path}: sha256 differs from the pin")
-    rows: list[dict[str, Any]] = []
-    manifest: dict[str, Any] | None = None
-    for name, data in _records(path):
-        if name == "manifest.json":
-            manifest = json.loads(data)
-            continue
-        # a cheap byte test skips the play records; the parsed kind decides
-        rows.extend(score_record(r) for line in data.splitlines() if b'"bury"' in line
-                    if (r := json.loads(line))["decision_kind"] == "bury")
-    if manifest is None or manifest.get("seed0") != seed0:
+    members = _records(path)
+    name, data = next(members, ("", b""))
+    if name != "manifest.json":
+        raise ValueError(f"{path}: the manifest must come first")
+    manifest = json.loads(data)
+    if manifest.get("seed0") != seed0:
         raise ValueError(f"{path}: manifest seed0 differs from {seed0}")
-    if not rows or any(not seed0 <= row["deal"] < seed0 + manifest["clusters"] for row in rows):
-        raise ValueError(f"{path}: bury deals fall outside the pinned seed window")
+    shards = {shard["path"]: shard for shard in manifest["shards"]}
+    if len(shards) != manifest["clusters"]:
+        raise ValueError(f"{path}: the manifest lists {len(shards)} shards for {manifest['clusters']} clusters")
+    seen: set[str] = set()
+    rows: list[dict[str, Any]] = []
+    for name, data in members:
+        if name in seen:
+            raise ValueError(f"{path}: shard {name} appears twice")
+        seen.add(name)
+        rows.extend(_shard_rows(path, name, data, shards=shards))
+    if seen != set(shards):
+        raise ValueError(f"{path}: {len(set(shards) - seen)} manifest shard(s) missing")
+    _check_cohort(path, rows, manifest)
     return rows
 
 
@@ -208,13 +238,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="raw archive or store dir, its pinned sha256, and its manifest seed0")
     parser.add_argument("--out", required=True, type=Path, help="report path, written once")
     args = parser.parse_args(argv)
+    # claim the report before opening any input, so a second invocation refuses before it reads
+    claim = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
+    if len({Path(path).resolve() for path, _, _ in args.input}) != len(args.input):
+        raise ValueError("an input is named twice")
     rows = [row for path, sha, seed in args.input for row in read_input(Path(path), sha, int(seed))]
+    if len({(row["deal"], row["mirror"]) for row in rows}) != len(rows):
+        raise ValueError("two inputs share a deal")
     report = {"schema": SCHEMA, "status": "DIAGNOSTIC", "inputs": [list(i) for i in args.input],
               "bar": {"point_floor": POINT_FLOOR, "required_rate": REQUIRED_RATE, "lower80_above": 0.0,
                       "bootstrap_draws": BOOTSTRAP_DRAWS, "bootstrap_seed": BOOTSTRAP_SEED},
               **summarize(rows)}
     text = json.dumps(report, indent=2, allow_nan=False) + "\n"
-    with os.fdopen(os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444), "w") as stream:
+    with os.fdopen(claim, "w") as stream:
         stream.write(text)
     sys.stdout.write(text)
     return 0

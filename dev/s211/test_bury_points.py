@@ -74,11 +74,12 @@ def _store(tmp_path):
         patch.setattr(trajectory, "make_bot", factory)
         config = trajectory.build_config(policy=name, seed0=SEED0, explore_rate=0, select_worlds=1,
                                          report_worlds=30)
+        config.setdefault("run_id", trajectory.run_id_for(config))
         store = tmp_path / "store"
-        for cluster in range(2):
-            records, stats = trajectory.play_trajectory_cluster(config, cluster, SEED0 + cluster)
-            trajectory.publish_shard(store, config, cluster, SEED0 + cluster, records, stats)
-    (store / "manifest.json").write_text(json.dumps({"seed0": SEED0, "clusters": 2}))
+        sidecars, failures, _ = trajectory.run_clusters(config, rounds=4, seed0=SEED0, out_dir=store)
+    assert not failures
+    manifest = trajectory.build_run_manifest(config, {}, rounds=4, sidecars=sidecars, merged=None, out_dir=store)
+    (store / "manifest.json").write_text(json.dumps(manifest))
     return store
 
 
@@ -97,7 +98,7 @@ def _archive(store, path):
 
 def test_real_producer_store_and_archive_give_one_report(tmp_path):
     store = _store(tmp_path)
-    store_sha = hashlib.sha256((store / "manifest.json").read_bytes()).hexdigest()
+    store_sha = _pinned(store)
     archive, archive_sha = _archive(store, tmp_path / "leg.tar")
     reports = []
     for path, sha in ((store, store_sha), (archive, archive_sha)):
@@ -114,21 +115,48 @@ def test_real_producer_store_and_archive_give_one_report(tmp_path):
     assert a["pass_bar_met"] is (a["avoidable_rate"] >= 0.15 and a["avoidable_rate_lower80"] > 0.0)
 
 
+def _pinned(store):
+    return hashlib.sha256((store / "manifest.json").read_bytes()).hexdigest()
+
+
 @pytest.mark.parametrize(("change", "message"), [
     ("sha", "sha256 differs from the pin"),
     ("seed0", "manifest seed0 differs"),
-    ("window", "outside the pinned seed window"),
+    ("missing_shard", "manifest shard\\(s\\) missing"),
+    ("edited_shard", "is not the manifest's"),
+    ("bury_count", "one bury per deal and mirror"),
 ])
-def test_reader_refuses_an_unpinned_input(tmp_path, change, message):
+def test_reader_refuses_an_unpinned_or_incomplete_input(tmp_path, change, message):
     store = _store(tmp_path)
-    if change == "window":
-        (store / "manifest.json").write_text(json.dumps({"seed0": SEED0, "clusters": 1}))
-    sha = hashlib.sha256((store / "manifest.json").read_bytes()).hexdigest()
+    shards = sorted((store / "shards").glob("*.jsonl"))
+    if change == "missing_shard":
+        shards[-1].unlink()
+    elif change == "edited_shard":
+        shards[0].write_bytes(shards[0].read_bytes() + b"\n")
+    elif change == "bury_count":
+        manifest = json.loads((store / "manifest.json").read_text())
+        manifest["counts"]["bury_records"] += 1
+        (store / "manifest.json").write_text(json.dumps(manifest))
+    sha = "0" * 64 if change == "sha" else _pinned(store)
     seed0 = SEED0 + 1 if change == "seed0" else SEED0
-    args = ["--input", str(store), "0" * 64 if change == "sha" else sha, str(seed0), "--out", str(tmp_path / "r.json")]
+    out = tmp_path / "r.json"
     with pytest.raises(ValueError, match=message):
-        bp.main(args)
-    assert not (tmp_path / "r.json").exists()
+        bp.main(["--input", str(store), sha, str(seed0), "--out", str(out)])
+    # the claimed report stays empty, and a retry refuses before reading
+    assert out.read_text() == ""
+    with pytest.raises(FileExistsError):
+        bp.main(["--input", str(store), "0" * 64, str(SEED0), "--out", str(out)])
+
+
+def test_reader_refuses_one_input_named_twice_or_shared_deals(tmp_path):
+    store = _store(tmp_path)
+    with pytest.raises(ValueError, match="named twice"):
+        bp.main(["--input", str(store), _pinned(store), str(SEED0), "--input", str(store), _pinned(store),
+                 str(SEED0), "--out", str(tmp_path / "a.json")])
+    archive, archive_sha = _archive(store, tmp_path / "leg.tar")
+    with pytest.raises(ValueError, match="share a deal"):
+        bp.main(["--input", str(store), _pinned(store), str(SEED0), "--input", str(archive), archive_sha,
+                 str(SEED0), "--out", str(tmp_path / "b.json")])
 
 
 def test_bootstrap_lower_bound_tracks_clustered_rate():
@@ -139,7 +167,7 @@ def test_bootstrap_lower_bound_tracks_clustered_rate():
 
 
 def test_bar_requires_the_rate_and_a_positive_lower_bound():
-    rows = [{"deal": d, "points": 15, "avoidable": d % 5 == 0, "same_set": False, "at_least": d % 5 == 0,
+    rows = [{"deal": d, "mirror": 0, "points": 15, "avoidable": d % 5 == 0, "same_set": False, "at_least": d % 5 == 0,
              "side_filler": False, "offered": False, "kitty_bonus": 0} for d in range(400)]
     report = bp.summarize(rows)
     assert report["avoidable_rate"] == pytest.approx(0.2)

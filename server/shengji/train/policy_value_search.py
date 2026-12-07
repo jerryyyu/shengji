@@ -694,7 +694,8 @@ class PolicyValueBot(PolicyWorldBot):
             for clone in clones:
                 seed_trick_caches(clone)
         prefix = None
-        if getattr(self, 'encode_prefix_cache', False):
+        if getattr(self, 'encode_prefix_cache', False) and not getattr(
+                getattr(self, 'unified_frame', None), 'fast', False):
             # the reply leaves are clones of this root: its history encoded once
             from .pv_encode_prefix import HistoryPrefix
             prefix = HistoryPrefix.of(rnd, batched=getattr(self, 'encode_batch_fast', False),

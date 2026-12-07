@@ -117,3 +117,20 @@ def bias_relu_inplace(float[:, ::1] rows not None, const float[::1] bias not Non
             for j in range(width):
                 value = rows[i, j] + bias[j]
                 rows[i, j] = 0.0 if value <= 0.0 else value
+
+
+@cython.boundscheck(False)
+@cython.wraparound(False)
+def residual_add_bias_inplace(
+    float[:, ::1] h not None,
+    const float[:, ::1] u not None,
+    const float[::1] bias not None,
+):
+    """Fuse ``h += u; h += bias`` into a single float32 pass."""
+    cdef Py_ssize_t i, j, height = h.shape[0], width = h.shape[1]
+    if u.shape[0] != height or u.shape[1] != width or bias.shape[0] != width:
+        raise ValueError("residual_add_bias dimensions differ")
+    with nogil:
+        for i in range(height):
+            for j in range(width):
+                h[i, j] = (h[i, j] + u[i, j]) + bias[j]

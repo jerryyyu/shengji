@@ -168,8 +168,11 @@ cdef class _Lister:
     cdef int emit(self) except -1:
         """The current subset (``chosen``) as one row; 1 when the cap is reached."""
         cdef int i, k, n = 0, b, f, total
-        cdef signed char *tmp_index
-        cdef int *tmp_rank
+        cdef signed char stack_index[64]
+        cdef int stack_rank[64]
+        cdef signed char *tmp_index = NULL
+        cdef int *tmp_rank = NULL
+        cdef bint heap_tmp = False
         # the subset itself, codes in sorted order (``out`` of the reference)
         for i in range(self.ncodes):
             for k in range(self.chosen[i]):
@@ -183,12 +186,17 @@ cdef class _Lister:
             b = 0
             f = self.nbase
             i = 0
-            # merge into the front of a scratch copy
-            tmp_index = <signed char *> malloc(total)
-            tmp_rank = <int *> malloc(total * sizeof(int))
-            if tmp_index == NULL or tmp_rank == NULL:
-                free(tmp_index); free(tmp_rank)
-                raise MemoryError()
+            # merge into the front of a stack scratch copy (heap only if > 64 cards)
+            if total <= 64:
+                tmp_index = stack_index
+                tmp_rank = stack_rank
+            else:
+                heap_tmp = True
+                tmp_index = <signed char *> malloc(total)
+                tmp_rank = <int *> malloc(total * sizeof(int))
+                if tmp_index == NULL or tmp_rank == NULL:
+                    free(tmp_index); free(tmp_rank)
+                    raise MemoryError()
             while b < self.nbase or f < total:
                 if f >= total or (b < self.nbase and self.base_rank[b] <= self.row_rank[f]):
                     tmp_index[i] = self.base_index[b]
@@ -200,8 +208,9 @@ cdef class _Lister:
                     f += 1
                 i += 1
             memcpy(self.row, tmp_index, total)
-            free(tmp_index)
-            free(tmp_rank)
+            if heap_tmp:
+                free(tmp_index)
+                free(tmp_rank)
         if self.validate is not None:
             fn, error, hand, lead, ordering, names = self.validate
             play = [names[self.row[i]] for i in range(total)]

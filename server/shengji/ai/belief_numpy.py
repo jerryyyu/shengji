@@ -208,10 +208,12 @@ class BeliefNumpy:
         f = self.dtype
         meta = np.concatenate([self._eye[4][pos], self._eye[5][lead],
                                np.asarray(inp["tok_f"], f), self._eye[4][role]], -1)
+        tok_att = np.asarray(inp["tok_att"], f)
         x = (meta @ w["tok_meta.weight"].T + w["tok_meta.bias"] + w["trick_emb.weight"][trick]
-             + np.asarray(inp["tok_cards"], f) @ ce
-             + (np.asarray(inp["tok_att"], f) @ ce) @ w["att_proj.weight"].T
-             + w["pos_emb.weight"][:T])
+             + np.asarray(inp["tok_cards"], f) @ ce)
+        if tok_att.any():
+            x = x + (tok_att @ ce) @ w["att_proj.weight"].T
+        x = x + w["pos_emb.weight"][:T]
         x = x + w["rel_emb.weight"][(seat - int(inp["seat"])) % 4]
         causal = np.tril(np.ones((T, T), bool))
         for i in range(int(self.config["enc_layers"])):
@@ -324,7 +326,7 @@ def history_tokens(rnd, refusals: Sequence[Any] = ()) -> dict[str, np.ndarray]:
     from collections import Counter
     from ..engine.cards import SUITS, TRUMP, points
     from ..rl.encode import CARD_INDEX
-    from ..train.belief_history import N_TOKEN_FLOAT, _winner_so_far
+    from ..train.belief_history import N_TOKEN_FLOAT, trick_winners
     eff_order = tuple(SUITS) + (TRUMP,)
     o = rnd.ordering
     attempts = {(int(r.trick_index), int(r.seat)): tuple(r.attempted) for r in refusals}
@@ -332,15 +334,14 @@ def history_tokens(rnd, refusals: Sequence[Any] = ()) -> dict[str, np.ndarray]:
     ints, fs, cards, atts = [], [], [], []
     for t_index, trick in enumerate(tricks):
         lead_eff = o.eff_suit(trick.plays[0].cards[0])
-        for pos, tp in enumerate(trick.plays):
+        prior_pts = 0
+        for pos, (tp, (prev_winner, now_winner)) in enumerate(
+                zip(trick.plays, trick_winners(trick, o), strict=True)):
             played = list(tp.cards)
-            before = type(trick)(leader=trick.leader, plays=list(trick.plays[:pos]))
-            after = type(trick)(leader=trick.leader, plays=list(trick.plays[:pos + 1]))
-            prev_winner = _winner_so_far(before, o) if pos else None
-            now_winner = _winner_so_far(after, o)
             attempted = attempts.get((t_index, int(tp.seat))) if pos == 0 else None
             failed = attempted is not None and Counter(attempted) != Counter(played)
             n_lead = sum(o.eff_suit(c) == lead_eff for c in played)
+            play_pts = sum(points(c) for c in played)
             f = np.zeros(N_TOKEN_FLOAT, np.float32)
             f[0] = len(played) / 8.0
             f[1] = n_lead / len(played)
@@ -350,9 +351,10 @@ def history_tokens(rnd, refusals: Sequence[Any] = ()) -> dict[str, np.ndarray]:
             if prev_winner is not None:
                 f[5] = (prev_winner - tp.seat) % 4 == 2
                 f[6] = (prev_winner - tp.seat) % 2 == 1
-            f[7] = sum(points(c) for c in played) / 25.0
-            f[8] = sum(points(c) for p in trick.plays[:pos] for c in p.cards) / 50.0
+            f[7] = play_pts / 25.0
+            f[8] = prior_pts / 50.0
             f[9] = failed
+            prior_pts += play_pts
             c = np.zeros(N_CARDS, np.float32)
             for code in played:
                 c[CARD_INDEX[code]] += 1

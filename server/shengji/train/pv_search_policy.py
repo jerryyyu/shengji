@@ -3947,7 +3947,8 @@ class PVSearchBot(PolicyValueBot):
         cells = [] if capture is not None else None
         batches = 0
         prefix = None
-        if self.encode_prefix_cache:
+        if self.encode_prefix_cache and not getattr(
+                getattr(self, "unified_frame", None), "fast", False):
             # the same tensors, the root's history traversed once (`pv_encode_prefix`)
             from .pv_encode_prefix import HistoryPrefix, score_leaves
             prefix = HistoryPrefix.of(rnd, batched=self.encode_batch_fast,

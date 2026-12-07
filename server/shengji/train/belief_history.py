@@ -46,7 +46,10 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
-from ..engine.cards import SUITS, TRUMP, is_joker, card_rank, points
+from ..engine.cards import Ordering, SUITS, TRUMP, is_joker, card_rank, points
+from ..engine.combos import decompose
+from ..engine.legal import beats, uniform_suit
+from ..engine.round import Trick
 from ..harvest.rebuild import round_from_setup
 from ..rl.encode import CARD_INDEX, N_CARDS
 from .belief_labels import (BeliefLabelError, _played_cards, _read_records, cluster_paths,
@@ -95,8 +98,6 @@ def _counts_u8(cards: Sequence[str]) -> np.ndarray:
 def _winner_so_far(trick, ordering) -> int | None:
     """The seat currently taking ``trick`` (``Round._resolve_trick``'s loop over the
     plays made so far)."""
-    from ..engine.combos import decompose
-    from ..engine.legal import beats, uniform_suit
     if not trick.plays:
         return None
     lead = trick.plays[0].cards
@@ -111,6 +112,23 @@ def _winner_so_far(trick, ordering) -> int | None:
             winner, inc_top = tp.seat, top
             inc_suit = ordering.eff_suit(tp.cards[0])
     return winner
+
+
+def trick_winners(trick: Trick, ordering: Ordering) -> list[tuple[int | None, int]]:
+    """Return ``(prev_winner, now_winner)`` for each play in ``trick`` incrementally."""
+    lead = trick.plays[0].cards
+    inc_seat = int(trick.plays[0].seat)
+    inc_suit = uniform_suit(lead, ordering)
+    inc_top = decompose(lead, ordering).top_level() if inc_suit is not None else -1
+    out: list[tuple[int | None, int]] = [(None, inc_seat)]
+    for tp in trick.plays[1:]:
+        prev_w = inc_seat
+        if inc_suit is not None:
+            won, top = beats(tp.cards, lead, inc_suit, inc_top, ordering)
+            if won:
+                inc_seat, inc_suit, inc_top = int(tp.seat), ordering.eff_suit(tp.cards[0]), top
+        out.append((prev_w, inc_seat))
+    return out
 
 
 def replay_round_tokens(records: Sequence[Mapping[str, Any]]):

@@ -283,6 +283,7 @@ jobs:
           tests/test_ops_dashboard.py
           tests/test_seed_windows_dir.py
           tests/test_fast_parity.py
+          tests/test_search_perf_fastpath.py
           tests/test_production_package_gate.py
           tests/test_search_models.py
           tests/test_sol_linux_memory_guard.py
@@ -330,6 +331,7 @@ jobs:
           tests/test_ranked_bots.py
           tests/test_engine_parity.py
           tests/test_fast_parity.py
+          tests/test_search_perf_fastpath.py
           tests/test_heuristic_follow_native.py
           tests/test_heuristic_lead_native.py
           tests/test_round_play_native.py

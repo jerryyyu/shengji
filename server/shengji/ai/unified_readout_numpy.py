@@ -18,6 +18,7 @@ from itertools import accumulate, pairwise
 import json
 import os
 from pathlib import Path
+import threading
 from typing import Any, Mapping
 
 import numpy as np
@@ -29,6 +30,11 @@ try:
     from ._cwv_math import bias_relu_inplace as _bias_relu
 except ImportError:
     _bias_relu = None
+
+try:
+    from ._cwv_math import residual_add_bias_inplace as _residual_add_bias
+except ImportError:
+    _residual_add_bias = None
 
 SCHEMA = "shengji-unified-readout-numpy-v1"
 N_CARDS = 54
@@ -103,6 +109,19 @@ class UnifiedReadoutNumpy(UnifiedNumpy):
         # the transposed matrices a batch forward multiplies by, contiguous
         self._t = {k: np.ascontiguousarray(r[k].T) for k in r if k.endswith(".weight") and r[k].ndim == 2}
         self.blocks = int(self.config["readout"]["blocks"])
+        self._scratch = threading.local()
+
+    def _fused_buffers(self, n: int, width: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        cap = getattr(self._scratch, "cap", 0)
+        if cap < n or getattr(self._scratch, "width", 0) != width:
+            alloc = max(n, 512)
+            wide_w = self._t["up.0.weight"].shape[1] if self.blocks else 0
+            self._scratch.u = np.empty((alloc, width), self.dtype)
+            self._scratch.square = np.empty((alloc, width), self.dtype)
+            self._scratch.wide = np.empty((alloc, wide_w), self.dtype)
+            self._scratch.cap = alloc
+            self._scratch.width = width
+        return self._scratch.u[:n], self._scratch.square[:n], self._scratch.wide[:n]
 
     def decision_cache(self, q: np.ndarray, g: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """``((54, dp) projected card states, (dc,) context)`` of one decision's ``card_states``."""
@@ -201,36 +220,45 @@ class UnifiedReadoutNumpy(UnifiedNumpy):
         return (np.ascontiguousarray(M.reshape(flat, width), self.dtype),
                 np.ascontiguousarray(W[:, flat:flat + N_SCALARS].T, self.dtype), const.astype(self.dtype))
 
-    def leaf_hidden_fused(self, fused, planes: np.ndarray, scalars: np.ndarray) -> np.ndarray:
-        """`leaf_hidden` through `fused_stem`'s matrices; ``planes`` is ``(n, 9 * 54)``.  Every
-        elementwise step writes into one of three buffers, in the same order of operations as
-        `leaf_hidden`'s blocks and `_ln`, so the rounding is the fused stem's alone."""
+    def _run_fused_blocks(self, h: np.ndarray) -> np.ndarray:
         r, t = self.r, self._t
-        M, w_scalars, const = fused
-        h = np.asarray(planes, self.dtype) @ M
-        h += np.asarray(scalars, self.dtype) @ w_scalars
-        h += const
-        np.maximum(h, 0.0, out=h)
-        n = len(h)
-        u = np.empty_like(h)
-        square = np.empty_like(h)
-        wide = np.empty((n, t["up.0.weight"].shape[1]), self.dtype) if self.blocks else None
+        u, square, wide = self._fused_buffers(len(h), h.shape[1])
+        use_c = self.dtype == np.float32
         for i in range(self.blocks):
             _ln_into(h, r[f"ln.{i}.weight"], r[f"ln.{i}.bias"], u, square)
             np.matmul(u, t[f"up.{i}.weight"], out=wide)
-            if _bias_relu is not None and wide.dtype == np.float32:
+            if _bias_relu is not None and use_c:
                 _bias_relu(wide, r[f"up.{i}.bias"])
             else:
                 wide += r[f"up.{i}.bias"]
                 np.maximum(wide, 0.0, out=wide)
             np.matmul(wide, t[f"down.{i}.weight"], out=u)
-            h += u
-            h += r[f"down.{i}.bias"]
+            if _residual_add_bias is not None and use_c:
+                _residual_add_bias(h, u, r[f"down.{i}.bias"])
+            else:
+                h += u
+                h += r[f"down.{i}.bias"]
         return _ln_into(h, r["out_ln.weight"], r["out_ln.bias"], u, square)
+
+    def _leaf_hidden_fused_buf(self, fused: tuple[np.ndarray, np.ndarray, np.ndarray],
+                               planes: np.ndarray, scalars: np.ndarray) -> np.ndarray:
+        """Internal `leaf_hidden_fused` returning a reusable scratch view."""
+        M, w_scalars, const = fused
+        h = np.asarray(planes, self.dtype) @ M
+        h += np.asarray(scalars, self.dtype) @ w_scalars
+        h += const
+        np.maximum(h, 0.0, out=h)
+        return self._run_fused_blocks(h)
+
+    def leaf_hidden_fused(self, fused, planes: np.ndarray, scalars: np.ndarray) -> np.ndarray:
+        """`leaf_hidden` through `fused_stem`'s matrices; ``planes`` is ``(n, 9 * 54)``.  Every
+        elementwise step writes into one of three buffers, in the same order of operations as
+        `leaf_hidden`'s blocks and `_ln`, so the rounding is the fused stem's alone."""
+        return self._leaf_hidden_fused_buf(fused, planes, scalars).copy()
 
     def leaf_value_probs_fused(self, fused, planes, scalars) -> np.ndarray:
         """`leaf_value_probs` through `leaf_hidden_fused`."""
-        z = self.leaf_hidden_fused(fused, planes, scalars) @ self._t["value.weight"]
+        z = self._leaf_hidden_fused_buf(fused, planes, scalars) @ self._t["value.weight"]
         z += self.r["value.bias"]
         e = z.astype(np.float64)
         e -= e.max(-1, keepdims=True)
@@ -240,7 +268,7 @@ class UnifiedReadoutNumpy(UnifiedNumpy):
 
     def leaf_reply_logits_fused(self, fused, planes, scalars) -> np.ndarray:
         """`leaf_reply_logits` through `leaf_hidden_fused`."""
-        z = self.leaf_hidden_fused(fused, planes, scalars) @ self._t["reply.weight"]
+        z = self._leaf_hidden_fused_buf(fused, planes, scalars) @ self._t["reply.weight"]
         z += self.r["reply.bias"]
         return z
 

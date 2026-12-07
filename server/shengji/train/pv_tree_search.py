@@ -164,6 +164,7 @@ from .pv_tree_config import PVTreeConfig
 #: (`pv_native.ReferenceSnapshot`): the fast twins run only while they are
 #: intact and the names in use are those very objects
 import copy as _copy_module  # noqa: E402
+import copyreg as _copyreg_module
 # copy.copy's registries are shared with every library that registers a
 # reducer; only their entries for Round bear on cloning a Round
 _CLONE_REFERENCES = pv_native.ReferenceSnapshot(
@@ -499,8 +500,6 @@ def _round_default_copy(rnd) -> bool:
     ``__dict__``: an exact `Round` (whose only base is ``object``) with no
     copy hook on the class or the instance and no ``copyreg`` reducer.
     Checked on every call, against the objects themselves."""
-    import copy
-    import copyreg
     if type(rnd) is not Round or Round.__bases__ != (object,):
         return False
     names = Round.__dict__
@@ -510,8 +509,8 @@ def _round_default_copy(rnd) -> bool:
     held = rnd.__dict__
     if "__reduce_ex__" in held or "__reduce__" in held:
         return False
-    return Round not in copyreg.dispatch_table \
-        and Round not in getattr(copy, "_copy_dispatch", {})
+    return Round not in _copyreg_module.dispatch_table \
+        and Round not in getattr(_copy_module, "_copy_dispatch", {})
 
 
 def shallow_round(rnd):

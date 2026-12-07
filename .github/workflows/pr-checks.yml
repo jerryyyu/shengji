@@ -131,6 +131,11 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python server/scripts/check_lint_ratchet.py ${BASE_SHA:+--base "$BASE_SHA"}
+      # Tensor.norm(dtype=) raises on MPS and passes on CPU, so CPU tests miss it; training, AI and
+      # dev code call torch.linalg.vector_norm(x, dtype=...) instead.
+      - name: Check for MPS-unsafe norm calls
+        if: ${{ !cancelled() }}
+        run: python server/scripts/check_mps_unsafe.py
       # basedpyright analyses against exactly the locked dev environment, as on a developer's
       # checkout, so the counted type errors depend on the code alone.
       - name: Install the locked dev environment and basedpyright
@@ -243,6 +248,7 @@ jobs:
           tests/test_check_lane_scripts.py
           tests/test_check_lifecycle_checklist.py
           tests/test_check_lint_ratchet.py
+          tests/test_check_mps_unsafe.py
           tests/test_affected_tests.py
           tests/test_ci_selection_planner.py
           tests/test_pv_exact_follow.py

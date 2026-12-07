@@ -10,6 +10,7 @@ import plistlib
 import runpy
 from pathlib import Path
 from collections import Counter
+from itertools import pairwise
 import shutil
 import signal
 import socket
@@ -37,7 +38,7 @@ def _release(path, launcher_sha, spec_sha):
 def present(path):
     return os.path.lexists(path)
 
-def _census(observer_argv=None, *, s190=None):
+def _census(observer_argv=None, *, corun=None):
     # ucomm keeps the executable name when macOS truncates a long executable path.
     rows = subprocess.check_output(['ps', '-axww', '-o', 'pid=,ppid=,ucomm=,args='], text=True)
     parsed = [r.split(None, 3) for r in rows.splitlines() if r.strip()]
@@ -50,18 +51,18 @@ def _census(observer_argv=None, *, s190=None):
     while pid and pid not in ignored:
         ignored.add(pid)
         pid = parents.get(pid, 0)
-    matched_s190 = False
+    matched_corun = False
     for raw_pid, raw_parent, comm, argv in parsed:
         if int(raw_pid) in ignored:
             continue
         exe = Path(comm).name.lower()
         if 'python' in exe and argv == observer_argv:
             continue
-        if s190 and 'python' in exe and not matched_s190:
-            binding = s190.get((commands.get(int(raw_parent)), argv))
+        if corun and 'python' in exe and not matched_corun:
+            binding = corun.get((commands.get(int(raw_parent)), argv))
             if binding is not None:
-                _check_s190_release(*binding)
-                matched_s190 = True
+                _check_corun_release(*binding)
+                matched_corun = True
                 continue
         if ('python' in exe and any(s in argv for s in ('shengji', 'trajectory', 'gen-hybrid', 'claude-'))
                 or exe in ('bash', 'sh', 'zsh') and '--arm' in argv):
@@ -99,10 +100,48 @@ def _s190_census_binding(spec):
     return bindings
 
 
-def _check_s190_release(release, sha):
+def _smolgen_census_binding(spec: dict) -> dict[tuple[tuple[str, str], str], tuple[Path, str]]:
+    binding = spec['smolgen_corun']
+    if ('tranche_reservation' not in spec or 'declare_teacher' not in spec
+            or not isinstance(binding, dict)
+            or set(binding) != {'plan', 'supervisor', 'process_python', 'releases'}):
+        raise Refused('Smolgen co-run requires a labeled tranche and a plan, supervisor and RELEASE paths')
+    plan, supervisor, process_python = (Path(binding[key]) for key in ('plan', 'supervisor', 'process_python'))
+    releases = binding['releases']
+    arms = ('control', 'treatment')
+    if not isinstance(releases, dict) or set(releases) != set(arms) or releases['control'] == releases['treatment']:
+        raise Refused('Smolgen co-run requires two RELEASE paths')
+    if (any(path.resolve() != path or str(path) not in spec['files']
+            for path in (plan, supervisor, process_python))
+            or any(char.isspace() for char in str(supervisor))):
+        raise Refused('Smolgen co-run requires a pinned canonical plan, supervisor and Python executable')
+    commands = _spec(plan, spec['files'][str(plan)]).get('argv')
+    if not isinstance(commands, dict) or set(commands) != set(arms):
+        raise Refused('Smolgen co-run requires exactly the control and treatment commands')
+
+    bindings = {}
+    for arm in arms:
+        argv = commands[arm]
+        release = Path(releases[arm])
+        if (not isinstance(argv, list)
+                or any(not isinstance(arg, str) or not arg or any(c.isspace() for c in arg) for arg in argv)
+                or argv[1:5] != ['-B', '-m', 'shengji.train.unified_readout', 'train']
+                or release.resolve() != release):
+            raise Refused(f'invalid Smolgen {arm} census binding')
+        device = [value for flag, value in pairwise(argv) if flag == '--device']
+        dimensions = [value for flag, value in pairwise(argv) if flag == '--smolgen-dim']
+        if device != ['mps'] or dimensions != ([] if arm == 'control' else ['16']) or argv[-1] in ('--device', '--smolgen-dim'):
+            raise Refused(f'invalid Smolgen {arm} device or dimension')
+        # macOS reports the framework executable after the venv shim has exec'd it.
+        bindings[('bash', f'bash {supervisor} {arm}'), ' '.join((str(process_python), *argv[1:]))] = (
+            release, spec['files'][str(supervisor)])
+    return bindings
+
+
+def _check_corun_release(release, sha):
     if (release.resolve() != release or not release.is_file() or release.stat().st_size != 65
             or release.read_text() != f'{sha}\n'):
-        raise Refused('S190 arm RELEASE does not match the pinned supervisor')
+        raise Refused('co-run arm RELEASE does not match the pinned supervisor')
 
 def _volume(uuid, *, internal):
     info = plistlib.loads(subprocess.check_output(
@@ -235,7 +274,15 @@ def _admit(spec):
                 or any(len(teacher[key]) != 64 or any(c not in '0123456789abcdef' for c in teacher[key])
                        for key in ('pair_sha', 'model_sha'))):
             raise Refused('declare teacher requires canonical paths and pinned pair and model digests')
+    smolgen = 'smolgen_corun' in spec
+    observer = spec.get('observer_argv')
+    s190 = 's190_baseline_argv' in spec
+    if sum((observer is not None, s190, smolgen)) > 1:
+        raise Refused('choose one census exception')
+    corun = _smolgen_census_binding(spec) if smolgen else None
     for path, expected in spec['files'].items():
+        if smolgen and path == spec['smolgen_corun']['plan']:
+            continue
         if sha256(path) != expected:
             raise Refused(f'file drift: {path}')
     if 'tranche_reservation' in spec or 'leg_reservation' in spec:
@@ -243,11 +290,10 @@ def _admit(spec):
         if str(quality_path) not in spec['files']:
             raise Refused('reserved leg must pin the live shard quality checker')
     _check_reservation(spec)
-    observer = spec.get('observer_argv')
-    if 's190_baseline_argv' in spec:
-        if observer is not None:
-            raise Refused('choose one census exception')
-        _census(s190=_s190_census_binding(spec))
+    if smolgen:
+        _census(corun=corun)
+    elif s190:
+        _census(corun=_s190_census_binding(spec))
     elif observer is None:
         _census()
     else:

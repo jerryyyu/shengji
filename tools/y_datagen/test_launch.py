@@ -67,21 +67,21 @@ def test_s190_census_requires_exact_released_child(s190_spec, monkeypatch, name,
     monkeypatch.setattr(launch.subprocess, 'check_output', lambda *a, **kw: '\n'.join(rows))
     bindings = launch._s190_census_binding(spec)
     with pytest.raises(launch.Refused, match='arm RELEASE'):
-        launch._census(s190=bindings)
+        launch._census(corun=bindings)
     marker.write_text(f'{spec["files"][str(wrapper)]}\n')
-    launch._census(s190=bindings)
+    launch._census(corun=bindings)
     for replacement in ([workload], [parent + ' --changed', workload],
                         [parent, workload + ' --changed'],
                         [parent, workload, f'3003 3001 Python {child}'],
                         [parent, workload, '3003 1 Python /bin/python shengji-gen.py']):
         rows[:] = replacement
         with pytest.raises(launch.Refused, match='competing process'):
-            launch._census(s190=bindings)
+            launch._census(corun=bindings)
     rows[:] = [parent, workload]
     other = 'arms.r3' if name == 'arms.r2' else 'arms.r2'
     marker.write_text(f'{spec["files"][str(lane / f"{other}.sh")]}\n')
     with pytest.raises(launch.Refused, match='arm RELEASE'):
-        launch._census(s190=bindings)
+        launch._census(corun=bindings)
 
 
 def test_s190_binding_requires_pinned_labeled_tranche_and_canonical_argv(s190_spec):
@@ -104,6 +104,70 @@ def test_s190_binding_requires_pinned_labeled_tranche_and_canonical_argv(s190_sp
         del incomplete[required]
         with pytest.raises(launch.Refused, match='labeled tranche'):
             launch._s190_census_binding(incomplete)
+
+
+
+@pytest.fixture
+def smolgen_spec(tmp_path):
+    plan = tmp_path / 'plan.json'
+    supervisor = tmp_path / 'fit.sh'
+    supervisor.write_text('#!/bin/bash\n')
+    process_python = tmp_path / 'Python'
+    process_python.touch()
+    control = ['/bin/python', '-B', '-m', 'shengji.train.unified_readout', 'train',
+               '--device', 'mps', '--out', str(tmp_path / 'control')]
+    treatment = [*control[:-1], str(tmp_path / 'treatment'), '--smolgen-dim', '16']
+    plan.write_text(json.dumps({'argv': {'control': control, 'treatment': treatment}}))
+    return {
+        'tranche_reservation': {}, 'declare_teacher': {},
+        'files': {str(p): launch.sha256(p) for p in (plan, supervisor, process_python)},
+        'smolgen_corun': {
+            'plan': str(plan), 'supervisor': str(supervisor), 'process_python': str(process_python),
+            'releases': {arm: str(tmp_path / f'{arm}.RELEASE') for arm in ('control', 'treatment')},
+        },
+    }
+
+
+
+@pytest.mark.parametrize('arm', ['control', 'treatment'])
+def test_smolgen_census_binds_one_exact_released_child(smolgen_spec, monkeypatch, arm):
+    spec = smolgen_spec
+    config = spec['smolgen_corun']
+    commands = json.loads(Path(config['plan']).read_text())['argv']
+    child = ' '.join((config['process_python'], *commands[arm][1:]))
+    parent = f"3001 1 bash bash {config['supervisor']} {arm}"
+    workload = f'3002 3001 Python {child}'
+    marker = Path(config['releases'][arm])
+    binding = launch._smolgen_census_binding(spec)
+    rows = [parent, workload]
+    monkeypatch.setattr(launch.subprocess, 'check_output', lambda *a, **kw: '\n'.join(rows))
+    with pytest.raises(launch.Refused, match='arm RELEASE'):
+        launch._census(corun=binding)
+    marker.write_text(f"{spec['files'][config['supervisor']]}\n")
+    launch._census(corun=binding)
+
+    other = 'treatment' if arm == 'control' else 'control'
+    for changed in ([workload], [parent + ' unrelated', workload],
+                    [parent, workload + ' --resume'],
+                    [parent, f'3002 3001 Python {config["process_python"]} {" ".join(commands[other][1:])}'],
+                    [parent, workload, f'3003 3001 Python {child}']):
+        rows[:] = changed
+        with pytest.raises(launch.Refused, match='competing process'):
+            launch._census(corun=binding)
+
+
+def test_smolgen_census_rejects_drift_and_unbounded_plan(smolgen_spec):
+    spec = smolgen_spec
+    config = spec['smolgen_corun']
+    plan = Path(config['plan'])
+    data = json.loads(plan.read_text())
+    data['argv']['control'].append('--smolgen-dim')
+    plan.write_text(json.dumps(data))
+    with pytest.raises(launch.Refused, match='SHA256 mismatch'):
+        launch._smolgen_census_binding(spec)
+    spec['files'][str(plan)] = launch.sha256(plan)
+    with pytest.raises(launch.Refused, match='invalid Smolgen control'):
+        launch._smolgen_census_binding(spec)
 
 
 def test_spec_sha_is_exact(tmp_path):

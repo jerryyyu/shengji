@@ -297,8 +297,18 @@ def test_refusals(legs, tmp_path, monkeypatch):
         cp.main(_argv(legs, out))
 
 
-def test_a_deal_in_both_legs_refuses(legs, tmp_path):
+def test_a_copied_leg_refuses_before_scoring(legs, tmp_path):
     copy = _leg(tmp_path / "leg10-copy", range(901, 905))
-    with pytest.raises(ValueError, match="a deal appears in both legs"):
+    with pytest.raises(ValueError, match="duplicate feature/history shard"):
         cp.main(_argv(legs, tmp_path / "out.json", holdouts=[legs["fit"], copy]))
     assert not (tmp_path / "out.json").exists()
+
+
+def test_a_deal_in_both_legs_refuses():
+    rng = np.random.default_rng(2)
+    leg = {"deal": np.arange(10, dtype=np.uint64), "nll": rng.random(10), "h": rng.normal(size=(10, 3)),
+           "rows": np.asarray(10), **{name: rng.integers(0, 3, size=10) for name in cp.CONCEPTS}}
+    other = {**leg, "deal": leg["deal"] + 9}
+    with pytest.raises(ValueError, match="a deal appears in both legs"):
+        cp.analyse(leg, other)
+    assert set(cp.analyse(leg, {**leg, "deal": leg["deal"] + 10})["concepts"]) == set(cp.CONCEPTS)

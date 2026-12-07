@@ -12,7 +12,8 @@ import { nativeAppleSignOut, nativeGoogleSignOut } from "./nativeAuth";
 import { telemetry } from "./telemetry";
 import { conn } from "./ws";
 import { onServerCollection } from "./serverCollection";
-import { t, type MessageKey } from "./i18n";
+import { t } from "./i18n";
+import { failed } from "./refusal";
 import { COMPANION_MODES } from "./companion/look";
 import { forgetOwnLook, rememberOwnLook } from "./companion/own";
 import type { CompanionMode, LookEntry } from "./companion/look";
@@ -210,18 +211,11 @@ export function checkDisplayName(raw: string): NameCheck {
   return { ok: true, value };
 }
 
-/** A refusal's player line; the HTTP status goes to the console, not the line. */
-function failed(key: MessageKey, status: number): Error {
-  console.warn(`${key}: HTTP ${status}`);
-  return new Error(t(key));
-}
-
 export class NameRejected extends Error {
   reason: string;
 
   constructor(reason: string) {
     super(NAME_MESSAGES[reason] ?? t("home.nameNotSaved"));
-    if (!(reason in NAME_MESSAGES)) console.warn(`name refused: ${reason}`);
     this.reason = reason;
   }
 }
@@ -309,9 +303,7 @@ async function signInAnswer(status: number, body: SignInBody | null): Promise<Au
     throw new AccountExists(typeof detail.name === "string" && detail.name ? detail.name : t("home.holderFallback"));
   }
   if (status !== 200 || !body) {
-    // the server's reason ("Sign-in rejected (bad_audience).") is for a developer, not the player
-    if (typeof detail === "string") console.warn(`sign-in refused: ${detail}`);
-    throw status === 429 ? new Error(t("roundend.srvSlowDown")) : failed("home.signInFailedStatus", status);
+    throw status === 429 ? new Error(t("roundend.srvSlowDown")) : failed("home.signInFailedStatus", status, detail);
   }
   if (typeof body.device_token === "string" && body.device_token && deviceAccountsApply()) {
     await keepDeviceSecret(body.device_token);

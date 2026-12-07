@@ -6,6 +6,7 @@ unified Play table. All frames are drawn HTML: no screenshot shows the decided d
 """
 import pathlib
 import heard
+from icons import icon
 
 import build as b
 from build import (B, FONT, G, GOLD, O, btn, chip, grp, chev, sw, ghead, phone, sheet, shot, seat,
@@ -16,18 +17,6 @@ RED = "#ff6b6b"
 
 
 # ---------- parts ----------
-
-# web/src/lineIcons.ts: the app's line icons, one 2px stroke in the text's colour
-ICON_PATHS = {
-    "chat": "M5.5 4.5h13a1.5 1.5 0 0 1 1.5 1.5v8.5a1.5 1.5 0 0 1-1.5 1.5H11l-4.5 3.5V16h-1A1.5 1.5 0 0 1 4 14.5V6a1.5 1.5 0 0 1 1.5-1.5z",
-    "die": "M6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-11A2.5 2.5 0 0 1 6.5 4zM9 9h.01M12 12h.01M15 15h.01",
-    "flame": "M12 3.5c.6 3 4.5 4.8 4.5 9.5a4.5 4.5 0 0 1-9 0c0-2.2 1.2-3.7 2.2-4.6.2 1.5.9 2.4 1.8 2.9.6-2.8-.4-5.2.5-7.8z",
-}
-
-
-def icon(name: str, size: int = 16) -> str:
-    return (f'<svg viewBox="0 0 24 24" width="{size}" height="{size}" fill="none" stroke="currentColor" stroke-width="2" '
-            f'stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex:none"><path d="{ICON_PATHS[name]}"/></svg>')
 
 def ring(secs, frac, size=28, color=GOLD, on_dark=True):
     """The one timer: a 3 px ring that drains; the seconds left sit inside with clear space to the stroke."""
@@ -550,8 +539,7 @@ def f7_connection():
 
 
 def offline_panel():
-    gchat = ('<div style="display:flex;align-items:center;gap:10px;min-height:40px;opacity:.45">'
-             '<span style="font-size:16px">Chat</span></div>')
+    gchat = '<div style="display:flex;align-items:center;min-height:40px;opacity:.45;font-size:16px">Chat</div>'
     return play_tab(GUEST, "Casual", offline=True, panel=tpanel("Offline", "You and 3 bots", [], [bot(2), you()], [bot(1, O), bot(3, O)],
                                                                   btn("Start") + LEAVE, extra=gchat))
 
@@ -806,8 +794,7 @@ def play_tab_today(u=GUEST):
 
 
 def streak_chip(n, size=13):
-    """The day streak as Leaderboard.tsx's DayStreak draws it: a gold line flame
-    and the number, no words, only from 2 days on."""
+    """The day streak as Leaderboard.tsx's DayStreak draws it: a gold line flame and N, from 2 days on."""
     return (f'<span style="flex:none;margin-left:6px;color:{GOLD};font-size:{size}px;font-weight:700">{icon("flame", size)}{n}</span>'
             if n >= 2 else "")
 

@@ -20,6 +20,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import unified  # noqa: E402  (panel language now live in the app)
 from unified import seat as useat, mini_table, desk_with  # noqa: E402
+from icons import icon  # noqa: E402
 
 # The copy rule (Jerry 11-14): proposed frames show a title, seats, at most one live status and buttons.
 # Every line the helpers drop is recorded here and written to COPY_CUTS.md.
@@ -227,8 +228,7 @@ def phone(body, active="Play", title=None, user="G", overlay="", tabs=TABS):
 
 
 def chip(name, sub="Guest", initial="G", edit=False):
-    pen = ('<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#9aa3b2" stroke-width="2" stroke-linecap="round" '
-           'stroke-linejoin="round"><path d="M4.5 19.5l1-4L15.5 5.5l3 3-10 10zM13.5 7.5l3 3"/></svg>') if edit else ""
+    pen = icon("pencil", 14, "#9aa3b2") if edit else ""
     return (f'<div style="align-self:center;display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:999px;'
             f'background:#242a35;border:1px solid #333b49;font-size:14px;font-weight:600">'
             f'<span style="width:24px;height:24px;border-radius:12px;background:#2f3a4d;display:flex;align-items:center;justify-content:center;font-size:11px">{initial}</span>'

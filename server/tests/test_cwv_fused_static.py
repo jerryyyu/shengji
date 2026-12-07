@@ -7,7 +7,7 @@ import json
 import numpy as np
 import pytest
 
-from scripts.cwv_shortlist_cost import ScoreTrace
+from scripts.cwv_prepared_lead_probe import ScoreTrace
 from scripts import cwv_prepared_lead_probe as probe
 from shengji.ai import cwv_static_encoding as static
 from shengji.ai.cwv_policy import CompleteWorldEvaluator

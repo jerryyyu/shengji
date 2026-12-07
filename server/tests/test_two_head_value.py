@@ -128,11 +128,6 @@ def test_evaluator_reads_the_named_head_and_binds_it_in_its_identity(two_head_ru
     with torch.no_grad():
         want = torch.softmax(default.model(public, _h, _m, world, persp, head="search-mean"), 1)
     assert np.allclose(p1, want.numpy(), atol=1e-6)
-    # the shared cache keys on the head: two entries, never one reused
-    a = cwv_policy.shared_evaluator(ckpt, threads=1)
-    b = cwv_policy.shared_evaluator(ckpt, threads=1, value_head="search-mean")
-    assert a is not b and a.value_head == "outcome" and b.value_head == "search-mean"
-    assert cwv_policy.shared_evaluator(ckpt, threads=1, value_head="search-mean") is b
     single = two_head_run["tmp"] / "plain" / "best.pt"
     with pytest.raises(cwv_policy.CWVError, match="no search-mean head"):
         cwv_policy.CompleteWorldEvaluator(single, threads=1, value_head="search-mean")
@@ -169,7 +164,8 @@ def test_export_packages_the_named_head(two_head_run, tmp_path):
     torch_search = cwv_policy.CompleteWorldEvaluator(ckpt, threads=1, value_head="search-mean")
     assert np.allclose(search_eval.probabilities(rows), torch_search.probabilities(rows), atol=1e-5)
     assert not np.allclose(search_eval.probabilities(rows), outcome_eval.probabilities(rows))
-    with pytest.raises(cwv_policy.CWVError, match="cannot be overridden"):
+    # a package carries the head chosen at export; shared_evaluator takes no head override
+    with pytest.raises(TypeError, match="value_head"):
         cwv_policy.shared_evaluator(tmp_path / "outcome.npz", threads=1, value_head="search-mean")
     # a package naming a head this schema does not know is refused at open
     import shutil

@@ -190,40 +190,13 @@ def make_bot(name: str, **kw):
     return bot
 
 
-def register_cwv_policies(checkpoint: str, worlds, *, finish_trick: bool = True,
-                          lcb: float = 0.0, receipt: str | None = None,
-                          plies: int | None = None) -> list[str]:
-    """Complete-world-value one-ply arms, named by their VALUE checkpoint.
-
-    The checkpoint is the policy's identity, so
-    every name embeds ``<ckpt8>`` (sha256 of the file, first eight hex) and
-    the world count -- ``mc-cwv-<ckpt8>-w<W>`` -- and a bare ``mc-cwv`` never
-    exists.  ``mc-cwv-prior-<ckpt8>-w<W>`` is the matching NO-LEARNING control: the
-    same ballot, sampler and positions with the training receipt's stratified
-    prior as the value.  The checkpoint is loaded lazily, once per process,
-    and refused when its encoder identity is not the live afterstate encoder.
-    ``plies`` (1 or 2) registers the TWO-PLY bot instead -- net-chosen replies
-    for the rest of the current trick (1) or one more trick (2) --
-    as ``mc-cwv2-<ckpt8>-w<W>[-p2]`` with control ``mc-cwv2-prior-...``.
-    Returns the registered names.
-    """
-    from .cwv_policy import cwv_registry_entries
-    entries = cwv_registry_entries(checkpoint, worlds, finish_trick=finish_trick,
-                                   lcb=lcb, receipt=receipt, plies=plies)
-    REGISTRY.update(entries)
-    return sorted(entries)
-
-
 def _guarded_shortlist_factory(name: str, factory):
     """Wrap a shortlist factory so ``make_bot`` REFUSES anything else.
 
-    The one-ply trap, made unreachable: `register_cwv_policies` looks like the
-    way to register the W32 complete-world-value arm, but the bot it registers
-    under ``mc-cwv-<ckpt8>-w32`` is ``CWVOnePly_w32`` -- a different design
-    that LOSES on the scorecard.  A generator wired to it would run for hours
-    producing data from a policy worse than production, with every progress
-    counter healthy.  So the type is checked at the registry boundary, on
-    whatever the factory returns, and a mismatch raises.
+    A generator wired to a different bot under a shortlist name would run for
+    hours producing data from the wrong policy with every progress counter
+    healthy, so the type is checked at the registry boundary, on whatever the
+    factory returns, and a mismatch raises.
     """
     from ..train.cwv_shortlist import _require_shortlist
 
@@ -238,9 +211,7 @@ def register_cwv_shortlist_policies(checkpoint: str, worlds=(32,),
     registry policies, so ``make_bot`` -- and therefore
     ``harvest/trajectory.py --policy`` -- can reach it.
 
-    Names are ``mc-shortlist-<ckpt8>-w<W>``: distinct by eye from the one-ply
-    ``mc-cwv-<ckpt8>-w<W>`` entries of `register_cwv_policies`, which are NOT
-    this policy.  The default recipe is the screened one (worlds 32,
+    Names are ``mc-shortlist-<ckpt8>-w<W>``.  The default recipe is the screened one (worlds 32,
     alternatives 4, selection_worlds 30, report_worlds 300, encoding
     mlp-static, reuse_successors on); ``recipe`` overrides it.  Returns the
     registered names.
@@ -311,19 +282,6 @@ def register_scaled_policies(base_policy: str, multipliers) -> list[str]:
 
 # Production's compute curve at the ladder's rungs (N=90/R=900, N=300/R=3000).
 register_scaled_policies("mc-s0-report-lcb", (3, 10))
-
-
-def _register_cwv_from_env() -> None:
-    """``SHENGJI_CWV_CKPT`` (+ ``_WORLDS``/``_FINISH_TRICK``/``_LCB``/``_RECEIPT``)
-    registers the arms at import so ``scripts/evaluate.py`` can name them."""
-    import os
-    if not os.environ.get("SHENGJI_CWV_CKPT"):
-        return
-    from .cwv_policy import env_registry_entries
-    REGISTRY.update(env_registry_entries())
-
-
-_register_cwv_from_env()
 
 
 def _register_cwv_shortlist_from_env() -> None:

@@ -15,10 +15,10 @@ SCALE_SCHEDULE_EPOCHS = {"pilot": 60, "shard": 8}
 SCALE_SHARD_ORDER_SEED = 0
 
 
-def ballot_features(trunk, view, candidates):
-    """Per-candidate features from one actor-visible trunk call and public options."""
-    q, g = trunk.first_lead_card_states([_trunk_input(view)])
-    q, g = q[0], g[0]
+ENCODE_BATCH = 256
+
+
+def _features_from_states(q: np.ndarray, g: np.ndarray, *, view: dict, candidates: list) -> np.ndarray:
     held, flags, options, metadata = ballot_layout(view, candidates)
     zeros = np.zeros_like(q[0])
     own = q[held].mean(axis=0) if held else zeros
@@ -26,6 +26,15 @@ def ballot_features(trunk, view, candidates):
     rows = [np.concatenate((common, q[indices].mean(axis=0) if indices else zeros, extra))
             for indices, extra in zip(options, metadata, strict=True)]
     return np.asarray(rows, dtype=np.float32)
+
+
+def ballot_features(trunk, view, candidates):
+    """Per-candidate features from one actor-visible trunk call and public options."""
+    q, g = trunk.first_lead_card_states([_trunk_input(view)])
+    return _features_from_states(q[0], g[0], view=view, candidates=candidates)
+
+
+_DEFAULT_BALLOT_FEATURES = ballot_features
 
 
 @dataclass(frozen=True)
@@ -118,15 +127,23 @@ def _positive_regret(option_values, chosen):
     return (reference - option_values).clamp_min(0)
 
 
-def encode_ballots(trunk, rows, *, feature_encoder=None):
+def encode_ballots(trunk, rows, *, feature_encoder=None, batch_size: int = ENCODE_BATCH):
     """Encode ordered candidate features and their W64 choice and value targets."""
     rows = list(rows)
     if not rows:
         raise ValueError("fitting needs teacher examples")
     if any(not row["candidates"] or len(row["values"]) != len(row["candidates"]) for row in rows):
         raise ValueError("invalid candidate-aligned W64 targets")
-    encode = ballot_features if feature_encoder is None else feature_encoder
-    batches = [encode(trunk, row["actor"], row["candidates"]) for row in rows]
+    if feature_encoder is None and ballot_features is _DEFAULT_BALLOT_FEATURES and hasattr(trunk, "first_lead_card_states"):
+        batches = []
+        for start in range(0, len(rows), batch_size):
+            chunk = rows[start:start + batch_size]
+            qs, gs = trunk.first_lead_card_states([_trunk_input(row["actor"]) for row in chunk])
+            for q, g, row in zip(qs, gs, chunk, strict=True):
+                batches.append(_features_from_states(q, g, view=row["actor"], candidates=row["candidates"]))
+    else:
+        encode = ballot_features if feature_encoder is None else feature_encoder
+        batches = [encode(trunk, row["actor"], row["candidates"]) for row in rows]
     inputs = np.concatenate(batches)
     lengths = [len(batch) for batch in batches]
     chosen = [[candidate["cards"] for candidate in row["candidates"]].index(row["choice"])

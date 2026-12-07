@@ -500,7 +500,7 @@ def predict(model, part, *, device="cpu", rounds_per_batch: int = 32) -> dict[st
             b = make_unified_batch(part, rids, rows)
             o = model(to_device(b, device))
             out["belief"][rows] = o["belief"].float().cpu().numpy()
-            out["q"][rows] = torch.softmax(o["q"].double(), -1).cpu().numpy()
+            out["q"][rows] = torch.softmax(o["q"].float().cpu().double(), -1).numpy()
             out["policy"][rows] = o["policy"].float().cpu().numpy()
     model.train()
     return out

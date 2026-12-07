@@ -26,14 +26,16 @@ def _cache_inputs(cache, checkpoint, recipe, encode_sha):
             calibration_only_internal=placement["layout"] == "calibration-only-internal",
         )
     compress = recorded.get("compression") == "deflate"
+    selective = recorded.get("compression") == "selective-deflate1"
     cache_args = ur.build_parser().parse_args(post_fit.partition_args(
         checkpoint, cache, recipe, 0, encode_rounds=post_fit.MEDIUM_ENCODE_ROUNDS,
         sample_rows=recorded["sample"]["receipt"]["cap_rows"], use_recipe_calibration=True,
-        compress_cache=compress,
+        compress_cache=compress, selective_compress=selective,
     ))
     _, receipt, sample, calibration = ur.cache_input_binding(cache_args)
     expected = ur.cache_encode_settings(cache_args.encode_rounds_per_batch, sample=sample,
-                                        calibration=calibration, compress=compress, placement=placement)
+                                        calibration=calibration, compress=compress,
+                                        selective_compress=selective, placement=placement)
     if expected != recorded:
         raise ValueError("B cache encoding is inconsistent with the matched fit recipe")
     return receipt, expected, placement

@@ -230,12 +230,14 @@ def build_polish_optimizer(
     lr: float,
     weight_decay: float,
     decoupled_wd: bool,
+    fused: bool = False,
 ) -> Any:  # noqa: ANN401
-    """Construct AdamW for polish body parameters, optionally decoupling weight decay."""
+    """Construct AdamW for polish body parameters, optionally decoupling weight decay or fusing on MPS."""
     torch = _torch()
+    opt_kw = {"fused": True} if fused else {}
     if decoupled_wd:
-        return torch.optim.AdamW(decoupled_param_groups(named_body, lr=lr, weight_decay=weight_decay))
-    return torch.optim.AdamW([param for _, param in named_body], lr=lr, weight_decay=weight_decay)
+        return torch.optim.AdamW(decoupled_param_groups(named_body, lr=lr, weight_decay=weight_decay), **opt_kw)
+    return torch.optim.AdamW([param for _, param in named_body], lr=lr, weight_decay=weight_decay, **opt_kw)
 
 
 class ModelEMA:

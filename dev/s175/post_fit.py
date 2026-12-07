@@ -197,11 +197,15 @@ def main(argv=None):
     parser.add_argument("--fit-settings-sha256", required=True)
     parser.add_argument("--init-sha256", required=True)
     parser.add_argument("--compress-cache", action="store_true")
+    parser.add_argument("--selective-compress", action="store_true")
     add_split_cache_arg(parser)
     parser.add_argument("--cache-sample-rows", required=True, type=int)
     parser.add_argument("--arm", required=True, choices=("A", "B"))
     parser.add_argument("--device", required=True, choices=("cpu", "mps"))
     parser.add_argument("--cpu-corun", action="store_true", help="bound CPU usage for arm A post-fit")
+    parser.add_argument("--prefetch", type=int, default=0)
+    parser.add_argument("--defer-stats", action="store_true")
+    parser.add_argument("--resident-shard", action="store_true")
     stage = parser.add_mutually_exclusive_group(required=True)
     stage.add_argument("--cache-worker", type=int, choices=range(WORKERS))
     stage.add_argument("--polish", action="store_true")
@@ -237,7 +241,7 @@ def main(argv=None):
     if paths:
         bind_capacity_paths(paths, args.fit, fit_sha, placement)
     cache_options = dict(sample_rows=args.cache_sample_rows, use_recipe_calibration=True,
-                         compress_cache=args.compress_cache,
+                         compress_cache=args.compress_cache, selective_compress=args.selective_compress,
                          encode_rounds=MEDIUM_ENCODE_ROUNDS if args.arm == "B" else None)
     if args.cpu_corun:
         cache_options["threads"] = CPU_CORUN_THREADS
@@ -249,12 +253,15 @@ def main(argv=None):
     cache_args = ur.build_parser().parse_args(partition_args(checkpoint, cache, recipe, 0, **cache_options))
     _, receipt, binding, calibration = ur.cache_input_binding(cache_args)
     encode = ur.cache_encode_settings(cache_args.encode_rounds_per_batch, sample=binding, calibration=calibration,
-                                      compress=args.compress_cache, placement=placement)
+                                      compress=args.compress_cache, selective_compress=args.selective_compress,
+                                      placement=placement)
     polish_options = dict(threads=CPU_CORUN_THREADS) if args.cpu_corun else {}
     return polish_checkpoint(checkpoint, cache, recipe, output / "polish", epochs=POLISH_EPOCHS, lr=POLISH_LR,
                              expected_sample=receipt, expected_cache_encode=encode, epoch_checkpoint=True,
                              device=args.device, finish_selection=args.finish_selection,
-                             placement=placement, copy_initial_selection=paths is not None, **polish_options)
+                             placement=placement, copy_initial_selection=paths is not None,
+                             prefetch=args.prefetch, defer_stats=args.defer_stats,
+                             resident_shard=args.resident_shard, **polish_options)
 
 
 if __name__ == "__main__":

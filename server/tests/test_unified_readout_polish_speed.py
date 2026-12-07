@@ -185,3 +185,88 @@ def test_the_polish_wrapper_takes_only_typed_speed_knobs(tmp_path, monkeypatch):
     for override in ("speed", "cache_override", "ckpt", "recipe_path"):     # no free-form argv reaches the command
         with pytest.raises(TypeError):
             sz2_polish_arm.polish_checkpoint(ckpt, cache, {}, out, epochs=2, lr=1e-3, **{override: ["--cache", "x"]})
+
+
+def test_selective_cache_npz_stores_projections_uncompressed_and_roundtrips(tmp_path):
+    import zipfile
+
+    rng = np.random.default_rng(17)
+    arrays = _part(rng, 24, True)
+    path = tmp_path / "train-0000.npz"
+    ur.save_cache_npz_selective(path, arrays)
+    with zipfile.ZipFile(path, "r") as zf:
+        types = {info.filename: info.compress_type for info in zf.infolist()}
+    assert types["S.npy"] == zipfile.ZIP_STORED
+    assert types["c.npy"] == zipfile.ZIP_STORED
+    assert types["leaf_planes.npy"] == zipfile.ZIP_DEFLATED
+    assert types["leaf_reply.npy"] == zipfile.ZIP_DEFLATED
+    with np.load(path) as loaded:
+        assert set(loaded.files) == set(arrays)
+        for key, expected in arrays.items():
+            np.testing.assert_array_equal(loaded[key], expected)
+
+
+def test_cache_encode_settings_selective_compress_and_bf16():
+    s = ur.cache_encode_settings(32, selective_compress=True, bf16=True)
+    assert s["compression"] == "selective-deflate1"
+    assert s["bf16"] is True
+    with pytest.raises(ur.UnifiedReadoutError, match="mutually exclusive"):
+        ur.cache_encode_settings(32, compress=True, selective_compress=True)
+
+
+def test_polish_bf16_and_fused_adamw_device_guards_and_mps_smoke(fixture, tmp_path):
+    with pytest.raises(ur.UnifiedReadoutError, match="--bf16"):
+        ur.main(["polish", "--ckpt", str(fixture / "init.pt"), "--cache", str(fixture / "cache"),
+                 "--out", str(tmp_path / "bad_bf16"), "--epochs", "1", "--batch", "64",
+                 "--device", "cpu", "--bf16"])
+    with pytest.raises(ur.UnifiedReadoutError, match="--fused-adamw"):
+        ur.main(["polish", "--ckpt", str(fixture / "init.pt"), "--cache", str(fixture / "cache"),
+                 "--out", str(tmp_path / "bad_fused"), "--epochs", "1", "--batch", "64",
+                 "--device", "cpu", "--fused-adamw"])
+    if torch.backends.mps.is_available():
+        out = tmp_path / "mps_bf16_fused"
+        rc = ur.main(["polish", "--ckpt", str(fixture / "init.pt"), "--cache", str(fixture / "cache"),
+                      "--out", str(out), "--epochs", "1", "--lr", "3e-3", "--batch", "64",
+                      "--threads", "2", "--seed", "1", "--device", "mps",
+                      "--prefetch", "1", "--defer-stats", "--resident-shard", "--bf16", "--fused-adamw"])
+        assert rc == 0
+        saved = torch.load(out / "best.pt", weights_only=False)
+        assert saved["run"]["polish"]["bf16"] is True
+        assert saved["run"]["polish"]["fused_adamw"] is True
+
+
+def test_unified_seq_predict_keeps_double_cast_on_cpu(monkeypatch):
+    from shengji.train import unified_seq as us
+
+    class _NoDeviceDouble:
+        def __init__(self, t):
+            self._t = t
+
+        def float(self):
+            return self._t.float()
+
+        def double(self):
+            raise AssertionError("predict must not call .double() before moving to CPU")
+
+    class _StubModel:
+        def eval(self):
+            return self
+
+        def train(self):
+            return self
+
+        def __call__(self, batch):
+            n = len(batch["X"])
+            return {
+                "belief": torch.zeros((n, 54, 4), dtype=torch.float32),
+                "q": _NoDeviceDouble(torch.zeros((n, ur.OUTCOME_CLASSES), dtype=torch.float32)),
+                "policy": torch.zeros((n, 54), dtype=torch.float32),
+            }
+
+    part = {"X": np.zeros((2, 4), dtype=np.float32)}
+    monkeypatch.setattr(us.bs, "round_batches", lambda p, r, rng: [([0], np.array([0, 1]))])
+    monkeypatch.setattr(us, "make_unified_batch", lambda p, rids, rows: {"X": p["X"][rows]})
+    monkeypatch.setattr(us, "to_device", lambda b, dev: b)
+    out = us.predict(_StubModel(), part, device="cpu")
+    assert out["q"].dtype == np.float64
+    np.testing.assert_allclose(out["q"].sum(axis=-1), np.ones(2), atol=1e-12)

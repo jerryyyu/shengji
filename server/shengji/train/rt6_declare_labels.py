@@ -1,5 +1,7 @@
 """Stream a completed RT6 leg's declaration ballots from its sealed sidecars."""
 
+from collections import OrderedDict
+import copy
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -14,6 +16,8 @@ ACTOR_FIELDS = frozenset({
     "seat", "final", "trump_rank", "banker", "hand", "hand_sizes",
     "declaration", "declarations", "passed",
 })
+_SIDECAR_CACHE_LIMIT = 64
+_SIDECAR_CACHE: OrderedDict[tuple[str, str, int, int, str, str], tuple] = OrderedDict()
 
 
 def read_excluded_keys(path, digest):
@@ -31,13 +35,43 @@ def read_excluded_keys(path, digest):
     return set(keys)
 
 
-def _read_pinned(path, digest):
+def _read_pinned_bytes(path: Path, digest: str) -> bytes:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"{path.name}: expected a regular label source file")
     raw = path.read_bytes()
     if sha256(raw).hexdigest() != digest:
         raise ValueError(f"{path.name}: label source digest differs")
-    return json.loads(raw)
+    return raw
+
+
+def _read_pinned(path, digest):
+    return json.loads(_read_pinned_bytes(path, digest))
+
+
+def _load_verified_sidecar(raw: bytes, key: tuple[str, str, int, int, str, str]) -> tuple:
+    cached = _SIDECAR_CACHE.get(key)
+    if cached is not None:
+        _SIDECAR_CACHE.move_to_end(key)
+        return cached
+    _, run_id, index, seed, model_sha, draw_trump = key
+    side = json.loads(raw)
+    if (side["schema"], side["run_id"], side["cluster"], side["seed"]) != (
+            SHARD_SCHEMA, run_id, index, seed):
+        raise ValueError("RT6 declaration sidecar identity differs")
+    capture = side.get("declare_teacher")
+    if not isinstance(capture, dict) or capture.get("model_sha") != model_sha:
+        raise ValueError("RT6 declaration sidecar teacher differs")
+    mirrors = capture["rounds"]
+    if ([(entry["mirror"], entry["seed"]) for entry in mirrors] != [(0, seed), (1, seed)]
+            or any(not _valid_number(entry["seconds"]) or entry["seconds"] < 0 for entry in mirrors)):
+        raise ValueError("RT6 declaration mirror coverage differs")
+    parsed = [_checked_rows(entry["rows"], draw_trump) for entry in mirrors]
+    cached = (tuple(parsed[0] + parsed[1]), (len(parsed[0]), len(parsed[1])),
+              sum(entry["seconds"] for entry in mirrors))
+    _SIDECAR_CACHE[key] = cached
+    if len(_SIDECAR_CACHE) > _SIDECAR_CACHE_LIMIT:
+        _SIDECAR_CACHE.popitem(last=False)
+    return cached
 
 
 def _valid_number(value):
@@ -78,21 +112,13 @@ class Leg:
         if (shard["cluster"], shard["seed"], shard["sidecar"]) != (index, seed, relative):
             raise ValueError("RT6 declaration sidecar inventory differs")
         before_read()
-        side = _read_pinned(self.store / relative, shard["sidecar_sha256"])
-        if (side["schema"], side["run_id"], side["cluster"], side["seed"]) != (
-                SHARD_SCHEMA, self.manifest["run_id"], index, seed):
-            raise ValueError("RT6 declaration sidecar identity differs")
-        capture = side.get("declare_teacher")
-        if not isinstance(capture, dict) or capture.get("model_sha") != self.model_sha:
-            raise ValueError("RT6 declaration sidecar teacher differs")
-        mirrors = capture["rounds"]
-        if ([(entry["mirror"], entry["seed"]) for entry in mirrors] != [(0, seed), (1, seed)]
-                or any(not _valid_number(entry["seconds"]) or entry["seconds"] < 0 for entry in mirrors)):
-            raise ValueError("RT6 declaration mirror coverage differs")
-        rows = [_checked_rows(entry["rows"], self.draws[index][0]) for entry in mirrors]
-        return dict(seed=seed, key=self.keys[index], rows=rows[0] + rows[1],
-                    mirror_counts=[len(rows[0]), len(rows[1])],
-                    teacher_seconds=sum(entry["seconds"] for entry in mirrors))
+        raw = _read_pinned_bytes(self.store / relative, shard["sidecar_sha256"])
+        rows, counts, secs = _load_verified_sidecar(
+            raw, (shard["sidecar_sha256"], self.manifest["run_id"], index, seed,
+                  self.model_sha, self.draws[index][0]),
+        )
+        return dict(seed=seed, key=self.keys[index], rows=copy.deepcopy(list(rows)),
+                    mirror_counts=list(counts), teacher_seconds=secs)
 
 
 def open_leg(store, terminal, terminal_sha, *, model_sha, excluded_keys=(), before_read=lambda: None):

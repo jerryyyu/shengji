@@ -132,6 +132,7 @@ def test_reader_refuses_an_unpinned_or_incomplete_input(tmp_path, change, messag
     if change == "missing_shard":
         shards[-1].unlink()
     elif change == "edited_shard":
+        shards[0].chmod(0o644)  # published shards are read-only
         shards[0].write_bytes(shards[0].read_bytes() + b"\n")
     elif change == "bury_count":
         manifest = json.loads((store / "manifest.json").read_text())

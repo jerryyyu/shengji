@@ -56,7 +56,7 @@ from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 import numpy as np
 
@@ -65,6 +65,10 @@ from ..rl.encode import CARD_INDEX, N_CARDS
 from .belief_labels import (BeliefLabelError, Decision, cluster_paths, excluded_windows,
                             iter_decisions, role_of, seed_excluded, split_of)
 from .data import deal_key
+
+if TYPE_CHECKING:
+    from ..ai.mcbot import MCBot
+    from ..engine.round import Round
 
 SCHEMA = "shengji-world-weighting-v1"
 #: seat-relative receivers of a world's copies: next, partner, previous, kitty
@@ -324,10 +328,40 @@ class HiddenLayout:
         return len(self.free)
 
 
-def hidden_layout(sampler, rnd, seat, mem, true_hands, true_buried) -> HiddenLayout:
+def _public_pins(sampler: MCBot, mem: Memory, sizes: dict) -> tuple[dict, Counter]:
+    """`MCBot._sample_hands`'s public pins per other seat, and their copies."""
+    pinned: Counter = Counter()
+    pre: dict = {s: [] for s in sizes}
+    if not getattr(sampler, "DECLARER_PIN", True):
+        return pre, pinned
+    for code, (dseat, ncopies) in iter_known(mem):
+        take = min(ncopies, sizes[dseat] - len(pre[dseat])) if dseat in pre else 0
+        pre.get(dseat, []).extend([code] * take)
+        pinned[code] += take
+    return pre, +pinned
+
+
+def _true_receivers(others: tuple[int, ...], pre: dict, deal: tuple[Sequence[Sequence[str]], Sequence[str]], *,
+                    kitty_slots: int) -> list:
+    """Each hidden copy with its true receiver (a seat or ``"kitty"``), in a canonical order."""
+    true_hands, true_buried = deal
+    truth = []
+    for s in others:
+        if Counter(pre[s]) - Counter(true_hands[s]):
+            raise ValueError(f"a public pin of seat {s} is not in its true hand")
+        rest = Counter(true_hands[s]) - Counter(pre[s])
+        truth.extend((card, s) for card in sorted(rest.elements()))
+    if kitty_slots:
+        truth.extend((card, "kitty") for card in sorted(true_buried))
+    return truth
+
+
+def hidden_layout(sampler: MCBot, rnd: Round, seat: int, *, mem: Memory,
+                  deal: tuple[Sequence[Sequence[str]], Sequence[str]]) -> HiddenLayout:
     """`MCBot._sample_hands`'s pool, sizes and public pins, plus each hidden
-    copy's true receiver.  Raises ``ValueError`` when the true deal does not
-    complete that pool (a contract defect, never a sampling accident)."""
+    copy's true receiver; ``deal`` is the true ``(hands, buried)``.  Raises
+    ``ValueError`` when the true deal does not complete that pool (a contract
+    defect, never a sampling accident)."""
     pool = list(mem.unseen.elements())
     if seat == rnd.banker:
         if not getattr(mem, "own_kitty_known", False):
@@ -339,33 +373,20 @@ def hidden_layout(sampler, rnd, seat, mem, true_hands, true_buried) -> HiddenLay
     sizes = {s: len(rnd.hands[s]) for s in others}
     if len(pool) != sum(sizes.values()) + kitty_slots:
         raise ValueError("unseen pool does not fill the other hands and the hidden kitty")
-    pinned: Counter = Counter()
-    pre: dict = {s: [] for s in others}
-    if getattr(sampler, "DECLARER_PIN", True):
-        for code, (dseat, ncopies) in iter_known(mem):
-            if dseat in pre:
-                take = min(ncopies, sizes[dseat] - len(pre[dseat]))
-                for _ in range(take):
-                    pre[dseat].append(code)
-                    pinned[code] += 1
+    pre, pinned = _public_pins(sampler, mem, sizes)
     free = sorted((Counter(pool) - pinned).elements())
-    truth = []
-    for s in others:
-        rest = Counter(true_hands[s]) - Counter(pre[s])
-        if Counter(pre[s]) - Counter(true_hands[s]):
-            raise ValueError(f"a public pin of seat {s} is not in its true hand")
-        truth.extend((card, s) for card in sorted(rest.elements()))
-    if kitty_slots:
-        truth.extend((card, "kitty") for card in sorted(true_buried))
+    truth = _true_receivers(others, pre, deal, kitty_slots=kitty_slots)
     if Counter(card for card, _ in truth) != Counter(free):
         raise ValueError("the true deal does not complete the sampler's hidden pool")
+    true_hands, true_buried = deal
     return HiddenLayout(seat=seat, others=others, sizes=sizes, kitty_slots=kitty_slots,
                         known_kitty=known_kitty, pre=pre, free=free, truth=truth,
                         true_hands=[list(h) for h in true_hands],
                         true_buried=sorted(true_buried))
 
 
-def agreement(layout: HiddenLayout, hands, buried) -> tuple[int, bool]:
+def agreement(layout: HiddenLayout, hands: Sequence[Sequence[str]],
+              buried: Sequence[str]) -> tuple[int, bool]:
     """``(hidden copies with their true receiver, is the true deal)`` for one world."""
     matched = 0
     exact = True
@@ -393,7 +414,7 @@ def collect_state(view: StateView, predict, version: int, *, worlds: int, cap: i
     t0 = time.perf_counter()
     sampler, mem, ws, stats = (draw or served_worlds)(
         rnd, seat, d.refusals, worlds, _state_seed(key, d.round_index, d.decision_index))
-    layout = hidden_layout(sampler, rnd, seat, mem, rnd.hands, rnd.buried)
+    layout = hidden_layout(sampler, rnd, seat, mem=mem, deal=(rnd.hands, rnd.buried))
     agree = np.empty(len(ws), np.float32)
     for w, (hands, buried) in enumerate(ws):
         matched, _ = agreement(layout, hands, buried)

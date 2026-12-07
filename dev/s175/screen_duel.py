@@ -2,6 +2,7 @@
 import argparse
 from array import array
 from collections import Counter
+from hashlib import file_digest
 import json
 from pathlib import Path
 import re
@@ -43,7 +44,11 @@ CAPACITY_SUFFIX = "-capacity-product-v1"
 CAPACITY_ATTEMPTS = 512
 CAPACITY_MEAN = 0.01
 PLAY_RIDER_ARM = "A-ubv-play-riders-vs-ubv"
-PAIRED_ARMS = (PAIRED_BURY_ARM, UNIFIED_DECLARE_ARM, CAPACITY_ARM, PLAY_RIDER_ARM)
+COMBO_ARM = "R56-s190-combo-vs-R56"
+COMBO_WINDOW = "s190-combo-2941260000"
+COMBO_SHA256 = "8fd136cdb93d26289f6468d7be8395cea7fccac0d87e78545b90fb980870854e"
+WINDOWED_DEV_ARMS = (PLAY_RIDER_ARM, COMBO_ARM)
+PAIRED_ARMS = (PAIRED_BURY_ARM, UNIFIED_DECLARE_ARM, CAPACITY_ARM, *WINDOWED_DEV_ARMS)
 BURY_ARMS = (UNIFIED_BURY_ARM, WIDE_BURY_ARM, *PAIRED_ARMS)
 SCREEN_ARMS = ("A", "B", *BURY_ARMS)
 WIDE_BURY_DEALS = 1_000
@@ -56,7 +61,16 @@ REVISED_FAULT_SHARE = 0.0001
 PAIR_KEYS = {f"SHENGJI_PV_{model}_{field}" for model in ("UNIFIED", "BELIEF") for field in ("CKPT", "SHA256")}
 
 
+def package_keys(arm: str) -> set[str]:
+    return {"SHENGJI_PV_UNIFIED_CKPT", "SHENGJI_PV_UNIFIED_SHA256"} if arm == COMBO_ARM else PAIR_KEYS
+
+
 def eligible_screen_env(root, arm, *pins, **options):
+    if arm == COMBO_ARM:
+        if any(pins) or options:
+            raise ValueError("the combo uses its selected package, without a fit export override")
+        package = Path(root).resolve() / "combo.npz"
+        return {"SHENGJI_PV_UNIFIED_CKPT": str(package), "SHENGJI_PV_UNIFIED_SHA256": COMBO_SHA256}
     if arm in BURY_ARMS:
         arm = "A"
         options["arm_a_only"] = True
@@ -64,17 +78,25 @@ def eligible_screen_env(root, arm, *pins, **options):
 
 
 def side_envs(directories, package_env, arm="A"):
-    manifest = releases.load(55)
-    if set(package_env) != PAIR_KEYS:
-        raise ValueError("the challenger must supply exactly one unified and belief package pair")
+    manifest = releases.load(56 if arm == COMBO_ARM else 55)
+    if set(package_env) != package_keys(arm):
+        raise ValueError("challenger package pins differ from the comparison contract")
     paths = {}
     for directory in directories:
         paths.update(releases.package_paths(manifest, Path(directory).resolve()))
     if set(paths) != set(manifest["packages"]):
-        raise ValueError(f"missing release 55 packages: {sorted(set(manifest['packages']) - set(paths))}")
+        raise ValueError(f"missing control packages: {sorted(set(manifest['packages']) - set(paths))}")
     control = releases.local_env(manifest, paths)
     challenger = dict(control, **package_env)
-    if arm in BURY_ARMS:
+    if arm == COMBO_ARM:
+        package = Path(challenger["SHENGJI_PV_UNIFIED_CKPT"])
+        if (not package.is_absolute() or not package.is_file() or package.resolve() != package
+                or challenger["SHENGJI_PV_UNIFIED_SHA256"] != COMBO_SHA256):
+            raise ValueError("S190 combo package differs from its reviewed pin")
+        with package.open("rb") as data:
+            if file_digest(data, "sha256").hexdigest() != COMBO_SHA256:
+                raise ValueError("S190 combo package differs from its reviewed pin")
+    elif arm in BURY_ARMS:
         challenger = served_config.apply_overrides(challenger, ("ubv",))
     if arm == WIDE_BURY_ARM:
         challenger[WIDE_BURY_K_ENV] = "128"
@@ -150,7 +172,7 @@ def _validate_score(mirror, where):
 
 
 def _deal_count(arm):
-    return WIDE_BURY_DEALS if arm in (WIDE_BURY_ARM, PAIRED_BURY_ARM, CAPACITY_ARM, PLAY_RIDER_ARM) else SCREEN_DEALS
+    return WIDE_BURY_DEALS if arm in (WIDE_BURY_ARM, PAIRED_BURY_ARM, CAPACITY_ARM, *WINDOWED_DEV_ARMS) else SCREEN_DEALS
 
 
 def _reservation(arm, seed0, deals, rehearsal, *, confirmation=False):
@@ -264,7 +286,7 @@ class CapacitySide:
 def _site_checks(arm, unified_model):
     if arm not in BURY_ARMS:
         return dict(sites=())
-    if not isinstance(unified_model, str) or len(unified_model) != 8:
+    if arm != COMBO_ARM and (not isinstance(unified_model, str) or len(unified_model) != 8):
         raise ValueError("missing A unified bury model identity")
     checks = dict(sites=("bury",), unified_model=unified_model)
     if arm in PAIRED_ARMS:
@@ -275,6 +297,9 @@ def _site_checks(arm, unified_model):
 
 
 def bury_model(arm, package_env):
+    if arm == COMBO_ARM:
+        baseline = releases.load(56)["env"]["SHENGJI_PV_UNIFIED_SHA256"]
+        return {"def": baseline[:8], "ex": package_env["SHENGJI_PV_UNIFIED_SHA256"][:8]}
     if arm in BURY_ARMS:
         return package_env["SHENGJI_PV_UNIFIED_SHA256"][:8]
     return None
@@ -318,14 +343,15 @@ def _score(result, names, levels, points, samples):
         candidate_bury = result["bury_timing"]["ex"]
         if candidate_bury is None:
             raise ValueError("missing candidate bury timing")
-        if not result["rehearsal"] and not s208 and result["arm"] not in (CAPACITY_ARM, PLAY_RIDER_ARM):
+        if not result["rehearsal"] and not s208 and result["arm"] not in (CAPACITY_ARM, *WINDOWED_DEV_ARMS):
             result["bury_bar"] = dict(p99_seconds=3, fallbacks=0)
             if result["arm"] == PAIRED_BURY_ARM:
                 result["bury_bar"] = dict(p99_seconds=1.0, fallbacks=0)
             elif "fault_policy" in result:
                 result["bury_bar"] = dict(p99_seconds=3, fallback_max_share=float(REVISED_FAULT_SHARE))
-    if result["arm"] == PLAY_RIDER_ARM:
-        result["play_timing"]["A_ubv"] = result["play_timing"].pop("R55")
+    if result["arm"] in WINDOWED_DEV_ARMS:
+        name = "R56" if result["arm"] == COMBO_ARM else "A_ubv"
+        result["play_timing"][name] = result["play_timing"].pop("R55")
     if result["rehearsal"]:
         return dict(result, verdict="REHEARSAL_VALID")
     if s208:
@@ -343,7 +369,7 @@ def _score(result, names, levels, points, samples):
         bar = dict(mean=readout.CONFIRM_BAR_MEAN, lb95_two_sided=readout.CONFIRM_BAR_LB95)
     else:
         minimum_mean = {WIDE_BURY_ARM: WIDE_BURY_MEAN, CAPACITY_ARM: CAPACITY_MEAN,
-                        PLAY_RIDER_ARM: 0.010}.get(
+                        PLAY_RIDER_ARM: 0.010, COMBO_ARM: 0.015}.get(
             result["arm"], readout.SCREEN_BAR_MEAN)
         passed = levels["mean"] >= minimum_mean and levels["lb80"] > readout.SCREEN_BAR_LB80
         bar = dict(mean=minimum_mean, lb80=readout.SCREEN_BAR_LB80)
@@ -358,7 +384,7 @@ def _score(result, names, levels, points, samples):
 def analyze(slots, *, arm, seed0, deals, package_dirs, package_env, rehearsal):
     """Score one reservation after the caller authenticates the slot bytes."""
     _reservation(arm, seed0, deals, rehearsal)
-    if arm == UNIFIED_DECLARE_ARM or (arm in (PAIRED_BURY_ARM, CAPACITY_ARM, PLAY_RIDER_ARM) and not rehearsal):
+    if arm == UNIFIED_DECLARE_ARM or (arm in (PAIRED_BURY_ARM, CAPACITY_ARM, *WINDOWED_DEV_ARMS) and not rehearsal):
         raise ValueError("the paired comparison requires the sealed streaming reader")
     validity, rows = validate_slots(slots, arm=arm, seed0=seed0, deals=deals,
                                     package_dirs=package_dirs, package_env=package_env)
@@ -481,10 +507,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-root", required=True, type=Path)
     parser.add_argument("--arm", required=True, choices=SCREEN_ARMS)
-    parser.add_argument("--r55-inputs-sha256", required=True)
-    parser.add_argument("--fit-settings-sha256", required=True)
-    parser.add_argument("--init-sha256", required=True)
-    parser.add_argument("--baseline-sha256", required=True)
+    parser.add_argument("--r55-inputs-sha256")
+    parser.add_argument("--fit-settings-sha256")
+    parser.add_argument("--init-sha256")
+    parser.add_argument("--baseline-sha256")
     parser.add_argument("--source-root", type=Path)
     parser.add_argument("--heldout-source-root", type=Path)
     parser.add_argument("--initializer-path", type=Path)
@@ -497,6 +523,9 @@ def main(argv=None):
     parser.add_argument("--arm-b-only", action="store_true")
     parser.add_argument("--confirmation", action="store_true")
     args = parser.parse_args(argv)
+    if args.arm != COMBO_ARM and not all((args.r55_inputs_sha256, args.fit_settings_sha256,
+                                          args.init_sha256, args.baseline_sha256)):
+        parser.error("the selected fit requires all four source pins")
     if args.arm_b_only and args.arm != "B":
         parser.error("--arm-b-only requires arm B")
     start = args.seed0 if args.start_seed is None else args.start_seed

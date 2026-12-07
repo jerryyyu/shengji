@@ -46,24 +46,10 @@ describe("no emoji as decoration", () => {
     "components/SettingsList.tsx ✓": [1, "marks the chosen language"],
     "queue/TablePanel.tsx ✓": [1, "marks a seat that is ready"],
   };
-  /** Marks still to replace, each with its uses and proposed fix; the fix
-   *  removes the entry. */
-  const KNOWN: Record<string, [number, string]> = {
-    "components/Table.tsx 💬": [1, "chat button: a currentColor SVG speech bubble from icons.svg"],
-    "components/Leaderboard.tsx 🔥": [1, "day streak: the number alone, or one SVG mark shared with Me"],
-    "components/GuestChip.tsx ✎": [1, "name chip: an SVG pencil, or no glyph (the chip itself is the control)"],
-    "components/AccountChip.tsx ✎": [1, "name chip: the same SVG pencil as GuestChip"],
-    "components/GuestChip.tsx 🎲": [1, "random-name button: an SVG die"],
-    "components/ReplayView.tsx ⏮": [1, "replay controls: one SVG set (first, back, play, next)"],
-    "components/ReplayView.tsx ◀": [1, "replay controls: one SVG set"],
-    "components/ReplayView.tsx ▶": [1, "replay controls: one SVG set"],
-    "components/ReplayView.tsx ⏭": [1, "replay controls: one SVG set"],
-    "guides/interactive.ts ▶": [1, "guide play button: the same SVG play mark"],
-  };
   // the stars are named because Unicode versions disagree on whether they are pictographic
   const PICTO = /\p{Extended_Pictographic}|[\u2605\u2606\u2700-\u27BF]|\uFE0F/gu;
 
-  it("only the suits, the listed state marks and the known cases appear in UI source, as often as listed", () => {
+  it("only the suits and the listed state marks appear in UI source, as often as listed", () => {
     const found: Record<string, number> = {};
     for (const f of walk(SRC, (n) => /\.tsx?$/.test(n) && !/\.test\.tsx?$/.test(n) && !n.endsWith(".d.ts"))) {
       const file = rel(f);
@@ -71,8 +57,8 @@ describe("no emoji as decoration", () => {
       const code = readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
       for (const m of code.matchAll(PICTO)) if (!SUITS.has(m[0])) found[`${file} ${m[0]}`] = (found[`${file} ${m[0]}`] ?? 0) + 1;
     }
-    const listed = Object.fromEntries(Object.entries({ ...ALLOWED, ...KNOWN }).map(([k, [n]]) => [k, n]));
-    expect(found, "Emoji decorate; use an SVG icon in currentColor (VISUAL.md, 'Motivated elements'). A fixed mark removes its entry").toEqual(listed);
+    const listed = Object.fromEntries(Object.entries(ALLOWED).map(([k, [n]]) => [k, n]));
+    expect(found, "Emoji decorate; use an SVG icon in currentColor (VISUAL.md, 'Motivated elements')").toEqual(listed);
   });
 });
 

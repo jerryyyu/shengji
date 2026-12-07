@@ -93,13 +93,13 @@ describe("GoogleSignIn", () => {
       .mockRejectedValueOnce(Object.assign(new Error("cancel"), { code: "USER_CANCELLED" }))
       .mockResolvedValueOnce({ provider: "google", result: { idToken: "jwt.tok" } });
     fakeShell({ initialize: vi.fn(() => Promise.resolve()), login, logout: vi.fn() });
-    loginWithGoogle.mockRejectedValue(new Error("Sign-in rejected (bad_audience)."));
+    loginWithGoogle.mockRejectedValue(new Error("Sign-in failed. Try again."));
     await render();
     const button = host.querySelector<HTMLButtonElement>(".google-signin-native")!;
     await act(async () => button.click());
     expect(host.querySelector(".lobby-error")).toBeNull();
     await act(async () => button.click());
-    expect(host.querySelector(".lobby-error")?.textContent).toBe("Sign-in rejected (bad_audience).");
+    expect(host.querySelector(".lobby-error")?.textContent).toBe("Sign-in failed. Try again.");
     expect(signedIn).not.toHaveBeenCalled();
   });
 
@@ -227,7 +227,7 @@ describe("sign-in telemetry", () => {
       .mockResolvedValue({ provider: "google", result: { idToken: "jwt.tok" } });
     fakeShell({ initialize: vi.fn(() => Promise.resolve()), login, logout: vi.fn() });
     const user = { name: "Jerry Yu", email: "j@example.com", picture: null, display_name: null, name_shown: "Jerry" };
-    loginWithGoogle.mockRejectedValueOnce(new Error("Sign-in rejected (bad_audience).")).mockResolvedValueOnce(user);
+    loginWithGoogle.mockRejectedValueOnce(new Error("Sign-in failed. Try again.")).mockResolvedValueOnce(user);
     await render();
     const button = host.querySelector<HTMLButtonElement>(".google-signin-native")!;
     await act(async () => button.click());
@@ -243,7 +243,7 @@ describe("sign-in telemetry", () => {
 
   it("the website's button sends done or error when Google hands back a credential", async () => {
     const user = { name: "Jerry Yu", email: "j@example.com", picture: null, display_name: null, name_shown: "Jerry" };
-    loginWithGoogle.mockResolvedValueOnce(user).mockRejectedValueOnce(new Error("Sign-in rejected (nonce)."));
+    loginWithGoogle.mockResolvedValueOnce(user).mockRejectedValueOnce(new Error("Sign-in failed. Try again."));
     await render();
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     const { callback } = gis.initialize.mock.calls[0][0] as { callback: (r: { credential: string }) => void };

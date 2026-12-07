@@ -11,6 +11,7 @@ import Hand from "./Hand";
 import type { HandRects } from "./Hand";
 import TrickArea from "./TrickArea";
 import { GamesHead, GamesNotice, GamesUnavailable, SignInPrompt } from "./GamesStatus";
+import { LineIcon } from "../LineIcon";
 
 const NO_SELECTION = new Set<number>();
 const noToggle = () => {};
@@ -169,14 +170,14 @@ export function ReplayBoard({ replay }: { replay: Replay }) {
       <p className="replay-caption" aria-live="polite">{caption(replay, frame)}</p>
       <div className="replay-controls">
         <button className="btn subtle" aria-label={t("watch.back")} disabled={at === 0}
-                onClick={() => go(stepTrick(replay, at, -1))}>⏮</button>
+                onClick={() => go(stepTrick(replay, at, -1))}><LineIcon name="first" /></button>
         <button className="btn subtle" aria-label={t("me.replay.prevPlay")} disabled={at === 0}
-                onClick={() => go(at - 1)}>◀</button>
+                onClick={() => go(at - 1)}><LineIcon name="back" /></button>
         <span className="replay-step">{at + 1}/{last + 1}</span>
         <button className="btn subtle" aria-label={t("me.replay.nextPlay")} disabled={at === last}
-                onClick={() => go(at + 1)}>▶</button>
+                onClick={() => go(at + 1)}><LineIcon name="forward" /></button>
         <button className="btn subtle" aria-label={t("watch.forward")} disabled={at === last}
-                onClick={() => go(stepTrick(replay, at, 1))}>⏭</button>
+                onClick={() => go(stepTrick(replay, at, 1))}><LineIcon name="last" /></button>
         {replay.trickCount > 0 ? (
           <select className="replay-jump" aria-label={t("me.replay.jump")}
                   value={frame.trickNo > 0 ? String(frame.trickNo) : ""}
@@ -230,7 +231,7 @@ export default function ReplayView({ id, round }: { id: string; round: number })
       {res === null ? <GamesNotice title={t("common.loading")} />
         : !res.ok ? (res.reason === "signed_out" ? <SignInPrompt />
           : res.reason === "not_found" ? <GamesUnavailable />
-          : <p className="lobby-error" role="alert">{t("me.replay.failed", { status: res.status || t("me.noConnection") })}</p>)
+          : <p className="lobby-error" role="alert">{t(res.status ? "me.replay.failed" : "me.noConnection")}</p>)
         : replay && replay.frames.length ? <ReplayBoard replay={replay} />
         : <GamesUnavailable />}
     </div>

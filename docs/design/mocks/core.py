@@ -6,6 +6,7 @@ unified Play table. All frames are drawn HTML: no screenshot shows the decided d
 """
 import pathlib
 import heard
+from icons import icon
 
 import build as b
 from build import (B, FONT, G, GOLD, O, btn, chip, grp, chev, sw, ghead, phone, sheet, shot, seat,
@@ -463,7 +464,7 @@ def ipad_fill(w=1376, h=1032):
     tcw = round(hcw * .72)
     hud = (f'<div style="position:absolute;left:0;right:0;top:0;height:60px;background:#171a21;border-bottom:1px solid #2b323e;display:flex;align-items:center;'
            f'justify-content:space-between;padding:0 24px;font:700 15px {FONT}"><span><span style="color:{B}">●</span> Us 2 &nbsp; ♣ 2 &nbsp; '
-           f'<span style="color:{O}">●</span> Them 2 &nbsp; <span style="color:{O}">35</span>/80</span><span>💬 &nbsp; ⋯</span></div>')
+           f'<span style="color:{O}">●</span> Them 2 &nbsp; <span style="color:{O}">35</span>/80</span><span>{icon("chat")} &nbsp; ⋯</span></div>')
 
     def seat_panel(name, team, x=None, right=None, y=0):
         pos = f"left:{x}px" if x is not None else f"right:{right}px"
@@ -538,8 +539,7 @@ def f7_connection():
 
 
 def offline_panel():
-    gchat = ('<div style="display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;background:rgba(17,20,26,.4);border:1px solid #333b49;opacity:.45">'
-             '<span style="font-size:15px">💬</span><span style="font-size:13px;font-weight:700">Chat</span></div>')
+    gchat = '<div style="display:flex;align-items:center;min-height:40px;opacity:.45;font-size:16px">Chat</div>'
     return play_tab(GUEST, "Casual", offline=True, panel=tpanel("Offline", "You and 3 bots", [], [bot(2), you()], [bot(1, O), bot(3, O)],
                                                                   btn("Start") + LEAVE, extra=gchat))
 
@@ -747,7 +747,7 @@ def build_core():
     for i, (anchor, title, fn) in enumerate(FLOWS, 1):
         rows = "".join(b.row(lbl, steps, "proposed") for lbl, steps in fn())
         if anchor == "game-over":
-            rows = rows.replace('<span class="tag proposed">proposed</span>', '<span class="tag undecided">proposed — not decided</span>')
+            rows = rows.replace('<span class="tag proposed">Proposed</span>', '<span class="tag undecided">Proposed, not decided</span>')
         secs.append(f'<section id="{anchor}" class="flow"><h2><span class="num">{i}</span>{title}</h2><div class="rows">{rows}</div></section>')
     toc = "".join(f'<li><a href="#{a}">{t}</a></li>' for a, t, _ in FLOWS)
     qs = "".join(f"<li>{q}</li>" for q in QUESTIONS)
@@ -794,9 +794,8 @@ def play_tab_today(u=GUEST):
 
 
 def streak_chip(n, size=13):
-    """The day streak as Leaderboard.tsx's DayStreak draws it: a gold flame and
-    the number, no words, only from 2 days on."""
-    return (f'<span style="flex:none;margin-left:6px;color:{GOLD};font-size:{size}px;font-weight:700">\U0001F525{n}</span>'
+    """The day streak as Leaderboard.tsx's DayStreak draws it: a gold line flame and N, from 2 days on."""
+    return (f'<span style="flex:none;margin-left:6px;color:{GOLD};font-size:{size}px;font-weight:700">{icon("flame", size)}{n}</span>'
             if n >= 2 else "")
 
 
@@ -906,7 +905,7 @@ def name_sheet(name="Gentle Tractor", device_line=True):
     """The one identity sheet (components/GuestChip.tsx IdentitySheet): name with the die, sign-in, terms, Done."""
     field = ('<div style="height:48px;border-radius:12px;background:#11141a;border:1.5px solid #f2c14e;display:flex;align-items:center;'
              f'justify-content:space-between;padding:0 8px 0 14px;font-size:17px"><span>{name}<span style="display:inline-block;width:2px;height:20px;'
-             'background:#f2c14e;margin-left:2px;vertical-align:middle"></span></span><span style="font-size:20px">🎲</span></div>')
+             'background:#f2c14e;margin-left:2px;vertical-align:middle"></span></span>' + icon("die", 20) + '</div>')
     status = '<div style="font-size:13px;color:#9aa3b2;text-align:center">On this iPhone only</div>' if device_line else ""
     signin = ('<div style="display:flex;flex-direction:column;gap:8px">' + provider_btn("Sign in with Apple", "apple")
               + provider_btn("Sign in with Google", "google") + '</div>')

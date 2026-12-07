@@ -23,6 +23,7 @@
 import { card, DiagramError, esc, onResetIds, spoken, zhText, type Lang } from "./cards.ts";
 import { HOWTO_JS, howtoConfig } from "./howto.ts";
 import { TOK } from "../tokens.ts";
+import { lineIconSvg } from "../lineIcons.ts";
 
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
 const W = 50;
@@ -268,10 +269,10 @@ export function renderPlay(f: Record<string, string>, lang: Lang, inline: Inline
   steps.push(`<li data-step="${total}"><p>${inline(b.say[4])}</p><p class="gi-res">${esc(result)}${lang === "en" ? "." : "。"}${tallyLine}</p></li>`);
 
   const controls = `<div class="gi-ctl" role="group" aria-label="${t.controls}" hidden>`
-    + `<button type="button" data-gi="replay" aria-label="${t.replay}">⟲</button>`
-    + `<button type="button" data-gi="back" aria-label="${t.back}">‹</button>`
-    + `<button type="button" data-gi="play" aria-label="${t.play}">▶</button>`
-    + `<button type="button" data-gi="next" aria-label="${t.next}">›</button>`
+    + `<button type="button" data-gi="replay" aria-label="${t.replay}">${lineIconSvg("replay")}</button>`
+    + `<button type="button" data-gi="back" aria-label="${t.back}">${lineIconSvg("back")}</button>`
+    + `<button type="button" data-gi="play" aria-label="${t.play}">${lineIconSvg("play", "line-icon gi-go")}${lineIconSvg("pause", "line-icon gi-stop")}</button>`
+    + `<button type="button" data-gi="next" aria-label="${t.next}">${lineIconSvg("forward")}</button>`
     + `<span class="gi-n" aria-hidden="true"></span></div>`;
   const caption = f.caption ? `<figcaption>${inline(f.caption)}</figcaption>` : "";
   return `<figure class="gi gi-play" data-gi-play data-total="${total}" tabindex="-1">${svg}${controls}`
@@ -434,6 +435,10 @@ export const INTERACTIVE_CSS = `
   .gi-ctl button:focus-visible, .gi-lctl button:focus-visible, .gi-lctl select:focus-visible, .gi-opts button:focus-visible,
   .gi-ans summary:focus-visible { outline: 2px solid ${TOK.gold}; outline-offset: 2px; }
   .gi-ctl button:disabled { opacity: .4; cursor: default; }
+  .gi-ctl button { display: inline-grid; place-items: center; }
+  .gi-ctl .line-icon { width: 20px; height: 20px; }
+  .gi-ctl .gi-stop, .gi-ctl .gi-on .gi-go { display: none; }
+  .gi-ctl .gi-on .gi-stop { display: block; }
   .gi-n { margin-left: auto; font-size: 14px; color: ${TOK.textDim}; }
   .gi-lctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
   .gi-lctl [role="group"] { display: flex; gap: 6px; }
@@ -503,13 +508,13 @@ const SCRIPT = `
     var seen = null;
     function stop() {
       if (timer) { clearInterval(timer); timer = null; }
-      btn.play.textContent = "\\u25b6"; btn.play.setAttribute("aria-label", C.play);
+      btn.play.classList.remove("gi-on"); btn.play.setAttribute("aria-label", C.play);
     }
     function start() {
       // one interval at most: a second start replaces the first
       if (timer) clearInterval(timer);
       if (now === total) show(1);
-      btn.play.textContent = "\\u275a\\u275a"; btn.play.setAttribute("aria-label", C.pause);
+      btn.play.classList.add("gi-on"); btn.play.setAttribute("aria-label", C.pause);
       timer = setInterval(function () { if (now >= total) stop(); else show(now + 1); }, 1500);
     }
     // the reader's first control takes playback over: the autoplay never starts after it

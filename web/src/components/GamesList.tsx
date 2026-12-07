@@ -189,7 +189,7 @@ function GameView({ id }: { id: string }) {
   else if (!res.ok) {
     body = res.reason === "signed_out" ? <SignInPrompt />
       : res.reason === "not_found" ? <GamesUnavailable />
-      : <p className="lobby-error" role="alert">{t("me.games.gameFailed", { status: res.status || t("me.noConnection") })}</p>;
+      : <p className="lobby-error" role="alert">{t(res.status ? "me.games.gameFailed" : "me.noConnection")}</p>;
   } else {
     const game = res.data;
     const results = new Map((game.round_results ?? []).map((r) => [r.round, r]));
@@ -381,7 +381,7 @@ export function SavedGames({ onPlay, cacheKey, onReady, refreshRef }: {
   if (list.status === "loading") return <SkeletonRows kind="games" />;
   if (list.status === "failed") {
     return list.reason === "signed_out" ? <SignInPrompt />
-      : <p className="lobby-error" role="alert">{t("me.games.listFailed", { status: list.code || t("me.noConnection") })}</p>;
+      : <p className="lobby-error" role="alert">{t(list.code ? "me.games.listFailed" : "me.noConnection")}</p>;
   }
   if (list.games.length === 0) {
     return (

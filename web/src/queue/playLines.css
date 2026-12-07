@@ -19,12 +19,10 @@
   margin-top: calc((1.35em - 8px) / 2);
   border-radius: 50%;
   background: var(--table);
-  box-shadow: 0 0 0 3px rgba(var(--table-rgb), 0.25);
 }
 /* grey until the socket opens: the counts are not known yet */
 .play-presence.connecting .play-presence-dot {
   background: var(--text-faint);
-  box-shadow: none;
 }
 .play-in-game { display: flex; flex-direction: column; gap: 10px; }
 .play-in-game-line {
@@ -32,14 +30,6 @@
   font-size: var(--fs-15, 15px);
   font-weight: 600;
   text-align: center;
-}
-/* the selected mode's count when both modes have tables */
-.play-presence-hl {
-  padding: 0 4px;
-  border-radius: var(--r-xs);
-  background: rgba(var(--gold-rgb), 0.18);
-  color: var(--text-strong);
-  font-weight: 700;
 }
 
 /* Ranked / Casual above Play: one segmented control; a mode the page cannot
@@ -218,23 +208,24 @@
   gap: 8px;
   padding-left: 12px;
 }
+/* Chat: a plain row like Table settings, no box of its own inside the panel */
 .tp-chat {
   appearance: none;
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 40px;
-  padding: 0 10px;
-  border-radius: var(--r-s);
-  border: 1px solid var(--edge-raised);
-  background: rgba(var(--well-rgb), 0.55);
-  color: var(--text);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-strong);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 .tp-chat:disabled { opacity: 0.45; cursor: default; }
-.tp-chat-label { flex: none; font-size: var(--fs-14, 14px); font-weight: 700; }
+.tp-chat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.tp-chat-label { flex: none; font-size: var(--fs-16, 16px); }
 .tp-chat-last {
   flex: 1;
   min-width: 0;

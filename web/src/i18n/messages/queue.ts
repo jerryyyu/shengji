@@ -126,14 +126,6 @@ export const queue = defineMessages({
     zh: (p) => `${p.n} 人在等开局`,
     hant: (p) => `${p.n} 人在等開局`,
   },
-  "queue.presence.tablesSplit": {
-    en: (p) => `${p.n} ${p.n === 1 ? "table has" : "tables have"} a seat · `,
-    zh: (p) => `${p.n} 桌有空位 · `,
-    hant: (p) => `${p.n} 桌有空位 · `,
-  },
-  "queue.presence.ranked": { en: "{n} ranked", zh: "排位 {n}", hant: "排位 {n}" },
-  "queue.presence.casual": { en: "{n} casual", zh: "休闲 {n}", hant: "休閒 {n}" },
-  "queue.presence.comma": { en: ", ", zh: "，", hant: "，" },
   "queue.presence.playing": { en: " · {n} playing", zh: " · {n} 人在玩", hant: " · {n} 人在玩" },
   "queue.presence.tables": {
     en: (p) => `${p.n} ${p.n === 1 ? "table has" : "tables have"} a seat`,

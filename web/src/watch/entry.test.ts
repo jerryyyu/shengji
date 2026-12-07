@@ -23,10 +23,10 @@ describe("the way in", () => {
     expect(links(parts)).toEqual([" · Watch a replay"]);
   });
 
-  it("people at tables none of which can be watched: their count is plain, the replay is the link", () => {
+  it("people at tables none of which can be watched: no count, the replay is the link", () => {
     const parts = presenceParts({ ...base, tables: 1, playing: 2, ranked: 1, watch: 0, rerun: true });
     expect(links(parts)).toEqual([" · Watch a replay"]);
-    expect(parts.find((p) => p.text.includes("2 playing"))?.watch).toBe(false);
+    expect(parts.some((p) => p.text.includes("playing"))).toBe(false);
   });
 
   it("nothing to watch, or a server without the feed: no link at all", () => {

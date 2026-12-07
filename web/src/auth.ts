@@ -13,6 +13,7 @@ import { telemetry } from "./telemetry";
 import { conn } from "./ws";
 import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
+import { failed } from "./refusal";
 import { COMPANION_MODES } from "./companion/look";
 import { forgetOwnLook, rememberOwnLook } from "./companion/own";
 import type { CompanionMode, LookEntry } from "./companion/look";
@@ -214,7 +215,7 @@ export class NameRejected extends Error {
   reason: string;
 
   constructor(reason: string) {
-    super(NAME_MESSAGES[reason] ?? t("home.nameNotSaved", { code: reason }));
+    super(NAME_MESSAGES[reason] ?? t("home.nameNotSaved"));
     this.reason = reason;
   }
 }
@@ -229,7 +230,7 @@ export async function updateDisplayName(name: string | null): Promise<AuthUser> 
   });
   if (status === 400 && body?.detail) throw new NameRejected(body.detail);
   if (status === 429) throw new Error(t("home.tooManyChanges"));
-  if (status !== 200 || !body) throw new Error(t("home.nameNotSavedStatus", { n: status }));
+  if (status !== 200 || !body) throw failed("home.nameNotSaved", status);
   return toUser(body);
 }
 
@@ -243,7 +244,7 @@ export async function putLook(change: { look?: string; companions?: CompanionMod
     body: JSON.stringify(change),
   });
   if (status === 429) throw new Error(t("home.tooManyChanges"));
-  if (status !== 200 || !body) throw new Error(t("home.lookNotSaved", { n: status }));
+  if (status !== 200 || !body) throw failed("home.lookNotSaved", status);
   return toUser(body);
 }
 
@@ -302,7 +303,7 @@ async function signInAnswer(status: number, body: SignInBody | null): Promise<Au
     throw new AccountExists(typeof detail.name === "string" && detail.name ? detail.name : t("home.holderFallback"));
   }
   if (status !== 200 || !body) {
-    throw new Error(typeof detail === "string" ? detail : t("home.signInFailedStatus", { n: status }));
+    throw status === 429 ? new Error(t("roundend.srvSlowDown")) : failed("home.signInFailedStatus", status, detail);
   }
   if (typeof body.device_token === "string" && body.device_token && deviceAccountsApply()) {
     await keepDeviceSecret(body.device_token);
@@ -359,7 +360,7 @@ export async function logout(deviceToken: string | null = null): Promise<void> {
   } catch {
     throw new Error(t("home.signOutOffline"));
   }
-  if (status !== 200) throw new Error(t("home.signOutStatus", { n: status }));
+  if (status !== 200) throw failed("home.signOutStatus", status);
 }
 
 /** `DELETE /api/me`: remove the account for good. Resolves once the server
@@ -373,7 +374,7 @@ export async function deleteAccount(): Promise<void> {
     throw new Error(t("home.deleteOffline"));
   }
   if (status === 429) throw new Error(t("home.tooManyChanges"));
-  if (status !== 204) throw new Error(t("home.deleteStatus", { n: status }));
+  if (status !== 204) throw failed("home.deleteStatus", status);
 }
 
 /** The display-name default for a signed-in player who typed none. */

@@ -2,6 +2,7 @@ import { Suspense, createContext, useContext, lazy, useCallback, useEffect, useR
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import type { GameState, HandCard, LastTrick, ServerMsg, StatePlayer } from "../protocol";
 import { conn } from "../ws";
+import { LineIcon } from "../LineIcon";
 import { type Receipt, receiptOf, sameSocket } from "../stateReceipt";
 import type { ConnStatus } from "../ws";
 import { NEARBY_SESSION, useNearbySession, useOffline } from "../offlineMode";
@@ -839,7 +840,7 @@ function TableContent({ state }: { state: GameState }) {
       {chatHere && (
         <button className="chat-launch" onClick={() => setChatOpen((o) => !o)}
                 aria-label={t("table.chat")}>
-          💬{unread > 0 && <span className="chat-badge">{unread}</span>}
+          <LineIcon name="chat" />{unread > 0 && <span className="chat-badge">{unread}</span>}
         </button>
       )}
       <ChatBubbles state={state} open={chatOpen} onOpen={() => setChatOpen(true)} />

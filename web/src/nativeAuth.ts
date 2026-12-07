@@ -89,7 +89,8 @@ export async function nativeGoogleCredential(webClientId: string, nonce: string)
   } catch (e) {
     const err = e as { code?: string; message?: string };
     if (err?.code === "USER_CANCELLED" || /cancel/i.test(err?.message ?? "")) throw new SignInCancelled();
-    throw new Error(err?.message || t("home.googleFailed"));
+    console.warn("Google sign-in failed", err);
+    throw new Error(t("home.googleFailed"));
   }
   const token = (resp as { result?: { idToken?: string | null } } | undefined)?.result?.idToken;
   if (!token) throw new Error(t("home.googleNoToken"));
@@ -158,7 +159,8 @@ export async function nativeAppleCredential(nonceDigest: string): Promise<AppleC
     const err = e as { code?: string; message?: string };
     // ASAuthorizationError.canceled is code 1001.
     if (err?.code === "USER_CANCELLED" || /cancel|1001/i.test(err?.message ?? "")) throw new SignInCancelled();
-    throw new Error(err?.message || t("home.appleFailed"));
+    console.warn("Apple sign-in failed", err);
+    throw new Error(t("home.appleFailed"));
   }
   const result = (resp as {
     result?: {

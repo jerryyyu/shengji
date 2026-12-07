@@ -30,7 +30,10 @@ import platform
 import resource
 import signal
 import time
+from collections.abc import Sequence
 from unittest.mock import patch
+
+import numpy as np
 
 from shengji.ai import cwv_policy, cwv_static_encoding
 from shengji.ai.cwv_policy import CompleteWorldEvaluator, file_sha256
@@ -47,12 +50,12 @@ from shengji.train.search_screen import _publish, bind_output_config, execution_
 class ScoreTrace:
     """Hash exact ordered scores, without publishing predictions or changing batches."""
 
-    def __init__(self, evaluator):
+    def __init__(self, evaluator: CompleteWorldEvaluator) -> None:
         self.evaluator = evaluator
         self.digest = hashlib.sha256()
         self.batches = Counter()
 
-    def score(self, positions, seat, **kwargs):
+    def score(self, positions: Sequence[Round], seat: int, **kwargs: object) -> np.ndarray:
         values = self.evaluator.score(positions, seat, **kwargs)
         self.batches[len(positions)] += 1
         self.digest.update(len(positions).to_bytes(8, "little"))

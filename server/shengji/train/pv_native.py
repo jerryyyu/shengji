@@ -172,11 +172,11 @@ _TABLES = None
 
 def _tables():
     """``(card index, global sort rank, index -> card)``: the listing's card
-    numbering (`policy_prior.CARD_INDEX`, as `CompactReplies`) and the string
+    numbering (`prior_rows.CARD_INDEX`, as `CompactReplies`) and the string
     order ``sorted`` gives the codes."""
     global _TABLES
     if _TABLES is None:
-        from .policy_prior import CARD_INDEX
+        from .prior_rows import CARD_INDEX
         rank = {code: i for i, code in enumerate(sorted(CARD_INDEX))}
         names = [None] * len(CARD_INDEX)
         for code, index in CARD_INDEX.items():
@@ -189,11 +189,11 @@ def listing_intact() -> bool:
     """The listing kernel's references (`harvest.legal`'s enumeration and the
     card numbering `CompactReplies` reads) are the ones captured: checked once
     per greedy finish by the caller, which otherwise keeps the Python listing."""
-    from . import policy_prior
+    from .prior_rows import CARD_INDEX
     tables = _tables()
     return (_pv_fast is not None and _LISTING_REFERENCES.intact(
                 harvest_legal.multiset_subsets, harvest_legal.iter_follow_actions)
-            and policy_prior.CARD_INDEX == tables[0])
+            and CARD_INDEX == tables[0])
 
 
 def reply_multiplicity(cards, offsets):

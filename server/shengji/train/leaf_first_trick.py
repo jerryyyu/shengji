@@ -137,7 +137,7 @@ class PolicyFirstTrick:
 
     def _row(self, rnd, seat):
         """The seat's policy input row, or None when it cannot be encoded."""
-        from .policy_prior import flat_input, root_tensors   # torch-free, lazy as serving's
+        from .prior_rows import flat_input, root_tensors   # torch-free, lazy as serving's
         try:
             return flat_input(root_tensors(rnd, seat, self.version), self.version)
         except Exception:
@@ -146,7 +146,7 @@ class PolicyFirstTrick:
     def _log_odds(self, rows):
         """The predictor over the stacked rows, or None when it fails or returns
         anything but finite ``(len(rows), 54)`` log-odds."""
-        from .policy_prior import N_CARDS
+        from .prior_rows import N_CARDS
         try:
             log_odds = np.asarray(self.predict(np.stack(rows).astype(np.float32)), dtype=np.float64)
         except Exception:
@@ -158,7 +158,7 @@ class PolicyFirstTrick:
     @staticmethod
     def _choose(rnd, seat, log_odds_row):
         """The argmax action for ``seat`` (module docstring), or None."""
-        from .policy_prior import CARD_INDEX
+        from .prior_rows import CARD_INDEX
         try:
             hand = rnd.hands[seat]
             if not rnd.trick.plays:

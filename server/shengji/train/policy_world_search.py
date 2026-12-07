@@ -61,7 +61,7 @@ class PolicyWorldBot(HeuristicBot):
 
     def scores(self, rnd, seat, actions, worlds):
         """Batch each sampled state once; never encode the live hidden world."""
-        from .policy_prior import CARD_INDEX, N_CARDS, flat_input, root_tensors
+        from .prior_rows import CARD_INDEX, N_CARDS, flat_input, root_tensors
         x = np.stack([flat_input(root_tensors(root_clone(rnd, hands, buried), seat))
                       for hands, buried in worlds]).astype(np.float32)
         logits = np.asarray(self.predict(x), dtype=np.float64)

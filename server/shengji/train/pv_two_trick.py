@@ -104,7 +104,7 @@ def play_next_trick(bot, clones, target, guard=None, prefix=None) -> int:
     log-odds; a stable sort keeps enumeration order on ties), its row encoded
     from that seat's view of the clone.  ``guard`` is called before every
     clone's listing and every policy batch.  Returns the policy rows scored."""
-    from .policy_prior import ENC_VERSION, N_CARDS, flat_input, root_tensors
+    from .prior_rows import ENC_VERSION, N_CARDS, flat_input, root_tensors
     from .pv_tree_search import legal_replies
 
     version = getattr(bot, "version", ENC_VERSION)

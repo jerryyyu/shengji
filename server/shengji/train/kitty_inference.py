@@ -41,7 +41,7 @@ from ..ai.memory import Memory
 from ..engine.cards import RANKS, SUITS
 from ..rl.encode import CARD_INDEX, N_CARDS
 from .belief_labels import cluster_paths, excluded_windows, seed_excluded, split_of
-from .data import deal_key
+from .deal_identity import deal_key
 
 SCHEMA = "shengji-kitty-inference-v1"
 CALIB, TEST = 0.06, 0.12

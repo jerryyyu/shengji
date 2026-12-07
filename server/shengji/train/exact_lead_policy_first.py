@@ -82,7 +82,7 @@ def information_key(position, seat):
 
 def world_block(hands, buried, seat):
     """The input's world block, filled as `value_afterstate.tensors_from_round`."""
-    from .policy_prior import CARD_INDEX, N_CARDS
+    from .prior_rows import CARD_INDEX, N_CARDS
     world = np.zeros((WORLD_RECEIVERS, N_CARDS), dtype=np.float32)
     for relative in range(4):
         for card in hands[(seat + relative) % 4]:
@@ -95,7 +95,7 @@ def world_block(hands, buried, seat):
 def view_rows(position, seat, worlds, version):
     """One input row per view world: the first fully encoded, the rest with
     its world block substituted (module docstring)."""
-    from .policy_prior import flat_input, root_tensors
+    from .prior_rows import flat_input, root_tensors
     hands, buried = worlds[0]
     tensors = root_tensors(root_clone(position, hands, buried), seat, version)
     first = flat_input(tensors, version)
@@ -189,7 +189,7 @@ class ExactLeadPolicyFirst:
         return rows
 
     def _log_odds(self, rows):
-        from .policy_prior import N_CARDS
+        from .prior_rows import N_CARDS
         try:
             out = np.asarray(self.predict(np.stack(rows).astype(np.float32)), dtype=np.float64)
         except Exception:
@@ -200,7 +200,7 @@ class ExactLeadPolicyFirst:
 
     def complete(self, positions):
         """Complete the open first trick at every position (mutates them)."""
-        from .policy_prior import CARD_INDEX
+        from .prior_rows import CARD_INDEX
         while True:
             open_positions = [p for p in positions if _open_trick(p)]
             if not open_positions:

@@ -258,9 +258,21 @@ def test_rt6_labels_reach_frozen_features_from_spawned_mirror_workers(tmp_path):
         list(rt6_labels.iter_deals(tmp_path, terminal, terminal_sha, model_sha=model_sha,
                                   excluded_keys={deal["key"]}))
 
+    leg = rt6_labels.open_leg(tmp_path, terminal, terminal_sha, model_sha=model_sha)
+    first_read = leg.read(0)
+    orig_val = first_read["rows"][0]["values"][0]
+    orig_hand = list(first_read["rows"][0]["actor"]["hand"])
+    first_read["rows"][0]["values"][0] = 99
+    first_read["rows"][0]["actor"]["hand"].append("MUTATED")
+    second_read = leg.read(0)
+    assert second_read["rows"][0]["values"][0] == orig_val
+    assert second_read["rows"][0]["actor"]["hand"] == orig_hand
+
     capture["rounds"].pop()
     side_path.chmod(0o644)
     side_path.write_text(json.dumps(side))
+    with pytest.raises(ValueError, match="label source digest differs"):
+        leg.read(0)
     with pytest.raises(ValueError, match="label source digest differs"):
         list(rt6_labels.iter_deals(tmp_path, terminal, terminal_sha, model_sha=model_sha))
 

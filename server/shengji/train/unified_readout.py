@@ -53,7 +53,10 @@ import numpy as np
 from . import belief_seq as bs
 from . import recipe_upgrades as ru
 from . import unified_seq as us
-from ._cache_io import save_cache_npz_selective
+from ._cache_io import (_PolishStats as _PolishStats, _polish_tensors, _resident_tensors,
+                        _save_polish_checkpoint, add_cache_perf_arguments, add_polish_perf_arguments,
+                        check_polish_perf_options, save_cache_npz_selective as save_cache_npz_selective,
+                        write_cache_npz)
 from ._prefetch import _Prefetch
 from .belief_eval import _block_slice, known_counts, masked_softmax, mean_ll
 from .belief_history import TOKEN_FLOAT
@@ -1446,12 +1449,7 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
             floor = write_floors[path.parent]
             if shutil.disk_usage(path.parent).free < floor * 2**30:
                 raise UnifiedReadoutError(f"{path.parent} has less than the required {floor} GiB free")
-        if selective_compress:
-            save_cache_npz_selective(tmp, arrays)
-        elif compress:
-            np.savez_compressed(tmp, **arrays)
-        else:
-            np.savez(tmp, **arrays)
+        write_cache_npz(tmp, arrays, compress=compress, selective_compress=selective_compress)
         os.replace(tmp, path)
 
     calib_path = out / "calib-0000.npz"
@@ -1495,17 +1493,6 @@ def cache(args, *, placement=None, write_floors=None, calibration_threads=4) -> 
         done["corpus_weight"] = list(args.corpus_weight)
     (out / f"DONE.{args.worker}").write_text(json.dumps(done))
     return 0
-
-
-def _polish_tensors(z, pick=None, device="cpu"):
-    import torch
-    row = z["leaf_row"] if pick is None else z["leaf_row"][pick]
-    get = lambda k: z[k] if pick is None else z[k][pick]
-    t = (torch.from_numpy(z["S"][row].astype(np.float32)), torch.from_numpy(z["c"][row].astype(np.float32)),
-         torch.from_numpy(get("leaf_planes").astype(np.float32)), torch.from_numpy(get("leaf_scalars")),
-         torch.from_numpy(get("leaf_target").astype(np.int64)), torch.from_numpy(get("leaf_reply").astype(np.float32)),
-         torch.from_numpy(get("leaf_reply_hand")), torch.from_numpy(get("leaf_has_reply")))
-    return t if torch.device(device).type == "cpu" else tuple(x.to(device) for x in t)
 
 
 def _polish_terms(readout, t, *, ordinal_sigma: float = 0.0, balance_reply_seats: bool = False,
@@ -1613,45 +1600,6 @@ def _polish_shard_batches(shards, shard_order, rng, batch, weighted, *, resident
         yield "end", None
 
 
-class _PolishStats:
-    """The epoch's training sums.  Each minibatch's sums are read to the host at once, or with ``defer``
-    kept on the device and read once per shard; either way they are added to the float64 totals as Python
-    floats in minibatch order, so the totals are the same bytes."""
-
-    def __init__(self, defer):
-        self.sums = np.zeros(6)
-        self.defer = defer
-        self._pending = []
-
-    def add(self, v, end, r, has):
-        import torch
-        if not self.defer:
-            self.sums += [float(v.sum().detach()), len(v), float((v * end).sum().detach()), float(end.sum()),
-                          float(r.sum().detach()), float(has.sum())]
-            return
-        with torch.no_grad():
-            self._pending.append((torch.stack([v.sum(), (v * end).sum(), r.sum()]),
-                                  torch.stack([end.sum(), has.sum()]), len(v)))
-
-    def flush(self):
-        import torch
-        if not self._pending:
-            return
-        losses = torch.stack([p[0] for p in self._pending]).cpu().numpy()
-        counts = torch.stack([p[1] for p in self._pending]).cpu().numpy()
-        for (v, v_end, r), (end, has), n in zip(losses, counts, (p[2] for p in self._pending)):
-            self.sums += [float(v), n, float(v_end), float(end), float(r), float(has)]
-        self._pending = []
-
-
-def _resident_tensors(dz, p):
-    """Gather one minibatch from tensors already on the training device."""
-    row = dz["leaf_row"][p].long()
-    t = (dz["S"][row].float(), dz["c"][row].float(), dz["leaf_planes"][p].float(), dz["leaf_scalars"][p],
-         dz["leaf_target"][p].long(), dz["leaf_reply"][p].float(), dz["leaf_reply_hand"][p], dz["leaf_has_reply"][p])
-    return t
-
-
 def _polish_step(readout, body, opt, stats, args, batch, *, ema: ru.ModelEMA | None = None):
     import torch
     t, lw, skip_value, teacher = batch
@@ -1748,18 +1696,6 @@ def _teacher_sidecars(directory, shards):
             raise UnifiedReadoutError(f"teacher sidecar must be a local, unlinked file: {path}")
         pins[name] = us.sha256_file(path)
     return pins
-
-
-def _save_polish_checkpoint(path, payload):
-    import torch
-
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as stream:
-            torch.save(payload, stream)
-        os.replace(tmp, path)
-    finally:
-        Path(tmp).unlink(missing_ok=True)
 
 
 def _double_readout_width(model):
@@ -1892,12 +1828,7 @@ def polish(args, *, placement=None) -> int:
     weighted = weighted.pop()
     with np.load(calib_path) as archive:
         calib = {k: archive[k] for k in archive.files}
-    polish_bf16 = getattr(args, "bf16", False)
-    if polish_bf16 and device.type == "cpu":
-        raise UnifiedReadoutError("--bf16 polish requires a non-CPU device")
-    polish_fused = getattr(args, "fused_adamw", False)
-    if polish_fused and device.type != "mps":
-        raise UnifiedReadoutError("--fused-adamw polish requires --device mps")
+    _, polish_fused = check_polish_perf_options(args, device, UnifiedReadoutError)
     readout.train()
     opt = ru.build_polish_optimizer(named_body, lr=args.lr, weight_decay=args.weight_decay,
                                     decoupled_wd=recipe.decoupled_wd, fused=polish_fused)
@@ -2180,9 +2111,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="maximum rounds per trunk forward for cache training and calibration shards")
     c.add_argument("--max-groups", type=int, default=None, help="only the first groups (smoke)")
     c.add_argument("--compress-cache", action="store_true", help="losslessly deflate NPZ members on disk")
-    c.add_argument("--selective-compress", action="store_true",
-                   help="store dense float16 projections uncompressed and deflate sparse leaf arrays at level 1")
-    c.add_argument("--bf16", action="store_true", help="autocast cache trunk forward in bfloat16 on non-CPU devices")
+    add_cache_perf_arguments(c)
     c.add_argument("--sample-train-rows", type=int,
                    help="cache a seeded sample of whole train chunks within this manifest row cap")
     c.add_argument("--worker", type=int, default=0)
@@ -2219,10 +2148,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--resident-shard", action="store_true", default=argparse.SUPPRESS,
                    help="copy each shard to the device once and gather its minibatches there")
     ru.add_polish_recipe_arguments(p)
-    p.add_argument("--bf16", action="store_true", default=argparse.SUPPRESS,
-                   help="autocast readout body forward in bfloat16 on non-CPU devices (losses stay float32)")
-    p.add_argument("--fused-adamw", action="store_true", default=argparse.SUPPRESS,
-                   help="use fused AdamW for MPS polish")
+    add_polish_perf_arguments(p)
     m = sub.add_parser("mixpolish")
     m.add_argument("--ckpt", required=True)
     m.add_argument("--mix", required=True, help="sampled-world shards: train-*.npz and calib-*.npz")

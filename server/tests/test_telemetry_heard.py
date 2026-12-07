@@ -89,3 +89,23 @@ def test_every_client_answer_is_on_the_server_allow_list() -> None:
     union = re.search(r"export type HeardSource =(.*?);", src, re.DOTALL)
     assert union is not None
     assert set(re.findall(r'"([a-z_]+)"', union.group(1))) == set(telemetry.HEARD_SOURCES)
+
+
+def test_a_shown_ask_is_counted_with_its_platform_alone_once_per_socket(sink: Path) -> None:
+    assert telemetry.clean_event({"e": "heard_shown", "t": 900, "sid": "x", "name": "J"}) == {"e": "heard_shown", "t": 900}
+    sock = _Sock()
+    telemetry.handshake(sock, IOS_UA)
+    msg = {**_batch("ios_app", {"e": "tap", "id": "play"}, {"e": "heard_shown", "t": 900}),
+           "form": "phone", "first_visit": True, "days_since_first": "0", "session_n": "1", "lang": "en"}
+    assert telemetry.receive(sock, msg, "device") == 1     # the tap alone is the socket's row
+    telemetry.receive(sock, _batch("ios_app", {"e": "heard_shown"}, {"e": "heard", "source": "red"}), "device")
+    telemetry.receive(_Sock(), _batch("web", {"e": "heard_shown"}, automated=True), "guest")
+    assert _heard(sink) == [{"e": "heard_shown", "platform": "ios_app"},
+                            {"e": "heard", "source": "red", "platform": "ios_app"}]
+    assert [r["e"] for r in _rows(sink, "ui-2*.jsonl")] == ["tap"]
+
+
+def test_the_shown_and_answer_events_the_client_sends_are_the_counted_ones() -> None:
+    src = (Path(__file__).resolve().parents[2] / "web/src/telemetry.ts").read_text()
+    sent = set(re.findall(r'e: "(heard[a-z_]*)"', src))
+    assert sent == set(telemetry.SOURCE_EVENTS)

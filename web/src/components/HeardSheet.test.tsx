@@ -102,6 +102,18 @@ describe("the ask", () => {
     expect(document.querySelector("dialog.heard-sheet")).toBeNull();
   });
 
+  it("says once that it was shown, apart from the answer", () => {
+    const shown = vi.spyOn(telemetry, "heardShown").mockImplementation(() => {});
+    const heard = vi.spyOn(telemetry, "heard").mockImplementation(() => {});
+    act(() => root.render(<HeardAsk calm={false} />));
+    expect(shown).not.toHaveBeenCalled();
+    act(() => openHeard());
+    expect(shown).toHaveBeenCalledTimes(1);
+    act(() => { options()[0].click(); });
+    expect(shown).toHaveBeenCalledTimes(1);
+    expect(heard.mock.calls).toEqual([["red"]]);
+  });
+
   it("counts Skip, Escape and a tap on the scrim as a skip", () => {
     const heard = vi.spyOn(telemetry, "heard").mockImplementation(() => {});
     act(() => root.render(<HeardAsk calm={false} />));
@@ -195,6 +207,16 @@ describe("the answer on the wire", () => {
     expect(sent).toHaveLength(1);
     const events = (sent[0] as { events: { e: string; source?: string }[] }).events;
     expect(events.map(({ e, source }) => ({ e, source }))).toEqual([{ e: "heard", source: "friend" }]);
+  });
+
+  it("says the ask was shown at once, as a bare heard_shown event", () => {
+    const sent: unknown[] = [];
+    const tel = new Telemetry((m) => { sent.push(m); return true; }, true);
+    tel.heardShown();
+    expect(sent).toHaveLength(1);
+    const events = (sent[0] as { events: Record<string, unknown>[] }).events;
+    expect(events.map((ev) => Object.keys(ev).sort())).toEqual([["e", "t"]]);
+    expect(events[0].e).toBe("heard_shown");
   });
 });
 

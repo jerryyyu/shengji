@@ -95,6 +95,7 @@ export default function HeardSheet() {
     const previous = document.activeElement;
     if (typeof dialog.showModal === "function") dialog.showModal();
     else dialog.setAttribute("open", "");
+    telemetry.heardShown();
     // Skip takes the first focus, so no answer starts out marked
     dialog.querySelector<HTMLButtonElement>(".heard-skip")?.focus({ focusVisible: lastInputModality() === "keyboard" });
     return () => {

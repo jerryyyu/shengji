@@ -103,12 +103,13 @@ def _run(args):
     width = fit_meta["config"]["readout"]["width"]
 
     selected = {"baseline": args.baseline_sha256, args.variant: args.candidate_sha256}
+    arms = {**selected_readout.VARIANTS, **selected_readout.COMBO_VARIANTS}
     models, identities, epochs = {}, {}, {}
     for arm, digest in selected.items():
         directory = scratch / arm
         if directory.is_symlink() or not directory.is_dir():
             raise ValueError(f"{directory}: expected a local polish directory")
-        wide, end_only = selected_readout.VARIANTS[arm]
+        wide, end_only = arms[arm]
         models[arm], _, identities[arm], epochs[arm] = selected_readout._selected(
             directory, fit, recipe, fit_sha, width, digest, wide=wide, end_only=end_only,
         )
@@ -165,7 +166,7 @@ def main(argv=None):
     parser.add_argument("--fit-settings-sha256", required=True)
     parser.add_argument("--init-sha256", required=True)
     parser.add_argument("--scratch", type=Path, required=True)
-    parser.add_argument("--variant", choices=("wide", "end-only"), required=True)
+    parser.add_argument("--variant", choices=("wide", "end-only", "combo"), required=True)
     parser.add_argument("--baseline-sha256", required=True)
     parser.add_argument("--candidate-sha256", required=True)
     parser.add_argument("--cache-shard", nargs=2, required=True, metavar=("NPZ", "SHA256"))

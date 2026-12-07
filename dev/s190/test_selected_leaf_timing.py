@@ -22,7 +22,8 @@ def _hash(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def test_scratch_selections_feed_the_existing_leaf_timer(tmp_path, capsys, monkeypatch):
+@pytest.mark.parametrize("candidate", ["wide", "combo"])
+def test_scratch_selections_feed_the_existing_leaf_timer(tmp_path, capsys, monkeypatch, candidate):
     fit_root, scratch = tmp_path / "fit", tmp_path / "scratch"
     fit_root.mkdir()
     scratch.mkdir()
@@ -43,7 +44,7 @@ def test_scratch_selections_feed_the_existing_leaf_timer(tmp_path, capsys, monke
                 "--device", "cpu", "--threads", "1"]
     original_eval = ur.polish_eval
 
-    for arm in ("baseline", "wide"):
+    for arm in ("baseline", candidate):
         scores = iter(range(post_fit.POLISH_EPOCHS + 1))
 
         def keep_initial(*args, **kwargs):
@@ -65,8 +66,8 @@ time.perf_counter_ns = count(0, 100).__next__
 """)
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(map(str, (tmp_path, root / "server", root))))
     baseline_sha = _hash(scratch / "baseline/selected.pt")
-    wide_sha = _hash(scratch / "wide/selected.pt")
-    args = [*common, "--variant", "wide", "--baseline-sha256", baseline_sha,
+    wide_sha = _hash(scratch / candidate / "selected.pt")
+    args = [*common, "--variant", candidate, "--baseline-sha256", baseline_sha,
             "--candidate-sha256", wide_sha, "--cache-shard", str(shard), pin,
             "--temperature", "1", "--batch-size", "1", "--batch-size", "4",
             "--frames", "2", "--repeats", "2", "--threads", "1", "--max-load5", "1"]
@@ -96,10 +97,10 @@ time.perf_counter_ns = count(0, 100).__next__
     assert leaf_timing.main(args) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["status"] == "DIAGNOSTIC"
-    assert report["selected_sha256"] == {"baseline": baseline_sha, "wide": wide_sha}
-    assert report["selected_epochs"] == {"baseline": 0, "wide": 0}
+    assert report["selected_sha256"] == {"baseline": baseline_sha, candidate: wide_sha}
+    assert report["selected_epochs"] == {"baseline": 0, candidate: 0}
     assert timed == [(report["baseline_sha256"], report["candidate_sha256"])]
-    for arm, package in zip(("baseline", "wide"), timed[0]):
+    for arm, package in zip(("baseline", candidate), timed[0]):
         proof = report["leaf_parity"][arm]
         assert proof["parity"] == "OK" and proof["rows"] == 2 and proof["package"] == package
         assert set(proof["max_abs_diff"]) == {"value_probs", "reply_logits"}
@@ -128,7 +129,7 @@ time.perf_counter_ns = count(0, 100).__next__
 
     def corrupt_wide_export(*args):
         package, digest = export(*args)
-        if args[3] != "wide":
+        if args[3] != candidate:
             return package, digest
         model = rn.load_unified_readout_numpy(package, digest)
         weights = dict(model.r)
@@ -146,4 +147,4 @@ time.perf_counter_ns = count(0, 100).__next__
         assert not captured.out and f"leaf parity exceeds tolerance for {metric}" in captured.err
     assert len(timed) == 1
     assert _hash(shard) == pin
-    assert {path.name for path in scratch.iterdir()} == {"baseline", "wide"}
+    assert {path.name for path in scratch.iterdir()} == {"baseline", candidate}

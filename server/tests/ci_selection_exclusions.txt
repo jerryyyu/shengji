@@ -9,112 +9,17 @@
 #
 # Format: one repository-relative path per line; '#' starts a comment.
 #
-# Grandfathered: every module unselected on main f8301e95 (2026-10-04).
-server/tests/test_ballot_contrast.py
-server/tests/test_ballot_contrast_loss.py
-server/tests/test_ballot_opportunity.py
-server/tests/test_ballot_spec.py
-server/tests/test_banker_kitty_sampler.py
-server/tests/test_bury_arms.py
-server/tests/test_cf_value_diagnostic.py
-server/tests/test_debug_xray.py
-server/tests/test_douzero_micro.py
-server/tests/test_encode_banker_kitty_corrected.py
-server/tests/test_encode_versions.py
-server/tests/test_encoder_default_version.py
-server/tests/test_encoder_identity.py
-server/tests/test_encoder_v4_opponent_pairs.py
-server/tests/test_encoder_v5_banker_kitty.py
-server/tests/test_eval_block_skip.py
-server/tests/test_evaluation_lib.py
-server/tests/test_fetch_fly_logs.py
-server/tests/test_game_state_helpers.py
-server/tests/test_grid_trunk.py
-server/tests/test_harvest_human.py
-server/tests/test_harvest_labels.py
-server/tests/test_harvest_legal.py
-server/tests/test_harvest_report.py
-server/tests/test_harvest_room_log.py
-server/tests/test_harvest_schema.py
-server/tests/test_heuristic_follow_native.py
-server/tests/test_heuristic_lead_native.py
-server/tests/test_heuristic_lead_prefilter.py
-server/tests/test_human_shards.py
-server/tests/test_invariants.py
-server/tests/test_luna_atomic_io.py
-server/tests/test_luna_game.py
-server/tests/test_luna_historical_panel.py
-server/tests/test_net_rollout.py
-server/tests/test_pair_ballot_retention.py
-server/tests/test_parallel_decode.py
-server/tests/test_pilot_freezer.py
-server/tests/test_prior_live_telemetry.py
-server/tests/test_provenance_admission.py
-server/tests/test_report_fold_throw_fail.py
-server/tests/test_report_lcb_perf_accepted_stack_receipt.py
-server/tests/test_review_authority_inventory.py
-server/tests/test_rl.py
-server/tests/test_round_play_native.py
-server/tests/test_s0_override_audit.py
-server/tests/test_s0_search.py
-server/tests/test_sampler_constraints.py
-server/tests/test_sampler_voids.py
-server/tests/test_screen_both_scales.py
-server/tests/test_screen_deadline.py
-server/tests/test_screen_trace_fields.py
-server/tests/test_search_inference.py
-server/tests/test_search_mean_target.py
-server/tests/test_search_screen.py
-server/tests/test_seed_windows.py
-server/tests/test_selfplay_contract.py
-server/tests/test_shortlist_score_capture.py
-server/tests/test_synchronous_selfplay.py
-server/tests/test_tactical_fixtures.py
-server/tests/test_teacher_v1_module.py
-server/tests/test_train_v0.py
-server/tests/test_trick_incumbent.py
-server/tests/test_trunk_depth.py
-server/tests/test_two_head_value.py
-server/tests/test_v6_tensor_layer_gap.py
-server/tests/test_value_trajectory_core.py
-server/tests/test_wide_tail_deadline_population.py
-
-# Research suites with cross-suite imports outside this CI harness.
-
-# r55stack: Requires lane-local arms and readout modules.
-dev/r55stack/test_budget_follow.py
-dev/r55stack/test_served_belief_stack.py
-dev/r55stack/test_stack_readout.py
-dev/r55stack/test_stack_round.py
-
-# s158screen: Imports duel from a sibling suite.
-dev/s158screen/test_screen.py
-
-# s167: Imports duel from a sibling suite.
-dev/s167/test_s167.py
-
-# s176: Imports s167_worker from a sibling suite.
-dev/s176/test_accepted_throw_truth.py
-dev/s176/test_accepted_tractor_mask.py
-dev/s176/test_banker_support.py
-dev/s176/test_capacity_mass.py
-dev/s176/test_capacity_search.py
-dev/s176/test_case_mass.py
-dev/s176/test_degradation_census.py
-dev/s176/test_degradation_readout.py
-dev/s176/test_faithful_likelihood_reference.py
-dev/s176/test_independent_worlds.py
-dev/s176/test_legal_fallback.py
-dev/s176/test_pair_witness.py
-dev/s176/test_paired_evidence.py
-dev/s176/test_paired_fidelity.py
-dev/s176/test_paired_fidelity_readout.py
-dev/s176/test_paired_fidelity_tape.py
-dev/s176/test_proposal_truth.py
-dev/s176/test_refusal_cases.py
-dev/s176/test_scheduled_replay.py
-dev/s176/test_short_pair_caps.py
-dev/s176/test_single_witness.py
-
-# s204: Imports r50_flag_positions from a sibling suite.
-dev/s204/test_warmed_batches.py
+# The CWV/v0 trainer lineage: PR 2.5 retires these modules with their subjects.
+server/tests/test_douzero_micro.py  # CWV/v0 trainer lineage; retired in simplify 2.5
+server/tests/test_eval_block_skip.py  # CWV/v0 trainer lineage; retired in simplify 2.5
+server/tests/test_grid_trunk.py  # CWV/v0 trainer lineage; retired in simplify 2.5
+server/tests/test_harvest_labels.py  # CWV/v0 trainer lineage; retired in simplify 2.5
+server/tests/test_net_rollout.py  # CWV/v0 trainer lineage; retired in simplify 2.5
+server/tests/test_parallel_decode.py  # CWV/v0 trainer lineage; retired in simplify 2.5
+server/tests/test_search_mean_target.py  # CWV/v0 trainer lineage; retired in simplify 2.5
+server/tests/test_selfplay_contract.py  # CWV/v0 trainer lineage; retired in simplify 2.5
+server/tests/test_synchronous_selfplay.py  # CWV/v0 trainer lineage; retired in simplify 2.5
+server/tests/test_train_v0.py  # CWV/v0 trainer lineage; retired in simplify 2.5
+server/tests/test_trunk_depth.py  # CWV/v0 trainer lineage; retired in simplify 2.5
+server/tests/test_two_head_value.py  # CWV/v0 trainer lineage; retired in simplify 2.5
+server/tests/test_value_trajectory_core.py  # CWV/v0 trainer lineage; retired in simplify 2.5

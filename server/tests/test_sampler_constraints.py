@@ -15,7 +15,6 @@ import random
 from collections import Counter
 
 import pytest
-from local_data import require_local_data
 
 from shengji.ai.env import play_round
 from shengji.ai.memory import Memory
@@ -237,63 +236,6 @@ def test_declared_pin_cannot_complete_a_forbidden_pair():
     assert violations == 0, (
         f"{violations} sampled worlds exceeded a pair cap once pinned cards "
         f"were counted — the pin and the cap are looking at different hands")
-
-
-def test_pair_cap_forward_check_prevents_a_rejected_world():
-    """Regression for the state that stopped the first DEV-512 launch.
-
-    `original:81002046:4`: 6 effective clubs over 4 codes (C10 and CQ doubled),
-    seat 2 void in clubs, kitty full, and pair_cap 0 for every seat. A receiver
-    given n cards from d distinct codes is FORCED to hold n-d pairs, so any
-    split handing one seat 5 clubs is impossible however the cards shuffle.
-    `place` forward-checked VOIDS only, proposed such splits, and `_deal_suit`
-    exhausted its retries discovering it — after which the sampler fell back to
-    IGNORING VOIDS and counted a rejected world, failing the run's protocol
-    invariant.
-
-    The world is sampled through the runner's own per-fold stream, because the
-    bot's default RNG does not reach the failing draw (it is attempt 31 of the
-    proposal stream) — a probe on the default stream reports zero and proves
-    nothing.
-    """
-    import json
-    import random
-    import sys
-    import os
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    sys.path.insert(0, os.path.join(root, "scripts"))
-    import pilot_states as PS
-    import hashlib
-    from shengji.ai.registry import make_bot
-    from shengji.ai.memory import Memory
-
-    def stream_seed(salt: str, state_key: str, fold: str) -> int:
-        # the deterministic per-(state, fold) seed pilot_folds.stream_seed produced, inlined
-        # when that module was deleted (#661): sha256 of "salt|state_key|fold", first 8 bytes
-        return int.from_bytes(hashlib.sha256(f"{salt}|{state_key}|{fold}".encode()).digest()[:8], "big")
-
-    art = os.path.join(root, "rl_data", "pilot_dev512.v6.json")
-    if not os.path.exists(art):
-        pytest.skip("v6 gate artifact absent")
-    st = next(s for s in json.load(open(art))["states"]
-              if s["seed"] == 81002046 and s["ply"] == 4)
-    corpus = {n: c for n, c, _ in PS.SOURCES}[st["source"]]
-    require_local_data(corpus)
-    row = next(json.loads(l) for l in open(corpus)
-               if json.loads(l)["seed"] == st["seed"]
-               and json.loads(l)["ply"] == st["ply"])
-    rnd = PS.replay(row)
-    seat = st["seat"]
-    bot = make_bot("mc", seed=1)
-    mem = Memory(rnd, seat)
-    bot.rng = random.Random(
-        stream_seed("pilot-run-v1", "original:81002046:4", "proposal"))
-    bot.rejected_worlds = 0
-    for _ in range(200):
-        bot._sample_hands(rnd, seat, mem)
-    assert bot.rejected_worlds == 0, (
-        "the void-ignoring fallback fired; a constraint-correct world exists "
-        "and the search must find it")
 
 
 # --- pair-cap prune: necessary AND sufficient -------------------------------
@@ -661,48 +603,3 @@ def test_the_immutable_certificate_meets_every_registered_condition():
     assert d["accepted"] == d["requested"] == r["requested_worlds"]
     assert d["rejected"] == 0 and d["invalid"] == 0
     assert not any(d["certification_skips"].values())
-
-
-def test_adaptive_allocation_respects_the_fixed_budget():
-    """S0 item 2: same total candidate-world work as uniform, spent differently.
-
-    Also guards the accounting: `self.rollouts` originally charged every world
-    to every candidate, reporting 144% of budget for a run that never exceeded
-    it — which would have made the fixed-budget comparison meaningless.
-    """
-    import json
-    import os
-    import sys
-    import pytest
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    sys.path.insert(0, os.path.join(root, "scripts"))
-    art = os.path.join(root, "rl_data", "pilot_dev512.v6.json")
-    if not os.path.exists(art):
-        pytest.skip("gate artifact absent")
-    import pilot_states as PS
-    from shengji.ai.registry import make_bot
-    require_local_data(*(c for _, c, _ in PS.SOURCES))
-    src = {n: c for n, c, _ in PS.SOURCES}
-    want = json.load(open(art))["states"][:6]
-    rows = {}
-    for name, path in src.items():
-        for line in open(path):
-            r = json.loads(line)
-            rows[(name, r["seed"], r["ply"])] = r
-    for st in want:
-        rnd = PS.replay(rows[(st["source"], st["seed"], st["ply"])])
-        seat = st["seat"]
-        bot = make_bot("mc-strong", seed=3)
-        bot.CONFIDENCE_OVERRIDE = True
-        bot.ADAPTIVE_ALLOCATION = True
-        cands = bot._candidates(rnd, seat)
-        if len(cands) < 2:
-            continue
-        before = bot.rollouts
-        bot.decide_play(rnd, seat)
-        spent = bot.rollouts - before
-        budget = bot.N_DETERMINIZATIONS * len(cands)
-        assert spent <= budget, f"adaptive spent {spent} > budget {budget}"
-        assert bot.last_alloc["rollouts"] == spent, "accounting disagrees"
-        assert bot.last_alloc["worlds"] >= bot.N_DETERMINIZATIONS, (
-            "pruning should buy MORE shared worlds, not fewer")

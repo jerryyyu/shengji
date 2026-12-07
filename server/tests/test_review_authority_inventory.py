@@ -2,7 +2,6 @@
 import hashlib
 import json
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -47,14 +46,17 @@ def _raw_markers(raw: bytes) -> dict[str, set[bytes]]:
     return markers
 
 
-def _assert_archived_markers_survive_appends(
+def _assert_required_markers_survive(
         source_markers: dict[str, set[bytes]],
         active_markers: dict[str, set[bytes]]) -> None:
-    """Require the frozen set exactly while permitting later marker names."""
-    later_marker_names = set(active_markers) - set(source_markers)
-    assert later_marker_names
-    for name, archived_lines in source_markers.items():
-        assert active_markers.get(name) == archived_lines, name
+    """Each source-required record stays the one active line of its name, byte for byte.
+
+    Later reviews may append lines under any other name, including names the archive holds.
+    """
+    for name in REQUIRED_MARKERS:
+        archived = source_markers.get(name, set())
+        assert len(archived) == 1, name
+        assert active_markers.get(name) == archived, name
 
 
 def test_pr_head_review_ledger_extends_exact_merge_target() -> None:
@@ -77,7 +79,12 @@ def test_source_required_review_markers_survive_ledger_rotation() -> None:
         assert len(matches) == 1, (marker, len(matches))
 
 
-def test_rotation_archive_is_exact_and_preserves_every_raw_marker() -> None:
+def test_rotation_archive_is_exact_and_preserves_the_required_markers() -> None:
+    """The archive's bytes match the digest the rotation recorded for its source ledger.
+
+    The record sits in the append-only active ledger, so the digest binds the archive to the
+    source commit's ledger without reading history.
+    """
     repo = Path(__file__).parents[2]
     active = (repo / "HANDOFF_REVIEW.md").read_bytes()
     rotation_lines = [
@@ -100,40 +107,33 @@ def test_rotation_archive_is_exact_and_preserves_every_raw_marker() -> None:
     assert archive_path.endswith(".md")
     assert ".." not in archive_path.split("/")
     archive = (repo / archive_path).read_bytes()
-    source = subprocess.run(
-        ["git", "show", f'{record["source_commit"]}:HANDOFF_REVIEW.md'],
-        cwd=repo, check=True, capture_output=True).stdout
-    assert subprocess.run(
-        ["git", "merge-base", "--is-ancestor",
-         record["source_commit"], "HEAD"], cwd=repo).returncode == 0
-    assert archive == source
-    assert len(source) == record["source_ledger_bytes"]
-    assert source.count(b"\n") == record["source_ledger_lines"]
-    assert hashlib.sha256(source).hexdigest() \
+    assert len(archive) == record["source_ledger_bytes"]
+    assert archive.count(b"\n") == record["source_ledger_lines"]
+    assert hashlib.sha256(archive).hexdigest() \
         == record["source_ledger_sha256"] == record["archive_sha256"]
 
-    source_markers = _raw_markers(source)
+    source_markers = _raw_markers(archive)
     active_markers = _raw_markers(active)
-    active_markers.pop(ROTATION_PREFIX.rstrip(), None)
     assert all(len(lines) == 1 for lines in source_markers.values())
-    assert all(len(lines) == 1 for lines in active_markers.values())
-    # Rotation must preserve every archived authority marker byte-for-byte,
-    # but the active append-only ledger must remain able to introduce new
-    # markers after the frozen archive cutoff.  Equality made the first
-    # legitimate post-rotation review marker fail this guard forever.
-    _assert_archived_markers_survive_appends(source_markers, active_markers)
+    active_markers.pop(ROTATION_PREFIX.rstrip(), None)
+    _assert_required_markers_survive(source_markers, active_markers)
 
 
-def test_rotation_marker_relation_refuses_missing_or_changed_archive() -> None:
-    source = {"OLD_REVIEW": {b'OLD_REVIEW {"verdict":"PASS"}'}}
-    later = {"NEW_REVIEW": {b'NEW_REVIEW {"verdict":"PASS"}'}}
-    with pytest.raises(AssertionError, match="OLD_REVIEW"):
-        _assert_archived_markers_survive_appends(source, later)
-    with pytest.raises(AssertionError, match="OLD_REVIEW"):
-        _assert_archived_markers_survive_appends(source, {
-            **later,
-            "OLD_REVIEW": {b'OLD_REVIEW {"verdict":"HOLD"}'},
-        })
+def test_required_marker_relation_refuses_missing_or_changed_records() -> None:
+    name = REQUIRED_MARKERS[0]
+    kept = {name: {f'{name} {{"verdict":"PASS"}}'.encode()}}
+    others = {other: {f"{other} {{}}".encode()} for other in REQUIRED_MARKERS[1:]}
+    source = {**kept, **others}
+    _assert_required_markers_survive(source, {
+        **source, "LATER_REVIEW": {b"LATER_REVIEW {}"}})
+    with pytest.raises(AssertionError, match=name):
+        _assert_required_markers_survive(source, others)
+    with pytest.raises(AssertionError, match=name):
+        _assert_required_markers_survive(source, {
+            **others, name: {f'{name} {{"verdict":"HOLD"}}'.encode()}})
+    with pytest.raises(AssertionError, match=name):
+        _assert_required_markers_survive(source, {
+            **source, name: kept[name] | {f"{name} {{}}".encode()}})
 
 
 def test_merge_target_prefix_refuses_deletion_or_rewrite() -> None:

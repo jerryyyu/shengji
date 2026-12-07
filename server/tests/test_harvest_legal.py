@@ -8,40 +8,35 @@ from itertools import combinations
 import pytest
 
 from shengji.ai.endgame import exhaustive_legal_actions
+from shengji.ai.registry import make_bot
+from shengji.engine.game import Game
 from shengji.harvest import legal
-from shengji.harvest.common import REPO
-from shengji.harvest.room_log import log_files, read_rounds
-from shengji.harvest.common import InputRegistry
-from shengji.rl.replay_log import rebuild_round
 
 N_STATES = 240
 
 
 def _sampled_states(n=N_STATES, seed=11):
-    """Natural decision states from the room logs (clones, acting seat)."""
+    """Natural decision states from seeded SmartBot rounds (clones, acting seat)."""
     rng = random.Random(seed)
-    registry = InputRegistry()
     states = []
-    files = log_files(REPO)
-    rng.shuffle(files)
-    for path in files:
-        rounds, _ = read_rounds(path, registry)
-        for rno in sorted(rounds):
-            evs = rounds[rno]
-            rnd = rebuild_round(evs)
-            if rnd is None:
-                continue
-            for e in evs:
-                if e.get("e") != "play" or rnd.phase != "play":
-                    continue
-                if rnd.turn == e["seat"] and rng.random() < 0.1:
-                    states.append(legal.clone_for_probe(rnd))
-                try:
-                    rnd.play(e["seat"], e["cards"])
-                except Exception:
-                    break
-            if len(states) >= n:
-                return states[:n]
+    for deal in range(200):
+        game = Game(random.Random(seed * 100_000 + deal))
+        bots = [make_bot("smart") for _ in range(4)]
+        rnd = game.start_round()
+        while rnd.phase == "deal":
+            seat, _, _ = rnd.deal_next()
+            cards = bots[seat].decide_declare(rnd, seat)
+            if cards:
+                rnd.declare(seat, cards)
+        rnd.finalize_declare()
+        rnd.bury(rnd.banker, bots[rnd.banker].decide_bury(rnd, rnd.banker))
+        while rnd.phase == "play" and rnd.turn is not None:
+            seat = rnd.turn
+            if rng.random() < 0.1:
+                states.append(legal.clone_for_probe(rnd))
+            rnd.play(seat, bots[seat].decide_play(rnd, seat))
+        if len(states) >= n:
+            return states[:n]
     return states
 
 

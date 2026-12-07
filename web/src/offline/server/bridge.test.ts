@@ -108,7 +108,7 @@ interface Session {
 async function playSession(
   seed: number,
   rounds: number,
-  config: { startLevel: string | null; throws: boolean; botLevel?: string },
+  config: { startLevel: string | null; throws: boolean; botLevel?: string | undefined },
   makeRemote: (server: () => LocalServer, clock: VirtualClock) => RemoteBot | null,
 ): Promise<Session> {
   const clock = new VirtualClock();

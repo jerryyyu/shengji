@@ -20,7 +20,7 @@ function deltaClass(delta: number): string {
 
 /** The viewer's rating change, ▲/▼ as on the leaderboard; nothing for an
  *  unrated round or game. */
-export function RatingDelta({ delta, className = "" }: { delta?: number; className?: string }) {
+export function RatingDelta({ delta, className = "" }: { delta?: number | undefined; className?: string }) {
   if (delta === undefined) return null;
   return <span className={`rating-change ${deltaClass(delta)} ${className}`.trim()}>{deltaText(delta)}</span>;
 }

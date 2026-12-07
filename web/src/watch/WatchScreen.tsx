@@ -244,7 +244,7 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
   // the table on screen: a late answer about any other is dropped
   const table = useRef<string | null>(null);
   // what a waiting reply says now: the round in play, and the code Take a seat joins
-  const [live, setLive] = useState<{ round: number | null; code: string | null; watchers?: number }>({ round: null, code: null });
+  const [live, setLive] = useState<{ round: number | null; code: string | null; watchers?: number | undefined }>({ round: null, code: null });
   const root = useRef<HTMLDivElement>(null);
   const handRects = useRef<HandRects>(new Map());
 

@@ -82,8 +82,7 @@ describe("the table in zh-Hans", () => {
     expect([...host.querySelectorAll(".declare-full")].map((e) => e.textContent)).toEqual(["亮♥2", "亮一对♠2", "亮无主"]);
     expect([...host.querySelectorAll(".declare-short")].map((e) => e.textContent)).toEqual(["♥2", "一对♠2", "无主"]);
     expect(buttons()).toContain("不亮");
-    expect(host.querySelector(".trump-none-long")?.textContent).toBe("未亮主");
-    expect(host.querySelector(".trump-none-short")?.textContent).toBe("未亮主");
+    expect(host.querySelector(".trump-chip.none")?.textContent).toBe("未亮主");
     expect(host.querySelector(".team-word")?.textContent).toBe("我方");
   });
 

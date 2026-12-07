@@ -18,9 +18,9 @@ import { CODE_LEN } from "./codes";
 import type { ClientMsg } from "./protocol";
 
 export type Intent =
-  | { kind: "invite"; room: string; name?: string }
+  | { kind: "invite"; room: string; name?: string | undefined }
   | { kind: "pending"; room: string; name: string; seat?: number; token?: string }
-  | { kind: "resume"; room: string; name: string; token?: string }
+  | { kind: "resume"; room: string; name: string; token?: string | undefined }
   | { kind: "none" };
 
 export interface IntentInputs {

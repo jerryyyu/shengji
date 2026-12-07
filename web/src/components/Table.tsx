@@ -1,4 +1,4 @@
-import { Suspense, createContext, useContext, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, createContext, useContext, lazy, useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import type { GameState, HandCard, LastTrick, ServerMsg, StatePlayer } from "../protocol";
 import { conn } from "../ws";
@@ -54,8 +54,7 @@ const DECLARE_WINDOW_SECS = 5;
 const LAST_TRICK_MS = 1500;
 /** At a nearby table, how late a move's answer is before Play says Sending…. */
 export const SENDING_AFTER_MS = 1500;
-// The sweep ends a little before the finished trick is replaced, so the
-// table never waits on it.
+// The sweep ends a little before the finished trick is replaced, so the table never waits on it.
 const SWEEP_AFTER_MS = LAST_TRICK_MS - DUR.sweep - 40;
 
 /** "Declare ♠2 pair", plus the bare "♠2 pair" that a phone shows after one
@@ -654,9 +653,6 @@ function TableContent({ state }: { state: GameState }) {
     });
   }, [touched]);
 
-  // The hand as drawn: a declaration during the deal sorts it for that trump.
-  const hand = useMemo(() => shownHand(state), [state]);
-
   // Selected ids in hand (sorted) order.
   const selectedIds = state.hand.filter((c) => selected.has(c.id)).map((c) => c.id);
 
@@ -825,7 +821,7 @@ function TableContent({ state }: { state: GameState }) {
           {/* the one line between the trick and your hand */}
           <HandLine parts={{ reason: hint?.text ?? blocked, help: phaseHelp, coach: coach && nothingChosen ? coach.text : null }}
                     tap={hint?.n ?? 0} nudge={nudge} />
-          <Hand hand={hand} selected={selected} selectable={selectable} onToggle={toggle}
+          <Hand hand={shownHand(state)} selected={selected} selectable={selectable} onToggle={toggle}
                 rects={handRects} lit={hinted ?? coach?.follow ?? null} hinted={hinted !== null} />
         </div>
       </div>

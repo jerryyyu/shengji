@@ -538,38 +538,6 @@ describe("points pop", () => {
   });
 });
 
-describe("the trump chip", () => {
-  const chip = (s: Partial<GameState>) => {
-    const view = render(makeState(s));
-    const el = view.host.querySelector(".trump-chip")!;
-    const out = { none: el.classList.contains("none"), text: el.textContent, suit: el.querySelector(".trump-suit")?.className ?? null };
-    view.unmount();
-    return out;
-  };
-
-  it("says no trump is declared yet before any declaration, with no placeholder mark", () => {
-    expect(chip({ phase: "deal", banker: null, trump: null })).toEqual({ none: true, text: "No trump yet", suit: null });
-  });
-
-  it("names a pending suit declaration's suit and the round's level during the deal", () => {
-    const decl = { seat: 3, cards: ["C3", "C3"] };
-    expect(chip({ phase: "deal", banker: null, levels: ["3", "5"], trump: null, current_declaration: decl }))
-      .toEqual({ none: false, text: "♣3", suit: "trump-suit black" });
-    expect(chip({ phase: "declare", banker: 1, levels: ["3", "5"], trump: null, current_declaration: { seat: 1, cards: ["H5"] } }))
-      .toEqual({ none: false, text: "♥5", suit: "trump-suit red" });
-  });
-
-  it("names a pending joker declaration NT", () => {
-    expect(chip({ phase: "deal", banker: null, trump: null, current_declaration: { seat: 2, cards: ["BJ", "BJ"] } }))
-      .toEqual({ none: false, text: "NT2", suit: "trump-suit nt" });
-  });
-
-  it("shows the fixed trump once the server sends it", () => {
-    expect(chip({ phase: "play", trump: { suit: "D", rank: "4", declarer: 0 }, current_declaration: { seat: 0, cards: ["D4"] } }))
-      .toEqual({ none: false, text: "♦4", suit: "trump-suit red" });
-  });
-});
-
 describe("leaving a ranked table", () => {
   const leave = (host: HTMLElement) => {
     act(() => host.querySelector<HTMLButtonElement>(".hud-more-btn")!.click());

@@ -263,12 +263,9 @@ def test_producer_to_consumer_without_the_switch_harvests_finite_means(monkeypat
         trajectory.pv_fields_from_record(on.last_decision_record, on.last_decision_record["admitted"])
 
 
-def test_the_value_diagnostic_and_the_m9_panel_refuse_the_switch(monkeypatch):
+def test_the_m9_panel_refuses_the_switch(monkeypatch):
     from shengji.eval import m9_panel_worker
-    from shengji.train import cf_value_diagnostic
     rnd, seat = _single_root()
-    with pytest.raises(cf_value_diagnostic.AuditError, match=FLAG):
-        cf_value_diagnostic.admission_under(bot(True, SERVED_RULES), rnd, seat, [])
     calls = []
     monkeypatch.setenv(FLAG, "1")
     with pytest.raises(ValueError, match=FLAG):

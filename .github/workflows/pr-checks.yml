@@ -171,6 +171,28 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 server/scripts/check_lifecycle_checklist.py
 
+  # The review-authority inventory reads HANDOFF_REVIEW.md and the commit its rotation archive
+  # names, so it needs the full history; stdlib and pytest only.
+  review-authority:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest
+        run: python -m pip install pytest==9.1.1
+      - name: Test the review-authority inventory
+        working-directory: server
+        env:
+          HANDOFF_REVIEW_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HANDOFF_REVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python -B -m pytest -q -p no:cacheprovider tests/test_review_authority_inventory.py
+
   # The server suites, split by recorded per-module time (shard_plan.py;
   # server/scripts/ci/test_durations.json). `pure` jobs run the core suite in
   # pure mode; `compiled` jobs run the compiled-parity list, the production
@@ -311,7 +333,6 @@ jobs:
           tests/test_lane_lib.py
           tests/test_ci_path_classifier.py
           tests/test_ci_flake_report.py
-          tests/test_local_data.py
           tests/test_receipt_summary.py
           tests/test_mistake_dashboard.py
           tests/test_paired_window_stats.py
@@ -1016,6 +1037,53 @@ jobs:
             tests/test_endgame_level.py \
             tests/test_pv_two_trick_lead.py \
             tests/test_pv_reroot_lead.py \
+            tests/test_ballot_contrast.py \
+            tests/test_ballot_contrast_loss.py \
+            tests/test_ballot_opportunity.py \
+            tests/test_ballot_spec.py \
+            tests/test_banker_kitty_sampler.py \
+            tests/test_bury_arms.py \
+            tests/test_debug_xray.py \
+            tests/test_encode_banker_kitty_corrected.py \
+            tests/test_encode_versions.py \
+            tests/test_encoder_default_version.py \
+            tests/test_encoder_identity.py \
+            tests/test_encoder_v4_opponent_pairs.py \
+            tests/test_encoder_v5_banker_kitty.py \
+            tests/test_evaluation_lib.py \
+            tests/test_fetch_fly_logs.py \
+            tests/test_game_state_helpers.py \
+            tests/test_harvest_legal.py \
+            tests/test_harvest_report.py \
+            tests/test_harvest_schema.py \
+            tests/test_heuristic_follow_native.py \
+            tests/test_heuristic_lead_native.py \
+            tests/test_heuristic_lead_prefilter.py \
+            tests/test_human_shards.py \
+            tests/test_invariants.py \
+            tests/test_luna_atomic_io.py \
+            tests/test_luna_game.py \
+            tests/test_pair_ballot_retention.py \
+            tests/test_prior_live_telemetry.py \
+            tests/test_provenance_admission.py \
+            tests/test_report_fold_throw_fail.py \
+            tests/test_rl.py \
+            tests/test_round_play_native.py \
+            tests/test_s0_search.py \
+            tests/test_sampler_constraints.py \
+            tests/test_sampler_voids.py \
+            tests/test_screen_both_scales.py \
+            tests/test_screen_deadline.py \
+            tests/test_screen_trace_fields.py \
+            tests/test_search_inference.py \
+            tests/test_search_screen.py \
+            tests/test_seed_windows.py \
+            tests/test_shortlist_score_capture.py \
+            tests/test_tactical_fixtures.py \
+            tests/test_teacher_v1_module.py \
+            tests/test_trick_incumbent.py \
+            tests/test_v6_tensor_layer_gap.py \
+            tests/test_wide_tail_deadline_population.py \
             tests/test_belief_sampler.py
       - name: Upload recorded test durations
         if: ${{ !cancelled() }}

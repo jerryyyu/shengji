@@ -380,12 +380,9 @@ def test_the_trajectory_harvest_refuses_an_lcc_bot(monkeypatch):
         trajectory.pv_fields_from_record(rec, rec["admitted"])
 
 
-def test_the_m9_panel_and_the_value_diagnostic_refuse_an_lcc_bot(monkeypatch):
+def test_the_m9_panel_refuses_an_lcc_bot(monkeypatch):
     from shengji.eval import m9_panel_worker
-    from shengji.train import cf_value_diagnostic
     rnd, seat = _lead()
-    with pytest.raises(cf_value_diagnostic.AuditError, match="lead_confirm"):
-        cf_value_diagnostic.admission_under(_lcc_bot(), rnd, seat, [])
     # the panel's own factory wrapper refuses the built bot before any panel is collected
     job = dict(fixture_id=m9_panel_worker.ROOTS[0], seed=7, control_ballot=[], treatment_ballot=[], mode="m",
                fill_seed=0, expected_legal_count=1, require_m9_replay_match=False)

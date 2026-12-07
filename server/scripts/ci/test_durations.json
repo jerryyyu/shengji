@@ -399,7 +399,6 @@
    "server/tests/test_lane_lib.py": 56.4,
    "server/tests/test_lead_capture_collector.py": 2.2,
    "server/tests/test_lead_root_capture.py": 0.9,
-   "server/tests/test_local_data.py": 0.0,
    "server/tests/test_m5_population_contract.py": 54.6,
    "server/tests/test_m9_panel_completion.py": 1.8,
    "server/tests/test_m9_panel_plan.py": 0.0,

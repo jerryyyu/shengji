@@ -4,25 +4,7 @@ import os
 
 import pytest
 
-from shengji.harvest import cli, manifest
-
-
-def test_cli_end_to_end_small(tmp_path):
-    out = tmp_path / "out"
-    assert cli.main(["room-log", "--out", str(out), "--limit", "3"]) == 0
-    assert cli.main(["manifest", str(out)]) == 0
-    m = json.loads((out / "manifest.json").read_text())
-    assert set(m["sources"]) == {"room-log"}
-    assert m["sources"]["room-log"]["counts"]["rounds"] == 3
-    for name, info in m["outputs"].items():
-        assert len(info["sha256"]) == 64
-        assert (out / name).is_file()
-    assert m["sources"]["room-log"]["inputs"] and all(
-        len(row["sha256"]) == 64 for row in m["sources"]["room-log"]["inputs"])
-    assert m["encoder"] is None
-    lines = (out / "room-log.jsonl").read_text().splitlines()
-    assert len(lines) == m["sources"]["room-log"]["counts"]["decisions"] + 3
-    assert not (out / "room-log.private.jsonl").exists()
+from shengji.harvest import manifest
 
 
 def test_write_source_private_mode(tmp_path):

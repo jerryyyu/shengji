@@ -18,7 +18,14 @@ from shengji.train import belief_labels
 def release_side():
     if not fast.is_active():
         pytest.skip("R55 play consumer requires the compiled engine")
-    return Side(served_env(DEFAULT_INPUTS))
+    try:
+        env = served_env(DEFAULT_INPUTS)
+    except ValueError as missing:
+        if not str(missing).startswith("missing release"):
+            raise
+        # The release-55 packages live on the fleet hosts, not on a CI runner.
+        pytest.skip(str(missing))
+    return Side(env)
 
 
 def _declared_round(*, retain_twin=False):

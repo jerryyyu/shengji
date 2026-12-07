@@ -682,8 +682,7 @@ def _train(args, out: Path, status: str) -> int:
                           exclude_seed_windows=args.exclude_seed_window)
     started = time.time()
     groups, warmup_frozen = ru.build_train_param_groups(
-        model, args, has_declare=declare_data is not None, decoupled_wd=recipe.decoupled_wd,
-    )
+        model, args, has_declare=declare_data is not None, decoupled_wd=recipe.decoupled_wd)
     opt = _train_optimizer(groups, weight_decay=args.weight_decay, device=device,
                            fused_adamw=getattr(args, "fused_adamw", False))
     ema = ru.ModelEMA(model.parameters(), recipe.ema_decay) if recipe.ema_decay > 0.0 else None
@@ -754,9 +753,7 @@ def _train(args, out: Path, status: str) -> int:
             raise UnifiedReadoutError(f"resume: expected epoch 0 buffer {expect_resume_buffer}, "
                                       f"found epoch {state['epoch']} buffer {state['buffer']}")
         model.load_state_dict(saved["model"])
-        opt.load_state_dict(saved["opt"])
-        for group in opt.param_groups:
-            group.pop("freeze_in_warmup", None)
+        ru.restore_train_optimizer(opt, saved["opt"])
         if ema is not None and "ema" in saved:
             ema.load_state_dict(saved["ema"])
         _status(status, f"RESUME epoch {state['epoch']} buffer {state['buffer']}"

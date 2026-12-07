@@ -11,9 +11,12 @@ from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 import importlib
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from torch.optim import Optimizer
 
 _NO_DECAY_NAMES = frozenset(("card_id", "null_kv"))
 _TRAIN_RECIPE_DEFAULTS: tuple[tuple[str, Any], ...] = (
@@ -219,6 +222,13 @@ def build_train_param_groups(
             warmup_frozen.extend(range(len(groups), len(groups) + len(param_groups)))
         groups.extend(param_groups)
     return groups, warmup_frozen
+
+
+def restore_train_optimizer(optimizer: Optimizer, state: dict[str, Any]) -> None:
+    """Restore optimizer state and discard any serialized warmup role."""
+    optimizer.load_state_dict(state)
+    for group in optimizer.param_groups:
+        group.pop("freeze_in_warmup", None)
 
 
 def build_polish_optimizer(

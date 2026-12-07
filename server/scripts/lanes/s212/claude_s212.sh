@@ -9,7 +9,7 @@
 #   check        every arming check except the RELEASE and the lock; writes check.status only
 #   run ID       ID must equal the identity and S212_RELEASE's first field.  Direct admission only: a held host lock
 #                refuses (ABORT rc=5).  Before and under the lock: the RT6 handoff (every started
-#                Mini leg sealed, exactly one unstarted leg HOLD-ed by its owner, no trajectory producer alive) and
+#                Mini leg sealed, exactly one unstarted leg HOLD-ed, that HOLD naming S212, no trajectory producer alive) and
 #                LANE_GATES.
 #                The admission record (identity, pins digest, RT6 handoff digests) is published before any outcome
 #                exists.  A run root that already holds a terminal is never re-dealt (ABORT rc=7).
@@ -70,6 +70,9 @@ rt6_handoff() {   # MOMENT: the Mini data loop is parked at a leg boundary for t
   done
   [ -z "$open" ] || { LANE_MSG="$1: RT6 leg(s) started without a store terminal:$open"; return 1; }
   [ "$nheld" = 1 ] || { LANE_MSG="$1: $nheld unstarted RT6 legs carry a launcher.HOLD (need exactly 1)"; return 1; }
+  # the HOLD must be S212's own (placed at the boundary after the S190 combo duel released its HOLD); another
+  # lane's HOLD on the same leg means the Mini is not ours yet
+  grep -q 'S212' "$held/launcher.HOLD" || { LANE_MSG="$1: the HOLD on $(basename "$held") is not S212's"; return 1; }
   live=$(pgrep -f 'shengji[.]harvest[.]trajectory' | tr '\n' ' ')
   [ -z "$live" ] || { LANE_MSG="$1: trajectory producer alive: $live"; return 1; }
   RT6_DIGEST=$(printf '%s\n' "$held" "$ev" | cat - "$held/launcher.HOLD" | shasum -a 256 | cut -c1-64)

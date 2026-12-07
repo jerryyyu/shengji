@@ -15,7 +15,6 @@ from shengji.rl.encode_banker_kitty import (BANKER_KITTY_COLUMNS, KITTY_POINTS_S
                                             N_BANKER_KITTY_COLUMNS, banker_kitty_columns,
                                             banker_kitty_known)
 from shengji.rl.encoder_identity import PUBLISHED_DISPATCHER_SHA256, encoder_contract
-from shengji.train.cwv_data import cache_path
 from tests.game_state_helpers import play_state
 
 V2_DIM = 560
@@ -91,13 +90,12 @@ def test_published_identities_do_not_move_when_a_version_is_added():
     trainer) and its archived checkpoints.  Both published keys are pinned, at the identities
     this tree computes (the round.py migration in ``cwv_encoder_compat`` moved them once, and
     tests/test_encoder_bytes_golden.py pins that it rebuilds the archived ones)."""
+    from shengji.ai.cwv_policy import local_encoder_identity
     from tests.test_encoder_bytes_golden import BEFORE_DECLARATIONS_CWV, CURRENT_CWV
-    assert cache_path("/c", "SHA", version=2).name == f"SHA.cwv-v2-{CURRENT_CWV[2][:12]}.npz"
-    assert cache_path("/c", "SHA", version=4).name == f"SHA.cwv-v4-{CURRENT_CWV[4][:12]}.npz"
+    for version in (2, 4, 5, 7):
+        assert local_encoder_identity(version)["implementation_sha256"] == CURRENT_CWV[version]
     assert BEFORE_DECLARATIONS_CWV[2].startswith("9dd202bddaf1")
     assert BEFORE_DECLARATIONS_CWV[4].startswith("fdfbb381bab4")
-    assert cache_path("/c", "SHA", version=5).name.startswith("SHA.cwv-v5-")
-    assert cache_path("/c", "SHA", version=7).name.startswith("SHA.cwv-v7-")
     assert set(PUBLISHED_DISPATCHER_SHA256) == {4}, \
         "pin v5 too once a checkpoint or cache is published against it"
     # each version's closure names its own block and not another version's

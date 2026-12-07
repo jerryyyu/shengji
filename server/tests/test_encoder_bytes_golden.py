@@ -181,30 +181,6 @@ def test_the_source_pin_is_one_table_everywhere():
     assert encode.PUBLISHED_SOURCE_SHA256 == cwv_policy.PUBLISHED_SOURCE_SHA256
 
 
-def test_an_archived_public_head_checkpoint_still_passes_both_public_head_gates(tmp_path):
-    """Codex, #499 review: the first pin covered the CWV identity only, and train_v0.load_checkpoint
-    refused an archived public head ("checkpoint encoder a55cba182152 differs from the current
-    encoder 1cbcacabb4dd").  A checkpoint carrying the PRE-CHANGE public identity must load
-    through train_v0.load_checkpoint and cwv_eval.load_public_head."""
-    import torch
-    from shengji.train import train_v0
-    from shengji.train.cwv_eval import load_public_head
-    from shengji.train.train_v0 import ValuePriorNet
-    cfg = train_v0.build_config(data=["never-opened"], hidden=8, encoder_version=2)
-    population = train_v0.fit_population({"deal:a": "train", "deal:b": "val", "deal:c": "test"}, stores=[])
-    path = tmp_path / "archived-public-v2.pt"
-    train_v0.save_checkpoint(path, ValuePriorNet(cfg["arch"]), config=cfg, epoch=1, selection={},
-                             baselines={}, calibration=None, split={}, population=population)
-    payload = torch.load(path, map_location="cpu", weights_only=False)
-    # what an archived checkpoint carries: the pre-change public identity, verbatim
-    assert payload["encoder"]["implementation_sha256"] == PRISTINE["public"]
-    payload["encoder"] = {**payload["encoder"], "implementation_sha256": PRISTINE["public"],
-                          "enc_version": 2, "transitive": {"implementation_sha256": PRISTINE["transitive_v2"]}}
-    torch.save(payload, path)
-    train_v0.load_checkpoint(path, torch.device("cpu"))
-    load_public_head(str(path), "cpu")
-
-
 def _sampled_round(state):
     """The play-phase round one entry of the sampled golden names.
 

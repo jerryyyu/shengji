@@ -10,8 +10,8 @@ import torch
 from shengji.ai.heuristic import HeuristicBot
 from shengji.engine.game import Game
 from shengji.rl.encode import CARD_INDEX
+from shengji.rl.value_afterstate_v2 import tensors_from_round as tensors_at
 from shengji.train import policy_prior as pp
-from shengji.train.cwv_data import tensors_at
 from tests.trajectory_fixtures import store_dir, other_dir, records, other_records, luna  # noqa: F401
 
 

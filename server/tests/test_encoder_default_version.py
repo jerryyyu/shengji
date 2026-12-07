@@ -1,20 +1,9 @@
-"""The training default is v2; loading an existing v1 checkpoint is unaffected.
+"""Loading an existing v1 checkpoint is unaffected by the training default (v2).
 
-The second half is the one that matters. Changing a training default must not
-change how an ALREADY TRAINED checkpoint is scored: the evaluator dispatches on
-each checkpoint's own declared ``enc_version``, and an archived checkpoint that
-predates the field is v1 forever.
+Changing a training default must not change how an ALREADY TRAINED checkpoint is
+scored: the evaluator dispatches on each checkpoint's own declared
+``enc_version``, and an archived checkpoint that predates the field is v1 forever.
 """
-from shengji.rl.encode_versions import OBS_DIM_BY_VERSION
-from shengji.train.train_cwv import DEFAULTS
-
-
-def test_new_trainings_default_to_encoder_v2():
-    assert DEFAULTS["encoder_version"] == 2
-
-
-def test_the_default_carries_the_matching_width():
-    assert OBS_DIM_BY_VERSION[DEFAULTS["encoder_version"]] == 560
 
 
 def test_a_v1_checkpoint_is_still_scored_as_v1_under_the_new_default():

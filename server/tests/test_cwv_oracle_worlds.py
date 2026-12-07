@@ -1,11 +1,10 @@
 """The pv-search PERFECT-INFORMATION diagnostic (#707 S16: ``oracle_worlds``,
 ``SHENGJI_PV_ORACLE_WORLDS``, token ``orc``; `train.pv_search_policy`): the W
 sampled completions of the hidden hands are replaced by ONE world, the true
-deal, supplied ONLY by the screen harness's hook
-(`cwv_shortlist_screen.oracle_true_deal` through `PVSearchBot.bind_oracle_deal`).
+deal, supplied ONLY by a harness's hook (`PVSearchBot.bind_oracle_deal`; here the
+local `oracle_true_deal`).
 
-Package-free except where noted (the tiny real package of
-`test_pv_search_serving` for the registry build).  Witnesses:
+Package-free except where a test takes `production_package`.  Witnesses:
 (a) off: release 44's name, digest and payload are unchanged, and the
 flag-off bot's every decision, record and sampler state over self-play are
 those of a bot whose `_worlds` / `_decide_play` are main's verbatim;
@@ -23,10 +22,7 @@ contract fails the same way;
 (e) on: at every play decision of a self-play round the worlds the search
 scores are exactly ``[(true hands, true kitty)]``, the policy prior sees one
 row, the value leaves carry the true kitty and hands, the record says one
-world and one attempt, and the sampler's stream never moves;
-(f) harness: the hook reads only the seat on turn of a play-phase round, the
-flag reader and the build arguments, and `make_side` builds the oracle arm
-with the hook only when the config recorded the diagnostic.
+world and one attempt, and the sampler's stream never moves.
 """
 import copy
 import os
@@ -40,16 +36,13 @@ import numpy as np
 import pytest
 
 from shengji.ai.heuristic import HeuristicBot
-from shengji.ai.registry import REGISTRY, make_bot, register_pv_search_policies
 from shengji.api import server as srv
-from shengji.train import cwv_shortlist_screen as screen
 from shengji.train import pv_search_policy as pv
 from shengji.train.pv_search_policy import (RECORD_SCHEMA, OracleWorldsError, PVSearchBudgetExceeded,
                                             PVSearchPolicyError)
 from test_cwv_leaf_policy_first_trick import RELEASE44_LPFT, RELEASE44_NAME, fly_env
 from test_pv_admission_rules import (PRODUCTION_SHA, ZeroEvaluator, names, predict,
                                      production_package)  # noqa: F401
-from test_pv_search_serving import SMALL as SERVING_SMALL, _play_state, package  # noqa: F401
 from test_pv_small_joker_lead import PointsEvaluator, _fresh_round, _strip
 
 FLAG = "SHENGJI_PV_ORACLE_WORLDS"
@@ -59,8 +52,18 @@ RELEASE44_LPFT_ORC = "pv-search-491ee4bf-w64-k8-div-rc-tb-la-dtr-vd-lpft-orc-rb3
 #: release 44's PLAY rules (the declare rule has no play-world effect)
 RELEASE44_PLAY_RULES = dict(admission_diversity=True, refusal_constraints=True,
                             tiebreak_points=True, lead_anchor=True, doomed_throw_reselect=True)
-HOOK = screen.oracle_true_deal
 SELF_PLAY_SEEDS = tuple(range(716001, 716004))
+
+
+def oracle_true_deal(rnd, seat):
+    """The perfect-information hook a harness binds (`PVSearchBot.bind_oracle_deal`): the TRUE
+    deal of the round it owns, read on the harness's side of the boundary, never by the bot."""
+    if getattr(rnd, "phase", None) != "play" or rnd.turn != seat:
+        raise ValueError("the oracle hook answers only the seat on turn of a play-phase round")
+    return [list(hand) for hand in rnd.hands], list(rnd.buried)
+
+
+HOOK = oracle_true_deal
 
 
 # ------------------------------------------------------------ stubs
@@ -408,87 +411,3 @@ def test_the_decision_is_a_counterfactual_of_the_sampled_one_on_the_same_state()
         rnd.play(seat, a)
     assert decisions >= 25
     print(f"\noracle census: decisions={decisions} played_changed={changed}")
-
-
-# ------------------------------------------------------------ (f) the harness
-
-def test_harness_hook_answers_only_the_seat_on_turn_of_a_play_round():
-    rnd = _fresh_round(SELF_PLAY_SEEDS[0])
-    seat = rnd.turn
-    hands, buried = HOOK(rnd, seat)
-    assert ([sorted(h) for h in hands], sorted(buried)) == true_deal(rnd)
-    assert all(h is not rnd.hands[s] for s, h in enumerate(hands)) and buried is not rnd.buried
-    with pytest.raises(ValueError, match="seat on turn"):
-        HOOK(rnd, (seat + 1) % 4)
-    from shengji.engine.round import Round
-    from shengji.engine.cards import RANKS
-    import random
-    dealing = Round(RANKS[0], None, random.Random(1))
-    with pytest.raises(ValueError, match="play-phase"):
-        HOOK(dealing, 0)
-
-
-def test_harness_requests_the_oracle_only_from_the_flag():
-    assert screen.ORACLE_WORLDS_FLAG == FLAG
-    assert screen.oracle_worlds_requested({}) is False
-    for raw in ("", "0"):
-        assert screen.oracle_worlds_requested({FLAG: raw}) is False
-    assert screen.oracle_worlds_requested({FLAG: "1"}) is True
-    with pytest.raises(ValueError, match="0 or 1"):
-        screen.oracle_worlds_requested({FLAG: "2"})
-    assert screen._arm_policy_kwargs({}) == {}
-    assert screen._arm_policy_kwargs({"oracle_worlds": True}) == {"oracle_deal": HOOK}
-
-
-@pytest.fixture
-def oracle_registered(package):
-    path, sha = package
-    registered = register_pv_search_policies(path, sha256=sha, oracle_worlds=True, **SERVING_SMALL)
-    plain = register_pv_search_policies(path, sha256=sha, **SERVING_SMALL)
-    try:
-        yield registered[0], plain[0]
-    finally:
-        for name in registered + plain:
-            REGISTRY.pop(name, None)
-
-
-def test_make_side_builds_the_oracle_arm_with_the_hook_only_when_recorded(oracle_registered):
-    name, plain = oracle_registered
-    assert "-orc-" in name and "-orc-" not in plain
-    with pytest.raises(PVSearchPolicyError, match="never served"):
-        make_bot(name, seed=5)                            # the server's build
-    probe = make_bot(name, seed=0, **screen._arm_policy_kwargs({"oracle_worlds": True}))
-    assert isinstance(probe, pv.PVSearchBot) and probe._oracle_deal is HOOK
-    config = {"arm": "policy", "arm_policy": name, "oracle_worlds": True,
-              "arm_policy_identity": screen._policy_identity(probe)}
-    assert config["arm_policy_identity"]["config"]["oracle_worlds"] is True
-    bot = screen.make_side(config, "arm", 3)
-    assert bot.policy_name == name and bot._oracle_deal is HOOK and bot.oracle_worlds
-    # the arm plays the true deal through the real package
-    rnd = _play_state()
-    before = bot.sampler.rng.getstate()
-    bot.decide_play(copy.deepcopy(rnd), rnd.turn)
-    rec = bot.last_decision_record
-    assert rec["schema"] == RECORD_SCHEMA and rec["worlds"] == 1 and rec["sample_attempts"] == 1
-    assert bot.sampler.rng.getstate() == before
-    # the config without the diagnostic cannot build the oracle name ...
-    with pytest.raises(PVSearchPolicyError, match="never served"):
-        screen.make_side({**config, "oracle_worlds": False}, "arm", 3)
-    # ... and the diagnostic cannot be hung on a plain name
-    plain_probe = make_bot(plain, seed=0)
-    with pytest.raises(PVSearchPolicyError, match="rule off"):
-        screen.make_side({"arm": "policy", "arm_policy": plain, "oracle_worlds": True,
-                          "arm_policy_identity": screen._policy_identity(plain_probe)}, "arm", 3)
-    # the baseline side never sees the hook
-    baseline = screen.make_side({**config, "base_policy": "heuristic"}, "baseline", 3)
-    assert getattr(baseline, "_oracle_deal", None) is None
-
-
-def test_summary_description_names_the_diagnostic():
-    identity = {"bot_class": "PVSearchBuryBot"}
-    plain = screen._arm_description({"arm": "policy", "arm_policy": RELEASE44_NAME,
-                                     "arm_policy_identity": identity})
-    assert plain.startswith("served registry policy") and "oracle" not in plain
-    orc = screen._arm_description({"arm": "policy", "arm_policy": RELEASE44_ORC,
-                                   "arm_policy_identity": identity, "oracle_worlds": True})
-    assert orc.startswith("DIAGNOSTIC") and "never served" in orc and RELEASE44_ORC in orc

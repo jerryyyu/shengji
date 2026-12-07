@@ -9,12 +9,3 @@
 #
 # Format: one repository-relative path per line; '#' starts a comment.
 #
-# The CWV/v0 trainer lineage: PR 2.5 retires these modules with their subjects.
-server/tests/test_grid_trunk.py  # CWV/v0 trainer lineage; retired in simplify 2.5
-server/tests/test_harvest_labels.py  # CWV/v0 trainer lineage; retired in simplify 2.5
-server/tests/test_net_rollout.py  # CWV/v0 trainer lineage; retired in simplify 2.5
-server/tests/test_parallel_decode.py  # CWV/v0 trainer lineage; retired in simplify 2.5
-server/tests/test_search_mean_target.py  # CWV/v0 trainer lineage; retired in simplify 2.5
-server/tests/test_train_v0.py  # CWV/v0 trainer lineage; retired in simplify 2.5
-server/tests/test_trunk_depth.py  # CWV/v0 trainer lineage; retired in simplify 2.5
-server/tests/test_two_head_value.py  # CWV/v0 trainer lineage; retired in simplify 2.5

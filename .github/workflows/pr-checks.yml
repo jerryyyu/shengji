@@ -315,7 +315,6 @@ jobs:
           tests/test_receipt_summary.py
           tests/test_mistake_dashboard.py
           tests/test_paired_window_stats.py
-          tests/test_comparator_bank.py
           tests/test_benchmark_*.py
       # Every test module importing the engine boundary must also run here (or in
       # another compiled step); check_ci_test_selection.py enforces it.
@@ -776,7 +775,7 @@ jobs:
           else
             export SHENGJI_FAST=1
           fi
-          python3 scripts/ci/parallel.py --sessions 2 -- uv run python -B -m pytest -q -p no:cacheprovider --durations=10 tests/test_policy_*.py tests/test_exact_resume.py tests/test_harvest_trajectory_pv.py tests/test_runij_split_binding.py tests/test_screen_policy_arm.py tests/test_search_policy.py tests/test_split_selector.py tests/test_screen_deadline_child.py tests/test_screen_shadow_arm.py
+          python3 scripts/ci/parallel.py --sessions 2 -- uv run python -B -m pytest -q -p no:cacheprovider --durations=10 tests/test_policy_*.py tests/test_exact_resume.py tests/test_harvest_trajectory_pv.py tests/test_runij_split_binding.py tests/test_search_policy.py tests/test_split_selector.py tests/test_screen_deadline_child.py
       - name: Upload recorded test durations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -839,7 +838,7 @@ jobs:
             curl -sSL --fail --retry 6 --retry-all-errors --retry-max-time 120 -o /tmp/shengji-packages/smv3out-491ee4bf.npz "$PACKAGE_URL"
           fi
           echo "$PACKAGE_SHA256  /tmp/shengji-packages/smv3out-491ee4bf.npz" | sha256sum -c -
-      - name: Screen deadline child on the production package (differential must run)
+      - name: Screen deadline child on the compiled engine
         env:
           SHENGJI_FAST: "1"
           SHENGJI_REQUIRE_VOIDS: "1"
@@ -847,7 +846,7 @@ jobs:
           SHENGJI_PV_PACKAGE_PATH: /tmp/shengji-packages/smv3out-491ee4bf.npz
           OMP_NUM_THREADS: "1"
           OPENBLAS_NUM_THREADS: "1"
-        run: uv run python scripts/test_checkout.py --engine compiled -- -q -p no:cacheprovider tests/test_screen_deadline_child.py -k release45
+        run: uv run python scripts/test_checkout.py --engine compiled -- -q -p no:cacheprovider tests/test_screen_deadline_child.py
       - name: Upload recorded test durations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -958,7 +957,6 @@ jobs:
             tests/test_pv_doomed_throw_swap.py \
             tests/test_pv_leaf_greedy_finish.py \
             tests/test_lead_root_capture.py \
-            tests/test_m5_population_contract.py \
             tests/test_pv_search_serving.py \
             tests/test_pv_doomed_throw_reselect_exact_guard.py \
             tests/test_pv_public_forced_singleton.py \
@@ -1036,6 +1034,7 @@ jobs:
             tests/test_encoder_v5_banker_kitty.py \
             tests/test_eval_block_skip.py \
             tests/test_evaluation_lib.py \
+            tests/test_grid_trunk.py \
             tests/test_fetch_fly_logs.py \
             tests/test_game_state_helpers.py \
             tests/test_harvest_legal.py \
@@ -1065,6 +1064,8 @@ jobs:
             tests/test_tactical_fixtures.py \
             tests/test_teacher_v1_module.py \
             tests/test_trick_incumbent.py \
+            tests/test_trunk_depth.py \
+            tests/test_two_head_value.py \
             tests/test_v6_tensor_layer_gap.py \
             tests/test_value_trajectory_core.py \
             tests/test_wide_tail_deadline_population.py \
@@ -1121,7 +1122,6 @@ jobs:
           tests/test_panel_rank_root.py
           tests/test_observation_partial_evidence.py
           tests/test_public_refusal_history.py
-          tests/test_bench_policy_rows_rss.py
           tests/test_observation_opportunity_integration.py
           tests/test_ballot_matrix.py
           tests/test_ballot_full_pool.py

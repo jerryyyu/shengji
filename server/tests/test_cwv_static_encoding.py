@@ -15,7 +15,6 @@ from shengji.rl import value_afterstate
 from shengji.rl.encode import CARD_INDEX, OBS_DIM
 from shengji.rl.value_afterstate import ValueAfterstateError, tensors_from_round
 from shengji.rl.value_model import ValueModelConfig, ValueNetwork
-from shengji.train import cwv_shortlist_screen as screen
 from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
 from tests.game_state_helpers import play_state, round_signature
 from game_state_helpers import state_after as _state_after
@@ -174,34 +173,6 @@ def test_non_mlp_fast_request_falls_back_to_reference(monkeypatch):
     assert evaluator.identity()["effective_encoding"] == "reference"
     # The fallback remains the sequence path and therefore sees the history.
     assert evaluator.score([rnd], 0).shape == (1,)
-
-
-def test_shortlist_worker_receives_mode_and_legacy_recipe_defaults_reference(monkeypatch):
-    captured = {}
-
-    class Evaluator:
-        checkpoint_sha256 = "configured"
-
-    def shared(*args, **kwargs):
-        captured.update(kwargs)
-        return Evaluator()
-
-    monkeypatch.setattr(screen, "shared_evaluator", shared)
-    config = {
-        "schema": "cwv-shortlist-config-v1", "arm": "learned",
-        "checkpoint": "checkpoint.pt", "checkpoint_sha256": "configured",
-        "encoding": "mlp-static", "shortlist": {
-            "worlds": 1, "selection_worlds": 1, "alternatives": 1,
-            "batch_size": 1, "uniform": False}, "report_worlds": 30,
-        "production_multiplier": 1, "target_wall_multiplier": 1,
-        "seed0": 1, "clusters": 1,
-    }
-    screen.make_side(config, "arm", 1)
-    assert captured["encoding"] == "mlp-static"
-    legacy = dict(config)
-    legacy.pop("encoding")
-    assert screen._recipe(legacy)["rank"] == "2"
-    assert "encoding" not in screen._recipe(legacy)
 
 
 def test_shared_evaluator_cache_separates_requested_modes(monkeypatch):

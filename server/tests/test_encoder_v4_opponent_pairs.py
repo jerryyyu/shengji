@@ -13,7 +13,6 @@ from shengji.rl.encode_opponent_pairs import (N_OPPONENT_PAIR_COLUMNS, OPPONENT_
                                               opponent_pair_columns)
 from shengji.rl.encoder_identity import encoder_contract
 from tests.game_state_helpers import play_state
-from tests.trajectory_fixtures import store_dir, other_dir, records, other_records, luna  # noqa: F401
 
 SUITS_EFF = tuple(SUITS) + (TRUMP,)
 
@@ -137,42 +136,6 @@ def test_identity_for_v4_binds_its_own_files_and_leaves_v2_alone():
     assert set(c4["source_sha256s"]) == set(c2["source_sha256s"]) | {"encode_versions", "encode_opponent_pairs"}
     assert c4["layout_version"] == 4 and c4["schema"] == "rl-observation-v4-opponent-pairs"
     assert c4["implementation_sha256"] != c2["implementation_sha256"]
-
-
-def test_encoder_v4_net_trains_loads_verifies_and_scores_a_real_shortlist_decision(
-        store_dir, tmp_path):
-    """The actual consumers: trainer, cache flavour, checkpoint identity gate, and a
-    real W32 shortlist decision under both encodings, at width 636."""
-    import numpy as np
-    from shengji.ai.cwv_policy import load_cwv_checkpoint, verify_checkpoint_identity
-    from shengji.train import cwv_data, train_cwv
-    from tests.test_cwv_train import THIRDS, _shortlist_decision
-
-    kw = dict(data=[str(store_dir)], arch="mlp", device="cpu", epochs=1, seed=7, batch_size=64,
-              n_boot=10, hidden=32, log=None, cache_workers=1, eval_workers=1, bench_batch=32,
-              val_rank_records=50, **THIRDS)
-    receipt = train_cwv.train(out=tmp_path / "v4", encoder_version=4, **kw)
-    assert receipt["config"]["encoder_version"] == 4
-    assert receipt["config"]["model_config"]["public_dim"] == 636
-    assert receipt["encoder"]["enc_version"] == 4
-    assert receipt["encoder"]["implementation_sha256"] == \
-        cwv_data.cwv_encoder_identity(4)["implementation_sha256"]
-    assert receipt["encoder"]["implementation_sha256"] != \
-        cwv_data.cwv_encoder_identity(2)["implementation_sha256"]
-    cache = next((tmp_path / "v4" / "cache").glob("*.cwv-v4-*.npz"))
-    assert np.load(cache)["public"].shape[1] == 636
-
-    checkpoint = tmp_path / "v4" / "best.pt"
-    model, metadata, _sha = load_cwv_checkpoint(checkpoint)
-    assert model.config.public_dim == 636 and model.config.enc_version == 4
-    assert verify_checkpoint_identity(metadata) == \
-        cwv_data.cwv_encoder_identity(4)["implementation_sha256"]
-    for encoding in ("reference", "mlp-static"):
-        evaluator, widths, fused = _shortlist_decision(checkpoint, encoding=encoding)
-        assert evaluator.enc_version == 4
-        assert widths and set(widths) == {636}, (encoding, widths)
-        # v4 has no fused static base yet: both encodings take the reference route
-        assert fused == [], (encoding, fused)
 
 
 def test_cwv_identity_and_checkpoint_check_bind_the_v4_files(monkeypatch):

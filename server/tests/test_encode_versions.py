@@ -30,7 +30,7 @@ from shengji.rl.encode_versions import (ENC_VERSION, ENC_VERSION_MAX, OBS_DIM,
                                         OBS_SCHEMA_BY_VERSION, encode_obs,
                                         encoder_version_for, obs_dim,
                                         trick_state)
-from shengji.train import cwv_data, data
+from shengji.train import data
 
 FIXTURE = Path(__file__).parent / "data" / "encoder_v1_positions.json.gz"
 
@@ -198,11 +198,6 @@ def test_cache_keys_differ_between_versions_and_are_stable_within_one():
     a = data.cache_path("/cache", "deadbeef", version=1)
     b = data.cache_path("/cache", "deadbeef", version=2)
     assert a != b and a == data.cache_path("/cache", "deadbeef")
-
-    c1, c2 = cwv_data.encoder_cache_key(1), cwv_data.encoder_cache_key(2)
-    assert c1 != c2 and c1 == cwv_data.encoder_cache_key()
-    assert cwv_data.cache_path("/cache", "deadbeef", version=1) \
-        != cwv_data.cache_path("/cache", "deadbeef", version=2)
     # v1's CWV identity payload is frozen: ai/cwv_policy keeps an independent
     # replica of the recipe and archived CWV checkpoints are accepted on it.
     from shengji.ai.cwv_policy import local_encoder_identity
@@ -224,62 +219,6 @@ def test_the_encoder_contract_and_identity_carry_the_version():
     assert data.encoder_identity(1)["obs_dim"] == 531
     assert data.encoder_identity(2)["obs_dim"] == 560
     assert data.encoder_identity(1) != data.encoder_identity(2)
-
-
-# ------------------------------ a FRESH run can ask for v2 (no checkpoint yet)
-
-def test_a_fresh_training_run_can_select_the_encoder_version():
-    """Inference dispatch reads a checkpoint; a first v2 run has none, so the
-    trainers must expose the choice or the v2 lane is unreachable."""
-    pytest.importorskip("torch")
-    from shengji.train import train_cwv, train_v0
-
-    assert train_v0.DEFAULTS["encoder_version"] == 1
-    # train_cwv defaults to v2 as of 2026-09-08; train_v0 is untouched and stays v1.
-    assert train_cwv.DEFAULTS["encoder_version"] == 2
-
-    v1 = train_v0.build_config(data=["d"])
-    v2 = train_v0.build_config(data=["d"], encoder_version=2)
-    # the width the checkpoint will DECLARE, which is what inference reads
-    assert v1["arch"]["obs_dim"] == 531 and v1["encoder_version"] == 1
-    assert v2["arch"]["obs_dim"] == 560 and v2["encoder_version"] == 2
-    assert encoder_version_for(v2["arch"]) == 2
-    assert v2["enc_version"] == 2
-    for bad in (0, 3, "2", None):
-        with pytest.raises(train_v0.TrainError):
-            train_v0.build_config(data=["d"], encoder_version=bad)
-
-    # Explicit v1: the point of this test is that a version can be SELECTED, and
-    # since 2026-09-08 the unspecified default is v2, asserted just below.
-    c1 = train_cwv.build_config(data=["d"], encoder_version=1)
-    c_default = train_cwv.build_config(data=["d"])
-    assert (c_default["encoder_version"], c_default["public_dim"]) == (2, 561)
-    c2 = train_cwv.build_config(data=["d"], encoder_version=2)
-    assert (c1["encoder_version"], c1["public_dim"]) == (1, 532)
-    assert (c2["encoder_version"], c2["public_dim"]) == (2, 561)
-    # the v1 model_config is field-for-field what the pre-change trainer wrote
-    assert "public_dim" not in c1["model_config"] and "enc_version" not in c1["model_config"]
-    assert c2["model_config"]["public_dim"] == 561 and c2["model_config"]["enc_version"] == 2
-    for bad in (0, 3, "2", None):
-        with pytest.raises(train_cwv.TrainError):
-            train_cwv.build_config(data=["d"], encoder_version=bad)
-
-
-def test_the_cli_of_both_trainers_exposes_encoder_version():
-    pytest.importorskip("torch")
-    from shengji.train import train_cwv, train_v0
-
-    for module in (train_v0, train_cwv):
-        parser = module.build_parser()
-        default = parser.parse_args(["train", "--data", "d", "--out", "o"])
-        # train_cwv defaults to v2 as of 2026-09-08; train_v0 is untouched.
-        assert default.encoder_version == (2 if module is train_cwv else 1)
-        chosen = parser.parse_args(
-            ["train", "--data", "d", "--out", "o", "--encoder-version", "2"])
-        assert chosen.encoder_version == 2
-        with pytest.raises(SystemExit):
-            parser.parse_args(
-                ["train", "--data", "d", "--out", "o", "--encoder-version", "3"])
 
 
 def test_a_v2_run_writes_its_own_cache_and_cannot_read_a_v1_one(tmp_path):

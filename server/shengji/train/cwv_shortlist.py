@@ -252,11 +252,10 @@ class CWVShortlistBot(REGISTRY["mc-s0-report-lcb"]):
 
 # ------------------------------------------------------- registry entry point
 #
-# `cwv_shortlist_screen.make_side` builds this bot directly; so do the probes
-# and the cost script.  Nothing registered it, so `registry.make_bot` -- and
-# therefore `harvest/trajectory.py --policy` -- could not reach it.  The
-# construction below is that screen's, verbatim: checkpoint -> evaluator ->
-# `CWVShortlistBot(evaluator, **kwargs)` -> `REPORT_FOLD_WORLDS`.
+# The probes and the cost script build this bot directly.  The construction
+# below is the one the retired shortlist screen used: checkpoint -> evaluator ->
+# `CWVShortlistBot(evaluator, **kwargs)` -> `REPORT_FOLD_WORLDS`; registering it
+# lets `registry.make_bot`, and therefore `harvest/trajectory.py --policy`, reach it.
 #
 # DO NOT reach for `registry.register_cwv_policies` here.  It registers
 # `mc-cwv-<ckpt8>-w32`, which resolves to the ONE-PLY bot `CWVOnePly_w32`: a
@@ -265,7 +264,7 @@ class CWVShortlistBot(REGISTRY["mc-s0-report-lcb"]):
 # worse than production.  Hence the distinct `mc-shortlist-` prefix and the
 # type refusal in `_require_shortlist`.
 
-#: the screened W32 recipe (`cwv_shortlist_screen`'s learned arm)
+#: the screened W32 recipe (the shortlist screen's learned arm)
 SHORTLIST_WORLDS = 32
 SHORTLIST_ALTERNATIVES = 4
 SHORTLIST_SELECTION_WORLDS = 30
@@ -274,7 +273,7 @@ SHORTLIST_BATCH_SIZE = 128
 SHORTLIST_ENCODING = "mlp-static"
 SHORTLIST_REUSE_SUCCESSORS = True
 
-#: env registration, in the style of `SHENGJI_CWV_*` / `SHENGJI_NETROLL_*`
+#: env registration, in the style of `SHENGJI_CWV_*`
 SHORTLIST_ENV_CKPT = "SHENGJI_CWV_SHORTLIST_CKPT"
 
 #: The served policy prior (`cwv_prior_admission`): opt-in, and
@@ -425,7 +424,7 @@ def make_shortlist_bot(checkpoint, *, seed=None,
                        prior_sha256: str | None = None,
                        prior_threshold: int = SHORTLIST_PRIOR_THRESHOLD,
                        prior_top: int = SHORTLIST_PRIOR_TOP) -> "CWVShortlistBot":
-    """`cwv_shortlist_screen.make_side`'s learned arm, built by checkpoint.
+    """The shortlist screen's learned arm, built by checkpoint.
 
     ``prior_checkpoint`` opts into prior admission: the file is hashed,
     checked against ``prior_sha256`` when one is pinned, and bound into the

@@ -366,6 +366,42 @@ def shard_lr_scale(step_i: int, total: int, args: Any) -> float:  # noqa: ANN401
 
 
 DECLARE_REGRET_SCALE = 0.0090
+SHUFFLE_ORDER_VERSION = "pcg64-epoch-v1"
+
+
+def record_declare_run(declare_run: dict[str, Any], declare_data: Any) -> None:  # noqa: ANN401
+    """Attach split and optional shuffle-order identity from ``JointLabelBatches`` to ``run['declare']``."""
+    declare_run["split"] = declare_data.split
+    if getattr(declare_data, "shuffle_seed", None) is not None:
+        declare_run["shuffle_order"] = SHUFFLE_ORDER_VERSION
+        declare_run["shuffle_seed"] = int(declare_data.shuffle_seed)
+
+
+def parse_shuffle_lineage(lineage: dict[str, Any]) -> int | None:
+    """Validate optional shuffle-order identity in exported declare lineage; fail closed if unknown."""
+    order = lineage.get("shuffle_order")
+    seed = lineage.get("shuffle_seed")
+    if order is None and seed is None:
+        return None
+    if order != SHUFFLE_ORDER_VERSION or type(seed) is not int:
+        raise ValueError("unsupported joint declaration shuffle lineage")
+    return seed
+
+
+def zero_safe_denom(n: Any) -> Any:  # noqa: ANN401
+    """Zero-only denominator guard: preserves exact positive fractional weights, maps <=0 to 1.0."""
+    torch = _torch()
+    if torch.is_tensor(n):
+        return torch.where(n > 0, n, torch.ones_like(n))
+    return n if n > 0 else 1.0
+
+
+def head_mean_denominator(n: Any, *, normalized: bool) -> Any:  # noqa: ANN401
+    """Return the denominator for ``objective.head_mean`` (zero-only guard when corpus-normalized)."""
+    if normalized:
+        return zero_safe_denom(n)
+    torch = _torch()
+    return n.clamp_min(1.0) if torch.is_tensor(n) else max(n, 1.0)
 
 
 def declare_regret_penalty(
@@ -413,10 +449,10 @@ def polish_objective_normalized(
     """Corpus-weight-normalized polish objective dividing weighted sums by weight sums."""
     v, r, has = terms
     if end is None:
-        value = v.sum() / lw[:, 0].sum().clamp_min(1e-6)
+        value = v.sum() / zero_safe_denom(lw[:, 0].sum())
     else:
-        value = (v * end).sum() / (lw[:, 0] * end).sum().clamp_min(1e-6)
-    reply = r.sum() / (lw[:, 1] * has.float()).sum().clamp_min(1e-6)
+        value = (v * end).sum() / zero_safe_denom((lw[:, 0] * end).sum())
+    reply = r.sum() / zero_safe_denom((lw[:, 1] * has.float()).sum())
     return value + reply_weight * reply
 
 

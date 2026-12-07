@@ -132,3 +132,75 @@ def test_shard_schedule_scales_optimizer_updates_with_encoded_shards(tmp_path, m
     metrics = scale_fit.evaluate_training_cache(head, cache, guard=lambda: None)
     assert metrics["admitted"] == 3 and 0 <= metrics["agreement"] <= 1
     assert metrics["mean_positive_w64_regret"] >= 0
+
+
+def test_shuffled_joint_declare_lineage_roundtrip_to_matched_control(tmp_path, monkeypatch):
+    from shengji.train import declare_aux as da
+    from shengji.train import recipe_upgrades as ru
+    from shengji.train.belief_labels import SPLIT_SALT
+
+    model_sha = "a" * 64
+    terminal_sha = "b" * 64
+    isolated_key = "deck:" + "c" * 64
+    excluded_path = tmp_path / "excluded.txt"
+    excluded_path.write_text(isolated_key + "\n")
+    excluded_sha = sha256(excluded_path.read_bytes()).hexdigest()
+
+    class _FakeLeg:
+        def __init__(self, n_deals: int):
+            self.keys = [f"deal-{i}" for i in range(n_deals)]
+
+        def read(self, idx: int):
+            return {
+                "key": self.keys[idx],
+                "rows": [{"actor": [[float(idx)]], "candidates": [{"cards": "PASS"}],
+                          "choice": "PASS", "values": [0.1]}],
+            }
+
+    fake_leg = _FakeLeg(8)
+    monkeypatch.setattr("shengji.train.rt6_declare_labels.open_leg", lambda *_a, **_kw: fake_leg)
+    monkeypatch.setattr("shengji.train.belief_labels.split_of", lambda *_a, **_kw: "train")
+
+    split = {"salt": SPLIT_SALT, "calib": 0.0, "test": 0.0}
+    legs = [[str(tmp_path), str(tmp_path / "terminal.json"), terminal_sha]]
+    train_batches = da.JointLabelBatches(
+        legs, model_sha=model_sha, excluded_keys=set(), split=split, deals_per_step=2, shuffle_seed=7,
+    )
+    # Train on a prefix strictly shorter than one full roster pass (4 of 8 deals).
+    trained_ids, cursor = [], 0
+    for _ in range(2):
+        rows, cursor = train_batches.read(cursor)
+        trained_ids.extend(int(r["actor"][0][0]) for r in rows)
+    assert cursor == 4
+    assert trained_ids != [0, 1, 2, 3]
+
+    # Propagate through checkpoint run -> export_lineage -> matched control.
+    run = {"declare": {"legs": legs, "model_sha": model_sha, "excluded_keys": [str(excluded_path), excluded_sha],
+                       "deals_per_step": 2, "play_holdout_checked": True}}
+    ru.record_declare_run(run["declare"], train_batches)
+    ckpt_run = da.declare_checkpoint_run(run, {"declare_cursor": cursor})
+    lineage = da.export_lineage(ckpt_run["declare"])
+    assert lineage["shuffle_order"] == da.SHUFFLE_ORDER_VERSION
+    assert lineage["shuffle_seed"] == 7
+
+    cache_dir = tmp_path / "matched_cache"
+    cache_dir.mkdir()
+    paths, ballots, candidates, _, _ = scale_fit.prepare_matched_features(
+        SimpleNamespace(package_sha256=model_sha), legs, cache_dir,
+        lineage=lineage, r55_prefix=None, guard=lambda: None, holdout_keys={isolated_key},
+        excluded_keys_path=excluded_path,
+        feature_encoder=lambda _t, actor, _c: np.asarray(actor, dtype=np.float32),
+    )
+    assert ballots == candidates == 4
+    matched_ids = [int(v) for p in paths for v in np.load(p, allow_pickle=False)["features"][:, 0].tolist()]
+    assert matched_ids == trained_ids
+
+    # Unknown shuffle_order or non-int shuffle_seed must fail closed.
+    bad_dir = tmp_path / "bad_cache"
+    bad_dir.mkdir()
+    with pytest.raises(ValueError, match="shuffle lineage"):
+        scale_fit.prepare_matched_features(
+            SimpleNamespace(package_sha256=model_sha), legs, bad_dir,
+            lineage={**lineage, "shuffle_order": "unknown-v99"}, r55_prefix=None,
+            guard=lambda: None, holdout_keys={isolated_key}, excluded_keys_path=excluded_path,
+        )

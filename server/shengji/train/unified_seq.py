@@ -53,6 +53,7 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 
 from . import belief_seq as bs
+from . import recipe_upgrades as ru
 from . import suit_perm
 from .belief_eval import masked_softmax, mean_ll
 from .belief_history import TOKEN_FLOAT
@@ -883,7 +884,7 @@ def _run_identity(args, init_sha, *, declare_data=None) -> dict:
     if declare is not None:
         result["declare"] = dict(declare, play_holdout_checked=True)
         if declare_data is not None:
-            result["declare"]["split"] = declare_data.split
+            ru.record_declare_run(result["declare"], declare_data)
     return result
 
 

@@ -103,6 +103,10 @@ def make_head(trunk_config, width):
                          nn.Linear(width, 2))
 
 
+SHUFFLE_ORDER_VERSION = ru.SHUFFLE_ORDER_VERSION
+parse_shuffle_lineage = ru.parse_shuffle_lineage
+
+
 def export_lineage(run):
     lineage = dict(teacher_sha256=run["model_sha"],
                    excluded_keys_sha256=run["excluded_keys"][1],
@@ -113,6 +117,9 @@ def export_lineage(run):
     if "deals_seen" in run:
         lineage.update(deals_seen=run["deals_seen"], split=run["split"],
                        deals_per_step=run["deals_per_step"])
+    if run.get("shuffle_seed") is not None or run.get("shuffle_order") is not None:
+        lineage.update(shuffle_order=run.get("shuffle_order", SHUFFLE_ORDER_VERSION),
+                       shuffle_seed=run["shuffle_seed"])
     return lineage
 
 

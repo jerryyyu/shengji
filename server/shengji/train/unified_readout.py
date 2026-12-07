@@ -298,14 +298,13 @@ SUM_KEYS = ("belief_sum", "belief_n", "q_sum", "p_sum", "rows", "v_sum", "leaves
 
 def objective(L, args):
     """The training loss: the five head means, times the head weights."""
-    import torch
     norm_w = getattr(args, "normalize_corpus_weights", False)
     end_only = getattr(args, "end_of_trick_value_only", False)
 
     def head_mean(total, count, w_count: str | None = None):
-        n = L.get(w_count, L[count]) if (norm_w and w_count is not None) else L[count]
-        denominator = n.clamp_min(1.0) if torch.is_tensor(n) else max(n, 1.0)
-        return L.get(total + "_w", L[total]) / denominator
+        use_w = norm_w and w_count is not None and w_count in L
+        n = L[w_count] if use_w else L[count]
+        return L.get(total + "_w", L[total]) / ru.head_mean_denominator(n, normalized=use_w)
 
     v_term = head_mean("ve_sum", "ends", "ends_wsum") if end_only else head_mean("v_sum", "leaves", "leaves_wsum")
     return (args.belief_weight * head_mean("belief_sum", "belief_n", "belief_n_wsum")
@@ -558,7 +557,7 @@ def _run_identity(args, *, declare_data=None) -> dict:
     if declare is not None:
         run["declare"] = dict(declare, play_holdout_checked=True)
         if declare_data is not None:
-            run["declare"]["split"] = declare_data.split
+            ru.record_declare_run(run["declare"], declare_data)
     return json.loads(json.dumps(run, default=str))
 
 

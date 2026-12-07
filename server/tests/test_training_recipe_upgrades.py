@@ -251,6 +251,54 @@ def test_normalize_corpus_weights_and_microbatch_parity():
         assert torch.allclose(g_full, g_micro, atol=1e-5, rtol=1e-4)
 
 
+def test_normalized_objective_fractional_single_reply_weight_full_and_microbatch():
+    # Exact single-reply check: fractional weight 0.25 must not clamp denominator up to 1.0.
+    reply_only_args = SimpleNamespace(
+        belief_weight=0.0, q_weight=0.0, policy_weight=0.0, value_weight=0.0, reply_weight=1.0,
+        normalize_corpus_weights=True, end_of_trick_value_only=False,
+        ordinal_sigma=0.0, balance_reply_seats=False, bf16=False, microbatch_rounds=1,
+    )
+    for w_reply in (1.0, 0.25):
+        L_syn = {
+            "belief_sum": torch.tensor(0.0), "belief_n": torch.tensor(1.0),
+            "q_sum": torch.tensor(0.0), "p_sum": torch.tensor(0.0), "rows": torch.tensor(1.0),
+            "v_sum": torch.tensor(0.0), "leaves": torch.tensor(1.0),
+            "ve_sum": torch.tensor(0.0), "ends": torch.tensor(1.0),
+            "r_sum": torch.tensor(4.0), "r_sum_w": torch.tensor(4.0 * w_reply),
+            "replies": torch.tensor(1.0), "replies_wsum": torch.tensor(w_reply),
+        }
+        assert torch.isclose(ur.objective(L_syn, reply_only_args), torch.tensor(4.0), atol=1e-6)
+
+    # Full-batch and microbatch gradient invariance on a single-reply batch with weight 0.25 vs 1.0.
+    torch.manual_seed(5)
+    model = ur.build(ARCH, READOUT)
+    base_batch = _tiny_train_batch(model, seed=17)
+    # Keep exactly one active reply leaf so replies_wsum == 0.25 (< 1.0).
+    base_batch["leaf_has_reply"][:] = False
+    base_batch["leaf_has_reply"][0] = True
+    base_batch["leaf_reply"][:] = 0.0
+    base_batch["leaf_reply"][0, 0] = 1.0
+    base_batch["row_w"][:] = 1.0
+    frac_batch = {k: v.copy() for k, v in base_batch.items()}
+    frac_batch["row_w"][:, 4] = 0.25
+
+    tb_one = {k: torch.from_numpy(v) for k, v in base_batch.items()}
+    tb_frac = {k: torch.from_numpy(v) for k, v in frac_batch.items()}
+    val_one = ur.objective(ur.losses(model, tb_one), reply_only_args)
+    val_frac = ur.objective(ur.losses(model, tb_frac), reply_only_args)
+    assert torch.isclose(val_one, val_frac, rtol=1e-5, atol=1e-5)
+
+    model.zero_grad()
+    ur._backward_batch(model, base_batch, torch.device("cpu"), reply_only_args)
+    grads_one = [p.grad.detach().clone() for p in model.parameters() if p.grad is not None]
+
+    model.zero_grad()
+    ur._backward_batch(model, frac_batch, torch.device("cpu"), reply_only_args)
+    grads_frac = [p.grad.detach().clone() for p in model.parameters() if p.grad is not None]
+    for g1, g2 in zip(grads_one, grads_frac, strict=True):
+        assert torch.allclose(g1, g2, atol=1e-5, rtol=1e-4)
+
+
 def test_polish_default_identity_and_opt_in_recipe_resume(tmp_path):
     cache = tmp_path / "cache"
     cache.mkdir()

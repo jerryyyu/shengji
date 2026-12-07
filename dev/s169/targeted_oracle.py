@@ -109,7 +109,7 @@ def oracle_play(bot, arm, receipts):
     if arm not in ARMS:
         raise OracleProbeError(f"unknown information arm {arm!r}")
     if (not isinstance(bot, PVSearchBot) or not bot.belief_worlds
-            or not bot.world_history_legal or bot._oracle_on()):
+            or not bot.world_history_legal):
         raise OracleProbeError("expected a standard history-legal belief search bot")
     original = bot._belief_worlds
     fault = None

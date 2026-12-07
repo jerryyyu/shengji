@@ -102,7 +102,6 @@ def test_r55_recipe_only_requests_a_current_trick_finish():
 
     recipe = pv_env_recipe(releases.load(55)["env"])
     assert recipe["leaf_greedy_finish"] is True
-    assert recipe.get("tree") is None
 
 
 def test_r55_current_trick_finish_leaves_next_trick_unled(monkeypatch):
@@ -114,7 +113,6 @@ def test_r55_current_trick_finish_leaves_next_trick_unled(monkeypatch):
     root = inventory.fixture()
     target = len(root.history) + 1
     bot = side.make(census.seat_seed(inventory.FIXTURE_SEED, root.turn))
-    assert bot.config.tree is None and not isinstance(bot, search.PVTreeMixin)
     finish = search.greedy_finish_current_trick
     counts = []
 

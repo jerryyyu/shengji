@@ -4,8 +4,8 @@ DIAGNOSTIC ONLY, never served.  For held-out store decisions this module draws
 ``W`` worlds through the served sampler path (`belief_labels.sampler_counts`'s
 branch: refusal-aware when the round has a refusal on record, else the plain
 draw, both through `MCBot._sample_hands` and `_complete_determinized_hands`),
-scores every world against the sealed deal with the soft-oracle card agreement
-(`pv_soft_oracle.agreement`: hidden copies placed with their true receiver, over
+scores every world against the sealed deal with the card agreement
+(`agreement`: hidden copies placed with their true receiver, over
 the hidden copies), and stores, per world, everything a weighting needs:
 
 * ``loglik`` -- for every earlier play of another seat in this round, the log
@@ -60,7 +60,7 @@ from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 import numpy as np
 
-from ..ai.memory import Memory
+from ..ai.memory import Memory, iter_known
 from ..rl.encode import CARD_INDEX, N_CARDS
 from .belief_labels import (BeliefLabelError, Decision, cluster_paths, excluded_windows,
                             iter_decisions, role_of, seed_excluded, split_of)
@@ -300,6 +300,86 @@ class Collected:
     ev_logp: dict = field(default_factory=lambda: {r: [] for r in READINGS})
 
 
+@dataclass
+class HiddenLayout:
+    """What production's sampler places for ``seat``, and the truth of it (one
+    sealed deal scored against sampled worlds).
+
+    ``pre`` are the public pins per other seat (exactly `MCBot._sample_hands`'s),
+    ``free`` the hidden copies it deals, ``truth`` each hidden copy with its true
+    receiver (a seat or ``"kitty"``), in a canonical order."""
+    seat: int
+    others: tuple
+    sizes: dict
+    kitty_slots: int
+    known_kitty: list
+    pre: dict
+    free: list
+    truth: list
+    true_hands: list
+    true_buried: list
+
+    @property
+    def hidden(self) -> int:
+        return len(self.free)
+
+
+def hidden_layout(sampler, rnd, seat, mem, true_hands, true_buried) -> HiddenLayout:
+    """`MCBot._sample_hands`'s pool, sizes and public pins, plus each hidden
+    copy's true receiver.  Raises ``ValueError`` when the true deal does not
+    complete that pool (a contract defect, never a sampling accident)."""
+    pool = list(mem.unseen.elements())
+    if seat == rnd.banker:
+        if not getattr(mem, "own_kitty_known", False):
+            pool = list((Counter(pool) - Counter(rnd.buried)).elements())
+        known_kitty, kitty_slots = list(rnd.buried), 0
+    else:
+        known_kitty, kitty_slots = [], len(rnd.buried)
+    others = tuple(s for s in range(4) if s != seat)
+    sizes = {s: len(rnd.hands[s]) for s in others}
+    if len(pool) != sum(sizes.values()) + kitty_slots:
+        raise ValueError("unseen pool does not fill the other hands and the hidden kitty")
+    pinned: Counter = Counter()
+    pre: dict = {s: [] for s in others}
+    if getattr(sampler, "DECLARER_PIN", True):
+        for code, (dseat, ncopies) in iter_known(mem):
+            if dseat in pre:
+                take = min(ncopies, sizes[dseat] - len(pre[dseat]))
+                for _ in range(take):
+                    pre[dseat].append(code)
+                    pinned[code] += 1
+    free = sorted((Counter(pool) - pinned).elements())
+    truth = []
+    for s in others:
+        rest = Counter(true_hands[s]) - Counter(pre[s])
+        if Counter(pre[s]) - Counter(true_hands[s]):
+            raise ValueError(f"a public pin of seat {s} is not in its true hand")
+        truth.extend((card, s) for card in sorted(rest.elements()))
+    if kitty_slots:
+        truth.extend((card, "kitty") for card in sorted(true_buried))
+    if Counter(card for card, _ in truth) != Counter(free):
+        raise ValueError("the true deal does not complete the sampler's hidden pool")
+    return HiddenLayout(seat=seat, others=others, sizes=sizes, kitty_slots=kitty_slots,
+                        known_kitty=known_kitty, pre=pre, free=free, truth=truth,
+                        true_hands=[list(h) for h in true_hands],
+                        true_buried=sorted(true_buried))
+
+
+def agreement(layout: HiddenLayout, hands, buried) -> tuple[int, bool]:
+    """``(hidden copies with their true receiver, is the true deal)`` for one world."""
+    matched = 0
+    exact = True
+    for s in layout.others:
+        world, true = Counter(hands[s]), Counter(layout.true_hands[s])
+        exact = exact and world == true
+        matched += sum((world & true).values()) - len(layout.pre[s])
+    if layout.kitty_slots:
+        world, true = Counter(buried), Counter(layout.true_buried)
+        exact = exact and world == true
+        matched += sum((world & true).values())
+    return matched, exact
+
+
 def collect_state(view: StateView, predict, version: int, *, worlds: int, cap: int,
                   key: str, out: Collected, state_id: int, store_index: int,
                   cluster_index: int, events: bool = True, draw=None) -> dict:
@@ -308,16 +388,15 @@ def collect_state(view: StateView, predict, version: int, *, worlds: int, cap: i
     ``served_worlds``); a proposal that is not the sampler supplies its own
     importance weights to ``analyze`` as an extra log-weight array."""
     from . import kitty_inference
-    from . import pv_soft_oracle as soft_oracle
     d = view.decision
     rnd, seat = d.rnd, d.seat
     t0 = time.perf_counter()
     sampler, mem, ws, stats = (draw or served_worlds)(
         rnd, seat, d.refusals, worlds, _state_seed(key, d.round_index, d.decision_index))
-    layout = soft_oracle.hidden_layout(sampler, rnd, seat, mem, rnd.hands, rnd.buried)
+    layout = hidden_layout(sampler, rnd, seat, mem, rnd.hands, rnd.buried)
     agree = np.empty(len(ws), np.float32)
     for w, (hands, buried) in enumerate(ws):
-        matched, _ = soft_oracle.agreement(layout, hands, buried)
+        matched, _ = agreement(layout, hands, buried)
         agree[w] = matched / layout.hidden if layout.hidden else 1.0
     kitty_hidden = bool(layout.kitty_slots)
     counts = world_counts(ws, seat, kitty_hidden)

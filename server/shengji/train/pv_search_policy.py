@@ -37,17 +37,6 @@ Each registers under its own ``-bury-<arm>-<id>`` name; the served name is uncha
 Nothing in this module deploys anything: registration happens only when
 ``SHENGJI_PV_CKPT`` is set.
 
-Optional paired lookahead tree ("PUCT v2", #436), OFF BY DEFAULT:
-``SHENGJI_PV_TREE_SIMS=<S>`` (with the optional ``_TREE_CONT`` / ``_TREE_EPS`` /
-``_TREE_ZMIN`` / ``_TREE_BUDGET_FRACTION``) builds `pv_tree_search`'s subclass of the served bot:
-after the unchanged PV pass, the candidates the value head cannot separate get
-S lookaheads (the policy finishes the current trick), paired by world, and the PV decision is
-overridden only when the paired depth-corrected difference is significant
-(definition: `pv_tree_search`; recipe and env: `pv_tree_config`).  Set, it
-enters the recipe digest and adds ``-ts<S>`` to the name after the rule tokens;
-unset, ``PVSearchConfig.tree`` is None and absent from the payload, so every
-existing name and the served classes are unchanged.  No change to bury.
-
 Optional small-endgame lead scoring, OFF BY DEFAULT:
 ``SHENGJI_PV_EXACT_LEAD_ENDGAME=1`` keeps the completed baseline ballot and
 sampled worlds, then replaces value-head scores with exact partnership minimax
@@ -55,7 +44,7 @@ continuations after the existing first-trick leaf when every hand has <=4 cards.
 Only a complete all-candidate/all-world pass may replace baseline scores; a
 node cap, error or deadline preserves the finalized baseline decision. This
 is sampled-world perfect-information continuation, not an imperfect-information
-solution. Limits are recipe-pinned; tree/adaptive/oracle combinations are refused.
+solution. Limits are recipe-pinned; adaptive-worlds combinations are refused.
 Two independent variants, each OFF BY DEFAULT and refused without
 ``SHENGJI_PV_EXACT_LEAD_ENDGAME=1``:
 ``SHENGJI_PV_EXACT_LEAD_TIE_BASELINE=1`` (token ``elt``) keeps the finalized
@@ -154,8 +143,7 @@ it played later, which means it held a pair it was obliged to follow with.  The
 test applies for at most ``HISTORY_ATTEMPT_FACTOR`` (8) attempts per world;
 worlds still missing after that are drawn exactly as without the rule (the
 refusal test still applies when the refusal rule is on) and counted in the
-record's ``history_fallback_worlds``.  It combines with the refusal rule and
-is refused with the oracle diagnostics (whose worlds bypass the sampler).
+record's ``history_fallback_worlds``.  It combines with the refusal rule.
 ``0`` or ``1`` only; on, it enters the recipe digest and adds ``-whl`` to the
 name right after the refusal tokens, and the decision record gains
 ``history_follow_events``, ``history_rejections``,
@@ -340,7 +328,7 @@ serving budget the extra stage starts only below 50% of it, after the base
 decision is finalized, and abandons itself at 80% or on the hard budget or any
 error, playing the cached base decision (definition and evidence: `PVSearchBot`).
 ``0`` or ``1`` only; on, it enters the recipe digest with its constants and adds
-``-aw`` to the name as the last rule token; it refuses the tree.  Off, it is
+``-aw`` to the name as the last rule token.  Off, it is
 absent from the payload, so every existing name (release 42:
 ``pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-r0f40c8b5-bury-hybrid-273fed4cd40d``)
 and every decision are unchanged.
@@ -351,7 +339,7 @@ run only when the acting seat LEADS (`policy_value_search.leading`); on a follow
 the decision takes the flag-off path, byte for byte (no matrix, no extra draw,
 no record key).  ``0`` or ``1`` only; exclusive with ``SHENGJI_PV_ADAPTIVE_WORLDS``
 (both on refuses); on, it enters the recipe digest with the same constants and
-adds ``-awl`` to the name as the last rule token; it refuses the tree.  Off,
+adds ``-awl`` to the name as the last rule token.  Off,
 every existing name (release 42 above; the ``aw`` name
 ``pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-aw-reba5b0fc-bury-hybrid-0fc096017bf0``)
 and every decision are unchanged.
@@ -378,7 +366,7 @@ resolution, value scoring and selection still apply: it is NOT a must-play
 or a claim that the throw will stand. At W64 the extra value work is at most
 64 leaves with fixed W64, versus 1536 for widening K8 to K32. Local/host time still needs
 measurement. Off, the recipe/name/record do not change; on, the name adds
-``-fla`` and the recipe pins the eight-card limit. Tree combinations are refused.
+``-fla`` and the recipe pins the eight-card limit.
 
 Optional selection rule replacing the played-action swap (YJQJ round 1, release
 42), OFF BY DEFAULT: ``SHENGJI_PV_DOOMED_THROW_RESELECT=1`` -- when the selected
@@ -387,7 +375,7 @@ forced component), neither the throw nor its forced component is played: both
 are excluded and the bot's own selection rules re-select among the remaining
 admitted candidates (definition, record and budget semantics:
 `policy_value_search`).  ``0`` or ``1`` only; EXCLUSIVE with
-``SHENGJI_PV_DOOMED_THROW_SWAP`` (both on refuses) and refused with the tree; on,
+``SHENGJI_PV_DOOMED_THROW_SWAP`` (both on refuses); on,
 it enters the recipe digest and adds ``-dtr`` to the name as the last rule
 token.  Off, it is absent from the payload, so every existing name (release 42
 above; the ``aw`` name above; the ``awl`` name
@@ -433,18 +421,18 @@ which re-ranks from this choice and keeps the final say.  No model call and no
 leaf rebuild is added.  On, the recipe digest carries ``last_seat_points``
 (margin and `LAST_SEAT_POINTS_RULE_ID`) and the record carries
 ``last_seat_points_*``; off, the payload, the name, the record and every
-decision are unchanged.  Not combined with the tree (refused).
+decision are unchanged.
 
 Optional value-leaf rule, OFF BY DEFAULT: ``SHENGJI_PV_LEAF_GREEDY_FINISH=1``
 (token ``lgf``, after ``lpft``) -- the leaf the value head scores is the
-afterstate with the current trick finished by the tree's ``trick-greedy``
+afterstate with the current trick finished by the greedy reply
 finisher (R = `LEAF_GREEDY_REPLIES`) instead of the heuristic, in every
 sampled world; the admission, the selection rules, the exact stages and the
 played action are what they were (definition, cost and record:
 `policy_value_search`).  ``0`` or ``1`` only; on, it enters the recipe digest
 with ``leaf_finish`` (`LEAF_GREEDY_FINISH_RULE`) and adds ``-lgf`` to the name.
 Off, it is absent from the payload, so every existing name and every decision
-are unchanged.  Not combined with the tree or the adaptive worlds rule (refused).
+are unchanged.  Not combined with the adaptive worlds rule (refused).
 
 Its optional exact-stage yield, OFF BY DEFAULT:
 ``SHENGJI_PV_LEAF_GREEDY_FINISH_EXACT_SKIP=1`` (token ``lgfx``, after ``lgf``;
@@ -837,48 +825,6 @@ decision and is counted in the record (``bury_belief_fallbacks``).  On, the iden
 gains ``-bbw`` after ``-bwv``/``-bwv2``/``-bkc`` (``...-bury-hybrid-bwv-bbw-<12 hex>``)
 and the record the ``bury_belief_*`` fields.  Off, it is absent from the identity, the
 bot's instance state and every record.
-
-DIAGNOSTIC ONLY, never served (#707 S16, the perfect-information ceiling), OFF
-BY DEFAULT: ``SHENGJI_PV_ORACLE_WORLDS=1`` (token ``orc``, the last rule token
-after ``lpft``; enters the recipe digest) replaces the W sampled completions of
-the hidden hands with ONE world, the TRUE deal (the other three hands as dealt
-and the kitty), for every PLAY decision: `_worlds` returns exactly that world,
-``attempts`` 1, the sampler's RNG untouched, and the same search (admission,
-value leaves, selection, the doomed-throw rules, the tree) runs over it.  Only
-the play decisions are covered: the value declaration and the bury leaves draw
-through their own samplers (`value_declare.sample_declare_world`,
-`cwv_bury`) and are unchanged.  One world is sufficient: every consumer
-reduces with ``sums / len(worlds)``, the tree visits ``min(len(worlds), ..)``
-and ``adaptive_worlds`` needs two worlds to trigger, so the two adaptive rules
-are refused with the oracle (they could never act).  A screen of this arm
-against release 44 bounds how much of the remaining strength gap is
-information (belief) rather than evaluation.
-
-Privacy: the true hands reach the bot ONLY through the screen harness's hook
-(`PVSearchBot.bind_oracle_deal`, installed by `cwv_shortlist_screen.make_side`
-from `cwv_shortlist_screen.oracle_true_deal`); the bot itself never reads
-another seat's hand off a `Round`.  With the rule on and no hook bound the
-bot REFUSES (`OracleWorldsError`) -- before the serving fallback, which never
-absorbs an oracle error, so no decision silently degrades to the heuristic.
-Serving refuses it: `make_pv_search_bot` and the registry factory raise
-without the harness's ``oracle_deal`` (the game server's `make_bot(name)`
-passes none), `api.server` refuses the environment flag at import, and the
-production package test (`SHENGJI_REQUIRE_PV_PACKAGE=1`) runs without it.
-Off, the key is absent from the payload and `_worlds` is exactly production's
-draw.  Rule token order with it: ..., vdef, asap, lpft, orc.
-
-Its two SOFT variants (#707 S17 step 3; `pv_soft_oracle`), DIAGNOSTIC ONLY
-under exactly the same hook, refusals and fail-closed contract, OFF BY
-DEFAULT, each exclusive with ``orc``, with each other and with the adaptive
-rules: ``SHENGJI_PV_ORACLE_MIX_K=<k>`` (``oracle_mix_k``, token ``orcm<k>``
-right after the rule tokens) makes ``k`` of the W play worlds the true deal
-and draws the other ``W - k`` through production's sampler;
-``SHENGJI_PV_ORACLE_PIN_Q=<q>`` (``oracle_pin_q``, token ``orcq<100 q>``)
-draws each of the W worlds through production's count search and dealer with
-a seeded fraction ``q`` of the hidden copies pinned to their true holders,
-checks it against every constraint, and falls back to production's draw (and
-counts it) when no valid fill is found.  Both enter the recipe digest and add
-scalar ``oracle_*`` fields to the decision record (`_soft_oracle_record`).
 """
 from __future__ import annotations
 
@@ -937,8 +883,6 @@ from .bury_wide_value import (WIDE_K_DEFAULT as BURY_WIDE_K_DEFAULT, CHOOSER as 
 from . import declare_served_bury
 from . import declare_pass_worlds
 from . import declare_wait
-from . import pv_soft_oracle as soft_oracle
-from .pv_tree_config import PVTreeConfig, tree_env, tree_token
 from . import pv_two_trick as two_trick
 from . import pv_reroot as reroot
 
@@ -1012,15 +956,15 @@ PUBLIC_FORCED_SINGLETON_OFF_BALLOT_RULE = "public-proof-outside-ballot"
 _PUBLIC_FORCED_SINGLETON_OFF_BALLOT_REQUIRES = (
     "public_forced_singleton_off_ballot requires public_forced_singleton "
     "(SHENGJI_PV_PUBLIC_FORCED_SINGLETON_OFF_BALLOT=1 needs SHENGJI_PV_PUBLIC_FORCED_SINGLETON=1)")
-#: the optional value-leaf finisher (`policy_value_search`; refused with the tree or
-#: the adaptive worlds rule)
+#: the optional value-leaf finisher (`policy_value_search`; refused with the
+#: adaptive worlds rule)
 LEAF_GREEDY_RULE = {"LEAF_GREEDY_FINISH": "leaf_greedy_finish"}
 #: its recipe identity: the scored leaf's current trick is finished by the greedy
 #: reply ply with the policy's top-R follows plus the heuristic's
 LEAF_GREEDY_FINISH_RULE = f"value-leaf-trick-greedy-r{LEAF_GREEDY_REPLIES}"
 _LEAF_GREEDY_EXCLUSIVE = (
-    "leaf_greedy_finish does not combine with the tree or adaptive_worlds "
-    "(SHENGJI_PV_LEAF_GREEDY_FINISH=1 with SHENGJI_PV_TREE_SIMS, SHENGJI_PV_ADAPTIVE_WORLDS "
+    "leaf_greedy_finish does not combine with adaptive_worlds "
+    "(SHENGJI_PV_LEAF_GREEDY_FINISH=1 with SHENGJI_PV_ADAPTIVE_WORLDS "
     "or SHENGJI_PV_ADAPTIVE_WORLDS_LEADS)")
 #: its exact-stage yield (requires it and an exact stage): the plain leaf on a
 #: decision an exact stage is eligible for
@@ -1091,8 +1035,8 @@ DRAW_TALLY_FIELDS = ("draws", "belief_fallback", "history_fill_worlds",
                      "history_unchecked_worlds")
 #: the per-decision rule records the base finalization set; an abandon restores them
 LEAD_CONFIRM_RULE_STATE = ("_tiebreak", "_lead_tiebreak", "_doomed_throw", "_last_sampling")
-_LEAD_CONFIRM_EXCLUSIVE = ("lead_confirm does not combine with the tree or adaptive worlds "
-                           "(SHENGJI_PV_LEAD_CONFIRM with SHENGJI_PV_TREE_SIMS, "
+_LEAD_CONFIRM_EXCLUSIVE = ("lead_confirm does not combine with adaptive worlds "
+                           "(SHENGJI_PV_LEAD_CONFIRM with "
                            "SHENGJI_PV_ADAPTIVE_WORLDS or SHENGJI_PV_ADAPTIVE_WORLDS_LEADS)")
 FINISH_LEAD_RULE = {"FINISH_LEAD_ADMISSION": "finish_lead_admission"}
 EXACT_LEAD_RULE = {"EXACT_LEAD_ENDGAME": "exact_lead_endgame"}
@@ -1267,27 +1211,6 @@ _BURY_BELIEF_WORLDS_REQUIRES = ("bury_belief_worlds needs bury_wide_value and be
 _BURY_BELIEF_WORLDS_EXCLUSIVE = ("bury_belief_worlds is exclusive with bury_two_stage, "
                                  "whose second stage draws its own worlds "
                                  "(SHENGJI_PV_BURY_BELIEF_WORLDS=1 with SHENGJI_PV_BURY_TWO_STAGE=1)")
-#: the DIAGNOSTIC perfect-information rule (module docstring; #707 S16): the
-#: play worlds are the one true deal, supplied by the screen harness's hook;
-#: never served
-ORACLE_WORLDS_RULE = {"ORACLE_WORLDS": "oracle_worlds"}
-ORACLE_WORLDS_DEFAULTS = dict(oracle_worlds=False)
-#: its SOFT variants (module docstring; #707 S17 step 3): env suffix -> recipe
-#: key, and the defaults (0 = off).  Parameters, not 0/1 flags, so they sit
-#: outside ``RULE_FLAGS``; their name token follows the rule tokens
-ORACLE_SOFT_PARAMS = {"ORACLE_MIX_K": "oracle_mix_k", "ORACLE_PIN_Q": "oracle_pin_q"}
-ORACLE_SOFT_DEFAULTS = dict(oracle_mix_k=0, oracle_pin_q=0.0)
-#: its cumulative construction-work counters (`PVSearchBot.soft_oracle_counts`;
-#: the screen reports them as ``soft_oracle_<name>``).  Production sampler calls
-#: keep their own counters; these never relabel them:
-#: ``constructions`` started and ``constructions_complete``; k-mix
-#: ``true_worlds`` placed and ``production_worlds`` requested from production's
-#: draw; q-pin ``pin_fills`` attempted, of which ``pin_fill_failed`` (no fill)
-#: and ``pin_rejections`` (a constraint broken), ``pin_worlds`` accepted,
-#: ``pinned_copies`` in them, and ``pin_fallback_worlds`` handed to production
-SOFT_ORACLE_COUNTERS = ("constructions", "constructions_complete", "true_worlds",
-                        "production_worlds", "pin_fills", "pin_fill_failed", "pin_rejections",
-                        "pin_worlds", "pinned_copies", "pin_fallback_worlds")
 #: every optional 0/1 rule flag, env suffix -> recipe key, and every name token in
 #: name order (admission rules, the sampler rules, selection, width -- the
 #: multi-card-lead width and the exclusive all-leads width --, public forced singleton, anchor, lead
@@ -1296,10 +1219,10 @@ SOFT_ORACLE_COUNTERS = ("constructions", "constructions_complete", "true_worlds"
 #: declaration, its first-round gate, the served bury in its worlds, its
 #: pass-conditioned worlds, its wait option, the model-free first-round
 #: declaration, the policy-played value leaf, the greedy-finished value leaf,
-#: its exact-stage yield, the diagnostic oracle worlds):
+#: its exact-stage yield):
 #: div, fs, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, fla, ele, elt, elp, elm, ak16, wla, efk12, pfs, la, lp, dts, sjg,
 #: aw, awl, dtr, dtrx,
-#: vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx, orc
+#: vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx
 RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE, **ADAPTIVE_K_RULE,
               "PUBLIC_FORCED_SINGLETON": "public_forced_singleton",
               "PUBLIC_FORCED_SINGLETON_OFF_BALLOT": "public_forced_singleton_off_ballot",
@@ -1313,7 +1236,7 @@ RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE, **ADAPTIVE_K_
               **VALUE_DECLARE_PASS_WORLDS_RULE, **VALUE_DECLARE_WAIT_RULE,
               **DECLARE_ASAP_RULE, **LEAF_POLICY_RULE, **LEAF_GREEDY_RULE,
               **LEAF_GREEDY_EXACT_SKIP_RULE,
-              **FINISH_LEAD_RULE, **ORACLE_WORLDS_RULE, **EXACT_LEAD_RULE,
+              **FINISH_LEAD_RULE, **EXACT_LEAD_RULE,
               **EXACT_LEAD_VARIANT_RULES, **EXACT_LEAD_FULL_MINIMAX_RULE,
               "EXACT_LEAD_STRICT_SELECTION": "exact_lead_strict_selection",
               **EXACT_FOLLOW_RULE, **EXACT_FOLLOW_POINTS_RULE,
@@ -1352,38 +1275,8 @@ RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("declare_asap_first", "asap"),
                                                    ("leaf_policy_first_trick", "lpft"),
                                                    ("leaf_greedy_finish", "lgf"),
-                                                   ("leaf_greedy_finish_exact_skip", "lgfx"),
-                                                   ("oracle_worlds", "orc"))
+                                                   ("leaf_greedy_finish_exact_skip", "lgfx"))
 ENV_PREFIX = "SHENGJI_PV_"
-_ORACLE_NOT_SERVED = ("oracle_worlds is a screen-harness diagnostic and is never served: "
-                      "SHENGJI_PV_ORACLE_WORLDS=1 needs the harness's true-deal hook "
-                      "(cwv_shortlist_screen passes oracle_deal=; the game server never does)")
-_SOFT_ORACLE_NOT_SERVED = ("oracle_mix_k / oracle_pin_q are screen-harness diagnostics and are "
-                           "never served: SHENGJI_PV_ORACLE_MIX_K / _ORACLE_PIN_Q need the "
-                           "harness's true-deal hook (cwv_shortlist_screen passes oracle_deal=; "
-                           "the game server never does)")
-_ORACLE_HOOK_WITHOUT_RULE = ("oracle_deal is the oracle_worlds hook; this recipe has the rule "
-                             "off (SHENGJI_PV_ORACLE_WORLDS, _ORACLE_MIX_K and _ORACLE_PIN_Q unset)")
-_ORACLE_ADAPTIVE_EXCLUSIVE = ("oracle_worlds and the adaptive-worlds rules are exclusive: one "
-                              "true world can never trigger them (SHENGJI_PV_ORACLE_WORLDS=1 "
-                              "with SHENGJI_PV_ADAPTIVE_WORLDS=1 or _ADAPTIVE_WORLDS_LEADS=1)")
-_SOFT_ORACLE_EXCLUSIVE = ("oracle_worlds, oracle_mix_k and oracle_pin_q are exclusive with each "
-                          "other and with the adaptive-worlds rules (whose extra draws would "
-                          "carry no truth)")
-
-
-def _check_soft_oracle(config) -> tuple[int, float]:
-    """``(oracle_mix_k, oracle_pin_q)`` of a config, validated: types, ranges
-    (``1 <= k < worlds``; ``q`` a whole percentage in (0, 1)) and exclusivity."""
-    try:
-        k = soft_oracle.check_mix_k(config.oracle_mix_k, config.worlds)
-        q = soft_oracle.check_pin_q(config.oracle_pin_q)
-    except soft_oracle.SoftOracleConfigError as exc:
-        raise PVSearchPolicyError(str(exc)) from None
-    if (k or q) and (sum((bool(config.oracle_worlds), bool(k), bool(q))) > 1
-                     or config.adaptive_worlds or config.adaptive_worlds_leads):
-        raise PVSearchPolicyError(_SOFT_ORACLE_EXCLUSIVE)
-    return k, q
 _LEAF_POLICY_NO_EFFECT = ("leaf_policy_first_trick needs a value leaf it changes: value_declare "
                           "or a hybrid/value bury arm (SHENGJI_PV_LEAF_POLICY_FIRST_TRICK=1 "
                           "without SHENGJI_PV_VALUE_DECLARE=1 or SHENGJI_PV_BURY_ARM=hybrid|value)")
@@ -1412,10 +1305,6 @@ _WIDE_LEAD_EXCLUSIVE = ("wide_lead_admission and adaptive_k are exclusive "
                         "(SHENGJI_PV_WIDE_LEAD_ADMISSION=1 with SHENGJI_PV_ADAPTIVE_K=1)")
 _ADAPTIVE_WORLDS_EXCLUSIVE = ("adaptive_worlds and adaptive_worlds_leads are exclusive "
                               "(SHENGJI_PV_ADAPTIVE_WORLDS=1 with SHENGJI_PV_ADAPTIVE_WORLDS_LEADS=1)")
-_HISTORY_LEGAL_ORACLE_EXCLUSIVE = ("world_history_legal and the oracle diagnostics are exclusive: "
-                                   "the oracle worlds bypass the sampler the test applies to "
-                                   "(SHENGJI_PV_WORLD_HISTORY_LEGAL=1 with SHENGJI_PV_ORACLE_WORLDS, "
-                                   "_ORACLE_MIX_K or _ORACLE_PIN_Q)")
 _HISTORY_THROWS_REQUIRES = ("world_history_throws requires world_history_legal "
                             "(SHENGJI_PV_WORLD_HISTORY_THROWS=1 needs "
                             "SHENGJI_PV_WORLD_HISTORY_LEGAL=1)")
@@ -1557,10 +1446,9 @@ class PVSearchBudgetExceeded(PVSearchPolicyError):
 
 
 class OracleWorldsError(PVSearchPolicyError):
-    """The diagnostic oracle (module docstring) cannot supply the true deal: no
-    harness hook is bound, or the hook's deal fails the world contract.  NEVER
-    absorbed by the serving fallback: a diagnostic that silently played the
-    heuristic would measure nothing."""
+    """The play worlds cannot be built under their contract (the history-legal
+    recovery is unavailable).  NEVER absorbed by the serving fallback: a
+    configuration that cannot draw its worlds must fail, not play the heuristic."""
 
 
 def _serving_budget(value):
@@ -1610,9 +1498,6 @@ class PVSearchConfig:
     serving_budget_seconds: float | None = DEFAULTS["serving_budget_seconds"]
     encoding: str = ENCODING
     schema: str = SCHEMA
-    # the optional paired lookahead tree (`pv_tree_search`, #436); None = off and
-    # ABSENT from the recipe payload, so every pre-existing name is unchanged
-    tree: PVTreeConfig | None = None
     # the optional admission rules (#676 A/C) and the sampler rule (#676 B); OFF by
     # default and, while off, ABSENT from the recipe payload so every pre-existing
     # name is unchanged
@@ -1693,7 +1578,7 @@ class PVSearchConfig:
     public_forced_singleton: bool = False
     public_forced_singleton_off_ballot: bool = False
     policy_fallback: bool = False
-    # the optional value-leaf finisher (refused with the tree or adaptive worlds); the same contract
+    # the optional value-leaf finisher (refused with adaptive worlds); the same contract
     leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"]
     # its exact-stage yield (requires it and an exact stage); the same contract
     leaf_greedy_finish_exact_skip: bool = \
@@ -1740,13 +1625,6 @@ class PVSearchConfig:
     # needs ``value_declare`` or a hybrid/value bury arm, checked where the arm is
     # known: the constructors and the registry); the same contract
     leaf_policy_first_trick: bool = LEAF_POLICY_DEFAULTS["leaf_policy_first_trick"]
-    # DIAGNOSTIC ONLY (module docstring, #707 S16): the play worlds are the one
-    # true deal from the screen harness's hook; never served; the same contract
-    oracle_worlds: bool = ORACLE_WORLDS_DEFAULTS["oracle_worlds"]
-    # DIAGNOSTIC ONLY (module docstring, #707 S17 step 3): the soft oracle's two
-    # parameters, 0 = off and ABSENT from the payload; never served
-    oracle_mix_k: int = ORACLE_SOFT_DEFAULTS["oracle_mix_k"]
-    oracle_pin_q: float = ORACLE_SOFT_DEFAULTS["oracle_pin_q"]
     # the belief package of ``belief_worlds`` (its full sha256); None, and ABSENT
     # from the payload, while the rule is off
     belief_sha256: str | None = None
@@ -1973,8 +1851,7 @@ def _check_wide_lead_k(config) -> int:
 
 def _check_two_trick(config) -> bool:
     """Validate the two-trick rule (`pv_two_trick`); returns whether its cap
-    differs from the default.  A cap without the rule, or the rule with the
-    tree (whose continuation prices its own leaves), is refused."""
+    differs from the default.  A cap without the rule is refused."""
     on, seconds = config.two_trick_lead, config.two_trick_max_seconds
     if type(on) is not bool:
         raise PVSearchPolicyError("two_trick_lead must be a bool")
@@ -1986,16 +1863,13 @@ def _check_two_trick(config) -> bool:
     if lifted and not on:
         raise PVSearchPolicyError("two_trick_max_seconds needs two_trick_lead "
                                   "(SHENGJI_PV_TT2_MAX_SECONDS needs SHENGJI_PV_TT2=1)")
-    if on and config.tree is not None:
-        raise PVSearchPolicyError("two_trick_lead does not combine with the tree "
-                                  "(SHENGJI_PV_TT2=1 with SHENGJI_PV_TREE_SIMS)")
     return lifted
 
 
 def _check_value_prune_lead(config) -> bool:
     """Validate the value-pruned lead lookahead (`pv_reroot`); returns whether its cap differs
     from the default.  A cap without the rule is refused, and so is the rule with another rule
-    that re-prices or re-selects a lead after the served pass (the tree, ``tt2``, the lead
+    that re-prices or re-selects a lead after the served pass (``tt2``, the lead
     confirmation, the adaptive worlds, the top-m leaf restriction)."""
     on, seconds = config.value_prune_lead, config.value_prune_lead_max_seconds
     if type(on) is not bool:
@@ -2010,7 +1884,6 @@ def _check_value_prune_lead(config) -> bool:
                                   "(SHENGJI_PV_VP2_MAX_SECONDS needs SHENGJI_PV_VP2=1)")
     if on:
         clashes = [name for name, value in (
-            ("the tree (SHENGJI_PV_TREE_SIMS)", config.tree is not None),
             ("two_trick_lead (SHENGJI_PV_TT2)", config.two_trick_lead),
             ("lead_confirm (SHENGJI_PV_LEAD_CONFIRM)", config.lead_confirm),
             ("adaptive_worlds", config.adaptive_worlds),
@@ -2024,8 +1897,8 @@ def _check_value_prune_lead(config) -> bool:
 
 def _check_lead_confirm(config) -> int:
     """The confirmation pool width ``k``, 0 when off; refuses a malformed value,
-    one not wider than ``candidates``, and the tree and adaptive worlds (their
-    reducers re-select on a matrix this rule does not see)."""
+    one not wider than ``candidates``, and adaptive worlds (its reducer
+    re-selects on a matrix this rule does not see)."""
     k = config.lead_confirm
     lo, hi = LEAD_CONFIRM_K_RANGE
     if isinstance(k, bool) or type(k) is not int or not (k == 0 or lo <= k <= hi):
@@ -2034,7 +1907,7 @@ def _check_lead_confirm(config) -> int:
         return 0
     if k <= config.candidates:
         raise PVSearchPolicyError("lead_confirm must exceed candidates (the served ballot width)")
-    if config.tree is not None or config.adaptive_worlds or config.adaptive_worlds_leads:
+    if config.adaptive_worlds or config.adaptive_worlds_leads:
         raise PVSearchPolicyError(_LEAD_CONFIRM_EXCLUSIVE)
     return k
 
@@ -2054,14 +1927,12 @@ def _check_leaf_greedy_deadline(config) -> int:
 
 def _check_last_seat_points(config) -> int:
     """The last-seat points margin in milli-levels, 0 when off; refuses a
-    malformed value and the tree (whose selection does not run `_select`)."""
+    malformed value."""
     milli = config.last_seat_points_milli
     lo, hi = LAST_SEAT_POINTS_MILLI_RANGE
     if isinstance(milli, bool) or type(milli) is not int or not (milli == 0 or lo <= milli <= hi):
         raise PVSearchPolicyError(
             f"last_seat_points_milli must be 0 (off) or an int in [{lo}, {hi}]")
-    if milli and config.tree is not None:
-        raise PVSearchPolicyError("last_seat_points does not combine with the tree")
     return milli
 
 
@@ -2130,10 +2001,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
     subset = _check_exact_world_subset(config)
     if subset:
         payload["exact_world_subset"] = {"worlds": subset, **EXACT_WORLD_SUBSET_RULE}
-    if config.tree is None:
-        del payload["tree"]
-    elif not isinstance(config.tree, PVTreeConfig):
-        raise PVSearchPolicyError("tree must be a PVTreeConfig or None")
     for key in RULE_FLAGS.values():
         if type(payload[key]) is not bool:
             raise PVSearchPolicyError(f"{key} must be a bool")
@@ -2189,9 +2056,8 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         _check_wide_lead_k(config)
         del payload["wide_lead_k"]
     if config.exact_lead_endgame:
-        if (config.tree is not None or config.adaptive_worlds or config.adaptive_worlds_leads
-                or config.oracle_worlds or config.oracle_mix_k or config.oracle_pin_q):
-            raise PVSearchPolicyError('exact_lead_endgame excludes tree, adaptive worlds and oracle worlds')
+        if config.adaptive_worlds or config.adaptive_worlds_leads:
+            raise PVSearchPolicyError('exact_lead_endgame excludes adaptive worlds')
         payload['exact_lead_limits'] = EXACT_LEAD_LIMITS
     # the DEV caps enter the payload only through the limits they replace
     lifted_seconds, lifted_nodes = _check_exact_lead_caps(config)
@@ -2224,17 +2090,11 @@ def recipe_payload(config: PVSearchConfig) -> dict:
     if config.exact_lead_full_minimax:
         payload['exact_lead_first_trick'] = EXACT_LEAD_FIRST_TRICK_MINIMAX
     if config.finish_lead_admission:
-        if config.tree is not None:
-            raise PVSearchPolicyError('finish_lead_admission does not combine with the tree')
         payload['finish_lead_max_cards'] = FINISH_LEAD_MAX_CARDS
     if config.lead_tiebreak_prior:
         payload["lead_tiebreak_epsilon"] = LEAD_TIEBREAK_DEFAULTS["lead_tiebreak_epsilon"]
     if config.doomed_throw_swap and config.doomed_throw_reselect:
         raise PVSearchPolicyError(_DOOMED_THROW_EXCLUSIVE)
-    if config.doomed_throw_reselect and config.tree is not None:
-        # the tree re-selects on its own Q matrix after `_select`
-        raise PVSearchPolicyError("doomed_throw_reselect does not combine with the tree "
-                                  "(SHENGJI_PV_DOOMED_THROW_RESELECT=1 with SHENGJI_PV_TREE_SIMS)")
     if config.doomed_throw_reselect_exact_guard:
         if not (config.doomed_throw_reselect and config.exact_lead_endgame):
             raise PVSearchPolicyError(_DOOMED_THROW_RESELECT_EXACT_GUARD_REQUIRES)
@@ -2246,7 +2106,7 @@ def recipe_payload(config: PVSearchConfig) -> dict:
             raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_OFF_BALLOT_REQUIRES)
         payload["public_forced_singleton_off_ballot_rule"] = PUBLIC_FORCED_SINGLETON_OFF_BALLOT_RULE
     if config.leaf_greedy_finish:
-        if config.tree is not None or config.adaptive_worlds or config.adaptive_worlds_leads:
+        if config.adaptive_worlds or config.adaptive_worlds_leads:
             raise PVSearchPolicyError(_LEAF_GREEDY_EXCLUSIVE)
         payload["leaf_finish"] = LEAF_GREEDY_FINISH_RULE
     if config.leaf_greedy_finish_exact_skip:
@@ -2286,8 +2146,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
                                        **reroot.VP2_PARAMS}
     if config.adaptive_worlds and config.adaptive_worlds_leads:
         raise PVSearchPolicyError(_ADAPTIVE_WORLDS_EXCLUSIVE)
-    if config.oracle_worlds and (config.adaptive_worlds or config.adaptive_worlds_leads):
-        raise PVSearchPolicyError(_ORACLE_ADAPTIVE_EXCLUSIVE)
     if config.world_history_draw and not config.world_history_legal:
         raise PVSearchPolicyError("world_history_draw requires world_history_legal "
                                   "(SHENGJI_PV_WORLD_HISTORY_DRAW=1 needs "
@@ -2298,30 +2156,7 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         raise PVSearchPolicyError("proposal_caps requires world_history_legal and belief_worlds")
     if config.world_history_throws and not config.world_history_legal:
         raise PVSearchPolicyError(_HISTORY_THROWS_REQUIRES)
-    if config.world_history_legal and (config.oracle_worlds or config.oracle_mix_k
-                                       or config.oracle_pin_q):
-        raise PVSearchPolicyError(_HISTORY_LEGAL_ORACLE_EXCLUSIVE)
-    if config.oracle_worlds:
-        # the digest says what the one world is; a reader never has to infer it
-        payload["oracle_worlds_information"] = "true-deal"
-    mix_k, pin_q = _check_soft_oracle(config)
-    for key in ORACLE_SOFT_PARAMS.values():
-        del payload[key]
-    if mix_k:
-        payload.update(oracle_mix_k=mix_k,
-                       oracle_worlds_information=soft_oracle.MIX_INFORMATION)
-    if pin_q:
-        payload.update(oracle_pin_q=pin_q, oracle_worlds_information=soft_oracle.PIN_INFORMATION,
-                       oracle_pin_fill=soft_oracle.PIN_FILL,
-                       oracle_pin_fill_attempts=soft_oracle.PIN_FILL_ATTEMPTS)
     if config.adaptive_worlds or config.adaptive_worlds_leads:
-        if config.tree is not None:
-            # the tree reads the PV pass's W x K matrix and re-selects on it; a
-            # 4W selection would mix two evidence bases (PVSearchBot docstring)
-            flag = "ADAPTIVE_WORLDS" if config.adaptive_worlds else "ADAPTIVE_WORLDS_LEADS"
-            key = RULE_FLAGS[flag]
-            raise PVSearchPolicyError(f"{key} does not combine with the tree "
-                                      f"(SHENGJI_PV_{flag}=1 with SHENGJI_PV_TREE_SIMS)")
         payload.update(adaptive_worlds_z=ADAPTIVE_WORLDS_Z,
                        adaptive_worlds_extra_rounds=ADAPTIVE_WORLDS_EXTRA_ROUNDS,
                        adaptive_worlds_start_fraction=ADAPTIVE_WORLDS_START_FRACTION,
@@ -2409,14 +2244,9 @@ def pv_policy_name(ckpt8: str, config: PVSearchConfig, prior8: str | None = None
         last = max(i for i, t in enumerate(tokens) if t in declare_tokens)
         tokens.insert(last + 1, f"{PARTNER_DECLARE_MARGIN_TOKEN}{partner_margin}")
     rules = "".join(f"-{token}" for token in tokens)
-    # the soft oracle's token after the rule tokens; "" while off
     if config.exact_deep_cards:
         rules += f"-ed{config.exact_deep_cards}"
     rules += exact_lead_cap_tokens(config)   # "" at the default caps
-    if config.oracle_mix_k:
-        rules += f"-{soft_oracle.mix_token(config.oracle_mix_k)}"
-    if config.oracle_pin_q:
-        rules += f"-{soft_oracle.pin_token(config.oracle_pin_q)}"
     if config.exact_follow:
         rules += f"-xf{config.exact_follow_max_cards}"
         if config.exact_follow_anytime_eight:
@@ -2447,7 +2277,6 @@ def pv_policy_name(ckpt8: str, config: PVSearchConfig, prior8: str | None = None
                   f"{round(config.value_prune_lead_max_seconds * 1000)}")
     elif config.value_prune_lead:
         rules += f"-{reroot.VP2_TOKEN}"
-    rules += tree_token(config.tree)   # "" while the tree is off
     return (f"pv-search-{ckpt8}{prior}-w{config.worlds}-k{config.candidates}{rules}"
             f"-r{recipe_digest(config)}")
 
@@ -2583,8 +2412,7 @@ class PVSearchBot(PolicyValueBot):
     mean and is the selected index; ``value_means`` is otherwise the base pass's.
 
     Only this class: the harness `PolicyValueBot.decide_play` has no budget and
-    no capture path.  A subclass that replaces `_value_means` (the tree, which
-    re-selects on the PV pass's W x K matrix; the belief-weighted exploiter) is
+    no capture path.  A subclass that replaces `_value_means` (the belief-weighted exploiter) is
     refused with the rule on: its reducer and this rule's would disagree about
     what the means are.
     """
@@ -2690,22 +2518,6 @@ class PVSearchBot(PolicyValueBot):
     single_candidate_fast = False
     #: the exact stages' world subset (module docstring): 0 = every world
     exact_world_subset = 0
-    #: the diagnostic oracle (module docstring) and its harness hook: a callable
-    #: ``(rnd, seat) -> (hands, buried)`` bound ONLY by `bind_oracle_deal` (the
-    #: screen harness); None = unbound, and an oracle bot then refuses to play
-    oracle_worlds = ORACLE_WORLDS_DEFAULTS["oracle_worlds"]
-    _oracle_deal = None
-    #: its soft variants (module docstring, #707 S17 step 3): 0 = off; the
-    #: last decision's scalar telemetry (None while off)
-    oracle_mix_k = ORACLE_SOFT_DEFAULTS["oracle_mix_k"]
-    oracle_pin_q = ORACLE_SOFT_DEFAULTS["oracle_pin_q"]
-    _soft_oracle = None
-    _soft_oracle_drawn_at = None
-    #: the soft oracle's CUMULATIVE construction work (`SOFT_ORACLE_COUNTERS`),
-    #: incremented as the work happens so a decision aborted by the budget or
-    #: an error keeps what it spent; read by the screen's `work_counters`.
-    #: Instance state of an ON bot only (absent while off)
-    soft_oracle_counts = None
     #: the bury arm a subclass binds BEFORE `__init__` (`PVSearchBuryBot`), so the
     #: leaf rule's effect check knows whether a bury leaf exists; None = no bury arm
     _leaf_bury_arm = None
@@ -2821,15 +2633,11 @@ class PVSearchBot(PolicyValueBot):
             self.wide_lead_k = config.wide_lead_k
         if type(config.finish_lead_admission) is not bool:
             raise PVSearchPolicyError('finish_lead_admission must be a bool')
-        if config.finish_lead_admission and config.tree is not None:
-            raise PVSearchPolicyError('finish_lead_admission does not combine with the tree')
         self.finish_lead_admission = config.finish_lead_admission
         if type(config.exact_lead_endgame) is not bool:
             raise PVSearchPolicyError('exact_lead_endgame must be a bool')
-        if config.exact_lead_endgame and (config.tree is not None or config.adaptive_worlds
-                                        or config.adaptive_worlds_leads or config.oracle_worlds
-                                        or config.oracle_mix_k or config.oracle_pin_q):
-            raise PVSearchPolicyError('exact_lead_endgame excludes tree, adaptive worlds and oracle worlds')
+        if config.exact_lead_endgame and (config.adaptive_worlds or config.adaptive_worlds_leads):
+            raise PVSearchPolicyError('exact_lead_endgame excludes adaptive worlds')
         self.exact_lead_endgame = config.exact_lead_endgame
         self._exact_lead = None
         for key in EXACT_LEAD_VARIANT_RULES.values():
@@ -2887,19 +2695,15 @@ class PVSearchBot(PolicyValueBot):
         if subset:
             # instance state only when active: an inactive bot's attributes are unchanged
             self.exact_world_subset = subset
-        if self.exact_follow and (config.tree is not None or config.adaptive_worlds
-                                  or config.adaptive_worlds_leads):
+        if self.exact_follow and (config.adaptive_worlds or config.adaptive_worlds_leads):
             raise PVSearchPolicyError(
-                "exact_follow does not combine with tree or adaptive_worlds")
+                "exact_follow does not combine with adaptive_worlds")
         self._exact_follow_state = None
         self._finish_lead_added = False
         self._wide_lead = None
-        if config.doomed_throw_reselect and config.tree is not None:
-            raise PVSearchPolicyError("doomed_throw_reselect does not combine with the tree")
         if config.doomed_throw_reselect_exact_guard and not config.exact_lead_endgame:
             raise PVSearchPolicyError(_DOOMED_THROW_RESELECT_EXACT_GUARD_REQUIRES)
-        if config.leaf_greedy_finish and (config.tree is not None or config.adaptive_worlds
-                                          or config.adaptive_worlds_leads):
+        if config.leaf_greedy_finish and (config.adaptive_worlds or config.adaptive_worlds_leads):
             raise PVSearchPolicyError(_LEAF_GREEDY_EXCLUSIVE)
         if type(config.leaf_greedy_finish_exact_skip) is not bool:
             raise PVSearchPolicyError("leaf_greedy_finish_exact_skip must be a bool")
@@ -2987,22 +2791,6 @@ class PVSearchBot(PolicyValueBot):
             if not config.value_declare and self._leaf_bury_arm not in BURY_MODEL_ARMS:
                 raise PVSearchPolicyError(_LEAF_POLICY_NO_EFFECT)
             self.leaf_policy_first_trick = True
-        if type(config.oracle_worlds) is not bool:
-            raise PVSearchPolicyError("oracle_worlds must be a bool")
-        if config.oracle_worlds:
-            if config.adaptive_worlds or config.adaptive_worlds_leads:
-                raise PVSearchPolicyError(_ORACLE_ADAPTIVE_EXCLUSIVE)
-            # instance state only when on; the hook stays unbound until the
-            # screen harness binds it (`bind_oracle_deal`)
-            self.oracle_worlds = True
-        mix_k, pin_q = _check_soft_oracle(config)
-        if mix_k:
-            # instance state only when on, as ``oracle_worlds``
-            self.oracle_mix_k = mix_k
-        if pin_q:
-            self.oracle_pin_q = pin_q
-        if mix_k or pin_q:
-            self.soft_oracle_counts = dict.fromkeys(SOFT_ORACLE_COUNTERS, 0)
         # The screen's duel reads the production search-time counter off every side
         # (`oracle.screen.play_screen_round`: ``arm_search_secs``); accumulated wall
         # seconds of `decide_play`, as `MCBot.search_secs`.
@@ -3026,189 +2814,6 @@ class PVSearchBot(PolicyValueBot):
         """
         if self.refusal_constraints and self.refusal_event_complete:
             self._refusals.observe(rnd)
-
-    # -- the diagnostic oracle's harness hook (module docstring, #707 S16) -----
-
-    def bind_oracle_deal(self, source) -> None:
-        """Install the screen harness's true-deal hook: ``source(rnd, seat)``
-        returns ``(hands, buried)``, the four hands as dealt (this seat's
-        included) and the kitty, for the round the harness owns.  The ONLY way
-        the true hands reach this bot.  Refused on a bot whose rule is off (a
-        hook with no rule would be a served bot carrying hidden information)."""
-        if not self._oracle_on():
-            raise PVSearchPolicyError(_ORACLE_HOOK_WITHOUT_RULE)
-        if not callable(source):
-            raise PVSearchPolicyError("the oracle_deal hook must be callable")
-        self._oracle_deal = source
-
-    def _oracle_on(self) -> bool:
-        """Any oracle diagnostic: ``oracle_worlds`` or a soft variant."""
-        return bool(self.oracle_worlds or self.oracle_mix_k or self.oracle_pin_q)
-
-    def _require_oracle_bound(self):
-        if self._oracle_on() and self._oracle_deal is None:
-            raise OracleWorldsError("an oracle diagnostic is on but no harness hook is bound "
-                                    "(PVSearchBot.bind_oracle_deal); refusing to play",
-                                    stage="oracle_worlds_unbound")
-
-    def _oracle_world(self, rnd, seat, mem):
-        """The one true world through production's world contract: the hook's
-        deal is validated exactly as a sampled world is
-        (`MCBot._complete_determinized_hands`: the other seats' sizes, card
-        conservation against the deck) and canonicalised the same way."""
-        self._require_oracle_bound()
-        try:
-            hands, buried = self._oracle_deal(rnd, seat)
-            hands = [list(hand) for hand in hands]
-            buried = sorted(buried)
-        except OracleWorldsError:
-            raise
-        except Exception as exc:
-            raise OracleWorldsError(f"the oracle_deal hook failed: {type(exc).__name__}: {exc}",
-                                    stage="oracle_worlds_hook") from exc
-        if len(hands) != 4:
-            raise OracleWorldsError("the oracle deal must carry four hands",
-                                    stage="oracle_worlds_contract")
-        if Counter(hands[seat]) != Counter(rnd.hands[seat]):
-            raise OracleWorldsError("the oracle deal's hand for this seat is not this seat's hand",
-                                    stage="oracle_worlds_contract")
-        try:
-            complete = self.sampler._complete_determinized_hands(
-                rnd, seat, {s: hands[s] for s in range(4) if s != seat}, buried=buried)
-        except Exception as exc:
-            raise OracleWorldsError(f"the oracle deal violates the world contract: {exc}",
-                                    stage="oracle_worlds_contract") from exc
-        return [(complete, buried)], 1
-
-    def _production_draw(self, rnd, seat, n, refusals, mem, check_budget, stats):
-        """``n`` worlds by production's own path (refusal-aware when the round
-        has a refusal); its refusal counters are added into ``stats``."""
-        if refusals:
-            worlds, attempts, sampled = sample_worlds_refusal_aware(
-                self.sampler, rnd, seat, n, refusals, mem=mem, check_budget=check_budget)
-            for key in ("refusal_rejections", "refusal_fallback_worlds", "refusal_pinned_codes"):
-                stats[key] = stats.get(key, 0) + sampled[key]
-            stats["refusal_observations"] = sampled["refusal_observations"]
-            return worlds, attempts
-        return sample_worlds(self.sampler, rnd, seat, n, mem=mem, check_budget=check_budget)
-
-    def _soft_oracle_worlds(self, rnd, seat, mem, refusals, check_budget):
-        """The soft oracle (module docstring, `pv_soft_oracle`): W worlds, k of
-        them the true deal (``oracle_mix_k``) or each with a fraction q of the
-        hidden copies pinned to the truth (``oracle_pin_q``).  Sets
-        ``self._soft_oracle`` (the record's scalars) and, with refusals, the
-        refusal rule's own record fields."""
-        [(true_hands, true_buried)], _ = self._oracle_world(rnd, seat, mem)
-        if any(rnd.ordering.eff_suit(c) in mem.voids[s]
-               for s in range(4) if s != seat for c in true_hands[s]):
-            raise OracleWorldsError("the true deal violates an inferred public void",
-                                    stage="oracle_worlds_void_check")
-        stats = {}
-        if refusals:
-            from ..ai.refusal import pin_unplayed_attempt
-            # production's refusal pins, before the layout reads `mem.known`
-            stats = {"refusal_observations": len(refusals), "refusal_rejections": 0,
-                     "refusal_fallback_worlds": 0,
-                     "refusal_pinned_codes": sum(pin_unplayed_attempt(mem, rnd, r, seat)
-                                                 for r in refusals)}
-        try:
-            layout = soft_oracle.hidden_layout(self.sampler, rnd, seat, mem, true_hands,
-                                               true_buried)
-        except ValueError as exc:
-            raise OracleWorldsError(f"the oracle deal does not fit the sampler's pool: {exc}",
-                                    stage="oracle_worlds_contract") from exc
-        truth = (true_hands, list(true_buried))
-        pinned_total = fallback = fills = rejected = 0
-        counts = self.soft_oracle_counts
-        counts["constructions"] += 1
-        # the indices of production-drawn worlds (k-mix: the non-true ones;
-        # q-pin: the fallbacks); instance state of an ON bot only, not recorded
-        self._soft_oracle_drawn_at = []
-        if self.oracle_mix_k:
-            k = self.oracle_mix_k
-            counts["production_worlds"] += self.worlds - k
-            drawn, attempts = self._production_draw(rnd, seat, self.worlds - k, refusals, mem,
-                                                    check_budget, stats)
-            if len(drawn) != self.worlds - k:
-                raise PVSearchPolicyError(
-                    f"policy world sampling short: {len(drawn)}/{self.worlds - k}",
-                    stage="world_sampling_short")
-            positions = set(soft_oracle.mix_positions(k, self.worlds))
-            drawn = iter(drawn)
-            worlds = [([list(h) for h in truth[0]], list(truth[1])) if i in positions
-                      else next(drawn) for i in range(self.worlds)]
-            self._soft_oracle_drawn_at = [i for i in range(self.worlds) if i not in positions]
-            counts["true_worlds"] += k
-        else:
-            q = self.oracle_pin_q
-            worlds, attempts = [], 0
-            want = soft_oracle.pin_count(q, layout.hidden)
-            for _ in range(self.worlds):
-                if check_budget is not None:
-                    check_budget()
-                rng = soft_oracle.pin_rng(self.sampler)
-                pins = [layout.truth[i] for i in sorted(rng.sample(range(layout.hidden), want))]
-                world = None
-                for _attempt in range(soft_oracle.PIN_FILL_ATTEMPTS):
-                    attempts += 1
-                    fills += 1
-                    counts["pin_fills"] += 1
-                    got = soft_oracle.pinned_fill(self.sampler, rnd, mem, layout, pins)
-                    if got is None:
-                        counts["pin_fill_failed"] += 1
-                        continue
-                    hands, kitty = got
-                    complete = self.sampler._complete_determinized_hands(rnd, seat, hands,
-                                                                         buried=kitty)
-                    if soft_oracle.world_violations(rnd, seat, mem, layout, complete, kitty,
-                                                    refusals):
-                        rejected += 1
-                        counts["pin_rejections"] += 1
-                        continue
-                    world = (complete, sorted(kitty))
-                    break
-                if world is None:
-                    # production's draw for this world, counted (once, here:
-                    # the draw itself is production's sampler work)
-                    counts["pin_fallback_worlds"] += 1
-                    extra, more = self._production_draw(rnd, seat, 1, refusals, mem,
-                                                        check_budget, stats)
-                    attempts += more
-                    fallback += 1
-                    self._soft_oracle_drawn_at.extend(range(len(worlds), len(worlds) + len(extra)))
-                    worlds.extend(extra)
-                    continue
-                pinned_total += want
-                counts["pin_worlds"] += 1
-                counts["pinned_copies"] += want
-                worlds.append(world)
-        matched = exact = 0
-        for hands, buried in worlds:
-            m, e = soft_oracle.agreement(layout, hands, buried)
-            matched += m
-            exact += e
-        n = len(worlds)
-        hidden = layout.hidden
-        counts["constructions_complete"] += 1
-        self._soft_oracle = {
-            "oracle_mix_k": int(self.oracle_mix_k), "oracle_pin_q": float(self.oracle_pin_q),
-            "oracle_hidden_copies": hidden,
-            "oracle_true_worlds": int(exact),
-            "oracle_card_agreement": (matched / (hidden * n)) if hidden and n else 1.0,
-            "oracle_pinned_copies": int(pinned_total),
-            "oracle_pin_fraction": (pinned_total / (hidden * n)) if hidden and n else None,
-            "oracle_pin_fallback_worlds": int(fallback),
-            "oracle_pin_fills": int(fills),
-            "oracle_pin_rejections": int(rejected),
-        }
-        return worlds, attempts, stats
-
-    def _soft_oracle_record(self):
-        """The soft oracle's scalar record fields: present only while it is on
-        (scalars only, so the screen trace keeps every one: `trace_fields`)."""
-        if not (self.oracle_mix_k or self.oracle_pin_q) or self._soft_oracle is None:
-            return {}
-        return dict(self._soft_oracle)
 
     # -- the optional declaration rule (module docstring) -----------------------
 
@@ -3764,18 +3369,7 @@ class PVSearchBot(PolicyValueBot):
         mem = Memory(rnd, seat, own_kitty=getattr(self.sampler, "BANKER_KITTY", True))
         self._last_sampling = {}
         refusals = self._refusals.observe(rnd) if self.refusal_constraints else ()
-        if self.oracle_worlds:
-            # the diagnostic (module docstring): one world, the true deal from the
-            # harness hook; no draw, the sampler's stream untouched, the refusal
-            # ledger observed above as always (its record stays zero: nothing to
-            # constrain); the void check below applies to it as to any world
-            worlds, attempts = self._oracle_world(rnd, seat, mem)
-        elif self.oracle_mix_k or self.oracle_pin_q:
-            # its soft variants (module docstring): W worlds, partly true
-            self._soft_oracle = None
-            worlds, attempts, self._last_sampling = self._soft_oracle_worlds(
-                rnd, seat, mem, refusals, check_budget)
-        elif getattr(self, "world_history_legal", False) and getattr(self, "belief_worlds", False):
+        if getattr(self, "world_history_legal", False) and getattr(self, "belief_worlds", False):
             worlds, attempts, self._last_sampling = self._belief_worlds(
                 rnd, seat, mem, refusals, check_budget)
         elif getattr(self, "world_history_legal", False):
@@ -3795,18 +3389,12 @@ class PVSearchBot(PolicyValueBot):
             # unchanged (the same stream, the same worlds for the same seed)
             worlds, attempts = sample_worlds(self.sampler, rnd, seat, self.worlds, mem=mem,
                                              check_budget=check_budget)
-        expected = 1 if self.oracle_worlds else self.worlds
-        if len(worlds) != expected:
-            raise PVSearchPolicyError(f"policy world sampling short: {len(worlds)}/{expected}",
+        if len(worlds) != self.worlds:
+            raise PVSearchPolicyError(f"policy world sampling short: {len(worlds)}/{self.worlds}",
                                       stage="world_sampling_short")
         constrained = [(s, mem.voids[s]) for s in range(4) if s != seat and mem.voids[s]]
         if constrained and any(rnd.ordering.eff_suit(c) in voids
                                for hands, _ in worlds for s, voids in constrained for c in hands[s]):
-            if self.oracle_worlds:
-                # the TRUE deal contradicts an inferred void: a memory defect,
-                # never a sampling accident; the diagnostic fails closed
-                raise OracleWorldsError("the true deal violates an inferred public void",
-                                        stage="oracle_worlds_void_check")
             raise PVSearchPolicyError("policy world sampling violates public voids",
                                       stage="world_sampling_void_check")
         return worlds, attempts
@@ -4502,7 +4090,6 @@ class PVSearchBot(PolicyValueBot):
             **(two_trick.record(self._two_trick) if self.two_trick_lead else {}),
             **(reroot.record(self._vp2) if self.value_prune_lead else {}),
             **self._adaptive_worlds_record(),
-            **self._soft_oracle_record(),
             **(self._exact_lead if self.exact_lead_endgame else {}),
             **({} if exact_follow_record is None else exact_follow_record),
         }
@@ -5110,9 +4697,6 @@ class PVSearchBot(PolicyValueBot):
 
     def _decide_play(self, rnd, seat, started):
         self.last_decision_record = None
-        # the diagnostic oracle refuses BEFORE the fallback below can absorb
-        # anything: an unbound hook is a configuration error, not a search error
-        self._require_oracle_bound()
         anchor = HeuristicBot.decide_play(self, rnd, seat)
         if self.serving_budget_seconds is None:
             return self._search(rnd, seat, anchor, started)
@@ -5127,7 +4711,7 @@ class PVSearchBot(PolicyValueBot):
         try:
             return self._search(rnd, seat, anchor, started, check_budget)
         except OracleWorldsError:
-            # the diagnostic never degrades to the heuristic (module docstring)
+            # a world-contract failure never degrades to the heuristic
             raise
         except Exception as exc:
             # Synchronous unwind, as the bury budget: no partial search result is
@@ -5395,23 +4979,6 @@ def _check_served_bury_effect(config: PVSearchConfig, bury_arm, bury_wide_value)
         raise PVSearchPolicyError(_VALUE_DECLARE_SERVED_BURY_NO_EFFECT)
 
 
-def _check_oracle_hook(oracle_worlds, oracle_deal, oracle_mix_k=0, oracle_pin_q=0.0) -> None:
-    """The diagnostic oracle and its soft variants are NEVER served (module
-    docstring): with any of them on, construction needs the screen harness's
-    true-deal hook; with all off, a hook is refused (a served bot must not
-    carry one).  Checked before any package is read, so a served process
-    refuses without touching the model."""
-    if type(oracle_worlds) is not bool:
-        raise PVSearchPolicyError("oracle_worlds must be a bool")
-    soft = bool(oracle_mix_k) or bool(oracle_pin_q)
-    if oracle_worlds and oracle_deal is None:
-        raise PVSearchPolicyError(_ORACLE_NOT_SERVED)
-    if soft and oracle_deal is None:
-        raise PVSearchPolicyError(_SOFT_ORACLE_NOT_SERVED)
-    if oracle_deal is not None and not (oracle_worlds or soft):
-        raise PVSearchPolicyError(_ORACLE_HOOK_WITHOUT_RULE)
-
-
 def _require_pv_search(bot, name: str):
     """REFUSE anything that is not the production wrapper under a pv-search name."""
     if not isinstance(bot, PVSearchBot):
@@ -5445,7 +5012,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        serving_budget_seconds=None, threads: int | None = 1,
                        name: str | None = None, bury_arm: str | None = None,
                        bury_config: CWVBuryConfig | None = None,
-                       bury_serving_budget_seconds=None, tree: PVTreeConfig | None = None,
+                       bury_serving_budget_seconds=None,
                        bot_factory=None, prior_checkpoint: str | None = None,
                        prior_sha256: str | None = None,
                        refusal_constraints: bool = SAMPLER_DEFAULTS["refusal_constraints"],
@@ -5523,11 +5090,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        bury_wide_swaps: int = BURY_WIDE_SWAPS_DEFAULT,
                        bury_two_stage: BuryTwoStageConfig | None = None,
                        bury_kitty_charge: bool = False,
-                       bury_belief_worlds: bool = False,
-                       oracle_worlds: bool = ORACLE_WORLDS_DEFAULTS["oracle_worlds"],
-                       oracle_deal=None,
-                       oracle_mix_k: int = ORACLE_SOFT_DEFAULTS["oracle_mix_k"],
-                       oracle_pin_q: float = ORACLE_SOFT_DEFAULTS["oracle_pin_q"]
+                       bury_belief_worlds: bool = False
                        ) -> PVSearchBot:
     """The served bot: one ``.npz`` package as value evaluator AND policy prior,
     hash-pinned, encoder version read from the package.
@@ -5545,15 +5108,13 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
     reaches exactly the classes below; whatever a factory returns is checked to
     be the class serving would have built, so it can only ever be a subclass.
     """
-    # the diagnostics are never served: first
-    _check_oracle_hook(oracle_worlds, oracle_deal, oracle_mix_k, oracle_pin_q)
     path = str(checkpoint)
     if not path.lower().endswith(".npz"):
         raise PVSearchPolicyError("pv-search serves a NumPy package (.npz); Torch checkpoints are not served")
     actual = file_sha256(path)
     if actual != sha256:
         raise PVSearchPolicyError(f"pv-search package SHA256 mismatch: {actual[:8]} != {sha256[:8]}")
-    config = PVSearchConfig(checkpoint_sha256=sha256, tree=tree, worlds=int(worlds), candidates=int(candidates),
+    config = PVSearchConfig(checkpoint_sha256=sha256, worlds=int(worlds), candidates=int(candidates),
                             cap=int(cap), batch_size=int(batch_size),
                             serving_budget_seconds=_serving_budget(serving_budget_seconds),
                             refusal_constraints=refusal_constraints,
@@ -5621,9 +5182,7 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             value_declare_pass_worlds=value_declare_pass_worlds,
                             value_declare_wait=value_declare_wait,
                             declare_asap_first=declare_asap_first,
-                            leaf_policy_first_trick=leaf_policy_first_trick,
-                            oracle_worlds=oracle_worlds,
-                            oracle_mix_k=oracle_mix_k, oracle_pin_q=oracle_pin_q)
+                            leaf_policy_first_trick=leaf_policy_first_trick)
     recipe_payload(config)   # refuses a non-bool rule flag before anything loads
     _check_belief_binding(config, belief_checkpoint)
     _check_leaf_policy_effect(config, bury_arm)
@@ -5652,10 +5211,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
         raise PVSearchPolicyError("pv-search requires the numpy evaluator backend")
     expected = PVSearchBot if bury_arm is None else PVSearchBuryBot
     build = expected if bot_factory is None else bot_factory
-    if config.tree is not None:
-        # the tree's classes subclass the served ones (lazy: that module imports this one)
-        from .pv_tree_search import tree_bot_class
-        build = tree_bot_class(expected, bot_factory)
     if bury_arm is None:
         bot = build(predict, evaluator=evaluator, version=predict.version, config=config,
                     checkpoint=path, seed=int(seed))
@@ -5693,8 +5248,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
     for attr, on in latency_switches().items():
         if on:
             setattr(bot, attr, True)
-    if oracle_deal is not None:
-        bot.bind_oracle_deal(oracle_deal)
     if name is not None:
         bot.policy_name = name
     return bot
@@ -5706,7 +5259,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         serving_budget_seconds=None, bury_arm: str | None = None,
                         bury_config: CWVBuryConfig | None = None,
                         bury_serving_budget_seconds=None, bot_factory=None,
-                        tree: PVTreeConfig | None = None,
                         prior_checkpoint: str | None = None,
                         prior_sha256: str | None = None,
                         refusal_constraints: bool = SAMPLER_DEFAULTS["refusal_constraints"],
@@ -5784,10 +5336,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         bury_wide_swaps: int = BURY_WIDE_SWAPS_DEFAULT,
                         bury_two_stage: BuryTwoStageConfig | None = None,
                         bury_kitty_charge: bool = False,
-                        bury_belief_worlds: bool = False,
-                        oracle_worlds: bool = ORACLE_WORLDS_DEFAULTS["oracle_worlds"],
-                        oracle_mix_k: int = ORACLE_SOFT_DEFAULTS["oracle_mix_k"],
-                        oracle_pin_q: float = ORACLE_SOFT_DEFAULTS["oracle_pin_q"]
+                        bury_belief_worlds: bool = False
                         ) -> dict:
     """``{name: factory}`` for one recipe; the factory takes ``seed=`` from `make_bot`.
     With ``bury_arm`` the name carries the bury identity exactly as the shortlist's
@@ -5795,7 +5344,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
     with ``bury_wide_value`` the identity gains ``wide_value`` (the chooser and its
     ``k``) and the name the token: ``<play name>-bury-<arm>-bwv-<12 hex>``."""
     from ..ai.cwv_policy import checkpoint_id
-    config = PVSearchConfig(checkpoint_sha256=sha256, tree=tree, worlds=int(worlds), candidates=int(candidates),
+    config = PVSearchConfig(checkpoint_sha256=sha256, worlds=int(worlds), candidates=int(candidates),
                             cap=int(cap), batch_size=int(batch_size),
                             serving_budget_seconds=_serving_budget(serving_budget_seconds),
                             refusal_constraints=refusal_constraints,
@@ -5863,9 +5412,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             value_declare_pass_worlds=value_declare_pass_worlds,
                             value_declare_wait=value_declare_wait,
                             declare_asap_first=declare_asap_first,
-                            leaf_policy_first_trick=leaf_policy_first_trick,
-                            oracle_worlds=oracle_worlds,
-                            oracle_mix_k=oracle_mix_k, oracle_pin_q=oracle_pin_q)
+                            leaf_policy_first_trick=leaf_policy_first_trick)
     recipe_payload(config)   # refuses a non-bool rule flag
     _check_belief_binding(config, belief_checkpoint)
     if config.belief_worlds and file_sha256(str(belief_checkpoint)) != config.belief_sha256:
@@ -5929,10 +5476,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
         bury_config, bury_serving_budget_seconds = bconfig, bbudget
 
     def factory(**kw):
-        # the diagnostic oracle's hook: only the screen harness passes it
-        # (`make_bot(name, seed=, oracle_deal=)`); the game server never does,
-        # so an oracle name refuses to build there (`_check_oracle_hook`)
-        oracle_deal = kw.get("oracle_deal")
         bot = _require_pv_search(
             make_pv_search_bot(checkpoint, sha256=sha256, worlds=config.worlds,
                                candidates=config.candidates, cap=config.cap,
@@ -5940,7 +5483,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                serving_budget_seconds=config.serving_budget_seconds, name=name,
                                bury_arm=bury_arm, bury_config=bury_config,
                                bury_serving_budget_seconds=bury_serving_budget_seconds,
-                               bot_factory=bot_factory, tree=config.tree,
+                               bot_factory=bot_factory,
                                prior_checkpoint=prior_checkpoint,
                                prior_sha256=prior_sha256,
                                refusal_constraints=config.refusal_constraints,
@@ -6017,11 +5560,7 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                bury_wide_swaps=bury_wide_swaps,
                                bury_two_stage=bury_two_stage,
                                bury_kitty_charge=bury_kitty_charge,
-                               bury_belief_worlds=bury_belief_worlds,
-                               oracle_worlds=config.oracle_worlds,
-                               oracle_deal=oracle_deal,
-                               oracle_mix_k=config.oracle_mix_k,
-                               oracle_pin_q=config.oracle_pin_q),
+                               bury_belief_worlds=bury_belief_worlds),
             name)
         if bury_identity is not None:
             if not isinstance(bot, PVSearchBuryBot):
@@ -6046,7 +5585,7 @@ def pv_env_recipe(environ=None) -> dict:
     ``_EXACT_LEAD_TIE_BASELINE`` / ``_EXACT_LEAD_POLICY_FIRST`` / ``_EXACT_LEAD_FULL_MINIMAX``
     (needs ``_EXACT_DEEP_CARDS`` and ``_EXACT_LEAD_TIE_BASELINE=1``) / ``_DOOMED_THROW_RESELECT`` /
     ``_DOOMED_THROW_RESELECT_EXACT_GUARD`` (needs ``_DOOMED_THROW_RESELECT=1`` and
-    ``_EXACT_LEAD_ENDGAME=1``) / ``_LEAF_GREEDY_FINISH`` (refused with ``_TREE_SIMS``,
+    ``_EXACT_LEAD_ENDGAME=1``) / ``_LEAF_GREEDY_FINISH`` (refused with
     ``_ADAPTIVE_WORLDS`` or ``_ADAPTIVE_WORLDS_LEADS``) / ``_LEAF_GREEDY_FINISH_EXACT_SKIP``
     (needs ``_LEAF_GREEDY_FINISH=1`` and ``_EXACT_LEAD_ENDGAME=1`` or ``_EXACT_FOLLOW=1``) /
     ``_VALUE_DECLARE`` /
@@ -6060,7 +5599,7 @@ def pv_env_recipe(environ=None) -> dict:
     value leaf ``_TT2`` (``0`` or ``1``; `pv_two_trick`) and its ``_TT2_MAX_SECONDS``
     per-decision cap (needs ``_TT2=1``), the value-pruned lead lookahead ``_VP2`` (``0`` or
     ``1``; `pv_reroot`; needs ``_UNIFIED_CKPT``) and its ``_VP2_MAX_SECONDS`` cap (needs ``_VP2=1``)
-    / ``_ORACLE_WORLDS`` rule flags (``0`` or ``1`` only; unset or empty is off) and the
+    rule flags (``0`` or ``1`` only; unset or empty is off) and the
     ``_VALUE_DECLARE_WORLDS`` / ``_VALUE_DECLARE_MARGIN`` parameters (refused unless
     ``_VALUE_DECLARE=1``), as keyword arguments for `pv_registry_entries`.
     ``_VALUE_DECLARE_EVERY_FIRST=1``, ``_VALUE_DECLARE_EVERY=1``,
@@ -6076,12 +5615,7 @@ def pv_env_recipe(environ=None) -> dict:
     ``_WORLDS`` / ``_TRICKS`` / ``_MARGIN`` / ``_Z`` / ``_SECONDS`` parameters (each refused
     unless ``_BURY_TWO_STAGE=1``) its second stage, ``_BURY_KITTY_CHARGE`` (``0`` or
     ``1``; needs ``_BURY_WIDE_VALUE=1``) its kitty charge, and ``_BURY_BELIEF_WORLDS``
-    (``0`` or ``1``; needs ``_BURY_WIDE_VALUE=1`` and ``_BELIEF_WORLDS=1``) its belief worlds.
-    ``_ORACLE_WORLDS=1`` (the diagnostic) registers a name whose factory REFUSES to build
-    without the screen harness's ``oracle_deal`` hook (`_check_oracle_hook`), so the game
-    server can never serve it; `api.server` refuses the flag at import besides.  Its
-    soft variants ``_ORACLE_MIX_K`` (an int in [1, W-1]) and ``_ORACLE_PIN_Q`` (a whole
-    percentage in (0, 1)) take the same refusals; unset, empty or ``0`` is off."""
+    (``0`` or ``1``; needs ``_BURY_WIDE_VALUE=1`` and ``_BELIEF_WORLDS=1``) its belief worlds."""
     env = os.environ if environ is None else environ
     checkpoint = env.get(ENV_PREFIX + "CKPT")
     if not checkpoint:
@@ -6184,23 +5718,6 @@ def pv_env_recipe(environ=None) -> dict:
         exact_follow_eight_wall=recipe.get("exact_follow_eight_wall", False),
     )
     _check_exact_follow_params(follow_config)
-    # the soft oracle's parameters (diagnostic; module docstring): unset, empty
-    # or 0 is off; refused by `api.server` at import and, without the
-    # harness's hook, by the registry factory
-    for suffix, key in ORACLE_SOFT_PARAMS.items():
-        raw = env.get(ENV_PREFIX + suffix)
-        if raw in (None, "", "0"):
-            continue
-        try:
-            value = int(raw) if key == "oracle_mix_k" else float(raw)
-            if key == "oracle_mix_k":
-                soft_oracle.check_mix_k(value)
-            else:
-                soft_oracle.check_pin_q(value)
-        except (ValueError, soft_oracle.SoftOracleConfigError) as exc:
-            raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix}={raw!r}: {exc}") from None
-        if value:
-            recipe[key] = value
     # the greedy finish's deadline in seconds: unset, empty or 0 is off
     raw = env.get(ENV_PREFIX + LEAF_GREEDY_DEADLINE_ENV)
     if raw not in (None, "", "0"):
@@ -6386,9 +5903,6 @@ def pv_env_recipe(environ=None) -> dict:
             checkpoint_sha256=recipe["sha256"], value_declare=bool(recipe.get("value_declare")),
             partner_declare_margin_milli=int(milli)))
         recipe["partner_declare_margin_milli"] = int(milli)
-    tree = tree_env(env, ENV_PREFIX)   # SHENGJI_PV_TREE_SIMS (+ _CONT / _EPS / _ZMIN / ...)
-    if tree is not None:
-        recipe["tree"] = tree
     arm = env.get(ENV_PREFIX + "BURY_ARM")
     if arm:
         arm = BURY_ARM_ALIASES.get(arm, arm)

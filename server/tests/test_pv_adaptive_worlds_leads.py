@@ -199,7 +199,7 @@ def test_awl_token_last_and_digest_when_on(production_package):
     assert on == AWL_NAME
     every, = names({**RELEASE42_ENV, FLAG: "1", "SHENGJI_PV_SMALL_JOKER_GUARD": "1"})
     assert every.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-sjg-awl-r")
-    assert pv.RULE_TOKENS[-14] == ("adaptive_worlds_leads", "awl")   # then dtr, dtrx, vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx, orc
+    assert pv.RULE_TOKENS[-13] == ("adaptive_worlds_leads", "awl")   # then dtr, dtrx, vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx
     assert pv.RULE_FLAGS["ADAPTIVE_WORLDS_LEADS"] == "adaptive_worlds_leads"
     base = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0)
     aw = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0,
@@ -245,19 +245,6 @@ def test_both_flags_are_exclusive(production_package):
         _served(ClearEvaluator(), adaptive_worlds=True, adaptive_worlds_leads=True)
     with pytest.raises(pv.PVSearchPolicyError, match="are exclusive"):
         names({**RELEASE42_ENV, AW_FLAG: "1", FLAG: "1"})
-
-
-def test_tree_is_refused():
-    from shengji.train.pv_tree_config import PVTreeConfig
-    from shengji.train.pv_tree_search import PVTreeSearchBot
-    config = pv.PVSearchConfig(checkpoint_sha256="f" * 64, tree=PVTreeConfig(sims=8),
-                               adaptive_worlds_leads=True)
-    with pytest.raises(pv.PVSearchPolicyError,
-                       match="adaptive_worlds_leads does not combine with the tree"):
-        pv.recipe_payload(config)
-    with pytest.raises(pv.PVSearchPolicyError, match="replaces it"):
-        PVTreeSearchBot(predict, evaluator=ClearEvaluator(), version=2, config=config,
-                        checkpoint="/dev/null")
 
 
 def test_a_replaced_value_reducer_is_refused():

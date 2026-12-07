@@ -101,7 +101,7 @@ def test_real_sealed_extract_scores_zero_init_smolgen_and_times_matched_roots(pa
     assert timing["p95_ratio"] > 0.0
 
     # Verify zero-init helper directly on a batch from the sealed extract.
-    extract, store = reserve / "rt4-extract", reserve / "store"
+    extract = reserve / "rt4-extract"
     index = heldout_loss.us.OutcomeIndex()
     entries = heldout_loss.us.entries_for([str(extract)], "train")
     part = heldout_loss.us.load_unified_part(entries[0], heldout_loss.bs._Verified(), index)
@@ -109,6 +109,10 @@ def test_real_sealed_extract_scores_zero_init_smolgen_and_times_matched_roots(pa
     batch = ur.make_batch(part, rr, rows)
     diffs = smolgen_dev_loss.verify_zero_init_parity(control_ckpt, 16, batch)
     assert max(diffs.values()) <= 1e-5
+
+    # verify_zero_init_parity refuses non-zero divergence above atol.
+    with pytest.raises(ValueError, match="zero-init parity failed"):
+        smolgen_dev_loss.verify_zero_init_parity(control_ckpt, 16, batch, atol=-1.0)
 
 
 def test_refuses_production_holdout_before_fit_or_reserve_access(paired_smolgen_fits):
@@ -222,3 +226,36 @@ def test_equal_panel_totals_do_not_hide_slow_inference_invocations(monkeypatch, 
             assert calls.count((arm, "trunk", group)) == 5
             assert calls.count((arm, "policy", group)) == 5 * batch_size
             assert calls.count((arm, "cache", group)) == 5 * batch_size
+
+
+def test_paired_trunk_config_and_timing_arm_config_refusals():
+    # Paired reader refuses mismatched base trunk, heads, or readout configs.
+    base_cfg = {
+        "trunk": {"d": 32, "heads": 4, "enc_layers": 1, "xattn_layers": 1, "x_hidden": 32, "card_self_attn": True},
+        "heads": {"q_hidden": 64},
+        "readout": {"width": 24},
+    }
+    left = {"run": {"epochs": 1}, "epoch": 1, "config": base_cfg}
+    bad_trunk_right = {
+        "run": {"epochs": 1, "smolgen_dim": 16},
+        "epoch": 1,
+        "config": {**base_cfg, "trunk": {**base_cfg["trunk"], "d": 64, "smolgen_dim": 16}},
+    }
+    with pytest.raises(ValueError, match="paired trunk configs differing only in smolgen_dim"):
+        smolgen_dev_loss._check_paired_smolgen_fits(left, bad_trunk_right, control_steps=[16], treatment_steps=[16])
+
+    # Timing refuses mismatched base trunks or wrong control/treatment smolgen_dim.
+    def _pkg(d=32, smolgen_dim=0):
+        cfg = dict.fromkeys(smolgen_dev_loss.bn.CONFIG_KEYS, 1)
+        cfg["d"] = d
+        cfg["smolgen_dim"] = smolgen_dim
+        return SimpleNamespace(trunk=SimpleNamespace(config=cfg))
+
+    roots = [{"tok_int": ()}]
+    for c_pkg, t_pkg in (
+        (_pkg(d=32, smolgen_dim=0), _pkg(d=64, smolgen_dim=16)),
+        (_pkg(d=32, smolgen_dim=16), _pkg(d=32, smolgen_dim=16)),
+        (_pkg(d=32, smolgen_dim=0), _pkg(d=32, smolgen_dim=0)),
+    ):
+        with pytest.raises(ValueError, match="equal base trunk"):
+            smolgen_dev_loss.measure_inference_timing(c_pkg, t_pkg, roots, repeats=4, batch_size=1)

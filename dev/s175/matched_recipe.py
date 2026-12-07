@@ -48,7 +48,7 @@ def init_digest(path, medium):
 
 def build_plan(base, fleet, initializers, output, device, *, cache_sample_rows=None, bf16=False,
                small_bf16_fused=False, compress_cache=False, split_cache=None, suit_aug=False,
-               smolgen_dim=0, cache_internal_stride=None, cache_calibration_only_internal=False):
+               smolgen_dim: int = 0, cache_internal_stride=None, cache_calibration_only_internal=False):
     """Keep RT4's old mix and inner calibration set. New self-play has UT-GEN2 weights."""
     if type(smolgen_dim) is not int or smolgen_dim < 0:
         raise ValueError("smolgen_dim must be a non-negative integer")

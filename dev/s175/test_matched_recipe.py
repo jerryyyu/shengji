@@ -124,3 +124,10 @@ def test_post_fit_plan_refuses_stale_input_and_aliased_arm_roots(tmp_path):
     (output / "B").symlink_to(output / "A")
     with pytest.raises(ValueError, match="distinct and disjoint"):
         post_fit_plan.build_plan(source, digest, output, cache_sample_rows=500)
+
+
+@pytest.mark.parametrize("bad_dim", [-1, True])
+def test_matched_recipe_refuses_invalid_smolgen_dim(tmp_path, bad_dim):
+    # matched_recipe refuses negative or bool smolgen_dim before reading inputs.
+    with pytest.raises(ValueError, match="smolgen_dim must be a non-negative integer"):
+        matched_recipe.build_plan({}, tmp_path, [], tmp_path / "out", "cpu", smolgen_dim=bad_dim)

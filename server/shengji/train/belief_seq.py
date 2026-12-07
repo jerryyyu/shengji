@@ -60,6 +60,8 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
+from . import _smolgen as _sg
+from ._smolgen import SMOLGEN_COMPRESS as SMOLGEN_COMPRESS, SMOLGEN_WEIGHT_NAMES as SMOLGEN_WEIGHT_NAMES
 from .belief_eval import (SUBSETS, copy_terms, deal_bootstrap, fit_scalar, masked_softmax,
                           mean_ll, permute_within_strata, reliability, residualize,
                           sampler_probs, strata_of, summarize, uniform_probs)
@@ -274,25 +276,11 @@ def make_batch(part: Mapping[str, Any], round_ids: np.ndarray, rows: np.ndarray,
 
 # ------------------------------------------------------------------ model
 
-SMOLGEN_COMPRESS = 8
-SMOLGEN_WEIGHT_NAMES = (
-    "smolgen_compress.weight",
-    "smolgen_fc1.weight", "smolgen_fc1.bias",
-    "smolgen_ln1.weight", "smolgen_ln1.bias",
-    "smolgen_fc2.weight", "smolgen_fc2.bias",
-    "smolgen_ln2.weight", "smolgen_ln2.bias",
-    "smolgen_out.weight", "smolgen_out.bias",
-)
-
-
 def build_model(*, d: int = 64, heads: int = 4, enc_layers: int = 1, xattn_layers: int = 2,
                 x_hidden: int = 256, card_self_attn: bool = True, smolgen_dim: int = 0):
     import torch
     from torch import nn
-    if type(smolgen_dim) is not int or smolgen_dim < 0:
-        raise ValueError("smolgen_dim must be a non-negative integer")
-    if smolgen_dim > 0 and not card_self_attn:
-        raise ValueError("smolgen_dim requires card_self_attn=True")
+    _sg.validate_smolgen_dim(smolgen_dim, card_self_attn=card_self_attn)
 
     class Attn(nn.Module):
         """Multi-head attention with separately supplied (precomputed) K/V."""
@@ -373,25 +361,11 @@ def build_model(*, d: int = 64, heads: int = 4, enc_layers: int = 1, xattn_layer
                 self.self_ff = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 2 * d), nn.GELU(),
                                              nn.Linear(2 * d, d))
                 if smolgen_dim > 0:
-                    self.smolgen_compress = nn.Linear(d, SMOLGEN_COMPRESS, bias=False)
-                    self.smolgen_fc1 = nn.Linear(N_CARDS * SMOLGEN_COMPRESS, smolgen_dim)
-                    self.smolgen_ln1 = nn.LayerNorm(smolgen_dim)
-                    self.smolgen_fc2 = nn.Linear(smolgen_dim, heads * smolgen_dim)
-                    self.smolgen_ln2 = nn.LayerNorm(heads * smolgen_dim)
-                    self.smolgen_out = nn.Linear(smolgen_dim, N_CARDS * N_CARDS)
-                    # Zero-initialize the final projection so initial attention logits match the control.
-                    nn.init.zeros_(self.smolgen_out.weight)
-                    nn.init.zeros_(self.smolgen_out.bias)
+                    _sg.init_smolgen_modules(self, d=d, heads=heads, smolgen_dim=smolgen_dim)
             self.out = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, N_RECV))
 
-        def _smolgen_bias(self, x):
-            """Board-dependent ``(B, heads, 54, 54)`` additive bias for card self-attention."""
-            B = x.shape[0]
-            u = self.smolgen_compress(x).reshape(B, N_CARDS * SMOLGEN_COMPRESS)
-            u = nn.functional.gelu(self.smolgen_ln1(self.smolgen_fc1(u)))
-            u = nn.functional.gelu(self.smolgen_ln2(self.smolgen_fc2(u)))
-            u = u.view(B, heads, smolgen_dim)
-            return self.smolgen_out(u).view(B, heads, N_CARDS, N_CARDS)
+        def _smolgen_bias(self, x: torch.Tensor) -> torch.Tensor:
+            return _sg.compute_smolgen_bias(self, x, heads=heads, smolgen_dim=smolgen_dim)
 
         def forward(self, b):
             R, T = b["tok_int"].shape[:2]
@@ -434,13 +408,7 @@ def build_model(*, d: int = 64, heads: int = 4, enc_layers: int = 1, xattn_layer
                     q = q + self.xattn[i](self.ln_q[i](q), k, v, mask)
                     q = q + self.ff[i](q)
             if hasattr(self, "self_attn"):
-                x = self.self_ln(q)
-                if hasattr(self, "smolgen_out"):
-                    bias = self._smolgen_bias(x).reshape(B * h, N_CARDS, N_CARDS).to(x.dtype)
-                    q = q + self.self_attn(x, x, x, attn_mask=bias, need_weights=False)[0]
-                else:
-                    q = q + self.self_attn(x, x, x, need_weights=False)[0]
-                q = q + self.self_ff(q)
+                q = _sg.apply_card_self_attn(self, q, h)
             # the output heads stay fp32 under a bf16 autocast (a no-op in fp32)
             with torch.autocast("cpu", enabled=False):
                 return (self.x_logits(g.float()).view(B, N_CARDS, N_RECV)
@@ -636,28 +604,8 @@ def resolve_arch(args, init_config: Mapping[str, Any] | None) -> dict[str, Any]:
 
 
 def apply_init(model, init: Mapping[str, Any], *, allow_missing_smolgen: bool = False) -> None:
-    """Load ``init``'s weights into ``model`` (strict: same names and shapes).
-
-    When ``allow_missing_smolgen`` is True and ``model`` has Smolgen layers while ``init`` does
-    not, every non-Smolgen weight must match strictly and the added Smolgen projection stays
-    zero-initialized so initial outputs match ``init``."""
-    import torch
-    sd = model.state_dict()
-    w = init["weights"]
-    missing = set(sd) - set(w)
-    extra = set(w) - set(sd)
-    if extra or (missing and not (allow_missing_smolgen and missing == set(SMOLGEN_WEIGHT_NAMES))):
-        raise BeliefSeqError(f"--init weights differ from the model: "
-                             f"{sorted(missing | extra)[:3]}")
-    new = {}
-    for k, ref in sd.items():
-        if k in missing:
-            new[k] = ref.detach().clone()
-            continue
-        if tuple(w[k].shape) != tuple(ref.shape):
-            raise BeliefSeqError(f"--init {k}: shape {tuple(w[k].shape)} != {tuple(ref.shape)}")
-        new[k] = torch.from_numpy(np.array(w[k], np.float32)).to(ref.dtype)
-    model.load_state_dict(new, strict=True)
+    """Load ``init``'s weights into ``model`` (strict: same names and shapes)."""
+    _sg.apply_init_weights(model, init, allow_missing_smolgen=allow_missing_smolgen, error_cls=BeliefSeqError)
 
 
 # ------------------------------------------------------------------ streaming

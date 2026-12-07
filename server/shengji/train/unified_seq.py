@@ -52,6 +52,7 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
+from . import _smolgen as _sg
 from . import belief_seq as bs
 from . import recipe_upgrades as ru
 from . import suit_perm
@@ -408,13 +409,7 @@ def trunk_forward(m, b):
             q = q + m.xattn[i](m.ln_q[i](q), k, v, mask)
             q = q + m.ff[i](q)
     if hasattr(m, "self_attn"):
-        x = m.self_ln(q)
-        if hasattr(m, "smolgen_out"):
-            bias = m._smolgen_bias(x).reshape(B * heads, N_CARDS, N_CARDS).to(x.dtype)
-            q = q + m.self_attn(x, x, x, attn_mask=bias, need_weights=False)[0]
-        else:
-            q = q + m.self_attn(x, x, x, need_weights=False)[0]
-        q = q + m.self_ff(q)
+        q = _sg.apply_card_self_attn(m, q, heads)
     logits = m.x_logits(g.float()).view(B, N_CARDS, N_RECV) + m.out(q.float())
     return logits, enc, q, g
 
@@ -674,6 +669,8 @@ def _train(args, out: Path, status: str) -> int:
     bs.check_init_identity(init, args.data)
     arch = {k: init["config"][k] for k in bs.DEFAULT_ARCH}
     declare_settings = _declare_settings(args)
+    _sg.refuse_smolgen_with_declare(init["config"].get("smolgen_dim", 0),
+                                    has_declare=declare_settings is not None, error_cls=UnifiedSeqError)
     excluded = () if declare_settings is None else read_excluded_keys(*declare_settings["excluded_keys"])
     index = OutcomeIndex(parse_store_map(args.store_map), excluded_deal_keys=excluded)
     declare_data = None if declare_settings is None else _open_declare_data(args, declare_settings, excluded)

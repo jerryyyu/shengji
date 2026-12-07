@@ -990,6 +990,7 @@ jobs:
             tests/test_unified_readout_device.py \
             tests/test_unified_readout_polish_speed.py \
             tests/test_training_recipe_upgrades.py \
+            tests/test_smolgen.py \
             tests/test_unified_serving.py \
             tests/test_search_free_play.py \
             tests/test_relaxed_play.py \

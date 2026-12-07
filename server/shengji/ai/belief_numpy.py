@@ -24,6 +24,7 @@ import hashlib
 import json
 import math
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -34,22 +35,15 @@ try:
 except ImportError:
     _native_erf = None
 
+from . import _smolgen_numpy as _sg
+from ._smolgen_numpy import SMOLGEN_COMPRESS as SMOLGEN_COMPRESS
+
 SCHEMA = "shengji-belief-numpy-v1"
 N_CARDS = 54
 N_RECV = 4
-SMOLGEN_COMPRESS = 8
 LAYERNORM_EPS = 1e-5
 PACKAGE_MAX_BYTES = 64 * 1024 * 1024
 CONFIG_KEYS = ("d", "heads", "enc_layers", "xattn_layers", "x_hidden", "card_self_attn")
-
-
-def _parse_smolgen_dim(config: Mapping[str, Any]) -> int:
-    raw = config.get("smolgen_dim", 0)
-    if type(raw) is not int or raw < 0:
-        raise BeliefNumpyError(f"invalid smolgen_dim: {raw!r}")
-    if raw > 0 and not config["card_self_attn"]:
-        raise BeliefNumpyError("smolgen_dim requires card_self_attn=True")
-    return raw
 
 
 class BeliefNumpyError(ValueError):
@@ -78,7 +72,7 @@ def _softmax(z: np.ndarray) -> np.ndarray:
 
 
 def _attend(q: np.ndarray, k: np.ndarray, v: np.ndarray, heads: int,
-            mask: np.ndarray | None, attn_bias: np.ndarray | None = None) -> np.ndarray:
+            mask: np.ndarray | None) -> np.ndarray:
     """Scaled dot-product attention over the last two axes, with optional leading batch axes."""
     L, d = q.shape[-2:]
     dh = d // heads
@@ -86,8 +80,6 @@ def _attend(q: np.ndarray, k: np.ndarray, v: np.ndarray, heads: int,
     kh = k.reshape(*k.shape[:-1], heads, dh).swapaxes(-3, -2)
     vh = v.reshape(*v.shape[:-1], heads, dh).swapaxes(-3, -2)
     s = qh @ kh.swapaxes(-1, -2) / math.sqrt(dh)
-    if attn_bias is not None:
-        s = s + attn_bias
     if mask is not None:
         s = np.where(mask, s, -np.inf)
     return (_softmax(s) @ vh).swapaxes(-3, -2).reshape(*q.shape[:-2], L, d)
@@ -135,22 +127,7 @@ def expected_shapes(config: Mapping[str, Any], *, feature_dim: int, n_card_featu
                     "self_ff.0.weight": (d,), "self_ff.0.bias": (d,),
                     "self_ff.1.weight": (2 * d, d), "self_ff.1.bias": (2 * d,),
                     "self_ff.3.weight": (d, 2 * d), "self_ff.3.bias": (d,)})
-    smolgen_dim = _parse_smolgen_dim(config)
-    if smolgen_dim > 0:
-        heads = int(config["heads"])
-        out.update({
-            "smolgen_compress.weight": (SMOLGEN_COMPRESS, d),
-            "smolgen_fc1.weight": (smolgen_dim, N_CARDS * SMOLGEN_COMPRESS),
-            "smolgen_fc1.bias": (smolgen_dim,),
-            "smolgen_ln1.weight": (smolgen_dim,),
-            "smolgen_ln1.bias": (smolgen_dim,),
-            "smolgen_fc2.weight": (heads * smolgen_dim, smolgen_dim),
-            "smolgen_fc2.bias": (heads * smolgen_dim,),
-            "smolgen_ln2.weight": (heads * smolgen_dim,),
-            "smolgen_ln2.bias": (heads * smolgen_dim,),
-            "smolgen_out.weight": (N_CARDS * N_CARDS, smolgen_dim),
-            "smolgen_out.bias": (N_CARDS * N_CARDS,),
-        })
+    out.update(_sg.smolgen_expected_shapes(config, BeliefNumpyError))
     return out
 
 
@@ -167,7 +144,7 @@ class BeliefNumpy:
     def __init__(self, config: Mapping[str, Any], weights: Mapping[str, np.ndarray],
                  metadata: Mapping[str, Any], dtype=np.float32):
         self.config = {k: config[k] for k in CONFIG_KEYS}
-        self.smolgen_dim = _parse_smolgen_dim(config)
+        self.smolgen_dim = _sg.parse_smolgen_dim(config, BeliefNumpyError)
         if self.smolgen_dim > 0:
             self.config["smolgen_dim"] = self.smolgen_dim
         self.metadata = dict(metadata)
@@ -191,13 +168,7 @@ class BeliefNumpy:
         self._eye = {n: np.eye(n, dtype=dtype) for n in (4, 5)}
         self.d = int(self.config["d"])
         self.heads = int(self.config["heads"])
-        self._smolgen_t = None
-        if self.smolgen_dim > 0:
-            self._smolgen_t = {}
-            for k in ("smolgen_compress.weight", "smolgen_fc1.weight",
-                      "smolgen_fc2.weight", "smolgen_out.weight"):
-                t = np.ascontiguousarray(w[k].T)
-                self._smolgen_t[k] = np.ndarray(t.shape, dtype=t.dtype, buffer=t.tobytes(order="C"))
+        self._smolgen_t: dict[str, np.ndarray] = _sg.build_smolgen_transposes(w, self.smolgen_dim)
         self.package_sha256: str | None = None
 
     def __deepcopy__(self, memo):
@@ -206,30 +177,21 @@ class BeliefNumpy:
 
     # ---------------------------------------------------------------- forward
     def _mha(self, prefix: str, x: np.ndarray, mask: np.ndarray | None,
-             attn_bias: np.ndarray | None = None) -> np.ndarray:
+             *, attn_bias: np.ndarray | None = None) -> np.ndarray:
         w = self.w
         d = self.d
         qkv = x @ w[prefix + "in_proj_weight"].T + w[prefix + "in_proj_bias"]
-        out = _attend(qkv[..., :d], qkv[..., d:2 * d], qkv[..., 2 * d:], self.heads, mask,
-                      attn_bias=attn_bias)
+        if attn_bias is not None and mask is None:
+            out = _sg.attend_biased(qkv, self.heads, attn_bias, softmax=_softmax)
+        else:
+            out = _attend(qkv[..., :d], qkv[..., d:2 * d], qkv[..., 2 * d:], self.heads, mask)
         return out @ w[prefix + "out_proj.weight"].T + w[prefix + "out_proj.bias"]
 
-    def _smolgen_bias(self, x: np.ndarray, activation=_gelu) -> np.ndarray | None:
+    def _smolgen_bias(self, x: np.ndarray, activation: Callable[[np.ndarray], np.ndarray] = _gelu) -> np.ndarray | None:
         """Board-dependent ``(..., heads, 54, 54)`` attention bias for card self-attention."""
-        smolgen_dim = self.smolgen_dim
-        if not smolgen_dim:
-            return None
-        w = self.w
-        t = self._smolgen_t
-        lead = x.shape[:-2]
-        u = (x @ t["smolgen_compress.weight"]).reshape(*lead, N_CARDS * SMOLGEN_COMPRESS)
-        u = activation(_ln(u @ t["smolgen_fc1.weight"] + w["smolgen_fc1.bias"],
-                           w["smolgen_ln1.weight"], w["smolgen_ln1.bias"]))
-        u = activation(_ln(u @ t["smolgen_fc2.weight"] + w["smolgen_fc2.bias"],
-                           w["smolgen_ln2.weight"], w["smolgen_ln2.bias"]))
-        u = u.reshape(*lead, self.heads, smolgen_dim)
-        bias = u @ t["smolgen_out.weight"] + w["smolgen_out.bias"]
-        return bias.reshape(*lead, self.heads, N_CARDS, N_CARDS)
+        return _sg.compute_smolgen_bias(
+            x, params=(self.w, self._smolgen_t), dims=(self.heads, self.smolgen_dim), ops=(_ln, activation),
+        )
 
     def encode_history(self, inp: Mapping[str, np.ndarray]) -> np.ndarray:
         """``(T, d)``: the actor-frame encoder states of the plays before the decision."""

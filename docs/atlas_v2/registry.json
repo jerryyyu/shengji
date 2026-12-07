@@ -6399,7 +6399,7 @@
    "recipe": "Matched 8-epoch polish of the RT5 A fit (be7144b6) on its split cache: wide readout with trick-end-only value loss vs the sealed baseline (a293937c); #2501 9f9d15ec with bit-identical MPS speed options (prefetch, deferred stats, resident shard; 11,562 s vs wide 21,725 s); Ultra MPS beside RT6 generation (no measurable RT6 cost); reader #2503 b7c57764.",
    "val_ce": null,
    "regret": null,
-   "status": "Pre-registered offline PASS: held-out trick-end value NLL (R55 tranche5 legs 09/10, 10,000 deals) +1.246% [LB80 abs +0.00711] vs bar >= 1% with LB80 > 0; reply recall@4 +0.0025 (bar >= -0.002). Leaf time not measured (no quiet window), so not promotable until paired leaf timing <= 1.15x, then the fresh 1,000-deal duel. #2198 issuecomment-7470106783; archive readouts/s190-combo/. Not served."
+   "status": "Pre-registered offline PASS: held-out trick-end value NLL (R55 tranche5 legs 09/10, 10,000 deals) +1.246% [LB80 abs +0.00711] vs bar >= 1% with LB80 > 0; reply recall@4 +0.0025 (bar >= -0.002). Paired leaf time FAIL: 1.59x at batch 512 [1.589, 1.591] vs bar <= 1.15x (the wide readout cost), so not servable as built. 1,000-deal DEV duel vs R56 DEV_INVALID (a control-arm declaration fault under the symmetric zero-fault allowance), no strength result; rerun requested. #2198 issuecomment-7470106783, -7475681447; archive readouts/s190-combo/. Not served."
   }
  ],
  "data": [

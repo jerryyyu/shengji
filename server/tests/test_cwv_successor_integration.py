@@ -14,7 +14,7 @@ from shengji.rl.value_model import ValueModelConfig, ValueNetwork
 from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig
 from shengji.train import cwv_shortlist_screen as screen
 from tests.test_cwv_static_public import _state_after
-from tests.test_cwv_shortlist_screen import cfg
+from tests.trajectory_fixtures import cfg
 from tests.game_state_helpers import round_signature
 
 

@@ -31,7 +31,7 @@ from shengji.train import pv_search_policy as pv
 from shengji.train import screen_deadline
 from shengji.train.screen_deadline import DeadlineSession, DecisionExpired, RECIPE, STARTUP_SECONDS
 from shengji.train.search_screen import _run_pending
-from tests.test_cwv_shortlist_screen import cfg
+from tests.trajectory_fixtures import cfg
 from tests.test_encoder_round_compat import PACKAGE_SHA, pinned_production_package  # noqa: F401
 from tests.test_screen_deadline import ProbeBot, play_state
 

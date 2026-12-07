@@ -13,7 +13,7 @@ from shengji.ai.smart import SmartBot
 from shengji.train import cwv_shortlist_screen as S
 from shengji.train.screen_deadline import DeadlineSession, RECIPE, latency_summary
 from tests.game_state_helpers import play_state
-from tests.test_cwv_shortlist_screen import cfg
+from tests.trajectory_fixtures import cfg
 
 
 class ProbeBot(SmartBot):

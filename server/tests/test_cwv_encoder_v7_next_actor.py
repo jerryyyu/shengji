@@ -30,7 +30,7 @@ from shengji.engine.game import Game
 from shengji.rl import encode_versions as ev
 from shengji.rl.encode_next_actor import N_NEXT_ACTOR_COLUMNS, next_actor_columns
 from shengji.rl.value_afterstate_v2 import public_dim, tensors_from_round
-from tests.test_cwv_train import records, store_dir  # noqa: F401  (shared corpus fixtures)
+from tests.trajectory_fixtures import records, store_dir  # noqa: F401  (shared corpus fixtures)
 
 V2 =ev.OBS_DIM_BY_VERSION[2]
 BLOCK = slice(V2, V2 + N_NEXT_ACTOR_COLUMNS)
@@ -177,37 +177,35 @@ def test_widen_to_v7_equals_the_full_v7_encode(states):
 def test_every_closure_hashes_the_v7_module_and_no_published_identity_moves():
     from shengji.ai import cwv_policy
     from shengji.rl.encoder_identity import encoder_contract, source_paths
-    from shengji.train import cwv_data
-    for paths in (source_paths(7), cwv_data.cwv_source_paths(7), cwv_policy.afterstate_source_paths(7)):
+    for paths in (source_paths(7), cwv_policy.afterstate_source_paths(7)):
         assert "encode_next_actor" in paths
         assert not {"encode_banker_kitty", "encode_banker_kitty_corrected",
                     "encode_opponent_pairs"} & set(paths)
     for version in (1, 2, 4, 5, 6):
-        assert "encode_next_actor" not in cwv_data.cwv_source_paths(version)
+        assert "encode_next_actor" not in cwv_policy.afterstate_source_paths(version)
         assert "encode_next_actor" not in source_paths(version)
-    ident = cwv_data.cwv_encoder_identity(7)
-    assert ident["enc_version"] == 7 and ident["public_dim"] == 565
-    assert cwv_policy.local_encoder_identity(7)["implementation_sha256"] == ident["implementation_sha256"]
-    others = {cwv_data.cwv_encoder_identity(v)["implementation_sha256"] for v in (1, 2, 4, 5, 6)}
+    ident = cwv_policy.local_encoder_identity(7)
+    assert ident["enc_version"] == 7 and public_dim(7) == 565
+    others = {cwv_policy.local_encoder_identity(v)["implementation_sha256"] for v in (1, 2, 4, 5, 6)}
     assert ident["implementation_sha256"] not in others
     assert encoder_contract(7)["schema"] == "rl-observation-v7-next-actor"
     # the identities production and the archived caches carry
     from tests.test_encoder_bytes_golden import CURRENT_CWV
     for version, sha in CURRENT_CWV.items():
-        assert cwv_data.cwv_encoder_identity(version)["implementation_sha256"] == sha
+        assert cwv_policy.local_encoder_identity(version)["implementation_sha256"] == sha
 
 
 def test_a_change_to_the_v7_module_moves_only_the_v7_identity(monkeypatch):
-    from shengji.train import cwv_data
-    before = {v: cwv_data.cwv_encoder_identity(v)["implementation_sha256"] for v in (2, 6, 7)}
-    real = cwv_data.sha256_file
+    from shengji.ai import cwv_policy
+    before = {v: cwv_policy.local_encoder_identity(v)["implementation_sha256"] for v in (2, 6, 7)}
+    real = cwv_policy.file_sha256
 
     def drifted(path):
         digest = real(path)
         return "0" * 64 if str(path).endswith("encode_next_actor.py") else digest
 
-    monkeypatch.setattr(cwv_data, "sha256_file", drifted)
-    after = {v: cwv_data.cwv_encoder_identity(v)["implementation_sha256"] for v in (2, 6, 7)}
+    monkeypatch.setattr(cwv_policy, "file_sha256", drifted)
+    after = {v: cwv_policy.local_encoder_identity(v)["implementation_sha256"] for v in (2, 6, 7)}
     assert after[2] == before[2] and after[6] == before[6]
     assert after[7] != before[7]
 

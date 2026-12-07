@@ -32,7 +32,7 @@ from shengji.train import policy_prior as pp
 from shengji.train import train_cwv
 from shengji.train.policy_rows import policy_losses, scale_trunk_gradient
 from shengji.train.train_cwv import apply_init, load_cwv_checkpoint
-from tests.test_cwv_train import THIRDS, store_dir, records  # noqa: F401
+from tests.trajectory_fixtures import THIRDS, store_dir, records  # noqa: F401
 
 WIDTH, FFW, DIN = 32, 64, 833
 BASE = dict(architecture="mlp", width=WIDTH, history_layers=1, attention_heads=1,

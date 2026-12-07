@@ -6,20 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from shengji.train import cwv_shortlist_screen as S
-
-
-def cfg(arm="uniform", **overrides):
-    value = {
-        "schema": "cwv-shortlist-config-v1", "arm": arm,
-        "checkpoint": None, "checkpoint_sha256": None,
-        "shortlist": {"worlds": 1, "selection_worlds": 30,
-                       "alternatives": 4, "batch_size": 128,
-                       "uniform": arm == "uniform"},
-        "report_worlds": 300, "production_multiplier": 1,
-        "target_wall_multiplier": 1, "seed0": 17, "clusters": 1,
-    }
-    value.update(overrides)
-    return value
+from tests.trajectory_fixtures import cfg
 
 
 def identity_summary(*args, **kwargs):

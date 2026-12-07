@@ -1,6 +1,6 @@
 """One S170 deal: two mirrors, seat-swapped, under the r2 rank-mixed round plan.
 
-The protocol is `scripts/expert_labels/exploit_duel_s61.py`'s: deal index = seed - seed0 picks a first
+The protocol: deal index = seed - seed0 picks a first
 round at rank 2 (index % 10 in 0, 3, 5, 8) or a fixed-banker round at RANKS[index % 13] with banker
 index % 4; mirror 0 seats the exploiter on 0 + 2, mirror 1 on 1 + 3; a seat's bot seed is
 seed * 16 + seat + 7 whatever the side or mirror.  The sides are built here through

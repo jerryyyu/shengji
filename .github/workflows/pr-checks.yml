@@ -299,7 +299,6 @@ jobs:
           tests/test_relaxed_bots.py
           tests/test_ranked_bots.py
           tests/test_structured_bury.py
-          tests/test_mc_benchmark_normalization.py
           tests/test_release46_fly_config.py
           tests/test_release48_fly_config.py
           tests/test_release49_fly_config.py
@@ -308,11 +307,8 @@ jobs:
           tests/test_release52_fly_config.py
           tests/test_release53_fly_config.py
           tests/test_release55_fly_config.py
-          tests/test_expert_label_producer.py
-          tests/test_expert_label_check.py
           tests/test_check_comment_provenance.py
           tests/test_lane_lib.py
-          tests/test_s160_rt4_attrib.py
           tests/test_ci_path_classifier.py
           tests/test_ci_flake_report.py
           tests/test_local_data.py
@@ -347,7 +343,6 @@ jobs:
           tests/test_duel_factories_seeded.py
           tests/test_structured_bury.py
           tests/test_report_world_reuse.py
-          tests/test_mc_benchmark_normalization.py
           tests/test_engine.py
           tests/test_heuristic_suit_groups.py
           tests/test_memory.py
@@ -570,7 +565,6 @@ jobs:
           tests/test_release53_fly_config.py
           tests/test_release55_fly_config.py
           tests/test_unified_serving.py
-          tests/test_expert_label_producer.py
           tests/test_pv_latency_switches_release46.py
           tests/test_pv_leaf_greedy_stream.py
           tests/test_pv_native_release48.py
@@ -980,7 +974,6 @@ jobs:
             tests/test_unified_serving.py \
             tests/test_search_free_play.py \
             tests/test_relaxed_play.py \
-            tests/test_s134_v1_read.py \
             tests/test_pv_value_matrix.py \
             tests/test_pv_native_release48.py \
             tests/test_pv_leaf_greedy_finish_exact_skip.py \

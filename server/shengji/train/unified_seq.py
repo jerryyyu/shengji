@@ -53,6 +53,7 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 
 from . import belief_seq as bs
+from . import recipe_upgrades as ru
 from . import suit_perm
 from .belief_eval import masked_softmax, mean_ll
 from .belief_history import TOKEN_FLOAT
@@ -645,9 +646,10 @@ def _open_declare_data(args, settings, excluded_keys):
             raise UnifiedSeqError("joint declare requires valid canonical splits in every extract")
     # A declare label must be eligible for training under every extract's split.
     split = min(splits, key=lambda split: 1.0 - split["test"] - split["calib"])
+    shuffle_seed = args.seed if getattr(args, "declare_shuffle", False) else None
     return JointLabelBatches(settings["legs"], model_sha=settings["model_sha"], excluded_keys=excluded_keys,
                              split=split, deals_per_step=settings["deals_per_step"],
-                             r55_prefix=settings.get("r55_prefix"))
+                             r55_prefix=settings.get("r55_prefix"), shuffle_seed=shuffle_seed)
 
 
 def _train(args, out: Path, status: str) -> int:
@@ -882,7 +884,7 @@ def _run_identity(args, init_sha, *, declare_data=None) -> dict:
     if declare is not None:
         result["declare"] = dict(declare, play_holdout_checked=True)
         if declare_data is not None:
-            result["declare"]["split"] = declare_data.split
+            ru.record_declare_run(result["declare"], declare_data)
     return result
 
 

@@ -4,6 +4,7 @@ from contextlib import nullcontext
 
 import numpy as np
 
+from . import recipe_upgrades as ru
 from .declare_features import _trunk_input, ballot_layout
 
 
@@ -51,8 +52,8 @@ def ballot_features(trunk, rows):
     return batches
 
 
-def auxiliary_loss_terms(trunk, head, rows, *, detach_trunk=False):
-    """Match the frozen comparator's choice CE and candidate-value MSE."""
+def auxiliary_loss_terms(trunk, head, rows, *, detach_trunk=False, regret_weight: float = 0.0):
+    """Match the frozen comparator's choice CE and candidate-value MSE, with optional regret penalty."""
     import torch
     from torch.nn import functional as F
     from torch.nn.utils.rnn import pad_sequence
@@ -63,11 +64,14 @@ def auxiliary_loss_terms(trunk, head, rows, *, detach_trunk=False):
     choices = [[option["cards"] for option in row["candidates"]].index(row["choice"]) for row in rows]
     logits = pad_sequence([prediction[:, 0] for prediction in predictions], batch_first=True,
                           padding_value=-float("inf"))
-    choice_loss = F.cross_entropy(logits, torch.tensor(choices, device=logits.device))
+    choice_idx = torch.tensor(choices, device=logits.device)
+    choice_loss = F.cross_entropy(logits, choice_idx)
     values = torch.cat([prediction[:, 1] for prediction in predictions])
     targets = values.new_tensor([value for row in rows for value in row["values"]])
     if targets.shape != values.shape or not torch.isfinite(targets).all():
         raise ValueError("invalid candidate-aligned W64 targets")
+    if regret_weight > 0.0:
+        choice_loss = choice_loss + float(regret_weight) * ru.declare_regret_penalty(logits, rows, choice_idx)
     return choice_loss, F.mse_loss(values, targets), len(targets)
 
 
@@ -99,6 +103,10 @@ def make_head(trunk_config, width):
                          nn.Linear(width, 2))
 
 
+SHUFFLE_ORDER_VERSION = ru.SHUFFLE_ORDER_VERSION
+parse_shuffle_lineage = ru.parse_shuffle_lineage
+
+
 def export_lineage(run):
     lineage = dict(teacher_sha256=run["model_sha"],
                    excluded_keys_sha256=run["excluded_keys"][1],
@@ -109,6 +117,9 @@ def export_lineage(run):
     if "deals_seen" in run:
         lineage.update(deals_seen=run["deals_seen"], split=run["split"],
                        deals_per_step=run["deals_per_step"])
+    if run.get("shuffle_seed") is not None or run.get("shuffle_order") is not None:
+        lineage.update(shuffle_order=run.get("shuffle_order", SHUFFLE_ORDER_VERSION),
+                       shuffle_seed=run["shuffle_seed"])
     return lineage
 
 
@@ -132,12 +143,14 @@ class JointLabelBatches:
     """Index sealed training deals once and read one bounded batch per step."""
 
     def __init__(self, legs, *, model_sha, excluded_keys, split, deals_per_step, r55_prefix=None,
-                 guard=lambda: None):
+                 guard=lambda: None, shuffle_seed: int | None = None):
         from .belief_labels import split_of
         from .rt6_declare_labels import open_leg
 
         self.deals_per_step = deals_per_step
         self.split = split
+        self.shuffle_seed = shuffle_seed
+        self._epoch_orders: dict[int, list[int]] = {}
         seen = set(excluded_keys)
 
         rt6 = []
@@ -172,10 +185,21 @@ class JointLabelBatches:
     def unique_prefix(self, deals_seen, *, guard):
         if type(deals_seen) is not int or deals_seen < 1:
             raise ValueError("missing or invalid joint declaration exposure")
-        for position in range(min(deals_seen, len(self.locations))):
-            leg, index = self.locations[position]
+        total = len(self.locations)
+        for position in range(min(deals_seen, total)):
+            leg, index = self.locations[self._slot_index(position, total)]
             guard()
             yield leg.read(index)
+
+    def _slot_index(self, linear_pos: int, total: int) -> int:
+        if self.shuffle_seed is None:
+            return linear_pos % total
+        epoch = linear_pos // total
+        order = self._epoch_orders.get(epoch)
+        if order is None:
+            order = np.random.default_rng([int(self.shuffle_seed), int(epoch)]).permutation(total).tolist()
+            self._epoch_orders[epoch] = order
+        return order[linear_pos % total]
 
     def read(self, cursor):
         if type(cursor) is not int or cursor < 0:
@@ -185,7 +209,7 @@ class JointLabelBatches:
         for visited in range(0, total, self.deals_per_step):
             count = min(self.deals_per_step, total - visited)
             for offset in range(count):
-                leg, index = self.locations[(cursor + visited + offset) % total]
+                leg, index = self.locations[self._slot_index(cursor + visited + offset, total)]
                 rows.extend(leg.read(index)["rows"])
             if rows:
                 return rows, cursor + visited + count

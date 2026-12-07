@@ -18,7 +18,7 @@ from shengji.luna.atomic_io import publish_exclusive_bytes
 
 from shengji.train import rt6_declare_labels as rt6_labels
 from shengji.train.belief_labels import SPLIT_SALT
-from shengji.train.declare_aux import JointLabelBatches
+from shengji.train.declare_aux import JointLabelBatches, parse_shuffle_lineage
 from shengji.train.r55_declare_labels import valid_digest
 
 from . import distill_pilot as pilot
@@ -110,7 +110,8 @@ def prepare_matched_features(trunk, legs, cache, *, lineage, r55_prefix, guard, 
     if rt6_labels.read_excluded_keys(excluded_keys_path, lineage.get("excluded_keys_sha256")) != holdout_keys:
         raise ValueError("matched control panel differs from the joint declaration exclusion")
     indexed = JointLabelBatches(legs, model_sha=trunk.package_sha256, excluded_keys=holdout_keys,
-                                split=split, deals_per_step=width, r55_prefix=r55_prefix, guard=guard)
+                                split=split, deals_per_step=width, r55_prefix=r55_prefix, guard=guard,
+                                shuffle_seed=parse_shuffle_lineage(lineage))
     stream = indexed.unique_prefix(lineage.get("deals_seen"), guard=guard)
     batches = iter(lambda: list(islice(stream, pilot.SHARD)), [])
     return _encode_batches(trunk, batches, cache, guard=guard, feature_encoder=feature_encoder)

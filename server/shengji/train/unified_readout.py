@@ -51,7 +51,9 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 
 from . import belief_seq as bs
+from . import recipe_upgrades as ru
 from . import unified_seq as us
+from ._prefetch import _Prefetch
 from .belief_eval import _block_slice, known_counts, masked_softmax, mean_ll
 from .belief_history import TOKEN_FLOAT
 
@@ -246,7 +248,8 @@ def build(arch: Mapping[str, Any], readout_arch: Mapping[str, Any] = READOUT_ARC
     return UnifiedReadout()
 
 
-def losses(model, tb, *, bf16=False) -> dict:
+def losses(model, tb, *, bf16=False, ordinal_sigma: float = 0.0,
+           balance_reply_seats: bool = False) -> dict:
     """Sums and counts of the five losses, and the outputs."""
     import torch
     if bf16:
@@ -262,22 +265,31 @@ def losses(model, tb, *, bf16=False) -> dict:
     y = tb["Y"]
     q_ce = torch.nn.functional.cross_entropy(out["q"], tb["q_target"], reduction="none")
     p_ce = us.policy_loss_terms(out["policy"], tb)
-    v_ce = torch.nn.functional.cross_entropy(out["leaf_value"], tb["q_target"][tb["leaf_row"]], reduction="none")
+    v_ce = ru.value_ce(out["leaf_value"], tb["q_target"][tb["leaf_row"]],
+                       num_classes=OUTCOME_CLASSES, ordinal_sigma=ordinal_sigma)
     has = tb["leaf_has_reply"]
     rl = torch.log_softmax(out["leaf_reply"].masked_fill(~tb["leaf_reply_hand"], -1e9), -1)
     t = tb["leaf_reply"]
     r_ce = -((t / t.sum(-1, keepdim=True).clamp_min(1.0)) * rl).sum(-1) * has
+    if balance_reply_seats:
+        r_ce = r_ce * ru.reply_seat_weights(tb["leaf_scalars"], has)
+    ends_mask = tb["leaf_scalars"][:, 2]
     res = {"belief_sum": -(y * logp).sum(), "belief_n": y.sum(), "q_sum": q_ce.sum(), "p_sum": p_ce.sum(),
            "rows": torch.tensor(float(len(q_ce))), "v_sum": v_ce.sum(), "leaves": torch.tensor(float(len(v_ce))),
-           "v0_sum": (v_ce * (tb["leaf_k"] == 0)).sum(), "ve_sum": (v_ce * tb["leaf_scalars"][:, 2]).sum(),
-           "ends": tb["leaf_scalars"][:, 2].sum(), "r_sum": r_ce.sum(), "replies": has.float().sum(), "out": out}
+           "v0_sum": (v_ce * (tb["leaf_k"] == 0)).sum(), "ve_sum": (v_ce * ends_mask).sum(),
+           "ends": ends_mask.sum(), "r_sum": r_ce.sum(), "replies": has.float().sum(), "out": out}
     if "row_w" in tb:
-        # each row's (and leaf's) loss times its corpus weight; the counts stay unweighted
+        # each row's (and leaf's) loss times its corpus weight; weighted counts are also kept
+        # for callers enabling --normalize-corpus-weights
         w = tb["row_w"].float()
         wl = w[tb["leaf_row"]]
-        res.update({"belief_sum_w": -(w[:, 0, None, None] * y * logp).sum(), "q_sum_w": (w[:, 1] * q_ce).sum(),
-                    "p_sum_w": (w[:, 2] * p_ce).sum(), "v_sum_w": (wl[:, 3] * v_ce).sum(),
-                    "r_sum_w": (wl[:, 4] * r_ce).sum()})
+        res.update({"belief_sum_w": -(w[:, 0, None, None] * y * logp).sum(),
+                    "belief_n_wsum": (w[:, 0, None, None] * y).sum(),
+                    "q_sum_w": (w[:, 1] * q_ce).sum(), "rows_q_wsum": w[:, 1].sum(),
+                    "p_sum_w": (w[:, 2] * p_ce).sum(), "rows_p_wsum": w[:, 2].sum(),
+                    "v_sum_w": (wl[:, 3] * v_ce).sum(), "leaves_wsum": wl[:, 3].sum(),
+                    "ve_sum_w": (wl[:, 3] * v_ce * ends_mask).sum(), "ends_wsum": (wl[:, 3] * ends_mask).sum(),
+                    "r_sum_w": (wl[:, 4] * r_ce).sum(), "replies_wsum": (wl[:, 4] * has.float()).sum()})
     return res
 
 
@@ -285,18 +297,21 @@ SUM_KEYS = ("belief_sum", "belief_n", "q_sum", "p_sum", "rows", "v_sum", "leaves
 
 
 def objective(L, args):
-    """The training loss: the five head means (corpus-weighted sums over unweighted counts when the
-    batch carries ``row_w``), times the head weights."""
-    import torch
+    """The training loss: the five head means, times the head weights."""
+    norm_w = getattr(args, "normalize_corpus_weights", False)
+    end_only = getattr(args, "end_of_trick_value_only", False)
 
-    def head_mean(total, count):
-        n = L[count]
-        denominator = n.clamp_min(1.0) if torch.is_tensor(n) else max(n, 1.0)
-        return L.get(total + "_w", L[total]) / denominator
+    def head_mean(total, count, w_count: str | None = None):
+        use_w = norm_w and w_count is not None and w_count in L
+        n = L[w_count] if use_w else L[count]
+        return L.get(total + "_w", L[total]) / ru.head_mean_denominator(n, normalized=use_w)
 
-    return (args.belief_weight * head_mean("belief_sum", "belief_n")
-            + args.q_weight * head_mean("q_sum", "rows") + args.policy_weight * head_mean("p_sum", "rows")
-            + args.value_weight * head_mean("v_sum", "leaves") + args.reply_weight * head_mean("r_sum", "replies"))
+    v_term = head_mean("ve_sum", "ends", "ends_wsum") if end_only else head_mean("v_sum", "leaves", "leaves_wsum")
+    return (args.belief_weight * head_mean("belief_sum", "belief_n", "belief_n_wsum")
+            + args.q_weight * head_mean("q_sum", "rows", "rows_q_wsum")
+            + args.policy_weight * head_mean("p_sum", "rows", "rows_p_wsum")
+            + args.value_weight * v_term
+            + args.reply_weight * head_mean("r_sum", "replies", "replies_wsum"))
 
 
 def _loss_vector(loss):
@@ -318,7 +333,10 @@ def _backward_batch(model, b, device, args, *, pending_stats=None):
     limit = getattr(args, "microbatch_rounds", None)
     rounds = len(b["banker"])
     totals = dict(belief_n=float(b["Y"].sum(dtype=np.float64)), rows=len(b["rr"]),
-                  leaves=len(b["leaf_row"]), replies=int(b["leaf_has_reply"].sum()))
+                  leaves=len(b["leaf_row"]), ends=float(b["leaf_scalars"][:, 2].sum(dtype=np.float64)),
+                  replies=int(b["leaf_has_reply"].sum()))
+    if "row_w" in b:
+        totals.update(ru.batch_weighted_totals(b))
     vectors = [] if pending_stats is None else pending_stats
     round_fields = {"tok_int", "tok_f", "tok_cards", "tok_att", "card_feat", "banker"}
     leaf_rounds = b["rr"][b["leaf_row"]]
@@ -336,7 +354,12 @@ def _backward_batch(model, b, device, args, *, pending_stats=None):
                 micro[key] = value[rows]
         micro["rr"] -= start
         micro["leaf_row"] = np.searchsorted(rows, micro["leaf_row"])
-        loss = losses(model, us.to_device(micro, device), bf16=getattr(args, "bf16", False))
+        loss = losses(
+            model, us.to_device(micro, device),
+            bf16=getattr(args, "bf16", False),
+            ordinal_sigma=getattr(args, "ordinal_sigma", 0.0),
+            balance_reply_seats=getattr(args, "balance_reply_seats", False),
+        )
         objective({**loss, **totals}, args).backward()
         vectors.append(_loss_vector(loss))
         del loss
@@ -524,6 +547,7 @@ def _run_identity(args, *, declare_data=None) -> dict:
         keys += ("fused_adamw",)
     if getattr(args, "corpus_weight", None):
         keys += ("corpus_weight",)
+    keys += ru.train_recipe_identity_keys(args)
     run = {k: getattr(args, k) for k in keys}
     if getattr(args, "device", "cpu") != "cpu":
         run["device"] = args.device          # absent means cpu: a CPU run keeps the identity it always had
@@ -533,7 +557,7 @@ def _run_identity(args, *, declare_data=None) -> dict:
     if declare is not None:
         run["declare"] = dict(declare, play_holdout_checked=True)
         if declare_data is not None:
-            run["declare"]["split"] = declare_data.split
+            ru.record_declare_run(run["declare"], declare_data)
     return json.loads(json.dumps(run, default=str))
 
 
@@ -555,6 +579,7 @@ def train(args) -> int:
 def _train(args, out: Path, status: str) -> int:
     if getattr(args, "microbatch_rounds", None) is not None and args.microbatch_rounds < 1:
         raise UnifiedReadoutError("--microbatch-rounds must be positive")
+    recipe = ru.validate_train_recipe(args, UnifiedReadoutError)
     calib_rounds = min(getattr(args, "microbatch_rounds", None) or 32, 32)
     report_buffer = getattr(args, "report_buffer", None)
     pause_at_report = getattr(args, "pause_at_report", False)
@@ -656,15 +681,11 @@ def _train(args, out: Path, status: str) -> int:
     calib = us.load_calib(args.calib_data or args.data, verified, index, max_rows=args.calib_rows, seed=args.seed,
                           exclude_seed_windows=args.exclude_seed_window)
     started = time.time()
-    groups = [{"params": list(model.trunk.parameters()), "base_lr": args.lr},
-              {"params": list(model.q_head.parameters()) + list(model.p_head.parameters()), "base_lr": args.head_lr},
-              {"params": list(model.readout.parameters()), "base_lr": args.readout_lr}]
-    if declare_data is not None:
-        groups.append({"params": list(model.declare_head.parameters()), "base_lr": args.head_lr})
-    for g in groups:
-        g["lr"] = g["base_lr"]
+    groups = ru.build_train_param_groups(model, args, has_declare=declare_data is not None,
+                                         decoupled_wd=recipe.decoupled_wd)
     opt = _train_optimizer(groups, weight_decay=args.weight_decay, device=device,
                            fused_adamw=getattr(args, "fused_adamw", False))
+    ema = ru.ModelEMA(model.parameters(), recipe.ema_decay) if recipe.ema_decay > 0.0 else None
     n_buffers = math.ceil(len(stream.entries) / args.buffer_chunks)
     if report_buffer is not None and not 0 < report_buffer < n_buffers:
         raise UnifiedReadoutError("--report-buffer must be an interior buffer boundary")
@@ -681,10 +702,12 @@ def _train(args, out: Path, status: str) -> int:
         for g in opt.param_groups:
             g["lr"] = g["base_lr"] * scale
         if step < args.head_warmup_buffers and not args.scratch_arch and not args.init_readout_ckpt:
-            opt.param_groups[0]["lr"] = 0.0             # the new readout fits a frozen trunk first
-            opt.param_groups[1]["lr"] = 0.0
+            for g in opt.param_groups:
+                if g.get("freeze_in_warmup"):
+                    g["lr"] = 0.0             # the new readout fits a frozen trunk first
         if getattr(args, "microbatch_rounds", None) is None:
-            loss = losses(model, us.to_device(b, device), bf16=args.bf16)
+            loss = losses(model, us.to_device(b, device), bf16=args.bf16,
+                          ordinal_sigma=recipe.ordinal_sigma, balance_reply_seats=recipe.balance_reply_seats)
             opt.zero_grad()
             objective(loss, args).backward()
             pending_stats.append(_loss_vector(loss))
@@ -694,11 +717,16 @@ def _train(args, out: Path, status: str) -> int:
         if declare_data is not None:
             rows, next_cursor = declare_data.read(state["declare_cursor"])
             ce, mse, candidates = auxiliary_loss_terms(
-                model.trunk, model.declare_head, rows, detach_trunk=step < args.head_warmup_buffers)
+                model.trunk, model.declare_head, rows,
+                detach_trunk=step < args.head_warmup_buffers,
+                regret_weight=recipe.declare_regret_weight,
+            )
             (declare["weight"] * (ce + mse)).backward()
             pending_declare.append(declare_loss_vector(ce, mse, len(rows), candidates))
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=require_finite_grad)
         opt.step()
+        if ema is not None:
+            ema.update()
         if declare_data is not None:
             state["declare_cursor"] = next_cursor
 
@@ -727,6 +755,8 @@ def _train(args, out: Path, status: str) -> int:
                                       f"found epoch {state['epoch']} buffer {state['buffer']}")
         model.load_state_dict(saved["model"])
         opt.load_state_dict(saved["opt"])
+        if ema is not None and "ema" in saved:
+            ema.load_state_dict(saved["ema"])
         _status(status, f"RESUME epoch {state['epoch']} buffer {state['buffer']}"
                         + ("" if device.type == "cpu" else f" device={args.device}"))
     else:
@@ -746,8 +776,11 @@ def _train(args, out: Path, status: str) -> int:
 
     def save():
         tmp = out / "checkpoint.pt.tmp"
-        torch.save({"model": weights(), "opt": opt.state_dict() if device.type == "cpu" else _on_cpu(opt.state_dict()),
-                    "state": state, "config": model.config, "run": run}, tmp)
+        payload = {"model": weights(), "opt": opt.state_dict() if device.type == "cpu" else _on_cpu(opt.state_dict()),
+                   "state": state, "config": model.config, "run": run}
+        if ema is not None:
+            payload["ema"] = ema.state_dict()
+        torch.save(payload, tmp)
         os.replace(tmp, ck)
 
     def save_best(epoch, cm):
@@ -878,7 +911,12 @@ def _train(args, out: Path, status: str) -> int:
         if capture_capacity:
             capacity = capacity_sample(epoch, trained_rows, steps, train_start, tensor_bytes, driver_bytes)
             _status(status, f"CAPACITY {json.dumps(capacity, allow_nan=False)}")
-        cm = evaluate(model, calib, rounds_per_batch=calib_rounds, device=device)
+        with ru.apply_eval_context(ema):
+            cm = evaluate(model, calib, rounds_per_batch=calib_rounds, device=device)
+            score = cm["belief_ll"] + cm["leaf_value_end"]
+            if score < state["best"]:
+                state["best"] = score
+                save_best(epoch + 1, cm)
         train = train_metrics(sums, declare_sums)
         state["history"].append({"epoch": epoch + 1, "train": train, "calib": cm, "seconds": time.time() - t0})
         coverage = ""
@@ -892,10 +930,6 @@ def _train(args, out: Path, status: str) -> int:
                         f"calib {json.dumps(cm)} steps={steps} ({time.time() - t0:.0f}s){coverage}")
         state["epoch"] += 1
         state["buffer"] = 0
-        score = cm["belief_ll"] + cm["leaf_value_end"]
-        if score < state["best"]:
-            state["best"] = score
-            save_best(epoch + 1, cm)
         save()
         last_save = time.time()
     _status(status, f"{LANE} DONE best={out / 'best.pt'} sha256={us.sha256_file(out / 'best.pt')}")
@@ -1443,13 +1477,15 @@ def _polish_tensors(z, pick=None, device="cpu"):
     return t if torch.device(device).type == "cpu" else tuple(x.to(device) for x in t)
 
 
-def _polish_terms(readout, t):
+def _polish_terms(readout, t, *, ordinal_sigma: float = 0.0, balance_reply_seats: bool = False):
     import torch
     S, c, planes, scalars, target, reply, hand, has = t
     v, r = readout.body(S, c, planes, scalars)
-    v_ce = torch.nn.functional.cross_entropy(v, target, reduction="none")
+    v_ce = ru.value_ce(v, target, num_classes=OUTCOME_CLASSES, ordinal_sigma=ordinal_sigma)
     rl = torch.log_softmax(r.masked_fill(~hand, -1e9), -1)
     r_ce = -((reply / reply.sum(-1, keepdim=True).clamp_min(1.0)) * rl).sum(-1) * has
+    if balance_reply_seats:
+        r_ce = r_ce * ru.reply_seat_weights(scalars, has)
     return v_ce, r_ce, scalars[:, 2] > 0, has, v
 
 
@@ -1458,16 +1494,20 @@ def polish_losses(readout, t):
     return _polish_terms(readout, t)[:4]
 
 
-def polish_objective(v, r, has, reply_weight, leaf_w=None, *, end=None):
+def polish_objective(v, r, has, reply_weight, leaf_w=None, *, end=None,
+                     normalize_corpus_weights: bool = False):
     """Mean outcome CE + reply_weight x reply CE per leaf with a reply; ``leaf_w`` (L, 2) weighs each
-    leaf's two losses by its corpus (the counts stay unweighted). With an ``end`` mask, value CE
-    averages only completed tricks and is zero for a batch with none."""
+    leaf's two losses by its corpus (counts stay unweighted unless ``normalize_corpus_weights`` is set).
+    With an ``end`` mask, value CE averages only completed tricks and is zero for a batch with none."""
     import torch
+    lw = None
     if leaf_w is not None:
         lw = torch.from_numpy(np.asarray(leaf_w, np.float32))
         if v.device.type != "cpu":
             lw = lw.to(v.device)
         v, r = v * lw[:, 0], r * lw[:, 1]
+    if normalize_corpus_weights and lw is not None:
+        return ru.polish_objective_normalized((v, r, has), lw, reply_weight=reply_weight, end=end)
     value = v.mean() if end is None else (v * end).sum() / end.sum().clamp_min(1)
     return value + reply_weight * r.sum() / has.float().sum().clamp_min(1.0)
 
@@ -1534,71 +1574,6 @@ def _polish_shard_batches(shards, shard_order, rng, batch, weighted, *, resident
         yield "end", None
 
 
-class _Prefetch:
-    """Runs a generator on one background thread, at most ``depth`` items ahead, and yields its items in
-    order.  The thread takes one of ``depth`` slots before it asks the generator for an item and the
-    consumer frees the slot when it takes the item, so at most ``depth + 1`` items exist at once: ``depth``
-    built or queued and the one the consumer holds.
-
-    The thread does only NumPy and CPU tensor work; device copies stay on the consuming thread.  An
-    exception in the generator is re-raised by the consumer when it reaches it; ``close`` stops the thread
-    early."""
-
-    _END = object()
-
-    def __init__(self, items, depth):
-        import queue
-        import threading
-        if depth < 1:
-            raise ValueError("prefetch depth must be at least 1")
-        self._queue = queue.SimpleQueue()
-        self._slots = threading.Semaphore(depth)
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, args=(iter(items),), daemon=True)
-        self._thread.start()
-
-    def _run(self, items):
-        while True:
-            while not self._slots.acquire(timeout=0.1):
-                if self._stop.is_set():
-                    return
-            if self._stop.is_set():
-                return
-            try:
-                item = next(items)
-            except StopIteration:
-                self._queue.put((True, self._END))
-                return
-            except BaseException as exc:      # surfaced on the consuming thread
-                self._queue.put((False, exc))
-                return
-            self._queue.put((True, item))
-            item = None
-
-    def __iter__(self):
-        while True:
-            ok, item = self._queue.get()
-            if not ok:
-                self._thread.join()
-                raise item
-            if item is self._END:
-                self._thread.join()
-                return
-            self._slots.release()
-            yield item
-            item = None
-
-    def close(self):
-        import queue
-        self._stop.set()
-        while self._thread.is_alive():
-            try:
-                self._queue.get(timeout=0.1)
-            except queue.Empty:
-                pass
-        self._thread.join()
-
-
 class _PolishStats:
     """The epoch's training sums.  Each minibatch's sums are read to the host at once, or with ``defer``
     kept on the device and read once per shard; either way they are added to the float64 totals as Python
@@ -1638,12 +1613,19 @@ def _resident_tensors(dz, p):
     return t
 
 
-def _polish_step(readout, body, opt, stats, args, batch):
+def _polish_step(readout, body, opt, stats, args, batch, *, ema: ru.ModelEMA | None = None):
     import torch
     t, lw, skip_value, teacher = batch
-    v, r, end, has, logits = _polish_terms(readout, t)
-    loss = polish_objective(v, r, has, args.reply_weight, lw,
-                            end=end if getattr(args, "end_of_trick_value_only", False) else None)
+    v, r, end, has, logits = _polish_terms(
+        readout, t,
+        ordinal_sigma=float(getattr(args, "ordinal_sigma", 0.0)),
+        balance_reply_seats=bool(getattr(args, "balance_reply_seats", False)),
+    )
+    loss = polish_objective(
+        v, r, has, args.reply_weight, lw,
+        end=end if getattr(args, "end_of_trick_value_only", False) else None,
+        normalize_corpus_weights=bool(getattr(args, "normalize_corpus_weights", False)),
+    )
     if teacher is not None:
         auxiliary = torch.nn.functional.cross_entropy(logits, teacher, reduction="sum", ignore_index=-1)
         loss = loss + args.teacher_weight * auxiliary / (teacher >= 0).sum().clamp_min(1)
@@ -1653,10 +1635,12 @@ def _polish_step(readout, body, opt, stats, args, batch):
         readout.value.zero_grad(set_to_none=True)
     torch.nn.utils.clip_grad_norm_(body, 1.0)
     opt.step()
+    if ema is not None:
+        ema.update()
     stats.add(v, end, r, has)
 
 
-def _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_i, total, stop_file):
+def _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_i, total, stop_file, *, ema: ru.ModelEMA | None = None):
     """One pass of the polish over ``work`` (``_polish_shard_batches``); returns the step cursor and
     whether a STOP file ended it.  The LR, the update and the STOP check after each shard are the plain
     loop's: STOP is honoured at the shard's end boundary, before the next shard (or its error) is taken."""
@@ -1666,22 +1650,23 @@ def _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_
             if stop_file.exists():
                 return step_i, True
         elif kind == "shard":
+            scale = ru.shard_lr_scale(step_i, total, args)
             for g in opt.param_groups:
-                g["lr"] = args.lr * 0.5 * (1 + math.cos(math.pi * step_i / total))
+                g["lr"] = args.lr * scale
             step_i += 1
             if resident:
-                _polish_resident_shard(readout, body, opt, stats, args, device, item)
+                _polish_resident_shard(readout, body, opt, stats, args, device, item, ema=ema)
         else:
             t, lw, skip, teacher = item
             if device.type != "cpu":
                 t = tuple(x.to(device) for x in t)
                 teacher = teacher.to(device) if teacher is not None else None
-            _polish_step(readout, body, opt, stats, args, (t, lw, skip, teacher))
+            _polish_step(readout, body, opt, stats, args, (t, lw, skip, teacher), ema=ema)
         item = None
     return step_i, False
 
 
-def _polish_resident_shard(readout, body, opt, stats, args, device, item):
+def _polish_resident_shard(readout, body, opt, stats, args, device, item, *, ema: ru.ModelEMA | None = None):
     import torch
     arrays, leaf_w, picks, skip_value, use_teacher = item
     shard = {k: torch.from_numpy(a).to(device) for k, a in arrays.items()}
@@ -1689,7 +1674,8 @@ def _polish_resident_shard(readout, body, opt, stats, args, device, item):
         index = torch.from_numpy(pick).to(device)
         t = _resident_tensors(shard, index)
         teacher = shard["leaf_teacher"][index] if teach else None
-        _polish_step(readout, body, opt, stats, args, (t, None if leaf_w is None else leaf_w[pick], skip, teacher))
+        _polish_step(readout, body, opt, stats, args, (t, None if leaf_w is None else leaf_w[pick], skip, teacher),
+                     ema=ema)
 
 
 def _polish_file_stamp(path):
@@ -1778,6 +1764,7 @@ def polish(args, *, placement=None) -> int:
     checkpoint = out / POLISH_CHECKPOINT
     checkpoint_epochs = getattr(args, "epoch_checkpoint", False)
     end_value_only = getattr(args, "end_of_trick_value_only", False)
+    recipe = ru.validate_polish_recipe(args, UnifiedReadoutError)
     teacher_weight = getattr(args, "teacher_weight", 0.0)
     teacher_dir = getattr(args, "teacher_dir", None)
     if not math.isfinite(teacher_weight) or teacher_weight < 0:
@@ -1803,7 +1790,8 @@ def polish(args, *, placement=None) -> int:
         raise UnifiedReadoutError("the cache is incomplete")
     calib_path = cache_dir / "calib-0000.npz"
     polish_args = {k: v for k, v in vars(args).items()
-                   if (k, v) not in (("device", "cpu"), ("end_of_trick_value_only", False))}
+                   if (k, v) not in (("device", "cpu"), ("end_of_trick_value_only", False))
+                   and (k, v) not in ru.POLISH_RECIPE_DEFAULTS}
     polish_args = {k: v for k, v in polish_args.items() if k not in POLISH_SPEED_OPTIONS}
     teacher_pins = load_teacher = None
     if teacher_weight > 0:
@@ -1850,7 +1838,8 @@ def polish(args, *, placement=None) -> int:
     if device.type != "cpu":
         model.to(device)
     readout = model.readout
-    body = [p for n, p in readout.named_parameters() if n.startswith(BODY_PREFIXES)]
+    named_body = [(n, p) for n, p in readout.named_parameters() if n.startswith(BODY_PREFIXES)]
+    body = [p for _, p in named_body]
     frozen = [n for n, p in readout.named_parameters() if not n.startswith(BODY_PREFIXES)]
     if sorted(frozen) != ["card_ln.bias", "card_ln.weight", "card_proj.bias", "card_proj.weight", "ctx.bias", "ctx.weight"]:
         raise UnifiedReadoutError(f"unexpected frozen readout parameters {frozen}")
@@ -1860,7 +1849,9 @@ def polish(args, *, placement=None) -> int:
     weighted = weighted.pop()
     calib = dict(np.load(calib_path))
     readout.train()
-    opt = torch.optim.AdamW(body, lr=args.lr, weight_decay=args.weight_decay)
+    opt = ru.build_polish_optimizer(named_body, lr=args.lr, weight_decay=args.weight_decay,
+                                    decoupled_wd=recipe.decoupled_wd)
+    ema = ru.ModelEMA(body, recipe.ema_decay) if recipe.ema_decay > 0.0 else None
     total = args.epochs * len(shards)
     rng = np.random.default_rng(args.seed)
     start = 0
@@ -1870,6 +1861,8 @@ def polish(args, *, placement=None) -> int:
             raise UnifiedReadoutError("polish resume: invalid epoch cursor")
         model.load_state_dict(progress["model"])
         opt.load_state_dict(progress["optimizer"])
+        if ema is not None and "ema" in progress:
+            ema.load_state_dict(progress["ema"])
         rng.bit_generator.state = progress["numpy_rng"]
         torch.set_rng_state(progress["torch_rng"])
         if device.type == "mps":
@@ -1889,6 +1882,8 @@ def polish(args, *, placement=None) -> int:
         progress = dict(identity=identity, epoch=epoch, model=_on_cpu(model.state_dict()),
                         optimizer=_on_cpu(opt.state_dict()), numpy_rng=rng.bit_generator.state,
                         torch_rng=torch.get_rng_state(), best=selection, selected=_on_cpu(state))
+        if ema is not None:
+            progress["ema"] = ema.state_dict()
         if device.type == "mps":
             progress["mps_rng"] = torch.mps.get_rng_state()
         _save_polish_checkpoint(checkpoint, progress)
@@ -1908,7 +1903,7 @@ def polish(args, *, placement=None) -> int:
             work = _Prefetch(work, prefetch)
         try:
             step_i, stopped = _polish_epoch(work, readout, body, opt, stats, args, device, resident, step_i,
-                                            total, out / "STOP")
+                                            total, out / "STOP", ema=ema)
         finally:
             if prefetch:
                 work.close()
@@ -1916,11 +1911,12 @@ def polish(args, *, placement=None) -> int:
             _status(status, "STOPPED (STOP file)")
             return 3
         sums = stats.sums
-        cm = polish_eval(readout, calib, device=device)
+        with ru.apply_eval_context(ema):
+            cm = polish_eval(readout, calib, device=device)
+            if cm["leaf_value_end"] < best["score"]:
+                best = {"score": cm["leaf_value_end"], "epoch": epoch + 1, "calib": cm}
+                state = {k: v.detach().clone() for k, v in model.state_dict().items()}
         train = {"leaf_value": sums[0] / max(sums[1], 1), "leaf_value_end": sums[2] / max(sums[3], 1), "reply": sums[4] / max(sums[5], 1)}
-        if cm["leaf_value_end"] < best["score"]:
-            best = {"score": cm["leaf_value_end"], "epoch": epoch + 1, "calib": cm}
-            state = {k: v.detach().clone() for k, v in model.state_dict().items()}
         if checkpoint_epochs:
             save_progress(epoch + 1)
         _status(status, f"POLISH EPOCH {epoch + 1} train {json.dumps({k: round(v, 5) for k, v in train.items()})} "
@@ -2117,6 +2113,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("--require-finite-grad", action="store_true", help="abort before an optimizer update if the gradient norm is non-finite")
     t.add_argument("--bind-optimizer-mode", action="store_true", help="require the same AdamW mode on resume")
     t.add_argument("--fused-adamw", action="store_true", help="use fused AdamW for MPS train comparisons")
+    ru.add_train_recipe_arguments(t)
     c = sub.add_parser("cache")
     c.add_argument("--ckpt", required=True)
     c.add_argument("--data", nargs="+", required=True)
@@ -2168,6 +2165,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="read the training sums to the host once per shard instead of every minibatch")
     p.add_argument("--resident-shard", action="store_true", default=argparse.SUPPRESS,
                    help="copy each shard to the device once and gather its minibatches there")
+    ru.add_polish_recipe_arguments(p)
     m = sub.add_parser("mixpolish")
     m.add_argument("--ckpt", required=True)
     m.add_argument("--mix", required=True, help="sampled-world shards: train-*.npz and calib-*.npz")

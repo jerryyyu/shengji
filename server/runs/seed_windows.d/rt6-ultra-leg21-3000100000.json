@@ -1,0 +1,14 @@
+{
+  "name": "rt6-ultra-leg21-3000100000",
+  "purpose": "trajectory",
+  "seed0": 3000100000,
+  "clusters": 5000,
+  "span": [
+    3000100000,
+    3000105000
+  ],
+  "created_at": "2026-12-07T05:58:05Z",
+  "host": "ultra",
+  "git_head": "8a94cccf2e995a5daaca086b1eb2ae646e7a18df",
+  "note": "Mirrored 5,000-deal leg with the fixed R56 generator and RT5 A W64 declaration teacher."
+}

@@ -1,0 +1,14 @@
+{
+  "name": "rt6-mini-leg19-3001090060",
+  "purpose": "trajectory",
+  "seed0": 3001090060,
+  "clusters": 5000,
+  "span": [
+    3001090060,
+    3001095060
+  ],
+  "created_at": "2026-12-07T05:58:05Z",
+  "host": "mini",
+  "git_head": "8a94cccf2e995a5daaca086b1eb2ae646e7a18df",
+  "note": "Mirrored unlabeled R56 trajectory window for the RT6 fit."
+}

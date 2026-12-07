@@ -995,6 +995,7 @@ jobs:
             tests/test_sparse_leaf_teacher.py \
             tests/test_sz2_joint_segment.py \
             tests/test_unified_readout_device.py \
+            tests/test_unified_mps.py \
             tests/test_unified_readout_polish_speed.py \
             tests/test_training_recipe_upgrades.py \
             tests/test_smolgen.py \

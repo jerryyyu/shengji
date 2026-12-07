@@ -233,7 +233,7 @@ describe("Me", () => {
     await render(<MePage section="stats" />);
     const line = host.querySelector(".me-name-line")!;
     expect([...line.children].map((c) => [c.className, c.textContent]))
-      .toEqual([["me-name", "Gentle Tractor"], ["streak-chip", "6"]]);
+      .toEqual([["me-name", "Gentle Tractor"], ["streak-chip", "🔥6"]]);
     expect(host.querySelector(".me-sub")?.textContent).toBe("On this iPhone only");
   });
 

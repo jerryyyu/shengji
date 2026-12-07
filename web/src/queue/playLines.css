@@ -19,10 +19,12 @@
   margin-top: calc((1.35em - 8px) / 2);
   border-radius: 50%;
   background: var(--table);
+  box-shadow: 0 0 0 3px rgba(var(--table-rgb), 0.25);
 }
 /* grey until the socket opens: the counts are not known yet */
 .play-presence.connecting .play-presence-dot {
   background: var(--text-faint);
+  box-shadow: none;
 }
 .play-in-game { display: flex; flex-direction: column; gap: 10px; }
 .play-in-game-line {
@@ -30,6 +32,14 @@
   font-size: var(--fs-15, 15px);
   font-weight: 600;
   text-align: center;
+}
+/* the selected mode's count when both modes have tables */
+.play-presence-hl {
+  padding: 0 4px;
+  border-radius: var(--r-xs);
+  background: rgba(var(--gold-rgb), 0.18);
+  color: var(--text-strong);
+  font-weight: 700;
 }
 
 /* Ranked / Casual above Play: one segmented control; a mode the page cannot

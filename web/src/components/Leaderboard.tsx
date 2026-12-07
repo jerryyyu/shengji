@@ -13,7 +13,6 @@ import { useScreen } from "../telemetry";
 import { useT } from "../i18n";
 import { Portrait } from "../companion/Companion";
 import { useCollection } from "../companion/feature";
-import { LineIcon } from "../LineIcon";
 
 /** A rating as read aloud: 1,042, with the thousands separator. */
 export function ratingText(rating: number): string {
@@ -23,11 +22,11 @@ export function ratingText(rating: number): string {
 /** A day streak shows from this many days on; one day is not yet a streak. */
 export const STREAK_MIN = 2;
 
-/** The day streak as a gold line flame and the number, no words; nothing below
+/** The day streak as a gold flame and the number, no words; nothing below
  *  ``STREAK_MIN`` or from an older server. The leaderboard rows and Me's
  *  header show the same server number. */
 export function DayStreak({ n }: { n: number | undefined }) {
-  return n !== undefined && n >= STREAK_MIN ? <span className="streak-chip"><LineIcon name="flame" />{n}</span> : null;
+  return n !== undefined && n >= STREAK_MIN ? <span className="streak-chip">🔥{n}</span> : null;
 }
 
 /** One player. The top three's ranks sit on gold, silver and bronze discs. */

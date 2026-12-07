@@ -189,11 +189,11 @@ function sentence(name: string, words: string): string {
 /** One piece of the presence line; `hl` marks the selected mode's count. */
 /** `watch`: the part that opens the watch screen ("5 playing", or the
  *  nobody line when a rerun can play). */
-export interface PresencePart { text: string; watch?: boolean }
+export interface PresencePart { text: string; hl?: boolean; watch?: boolean }
 
 /** The Play tab's line under Play and Duo, first match wins: people
- *  waiting, else open tables (the selected mode's when both modes have one)
- *  and, where a table can be watched, people playing. It is global, so it promises no seat; with no counts
+ *  waiting, else open tables (split by mode only when both modes have one)
+ *  and people playing. It is global, so it promises no seat; with no counts
  *  from the server, nobody is about. */
 export function presenceParts(p: Presence | null, mode: QueueMode = "ranked"): PresencePart[] {
   if (p && p.waiting >= 1) return [{ text: t("queue.presence.waiting", { n: p.waiting }) }];
@@ -203,15 +203,16 @@ export function presenceParts(p: Presence | null, mode: QueueMode = "ranked"): P
   if (p && p.tables >= 1) {
     const ranked = p.ranked ?? 0;
     const casual = p.casual ?? 0;
-    // "playing" shows only as the way in to watching; otherwise the seat count is the line
-    const playing = liveWatch ? [{ text: t("queue.presence.playing", { n: p.playing }), watch: true }] : [];
+    const playing = { text: t("queue.presence.playing", { n: p.playing }), watch: liveWatch };
     if (ranked >= 1 && casual >= 1) {
-      const key = mode === "ranked" ? "queue.presence.tablesRanked" : "queue.presence.tablesCasual";
-      return [{ text: t(key, { n: mode === "ranked" ? ranked : casual }) }, ...playing, ...replay];
+      return [{ text: t("queue.presence.tablesSplit", { n: p.tables }) },
+              { text: t("queue.presence.ranked", { n: ranked }), hl: mode === "ranked" },
+              { text: t("queue.presence.comma") },
+              { text: t("queue.presence.casual", { n: casual }), hl: mode === "casual" }, playing, ...replay];
     }
     const key = ranked >= 1 ? "queue.presence.tablesRanked" : casual >= 1 ? "queue.presence.tablesCasual"
       : "queue.presence.tables";
-    return [{ text: t(key, { n: p.tables }) }, ...playing, ...replay];
+    return [{ text: t(key, { n: p.tables }) }, playing, ...replay];
   }
   // tables in play with no seat for a newcomer (four people) count for no
   // "playing" above, yet can be watched: the line leads there by itself

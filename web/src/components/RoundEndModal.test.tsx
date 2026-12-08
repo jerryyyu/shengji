@@ -259,7 +259,8 @@ describe("leaving from the round-end screen", () => {
       expect(nextButton().className).toContain("btn primary big");
       expect(leave.parentElement).toBe(nextButton().parentElement);
       expect(leave.parentElement!.className).toBe("round-end-actions");
-      expect(nextButton().compareDocumentPosition(leave) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(nextButton().compareDocumentPosition(leave) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+      expect(leave.parentElement!.lastElementChild).toBe(nextButton());
     });
   }
 
@@ -454,7 +455,7 @@ describe("a minimal top: the title, one result line, the button row", () => {
     expect(lines.length).toBe(1);
     expect(lines[0].textContent).toBe("Next banker: Sam.");
     const row = host.querySelector(".modal > .round-end-actions")!;
-    expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["18Next round", "Leave game"]);
+    expect([...row.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Leave game", "18Next round"]);
     expect(row.querySelector(".timer-ring")).not.toBeNull();
     // the top holds nothing else: no per-team lines, no grid, no ready count
     expect(host.querySelector(".result-team-line")).toBeNull();
@@ -518,10 +519,10 @@ describe("Details: the kitty and the last trick, closed by default", () => {
     .filter((e) => !e.parentElement?.classList.contains("round-end-view-words"))
     .map((e) => e.tagName + "." + e.className.split(" ")[0]);
 
-  it("is a button on the row, Next round · Details · Leave game, closed by default", () => {
+  it("is a button on the row, Leave game · Details · Next round, closed by default", () => {
     renderModal(makeResult({ kitty_cards: kitty }), { ...state, last_trick: lastTrick });
     const row = host.querySelector(".round-end-actions")!;
-    expect([...row.querySelectorAll(":scope > button")].map((b) => b.querySelector(".on")?.textContent ?? b.textContent)).toEqual(["Next round", "Details", "Leave game"]);
+    expect([...row.querySelectorAll(":scope > button")].map((b) => b.querySelector(".on")?.textContent ?? b.textContent)).toEqual(["Leave game", "Details", "Next round"]);
     // both words sit in the button, the other one hidden, so its width never changes
     expect([...viewBtn().querySelectorAll(".round-end-view-words > span")].map((s) => [s.textContent, s.getAttribute("aria-hidden")]))
       .toEqual([["Details", null], ["Levels", "true"]]);
@@ -738,7 +739,7 @@ describe("Details: the kitty and the last trick, closed by default", () => {
     renderModal(makeResult({ point_scored: true, games_won: [1, 0] }), ranked, 20);
     const row = host.querySelector(".round-end-actions")!;
     expect([...row.querySelectorAll("button")].map((b) => b.textContent?.replace(/^\d+/, "")))
-      .toEqual(["Next game", "Leave game"]);
+      .toEqual(["Leave game", "Next game"]);
     const gameRing = row.querySelector(".btn.primary .timer-ring")?.outerHTML;
     expect(gameRing).toBeDefined();
     act(() => root.unmount());

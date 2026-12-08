@@ -136,8 +136,8 @@ describe("the watch screen", () => {
     // (WatchCompanions.test.tsx)
     expect(document.querySelector(".table-companions")).not.toBeNull();
     const labels = [...card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")].map((b) => b.textContent);
-    expect(labels).toEqual(["Take a seat", "Leave"]);
-    await act(async () => { (card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")[0] as HTMLButtonElement).click(); });
+    expect(labels).toEqual(["Leave", "Take a seat"]);
+    await act(async () => { (card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")[1] as HTMLButtonElement).click(); });
     expect(joined).toContain("CSUL");
     expect(card.textContent).not.toContain("Next round");
     // Details swaps the lanes for the kitty and the last trick, as for a player
@@ -145,7 +145,7 @@ describe("the watch screen", () => {
     // caught up: it follows the table for the round after this one
     expect(urls.some((u) => u.startsWith("/api/watch/abc123?after=3"))).toBe(true);
     watch.open("casual");
-    await act(async () => { (card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")[1] as HTMLButtonElement).click(); });
+    await act(async () => { (card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")[0] as HTMLButtonElement).click(); });
     expect(watch.get()).toBeNull();
   });
 });
@@ -464,7 +464,7 @@ describe("caught up", () => {
     await toEnd(h);
     const card = document.querySelector(".round-end")!;
     expect(card.textContent).toContain("Round 5 in play");
-    expect([...card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")].map((b) => b.textContent)).toEqual(["Play", "Leave"]);
+    expect([...card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")].map((b) => b.textContent)).toEqual(["Leave", "Play"]);
   });
 
   it("polls on one timer: two viewers behind one address stay well under its 30 reads a minute", async () => {
@@ -554,7 +554,7 @@ describe("caught up", () => {
     const h = await screen();
     await toEnd(h);
     expect(urls.some((u) => u.includes("skip=abc123"))).toBe(true);
-    expect(actions()).toEqual(["Play", "Leave"]);
+    expect(actions()).toEqual(["Leave", "Play"]);
     expect(document.querySelector(".round-end")!.textContent).not.toContain("in play");
   });
 
@@ -785,7 +785,7 @@ describe("caught up", () => {
     await flush();
     await toEnd(h);
     expect(h.querySelector(".watch-round")!.textContent).toContain("Round 3");
-    expect(actions()).toEqual(["Take a seat", "Leave"]);
+    expect(actions()).toEqual(["Leave", "Take a seat"]);
   });
 });
 

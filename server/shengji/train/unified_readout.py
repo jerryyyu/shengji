@@ -1284,19 +1284,24 @@ def sample_entries(entries, cap, seed):
     return [entry for entry, kept in zip(entries, keep) if kept]
 
 
-def _cache_manifests(paths):
-    return [
-        (path, us.sha256_file(Path(path) / "manifest.json"), us.sha256_file(Path(path) / "hist/manifest.json"))
-        for path in paths
-    ]
+def _cache_manifests(paths, locations: Mapping[str, str] | None = None):
+    locations = locations or {}
+    manifests = []
+    for recorded in paths:
+        local = Path(locations.get(recorded, recorded))
+        manifests.append((recorded, us.sha256_file(local / "manifest.json"),
+                          us.sha256_file(local / "hist/manifest.json")))
+    return manifests
 
 
-def _cache_sample_binding(args, receipt, entries, *, checkpoint_sha=None):
+def _cache_sample_binding(args, receipt, entries, *, checkpoint_sha=None,
+                          extract_locations: Mapping[str, str] | None = None):
     selected = hashlib.sha256()
     for entry in entries:
         selected.update(bytes.fromhex(entry["sha256"]))
         selected.update(bytes.fromhex(entry["hist_sha256"]))
-    inputs = dict(manifests=_cache_manifests(args.data), selection_sha256=selected.hexdigest(), store_map=args.store_map,
+    inputs = dict(manifests=_cache_manifests(args.data, extract_locations),
+                  selection_sha256=selected.hexdigest(), store_map=args.store_map,
                   calib_rows=args.calib_rows, exclude_seed_windows=args.exclude_seed_window,
                   corpus_weight=args.corpus_weight, checkpoint_sha256=checkpoint_sha or us.sha256_file(args.ckpt))
     inputs_sha256 = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
@@ -1304,31 +1309,46 @@ def _cache_sample_binding(args, receipt, entries, *, checkpoint_sha=None):
                 group_chunks=args.group_chunks, max_groups=args.max_groups)
 
 
-def _cache_train_entries(args):
-    return weight_entries(us.entries_for(args.data, "train", exclude_seed_windows=args.exclude_seed_window),
-                          parse_corpus_weights(args.corpus_weight))
+def _cache_train_entries(args, extract_locations: Mapping[str, str] | None = None):
+    if not extract_locations:
+        entries = us.entries_for(args.data, "train", exclude_seed_windows=args.exclude_seed_window)
+    else:
+        local_paths = [extract_locations.get(recorded, recorded) for recorded in args.data]
+        original_paths = dict(zip(local_paths, args.data, strict=True))
+        if len(original_paths) != len(set(args.data)):
+            raise UnifiedReadoutError("cache extract locations alias distinct training directories")
+        entries = us.entries_for(local_paths, "train", exclude_seed_windows=args.exclude_seed_window)
+        for entry in entries:
+            entry["dir"] = original_paths[entry["dir"]]
+    return weight_entries(entries, parse_corpus_weights(args.corpus_weight))
 
 
-def cache_input_binding(args, *, checkpoint_sha=None):
-    """Return the cache producer's sampled entries, receipt, and input bindings."""
+def cache_input_binding(args, *, checkpoint_sha=None, extract_locations: Mapping[str, str] | None = None):
+    """Return the cache producer's sampled entries, receipt, and input bindings.
+
+    Relocated extracts supply the same bytes at new paths. Corpus weights and
+    scoped outcome maps use the original paths.
+    """
     cap = getattr(args, "sample_train_rows", None)
     if cap is not None and cap <= 0:
         raise UnifiedReadoutError("--sample-train-rows must be positive")
 
     receipt = binding = entries = None
     if cap is not None:
-        available = _cache_train_entries(args)
+        available = _cache_train_entries(args, extract_locations)
         entries = sample_entries(available, cap, args.seed)
         if not entries:
             raise UnifiedReadoutError("--sample-train-rows fits no training chunks")
         receipt = dict(cap_rows=cap, seed=args.seed, chunks=len(entries),
                        rows=sum(int(e["rows"]) for e in entries), of_chunks=len(available),
                        of_rows=sum(int(e["rows"]) for e in available))
-        binding = _cache_sample_binding(args, receipt, entries, checkpoint_sha=checkpoint_sha)
+        binding = _cache_sample_binding(args, receipt, entries, checkpoint_sha=checkpoint_sha,
+                                        extract_locations=extract_locations)
     calib_data = getattr(args, "calib_data", None)
     calibration = None
     if calib_data:
-        inputs = dict(manifests=_cache_manifests(calib_data), seed=args.seed, calib_rows=args.calib_rows,
+        inputs = dict(manifests=_cache_manifests(calib_data, extract_locations),
+                      seed=args.seed, calib_rows=args.calib_rows,
                       exclude_seed_windows=args.exclude_seed_window, store_map=args.store_map)
         calibration = hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
     return entries, receipt, binding, calibration

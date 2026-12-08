@@ -97,21 +97,38 @@ def price_group(entries, shard, sidecars, index, *, max_cards, max_nodes):
     return dict(stats, rows=offset, labels=len(labels), seconds=time.monotonic() - started)
 
 
-def main(argv=None):
+def _extract_locations(mappings: list[str], recipe: argparse.Namespace) -> dict[str, str]:
+    locations = {}
+    known = set(recipe.data) | set(recipe.calib_data or [])
+    for mapping in mappings:
+        original, separator, recovered = mapping.partition("=")
+        if not separator or original not in known or original in locations:
+            raise ValueError("expected one --extract-map per original extract")
+        path = Path(recovered)
+        if not path.is_absolute() or path != path.resolve() or not path.is_dir():
+            raise ValueError("expected a canonical recovered extract directory")
+        locations[original] = recovered
+    return locations
+
+
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--group", required=True, type=int)
     parser.add_argument("--sidecars", required=True, type=Path)
     parser.add_argument("--max-cards", required=True, type=int)
     parser.add_argument("--max-nodes", required=True, type=int)
+    parser.add_argument("--extract-map", action="append", default=[], metavar="ORIGINAL=RECOVERED",
+                        help="read an original feature extract from its verified replacement path")
     parser.add_argument("cache_args", nargs=argparse.REMAINDER, help="original cache command beginning with cache")
     args = parser.parse_args(argv)
     if args.cache_args[:1] != ["cache"]:
         parser.error("supply the original cache command after the teacher options")
     recipe = unified_readout.build_parser().parse_args(args.cache_args)
-    entries, _, binding, _ = unified_readout.cache_input_binding(recipe)
+    entries, _, binding, calibration = unified_readout.cache_input_binding(
+        recipe, extract_locations=_extract_locations(args.extract_map, recipe))
     cache = Path(recipe.out)
     marker = json.loads((cache / unified_readout.CACHE_ENCODE).read_text())
-    if not binding or binding != marker.get("sample"):
+    if not binding or binding != marker.get("sample") or calibration != marker.get("calibration"):
         raise ValueError("sampled extract selection differs from this cache")
     start = args.group * recipe.group_chunks
     if args.group < 0 or start >= len(entries) or (recipe.max_groups and args.group >= recipe.max_groups):

@@ -390,7 +390,6 @@ export default function RoundEndModal({ state, result, clock = null, clockEnd = 
           : rating ? null : <RatingLine result={result} ranked={ranked} guest={state.guest === true} />}
 
         <div className="round-end-actions">
-          {/* Leave on the left, the main action on the right, as in the confirm sheet */}
           {watch ? watch.leave : <RoundEndLeave ranked={ranked} guest={state.guest === true} />}
           {hasDetails ? (
             <button type="button" className="btn big round-end-view-btn" aria-expanded={open} aria-controls={detailsId}

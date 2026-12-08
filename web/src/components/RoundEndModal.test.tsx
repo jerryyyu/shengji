@@ -259,8 +259,7 @@ describe("leaving from the round-end screen", () => {
       expect(nextButton().className).toContain("btn primary big");
       expect(leave.parentElement).toBe(nextButton().parentElement);
       expect(leave.parentElement!.className).toBe("round-end-actions");
-      expect(nextButton().compareDocumentPosition(leave) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
-      expect(leave.parentElement!.lastElementChild).toBe(nextButton());
+      expect([leave.parentElement!.firstElementChild, leave.parentElement!.lastElementChild]).toEqual([leave, nextButton()]);
     });
   }
 

@@ -16,8 +16,6 @@ import importlib
 import os
 import sys
 
-from .engine import fast
-
 #: every extension ``setup.py`` builds and the ``Dockerfile`` copies
 NATIVE_MODULES = (
     "shengji.engine._fast",
@@ -66,7 +64,9 @@ def require_all_native(where: str = "") -> None:
     if missing:
         problems.append(f"missing compiled extensions: {', '.join(missing)}; build them with: "
                         f"{BUILD_HINT}")
-    if not fast.is_active():
+    # activation imports engine.fast; importing it here would load _fast into a pure process
+    fast = sys.modules.get("shengji.engine.fast")
+    if fast is None or not fast.is_active():
         problems.append("the compiled engine is not active: start the process with SHENGJI_FAST=1")
     if problems:
         raise NativeExtensionsMissing(

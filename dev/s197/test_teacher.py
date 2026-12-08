@@ -1,5 +1,7 @@
 """Exercise sampled-cache source selection, true-world replay, publication and consumption."""
 import json
+from pathlib import Path
+import shutil
 
 import numpy as np
 import pytest
@@ -15,18 +17,32 @@ from tests.test_unified_seq import world  # noqa: F401
 
 
 @pytest.mark.skipif(not fast.is_active(), reason="pricing uses the compiled solver")
-def test_price_sampled_shard(world, tmp_path, capsys, monkeypatch):
+@pytest.mark.parametrize("relocated", [False, True])
+def test_price_sampled_shard(world, tmp_path, capsys, monkeypatch, relocated):
     cache, sidecars = tmp_path / "cache", tmp_path / "teachers"
     sidecars.mkdir()
     ckpt = _readout_ckpt(tmp_path)
-    cmd = ["cache", "--data", str(world["data"]), "--ckpt", str(ckpt),
+    extract = tmp_path / "original"
+    shutil.copytree(world["data"], extract)
+    cmd = ["cache", "--data", str(extract), "--calib-data", str(extract), "--ckpt", str(ckpt),
+           "--store-map", f"{extract}@{world['store']}={world['store']}",
            "--out", str(cache), "--threads", "1", "--sample-train-rows", "10000",
            "--encode-rounds-per-batch", "4", "--compress-cache"]
     assert unified_readout.main(cmd) == 0
     capsys.readouterr()
     args = ["--group", "0", "--sidecars", str(sidecars), "--max-cards", "3", "--max-nodes", "100000"]
+    if relocated:
+        recovered = tmp_path / "recovered"
+        extract.rename(recovered)
+        args += ["--extract-map", f"{extract}={recovered}"]
     reference = {}
+    load = teacher.unified_seq.load_unified_part
     price = teacher._price
+
+    def check_location(entry, *args, **kwargs):
+        assert entry["dir"] == str(extract)
+        assert Path(entry["path"]).parent == (recovered if relocated else extract)
+        return load(entry, *args, **kwargs)
 
     def check_price(leaf, frames, cached, max_cards, max_nodes, labels, stats):
         if max(map(len, leaf.hands)) <= max_cards:
@@ -36,6 +52,7 @@ def test_price_sampled_shard(world, tmp_path, capsys, monkeypatch):
         price(leaf, frames, cached, max_cards, max_nodes, labels, stats)
 
     monkeypatch.setattr(teacher, "_price", check_price)
+    monkeypatch.setattr(teacher.unified_seq, "load_unified_part", check_location)
     teacher.main(args + cmd)
     report = json.loads(capsys.readouterr().out.splitlines()[-1])
     shard = cache / "train-0000.npz"
@@ -57,3 +74,9 @@ def test_price_sampled_shard(world, tmp_path, capsys, monkeypatch):
                for key in models[0] if key.startswith("readout.value."))
     with pytest.raises(ValueError, match="selection differs"):
         teacher.main(args + cmd + ["--seed", "239"])
+    if relocated:
+        history = recovered / "hist/manifest.json"
+        manifest = json.loads(history.read_bytes())
+        history.write_text(json.dumps(manifest | {"extra": True}))
+        with pytest.raises(ValueError, match="selection differs"):
+            teacher.main(args + cmd)

@@ -16,6 +16,8 @@ import importlib
 import os
 import sys
 
+from .engine import fast
+
 #: every extension ``setup.py`` builds and the ``Dockerfile`` copies
 NATIVE_MODULES = (
     "shengji.engine._fast",
@@ -27,8 +29,8 @@ NATIVE_MODULES = (
 OPT_OUT_ENV = "SHENGJI_ALLOW_PURE"
 BUILD_HINT = "cd server && uv run python setup.py build_ext --inplace"
 
-_passed = False
-_opt_out_logged = False
+#: ``passed`` once a check succeeds (later calls return at once); ``logged`` once the opt-out is printed
+_state = {"passed": False, "logged": False}
 
 
 class NativeExtensionsMissing(RuntimeError):
@@ -51,21 +53,19 @@ def require_all_native(where: str = "") -> None:
     and ``SHENGJI_FAST=1`` has activated the compiled engine (the compiled
     endgame solver runs only under it).  ``where`` names the caller in the
     message and the opt-out line."""
-    global _passed, _opt_out_logged
-    if _passed:
+    if _state["passed"]:
         return
     if os.environ.get(OPT_OUT_ENV) == "1":
-        if not _opt_out_logged:
+        if not _state["logged"]:
             print(f"native check skipped{' in ' + where if where else ''}: "
                   f"{OPT_OUT_ENV}=1 (pure-Python fallbacks allowed)", file=sys.stderr, flush=True)
-            _opt_out_logged = True
+            _state["logged"] = True
         return
     problems = []
     missing = missing_native()
     if missing:
         problems.append(f"missing compiled extensions: {', '.join(missing)}; build them with: "
                         f"{BUILD_HINT}")
-    from .engine import fast
     if not fast.is_active():
         problems.append("the compiled engine is not active: start the process with SHENGJI_FAST=1")
     if problems:
@@ -73,4 +73,4 @@ def require_all_native(where: str = "") -> None:
             f"refusing to run{' ' + where if where else ''} on pure-Python fallbacks "
             f"(slower, so time-capped decisions differ from the served bot): "
             + "; ".join(problems) + f". {OPT_OUT_ENV}=1 skips this check for tests only.")
-    _passed = True
+    _state["passed"] = True

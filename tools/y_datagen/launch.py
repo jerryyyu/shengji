@@ -269,7 +269,7 @@ NATIVE_CHECK = ('from shengji.native_check import require_all_native; '
 NATIVE_STEMS = ('engine/_fast', 'ai/_cwv_math', 'ai/_endgame_fast', 'train/_pv_fast', 'train/_reply_fast')
 
 
-def native_pins_missing(spec):
+def native_pins_missing(spec: dict) -> list[str]:
     """The extensions whose built .so the spec's sha-checked ``files`` do not pin."""
     root = Path(spec['source_dir'])/'server/shengji'
     pinned = [Path(path) for path in spec['files']]
@@ -278,7 +278,7 @@ def native_pins_missing(spec):
                        and path.name.startswith(Path(stem).name + '.') for path in pinned)]
 
 
-def _native_check(spec):
+def _native_check(spec: dict) -> None:
     """Refuse a leg whose source tree lacks a compiled extension or whose spec
     does not pin each one.  The runner sets SHENGJI_FAST=1 from fly.toml and
     clears every other SHENGJI_ key, so the probe runs the same way, with no
@@ -289,7 +289,7 @@ def _native_check(spec):
     env = {k: v for k, v in os.environ.items() if not k.startswith('SHENGJI_')}
     env['SHENGJI_FAST'] = '1'
     run = subprocess.run([spec['python'], '-B', '-c', NATIVE_CHECK], cwd=Path(spec['source_dir'])/'server',
-                         env=env, capture_output=True, text=True, timeout=120)
+                         env=env, capture_output=True, text=True, timeout=120, check=False)
     if run.returncode:
         detail = run.stderr.strip().rpartition('\n')[2]
         raise Refused(f'native extensions: {detail[:600]}')

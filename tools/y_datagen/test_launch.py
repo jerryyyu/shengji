@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -555,16 +556,16 @@ def test_admission_refuses_unpinned_or_missing_compiled_extensions(tmp_path, mon
         '    assert os.environ["SHENGJI_FAST"] == "1" and "SHENGJI_ALLOW_PURE" not in os.environ\n'
         '    raise SystemExit("missing compiled extensions: shengji.train._reply_fast")\n')
     monkeypatch.setenv('SHENGJI_ALLOW_PURE', '1')
-    spec = dict(python=sys.executable, source_dir=str(tmp_path), files={})
+    spec = {'python': sys.executable, 'source_dir': str(tmp_path), 'files': {}}
     for stem in launch.NATIVE_STEMS[:-1]:
         spec['files'][str(package/f'{stem}.cpython-312-darwin.so')] = 'pinned'
     spec['files'][str(package/'train/_reply_fast.pyx')] = 'source only'
     assert launch.native_pins_missing(spec) == ['train/_reply_fast']
-    with pytest.raises(launch.Refused, match='must pin the compiled extensions: train/_reply_fast'):
+    with pytest.raises(launch.Refused, match=re.escape('must pin the compiled extensions: train/_reply_fast')):
         launch._native_check(spec)
     spec['files'][str(package/'train/_reply_fast.cpython-312-darwin.so')] = 'pinned'
-    with pytest.raises(launch.Refused, match='native extensions: missing compiled extensions: '
-                                             'shengji.train._reply_fast'):
+    with pytest.raises(launch.Refused, match=re.escape('native extensions: missing compiled extensions: '
+                                                       'shengji.train._reply_fast')):
         launch._native_check(spec)
     check.write_text('def require_all_native(where):\n    pass\n')
     launch._native_check(spec)

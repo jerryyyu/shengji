@@ -263,29 +263,22 @@ def _admit(spec):
         raise Refused('archive volume missing or below 175 GiB')
     return volumes
 
-NATIVE_CHECK = ('from shengji.native_check import require_all_native; '
-                'require_all_native("y_datagen admission")')
-#: the compiled extensions setup.py builds, under server/shengji, without the platform suffix
-NATIVE_STEMS = ('engine/_fast', 'ai/_cwv_math', 'ai/_endgame_fast', 'train/_pv_fast', 'train/_reply_fast')
-
-
-def native_pins_missing(spec: dict) -> list[str]:
-    """The extensions whose built .so the spec's sha-checked ``files`` do not pin."""
-    root = Path(spec['source_dir'])/'server/shengji'
-    pinned = [Path(path) for path in spec['files']]
-    return [stem for stem in NATIVE_STEMS
-            if not any(path.parent == (root/stem).parent and path.suffix == '.so'
-                       and path.name.startswith(Path(stem).name + '.') for path in pinned)]
+#: the compiled extensions setup.py builds and the Dockerfile copies
+NATIVE_MODULES = ('shengji.engine._fast', 'shengji.ai._cwv_math', 'shengji.ai._endgame_fast',
+                  'shengji.train._pv_fast', 'shengji.train._reply_fast')
+#: the probe prints, as its last stdout line, the file each extension was loaded from
+NATIVE_CHECK = ('import json, sys\n'
+                'from shengji.native_check import require_all_native\n'
+                'require_all_native("y_datagen admission")\n'
+                f'print(json.dumps({{name: sys.modules[name].__file__ for name in {NATIVE_MODULES!r}}}))\n')
 
 
 def _native_check(spec: dict) -> None:
-    """Refuse a leg whose source tree lacks a compiled extension or whose spec
-    does not pin each one.  The runner sets SHENGJI_FAST=1 from fly.toml and
-    clears every other SHENGJI_ key, so the probe runs the same way, with no
-    test opt-out."""
-    missing = native_pins_missing(spec)
-    if missing:
-        raise Refused(f"spec files must pin the compiled extensions: {', '.join(missing)}")
+    """Refuse a leg unless the source tree's own compiled extensions load and the
+    spec pins the exact file each one loaded from (the file-drift loop has already
+    checked those digests).  The runner sets SHENGJI_FAST=1 from fly.toml and
+    clears every other SHENGJI_ key, so the probe runs the same way, with no test
+    opt-out."""
     env = {k: v for k, v in os.environ.items() if not k.startswith('SHENGJI_')}
     env['SHENGJI_FAST'] = '1'
     run = subprocess.run([spec['python'], '-B', '-c', NATIVE_CHECK], cwd=Path(spec['source_dir'])/'server',
@@ -293,6 +286,20 @@ def _native_check(spec: dict) -> None:
     if run.returncode:
         detail = run.stderr.strip().rpartition('\n')[2]
         raise Refused(f'native extensions: {detail[:600]}')
+    try:
+        loaded = json.loads(run.stdout.strip().rpartition('\n')[2])
+    except ValueError as exc:
+        raise Refused('native extensions: the probe reported no loaded files') from exc
+    if not isinstance(loaded, dict) or set(loaded) != set(NATIVE_MODULES):
+        raise Refused('native extensions: the probe reported the wrong modules')
+    root = (Path(spec['source_dir'])/'server/shengji').resolve()
+    pinned = {Path(path).resolve() for path in spec['files']}
+    for name in NATIVE_MODULES:
+        path = Path(str(loaded[name])).resolve()
+        if not path.is_relative_to(root):
+            raise Refused(f'native extensions: {name} loaded from outside the checkout: {path}')
+        if path not in pinned:
+            raise Refused(f'native extensions: spec files must pin {name} as loaded: {path}')
 
 
 def group_alive(pid):

@@ -135,9 +135,10 @@ def main(argv: list[str] | None = None) -> None:
         raise ValueError("group outside selected cache")
     shard = unified_readout.cache_shard_path(cache, marker.get("placement"), f"train-{args.group:04d}.npz")
     index = unified_seq.OutcomeIndex(unified_seq.parse_store_map(recipe.store_map))
-    result = price_group(entries[start:start + recipe.group_chunks], shard, args.sidecars, index,
-                         max_cards=args.max_cards, max_nodes=args.max_nodes)
-    print(json.dumps(result, sort_keys=True))
+    print(json.dumps(price_group(
+        entries[start:start + recipe.group_chunks], shard, args.sidecars, index,
+        max_cards=args.max_cards, max_nodes=args.max_nodes,
+    ), sort_keys=True))
 
 
 if __name__ == "__main__":

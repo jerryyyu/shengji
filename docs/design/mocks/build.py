@@ -338,10 +338,10 @@ def desk_panel(kicker, title, lines, table, primary, secondary, extra=""):
     return (f'<div style="display:flex;flex-direction:column;gap:9px;padding:16px;border-radius:16px;'
             f'background:linear-gradient(rgba(79,178,122,.16),rgba(79,178,122,.08));border:1px solid rgba(79,178,122,.45)">'
             f'{k}<div style="font-size:20px;font-weight:700">{title}</div>{ln}{table}{extra}'
-            f'<div style="display:flex;gap:8px"><button style="flex:1;height:48px;border-radius:12px;background:linear-gradient(#8a6a22,#6b5219);'
-            f'border:1.5px solid #d6a22c;color:#ffd77a;font:inherit;font-size:16px;font-weight:700">{primary}</button>'
-            f'<button style="height:48px;padding:0 16px;border-radius:12px;border:1px solid #3a4250;background:transparent;'
-            f'color:#c3cad6;font:inherit;font-size:14px;font-weight:600">{secondary}</button></div></div>')
+            f'<div style="display:flex;gap:8px"><button style="height:48px;padding:0 16px;border-radius:12px;border:1px solid #3a4250;background:transparent;'
+            f'color:#c3cad6;font:inherit;font-size:14px;font-weight:600">{secondary}</button>'
+            f'<button style="flex:1;height:48px;border-radius:12px;background:linear-gradient(#8a6a22,#6b5219);'
+            f'border:1.5px solid #d6a22c;color:#ffd77a;font:inherit;font-size:16px;font-weight:700">{primary}</button></div></div>')
 
 
 def drawn(html):

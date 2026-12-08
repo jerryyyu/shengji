@@ -952,6 +952,11 @@ from the App Store); the app keeps App Store search.
   same way, platform alone, so the answers read against the asks.
 - **Reaches the app:** it is a web feature, in the app with the next web deploy.
 
+## Main action on the right (Jerry 2026-12-08: "Can next round be on the right side", "And leave on left", "Yes flip to main button on right")
+- A row of actions puts its one main action on the right and leave, cancel and other exits on the left (`VISUAL.md`, Buttons); keyboard order follows left to right.
+- The table panel, online and Nearby: Leave, Keep looking or Not now on the left, the gold Start, Ready, Join, I'm back or Find a game on the right, at its own width as before. Where Join's ring does not fit one line (a sideways phone), Keep looking takes the line under Join. Enter still presses the main action.
+- The name edit form: Cancel · Save. The round end: Leave game · Details · Next round. The confirm sheet already read Stay · Leave, Cancel · Confirm.
+
 ## Polish checklist (UI review)
 A UI review ask walks this list after the copy rule and the flow-map row. This file, `COPY_CUTS.md` and the felt (the hand and the table, where reading a card beats a uniform press) win over any item here. Adapted from `jakubkrehel/make-interfaces-feel-better` at `6d9f2f1df10e8ce2ae1708598a73b0506fb98794` (MIT, copyright Jakub Krehel); its framework snippets, image outlines, RTL rules and shadow-for-border swap do not apply here.
 

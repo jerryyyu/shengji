@@ -204,6 +204,12 @@ function PanelView({ m, guarded, sheet, act }: {
       ) : m.chat ? <ChatRow messages={m.chat.messages} you={m.chat.you} onSend={(text, phrase) => act(phrase === undefined ? { type: "chat", text } : { type: "chat", text, phrase })} /> : null}
       {m.led ? <p className="tp-led">{ringOf(m.primary?.ring)}{m.led}</p> : (
         <div className="tp-acts">
+          {m.secondary ? (
+            <button type="button" className="tp-secondary" disabled={m.secondary.disabled}
+                    onClick={press(m.secondary)}>
+              {m.secondary.label}
+            </button>
+          ) : null}
           {m.primary ? (
             <button ref={primaryRef} type="button"
                     className={`tp-primary${m.primary.waiting ? " waiting" : ""}`}
@@ -212,12 +218,6 @@ function PanelView({ m, guarded, sheet, act }: {
                     onClick={press(m.primary)}>
               {ringOf(m.primary.ring)}
               {m.primary.label}
-            </button>
-          ) : null}
-          {m.secondary ? (
-            <button type="button" className="tp-secondary" disabled={m.secondary.disabled}
-                    onClick={press(m.secondary)}>
-              {m.secondary.label}
             </button>
           ) : null}
         </div>

@@ -250,9 +250,9 @@ def f1_first_open():
 
 def f2_join():
     p = play_tab(GUEST, panel=tpanel("", "Join Mei &amp; Sam", [], [seat("Mei", ""), you()], [seat("Sam", "", team=O), opn(O)],
-                                      rbtn("Join", 16, .8) + btn("Keep looking", "ghost", grow=False)))
+                                      btn("Keep looking", "ghost", grow=False) + rbtn("Join", 16, .8)))
     moved = play_tab(GUEST, panel=tpanel("", "Join Mei &amp; Sam", [], [seat("Sam", ""), you()], [seat("Mei", "", team=O), opn(O)],
-                                          rbtn("Join", 12, .6) + btn("Keep looking", "ghost", grow=False)))
+                                          btn("Keep looking", "ghost", grow=False) + rbtn("Join", 12, .6)))
     watch = felt(top=pill("Mei", B), left=pill("Sam", O), right=pill("Bot 3", O),
                  overlay='<div style="position:absolute;left:50%;top:200px;transform:translateX(-50%);display:flex;gap:10px;align-items:center;'
                          'padding:6px 6px 6px 14px;border-radius:14px;background:rgba(17,20,26,.92);border:1px solid #333b49;font:700 13px ' + FONT + '">'
@@ -315,11 +315,11 @@ def table_rows(mode="Ranked", opener=True, code="4N5Z", settings_open=False, wai
 
 def f3_own_table():
     alone = play_tab(SIGNED, panel=tpanel("", "Your table", [], [opn(), you()], [opn(O), opn(O)],
-                                           rbtn("Start with bots", 40, 1) + LEAVE, extra=table_rows(wait=False) + chat_row()))
+                                           LEAVE + rbtn("Start with bots", 40, 1), extra=table_rows(wait=False) + chat_row()))
     joined = play_tab(SIGNED, panel=tpanel("", "Your table", ["0 of 1 ready"], [seat("Alice", ""), you()], [opn(O), opn(O)],
-                                            rbtn("Start with bots", 31, .52) + LEAVE, extra=table_rows() + chat_row("Alice: hi!", 1)))
+                                            LEAVE + rbtn("Start with bots", 31, .52), extra=table_rows() + chat_row("Alice: hi!", 1)))
     ready = play_tab(SIGNED, panel=tpanel("", "Your table", ["1 of 1 ready"], [seat("Alice", "", tick=True), you()], [opn(O), opn(O)],
-                                           rbtn("Start with bots", 29, .48) + LEAVE, extra=table_rows() + chat_row("Alice: hi!")))
+                                           LEAVE + rbtn("Start with bots", 29, .48), extra=table_rows() + chat_row("Alice: hi!")))
     game = felt(top=pill("Alice", B), left=pill("Bot 1", O), right=pill("Bot 3", O))
     S_ = lambda nm, kind="person", team=B, tick=False: seat(nm, "", kind, team, tick)
     desk = wide_play(b.desk_panel("", "Your table", ["0 of 1 ready"],
@@ -340,10 +340,10 @@ def f3_own_table():
 def f4_room():
     pc = play_tab(SIGNED, "Casual", pres="Nobody is playing right now")
     own = play_tab(SIGNED, "Casual", panel=tpanel("", "Your table", [], [opn(), you()], [opn(O), opn(O)],
-                                                   rbtn("Start with bots", 59, 1) + LEAVE,
+                                                   LEAVE + rbtn("Start with bots", 59, 1),
                                                    extra=table_rows("Casual", wait=False) + chat_row()))
     own_open = play_tab(SIGNED, "Casual", panel=tpanel("", "Your table", [], [opn(), you()], [opn(O), opn(O)],
-                                                        rbtn("Start with bots", 52, .88) + LEAVE,
+                                                        LEAVE + rbtn("Start with bots", 52, .88),
                                                         extra=table_rows("Casual", settings_open=True, wait=False) + chat_row()))
     share = ('<div style="position:absolute;inset:0;background:rgba(8,10,14,.5)"></div>'
              '<div style="position:absolute;left:0;right:0;bottom:0;padding:16px 16px 34px;border-radius:22px 22px 0 0;background:#2a2f38;display:flex;flex-direction:column;gap:14px">'
@@ -353,16 +353,16 @@ def f4_room():
                  f'<div style="display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:#c3cad6"><span style="width:52px;height:52px;border-radius:14px;background:{c}"></span>{n}</div>'
                  for n, c in (("Messages", "#3fbf5f"), ("Mail", "#3b82f6"), ("WhatsApp", "#25d366"), ("Copy", "#4a5262"))) + '</div></div>')
     shared = phone(who_chip(SIGNED) + seg("Casual") + tpanel("", "Your table", [], [opn(), you()], [opn(O), opn(O)],
-                                                               btn("Start with bots") + LEAVE, extra=table_rows("Casual") + chat_row()), user="CT", overlay=share)
+                                                               LEAVE + btn("Start with bots"), extra=table_rows("Casual") + chat_row()), user="CT", overlay=share)
     msg = ('<div style="width:390px;height:844px;box-sizing:border-box;background:#0f1115;color:#e9ecf2;font-family:' + FONT + ';padding:70px 16px;display:flex;flex-direction:column;gap:12px">'
            '<div style="text-align:center;font-size:13px;color:#9aa3b2">Messages · Jerry</div>'
            '<div style="align-self:flex-start;width:270px;border-radius:16px;overflow:hidden;background:#2a2f38">'
            '<div style="height:110px;background:radial-gradient(ellipse at 50% 45%,#35845a,#1d5638 62%,#123a26);display:flex;align-items:center;justify-content:center;color:#f2c14e;font-size:30px;font-weight:800">升级</div>'
            '<div style="padding:8px 12px;font-size:13px"><b>Join my table · 4N5Z</b><div style="color:#9aa3b2">…/?room=4N5Z</div></div></div></div>')
     alice = play_tab(("Alice", "Guest", "A"), "Casual", panel=tpanel("", "Your table", ["Waiting for Jerry to start"], [seat("Jerry", ""), you()], [opn(O), opn(O)],
-                                                                      btn("Ready") + LEAVE, extra=table_rows("Casual", opener=False) + chat_row()))
+                                                                      LEAVE + btn("Ready"), extra=table_rows("Casual", opener=False) + chat_row()))
     alice_r = play_tab(("Alice", "Guest", "A"), "Casual", panel=tpanel("", "Your table", ["Waiting for Jerry to start"], [seat("Jerry", ""), you(tick=True)], [opn(O), opn(O)],
-                                                                        btn("Ready", "ghost") + LEAVE, extra=table_rows("Casual", opener=False) + chat_row("Jerry: yay")))
+                                                                        LEAVE + btn("Ready", "ghost"), extra=table_rows("Casual", opener=False) + chat_row("Jerry: yay")))
     game = felt(mode="Casual", top=pill("Jerry", B), left=pill("Bot 1", O), right=pill("Bot 3", O))
     return [
         ("Play (here Casual) → your table, which has a code → Invite → the friend opens the link → Ready → game", [
@@ -502,7 +502,7 @@ def f6_leave():
             + "".join(f'<div style="padding:9px 14px;{"border-top:1px solid #2b323e;" if i else ""}{"color:#f08a96" if r == "Leave game" else ""}">{r}</div>'
                       for i, r in enumerate(("Coach", "Sound", "Haptics", "How to play", "Copy invite link", "Allow joiners", "Leave game"))) + '</div>')
     wait = play_tab(SIGNED, panel=tpanel("", "Your table", ["0 of 1 ready"], [seat("Alice", ""), you()], [opn(O), opn(O)],
-                                          rbtn("Start with bots", 31, .52) + LEAVE, extra=chat_row()),
+                                          LEAVE + rbtn("Start with bots", 31, .52), extra=chat_row()),
                     overlay=sheet("Leave the table?", "", STAYLEAVE))
     return [
         ("The one leave sheet, with its one line", [
@@ -541,7 +541,7 @@ def f7_connection():
 def offline_panel():
     gchat = '<div style="display:flex;align-items:center;min-height:40px;opacity:.45;font-size:16px">Chat</div>'
     return play_tab(GUEST, "Casual", offline=True, panel=tpanel("Offline", "You and 3 bots", [], [bot(2), you()], [bot(1, O), bot(3, O)],
-                                                                  btn("Start") + LEAVE, extra=gchat))
+                                                                  LEAVE + btn("Start"), extra=gchat))
 
 
 def f8_offline():
@@ -675,16 +675,16 @@ def f_duo():
     held = lambda: seat("Partner", "", "open")
     start = play_tab(SIGNED)
     own = play_tab(SIGNED, panel=tpanel("", "Your Duo", [], [held(), you()], [opn(O), opn(O)],
-                                         rbtn("Start with bots", 60, 1) + LEAVE, extra=table_rows() + chat_row()))
+                                         LEAVE + rbtn("Start with bots", 60, 1), extra=table_rows() + chat_row()))
     alice = play_tab(("Alice", "1,018", "A"), panel=tpanel("", "Your Duo", ["Waiting for Jerry to start"], [seat("Jerry", ""), you()], [opn(O), opn(O)],
-                                                            rbtn("Ready", 44, .73) + LEAVE, extra=table_rows(opener=False) + chat_row()))
+                                                            LEAVE + rbtn("Ready", 44, .73), extra=table_rows(opener=False) + chat_row()))
     paired = play_tab(SIGNED, panel=tpanel("", "Your Duo", [], [seat("Alice", "", tick=True), you()], [opn(O), opn(O)],
-                                            rbtn("Start with bots", 38, .6) + LEAVE, extra=table_rows() + chat_row("Alice: ready")))
+                                            LEAVE + rbtn("Start with bots", 38, .6), extra=table_rows() + chat_row("Alice: ready")))
     matched = play_tab(SIGNED, panel=tpanel("", "Join Mei &amp; Sam", [], [seat("Alice", ""), you()], [seat("Mei", "", team=O), seat("Sam", "", team=O)],
-                                             rbtn("Join", 16, .8) + btn("Keep looking", "ghost", grow=False)))
+                                             btn("Keep looking", "ghost", grow=False) + rbtn("Join", 16, .8)))
     game = felt(top=pill("Alice", B), left=pill("Mei", O), right=pill("Sam", O))
     leave = play_tab(SIGNED, panel=tpanel("", "Your Duo", [], [seat("Alice", ""), you()], [opn(O), opn(O)],
-                                           rbtn("Start with bots", 40, .7) + LEAVE, extra=table_rows() + chat_row()),
+                                           LEAVE + rbtn("Start with bots", 40, .7), extra=table_rows() + chat_row()),
                      overlay=sheet("Leave the Duo?", "Alice keeps the table.", STAYLEAVE))
     return [
         ("Duo → your table with the partner seat held → the friend joins by link → Ready → matched as a pair or Start with bots", [

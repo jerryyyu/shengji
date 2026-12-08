@@ -6719,9 +6719,9 @@ button.tp-seat:focus-visible { outline: 2px solid var(--gold); outline-offset: 2
 /* its seconds in the button's light ink: gold on the gold face fell under 4.5:1 */
 .tp-primary .timer-ring-secs { color: var(--gold-ink); }
 /* Join never squeezes its ring over its word: in a narrow column (a sideways
-   phone) Keep looking takes the next line instead; on one line Join keeps
+   phone) Keep looking takes the line under it instead; on one line Join keeps
    most of the room */
-.tp-acts:has(.tp-primary .timer-ring) { flex-wrap: wrap; }
+.tp-acts:has(.tp-primary .timer-ring) { flex-wrap: wrap-reverse; }
 .tp-acts:has(.tp-primary .timer-ring) .tp-primary { flex: 3 0 auto; }
 .tp-acts:has(.tp-primary .timer-ring) .tp-secondary { flex: 1 0 auto; }
 .tp-primary:disabled { background: var(--off); border-color: var(--edge); color: var(--off-text); cursor: default; }

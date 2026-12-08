@@ -40,6 +40,10 @@ def pytest_sessionstart(session):
 # GitHub's synthetic merge checkout can otherwise mask a stale branch ledger.
 enforce_pr_head_extends_base(Path(__file__).parents[2])
 
+# Tests exercise the pure-Python twins on purpose, in-process and in child
+# processes; test_native_check.py clears this to test the refusal itself.
+os.environ.setdefault("SHENGJI_ALLOW_PURE", "1")
+
 if os.environ.get("SHENGJI_FAST"):
     from shengji.engine import fast
 

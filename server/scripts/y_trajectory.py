@@ -38,7 +38,7 @@ def recipe_environment(fly: Path, models: Path) -> dict[str, str]:
     return selected
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--fly", type=Path, required=True)
     parser.add_argument("--models", type=Path, required=True)

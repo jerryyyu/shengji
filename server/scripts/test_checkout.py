@@ -78,6 +78,8 @@ def _prepare_imports(engine: str) -> tuple[ModuleType, ModuleType]:
 
     if engine == "pure":
         os.environ.pop("SHENGJI_FAST", None)
+        # the run entry points refuse the pure engine unless told it is a test
+        os.environ["SHENGJI_ALLOW_PURE"] = "1"
     else:
         os.environ["SHENGJI_FAST"] = "1"
 

@@ -21,6 +21,7 @@ import time
 import traceback
 
 from ..ai.smart import SmartBot
+from ..native_check import require_all_native
 
 RECIPE = {"seconds": 300.0, "version": "spawn-total-play-v1",
           "fallback": "SmartBot-v1", "rng_recovery": "rollback-uncommitted-play"}
@@ -108,6 +109,7 @@ def _worker(conn, factory, specs, checkpoints, parent_pid):
             raise OSError("could not install deadline-worker parent-death signal")
         if os.getppid() != parent_pid:
             return
+    require_all_native("deadline worker")
     bots = {}
     try:
         for index, spec in enumerate(specs):
@@ -163,6 +165,7 @@ class DecisionExpired(Exception):
 
 class DeadlineSession:
     def __init__(self, factory, seconds=300):
+        require_all_native("deadline screen")
         self.factory, self.seconds = factory, validate_deadline(seconds)
         self.specs, self.checkpoints = [], {}
         self.process = self.conn = None

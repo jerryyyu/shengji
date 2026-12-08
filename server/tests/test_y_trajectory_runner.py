@@ -163,6 +163,9 @@ def test_launcher_hold_then_guarded_resume_preserves_completed_shard(release50_p
                 holds=[str(hold)], foreign_locks=[], output=str(out), admit_disk_gib=0, stop_disk_gib=0,
                 files={str(_PATH): launcher.sha256(_PATH)}, lock=str(tmp_path/'lock'), release=str(release))
     spec['seal_policy'] = env['SHENGJI_BOT']
+    for name in launcher.NATIVE_MODULES:
+        built = Path(importlib.import_module(name).__file__)
+        spec['files'][str(built)] = launcher.sha256(built)
     # Test isolation substitutes the host census and allows an in-progress checkout.
     monkeypatch.setattr(launcher, '_census', lambda: None)
     real_output = subprocess.check_output

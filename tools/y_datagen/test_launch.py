@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -203,6 +204,7 @@ def test_progress_counts_only_published_pairs_and_reports_eta(tmp_path, monkeypa
 
 def admission_spec(tmp_path, monkeypatch):
     monkeypatch.setattr(launch, '_census', lambda: None)
+    monkeypatch.setattr(launch, '_native_check', lambda spec: None)
     real = launch.subprocess.check_output
     def git_state(args, **kw):
         if args[:1] == ['git']:
@@ -541,3 +543,65 @@ def test_price_declare_labels_consumes_sealed_metadata_without_opening_payloads(
     (labels[0] / 'runtime.json').write_text('{}')
     with pytest.raises(ValueError, match='digest differs'):
         price_declare_labels.compare(base, labels, target_rounds=100, ceiling_seconds=199)
+
+
+def native_probe_fixture(tmp_path):
+    """A checkout whose stub native check loads the files named in ``plan.json``."""
+    package = tmp_path/'checkout/server/shengji'
+    package.mkdir(parents=True)
+    (package/'__init__.py').write_text('')
+    (package/'native_check.py').write_text(
+        'import json, os, pathlib, sys, types\n'
+        'def require_all_native(where):\n'
+        '    assert os.environ["SHENGJI_FAST"] == "1" and "SHENGJI_ALLOW_PURE" not in os.environ\n'
+        '    plan = json.loads(pathlib.Path(__file__).with_name("plan.json").read_text())\n'
+        '    if "fail" in plan:\n'
+        '        raise SystemExit(plan["fail"])\n'
+        '    for name, path in plan["loaded"].items():\n'
+        '        module = types.ModuleType(name)\n'
+        '        module.__file__ = path\n'
+        '        sys.modules[name] = module\n')
+    loaded = {}
+    for name in launch.NATIVE_MODULES:
+        built = package.joinpath(*name.split('.')[1:]).with_suffix('.cpython-314-darwin.so')
+        built.parent.mkdir(exist_ok=True)
+        built.write_bytes(b'built')
+        loaded[name] = str(built)
+    spec = {'python': sys.executable, 'source_dir': str(tmp_path/'checkout'), 'files': dict.fromkeys(loaded.values(), 'pinned')}
+    return package, loaded, spec
+
+
+def test_admission_binds_each_loaded_extension_to_its_pinned_checkout_file(tmp_path, monkeypatch):
+    package, loaded, spec = native_probe_fixture(tmp_path)
+    plan = package/'plan.json'
+    monkeypatch.setenv('SHENGJI_ALLOW_PURE', '1')
+    plan.write_text(json.dumps({'loaded': loaded}))
+    launch._native_check(spec)
+
+    plan.write_text(json.dumps({'fail': 'missing compiled extensions: shengji.train._reply_fast'}))
+    with pytest.raises(launch.Refused, match=re.escape('native extensions: missing compiled extensions: '
+                                                       'shengji.train._reply_fast')):
+        launch._native_check(spec)
+
+    # the spec pins an existing older-ABI sibling while the interpreter loads the current one
+    reply = loaded['shengji.train._reply_fast']
+    older = reply.replace('cpython-314', 'cpython-312')
+    Path(older).write_bytes(b'older')
+    del spec['files'][reply]
+    spec['files'][older] = 'pinned'
+    plan.write_text(json.dumps({'loaded': loaded}))
+    with pytest.raises(launch.Refused, match=re.escape('must pin shengji.train._reply_fast as loaded')):
+        launch._native_check(spec)
+
+    # an inherited search path loads the extension from another tree
+    elsewhere = tmp_path/'other/_reply_fast.cpython-314-darwin.so'
+    elsewhere.parent.mkdir()
+    elsewhere.write_bytes(b'other')
+    spec['files'][str(elsewhere)] = 'pinned'
+    plan.write_text(json.dumps({'loaded': {**loaded, 'shengji.train._reply_fast': str(elsewhere)}}))
+    with pytest.raises(launch.Refused, match='loaded from outside the checkout'):
+        launch._native_check(spec)
+
+    plan.write_text(json.dumps({'loaded': {k: v for k, v in loaded.items() if 'reply' not in k}}))
+    with pytest.raises(launch.Refused):
+        launch._native_check(spec)

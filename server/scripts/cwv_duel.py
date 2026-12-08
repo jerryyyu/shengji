@@ -75,7 +75,7 @@ from shengji.engine.game import Game  # noqa: E402
 from shengji.evaluation import (ProtocolFailure, arm_ballots,  # noqa: E402
                                 clustered_win_rate, counters, digest,
                                 paired_by_seed, parse_bar)
-from shengji import seeds  # noqa: E402
+from shengji import native_check, seeds  # noqa: E402
 from shengji.harvest.trajectory import start_round_at  # noqa: E402
 
 
@@ -822,6 +822,7 @@ def _worker(payload: dict) -> dict:
     Returns ``{"records": new records, "retained": records read back from
     this shard's file before playing}``.
     """
+    native_check.require_all_native("cwv_duel worker")
     if payload.get("arm_args"):
         register_arms(argparse.Namespace(**payload["arm_args"]), payload["checkpoint"],
                       payload["worlds"], receipt=payload.get("receipt"))
@@ -1295,8 +1296,7 @@ def build_parser() -> argparse.ArgumentParser:
     finish.add_argument("--finish-trick", dest="finish_trick", action="store_true", default=True)
     finish.add_argument("--no-finish-trick", dest="finish_trick", action="store_false")
     prod = duel.add_mutually_exclusive_group()
-    prod.add_argument("--production-ladder", dest="production_ladder",
-                      action="store_true", default=True,
+    prod.add_argument("--production-ladder", dest="production_ladder", action="store_true", default=True,
                       help="run production with N/R scaled at each rung above 1x")
     prod.add_argument("--no-production-ladder", dest="production_ladder", action="store_false")
     duel.set_defaults(func=run)

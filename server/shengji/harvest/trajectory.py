@@ -363,6 +363,7 @@ from pathlib import Path
 from typing import Callable, Iterator
 
 from .. import seeds
+from ..native_check import require_all_native
 from ..ai.env import observe_committed_play
 from ..ai.mcbot import MCBot, _child_seed
 from ..ai.registry import make_bot
@@ -2049,6 +2050,7 @@ def _cluster_task(args, mirror: int | None = None, teacher_hooks=None) -> Cluste
     cluster's OWN duration, whichever process runs it and whenever it was
     scheduled; ``started_at`` / ``finished_at`` are wall-clock stamps."""
     config, cluster, seed = args
+    require_all_native("trajectory worker")
     started_at = time.time()
     started = time.perf_counter()
     if mirror is None:
@@ -2835,6 +2837,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None, *, declare_teacher=None, teacher_hooks=None) -> int:
     os.environ.setdefault("SHENGJI_REQUIRE_VOIDS", "1")
     args = build_parser().parse_args(argv)
+    require_all_native("trajectory")
     cap = None if args.cap == 0 else args.cap
 
     def progress(event: dict) -> None:

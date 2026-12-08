@@ -67,8 +67,6 @@ def main(argv: list[str] | None = None) -> int:
                 "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"):
         os.environ[key] = "1"
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from shengji.native_check import require_all_native
-    require_all_native("y_trajectory")
     from shengji.ai import registry
     expected = selected["SHENGJI_BOT"]
     if expected not in registry.REGISTRY:

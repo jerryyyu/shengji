@@ -10,7 +10,7 @@ import pytest
 
 from shengji.ai.cwv_policy import CompleteWorldEvaluator, shared_evaluator
 from shengji.ai.cwv_numpy_evaluator import NumpyCompleteWorldEvaluator
-from shengji.train.cwv_shortlist import make_shortlist_bot, CWVShortlistBot
+from shengji.train.cwv_shortlist import CWVShortlistBot, CWVShortlistConfig, make_shortlist_bot
 from tests.test_cwv_numpy import _actual_export
 from tests.test_cwv_static_public import _state_after
 
@@ -63,7 +63,12 @@ def test_numpy_shortlist_keeps_rng_and_action_on_bounded_consumer_fixture(tmp_pa
     package, _ = _actual_export(tmp_path)
     options = dict(seed=5, worlds=2, selection_worlds=30, report_worlds=30)
     numpy_bot = make_shortlist_bot(package, **options)
-    torch_bot = make_shortlist_bot(tmp_path / "source-v1.pt", **options)
+    # The Torch reference is built the way make_shortlist_bot builds the NumPy arm.
+    reference = CompleteWorldEvaluator(tmp_path / "source-v1.pt", threads=1, max_batch=128,
+                                       encoding="mlp-static")
+    torch_bot = CWVShortlistBot(reference, seed=5, reuse_successors=True,
+                                config=CWVShortlistConfig(worlds=2, selection_worlds=30))
+    torch_bot.REPORT_FOLD_WORLDS = 30
     assert type(numpy_bot) is CWVShortlistBot
     state = _state_after(41, 60)
     seat = (state.trick.leader + len(state.trick.plays)) % 4

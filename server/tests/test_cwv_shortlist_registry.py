@@ -5,11 +5,8 @@ guarded behaviour were dropped is exercised against an explicit mutant, so a
 GREEN here means the check discriminates rather than merely passes.
 
 The guarded behaviour is one thing above all: ``mc-shortlist-<ckpt8>-w32``
-must build `CWVShortlistBot`.  `registry.register_cwv_policies` looks like
-the way to register a W32 complete-world-value arm and is NOT: it registers
-``CWVOnePly_w32``, a different design that loses on the scorecard, and a
-generator wired to it would produce hours of data worse than production with
-every counter healthy.
+must build `CWVShortlistBot`, and the registry boundary refuses any other bot
+under that name.
 """
 from __future__ import annotations
 
@@ -20,12 +17,10 @@ from pathlib import Path
 import pytest
 
 from shengji.ai import cwv_policy
-from shengji.ai.cwv_policy import CWVOnePlyBot, make_cwv_bot
 from shengji.ai.mcbot import MCBot
 from shengji.ai.registry import (
     REGISTRY,
     make_bot,
-    register_cwv_policies,
     register_cwv_shortlist_policies,
 )
 from shengji.harvest import trajectory
@@ -51,10 +46,14 @@ def _load_script(name: str):
 
 @pytest.fixture(scope="module")
 def checkpoint(tmp_path_factory, cwv_mlp_checkpoint_factory) -> str:
-    """A tiny MLP checkpoint, so ``mlp-static`` is the effective encoding."""
-    out = tmp_path_factory.mktemp("shortlist") / "tiny.pt"
-    return cwv_mlp_checkpoint_factory(
-        out, _load_script("cwv_dev_checkpoint").build_dev_checkpoint)
+    """A tiny MLP checkpoint exported as the NumPy package the shortlist serves,
+    so ``mlp-static`` is the effective encoding."""
+    root = tmp_path_factory.mktemp("shortlist")
+    source = cwv_mlp_checkpoint_factory(
+        root / "tiny.pt", _load_script("cwv_dev_checkpoint").build_dev_checkpoint)
+    package = root / "tiny.npz"
+    _load_script("export_cwv_numpy").export_cwv_numpy(source, package)
+    return str(package)
 
 
 @pytest.fixture
@@ -78,11 +77,9 @@ def test_registered_name_builds_the_shortlist_bot_with_the_screened_recipe(
     assert registered == [name]
     # The recipe digest suffix is what stops K4 and K8 sharing one identity.
     assert name.startswith(f"mc-shortlist-{ckpt8}-w32-r") and len(name.rsplit("-r", 1)[1]) == 8
-    # never confusable with the one-ply entry of register_cwv_policies
-    assert cwv_policy.policy_name(ckpt8, 32) not in registered
 
     bot = make_bot(registered[0], seed=11)
-    assert type(bot) is CWVShortlistBot           # NOT a subclass, NOT one-ply
+    assert type(bot) is CWVShortlistBot           # NOT a subclass
     assert isinstance(bot, MCBot)
     assert bot.policy_name == registered[0]
     assert bot.seed == 11                          # make_bot forwarded it
@@ -100,48 +97,29 @@ def test_registered_name_builds_the_shortlist_bot_with_the_screened_recipe(
     assert bot.cwv_encoding == bot.evaluator.effective_encoding == "mlp-static"
 
 
-def test_one_ply_bot_under_a_shortlist_name_is_refused(checkpoint, registered,
-                                                       monkeypatch):
-    """MUTANT: point the registered name at the one-ply class."""
-    trap = make_cwv_bot(checkpoint, worlds=32, seed=11)
-    assert type(trap).__name__ == "CWVOnePly_w32"
-    assert not isinstance(trap, CWVShortlistBot)
-
+def test_a_foreign_bot_under_a_shortlist_name_is_refused(registered, monkeypatch):
+    """MUTANT: the builder returns production's bot instead of the shortlist."""
     monkeypatch.setattr(cwv_shortlist, "_build_shortlist",
-                        lambda evaluator, **kw: trap)
+                        lambda evaluator, **kw: MCBot(seed=kw.get("seed")))
     with pytest.raises(ShortlistPolicyError, match="not CWVShortlistBot"):
         make_bot(registered[0], seed=11)
 
 
 def test_a_foreign_factory_under_a_shortlist_name_is_refused(checkpoint,
                                                              monkeypatch):
-    """MUTANT: register the shortlist NAME with register_cwv_policies' bot.
+    """MUTANT: register the shortlist NAME with another bot's factory.
 
     The registry boundary, not the builder, is what refuses here.
     """
     ckpt8 = cwv_policy.checkpoint_id(checkpoint)
-    one_ply = {shortlist_policy_name(ckpt8, recipe=resolved_recipe()): (
-        lambda **kw: make_cwv_bot(checkpoint, worlds=32, seed=kw.get("seed")))}
+    foreign = {shortlist_policy_name(ckpt8, recipe=resolved_recipe()): (
+        lambda **kw: MCBot(seed=kw.get("seed")))}
     monkeypatch.setattr(cwv_shortlist, "shortlist_registry_entries",
-                        lambda *a, **k: one_ply)
+                        lambda *a, **k: foreign)
     names = register_cwv_shortlist_policies(checkpoint, [32])
     try:
-        with pytest.raises(ShortlistPolicyError, match="CWVOnePly_w32"):
+        with pytest.raises(ShortlistPolicyError, match="built MCBot"):
             make_bot(names[0], seed=11)
-    finally:
-        for name in names:
-            REGISTRY.pop(name, None)
-
-
-def test_registering_the_one_ply_arm_gives_a_different_name_and_class(checkpoint):
-    """The trap this whole entry point exists to make unreachable."""
-    ckpt8 = cwv_policy.checkpoint_id(checkpoint)
-    names = register_cwv_policies(checkpoint, [32])
-    try:
-        assert shortlist_policy_name(ckpt8, recipe=resolved_recipe()) not in names
-        bot = make_bot(f"mc-cwv-{ckpt8}-w32", seed=11)
-        assert isinstance(bot, CWVOnePlyBot)
-        assert not isinstance(bot, CWVShortlistBot)
     finally:
         for name in names:
             REGISTRY.pop(name, None)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from scripts.cwv_shortlist_cost import ScoreTrace
+from scripts.cwv_prepared_lead_probe import ScoreTrace
 from shengji.ai import cwv_policy
 from shengji.ai.cwv_policy import CompleteWorldEvaluator
 from shengji.harvest.legal import enumerate_legal

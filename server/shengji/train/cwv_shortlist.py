@@ -256,13 +256,8 @@ class CWVShortlistBot(REGISTRY["mc-s0-report-lcb"]):
 # below is the one the retired shortlist screen used: checkpoint -> evaluator ->
 # `CWVShortlistBot(evaluator, **kwargs)` -> `REPORT_FOLD_WORLDS`; registering it
 # lets `registry.make_bot`, and therefore `harvest/trajectory.py --policy`, reach it.
-#
-# DO NOT reach for `registry.register_cwv_policies` here.  It registers
-# `mc-cwv-<ckpt8>-w32`, which resolves to the ONE-PLY bot `CWVOnePly_w32`: a
-# different design that LOSES on the scorecard (-0.11 to -0.14).  Generating
-# expert-iteration data with it would look healthy for sixteen hours and be
-# worse than production.  Hence the distinct `mc-shortlist-` prefix and the
-# type refusal in `_require_shortlist`.
+# The distinct `mc-shortlist-` prefix and the type refusal in `_require_shortlist`
+# keep any other bot from being served under a shortlist name.
 
 #: the screened W32 recipe (the shortlist screen's learned arm)
 SHORTLIST_WORLDS = 32
@@ -366,9 +361,6 @@ def shortlist_policy_name(ckpt8: str, worlds: int = SHORTLIST_WORLDS, *,
                           recipe: dict) -> str:
     """``mc-shortlist-<ckpt8>-w<W>-r<recipe8>``.
 
-    Deliberately unlike `cwv_policy.policy_name`'s ``mc-cwv-<ckpt8>-w<W>``:
-    the two designs must never be confused by eye in a run receipt.
-
     ``recipe`` is REQUIRED and keyword-only on purpose. An earlier version of
     this function took the checkpoint and width alone, so K4 and K8 resolved to
     one name while building genuinely different bots -- a resume accepted the
@@ -400,13 +392,11 @@ def _build_shortlist(evaluator, *, seed, config, reuse_successors, prior=None):
 
 
 def _require_shortlist(bot, name: str):
-    """REFUSE anything that is not the shortlist bot (the one-ply trap)."""
+    """REFUSE anything that is not the shortlist bot."""
     if not isinstance(bot, CWVShortlistBot):
         raise ShortlistPolicyError(
-            f"policy {name!r} built {type(bot).__name__}, not CWVShortlistBot. "
-            "The one-ply CWV bot (mc-cwv-<ckpt8>-w32 / CWVOnePly_w32) is a "
-            "different design that loses on the scorecard; refusing to "
-            "generate data with it under a shortlist name.")
+            f"policy {name!r} built {type(bot).__name__}, not CWVShortlistBot; "
+            "refusing to generate data with it under a shortlist name.")
     return bot
 
 
@@ -424,7 +414,7 @@ def make_shortlist_bot(checkpoint, *, seed=None,
                        prior_sha256: str | None = None,
                        prior_threshold: int = SHORTLIST_PRIOR_THRESHOLD,
                        prior_top: int = SHORTLIST_PRIOR_TOP) -> "CWVShortlistBot":
-    """The shortlist screen's learned arm, built by checkpoint.
+    """The shortlist screen's learned arm, built from a NumPy value package (``.npz``).
 
     ``prior_checkpoint`` opts into prior admission: the file is hashed,
     checked against ``prior_sha256`` when one is pinned, and bound into the
@@ -498,8 +488,7 @@ def shortlist_registry_entries(checkpoint, worlds=(SHORTLIST_WORLDS,), *,
                                **recipe) -> dict:
     """``{name: factory}`` for every W, named by the VALUE checkpoint.
 
-    Same identity rule as `cwv_registry_entries`: the checkpoint IS the
-    policy, so every name embeds ``<ckpt8>`` and a bare ``mc-shortlist``
+    The checkpoint IS the policy, so every name embeds ``<ckpt8>`` and a bare ``mc-shortlist``
     never exists.  The checkpoint is hashed here (the name must be stable)
     and LOADED lazily, once per process, on the first `make_bot`.
     """

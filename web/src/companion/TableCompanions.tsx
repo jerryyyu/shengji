@@ -468,7 +468,7 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
    *  stands at rest. Read as it is first drawn. */
   arrival?: boolean;
   /** Yours has taken its way in at this table (or it was not shown), so a reload or reconnect draws it settled. */
-  onArrived?: () => void;
+  onArrived?: (() => void) | undefined;
   player: StatePlayer; team: Team; px: number; pos: SeatPos; dealing: boolean;
   ready: boolean; watch: { pos: SeatPos; key: string } | null;
   zone: Zone; layout: Layout; roam: Layout; pose: TableMove; up: LevelUp | null; you: boolean; goal: { spot: Spot; n: number } | null;
@@ -479,7 +479,7 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
   /** Its taps count toward the table's companion telemetry: not on a preview, which is no table. */
   counted?: boolean;
   /** Yours played its special on a tap, for the table to see. */
-  onSpecial?: () => void;
+  onSpecial?: (() => void) | undefined;
 }) {
   const t = useT();
   const { kind, colour } = parseLook(player.look);

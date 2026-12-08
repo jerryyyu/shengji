@@ -230,7 +230,7 @@ export default function ReplayView({ id, round }: { id: string; round: number })
       {res === null ? <GamesNotice title={t("common.loading")} />
         : !res.ok ? (res.reason === "signed_out" ? <SignInPrompt />
           : res.reason === "not_found" ? <GamesUnavailable />
-          : <p className="lobby-error" role="alert">{t("me.replay.failed", { status: res.status || t("me.noConnection") })}</p>)
+          : <p className="lobby-error" role="alert">{t(res.status ? "me.replay.failed" : "me.noConnection")}</p>)
         : replay && replay.frames.length ? <ReplayBoard replay={replay} />
         : <GamesUnavailable />}
     </div>

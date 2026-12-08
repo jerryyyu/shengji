@@ -2,7 +2,7 @@
    places, with what needs the server greyed. */
 /* grey, not the live green: nobody else is about */
 .play-presence.offline .play-presence-dot {
-  background: #6b7484;
+  background: var(--text-faint);
   box-shadow: none;
 }
 

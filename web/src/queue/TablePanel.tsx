@@ -84,7 +84,7 @@ function Seat({ s, team }: { s: SeatItem; team: 0 | 1 }) {
  *  gap between the columns divides them. Us and the team colours follow
  *  `you`, so a seat picker's tap on the right column makes that column Us
  *  while every seat stays where it was. */
-function TeamColumns({ seats, you, layout = you }: { seats: SeatItem[]; you: number; layout?: number }) {
+function TeamColumns({ seats, you, layout = you }: { seats: SeatItem[]; you: number; layout?: number | undefined }) {
   const left = [(layout + 2) % 4, layout].map((at) => seats[at]);
   const right = [(layout + 1) % 4, (layout + 3) % 4].map((at) => seats[at]);
   const t = useT();
@@ -204,6 +204,12 @@ function PanelView({ m, guarded, sheet, act }: {
       ) : m.chat ? <ChatRow messages={m.chat.messages} you={m.chat.you} onSend={(text, phrase) => act(phrase === undefined ? { type: "chat", text } : { type: "chat", text, phrase })} /> : null}
       {m.led ? <p className="tp-led">{ringOf(m.primary?.ring)}{m.led}</p> : (
         <div className="tp-acts">
+          {m.secondary ? (
+            <button type="button" className="tp-secondary" disabled={m.secondary.disabled}
+                    onClick={press(m.secondary)}>
+              {m.secondary.label}
+            </button>
+          ) : null}
           {m.primary ? (
             <button ref={primaryRef} type="button"
                     className={`tp-primary${m.primary.waiting ? " waiting" : ""}`}
@@ -212,12 +218,6 @@ function PanelView({ m, guarded, sheet, act }: {
                     onClick={press(m.primary)}>
               {ringOf(m.primary.ring)}
               {m.primary.label}
-            </button>
-          ) : null}
-          {m.secondary ? (
-            <button type="button" className="tp-secondary" disabled={m.secondary.disabled}
-                    onClick={press(m.secondary)}>
-              {m.secondary.label}
             </button>
           ) : null}
         </div>
@@ -451,7 +451,7 @@ function ShareIcon() {
 /** The code and its Invite as one control: a tap opens the share sheet, or
  *  copies the link. A nearby table's code is the code alone (there is no
  *  URL offline). */
-function CodeRow({ code, invite: withInvite = true, ask = "three" }: { code: string; invite?: boolean; ask?: InviteAsk }) {
+function CodeRow({ code, invite: withInvite = true, ask = "three" }: { code: string; invite?: boolean; ask?: InviteAsk | undefined }) {
   const t = useT();
   const [copied, setCopied] = useState(false);
   const spelled = code.split("").join(" ");
@@ -533,7 +533,7 @@ function Chevron() {
  *  offline and at a nearby table) is its own row. A nearby table's code has
  *  no Invite (``invite`` false). */
 function TableRows({ rows: { code, invite, ranked, opener, level, joiners, bots }, wait, ask, act }: {
-  rows: Rows; wait?: { on: boolean; disabled: boolean }; ask?: InviteAsk; act: (a: PanelAction) => void;
+  rows: Rows; wait?: { on: boolean; disabled: boolean } | undefined; ask?: InviteAsk | undefined; act: (a: PanelAction) => void;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);

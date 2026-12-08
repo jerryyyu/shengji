@@ -70,6 +70,17 @@ hours (its modification time is set back to the hour too). Neither a
 neighbouring row's exact second nor a row's place among exact-second rows
 can then date the sign-in to an account's last sign-in.
 
+The one-tap "How did you hear about us?" answer (``heard``: ``red``,
+``tiktok``, ``app_store`` (the app), ``web_search`` (the website), ``friend``,
+``other``, or ``skip`` for a dismiss)
+is never written as an event of its socket, and neither is ``heard_shown``,
+sent when the ask is drawn, so the answers can be read against the asks.
+Each socket counts one of each at most, a batch that says ``automated``
+counts none, and each count row holds the answer (if any) and the batch's
+``platform`` alone (no ``sid``, ``ts``, ``who``, build, buckets or app
+version), in a day file of its own, ``ui-src-YYYYMMDD.jsonl``, so no other
+row can be joined to it.
+
 A successful sign-in is also counted server-side (``signin_count``): its
 provider and whether it made the account, with no ``sid`` and no ``ts``, in
 the identity file, so it joins no socket's events.
@@ -105,7 +116,7 @@ MAX_MS = 24 * 3600 * 1000
 DAY = 86400.0
 RETENTION_DAYS = 90
 MAX_PRUNE_PER_PASS = 64
-_DAY_FILE = re.compile(r"ui-(?:id-)?(\d{8})\.jsonl")
+_DAY_FILE = re.compile(r"ui-(?:id-|src-)?(\d{8})\.jsonl")
 
 log = logging.getLogger(__name__)
 # (directory, UTC day) of the last pass that finished; one pass a day per sink.
@@ -175,6 +186,9 @@ DEVICE_STEPS = frozenset({"created", "restored", "fell_back_guest", "linked",
 # casual round win (web/src/reviewPrompt.ts); "casual5" is the 5th casual win,
 # the bar of the pages that came before, whose stored asks still report.
 REVIEW_TRIGGERS = frozenset({"ranked2", "casual3", "casual5"})
+# Where a new player heard of the game (web/src/heardFrom.ts), or ``skip``
+# when the one ask was dismissed.
+HEARD_SOURCES = frozenset({"red", "tiktok", "app_store", "web_search", "friend", "other", "skip"})
 QUEUE_EVENTS = frozenset({"join", "leave", "start", "start_failed"})
 QUEUE_MODES = frozenset({"ranked", "casual"})
 # The client's view of a round: a ranked (matched) table, a casual queue
@@ -290,14 +304,22 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "watch_open": {"kind": _enum(WATCH_KINDS), "from": _enum(WATCH_FROM)},
     "watch_leave": {"by": _enum(WATCH_BY), "secs": _int(0, MAX_WATCH_SECS), "kind": _enum(WATCH_KINDS)},
     "watch_to_play": {"secs": _int(0, MAX_WATCH_SECS), "by": _enum(WATCH_BY)},
+    # counted apart from the socket's rows (``receive``), never written as an event
+    "heard": {"source": _enum(HEARD_SOURCES)},
+    "heard_shown": {},
 }
+# Counted apart from the socket's rows (``receive``): the install-source ask
+# drawn, and its answer.
+SOURCE_EVENTS = ("heard_shown", "heard")
 # The field without which an event says nothing; missing or invalid drops it.
-REQUIRED = {"screen": "name", "turn_done": "phase", "tap": "id", "notice": "code",
+# None: the event's name is all it says.
+REQUIRED: dict[str, str | None] = {"screen": "name", "turn_done": "phase", "tap": "id", "notice": "code",
             "signin": "step", "device_account": "step", "review_prompt": "trigger",
             "app_open": "cold", "round_start": "mode", "round_finish": "by",
             "offline_digest": "rounds_started", "howto_step": "step", "invite": "step",
             "companions": "shown", "companion_round": "walk_taps",
-            "watch_open": "kind", "watch_leave": "by", "watch_to_play": "secs"}
+            "watch_open": "kind", "watch_leave": "by", "watch_to_play": "secs",
+            "heard": "source", "heard_shown": None}
 
 # Server-side queue events (``queue_event``): field -> check.
 QUEUE_FIELDS: dict[str, Any] = {
@@ -354,12 +376,14 @@ class SocketTelemetry:
     """Per-socket state: the random sid, the hourly event budget and the
     app version read at the handshake."""
 
-    __slots__ = ("sid", "window_start", "count", "app_version", "automated")
+    __slots__ = ("sid", "window_start", "count", "app_version", "automated", "counted")
 
     def __init__(self) -> None:
         self.sid = secrets.token_hex(8)
         self.app_version: str | None = None
         self.automated = False
+        # the SOURCE_EVENTS this socket has had counted, one of each at most
+        self.counted: set[str] = set()
         self.window_start = time.monotonic()
         self.count = 0
 
@@ -420,7 +444,8 @@ def clean_event(raw: Any) -> dict[str, Any] | None:
             value = check(raw[field])
             if value is not None:
                 out[field] = value
-    if REQUIRED[name] not in out:
+    need = REQUIRED[name]
+    if need is not None and need not in out:
         return None
     return out
 
@@ -507,10 +532,10 @@ def _prune_once_a_day(directory: Path, now: float, day: str) -> None:
 
 
 def write(records: list[dict[str, Any]], now: float | None = None,
-          identity: bool = False) -> bool:
-    """Append records to today's file (the identity file with ``identity``);
-    False when the sink is off or the write failed. Telemetry never breaks
-    the game."""
+          identity: bool = False, *, source: bool = False) -> bool:
+    """Append records to today's file (the identity file with ``identity``,
+    the install-source count file with ``source``); False when the sink is
+    off or the write failed. Telemetry never breaks the game."""
     if not records:
         return False
     sink = telemetry_dir()
@@ -521,7 +546,8 @@ def write(records: list[dict[str, Any]], now: float | None = None,
     try:
         sink.mkdir(parents=True, exist_ok=True)
         _prune_once_a_day(sink, now, day)
-        path = sink / (f"ui-id-{day}.jsonl" if identity else f"ui-{day}.jsonl")
+        prefix = "ui-id-" if identity else "ui-src-" if source else "ui-"
+        path = sink / f"{prefix}{day}.jsonl"
         with open(path, "a", encoding="utf-8") as f:
             for rec in records:
                 f.write(json.dumps(rec, separators=(",", ":"), sort_keys=True) + "\n")
@@ -560,6 +586,13 @@ def receive(conn: Any, msg: Any, kind: str) -> int:
         st = state_for(conn)
         if stamps.pop("automated", False):
             st.automated = True
+        source = [ev for ev in events if ev["e"] in SOURCE_EVENTS]
+        if source:
+            events = [ev for ev in events if ev["e"] not in SOURCE_EVENTS]
+            for ev in source:
+                _count_source(st, ev, stamps.get("platform"))
+        if not events:
+            return 0
         # classified before the quota cut: a dropped identity event still
         # marks the rows kept with it, so they cannot date the sign-in
         identity = any(_identity_moment(ev) for ev in events)
@@ -570,6 +603,22 @@ def receive(conn: Any, msg: Any, kind: str) -> int:
         return len(records) if write(records, identity=identity) else 0
     except Exception:          # noqa: BLE001
         return 0
+
+
+def _count_source(st: SocketTelemetry, ev: dict[str, Any], platform: str | None) -> bool:
+    """One install-source ask drawn or answered: the event's name, the
+    answer's enum and the platform, nothing else, in the source file. A
+    socket counts one of each; an automated one counts none."""
+    name = ev["e"]
+    if name in st.counted or st.automated or not st.take(1):
+        return False
+    st.counted.add(name)
+    rec: dict[str, Any] = {"e": name}
+    if name == "heard":
+        rec["source"] = ev["source"]
+    if platform is not None:
+        rec["platform"] = platform
+    return write([rec], source=True)
 
 
 def queue_event(conn: Any, event: str, **fields: Any) -> bool:

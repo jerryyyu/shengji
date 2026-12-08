@@ -349,7 +349,7 @@ export default function MePage({ section }: { section: MeSection }) {
                              refreshRef={reloadGames} />;
     } else if (res === null) content = <p className="lb-note" role="status">{t("common.loading")}</p>;
     else if (!res.ok) {
-      content = <p className="lobby-error" role="alert">{t("me.statsFailed", { status: res.status || t("me.noConnection") })}</p>;
+      content = <p className="lobby-error" role="alert">{t(res.status ? "me.statsFailed" : "me.noConnection")}</p>;
     } else content = <StatsBody stats={res.data} />;
     body = (
       <Fragment key={scope}>

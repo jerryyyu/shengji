@@ -199,6 +199,8 @@ def build_served_bot(env: Mapping[str, str], *, seed: int = 13, expected_name: s
     if expected_name is not None and name != expected_name:
         raise ServedConfigError(f"SHENGJI_BOT {name!r} is not the expected {expected_name!r}")
     with process_env(env):
+        from ..native_check import require_all_native
+        require_all_native("build_served_bot")
         from ..ai import registry
         from ..train.cwv_bury_policy import bury_env_recipe
         from ..train.cwv_shortlist import shortlist_env_recipe

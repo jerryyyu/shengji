@@ -162,6 +162,7 @@ from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
+from ..native_check import require_all_native
 from ..ai.endgame import ExactEndgameBudgetExceeded
 from ..ai.env import play_round
 from ..ai.mcbot import MCBot, _child_seed
@@ -1351,6 +1352,7 @@ def play_screen_round(config: dict, cluster: int, seed: int, mirror: int, *,
 
 def _round_task(args):
     config, cluster, seed, mirror = args
+    require_all_native("screen worker")
     return play_screen_round(config, cluster, seed, mirror)
 
 
@@ -1831,6 +1833,7 @@ def run_screen(*, arm: str, rounds: int, seed0: int, out_dir, workers: int = 1,
                bootstrap_seed: int = DEFAULT_BOOTSTRAP_SEED,
                script_path: str | None = None, argv: list[str] | None = None,
                progress: bool = False, knob_overrides=None) -> dict:
+    require_all_native("screen")
     config = build_config(arm=arm, base_policy=base_policy, knobs=knobs,
                           select_worlds=select_worlds,
                           report_worlds=report_worlds,

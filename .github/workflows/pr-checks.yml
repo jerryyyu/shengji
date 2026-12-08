@@ -242,6 +242,7 @@ jobs:
           tests/test_oracle_screen.py
           tests/test_report_world_reuse.py
           tests/test_served_config.py
+          tests/test_native_check.py
           tests/test_check_ci_test_selection.py
           tests/test_check_flow_map.py
           tests/test_check_doc_claims.py
@@ -354,6 +355,7 @@ jobs:
           tests/test_harvest_ballot_capture.py
           tests/test_human_pointer_attribution.py
           tests/test_pv_exact_follow.py
+          tests/test_native_check.py
       # The served bot must still CONSTRUCT from the real production package on this
       # tree. The package is not in the repo; CI fetches it from the repo's
       # `serving-packages` release by tag and verifies the sha256 pinned here and in

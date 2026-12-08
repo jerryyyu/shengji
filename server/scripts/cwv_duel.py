@@ -76,6 +76,7 @@ from shengji.evaluation import (ProtocolFailure, arm_ballots,  # noqa: E402
                                 clustered_win_rate, counters, digest,
                                 paired_by_seed, parse_bar)
 from shengji import seeds  # noqa: E402
+from shengji.native_check import require_all_native  # noqa: E402
 from shengji.harvest.trajectory import start_round_at  # noqa: E402
 
 
@@ -822,6 +823,7 @@ def _worker(payload: dict) -> dict:
     Returns ``{"records": new records, "retained": records read back from
     this shard's file before playing}``.
     """
+    require_all_native("cwv_duel worker")
     if payload.get("arm_args"):
         register_arms(argparse.Namespace(**payload["arm_args"]), payload["checkpoint"],
                       payload["worlds"], receipt=payload.get("receipt"))
@@ -1305,6 +1307,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
+    require_all_native("cwv_duel")
     try:
         args.func(args)
     except (CalibrationMismatch, ProtocolFailure, seeds.SeedWindowError) as exc:

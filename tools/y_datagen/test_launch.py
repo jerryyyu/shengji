@@ -203,6 +203,7 @@ def test_progress_counts_only_published_pairs_and_reports_eta(tmp_path, monkeypa
 
 def admission_spec(tmp_path, monkeypatch):
     monkeypatch.setattr(launch, '_census', lambda: None)
+    monkeypatch.setattr(launch, '_native_check', lambda spec: None)
     real = launch.subprocess.check_output
     def git_state(args, **kw):
         if args[:1] == ['git']:
@@ -541,3 +542,29 @@ def test_price_declare_labels_consumes_sealed_metadata_without_opening_payloads(
     (labels[0] / 'runtime.json').write_text('{}')
     with pytest.raises(ValueError, match='digest differs'):
         price_declare_labels.compare(base, labels, target_rounds=100, ceiling_seconds=199)
+
+
+def test_admission_refuses_unpinned_or_missing_compiled_extensions(tmp_path, monkeypatch):
+    package = tmp_path/'server/shengji'
+    package.mkdir(parents=True)
+    (package/'__init__.py').write_text('')
+    check = package/'native_check.py'
+    check.write_text(
+        'import os\n'
+        'def require_all_native(where):\n'
+        '    assert os.environ["SHENGJI_FAST"] == "1" and "SHENGJI_ALLOW_PURE" not in os.environ\n'
+        '    raise SystemExit("missing compiled extensions: shengji.train._reply_fast")\n')
+    monkeypatch.setenv('SHENGJI_ALLOW_PURE', '1')
+    spec = dict(python=sys.executable, source_dir=str(tmp_path), files={})
+    for stem in launch.NATIVE_STEMS[:-1]:
+        spec['files'][str(package/f'{stem}.cpython-312-darwin.so')] = 'pinned'
+    spec['files'][str(package/'train/_reply_fast.pyx')] = 'source only'
+    assert launch.native_pins_missing(spec) == ['train/_reply_fast']
+    with pytest.raises(launch.Refused, match='must pin the compiled extensions: train/_reply_fast'):
+        launch._native_check(spec)
+    spec['files'][str(package/'train/_reply_fast.cpython-312-darwin.so')] = 'pinned'
+    with pytest.raises(launch.Refused, match='native extensions: missing compiled extensions: '
+                                             'shengji.train._reply_fast'):
+        launch._native_check(spec)
+    check.write_text('def require_all_native(where):\n    pass\n')
+    launch._native_check(spec)

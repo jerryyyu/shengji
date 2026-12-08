@@ -238,6 +238,7 @@ def _admit(spec):
     for path, expected in spec['files'].items():
         if sha256(path) != expected:
             raise Refused(f'file drift: {path}')
+    _native_check(spec)
     if 'tranche_reservation' in spec or 'leg_reservation' in spec:
         quality_path = Path(__file__).resolve().with_name('shard_quality.py')
         if str(quality_path) not in spec['files']:
@@ -261,6 +262,38 @@ def _admit(spec):
     if not _archive_headroom(volumes):
         raise Refused('archive volume missing or below 175 GiB')
     return volumes
+
+NATIVE_CHECK = ('from shengji.native_check import require_all_native; '
+                'require_all_native("y_datagen admission")')
+#: the compiled extensions setup.py builds, under server/shengji, without the platform suffix
+NATIVE_STEMS = ('engine/_fast', 'ai/_cwv_math', 'ai/_endgame_fast', 'train/_pv_fast', 'train/_reply_fast')
+
+
+def native_pins_missing(spec):
+    """The extensions whose built .so the spec's sha-checked ``files`` do not pin."""
+    root = Path(spec['source_dir'])/'server/shengji'
+    pinned = [Path(path) for path in spec['files']]
+    return [stem for stem in NATIVE_STEMS
+            if not any(path.parent == (root/stem).parent and path.suffix == '.so'
+                       and path.name.startswith(Path(stem).name + '.') for path in pinned)]
+
+
+def _native_check(spec):
+    """Refuse a leg whose source tree lacks a compiled extension or whose spec
+    does not pin each one.  The runner sets SHENGJI_FAST=1 from fly.toml and
+    clears every other SHENGJI_ key, so the probe runs the same way, with no
+    test opt-out."""
+    missing = native_pins_missing(spec)
+    if missing:
+        raise Refused(f"spec files must pin the compiled extensions: {', '.join(missing)}")
+    env = {k: v for k, v in os.environ.items() if not k.startswith('SHENGJI_')}
+    env['SHENGJI_FAST'] = '1'
+    run = subprocess.run([spec['python'], '-B', '-c', NATIVE_CHECK], cwd=Path(spec['source_dir'])/'server',
+                         env=env, capture_output=True, text=True, timeout=120)
+    if run.returncode:
+        detail = run.stderr.strip().rpartition('\n')[2]
+        raise Refused(f'native extensions: {detail[:600]}')
+
 
 def group_alive(pid):
     try:

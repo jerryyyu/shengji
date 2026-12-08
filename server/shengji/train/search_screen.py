@@ -21,6 +21,7 @@ import tempfile
 import time
 
 from ..ai.registry import make_bot
+from ..native_check import require_all_native
 from ..engine.cards import RANKS
 from ..engine.game import Game
 from ..engine.round import Round
@@ -195,6 +196,7 @@ def work_counters(bots):
 
 def run_cluster(config, cluster):
     """Both mirrors are one atomic, independently replayable work unit."""
+    require_all_native("search screen worker")
     created = []
     def factory(_config, side, seed):
         if side == "baseline" or config["arm"] == "none":
@@ -817,6 +819,7 @@ def main(argv=None):
         parser.error("candidate-select-worlds must be positive")
     if os.environ.get("SHENGJI_REQUIRE_VOIDS") != "1":
         parser.error("SHENGJI_REQUIRE_VOIDS=1 is required")
+    require_all_native("search screen")
     heads = loaded_heads(str(Path(args.checkpoint).resolve()), args.allow_legacy, args.batch_size)
     config = {k: v for k, v in vars(args).items() if k not in {"out", "workers"}}
     config["checkpoint"] = str(Path(args.checkpoint).resolve())

@@ -589,10 +589,11 @@ export function announceState(state: GameState, seedOnly = false): void {
       // consecutiveness under the trump ordering, which this side cannot see.
       const isPair = n === 2 && p.cards[0] === p.cards[1];
       const shape = p.shape ?? (n === 1 ? "single" : isPair ? "pair" : "throw");
-      if (allTrump) play([VOICE_CLIPS.drawTrump]);
+      // A tractor is the bigger news, so it wins over "draw trump" on a trump lead.
+      if (shape === "tractor") play([VOICE_CLIPS.tractor]);
+      else if (allTrump) play([VOICE_CLIPS.drawTrump]);
       else if (shape === "single") play([p.cards[0]]);
       else if (shape === "pair") play([VOICE_CLIPS.pair, p.cards[0]]);
-      else if (shape === "tractor") play([VOICE_CLIPS.tractor]);
       else play([VOICE_CLIPS.throw]);
     } else playTick(); // followers: just a click (ruffs handled above)
   });

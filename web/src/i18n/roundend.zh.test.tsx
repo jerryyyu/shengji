@@ -245,8 +245,8 @@ describe("the round end in Traditional Chinese", () => {
     expect(title()).toBe("Robin 和 機器人 3 贏了這一局");
     render(<RoundEndModal state={table(0)} result={result({})} />);
     const buttons = [...host.querySelectorAll<HTMLButtonElement>(".round-end-actions button")];
-    expect(buttons.map((b) => b.textContent)).toEqual(["下一局", "離開牌桌"]);
-    act(() => buttons[1].click());
+    expect(buttons.map((b) => b.textContent)).toEqual(["離開牌桌", "下一局"]);
+    act(() => buttons[0].click());
     const sheet = [...document.querySelectorAll("dialog")].find((d) => d.querySelector("h2")?.textContent === "離開這盤？")!;
     expect(sheet.querySelector("p")!.textContent).toBe("這一局的結果會保留。");
     expect([...sheet.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["留下", "離開"]);

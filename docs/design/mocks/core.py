@@ -393,8 +393,8 @@ def f5_game():
                 + "".join(f'<div style="display:flex;justify-content:space-between;padding:2px 0"><span>{n}</span><span style="color:#c8242f;background:#fbfaf6;padding:0 5px;border-radius:4px">{c}</span></div>'
                           for n, c in (("Li", "♥A"), ("You", "♥9"), ("Bob", "♥K"), ("Alice", "♥3"))) + '</div>')
     last = felt(overlay=lt_panel)
-    # Next round (widest) · Details (compact) · Leave game; open, the middle button reads Levels
-    rend_row = lambda mid: rbtn("Next round", 18, .6, "green") + btn(mid, "ghost", grow=False, h=48) + btn("Leave game", "danger", grow=False, h=48)
+    # Leave game · Details (compact) · Next round (widest); open, the middle button reads Levels
+    rend_row = lambda mid: btn("Leave game", "danger", grow=False, h=48) + btn(mid, "ghost", grow=False, h=48) + rbtn("Next round", 18, .6, "green")
     rend_buttons, rend_open_buttons = rend_row("Details"), rend_row("Levels")
     rend = felt(overlay=card_box("You &amp; Alice win the round",
                                  ladder([("US", B, "2", "3"), ("THEM", O, None, "2")], 35, O) + "Next banker: Alice.", rend_buttons, w=440))
@@ -444,7 +444,7 @@ def f5_game():
             shot(dec, 844, 390, "Declare window", "'You declared ♥2' and the 5 s ring on Pass (live)."),
             shot(bury, 844, 390, "Bury", "Gold marks on the kitty cards; the count and the points on the button row (live)."),
             shot(last, 844, 390, "Tap Last trick", "Who played what, who won (live)."),
-            shot(rend, 844, 390, "Round ends", "A rank lane per team (old level outlined, new filled) and the attackers' points against 80; Next banker as the one status line; Next round (widest, with its ring) · Details · Leave game in one row."),
+            shot(rend, 844, 390, "Round ends", "A rank lane per team (old level outlined, new filled) and the attackers' points against 80; Next banker as the one status line; Leave game · Details · Next round (widest, with its ring) in one row."),
             shot(rend_open, 844, 390, "Tap Details", "The kitty and the last trick take the lanes' place; the bar, the status line and the buttons stay, so the card keeps its height. The bonus is its sum on one line. Levels swaps back."),
             shot(rend_big, 844, 390, "Details when the last trick was a 5-card throw", "Each seat's play is an overlapped fan; the card and the step shrink with the count (1 to 12 a seat), so the row never wraps or widens the card; the winner's fan is outlined."),
             shot(deal, 844, 390, "Tap Next round", "The next deal."),
@@ -934,7 +934,7 @@ def round_end(rating=True, signin=False, partner="Bot 2"):
              f'<div style="font-weight:600">Now <span style="color:{B}">●</span> 3 &nbsp; <span style="color:{O}">●</span> 2</div>'
              '<div style="color:#9aa3b2;font-size:13px">Attackers 45 of 80</div>'
              '<div style="color:#c3cad6;font-size:14px">Details ›</div>'
-             f'<div style="display:flex;gap:10px;width:100%;margin-top:8px">{btn("Next round", "green", h=44)}{btn("Leave game", "danger", grow=False, h=44)}</div></div>')
+             f'<div style="display:flex;gap:10px;width:100%;margin-top:8px">{btn("Leave game", "danger", grow=False, h=44)}{btn("Next round", "green", h=44)}</div></div>')
     ov = f'<div style="position:absolute;inset:0;background:rgba(8,10,14,.55);display:flex;align-items:center;justify-content:center">{card_}</div>'
     return felt(top=pill(partner, B), left=pill("Bot 1", O), right=pill("Bot 3", O), overlay=ov)
 

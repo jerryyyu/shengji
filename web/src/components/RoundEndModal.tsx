@@ -390,20 +390,7 @@ export default function RoundEndModal({ state, result, clock = null, clockEnd = 
           : rating ? null : <RatingLine result={result} ranked={ranked} guest={state.guest === true} />}
 
         <div className="round-end-actions">
-          {watch ? watch.primary : (
-          <button
-            className={`btn primary big${!iAmReady && clock !== null && clock <= LOW_SECS ? " clock-low" : ""}`}
-            disabled={iAmReady || sent}
-            onClick={() => {
-              if (sent) return;
-              telemetry.tap("next_round");
-              if (conn.send({ type: "next_round" })) setSent(true);
-            }}
-          >
-            {iAmReady ? null : <TimerRing left={clock} end={clockEnd} total={MOVE_SECS} />}
-            {iAmReady ? t("roundend.waiting") : gameWon ? t("roundend.nextGame") : t("roundend.nextRound")}
-          </button>
-          )}
+          {watch ? watch.leave : <RoundEndLeave ranked={ranked} guest={state.guest === true} />}
           {hasDetails ? (
             <button type="button" className="btn big round-end-view-btn" aria-expanded={open} aria-controls={detailsId}
                     onClick={() => {
@@ -418,7 +405,20 @@ export default function RoundEndModal({ state, result, clock = null, clockEnd = 
               </span>
             </button>
           ) : null}
-          {watch ? watch.leave : <RoundEndLeave ranked={ranked} guest={state.guest === true} />}
+          {watch ? watch.primary : (
+          <button
+            className={`btn primary big${!iAmReady && clock !== null && clock <= LOW_SECS ? " clock-low" : ""}`}
+            disabled={iAmReady || sent}
+            onClick={() => {
+              if (sent) return;
+              telemetry.tap("next_round");
+              if (conn.send({ type: "next_round" })) setSent(true);
+            }}
+          >
+            {iAmReady ? null : <TimerRing left={clock} end={clockEnd} total={MOVE_SECS} />}
+            {iAmReady ? t("roundend.waiting") : gameWon ? t("roundend.nextGame") : t("roundend.nextRound")}
+          </button>
+          )}
         </div>
       </div>
     </ResultDialog>

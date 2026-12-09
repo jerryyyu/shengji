@@ -105,11 +105,27 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
     internal_stride = 3 if paired else 6
     fits = {}
     frozen = {"init_sha256": {}, "fit_settings": {}}
+    initializer_package_args = {}
     for seed, arm in enumerate(("A", "B")):
         initializer = _readout_ckpt(root, seed=seed)
-        saved = torch.load(initializer, weights_only=True)
-        saved["initialization"] = {"belief_temperature": screen_export.TEMPERATURE}
-        torch.save(saved, initializer)
+        if arm == "A" and not paired:
+            served = root / "served-r56.npz"
+            assert ur.main(["export", "--ckpt", str(initializer), "--out", str(served),
+                            "--temperature", str(screen_export.TEMPERATURE)]) == 0
+            served_pin = us.sha256_file(served)
+            release_load = screen_export.releases.load
+
+            def fixture_release(number, served_pin=served_pin, release_load=release_load):
+                if number == 56:
+                    return {"env": {"SHENGJI_PV_UNIFIED_SHA256": served_pin}}
+                return release_load(number)
+
+            monkeypatch.setattr(screen_export.releases, "load", fixture_release)
+            initializer_package_args[arm] = ["--r56-initializer-package", str(served)]
+        else:
+            saved = torch.load(initializer, weights_only=True)
+            saved["initialization"] = {"belief_temperature": screen_export.TEMPERATURE}
+            torch.save(saved, initializer)
         fit, expected_argv = run_fit(root, arm, initializer, train, calibration)
         fits[arm] = initializer, fit, expected_argv
         frozen["init_sha256"][arm] = us.sha256_file(initializer)
@@ -313,6 +329,10 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
         export_args = ["--out-root", str(root), "--arm", arm, "--r55-inputs-sha256", input_pin,
                        "--fit-settings-sha256", argv[argv.index("--fit-settings-sha256") + 1],
                        "--init-sha256", us.sha256_file(initializer)]
+        if arm in initializer_package_args:
+            with pytest.raises(ValueError, match="export temperature differs"):
+                screen_export.main(export_args)
+            export_args.extend(initializer_package_args[arm])
         fit_pin = argv[argv.index("--fit-settings-sha256") + 1]
         selections[arm] = heldout_loss.selection_identity(selected, digest, epoch, fit_pin, us.sha256_file(initializer))
         duel_args = [*export_args, "--duel-words", "--baseline-sha256", selections["A"]["init_sha256"]]
@@ -341,6 +361,14 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
     heldout_loss._publish(report_file, json.dumps(offline))
     with pytest.raises(ValueError, match="A: held-out comparison did not clear"):
         screen_export.main(commands["A"])
+
+    if "A" in initializer_package_args:
+        offline["offline_pass"]["A"] = True
+        offline["candidates"][selections["A"]["selected"]] = caps
+        report_file.write_text(json.dumps(offline))
+        assert screen_export.main(commands["A"]) == 0
+        with pytest.raises(ValueError, match="different initializer"):
+            screen_export.main([*commands["B"], *initializer_package_args["A"]])
 
     capsys.readouterr()
     assert screen_export.main(commands["B"]) == 0

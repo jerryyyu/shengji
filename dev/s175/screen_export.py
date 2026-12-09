@@ -7,6 +7,9 @@ import sys
 
 import torch
 
+from shengji import releases
+from shengji.ai.unified_readout_numpy import load_unified_readout_numpy
+
 if __package__:
     from . import heldout_loss, r55_fit_inputs
 else:
@@ -20,7 +23,7 @@ from sz2_export_arm import PARITY_DATA, PARITY_ROWS, TEMPERATURE, export_selecte
 
 def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256,
                        baseline_sha256=None, *, source_root=None, initializer_path=None, arm_a_only=False, arm_b_only=False,
-                       heldout_source_root=None):
+                       heldout_source_root=None, r56_initializer_package: Path | None = None):
     if arm not in ("A", "B"):
         raise ValueError(f"unknown matched fit arm {arm!r}")
     r55_fit_inputs.require_bound_fit(root, r55_inputs_sha256)
@@ -40,6 +43,11 @@ def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_s
                                             arm_a_only=arm_a_only, arm_b_only=arm_b_only,
                                             report_selected=report_selected)
     initializer = Path(saved["run"]["init_readout_ckpt"]) if initializer_path is None else initializer_path
+    _check_initializer(initializer, init_sha256, r56_initializer_package)
+    return selected, selected_sha, epoch
+
+
+def _check_initializer(initializer: Path, init_sha256: str, r56_initializer_package: Path | None) -> None:
     if initializer.is_symlink() or not initializer.is_file():
         raise ValueError("expected a regular fit initializer")
     with initializer.open("rb") as stream:
@@ -47,14 +55,23 @@ def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_s
             raise ValueError("initializer differs from the pinned fit initializer")
         stream.seek(0)
         metadata = torch.load(stream, weights_only=True, map_location="meta").get("initialization", {})
-    if metadata.get("belief_temperature") != TEMPERATURE:
-        raise ValueError("export temperature differs from the fitted R55 initializer")
-    return selected, selected_sha, epoch
+    recorded_temperature = metadata.get("belief_temperature")
+    if r56_initializer_package is not None:
+        pin = releases.load(56)["env"]["SHENGJI_PV_UNIFIED_SHA256"]
+        package = load_unified_readout_numpy(r56_initializer_package, sha256=pin)
+        if package.metadata.get("source_checkpoint_sha256") != init_sha256:
+            raise ValueError("R56 package was exported from a different initializer")
+        served_temperature = package.metadata.get("temperature")
+        if recorded_temperature is not None and recorded_temperature != served_temperature:
+            raise ValueError("R56 package and initializer temperatures differ")
+        recorded_temperature = served_temperature
+    if recorded_temperature != TEMPERATURE:
+        raise ValueError("export temperature differs from the fitted initializer")
 
 
 def verified_duel_env(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256,
                       baseline_sha256, *, source_root=None, initializer_path=None, arm_a_only=False, arm_b_only=False,
-                      heldout_source_root=None):
+                      heldout_source_root=None, r56_initializer_package: Path | None = None):
     """Return the two eligible serving package pins and their paths."""
     if not baseline_sha256:
         raise ValueError("a paired duel requires the matched baseline pin")
@@ -63,6 +80,7 @@ def verified_duel_env(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sh
         root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256, baseline_sha256,
         source_root=source_root, initializer_path=initializer_path, arm_a_only=arm_a_only,
         arm_b_only=arm_b_only, heldout_source_root=heldout_source_root,
+        r56_initializer_package=r56_initializer_package,
     )
     unified, unified_sha, belief, belief_sha = verified_pair(
         root / arm / "export", selected_sha, epoch, f"RT5-{arm}", PARITY_ROWS, root_heads=True,
@@ -80,12 +98,14 @@ def main(argv=None):
     parser.add_argument("--init-sha256", required=True)
     parser.add_argument("--source-root", type=Path, help="original arm root recorded on another host")
     parser.add_argument("--heldout-source-root", type=Path, help="fit root recorded in the held-out report")
+    parser.add_argument("--r56-initializer-package", type=Path,
+                        help="served R56 unified package exported from the fit initializer")
     parser.add_argument("--initializer-path", type=Path, help="local byte-matched initializer checkpoint")
     parser.add_argument("--parity-store-manifest-sha256", help="pin for a local sidecar-only parity store")
     parser.add_argument("--arm-a-only", action="store_true", help="require a passing matched A-only report")
     parser.add_argument("--arm-b-only", action="store_true", help="require a passing matched B-only report")
     parser.add_argument("--duel-words", action="store_true")
-    parser.add_argument("--baseline-sha256", help="pinned RT4 checkpoint used in the held-out comparison")
+    parser.add_argument("--baseline-sha256", help="pinned checkpoint used as the held-out baseline")
     args = parser.parse_args(argv)
     if args.duel_words and not args.baseline_sha256:
         parser.error("--duel-words requires --baseline-sha256")
@@ -99,6 +119,7 @@ def main(argv=None):
     if not args.duel_words:
         selected, selected_sha, epoch = _checked_selection(
             *identity, source_root=args.source_root, initializer_path=args.initializer_path,
+            r56_initializer_package=args.r56_initializer_package,
         )
         options = {} if args.parity_store_manifest_sha256 is None else {
             "store_manifest_sha256": args.parity_store_manifest_sha256,
@@ -107,7 +128,8 @@ def main(argv=None):
                                PARITY_DATA, PARITY_ROWS, root_heads=True, **options)
     env = verified_duel_env(*identity, args.baseline_sha256, source_root=args.source_root,
                             initializer_path=args.initializer_path, arm_a_only=args.arm_a_only, arm_b_only=args.arm_b_only,
-                            heldout_source_root=args.heldout_source_root)
+                            heldout_source_root=args.heldout_source_root,
+                            r56_initializer_package=args.r56_initializer_package)
     words = [f"{key}={value}" for key, value in env.items()]
     if any("," in word for word in words):
         raise ValueError("export path cannot be represented by the duel adapter")

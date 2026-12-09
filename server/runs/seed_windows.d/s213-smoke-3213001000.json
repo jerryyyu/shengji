@@ -1,0 +1,14 @@
+{
+  "name": "s213-smoke-3213001000",
+  "purpose": "screen",
+  "seed0": 3213001000,
+  "clusters": 1000,
+  "span": [
+    3213001000,
+    3213002000
+  ],
+  "created_at": "2026-12-09T21:30:13Z",
+  "host": "mini",
+  "git_head": "0c4fbf11587c8ceb6b8a995e41c0e8d19a2ac2e7",
+  "note": "S213 timing smoke only: a few deals per arm set the DEV ETA and are never scored. The harness refuses windows shorter than 1,000 seeds, so the whole span is held; no later run uses these deals. This reservation grants no launch authority."
+}

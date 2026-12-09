@@ -177,7 +177,7 @@ def _matched_binding(args, roots, candidates, arms):
     return {str(root / "rt4-extract"): pins[name] for name, root in reserved.items()}
 
 
-def _polish_selection(checkpoint, joint_sha):
+def _polish_selection(checkpoint, joint_sha, *, corpus_weighted: bool):
     status = checkpoint.parent / "status.log"
     if status.is_symlink() or not status.is_file():
         raise ValueError(f"{status}: missing local polish status")
@@ -185,7 +185,7 @@ def _polish_selection(checkpoint, joint_sha):
     starts = [line for line in lines if " POLISH START " in line]
     start = re.fullmatch(
         r"\S+ POLISH START shards=\d+ epochs=(\d+) body_params=\d+ ckpt=([0-9a-f]{64}) "
-        r"corpus_weighted=True init calib .+",
+        rf"corpus_weighted={corpus_weighted} init calib .+",
         starts[0],
     ) if len(starts) == 1 else None
     done = re.fullmatch(r"\S+ POLISH DONE best_epoch=(\d+) calib .+ sha256=([0-9a-f]{64})",
@@ -211,7 +211,7 @@ def load_matched_candidate(selected, settings_sha, init_sha, *, cpu_corun=False,
         checkpoint, recipe, joint_sha = post_fit.fit_inputs(fit, settings_sha, init_sha)
     else:
         checkpoint, recipe, joint_sha = post_fit.fit_inputs(fit, settings_sha, init_sha, source_fit=source_fit)
-    epoch, polished_sha = _polish_selection(selected, joint_sha)
+    epoch, polished_sha = _polish_selection(selected, joint_sha, corpus_weighted=bool(recipe.get("corpus_weight")))
     selected_sha = polished_sha if epoch else joint_sha
     model, saved = _load_pinned_checkpoint(
         selected, selected_sha, "selected checkpoint differs from the polish selection",
@@ -605,6 +605,8 @@ def main(argv=None):
     mode.add_argument("--cpu-corun", action="store_true", help="compare only the bounded CPU arm A selection")
     mode.add_argument("--arm-a-only", action="store_true", help="apply the matched offline bar to arm A before B")
     mode.add_argument("--arm-b-only", action="store_true", help="apply the matched offline bar to arm B")
+    parser.add_argument("--sidecar-only", action="store_true",
+                        help="use the pinned outcome sidecars for same-host matched holdouts")
     parser.add_argument("--source-root", type=Path, help="original fit root when single-arm inputs have moved hosts")
     parser.add_argument("--output", type=Path, help="publish the matched comparison")
     parser.add_argument("--resume-dir", type=Path, help="retain matched A/B per-part paired statistics")
@@ -621,6 +623,8 @@ def main(argv=None):
         report_name, report_schema = B_REPORT_NAME, B_REPORT_SCHEMA
     else:
         report_name, report_schema = REPORT_NAME, REPORT_SCHEMA
+    if args.sidecar_only and not (args.arm_a_only or args.arm_b_only):
+        parser.error("--sidecar-only requires a matched single-arm comparison")
     if args.source_root is not None and not (args.arm_a_only or args.arm_b_only):
         parser.error("--source-root requires a matched single-arm comparison")
     common_pins = (args.fleet, args.out_root, args.r55_inputs, args.r55_inputs_sha256,
@@ -698,7 +702,7 @@ def main(argv=None):
     else:
         index = _SealedOutcomeIndex(store_map, {
             str(Path(path).parent / "store"): pin["store/manifest.json"] for path, pin in sealed.items()
-        }, sidecar_only=args.source_root is not None)
+        }, sidecar_only=args.sidecar_only or args.source_root is not None)
         entries, coverage = _entries(args.data, sealed=sealed, index=index)
     verified = bs._Verified()
     def load(entry):

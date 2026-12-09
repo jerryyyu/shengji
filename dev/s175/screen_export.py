@@ -18,7 +18,7 @@ else:
     import r55_fit_inputs
 
 from sz2_duel_exports import verified_pair
-from sz2_export_arm import PARITY_DATA, PARITY_ROWS, TEMPERATURE, export_selected
+from sz2_export_arm import PARITY_DATA, PARITY_REQUEST, PARITY_ROWS, TEMPERATURE, export_selected
 
 
 def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256,
@@ -84,7 +84,7 @@ def verified_duel_env(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sh
     )
     note = _export_note(arm, r56_initializer_package)
     unified, unified_sha, belief, belief_sha = verified_pair(
-        root / arm / "export", selected_sha, epoch, note, PARITY_ROWS, root_heads=True,
+        root / arm / "export", selected_sha, epoch, note, _parity_rows(r56_initializer_package), root_heads=True,
     )
     return dict(SHENGJI_PV_UNIFIED_CKPT=unified, SHENGJI_PV_UNIFIED_SHA256=unified_sha,
                 SHENGJI_PV_BELIEF_CKPT=belief, SHENGJI_PV_BELIEF_SHA256=belief_sha)
@@ -92,6 +92,51 @@ def verified_duel_env(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sh
 
 def _export_note(arm: str, r56_initializer_package: Path | None) -> str:
     return f"RT6-{arm}" if r56_initializer_package is not None else f"RT5-{arm}"
+
+
+def _parity_rows(r56_initializer_package: Path | None) -> int:
+    return PARITY_REQUEST if r56_initializer_package is not None else PARITY_ROWS
+
+
+def _parity_data(path: Path, manifests: list[str], store_sha256: str) -> Path:
+    if path.resolve(strict=True) != path.absolute() or not path.is_dir():
+        raise ValueError("expected a canonical RT6 parity extract")
+    manifest, extract_sha = r55_fit_inputs._read(path / "manifest.json")
+    _, history_sha = r55_fit_inputs._read(path / "hist/manifest.json")
+    if [extract_sha, history_sha] != manifests:
+        raise ValueError("RT6 parity manifest differs")
+    stores = manifest.get("stores")
+    if not isinstance(stores, list) or len(stores) != 1:
+        raise ValueError("RT6 parity extract requires one local outcome store")
+    store = Path(stores[0])
+    if not store.is_absolute() or store.resolve(strict=True) != store:
+        raise ValueError("expected a canonical RT6 parity outcome store")
+    _, actual = r55_fit_inputs._read(store / "manifest.json")
+    if actual != store_sha256:
+        raise ValueError("RT6 parity outcome manifest differs")
+    return path
+
+
+def _export(args: argparse.Namespace, identity: tuple[Path, str, str, str, str],
+            parser: argparse.ArgumentParser) -> int:
+    local_parity = (args.parity_data, args.parity_manifest_sha256)
+    if any(local_parity) and args.r56_initializer_package is None:
+        parser.error("local parity inputs require an RT6 export")
+    rt6_export = args.r56_initializer_package is not None
+    if rt6_export and not all((*local_parity, args.parity_store_manifest_sha256)):
+        parser.error("RT6 export requires pinned parity extract, history, and outcome manifest")
+    parity_data = _parity_data(*local_parity, args.parity_store_manifest_sha256) if rt6_export else PARITY_DATA
+
+    selected, selected_sha, epoch = _checked_selection(
+        *identity, source_root=args.source_root, initializer_path=args.initializer_path,
+        r56_initializer_package=args.r56_initializer_package,
+    )
+    options = {} if args.parity_store_manifest_sha256 is None else {
+        "store_manifest_sha256": args.parity_store_manifest_sha256,
+    }
+    note = _export_note(args.arm, args.r56_initializer_package)
+    return export_selected(selected, selected_sha, epoch, identity[0] / args.arm / "export", note,
+                           parity_data, _parity_rows(args.r56_initializer_package), root_heads=True, **options)
 
 
 def main(argv=None):
@@ -106,6 +151,9 @@ def main(argv=None):
     parser.add_argument("--r56-initializer-package", type=Path,
                         help="served R56 unified package exported from the fit initializer")
     parser.add_argument("--initializer-path", type=Path, help="local byte-matched initializer checkpoint")
+    parser.add_argument("--parity-data", type=Path, help="pinned local RT6 parity extract")
+    parser.add_argument("--parity-manifest-sha256", nargs=2, metavar=("EXTRACT", "HISTORY"),
+                        help="digests of the local RT6 extract and history manifests")
     parser.add_argument("--parity-store-manifest-sha256", help="pin for a local sidecar-only parity store")
     parser.add_argument("--arm-a-only", action="store_true", help="require a passing matched A-only report")
     parser.add_argument("--arm-b-only", action="store_true", help="require a passing matched B-only report")
@@ -115,6 +163,9 @@ def main(argv=None):
     if args.duel_words and not args.baseline_sha256:
         parser.error("--duel-words requires --baseline-sha256")
 
+    if args.duel_words and (args.parity_data or args.parity_manifest_sha256):
+        parser.error("local parity inputs require an RT6 export")
+
     if args.arm_a_only and args.arm != "A":
         parser.error("--arm-a-only requires arm A")
     if args.arm_b_only and args.arm != "B":
@@ -122,16 +173,7 @@ def main(argv=None):
     root = args.out_root.resolve()
     identity = (root, args.arm, args.r55_inputs_sha256, args.fit_settings_sha256, args.init_sha256)
     if not args.duel_words:
-        selected, selected_sha, epoch = _checked_selection(
-            *identity, source_root=args.source_root, initializer_path=args.initializer_path,
-            r56_initializer_package=args.r56_initializer_package,
-        )
-        options = {} if args.parity_store_manifest_sha256 is None else {
-            "store_manifest_sha256": args.parity_store_manifest_sha256,
-        }
-        note = _export_note(args.arm, args.r56_initializer_package)
-        return export_selected(selected, selected_sha, epoch, root / args.arm / "export", note,
-                               PARITY_DATA, PARITY_ROWS, root_heads=True, **options)
+        return _export(args, identity, parser)
     env = verified_duel_env(*identity, args.baseline_sha256, source_root=args.source_root,
                             initializer_path=args.initializer_path, arm_a_only=args.arm_a_only, arm_b_only=args.arm_b_only,
                             heldout_source_root=args.heldout_source_root,

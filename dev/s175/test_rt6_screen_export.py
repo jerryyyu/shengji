@@ -41,8 +41,11 @@ def test_r56_initializer_package_to_rt6_export(tmp_path, monkeypatch, capsys):
     part = unified_seq.load_unified_part(unified_seq.entries_for([calibrate], "calib")[0],
                                          belief_seq._Verified(), unified_seq.OutcomeIndex())
     _, rows = next(belief_seq.round_batches(part, 8, None))
-    monkeypatch.setattr(screen_export, "PARITY_DATA", tmp_path / "calib")
-    monkeypatch.setattr(screen_export, "PARITY_ROWS", min(150, len(rows)))
+    assert len(rows) >= screen_export.PARITY_REQUEST
+    extract_root = tmp_path / "calib"
+    extract_pin = unified_seq.sha256_file(extract_root / "manifest.json")
+    history_pin = unified_seq.sha256_file(extract_root / "hist/manifest.json")
+    store_pin = unified_seq.sha256_file(tmp_path / "calib-store/manifest.json")
     recipe = {"init_readout_ckpt": str(initializer), "data": [calibrate], "calib_data": [calibrate]}
     (arm / "run.json").write_text(json.dumps(recipe))
     fit_sha = post_fit.settings_digest(recipe)
@@ -60,7 +63,16 @@ def test_r56_initializer_package_to_rt6_export(tmp_path, monkeypatch, capsys):
     with pytest.raises(ValueError, match="export temperature differs"):
         screen_export.main(argv)
     argv.extend(("--r56-initializer-package", str(served)))
-    assert screen_export.main(argv) == 0
+    with pytest.raises(SystemExit):
+        screen_export.main(argv)
+    parity_args = ["--parity-data", str(extract_root), "--parity-manifest-sha256", extract_pin, history_pin,
+                   "--parity-store-manifest-sha256", store_pin]
+    with pytest.raises(ValueError, match="parity manifest differs"):
+        screen_export.main([*argv, *parity_args[:-3], "0" * 64, *parity_args[-2:]])
+    with pytest.raises(ValueError, match="parity outcome manifest differs"):
+        screen_export.main([*argv, *parity_args[:-1], "0" * 64])
+    assert not (arm / "export").exists()
+    assert screen_export.main([*argv, *parity_args]) == 0
     package = load_unified_readout_numpy(arm / "export/cand.npz")
     assert package.metadata["note"] == "RT6-A"
     selection = heldout_loss.selection_identity(selected, unified_seq.sha256_file(selected), 0, fit_sha, init_sha)

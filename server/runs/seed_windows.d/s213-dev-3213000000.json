@@ -1,0 +1,14 @@
+{
+  "name": "s213-dev-3213000000",
+  "purpose": "screen",
+  "seed0": 3213000000,
+  "clusters": 1000,
+  "span": [
+    3213000000,
+    3213001000
+  ],
+  "created_at": "2026-12-09T21:30:13Z",
+  "host": "mini",
+  "git_head": "0c4fbf11587c8ceb6b8a995e41c0e8d19a2ac2e7",
+  "note": "S213 adaptive contender refinement DEV duel: arms contender_w256 and contender_w256_lcc32, each vs served R56 on these 1,000 seat-swapped deals, 300 s play cap, each arm's tape read once by dev/adaptive_refinement/refinement_duel.py read. Board #1263 row S213 (Jerry 12-07). This reservation grants no launch authority."
+}

@@ -1,0 +1,14 @@
+{
+  "name": "rt6-ultra-compiled-leg33-3000160000",
+  "purpose": "trajectory",
+  "seed0": 3000160000,
+  "clusters": 5000,
+  "span": [
+    3000160000,
+    3000165000
+  ],
+  "created_at": "2026-12-08T20:47:33+00:00",
+  "host": "ultra",
+  "git_head": "73da6c91256726c649641514036e67d5446c84bc",
+  "note": "Mirrored R56 self-play with RT5 A W64 declaration labels, contingent on the compiled throughput probe and the remaining RT6 fit shortfall."
+}

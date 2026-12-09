@@ -103,6 +103,7 @@ def source_digests(arm=None):
             "dev/s175/screen_batches.py", "dev/s175/screen_export.py", "dev/s175/heldout_loss.py",
             "dev/s175/post_fit.py", "dev/s175/r55_fit_inputs.py",
             "server/scripts/sz2_duel_exports.py", "server/scripts/sz2_export_arm.py",
+            "server/shengji/ai/unified_readout_numpy.py",
         ))
     if arm == screen_duel.CAPACITY_ARM:
         paths.extend((screen_duel.ROOT / "dev" / "s176" / name).resolve()
@@ -170,6 +171,8 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
         _require(isinstance(name, str) and name, "comparison requires a named registered window")
         _require(arm != screen_duel.COMBO_ARM or name in (screen_duel.COMBO_WINDOW, screen_duel.COMBO_R2_WINDOW),
                  "the combo requires its own reserved window")
+        _require(arm != screen_duel.RT6_ARM or name == screen_duel.RT6_WINDOW,
+                 "RT6 requires its registered screen window")
         registry = seeds.load(seeds.DEFAULT_REGISTRY)
         entry = seeds.find(registry, name)
         _require(entry is not None and (entry["purpose"], entry["seed0"], entry["clusters"])

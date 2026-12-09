@@ -18,7 +18,7 @@ def rt6_reservation(root, raw, slots, monkeypatch):
     duel = reader.screen_duel
     monkeypatch.setattr(duel, "SCREEN_DEALS", len(slots))
     registry = root / "seed_windows.json"
-    entry = registry_entry("rt6-fixture-screen", 10, len(slots))
+    entry = registry_entry(duel.RT6_WINDOW, 10, len(slots))
     registry.write_text(json.dumps({"schema": reader.seeds.SCHEMA, "windows": [entry]}))
     monkeypatch.setattr(reader.seeds, "DEFAULT_REGISTRY", registry)
     return sealed(root, raw, rehearsal=False, reservation_change=lambda reservation:
@@ -104,7 +104,7 @@ def test_rt6_batches_and_readout_bind_r56_comparator(request, monkeypatch):
     result = reader.read_once(root, arm=args["arm"], reader="codex",
                               reservation_sha256=args["reservation_sha"], terminal_sha256=terminal)
     assert result["validated_deals"] == 2
-    assert result["window"] == "rt6-fixture-screen"
+    assert result["window"] == reader.screen_duel.RT6_WINDOW
     assert result["play_timing"]["R56"]["n"] > 0
     assert "R55" not in result["play_timing"]
 

@@ -238,7 +238,8 @@ def test_refuses_before_raw_or_claim(produced, monkeypatch, defect, reason):
 
 @pytest.mark.parametrize("produced", [duel.RT6_ARM], indirect=True)
 @pytest.mark.parametrize("dependency", ["dev/s175/screen_batches.py", "dev/s175/screen_export.py",
-                                       "dev/s175/heldout_loss.py"])
+                                       "dev/s175/heldout_loss.py",
+                                       "server/shengji/ai/unified_readout_numpy.py"])
 def test_rt6_refuses_changed_eligibility_source_before_read(produced, monkeypatch, dependency):
     root, raw, _ = produced
     source = reader.source_digests(duel.RT6_ARM)
@@ -249,6 +250,26 @@ def test_rt6_refuses_changed_eligibility_source_before_read(produced, monkeypatc
     pins["arm"] = duel.RT6_ARM
     monkeypatch.setattr(reader, "_sealed_snapshot", lambda *_: pytest.fail("raw slots opened before source check"))
     with pytest.raises(ValueError, match="reserved screen source differs"):
+        reader.read_once(root, **pins)
+    assert not (root / "readout").exists()
+
+
+@pytest.mark.parametrize("produced", [duel.RT6_ARM], indirect=True)
+def test_rt6_refuses_a_different_registered_window_without_reading_slots(produced, monkeypatch):
+    root, raw, slots = produced
+    monkeypatch.setattr(duel, "SCREEN_DEALS", len(slots))
+    monkeypatch.setattr(reader.seeds, "load", lambda _: {"windows": [
+        {"name": "another-screen", "purpose": "screen", "seed0": 10, "clusters": 2, "span": [10, 12]},
+    ]})
+
+    def reserve_other_window(row):
+        row.update(arm=duel.RT6_ARM, window="another-screen", fault_policy=duel.REVISED_FAULT_POLICY,
+                   source_sha256=reader.source_digests(duel.RT6_ARM))
+
+    pins = sealed(root, raw, rehearsal=False, reservation_change=reserve_other_window)
+    pins["arm"] = duel.RT6_ARM
+    monkeypatch.setattr(reader, "_sealed_snapshot", lambda *_: pytest.fail("raw slots opened before window check"))
+    with pytest.raises(ValueError, match="RT6 requires its registered screen window"):
         reader.read_once(root, **pins)
     assert not (root / "readout").exists()
 

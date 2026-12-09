@@ -367,6 +367,7 @@ def test_real_fit_cache_selection_and_consumers(inputs, capsys, monkeypatch, pai
         offline["candidates"][selections["A"]["selected"]] = caps
         report_file.write_text(json.dumps(offline))
         assert screen_export.main(commands["A"]) == 0
+        assert load_unified_readout_numpy(root / "A/export/cand.npz").metadata["note"] == "RT6-A"
         with pytest.raises(ValueError, match="different initializer"):
             screen_export.main([*commands["B"], *initializer_package_args["A"]])
 

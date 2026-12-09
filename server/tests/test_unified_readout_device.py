@@ -426,36 +426,36 @@ def _cache_argv(data, cpu_root, cache, *extra):
 
 
 
-def test_joint_fit_and_cache_use_pinned_outcomes_without_raw_shards(data, tmp_path):
+def test_joint_fit_and_cache_use_pinned_outcomes_without_raw_shards(data, tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from sz2_cache_arm import partition_args
     recorded, = json.loads((data / "manifest.json").read_bytes())["stores"]
-    source = Path(recorded)
     local = tmp_path / "outcomes"
     (local / "shards").mkdir(parents=True)
-    manifest = source / "manifest.json"
+    manifest = Path(recorded) / "manifest.json"
     shutil.copyfile(manifest, local / manifest.name)
-    for sidecar in (source / "shards").glob("*.json"):
+    for sidecar in (Path(recorded) / "shards").glob("*.json"):
         shutil.copyfile(sidecar, local / "shards" / sidecar.name)
     digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
     pin = ["--store-map", f"{recorded}={local}", "--outcome-manifest-pin", f"{local}={digest}"]
-    wrong = [*pin[:-1], f"{local}={'0' * 64}"]
     assert not list(local.rglob("*.jsonl"))
-
     train_dir = tmp_path / "fit"
-    train = ["train", "--data", str(data), "--out", str(train_dir), "--device", "cpu",
+    train = ["train", "--data", str(data), "--calib-data", str(data), "--out", str(train_dir), "--device", "cpu",
              "--scratch-arch", SCRATCH, "--threads", "1", "--loader-threads", "1",
              "--rounds-per-batch", "1", "--epochs", "1", "--buffer-chunks", "1"]
     assert ur.main([*train, *pin]) == 0
-    assert json.loads((train_dir / "run.json").read_text())["outcome_manifest_pin"] == [pin[-1]]
+    recipe = json.loads((train_dir / "run.json").read_text())
+    assert recipe["outcome_manifest_pin"] == [pin[-1]]
     cache_dir = tmp_path / "cache"
-    cache = ["cache", "--ckpt", str(train_dir / "best.pt"), "--data", str(data), "--out", str(cache_dir),
-             "--threads", "1", "--group-chunks", "1"]
-    assert ur.main([*cache, *pin]) == 0
+    cache = partition_args(train_dir / "best.pt", cache_dir, recipe, 0, threads=1, use_recipe_calibration=True)
+    assert ur.main(cache) == 0
     assert (cache_dir / "calib-0000.npz").is_file()
     assert list(cache_dir.glob("train-*.npz"))
+    cache[cache.index("--outcome-manifest-pin") + 1] = f"{local}={'0' * 64}"
     with pytest.raises(ur.UnifiedReadoutError, match="outcome manifest pins differ"):
-        ur.main([*cache, *wrong])
+        ur.main(cache)
     with pytest.raises(ur.us.UnifiedSeqError, match="outcome manifest differs"):
-        ur.main([*cache, *wrong, "--out", str(tmp_path / "wrong")])
+        ur.main([*cache, "--out", str(tmp_path / "wrong")])
 
 
 @pytest.mark.parametrize("wrong_scope", ["unused", "missing"])

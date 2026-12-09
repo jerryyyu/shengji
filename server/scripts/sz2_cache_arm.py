@@ -69,8 +69,8 @@ def partition_args(checkpoint, cache, recipe, worker, *, encode_rounds=None, sam
         args.extend(["--encode-rounds-per-batch", str(encode_rounds)])
     if sample_rows is not None:
         args.extend(["--sample-train-rows", str(sample_rows)])
-    for key in ("store_map", "corpus_weight"):
-        for value in recipe[key]:
+    for key in ("store_map", "corpus_weight", "outcome_manifest_pin"):
+        for value in recipe.get(key, ()):
             args.extend(["--" + key.replace("_", "-"), value])
     for start, end in recipe["exclude_seed_window"]:
         args.extend(["--exclude-seed-window", f"{start}:{end}"])

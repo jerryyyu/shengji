@@ -56,6 +56,7 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
                       end_of_trick_value_only=False, prefetch=0, defer_stats=False, resident_shard=False):
     from shengji.train import unified_readout
 
+    corpus_weights = recipe.get("corpus_weight", [])
     with ExitStack() as leases:
         for worker in range(WORKERS):
             lock = leases.enter_context((cache / f"worker-{worker}.lock").open("rb"))
@@ -81,7 +82,7 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
         groups, chunks = records[0]["groups"], records[0]["chunks"]
         if (type(chunks) is not int or chunks <= 0 or type(groups) is not int
                 or groups != (chunks + GROUP_CHUNKS - 1) // GROUP_CHUNKS or any(r != records[0] for r in records)
-                or records[0]["corpus_weight"] != recipe["corpus_weight"]):
+                or records[0].get("corpus_weight", []) != corpus_weights):
             raise ValueError("inconsistent cache partition totals or weights")
         if expected_cache_encode is not None and records[0].get("calibration") != expected_cache_encode.get("calibration"):
             raise ValueError("cache partition calibration differs from the expected calibration inputs")
@@ -97,8 +98,8 @@ def polish_checkpoint(checkpoint, cache, recipe, out, *, epochs, lr, expected_sa
             return finish_polish_selection(out, checkpoint, argv, epochs, copy_initial_selection=copy_initial_selection)
         for path in shards:
             with ZipFile(path) as shard:
-                if "leaf_w.npy" not in shard.namelist():
-                    raise ValueError(f"missing corpus weights in {path.name}")
+                if ("leaf_w.npy" in shard.namelist()) != bool(corpus_weights):
+                    raise ValueError(f"corpus weight columns differ from the fit recipe in {path.name}")
         resume = epoch_checkpoint and (out / unified_readout.POLISH_CHECKPOINT).is_file()
         out.mkdir(parents=True, exist_ok=resume)
         if placement:

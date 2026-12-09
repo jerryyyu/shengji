@@ -35,7 +35,7 @@ def _producer_args(plan, reservation):
     if directories != reservation["package_dirs"]:
         raise ValueError("control package paths differ from the reservation")
     options = {}
-    for flag in ("--source-root", "--heldout-source-root", "--initializer-path"):
+    for flag in ("--source-root", "--heldout-source-root", "--initializer-path", "--r56-initializer-package"):
         if flag in flags:
             options[flag[2:].replace("-", "_")] = Path(required(flag))
     for arm_flag in ("arm-a-only", "arm-b-only"):

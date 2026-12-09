@@ -45,11 +45,13 @@ CAPACITY_ATTEMPTS = 512
 CAPACITY_MEAN = 0.01
 PLAY_RIDER_ARM = "A-ubv-play-riders-vs-ubv"
 COMBO_ARM = "R56-s190-combo-vs-R56"
+RT6_ARM = "RT6-A-ubv-vs-R56"
+R56_ARMS = (COMBO_ARM, RT6_ARM)
 COMBO_WINDOW = "s190-combo-2941260000"
 COMBO_R2_WINDOW = "s190-combo-r2-2941261000"
 COMBO_SHA256 = "8fd136cdb93d26289f6468d7be8395cea7fccac0d87e78545b90fb980870854e"
 WINDOWED_DEV_ARMS = (PLAY_RIDER_ARM, COMBO_ARM)
-PAIRED_ARMS = (PAIRED_BURY_ARM, UNIFIED_DECLARE_ARM, CAPACITY_ARM, *WINDOWED_DEV_ARMS)
+PAIRED_ARMS = (PAIRED_BURY_ARM, UNIFIED_DECLARE_ARM, CAPACITY_ARM, RT6_ARM, *WINDOWED_DEV_ARMS)
 BURY_ARMS = (UNIFIED_BURY_ARM, WIDE_BURY_ARM, *PAIRED_ARMS)
 SCREEN_ARMS = ("A", "B", *BURY_ARMS)
 WIDE_BURY_DEALS = 1_000
@@ -72,6 +74,8 @@ def eligible_screen_env(root, arm, *pins, **options):
             raise ValueError("the combo uses its selected package, without a fit export override")
         package = Path(root).resolve() / "combo.npz"
         return {"SHENGJI_PV_UNIFIED_CKPT": str(package), "SHENGJI_PV_UNIFIED_SHA256": COMBO_SHA256}
+    if (arm == RT6_ARM) != (options.get("r56_initializer_package") is not None):
+        raise ValueError("the RT6 comparison requires its R56 initializer package")
     if arm in BURY_ARMS:
         arm = "A"
         options["arm_a_only"] = True
@@ -79,7 +83,7 @@ def eligible_screen_env(root, arm, *pins, **options):
 
 
 def side_envs(directories, package_env, arm="A"):
-    manifest = releases.load(56 if arm == COMBO_ARM else 55)
+    manifest = releases.load(56 if arm in R56_ARMS else 55)
     if set(package_env) != package_keys(arm):
         raise ValueError("challenger package pins differ from the comparison contract")
     paths = {}
@@ -97,7 +101,7 @@ def side_envs(directories, package_env, arm="A"):
         with package.open("rb") as data:
             if file_digest(data, "sha256").hexdigest() != COMBO_SHA256:
                 raise ValueError("S190 combo package differs from its reviewed pin")
-    elif arm in BURY_ARMS:
+    elif arm in BURY_ARMS and arm != RT6_ARM:
         challenger = served_config.apply_overrides(challenger, ("ubv",))
     if arm == WIDE_BURY_ARM:
         challenger[WIDE_BURY_K_ENV] = "128"
@@ -287,7 +291,7 @@ class CapacitySide:
 def _site_checks(arm, unified_model):
     if arm not in BURY_ARMS:
         return dict(sites=())
-    if arm != COMBO_ARM and (not isinstance(unified_model, str) or len(unified_model) != 8):
+    if arm not in R56_ARMS and (not isinstance(unified_model, str) or len(unified_model) != 8):
         raise ValueError("missing A unified bury model identity")
     checks = dict(sites=("bury",), unified_model=unified_model)
     if arm in PAIRED_ARMS:
@@ -298,7 +302,7 @@ def _site_checks(arm, unified_model):
 
 
 def bury_model(arm, package_env):
-    if arm == COMBO_ARM:
+    if arm in R56_ARMS:
         baseline = releases.load(56)["env"]["SHENGJI_PV_UNIFIED_SHA256"]
         return {"def": baseline[:8], "ex": package_env["SHENGJI_PV_UNIFIED_SHA256"][:8]}
     if arm in BURY_ARMS:
@@ -350,8 +354,8 @@ def _score(result, names, levels, points, samples):
                 result["bury_bar"] = dict(p99_seconds=1.0, fallbacks=0)
             elif "fault_policy" in result:
                 result["bury_bar"] = dict(p99_seconds=3, fallback_max_share=float(REVISED_FAULT_SHARE))
-    if result["arm"] in WINDOWED_DEV_ARMS:
-        name = "R56" if result["arm"] == COMBO_ARM else "A_ubv"
+    if result["arm"] in (*WINDOWED_DEV_ARMS, RT6_ARM):
+        name = "R56" if result["arm"] in R56_ARMS else "A_ubv"
         result["play_timing"][name] = result["play_timing"].pop("R55")
     if result["rehearsal"]:
         return dict(result, verdict="REHEARSAL_VALID")
@@ -515,9 +519,10 @@ def main(argv=None):
     parser.add_argument("--source-root", type=Path)
     parser.add_argument("--heldout-source-root", type=Path)
     parser.add_argument("--initializer-path", type=Path)
+    parser.add_argument("--r56-initializer-package", type=Path)
     parser.add_argument("--arm-a-only", action="store_true")
     parser.add_argument("--package-dir", action="append", type=Path, required=True,
-                        help="directory with R55 packages by their manifest basenames, repeatable")
+                        help="directory with control packages by their manifest basenames, repeatable")
     parser.add_argument("--seed0", required=True, type=int, help="first deal seed in the caller's reservation")
     parser.add_argument("--start-seed", type=int, help="first seed in this batch, defaults to --seed0")
     parser.add_argument("--deals", required=True, type=int, help="number of contiguous deal seeds in this batch")
@@ -546,6 +551,8 @@ def main(argv=None):
         options["heldout_source_root"] = args.heldout_source_root
     if args.initializer_path is not None:
         options["initializer_path"] = args.initializer_path
+    if args.r56_initializer_package is not None:
+        options["r56_initializer_package"] = args.r56_initializer_package
     if args.arm_a_only:
         options["arm_a_only"] = True
     if args.arm_b_only:

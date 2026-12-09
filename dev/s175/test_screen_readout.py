@@ -39,11 +39,11 @@ def produced(tmp_path, capsys, monkeypatch, request):
                     leaf_first_trick_fallbacks=0, model_ids={"value": "c"*8},
                     unified_value=dict(package="c"*8, rows=32, trunk_forwards=1, error=None),
                 )
-            elif (arm in (duel.UNIFIED_DECLARE_ARM, duel.CAPACITY_ARM, *duel.WINDOWED_DEV_ARMS)
+            elif (arm in (duel.UNIFIED_DECLARE_ARM, duel.CAPACITY_ARM, *duel.WINDOWED_DEV_ARMS, duel.RT6_ARM)
                   or (name == "fixture-challenger" and arm in duel.BURY_ARMS)):
                 self.last_bury_record = dict(self.last_bury_record, model_ids={"value": "c"*8},
                                              unified_value=dict(package="c"*8, rows=64, trunk_forwards=1, error=None))
-                if arm == duel.COMBO_ARM and name == "fixture-control":
+                if arm in duel.R56_ARMS and name == "fixture-control":
                     self.last_bury_record["model_ids"]["value"] = "d87eed7e"
                     self.last_bury_record["unified_value"]["package"] = "d87eed7e"
 
@@ -108,6 +108,8 @@ def produced(tmp_path, capsys, monkeypatch, request):
             "--package-dir", str(root), "--seed0", "10", "--deals", "1"]
     if arm == duel.COMBO_ARM:
         del argv[4:12]
+    if arm == duel.RT6_ARM:
+        argv.extend(("--r56-initializer-package", str(root / "served-r56.npz")))
     for seed in ("10", "11"):
         assert duel.main([*argv, "--start-seed", seed]) == 0
     captured = capsys.readouterr()

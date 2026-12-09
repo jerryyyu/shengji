@@ -236,6 +236,23 @@ def test_refuses_before_raw_or_claim(produced, monkeypatch, defect, reason):
     assert not (root / "readout").exists()
 
 
+@pytest.mark.parametrize("produced", [duel.RT6_ARM], indirect=True)
+@pytest.mark.parametrize("dependency", ["dev/s175/screen_batches.py", "dev/s175/screen_export.py",
+                                       "dev/s175/heldout_loss.py"])
+def test_rt6_refuses_changed_eligibility_source_before_read(produced, monkeypatch, dependency):
+    root, raw, _ = produced
+    source = reader.source_digests(duel.RT6_ARM)
+    assert dependency in source
+    source[dependency] = "0" * 64
+    pins = sealed(root, raw, reservation_change=lambda record:
+                  record.update(arm=duel.RT6_ARM, source_sha256=source))
+    pins["arm"] = duel.RT6_ARM
+    monkeypatch.setattr(reader, "_sealed_snapshot", lambda *_: pytest.fail("raw slots opened before source check"))
+    with pytest.raises(ValueError, match="reserved screen source differs"):
+        reader.read_once(root, **pins)
+    assert not (root / "readout").exists()
+
+
 @pytest.mark.parametrize("defect,reason", [
     ("hash", "slot content seal"), ("duplicate", "duplicate, out-of-order"),
     ("missing", "incomplete S175 reservation"), ("bad-json", "malformed producer slot"),

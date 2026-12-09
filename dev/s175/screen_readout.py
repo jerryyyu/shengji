@@ -98,6 +98,12 @@ def source_digests(arm=None):
                                                      "server/shengji/engine/round.py"))
     paths.append(Path(__file__).with_name("screen_seal.py").resolve())
     paths.append(screen_duel.releases.manifest_path(56 if arm in screen_duel.R56_ARMS else 55).resolve())
+    if arm == screen_duel.RT6_ARM:
+        paths.extend(screen_duel.ROOT / name for name in (
+            "dev/s175/screen_batches.py", "dev/s175/screen_export.py", "dev/s175/heldout_loss.py",
+            "dev/s175/post_fit.py", "dev/s175/r55_fit_inputs.py",
+            "server/scripts/sz2_duel_exports.py", "server/scripts/sz2_export_arm.py",
+        ))
     if arm == screen_duel.CAPACITY_ARM:
         paths.extend((screen_duel.ROOT / "dev" / "s176" / name).resolve()
                      for name in ("capacity_search.py", "independent_worlds.py", "capacity_mass.py",

@@ -95,6 +95,7 @@ def test_two_producer_batches_seal_and_reach_named_reader(produced, monkeypatch)
         batches.run(root, **args)
 
 
+@pytest.mark.usefixtures("produced")
 @pytest.mark.parametrize("produced", [reader.screen_duel.RT6_ARM], indirect=True)
 def test_rt6_batches_and_readout_bind_r56_comparator(request, monkeypatch):
     root, raw, args = wire(request.getfixturevalue("produced"), monkeypatch)

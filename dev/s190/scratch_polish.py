@@ -89,7 +89,7 @@ def main(argv=None):
     if rc:
         return rc
     selected = out / "selected.pt"
-    epoch, terminal_sha = heldout_loss._polish_selection(selected, fit_sha)
+    epoch, terminal_sha = heldout_loss._polish_selection(selected, fit_sha, corpus_weighted=bool(recipe.get("corpus_weight")))
     expected = terminal_sha if epoch or wide else fit_sha
     if selected.is_symlink() or ur.us.sha256_file(selected) != expected:
         raise ValueError("published scratch checkpoint differs from the polish selection")

@@ -34,7 +34,7 @@ def _checkpoint_bytes(path, expected_sha):
 
 
 def _selected(directory, fit, recipe, fit_sha, fit_width, selected_sha, *, wide, end_only):
-    epoch, terminal_sha = held._polish_selection(directory / "selected.pt", fit_sha)
+    epoch, terminal_sha = held._polish_selection(directory / "selected.pt", fit_sha, corpus_weighted=bool(recipe.get("corpus_weight")))
     selected = directory / "selected.pt"
     use_polished_weights = bool(epoch or wide)
     if selected_sha != (terminal_sha if use_polished_weights else fit_sha):

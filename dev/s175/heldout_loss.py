@@ -177,7 +177,7 @@ def _matched_binding(args, roots, candidates, arms):
     return {str(root / "rt4-extract"): pins[name] for name, root in reserved.items()}
 
 
-def _polish_selection(checkpoint, joint_sha):
+def _polish_selection(checkpoint, joint_sha, *, corpus_weighted: bool):
     status = checkpoint.parent / "status.log"
     if status.is_symlink() or not status.is_file():
         raise ValueError(f"{status}: missing local polish status")
@@ -185,7 +185,7 @@ def _polish_selection(checkpoint, joint_sha):
     starts = [line for line in lines if " POLISH START " in line]
     start = re.fullmatch(
         r"\S+ POLISH START shards=\d+ epochs=(\d+) body_params=\d+ ckpt=([0-9a-f]{64}) "
-        r"corpus_weighted=True init calib .+",
+        rf"corpus_weighted={corpus_weighted} init calib .+",
         starts[0],
     ) if len(starts) == 1 else None
     done = re.fullmatch(r"\S+ POLISH DONE best_epoch=(\d+) calib .+ sha256=([0-9a-f]{64})",
@@ -211,7 +211,7 @@ def load_matched_candidate(selected, settings_sha, init_sha, *, cpu_corun=False,
         checkpoint, recipe, joint_sha = post_fit.fit_inputs(fit, settings_sha, init_sha)
     else:
         checkpoint, recipe, joint_sha = post_fit.fit_inputs(fit, settings_sha, init_sha, source_fit=source_fit)
-    epoch, polished_sha = _polish_selection(selected, joint_sha)
+    epoch, polished_sha = _polish_selection(selected, joint_sha, corpus_weighted=bool(recipe.get("corpus_weight")))
     selected_sha = polished_sha if epoch else joint_sha
     model, saved = _load_pinned_checkpoint(
         selected, selected_sha, "selected checkpoint differs from the polish selection",

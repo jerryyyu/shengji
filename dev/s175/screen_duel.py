@@ -47,6 +47,7 @@ PLAY_RIDER_ARM = "A-ubv-play-riders-vs-ubv"
 COMBO_ARM = "R56-s190-combo-vs-R56"
 RT6_ARM = "RT6-A-ubv-vs-R56"
 RT6_WINDOW = RT6_WAIVER_WINDOW
+CONFIRM_ARMS = (UNIFIED_BURY_ARM, RT6_ARM)
 R56_ARMS = (COMBO_ARM, RT6_ARM)
 COMBO_WINDOW = "s190-combo-2941260000"
 COMBO_R2_WINDOW = "s190-combo-r2-2941261000"
@@ -191,8 +192,8 @@ def _reservation(arm, seed0, deals, rehearsal, *, confirmation=False):
     if type(rehearsal) is not bool:
         raise ValueError("rehearsal must be a boolean")
     if confirmation:
-        if arm != UNIFIED_BURY_ARM or rehearsal or deals != CONFIRM_DEALS:
-            raise ValueError(f"S175 confirmation requires A+ubv and all {CONFIRM_DEALS} reserved deals")
+        if arm not in CONFIRM_ARMS or rehearsal or deals != CONFIRM_DEALS:
+            raise ValueError(f"S175 confirmation requires A+ubv or RT6 and all {CONFIRM_DEALS} reserved deals")
         return
     expected = _deal_count(arm)
     if rehearsal and deals >= expected:
@@ -372,9 +373,14 @@ def _score(result, names, levels, points, samples):
                     bar=dict(lb95_two_sided=-0.010))
     if result.get("stage") == "confirmation":
         declare = {side: readout.latency(times) for side, times in samples["declare"].items()}
-        result["declare_timing"] = dict(R55=declare["def"], candidate=declare["ex"])
-        passed = levels["mean"] >= readout.CONFIRM_BAR_MEAN and levels["ci95"][0] > readout.CONFIRM_BAR_LB95
-        bar = dict(mean=readout.CONFIRM_BAR_MEAN, lb95_two_sided=readout.CONFIRM_BAR_LB95)
+        result["declare_timing"] = {
+            "R56" if result["arm"] == RT6_ARM else "R55": declare["def"], "candidate": declare["ex"],
+        }
+        bar = {
+            "lb95_two_sided": readout.CONFIRM_BAR_LB95,
+            **({} if result["arm"] == RT6_ARM else {"mean": readout.CONFIRM_BAR_MEAN}),
+        }
+        passed = levels["ci95"][0] > bar["lb95_two_sided"] and levels["mean"] >= bar.get("mean", float("-inf"))
     else:
         minimum_mean = {WIDE_BURY_ARM: WIDE_BURY_MEAN, CAPACITY_ARM: CAPACITY_MEAN,
                         PLAY_RIDER_ARM: 0.010, COMBO_ARM: 0.015}.get(
@@ -539,8 +545,8 @@ def main(argv=None):
     if args.arm_b_only and args.arm != "B":
         parser.error("--arm-b-only requires arm B")
     start = args.seed0 if args.start_seed is None else args.start_seed
-    if args.confirmation and args.arm != UNIFIED_BURY_ARM:
-        parser.error("--confirmation requires A+ubv")
+    if args.confirmation and args.arm not in CONFIRM_ARMS:
+        parser.error("--confirmation requires A+ubv or RT6")
     window = CONFIRM_DEALS if args.confirmation else _deal_count(args.arm)
     if not 0 <= args.seed0 <= start or args.deals < 1 or start + args.deals > args.seed0 + window:
         parser.error("the batch must be nonempty and fit inside the reserved window at nonnegative --seed0")
@@ -558,7 +564,7 @@ def main(argv=None):
     if args.r56_initializer_package is not None:
         options["r56_initializer_package"] = args.r56_initializer_package
     if args.rt6_screen_waiver:
-        if args.arm != RT6_ARM or args.seed0 != 3010000000:
+        if args.confirmation or args.arm != RT6_ARM or args.seed0 != 3010000000:
             parser.error("the RT6 waiver is restricted to the registered screen")
         options["rt6_screen_waiver"] = args.rt6_screen_waiver
     if args.arm_a_only:

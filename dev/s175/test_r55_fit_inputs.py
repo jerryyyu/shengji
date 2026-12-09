@@ -91,9 +91,10 @@ def _polish_status(fit, best_epoch, *, epochs=post_fit.POLISH_EPOCHS):
     joint_sha = unified_seq.sha256_file(fit / "best.pt")
     polish_sha = unified_seq.sha256_file(fit / "polish/best.pt")
     timestamp = "2026-01-01T00:00:00Z"
+    weighted = bool(json.loads((fit / "run.json").read_text()).get("corpus_weight"))
     (fit / "polish/status.log").write_text(
         f"{timestamp} POLISH START shards=1 epochs={epochs} body_params=16 ckpt={joint_sha} "
-        "corpus_weighted=True init calib {}\n"
+        f"corpus_weighted={weighted} init calib {{}}\n"
         f"{timestamp} POLISH DONE best_epoch={best_epoch} calib {{}} sha256={polish_sha}\n"
     )
 
@@ -286,6 +287,20 @@ def test_sealed_cpu_arm_a_heldout_cli_excludes_arm_b(tmp_path, monkeypatch, epoc
         with pytest.raises(ValueError, match="did not clear the offline bar"):
             heldout_loss.require_passing_report(relocated, "B", rt5_b["arms"]["B"], corpus_sha, init_sha,
                                                arm_b_only=True)
+
+    for holdout in holdouts:
+        for shard in (Path(holdout).parent / "store/shards").glob("cluster-*.jsonl"):
+            shard.unlink()
+    local_report = output / heldout_loss.A_REPORT_NAME
+    local_argv = [{"--cpu-corun": "--arm-a-only", str(report): str(local_report)}.get(word, word) for word in argv]
+    invalid = subprocess.run([*entry, *local_argv], capture_output=True, text=True, check=False)
+    assert invalid.returncode and "no cluster shards" in invalid.stderr
+    assert not local_report.exists()
+    run = subprocess.run([*entry, *local_argv, "--sidecar-only"], capture_output=True, text=True, check=True)
+    local = json.loads(run.stdout)
+    assert local["rows_by_extract"] == {original: rt5_a["rows_by_extract"][copied]
+                                        for original, copied in zip(holdouts, rt5_a["rows_by_extract"], strict=True)}
+    assert local["candidates"][str(selected)] == rt5_a["candidates"][str(relocated_selected)]
 
 
 def test_matched_fit_rechecks_captured_leg_inputs_on_each_entry(tmp_path, monkeypatch, capsys):

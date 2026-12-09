@@ -254,7 +254,7 @@ def main(argv=None):
     _, receipt, binding, calibration = ur.cache_input_binding(cache_args)
     encode = ur.cache_encode_settings(cache_args.encode_rounds_per_batch, sample=binding, calibration=calibration,
                                       compress=args.compress_cache, selective_compress=args.selective_compress,
-                                      placement=placement)
+                                      placement=placement, outcome_pins=ur._outcome_manifest_pins(cache_args))
     polish_options = dict(threads=CPU_CORUN_THREADS) if args.cpu_corun else {}
     return polish_checkpoint(checkpoint, cache, recipe, output / "polish", epochs=POLISH_EPOCHS, lr=POLISH_LR,
                              expected_sample=receipt, expected_cache_encode=encode, epoch_checkpoint=True,

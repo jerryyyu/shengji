@@ -1,0 +1,14 @@
+{
+  "name": "s213-confirm-r2-f-3213035000",
+  "purpose": "screen",
+  "seed0": 3213035000,
+  "clusters": 1000,
+  "span": [
+    3213035000,
+    3213036000
+  ],
+  "created_at": "2026-12-10T18:05:53Z",
+  "host": "mini",
+  "git_head": "c056b5f36a99f1e51876b65c423fa13aaeff7ade",
+  "note": "S213 confirmation redeal, block f of eight: contender_w256_lcc32 vs served R56, 7,840 fresh seat-swapped deals in all, 300 s play cap; this block uses all 1,000 seeds. Replaces the void s213-confirm attempt (ABORT 12-10 under host contention; its windows are spent and never read). Read once, pooled, under the two-stage confirmation bar. Board #1263 row S213. This reservation grants no launch authority."
+}

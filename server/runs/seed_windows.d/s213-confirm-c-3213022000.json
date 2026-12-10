@@ -1,0 +1,14 @@
+{
+  "name": "s213-confirm-c-3213022000",
+  "purpose": "screen",
+  "seed0": 3213022000,
+  "clusters": 1000,
+  "span": [
+    3213022000,
+    3213023000
+  ],
+  "created_at": "2026-12-10T12:57:00Z",
+  "host": "mini",
+  "git_head": "dbdc85707834b7734c8984b8fc02be7bb4dcb9a3",
+  "note": "S213 confirmation, block c of eight: contender_w256_lcc32 vs served R56, 7,840 fresh seat-swapped deals in all, 300 s play cap; this block uses all 1,000 seeds. The harness caps one window at 1,000 deals, hence eight windows. Read once, pooled, under the two-stage confirmation bar. Board #1263 row S213. This reservation grants no launch authority."
+}

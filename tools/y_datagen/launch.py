@@ -82,6 +82,7 @@ def _s190_census_binding(spec):
         ('arms.r2', ('baseline', 'end-only', 'wide')),
         ('arms.r3', ('end-only', 'wide')),
         ('arms.r4', ('wide',)),
+        ('arms.r5', ('combo',)),
     )
     for name, arms in arm_sets:
         wrapper = lane / f'{name}.sh'

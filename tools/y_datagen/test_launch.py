@@ -45,7 +45,7 @@ def s190_spec(tmp_path, monkeypatch):
     lane = tmp_path / 'fleet' / 'claude-s190-corun'
     lane.mkdir(parents=True)
     pins = {}
-    for name in ('arms.r2', 'arms.r3', 'arms.r4'):
+    for name in ('arms.r2', 'arms.r3', 'arms.r4', 'arms.r5'):
         wrapper = lane / f'{name}.sh'
         wrapper.write_text(f'#!/bin/bash\n# {name}\n')
         pins[str(wrapper)] = launch.sha256(wrapper)
@@ -55,7 +55,7 @@ def s190_spec(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(('name', 'arm'), [
     ('arms.r2', 'baseline'), ('arms.r2', 'end-only'), ('arms.r2', 'wide'),
-    ('arms.r3', 'end-only'), ('arms.r3', 'wide'), ('arms.r4', 'wide'),
+    ('arms.r3', 'end-only'), ('arms.r3', 'wide'), ('arms.r4', 'wide'), ('arms.r5', 'combo'),
 ])
 def test_s190_census_requires_exact_released_child(s190_spec, monkeypatch, name, arm):
     lane, spec = s190_spec
@@ -93,7 +93,14 @@ def test_s190_binding_requires_pinned_labeled_tranche_and_canonical_argv(s190_sp
     r4_parent = ('bash', f'bash {lane / "arms.r4.sh"}')
     assert (r4_parent, argv) not in bindings
     assert (r4_parent, argv.replace(' baseline ', ' end-only ')) not in bindings
-    assert len(bindings) == 6
+    r5_parent = ('bash', f'bash {lane / "arms.r5.sh"}')
+    assert (r5_parent, argv) not in bindings
+    combo = argv.replace(' baseline ', ' combo ')
+    assert (r5_parent, combo) in bindings
+    pinned = dict(spec, s190_baseline_argv=argv + ' --prefetch 2 --defer-stats --resident-shard')
+    assert (r5_parent, combo) not in launch._s190_census_binding(pinned)
+    assert (r5_parent, combo + ' --prefetch 2 --defer-stats --resident-shard') in launch._s190_census_binding(pinned)
+    assert len(bindings) == 7
     with pytest.raises(launch.Refused, match='pinned supervisor'):
         launch._s190_census_binding(dict(spec, files={}))
     for changed_argv in (argv.replace('baseline', 'wide'), argv.replace('dev.s190.scratch_polish', 'dev.other'),

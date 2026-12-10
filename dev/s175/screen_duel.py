@@ -518,6 +518,18 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_mod
     return _score(result, dict(ex=names["ex"], defender=names["def"]), levels, points, samples)
 
 
+def _apply_rt6_waiver(
+    args: argparse.Namespace, parser: argparse.ArgumentParser, options: dict[str, Path | str | bool],
+) -> None:
+    if args.rt6_screen_waiver:
+        waiver = waiver_identity(confirmation=args.confirmation)
+        seed0 = 3010010000 if args.confirmation else 3010000000
+        if args.arm != RT6_ARM or args.seed0 != seed0 or args.rt6_screen_waiver != waiver["window"]:
+            parser.error("the RT6 waiver is restricted to its registered stage and window")
+        options["rt6_screen_waiver"] = args.rt6_screen_waiver
+        options["confirmation"] = args.confirmation
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out-root", required=True, type=Path)
@@ -564,13 +576,7 @@ def main(argv=None):
         options["initializer_path"] = args.initializer_path
     if args.r56_initializer_package is not None:
         options["r56_initializer_package"] = args.r56_initializer_package
-    if args.rt6_screen_waiver:
-        waiver = waiver_identity(confirmation=args.confirmation)
-        seed0 = 3010010000 if args.confirmation else 3010000000
-        if args.arm != RT6_ARM or args.seed0 != seed0 or args.rt6_screen_waiver != waiver["window"]:
-            parser.error("the RT6 waiver is restricted to its registered stage and window")
-        options["rt6_screen_waiver"] = args.rt6_screen_waiver
-        options["confirmation"] = args.confirmation
+    _apply_rt6_waiver(args, parser, options)
     if args.arm_a_only:
         options["arm_a_only"] = True
     if args.arm_b_only:

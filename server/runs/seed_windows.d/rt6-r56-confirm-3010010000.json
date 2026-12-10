@@ -1,0 +1,14 @@
+{
+  "name": "rt6-r56-confirm-3010010000",
+  "purpose": "screen",
+  "seed0": 3010010000,
+  "clusters": 7840,
+  "span": [
+    3010010000,
+    3010017840
+  ],
+  "created_at": "2026-12-10T07:46:53+00:00",
+  "host": "mini",
+  "git_head": "ca2db30c8179b1962f68612a3294a870043af926",
+  "note": "Paired RT6 confirmation against served R56. Requires checkpoint eligibility and guarded packet admission before use."
+}

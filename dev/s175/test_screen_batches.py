@@ -34,11 +34,13 @@ def wire(produced, monkeypatch, *, fault=False, confirmation=False, waiver=False
     if confirmation:
         monkeypatch.setattr(reader.screen_duel, "CONFIRM_DEALS", len(slots))
         registry = root / "seed_windows.json"
-        entries = [registry_entry("original-screen", 8, 2), registry_entry("fresh-confirmation", 10, len(slots))]
+        original = reader.screen_duel.RT6_WINDOW if arm == reader.screen_duel.RT6_ARM else "original-screen"
+        entries = [registry_entry(original, 8, 2), registry_entry("fresh-confirmation", 10, len(slots))]
         registry.write_text(json.dumps(dict(schema=reader.seeds.SCHEMA, windows=entries)))
         monkeypatch.setattr(reader.seeds, "DEFAULT_REGISTRY", registry)
         pins = sealed(root, raw, rehearsal=False, reservation_change=lambda reservation:
                       reservation.update(arm=arm, stage="confirmation", window="fresh-confirmation",
+                                         source_sha256=reader.source_digests(arm),
                                          fault_policy=reader.screen_duel.REVISED_FAULT_POLICY))
     elif arm == reader.screen_duel.RT6_ARM:
         pins = rt6_reservation(root, raw, slots, monkeypatch, waiver=waiver)
@@ -188,12 +190,15 @@ def test_confirmation_size_needs_explicit_stage():
     with pytest.raises(ValueError, match="confirmation requires"):
         duel._reservation("A", 1, 3_920, False, confirmation=True)
     duel._reservation(duel.UNIFIED_BURY_ARM, 1, 7_840, False, confirmation=True)
+    duel._reservation(duel.RT6_ARM, 1, 7_840, False, confirmation=True)
+    with pytest.raises(ValueError, match="confirmation requires"):
+        duel._reservation(duel.RT6_ARM, 1, 3_920, False, confirmation=True)
     with pytest.raises(ValueError, match=r"requires A\+ubv"):
         duel._reservation(duel.WIDE_BURY_ARM, 1, 7_840, False, confirmation=True)
 
 
 
-@pytest.mark.parametrize("produced", [reader.screen_duel.UNIFIED_BURY_ARM], indirect=True)
+@pytest.mark.parametrize("produced", [reader.screen_duel.UNIFIED_BURY_ARM, reader.screen_duel.RT6_ARM], indirect=True)
 @pytest.mark.parametrize("defect", ["overlap", "missing", "wrong-range"])
 def test_confirmation_refuses_wrong_registry_before_creating_chunks(produced, monkeypatch, defect):
     root, _, args = wire(produced, monkeypatch, confirmation=True)
@@ -232,3 +237,60 @@ def test_confirmation_belief_allowance_binds_to_both_sides(produced, monkeypatch
                               terminal_sha256=terminal)
     assert ("outcome" in result) is (extra == 0)
     assert result["validity"]["detail"]["counts"]["def/belief_fallback"][0] == 1 + extra
+
+
+@pytest.mark.usefixtures("produced")
+@pytest.mark.parametrize("produced", [reader.screen_duel.RT6_ARM], indirect=True)
+@pytest.mark.parametrize("mean, lower, verdict", [(0.004, 0.001, "FAIL"), (0.005, 0.001, "PASS"),
+                                                  (0.005, 0.0, "FAIL")])
+def test_rt6_confirmation_reaches_its_r56_bar(request, monkeypatch, mean, lower, verdict):
+    root, _, args = wire(request.getfixturevalue("produced"), monkeypatch, confirmation=True)
+    terminal = batches.run(root, **args)
+    monkeypatch.setattr(reader.screen_duel.readout, "boot",
+                        lambda values, **opts: {"mean": mean, "lb80": 0.003, "ci95": [lower, 0.008]})
+    pins = {
+        "arm": args["arm"], "reader": "codex", "reservation_sha256": args["reservation_sha"],
+        "terminal_sha256": terminal,
+    }
+    result = reader.read_once(root, **pins)
+    assert result["verdict"] == verdict and result["stage"] == "confirmation"
+    assert result["bar"] == {"mean": 0.005, "lb95_two_sided": 0.0}
+    assert result["window"] == "fresh-confirmation"
+    assert result["validated_deals"] == 2
+    assert result["declare_timing"]["R56"]["n"] > 0
+    assert "R56" in result["play_timing"]
+    (root / reader.SLOT_NAME).unlink()
+    assert reader.read_once(root, **pins, saved_only=True) == result
+
+
+@pytest.mark.usefixtures("produced")
+@pytest.mark.parametrize("produced", [reader.screen_duel.RT6_ARM], indirect=True)
+def test_rt6_confirmation_cannot_reuse_the_screen_window(request, monkeypatch):
+    root, _, args = wire(request.getfixturevalue("produced"), monkeypatch, confirmation=True)
+    path = root / "reservation.json"
+    reservation = json.loads(path.read_bytes())
+    reservation["window"] = reader.screen_duel.RT6_WINDOW
+    path.write_text(json.dumps(reservation))
+    args["reservation_sha"] = reader._sha(path.read_bytes())
+    with pytest.raises(ValueError, match="requires a fresh window"):
+        batches.run(root, **args)
+    assert not (root / "chunks").exists()
+
+
+@pytest.mark.parametrize("confirmation, waiver, seed", [
+    (True, reader.screen_duel.RT6_WINDOW, "3010010000"),
+    (False, reader.screen_duel.RT6_CONFIRM_WINDOW, "3010000000"),
+    (True, reader.screen_duel.RT6_CONFIRM_WINDOW, "3010020000"),
+])
+def test_rt6_waiver_refuses_wrong_stage_or_window(capsys, confirmation, waiver, seed):
+    duel = reader.screen_duel
+    argv = ["--arm", duel.RT6_ARM, "--rt6-screen-waiver", waiver,
+            "--seed0", seed, "--deals", "1", "--out-root", "/unused",
+            "--package-dir", "/unused", "--r55-inputs-sha256", "a" * 64, "--fit-settings-sha256", "b" * 64,
+            "--init-sha256", "c" * 64, "--baseline-sha256", "c" * 64]
+    if confirmation:
+        argv.append("--confirmation")
+    with pytest.raises(SystemExit) as error:
+        duel.main(argv)
+    assert error.value.code == 2
+    assert "restricted to its registered stage and window" in capsys.readouterr().err

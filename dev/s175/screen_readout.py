@@ -124,8 +124,8 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
     confirmation = "stage" in reservation
     if confirmation:
         _require(reservation["stage"] == "confirmation", "unknown S175 reservation stage")
-        _require(arm == screen_duel.UNIFIED_BURY_ARM and reservation.get("fault_policy") == screen_duel.REVISED_FAULT_POLICY,
-                 "A+ubv confirmation requires its reserved fault policy")
+        _require(arm in screen_duel.CONFIRM_ARMS and reservation.get("fault_policy") == screen_duel.REVISED_FAULT_POLICY,
+                 "confirmation requires a supported arm and its reserved fault policy")
         required.update(("stage", "window", "fault_policy"))
     elif "fault_policy" in reservation:
         _require(arm in ("B", *screen_duel.PAIRED_ARMS) and reservation["fault_policy"] == screen_duel.REVISED_FAULT_POLICY
@@ -136,9 +136,10 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
     if reserved_window:
         required.add("window")
     if "heldout_waiver" in reservation:
+        identity = screen_duel.waiver_identity(confirmation=confirmation)
         _require(arm == screen_duel.RT6_ARM and reserved_window
-                 and reservation.get("window") == screen_duel.RT6_WINDOW
-                 and reservation["heldout_waiver"] == screen_duel.waiver_identity(), "wrong RT6 screen waiver")
+                 and reservation.get("window") == identity["window"]
+                 and reservation["heldout_waiver"] == identity, "wrong RT6 waiver for this stage and window")
         required.add("heldout_waiver")
     _require(reservation.keys() == required and reservation["schema"] == RESERVATION_SCHEMA
              and reservation["root"] == str(root) and reservation["arm"] == arm,
@@ -176,8 +177,9 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
         _require(isinstance(name, str) and name, "comparison requires a named registered window")
         _require(arm != screen_duel.COMBO_ARM or name in (screen_duel.COMBO_WINDOW, screen_duel.COMBO_R2_WINDOW),
                  "the combo requires its own reserved window")
-        _require(arm != screen_duel.RT6_ARM or name == screen_duel.RT6_WINDOW,
-                 "RT6 requires its registered screen window")
+        _require(arm != screen_duel.RT6_ARM or (name == screen_duel.RT6_WINDOW) != confirmation,
+                 "RT6 confirmation requires a fresh window" if confirmation
+                 else "RT6 requires its registered screen window")
         registry = seeds.load(seeds.DEFAULT_REGISTRY)
         entry = seeds.find(registry, name)
         _require(entry is not None and (entry["purpose"], entry["seed0"], entry["clusters"])

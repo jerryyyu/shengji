@@ -42,7 +42,7 @@ ROW_FIELDS = va.CORE_OUTCOME_FIELDS + ("kitty_points", "last_trick_winner", "ex_
                                        "ex_attacker_points_signed", "ex_role")
 
 
-def boot(values, reps=REPS, *, ci80=False):
+def boot(values, reps=REPS, *, ci80=False, lb95_one_sided: bool = False):
     a = np.asarray(values, float)
     means = a[np.random.default_rng(1).integers(0, len(a), size=(reps, len(a)))].mean(axis=1)
     result = dict(n=len(a), mean=float(a.mean()), sd=float(a.std(ddof=1)) if len(a) > 1 else None,
@@ -50,6 +50,8 @@ def boot(values, reps=REPS, *, ci80=False):
                 lb80=float(np.percentile(means, 20.0)))
     if ci80:
         result["ci80"] = [float(np.percentile(means, q)) for q in (10, 90)]
+    if lb95_one_sided:
+        result["lb95_one_sided"] = float(np.percentile(means, 5.0))
     return result
 
 

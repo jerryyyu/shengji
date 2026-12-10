@@ -22,6 +22,8 @@ from sz2_export_arm import PARITY_DATA, PARITY_REQUEST, PARITY_ROWS, TEMPERATURE
 
 RT6_WAIVER_AUTHORITY = "https://github.com/jerryyyu/shengji/issues/2202#issuecomment-7572127381"
 RT6_WAIVER_WINDOW = "rt6-r56-screen-3010000000"
+RT6_CONFIRM_WINDOW = "rt6-r56-confirm-3010010000"
+RT6_CONFIRM_AUTHORITY = "https://github.com/jerryyyu/shengji/issues/2202#issuecomment-7586644130"
 RT6_WAIVER_REPORT_SHA = "194567b8771871c967c9ea4cd1327061b2d5b30cd5bcb31cc57e53b4b74b82d2"
 RT6_WAIVER_SELECTED_SHA = "b9fc1037e7e70e19451e18f9b5ce8734ffa327bca0803624d24dba2470fb16fd"
 
@@ -29,7 +31,7 @@ RT6_WAIVER_SELECTED_SHA = "b9fc1037e7e70e19451e18f9b5ce8734ffa327bca0803624d24db
 def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256,
                        baseline_sha256=None, *, source_root=None, initializer_path=None, arm_a_only=False, arm_b_only=False,
                        heldout_source_root=None, r56_initializer_package: Path | None = None,
-                       rt6_screen_waiver: str | None = None):
+                       rt6_screen_waiver: str | None = None, confirmation: bool = False):
     if arm not in ("A", "B"):
         raise ValueError(f"unknown matched fit arm {arm!r}")
     r55_fit_inputs.require_bound_fit(root, r55_inputs_sha256)
@@ -44,9 +46,9 @@ def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_s
     waiver_sha = None
     if rt6_screen_waiver is not None:
         scope = (rt6_screen_waiver, arm, arm_a_only, arm_b_only, selected_sha, epoch)
-        if (scope != (RT6_WAIVER_WINDOW, "A", True, False, RT6_WAIVER_SELECTED_SHA, 0)
+        if (scope != (waiver_identity(confirmation=confirmation)["window"], "A", True, False, RT6_WAIVER_SELECTED_SHA, 0)
                 or r56_initializer_package is None or baseline_sha256 is None):
-            raise ValueError("waiver is limited to the named RT6 A screen and checkpoint")
+            raise ValueError("waiver is limited to the named RT6 A stage and checkpoint")
         waiver_sha = RT6_WAIVER_REPORT_SHA
     if baseline_sha256 is not None:
         selection = heldout_loss.selection_identity(selected, selected_sha, epoch, fit_settings_sha256, init_sha256)
@@ -85,7 +87,7 @@ def _check_initializer(initializer: Path, init_sha256: str, r56_initializer_pack
 def verified_duel_env(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256,
                       baseline_sha256, *, source_root=None, initializer_path=None, arm_a_only=False, arm_b_only=False,
                       heldout_source_root=None, r56_initializer_package: Path | None = None,
-                      rt6_screen_waiver: str | None = None):
+                      rt6_screen_waiver: str | None = None, confirmation: bool = False):
     """Return the two eligible serving package pins and their paths."""
     if not baseline_sha256:
         raise ValueError("a paired duel requires the matched baseline pin")
@@ -94,7 +96,7 @@ def verified_duel_env(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sh
         root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256, baseline_sha256,
         source_root=source_root, initializer_path=initializer_path, arm_a_only=arm_a_only,
         arm_b_only=arm_b_only, heldout_source_root=heldout_source_root,
-        r56_initializer_package=r56_initializer_package, rt6_screen_waiver=rt6_screen_waiver,
+        r56_initializer_package=r56_initializer_package, rt6_screen_waiver=rt6_screen_waiver, confirmation=confirmation,
     )
     note = _export_note(arm, r56_initializer_package)
     unified, unified_sha, belief, belief_sha = verified_pair(
@@ -156,8 +158,10 @@ def _export(args: argparse.Namespace, identity: tuple[Path, str, str, str, str],
                            parity_data, _parity_rows(args.r56_initializer_package), root_heads=True, **options)
 
 
-def waiver_identity() -> dict[str, str | bool]:
-    return {"authority": RT6_WAIVER_AUTHORITY, "window": RT6_WAIVER_WINDOW,
+def waiver_identity(*, confirmation: bool = False) -> dict[str, str | bool]:
+    authority, window = ((RT6_CONFIRM_AUTHORITY, RT6_CONFIRM_WINDOW) if confirmation
+                         else (RT6_WAIVER_AUTHORITY, RT6_WAIVER_WINDOW))
+    return {"authority": authority, "window": window,
             "report_sha256": RT6_WAIVER_REPORT_SHA, "offline_pass": False,
             "selected_sha256": RT6_WAIVER_SELECTED_SHA}
 

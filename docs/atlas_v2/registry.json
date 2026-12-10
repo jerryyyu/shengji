@@ -5999,6 +5999,56 @@
    "takeaway": "R56 beats R52 by +0.148 (92% of summed steps, PASS); anchor bar FAILS only on R52 < R50 vs SmartBot by 0.006.",
    "note": "Read once by dev/s212/reader.py (Claude; Codex PASS 7474254661 and freeze PASS) on the sealed 10,000-slot terminal 058b45019a16c4864bf226942f60b5a289f1dca361f157a7e765ff888d1a298a; verdict sha256 a84186db80f283af4c8177a4e88af1bb667e123281c1c25584288455d77474c4. All nine pairings VALID: 0 faulted deals, 0 play/belief/bury/declare fallbacks, 0 declaration-census problems. T1 bar mean >= +0.0804 (50% of +0.16075 = R53 +0.0521 + R55 +0.0612 + R56 +0.04745) with LB95 > 0. T2 means vs mc-strong R50 +0.6365, R52 +0.6525, R55 +0.7335, R56 +0.756 (monotone; R56-R55 LB80 +0.008, PASS); vs SmartBot R50 +0.815, R52 +0.809, R55 +0.849, R56 +0.8765 (not monotone; R56-R55 LB80 +0.0145). Claim limits: R50/R52 on today's tree, not their served bytes; anchors read release generality vs fixed heuristics, not strength vs humans; the R52-R50 paired difference was not predeclared and is not computed. Lane terminal ABORT rc=4 came from a post-read summary-line quoting bug after the reader's rc 0. Exploiter probe proposed, not run. Archive readouts/s212/ (SHA256SUMS 842f0a93).",
    "ref": "https://github.com/jerryyyu/shengji/issues/1263#issuecomment-7483624472"
+  },
+  {
+   "status": "sealed",
+   "box": "mini",
+   "form": "card play",
+   "instrument_kind": "matched-deals",
+   "confidence": null,
+   "date": "2026-12-10",
+   "id": "s213",
+   "title": "S213 contender refinement + LCC32 vs R56",
+   "candidate": "Release 56 as served plus zero-retrain adaptive contender world refinement (W64 base pass, then paired W256 batches for unresolved contenders drawn from the cached belief proposal) and, in the lcc32 arm, cached-proposal held-out lead confirmation (policy ranks 9-32 on 32 worlds, up to 2 challengers); #2373 at 0c4fbf115; Mac mini, compiled build",
+   "comparator": "release 56 as served (manifest r56.json 1bb91212), head to head on the same deals",
+   "vs": 55,
+   "vs_group": "release 56 as served, NOT release 55 (release 56 has no Atlas baseline row yet): paired seat-swapped duels; the DEV (1,000 deals, both arms) and the lcc32-only screen (3,920 fresh deals) are on disjoint windows",
+   "named_comparator": "release 56 as served",
+   "instrument": "Paired seat-swapped rank-mixed deals on the Mac mini (4 P-core processes), 300 s play cap; DEV 1,000 deals from 3213000000 per arm; screen 3,920 deals over 3213010000/3213011000/3213012000/3213013000 (the harness caps a window at 1,000); every row validated (worlds delivered, declare/bury receipts, mirror consistency, zero errors/fallbacks); predeclared bars on #1263: DEV mean >= +0.015 and LB80 > 0 and p90 <= R56 + 0.5 s; screen (two-stage) mean >= +0.005 and LB80 > 0",
+   "seeds": "3213000000 3213010000 3213011000 3213012000 3213013000 (mini)",
+   "family": "one lcc32 screen (primary) plus the two-arm DEV that preceded it",
+   "results": [
+    {
+     "arm": "screen lcc32",
+     "label": "lcc32 vs R56, screen 3,920 (PASS)",
+     "role": "primary",
+     "confidence": 0.95,
+     "point": 0.01543,
+     "lo": 0.00204,
+     "hi": 0.0287
+    },
+    {
+     "arm": "DEV lcc32",
+     "label": "lcc32 vs R56, DEV 1,000 (FAIL by 0.0005)",
+     "role": "secondary",
+     "confidence": 0.95,
+     "point": 0.0145,
+     "lo": -0.01,
+     "hi": 0.0385
+    },
+    {
+     "arm": "DEV w256",
+     "label": "w256 vs R56, DEV 1,000 (FAIL)",
+     "role": "secondary",
+     "confidence": 0.95,
+     "point": 0.0085,
+     "lo": -0.0155,
+     "hi": 0.0325
+    }
+   ],
+   "takeaway": "lcc32 beats R56 by +0.0154 on the 3,920-deal screen (LB80 +0.0097, PASS); earns a 7,840-deal confirmation, not a release.",
+   "note": "Screen read once by read_s213_screen.py r3 (sha256 43d4308b; Codex PASS #2556) on terminal 2e520134cda677bffb3cc4ebdeab84c54e2e04e323ca91fc9253d558820eb646: n 3920, mean +0.01543, CI95 [+0.00204, +0.02870], LB80 +0.00969, sd 0.4203; per block +0.008/+0.002/+0.021/+0.032; 0 errors and fallbacks over 249,512 candidate decisions (refinement applied 151,229, winner changed 13,715; lead confirmation completed 5,695, applied 2,986). Decision p90 0.241 s vs R56 0.089 s on the Mini (information only, not Fly latency). DEV (terminal 1f2ced82, bar mean >= +0.015 and LB80 > 0): lcc32 +0.0145 LB80 +0.004 FAIL by 0.0005; w256 +0.0085 LB80 -0.002 FAIL. Claim limits: a screen PASS, not a confirmation or a release; Fly timing open; deploy is Jerry's. Archives readouts/s213-screen/ (SHA256SUMS 955f93d1) and readouts/s213-dev/ (SHA256SUMS 03a08f92).",
+   "ref": "https://github.com/jerryyyu/shengji/issues/1263#issuecomment-7576320428"
   }
  ],
  "context_screens": [

@@ -14,7 +14,7 @@ about: Card games
 schema: FAQPage
 ---
 
-Most card game lists stop at poker, rummy and solitaire. These eight are underrated: popular where they come from, and rarely on English-language lists. Omi, from Sri Lanka, has a Wikipedia article only in Sinhala, read 2,198 times in a year. [The table below](#how-often-each-game-is-looked-up) counts the rest, up to Big Two, which out-draws Spades. All eight work with four players.
+Most card game lists stop at poker, rummy and solitaire. These eight are underrated: popular where they come from, and rarely on English-language lists. Omi, from Sri Lanka, has a Wikipedia article only in Sinhala, which recorded 2,198 page views in a year. [The table below](#how-often-each-game-is-looked-up) counts the rest, up to Big Two, which out-draws Spades. All eight work with four players.
 
 ## 1. Sheng Ji (China)
 
@@ -146,7 +146,7 @@ Six more. The rules, and where each game is played, are from [pagat.com](https:/
 | Cuarenta | 8,881 | #5 |
 | Bid Whist | 17,553 | honorable mention |
 | Tute | 24,049 | honorable mention |
-| Twenty-Nine | 27,309 | #2 |
+| Twenty-Nine (as "Twenty-eight") | 27,309 | #2 |
 | Klaverjas | 37,891 | honorable mention |
 | Sueca | 39,206 | #4 |
 | Sheng Ji | 39,984 | #1 |
@@ -173,11 +173,11 @@ On this list, Omi. Sri Lanka's partnership game has a Wikipedia article only in 
 
 ### What is the least popular card game?
 
-Nobody counts card players worldwide, so there's no exact answer. Wikipedia lookups are the closest public measure, and by that Omi comes last of the games here, then Cuarenta. A game can be looked up rarely and still fill tables at home.
+Nobody counts card players worldwide, so there's no exact answer. What can be counted is lookups: of the Wikipedia articles in our table, Omi's had the fewest views, then Cuarenta's. A game can be looked up rarely and still fill tables at home.
 
 ### What are some niche card games?
 
-Games with a big following in one place and little anywhere else. Omi, Cuarenta, Bid Whist, Tute, Twenty-Nine, Klaverjas, Sueca and Sheng Ji all drew under 40,000 Wikipedia views in a year. Bid Whist is a different kind of niche: pagat.com describes it as very popular among African Americans, and nearly all its lookups are in English.
+Games with a big following in one place and little anywhere else. Omi, Cuarenta, Bid Whist, Tute, Klaverjas, Sueca and Sheng Ji all drew under 40,000 Wikipedia views in a year. Bid Whist is a different kind of niche: pagat.com describes it as very popular among African Americans, and nearly all its lookups are in English.
 
 ### What is the best lesser-known card game?
 

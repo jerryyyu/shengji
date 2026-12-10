@@ -1,0 +1,14 @@
+{
+  "name": "s213-screen-a-3213010000",
+  "purpose": "screen",
+  "seed0": 3213010000,
+  "clusters": 1000,
+  "span": [
+    3213010000,
+    3213011000
+  ],
+  "created_at": "2026-12-10T01:50:43Z",
+  "host": "mini",
+  "git_head": "ebf870fd980477f51c8e1e8a67e5bd736acf94d8",
+  "note": "S213 screen, block a of four: contender_w256_lcc32 vs served R56, 3,920 seat-swapped deals in all, 300 s play cap; this block uses all 1,000 seeds. The harness caps one window at 1,000 deals, hence four windows. Read once, pooled, under the two-stage screen bar. Board #1263 row S213. This reservation grants no launch authority."
+}

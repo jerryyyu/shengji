@@ -14,7 +14,21 @@ def registry_entry(name, start, deals):
                 created_at="fixture", host="fixture", git_head="a"*40, note="fixture")
 
 
-def wire(produced, monkeypatch, *, fault=False, confirmation=False):
+def rt6_reservation(root, raw, slots, monkeypatch, *, waiver):
+    duel = reader.screen_duel
+    monkeypatch.setattr(duel, "SCREEN_DEALS", len(slots))
+    registry = root / "seed_windows.json"
+    entry = registry_entry(duel.RT6_WINDOW, 10, len(slots))
+    registry.write_text(json.dumps({"schema": reader.seeds.SCHEMA, "windows": [entry]}))
+    monkeypatch.setattr(reader.seeds, "DEFAULT_REGISTRY", registry)
+    return sealed(root, raw, rehearsal=False, reservation_change=lambda reservation:
+                  reservation.update(arm=duel.RT6_ARM, window=entry["name"],
+                                     fault_policy=duel.REVISED_FAULT_POLICY,
+                                     source_sha256=reader.source_digests(duel.RT6_ARM),
+                                     **({"heldout_waiver": duel.waiver_identity()} if waiver else {})))
+
+
+def wire(produced, monkeypatch, *, fault=False, confirmation=False, waiver=False):
     root, raw, slots = produced
     arm = slots[0]["arm"]
     if confirmation:
@@ -26,6 +40,8 @@ def wire(produced, monkeypatch, *, fault=False, confirmation=False):
         pins = sealed(root, raw, rehearsal=False, reservation_change=lambda reservation:
                       reservation.update(arm=arm, stage="confirmation", window="fresh-confirmation",
                                          fault_policy=reader.screen_duel.REVISED_FAULT_POLICY))
+    elif arm == reader.screen_duel.RT6_ARM:
+        pins = rt6_reservation(root, raw, slots, monkeypatch, waiver=waiver)
     else:
         pins = sealed(root, raw)
     (root / reader.SLOT_NAME).unlink()
@@ -35,8 +51,23 @@ def wire(produced, monkeypatch, *, fault=False, confirmation=False):
     prefix = ["dev/s175/screen_duel.py", "--arm", arm, "--seed0", "10", "--package-dir", str(root),
               "--out-root", str(root), "--r55-inputs-sha256", "a"*64, "--fit-settings-sha256", "b"*64,
               "--init-sha256", "c"*64, "--baseline-sha256", "c"*64]
+    r56_package = root / "served-r56.npz"
+    if arm == reader.screen_duel.RT6_ARM:
+        prefix.extend(("--r56-initializer-package", str(r56_package)))
+    if waiver:
+        with pytest.raises(ValueError, match="omits the reserved RT6 waiver"):
+            batches._producer_args({"producer_prefix": prefix}, reservation)
+        prefix.extend(("--rt6-screen-waiver", reader.screen_duel.RT6_WINDOW))
     plan.write_text(json.dumps({"producer_prefix": prefix}))
-    monkeypatch.setattr(reader.screen_duel, "verified_duel_env", lambda *a, **k: reservation["package_env"])
+
+    def verified(*args, **options):
+        if arm == reader.screen_duel.RT6_ARM:
+            assert args[1] == "A" and options["arm_a_only"]
+            assert options["r56_initializer_package"] == r56_package
+            assert options.get("rt6_screen_waiver") == (reader.screen_duel.RT6_WINDOW if waiver else None)
+        return reservation["package_env"]
+
+    monkeypatch.setattr(reader.screen_duel, "verified_duel_env", verified)
 
     diagnostics = root / "fault-fixture.stderr"
     lines = diagnostics.read_text().splitlines() if diagnostics.exists() else []
@@ -68,6 +99,22 @@ def test_two_producer_batches_seal_and_reach_named_reader(produced, monkeypatch)
     assert result["validated_deals"] == 2 and result["verdict"] == "REHEARSAL_VALID"
     with pytest.raises(FileExistsError):
         batches.run(root, **args)
+
+
+@pytest.mark.usefixtures("produced")
+@pytest.mark.parametrize("produced", [reader.screen_duel.RT6_ARM], indirect=True)
+@pytest.mark.parametrize("waiver", [False, True])
+def test_rt6_batches_and_readout_bind_r56_comparator(request, monkeypatch, waiver):
+    root, raw, args = wire(request.getfixturevalue("produced"), monkeypatch, waiver=waiver)
+    terminal = batches.run(root, **args)
+    assert (root / reader.SLOT_NAME).read_bytes() == raw
+    result = reader.read_once(root, arm=args["arm"], reader="codex",
+                              reservation_sha256=args["reservation_sha"], terminal_sha256=terminal)
+    assert result["validated_deals"] == 2
+    assert result["window"] == reader.screen_duel.RT6_WINDOW
+    assert result.get("heldout_waiver") == (reader.screen_duel.waiver_identity() if waiver else None)
+    assert result["play_timing"]["R56"]["n"] > 0
+    assert "R55" not in result["play_timing"]
 
 
 def test_failed_chunk_is_preserved_without_a_terminal(produced, monkeypatch):

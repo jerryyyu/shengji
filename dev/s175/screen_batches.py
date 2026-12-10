@@ -35,7 +35,17 @@ def _producer_args(plan, reservation):
     if directories != reservation["package_dirs"]:
         raise ValueError("control package paths differ from the reservation")
     options = {}
-    for flag in ("--source-root", "--heldout-source-root", "--initializer-path"):
+    if "--rt6-screen-waiver" in flags:
+        waiver = required("--rt6-screen-waiver")
+        duel = contract.screen_duel
+        scope = (waiver, reservation.get("window"), reservation["arm"], reservation.get("rehearsal"))
+        if (scope != (duel.RT6_WINDOW, duel.RT6_WINDOW, duel.RT6_ARM, False)
+                or reservation.get("heldout_waiver") != duel.waiver_identity()):
+            raise ValueError("the RT6 screen waiver differs from the reservation")
+        options["rt6_screen_waiver"] = waiver
+    elif "heldout_waiver" in reservation:
+        raise ValueError("the producer plan omits the reserved RT6 waiver")
+    for flag in ("--source-root", "--heldout-source-root", "--initializer-path", "--r56-initializer-package"):
         if flag in flags:
             options[flag[2:].replace("-", "_")] = Path(required(flag))
     for arm_flag in ("arm-a-only", "arm-b-only"):

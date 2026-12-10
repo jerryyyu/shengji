@@ -87,6 +87,29 @@ def test_r56_initializer_package_to_rt6_export(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert screen_export.main([*argv, "--arm-a-only", "--duel-words", "--baseline-sha256", init_sha]) == 0
     assert f"SHENGJI_PV_UNIFIED_SHA256={package.package_sha256}" in json.loads(capsys.readouterr().out)
+    report_path = candidate / heldout_loss.A_REPORT_NAME
+    scores["value"] = heldout_loss._head_result(np.array([1., 1.]), np.array([2., 2.]), np.array([1, 1]), "value")
+    report["offline_pass"]["A"] = False
+    report_path.write_text(json.dumps(report))
+    monkeypatch.setattr(screen_export, "RT6_WAIVER_SELECTED_SHA", selection["selected_sha256"])
+    monkeypatch.setattr(screen_export, "RT6_WAIVER_REPORT_SHA", unified_seq.sha256_file(report_path))
+    verified = [*argv, "--arm-a-only", "--duel-words", "--baseline-sha256", init_sha]
+    waiver = ["--rt6-screen-waiver", screen_export.RT6_WAIVER_WINDOW]
+    with pytest.raises(ValueError, match="did not clear the offline bar"):
+        screen_export.main(verified)
+    with pytest.raises(ValueError, match="limited to the named RT6"):
+        screen_export.main([*argv, "--duel-words", "--baseline-sha256", init_sha, *waiver])
+    (arm / "export").rename(arm / "default-export")
+    assert screen_export.main([*argv, *parity_args, "--arm-a-only", "--baseline-sha256", init_sha, *waiver]) == 0
+    assert json.loads(capsys.readouterr().err)["offline_pass"] is False
+    package = load_unified_readout_numpy(arm / "export/cand.npz")
+    assert screen_export.main([*verified, *waiver]) == 0
+    captured = capsys.readouterr()
+    assert f"SHENGJI_PV_UNIFIED_SHA256={package.package_sha256}" in json.loads(captured.out)
+    assert json.loads(captured.err)["authority"] == screen_export.RT6_WAIVER_AUTHORITY
+    report_path.write_text(report_path.read_text() + "\n")
+    with pytest.raises(ValueError, match="named failed read"):
+        screen_export.main([*verified, *waiver])
     other = _readout_ckpt(tmp_path, seed=1)
     with pytest.raises(ValueError, match="different initializer"):
         screen_export._check_initializer(other, unified_seq.sha256_file(other), served)

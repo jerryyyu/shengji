@@ -39,11 +39,11 @@ def produced(tmp_path, capsys, monkeypatch, request):
                     leaf_first_trick_fallbacks=0, model_ids={"value": "c"*8},
                     unified_value=dict(package="c"*8, rows=32, trunk_forwards=1, error=None),
                 )
-            elif (arm in (duel.UNIFIED_DECLARE_ARM, duel.CAPACITY_ARM, *duel.WINDOWED_DEV_ARMS)
+            elif (arm in (duel.UNIFIED_DECLARE_ARM, duel.CAPACITY_ARM, *duel.WINDOWED_DEV_ARMS, duel.RT6_ARM)
                   or (name == "fixture-challenger" and arm in duel.BURY_ARMS)):
                 self.last_bury_record = dict(self.last_bury_record, model_ids={"value": "c"*8},
                                              unified_value=dict(package="c"*8, rows=64, trunk_forwards=1, error=None))
-                if arm == duel.COMBO_ARM and name == "fixture-control":
+                if arm in duel.R56_ARMS and name == "fixture-control":
                     self.last_bury_record["model_ids"]["value"] = "d87eed7e"
                     self.last_bury_record["unified_value"]["package"] = "d87eed7e"
 
@@ -108,6 +108,8 @@ def produced(tmp_path, capsys, monkeypatch, request):
             "--package-dir", str(root), "--seed0", "10", "--deals", "1"]
     if arm == duel.COMBO_ARM:
         del argv[4:12]
+    if arm == duel.RT6_ARM:
+        argv.extend(("--r56-initializer-package", str(root / "served-r56.npz")))
     for seed in ("10", "11"):
         assert duel.main([*argv, "--start-seed", seed]) == 0
     captured = capsys.readouterr()
@@ -231,6 +233,44 @@ def test_refuses_before_raw_or_claim(produced, monkeypatch, defect, reason):
     monkeypatch.setattr(reader, "_sealed_snapshot", lambda *_: pytest.fail("raw slots opened before authorization"))
     with pytest.raises(ValueError, match=reason):
         reader.read_once(actual, **pins)
+    assert not (root / "readout").exists()
+
+
+@pytest.mark.parametrize("produced", [duel.RT6_ARM], indirect=True)
+@pytest.mark.parametrize("dependency", ["dev/s175/screen_batches.py", "dev/s175/screen_export.py",
+                                       "dev/s175/heldout_loss.py",
+                                       "server/shengji/ai/unified_readout_numpy.py"])
+def test_rt6_refuses_changed_eligibility_source_before_read(produced, monkeypatch, dependency):
+    root, raw, _ = produced
+    source = reader.source_digests(duel.RT6_ARM)
+    assert dependency in source
+    source[dependency] = "0" * 64
+    pins = sealed(root, raw, reservation_change=lambda record:
+                  record.update(arm=duel.RT6_ARM, source_sha256=source))
+    pins["arm"] = duel.RT6_ARM
+    monkeypatch.setattr(reader, "_sealed_snapshot", lambda *_: pytest.fail("raw slots opened before source check"))
+    with pytest.raises(ValueError, match="reserved screen source differs"):
+        reader.read_once(root, **pins)
+    assert not (root / "readout").exists()
+
+
+@pytest.mark.parametrize("produced", [duel.RT6_ARM], indirect=True)
+def test_rt6_refuses_a_different_registered_window_without_reading_slots(produced, monkeypatch):
+    root, raw, slots = produced
+    monkeypatch.setattr(duel, "SCREEN_DEALS", len(slots))
+    monkeypatch.setattr(reader.seeds, "load", lambda _: {"windows": [
+        {"name": "another-screen", "purpose": "screen", "seed0": 10, "clusters": 2, "span": [10, 12]},
+    ]})
+
+    def reserve_other_window(row):
+        row.update(arm=duel.RT6_ARM, window="another-screen", fault_policy=duel.REVISED_FAULT_POLICY,
+                   source_sha256=reader.source_digests(duel.RT6_ARM))
+
+    pins = sealed(root, raw, rehearsal=False, reservation_change=reserve_other_window)
+    pins["arm"] = duel.RT6_ARM
+    monkeypatch.setattr(reader, "_sealed_snapshot", lambda *_: pytest.fail("raw slots opened before window check"))
+    with pytest.raises(ValueError, match="RT6 requires its registered screen window"):
+        reader.read_once(root, **pins)
     assert not (root / "readout").exists()
 
 

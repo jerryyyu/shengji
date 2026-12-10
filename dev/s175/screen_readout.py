@@ -136,9 +136,10 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
     if reserved_window:
         required.add("window")
     if "heldout_waiver" in reservation:
+        identity = screen_duel.waiver_identity(confirmation=confirmation)
         _require(arm == screen_duel.RT6_ARM and reserved_window
-                 and reservation.get("window") == screen_duel.RT6_WINDOW
-                 and reservation["heldout_waiver"] == screen_duel.waiver_identity(), "wrong RT6 screen waiver")
+                 and reservation.get("window") == identity["window"]
+                 and reservation["heldout_waiver"] == identity, "wrong RT6 waiver for this stage and window")
         required.add("heldout_waiver")
     _require(reservation.keys() == required and reservation["schema"] == RESERVATION_SCHEMA
              and reservation["root"] == str(root) and reservation["arm"] == arm,

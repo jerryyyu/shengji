@@ -22,10 +22,10 @@ from shengji.eval import served_config
 from shengji.train.pv_search_policy import pv_env_recipe
 
 if __package__:
-    from .screen_export import RT6_WAIVER_WINDOW, verified_duel_env, waiver_identity
+    from .screen_export import RT6_CONFIRM_WINDOW, RT6_WAIVER_WINDOW, verified_duel_env, waiver_identity
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from screen_export import RT6_WAIVER_WINDOW, verified_duel_env, waiver_identity
+    from screen_export import RT6_CONFIRM_WINDOW, RT6_WAIVER_WINDOW, verified_duel_env, waiver_identity
 
 
 SCHEMA = "s175-paired-deal-v3"
@@ -342,6 +342,8 @@ def _record_times(samples, rows):
 def _score(result, names, levels, points, samples):
     s208 = result["arm"] == UNIFIED_DECLARE_ARM
     bootstrap = {"ci80": True} if s208 else {}
+    if result["arm"] == RT6_ARM and result.get("stage") == "confirmation":
+        bootstrap["lb95_one_sided"] = True
     levels, points = readout.boot(levels, **bootstrap), readout.boot(points, **bootstrap)
     timing = {side: readout.latency(samples[side]) for side in readout.SIDES}
     result.update(names=names, outcome=dict(levels=levels, points=points),
@@ -357,7 +359,8 @@ def _score(result, names, levels, points, samples):
             if result["arm"] == PAIRED_BURY_ARM:
                 result["bury_bar"] = dict(p99_seconds=1.0, fallbacks=0)
             elif "fault_policy" in result:
-                result["bury_bar"] = dict(p99_seconds=3, fallback_max_share=float(REVISED_FAULT_SHARE))
+                share = 0.0 if result["arm"] == RT6_ARM and result.get("stage") == "confirmation" else float(REVISED_FAULT_SHARE)
+                result["bury_bar"] = dict(p99_seconds=3, fallback_max_share=share)
     if result["arm"] in (*WINDOWED_DEV_ARMS, RT6_ARM):
         name = "R56" if result["arm"] in R56_ARMS else "A_ubv"
         result["play_timing"][name] = result["play_timing"].pop("R55")
@@ -376,11 +379,8 @@ def _score(result, names, levels, points, samples):
         result["declare_timing"] = {
             "R56" if result["arm"] == RT6_ARM else "R55": declare["def"], "candidate": declare["ex"],
         }
-        bar = {
-            "lb95_two_sided": readout.CONFIRM_BAR_LB95,
-            **({} if result["arm"] == RT6_ARM else {"mean": readout.CONFIRM_BAR_MEAN}),
-        }
-        passed = levels["ci95"][0] > bar["lb95_two_sided"] and levels["mean"] >= bar.get("mean", float("-inf"))
+        bar = dict(mean=readout.CONFIRM_BAR_MEAN, lb95_two_sided=readout.CONFIRM_BAR_LB95)
+        passed = levels["ci95"][0] > bar["lb95_two_sided"] and levels["mean"] >= bar["mean"]
     else:
         minimum_mean = {WIDE_BURY_ARM: WIDE_BURY_MEAN, CAPACITY_ARM: CAPACITY_MEAN,
                         PLAY_RIDER_ARM: 0.010, COMBO_ARM: 0.015}.get(
@@ -499,7 +499,8 @@ def analyze_records(records, *, arm, seed0, deals, names, rehearsal, unified_mod
         points.append(sum(row["ex_attacker_points_signed"] for _, row in rows) / 2)
     if len(levels) != deals:
         raise ValueError(f"incomplete S175 reservation: {len(levels)} of {deals} slots")
-    ceilings = readout.CEILINGS if fault_policy is None else dict.fromkeys(readout.CEILINGS, REVISED_FAULT_SHARE)
+    share = 0 if confirmation and arm == RT6_ARM else REVISED_FAULT_SHARE
+    ceilings = readout.CEILINGS if fault_policy is None else dict.fromkeys(readout.CEILINGS, share)
     validity = readout.va.arm_fault_ceilings(cohort, ceilings, arms=readout.SIDES)
     result.update(validity=validity, validated_deals=deals)
     if arm == CAPACITY_ARM:
@@ -529,7 +530,7 @@ def main(argv=None):
     parser.add_argument("--heldout-source-root", type=Path)
     parser.add_argument("--initializer-path", type=Path)
     parser.add_argument("--r56-initializer-package", type=Path)
-    parser.add_argument("--rt6-screen-waiver", choices=(RT6_WAIVER_WINDOW,))
+    parser.add_argument("--rt6-screen-waiver", choices=(RT6_WAIVER_WINDOW, RT6_CONFIRM_WINDOW))
     parser.add_argument("--arm-a-only", action="store_true")
     parser.add_argument("--package-dir", action="append", type=Path, required=True,
                         help="directory with control packages by their manifest basenames, repeatable")
@@ -564,9 +565,12 @@ def main(argv=None):
     if args.r56_initializer_package is not None:
         options["r56_initializer_package"] = args.r56_initializer_package
     if args.rt6_screen_waiver:
-        if args.confirmation or args.arm != RT6_ARM or args.seed0 != 3010000000:
-            parser.error("the RT6 waiver is restricted to the registered screen")
+        waiver = waiver_identity(confirmation=args.confirmation)
+        seed0 = 3010010000 if args.confirmation else 3010000000
+        if args.arm != RT6_ARM or args.seed0 != seed0 or args.rt6_screen_waiver != waiver["window"]:
+            parser.error("the RT6 waiver is restricted to its registered stage and window")
         options["rt6_screen_waiver"] = args.rt6_screen_waiver
+        options["confirmation"] = args.confirmation
     if args.arm_a_only:
         options["arm_a_only"] = True
     if args.arm_b_only:
@@ -574,7 +578,7 @@ def main(argv=None):
     package_env = eligible_screen_env(args.out_root, args.arm, args.r55_inputs_sha256,
                                     args.fit_settings_sha256, args.init_sha256, args.baseline_sha256, **options)
     if args.rt6_screen_waiver:
-        print(json.dumps(waiver_identity(), sort_keys=True), file=sys.stderr, flush=True)
+        print(json.dumps(waiver_identity(confirmation=args.confirmation), sort_keys=True), file=sys.stderr, flush=True)
     defender, challenger = side_envs(args.package_dir, package_env, args.arm)
     if not fast.is_active():
         raise ValueError("the paired producer requires the compiled R55 engine (SHENGJI_FAST=1)")

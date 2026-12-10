@@ -38,11 +38,12 @@ def _producer_args(plan, reservation):
     if "--rt6-screen-waiver" in flags:
         waiver = required("--rt6-screen-waiver")
         duel = contract.screen_duel
+        identity = duel.waiver_identity(confirmation=reservation.get("stage") == "confirmation")
         scope = (waiver, reservation.get("window"), reservation["arm"], reservation.get("rehearsal"))
-        if (scope != (duel.RT6_WINDOW, duel.RT6_WINDOW, duel.RT6_ARM, False)
-                or reservation.get("heldout_waiver") != duel.waiver_identity()):
-            raise ValueError("the RT6 screen waiver differs from the reservation")
-        options["rt6_screen_waiver"] = waiver
+        if (scope != (identity["window"], identity["window"], duel.RT6_ARM, False)
+                or reservation.get("heldout_waiver") != identity):
+            raise ValueError("the RT6 waiver differs from the reserved stage and window")
+        options.update(rt6_screen_waiver=waiver, confirmation=identity["window"] == duel.RT6_CONFIRM_WINDOW)
     elif "heldout_waiver" in reservation:
         raise ValueError("the producer plan omits the reserved RT6 waiver")
     for flag in ("--source-root", "--heldout-source-root", "--initializer-path", "--r56-initializer-package"):

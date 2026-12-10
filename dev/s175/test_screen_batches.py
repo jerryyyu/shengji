@@ -241,19 +241,20 @@ def test_confirmation_belief_allowance_binds_to_both_sides(produced, monkeypatch
 
 @pytest.mark.usefixtures("produced")
 @pytest.mark.parametrize("produced", [reader.screen_duel.RT6_ARM], indirect=True)
-@pytest.mark.parametrize("lower, verdict", [(0.001, "PASS"), (0.0, "FAIL")])
-def test_rt6_confirmation_reaches_its_r56_bar(request, monkeypatch, lower, verdict):
+@pytest.mark.parametrize("mean, lower, verdict", [(0.004, 0.001, "FAIL"), (0.005, 0.001, "PASS"),
+                                                  (0.005, 0.0, "FAIL")])
+def test_rt6_confirmation_reaches_its_r56_bar(request, monkeypatch, mean, lower, verdict):
     root, _, args = wire(request.getfixturevalue("produced"), monkeypatch, confirmation=True)
     terminal = batches.run(root, **args)
     monkeypatch.setattr(reader.screen_duel.readout, "boot",
-                        lambda values: {"mean": 0.004, "lb80": 0.003, "ci95": [lower, 0.008]})
+                        lambda values, **opts: {"mean": mean, "lb80": 0.003, "ci95": [lower, 0.008]})
     pins = {
         "arm": args["arm"], "reader": "codex", "reservation_sha256": args["reservation_sha"],
         "terminal_sha256": terminal,
     }
     result = reader.read_once(root, **pins)
     assert result["verdict"] == verdict and result["stage"] == "confirmation"
-    assert result["bar"] == {"lb95_two_sided": 0.0}
+    assert result["bar"] == {"mean": 0.005, "lb95_two_sided": 0.0}
     assert result["window"] == "fresh-confirmation"
     assert result["validated_deals"] == 2
     assert result["declare_timing"]["R56"]["n"] > 0
@@ -276,13 +277,20 @@ def test_rt6_confirmation_cannot_reuse_the_screen_window(request, monkeypatch):
     assert not (root / "chunks").exists()
 
 
-def test_rt6_screen_waiver_cannot_qualify_confirmation(capsys):
+@pytest.mark.parametrize("confirmation, waiver, seed", [
+    (True, reader.screen_duel.RT6_WINDOW, "3010010000"),
+    (False, reader.screen_duel.RT6_CONFIRM_WINDOW, "3010000000"),
+    (True, reader.screen_duel.RT6_CONFIRM_WINDOW, "3010020000"),
+])
+def test_rt6_waiver_refuses_wrong_stage_or_window(capsys, confirmation, waiver, seed):
     duel = reader.screen_duel
-    argv = ["--arm", duel.RT6_ARM, "--confirmation", "--rt6-screen-waiver", duel.RT6_WINDOW,
-            "--seed0", "3010000000", "--deals", "1", "--out-root", "/unused",
+    argv = ["--arm", duel.RT6_ARM, "--rt6-screen-waiver", waiver,
+            "--seed0", seed, "--deals", "1", "--out-root", "/unused",
             "--package-dir", "/unused", "--r55-inputs-sha256", "a" * 64, "--fit-settings-sha256", "b" * 64,
             "--init-sha256", "c" * 64, "--baseline-sha256", "c" * 64]
+    if confirmation:
+        argv.append("--confirmation")
     with pytest.raises(SystemExit) as error:
         duel.main(argv)
     assert error.value.code == 2
-    assert "restricted to the registered screen" in capsys.readouterr().err
+    assert "restricted to its registered stage and window" in capsys.readouterr().err

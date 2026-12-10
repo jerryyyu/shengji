@@ -22,10 +22,10 @@ from shengji.eval import served_config
 from shengji.train.pv_search_policy import pv_env_recipe
 
 if __package__:
-    from .screen_export import verified_duel_env
+    from .screen_export import RT6_WAIVER_WINDOW, verified_duel_env, waiver_identity
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from screen_export import verified_duel_env
+    from screen_export import RT6_WAIVER_WINDOW, verified_duel_env, waiver_identity
 
 
 SCHEMA = "s175-paired-deal-v3"
@@ -46,7 +46,7 @@ CAPACITY_MEAN = 0.01
 PLAY_RIDER_ARM = "A-ubv-play-riders-vs-ubv"
 COMBO_ARM = "R56-s190-combo-vs-R56"
 RT6_ARM = "RT6-A-ubv-vs-R56"
-RT6_WINDOW = "rt6-r56-screen-3010000000"
+RT6_WINDOW = RT6_WAIVER_WINDOW
 R56_ARMS = (COMBO_ARM, RT6_ARM)
 COMBO_WINDOW = "s190-combo-2941260000"
 COMBO_R2_WINDOW = "s190-combo-r2-2941261000"
@@ -70,6 +70,8 @@ def package_keys(arm: str) -> set[str]:
 
 
 def eligible_screen_env(root, arm, *pins, **options):
+    if options.get("rt6_screen_waiver") is not None and arm != RT6_ARM:
+        raise ValueError("the named RT6 waiver cannot qualify another arm")
     if arm == COMBO_ARM:
         if any(pins) or options:
             raise ValueError("the combo uses its selected package, without a fit export override")
@@ -521,6 +523,7 @@ def main(argv=None):
     parser.add_argument("--heldout-source-root", type=Path)
     parser.add_argument("--initializer-path", type=Path)
     parser.add_argument("--r56-initializer-package", type=Path)
+    parser.add_argument("--rt6-screen-waiver", choices=(RT6_WAIVER_WINDOW,))
     parser.add_argument("--arm-a-only", action="store_true")
     parser.add_argument("--package-dir", action="append", type=Path, required=True,
                         help="directory with control packages by their manifest basenames, repeatable")
@@ -554,12 +557,18 @@ def main(argv=None):
         options["initializer_path"] = args.initializer_path
     if args.r56_initializer_package is not None:
         options["r56_initializer_package"] = args.r56_initializer_package
+    if args.rt6_screen_waiver:
+        if args.arm != RT6_ARM or args.seed0 != 3010000000:
+            parser.error("the RT6 waiver is restricted to the registered screen")
+        options["rt6_screen_waiver"] = args.rt6_screen_waiver
     if args.arm_a_only:
         options["arm_a_only"] = True
     if args.arm_b_only:
         options["arm_b_only"] = True
     package_env = eligible_screen_env(args.out_root, args.arm, args.r55_inputs_sha256,
                                     args.fit_settings_sha256, args.init_sha256, args.baseline_sha256, **options)
+    if args.rt6_screen_waiver:
+        print(json.dumps(waiver_identity(), sort_keys=True), file=sys.stderr, flush=True)
     defender, challenger = side_envs(args.package_dir, package_env, args.arm)
     if not fast.is_active():
         raise ValueError("the paired producer requires the compiled R55 engine (SHENGJI_FAST=1)")

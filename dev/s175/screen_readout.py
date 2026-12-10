@@ -135,6 +135,11 @@ def _reserved(root, arm, reader, reservation_sha256, *, producer_reader=None):
     reserved_window = windowed and reservation.get("rehearsal") is False
     if reserved_window:
         required.add("window")
+    if "heldout_waiver" in reservation:
+        _require(arm == screen_duel.RT6_ARM and reserved_window
+                 and reservation.get("window") == screen_duel.RT6_WINDOW
+                 and reservation["heldout_waiver"] == screen_duel.waiver_identity(), "wrong RT6 screen waiver")
+        required.add("heldout_waiver")
     _require(reservation.keys() == required and reservation["schema"] == RESERVATION_SCHEMA
              and reservation["root"] == str(root) and reservation["arm"] == arm,
              "reservation does not name this root and arm")
@@ -209,6 +214,8 @@ def terminal_identity(reservation, reservation_sha256):
         keys += ("fault_policy",)
         if reservation["arm"] in (*screen_duel.WINDOWED_DEV_ARMS, screen_duel.RT6_ARM):
             keys += ("window",)
+    if "heldout_waiver" in reservation:
+        keys += ("heldout_waiver",)
     return dict(schema=TERMINAL_SCHEMA, status="LANE DONE", reservation_sha256=reservation_sha256,
                 **{key: reservation[key] for key in keys})
 
@@ -266,7 +273,7 @@ def _saved(output, identity):
              and all(result.get(key) == identity[key] for key in ("arm", "seed0", "deals", "rehearsal",
                                                                  "reservation_sha256", "terminal_sha256",
                                                                  "slots_sha256"))
-             and all(result.get(key) == identity.get(key) for key in ("stage", "window", "fault_policy")),
+             and all(result.get(key) == identity.get(key) for key in ("stage", "window", "fault_policy", "heldout_waiver")),
              "saved result does not name this reservation")
     return result
 
@@ -302,6 +309,8 @@ def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_o
         identity["fault_policy"] = terminal["fault_policy"]
         if arm in (*screen_duel.WINDOWED_DEV_ARMS, screen_duel.RT6_ARM):
             identity["window"] = terminal["window"]
+    if "heldout_waiver" in terminal:
+        identity["heldout_waiver"] = terminal["heldout_waiver"]
     output = root / "readout"
     if revised:
         _require(not reservation["rehearsal"], "revised policy requires the full sealed screen")
@@ -340,6 +349,8 @@ def read_once(root, *, arm, reader, reservation_sha256, terminal_sha256, saved_o
         hold_check()
         if "window" in identity:
             result["window"] = identity["window"]
+        if "heldout_waiver" in identity:
+            result["heldout_waiver"] = identity["heldout_waiver"]
         return dict(result, reservation_sha256=reservation_sha256, terminal_sha256=terminal_sha256,
                     slots_sha256=terminal["slots_sha256"])
 

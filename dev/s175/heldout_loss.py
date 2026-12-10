@@ -540,7 +540,7 @@ def selection_identity(selected, digest, epoch, fit_pin, init_pin):
 
 
 def require_passing_report(root, arm, selection, corpus_pin, baseline_pin, *,
-                           arm_a_only=False, arm_b_only=False, report_selected=None):
+                           arm_a_only=False, arm_b_only=False, report_selected=None, waived_report_sha256: str | None = None):
     if arm_a_only and arm != "A":
         raise ValueError("an arm A report cannot qualify arm B")
     if arm_b_only and (arm != "B" or arm_a_only):
@@ -550,7 +550,7 @@ def require_passing_report(root, arm, selection, corpus_pin, baseline_pin, *,
         report_name, schema, required_arms = A_REPORT_NAME, A_REPORT_SCHEMA, {"A"}
     elif arm_b_only:
         report_name, schema, required_arms = B_REPORT_NAME, B_REPORT_SCHEMA, {"B"}
-    report, _ = r55_fit_inputs._read(root / report_name)
+    report, report_sha = r55_fit_inputs._read(root / report_name)
     if (report.get("schema") != schema or report.get("cluster_unit") != "deal"
             or report.get("r55_inputs_sha256") != corpus_pin
             or report.get("baseline_sha256") != baseline_pin):
@@ -567,7 +567,14 @@ def require_passing_report(root, arm, selection, corpus_pin, baseline_pin, *,
     passed = _clears_offline_bar(candidates.get(selected))
     if eligibility.get(arm) is not passed:
         raise ValueError(f"{arm}: held-out comparison verdict differs from its paired intervals")
-    if not passed:
+    _require_report_verdict(arm, report_sha, passed=passed, waived_report_sha256=waived_report_sha256)
+
+
+def _require_report_verdict(arm: str, report_sha: str, *, passed: bool, waived_report_sha256: str | None) -> None:
+    if waived_report_sha256 is not None:
+        if passed or report_sha != waived_report_sha256:
+            raise ValueError("held-out report differs from the named failed read")
+    elif not passed:
         raise ValueError(f"{arm}: held-out comparison did not clear the offline bar")
 
 

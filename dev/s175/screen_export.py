@@ -20,10 +20,16 @@ else:
 from sz2_duel_exports import verified_pair
 from sz2_export_arm import PARITY_DATA, PARITY_REQUEST, PARITY_ROWS, TEMPERATURE, export_selected
 
+RT6_WAIVER_AUTHORITY = "https://github.com/jerryyyu/shengji/issues/2202#issuecomment-7572127381"
+RT6_WAIVER_WINDOW = "rt6-r56-screen-3010000000"
+RT6_WAIVER_REPORT_SHA = "194567b8771871c967c9ea4cd1327061b2d5b30cd5bcb31cc57e53b4b74b82d2"
+RT6_WAIVER_SELECTED_SHA = "b9fc1037e7e70e19451e18f9b5ce8734ffa327bca0803624d24dba2470fb16fd"
+
 
 def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256,
                        baseline_sha256=None, *, source_root=None, initializer_path=None, arm_a_only=False, arm_b_only=False,
-                       heldout_source_root=None, r56_initializer_package: Path | None = None):
+                       heldout_source_root=None, r56_initializer_package: Path | None = None,
+                       rt6_screen_waiver: str | None = None):
     if arm not in ("A", "B"):
         raise ValueError(f"unknown matched fit arm {arm!r}")
     r55_fit_inputs.require_bound_fit(root, r55_inputs_sha256)
@@ -35,13 +41,20 @@ def _checked_selection(root, arm, r55_inputs_sha256, fit_settings_sha256, init_s
         _, saved, selected_sha, epoch = heldout_loss.load_matched_candidate(
             selected, fit_settings_sha256, init_sha256, source_fit=source_fit,
         )
+    waiver_sha = None
+    if rt6_screen_waiver is not None:
+        scope = (rt6_screen_waiver, arm, arm_a_only, arm_b_only, selected_sha, epoch)
+        if (scope != (RT6_WAIVER_WINDOW, "A", True, False, RT6_WAIVER_SELECTED_SHA, 0)
+                or r56_initializer_package is None or baseline_sha256 is None):
+            raise ValueError("waiver is limited to the named RT6 A screen and checkpoint")
+        waiver_sha = RT6_WAIVER_REPORT_SHA
     if baseline_sha256 is not None:
         selection = heldout_loss.selection_identity(selected, selected_sha, epoch, fit_settings_sha256, init_sha256)
         report_selected = (None if heldout_source_root is None
                            else heldout_source_root / arm / "polish" / selected.name)
         heldout_loss.require_passing_report(root, arm, selection, r55_inputs_sha256, baseline_sha256,
                                             arm_a_only=arm_a_only, arm_b_only=arm_b_only,
-                                            report_selected=report_selected)
+                                            report_selected=report_selected, waived_report_sha256=waiver_sha)
     initializer = Path(saved["run"]["init_readout_ckpt"]) if initializer_path is None else initializer_path
     _check_initializer(initializer, init_sha256, r56_initializer_package)
     return selected, selected_sha, epoch
@@ -71,7 +84,8 @@ def _check_initializer(initializer: Path, init_sha256: str, r56_initializer_pack
 
 def verified_duel_env(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256,
                       baseline_sha256, *, source_root=None, initializer_path=None, arm_a_only=False, arm_b_only=False,
-                      heldout_source_root=None, r56_initializer_package: Path | None = None):
+                      heldout_source_root=None, r56_initializer_package: Path | None = None,
+                      rt6_screen_waiver: str | None = None):
     """Return the two eligible serving package pins and their paths."""
     if not baseline_sha256:
         raise ValueError("a paired duel requires the matched baseline pin")
@@ -80,7 +94,7 @@ def verified_duel_env(root, arm, r55_inputs_sha256, fit_settings_sha256, init_sh
         root, arm, r55_inputs_sha256, fit_settings_sha256, init_sha256, baseline_sha256,
         source_root=source_root, initializer_path=initializer_path, arm_a_only=arm_a_only,
         arm_b_only=arm_b_only, heldout_source_root=heldout_source_root,
-        r56_initializer_package=r56_initializer_package,
+        r56_initializer_package=r56_initializer_package, rt6_screen_waiver=rt6_screen_waiver,
     )
     note = _export_note(arm, r56_initializer_package)
     unified, unified_sha, belief, belief_sha = verified_pair(
@@ -128,15 +142,28 @@ def _export(args: argparse.Namespace, identity: tuple[Path, str, str, str, str],
     parity_data = _parity_data(*local_parity, args.parity_store_manifest_sha256) if rt6_export else PARITY_DATA
 
     selected, selected_sha, epoch = _checked_selection(
-        *identity, source_root=args.source_root, initializer_path=args.initializer_path,
-        r56_initializer_package=args.r56_initializer_package,
+        *identity, args.baseline_sha256 if args.rt6_screen_waiver else None,
+        source_root=args.source_root, initializer_path=args.initializer_path, arm_a_only=args.arm_a_only,
+        r56_initializer_package=args.r56_initializer_package, rt6_screen_waiver=args.rt6_screen_waiver,
     )
+    if args.rt6_screen_waiver:
+        _log_waiver()
     options = {} if args.parity_store_manifest_sha256 is None else {
         "store_manifest_sha256": args.parity_store_manifest_sha256,
     }
     note = _export_note(args.arm, args.r56_initializer_package)
     return export_selected(selected, selected_sha, epoch, identity[0] / args.arm / "export", note,
                            parity_data, _parity_rows(args.r56_initializer_package), root_heads=True, **options)
+
+
+def waiver_identity() -> dict[str, str | bool]:
+    return {"authority": RT6_WAIVER_AUTHORITY, "window": RT6_WAIVER_WINDOW,
+            "report_sha256": RT6_WAIVER_REPORT_SHA, "offline_pass": False,
+            "selected_sha256": RT6_WAIVER_SELECTED_SHA}
+
+
+def _log_waiver() -> None:
+    print(json.dumps(waiver_identity(), sort_keys=True), file=sys.stderr)
 
 
 def main(argv=None):
@@ -159,6 +186,7 @@ def main(argv=None):
     parser.add_argument("--arm-b-only", action="store_true", help="require a passing matched B-only report")
     parser.add_argument("--duel-words", action="store_true")
     parser.add_argument("--baseline-sha256", help="pinned checkpoint used as the held-out baseline")
+    parser.add_argument("--rt6-screen-waiver", choices=(RT6_WAIVER_WINDOW,))
     args = parser.parse_args(argv)
     if args.duel_words and not args.baseline_sha256:
         parser.error("--duel-words requires --baseline-sha256")
@@ -177,7 +205,10 @@ def main(argv=None):
     env = verified_duel_env(*identity, args.baseline_sha256, source_root=args.source_root,
                             initializer_path=args.initializer_path, arm_a_only=args.arm_a_only, arm_b_only=args.arm_b_only,
                             heldout_source_root=args.heldout_source_root,
-                            r56_initializer_package=args.r56_initializer_package)
+                            r56_initializer_package=args.r56_initializer_package,
+                            rt6_screen_waiver=args.rt6_screen_waiver)
+    if args.rt6_screen_waiver:
+        _log_waiver()
     words = [f"{key}={value}" for key, value in env.items()]
     if any("," in word for word in words):
         raise ValueError("export path cannot be represented by the duel adapter")

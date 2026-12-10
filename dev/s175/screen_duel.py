@@ -339,6 +339,16 @@ def _record_times(samples, rows):
             samples[side].append(seconds)
 
 
+def _score_confirmation(result: dict, levels: dict, samples: dict) -> tuple[bool, dict]:
+    declare = {side: readout.latency(times) for side, times in samples["declare"].items()}
+    result["declare_timing"] = {
+        "R56" if result["arm"] == RT6_ARM else "R55": declare["def"], "candidate": declare["ex"],
+    }
+    bar = dict(mean=readout.CONFIRM_BAR_MEAN, lb95_two_sided=readout.CONFIRM_BAR_LB95)
+    passed = levels["ci95"][0] > bar["lb95_two_sided"] and levels["mean"] >= bar["mean"]
+    return passed, bar
+
+
 def _score(result, names, levels, points, samples):
     s208 = result["arm"] == UNIFIED_DECLARE_ARM
     bootstrap = {"ci80": True} if s208 else {}
@@ -375,12 +385,7 @@ def _score(result, names, levels, points, samples):
         return dict(result, verdict="PASS" if levels["ci95"][0] > -0.010 else "FAIL",
                     bar=dict(lb95_two_sided=-0.010))
     if result.get("stage") == "confirmation":
-        declare = {side: readout.latency(times) for side, times in samples["declare"].items()}
-        result["declare_timing"] = {
-            "R56" if result["arm"] == RT6_ARM else "R55": declare["def"], "candidate": declare["ex"],
-        }
-        bar = dict(mean=readout.CONFIRM_BAR_MEAN, lb95_two_sided=readout.CONFIRM_BAR_LB95)
-        passed = levels["ci95"][0] > bar["lb95_two_sided"] and levels["mean"] >= bar["mean"]
+        passed, bar = _score_confirmation(result, levels, samples)
     else:
         minimum_mean = {WIDE_BURY_ARM: WIDE_BURY_MEAN, CAPACITY_ARM: CAPACITY_MEAN,
                         PLAY_RIDER_ARM: 0.010, COMBO_ARM: 0.015}.get(

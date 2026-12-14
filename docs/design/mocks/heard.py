@@ -31,12 +31,13 @@ def heard_card(lang: str = "en") -> str:
 def flow(play: Callable[[str], str], round_end: Callable[[], str]) -> tuple[str, str, Callable[[], list]]:
     """The core.py FLOWS entry; ``play(overlay)`` draws the Play tab of a new player's device account."""
     def steps() -> list:
-        return [("A new player's first return to Play", [
-            shot(round_end(), 844, 390, "1. First round ends",
-                 "Unchanged: no ask at the round end, its timer or its rating sheet."),
-            shot(play(heard_card("en")), 390, 844, "2. Back on Play (first session)",
-                 "0.8 s after the Play tab settles with no table, queue or other sheet: the question, five "
-                 "answers, Skip. Once per device."),
+        return [("A new player's return to Play after the first game", [
+            shot(round_end(), 844, 390, "1. Round ends, through the first game",
+                 "Unchanged: no ask at any round end, its timer or its rating sheet. The first game ends when a "
+                 "team passes A at an online table; Next game plays on."),
+            shot(play(heard_card("en")), 390, 844, "2. Back on Play (any session)",
+                 "0.8 s after the Play tab next settles with no table, queue or other sheet, and not in a visit "
+                 "that asked for the rating sheet: the question, five answers, Skip. Once per device."),
             shot(play(heard_card("zh")), 390, 844, "2. 中文",
                  "Same card in zh-Hans; zh-Hant 小紅書 / App Store 搜尋 / 略過."),
             shot(play(heard_card("web")), 390, 844, "2. On the website",

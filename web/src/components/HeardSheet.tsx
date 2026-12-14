@@ -1,13 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { useAuth } from "../auth";
-import { closeHeard, heardOptions, heardAsked, heardDue, openHeard, useHeardOpen, type HeardSource } from "../heardFrom";
+import { closeHeard, heardAsked, heardDue, heardGameDone, heardOptions, openHeard, useHeardOpen, type HeardSource } from "../heardFrom";
 import { useT } from "../i18n";
 import { lastInputModality, trackInputModality } from "../inputModality";
 import { useModalHost } from "../modalHosts";
 import { isNative } from "../native";
+import { reviewPrompt } from "../reviewPrompt";
 import { tapHandlers } from "../tap";
 import { automated, telemetry } from "../telemetry";
-import { playedBefore } from "../telemetryStamps";
 
 trackInputModality();
 
@@ -29,11 +28,10 @@ function modalOpen(): boolean {
  *  it while open. `calm` is the Play tab with no table, queue or link ask. */
 export function HeardAsk({ calm }: { calm: boolean }) {
   const isOpen = useHeardOpen();
-  const account = useAuth();
-  const rounds = account.status === "in" ? account.user?.rounds_played ?? null : null;
   useEffect(() => {
-    // once this device was asked, nothing here watches the page again
-    if (!calm || heardAsked()) return;
+    // before the first game ends, and once this device was asked, nothing
+    // here watches the page; leaving the table makes Play calm and looks again
+    if (!calm || heardAsked() || !heardGameDone()) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     // Each change to the page while Play is calm starts the delay again once
     // no sheet is open, so a sheet that was open when the delay ran out
@@ -44,8 +42,8 @@ export function HeardAsk({ calm }: { calm: boolean }) {
       if (modalOpen()) return;
       timer = setTimeout(() => {
         timer = null;
-        const facts = { online: telemetry.enabledNow(), automated: automated(), session: telemetry.stamps.sessionN(),
-                        played: playedBefore(), calm: !modalOpen(), accountRounds: rounds };
+        const facts = { online: telemetry.enabledNow(), automated: automated(), gameDone: heardGameDone(),
+                        calm: !modalOpen(), ratingAsked: reviewPrompt.requestedThisPage() };
         if (heardDue(facts)) openHeard();
       }, HEARD_DELAY_MS);
     };
@@ -59,7 +57,7 @@ export function HeardAsk({ calm }: { calm: boolean }) {
       watch.disconnect();
       if (timer !== null) clearTimeout(timer);
     };
-  }, [calm, rounds]);
+  }, [calm]);
   return isOpen ? <HeardSheet /> : null;
 }
 

@@ -439,7 +439,7 @@ export default function App() {
       {screenIsTable ? null : <Toast />}
       {/* the one identity sheet: a guest's chip, Edit name and every Sign in */}
       <IdentitySheet />
-      {/* the one install-source ask, on the Play tab after a new player's first table */}
+      {/* the one install-source ask, on the Play tab after a new player's first finished game */}
       <HeardAsk calm={playNoTable && status === "open" && !offline && linkPrompt === null} />
       {linkPrompt && status === "open" && seatedAnywhere ? (
         // a link to another table while seated: the leave sheet, asked about the link

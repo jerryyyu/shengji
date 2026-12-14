@@ -166,6 +166,7 @@ interface Round {
 export class ReviewPrompt {
   private chain: Promise<unknown> = Promise.resolve();
   private asking = false;
+  private requested = false;
   private round: Round | null = null;
   private readonly deps: ReviewDeps;
 
@@ -184,6 +185,12 @@ export class ReviewPrompt {
     }).catch(() => fallback);
     this.chain = next;
     return next;
+  }
+
+  /** This page visit called the shell for the sheet, whether Apple showed
+   *  it or not; the install-source ask waits for a later visit. */
+  requestedThisPage(): boolean {
+    return this.requested;
   }
 
   /** The app is in use now (a launch, a page load, a return to the app). */
@@ -251,6 +258,7 @@ export class ReviewPrompt {
       if (skip) return false;
       let made = false;
       let environment: unknown;
+      this.requested = true;
       try {
         const r = await request() as { requested?: unknown; environment?: unknown } | undefined;
         made = r?.requested === true;

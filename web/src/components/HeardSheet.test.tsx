@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HEARD_GAME_KEY, HEARD_KEY, closeHeard, heardAsked, heardDue, openHeard, type HeardFacts } from "../heardFrom";
 import { setLanguageChoice } from "../i18n";
-import { reviewPrompt } from "../reviewPrompt";
+import { REVIEW_KEY, ReviewPrompt, reviewPrompt } from "../reviewPrompt";
 import { Telemetry, telemetry } from "../telemetry";
 import { PLAYED_KEY } from "../telemetryStamps";
 import HeardSheet, { HEARD_DELAY_MS, HeardAsk } from "./HeardSheet";
@@ -172,6 +172,49 @@ describe("its moment", () => {
       act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS * 3); });
       expect(sheet(), pick).toBeNull();
     }
+  });
+
+  // A rating ask started on the round-end card, its preference read still
+  // pending, while the player leaves for a calm Play tab.
+  function deferredAsk(prompted: string | null) {
+    let release: (v: string | null) => void = () => {};
+    const read = new Promise<string | null>((r) => { release = r; });
+    const request = vi.fn(async () => ({ requested: true, environment: "production" }));
+    const local = new ReviewPrompt({
+      kv: () => ({ get: async (key) => (key === REVIEW_KEY ? read : null), set: async () => {} }),
+      request: () => request, version: () => "1.0.5", report: () => true, now: () => 1_000_000,
+    });
+    vi.spyOn(reviewPrompt, "requestedThisPage").mockImplementation(() => local.requestedThisPage());
+    act(() => root.render(<HeardAsk calm={false} />));
+    const asked = local.ask("ranked2");
+    act(() => root.render(<HeardAsk calm />));
+    act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS * 3); });
+    const state = JSON.stringify({ first: 1, session: 2, ranked: 2, prompted, trigger: null, reported: true });
+    return { request, asked, finish: async () => { await act(async () => { release(state); await asked; }); } };
+  }
+
+  it("waits out a rating ask whose preference read is still pending when Play turns calm", async () => {
+    const { request, finish } = deferredAsk(null);
+    expect(sheet()).toBeNull();
+    expect(localStorage.getItem(HEARD_KEY)).toBeNull();
+    await finish();
+    expect(request).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS * 3); });
+    act(() => root.render(<HeardAsk calm={false} />));
+    act(() => root.render(<HeardAsk calm />));
+    settle();
+    expect(sheet()).toBeNull();
+  });
+
+  it("rises after a pending rating ask that turns out to be already used for this version", async () => {
+    const { request, finish } = deferredAsk("1.0.5");
+    expect(sheet()).toBeNull();
+    await finish();
+    expect(request).not.toHaveBeenCalled();
+    act(() => root.render(<HeardAsk calm={false} />));
+    act(() => root.render(<HeardAsk calm />));
+    settle();
+    expect(sheet()).not.toBeNull();
   });
 
   it("does not stack with the rating sheet: a visit that asked for it waits for a later one", () => {

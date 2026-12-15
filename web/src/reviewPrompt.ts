@@ -188,9 +188,11 @@ export class ReviewPrompt {
   }
 
   /** This page visit called the shell for the sheet, whether Apple showed
-   *  it or not; the install-source ask waits for a later visit. */
+   *  it or not, or an ask is under way and may still call it (`asking` is set
+   *  before the ask's first await); the install-source ask waits for a later
+   *  visit, so the two sheets never stack. */
   requestedThisPage(): boolean {
-    return this.requested;
+    return this.requested || this.asking;
   }
 
   /** The app is in use now (a launch, a page load, a return to the app). */

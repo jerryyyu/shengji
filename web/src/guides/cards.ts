@@ -7,7 +7,13 @@
 // page.ts only move it there. With reduced motion, or with no CSS at all, the
 // diagram is the finished picture.
 
-export type Lang = "en" | "zh";
+/** English, Simplified Chinese (zh-Hans) and Traditional Chinese (zh-Hant). */
+export type Lang = "en" | "zh" | "hant";
+
+/** The Simplified or Traditional form of a Chinese string, by the page's language. */
+export function zhText(lang: Lang, hans: string, hant: string): string {
+  return lang === "hant" ? hant : hans;
+}
 
 let resetInteractive = () => {};
 /** interactive.ts registers its own id counter here, so resetIds resets both. */
@@ -18,6 +24,8 @@ export function onResetIds(f: () => void): void {
 const SUIT = { S: "♠", H: "♥", D: "♦", C: "♣" } as Record<string, string>;
 const SUIT_EN = { S: "spades", H: "hearts", D: "diamonds", C: "clubs" } as Record<string, string>;
 const SUIT_ZH = { S: "黑桃", H: "红桃", D: "方块", C: "梅花" } as Record<string, string>;
+// Taiwan and Hong Kong call hearts 紅心, not 紅桃.
+const SUIT_HANT = { S: "黑桃", H: "紅心", D: "方塊", C: "梅花" } as Record<string, string>;
 const RANK_EN = { J: "Jack", Q: "Queen", K: "King", A: "Ace" } as Record<string, string>;
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"];
 
@@ -47,11 +55,11 @@ function checkCode(code: string): string {
 
 /** What a screen reader hears for a card. */
 export function spoken(code: string, lang: Lang): string {
-  if (lang === "zh") {
+  if (lang !== "en") {
     if (code === "BJ") return "大王";
     if (code === "LJ") return "小王";
-    if (code === "XX") return "一张扣着的牌";
-    return SUIT_ZH[code[0]] + code.slice(1);
+    if (code === "XX") return zhText(lang, "一张扣着的牌", "一張扣著的牌");
+    return (lang === "hant" ? SUIT_HANT : SUIT_ZH)[code[0]] + code.slice(1);
   }
   if (code === "BJ") return "big joker";
   if (code === "LJ") return "little joker";
@@ -61,7 +69,7 @@ export function spoken(code: string, lang: Lang): string {
 }
 
 function spokenList(codes: string[], lang: Lang): string {
-  return codes.map((c) => spoken(c, lang)).join(lang === "zh" ? "、" : ", ");
+  return codes.map((c) => spoken(c, lang)).join(lang === "en" ? ", " : "、");
 }
 
 function textEl(x: number, y: number, body: string, attrs = ""): string {
@@ -204,7 +212,7 @@ function hand(f: Record<string, string>, lang: Lang): Rendered {
     const label = labels[gi] ? `${labels[gi]}: ` : "";
     return label + spokenList(g, lang);
   });
-  return { svg: parts.join(""), width, height, alt: described.join(lang === "zh" ? "；" : "; ") };
+  return { svg: parts.join(""), width, height, alt: described.join(lang === "en" ? "; " : "；") };
 }
 
 /** A trick: up to four plays in order, revealed one by one, the winner ringed. */
@@ -216,7 +224,7 @@ function trick(f: Record<string, string>, lang: Lang): Rendered {
   const notes = splitBars(f.notes);
   const winner = Number(f.winner ?? "0") - 1;
   if (!(winner >= 0 && winner < plays.length)) throw new DiagramError("trick winner must name a play (1-based)");
-  const doneLabel = lang === "zh" ? "这一轮最大" : "wins the trick";
+  const doneLabel = lang === "en" ? "wins the trick" : zhText(lang, "这一轮最大", "這一輪最大");
   // With fewer than four plays someone is still to play, so the trick is not won yet.
   if (plays.length < 4 && (f.winlabel === undefined || f.winlabel === doneLabel)) {
     throw new DiagramError("an unfinished trick needs a provisional winlabel");
@@ -243,8 +251,8 @@ function trick(f: Record<string, string>, lang: Lang): Rendered {
   });
   const width = PAD * 2 + colW * plays.length;
   const height = top + H + (notes.some(Boolean) ? 46 : 30) + PAD - 6;
-  const alt = plays.map((p, i) => `${names[i]}: ${spokenList(p, lang)}`).join(lang === "zh" ? "；" : "; ")
-    + (lang === "zh" ? `。${names[winner]}${winLabel}。` : `. ${names[winner]}: ${winLabel}.`);
+  const alt = plays.map((p, i) => `${names[i]}: ${spokenList(p, lang)}`).join(lang === "en" ? "; " : "；")
+    + (lang === "en" ? `. ${names[winner]}: ${winLabel}.` : `。${names[winner]}${winLabel}。`);
   return { svg: parts.join(""), width, height, alt };
 }
 
@@ -259,8 +267,8 @@ function thrown(f: Record<string, string>, lang: Lang): Rendered {
     if (i < 0) throw new DiagramError("throw: forced cards must come from the attempt");
     left.splice(i, 1);
   }
-  const tableLabel = f.tablelabel ?? (lang === "zh" ? "甩牌失败，只出这一手" : "Throw fails: this is what gets played");
-  const handLabel = f.handlabel ?? (lang === "zh" ? "收回手里" : "Back to the hand");
+  const tableLabel = f.tablelabel ?? (lang === "en" ? "Throw fails: this is what gets played" : zhText(lang, "甩牌失败，只出这一手", "甩牌失敗，只出這一手"));
+  const handLabel = f.handlabel ?? (lang === "en" ? "Back to the hand" : zhText(lang, "收回手里", "收回手裡"));
   const top = PAD + 18;
   const handTop = top + H + 44;
   const parts: string[] = [];
@@ -286,8 +294,9 @@ function thrown(f: Record<string, string>, lang: Lang): Rendered {
   });
   const width = Math.max(PAD * 2 + groupWidth(attempt.length), 230);
   const height = handTop + H + PAD;
-  const alt = lang === "zh"
-    ? `甩出 ${spokenList(attempt, lang)}，失败。实际只出 ${spokenList(forced, lang)}；${spokenList(left, lang)} 收回手里。`
+  const alt = lang !== "en"
+    ? zhText(lang, `甩出 ${spokenList(attempt, lang)}，失败。实际只出 ${spokenList(forced, lang)}；${spokenList(left, lang)} 收回手里。`,
+      `甩出 ${spokenList(attempt, lang)}，失敗。實際只出 ${spokenList(forced, lang)}；${spokenList(left, lang)} 收回手裡。`)
     : `Attempted throw: ${spokenList(attempt, lang)}. It fails: only ${spokenList(forced, lang)} is played; ${spokenList(left, lang)} go back to the hand.`;
   return { svg: parts.join(""), width, height, alt };
 }
@@ -297,7 +306,7 @@ function levels(f: Record<string, string>, lang: Lang): Rendered {
   const from = f.from ?? "";
   const to = f.to ?? "";
   if (!RANKS.includes(from) || !RANKS.includes(to)) throw new DiagramError("levels needs from and to ranks");
-  const team = f.team ?? (lang === "zh" ? "庄家方" : "Defenders");
+  const team = f.team ?? (lang === "en" ? "Defenders" : zhText(lang, "庄家方", "莊家方"));
   const cell = 30;
   const top = PAD + 34;
   const pill = textWidth(team, 11) + 16;
@@ -323,8 +332,8 @@ function levels(f: Record<string, string>, lang: Lang): Rendered {
   parts.push(`<g class="gv-chg">${textEl(mx, top + 46, change, `fill="${GOLD}" font-size="14" font-weight="800" text-anchor="middle"`)}</g>`);
   const width = left * 2 + cell * RANKS.length;
   const height = top + 26 + 30 + PAD;
-  const alt = lang === "zh"
-    ? `${team}的级从 ${from} 升到 ${to}（${change}）。`
+  const alt = lang !== "en"
+    ? zhText(lang, `${team}的级从 ${from} 升到 ${to}（${change}）。`, `${team}的級從 ${from} 升到 ${to}（${change}）。`)
     : `${team} move from level ${from} to level ${to} (${change}).`;
   return { svg: parts.join(""), width, height, alt };
 }

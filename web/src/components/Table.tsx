@@ -2,6 +2,7 @@ import { Suspense, createContext, useContext, lazy, useCallback, useEffect, useR
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import type { GameState, HandCard, LastTrick, ServerMsg, StatePlayer } from "../protocol";
 import { conn } from "../ws";
+import { LineIcon } from "../LineIcon";
 import { type Receipt, receiptOf, sameSocket } from "../stateReceipt";
 import type { ConnStatus } from "../ws";
 import { NEARBY_SESSION, useNearbySession, useOffline } from "../offlineMode";
@@ -25,6 +26,7 @@ import Toast from "./Toast";
 import HandLine from "./HandLine";
 import { leadToFollow } from "../follow";
 import { followHint, followsSuit } from "../followRules";
+import { shownHand } from "../dealTrump";
 import { CountdownRing, TimerRing } from "./MoveClock";
 import { LOW_SECS, MOVE_SECS, useMoveClockSample } from "../useMoveClock";
 import { NUDGE_MS, coachFor, coachShows, isNewcomer, playsMade, recordPlay, subscribeCoach, useAccountNewcomer, useCoachSetting } from "../firstTurns";
@@ -53,8 +55,7 @@ const DECLARE_WINDOW_SECS = 5;
 const LAST_TRICK_MS = 1500;
 /** At a nearby table, how late a move's answer is before Play says Sending…. */
 export const SENDING_AFTER_MS = 1500;
-// The sweep ends a little before the finished trick is replaced, so the
-// table never waits on it.
+// The sweep ends a little before the finished trick is replaced, so the table never waits on it.
 const SWEEP_AFTER_MS = LAST_TRICK_MS - DUR.sweep - 40;
 
 /** "Declare ♠2 pair", plus the bare "♠2 pair" that a phone shows after one
@@ -821,7 +822,7 @@ function TableContent({ state }: { state: GameState }) {
           {/* the one line between the trick and your hand */}
           <HandLine parts={{ reason: hint?.text ?? blocked, help: phaseHelp, coach: coach && nothingChosen ? coach.text : null }}
                     tap={hint?.n ?? 0} nudge={nudge} />
-          <Hand hand={state.hand} selected={selected} selectable={selectable} onToggle={toggle}
+          <Hand hand={shownHand(state)} selected={selected} selectable={selectable} onToggle={toggle}
                 rects={handRects} lit={hinted ?? coach?.follow ?? null} hinted={hinted !== null} />
         </div>
       </div>
@@ -837,9 +838,8 @@ function TableContent({ state }: { state: GameState }) {
         </Suspense>
       ) : null}
       {chatHere && (
-        <button className="chat-launch" onClick={() => setChatOpen((o) => !o)}
-                aria-label={t("table.chat")}>
-          💬{unread > 0 && <span className="chat-badge">{unread}</span>}
+        <button className="chat-launch" onClick={() => setChatOpen((o) => !o)} aria-label={t("table.chat")}>
+          <LineIcon name="chat" />{unread > 0 && <span className="chat-badge">{unread}</span>}
         </button>
       )}
       <ChatBubbles state={state} open={chatOpen} onOpen={() => setChatOpen(true)} />

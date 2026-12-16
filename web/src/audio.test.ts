@@ -608,3 +608,54 @@ describe("a stuck context is revived", () => {
 });
 
 const RESUME_WAIT = 350;
+
+describe("lead callouts", () => {
+  const leadState = (lead: { seat: number; cards: string[]; shape?: string }) => ({
+    phase: "play", banker: 0, levels: ["2", "2"], current_declaration: null,
+    trump: { suit: "S", rank: "2" }, trick: { plays: [lead] },
+  }) as unknown as import("./protocol").GameState;
+
+  /** The clips a lead asks for, in order, read off the fetches they trigger. */
+  async function calloutFor(lead: { seat: number; cards: string[]; shape?: string }) {
+    const audio = await freshModule();
+    const urls: string[] = [];
+    Object.assign(globalThis, {
+      fetch: async (url: string) => {
+        urls.push(url);
+        return { ok: true, arrayBuffer: async () => new ArrayBuffer(0) };
+      },
+    });
+    const proto = FakeAudioContext.prototype as unknown as Record<string, unknown>;
+    proto.decodeAudioData = async () => ({ duration: 0 });
+    proto.createBufferSource = () => {
+      const src = {
+        buffer: null, onended: null as null | (() => void),
+        connect() {},
+        start() { setTimeout(() => src.onended?.(), 0); },
+      };
+      return src;
+    };
+    proto.destination = {};
+    FakeAudioContext.allowResume = true;
+    dispatch("click");
+    await new Promise((r) => setTimeout(r, 0));
+    audio.announceState(leadState(lead));
+    for (let i = 0; i < 20 && urls.length === 0; i++) await new Promise((r) => setTimeout(r, 0));
+    return urls.map((u) => u.replace(/^\/sounds\/|\.mp3\?.*$/g, ""));
+  }
+
+  it("call a trump tractor a tractor, not draw trump", async () => {
+    expect(await calloutFor({ seat: 0, cards: ["S3", "S3", "S4", "S4"], shape: "tractor" }))
+      .toEqual(["tractor"]);
+  });
+
+  it("call any other trump lead draw trump", async () => {
+    expect(await calloutFor({ seat: 0, cards: ["S5"], shape: "single" })).toEqual(["diaozhu"]);
+    expect(await calloutFor({ seat: 0, cards: ["H2", "H2"], shape: "pair" })).toEqual(["diaozhu"]);
+  });
+
+  it("call a plain-suit tractor a tractor", async () => {
+    expect(await calloutFor({ seat: 0, cards: ["H5", "H5", "H6", "H6"], shape: "tractor" }))
+      .toEqual(["tractor"]);
+  });
+});

@@ -140,20 +140,20 @@ export interface TableModel {
   /** The mode tag above the title, where nothing else on screen says the
    *  mode: the offline panels and a code's Join panel. The queue's panels sit
    *  under the Ranked / Casual switch and have none. */
-  tag?: "Casual" | "Offline";
+  tag?: "Casual" | "Offline" | undefined;
   title: string;
   /** `link`: a button at the line's end (the denied line's Open Settings). */
-  status?: { text: string; warn?: boolean; link?: { label: string; act: PanelAction } };
+  status?: { text: string; warn?: boolean; link?: { label: string; act: PanelAction } } | undefined;
   seats: ModelSeat[] | null;
   you: number;
   /** The seat the columns are drawn around, when it is not `you`: a seat
    *  picker's, which stays put while a tap moves `you`, so the tapped seat
    *  glows where it was tapped. */
-  layout?: number;
+  layout?: number | undefined;
   /** The table these seats are at, whatever controls show (a shared
    *  table's id, else its code; a peeked code): the
    *  columns stay drawn around the seat you first had there while you move. */
-  table?: string;
+  table?: string | undefined;
   rows: TableRows | null;
   /** The leader's Wait for people on your own table. */
   waitSwitch: { on: boolean; disabled: boolean } | null;
@@ -166,7 +166,7 @@ export interface TableModel {
   primary: TableButton | null;
   secondary: TableButton | null;
   /** A Duo's other member: who presses the buttons instead. */
-  led?: string;
+  led?: string | undefined;
   leave: LeaveContext;
 }
 

@@ -57,7 +57,7 @@ describe("native Google sign-in", () => {
 
   it("refuses a response without an ID token", async () => {
     fakeShell(socialLogin(vi.fn(() => Promise.resolve({ provider: "google", result: { idToken: null } }))));
-    await expect(nativeGoogleCredential("web.apps", "n")).rejects.toThrow(/no ID token/);
+    await expect(nativeGoogleCredential("web.apps", "n")).rejects.toThrow("Google sign-in didn't finish. Try again.");
   });
 
   it("sign-out forgets the device account and swallows a plugin failure", async () => {

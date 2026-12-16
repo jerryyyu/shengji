@@ -132,7 +132,7 @@ describe("the round end's pictures and status line, both languages, both sides o
     expect(line()).toBe("下局庄家：我。");
     expect(host.querySelector(".result-games")!.textContent).toBe("盘数：我方 1 · 对方 0");
     expect(host.textContent).not.toContain("重新打起");
-    expect([...host.querySelectorAll(".round-end-actions button")].map((b) => b.textContent)).toEqual(["下一盘", "离开牌桌"]);
+    expect([...host.querySelectorAll(".round-end-actions button")].map((b) => b.textContent)).toEqual(["离开牌桌", "下一盘"]);
   });
 
   it("the rating rides on the status line in Chinese punctuation", () => {
@@ -182,8 +182,8 @@ describe("the round end in Chinese", () => {
   it("Next round and Leave game, then the leave sheet", () => {
     render(<RoundEndModal state={table(0)} result={result({})} />);
     const buttons = [...host.querySelectorAll<HTMLButtonElement>(".round-end-actions button")];
-    expect(buttons.map((b) => b.textContent)).toEqual(["下一局", "离开牌桌"]);
-    act(() => buttons[1].click());
+    expect(buttons.map((b) => b.textContent)).toEqual(["离开牌桌", "下一局"]);
+    act(() => buttons[0].click());
     const sheet = [...document.querySelectorAll("dialog")].find((d) => d.querySelector("h2")?.textContent === "离开这盘？")!;
     expect(sheet.querySelector("p")!.textContent).toBe("这一局的结果会保留。");
     expect([...sheet.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["留下", "离开"]);
@@ -245,8 +245,8 @@ describe("the round end in Traditional Chinese", () => {
     expect(title()).toBe("Robin 和 機器人 3 贏了這一局");
     render(<RoundEndModal state={table(0)} result={result({})} />);
     const buttons = [...host.querySelectorAll<HTMLButtonElement>(".round-end-actions button")];
-    expect(buttons.map((b) => b.textContent)).toEqual(["下一局", "離開牌桌"]);
-    act(() => buttons[1].click());
+    expect(buttons.map((b) => b.textContent)).toEqual(["離開牌桌", "下一局"]);
+    act(() => buttons[0].click());
     const sheet = [...document.querySelectorAll("dialog")].find((d) => d.querySelector("h2")?.textContent === "離開這盤？")!;
     expect(sheet.querySelector("p")!.textContent).toBe("這一局的結果會保留。");
     expect([...sheet.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["留下", "離開"]);

@@ -278,7 +278,7 @@ describe("viewer changes", () => {
     mode = "fail";
     await signIn("Alice");
     expect(host.textContent).not.toContain("Jerry (you)");
-    expect(host.querySelector(".lobby-error")?.textContent).toBe("Could not load the leaderboard (503).");
+    expect(host.querySelector(".lobby-error")?.textContent).toBe("Could not load the leaderboard.");
     // remounting while the server still fails does not bring Jerry's board back
     act(() => root.unmount());
     host.remove();

@@ -221,7 +221,7 @@ describe("signed in", () => {
     expect(sw.getAttribute("aria-busy")).toBeNull();
     const err = host.querySelector(`#${sw.getAttribute("aria-describedby")}`)!;
     expect(err.getAttribute("role")).toBe("alert");
-    expect(err.textContent).toBe("Could not save (503).");
+    expect(err.textContent).toBe("Could not save.");
   });
 
   it("a saved switch stays saved when Me is opened again", async () => {
@@ -312,7 +312,7 @@ describe("signed in", () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(deleted).not.toHaveBeenCalled();
-    expect(host.querySelector(".me-delete-confirm [role=alert]")?.textContent).toContain("(500)");
+    expect(host.querySelector(".me-delete-confirm [role=alert]")?.textContent).toBe("Could not delete the account. Try again.");
   });
 });
 
@@ -557,7 +557,7 @@ describe("account changes", () => {
     await act(async () => { held.forEach((r) => r({ status: 503, json: async () => ({}) } as Response)); });
     await settle();
     expect(host.textContent).not.toContain("1,532");
-    expect(host.querySelector(".lobby-error")?.textContent).toBe("Could not load your stats (503).");
+    expect(host.querySelector(".lobby-error")?.textContent).toBe("Could not load your stats.");
   });
 
   it("a late response for the previous account is ignored and not cached", async () => {

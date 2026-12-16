@@ -22,15 +22,16 @@ import CASES from "./__fixtures__/howto_cases.json" with { type: "json" };
 import { card, DiagramError, esc, spoken, type Lang } from "./cards.ts";
 import { SPOT, useCard } from "./interactive.ts";
 import { RANKS, score, type Rank } from "./scoreCalc.ts";
+import { TOK } from "../tokens.ts";
 
 type Inline = (text: string) => string;
 const W = 50;
 const H = 70;
 const STEP = 19;
-const GOLD = "#f2c14e";
-const BLUE = "#7fb2ff";
-const LABEL = "#d3d8e0";
-const DIM = "#9aa3b2";
+const GOLD = TOK.gold;
+const BLUE = TOK.team0;
+const LABEL = TOK.text2;
+const DIM = TOK.textDim;
 const SUIT_SIGN: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
 
 export interface HowtoCases {
@@ -79,6 +80,24 @@ const T = {
     kittyRow: "底牌，闲家赢了最后一轮", att: "闲家", def: "庄家方", shown: "上文演示过",
     total: "轮次 {t} 分 + 抠底 {k} 分 = {f} 分", goal: "80 分上台",
   },
+  hant: {
+    seat: { N: "北家", E: "東家", S: "南家", W: "西家" } as Record<string, string>,
+    defend: "莊家方", attack: "閒家", cards: "25 張", kitty: "底牌 8 張",
+    seatsAlt: "從上往下看牌桌：南北是對家，是莊家方；東西是對家，是閒家。每人 25 張，中間扣著 8 張底牌。本站順時針出牌：北、東、南、西。",
+    yesPair: "是對子", yesTractor: "是拖拉機", no: "不是", level: "打 {r}", tap: "點一下看答案",
+    pts: "閒家得分", outcome: {
+      d3: "莊家方升 3 級", d2: "莊家方升 2 級", d1: "莊家方升 1 級", a0: "閒家上台", a: "閒家上台，升 {n} 級",
+    } as Record<string, string>,
+    band: "閒家得分", result: "結果", thisHand: "這一局",
+    lead: "首家出", hand: "你的手牌", legalPlays: "可以出的", anyN: "任意 {n} 張", positions: "首家出",
+    status: { ok: "可以。", win: "可以，而且能管上首家。", suit: "你手裡還有這門，得跟這門。",
+      pair: "你有這門的對子，得出對子。", tractor: "你有這門的拖拉機，得出拖拉機。",
+      all: "這門的牌得先全部跟出。", count: "選 {n} 張。" } as Record<string, string>,
+    leads: { single: "單張", pair: "對子", odd: "對子，你沒有對子", trump: "主對子", tractor: "拖拉機", void: "你沒有的花色" } as Record<string, string>,
+    trick: "輪", leader: "首家", won: "贏家", points: "分", pointsIn: "分", running: "閒家累計",
+    kittyRow: "底牌，閒家贏了最後一輪", att: "閒家", def: "莊家方", shown: "上文示範過",
+    total: "輪次 {t} 分 + 摳底 {k} 分 = {f} 分", goal: "80 分上台",
+  },
 } as const;
 
 function fill(s: string, v: Record<string, string | number>): string {
@@ -101,7 +120,7 @@ function cardsText(cards: string[], lang: Lang): string {
     if (c === "BJ" || c === "LJ") return esc(spoken(c, lang));
     const t = SUIT_SIGN[c[0]] + c.slice(1);
     return c[0] === "H" || c[0] === "D" ? `<span class="red">${t}</span>` : t;
-  }).join(cards.some((c) => c === "BJ" || c === "LJ") ? (lang === "zh" ? "、" : ", ") : "");
+  }).join(cards.some((c) => c === "BJ" || c === "LJ") ? (lang === "en" ? ", " : "、") : "");
 }
 
 function fan(cards: string[], scale = 0.72): string {
@@ -118,7 +137,7 @@ export function renderSeats(f: Record<string, string>, lang: Lang, inline: Inlin
   const Ht = 300;
   const seat = (k: string, x: number, y: number, team: "d" | "a") => {
     const color = team === "d" ? GOLD : BLUE;
-    return `<g><rect x="${x - 50}" y="${y - 22}" width="100" height="44" rx="10" fill="#14171e" fill-opacity=".8" stroke="${color}" stroke-width="2"/>`
+    return `<g><rect x="${x - 50}" y="${y - 22}" width="100" height="44" rx="10" fill="${TOK.ground}" fill-opacity=".8" stroke="${color}" stroke-width="2"/>`
       + `<text x="${x}" y="${y - 4}" fill="${color}" font-size="13" font-weight="800" text-anchor="middle">${esc(t.seat[k])}</text>`
       + `<text x="${x}" y="${y + 13}" fill="${LABEL}" font-size="11" text-anchor="middle">${esc(team === "d" ? t.defend : t.attack)} · ${esc(t.cards)}</text></g>`;
   };
@@ -135,7 +154,7 @@ export function renderSeats(f: Record<string, string>, lang: Lang, inline: Inlin
   const arrows = [-q, 0, q, Math.PI].map((a) => arc(a + 0.32, a + q - 0.32)).join("");
   const svg = `<svg class="hw-seats" viewBox="0 0 ${Wd} ${Ht}" role="img" aria-label="${esc(t.seatsAlt)}" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">`
     + `<defs><marker id="hw-ar" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 Z" fill="${DIM}"/></marker></defs>`
-    + `<rect width="${Wd}" height="${Ht}" rx="14" fill="#1d5638"/>`
+    + `<rect width="${Wd}" height="${Ht}" rx="14" fill="${TOK.felt2}"/>`
     + arrows + kitty
     + `<text x="${cx}" y="${cy + 48}" fill="${LABEL}" font-size="11" text-anchor="middle">${esc(t.kitty)}</text>`
     + seat("N", cx, 32, "d") + seat("S", cx, Ht - 30, "d") + seat("W", 58, cy, "a") + seat("E", Wd - 58, cy, "a")
@@ -235,14 +254,14 @@ export function renderFollow(f: Record<string, string>, lang: Lang, inline: Inli
     const legal = Object.entries(c.plays).filter(([, v]) => v === "ok" || v === "win").map(([k]) => k.split(",").map((i) => hand[Number(i)]));
     const list = legal.length > 6
       ? esc(fill(t.anyN, { n: c.lead.length }))
-      : legal.map((cards) => cardsText(cards, lang)).join(lang === "zh" ? "、" : ", ");
+      : legal.map((cards) => cardsText(cards, lang)).join(lang === "en" ? ", " : "、");
     return `<li data-case="${id}"><strong>${esc(t.leads[id])}</strong>: ${esc(t.lead)} ${cardsText(c.lead, lang)}. ${esc(t.legalPlays)}: ${list}.</li>`;
   }).join("");
   // each lead also as text, so the shown lead has a text alternative beside its picture
   const data = Object.fromEntries(ids.map((id) => {
     const c = HOWTO_CASES.follow[id];
     return [id, { ...c, text: c.lead.map((x) => (x === "BJ" || x === "LJ" ? spoken(x, lang) : SUIT_SIGN[x[0]] + x.slice(1))).join(""),
-      said: c.lead.map((x) => spoken(x, lang)).join(lang === "zh" ? "、" : ", ") }];
+      said: c.lead.map((x) => spoken(x, lang)).join(lang === "en" ? ", " : "、") }];
   }));
   const caption = f.caption ? `<figcaption>${inline(f.caption)}</figcaption>` : "";
   return `<figure class="gi hw-follow" data-gi-follow data-cases='${JSON.stringify(data).replace(/'/g, "&#39;")}'>`
@@ -310,62 +329,62 @@ export function renderTimeline(f: Record<string, string>, lang: Lang, inline: In
 export const HOWTO_CSS = `
   .hw-seats { display: block; width: 100%; max-width: 420px; height: auto; margin: 0 auto; }
   .hw-verdicts ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
-  .hw-case { padding: 8px; border: 1px solid #3a4150; border-radius: 12px; background: #252b37; }
-  .hw-q { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; color: #e8ecf2; }
+  .hw-case { padding: 8px; border: 1px solid ${TOK.edgeRaised}; border-radius: 12px; background: ${TOK.raised}; }
+  .hw-q { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; color: ${TOK.text}; }
   .hw-q button { all: unset; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; cursor: pointer; }
-  .hw-q button:focus-visible { outline: 2px solid #f2c14e; outline-offset: 3px; border-radius: 8px; }
+  .hw-q button:focus-visible { outline: 2px solid ${TOK.gold}; outline-offset: 3px; border-radius: 8px; }
   .hw-fan { display: block; height: auto; }
-  .hw-lv { font-size: 12px; color: #f2c14e; }
+  .hw-lv { font-size: 12px; color: ${TOK.gold}; }
   .hw-a { margin: 6px 0 0; font-size: 14px; }
-  .hw-yes .hw-a strong { color: #7bd69e; } .hw-no .hw-a strong { color: #ff8a98; }
+  .hw-yes .hw-a strong { color: ${TOK.guideGoodInk}; } .hw-no .hw-a strong { color: ${TOK.guideBadInk}; }
   .gi-js .hw-case:not(.hw-open) .hw-a { display: none; }
-  .hw-tap { margin: 0 0 8px; font-size: 14px; color: #9aa3b2; }
-  .hw-sl label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; color: #d3d8e0; }
-  .hw-sl output { min-width: 3ch; font-weight: 800; color: #f2c14e; }
-  .hw-sl input { flex: 1 1 200px; min-height: 44px; accent-color: #f2c14e; }
+  .hw-tap { margin: 0 0 8px; font-size: 14px; color: ${TOK.textDim}; }
+  .hw-sl label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; color: ${TOK.text2}; }
+  .hw-sl output { min-width: 3ch; font-weight: 800; color: ${TOK.gold}; }
+  .hw-sl input { flex: 1 1 200px; min-height: 44px; accent-color: ${TOK.gold}; }
   .hw-track { position: relative; display: grid; grid-template-columns: repeat(13, 1fr); gap: 2px; margin: 18px 0 4px; }
-  .hw-rk { padding: 4px 0; border-radius: 5px; background: #252b37; color: #d3d8e0; font-size: 12px; font-weight: 700; text-align: center; }
+  .hw-rk { padding: 4px 0; border-radius: 5px; background: ${TOK.raised}; color: ${TOK.text2}; font-size: 12px; font-weight: 700; text-align: center; }
   .hw-mk { position: absolute; top: -12px; left: calc((var(--i) + .5) * 100% / 13); width: 0; height: 0; transform: translateX(-6px);
-           border: 6px solid transparent; border-top-color: #f2c14e; transition: left .3s ease-out; }
-  .hw-mk.hw-a { border-top-color: #7fb2ff; }
-  .hw-out { margin: 8px 0 0; font-weight: 700; color: #e8ecf2; }
-  .hw-here td { background: #2c2a1c; }
-  .hw-tag { font-size: 12px; color: #f2c14e; }
+           border: 6px solid transparent; border-top-color: ${TOK.gold}; transition: left .3s ease-out; }
+  .hw-mk.hw-a { border-top-color: ${TOK.team0}; }
+  .hw-out { margin: 8px 0 0; font-weight: 700; color: ${TOK.text}; }
+  .hw-here td { background: ${TOK.guideHere}; }
+  .hw-tag { font-size: 12px; color: ${TOK.gold}; }
   .hw-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .hw-chips button, .hw-card { min-height: 44px; border: 1px solid #3a4150; border-radius: 12px; background: #252b37; color: #e8ecf2; font: 600 14px system-ui, sans-serif; cursor: pointer; }
+  .hw-chips button, .hw-card { min-height: 44px; border: 1px solid ${TOK.edgeRaised}; border-radius: 12px; background: ${TOK.raised}; color: ${TOK.text}; font: 600 14px system-ui, sans-serif; cursor: pointer; }
   .hw-chips button { padding: 0 12px; }
-  .hw-chips button[aria-pressed="true"] { border-color: #f2c14e; background: #3a3320; }
-  .hw-lead { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: 14px; color: #9aa3b2; }
+  .hw-chips button[aria-pressed="true"] { border-color: ${TOK.gold}; background: ${TOK.guidePick}; }
+  .hw-lead { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: 14px; color: ${TOK.textDim}; }
   .hw-leadfan { height: 60px; }
-  .hw-leadtext { font-size: 15px; font-weight: 700; color: #e8ecf2; }
+  .hw-leadtext { font-size: 15px; font-weight: 700; color: ${TOK.text}; }
   .hw-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .hw-hand { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; }
   .hw-card { padding: 0; background: none; border-color: transparent; }
   .hw-card svg { display: block; width: 100%; height: auto; transition: transform .15s; }
   .hw-card[aria-pressed="true"] svg { transform: translateY(-10px); }
-  .hw-card[aria-pressed="true"] { border-color: #f2c14e; }
-  .hw-card:focus-visible, .hw-chips button:focus-visible, .hw-cell:focus-visible { outline: 2px solid #f2c14e; outline-offset: 2px; }
-  .hw-status { min-height: 1.6em; margin: 10px 0 0; font-weight: 700; color: #e8ecf2; }
-  .hw-status.hw-bad { color: #ff8a98; } .hw-status.hw-good { color: #7bd69e; }
+  .hw-card[aria-pressed="true"] { border-color: ${TOK.gold}; }
+  .hw-card:focus-visible, .hw-chips button:focus-visible, .hw-cell:focus-visible { outline: 2px solid ${TOK.gold}; outline-offset: 2px; }
+  .hw-status { min-height: 1.6em; margin: 10px 0 0; font-weight: 700; color: ${TOK.text}; }
+  .hw-status.hw-bad { color: ${TOK.guideBadInk}; } .hw-status.hw-good { color: ${TOK.guideGoodInk}; }
   .hw-legal { margin: 8px 0 0; padding-left: 20px; font-size: 14px; }
-  .hw-statichand { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: #9aa3b2; }
+  .hw-statichand { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; color: ${TOK.textDim}; }
   .gi-js .hw-legal, .gi-js .hw-statichand { display: none; }
-  .hw-meter { position: relative; height: 14px; margin: 4px 0; border-radius: 7px; background: #252b37; overflow: hidden; }
+  .hw-meter { position: relative; height: 14px; margin: 4px 0; border-radius: 7px; background: ${TOK.raised}; overflow: hidden; }
   .hw-tr, .hw-kt { position: absolute; top: 0; bottom: 0; }
-  .hw-tr { left: 0; background: #7fb2ff; } .hw-kt { background: repeating-linear-gradient(45deg, #7fb2ff, #7fb2ff 4px, #4a6fa8 4px, #4a6fa8 8px); }
-  .hw-80 { position: absolute; top: 0; bottom: 0; width: 2px; background: #f2c14e; }
-  .hw-sum { margin: 2px 0 10px; font-size: 13px; color: #9aa3b2; }
+  .hw-tr { left: 0; background: ${TOK.team0}; } .hw-kt { background: repeating-linear-gradient(45deg, ${TOK.team0}, ${TOK.team0} 4px, ${TOK.guideTeamLo} 4px, ${TOK.guideTeamLo} 8px); }
+  .hw-80 { position: absolute; top: 0; bottom: 0; width: 2px; background: ${TOK.gold}; }
+  .hw-sum { margin: 2px 0 10px; font-size: 13px; color: ${TOK.textDim}; }
   .hw-cells { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; }
   .hw-cell { width: 100%; min-height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 2px;
-             border: 2px solid #3a4150; border-radius: 10px; background: #252b37; color: #e8ecf2; font: 700 13px system-ui, sans-serif; cursor: pointer; }
-  .hw-cell.hw-att { border-color: #7fb2ff; } .hw-cell.hw-def { border-color: #8a6a22; }
-  .hw-cell.hw-mark { box-shadow: inset 0 -3px 0 #f2c14e; }
-  .hw-cell[aria-pressed="true"] { background: #3a3320; }
-  .hw-n { font-size: 11px; font-weight: 600; color: #9aa3b2; } .hw-p { min-height: 1em; color: #f2c14e; }
+             border: 2px solid ${TOK.edgeRaised}; border-radius: 10px; background: ${TOK.raised}; color: ${TOK.text}; font: 700 13px system-ui, sans-serif; cursor: pointer; }
+  .hw-cell.hw-att { border-color: ${TOK.team0}; } .hw-cell.hw-def { border-color: ${TOK.goldFaceHi}; }
+  .hw-cell.hw-mark { box-shadow: inset 0 -3px 0 ${TOK.gold}; }
+  .hw-cell[aria-pressed="true"] { background: ${TOK.guidePick}; }
+  .hw-n { font-size: 11px; font-weight: 600; color: ${TOK.textDim}; } .hw-p { min-height: 1em; color: ${TOK.gold}; }
   .hw-view p { margin: 6px 0 0; font-size: 14px; }
-  .hw-rows summary { cursor: pointer; color: #f2c14e; font-weight: 700; min-height: 32px; margin-top: 10px; }
-  .trust { margin: 32px 0 0; padding: 14px 16px; border: 1px solid #3a4150; border-radius: 12px; font-size: 15px; }
-  .trust p { margin: 0 0 6px; } .trust p:last-child { margin: 0; color: #9aa3b2; font-size: 14px; }
+  .hw-rows summary { cursor: pointer; color: ${TOK.gold}; font-weight: 700; min-height: 32px; margin-top: 10px; }
+  .trust { margin: 32px 0 0; padding: 14px 16px; border: 1px solid ${TOK.edgeRaised}; border-radius: 12px; font-size: 15px; }
+  .trust p { margin: 0 0 6px; } .trust p:last-child { margin: 0; color: ${TOK.textDim}; font-size: 14px; }
   @media (prefers-reduced-motion: reduce) { .hw-mk, .hw-card svg { transition: none !important; } }
 `;
 
@@ -473,6 +492,10 @@ export function hasHowto(html: string): boolean {
 
 /** Who wrote the page, how it is checked, when it changed, where to report a mistake. */
 export function trustBlock(lang: Lang, updated: string): string {
+  if (lang === "hant") {
+    return `<aside class="trust" aria-label="關於本頁"><p>作者 Jerry Yu，《Sheng Ji – Play Tractor》開發者。本頁所有牌例都經過遊戲規則引擎校驗。</p>`
+      + `<p>最後更新：<time datetime="${updated}">${updated}</time> · <a href="/support">發現錯誤？告訴我們</a></p></aside>`;
+  }
   return lang === "zh"
     ? `<aside class="trust" aria-label="关于本页"><p>作者 Jerry Yu，《Sheng Ji – Play Tractor》开发者。本页所有牌例都经过游戏规则引擎校验。</p>`
       + `<p>最后更新：<time datetime="${updated}">${updated}</time> · <a href="/support">发现错误？告诉我们</a></p></aside>`

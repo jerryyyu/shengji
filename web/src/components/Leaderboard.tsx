@@ -112,7 +112,7 @@ export default function Leaderboard() {
   let pinned = null;
   if (res === null) body = <SkeletonRows kind="board" rows={5} />;
   else if (!res.ok) {
-    body = <p className="lobby-error" role="alert">{t("me.board.failed", { status: res.status || t("me.noConnection") })}</p>;
+    body = <p className="lobby-error" role="alert">{t(res.status ? "me.board.failed" : "me.noConnection")}</p>;
   } else {
     const { players, me } = res.data;
     const empty = players.length === 0;

@@ -13,6 +13,9 @@
 <link rel="canonical" href="https://playshengji.com/guides/scoring-and-levels" />
 <link rel="alternate" hreflang="en" href="https://playshengji.com/guides/scoring-and-levels" />
 <link rel="alternate" hreflang="zh-Hans" href="https://playshengji.com/zh/guides/scoring-and-levels" />
+<link rel="alternate" hreflang="zh-Hant" href="https://playshengji.com/zh-hant/guides/scoring-and-levels" />
+<link rel="alternate" hreflang="zh-TW" href="https://playshengji.com/zh-hant/guides/scoring-and-levels" />
+<link rel="alternate" hreflang="zh-HK" href="https://playshengji.com/zh-hant/guides/scoring-and-levels" />
 <link rel="alternate" hreflang="x-default" href="https://playshengji.com/guides/scoring-and-levels" />
 <meta property="og:type" content="article" />
 <meta property="og:site_name" content="Sheng Ji 升级" />
@@ -97,7 +100,7 @@
 </script>
 <style>
   :root { color-scheme: dark; }
-  html, body { margin: 0; background: #14171e; color: #e8ecf2; }
+  html, body { margin: 0; background: #14171e; color: #e9ecf2; }
   body { font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { box-sizing: border-box; max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
   header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
@@ -110,18 +113,19 @@
   .play { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 20px;
           border: 1.5px solid #f2c14e; border-radius: 14px; background: linear-gradient(180deg, #8a6a22, #6b5219);
           color: #fff3cf; font-size: 17px; font-weight: 700; text-decoration: none; }
+  .langs { display: flex; flex-wrap: wrap; gap: 4px 14px; }
   .lang { font-size: 14px; }
-  .note { margin-top: 40px; padding-top: 16px; border-top: 1px solid #3a4150; font-size: 14px; color: #9aa3b2; }
+  .note { margin-top: 40px; padding-top: 16px; border-top: 1px solid #3a4250; font-size: 14px; color: #9aa3b2; }
   .crumbs { margin: 16px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; color: #9aa3b2; }
   .crumbs li { color: #9aa3b2; }
   .crumbs li + li::before { content: "/"; margin-right: 6px; }
   .red { color: #ff7a8a; }
-  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; color: #e8ecf2; }
-  .aside { margin: 16px 0; padding: 10px 14px; border-left: 3px solid #f2c14e; background: #1b2029; border-radius: 0 8px 8px 0; }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; color: #e9ecf2; }
+  .aside { margin: 16px 0; padding: 10px 14px; border-left: 3px solid #f2c14e; background: #1b1f27; border-radius: 0 8px 8px 0; }
   .table { overflow-x: auto; margin: 12px 0; }
   table { border-collapse: collapse; min-width: 100%; font-size: 15px; }
-  th, td { padding: 7px 10px; border-bottom: 1px solid #3a4150; text-align: left; vertical-align: top; color: #d3d8e0; }
-  th { color: #e8ecf2; font-weight: 700; }
+  th, td { padding: 7px 10px; border-bottom: 1px solid #3a4250; text-align: left; vertical-align: top; color: #d3d8e0; }
+  th { color: #e9ecf2; font-weight: 700; }
   .gv { margin: 18px 0; padding: 0; }
   .gv-svg { display: block; width: 100%; max-width: var(--gv-w); height: auto; border-radius: 12px;
             background: radial-gradient(ellipse at 50% 35%, #2a7049 0%, #1d5638 60%, #164530 100%); }
@@ -146,7 +150,7 @@
   @keyframes gv-lv { 0%, 20% { transform: translateX(var(--dx)); } 55%, 100% { transform: none; } }
   @keyframes gv-chg { 0%, 52% { opacity: 0; } 60%, 100% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .gv-anim * { animation: none !important; } }
-  .toc { margin: 18px 0; padding: 10px 14px; border: 1px solid #3a4150; border-radius: 12px; background: #1b2029; font-size: 15px; }
+  .toc { margin: 18px 0; padding: 10px 14px; border: 1px solid #3a4250; border-radius: 12px; background: #1b1f27; font-size: 15px; }
   .toc-h { min-height: 32px; font-size: 15px; font-weight: 700; color: #9aa3b2; cursor: pointer; }
   .toc ol { margin-top: 4px; }
   .toc ol { margin: 0; padding-left: 22px; columns: 2 220px; column-gap: 24px; }
@@ -159,11 +163,11 @@
 
   .app-card { margin: 28px 0; }
   .app-row { box-sizing: border-box; display: flex; align-items: center; gap: 14px; max-width: 480px; padding: 10px 14px;
-             border: 1px solid #e3e3e6; border-radius: 18px; background: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
-             color: #111; text-decoration: none; }
+             border: 1px solid #e3e3e6; border-radius: 18px; background: #ffffff; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+             color: #111111; text-decoration: none; }
   .app-row:focus-visible { outline: 2px solid #f2c14e; outline-offset: 3px; }
   .app-row img { flex: 0 0 auto; width: 56px; height: 56px; border-radius: 13px; }
-  .app-n { flex: 1; min-width: 0; font: 700 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; color: #111; }
+  .app-n { flex: 1; min-width: 0; font: 700 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; color: #111111; }
   .app-n small { display: block; margin-top: 2px; font-weight: 500; font-size: 14px; color: #6e6e73; }
   .app-get { flex: 0 0 auto; padding: 8px 18px; border-radius: 999px; background: #eef0f4; color: #0062cc;
              font: 800 16px/1 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -173,7 +177,8 @@
 <body>
 <main>
 <header>
-  <a class="lang" href="/zh/guides/scoring-and-levels" hreflang="zh-Hans" lang="zh-Hans">中文</a>
+  <span class="langs"><a class="lang" href="/zh/guides/scoring-and-levels" hreflang="zh-Hans" lang="zh-Hans">简体中文</a>
+  <a class="lang" href="/zh-hant/guides/scoring-and-levels" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a></span>
   <a class="play" href="/">Play now</a>
 </header>
 <nav aria-label="Breadcrumb"><ol class="crumbs"><li><a href="/">Home</a></li><li><a href="/guides">Guides</a></li><li>Scoring in Sheng Ji: points, the kitty multiplier and levelling up</li></ol></nav>

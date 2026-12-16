@@ -124,5 +124,17 @@
     "package": "tar",
     "reason": "Unbounded memory allocation bypassing maxDecompressionRatio (denial of service) when extracting a hostile archive; tar reaches us only through @capacitor/cli at build time, extracting our own artifacts, never untrusted archives. The fix is in the 8.x major (8.0.0, published 2026-11-28), which @capacitor/cli does not declare; the fallback is the same scoped override of @capacitor/cli's tar planned for GHSA-25mm-r35j-6hgm and GHSA-mhqm-9wj8-w7r4, eligible under the two-week package-age rule from 12-12",
     "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-5qxq-cgm8-6j7r",
+    "package": "tar",
+    "reason": "Quadratic getDirs on a deep or uncapped symlink linkpath during async extraction (uncatchable heap exhaustion) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting its own bundled templates, never untrusted archives. The fix is in the 8.x major (8.0.0, published 2026-11-28), which @capacitor/cli 8.6.0 does not declare; the fallback is the same scoped override of @capacitor/cli's tar planned for GHSA-25mm-r35j-6hgm and GHSA-mhqm-9wj8-w7r4, eligible under the two-week package-age rule from 12-12",
+    "until": "2026-12-15"
+  },
+  {
+    "id": "GHSA-343g-5v7x-x325",
+    "package": "tar",
+    "reason": "Quadratic getDirs on a deep or uncapped symlink linkpath during async extraction (uncatchable heap exhaustion) in tar.x(); tar reaches us only through @capacitor/cli at build time, extracting its own bundled templates, never untrusted archives. The fix is in the 8.x major (8.0.0, published 2026-11-28), which @capacitor/cli 8.6.0 does not declare; the fallback is the same scoped override of @capacitor/cli's tar planned for GHSA-25mm-r35j-6hgm and GHSA-mhqm-9wj8-w7r4, eligible under the two-week package-age rule from 12-12",
+    "until": "2026-12-15"
   }
 ]

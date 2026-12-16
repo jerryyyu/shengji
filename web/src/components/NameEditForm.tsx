@@ -55,8 +55,8 @@ export default function NameEditForm({ user, onDone }: { user: AuthUser; onDone:
         }}
       />
       <div className="name-edit-actions">
-        <button type="submit" className="btn primary name-edit-save" disabled={busy}>{t("home.save")}</button>
         <button type="button" className="btn subtle name-edit-cancel" onClick={onDone}>{t("common.cancel")}</button>
+        <button type="submit" className="btn primary name-edit-save" disabled={busy}>{t("home.save")}</button>
       </div>
       {error ? <div className="name-edit-error" role="alert">{error}</div> : null}
     </form>

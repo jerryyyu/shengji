@@ -14,19 +14,13 @@ import { clearToast, currentToast, heldToastKey, hideHeldToast, holdToast, relea
 import { tookSeatText } from "../queue/tableText";
 import { useNearbyUi } from "../nearbyGate";
 import { receiptOf } from "../stateReceipt";
+import { shownTrump } from "../dealTrump";
 import { displayName, t, useT } from "../i18n";
 
 export function TrumpChip({ state }: { state: GameState }) {
   const t = useT();
-  const trump = state.trump;
-  if (!trump) {
-    return (
-      <span className="chip trump-chip none">
-        <span className="trump-none-long">{t("table.noTrumpYet")}</span>
-        <span className="trump-none-short">{t("table.noTrump")}</span>
-      </span>
-    );
-  }
+  const trump = shownTrump(state);
+  if (!trump) return <span className="chip trump-chip none">{t("table.noTrumpYet")}</span>;
   if (trump.suit === "NT" || trump.suit === null) {
     return (
       <span className="chip trump-chip">

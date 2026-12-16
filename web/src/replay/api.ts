@@ -97,7 +97,8 @@ export async function removeGame(id: string): Promise<void> {
   }
   if (status === 401) throw new Error("Sign in to change your history.");
   if (status !== 204 && status !== 200 && status !== 404) {
-    throw new Error(`Could not remove the game (${status}).`);
+    console.warn(`remove game: HTTP ${status}`);
+    throw new Error("Could not remove the game.");
   }
 }
 

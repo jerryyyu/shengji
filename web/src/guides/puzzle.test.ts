@@ -14,7 +14,7 @@ const PUBLIC = join(WEB, "public");
 
 function sources(): Source[] {
   const out: Source[] = [];
-  for (const lang of ["en", "zh"]) {
+  for (const lang of ["en", "zh", "zh-hant"]) {
     for (const name of readdirSync(join(CONTENT, lang)).sort()) {
       if (name.endsWith(".md")) out.push({ path: `${lang}/${name}`, text: readFileSync(join(CONTENT, lang, name), "utf8") });
     }
@@ -26,7 +26,8 @@ const llms = readFileSync(join(PUBLIC, "llms.txt"), "utf8");
 const built = buildSite(sources(), readFileSync(join(PUBLIC, "sitemap.xml"), "utf8"), llms);
 const PUZZLES = ["tough-bury-short-suits", "tough-feed-partners-throw", "tough-dont-feed-the-trick",
   "tough-keep-the-big-jokers", "tough-last-trick-throw"];
-const page = (lang: "en" | "zh", slug: string) => built.get(`${lang === "en" ? "guides" : "zh/guides"}/${slug}/index.html`)!;
+const DIRS = { en: "guides", zh: "zh/guides", hant: "zh-hant/guides" } as const;
+const page = (lang: keyof typeof DIRS, slug: string) => built.get(`${DIRS[lang]}/${slug}/index.html`)!;
 
 /** A built page in its own document (another tab sharing this window's storage), its script run against it. */
 function openIn(doc: Document, html: string): Document {
@@ -96,6 +97,7 @@ describe("a puzzle page with its script", () => {
     const cases = [
       ["en", "You picked B. The play-outs favour A.", "0 of 5 solved"],
       ["zh", "你选了 B。模拟结果支持 A。", "已答对 0 / 5 题"],
+      ["hant", "你選了 B。模擬結果支持 A。", "已答對 0 / 5 題"],
     ] as const;
     for (const [lang, verdict, score] of cases) {
       window.localStorage.clear();
@@ -127,7 +129,7 @@ describe("a puzzle page with its script", () => {
   });
 
   it("leave every option reading as whole sentences with its bot label hidden", () => {
-    for (const lang of ["en", "zh"] as const) {
+    for (const lang of ["en", "zh", "hant"] as const) {
       for (const slug of PUZZLES) {
         window.localStorage.clear();
         open(page(lang, slug));
@@ -148,15 +150,17 @@ describe("a puzzle page with its script", () => {
       ["en", "tough-keep-the-big-jokers", "This is our bot's play", "Toughest decisions 4: what would you play? | Sheng Ji guides"],
       ["zh", "tough-dont-feed-the-trick", "这是规则机器人的出法", "难题精选 3：你出什么？ | 升级攻略"],
       ["zh", "tough-keep-the-big-jokers", "这是我们 AI 的出法", "难题精选 4：你出什么？ | 升级攻略"],
+      ["hant", "tough-dont-feed-the-trick", "這是規則機器人的出法", "難題精選 3：你出什麼？ | 升級攻略"],
+      ["hant", "tough-keep-the-big-jokers", "這是我們 AI 的出法", "難題精選 4：你出什麼？ | 升級攻略"],
     ];
     for (const [lang, slug, hint, tab] of cases) {
-      const html = page(lang as "en" | "zh", slug);
+      const html = page(lang as keyof typeof DIRS, slug);
       const full = /<title>([^<]*)<\/title>/.exec(html)![1];
       window.localStorage.clear();
       open(html);
       expect(document.title, slug).toBe(tab);
       expect(visibleText(document.body), slug).not.toContain(hint);
-      expect(visibleText(document.body), slug).not.toMatch(/rule-based bot|规则机器人|our bot|我们 AI/i);
+      expect(visibleText(document.body), slug).not.toMatch(/rule-based bot|规则机器人|規則機器人|our bot|我们 AI|我們 AI/i);
       option("A").click();
       expect(document.title, slug).toBe(full);
       expect(visibleText(document.body), slug).toContain(hint);
@@ -191,8 +195,8 @@ function visibleText(node: Node): string {
 }
 
 describe("a puzzle page before the pick", () => {
-  it("shows a neutral title and hides the lede, the verdict and the answer, on every page in both languages", () => {
-    for (const lang of ["en", "zh"] as const) {
+  it("shows a neutral title and hides the lede, the verdict and the answer, on every page in all three languages", () => {
+    for (const lang of ["en", "zh", "hant"] as const) {
       for (const slug of PUZZLES) {
         const html = page(lang, slug);
         const where = `${lang}/${slug}`;
@@ -204,14 +208,14 @@ describe("a puzzle page before the pick", () => {
         const seen = visibleText(document.body);
         expect(seen, where).not.toContain(lede);
         expect(seen, where).not.toContain(title);
-        const leak = /favour|模拟结果支持|The answer|答案：/.exec(seen);
+        const leak = /favour|模拟结果支持|模擬結果支持|The answer|答案：/.exec(seen);
         expect(leak && seen.slice(leak.index - 120, leak.index + 40), where).toBeNull();
-        expect($("h1").textContent, where).toMatch(lang === "en" ? /^Toughest decisions \d: what would you \w+\?$/ : /^难题精选 \d：.+？$/);
+        expect($("h1").textContent, where).toMatch(lang === "en" ? /^Toughest decisions \d: what would you \w+\?$/ : /^(难题精选|難題精選) \d：.+？$/);
         option("A").click();
         const after = visibleText(document.body);
         expect(after, where).toContain(lede);
         expect($("h1").textContent, where).toBe(title);
-        expect(after, where).toMatch(/favour|模拟结果支持/);
+        expect(after, where).toMatch(/favour|模拟结果支持|模擬結果支持/);
       }
     }
   });
@@ -226,13 +230,15 @@ describe("a puzzle page before the pick", () => {
 });
 
 describe("the puzzle hub", () => {
-  it("walks hub, puzzle, reveal, reload and hub score in both languages", () => {
-    for (const lang of ["en", "zh"] as const) {
+  it("walks hub, puzzle, reveal, reload and hub score in all three languages", () => {
+    for (const lang of ["en", "zh", "hant"] as const) {
       window.localStorage.clear();
-      const base = lang === "en" ? "/guides" : "/zh/guides";
-      const t = lang === "en"
-        ? { p4: "Puzzle 4", start: "Try the puzzles", score: (n: number) => `${n} of 5 solved`, right: "Solved: you picked C, and the play-outs favour B, C or D." }
-        : { p4: "第 4 题", start: "开始做题", score: (n: number) => `已答对 ${n} / 5 题`, right: "答对了：你选 C，模拟结果支持 B、C 或 D。" };
+      const base = `/${DIRS[lang]}`;
+      const t = {
+        en: { p4: "Puzzle 4", start: "Try the puzzles", score: (n: number) => `${n} of 5 solved`, right: "Solved: you picked C, and the play-outs favour B, C or D." },
+        zh: { p4: "第 4 题", start: "开始做题", score: (n: number) => `已答对 ${n} / 5 题`, right: "答对了：你选 C，模拟结果支持 B、C 或 D。" },
+        hant: { p4: "第 4 題", start: "開始做題", score: (n: number) => `已答對 ${n} / 5 題`, right: "答對了：你選 C，模擬結果支持 B、C 或 D。" },
+      }[lang];
       open(page(lang, "toughest-decisions"));
       const hubLinks = () => [...document.querySelectorAll(`article a[href^="${base}/tough-"]`)].filter((a) => !a.closest("[data-pz-hub]"));
       expect(hubLinks().map((a) => a.textContent), lang).toEqual([1, 2, 3, 4, 5].map((n) => t.p4.replace("4", String(n))));
@@ -313,9 +319,11 @@ describe("the puzzle pages without JavaScript", () => {
       ["en", "tough-keep-the-big-jokers", "Attacker: winning so far."],
       ["zh", "tough-dont-feed-the-trick", "对家目前最大。"],
       ["zh", "tough-keep-the-big-jokers", "闲家目前最大。"],
+      ["hant", "tough-dont-feed-the-trick", "對家目前最大。"],
+      ["hant", "tough-keep-the-big-jokers", "閒家目前最大。"],
     ];
     for (const [lang, slug, label] of cases) {
-      const html = page(lang as "en" | "zh", slug);
+      const html = page(lang as keyof typeof DIRS, slug);
       const situation = html.slice(html.indexOf('<div class="pz"'), html.indexOf('<ul class="pz-opts">'));
       expect(situation, `${lang}/${slug}`).toContain(label);
     }

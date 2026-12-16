@@ -40,7 +40,7 @@ export interface Personas {
 
 /** One phone's personas: `main` drawn from `mix`; the host never leaves
  *  (its Leave ends the table), so a host leaver plays as a pacer. */
-export function pickPersonas(rand: Rand, opts: { mix?: PersonaMix; role?: "host" | "joiner"; menuWalker?: number; latecomer?: boolean; declarer?: boolean } = {}): Personas {
+export function pickPersonas(rand: Rand, opts: { mix?: PersonaMix | undefined; role?: "host" | "joiner"; menuWalker?: number; latecomer?: boolean; declarer?: boolean } = {}): Personas {
   const mix = opts.mix ?? DEFAULT_MIX;
   const total = PERSONAS.reduce((a, p) => a + Math.max(0, mix[p]), 0);
   let x = rand() * (total > 0 ? total : 1);

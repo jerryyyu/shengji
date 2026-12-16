@@ -163,7 +163,7 @@ describe("the home shell in Chinese", () => {
     const user = { name: "Jerry Yu", email: "j@example.com", picture: null, display_name: null, name_shown: "Jerry" };
     await render(<NameEditForm user={user} onDone={() => {}} />);
     expect(host.querySelector(".name-edit-input")?.getAttribute("aria-label")).toBe("昵称");
-    expect(texts(".name-edit-actions button")).toEqual(["保存", "取消"]);
+    expect(texts(".name-edit-actions button")).toEqual(["取消", "保存"]);
     const check = checkDisplayName("");
     expect(check.ok ? null : check.message).toBe("请输入昵称。");
   });

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { closeHeard, heardAsked, heardDue, heardGameDone, heardOptions, openHeard, useHeardOpen, type HeardSource } from "../heardFrom";
+import { closeHeard, heardAsked, heardDue, heardOptions, heardRoundDone, openHeard, useHeardOpen, type HeardSource } from "../heardFrom";
 import { useT } from "../i18n";
 import { lastInputModality, trackInputModality } from "../inputModality";
 import { useModalHost } from "../modalHosts";
@@ -29,9 +29,9 @@ function modalOpen(): boolean {
 export function HeardAsk({ calm }: { calm: boolean }) {
   const isOpen = useHeardOpen();
   useEffect(() => {
-    // before the first game ends, and once this device was asked, nothing
+    // before the first round ends online, and once this device was asked, nothing
     // here watches the page; leaving the table makes Play calm and looks again
-    if (!calm || heardAsked() || !heardGameDone()) return;
+    if (!calm || heardAsked() || !heardRoundDone()) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     // Each change to the page while Play is calm starts the delay again once
     // no sheet is open, so a sheet that was open when the delay ran out
@@ -42,7 +42,7 @@ export function HeardAsk({ calm }: { calm: boolean }) {
       if (modalOpen()) return;
       timer = setTimeout(() => {
         timer = null;
-        const facts = { online: telemetry.enabledNow(), automated: automated(), gameDone: heardGameDone(),
+        const facts = { online: telemetry.enabledNow(), automated: automated(), roundDone: heardRoundDone(),
                         calm: !modalOpen(), ratingAsked: reviewPrompt.requestedThisPage() };
         if (heardDue(facts)) openHeard();
       }, HEARD_DELAY_MS);

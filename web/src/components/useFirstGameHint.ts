@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameState } from "../protocol";
 import { useAuth } from "../auth";
 import { PRESELECT_MS, inFirstGame, markFirstGameDone } from "../firstGame";
-import { markHeardGame } from "../heardFrom";
+import { markHeardRound } from "../heardFrom";
 import { useNearbySession, useOffline } from "../offlineMode";
 import { freshMemory, remember, type Frame, type SeatMemory } from "../frameView";
 import { telemetry } from "../telemetry";
@@ -67,20 +67,22 @@ export function useFirstGameHint(input: FirstGameHintInput): { hinted: Set<numbe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.room, auth.status, auth.user]);
 
-  // the first game ends when a team passes A at this table; one that ends at
-  // an online table makes the install-source ask due (heardFrom.ts)
-  const over = state.phase === "round_end" && state.round_result !== null
-    && (state.round_result.point_scored || state.round_result.game_over);
+  // a round of the first game ended: the first one, at an online table,
+  // makes the install-source ask due (heardFrom.ts); the first game ends
+  // when a team passes A at this table
+  const ended = state.phase === "round_end" && state.round_result !== null;
+  const over = ended && (state.round_result!.point_scored || state.round_result!.game_over);
   const offline = useOffline();
   const nearby = useNearbySession();
   const online = !offline && !nearby;
   useEffect(() => {
-    if (over && first) {
+    if (!ended || !first) return;
+    markHeardRound(online);
+    if (over) {
       markFirstGameDone();
-      if (online) markHeardGame();
       setFirst(false);
     }
-  }, [over, first, online]);
+  }, [ended, over, first, online]);
 
   // fold every state into the round's memory, and your bury once it lands
   const prev = useRef<GameState | null>(null);

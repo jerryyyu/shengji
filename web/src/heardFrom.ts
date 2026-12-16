@@ -1,8 +1,8 @@
 // The one "How did you hear about us?" ask (docs/design/FLOWS.md, "Where
 // players heard of us"). It is asked once per device, after the device's
-// first finished game: the first game a player sits in ends when a team
-// passes A (firstGame.ts), and a first game that ends at an online table
-// marks the device. The ask then waits for the next calm moment: back on the
+// first completed round: the first round result a new player sees at a
+// table in their first game (firstGame.ts) settles it, and only one at an
+// online table makes the ask due. The ask then waits for the next calm moment: back on the
 // Play tab with no table, no queue and no other sheet open, never at a table,
 // on a round end or in the page visit that asked for the App Store rating
 // sheet. One tap answers; a dismiss is a skip. Either way the device is
@@ -12,8 +12,8 @@
 // The answer reaches the server as one `heard` event, which the server counts
 // as its enum and the page's platform alone (server/shengji/api/telemetry.py),
 // never as an event of the socket. Nothing is asked offline, in a nearby
-// game or on a page a script drives, and a first game finished offline or
-// nearby marks nothing.
+// game or on a page a script drives, and a first round finished offline or
+// nearby settles the device without making the ask due.
 import { useSyncExternalStore } from "react";
 
 export type HeardSource = "red" | "tiktok" | "app_store" | "web_search" | "friend" | "other" | "skip";
@@ -29,16 +29,17 @@ export function heardOptions(app: boolean): readonly Answer[] {
 }
 
 export const HEARD_KEY = "shengji.heard";
-/** Set when the device's first game ends at an online table. */
-export const HEARD_GAME_KEY = "shengji.heard.game";
+/** Settled by the device's first completed round: "1" at an online table,
+ *  "offline" offline or nearby, which never makes the ask due. */
+export const HEARD_ROUND_KEY = "shengji.heard.round";
 
 export interface HeardFacts {
   /** The page collects telemetry now: online, no nearby game. */
   online: boolean;
   /** A script drives the page. */
   automated: boolean;
-  /** The device's first game ended at an online table. */
-  gameDone: boolean;
+  /** The device's first completed round was at an online table. */
+  roundDone: boolean;
   /** On the Play tab with no table, no queue, and no other sheet open. */
   calm: boolean;
   /** This page visit asked for the App Store rating sheet. */
@@ -63,19 +64,22 @@ export function heardAsked(): boolean {
   }
 }
 
-/** The device's first game ended at an online table (firstGame.ts says when). */
-export function markHeardGame(): void {
+/** A round of the device's first game ended (firstGame.ts says which
+ *  rounds those are): the first one settles the key, later ones change
+ *  nothing. */
+export function markHeardRound(online: boolean): void {
   try {
-    store()?.setItem(HEARD_GAME_KEY, "1");
+    const s = store();
+    if (s && s.getItem(HEARD_ROUND_KEY) === null) s.setItem(HEARD_ROUND_KEY, online ? "1" : "offline");
   } catch {
     /* storage blocked: such a device already counts as asked */
   }
 }
 
-/** Whether the device's first game ended at an online table. */
-export function heardGameDone(): boolean {
+/** Whether the device's first completed round was at an online table. */
+export function heardRoundDone(): boolean {
   try {
-    return store()?.getItem(HEARD_GAME_KEY) === "1";
+    return store()?.getItem(HEARD_ROUND_KEY) === "1";
   } catch {
     return false;
   }
@@ -83,7 +87,7 @@ export function heardGameDone(): boolean {
 
 /** Whether the ask shows now. */
 export function heardDue(f: HeardFacts): boolean {
-  return f.online && !f.automated && f.gameDone && f.calm && !f.ratingAsked && !heardAsked();
+  return f.online && !f.automated && f.roundDone && f.calm && !f.ratingAsked && !heardAsked();
 }
 
 const listeners = new Set<() => void>();

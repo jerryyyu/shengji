@@ -45,7 +45,7 @@ const { default: Table } = await import("./Table");
 const { PLAYS_KEY, COACH_PLAYS, COACH_KEY, forgetSessionCoach } = await import("../firstTurns");
 const { PRESELECT_MS, FIRST_GAME_DONE_KEY, FIRST_GAME_ROOM_KEY } = await import("../firstGame");
 const { forgetHintMemory } = await import("./useFirstGameHint");
-const { HEARD_GAME_KEY } = await import("../heardFrom");
+const { HEARD_ROUND_KEY } = await import("../heardFrom");
 const { setOffline } = await import("../offlineMode");
 const { telemetry } = await import("../telemetry");
 const { auth } = await import("../auth");
@@ -258,31 +258,47 @@ describe("first game: an idle turn gets the bot's choice selected", () => {
     level_change: 1, next_banker: 0, new_levels: ["2", "2"], games_won: [1, 0], point_scored: true, game_over: false,
   } as unknown as GameState["round_result"] });
 
-  it("the first game's end at an online table makes the install-source ask due; a round's end does not", () => {
+  const roundOver = () => state({ phase: "round_end", turn: null, round_result: {
+    winner_team: 0, defender_points: 0, attacker_points: 0, kitty_points: 0, kitty_multiplier: 1, kitty_cards: [],
+    level_change: 1, next_banker: 0, new_levels: ["3", "2"], games_won: [0, 0], point_scored: false, game_over: false,
+  } as unknown as GameState["round_result"] });
+
+  it("the first round's end at an online table makes the install-source ask due; a round in play does not", () => {
     render(follow());
-    render(state({ phase: "round_end", turn: null, round_result: {
-      winner_team: 0, defender_points: 0, attacker_points: 0, kitty_points: 0, kitty_multiplier: 1, kitty_cards: [],
-      level_change: 1, next_banker: 0, new_levels: ["3", "2"], games_won: [0, 0], point_scored: false, game_over: false,
-    } as unknown as GameState["round_result"] }));
-    expect(localStorage.getItem(HEARD_GAME_KEY)).toBeNull();
-    render(follow());
-    render(gameWon());
-    expect(localStorage.getItem(HEARD_GAME_KEY)).toBe("1");
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBeNull();
+    render(roundOver());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("1");
+    expect(localStorage.getItem(FIRST_GAME_DONE_KEY)).toBeNull();
   });
 
-  it("a first game finished offline, or a later game, makes nothing due", () => {
+  it("a later round leaves the first round's mark as it was", () => {
+    render(follow());
+    render(roundOver());
+    localStorage.setItem(HEARD_ROUND_KEY, "offline");
+    render(follow());
+    render(roundOver());
+    render(follow());
+    render(gameWon());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("offline");
+  });
+
+  it("a first round finished offline settles the device and never makes the ask due", () => {
     setOffline(true);
     onTestFinished(() => setOffline(false));
     render(follow());
-    render(gameWon());
-    expect(localStorage.getItem(FIRST_GAME_DONE_KEY)).toBe("1");
-    expect(localStorage.getItem(HEARD_GAME_KEY)).toBeNull();
+    render(roundOver());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("offline");
     setOffline(false);
-    act(() => root.unmount());
-    root = createRoot(host);
-    render(follow({ room: "U" }));
-    render(gameWon());
-    expect(localStorage.getItem(HEARD_GAME_KEY)).toBeNull();
+    render(follow());
+    render(roundOver());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("offline");
+  });
+
+  it("a round past the first game, as for a device that played before, makes nothing due", () => {
+    localStorage.setItem(FIRST_GAME_DONE_KEY, "1");
+    render(follow());
+    render(roundOver());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBeNull();
   });
 
   it("an ordinary round's end keeps the first game going", async () => {

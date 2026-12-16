@@ -937,18 +937,18 @@ under the question or any answer, no free text. On the website the third answer 
 (Google / 网页搜索, Google / 網頁搜尋) instead of App Store search (Jerry 2026-12-06: web visitors did not come
 from the App Store); the app keeps App Store search.
 
-- **When** (Jerry 2026-12-13: "change it to when after first game"): after the device's first finished game,
-  the first game a player sits in ending as a team passes A at an online table. The card then waits for the next
-  time the Play tab settles (0.8 s) with no table, no queue, no link ask and no other sheet open, in that session or
-  a later one. Not at a first open or after a first round: in its first-session timing (from 12-08) it was shown 8
-  times and skipped all 8. Not on the round end: that card has its own Next game, timers at matched tables and the
-  rating sheet's moment. Not in a page visit that asked for the App Store rating sheet (iOS, from the 2nd ranked or
+- **When** (Jerry 2026-12-13: "change it to when after first game"; 2026-12-15: "yea first finished round is
+  good"): after the device's first completed round, a new player's first round result at an online table. The card
+  then waits for the next time the Play tab settles (0.8 s) with no table, no queue, no link ask and no other sheet
+  open, in that session or a later one. Not at a first open, and not after a round left unfinished: in its
+  first-session timing (from 12-08, after any round started) it was shown 8 times and skipped all 8. Not on the
+  round end: that card has its own Next round, timers at matched tables and the rating sheet's moment. Not in a page visit that asked for the App Store rating sheet (iOS, from the 2nd ranked or
   3rd casual win, never in the first session): the card waits for a later visit, so the two never stack.
 - **Once:** the device is marked when the card shows, so it never asks again, answered, skipped or closed with
   the app. One tap answers and closes; Skip, Escape and a tap on the scrim are a skip.
 - **Never:** offline or in a nearby game (the bundled page has no server), on a page a script drives, or after a
-  first game finished offline or nearby (it marks nothing). A device already past its first game when this timing
-  shipped, and a device asked or skipped at the earlier timing, is not asked.
+  first round finished offline or nearby (it settles the device unasked). A device already past its first game when
+  this timing shipped, and a device asked or skipped at the earlier timing, is not asked.
 - **What is kept:** a `heard` event with the answer's enum (`red`, `tiktok`, `app_store` in the app,
   `web_search` on the website, `friend`, `other`, `skip`); the server counts it as that enum and the platform alone, in its own day file with no socket id or time
   (`server/shengji/api/telemetry.py`), one per socket. A bare `heard_shown` when the card is drawn is counted the

@@ -8,6 +8,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameState } from "../protocol";
 import { useAuth } from "../auth";
 import { PRESELECT_MS, inFirstGame, markFirstGameDone } from "../firstGame";
+import { markHeardRound } from "../heardFrom";
+import { useNearbySession, useOffline } from "../offlineMode";
 import { freshMemory, remember, type Frame, type SeatMemory } from "../frameView";
 import { telemetry } from "../telemetry";
 
@@ -65,15 +67,32 @@ export function useFirstGameHint(input: FirstGameHintInput): { hinted: Set<numbe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.room, auth.status, auth.user]);
 
-  // the first game ends when a team passes A at this table
-  const over = state.phase === "round_end" && state.round_result !== null
-    && (state.round_result.point_scored || state.round_result.game_over);
+  // a round of the first game ended: the first one, at an online table,
+  // makes the install-source ask due (heardFrom.ts); the first game ends
+  // when a team passes A at this table
+  const result = state.phase === "round_end" ? state.round_result : null;
+  const ended = result !== null;
+  const over = result !== null && (result.point_scored || result.game_over);
+  const offline = useOffline();
+  const nearby = useNearbySession();
+  const online = !offline && !nearby;
+  // Only a round this seat took part in counts for the ask: one this table
+  // showed in play while the seat was the player's own, not the bot's during
+  // a handover. A newcomer seated at a round end (its own "round" join
+  // notice) sees a result it never played, and waits for the next one; a
+  // game that result ends is not its first game's end either.
+  const tookPart = useRef<string | null>(null);
+  const waiting = state.joining_you === true || (state.joining ?? []).some((j) => j.seat === state.you);
+  if (!ended && state.round_result === null && !waiting) tookPart.current = state.room;
+  const played = tookPart.current === state.room && !waiting;
   useEffect(() => {
-    if (over && first) {
+    if (!ended || !first) return;
+    if (played) markHeardRound(online);
+    if (over && !waiting) {
       markFirstGameDone();
       setFirst(false);
     }
-  }, [over, first]);
+  }, [ended, over, first, online, played, waiting]);
 
   // fold every state into the round's memory, and your bury once it lands
   const prev = useRef<GameState | null>(null);

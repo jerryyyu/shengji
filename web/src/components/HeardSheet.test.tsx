@@ -1,13 +1,14 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HEARD_KEY, closeHeard, heardAsked, heardDue, openHeard, type HeardFacts } from "../heardFrom";
+import { HEARD_KEY, HEARD_ROUND_KEY, closeHeard, heardAsked, heardDue, openHeard, type HeardFacts } from "../heardFrom";
 import { setLanguageChoice } from "../i18n";
+import { REVIEW_KEY, ReviewPrompt, reviewPrompt } from "../reviewPrompt";
 import { Telemetry, telemetry } from "../telemetry";
 import { PLAYED_KEY } from "../telemetryStamps";
 import HeardSheet, { HEARD_DELAY_MS, HeardAsk } from "./HeardSheet";
 
-const DUE: HeardFacts = { online: true, automated: false, session: "1", played: true, calm: true, accountRounds: null };
+const DUE: HeardFacts = { online: true, automated: false, roundDone: true, calm: true, ratingAsked: false };
 
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -29,13 +30,12 @@ afterEach(() => {
 });
 
 describe("when the ask is due", () => {
-  it("is due once, for a new device's first session after a round was started, on a calm Play tab", () => {
+  it("is due once the device's first round ended online, on a calm Play tab, in a visit with no rating ask", () => {
     expect(heardDue(DUE)).toBe(true);
-    for (const off of [{ online: false }, { automated: true }, { session: "2" }, { session: null },
-      { played: false }, { calm: false }, { accountRounds: 11 }] as Partial<HeardFacts>[]) {
+    for (const off of [{ online: false }, { automated: true }, { roundDone: false }, { calm: false },
+      { ratingAsked: true }] as Partial<HeardFacts>[]) {
       expect(heardDue({ ...DUE, ...off }), JSON.stringify(off)).toBe(false);
     }
-    expect(heardDue({ ...DUE, accountRounds: 3 })).toBe(true);
   });
 
   it("is never due again once it has shown, answered or not", () => {
@@ -129,12 +129,106 @@ describe("the ask", () => {
 
 describe("its moment", () => {
   beforeEach(() => {
-    localStorage.setItem(PLAYED_KEY, "1");
+    localStorage.setItem(HEARD_ROUND_KEY, "1");
     vi.spyOn(telemetry, "enabledNow").mockReturnValue(true);
-    vi.spyOn(telemetry.stamps, "sessionN").mockReturnValue("1");
     vi.useFakeTimers();
   });
-  afterEach(() => localStorage.removeItem(PLAYED_KEY));
+  afterEach(() => {
+    localStorage.removeItem(HEARD_ROUND_KEY);
+    localStorage.removeItem(PLAYED_KEY);
+  });
+
+  const sheet = () => document.querySelector("dialog.heard-sheet");
+  const settle = () => act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS); });
+
+  it("is not asked at a first open, or with a round started and none finished", () => {
+    localStorage.removeItem(HEARD_ROUND_KEY);
+    localStorage.setItem(PLAYED_KEY, "1");
+    vi.spyOn(telemetry.stamps, "sessionN").mockReturnValue("1");
+    act(() => root.render(<HeardAsk calm />));
+    settle();
+    expect(sheet()).toBeNull();
+    expect(localStorage.getItem(HEARD_KEY)).toBeNull();
+  });
+
+  it("is asked after the first finished round in any session, the first or a later one", () => {
+    vi.spyOn(telemetry.stamps, "sessionN").mockReturnValue("3-5");
+    act(() => root.render(<HeardAsk calm />));
+    settle();
+    expect(sheet()).not.toBeNull();
+  });
+
+  it("is never asked again after an answer or a skip, with the game still marked", () => {
+    vi.spyOn(telemetry, "heard").mockImplementation(() => {});
+    for (const pick of [".heard-option[data-source=friend]", ".heard-skip"]) {
+      localStorage.removeItem(HEARD_KEY);
+      act(() => root.render(<HeardAsk calm={false} />));
+      act(() => root.render(<HeardAsk calm />));
+      settle();
+      act(() => { document.querySelector<HTMLButtonElement>(pick)!.click(); });
+      expect(sheet()).toBeNull();
+      act(() => root.render(<HeardAsk calm={false} />));
+      act(() => root.render(<HeardAsk calm />));
+      act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS * 3); });
+      expect(sheet(), pick).toBeNull();
+    }
+  });
+
+  // A rating ask started on the round-end card, its preference read still
+  // pending, while the player leaves for a calm Play tab.
+  function deferredAsk(prompted: string | null) {
+    let release: (v: string | null) => void = () => {};
+    const read = new Promise<string | null>((r) => { release = r; });
+    const request = vi.fn(async () => ({ requested: true, environment: "production" }));
+    const local = new ReviewPrompt({
+      kv: () => ({ get: async (key) => (key === REVIEW_KEY ? read : null), set: async () => {} }),
+      request: () => request, version: () => "1.0.5", report: () => true, now: () => 1_000_000,
+    });
+    vi.spyOn(reviewPrompt, "requestedThisPage").mockImplementation(() => local.requestedThisPage());
+    act(() => root.render(<HeardAsk calm={false} />));
+    const asked = local.ask("ranked2");
+    act(() => root.render(<HeardAsk calm />));
+    act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS * 3); });
+    const state = JSON.stringify({ first: 1, session: 2, ranked: 2, prompted, trigger: null, reported: true });
+    return { request, asked, finish: async () => { await act(async () => { release(state); await asked; }); } };
+  }
+
+  it("waits out a rating ask whose preference read is still pending when Play turns calm", async () => {
+    const { request, finish } = deferredAsk(null);
+    expect(sheet()).toBeNull();
+    expect(localStorage.getItem(HEARD_KEY)).toBeNull();
+    await finish();
+    expect(request).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS * 3); });
+    act(() => root.render(<HeardAsk calm={false} />));
+    act(() => root.render(<HeardAsk calm />));
+    settle();
+    expect(sheet()).toBeNull();
+  });
+
+  it("rises after a pending rating ask that turns out to be already used for this version", async () => {
+    const { request, finish } = deferredAsk("1.0.5");
+    expect(sheet()).toBeNull();
+    await finish();
+    expect(request).not.toHaveBeenCalled();
+    act(() => root.render(<HeardAsk calm={false} />));
+    act(() => root.render(<HeardAsk calm />));
+    settle();
+    expect(sheet()).not.toBeNull();
+  });
+
+  it("does not stack with the rating sheet: a visit that asked for it waits for a later one", () => {
+    const asked = vi.spyOn(reviewPrompt, "requestedThisPage").mockReturnValue(true);
+    act(() => root.render(<HeardAsk calm />));
+    act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS * 3); });
+    expect(sheet()).toBeNull();
+    expect(localStorage.getItem(HEARD_KEY)).toBeNull();
+    asked.mockReturnValue(false);
+    act(() => root.render(<HeardAsk calm={false} />));
+    act(() => root.render(<HeardAsk calm />));
+    settle();
+    expect(sheet()).not.toBeNull();
+  });
 
   it("rises over a calm Play tab after its delay, and only once", () => {
     act(() => root.render(<HeardAsk calm />));
@@ -191,8 +285,8 @@ describe("its moment", () => {
     expect(document.querySelector("dialog.heard-sheet")).not.toBeNull();
   });
 
-  it("never asks a device that has not started a round", () => {
-    localStorage.removeItem(PLAYED_KEY);
+  it("never asks a device whose first round did not end online", () => {
+    localStorage.removeItem(HEARD_ROUND_KEY);
     act(() => root.render(<HeardAsk calm />));
     act(() => { vi.advanceTimersByTime(HEARD_DELAY_MS); });
     expect(document.querySelector("dialog.heard-sheet")).toBeNull();

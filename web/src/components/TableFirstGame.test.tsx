@@ -280,6 +280,16 @@ describe("first game: an idle turn gets the bot's choice selected", () => {
     expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("1");
   });
 
+  it("a newcomer seated at a game's final result keeps its first game and is stamped by the round it plays", () => {
+    render({ ...gameWon(), joining: [{ seat: 0, name: "You", when: "round" as const }] });
+    expect(localStorage.getItem(FIRST_GAME_DONE_KEY)).toBeNull();
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBeNull();
+    render(follow());
+    render(roundOver());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("1");
+    expect(localStorage.getItem(FIRST_GAME_DONE_KEY)).toBeNull();
+  });
+
   it("a round the bot played through a pending handover does not count", () => {
     render(follow({ joining_you: true }));
     render({ ...roundOver(), joining_you: true });

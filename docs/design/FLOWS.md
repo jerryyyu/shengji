@@ -305,6 +305,7 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
      highest first: why Play is disabled (a refused tap, or a play that does not follow), else the phase's
      help (declaring, burying), else the newcomer coach's cue. The phase's help and the cue are teaching and
      show only while the coach shows (the Coach switch on, or a newcomer on auto); the reason shows always.
+     During the declaration window with no declaration available, the same help line points to Pass until it is tapped.
      The coach points and never plays: no card in the hand is dimmed, legal or not; an idle cue pulses the
      cards that follow the lead (Jerry's no-dimming rule, 11-12). In a player's first game only (Jerry 2026-11-26,
      from the round-1 quit read: "bot move for player → no"), your own bury or play left 15 s with nothing

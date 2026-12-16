@@ -37,6 +37,12 @@ export const table = defineMessages({
     hant: "亮主定這局的主。對子能反單張。",
   },
 
+  "table.passHelp": {
+    en: "No declaration available. Tap Pass to continue.",
+    zh: "现在不能亮主，点「不亮」继续。",
+    hant: "現在不能亮主，點「不亮」繼續。",
+  },
+
   // a declaration's tag and the engine's declare messages
   "table.youDeclared": { en: "You declared", zh: "我亮主", hant: "我亮主" },
   "table.nameDeclared": { en: "{name} declared", zh: "{name} 亮主", hant: "{name} 亮主" },

@@ -682,9 +682,8 @@ function TableContent({ state }: { state: GameState }) {
   } else if (state.phase === "deal" || state.phase === "declare") {
     // Declaration is a race: options can appear for anyone during dealing and
     // during the short declare window afterwards. No Pass while dealing.
-    const canDeclare = state.declare_options.length > 0;
     const iPassed = state.passed.includes(state.you);
-    if (canDeclare && coachOn) phaseHelp = declareHelp(state);
+    if (coachOn) phaseHelp = declareHelp(state);
     actionBar = (
       <>
         {state.phase === "declare" && !iPassed ? <CountdownRing seconds={state.declare_deadline} stamp={state} total={DECLARE_WINDOW_SECS} /> : null}

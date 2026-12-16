@@ -70,8 +70,9 @@ export function useFirstGameHint(input: FirstGameHintInput): { hinted: Set<numbe
   // a round of the first game ended: the first one, at an online table,
   // makes the install-source ask due (heardFrom.ts); the first game ends
   // when a team passes A at this table
-  const ended = state.phase === "round_end" && state.round_result !== null;
-  const over = ended && (state.round_result!.point_scored || state.round_result!.game_over);
+  const result = state.phase === "round_end" ? state.round_result : null;
+  const ended = result !== null;
+  const over = result !== null && (result.point_scored || result.game_over);
   const offline = useOffline();
   const nearby = useNearbySession();
   const online = !offline && !nearby;

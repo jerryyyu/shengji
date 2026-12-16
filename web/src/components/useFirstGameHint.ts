@@ -76,14 +76,22 @@ export function useFirstGameHint(input: FirstGameHintInput): { hinted: Set<numbe
   const offline = useOffline();
   const nearby = useNearbySession();
   const online = !offline && !nearby;
+  // Only a round this seat took part in counts for the ask: one this table
+  // showed in play while the seat was the player's own, not the bot's during
+  // a handover. A newcomer seated at a round end (its own "round" join
+  // notice) sees a result it never played, and waits for the next one.
+  const tookPart = useRef<string | null>(null);
+  const waiting = state.joining_you === true || (state.joining ?? []).some((j) => j.seat === state.you);
+  if (!ended && state.round_result === null && !waiting) tookPart.current = state.room;
+  const played = tookPart.current === state.room && !waiting;
   useEffect(() => {
     if (!ended || !first) return;
-    markHeardRound(online);
+    if (played) markHeardRound(online);
     if (over) {
       markFirstGameDone();
       setFirst(false);
     }
-  }, [ended, over, first, online]);
+  }, [ended, over, first, online, played]);
 
   // fold every state into the round's memory, and your bury once it lands
   const prev = useRef<GameState | null>(null);

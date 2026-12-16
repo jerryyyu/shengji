@@ -938,7 +938,8 @@ under the question or any answer, no free text. On the website the third answer 
 from the App Store); the app keeps App Store search.
 
 - **When** (Jerry 2026-12-13: "change it to when after first game"; 2026-12-15: "yea first finished round is
-  good"): after the device's first completed round, a new player's first round result at an online table. The card
+  good"): after the device's first completed round, the first round a new player plays at an online table to its result (a
+  newcomer seated at a round end, or waiting out a handover, waits for the next result). The card
   then waits for the next time the Play tab settles (0.8 s) with no table, no queue, no link ask and no other sheet
   open, in that session or a later one. Not at a first open, and not after a round left unfinished: in its
   first-session timing (from 12-08, after any round started) it was shown 8 times and skipped all 8. Not on the

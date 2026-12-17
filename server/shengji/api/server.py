@@ -218,11 +218,12 @@ async def flush_queued_writes() -> None:
 
 @contextlib.asynccontextmanager
 async def _lifespan(_app):
-    # the ladder never stops the server starting: on any failure it stays
-    # off and its routes answer ladder_disabled
+    # the ladder never stops the server starting, so human play always
+    # starts: on any failure it stays off and its routes answer
+    # ladder_disabled
     try:
         await ladder_routes.startup()
-    except Exception:       # noqa: BLE001 - human play must start regardless
+    except Exception:
         logging.getLogger(__name__).exception("ladder did not start")
     yield
     await ladder_routes.shutdown()

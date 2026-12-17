@@ -1,0 +1,637 @@
+"""The ladder matchmaker (``shengji.ladder.matchmaker``): no two bots from
+one network at a table, random seats, one game per bot, the table cap, the
+liveness window, and a plan that reserves before any await."""
+from __future__ import annotations
+
+import asyncio
+import itertools
+import random
+import sqlite3
+import threading
+import time
+from collections.abc import Awaitable, Callable
+from contextlib import closing
+from pathlib import Path
+
+import httpx2
+import pytest
+
+from shengji.ladder import TABLES
+from shengji.ladder.config import LadderSettings
+from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, engine_digest
+from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, LadderStore
+from shengji.ladder.table import LadderTable, LoopClock, Runtime
+from tests.ladder_routes_helpers import ADMIN, Env
+from tests.test_ladder_routes import _req
+from tests.ladder_table_helpers import VirtualClock, inline_db, settle
+
+
+def _mm(tmp: Path, seed: int, max_tables: int = 6) -> Matchmaker:
+    store = LadderStore(tmp / "ladder.db")
+    clock = VirtualClock()
+    s = LadderSettings(enabled=True, max_tables=max_tables)
+    return Matchmaker(s, Runtime(store, clock, inline_db), engine="test", now=lambda: 1000.0,
+                      rng=random.Random(seed))
+
+
+def _queue(mm: Matchmaker, tags: dict[str, set[str]]) -> None:
+    for bot_id, t in tags.items():
+        mm.queue[bot_id] = Entry(bot_id, bot_id, seen=1000.0, req_tags=dict.fromkeys(t, 0))
+
+
+def test_no_two_bots_sharing_a_network_ever_sit_at_one_table(tmp_path):
+    # eight networks; bots 0-3 all registered on net a; bot 4 registered on
+    # net b but sent a request from net a; the rest pair up on c and d
+    tags = {"b0": {"a"}, "b1": {"a"}, "b2": {"a"}, "b3": {"a"}, "b4": {"b", "a"},
+            "b5": {"c"}, "b6": {"c"}, "b7": {"d"}, "b8": {"d", "e"}, "b9": {"e"}, "b10": {"f"}}
+    seat_of_b5: set[int] = set()
+    for seed in range(200):
+        mm = _mm(tmp_path, seed, max_tables=20)
+        _queue(mm, tags)
+        plans = mm.plan()
+        placed = [b for p in plans for b in p.remote]
+        assert sorted(placed) == sorted(tags), seed
+        for p in plans:
+            assert len(p.seats) == 4 and sorted(s for s, _ in p.house) == [i for i, s in enumerate(p.seats) if s.house]
+            for x, y in itertools.combinations(p.remote, 2):
+                assert not tags[x] & tags[y], (seed, x, y)
+            seat_of_b5.update(i for i, s in enumerate(p.seats) if s.bot_id == "b5")
+    # seats are random, so partners are too
+    assert seat_of_b5 == {0, 1, 2, 3}
+
+
+def test_four_bots_of_distinct_networks_share_one_table_and_one_network_fills_four(tmp_path):
+    mm = _mm(tmp_path, 1)
+    _queue(mm, {f"b{i}": {f"n{i}"} for i in range(4)})
+    [plan] = mm.plan()
+    assert not plan.house and sorted(plan.remote) == ["b0", "b1", "b2", "b3"]
+
+    mm = _mm(tmp_path, 1)
+    _queue(mm, {f"b{i}": {"same"} for i in range(4)})
+    plans = mm.plan()
+    assert len(plans) == 4 and all(len(p.remote) == 1 and len(p.house) == 3 for p in plans)
+
+
+def test_the_table_cap_liveness_and_reservation(tmp_path):
+    mm = _mm(tmp_path, 2, max_tables=2)
+    _queue(mm, {f"b{i}": {"same"} for i in range(5)})
+    mm.queue["b4"].seen = 1000.0 - 61
+    plans = mm.plan()
+    assert len(plans) == 2
+    # reserved before any await: a second plan in the same tick seats nobody twice
+    assert mm.plan() == []
+    taken = {b for p in plans for b in p.remote}
+    assert "b4" not in taken
+    mm.paused = True
+    assert mm.plan() == []
+
+
+def test_a_seated_bot_gets_one_game_at_a_time_and_is_seated_again_after(tmp_path):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            [table] = await env.ladder.mm.tick()
+            assert await env.ladder.mm.tick() == []
+            assert len(TABLES) == 1 and env.ladder.mm.health()["tables"] == 1
+            await table.stop()
+            await settle()
+            assert not TABLES
+            await env.ladder.mm.seen(env.ids["Ann"], "0" * 16)
+            [again] = await env.ladder.mm.tick()
+            assert again is not table
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_two_bots_of_one_network_over_http_get_separate_tables(tmp_path):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            await env.queued("Bob", "198.51.100.200")
+            await env.queued("Cat", "203.0.113.1")
+            # C then calls from A's network: from now on it counts as A's owner too
+            assert (await env.call("GET", "/bots/me", bot="Cat", ip="198.51.100.9")).status_code == 200
+            await env.ladder.mm.tick()
+            tables = {env.table_of(n)[0].game_id for n in ("Ann", "Bob", "Cat")}
+            assert len(tables) == 3
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_the_engine_digest_is_stable():
+    assert engine_digest() == engine_digest() and len(engine_digest()) == 16
+
+
+# ------------------------------------------------- races and retention
+class Gate:
+    """An inline store runner that holds the first call of a chosen store
+    function until released, so a test can act in that await."""
+
+    def __init__(self, target: Callable[..., object]) -> None:
+        self.target = target
+        self.held = asyncio.Event()
+        self.go = asyncio.Event()
+        self.armed = True
+
+    async def __call__[T](self, fn: Callable[[], T]) -> T:
+        if self.armed and getattr(fn, "func", None) == self.target:
+            self.armed = False
+            self.held.set()
+            await self.go.wait()
+        return fn()
+
+
+def _gate(env: Env, target: Callable[..., object]) -> Gate:
+    gate = Gate(target)
+    mm = env.ladder.mm
+    mm.runtime = Runtime(mm.store, mm.clock, gate)
+    return gate
+
+
+@pytest.mark.parametrize("first", ["join", "leave"])
+def test_a_join_and_a_leave_of_one_bot_leave_the_queue_and_the_store_agreeing(tmp_path, first):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.register("Ann", "198.51.100.1")
+            if first == "leave":
+                await env.queued("Ann", "198.51.100.1")
+            bot_id = env.ids["Ann"]
+            gate = _gate(env, env.store.owner_tag_days if first == "join" else env.store.set_want_games)
+            a = asyncio.ensure_future(env.call("POST" if first == "join" else "DELETE", "/queue", bot="Ann",
+                                               ip="198.51.100.1"))
+            await gate.held.wait()
+            b = asyncio.ensure_future(env.call("DELETE" if first == "join" else "POST", "/queue", bot="Ann",
+                                               ip="198.51.100.1"))
+            await settle()
+            gate.go.set()
+            assert (await a).status_code == 200 and (await b).status_code == 200
+            row = env.store.bot(bot_id)
+            assert row is not None
+            queued = bot_id in env.ladder.mm.queue
+            assert queued == (first == "leave") and row.want_games == int(queued)
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+async def _held_tick(env: Env) -> tuple[asyncio.Future[list[LadderTable]], Gate]:
+    gate = _gate(env, env.store.create_pending_game)
+    tick = asyncio.ensure_future(env.ladder.mm.tick())
+    await gate.held.wait()
+    return tick, gate
+
+
+@pytest.mark.parametrize("change", ["pause", "leave", "network"])
+def test_a_table_planned_before_a_pause_a_leave_or_a_shared_network_never_starts(tmp_path, change):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            [running] = await env.ladder.mm.tick()
+            await env.queued("Bob", "203.0.113.1")
+            await env.queued("Cat", "192.0.2.1")
+            tick, gate = await _held_tick(env)
+            if change == "pause":
+                r = await env.call("POST", "/admin/pause", headers={"authorization": f"Bearer {ADMIN}"})
+            elif change == "leave":
+                r = await env.call("DELETE", "/queue", bot="Cat", ip="192.0.2.1")
+            else:
+                r = await env.call("GET", "/bots/me", bot="Cat", ip="203.0.113.77")
+            assert r.status_code == 200
+            gate.go.set()
+            assert await tick == []
+            assert set(TABLES) == {running.game_id} and running.status == "active"
+            [void] = env.store.games_with_status("void")
+            assert void.result == {"refused": "paused" if change == "pause" else
+                                   "left" if change == "leave" else "network"}
+            # the running table plays on, and a restart resumes it but never the refused one
+            rev = running.rev
+            await env.drive(lambda: running.rev > rev)
+            await env.stop()
+            await env.start()
+            assert running.game_id in TABLES and void.id not in TABLES
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_request_tags_expire_after_the_window_in_the_store_and_the_queue(tmp_path):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.register("Ann", "10.1.1.1")
+            assert (await env.call("GET", "/bots/me", bot="Ann", ip="10.2.2.2")).status_code == 200
+            await env.queued("Ann", "10.1.1.1")
+            await env.queued("Bob", "10.2.2.9")
+            mm = env.ladder.mm
+            plans = mm.plan()
+            assert len(plans) == 2
+            mm._reserved.clear()
+            mm._forming = 0
+            stored = env.store.owner_tags(env.ids["Ann"])
+            assert len(stored) == 2
+
+            env.clock.t += (REQ_META_DAYS + 1) * DAY_SECONDS
+            for name, ip in (("Ann", "10.1.1.1"), ("Bob", "10.2.2.9")):
+                assert (await env.call("GET", "/bots/me", bot=name, ip=ip)).status_code == 200
+            await env.drive(lambda: bool(TABLES))
+            assert len(env.store.owner_tags(env.ids["Ann"])) == 1
+            with closing(sqlite3.connect(env.tmp / "ladder.db")) as conn:
+                days = [d for (d,) in conn.execute("SELECT day FROM ladder_req_meta")]
+            assert days and min(days) >= int(env.now()) // DAY_SECONDS - REQ_META_DAYS
+            [table] = TABLES.values()
+            assert {env.ids["Ann"], env.ids["Bob"]} <= {s.bot_id for s in table.seats}
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+# ------------------------------------------------- failed and cut writes
+def _fail(monkeypatch, store: LadderStore, name: str, *, when: Callable[..., bool] = lambda *a, **k: True,
+          after: bool = False) -> None:
+    """Make ``store.name`` raise when ``when`` holds: before writing, or
+    after the real write committed (``after``)."""
+    real = getattr(store, name)
+
+    def broken(*args: object, **kwargs: object) -> object:
+        if not when(*args, **kwargs):
+            return real(*args, **kwargs)
+        if after:
+            real(*args, **kwargs)
+        raise sqlite3.OperationalError("injected")
+
+    monkeypatch.setattr(store, name, broken)
+
+
+@pytest.mark.parametrize("broken", ["void", "admit", "admit_and_void"])
+def test_a_match_whose_void_or_activation_write_fails_never_starts_resumes_or_rates(tmp_path, monkeypatch,
+                                                                                     broken):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Bob", "203.0.113.1")
+            if broken == "void":
+                _fail(monkeypatch, env.store, "void_pending", when=lambda game_id=None, *_a: game_id is not None)
+                tick, gate = await _held_tick(env)
+                await env.call("POST", "/admin/pause", headers={"authorization": f"Bearer {ADMIN}"})
+                gate.go.set()
+            else:
+                _fail(monkeypatch, env.store, "admit_game")
+                if broken == "admit_and_void":
+                    _fail(monkeypatch, env.store, "void_pending",
+                          when=lambda game_id=None, *_a: game_id is not None)
+                tick = asyncio.ensure_future(env.ladder.mm.tick())
+            assert await tick == [] and not TABLES
+            # voided at once when it can be, else held pending until startup voids it
+            [held] = env.store.games_with_status("void" if broken == "admit" else "pending")
+            assert not env.store.games_with_status("active")
+            monkeypatch.undo()
+            await env.stop()
+            await env.start()
+            env.ladder.mm.paused = True
+            assert held.id not in TABLES
+            row = env.store.game(held.id)
+            assert row is not None and row.status == "void" and not row.rated
+            r = await env.call("GET", f"/games/{held.id}/view", bot="Bob", ip="203.0.113.1")
+            assert r.status_code == 410
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize(("method", "after"), [("POST", False), ("DELETE", False), ("POST", True), ("DELETE", True)])
+def test_a_failed_queue_write_leaves_the_queue_and_the_store_agreeing(tmp_path, monkeypatch, method, after):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.register("Ann", "198.51.100.1")
+            if method == "DELETE":
+                await env.queued("Ann", "198.51.100.1")
+            _fail(monkeypatch, env.store, "set_want_games", after=after)
+            r = await env.call(method, "/queue", bot="Ann", ip="198.51.100.1")
+            monkeypatch.undo()
+            # a write that committed before raising is followed; one that did not changes nothing
+            changed = after
+            assert r.status_code == (200 if changed else 500)
+            row = env.store.bot(env.ids["Ann"])
+            assert row is not None
+            queued = env.ids["Ann"] in env.ladder.mm.queue
+            assert queued == ((method == "POST") == changed) and row.want_games == int(queued)
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("method", ["POST", "DELETE"])
+def test_a_queue_request_cancelled_mid_write_still_leaves_both_agreeing(tmp_path, method):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.register("Ann", "198.51.100.1")
+            if method == "DELETE":
+                await env.queued("Ann", "198.51.100.1")
+            gate = _gate(env, env.store.set_want_games)
+            req = asyncio.ensure_future(env.call(method, "/queue", bot="Ann", ip="198.51.100.1"))
+            await gate.held.wait()
+            req.cancel()
+            await settle()
+            gate.go.set()
+            await settle()
+            row = env.store.bot(env.ids["Ann"])
+            assert row is not None
+            queued = env.ids["Ann"] in env.ladder.mm.queue
+            assert queued == (method == "POST") and row.want_games == int(queued)
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_an_activation_that_commits_then_raises_starts_once_and_one_table_per_bot_survives_a_restart(
+        tmp_path, monkeypatch):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Bob", "203.0.113.1")
+            _fail(monkeypatch, env.store, "admit_game", after=True)
+            [table] = await env.ladder.mm.tick()
+            monkeypatch.undo()
+            assert await env.ladder.mm.tick() == []
+            [active] = env.store.games_with_status("active")
+            assert active.id == table.game_id and set(TABLES) == {table.game_id}
+            await env.stop()
+            await env.start()
+            assert await env.ladder.mm.tick() == []
+            [active] = env.store.games_with_status("active")
+            assert set(TABLES) == {active.id} and len(env.ladder.mm.seated(env.ids["Bob"])) == 1
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("change", ["pause", "leave"])
+@pytest.mark.parametrize("delay", range(8))
+def test_a_pause_or_leave_answered_before_admission_always_prevents_it(tmp_path, change, delay):
+    """Across every interleaving of the request with the admission step: a
+    table never goes live while its refusal holds, and a request whose 200
+    arrived first always prevents it."""
+    events: list[str] = []
+
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Bob", "203.0.113.1")
+            mm = env.ladder.mm
+            launch = mm._launch
+
+            def checked(table: LadderTable) -> None:
+                assert mm.refusal(Plan(seats=table.seats, house=())) is None
+                events.append("launch")
+                launch(table)
+
+            mm._launch = checked  # type: ignore[method-assign]
+            tick, gate = await _held_tick(env)
+            gate.go.set()
+            for _ in range(delay):
+                await asyncio.sleep(0)
+            if change == "pause":
+                r = await env.call("POST", "/admin/pause", headers={"authorization": f"Bearer {ADMIN}"})
+            else:
+                r = await env.call("DELETE", "/queue", bot="Bob", ip="203.0.113.1")
+            assert r.status_code == 200
+            events.append("answered")
+            started = await tick
+            assert bool(started) == ("launch" in events)
+            if events[0] == "answered":
+                assert not started and not TABLES
+                [void] = env.store.games_with_status("void")
+                assert void.result == {"refused": "paused" if change == "pause" else "left"}
+            else:
+                assert len(started) == 1 and env.store.games_with_status("active")
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_a_pause_and_a_leave_during_activation_answer_only_after_the_table_is_published(tmp_path):
+    events: list[str] = []
+
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Bob", "203.0.113.1")
+            mm = env.ladder.mm
+            launch = mm._launch
+
+            def recorded(table: LadderTable) -> None:
+                events.append("launch")
+                launch(table)
+
+            mm._launch = recorded  # type: ignore[method-assign]
+            gate = _gate(env, env.store.admit_game)
+            tick = asyncio.ensure_future(mm.tick())
+            await gate.held.wait()
+
+            async def answered(name: str, call: Awaitable[httpx2.Response]) -> None:
+                assert (await call).status_code == 200
+                events.append(name)
+
+            pause = asyncio.ensure_future(answered("pause", env.call(
+                "POST", "/admin/pause", headers={"authorization": f"Bearer {ADMIN}"})))
+            leave = asyncio.ensure_future(answered("leave", env.call("DELETE", "/queue", bot="Bob",
+                                                                      ip="203.0.113.1")))
+            await settle()
+            assert not pause.done() and not leave.done() and events == []
+            gate.go.set()
+            await asyncio.gather(pause, leave)
+            [table] = await tick
+            assert events[0] == "launch" and set(events[1:]) == {"pause", "leave"}
+            assert {table.game_id: table} == TABLES and mm.paused and env.ids["Bob"] not in mm.queue
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_an_activation_whose_outcome_cannot_be_read_holds_the_seat_until_a_later_read(tmp_path, monkeypatch):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Bob", "203.0.113.1")
+            store, mm = env.store, env.ladder.mm
+            real_admit, real_game = store.admit_game, store.game
+            reads_down = {"n": 0}
+
+            def admit(game_id: str) -> None:
+                real_admit(game_id)
+                reads_down["n"] = 1
+                raise sqlite3.OperationalError("injected after commit")
+
+            def game(game_id: str) -> object:
+                if reads_down["n"]:
+                    reads_down["n"] -= 1
+                    raise sqlite3.OperationalError("injected read")
+                return real_game(game_id)
+
+            monkeypatch.setattr(store, "admit_game", admit)
+            monkeypatch.setattr(store, "game", game)
+            assert await mm.tick() == [] and not TABLES
+            [active] = store.games_with_status("active")
+            # unknown: the bot stays reserved, so no second table can seat it
+            assert env.ids["Bob"] in mm._reserved and mm._unsettled
+            [table] = await mm.tick()
+            assert table.game_id == active.id and not mm._unsettled
+            assert await mm.tick() == []
+            monkeypatch.undo()
+            await env.stop()
+            await env.start()
+            assert await env.ladder.mm.tick() == []
+            assert [g.id for g in env.store.games_with_status("active")] == [active.id]
+            assert set(TABLES) == {active.id} and len(env.ladder.mm.seated(env.ids["Bob"])) == 1
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_admission_under_sqlite_contention_never_stalls_the_shared_loop(tmp_path):
+    """A sibling writer holds the database while a table forms: every store
+    call waits off the loop, and a 10 ms heartbeat on the shared loop keeps
+    its beat."""
+    async def main() -> None:
+        store = LadderStore(tmp_path / "ladder.db")
+        store.ensure_house_bot(bot_id="h_random", name="Random", policy="random")
+        store.create_bot(bot_id="b_x", name="Exe", description="", reg_tag="1" * 16, key_hash="2" * 64)
+        mm = Matchmaker(LadderSettings(enabled=True), Runtime(store, LoopClock()), engine="test", now=time.time)
+        mm.queue["b_x"] = Entry("b_x", "Exe", seen=time.time(), reg_tag="1" * 16)
+        held, release = threading.Event(), threading.Event()
+
+        def writer() -> None:
+            with closing(sqlite3.connect(tmp_path / "ladder.db", timeout=5.0, isolation_level=None)) as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                held.set()
+                release.wait(5)
+                conn.execute("COMMIT")
+
+        sibling = threading.Thread(target=writer)
+        sibling.start()
+        held.wait(5)
+        loop = asyncio.get_running_loop()
+        lateness: list[float] = []
+
+        async def heartbeat() -> None:
+            while True:
+                t = loop.time()
+                await asyncio.sleep(0.01)
+                lateness.append(loop.time() - t - 0.01)
+
+        beat = asyncio.ensure_future(heartbeat())
+        tick = asyncio.ensure_future(mm.tick())
+        await asyncio.sleep(0.4)
+        assert not tick.done()
+        release.set()
+        [table] = await tick
+        beat.cancel()
+        sibling.join()
+        await mm.stop()
+        assert table.status in ("active", "paused") and len(lateness) >= 20
+        assert max(lateness) < 0.05, max(lateness)
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("held", ["none", "expired_unpruned"])
+def test_a_tag_that_becomes_effective_during_activation_waits_for_it(tmp_path, held):
+    """Ann and Bob register on separate networks; Bob also calls from
+    network S. Ann holds S either not at all or past its window before the
+    hourly prune, so the two may share a table. While that table activates,
+    Ann calls from S: the request waits for the admission, so at publication
+    the plan still holds."""
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            await env.queued("Bob", "203.0.113.1")
+            mm = env.ladder.mm
+            ann, bob = mm.queue[env.ids["Ann"]], mm.queue[env.ids["Bob"]]
+            shared = env.ladder.tag(_req("192.0.2.50"))
+            if held == "expired_unpruned":
+                ann.req_tags[shared] = int(env.now()) // DAY_SECONDS
+                env.clock.t += (REQ_META_DAYS + 1) * DAY_SECONDS
+                mm._pruned = env.now()
+                for name, ip in (("Ann", "198.51.100.1"), ("Bob", "203.0.113.1")):
+                    assert (await env.call("GET", "/bots/me", bot=name, ip=ip)).status_code == 200
+                assert shared in ann.req_tags and shared not in ann.tags(mm._today())
+            assert (await env.call("GET", "/bots/me", bot="Bob", ip="192.0.2.50")).status_code == 200
+            assert not ann.tags(mm._today()) & bob.tags(mm._today())
+
+            launch = mm._launch
+
+            def checked(table: LadderTable) -> None:
+                assert mm.refusal(Plan(seats=table.seats, house=())) is None
+                launch(table)
+
+            mm._launch = checked  # type: ignore[method-assign]
+            gate = _gate(env, env.store.admit_game)
+            tick = asyncio.ensure_future(mm.tick())
+            await gate.held.wait()
+            renew = asyncio.ensure_future(env.call("GET", "/bots/me", bot="Ann", ip="192.0.2.50"))
+            await settle()
+            assert not renew.done()
+            gate.go.set()
+            [table] = await tick
+            assert {s.bot_id for s in table.seats if not s.house} == {env.ids["Ann"], env.ids["Bob"]}
+            assert (await renew).status_code == 200
+            # from now on they share S, so the next plan would keep them apart
+            assert ann.tags(mm._today()) & bob.tags(mm._today()) == {shared}
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_an_expired_shared_tag_renewed_before_admission_keeps_the_bots_apart(tmp_path):
+    """Both bots once called from network S; S is past its window and not
+    yet pruned, and each has refreshed on its own network. Ann renews S
+    while the table's row is being written, before its admission: the
+    admission refuses to seat both."""
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            await env.queued("Bob", "203.0.113.1")
+            mm = env.ladder.mm
+            ann, bob = mm.queue[env.ids["Ann"]], mm.queue[env.ids["Bob"]]
+            shared = env.ladder.tag(_req("192.0.2.50"))
+            old = int(env.now()) // DAY_SECONDS
+            ann.req_tags[shared] = old
+            bob.req_tags[shared] = old
+            env.clock.t += (REQ_META_DAYS + 1) * DAY_SECONDS
+            mm._pruned = env.now()
+            for name, ip in (("Ann", "198.51.100.1"), ("Bob", "203.0.113.1"), ("Bob", "192.0.2.50")):
+                assert (await env.call("GET", "/bots/me", bot=name, ip=ip)).status_code == 200
+            assert shared in ann.req_tags and shared not in ann.tags(mm._today())
+            tick, gate = await _held_tick(env)
+            assert (await env.call("GET", "/bots/me", bot="Ann", ip="192.0.2.50")).status_code == 200
+            gate.go.set()
+            assert await tick == [] and not TABLES
+            [void] = env.store.games_with_status("void")
+            assert void.result == {"refused": "network"}
+        finally:
+            await env.close()
+
+    asyncio.run(main())

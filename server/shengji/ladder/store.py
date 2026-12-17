@@ -202,6 +202,16 @@ class GameRow:
 
 
 @dataclass(frozen=True)
+class GameSpec:
+    """What a new game row is made from."""
+    game_id: str
+    seed_secret: bytes
+    config: dict[str, Any]
+    seats: list[str]
+    engine_digest: str
+
+
+@dataclass(frozen=True)
 class ActionRow:
     """One accepted decision. ``auto`` is 0 for a seat's own answer and
     names the reason otherwise (``table.AUTO_*``); ``played`` differs from
@@ -411,6 +421,28 @@ class LadderStore:
         with closing(self._open()) as conn:
             conn.execute("UPDATE ladder_bots SET want_games = ? WHERE id = ?", (want_games, bot_id))
 
+    def queued_bots(self) -> list[Bot]:
+        """Active remote bots that asked for games, oldest first: the
+        matchmaker's queue after a restart."""
+        with closing(self._open()) as conn:
+            rows = conn.execute("SELECT * FROM ladder_bots WHERE kind = 'remote' AND status = 'active' "
+                                "AND want_games > 0 ORDER BY created_at, id").fetchall()
+        return [_bot(r) for r in rows]
+
+    def registrations_since(self, reg_tag: str, since: int) -> int:
+        """Bots registered from the network ``reg_tag`` at or after ``since``."""
+        _check_tag(reg_tag)
+        with closing(self._open()) as conn:
+            row = conn.execute("SELECT COUNT(*) AS n FROM ladder_bots WHERE reg_tag = ? AND created_at >= ?",
+                               (reg_tag, since)).fetchone()
+        return int(row["n"])
+
+    def strike_count(self, bot_id: str, since: int) -> int:
+        with closing(self._open()) as conn:
+            row = conn.execute("SELECT COUNT(*) AS n FROM ladder_strikes WHERE bot_id = ? AND at >= ?",
+                               (bot_id, since)).fetchone()
+        return int(row["n"])
+
     # ------------------------------------------------------------ keys
     def bot_for_key_hash(self, key_hash: str) -> Bot | None:
         """The bot an unrevoked key belongs to, or None."""
@@ -468,6 +500,17 @@ class LadderStore:
             tags.add(reg["reg_tag"])
         return frozenset(tags)
 
+    def owner_tag_days(self, bot_id: str) -> tuple[str | None, dict[str, int]]:
+        """A bot's registration tag, and each request tag in the kept window
+        with the last day it was seen: what ``owner_tags`` unions, with
+        the days a live matchmaker needs to expire them on the same policy."""
+        since = self._now() // DAY_SECONDS - REQ_META_DAYS
+        with closing(self._open()) as conn:
+            reg = conn.execute("SELECT reg_tag FROM ladder_bots WHERE id = ?", (bot_id,)).fetchone()
+            rows = conn.execute("SELECT ip_tag, MAX(day) AS day FROM ladder_req_meta WHERE bot_id = ? AND day >= ? "
+                                "GROUP BY ip_tag", (bot_id, since)).fetchall()
+        return (reg["reg_tag"] if reg is not None else None), {r["ip_tag"]: int(r["day"]) for r in rows}
+
     def prune_req_meta(self) -> int:
         cutoff = self._now() // DAY_SECONDS - REQ_META_DAYS
         with closing(self._open()) as conn:
@@ -476,12 +519,20 @@ class LadderStore:
     # ----------------------------------------------------------- games
     def create_game(self, *, game_id: str, seed_secret: bytes, config: Mapping[str, Any],
                     seats: Iterable[str], engine_digest: str) -> GameRow:
+        return self._insert_game(GameSpec(game_id, seed_secret, dict(config), list(seats), engine_digest), "active")
+
+    def create_pending_game(self, spec: GameSpec) -> GameRow:
+        """A game row held ``pending`` until ``admit_game``: never resumed,
+        logged or rated while pending."""
+        return self._insert_game(spec, "pending")
+
+    def _insert_game(self, spec: GameSpec, status: str) -> GameRow:
         with closing(self._open()) as conn:
             conn.execute("INSERT INTO ladder_games(id, status, seed_secret, config_json, seats_json, "
-                         "engine_digest, created_at) VALUES (?, 'active', ?, ?, ?, ?, ?)",
-                         (game_id, seed_secret, json.dumps(dict(config), sort_keys=True),
-                          json.dumps(list(seats)), engine_digest, self._now()))
-        game = self.game(game_id)
+                         "engine_digest, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         (spec.game_id, status, spec.seed_secret, json.dumps(spec.config, sort_keys=True),
+                          json.dumps(spec.seats), spec.engine_digest, self._now()))
+        game = self.game(spec.game_id)
         assert game is not None
         return game
 
@@ -495,6 +546,28 @@ class LadderStore:
             rows = conn.execute("SELECT * FROM ladder_games WHERE status = ? ORDER BY created_at, id",
                                 (status,)).fetchall()
         return [_game(r) for r in rows]
+
+    def admit_game(self, game_id: str) -> None:
+        """Make a ``pending`` game ``active``; anything else raises
+        ``RecordConflict`` and changes nothing."""
+        def write(conn: sqlite3.Connection) -> None:
+            if conn.execute("UPDATE ladder_games SET status = 'active' WHERE id = ? AND status = 'pending'",
+                            (game_id,)).rowcount != 1:
+                raise RecordConflict("only a pending game can be admitted")
+
+        self._write(write)
+
+    def void_pending(self, game_id: str | None = None, reason: str = "not_admitted") -> int:
+        """Void one ``pending`` game, or every one: unrated, never resumed.
+        Returns how many rows changed."""
+        result = json.dumps({"refused": reason}, sort_keys=True)
+        sql = "UPDATE ladder_games SET status = 'void', result_json = ?, rated = 0, ended_at = ? WHERE status = 'pending'"
+        args: tuple[Any, ...] = (result, self._now())
+        if game_id is not None:
+            sql += " AND id = ?"
+            args += (game_id,)
+        with closing(self._open()) as conn:
+            return conn.execute(sql, args).rowcount
 
     def finish_game(self, game_id: str, *, status: str, result: Mapping[str, Any] | None, rated: bool) -> None:
         """Move an ``active`` game to a terminal status. Repeating the same

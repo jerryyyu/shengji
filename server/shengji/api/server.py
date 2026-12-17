@@ -30,10 +30,11 @@ from ..ai.registry import make_bot
 from ..engine.cards import RANKS
 from ..engine.game import Game
 from ..engine.legal import IllegalPlay
-from ..engine import combos
 from ..engine.round import Round, actual_play_after
 from . import accounts, blocks, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, saved_games, spectate, support, tables, telemetry
 from .model_serving import run_model_search
+from .table_view import CardForm, round_core
+from .table_view import trick_json as trick_json
 
 
 #: the pv-search DIAGNOSTIC flags the game server refuses outright (#707 S16:
@@ -777,50 +778,6 @@ class Room:
 
 
 # --------------------------------------------------------------------- state
-def play_shape(cards: list[str], ordering) -> str:
-    """What the play IS, decided by the engine — "single" | "pair" |
-    "tractor" | "throw".
-
-    The voice announcer used to infer this client-side ("4+ cards, all even
-    counts => tractor"), which called a two-PAIR throw a 拖拉机 (Jerry,
-    2026-08-04). A tractor needs CONSECUTIVE pairs in one effective suit, and
-    consecutiveness depends on the trump ordering — trump-rank cards and
-    jokers sit outside their printed ranks — which the client cannot see.
-    """
-    n = len(cards)
-    if n == 0:
-        return "throw"
-    if n == 1:
-        return "single"
-    if ordering is None:
-        return "throw"
-    suits = {ordering.eff_suit(c) for c in cards}
-    if len(suits) > 1:
-        return "throw"          # multi-suit is always a throw
-    dec = combos.decompose(list(cards), ordering)
-    if len(dec.components) != 1:
-        return "throw"          # e.g. 55 + 99: two components, not a run
-    comp = dec.components[0]
-    if comp.pair_len == 1 and comp.size == 2:
-        return "pair"
-    if comp.pair_len >= 2:
-        return "tractor"
-    return "throw"
-
-
-def trick_json(t, ordering=None) -> dict | None:
-    if t is None:
-        return None
-    d = {"leader": t.leader,
-         "plays": [{"seat": p.seat, "cards": p.cards,
-                    "shape": play_shape(p.cards, ordering)}
-                   for p in t.plays]}
-    if t.winner is not None:
-        d["winner"] = t.winner
-        d["points"] = t.points
-    return d
-
-
 def now() -> float:
     """The single clock for takeover timing.
 
@@ -1094,40 +1051,70 @@ def _move_timer_fields(room: Room, seat: int) -> dict[str, Any]:
     }
 
 
+class _RoomCards:
+    """A room seat's cards as its client refers to them: per-round card ids."""
+
+    def __init__(self, room: Room, seat: int) -> None:
+        self.room, self.seat = room, seat
+
+    def hand(self, codes: list[str]) -> list[Any]:
+        room, seat = self.room, self.seat
+        id_pool = dict(room.ids[seat])
+        hand = []
+        for code in codes:
+            # Total by construction: a bare next() here raises StopIteration
+            # INSIDE a coroutine, which Python turns into RuntimeError and which
+            # killed every subsequent broadcast to the room, not just this seat.
+            # If the id map ever disagrees with the hand, mint a fresh handle and
+            # carry on — ids are per-round client handles, and an unknown id sent
+            # back is already rejected by codes_for().
+            cid = next((i for i, c in id_pool.items() if c == code), None)
+            if cid is None:
+                cid = room.mint_card_id(seat, code)
+            else:
+                del id_pool[cid]
+            hand.append({"id": cid, "code": code})
+        return hand
+
+    def option(self, codes: list[str]) -> list[Any]:
+        return self.room.ids_for_codes(self.seat, codes)
+
+
+def _room_round_result(room: Room, seat: int, core: dict[str, Any] | None, *,
+                       guest: bool) -> dict[str, Any] | None:
+    """The engine's round result with the room's entries: the levels the
+    round was played at, this seat's rating line and why it is unranked."""
+    if core is None:
+        return None
+    game = room.game
+    assert game is not None
+    out: dict[str, Any] = {}
+    for key, value in core.items():
+        out[key] = value
+        # the levels the round was played at, so a reconnect onto the
+        # result still shows the climb; older clients ignore it
+        if key == "new_levels" and room.round_levels and room.round_levels[0] == game.round_no:
+            out["old_levels"] = list(room.round_levels[1])
+    out.update(ratings.round_payload(room, seat))
+    # took this seat mid-round from an open table: not ranked for it;
+    # a guest is not ranked at all; a casual round ranks nobody
+    me = room.seats[seat]
+    if me.joined_round == game.round_no and ratings.ranked(room):
+        out["unranked"] = "joined"
+    elif guest:
+        out["unranked"] = "guest"
+    return out
+
+
 def state_for(room: Room, seat: int) -> dict[str, Any]:
     game = room.game
     rnd = room.round
     assert game is not None and rnd is not None
     room.sync_kitty()
-    phase = rnd.phase if not game.game_over else "game_over"
+    cards: CardForm = _RoomCards(room, seat)
+    core = round_core(game, rnd, seat, card=cards)
+    phase = core["phase"]
     banker = rnd.banker
-    hand_codes = rnd.sorted_hand(seat)
-    id_pool = dict(room.ids[seat])
-    hand = []
-    for code in hand_codes:
-        # Total by construction: a bare next() here raises StopIteration
-        # INSIDE a coroutine, which Python turns into RuntimeError and which
-        # killed every subsequent broadcast to the room, not just this seat.
-        # If the id map ever disagrees with the hand, mint a fresh handle and
-        # carry on — ids are per-round client handles, and an unknown id sent
-        # back is already rejected by codes_for().
-        cid = next((i for i, c in id_pool.items() if c == code), None)
-        if cid is None:
-            cid = room.mint_card_id(seat, code)
-        else:
-            del id_pool[cid]
-        hand.append({"id": cid, "code": code})
-
-    trump = None
-    if rnd.ordering is not None:
-        trump = {"suit": "NT" if rnd.trump_is_nt else rnd.trump_suit,
-                 "rank": rnd.trump_rank,
-                 "declarer": rnd.declaration["seat"] if rnd.declaration else None}
-
-    declare_options = [room.ids_for_codes(seat, opt)
-                       for opt in rnd.declare_options(seat)]
-
-    result = game.result
     me = room.seats[seat]
     # a person with no account at a rated table: plays, is never rated
     guest = ratings.ranked(room) and not me.is_bot and me.user_id is None
@@ -1179,51 +1166,26 @@ def state_for(room: Room, seat: int) -> dict[str, Any]:
             # this viewer blocked the seat's occupant: their chat is not sent
             **({"blocked": True} if blocks.hides(viewer, block_key(room.seats[s])) else {}),
         } for s in range(4)],
-        "hand": hand,
-        "levels": list(game.levels),
-        "games_won": list(game.games_won),
-        "banker": banker,
-        "trump": trump,
-        "turn": rnd.turn,
-        "declare_options": declare_options,
-        "passed": sorted(rnd.passed),
+        "hand": core["hand"],
+        "levels": core["levels"],
+        "games_won": core["games_won"],
+        "banker": core["banker"],
+        "trump": core["trump"],
+        "turn": core["turn"],
+        "declare_options": core["declare_options"],
+        "passed": core["passed"],
         # Seconds left in the post-deal declare window (null outside it).
         # Ticked down locally, like turn_deadline.
         "declare_deadline": _declare_deadline(room, phase),
-        "current_declaration": (
-            {"seat": rnd.declaration["seat"], "cards": rnd.declaration["cards"]}
-            if rnd.declaration else None),
-        "trick": trick_json(rnd.trick, rnd.ordering),
-        "last_trick": trick_json(rnd.last_trick, rnd.ordering),
-        # tricks resolved this round: two tricks can look alike in
-        # last_trick, and a reconnect skips some; older clients ignore it
-        "tricks_done": len(rnd.history),
-        "attacker_points": rnd.attacker_points,
-        "kitty_count": 8,
-        "round_result": ({
-            "attacker_points": result.attacker_points,
-            "kitty_points": result.kitty_points,
-            "kitty_cards": result.kitty_cards,
-            "winner_team": result.winner_team,
-            "level_change": result.level_change,
-            "next_banker": result.next_banker,
-            "new_levels": list(result.new_levels),
-            # the levels the round was played at, so a reconnect onto the
-            # result still shows the climb; older clients ignore it
-            **({"old_levels": list(room.round_levels[1])}
-               if room.round_levels and room.round_levels[0] == game.round_no else {}),
-            "game_over": result.game_over,
-            "games_won": list(result.games_won),
-            "point_scored": result.point_scored,
-            **ratings.round_payload(room, seat),
-            # took this seat mid-round from an open table: not ranked for it;
-            # a guest is not ranked at all; a casual round ranks nobody
-            **({"unranked": "joined"} if (me.joined_round == game.round_no
-                                          and ratings.ranked(room))
-               else {"unranked": "guest"} if guest else {}),
-        } if result else None),
-        "message": rnd.message,
-        "notice": rnd.notice,
+        "current_declaration": core["current_declaration"],
+        "trick": core["trick"],
+        "last_trick": core["last_trick"],
+        "tricks_done": core["tricks_done"],
+        "attacker_points": core["attacker_points"],
+        "kitty_count": core["kitty_count"],
+        "round_result": _room_round_result(room, seat, core["round_result"], guest=guest),
+        "message": core["message"],
+        "notice": core["notice"],
         "matched": room.matched,
         # the seat holding the opener's controls (Allow joiners)
         "opener": room.host,

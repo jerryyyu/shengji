@@ -157,6 +157,9 @@ class OutcomeIndex:
             if not by_name or len(by_name) != len(man["shards"]):
                 raise UnifiedSeqError(f"store {local}: invalid outcome manifest shard inventory")
             names = sorted(by_name)
+            clusters = [by_name[name].get("cluster") for name in names]
+            if any(type(cluster) is not int or cluster != i for i, cluster in enumerate(clusters)):
+                raise UnifiedSeqError(f"store {local}: outcome manifest cluster order differs from shard names")
         else:
             names = [p.name for p in cluster_paths(local)]
             if set(names) != set(by_name):
@@ -171,7 +174,10 @@ class OutcomeIndex:
     def rounds(self, recorded: str, cluster_index: int, data_dir: str = "") -> list[dict]:
         """The cluster's rounds in mirror order (the extractor's ``round_index`` order)."""
         st = self._store(self.resolve(recorded, data_dir))
-        name = st["names"][int(cluster_index)]
+        cluster = int(cluster_index)
+        if not 0 <= cluster < len(st["names"]):
+            raise UnifiedSeqError(f'{st["local"]}: outcome cluster index is outside the store')
+        name = st["names"][cluster]
         sh = st["by_name"][name]
         side_path = Path(st["local"]) / sh["sidecar"]
         raw = side_path.read_bytes()

@@ -1,0 +1,294 @@
+"""The ladder's queue and the tables it forms.
+
+The queue lives in memory and is rebuilt at startup from the bots whose
+``want_games`` is set. A queued bot stays queued while it plays: when its
+match ends it is seated again at the next tick, until it leaves the queue.
+
+Every ``tick`` (``tick_s``) seats the queued remote bots that sent a request
+within ``seen_window_s`` and are not already at a table, at most
+``max_tables`` matches in all:
+
+- bots are taken in a random order and each joins the first forming table
+  holding no bot that shares a network with it, else opens a new one. Two
+  bots share a network when any of their owner tags match: the /24 (/48)
+  they registered from or sent any request from (``LadderStore.owner_tags``,
+  plus every tag seen since). Registration is anonymous, so this is what
+  keeps one owner's bots from partnering or feeding each other;
+- each table's remote bots take random seats, so partners are random too;
+  the empty seats go to house bots;
+- a bot sits at one table at a time.
+
+``plan`` is synchronous, with no ``await`` between choosing a bot and
+reserving it, so a tick and a burst of requests can never seat one bot
+twice; the game rows are written after, and a failed write releases the
+reservation.
+
+``pause`` stops new tables; running ones play on. At startup every game the
+store holds as ``active`` is resumed from its log (``LadderTable.resume``),
+and at shutdown each running table stops without ending, to be resumed by
+the next process. Tables are held in ``ladder.TABLES``, never in
+``server.rooms``.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import logging
+import random
+import time
+from collections import OrderedDict
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import partial
+from pathlib import Path
+
+from . import TABLES
+from .config import MODEL_POLICIES, LadderSettings
+from .house import HOUSE_POLICIES, Bot, house_bot
+from .store import Bot as BotRow
+from .table import LadderTable, Runtime, TableConfig
+from .view import LadderSeat
+
+log = logging.getLogger(__name__)
+
+# ended tables kept so a bot can still read the final view
+RECENT_TABLES = 64
+# the source files whose bytes decide what a seat sees and may do
+_ENGINE_FILES = ("engine/cards.py", "engine/combos.py", "engine/legal.py", "engine/round.py", "engine/game.py",
+                 "harvest/legal.py", "api/table_view.py", "ladder/view.py", "ladder/actions.py",
+                 "ladder/table.py")
+
+
+def engine_digest() -> str:
+    """SHA-256 (16 hex) over the rule and view sources, in a fixed order:
+    two servers with one digest play and show the game identically."""
+    root = Path(__file__).resolve().parents[1]
+    h = hashlib.sha256()
+    for name in _ENGINE_FILES:
+        h.update(name.encode() + b"\0" + (root / name).read_bytes() + b"\0")
+    return h.hexdigest()[:16]
+
+
+def table_config(s: LadderSettings) -> TableConfig:
+    """The match configuration new tables get."""
+    return TableConfig(deal_card_s=s.deal_card_s, action_deadline_s=s.action_deadline_s,
+                       strikes_in_row=s.strikes_in_row, strikes_per_match=s.strikes_per_match,
+                       illegal_per_decision=s.illegal_per_decision)
+
+
+def house_id(policy: str) -> str:
+    return f"h_{policy}"
+
+
+@dataclass
+class Entry:
+    """A queued remote bot: when it was last heard from and every network
+    tag that stands for its owner."""
+    bot_id: str
+    name: str
+    seen: float
+    tags: set[str] = field(default_factory=set)
+
+
+@dataclass(frozen=True)
+class Plan:
+    """A table chosen by ``plan``: the bot at each seat, remote or house."""
+    seats: tuple[LadderSeat, ...]
+    house: tuple[tuple[int, str], ...]
+
+    @property
+    def remote(self) -> list[str]:
+        return [s.bot_id for s in self.seats if not s.house]
+
+
+class Matchmaker:
+    def __init__(self, settings: LadderSettings, runtime: Runtime, *, engine: str,
+                 now: Callable[[], float] = time.time, rng: random.Random | None = None) -> None:
+        self.settings = settings
+        self.runtime = runtime
+        self.store = runtime.store
+        self.clock = runtime.clock
+        self.engine = engine
+        self.now = now
+        self.rng = rng if rng is not None else random.SystemRandom()
+        self.queue: dict[str, Entry] = {}
+        self.tables = TABLES
+        self.recent: OrderedDict[str, LadderTable] = OrderedDict()
+        self.paused = False
+        self._reserved: set[str] = set()
+        self._forming = 0
+        self._task: asyncio.Task[None] | None = None
+        self._house_names: dict[str, str] = {}
+
+    # -------------------------------------------------------- lifecycle
+    async def start(self) -> None:
+        """House rows, the queue from the store, every active game resumed,
+        then the tick loop."""
+        db = self.runtime.db()
+        for policy in self.house_policies():
+            row = await db(partial(self.store.ensure_house_bot, bot_id=house_id(policy), name=policy.title(),
+                                   policy=policy))
+            self._house_names[policy] = row.name
+        for bot in await db(self.store.queued_bots):
+            self.queue[bot.id] = Entry(bot.id, bot.name, seen=float(bot.last_seen_at or 0),
+                                       tags=set(await db(partial(self.store.owner_tags, bot.id))))
+        for game in await db(partial(self.store.games_with_status, "active")):
+            try:
+                table = await db(partial(LadderTable.resume, self.runtime, game.id, house_bot))
+            except (ValueError, KeyError):
+                log.exception("ladder game not resumed game=%s", game.id)
+                continue
+            self._launch(table)
+            log.info("ladder game resumed game=%s", game.id)
+        self._task = asyncio.get_running_loop().create_task(self._loop(), name="ladder matchmaker")
+
+    async def stop(self) -> None:
+        """Stop ticking and pause every running table; their games stay
+        ``active`` for the next process to resume."""
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+            self._task = None
+        tables = list(self.tables.values())
+        await asyncio.gather(*(t.stop() for t in tables), return_exceptions=True)
+        self.tables.clear()
+
+    async def _loop(self) -> None:
+        while True:
+            await self.clock.sleep(self.settings.tick_s)
+            try:
+                await self.tick()
+            except Exception:
+                log.exception("ladder tick failed")
+
+    # ------------------------------------------------------------ queue
+    async def join(self, bot: BotRow) -> None:
+        db = self.runtime.db()
+        await db(partial(self.store.set_want_games, bot.id, 1))
+        tags = await db(partial(self.store.owner_tags, bot.id))
+        entry = self.queue.setdefault(bot.id, Entry(bot.id, bot.name, seen=self.now()))
+        entry.tags.update(tags)
+        entry.seen = self.now()
+
+    async def leave(self, bot_id: str) -> None:
+        self.queue.pop(bot_id, None)
+        await self.runtime.db()(partial(self.store.set_want_games, bot_id, 0))
+
+    def seen(self, bot_id: str, tag: str) -> None:
+        """A request from a queued bot: it is alive, and ``tag`` is one of
+        its owner's networks from now on."""
+        entry = self.queue.get(bot_id)
+        if entry is not None:
+            entry.seen = self.now()
+            entry.tags.add(tag)
+
+    def seated(self, bot_id: str) -> list[tuple[LadderTable, int]]:
+        """The running tables the bot sits at, with its seat."""
+        return [(t, s) for t in self.tables.values() for s, info in enumerate(t.seats)
+                if info.bot_id == bot_id and not info.house]
+
+    def table(self, game_id: str) -> LadderTable | None:
+        return self.tables.get(game_id) or self.recent.get(game_id)
+
+    def _busy(self, bot_id: str) -> bool:
+        return bot_id in self._reserved or bool(self.seated(bot_id))
+
+    # ------------------------------------------------------------ seats
+    def house_policies(self) -> list[str]:
+        allowed = [p for p in self.settings.house if p in HOUSE_POLICIES]
+        return allowed or ["random"]
+
+    def _model_tables(self) -> int:
+        return sum(1 for t in self.tables.values() if _is_model(t))
+
+    def plan(self) -> list[Plan]:
+        """Choose this tick's new tables and reserve their bots. Synchronous:
+        nothing can seat a bot between the check and the reservation."""
+        if self.paused:
+            return []
+        free = self.settings.max_tables - len(self.tables) - self._forming
+        now = self.now()
+        ready = [e for e in self.queue.values()
+                 if now - e.seen <= self.settings.seen_window_s and not self._busy(e.bot_id)]
+        self.rng.shuffle(ready)
+        groups: list[list[Entry]] = []
+        for entry in ready:
+            home = next((g for g in groups if len(g) < 4 and not any(entry.tags & o.tags for o in g)), None)
+            if home is not None:
+                home.append(entry)
+            elif len(groups) < free:
+                groups.append([entry])
+        models = self._model_tables()
+        plans = []
+        for group in groups:
+            plan = self._seat(group, model_ok=models < self.settings.max_model_tables)
+            models += any(p in MODEL_POLICIES for _, p in plan.house)
+            self._reserved.update(plan.remote)
+            plans.append(plan)
+        self._forming += len(plans)
+        return plans
+
+    def _seat(self, group: list[Entry], *, model_ok: bool) -> Plan:
+        places = self.rng.sample(range(4), 4)
+        policies = [p for p in self.house_policies() if model_ok or p not in MODEL_POLICIES] or ["random"]
+        seats: list[LadderSeat | None] = [None] * 4
+        for entry, seat in zip(group, places, strict=False):
+            seats[seat] = LadderSeat(bot_id=entry.bot_id, name=entry.name, house=False)
+        house: list[tuple[int, str]] = []
+        for seat in range(4):
+            if seats[seat] is None:
+                policy = self.rng.choice(policies)
+                house.append((seat, policy))
+                seats[seat] = LadderSeat(bot_id=house_id(policy), name=self._house_names.get(policy, policy.title()),
+                                         house=True)
+        return Plan(seats=tuple(s for s in seats if s is not None), house=tuple(house))
+
+    async def tick(self) -> list[LadderTable]:
+        """Form and start this tick's tables."""
+        started = []
+        for plan in self.plan():
+            try:
+                table = await self._create(plan)
+            except Exception:
+                log.exception("ladder table not created")
+                continue
+            finally:
+                self._reserved.difference_update(plan.remote)
+                self._forming -= 1
+            self._launch(table)
+            started.append(table)
+        return started
+
+    async def _create(self, plan: Plan) -> LadderTable:
+        house: dict[int, Bot] = {seat: house_bot(policy) for seat, policy in plan.house}
+        return await self.runtime.db()(partial(LadderTable.create, self.runtime, seats=plan.seats, house=house,
+                                               config=table_config(self.settings), engine=self.engine))
+
+    def _launch(self, table: LadderTable) -> None:
+        self.tables[table.game_id] = table
+        table.start().add_done_callback(lambda _t: self._ended(table))
+        log.info("ladder game started game=%s", table.game_id)
+
+    def _ended(self, table: LadderTable) -> None:
+        """A table whose task ended: finished, failed, or stopped. It keeps
+        answering views from ``recent``."""
+        if self.tables.get(table.game_id) is table:
+            del self.tables[table.game_id]
+        self.recent[table.game_id] = table
+        while len(self.recent) > RECENT_TABLES:
+            self.recent.popitem(last=False)
+
+    # ----------------------------------------------------------- health
+    def health(self) -> dict[str, object]:
+        """Counts only, never an id."""
+        now = self.now()
+        return {"paused": self.paused, "tables": len(self.tables), "model_tables": self._model_tables(),
+                "queued": len(self.queue),
+                "ready": sum(1 for e in self.queue.values() if now - e.seen <= self.settings.seen_window_s),
+                "max_tables": self.settings.max_tables}
+
+
+def _is_model(table: LadderTable) -> bool:
+    return any(info.house and info.bot_id.removeprefix("h_") in MODEL_POLICIES for info in table.seats)

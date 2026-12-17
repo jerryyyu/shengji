@@ -1,0 +1,445 @@
+"""The ladder API (``shengji.ladder.routes``) on a virtual clock: off by
+default, anonymous registration and its limits, every error code of the
+spec, the replay guard, the long-poll, admin pause, and games resumed at
+startup."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from shengji.ladder import TABLES, routes
+from shengji.ladder.config import LadderSettings, load
+from shengji.ladder.store import LadderStore
+from tests.ladder_routes_helpers import ADMIN, Env, answer_until, code
+from tests.ladder_table_helpers import settle
+
+# spec section 2: every error code the API may answer with
+SPEC_CODES = {"bad_action", "bad_request", "unauthorized", "not_seated", "owner_required", "not_found",
+              "stale_rev", "not_your_turn", "game_over", "body_too_large", "illegal_action", "rate_limited",
+              "ladder_disabled", "ladder_paused"}
+
+
+@pytest.fixture(autouse=True)
+def _no_ladder_left():
+    yield
+    assert routes.LADDER is None and not TABLES
+
+
+def run(tmp_path: Path, body, settings: LadderSettings | None = None) -> None:
+    async def main() -> None:
+        env = Env(tmp_path, **({"settings": settings} if settings is not None else {}))
+        await env.start()
+        try:
+            await body(env)
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+# ------------------------------------------------------------------- off
+def test_off_by_default_every_route_answers_503_and_nothing_starts(tmp_path, monkeypatch):
+    monkeypatch.setenv("SHENGJI_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("SHENGJI_LADDER", raising=False)
+    assert load().enabled is False
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        assert await routes.startup() is None
+        yield
+
+    app = FastAPI(lifespan=lifespan)
+    routes.register_ladder(app)
+
+    paths = [(m, r.path) for r in routes.router.routes for m in r.methods]
+    assert len(paths) == 13
+    with TestClient(app) as c:
+        for method, path in paths:
+            r = c.request(method, path.replace("{bot_id}", "b_1").replace("{game_id}", "g_1"),
+                          headers={"authorization": "Bearer osj_x"})
+            assert (r.status_code, code(r)) == (503, "ladder_disabled"), (method, path)
+    assert routes.health() == {"enabled": False}
+    assert not list(tmp_path.iterdir())
+
+
+def test_settings_read_the_environment():
+    s = load({"SHENGJI_LADDER": "1", "SHENGJI_LADDER_MAX_TABLES": "3", "SHENGJI_LADDER_HOUSE": "random, r56",
+              "SHENGJI_LADDER_DEAL_CARD_S": "0.5", "SHENGJI_LADDER_ADMIN_TOKEN": "x",
+              "SHENGJI_LADDER_MAX_MODEL_TABLES": "bad"})
+    assert (s.enabled, s.max_tables, s.house, s.deal_card_s, s.admin_token, s.max_model_tables) == (
+        True, 3, ("random", "r56"), 0.5, "x", 1)
+    assert load({"SHENGJI_LADDER": "yes"}).enabled is False
+
+
+def test_fly_toml_sets_no_ladder_key():
+    fly = (Path(__file__).resolve().parents[2] / "fly.toml").read_text()
+    assert "SHENGJI_LADDER" not in fly
+
+
+# --------------------------------------------------------- registration
+def test_registration_returns_the_key_once_and_stores_only_its_hash(tmp_path, caplog):
+    async def body(env: Env) -> None:
+        caplog.set_level(logging.DEBUG)
+        r = await env.register("Alpha", "198.51.100.7")
+        assert r.status_code == 201
+        key = r.json()["api_key"]
+        assert key.startswith("osj_") and r.json()["bot"] == {"id": env.ids["Alpha"], "name": "Alpha"}
+        me = await env.call("GET", "/bots/me", bot="Alpha")
+        assert me.status_code == 200 and me.json()["bot"]["name"] == "Alpha"
+        assert "api_key" not in me.json() and key not in me.text
+        assert key.encode() not in (env.tmp / "ladder.db").read_bytes()
+        assert b"198.51.100" not in (env.tmp / "ladder.db").read_bytes()
+        assert key not in caplog.text
+
+        taken = await env.register("alpha", "203.0.113.1")
+        assert (taken.status_code, code(taken), taken.json()["error"]["reason"]) == (400, "bad_request",
+                                                                                     "name_taken")
+        for n, bad in enumerate(("Random", "Big shit bot", "x", "-dash", "a" * 40)):
+            r = await env.register(bad, f"10.0.{n}.1")
+            assert (r.status_code, code(r)) == (400, "bad_request"), bad
+        r = await env.call("POST", "/bots", ip="203.0.113.3", json={"name": "Desc", "description": 5})
+        assert code(r) == "bad_request"
+
+    run(tmp_path, body)
+
+
+def test_registration_is_limited_per_network_in_bursts_and_per_day(tmp_path):
+    async def body(env: Env) -> None:
+        # three a burst from one /24, whichever address in it
+        for n, ip in enumerate(("192.0.2.1", "192.0.2.50", "192.0.2.99")):
+            assert (await env.register(f"Net{n}", ip)).status_code == 201
+        r = await env.register("Net3", "192.0.2.200")
+        assert (r.status_code, code(r)) == (429, "rate_limited")
+        assert 0 < int(r.headers["retry-after"]) <= 600
+        # another /24 is not held back
+        assert (await env.register("Other", "192.0.3.1")).status_code == 201
+        # ten a day: after the burst windows, the eleventh is refused
+        made = 3
+        while made < 10:
+            env.clock.t += 601
+            for _ in range(min(3, 10 - made)):
+                assert (await env.register(f"Net{made}", "192.0.2.7")).status_code == 201
+                made += 1
+        env.clock.t += 601
+        r = await env.register("Net10", "192.0.2.7")
+        assert (r.status_code, code(r)) == (429, "rate_limited") and r.headers["retry-after"]
+        env.clock.t += 86400
+        assert (await env.register("Net10", "192.0.2.7")).status_code == 201
+
+    run(tmp_path, body)
+
+
+def test_rotating_revokes_the_old_key_at_once_and_needs_the_bots_own(tmp_path):
+    async def body(env: Env) -> None:
+        await env.register("Rot", "198.51.100.1")
+        await env.register("Other", "198.51.100.2")
+        old = env.keys["Rot"]
+        r = await env.call("POST", f"/bots/{env.ids['Other']}/rotate-key", bot="Rot")
+        assert (r.status_code, code(r)) == (403, "owner_required")
+        r = await env.call("POST", f"/bots/{env.ids['Rot']}/rotate-key", bot="Rot")
+        assert r.status_code == 200 and r.json()["api_key"] != old
+        env.keys["Rot"] = r.json()["api_key"]
+        assert (await env.call("GET", "/bots/me", bot="Rot")).status_code == 200
+        stale = await env.call("GET", "/bots/me", headers={"authorization": f"Bearer {old}"})
+        assert (stale.status_code, code(stale)) == (401, "unauthorized")
+        assert old not in stale.text
+
+    run(tmp_path, body)
+
+
+def test_failed_authentication_is_limited_per_address(tmp_path):
+    async def body(env: Env) -> None:
+        for _ in range(20):
+            r = await env.call("GET", "/bots/me", ip="203.0.113.9", headers={"authorization": "Bearer osj_nope"})
+            assert code(r) == "unauthorized"
+        r = await env.call("GET", "/bots/me", ip="203.0.113.9", headers={"authorization": "Bearer osj_nope"})
+        assert (r.status_code, code(r)) == (429, "rate_limited") and r.headers["retry-after"]
+        assert code(await env.call("GET", "/bots/me", ip="203.0.113.10")) == "unauthorized"
+
+    run(tmp_path, body)
+
+
+# ------------------------------------------------------------- the codes
+def test_every_error_code_of_the_spec(tmp_path):
+    seen: set[str] = set()
+
+    def got(r, status: int, want: str) -> None:
+        assert (r.status_code, code(r)) == (status, want), r.text
+        seen.add(want)
+
+    async def body(env: Env) -> None:
+        await env.queued("Ann", "198.51.100.1")
+        await env.queued("Bob", "203.0.113.2")
+        await env.register("Cat", "192.0.2.5")
+        await env.ladder.mm.tick()
+        table, seat = env.table_of("Ann")
+        gid = table.game_id
+        assert env.table_of("Bob")[0] is table
+
+        got(await env.call("GET", f"/games/{gid}/view"), 401, "unauthorized")
+        got(await env.call("GET", "/games/g_0000000000000000/view", bot="Ann"), 404, "not_found")
+        got(await env.call("GET", f"/games/{gid}/view", bot="Cat", ip="192.0.2.5"), 403, "not_seated")
+        got(await env.call("POST", f"/bots/{env.ids['Bob']}/rotate-key", bot="Ann"), 403, "owner_required")
+        got(await env.call("GET", f"/games/{gid}/view?after_rev=x", bot="Ann"), 400, "bad_request")
+        got(await env.call("POST", f"/games/{gid}/action", bot="Ann", content=b"{not json"), 400, "bad_request")
+        got(await env.call("POST", f"/games/{gid}/action", bot="Ann", content=b"x" * 5000), 413, "body_too_large")
+        got(await env.call("POST", f"/games/{gid}/action", bot="Ann", json={"rev": table.rev,
+                                                                          "action": {"type": "jump"}}),
+            400, "bad_action")
+        got(await env.call("POST", f"/games/{gid}/action", bot="Ann",
+                           json={"rev": table.rev, "action": {"type": "play", "cards": ["SA"]}}),
+            409, "not_your_turn")
+
+        # to A's first play
+        await answer_until(env, table, lambda: (table.view(seat)["decision"] or {}).get("type") == "play",
+                           hold=lambda s, v: s == seat and v["decision"]["type"] == "play")
+        view = table.view(seat)
+        absent = next(c for c in ("SA", "HA", "DA", "CA", "BJ", "LJ") if c not in view["round"]["hand"])
+        r = await env.call("POST", f"/games/{gid}/action", bot="Ann",
+                           json={"rev": view["rev"], "action": {"type": "play", "cards": [absent]}})
+        got(r, 422, "illegal_action")
+        assert r.json()["error"]["attempts_left"] == 4
+        got(await env.call("POST", f"/games/{gid}/action", bot="Ann",
+                           json={"rev": view["rev"] + 5, "action": {"type": "play",
+                                                                    "cards": view["decision"]["legal"]["actions"][0]}}),
+            409, "stale_rev")
+        ok = await env.call("POST", f"/games/{gid}/action", bot="Ann",
+                            json={"rev": view["rev"], "action": {"type": "play",
+                                                                 "cards": view["decision"]["legal"]["actions"][0]}})
+        assert ok.status_code == 200 and ok.json()["ok"] and not ok.json()["duplicate"]
+
+        assert (await env.call("GET", "/games/active", bot="Ann")).status_code == 200
+        r = await env.call("GET", "/games/active", bot="Ann")
+        got(r, 429, "rate_limited")
+        assert r.headers["retry-after"] == "2"
+
+        # an ended game this server is not running
+        env.store.create_game(game_id="g_00000000000000ff", seed_secret=b"s" * 32, config={},
+                              seats=[env.ids["Ann"], "h_random", "h_random", "h_random"], engine_digest="x")
+        env.store.finish_game("g_00000000000000ff", status="finished", result={}, rated=True)
+        got(await env.call("GET", "/games/g_00000000000000ff/view", bot="Ann"), 410, "game_over")
+
+        got(await env.call("POST", "/admin/pause", headers={"authorization": "Bearer wrong"}), 401, "unauthorized")
+        assert (await env.call("POST", "/admin/pause",
+                               headers={"authorization": f"Bearer {ADMIN}"})).json()["paused"] is True
+        got(await env.call("POST", "/queue", bot="Cat", ip="192.0.2.5"), 503, "ladder_paused")
+        await env.stop()
+        got(await env.call("GET", "/info"), 503, "ladder_disabled")
+
+    run(tmp_path, body)
+    assert seen == SPEC_CODES
+
+
+def test_a_forfeited_seat_is_refused_as_not_its_turn(tmp_path):
+    async def body(env: Env) -> None:
+        await env.queued("Ann", "198.51.100.1")
+        await env.ladder.mm.tick()
+        table, seat = env.table_of("Ann")
+        table._forfeit.add(seat)
+        r = await env.call("POST", f"/games/{table.game_id}/action", bot="Ann",
+                           json={"rev": table.rev, "action": {"type": "pass"}})
+        assert (r.status_code, code(r), r.json()["error"]["reason"]) == (409, "not_your_turn", "forfeited")
+
+    run(tmp_path, body)
+
+
+# ---------------------------------------------------------------- replay
+def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
+    async def body(env: Env) -> None:
+        await env.queued("Ann", "198.51.100.1")
+        await env.ladder.mm.tick()
+        table, _ = env.table_of("Ann")
+        gid = table.game_id
+        r = await env.call("GET", f"/games/{gid}/replay")
+        assert (r.status_code, code(r)) == (404, "not_found")
+        await env.call("DELETE", "/queue", bot="Ann")
+        await answer_until(env, table, lambda: table.status != "active")
+        assert table.status == "finished"
+        r = await env.call("GET", f"/games/{gid}/replay")
+        assert r.status_code == 200
+        doc = r.json()
+        row = env.store.game(gid)
+        assert row is not None
+        assert doc["seed_secret"] == row.seed_secret.hex() and doc["game"]["status"] == "finished"
+        assert len(doc["actions"]) == len(env.store.actions(gid)) and doc["rounds"]
+        assert [s["name"] for s in doc["game"]["seats"]].count("Ann") == 1
+        # the ended table still answers its seat's view, as over
+        view = (await env.call("GET", f"/games/{gid}/view", bot="Ann")).json()
+        assert view["phase"] == "over" and view["status"] == "finished"
+
+    run(tmp_path, body)
+
+
+# ------------------------------------------------------------- long-poll
+def test_a_long_poll_wakes_on_the_next_card_and_times_out_on_its_wait(tmp_path):
+    async def body(env: Env) -> None:
+        await env.queued("Ann", "198.51.100.1")
+        await env.ladder.mm.tick()
+        table, _ = env.table_of("Ann")
+        gid = table.game_id
+        await env.drive(lambda: table.game.round is not None)
+        rev, t0 = table.rev, env.clock.t
+        poll = asyncio.ensure_future(env.call("GET", f"/games/{gid}/view?after_rev={rev}&wait=25", bot="Ann"))
+        await settle()
+        assert not poll.done()
+        await env.drive(poll.done)
+        view = poll.result().json()
+        assert view["rev"] > rev and 0 < env.clock.t - t0 <= table.config.deal_card_s
+
+        # a wait shorter than the next card's gap ends with nothing new
+        rev, t0 = table.rev, env.clock.t
+        poll = asyncio.ensure_future(env.call("GET", f"/games/{gid}/view?after_rev={rev}&wait=0.5", bot="Ann"))
+        await env.drive(poll.done)
+        assert poll.result().json()["rev"] == rev and env.clock.t - t0 == pytest.approx(0.5)
+
+        # one open poll per bot and game: a second answers the first at once
+        rev = table.rev
+        first = asyncio.ensure_future(env.call("GET", f"/games/{gid}/view?after_rev={rev}&wait=25", bot="Ann"))
+        await settle()
+        second = asyncio.ensure_future(env.call("GET", f"/games/{gid}/view?after_rev={rev}&wait=25", bot="Ann"))
+        await settle()
+        assert first.done() and not second.done() and first.result().json()["rev"] == rev
+        await env.drive(second.done)
+        assert second.result().json()["rev"] > rev
+        assert not env.ladder.polls
+
+        r = await env.call("GET", f"/games/{gid}/view?after_rev={rev}&wait=26", bot="Ann")
+        assert code(r) == "bad_request"
+
+    run(tmp_path, body)
+
+
+# ----------------------------------------------------------- pause, rooms
+def test_pause_stops_new_tables_while_running_ones_play_on(tmp_path):
+    async def body(env: Env) -> None:
+        admin = {"authorization": f"Bearer {ADMIN}"}
+        await env.queued("Ann", "198.51.100.1")
+        await env.ladder.mm.tick()
+        table, _ = env.table_of("Ann")
+        assert (await env.call("POST", "/admin/pause", headers=admin)).json()["paused"] is True
+        await env.register("Bob", "203.0.113.1")
+        r = await env.call("POST", "/queue", bot="Bob", ip="203.0.113.1")
+        assert code(r) == "ladder_paused"
+        # B queued before the pause is held back too
+        env.ladder.mm.paused = False
+        await env.queued("Bob", "203.0.113.1")
+        await env.call("POST", "/admin/pause", headers=admin)
+        rev = table.rev
+        for _ in range(5):
+            await settle()
+            env.clock.advance()
+        await settle()
+        assert table.rev > rev and table.status == "active"
+        assert not env.ladder.mm.seated(env.ids["Bob"]) and len(TABLES) == 1
+        assert routes.health()["paused"] is True
+        assert (await env.call("POST", "/admin/resume", headers=admin)).json()["paused"] is False
+        await env.drive(lambda: bool(env.ladder.mm.seated(env.ids["Bob"])))
+        assert len(TABLES) == 2
+
+    run(tmp_path, body)
+
+
+def test_the_server_healthz_counts_ladder_tables_apart_from_rooms(tmp_path, monkeypatch):
+    monkeypatch.setenv("SHENGJI_BOT", "heuristic")
+    monkeypatch.setenv("SHENGJI_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SHENGJI_LOG_DIR", str(tmp_path / "logs"))
+    from shengji.api import server as srv
+
+    monkeypatch.setattr(srv, "LOG_DIR", tmp_path / "logs")
+    srv.rooms.clear()
+    with TestClient(srv.app) as c:
+        off = c.get("/healthz").json()
+        assert off["rooms"] == 0 and off["ladder"] == {"enabled": False}
+    monkeypatch.setenv("SHENGJI_LADDER", "1")
+    with TestClient(srv.app) as c:
+        r = c.post("/api/ladder/bots", json={"name": "Solo", "description": ""},
+                   headers={"fly-client-ip": "198.51.100.1"})
+        key = r.json()["api_key"]
+        assert c.post("/api/ladder/queue", headers={"authorization": f"Bearer {key}"}).status_code == 200
+        assert routes.LADDER is not None
+        c.portal.call(routes.LADDER.mm.tick)
+        h = c.get("/healthz").json()
+        assert h["rooms"] == 0 and not srv.rooms
+        assert h["ladder"]["enabled"] is True and h["ladder"]["tables"] == 1 and h["ladder"]["queued"] == 1
+        assert not any(isinstance(v, str) and v.startswith(("g_", "b_")) for v in h["ladder"].values())
+    # the shutdown paused the table without ending its game
+    [game] = LadderStore(tmp_path / "ladder.db").games_with_status("active")
+    assert game.id
+
+
+# ---------------------------------------------------------------- resume
+def test_a_game_running_at_shutdown_resumes_at_startup(tmp_path):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        await env.queued("Ann", "198.51.100.1")
+        await env.queued("Bob", "203.0.113.1")
+        await env.ladder.mm.tick()
+        table, seat = env.table_of("Ann")
+        gid = table.game_id
+        await answer_until(env, table, lambda: (table.view(seat)["decision"] or {}).get("type") == "play",
+                           hold=lambda s, v: s == seat and v["decision"]["type"] == "play")
+        before = env.store.actions(gid)
+        pending = table.view(seat)
+        await env.stop()
+        assert table.status == "paused" and not TABLES
+
+        await env.start()
+        resumed = TABLES[gid]
+        assert resumed is not table
+        await env.drive(lambda: not resumed.replaying and resumed.game.round is not None
+                        and resumed.view(seat)["decision"] is not None)
+        assert env.store.actions(gid)[:len(before)] == before
+        view = (await env.call("GET", f"/games/{gid}/view", bot="Ann")).json()
+        assert view["round"]["hand"] == pending["round"]["hand"] and view["decision"]["type"] == "play"
+        # the queue came back from want_games: both bots are seated already
+        assert set(env.ladder.mm.queue) == {env.ids["Ann"], env.ids["Bob"]}
+        r = await env.call("POST", f"/games/{gid}/action", bot="Ann",
+                           json={"rev": view["rev"], "action": {"type": "play",
+                                                                "cards": view["decision"]["legal"]["actions"][0]}})
+        assert r.status_code == 200, r.text
+        await env.close()
+
+    asyncio.run(main())
+
+
+def test_a_shutdown_answers_an_open_long_poll_and_commits_nothing(tmp_path):
+    async def body(env: Env) -> None:
+        await env.queued("Ann", "198.51.100.1")
+        await env.ladder.mm.tick()
+        table, _ = env.table_of("Ann")
+        await env.drive(lambda: table.game.round is not None)
+        rev, logged = table.rev, len(env.store.actions(table.game_id))
+        poll = asyncio.ensure_future(env.call("GET", f"/games/{table.game_id}/view?after_rev={rev}&wait=25",
+                                              bot="Ann"))
+        await settle()
+        await env.stop()
+        await settle()
+        assert poll.done() and poll.result().json()["status"] == "paused"
+        assert len(env.store.actions(table.game_id)) == logged
+        [row] = env.store.games_with_status("active")
+        assert row.id == table.game_id
+
+    run(tmp_path, body)
+
+
+def test_a_rotated_key_keeps_the_seat_and_the_old_key_loses_it_mid_game(tmp_path):
+    async def body(env: Env) -> None:
+        await env.queued("Ann", "198.51.100.1")
+        await env.ladder.mm.tick()
+        table, seat = env.table_of("Ann")
+        await env.drive(lambda: table.game.round is not None)
+        old = env.keys["Ann"]
+        r = await env.call("POST", f"/bots/{env.ids['Ann']}/rotate-key", bot="Ann")
+        env.keys["Ann"] = r.json()["api_key"]
+        stale = await env.call("GET", f"/games/{table.game_id}/view", headers={"authorization": f"Bearer {old}"})
+        assert code(stale) == "unauthorized"
+        view = (await env.call("GET", f"/games/{table.game_id}/view", bot="Ann")).json()
+        assert view["you"] == seat and env.table_of("Ann")[0] is table
+
+    run(tmp_path, body)

@@ -411,6 +411,28 @@ class LadderStore:
         with closing(self._open()) as conn:
             conn.execute("UPDATE ladder_bots SET want_games = ? WHERE id = ?", (want_games, bot_id))
 
+    def queued_bots(self) -> list[Bot]:
+        """Active remote bots that asked for games, oldest first: the
+        matchmaker's queue after a restart."""
+        with closing(self._open()) as conn:
+            rows = conn.execute("SELECT * FROM ladder_bots WHERE kind = 'remote' AND status = 'active' "
+                                "AND want_games > 0 ORDER BY created_at, id").fetchall()
+        return [_bot(r) for r in rows]
+
+    def registrations_since(self, reg_tag: str, since: int) -> int:
+        """Bots registered from the network ``reg_tag`` at or after ``since``."""
+        _check_tag(reg_tag)
+        with closing(self._open()) as conn:
+            row = conn.execute("SELECT COUNT(*) AS n FROM ladder_bots WHERE reg_tag = ? AND created_at >= ?",
+                               (reg_tag, since)).fetchone()
+        return int(row["n"])
+
+    def strike_count(self, bot_id: str, since: int) -> int:
+        with closing(self._open()) as conn:
+            row = conn.execute("SELECT COUNT(*) AS n FROM ladder_strikes WHERE bot_id = ? AND at >= ?",
+                               (bot_id, since)).fetchone()
+        return int(row["n"])
+
     # ------------------------------------------------------------ keys
     def bot_for_key_hash(self, key_hash: str) -> Bot | None:
         """The bot an unrevoked key belongs to, or None."""

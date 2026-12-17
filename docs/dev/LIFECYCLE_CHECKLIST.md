@@ -16,6 +16,8 @@ nothing, sends no later frame and drains its worker.
 - `test_ladder_table.py`: `VirtualClock` and `drive`, as in
   `test_a_cancel_while_a_house_bot_thinks_commits_nothing` and
   `test_a_cancel_while_awaiting_a_remote_seat_commits_nothing`.
+- `test_ladder_routes.py`: `Env` and `answer_until`, as in
+  `test_a_shutdown_answers_an_open_long_poll_and_commits_nothing`.
 
 ## 2. Round replaced during an await
 
@@ -62,7 +64,9 @@ offers it again, and a repeat after an unconfirmed success writes nothing new.
 - `test_ladder_store.py`: `test_a_fresh_database_matches_a_migrated_one`; a ladder
   match resumed from its action log, including a write that landed just before the
   kill: `test_ladder_table_resume.py`,
-  `test_a_kill_after_the_write_and_before_the_apply_resumes_from_the_log`.
+  `test_a_kill_after_the_write_and_before_the_apply_resumes_from_the_log`; the
+  server's own startup resuming it and its queue: `test_ladder_routes.py`,
+  `test_a_game_running_at_shutdown_resumes_at_startup`.
 - #1790 (the iOS origin move): a pure `OriginMoveLedger` driven through interrupted
   launches in `web/ios/App/AppChecks/OriginMove/main.swift`, on that PR's branch.
 
@@ -104,3 +108,8 @@ link never detaches a newer one.
   in every order its reads settle in
   (`test_picks_overtaken_by_later_nexts_count_nowhere_whatever_order_they_settle_in`;
   `e2e/watch.mjs` `watch-next-overtaken`) (#2023).
+- A ladder bot's key and long-poll (`test_ladder_routes.py`): a rotated key
+  keeps the seat and the old key loses it at once
+  (`test_a_rotated_key_keeps_the_seat_and_the_old_key_loses_it_mid_game`), and a
+  newer long-poll answers the older one
+  (`test_a_long_poll_wakes_on_the_next_card_and_times_out_on_its_wait`).

@@ -565,3 +565,36 @@ it("leaving the table lets a held seat line go: it does not come back at the nex
   expect(toast.heldToastKey()).toBeNull();
   expect(host.querySelector(".toast.held")).toBeNull();
 });
+
+function navigate(pathname: string, hash = "") {
+  Object.assign(window.location, { pathname, hash });
+  act(() => { window.dispatchEvent(new Event("popstate")); });
+}
+
+it.each(["/privacy", "/terms", "/support", "/#/howto/10"])(
+  "keeps %s readable through an outage and restores recovery immediately on Play", async (path) => {
+    const { LOST_AFTER_MS } = await mount();
+    const [pathname, hash] = path.split("#");
+    navigate(pathname, hash ? "#" + hash : "");
+    expect(host.querySelector(".games-title, .howto-page")).not.toBeNull();
+    expect(banner()).toBeNull();
+    act(() => { vi.advanceTimersByTime(LOST_AFTER_MS); });
+    expect(lost()).toBeNull();
+    navigate("/");
+    expect(lost()).not.toBeNull();
+    recover();
+    expect(lost()).toBeNull();
+  },
+);
+
+it("still warns a seated player reading the rules about takeover", async () => {
+  const { LOST_AFTER_MS } = await mount();
+  act(() => latest().open());
+  act(() => latest().deliver(playing));
+  navigate("/", "#/howto/10");
+  expect(host.querySelector(".howto-page")).not.toBeNull();
+  act(() => latest().close());
+  expect(banner()).not.toBeNull();
+  act(() => { vi.advanceTimersByTime(LOST_AFTER_MS); });
+  expect(lost()?.textContent).toContain("A bot holds your seat.");
+});

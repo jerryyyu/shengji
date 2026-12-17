@@ -435,7 +435,8 @@ export default function App() {
       {hostLeft && nearbyUi ? (
         <ConnectionPill status={status} inRoom={inRoom} inGame={false}
                         ended={{ title: nearbyUi.NEARBY_COPY.hostLeft, onLeave: () => nearbyUi.nearbyJoin.cancel() }} />
-      ) : offline && !inRoom ? null : <ConnectionPill status={status} inRoom={inRoom} inGame={game !== null} pill={!playNoTable} />}
+      ) : offline && !inRoom ? null : <ConnectionPill status={status} inRoom={inRoom} inGame={game !== null}
+          reading={!seatedAnywhere && !!(infoRoute || howtoRoute)} pill={!playNoTable} />}
       {screenIsTable ? null : <Toast />}
       {/* the one identity sheet: a guest's chip, Edit name and every Sign in */}
       <IdentitySheet />

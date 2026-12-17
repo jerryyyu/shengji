@@ -39,10 +39,15 @@ Joins and leaves of one bot run one at a time, each in a task a cancelled
 request cannot stop, writing the store before the queue; a write that
 fails changes neither, after the store is read back in case it committed.
 
+House seats are drawn from ``SHENGJI_LADDER_HOUSE``. Standard and R56
+decide in one ``ModelWorker`` child, spawned on their first decision, and at
+most ``max_model_tables`` running tables hold such a seat; a table planned
+past that cap gets only Random house seats.
+
 ``pause`` stops new tables; running ones play on. At startup every game the
 store holds as ``active`` is resumed from its log (``LadderTable.resume``),
 and at shutdown each running table stops without ending, to be resumed by
-the next process. Tables are held in ``ladder.TABLES``, never in
+the next process; the model worker is killed. Tables are held in ``ladder.TABLES``, never in
 ``server.rooms``.
 """
 from __future__ import annotations
@@ -65,7 +70,8 @@ from typing import Any
 
 from . import TABLES
 from .config import MODEL_POLICIES, LadderSettings
-from .house import HOUSE_POLICIES, Bot, house_bot
+from .house import HOUSE_POLICIES, NAMES, Bot, house_bot
+from .model_worker import ModelWorker
 from .store import DAY_SECONDS, REQ_META_DAYS, GameRow, GameSpec
 from .store import Bot as BotRow
 from .table import LadderTable, Runtime, TableConfig
@@ -160,14 +166,21 @@ class Matchmaker:
         self._unsettled: dict[str, tuple[Plan, GameRow]] = {}
         self._transitions: set[asyncio.Task[None]] = set()
         self._pruned = -math.inf
+        # house fallbacks of the tables this process ran that have ended
+        self._ended_fallbacks = 0
+        # built here but spawned only by a model seat's first decision
+        self.worker = ModelWorker()
 
     # -------------------------------------------------------- lifecycle
     async def start(self) -> None:
         """House rows, the queue from the store, every active game resumed,
         then the tick loop."""
         db = self.runtime.db()
+        for policy in self.settings.house:
+            if policy in MODEL_POLICIES and not self.worker.offers(policy):
+                log.error("ladder house policy not offered: SHENGJI_BOT is not its reference policy=%s", policy)
         for policy in self.house_policies():
-            row = await db(partial(self.store.ensure_house_bot, bot_id=house_id(policy), name=policy.title(),
+            row = await db(partial(self.store.ensure_house_bot, bot_id=house_id(policy), name=NAMES[policy],
                                    policy=policy))
             self._house_names[policy] = row.name
         await self._prune()
@@ -180,7 +193,7 @@ class Matchmaker:
                                        req_tags=req)
         for game in await db(partial(self.store.games_with_status, "active")):
             try:
-                table = await db(partial(LadderTable.resume, self.runtime, game.id, house_bot))
+                table = await db(partial(LadderTable.resume, self.runtime, game.id, self._house_bot))
             except (ValueError, KeyError):
                 log.exception("ladder game not resumed game=%s", game.id)
                 continue
@@ -189,16 +202,24 @@ class Matchmaker:
         self._task = asyncio.get_running_loop().create_task(self._loop(), name="ladder matchmaker")
 
     async def stop(self) -> None:
-        """Stop ticking and pause every running table; their games stay
-        ``active`` for the next process to resume."""
+        """Stop ticking, pause every running table (their games stay
+        ``active`` for the next process to resume) and kill the model
+        worker."""
         if self._task is not None:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
             self._task = None
-        tables = list(self.tables.values())
-        await asyncio.gather(*(t.stop() for t in tables), return_exceptions=True)
+        # each stop cancels its match task before the worker dies, so a
+        # model decision in flight ends cancelled, not autoplayed
+        stops = [asyncio.ensure_future(t.stop()) for t in self.tables.values()]
+        await asyncio.sleep(0)
+        await self.worker.close()
+        await asyncio.gather(*stops, return_exceptions=True)
         self.tables.clear()
+
+    def _house_bot(self, policy: str) -> Bot:
+        return house_bot(policy, self.worker)
 
     async def _loop(self) -> None:
         while True:
@@ -308,11 +329,17 @@ class Matchmaker:
 
     # ------------------------------------------------------------ seats
     def house_policies(self) -> list[str]:
-        allowed = [p for p in self.settings.house if p in HOUSE_POLICIES]
+        """The configured house policies that may be seated now: a model
+        policy only while it is its reference identity (``ModelWorker.offers``)."""
+        allowed = [p for p in self.settings.house
+                   if p in HOUSE_POLICIES and (p not in MODEL_POLICIES or self.worker.offers(p))]
         return allowed or ["random"]
 
     def _model_tables(self) -> int:
-        return sum(1 for t in self.tables.values() if _is_model(t))
+        """Running tables with a model seat, and planned ones whose row may
+        yet start (``_unsettled``)."""
+        return (sum(1 for t in self.tables.values() if _is_model(t))
+                + sum(1 for plan, _ in self._unsettled.values() if any(p in MODEL_POLICIES for _, p in plan.house)))
 
     def plan(self) -> list[Plan]:
         """Choose this tick's new tables and reserve their bots. Synchronous:
@@ -354,7 +381,7 @@ class Matchmaker:
             if seats[seat] is None:
                 policy = self.rng.choice(policies)
                 house.append((seat, policy))
-                seats[seat] = LadderSeat(bot_id=house_id(policy), name=self._house_names.get(policy, policy.title()),
+                seats[seat] = LadderSeat(bot_id=house_id(policy), name=self._house_names.get(policy, NAMES[policy]),
                                          house=True)
         return Plan(seats=tuple(s for s in seats if s is not None), house=tuple(house))
 
@@ -447,7 +474,7 @@ class Matchmaker:
         return started
 
     def _publish(self, plan: Plan, row: GameRow) -> LadderTable:
-        house: dict[int, Bot] = {seat: house_bot(policy) for seat, policy in plan.house}
+        house: dict[int, Bot] = {seat: self._house_bot(policy) for seat, policy in plan.house}
         table = LadderTable(row, plan.seats, house=house, runtime=self.runtime)
         self._launch(table)
         return table
@@ -477,6 +504,8 @@ class Matchmaker:
         answering views from ``recent``."""
         if self.tables.get(table.game_id) is table:
             del self.tables[table.game_id]
+            # moved from the running sum in the same step: the total never falls
+            self._ended_fallbacks += table.house_fallbacks
         self.recent[table.game_id] = table
         while len(self.recent) > RECENT_TABLES:
             self.recent.popitem(last=False)
@@ -488,7 +517,11 @@ class Matchmaker:
         return {"paused": self.paused, "tables": len(self.tables), "model_tables": self._model_tables(),
                 "queued": len(self.queue),
                 "ready": sum(1 for e in self.queue.values() if now - e.seen <= self.settings.seen_window_s),
-                "max_tables": self.settings.max_tables}
+                "max_tables": self.settings.max_tables,
+                # house decisions the tables substituted since this process
+                # started: never falls
+                "house_fallbacks": self._ended_fallbacks + sum(t.house_fallbacks for t in self.tables.values()),
+                "worker": self.worker.health()}
 
 
 def _is_model(table: LadderTable) -> bool:

@@ -1,0 +1,257 @@
+"""The capacity bench's reader (``scripts/ladder_capacity_bench.py``) refuses
+evidence that does not cover its arm, before any capacity run counts.
+
+Stub controls: an empty report, partial ones (a room missing, a short
+window, too few timings or echoes, a room gone from ``/healthz`` midway),
+a dead or restarted worker, model fallbacks, another served bot and a flipped
+ladder are each REFUSED with exit 3; a complete report is VALID; the
+comparison refuses any input that is not VALID, a run count other than
+the declared two per arm, a run given twice, runs of different workload or
+duration, and a container record from another run; it judges the written
+bar on pooled samples."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ladder_capacity_bench.py"
+_spec = importlib.util.spec_from_file_location("ladder_capacity_bench", SCRIPT)
+assert _spec is not None and _spec.loader is not None
+bench = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = bench
+_spec.loader.exec_module(bench)
+
+FLOORS = bench.Floors()
+BOT = "served-bot"
+
+
+def _health(t: float, *, arm: str, answered: int = 0, alive: bool = True, spawns: int = 1, failures: int = 0,
+            rooms: int = 2, bot: str = BOT, unavailable: int = 0) -> dict[str, Any]:
+    ladder: dict[str, Any] = {"enabled": arm == "on"}
+    if arm == "on":
+        ladder.update(model_tables=1, house_fallbacks=0, worker={"alive": alive, "spawns": spawns, "failures": failures,
+                                              "answered": answered, "unavailable": unavailable, "rss_mb": 400.0})
+    return {"t": t, "rooms": rooms, "bot": bot, "ladder": ladder}
+
+
+def valid(arm: str, *, scale: float = 1.0, echo: float = 0.002, run_id: str = "") -> dict[str, Any]:
+    """A report that covers its arm: 600 s, two rooms, 150 timings and
+    1100 of 1200 echoes each, a sample every 15 s."""
+    samples = [_health(15.0 * i, arm=arm, answered=10 * i) for i in range(41)]
+    return {
+        "run_id": run_id or f"run-{arm}", "arm": arm, "seconds": 600.0, "elapsed_s": 600.2, "rooms": 2,
+        "think_s": 1.0, "ping_every_s": 0.5, "warmup_s": 20.0, "expect_bot": BOT,
+        "per_room": [{"room": code, "rounds": 6, "pings": 1200, "errors": [],
+                      "timings": [scale * (0.05 + i / 1000) for i in range(150)],
+                      "echoes": [echo] * 1100} for code in ("AAAA", "BBBB")],
+        "model": {"answered": 400 if arm == "on" else 0, "fallbacks": 0, "worker_unavailable": 0, "rss_mb": [400.0],
+                  "ladder_client": None},
+        "health": samples, "crashed": [],
+    }
+
+
+def _judge(report: dict[str, Any], tmp_path: Path) -> tuple[int, dict[str, Any]]:
+    out = tmp_path / "report.json"
+    code = bench.finish(report, FLOORS, out)
+    return code, json.loads(out.read_text())
+
+
+@pytest.mark.parametrize("arm", ["off", "on"])
+def test_a_complete_report_is_valid(tmp_path, arm):
+    code, report = _judge(valid(arm), tmp_path)
+    assert (code, report["verdict"], report["refusals"]) == (0, "VALID", [])
+
+
+def _empty(r: dict[str, Any]) -> None:
+    r["per_room"] = [{"room": None, "rounds": 0, "pings": 0, "errors": [], "timings": [], "echoes": []}] * 2
+    r["model"]["answered"] = 0
+    r["health"] = [_health(0.0, arm=r["arm"], rooms=0)] + [
+        _health(15.0 * i, arm=r["arm"], rooms=0, alive=False) for i in range(1, 41)]
+
+
+def _one_room_gone(r: dict[str, Any]) -> None:
+    r["per_room"] = r["per_room"][:1]
+    for s in r["health"][20:]:
+        s["rooms"] = 1
+
+
+def _short(r: dict[str, Any]) -> None:
+    r["elapsed_s"] = 200.0
+    r["health"] = r["health"][:14]
+
+
+def _few_timings(r: dict[str, Any]) -> None:
+    r["per_room"][1]["timings"] = r["per_room"][1]["timings"][:20]
+
+
+def _few_echoes(r: dict[str, Any]) -> None:
+    r["per_room"][0]["echoes"] = r["per_room"][0]["echoes"][:300]
+
+
+def _dead_worker(r: dict[str, Any]) -> None:
+    for s in r["health"][10:]:
+        s["ladder"]["worker"]["alive"] = False
+    r["model"]["answered"] = 0
+    r["model"]["fallbacks"] = 300
+
+
+def _restarted_worker(r: dict[str, Any]) -> None:
+    for s in r["health"][25:]:
+        s["ladder"]["worker"].update(spawns=2, failures=1)
+
+
+def _fallbacks(r: dict[str, Any]) -> None:
+    r["model"]["fallbacks"] = 3
+
+
+def _other_bot(r: dict[str, Any]) -> None:
+    r["health"][7]["bot"] = "smart"
+
+
+def _ladder_flipped(r: dict[str, Any]) -> None:
+    r["health"][5]["ladder"]["enabled"] = r["arm"] != "on"
+
+
+def _no_model_table(r: dict[str, Any]) -> None:
+    r["health"][30]["ladder"]["model_tables"] = 0
+
+
+def _fallback_count_missing(r: dict[str, Any]) -> None:
+    del r["health"][12]["ladder"]["house_fallbacks"]
+
+
+def _fallback_count_falls(r: dict[str, Any]) -> None:
+    # 1 -> 2 -> 1: a count that lost a table's fallbacks
+    for i, s in enumerate(r["health"]):
+        s["ladder"]["house_fallbacks"] = 1 if i < 10 or i > 20 else 2
+
+
+def _crashed(r: dict[str, Any]) -> None:
+    r["crashed"] = ["ConnectionClosedError()"]
+
+
+CONTROLS = {"empty": (_empty, "both"), "one room gone": (_one_room_gone, "both"), "short": (_short, "both"),
+            "few timings": (_few_timings, "both"), "few echoes": (_few_echoes, "both"),
+            "other served bot": (_other_bot, "both"), "ladder flipped": (_ladder_flipped, "both"),
+            "client crashed": (_crashed, "both"), "dead worker": (_dead_worker, "on"),
+            "restarted worker": (_restarted_worker, "on"), "fallbacks": (_fallbacks, "on"),
+            "no model table": (_no_model_table, "on"), "fallback count missing": (_fallback_count_missing, "on"),
+            "fallback count falls": (_fallback_count_falls, "on")}
+
+
+@pytest.mark.parametrize("name", sorted(CONTROLS))
+def test_each_stub_control_is_refused(tmp_path, name):
+    spoil, arms = CONTROLS[name]
+    for arm in ("off", "on") if arms == "both" else ("on",):
+        report = valid(arm)
+        spoil(report)
+        code, written = _judge(report, tmp_path)
+        assert code == bench.REFUSED_EXIT and written["verdict"] == "REFUSED" and written["refusals"], (name, arm)
+
+
+def _runs(**on_kw: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """The declared four runs, VALID, with their container records."""
+    off = [valid("off", run_id="r1"), valid("off", run_id="r3")]
+    on = [valid("on", run_id="r2", **on_kw), valid("on", run_id="r4", **on_kw)]
+    for r in off + on:
+        r["verdict"] = "VALID"
+    boxes = [{"run_id": r["run_id"], "peak": 900 * 1024**2, "oom_kill": 0, "oom_killed": False} for r in off + on]
+    return off, on, boxes
+
+
+def test_the_declared_runs_compare():
+    assert bench.compare(*_runs())["verdict"] == "PASS"
+
+
+def _invalid(off, on, boxes):
+    on[0]["verdict"] = "REFUSED"
+
+
+def _one_per_arm(off, on, boxes):
+    del off[1], on[1], boxes[3], boxes[1]
+
+
+def _same_report_twice(off, on, boxes):
+    on[1] = on[0]
+    boxes[3] = boxes[2]
+
+
+def _other_think_time(off, on, boxes):
+    for r in on:
+        r["think_s"] = 5.0
+
+
+def _other_duration(off, on, boxes):
+    off[0]["seconds"] = 300.0
+
+
+def _other_rooms(off, on, boxes):
+    on[1]["rooms"] = 1
+
+
+def _receipt_of_another_run(off, on, boxes):
+    boxes[0], boxes[1] = boxes[1], boxes[0]
+
+
+def _receipt_missing(off, on, boxes):
+    boxes.pop()
+
+
+def _no_docker_oom_witness(off, on, boxes):
+    boxes[2]["oom_killed"] = None
+
+
+def _no_cgroup_oom_count(off, on, boxes):
+    boxes[1]["oom_kill"] = None
+
+
+def _arm_swapped(off, on, boxes):
+    off[0], on[0] = on[0], off[0]
+
+
+COMPARE_CONTROLS = {f.__name__.strip("_"): f for f in (
+    _invalid, _one_per_arm, _same_report_twice, _other_think_time, _other_duration, _other_rooms,
+    _receipt_of_another_run, _receipt_missing, _no_docker_oom_witness, _no_cgroup_oom_count, _arm_swapped)}
+
+
+@pytest.mark.parametrize("name", sorted(COMPARE_CONTROLS))
+def test_each_comparison_control_is_refused(name):
+    off, on, boxes = _runs()
+    COMPARE_CONTROLS[name](off, on, boxes)
+    verdict = bench.compare(off, on, boxes)
+    assert verdict["verdict"] == "REFUSED" and verdict["refusals"], name
+
+
+@pytest.mark.parametrize(("scale", "echo", "peak", "verdict"), [
+    (1.05, 0.002, 900, "PASS"), (1.2, 0.002, 900, "FAIL"), (1.0, 0.009, 900, "FAIL"),
+    (1.0, 0.0065, 900, "PASS"), (1.0, 0.002, 2100, "FAIL")])
+def test_the_bar(scale, echo, peak, verdict):
+    off, on, boxes = _runs(scale=scale, echo=echo)
+    for box in boxes:
+        box["peak"] = peak * 1024**2
+    assert bench.compare(off, on, boxes)["verdict"] == verdict
+
+
+def test_the_container_record(tmp_path):
+    path = tmp_path / "end.txt"
+    path.write_text("run_id r1\npeak 538288128\nlow 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n"
+                    "false running\n")
+    assert bench.container_end(path) == {"run_id": "r1", "peak": 538288128, "oom_kill": 0, "oom_killed": False}
+    path.write_text("run_id r2\npeak 2147483648\noom 1\noom_kill 1\ntrue exited\n")
+    assert bench.container_end(path) == {"run_id": "r2", "peak": 2147483648, "oom_kill": 1, "oom_killed": True}
+
+
+def test_a_record_without_a_parseable_docker_witness_reads_as_missing(tmp_path):
+    path = tmp_path / "end.txt"
+    path.write_text("run_id r1\npeak 538288128\noom 0\noom_kill 0\n")
+    assert bench.container_end(path)["oom_killed"] is None
+    path.write_text("run_id r1\npeak 538288128\noom_kill 0\nmaybe running\n")
+    assert bench.container_end(path)["oom_killed"] is None
+    path.write_text("run_id r1\npeak lots\noom_kill zero\nfalse running\n")
+    got = bench.container_end(path)
+    assert got["peak"] is None and got["oom_kill"] is None and got["oom_killed"] is False

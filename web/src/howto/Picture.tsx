@@ -23,17 +23,17 @@ function Still<S>({ still, render }: Pick<PictureProps<S>, "still" | "render">) 
 }
 
 export class StillOnError extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
+  override state = { failed: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
   }
 
-  componentDidCatch(error: unknown, info: ErrorInfo) {
+  override componentDidCatch(error: unknown, info: ErrorInfo) {
     console.warn("howto: animation failed, showing the still image", error, info.componentStack);
   }
 
-  render() {
+  override render() {
     return this.state.failed ? this.props.fallback : this.props.children;
   }
 }

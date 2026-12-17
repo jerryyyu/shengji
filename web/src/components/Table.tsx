@@ -2,6 +2,7 @@ import { Suspense, createContext, useContext, lazy, useCallback, useEffect, useR
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import type { GameState, HandCard, LastTrick, ServerMsg, StatePlayer } from "../protocol";
 import { conn } from "../ws";
+import { LineIcon } from "../LineIcon";
 import { type Receipt, receiptOf, sameSocket } from "../stateReceipt";
 import type { ConnStatus } from "../ws";
 import { NEARBY_SESSION, useNearbySession, useOffline } from "../offlineMode";
@@ -25,6 +26,7 @@ import Toast from "./Toast";
 import HandLine from "./HandLine";
 import { leadToFollow } from "../follow";
 import { followHint, followsSuit } from "../followRules";
+import { shownHand } from "../dealTrump";
 import { CountdownRing, TimerRing } from "./MoveClock";
 import { LOW_SECS, MOVE_SECS, useMoveClockSample } from "../useMoveClock";
 import { NUDGE_MS, coachFor, coachShows, isNewcomer, playsMade, recordPlay, subscribeCoach, useAccountNewcomer, useCoachSetting } from "../firstTurns";
@@ -53,8 +55,7 @@ const DECLARE_WINDOW_SECS = 5;
 const LAST_TRICK_MS = 1500;
 /** At a nearby table, how late a move's answer is before Play says Sending…. */
 export const SENDING_AFTER_MS = 1500;
-// The sweep ends a little before the finished trick is replaced, so the
-// table never waits on it.
+// The sweep ends a little before the finished trick is replaced, so the table never waits on it.
 const SWEEP_AFTER_MS = LAST_TRICK_MS - DUR.sweep - 40;
 
 /** "Declare ♠2 pair", plus the bare "♠2 pair" that a phone shows after one
@@ -351,6 +352,14 @@ export default function Table({ state }: { state: GameState }) {
   return <PlayerClockScope state={state}><TableContent state={state} /></PlayerClockScope>;
 }
 
+// Timers and covering bots can change the hand without a local send.
+function sameSelectionContext(before: GameState, after: GameState): boolean {
+  if (before.room !== after.room || before.you !== after.you || before.phase !== after.phase) return false;
+  if (before.hand.length !== after.hand.length) return false;
+  const cards = new Map(before.hand.map((c) => [c.id, c.code]));
+  return after.hand.every((c) => cards.get(c.id) === c.code);
+}
+
 function TableContent({ state }: { state: GameState }) {
   const t = useT();
   // The last state without a result, and the socket that delivered it (as
@@ -406,15 +415,6 @@ function TableContent({ state }: { state: GameState }) {
   useEffect(() => syncBlocked(state.room, state.players), [state.room, state.players]);
   const [prevState, setPrevState] = useState(state);
   const handRects = useRef<HandRects>(new Map());
-
-  // Prune selection to ids still in hand (clears selection after successful actions).
-  useEffect(() => {
-    setSelected((prev) => {
-      const ids = new Set(state.hand.map((c) => c.id));
-      const next = new Set([...prev].filter((id) => ids.has(id)));
-      return next.size === prev.size ? prev : next;
-    });
-  }, [state.hand]);
 
   // A play or bury you sent is in flight until the server answers, and Play,
   // Bury and Clear wait meanwhile. Pending belongs to the connection it was
@@ -497,6 +497,7 @@ function TableContent({ state }: { state: GameState }) {
   // already shows the finished trick instead of an empty table.
   if (prevState !== state) {
     setPrevState(state);
+    if (selected.size && !sameSelectionContext(prevState, state)) setSelected(new Set());
     const prevPlays = prevState.trick?.plays.length ?? 0;
     const nowPlays = state.trick?.plays.length ?? 0;
     const lastChanged = JSON.stringify(prevState.last_trick) !== JSON.stringify(state.last_trick);
@@ -681,9 +682,8 @@ function TableContent({ state }: { state: GameState }) {
   } else if (state.phase === "deal" || state.phase === "declare") {
     // Declaration is a race: options can appear for anyone during dealing and
     // during the short declare window afterwards. No Pass while dealing.
-    const canDeclare = state.declare_options.length > 0;
     const iPassed = state.passed.includes(state.you);
-    if (canDeclare && coachOn) phaseHelp = declareHelp(state);
+    if (coachOn) phaseHelp = declareHelp(state);
     actionBar = (
       <>
         {state.phase === "declare" && !iPassed ? <CountdownRing seconds={state.declare_deadline} stamp={state} total={DECLARE_WINDOW_SECS} /> : null}
@@ -821,7 +821,7 @@ function TableContent({ state }: { state: GameState }) {
           {/* the one line between the trick and your hand */}
           <HandLine parts={{ reason: hint?.text ?? blocked, help: phaseHelp, coach: coach && nothingChosen ? coach.text : null }}
                     tap={hint?.n ?? 0} nudge={nudge} />
-          <Hand hand={state.hand} selected={selected} selectable={selectable} onToggle={toggle}
+          <Hand hand={shownHand(state)} selected={selected} selectable={selectable} onToggle={toggle}
                 rects={handRects} lit={hinted ?? coach?.follow ?? null} hinted={hinted !== null} />
         </div>
       </div>
@@ -837,9 +837,8 @@ function TableContent({ state }: { state: GameState }) {
         </Suspense>
       ) : null}
       {chatHere && (
-        <button className="chat-launch" onClick={() => setChatOpen((o) => !o)}
-                aria-label={t("table.chat")}>
-          💬{unread > 0 && <span className="chat-badge">{unread}</span>}
+        <button className="chat-launch" onClick={() => setChatOpen((o) => !o)} aria-label={t("table.chat")}>
+          <LineIcon name="chat" />{unread > 0 && <span className="chat-badge">{unread}</span>}
         </button>
       )}
       <ChatBubbles state={state} open={chatOpen} onOpen={() => setChatOpen(true)} />

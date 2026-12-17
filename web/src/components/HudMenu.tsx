@@ -34,11 +34,11 @@ export default function HudMenu({ room, mode, ranked = false, guest = false, off
   nearby?: boolean;
   /** The game's mode, a plain label at the top of the menu; the header carries none.
    *  "Unranked": the round a newcomer joined at a ranked table. */
-  mode?: "Ranked" | "Unranked" | "Casual";
+  mode?: "Ranked" | "Unranked" | "Casual" | undefined;
   /** A guest seat: the leave sheet speaks of no ranking. */
   guest?: boolean;
   /** The table's "Allow joiners" switch; undefined at a table without one. */
-  allowJoiners?: boolean;
+  allowJoiners?: boolean | undefined;
   /** You opened this table: only the opener sees Allow joiners. */
   opener?: boolean;
 }) {

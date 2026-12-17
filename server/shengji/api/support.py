@@ -11,8 +11,9 @@ success to its sender and is not stored.
 link or a reload lands on the page; the web app picks the screen from the
 path. ``GET /rules`` and ``GET /rules/zh`` answer
 with the static rules pages, which need no script, and ``GET /guides``,
-``/guides/<slug>``, ``/zh/guides`` and ``/zh/guides/<slug>`` with the static
-guide pages built from web/content/guides/.
+``/guides/<slug>``, ``/zh/guides``, ``/zh/guides/<slug>``, ``/zh-hant/guides``
+and ``/zh-hant/guides/<slug>`` with the static guide pages built from
+web/content/guides/.
 
 ``GET /.well-known/apple-app-site-association`` (and the same file at the
 root) tells iOS which links open the app instead of Safari: the invite link
@@ -166,7 +167,7 @@ INFO_PAGES = ("support", "privacy", "terms")
 RULES_PAGES = {"/rules": "rules/index.html", "/rules/zh": "rules/zh/index.html"}
 # The guides (web/scripts/build_guides.ts): a hub and one page per guide in each
 # language, each its own index.html under these directories of the build.
-GUIDE_DIRS = {"/guides": "guides", "/zh/guides": "zh/guides"}
+GUIDE_DIRS = {"/guides": "guides", "/zh/guides": "zh/guides", "/zh-hant/guides": "zh-hant/guides"}
 GUIDE_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 

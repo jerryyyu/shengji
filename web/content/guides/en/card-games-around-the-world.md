@@ -13,7 +13,7 @@ about: Card games
 schema: FAQPage
 ---
 
-Poker shows up on every list. This one picks a game popular in each of eight countries, with its deck, who plays and how you win.
+Poker shows up on every list. This one picks a game popular in each of eight countries, with its deck, who plays and how you win. For eight games few people outside their home countries know, see [underrated card games](/guides/underrated-card-games).
 
 ## 1. China: Sheng Ji
 

@@ -173,9 +173,11 @@ def measure_logged_tie(side, root, historical):
             result = price_reproduced_tie(price, root, recorded, worlds)
         finally:
             price.unified_frame = None
-    if (result["control_committed"] != committed or price.unified_value_served
-            or price.unified_reply_served):
-        raise ValueError("pricing did not preserve the control and use only covered RT4 or terminal rows")
+    if result["control_committed"] != committed:
+        raise ValueError("pricing did not preserve the committed control")
+    # The served evaluator provides exact terminal values without a model forward.
+    if price.unified_value_other or price.unified_reply_served:
+        raise ValueError("pricing used an uncovered nonterminal value or reply")
     return result
 
 

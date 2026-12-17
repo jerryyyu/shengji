@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from dev.s178 import exact_tie_price
 from dev.s178.exact_tie_price import (
     _CONTROL_FIELDS, _capture_control, price_reproduced_tie,
 )
@@ -94,3 +95,36 @@ def test_prices_exact_tie_with_real_round_and_greedy_leaf(tied_prices, position)
         price_reproduced_tie(bot, root, {**record, "played": actions[1]}, worlds)
     with pytest.raises(ValueError, match="incumbent in a multiple-action exact maximum"):
         price_reproduced_tie(bot, root, {**record, "selected_index": 1}, worlds)
+
+
+@pytest.mark.parametrize(("nonterminal", "reply", "same_control", "error"), [
+    (0, 0, True, None),
+    (1, 0, True, "uncovered nonterminal value or reply"),
+    (0, 1, True, "uncovered nonterminal value or reply"),
+    (0, 0, False, "did not preserve the committed control"),
+])
+def test_logged_pricing_allows_exact_terminal_values(
+    monkeypatch, nonterminal, reply, same_control, error,
+):
+    root = fixture()
+    manifest = exact_tie_price.releases.load(exact_tie_price.census.RELEASE)
+    sha = manifest["packages"][manifest["stages"]["lead"]["value"]]["sha256"]
+    committed = ("D2",)
+    control = SimpleNamespace(unified_sha256=sha)
+    price = SimpleNamespace(
+        unified_sha256=sha, unified_frame=None, unified_value_served=2,
+        unified_value_other=nonterminal, unified_reply_served=reply,
+    )
+    bots = iter((control, price))
+    side = SimpleNamespace(make=lambda seed: next(bots), env={})
+    historical = ({"unified": {"package": sha[:8]}}, (), committed)
+    monkeypatch.setattr(exact_tie_price, "_capture_control", lambda *args: [])
+    measured = {"control_committed": committed if same_control else ("C2",)}
+    monkeypatch.setattr(exact_tie_price, "price_reproduced_tie", lambda *args: measured)
+
+    if error:
+        with pytest.raises(ValueError, match=error):
+            exact_tie_price.measure_logged_tie(side, root, historical)
+    else:
+        assert exact_tie_price.measure_logged_tie(side, root, historical) == measured
+    assert price.unified_frame is None

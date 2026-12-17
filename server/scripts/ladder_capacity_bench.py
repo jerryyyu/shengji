@@ -20,11 +20,15 @@ covers the arm it claims (``refusals``): the elapsed time, every room
 present in every ``/healthz`` sample and holding enough bot timings and
 echoes, the served bot's name throughout, and on the ``on`` arm a model
 table and the same live worker in every sample, enough decisions the worker
-answered and none it failed (model fallbacks are counted apart from useful
-work). A REFUSED report exits 3.
+answered, and no house decision the tables substituted (the tables' own
+count in ``/healthz``, apart from the worker's answers). A REFUSED report
+exits 3. Each report carries its ``--run-id``, which the runner also writes
+into the container's end record.
 
-``compare`` pools VALID reports per arm and judges the bar written before
-the runs: human bot-decision p99 on at most 1.10 x off; echo p99 on at most
+``compare`` takes exactly the declared runs, ``RUNS_PER_ARM`` per arm, each
+VALID, with distinct run ids, one workload and duration among them all, and
+each container record naming its report's run id. It pools them per arm
+and judges the bar written before the runs: human bot-decision p99 on at most 1.10 x off; echo p99 on at most
 max(1.10 x off, off + 5 ms); and, from each container's end record, a
 memory peak under 2 GiB with no OOM kill. Any report that is not VALID, or
 a container record missing, refuses the comparison (exit 3).
@@ -60,6 +64,9 @@ from shengji.ladder.config import R56_BOT
 
 Frame = dict[str, Any]
 REFUSED_EXIT = 3
+RUNS_PER_ARM = 2
+# what every compared run must share
+WORKLOAD_KEYS = ("seconds", "rooms", "think_s", "ping_every_s", "warmup_s", "expect_bot")
 MEMORY_LIMIT = 2 * 1024**3
 
 
@@ -307,7 +314,8 @@ def _sample_refusals(report: Frame) -> list[str]:
 
 
 def _work_refusals(report: Frame, floors: Floors) -> list[str]:
-    """On the on arm, the worker did enough useful work and no fallback."""
+    """On the on arm, the worker did enough useful work and the tables
+    substituted no house decision."""
     if report["arm"] != "on":
         return []
     model = report["model"]
@@ -315,7 +323,7 @@ def _work_refusals(report: Frame, floors: Floors) -> list[str]:
     if model["answered"] < floors.min_worker_answers:
         out.append(f"the worker answered {model['answered']} decisions, under {floors.min_worker_answers}")
     if model["fallbacks"]:
-        out.append(f"{model['fallbacks']} model decisions fell back to autoplay")
+        out.append(f"the tables substituted {model['fallbacks']} house decisions")
     return out
 
 
@@ -375,8 +383,10 @@ async def _measure(http: httpx2.AsyncClient, seconds: float, tasks: list[asyncio
 
 def _model(samples: list[Frame], ladder: LadderClient | None) -> Frame:
     first, last = _worker(samples[0]), _worker(samples[-1])
+    tables = [(s.get("ladder") or {}).get("house_fallbacks", 0) for s in (samples[0], samples[-1])]
     return {"answered": last.get("answered", 0) - first.get("answered", 0),
-            "fallbacks": last.get("unavailable", 0) - first.get("unavailable", 0),
+            "fallbacks": tables[1] - tables[0],
+            "worker_unavailable": last.get("unavailable", 0) - first.get("unavailable", 0),
             "rss_mb": [_worker(s).get("rss_mb") for s in samples],
             "ladder_client": None if ladder is None else {"actions": ladder.actions, "refused": ladder.refused}}
 
@@ -404,8 +414,8 @@ async def run(args: argparse.Namespace) -> int:
         stop.set()
         results = await asyncio.gather(*tasks, return_exceptions=True)
     report = {
-        "arm": args.arm, "seconds": args.seconds, "elapsed_s": elapsed, "rooms": args.rooms, "think_s": args.think,
-        "expect_bot": args.expect_bot,
+        "run_id": args.run_id, "arm": args.arm, "seconds": args.seconds, "elapsed_s": elapsed, "rooms": args.rooms,
+        "think_s": args.think, "ping_every_s": args.ping_every, "warmup_s": args.warmup, "expect_bot": args.expect_bot,
         "per_room": [{"room": r.room, "rounds": r.rounds, "pings": r.pings, "errors": r.errors,
                       "timings": bot_timings(Path(args.logs), r.room, since) if r.room else [], "echoes": r.rtts}
                      for r in rooms],
@@ -416,23 +426,43 @@ async def run(args: argparse.Namespace) -> int:
 
 
 # ------------------------------------------------------------ compare
-def container_end(path: Path) -> dict[str, int | bool]:
-    """The cgroup's memory peak and OOM kills, and Docker's OOMKilled, from
-    the runner's end record."""
+def container_end(path: Path) -> Frame:
+    """The run id, the cgroup's memory peak and OOM kills, and Docker's
+    OOMKilled, from the runner's end record."""
     lines = path.read_text().splitlines()
-    events = dict(line.split() for line in lines if line.split()[:1] and line.split()[0] in ("oom", "oom_kill"))
-    return {"peak": int(lines[0]), "oom_kill": int(events.get("oom_kill", "-1")),
+    pairs = dict(line.split(maxsplit=1) for line in lines if line.split()[:1]
+                 and line.split()[0] in ("run_id", "peak", "oom", "oom_kill"))
+    return {"run_id": pairs.get("run_id"), "peak": int(pairs.get("peak", "-1")),
+            "oom_kill": int(pairs.get("oom_kill", "-1")),
             "oom_killed": any(line.startswith("true ") for line in lines)}
 
 
-def compare(off: list[Frame], on: list[Frame], containers: list[dict[str, int | bool]]) -> Frame:
-    """The bar over pooled VALID reports; ``REFUSED`` when any input is not
-    evidence."""
-    why = [f"{r.get('arm')} report is {r.get('verdict')}" for r in off + on if r.get("verdict") != "VALID"]
-    why += [f"an off report is {r['arm']}" for r in off if r["arm"] != "off"]
-    why += [f"an on report is {r['arm']}" for r in on if r["arm"] != "on"]
-    if not off or not on or len(containers) != len(off) + len(on):
-        why.append("each arm needs reports and each report its container record")
+def _comparison_refusals(off: list[Frame], on: list[Frame], containers: list[Frame]) -> list[str]:
+    reports = off + on
+    why = [f"{r.get('arm')} report {r.get('run_id')} is {r.get('verdict')}" for r in reports
+           if r.get("verdict") != "VALID"]
+    why += [f"an off report is {r.get('arm')}" for r in off if r.get("arm") != "off"]
+    why += [f"an on report is {r.get('arm')}" for r in on if r.get("arm") != "on"]
+    if len(off) != RUNS_PER_ARM or len(on) != RUNS_PER_ARM:
+        why.append(f"{len(off)} off and {len(on)} on runs, not {RUNS_PER_ARM} each")
+    ids = [r.get("run_id") for r in reports]
+    if None in ids or len(set(ids)) != len(ids):
+        why.append(f"the runs are not distinct: {ids}")
+    workloads = {json.dumps({k: r.get(k) for k in WORKLOAD_KEYS}, sort_keys=True) for r in reports}
+    if len(workloads) != 1:
+        why.append(f"the runs differ in workload or duration: {sorted(workloads)}")
+    if len(containers) != len(reports):
+        why.append(f"{len(containers)} container records for {len(reports)} reports")
+    why += [f"container record {c.get('run_id')} is not run {r.get('run_id')}'s"
+            for r, c in zip(reports, containers, strict=False) if c.get("run_id") != r.get("run_id")]
+    why += [f"container record {c.get('run_id')} has no memory peak" for c in containers if c.get("peak", -1) < 0]
+    return why
+
+
+def compare(off: list[Frame], on: list[Frame], containers: list[Frame]) -> Frame:
+    """The bar over the declared runs, pooled per arm; ``REFUSED`` when the
+    inputs are not those runs' evidence."""
+    why = _comparison_refusals(off, on, containers)
     if why:
         return {"verdict": "REFUSED", "refusals": why}
 
@@ -469,6 +499,7 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
     r.add_argument("--logs", required=True)
     r.add_argument("--out", required=True)
     r.add_argument("--seed", type=int, default=0)
+    r.add_argument("--run-id", required=True, help="the id the runner also writes into the container record")
     c = sub.add_parser("compare")
     c.add_argument("--off", nargs="+", required=True)
     c.add_argument("--on", nargs="+", required=True)

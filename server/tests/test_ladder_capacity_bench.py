@@ -5,11 +5,12 @@ Stub controls: an empty report, partial ones (a room missing, a short
 window, too few timings or echoes, a room gone from ``/healthz`` midway),
 a dead or restarted worker, model fallbacks, another served bot and a flipped
 ladder are each REFUSED with exit 3; a complete report is VALID; the
-comparison refuses any input that is not VALID or lacks its container
-record, and judges the written bar on pooled samples."""
+comparison refuses any input that is not VALID, a run count other than
+the declared two per arm, a run given twice, runs of different workload or
+duration, and a container record from another run; it judges the written
+bar on pooled samples."""
 from __future__ import annotations
 
-import copy
 import importlib.util
 import json
 import sys
@@ -33,21 +34,22 @@ def _health(t: float, *, arm: str, answered: int = 0, alive: bool = True, spawns
             rooms: int = 2, bot: str = BOT, unavailable: int = 0) -> dict[str, Any]:
     ladder: dict[str, Any] = {"enabled": arm == "on"}
     if arm == "on":
-        ladder.update(model_tables=1, worker={"alive": alive, "spawns": spawns, "failures": failures,
+        ladder.update(model_tables=1, house_fallbacks=0, worker={"alive": alive, "spawns": spawns, "failures": failures,
                                               "answered": answered, "unavailable": unavailable, "rss_mb": 400.0})
     return {"t": t, "rooms": rooms, "bot": bot, "ladder": ladder}
 
 
-def valid(arm: str, *, scale: float = 1.0, echo: float = 0.002) -> dict[str, Any]:
+def valid(arm: str, *, scale: float = 1.0, echo: float = 0.002, run_id: str = "") -> dict[str, Any]:
     """A report that covers its arm: 600 s, two rooms, 150 timings and
     1100 of 1200 echoes each, a sample every 15 s."""
     samples = [_health(15.0 * i, arm=arm, answered=10 * i) for i in range(41)]
     return {
-        "arm": arm, "seconds": 600.0, "elapsed_s": 600.2, "rooms": 2, "think_s": 1.0, "expect_bot": BOT,
+        "run_id": run_id or f"run-{arm}", "arm": arm, "seconds": 600.0, "elapsed_s": 600.2, "rooms": 2,
+        "think_s": 1.0, "ping_every_s": 0.5, "warmup_s": 20.0, "expect_bot": BOT,
         "per_room": [{"room": code, "rounds": 6, "pings": 1200, "errors": [],
                       "timings": [scale * (0.05 + i / 1000) for i in range(150)],
                       "echoes": [echo] * 1100} for code in ("AAAA", "BBBB")],
-        "model": {"answered": 400 if arm == "on" else 0, "fallbacks": 0, "rss_mb": [400.0],
+        "model": {"answered": 400 if arm == "on" else 0, "fallbacks": 0, "worker_unavailable": 0, "rss_mb": [400.0],
                   "ladder_client": None},
         "health": samples, "crashed": [],
     }
@@ -141,32 +143,85 @@ def test_each_stub_control_is_refused(tmp_path, name):
         assert code == bench.REFUSED_EXIT and written["verdict"] == "REFUSED" and written["refusals"], (name, arm)
 
 
-def test_the_comparison_refuses_what_is_not_evidence():
-    ok = {"peak": 900 * 1024**2, "oom_kill": 0, "oom_killed": False}
-    off, on = valid("off"), valid("on")
-    for r in (off, on):
+def _runs(**on_kw: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """The declared four runs, VALID, with their container records."""
+    off = [valid("off", run_id="r1"), valid("off", run_id="r3")]
+    on = [valid("on", run_id="r2", **on_kw), valid("on", run_id="r4", **on_kw)]
+    for r in off + on:
         r["verdict"] = "VALID"
-    refused = copy.deepcopy(on)
-    refused["verdict"] = "REFUSED"
-    assert bench.compare([off], [refused], [ok, ok])["verdict"] == "REFUSED"
-    assert bench.compare([off], [on], [ok])["verdict"] == "REFUSED"
-    assert bench.compare([on], [off], [ok, ok])["verdict"] == "REFUSED"
+    boxes = [{"run_id": r["run_id"], "peak": 900 * 1024**2, "oom_kill": 0, "oom_killed": False} for r in off + on]
+    return off, on, boxes
+
+
+def test_the_declared_runs_compare():
+    assert bench.compare(*_runs())["verdict"] == "PASS"
+
+
+def _invalid(off, on, boxes):
+    on[0]["verdict"] = "REFUSED"
+
+
+def _one_per_arm(off, on, boxes):
+    del off[1], on[1], boxes[3], boxes[1]
+
+
+def _same_report_twice(off, on, boxes):
+    on[1] = on[0]
+    boxes[3] = boxes[2]
+
+
+def _other_think_time(off, on, boxes):
+    for r in on:
+        r["think_s"] = 5.0
+
+
+def _other_duration(off, on, boxes):
+    off[0]["seconds"] = 300.0
+
+
+def _other_rooms(off, on, boxes):
+    on[1]["rooms"] = 1
+
+
+def _receipt_of_another_run(off, on, boxes):
+    boxes[0], boxes[1] = boxes[1], boxes[0]
+
+
+def _receipt_missing(off, on, boxes):
+    boxes.pop()
+
+
+def _arm_swapped(off, on, boxes):
+    off[0], on[0] = on[0], off[0]
+
+
+COMPARE_CONTROLS = {f.__name__.strip("_"): f for f in (
+    _invalid, _one_per_arm, _same_report_twice, _other_think_time, _other_duration, _other_rooms,
+    _receipt_of_another_run, _receipt_missing, _arm_swapped)}
+
+
+@pytest.mark.parametrize("name", sorted(COMPARE_CONTROLS))
+def test_each_comparison_control_is_refused(name):
+    off, on, boxes = _runs()
+    COMPARE_CONTROLS[name](off, on, boxes)
+    verdict = bench.compare(off, on, boxes)
+    assert verdict["verdict"] == "REFUSED" and verdict["refusals"], name
 
 
 @pytest.mark.parametrize(("scale", "echo", "peak", "verdict"), [
     (1.05, 0.002, 900, "PASS"), (1.2, 0.002, 900, "FAIL"), (1.0, 0.009, 900, "FAIL"),
     (1.0, 0.0065, 900, "PASS"), (1.0, 0.002, 2100, "FAIL")])
 def test_the_bar(scale, echo, peak, verdict):
-    off, on = valid("off"), valid("on", scale=scale, echo=echo)
-    for r in (off, on):
-        r["verdict"] = "VALID"
-    box = {"peak": peak * 1024**2, "oom_kill": 0, "oom_killed": False}
-    assert bench.compare([off], [on], [box, box])["verdict"] == verdict
+    off, on, boxes = _runs(scale=scale, echo=echo)
+    for box in boxes:
+        box["peak"] = peak * 1024**2
+    assert bench.compare(off, on, boxes)["verdict"] == verdict
 
 
 def test_the_container_record(tmp_path):
     path = tmp_path / "end.txt"
-    path.write_text("538288128\nlow 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nfalse running\n")
-    assert bench.container_end(path) == {"peak": 538288128, "oom_kill": 0, "oom_killed": False}
-    path.write_text("2147483648\noom 1\noom_kill 1\ntrue exited\n")
-    assert bench.container_end(path) == {"peak": 2147483648, "oom_kill": 1, "oom_killed": True}
+    path.write_text("run_id r1\npeak 538288128\nlow 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n"
+                    "false running\n")
+    assert bench.container_end(path) == {"run_id": "r1", "peak": 538288128, "oom_kill": 0, "oom_killed": False}
+    path.write_text("run_id r2\npeak 2147483648\noom 1\noom_kill 1\ntrue exited\n")
+    assert bench.container_end(path) == {"run_id": "r2", "peak": 2147483648, "oom_kill": 1, "oom_killed": True}

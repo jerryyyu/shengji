@@ -19,8 +19,10 @@ attempts do the same. A seat with ``strikes_in_row`` strikes in a row or
 ``strikes_per_match`` in all is forfeited and autoplayed to the end. House
 seats have no clock, and a house bot that gives no answer (its model
 worker down or failing) is autoplayed for that decision, with no strike
-(``AUTO_HOUSE``); a mid-deal declaration it could not answer is logged as a
-``house_fallback`` row. Either is a substitution for the named house policy,
+(``AUTO_HOUSE``), as is an answer the table refused; a mid-deal declaration
+it could not answer is logged as a ``house_fallback`` row. A mid-deal
+declaration refused because another seat declared first is a race, not a
+fallback: the seat simply has not declared. Either is a substitution for the named house policy,
 so a game holding one, live or replayed, ends unrated.
 
 **The log is the truth.** An accepted decision is written to
@@ -456,7 +458,8 @@ class LadderTable:
             await self._shield(self._locked_commit(seat, action, AUTO_NONE))
         except IllegalPlay:
             log.warning("ladder house move refused game=%s seat=%d kind=%s", self.game_id, seat, kind)
-            await self._shield(self._locked_auto(seat, kind, AUTO_ILLEGAL))
+            # the bot's answer was not played: a substitution like any other
+            await self._shield(self._locked_auto(seat, kind, AUTO_HOUSE))
 
     async def _remote(self, seat: int, kind: DecisionType) -> None:
         now = self._rt.clock.now()
@@ -605,7 +608,9 @@ class LadderTable:
                 raise RuntimeError("the engine played other cards than were logged")
         self._seq += 1
         self._answered += 1
-        self.house_fallbacks += row.auto == AUTO_HOUSE
+        # any house decision the table made itself is a substitution, whatever
+        # its code says (a house seat is never timed or forfeited)
+        self.house_fallbacks += self.seats[seat].house and row.auto != AUTO_NONE
         self._open.pop(seat, None)
         self._score(seat, row.auto)
         self._bump()

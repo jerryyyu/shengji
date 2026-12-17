@@ -32,7 +32,7 @@ from shengji.ladder.store import LadderStore
 from shengji.ladder.table import AUTO_HOUSE, AUTO_NONE, HOUSE_FALLBACK, LadderTable, LoopClock, Runtime, TableConfig
 from shengji.ladder.view import LadderSeat
 from tests.ladder_house_helpers import BUILDER
-from tests.ladder_table_helpers import Remote, inline_db
+from tests.ladder_table_helpers import Remote, VirtualClock, inline_db
 from tests.test_relaxed_bots import synthetic_package
 from shengji.train import relaxed_play as rp
 
@@ -477,3 +477,53 @@ def test_a_game_with_no_fallback_stays_rated(tmp_path):
     asyncio.run(_play_out(table, clock))
     game = table._rt.store.game(table.game_id)
     assert game is not None and game.rated is True and game.result["house_fallbacks"] == 0
+
+
+class _Absent(RandomBot):
+    """A house bot that answers every play with a card it does not hold."""
+
+    async def play(self, view, rng):
+        hand = set(view["round"]["hand"])
+        return [next(c for c in ("BJ", "LJ", "SA", "HA") if c not in hand)]
+
+
+class _Racer(RandomBot):
+    """A house bot whose every mid-deal declaration loses a race: it shows
+    cards that are not a declaration the table can take."""
+
+    async def declare(self, view, rng):
+        return None if view["round"]["deal"]["final"] else ["SA", "SA", "SA"]
+
+
+def test_a_refused_house_answer_is_a_fallback_through_replay_and_unrates_the_game(tmp_path):
+    from tests.ladder_table_helpers import _new, _play_out, _resume
+    table, clock = _new(tmp_path, remote=(1,), house={0: _Absent(), 2: RandomBot(), 3: RandomBot()},
+                        config=TableConfig(start_level="K"))
+    store = table._rt.store
+    asyncio.run(_play_out(table, clock, until=lambda: table.house_fallbacks >= 5))
+    substituted = [r for r in store.actions(table.game_id) if r.seat == 0 and r.auto != AUTO_NONE]
+    assert len(substituted) == table.house_fallbacks >= 5 and {r.auto for r in substituted} == {AUTO_HOUSE}
+
+    resumed, clock2 = _resume(table)
+    asyncio.run(_play_out(resumed, clock2))
+    game = store.game(table.game_id)
+    assert game is not None and game.status == "finished" and game.rated is False
+    every = [r for r in store.actions(table.game_id) if r.seat == 0 and r.auto != AUTO_NONE]
+    assert resumed.house_fallbacks == len(every) == game.result["house_fallbacks"]
+    # replaying the whole log again counts the same substitutions and writes
+    # the same result: a differing rating would raise ``RecordConflict``
+    clock3 = VirtualClock()
+    again = LadderTable(game, resumed.seats, house={0: _Absent(), 2: RandomBot(), 3: RandomBot()},
+                        runtime=Runtime(store, clock3, inline_db), replay=store.actions(table.game_id))
+    asyncio.run(_play_out(again, clock3))
+    assert again.house_fallbacks == resumed.house_fallbacks and store.game(table.game_id).rated is False
+
+
+def test_a_lost_mid_deal_declaration_race_is_not_a_fallback(tmp_path):
+    from tests.ladder_table_helpers import _new, _play_out
+    table, clock = _new(tmp_path, remote=(1,), house={0: _Racer(), 2: RandomBot(), 3: _Racer()},
+                        config=TableConfig(start_level="K"))
+    asyncio.run(_play_out(table, clock))
+    game = table._rt.store.game(table.game_id)
+    assert game is not None and game.rated is True and table.house_fallbacks == 0
+    assert not [r for r in table._rt.store.actions(table.game_id) if r.kind == HOUSE_FALLBACK]

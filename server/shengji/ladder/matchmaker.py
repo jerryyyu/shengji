@@ -513,7 +513,10 @@ class Matchmaker:
         return {"paused": self.paused, "tables": len(self.tables), "model_tables": self._model_tables(),
                 "queued": len(self.queue),
                 "ready": sum(1 for e in self.queue.values() if now - e.seen <= self.settings.seen_window_s),
-                "max_tables": self.settings.max_tables, "worker": self.worker.health()}
+                "max_tables": self.settings.max_tables,
+                # house decisions the tables substituted, in running and recent tables
+                "house_fallbacks": sum(t.house_fallbacks for t in {**self.recent, **self.tables}.values()),
+                "worker": self.worker.health()}
 
 
 def _is_model(table: LadderTable) -> bool:

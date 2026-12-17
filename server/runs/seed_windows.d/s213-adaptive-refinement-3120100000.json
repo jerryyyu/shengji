@@ -1,0 +1,14 @@
+{
+  "name": "s213-adaptive-refinement-3120100000",
+  "purpose": "screen",
+  "seed0": 3120100000,
+  "clusters": 1000,
+  "span": [
+    3120100000,
+    3120101000
+  ],
+  "created_at": "2026-12-07T20:48:17Z",
+  "host": "mini",
+  "git_head": "83fbe0513cae27a5f08ea6f92918e5d000f3eb8b",
+  "note": "S213 paired DEV window shared by contender_w256 and contender_w256_lcc32 against release 56 as served. Both seat mirrors and the 300-second play cap apply to each arm."
+}

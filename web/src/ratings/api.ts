@@ -15,15 +15,14 @@ export interface LeaderRow {
   visible?: boolean;
   /** The player's companion, `"<companion>/<colour>"`; absent from older servers. */
   look?: string;
+  /** A rated round in the last seven days; absent from older servers. */
+  active_this_week?: boolean;
   /** Consecutive US Eastern days the player finished an online round, ending
    *  today or yesterday; absent from older servers. */
   streak?: number;
 }
 
-export type Period = "week" | "all";
-
 export interface Leaderboard {
-  period: Period;
   players: LeaderRow[];
   me: LeaderRow | null;
   anchor: { name: string; rating: number };
@@ -89,8 +88,10 @@ async function getJson<T>(path: string): Promise<Loaded<T>> {
   }
 }
 
-export function fetchLeaderboard(period: Period): Promise<Loaded<Leaderboard>> {
-  return getJson<Leaderboard>(`/api/leaderboard?period=${period}`);
+/** The one board: every ranked player. The period is named so a server that
+ *  still defaults to the week's board answers with this one. */
+export function fetchLeaderboard(): Promise<Loaded<Leaderboard>> {
+  return getJson<Leaderboard>("/api/leaderboard?period=all");
 }
 
 export function fetchStats(): Promise<Loaded<MyStats>> {

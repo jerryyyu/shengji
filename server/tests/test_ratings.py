@@ -1480,9 +1480,9 @@ def test_leaderboard_orders_by_rating_with_top_20_and_the_viewers_own_row(env):
     week = ratings.leaderboard(store, "week", None, now=now)
     assert "Stale" not in [r["name"] for r in week["players"]] and week["me"] is None
     # every round is this week, so no one had a place a week ago
-    assert {r["week_rank_move"] for r in week["players"]} == {None}
-    assert "week_delta" not in week["players"][0]
+    assert {r["week_rank_move"] for r in week["players"]} == {None} and "week_delta" not in week["players"][0]
     assert {r["week_rank_move"] for r in board["players"]} == {None}   # All time
+    assert [r["name"] for r in board["players"] if not r["active_this_week"]] == ["Stale"]
 
 
 def _history(store, sub, rounds, visible=True):
@@ -1639,10 +1639,10 @@ def test_api_leaderboard_stats_and_visibility(env, monkeypatch):
 
     board = client.get("/api/leaderboard?period=week", headers=headers).json()
     [row] = board["players"]
-    assert row["you"] is True and row["rounds"] == 3 and row["provisional"] is True
-    assert board["me"]["rank"] == 1
+    assert row["you"] is True and row["rounds"] == 3 and row["provisional"] is True and board["me"]["rank"] == 1
     assert set(row) == {"rank", "name", "rating", "rounds", "levels_per_round",
-                        "week_rank_move", "provisional", "you", "look", "streak"}
+                        "week_rank_move", "provisional", "you", "look", "streak", "active_this_week"}
+    assert client.get("/api/leaderboard").json() == anon   # the one board is the default
 
     stats = client.get("/api/me/stats", headers=headers).json()
     assert stats["rounds"] == 3 and stats["rank"] == 1 and stats["won_pct"] == 100.0

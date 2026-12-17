@@ -10,7 +10,7 @@ import type { Leaderboard as Board, LeaderRow } from "../ratings/api";
 
 vi.mock("../ws", () => ({ conn: { send: () => {}, reconnect: () => {} } }));
 
-/** A row as the server sends it: This week's rows still carry
+/** A row as the server sends it: an older server's rows carry
  *  `week_rank_move`, which the board does not draw. */
 function row(over: Partial<LeaderRow> & { week_rank_move?: number | null }): LeaderRow {
   return { rank: 1, name: "Ann", rating: 1700, rounds: 120, levels_per_round: 0.31,
@@ -18,11 +18,11 @@ function row(over: Partial<LeaderRow> & { week_rank_move?: number | null }): Lea
 }
 
 const week: Board = {
-  period: "week",
   players: [
-    row({ rank: 1, name: "Shrewd", rating: 1712, week_rank_move: 2, streak: 5 }),
-    row({ rank: 2, name: "sk", rating: 1694, week_rank_move: 0, streak: 1 }),
-    row({ rank: 3, name: "Bold", rating: 1540, rounds: 14, provisional: true, week_rank_move: null, streak: 2 }),
+    row({ rank: 1, name: "Shrewd", rating: 1712, week_rank_move: 2, streak: 5, active_this_week: true }),
+    row({ rank: 2, name: "sk", rating: 1694, week_rank_move: 0, streak: 1, active_this_week: false }),
+    row({ rank: 3, name: "Bold", rating: 1540, rounds: 14, provisional: true, week_rank_move: null, streak: 2,
+          active_this_week: true }),
     row({ rank: 4, name: "Quiet", rating: 1480, levels_per_round: -0.04, week_rank_move: -3 }),
   ],
   me: row({ rank: 26, name: "Jerry", rating: 1210, rounds: 58, levels_per_round: -0.2, week_rank_move: -1, you: true }),
@@ -47,8 +47,7 @@ beforeEach(() => {
     if (url === "/api/me") return { status: 401, json: async () => ({}) } as Response;
     // like the server, `me` is the account the session cookie belongs to
     const who = auth.state.status === "in" && auth.state.user ? auth.state.user.name_shown : "Jerry";
-    const body = url.endsWith("period=week") ? (signedIn ? { ...week, me: { ...week.me!, name: who } } : guestWeek)
-      : { ...week, period: "all", players: [row({ rank: 1, name: "Jerry", you: true })], me: row({ rank: 1, name: "Jerry", you: true }) };
+    const body = signedIn ? { ...week, me: { ...week.me!, name: who } } : guestWeek;
     return { status: 200, json: async () => body } as Response;
   }) as typeof fetch;
 });
@@ -68,13 +67,24 @@ async function render() {
 
 const lbCalls = () => calls.filter((c) => c.startsWith("/api/leaderboard"));
 
-it("defaults to This week", async () => {
+it("is one board with no period switch", async () => {
   await render();
-  expect(lbCalls()).toEqual(["/api/leaderboard?period=week"]);
-  const seg = [...host.querySelectorAll<HTMLButtonElement>(".segmented-btn")];
-  expect(seg.map((b) => b.textContent)).toEqual(["This week", "All time"]);
-  expect(seg[0].getAttribute("aria-pressed")).toBe("true");
+  expect(lbCalls()).toEqual(["/api/leaderboard?period=all"]);
+  expect(host.querySelector(".segmented-btn")).toBeNull();
+  expect(host.textContent).not.toMatch(/This week|All time/);
   expect(host.querySelector(".large-title")?.textContent).toBe("Leaderboard");
+});
+
+it("marks a ranked round this week with a quiet dot after the streak, dimming no row", async () => {
+  await render();
+  const listed = [...host.querySelectorAll(".lb-list")[0].querySelectorAll(".lb-row")];
+  expect(listed.map((r) => r.querySelector(".lb-week") !== null)).toEqual([true, false, true, false]);
+  const dot = listed[0].querySelector(".lb-week")!;
+  // no visible word; a screen reader hears it
+  expect(dot.textContent).toBe("");
+  expect(dot.getAttribute("aria-label")).toBe("Played this week");
+  expect([...dot.parentElement!.children].map((c) => c.className)).toEqual(["lb-name-text", "streak-chip", "lb-week"]);
+  expect(listed.map((r) => r.className)).toEqual(["lb-row", "lb-row", "lb-row", "lb-row"]);
 });
 
 it("lists the players without a bot row and pins the viewer's own row", async () => {
@@ -144,7 +154,7 @@ it("shows a day streak of 2 or more as a flame and the number, after the name's 
     .toEqual([["Shrewd", "🔥5"], ["Bold", "🔥2"]]);
   // the flame follows the new chip and the you label, so a long name truncates first
   expect([...streaks[1].parentElement!.children].map((c) => c.className))
-    .toEqual(["lb-name-text", "lb-new", "streak-chip"]);
+    .toEqual(["lb-name-text", "lb-new", "streak-chip", "lb-week"]);
   const own = document.createElement("ul");
   host.appendChild(own);
   const ownRoot = createRoot(own);
@@ -154,13 +164,16 @@ it("shows a day streak of 2 or more as a flame and the number, after the name's 
   act(() => ownRoot.unmount());
 });
 
-it("switches to all time and does not pin a row already in the list", async () => {
+it("does not pin a row already in the list", async () => {
+  const listedMe = row({ rank: 1, name: "Jerry", you: true });
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    calls.push(url);
+    if (url === "/api/auth/config") return { status: 200, json: async () => ({ google_client_id: "cid" }) } as Response;
+    if (url === "/api/me") return { status: 401, json: async () => ({}) } as Response;
+    return { status: 200, json: async () => ({ ...week, players: [listedMe], me: listedMe }) } as Response;
+  }) as typeof fetch;
   await render();
-  const all = [...host.querySelectorAll<HTMLButtonElement>(".segmented-btn")].find((b) => b.textContent === "All time")!;
-  expect(all.getAttribute("aria-pressed")).toBe("false");
-  await act(async () => { all.click(); await new Promise((r) => setTimeout(r, 0)); });
-  expect(lbCalls()).toEqual(["/api/leaderboard?period=week", "/api/leaderboard?period=all"]);
-  expect(all.getAttribute("aria-pressed")).toBe("true");
   expect(host.querySelectorAll(".lb-row.me")).toHaveLength(1);
   expect(host.querySelector(".lb-pin")).toBeNull();
 });
@@ -324,41 +337,33 @@ describe("viewer changes", () => {
     expect(host.querySelector(".skel-wrap[role=status]")?.textContent).toBe("Loading…");
   });
 
-  it("the same account gets its period and last board back at once on return", async () => {
+  it("the same account gets its last board back at once on return", async () => {
     await signIn("Jerry");
     await render();
-    const all = () => [...host.querySelectorAll<HTMLButtonElement>(".segmented-btn")].find((b) => b.textContent === "All time")!;
-    await act(async () => { all().click(); });
-    await settle();
     expect(host.querySelector(".lb-row.me .lb-name")?.textContent).toBe("Jerry (you)");
     act(() => root.unmount());
     host.remove();
     mode = "hold";
     await render();
-    expect(all().getAttribute("aria-pressed")).toBe("true");
     expect(lbCalls().at(-1)).toBe("/api/leaderboard?period=all");
     expect(host.querySelector(".lb-row.me .lb-name")?.textContent).toBe("Jerry (you)");
     expect(host.querySelector(".lb-note[role=status]")).toBeNull();
   });
 
-  it("signing out keeps the chosen period but forgets the board", async () => {
+  it("signing out forgets the board", async () => {
     await signIn("Jerry");
     await render();
-    const all = () => [...host.querySelectorAll<HTMLButtonElement>(".segmented-btn")].find((b) => b.textContent === "All time")!;
-    await act(async () => { all().click(); });
-    await settle();
     act(() => root.unmount());
     host.remove();
     await signOut();
     mode = "hold";
     await render();
-    expect(all().getAttribute("aria-pressed")).toBe("true");
     expect(host.textContent).not.toContain("(you)");
   });
 });
 
 describe("rows and the top three", () => {
-  it("ends each row in its rating, with no places moved this week", async () => {
+  it("ends each row in its rating, with no places moved", async () => {
     await render();
     const listed = [...host.querySelectorAll(".lb-list")[0].querySelectorAll(".lb-row")];
     expect(listed.map((r) => r.lastElementChild?.className)).toEqual(["lb-rating", "lb-rating", "lb-rating", "lb-rating"]);
@@ -375,37 +380,17 @@ describe("rows and the top three", () => {
   });
 });
 
-describe("an empty week", () => {
-  const emptyWeek = () => {
+describe("an empty board", () => {
+  it("says so in its one line", async () => {
     const base = globalThis.fetch;
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      if (url.endsWith("period=week")) {
-        calls.push(url);
-        return { status: 200, json: async () => ({ ...week, players: [], me: null }) } as Response;
-      }
-      return base(input);
+      if (!url.startsWith("/api/leaderboard")) return base(input);
+      calls.push(url);
+      return { status: 200, json: async () => ({ ...week, players: [], me: null }) } as Response;
     }) as typeof fetch;
-  };
-
-  it("opens on All time when nobody has played this week", async () => {
-    emptyWeek();
     await render();
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    expect(lbCalls()).toEqual(["/api/leaderboard?period=week", "/api/leaderboard?period=all"]);
-    const pressed = [...host.querySelectorAll<HTMLButtonElement>(".segmented-btn")].find((b) => b.getAttribute("aria-pressed") === "true");
-    expect(pressed?.textContent).toBe("All time");
-    expect(host.querySelector(".lb-note")).toBeNull();
-    expect(host.querySelectorAll(".lb-row").length).toBeGreaterThan(0);
-  });
-
-  it("stays on This week once the viewer picks it, and says so in its one line", async () => {
-    emptyWeek();
-    await render();
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
-    const thisWeek = [...host.querySelectorAll<HTMLButtonElement>(".segmented-btn")].find((b) => b.textContent === "This week")!;
-    await act(async () => { thisWeek.click(); await new Promise((r) => setTimeout(r, 0)); });
-    expect(thisWeek.getAttribute("aria-pressed")).toBe("true");
-    expect(host.querySelector(".lb-note")?.textContent).toBe("Nobody has played a ranked round this week yet.");
+    expect(lbCalls()).toEqual(["/api/leaderboard?period=all"]);
+    expect(host.querySelector(".lb-note")?.textContent).toBe("No ranked rounds yet.");
   });
 });

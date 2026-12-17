@@ -1,19 +1,15 @@
 // What the home tabs keep across tab switches for the life of the page, so
-// leaving a tab and coming back resumes it: Me's last section, the board's
-// period, each page's scroll position and the last data each page showed
+// leaving a tab and coming back resumes it: Me's last section, each page's
+// scroll position and the last data each page showed
 // (drawn at once and refreshed underneath). Nothing here is persisted.
 // Cached data is personal (stats, games, the board's own row), so it is
 // stored under the viewer's scope and dropped whenever the session changes.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AuthState } from "../auth";
-import type { Period } from "../ratings/api";
 import type { MeSection } from "./route";
 
-/** What each tab last showed this session. `periodChosen`: the viewer picked
- *  the Leaderboard's period, so an empty week no longer moves it. */
-export const tabMemory: { meSection: MeSection; period: Period; periodChosen: boolean } = {
-  meSection: "stats", period: "week", periodChosen: false,
-};
+/** What each tab last showed this session. */
+export const tabMemory: { meSection: MeSection } = { meSection: "stats" };
 
 const data = new Map<string, unknown>();
 const scrolls = new Map<string, number>();
@@ -40,8 +36,8 @@ export function viewerScope(state: AuthState): string {
 }
 
 /** The session changed: forget every page's data and scroll position (both
- *  belong to the previous viewer) and start a new generation. The tab
- *  choices (Me's section, the board's period) are not personal and stay. */
+ *  belong to the previous viewer) and start a new generation. Me's
+ *  section is not personal and stays. */
 const sessionEnded = new Set<() => void>();
 
 /** Calls `fn` each time the session changes (`forgetPrivateSession`). */
@@ -132,8 +128,6 @@ export function useCachedResource<T extends { ok: boolean }>(
 /** Back to a fresh page load: first-visit defaults, no cache, no scroll. */
 export function forgetHomeSession(): void {
   tabMemory.meSection = "stats";
-  tabMemory.period = "week";
-  tabMemory.periodChosen = false;
   data.clear();
   scrolls.clear();
 }

@@ -221,8 +221,8 @@ describe("each page's metadata", () => {
     }
   });
 
-  it("loads no script or stylesheet from anywhere; only the calculator, the puzzles and how-to-play run one, inline", () => {
-    const scripted = [CALCULATOR_SLUG, PUZZLE_HUB, "how-to-play", ...slugs.filter((s) => s.startsWith("tough-"))];
+  it("loads no script or stylesheet from anywhere; only designated interactive pages run one inline script", () => {
+    const scripted = [CALCULATOR_SLUG, PUZZLE_HUB, "how-to-play", "underrated-card-games", ...slugs.filter((s) => s.startsWith("tough-"))];
     for (const [p, html] of pages) {
       const scripts = html.match(/<script(?![^>]*application\/ld\+json)[^>]*>/g) ?? [];
       expect(scripts, p).toEqual(scripted.some((s) => p.includes(`/${s}/`)) ? ["<script>"] : []);

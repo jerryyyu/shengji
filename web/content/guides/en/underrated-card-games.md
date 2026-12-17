@@ -1,11 +1,11 @@
 ---
-title: "Underrated card games: 8 little-known games from 9 countries"
-seotitle: "8 Underrated Card Games Most People Have Never Heard Of"
-description: "8 little-known card games, from Omi (2,198 Wikipedia views in a year) to Big Two, with Cuarenta, Twenty-Nine, Sueca, Sheng Ji, Jass and French Tarot."
+title: "8 Underrated Card Games for 4 Players, From Omi to Big Two"
+seotitle: "8 Underrated Card Games for 4 Players, From Omi to Big Two"
+description: "Choose a little-known card game by deck and play style. Call trump with half a hand in Omi, race to empty your hand in Big Two or try a 25-point Sheng Ji puzzle."
 slug: underrated-card-games
 order: 22
 related: [card-game-tier-list, best-trick-taking-card-games, card-games-around-the-world, how-to-play, counting-cards]
-updated: 2026-12-09
+updated: 2026-12-17
 published: 2026-11-29
 author: Jerry Yu
 lang: en
@@ -14,23 +14,39 @@ about: Card games
 schema: FAQPage
 ---
 
-Most card game lists stop at poker, rummy and solitaire. These eight are underrated: popular where they come from, and rarely on English-language lists. Omi, from Sri Lanka, has a Wikipedia article only in Sinhala, which recorded 2,198 page views in a year. [The table below](#how-often-each-game-is-looked-up) counts the rest, up to Big Two, which out-draws Spades. All eight work with four players.
+You pick up ♦A, ♦K, ♦9 and ♠Q. Would you call diamonds as trump before you see the other half of your hand? That's the opening decision in [Omi](#6-omi-sri-lanka), a Sri Lankan favorite with just [2,198 Wikipedia views in a year](#how-often-each-game-is-looked-up).
+
+All eight games work with four people. If you have one ordinary deck and want to deal every card, start with [Big Two](#7-big-two-china-and-the-philippines).
+
+| Game | Cards | Pick it if you like… |
+| --- | --- | --- |
+| [Omi](#6-omi-sri-lanka) | 32 | Calling trump with half a hand |
+| [Twenty-Nine](#2-twenty-nine-india-and-bangladesh) | 32 | Guessing the hidden trump suit |
+| [Jass](#3-jass-switzerland) | 36 | Beating an ace with a 9 |
+| [Sueca](#4-sueca-portugal) | 40 | Hunting for aces and 7s |
+| [Cuarenta](#5-cuarenta-ecuador) | 40 | Matching the last card played |
+| [Big Two](#7-big-two-china-and-the-philippines) | 52 | Racing your friends solo |
+| [French Tarot](#8-french-tarot-france) | 78 | Taking on three opponents |
+| [Sheng Ji](#1-sheng-ji-china) | 108 | Playing pairs in runs with a partner |
 
 ## 1. Sheng Ji (China)
 
-Sheng Ji (升级, "level up"), also called Tractor, is widely popular in China. Four players in two fixed teams shuffle two decks together.
+Sheng Ji (升级, "level up"), also called Tractor, is widely popular in China. Four players in two fixed teams shuffle two decks together, including all four jokers.
 
 **What makes it different:** tricks count only for the points in them. The 5s are worth 5, the 10s and kings 10, 200 in all, and the team attacking the banker needs 80 to win the hand. Two pairs in a row of the same suit play as one move: a tractor.
 
 ```cards
-kind: trick
-names: North | East | South | West
-plays: SK | S10 | S5 | H3
+kind: quiz
 trump: H
 rank: 2
-winner: 4
-notes: leads | | | no spades left
-caption: Hearts are trump. West has no spades, trumps with the ♥3 and takes 25 points: 10 for the king, 10 for the 10 and 5 for the 5.
+ask: Hearts are trump. You're West and have no spades left. Which card wins the 25 points?
+names: North | East | South
+plays: SK | S10 | S5
+hand: C9 H3 D4
+options: C9 | H3 | D4
+legal: yes | yes | yes
+answer: 2
+why: With no spades, you can play any card. Only the ♥3 beats the ♠K because a trump outranks every spade here. The king and 10 are worth 10 each and the 5 adds another 5.
 ```
 
 **Start with:** [how to play Sheng Ji](/guides/how-to-play), then a hand against the bots [in your browser](/).
@@ -67,6 +83,14 @@ Sueca is probably Portugal's most widely played card game, and is also played in
 cards: HA | H7 | HK | HJ | HQ
 labels: 11 | 10 | 4 | 3 | 2
 caption: Sueca's five counting cards, highest first: 120 points in the deck.
+```
+
+```cards
+kind: trick
+names: North | East | South | West
+plays: HK | HQ | H6 | H7
+winner: 4
+caption: West beats the king with the 7. That's 16 points for West's team, including 4 for the king and 2 for the queen.
 ```
 
 **Start with:** you need 61 of the 120 points to win the hand, so keep track of the aces and 7s.

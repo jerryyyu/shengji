@@ -1,0 +1,540 @@
+"""The ladder's own SQLite file: bots, their keys, games, the action log,
+round results, strikes, rating fits and per-day request tags.
+
+It is kept apart from the accounts database so a ladder migration never
+touches a player's data. As in ``api.accounts.Store``: WAL, a fresh
+connection per call, a ``SCHEMA`` list of versions, and ``run`` to move one
+call off the event loop.
+
+Two things never enter this file: an API key (only its SHA-256, from
+``keys.key_hash``) and an IP address (only ``keys.ip_tag``, a truncated
+HMAC of the /24 or /48 network). Registration is anonymous, so a bot's
+owner is known only by those tags.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import sqlite3
+import threading
+import time
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from ..api.accounts import data_dir
+
+# request tags are kept this long, enough for the audit's lookback
+REQ_META_DAYS = 30
+DAY_SECONDS = 86400
+_HASH_RE = re.compile(r"[0-9a-f]{64}")
+_TAG_RE = re.compile(r"[0-9a-f]{16}")
+
+_V1 = """
+CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ladder_bots (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    description TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    house_policy TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    want_games INTEGER NOT NULL DEFAULT 0,
+    reg_tag TEXT,
+    created_at INTEGER NOT NULL,
+    last_seen_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS ladder_bots_reg_tag ON ladder_bots(reg_tag);
+CREATE TABLE IF NOT EXISTS ladder_keys (
+    key_hash TEXT PRIMARY KEY,
+    bot_id TEXT NOT NULL REFERENCES ladder_bots(id),
+    created_at INTEGER NOT NULL,
+    revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS ladder_keys_bot ON ladder_keys(bot_id);
+CREATE TABLE IF NOT EXISTS ladder_req_meta (
+    bot_id TEXT NOT NULL REFERENCES ladder_bots(id),
+    day INTEGER NOT NULL,
+    ip_tag TEXT NOT NULL,
+    n INTEGER NOT NULL,
+    PRIMARY KEY (bot_id, day, ip_tag)
+);
+CREATE INDEX IF NOT EXISTS ladder_req_meta_tag ON ladder_req_meta(ip_tag, day);
+CREATE TABLE IF NOT EXISTS ladder_games (
+    id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    seed_secret BLOB NOT NULL,
+    config_json TEXT NOT NULL,
+    seats_json TEXT NOT NULL,
+    engine_digest TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    result_json TEXT,
+    rated INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ladder_games_status ON ladder_games(status);
+CREATE TABLE IF NOT EXISTS ladder_actions (
+    game_id TEXT NOT NULL REFERENCES ladder_games(id),
+    seq INTEGER NOT NULL,
+    round_no INTEGER NOT NULL,
+    seat INTEGER NOT NULL,
+    rev INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    cards_json TEXT NOT NULL,
+    played_json TEXT,
+    auto INTEGER NOT NULL DEFAULT 0,
+    latency_ms INTEGER,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (game_id, seq)
+);
+CREATE TABLE IF NOT EXISTS ladder_rounds (
+    game_id TEXT NOT NULL REFERENCES ladder_games(id),
+    round_no INTEGER NOT NULL,
+    banker INTEGER NOT NULL,
+    banker_declared INTEGER NOT NULL,
+    trump TEXT NOT NULL,
+    attacker_points INTEGER NOT NULL,
+    kitty_points INTEGER NOT NULL,
+    winner_team INTEGER NOT NULL,
+    level_change INTEGER NOT NULL,
+    PRIMARY KEY (game_id, round_no)
+);
+CREATE TABLE IF NOT EXISTS ladder_strikes (
+    id INTEGER PRIMARY KEY,
+    game_id TEXT NOT NULL REFERENCES ladder_games(id),
+    bot_id TEXT NOT NULL,
+    seat INTEGER NOT NULL,
+    rev INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ladder_strikes_game ON ladder_strikes(game_id);
+CREATE INDEX IF NOT EXISTS ladder_strikes_bot ON ladder_strikes(bot_id, at);
+CREATE TABLE IF NOT EXISTS ladder_fits (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    n_rounds INTEGER NOT NULL,
+    gauge TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ladder_ratings (
+    fit_id INTEGER NOT NULL REFERENCES ladder_fits(id),
+    bot_id TEXT NOT NULL,
+    rating REAL NOT NULL,
+    se REAL NOT NULL,
+    rounds INTEGER NOT NULL,
+    partners INTEGER NOT NULL,
+    provisional INTEGER NOT NULL,
+    PRIMARY KEY (fit_id, bot_id)
+);
+"""
+
+# Entry i brings the database to version i + 1: SQL statements separated by
+# ';', or a callable taking the connection. Every statement is idempotent, so
+# a run whose version row was lost re-runs without effect.
+SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [_V1]
+
+
+def _apply(conn: sqlite3.Connection, step: str | Callable[[sqlite3.Connection], None]) -> None:
+    if callable(step):
+        step(conn)
+        return
+    for statement in filter(None, (s.strip() for s in step.split(";"))):
+        conn.execute(statement)
+
+
+def ladder_db_path() -> Path:
+    return data_dir() / "ladder.db"
+
+
+class NameTaken(ValueError):
+    """Another bot already holds the name, compared without case."""
+
+
+@dataclass(frozen=True)
+class Bot:
+    id: str
+    name: str
+    description: str
+    kind: str
+    house_policy: str | None
+    status: str
+    want_games: int
+    reg_tag: str | None
+    created_at: int
+    last_seen_at: int | None
+
+
+@dataclass(frozen=True)
+class GameRow:
+    id: str
+    status: str
+    seed_secret: bytes
+    config: dict[str, Any]
+    seats: list[str]
+    engine_digest: str
+    created_at: int
+    ended_at: int | None
+    result: dict[str, Any] | None
+    rated: bool
+
+
+@dataclass(frozen=True)
+class ActionRow:
+    """One accepted decision. ``auto`` is 0 for a seat's own answer and
+    names the reason otherwise (``table.AUTO_*``); ``played`` differs from
+    ``cards`` only for a throw the engine downgraded."""
+    game_id: str
+    seq: int
+    round_no: int
+    seat: int
+    rev: int
+    kind: str
+    cards: tuple[str, ...]
+    played: tuple[str, ...] | None = None
+    auto: int = 0
+    latency_ms: int | None = None
+    at: int = 0
+
+
+@dataclass(frozen=True)
+class StrikeRow:
+    game_id: str
+    bot_id: str
+    seat: int
+    rev: int
+    kind: str
+    at: int = 0
+
+
+@dataclass(frozen=True)
+class RoundRow:
+    game_id: str
+    round_no: int
+    banker: int
+    banker_declared: bool
+    trump: str
+    attacker_points: int
+    kitty_points: int
+    winner_team: int
+    level_change: int
+
+
+def _check_hash(key_hash: str) -> None:
+    if not _HASH_RE.fullmatch(key_hash):
+        raise ValueError("a key hash is 64 lowercase hex characters")
+
+
+def _check_tag(tag: str) -> None:
+    """Refuse anything but a ``keys.ip_tag``, so a raw address can never be
+    stored by mistake. The message never repeats the value."""
+    if not _TAG_RE.fullmatch(tag):
+        raise ValueError("an ip tag is 16 lowercase hex characters")
+
+
+def _bot(row: sqlite3.Row) -> Bot:
+    return Bot(id=row["id"], name=row["name"], description=row["description"], kind=row["kind"],
+               house_policy=row["house_policy"], status=row["status"],
+               want_games=int(row["want_games"]), reg_tag=row["reg_tag"],
+               created_at=int(row["created_at"]), last_seen_at=row["last_seen_at"])
+
+
+def _game(row: sqlite3.Row) -> GameRow:
+    result = row["result_json"]
+    return GameRow(id=row["id"], status=row["status"], seed_secret=bytes(row["seed_secret"]),
+                   config=json.loads(row["config_json"]), seats=json.loads(row["seats_json"]),
+                   engine_digest=row["engine_digest"], created_at=int(row["created_at"]),
+                   ended_at=row["ended_at"], result=json.loads(result) if result is not None else None,
+                   rated=bool(row["rated"]))
+
+
+def _action(row: sqlite3.Row) -> ActionRow:
+    played = row["played_json"]
+    return ActionRow(game_id=row["game_id"], seq=int(row["seq"]), round_no=int(row["round_no"]),
+                     seat=int(row["seat"]), rev=int(row["rev"]), kind=row["kind"],
+                     cards=tuple(json.loads(row["cards_json"])),
+                     played=tuple(json.loads(played)) if played is not None else None,
+                     auto=int(row["auto"]), latency_ms=row["latency_ms"], at=int(row["at"]))
+
+
+class LadderStore:
+    """The ladder database. Every public method is synchronous and opens
+    its own connection; ``run`` moves one onto a worker thread."""
+
+    def __init__(self, path: Path | None = None, clock: Callable[[], float] = time.time) -> None:
+        self._path = Path(path) if path is not None else None
+        self._clock = clock
+        self._ready = False
+        self._lock = threading.Lock()
+
+    def _now(self) -> int:
+        return int(self._clock())
+
+    @property
+    def path(self) -> Path:
+        return self._path if self._path is not None else ladder_db_path()
+
+    def _connect(self) -> sqlite3.Connection:
+        path = self.path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path, timeout=5.0, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=5000")
+        return conn
+
+    @staticmethod
+    def _stored_version(conn: sqlite3.Connection) -> int:
+        has = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='schema_version'").fetchone()
+        if not has:
+            return 0
+        row = conn.execute("SELECT MAX(version) AS v FROM schema_version").fetchone()
+        return int(row["v"] or 0)
+
+    def _ensure_schema(self, conn: sqlite3.Connection) -> None:
+        if self._ready:
+            return
+        with self._lock:
+            if self._ready:
+                return
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for i in range(self._stored_version(conn), len(SCHEMA)):
+                    _apply(conn, SCHEMA[i])
+                    conn.execute("DELETE FROM schema_version")
+                    conn.execute("INSERT INTO schema_version(version) VALUES (?)", (i + 1,))
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            self._ready = True
+
+    def _open(self) -> sqlite3.Connection:
+        conn = self._connect()
+        try:
+            self._ensure_schema(conn)
+        except BaseException:
+            conn.close()
+            raise
+        return conn
+
+    def _write[T](self, fn: Callable[[sqlite3.Connection], T]) -> T:
+        """Run ``fn`` in one immediate transaction."""
+        with closing(self._open()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                out = fn(conn)
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            conn.execute("COMMIT")
+            return out
+
+    def schema_version(self) -> int:
+        with closing(self._open()) as conn:
+            return self._stored_version(conn)
+
+    async def run[T](self, fn: Callable[[], T]) -> T:
+        """``fn`` on a worker thread; bind arguments with a lambda or
+        ``functools.partial``."""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, fn)
+
+    # ------------------------------------------------------------ bots
+    def create_bot(self, *, bot_id: str, name: str, description: str, reg_tag: str, key_hash: str) -> Bot:
+        """A remote bot and its first key, together or not at all."""
+        _check_tag(reg_tag)
+        _check_hash(key_hash)
+        t = self._now()
+
+        def write(conn: sqlite3.Connection) -> None:
+            try:
+                conn.execute("INSERT INTO ladder_bots(id, name, description, kind, reg_tag, created_at) "
+                             "VALUES (?, ?, ?, 'remote', ?, ?)", (bot_id, name, description, reg_tag, t))
+            except sqlite3.IntegrityError as exc:
+                if conn.execute("SELECT 1 FROM ladder_bots WHERE name = ?", (name,)).fetchone():
+                    raise NameTaken("that name is taken") from None
+                raise ValueError("bot id already exists") from exc
+            conn.execute("INSERT INTO ladder_keys(key_hash, bot_id, created_at) VALUES (?, ?, ?)",
+                         (key_hash, bot_id, t))
+
+        self._write(write)
+        bot = self.bot(bot_id)
+        assert bot is not None
+        return bot
+
+    def ensure_house_bot(self, *, bot_id: str, name: str, policy: str) -> Bot:
+        """A house bot's row, created once; it has no key and no tag."""
+        with closing(self._open()) as conn:
+            conn.execute("INSERT OR IGNORE INTO ladder_bots(id, name, kind, house_policy, created_at) "
+                         "VALUES (?, ?, 'house', ?, ?)", (bot_id, name, policy, self._now()))
+        bot = self.bot(bot_id)
+        assert bot is not None
+        return bot
+
+    def bot(self, bot_id: str) -> Bot | None:
+        with closing(self._open()) as conn:
+            row = conn.execute("SELECT * FROM ladder_bots WHERE id = ?", (bot_id,)).fetchone()
+        return _bot(row) if row is not None else None
+
+    def set_status(self, bot_id: str, status: str) -> None:
+        with closing(self._open()) as conn:
+            conn.execute("UPDATE ladder_bots SET status = ? WHERE id = ?", (status, bot_id))
+
+    def set_want_games(self, bot_id: str, want_games: int) -> None:
+        with closing(self._open()) as conn:
+            conn.execute("UPDATE ladder_bots SET want_games = ? WHERE id = ?", (want_games, bot_id))
+
+    # ------------------------------------------------------------ keys
+    def bot_for_key_hash(self, key_hash: str) -> Bot | None:
+        """The bot an unrevoked key belongs to, or None."""
+        with closing(self._open()) as conn:
+            row = conn.execute(
+                "SELECT b.* FROM ladder_keys k JOIN ladder_bots b ON b.id = k.bot_id "
+                "WHERE k.key_hash = ? AND k.revoked_at IS NULL", (key_hash,)).fetchone()
+        return _bot(row) if row is not None else None
+
+    def rotate_key(self, bot_id: str, key_hash: str) -> None:
+        """Revoke every key of the bot and add the new one, in one step: no
+        moment exists where the old key still works beside the new."""
+        _check_hash(key_hash)
+        t = self._now()
+
+        def write(conn: sqlite3.Connection) -> None:
+            if not conn.execute("SELECT 1 FROM ladder_bots WHERE id = ?", (bot_id,)).fetchone():
+                raise KeyError("no such bot")
+            conn.execute("UPDATE ladder_keys SET revoked_at = ? WHERE bot_id = ? AND revoked_at IS NULL",
+                         (t, bot_id))
+            conn.execute("INSERT INTO ladder_keys(key_hash, bot_id, created_at) VALUES (?, ?, ?)",
+                         (key_hash, bot_id, t))
+
+        self._write(write)
+
+    def revoke_keys(self, bot_id: str) -> None:
+        with closing(self._open()) as conn:
+            conn.execute("UPDATE ladder_keys SET revoked_at = ? WHERE bot_id = ? AND revoked_at IS NULL",
+                         (self._now(), bot_id))
+
+    # ------------------------------------------------- request tags
+    def note_request(self, bot_id: str, ip_tag: str) -> None:
+        """Count one request from the network ``ip_tag`` on today's row."""
+        _check_tag(ip_tag)
+        t = self._now()
+
+        def write(conn: sqlite3.Connection) -> None:
+            conn.execute("INSERT INTO ladder_req_meta(bot_id, day, ip_tag, n) VALUES (?, ?, ?, 1) "
+                         "ON CONFLICT(bot_id, day, ip_tag) DO UPDATE SET n = n + 1",
+                         (bot_id, t // DAY_SECONDS, ip_tag))
+            conn.execute("UPDATE ladder_bots SET last_seen_at = ? WHERE id = ?", (t, bot_id))
+
+        self._write(write)
+
+    def owner_tags(self, bot_id: str) -> frozenset[str]:
+        """The networks that stand for a bot's owner: the one it registered
+        from and every one it sent a request from in the kept window."""
+        since = self._now() // DAY_SECONDS - REQ_META_DAYS
+        with closing(self._open()) as conn:
+            reg = conn.execute("SELECT reg_tag FROM ladder_bots WHERE id = ?", (bot_id,)).fetchone()
+            rows = conn.execute("SELECT DISTINCT ip_tag FROM ladder_req_meta WHERE bot_id = ? AND day >= ?",
+                                (bot_id, since)).fetchall()
+        tags = {r["ip_tag"] for r in rows}
+        if reg is not None and reg["reg_tag"] is not None:
+            tags.add(reg["reg_tag"])
+        return frozenset(tags)
+
+    def prune_req_meta(self) -> int:
+        cutoff = self._now() // DAY_SECONDS - REQ_META_DAYS
+        with closing(self._open()) as conn:
+            return conn.execute("DELETE FROM ladder_req_meta WHERE day < ?", (cutoff,)).rowcount
+
+    # ----------------------------------------------------------- games
+    def create_game(self, *, game_id: str, seed_secret: bytes, config: Mapping[str, Any],
+                    seats: Iterable[str], engine_digest: str) -> GameRow:
+        with closing(self._open()) as conn:
+            conn.execute("INSERT INTO ladder_games(id, status, seed_secret, config_json, seats_json, "
+                         "engine_digest, created_at) VALUES (?, 'active', ?, ?, ?, ?, ?)",
+                         (game_id, seed_secret, json.dumps(dict(config), sort_keys=True),
+                          json.dumps(list(seats)), engine_digest, self._now()))
+        game = self.game(game_id)
+        assert game is not None
+        return game
+
+    def game(self, game_id: str) -> GameRow | None:
+        with closing(self._open()) as conn:
+            row = conn.execute("SELECT * FROM ladder_games WHERE id = ?", (game_id,)).fetchone()
+        return _game(row) if row is not None else None
+
+    def games_with_status(self, status: str) -> list[GameRow]:
+        with closing(self._open()) as conn:
+            rows = conn.execute("SELECT * FROM ladder_games WHERE status = ? ORDER BY created_at, id",
+                                (status,)).fetchall()
+        return [_game(r) for r in rows]
+
+    def finish_game(self, game_id: str, *, status: str, result: Mapping[str, Any] | None, rated: bool) -> None:
+        with closing(self._open()) as conn:
+            conn.execute("UPDATE ladder_games SET status = ?, result_json = ?, rated = ?, ended_at = ? "
+                         "WHERE id = ?",
+                         (status, json.dumps(dict(result), sort_keys=True) if result is not None else None,
+                          int(rated), self._now(), game_id))
+
+    def append_action(self, action: ActionRow, strike: StrikeRow | None = None) -> None:
+        """One accepted decision, and the strike it carries, in one
+        transaction. ``seq`` must be the next in the game's log: a gap or a
+        repeat raises and writes nothing."""
+        def write(conn: sqlite3.Connection) -> None:
+            last = conn.execute("SELECT MAX(seq) AS s FROM ladder_actions WHERE game_id = ?",
+                                (action.game_id,)).fetchone()["s"]
+            expected = 0 if last is None else int(last) + 1
+            if action.seq != expected:
+                raise ValueError(f"action seq {action.seq} is not the next ({expected})")
+            conn.execute(
+                "INSERT INTO ladder_actions(game_id, seq, round_no, seat, rev, kind, cards_json, played_json, "
+                "auto, latency_ms, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (action.game_id, action.seq, action.round_no, action.seat, action.rev, action.kind,
+                 json.dumps(list(action.cards)),
+                 json.dumps(list(action.played)) if action.played is not None else None,
+                 action.auto, action.latency_ms, action.at or self._now()))
+            if strike is not None:
+                conn.execute("INSERT INTO ladder_strikes(game_id, bot_id, seat, rev, kind, at) "
+                             "VALUES (?, ?, ?, ?, ?, ?)",
+                             (strike.game_id, strike.bot_id, strike.seat, strike.rev, strike.kind,
+                              strike.at or self._now()))
+
+        self._write(write)
+
+    def actions(self, game_id: str) -> list[ActionRow]:
+        with closing(self._open()) as conn:
+            rows = conn.execute("SELECT * FROM ladder_actions WHERE game_id = ? ORDER BY seq",
+                                (game_id,)).fetchall()
+        return [_action(r) for r in rows]
+
+    def strikes(self, game_id: str) -> list[StrikeRow]:
+        with closing(self._open()) as conn:
+            rows = conn.execute("SELECT * FROM ladder_strikes WHERE game_id = ? ORDER BY id",
+                                (game_id,)).fetchall()
+        return [StrikeRow(game_id=r["game_id"], bot_id=r["bot_id"], seat=int(r["seat"]), rev=int(r["rev"]),
+                          kind=r["kind"], at=int(r["at"])) for r in rows]
+
+    def record_round(self, row: RoundRow) -> None:
+        """A finished round; recording it again (a resumed game replaying
+        its log) replaces it with the same values."""
+        with closing(self._open()) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO ladder_rounds(game_id, round_no, banker, banker_declared, trump, "
+                "attacker_points, kitty_points, winner_team, level_change) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (row.game_id, row.round_no, row.banker, int(row.banker_declared), row.trump,
+                 row.attacker_points, row.kitty_points, row.winner_team, row.level_change))
+
+    def rounds(self, game_id: str) -> list[RoundRow]:
+        with closing(self._open()) as conn:
+            rows = conn.execute("SELECT * FROM ladder_rounds WHERE game_id = ? ORDER BY round_no",
+                                (game_id,)).fetchall()
+        return [RoundRow(game_id=r["game_id"], round_no=int(r["round_no"]), banker=int(r["banker"]),
+                         banker_declared=bool(r["banker_declared"]), trump=r["trump"],
+                         attacker_points=int(r["attacker_points"]), kitty_points=int(r["kitty_points"]),
+                         winner_team=int(r["winner_team"]), level_change=int(r["level_change"]))
+                for r in rows]

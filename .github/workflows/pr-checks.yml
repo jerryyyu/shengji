@@ -274,6 +274,7 @@ jobs:
           tests/test_table_view_frames.py
           tests/test_ladder_view.py
           tests/test_ladder_actions.py
+          tests/test_ladder_store.py
           tests/test_harvest_trajectory.py
           tests/test_deal_identity.py
           tests/test_human_pointer_attribution.py

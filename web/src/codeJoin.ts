@@ -95,6 +95,7 @@ export class CodeStore {
   /** During `ask`, whether the seat it asks about has been seen. */
   private seenSeated = false;
   private place: Place = { ready: false, seatedAt: null };
+  private cancelSetup: (() => void) | void = undefined;
   private timer: number | null = null;
   /** The waiting peek re-reads a panel already showing, on the page's return. */
   private refreshing = false;
@@ -163,6 +164,11 @@ export class CodeStore {
       this.stopClosedLooks();
     }
     this.view = next;
+    if (!next?.settingUp) {
+      const cancel = this.cancelSetup;
+      this.cancelSetup = undefined;
+      cancel?.();
+    }
     for (const fn of this.listeners) fn();
   }
 
@@ -310,7 +316,7 @@ export class CodeStore {
     // A cancelled panel can reopen under the same code during sign-in.
     let current = true;
     const wanted = () => current && this.view?.code === j.code && this.view.step === "panel";
-    beforeOnlineSetup(() => this.joinNow(name), wanted,
+    this.cancelSetup = beforeOnlineSetup(() => this.joinNow(name), wanted,
       () => { if (wanted()) showToast(t("common.tryAgain")); },
       (busy) => {
         if (!busy && !this.view?.settingUp) current = false;

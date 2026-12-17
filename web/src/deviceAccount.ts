@@ -116,9 +116,11 @@ function identity(): Promise<SetupOutcome> {
 /** Run `action` (an online Play, Duo or Join) as the device's account.
  *  `stillWanted` is asked before a deferred action fires; the action is
  *  also dropped when the page has moved on (its address changed).
- *  `gaveUp` runs when the wait passes INTENT_MS and the tap is dropped. */
+ *  `gaveUp` runs when the wait passes INTENT_MS and the tap is dropped.
+ *  The returned function cancels just this tap, leaving sign-in available
+ *  to a later action. */
 export function beforeOnlineSetup(action: () => void, stillWanted: () => boolean = () => true,
-                                  gaveUp?: () => void, waiting?: (busy: boolean) => void): void {
+                                  gaveUp?: () => void, waiting?: (busy: boolean) => void): void | (() => void) {
   if (inAction || !deviceAccountsAvailable()) {
     action();
     return;
@@ -136,6 +138,7 @@ export function beforeOnlineSetup(action: () => void, stillWanted: () => boolean
   const where = window.location.href;
   let done = false;
   const end = () => {
+    if (done) return;
     done = true;
     window.clearTimeout(timer);
     pending = null;
@@ -162,6 +165,7 @@ export function beforeOnlineSetup(action: () => void, stillWanted: () => boolean
       inAction = false;
     }
   });
+  return end;
 }
 
 /** The one line saying where the app's own account lives, by the device the

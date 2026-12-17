@@ -393,9 +393,7 @@ describe("the first online Play", () => {
     expect(mods.auth.state.status).toBe("in");
   });
 
-  it("a code's Join: one sign-in attempt for one tap, then table_join on the account's socket", async () => {
-    deviceAnswers.push({ status: 200, body: { token: "tok-new", user: DEVICE_USER }, cookie: "account:9" });
-    mods.codes.setPlace({ ready: true, seatedAt: null });
+  function openCodePanel() {
     expect(mods.codes.open("FG3K")).toBe(true);
     for (const w of live()) {
       w.deliver({ type: "room_seats", room: "FG3K", table: true, mode: "casual", in_game: false, allow_joiners: true,
@@ -406,6 +404,12 @@ describe("the first online Play", () => {
                           { seat: 3, team: 1, state: "open", name: null, ready: false }] });
     }
     expect(mods.codes.view?.step).toBe("panel");
+  }
+
+  it("a code's Join: one sign-in attempt for one tap, then table_join on the account's socket", async () => {
+    deviceAnswers.push({ status: 200, body: { token: "tok-new", user: DEVICE_USER }, cookie: "account:9" });
+    mods.codes.setPlace({ ready: true, seatedAt: null });
+    openCodePanel();
     mods.codes.join("Gentle Tractor");
     expect(mods.codes.view?.settingUp).toBe(true);
     mods.codes.join("Gentle Tractor");
@@ -415,6 +419,28 @@ describe("the first online Play", () => {
     expect(joins()).toHaveLength(1);
     expect(joins()[0].who).toBe("account:9");
     expect(joins()[0].msg).toMatchObject({ type: "table_join", code: "FG3K" });
+  });
+
+  it.each([false, true])("reopening during sign-in requires a new tap and honors it once (tap %s)", async (tap) => {
+    deviceAnswers.push({ status: 200, body: { token: "tok-new", user: DEVICE_USER }, cookie: "account:9" });
+    mods.codes.setPlace({ ready: true, seatedAt: null });
+    openCodePanel();
+    mods.codes.join("First");
+    expect(mods.codes.view?.settingUp).toBe(true);
+    mods.codes.cancel();
+    openCodePanel();
+    if (tap) {
+      mods.codes.join("Second");
+      expect(mods.codes.view?.settingUp).toBe(true);
+      mods.codes.join("Duplicate");
+    }
+    await settle();
+    expect(deviceCalls).toHaveLength(1);
+    expect(joins()).toHaveLength(tap ? 1 : 0);
+    if (tap) {
+      expect(joins()[0].who).toBe("account:9");
+      expect(joins()[0].msg).toMatchObject({ type: "table_join", code: "FG3K", name: "Second" });
+    }
   });
 
   it("a code's Join refused a sign-in (429) asks once and joins once, as a guest", async () => {

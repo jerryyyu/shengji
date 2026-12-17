@@ -200,7 +200,9 @@ def test_every_error_code_of_the_spec(tmp_path):
         await answer_until(env, table, lambda: (table.view(seat)["decision"] or {}).get("type") == "play",
                            hold=lambda s, v: s == seat and v["decision"]["type"] == "play")
         view = table.view(seat)
-        absent = next(c for c in ("SA", "HA", "DA", "CA", "BJ", "LJ") if c not in view["round"]["hand"])
+        # A hand holds 25 of the 50 distinct faces below, so one is always missing.
+        faces = [s + r for s in "SHDC" for r in ("2", "3", "4", "5", "6", "7", "8", "9", "J", "Q", "K", "A")]
+        absent = next(c for c in [*faces, "BJ", "LJ"] if c not in view["round"]["hand"])
         r = await env.call("POST", f"/games/{gid}/action", bot="Ann",
                            json={"rev": view["rev"], "action": {"type": "play", "cards": [absent]}})
         got(r, 422, "illegal_action")

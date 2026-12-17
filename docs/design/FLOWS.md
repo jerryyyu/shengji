@@ -478,7 +478,8 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
   levels and today's rating change, then ›. The game's page offers Continue only on a complete record with
   both teams' levels. Incomplete records keep the per-round Replay buttons. The game-level Replay is gone
   (it opened round 1, as round 1's Replay does). Replaying a round is
-  Me → Games → game → round.
+  Me → Games → game → round. If the session expires, signing in reloads the same game or round
+  under the new session. Changing accounts clears the previous player’s view.
 - **Continue keeps one game, ranked if it was ranked** (Jerry 2026-11-19: "If it's a ranked game, I think it
   should continue as ranked. It also made a separate game."). Continue opens a new table, you in your seat
   and bots in the others, that carries on the same saved game: its rounds number on from the game's latest

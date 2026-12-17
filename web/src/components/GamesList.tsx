@@ -9,7 +9,8 @@ import { GamesHead, GamesNotice, GamesUnavailable, SignInPrompt } from "./GamesS
 import ReplayView from "./ReplayView";
 import ConfirmSheet from "./ConfirmSheet";
 import { dayLabel } from "../home/dayLabel";
-import { cached, remember } from "../home/session";
+import { useAuth } from "../auth";
+import { cached, remember, viewerScope } from "../home/session";
 import { deltaText } from "../ratings/api";
 import { useScreen } from "../telemetry";
 import { t, tx, useT } from "../i18n";
@@ -436,9 +437,10 @@ export function SavedGames({ onPlay, cacheKey, onReady, refreshRef }: {
  *  tab's Games section. */
 export default function GamesList({ route }: { route: GamesRoute }) {
   useScreen(route.page === "list" ? "games" : "game");
+  const scope = viewerScope(useAuth());
   let page;
   if (route.page === "replay") page = <ReplayView id={route.id} round={route.round} />;
   else if (route.page === "game") page = <GameView id={route.id} />;
   else page = null;
-  return <div className="screen games-screen">{page}</div>;
+  return <div key={scope} className="screen games-screen">{page}</div>;
 }

@@ -12,7 +12,7 @@ vi.mock("../ws", () => ({ conn: { send: () => {}, reconnect: () => {} } }));
 vi.mock("../auth", async (importOriginal) => {
   const real = await importOriginal<typeof import("../auth")>();
   return { ...real, useAuth: () => authState.current,
-           auth: { signOut: vi.fn(() => Promise.resolve()), deleted: vi.fn(), updated: vi.fn(), signedIn: vi.fn() } };
+           auth: { get state() { return authState.current; }, signOut: vi.fn(() => Promise.resolve()), deleted: vi.fn(), updated: vi.fn(), signedIn: vi.fn() } };
 });
 
 import MePage from "../components/MePage";

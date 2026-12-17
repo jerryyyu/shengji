@@ -602,3 +602,36 @@ def test_a_tag_that_becomes_effective_during_activation_waits_for_it(tmp_path, h
             await env.close()
 
     asyncio.run(main())
+
+
+def test_an_expired_shared_tag_renewed_before_admission_keeps_the_bots_apart(tmp_path):
+    """Both bots once called from network S; S is past its window and not
+    yet pruned, and each has refreshed on its own network. Ann renews S
+    while the table's row is being written, before its admission: the
+    admission refuses to seat both."""
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            await env.queued("Bob", "203.0.113.1")
+            mm = env.ladder.mm
+            ann, bob = mm.queue[env.ids["Ann"]], mm.queue[env.ids["Bob"]]
+            shared = env.ladder.tag(_req("192.0.2.50"))
+            old = int(env.now()) // DAY_SECONDS
+            ann.req_tags[shared] = old
+            bob.req_tags[shared] = old
+            env.clock.t += (REQ_META_DAYS + 1) * DAY_SECONDS
+            mm._pruned = env.now()
+            for name, ip in (("Ann", "198.51.100.1"), ("Bob", "203.0.113.1"), ("Bob", "192.0.2.50")):
+                assert (await env.call("GET", "/bots/me", bot=name, ip=ip)).status_code == 200
+            assert shared in ann.req_tags and shared not in ann.tags(mm._today())
+            tick, gate = await _held_tick(env)
+            assert (await env.call("GET", "/bots/me", bot="Ann", ip="192.0.2.50")).status_code == 200
+            gate.go.set()
+            assert await tick == [] and not TABLES
+            [void] = env.store.games_with_status("void")
+            assert void.result == {"refused": "network"}
+        finally:
+            await env.close()
+
+    asyncio.run(main())

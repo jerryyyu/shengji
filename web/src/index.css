@@ -6262,7 +6262,6 @@ button.grp-row:disabled { cursor: default; }
 .lb-rank.medal-1 { background: var(--gold); }
 .lb-rank.medal-2 { background: var(--medal-2); }
 .lb-rank.medal-3 { background: var(--medal-3); }
-/* This week's movement at the row's end: up green, down red, a dash for none */
 .lb-name { flex: 1; min-width: 0; display: flex; align-items: center; }
 .lb-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lb-you { flex: none; white-space: pre; }
@@ -6287,13 +6286,16 @@ button.grp-row:disabled { cursor: default; }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* a ranked round this week (PlayedThisWeek): the presence dot's green,
+   smaller, after the streak; it never shrinks, so a long name truncates first */
+.lb-week { flex: none; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--table); }
 .lb-rating { flex: none; min-width: 46px; white-space: nowrap; text-align: right; font-weight: 600; color: var(--text-strong); font-variant-numeric: tabular-nums; }
 .lb-list .lb-row.me { background: var(--lb-me); box-shadow: inset 3px 0 0 var(--gold); }
 /* below 360px a row tighter by 20px, so your own row's "(you)", "new" and
    streak still fit and the name keeps its first letter */
 @media (max-width: 359px) {
   .lb-list .lb-row { gap: 8px; padding: 0 12px; }
-  .lb-name .lb-new, .lb-name .streak-chip { margin-left: 4px; }
+  .lb-name .lb-new, .lb-name .streak-chip, .lb-name .lb-week { margin-left: 4px; }
 }
 .lb-pin {
   position: sticky;

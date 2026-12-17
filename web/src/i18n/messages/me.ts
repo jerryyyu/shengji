@@ -45,9 +45,6 @@ export const me = defineMessages({
   "me.signingOut": { en: "Signing out…", zh: "正在退出…", hant: "正在登出…" },
 
   "me.board.title": { en: "Leaderboard", zh: "排行榜", hant: "排行榜" },
-  "me.board.period": { en: "Period", zh: "时间范围", hant: "時間範圍" },
-  "me.board.week": { en: "This week", zh: "本周", hant: "本週" },
-  "me.board.all": { en: "All time", zh: "总榜", hant: "總榜" },
   "me.board.you": { en: " (you)", zh: "（我）", hant: "（我）" },
   "me.board.new": { en: "new", zh: "新", hant: "新" },
   "me.board.newTitle": { en: "Fewer than 20 ranked rounds", zh: "排位不到 20 局", hant: "排位不到 20 局" },
@@ -58,7 +55,7 @@ export const me = defineMessages({
   },
   "me.board.signIn": { en: "Sign in to be ranked", zh: "登录后上榜", hant: "登入後上榜" },
   "me.board.failed": { en: "Could not load the leaderboard.", zh: "排行榜加载失败。", hant: "排行榜載入失敗。" },
-  "me.board.emptyWeek": { en: "Nobody has played a ranked round this week yet.", zh: "本周还没有人打排位。", hant: "本週還沒有人打排位。" },
+  "me.board.playedThisWeek": { en: "Played this week", zh: "本周打过排位", hant: "本週打過排位" },
   "me.board.emptyAll": { en: "No ranked rounds yet.", zh: "还没有人打排位。", hant: "還沒有人打排位。" },
 
   "me.games.seat": { en: "Seat {n}", zh: "座位 {n}", hant: "座位 {n}" },

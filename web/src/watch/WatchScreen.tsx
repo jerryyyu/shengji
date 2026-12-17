@@ -272,6 +272,7 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
   const show = (l: Loaded, why: WatchBy = "ended") => {
     dropNext();
     if (usageTable.current !== null && usageTable.current !== l.doc.table) {
+      if (why === "next") setPaused(false);
       watchUsage.left(why);
       watchUsage.begin("next");
     }

@@ -22,6 +22,7 @@ from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, engine_digest
 from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, LadderStore
 from shengji.ladder.table import LadderTable, LoopClock, Runtime
 from tests.ladder_routes_helpers import ADMIN, Env
+from tests.test_ladder_routes import _req
 from tests.ladder_table_helpers import VirtualClock, inline_db, settle
 
 
@@ -549,5 +550,55 @@ def test_admission_under_sqlite_contention_never_stalls_the_shared_loop(tmp_path
         await mm.stop()
         assert table.status in ("active", "paused") and len(lateness) >= 20
         assert max(lateness) < 0.05, max(lateness)
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("held", ["none", "expired_unpruned"])
+def test_a_tag_that_becomes_effective_during_activation_waits_for_it(tmp_path, held):
+    """Ann and Bob register on separate networks; Bob also calls from
+    network S. Ann holds S either not at all or past its window before the
+    hourly prune, so the two may share a table. While that table activates,
+    Ann calls from S: the request waits for the admission, so at publication
+    the plan still holds."""
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            await env.queued("Bob", "203.0.113.1")
+            mm = env.ladder.mm
+            ann, bob = mm.queue[env.ids["Ann"]], mm.queue[env.ids["Bob"]]
+            shared = env.ladder.tag(_req("192.0.2.50"))
+            if held == "expired_unpruned":
+                ann.req_tags[shared] = int(env.now()) // DAY_SECONDS
+                env.clock.t += (REQ_META_DAYS + 1) * DAY_SECONDS
+                mm._pruned = env.now()
+                for name, ip in (("Ann", "198.51.100.1"), ("Bob", "203.0.113.1")):
+                    assert (await env.call("GET", "/bots/me", bot=name, ip=ip)).status_code == 200
+                assert shared in ann.req_tags and shared not in ann.tags(mm._today())
+            assert (await env.call("GET", "/bots/me", bot="Bob", ip="192.0.2.50")).status_code == 200
+            assert not ann.tags(mm._today()) & bob.tags(mm._today())
+
+            launch = mm._launch
+
+            def checked(table: LadderTable) -> None:
+                assert mm.refusal(Plan(seats=table.seats, house=())) is None
+                launch(table)
+
+            mm._launch = checked  # type: ignore[method-assign]
+            gate = _gate(env, env.store.admit_game)
+            tick = asyncio.ensure_future(mm.tick())
+            await gate.held.wait()
+            renew = asyncio.ensure_future(env.call("GET", "/bots/me", bot="Ann", ip="192.0.2.50"))
+            await settle()
+            assert not renew.done()
+            gate.go.set()
+            [table] = await tick
+            assert {s.bot_id for s in table.seats if not s.house} == {env.ids["Ann"], env.ids["Bob"]}
+            assert (await renew).status_code == 200
+            # from now on they share S, so the next plan would keep them apart
+            assert ann.tags(mm._today()) & bob.tags(mm._today()) == {shared}
+        finally:
+            await env.close()
 
     asyncio.run(main())

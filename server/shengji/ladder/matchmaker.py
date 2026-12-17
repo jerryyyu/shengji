@@ -273,17 +273,23 @@ class Matchmaker:
 
     async def seen(self, bot_id: str, tag: str) -> None:
         """A request from a queued bot: it is alive, and ``tag`` is one of
-        its owner's networks for the window from today. A tag not yet known
-        waits for any admission under way, which it could invalidate."""
+        its owner's networks for the window from today. A tag that is not
+        effective today (new, or past its window and not yet pruned) changes
+        the bot's tags, so it waits for any admission under way; renewing an
+        effective one changes nothing and does not wait."""
         entry = self.queue.get(bot_id)
         if entry is None:
             return
         entry.seen = self.now()
-        if tag in entry.req_tags:
-            entry.req_tags[tag] = max(entry.req_tags[tag], self._today())
+        today = self._today()
+        if tag in entry.tags(today) and tag in entry.req_tags:
+            # already effective today: renewing it changes no table's tags
+            entry.req_tags[tag] = max(entry.req_tags[tag], today)
             return
         async with self.gate:
-            entry.req_tags[tag] = self._today()
+            entry = self.queue.get(bot_id)
+            if entry is not None:
+                entry.req_tags[tag] = max(entry.req_tags.get(tag, today), self._today())
 
     async def set_paused(self, *, paused: bool) -> None:
         async with self.gate:

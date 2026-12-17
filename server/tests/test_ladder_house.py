@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
 import random
 import signal
@@ -24,16 +25,17 @@ from pathlib import Path
 import pytest
 
 from shengji.api import model_serving
-from shengji.ladder import routes
+from shengji.ladder import dump, routes
 from shengji.ladder.config import MODEL_POLICIES, LadderSettings
 from shengji.ladder.house import NAMES, ModelBot, RandomBot, house_bot
 from shengji.ladder.matchmaker import Entry, Matchmaker, house_id
 from shengji.ladder.model_worker import HouseUnavailable, ModelWorker
 from shengji.ladder.store import LadderStore
-from shengji.ladder.table import AUTO_HOUSE, AUTO_NONE, LadderError, HOUSE_FALLBACK, LadderTable, LoopClock, Runtime, TableConfig
+from shengji.ladder.table import (AUTO_HOUSE, AUTO_NONE, LadderError, HOUSE_FALLBACK, LadderTable, LoopClock, Runtime,
+                                  TableConfig, round_seed)
 from shengji.ladder.view import LadderSeat
 from tests.ladder_house_helpers import BUILDER
-from tests.ladder_table_helpers import Remote, VirtualClock, inline_db, seeded_policy
+from tests.ladder_table_helpers import SECRET, Remote, VirtualClock, inline_db, seeded_policy
 from tests.test_relaxed_bots import synthetic_package
 from shengji.train import relaxed_play as rp
 
@@ -470,6 +472,52 @@ def test_logged_fallbacks_and_failed_mid_deal_declarations_survive_a_restart_and
     assert resumed.house_fallbacks >= len(logged)
     assert game.rated is False and game.result["house_fallbacks"] == resumed.house_fallbacks
     assert not store.strikes(table.game_id)
+
+
+class _Unrebuildable(RandomBot):
+    """A house bot whose worker cannot rebuild a round from two plays'
+    views, and is down for a third."""
+
+    def __init__(self) -> None:
+        self.misses = 0
+
+    async def play(self, view, rng):
+        if self.misses < 3 and view["round"]["tricks"]:
+            self.misses += 1
+            raise HouseUnavailable("x", error="Unreconstructable" if self.misses < 3 else None)
+        return await super().play(view, rng)
+
+
+def test_a_view_the_worker_could_not_rebuild_is_dumped_with_the_true_round(tmp_path, monkeypatch):
+    from tests.ladder_table_helpers import _new, _play_out
+    folder = tmp_path / "dumps"
+    monkeypatch.setenv(dump.DUMP_DIR_ENV, str(folder))
+    monkeypatch.setattr(dump, "MAX_DUMPS", 1)
+    bot = _Unrebuildable()
+    table, clock = _new(tmp_path, remote=(1,), house={0: RandomBot(), 2: RandomBot(), 3: bot},
+                        config=TableConfig(start_level="K"))
+    asyncio.run(_play_out(table, clock, until=lambda: bot.misses >= 3))
+    # two misses were Unreconstructable, the bound kept one; the down worker wrote none
+    files = list(folder.glob(f"{dump.PREFIX}*.json"))
+    assert len(files) == 1 and table.house_fallbacks == 3
+    record = json.loads(files[0].read_text())
+    view, truth = record["view"], record["truth"]
+    assert record["game_id"] == table.game_id and record["seat"] == view["you"] == 3
+    assert int(record["round_seed"]) == round_seed(SECRET, table.game_id, record["round_no"])
+    assert {s["name"] for s in view["seats"]} == {f"seat{s}" for s in range(4)}
+    assert not {"b_r1", "h_random"} & {s["bot_id"] for s in view["seats"]}
+    assert sorted(truth["hands"][3]) == sorted(view["round"]["hand"])
+    assert [len(h) for h in truth["hands"]] == view["round"]["hand_counts"]
+
+
+def test_no_dump_is_written_without_the_directory(tmp_path, monkeypatch):
+    from tests.ladder_table_helpers import _new
+    monkeypatch.delenv(dump.DUMP_DIR_ENV, raising=False)
+    table, _ = _new(tmp_path)
+    rnd = table.game.start_round()
+    assert dump.dump_unreconstructable(table.view(0), rnd, round_no=1, round_seed=0) is None
+    assert dump.dump_unreconstructable(table.view(0), rnd, round_no=1, round_seed=0,
+                                       env={dump.DUMP_DIR_ENV: str(tmp_path / "d")}) is not None
 
 
 def test_a_game_with_no_fallback_stays_rated(tmp_path):

@@ -1,0 +1,4610 @@
+{
+ "_source": "seat views on which view_to_round missed every draw before the constructive draw; found by playing random-legal games through tests/test_ladder_view.py's StubTable",
+ "views": [
+  {
+   "label": "1438-r3-h15-p1/s1",
+   "true_buried": [
+    "D3",
+    "C7",
+    "S5",
+    "H6",
+    "DJ",
+    "D2",
+    "S6",
+    "SA"
+   ],
+   "true_hands": [
+    [
+     "C8",
+     "SJ",
+     "CQ",
+     "CJ",
+     "H3",
+     "SJ",
+     "DK",
+     "HQ"
+    ],
+    [
+     "D5",
+     "C5",
+     "S9",
+     "H7",
+     "D4",
+     "D8",
+     "D8",
+     "DA",
+     "H9",
+     "H10"
+    ],
+    [
+     "HJ",
+     "H6",
+     "S3",
+     "LJ",
+     "H5",
+     "H4",
+     "SQ",
+     "SK",
+     "D7",
+     "H8"
+    ],
+    [
+     "D9",
+     "DA",
+     "H3",
+     "H2",
+     "H2",
+     "H4",
+     "D9",
+     "H9",
+     "DJ",
+     "HJ"
+    ]
+   ],
+   "view": {
+    "decision": {
+     "deadline_ms": null,
+     "legal": {
+      "actions": [
+       [
+        "C5",
+        "D4"
+       ],
+       [
+        "C5",
+        "D5"
+       ],
+       [
+        "C5",
+        "D8"
+       ],
+       [
+        "C5",
+        "DA"
+       ],
+       [
+        "C5",
+        "H10"
+       ],
+       [
+        "C5",
+        "H7"
+       ],
+       [
+        "C5",
+        "H9"
+       ],
+       [
+        "C5",
+        "S9"
+       ],
+       [
+        "D4",
+        "D5"
+       ],
+       [
+        "D4",
+        "D8"
+       ],
+       [
+        "D4",
+        "DA"
+       ],
+       [
+        "D4",
+        "H10"
+       ],
+       [
+        "D4",
+        "H7"
+       ],
+       [
+        "D4",
+        "H9"
+       ],
+       [
+        "D4",
+        "S9"
+       ],
+       [
+        "D5",
+        "D8"
+       ],
+       [
+        "D5",
+        "DA"
+       ],
+       [
+        "D5",
+        "H10"
+       ],
+       [
+        "D5",
+        "H7"
+       ],
+       [
+        "D5",
+        "H9"
+       ],
+       [
+        "D5",
+        "S9"
+       ],
+       [
+        "D8",
+        "D8"
+       ],
+       [
+        "D8",
+        "DA"
+       ],
+       [
+        "D8",
+        "H10"
+       ],
+       [
+        "D8",
+        "H7"
+       ],
+       [
+        "D8",
+        "H9"
+       ],
+       [
+        "D8",
+        "S9"
+       ],
+       [
+        "DA",
+        "H10"
+       ],
+       [
+        "DA",
+        "H7"
+       ],
+       [
+        "DA",
+        "H9"
+       ],
+       [
+        "DA",
+        "S9"
+       ],
+       [
+        "H10",
+        "H7"
+       ],
+       [
+        "H10",
+        "H9"
+       ],
+       [
+        "H10",
+        "S9"
+       ],
+       [
+        "H7",
+        "H9"
+       ],
+       [
+        "H7",
+        "S9"
+       ],
+       [
+        "H9",
+        "S9"
+       ]
+      ],
+      "complete": true,
+      "count": 37,
+      "kind": "follow"
+     },
+     "type": "play"
+    },
+    "engine": "0123abcd",
+    "game_id": "g_0123456789abcdef",
+    "match": {
+     "games_won": [
+      0,
+      0
+     ],
+     "levels": [
+      "5",
+      "5"
+     ],
+     "round_no": 3
+    },
+    "phase": "play",
+    "rev": 257,
+    "round": {
+     "attacker_points": 80,
+     "banker": 1,
+     "buried": [
+      "H6",
+      "C7",
+      "D2",
+      "D3",
+      "DJ",
+      "S6",
+      "SA",
+      "S5"
+     ],
+     "deal": {
+      "dealt": 100,
+      "final": false
+     },
+     "declarations": [
+      {
+       "cards": [
+        "D5"
+       ],
+       "seat": 1,
+       "strength": 1
+      },
+      {
+       "cards": [
+        "S5",
+        "S5"
+       ],
+       "seat": 1,
+       "strength": 2
+      }
+     ],
+     "hand": [
+      "H7",
+      "H9",
+      "H10",
+      "D4",
+      "D8",
+      "D8",
+      "DA",
+      "S9",
+      "C5",
+      "D5"
+     ],
+     "hand_counts": [
+      8,
+      10,
+      10,
+      10
+     ],
+     "kitty": null,
+     "last_result": null,
+     "notice": null,
+     "passed": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "trick": {
+      "leader": 0,
+      "plays": [
+       {
+        "cards": [
+         "C10",
+         "C2"
+        ],
+        "seat": 0,
+        "shape": "throw"
+       }
+      ]
+     },
+     "tricks": [
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "C6"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C9"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C10"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C6"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "H10"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HK"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H8"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HK"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 30,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "C3"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CK"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CJ"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C7"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "D2"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DQ"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DK"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D6"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "H7"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HA"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HA"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HQ"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "C3"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CQ"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CA"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C9"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "S3"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S10"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S2"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "BJ"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "DQ"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D7"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D4"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D10"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "S4"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S7"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SA"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D5"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 5,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "C4"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D6"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C8"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C4"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "S2"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SQ"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S8"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H5"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 5,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "S4"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "BJ"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C5"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S6"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 5,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "S9"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S8"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S7"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S5"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 5,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "S10"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SK"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D3"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "LJ"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 20,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "CA"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D10"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CK"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C2"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 20,
+       "winner": 0
+      }
+     ],
+     "trump": {
+      "declarer": 1,
+      "rank": "5",
+      "suit": "S"
+     },
+     "trump_rank": "5",
+     "turn": 1
+    },
+    "seats": [
+     {
+      "bot_id": "b_000000000000",
+      "house": false,
+      "name": "seat0",
+      "seat": 0,
+      "team": 0
+     },
+     {
+      "bot_id": "b_000000000001",
+      "house": false,
+      "name": "seat1",
+      "seat": 1,
+      "team": 1
+     },
+     {
+      "bot_id": "b_000000000002",
+      "house": false,
+      "name": "seat2",
+      "seat": 2,
+      "team": 0
+     },
+     {
+      "bot_id": "b_000000000003",
+      "house": true,
+      "name": "seat3",
+      "seat": 3,
+      "team": 1
+     }
+    ],
+    "spec": "0.1",
+    "status": "active",
+    "strikes": {
+     "in_row": 0,
+     "limit_in_row": 3,
+     "match": 0
+    },
+    "you": 1
+   }
+  },
+  {
+   "label": "1931-r1-h10-p1/s2",
+   "true_buried": [
+    "C2",
+    "S2",
+    "S2",
+    "C3",
+    "H3",
+    "S3",
+    "H4",
+    "S4"
+   ],
+   "true_hands": [
+    [
+     "S10",
+     "H7",
+     "D4",
+     "SA",
+     "HQ",
+     "H7",
+     "D3",
+     "H8",
+     "SQ",
+     "S7",
+     "S7",
+     "H9",
+     "S9"
+    ],
+    [
+     "C7",
+     "CJ",
+     "S10",
+     "D5",
+     "C4",
+     "S3",
+     "H10",
+     "LJ",
+     "H2",
+     "CJ",
+     "CK"
+    ],
+    [
+     "C7",
+     "BJ",
+     "HJ",
+     "SQ",
+     "SA",
+     "SK",
+     "H8",
+     "H10",
+     "S5",
+     "SJ",
+     "BJ",
+     "LJ",
+     "H6"
+    ],
+    [
+     "S9",
+     "D8",
+     "D4",
+     "D8",
+     "DJ",
+     "HA",
+     "H4",
+     "S6",
+     "HJ",
+     "C6",
+     "D9",
+     "S8",
+     "DJ"
+    ]
+   ],
+   "view": {
+    "decision": {
+     "deadline_ms": 30000,
+     "legal": {
+      "actions": [
+       [
+        "BJ",
+        "C7"
+       ],
+       [
+        "C7",
+        "H10"
+       ],
+       [
+        "C7",
+        "H6"
+       ],
+       [
+        "C7",
+        "H8"
+       ],
+       [
+        "C7",
+        "HJ"
+       ],
+       [
+        "C7",
+        "LJ"
+       ],
+       [
+        "C7",
+        "S5"
+       ],
+       [
+        "C7",
+        "SA"
+       ],
+       [
+        "C7",
+        "SJ"
+       ],
+       [
+        "C7",
+        "SK"
+       ],
+       [
+        "C7",
+        "SQ"
+       ]
+      ],
+      "complete": true,
+      "count": 11,
+      "kind": "follow"
+     },
+     "type": "play"
+    },
+    "engine": "0123abcd",
+    "game_id": "g_0123456789abcdef",
+    "match": {
+     "games_won": [
+      0,
+      0
+     ],
+     "levels": [
+      "5",
+      "5"
+     ],
+     "round_no": 1
+    },
+    "phase": "play",
+    "rev": 41,
+    "round": {
+     "attacker_points": 40,
+     "banker": 2,
+     "buried": [
+      "S2",
+      "S2",
+      "S3",
+      "S4",
+      "H3",
+      "H4",
+      "C2",
+      "C3"
+     ],
+     "deal": {
+      "dealt": 100,
+      "final": false
+     },
+     "declarations": [
+      {
+       "cards": [
+        "H5"
+       ],
+       "seat": 1,
+       "strength": 1
+      },
+      {
+       "cards": [
+        "BJ",
+        "BJ"
+       ],
+       "seat": 2,
+       "strength": 4
+      }
+     ],
+     "hand": [
+      "SJ",
+      "SQ",
+      "SK",
+      "SA",
+      "H6",
+      "H8",
+      "H10",
+      "HJ",
+      "C7",
+      "S5",
+      "LJ",
+      "BJ",
+      "BJ"
+     ],
+     "hand_counts": [
+      13,
+      11,
+      13,
+      13
+     ],
+     "kitty": null,
+     "last_result": null,
+     "notice": null,
+     "passed": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "trick": {
+      "leader": 1,
+      "plays": [
+       {
+        "cards": [
+         "C8",
+         "CQ"
+        ],
+        "seat": 1,
+        "shape": "throw"
+       }
+      ]
+     },
+     "tricks": [
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "DA",
+          "DA",
+          "DK"
+         ],
+         "seat": 2,
+         "shape": "throw"
+        },
+        {
+         "cards": [
+          "D6",
+          "D6",
+          "D7"
+         ],
+         "seat": 3,
+         "shape": "throw"
+        },
+        {
+         "cards": [
+          "D2",
+          "DK",
+          "DQ"
+         ],
+         "seat": 0,
+         "shape": "throw"
+        },
+        {
+         "cards": [
+          "D10",
+          "D10",
+          "DQ"
+         ],
+         "seat": 1,
+         "shape": "throw"
+        }
+       ],
+       "points": 40,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "C5"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H5"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C5"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H5"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 20,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "D5"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CQ"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SK"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S5"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 20,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "C8"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C6"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C9"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C2"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "H3"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H2"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HQ"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HK"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "CA"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C10"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C9"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CK"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 20,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "D2"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D9"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D3"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D7"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "H6"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HA"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HK"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H9"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "C4"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CA"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C3"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C10"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "S6"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S8"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S4"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SJ"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 1
+      }
+     ],
+     "trump": {
+      "declarer": 2,
+      "rank": "5",
+      "suit": "NT"
+     },
+     "trump_rank": "5",
+     "turn": 2
+    },
+    "seats": [
+     {
+      "bot_id": "b_000000000000",
+      "house": false,
+      "name": "seat0",
+      "seat": 0,
+      "team": 0
+     },
+     {
+      "bot_id": "b_000000000001",
+      "house": false,
+      "name": "seat1",
+      "seat": 1,
+      "team": 1
+     },
+     {
+      "bot_id": "b_000000000002",
+      "house": false,
+      "name": "seat2",
+      "seat": 2,
+      "team": 0
+     },
+     {
+      "bot_id": "b_000000000003",
+      "house": true,
+      "name": "seat3",
+      "seat": 3,
+      "team": 1
+     }
+    ],
+    "spec": "0.1",
+    "status": "active",
+    "strikes": {
+     "in_row": 0,
+     "limit_in_row": 3,
+     "match": 0
+    },
+    "you": 2
+   }
+  },
+  {
+   "label": "2017-r5-h12-p1/s0",
+   "true_buried": [
+    "S8",
+    "CA",
+    "D3",
+    "C6",
+    "CJ",
+    "H2",
+    "D10",
+    "LJ"
+   ],
+   "true_hands": [
+    [
+     "S2",
+     "D6",
+     "HQ",
+     "S10",
+     "D9",
+     "S7",
+     "SQ",
+     "HA",
+     "DA",
+     "H8",
+     "S2",
+     "S3"
+    ],
+    [
+     "D7",
+     "DK",
+     "S4",
+     "HQ",
+     "HJ",
+     "SA",
+     "H5",
+     "H3",
+     "S8",
+     "DJ",
+     "H7",
+     "D8"
+    ],
+    [
+     "C7",
+     "D9",
+     "H7",
+     "S9",
+     "H4",
+     "D8",
+     "BJ",
+     "H9",
+     "C7",
+     "D7",
+     "DJ",
+     "H5"
+    ],
+    [
+     "S5",
+     "CK",
+     "S7",
+     "S4",
+     "BJ",
+     "CJ",
+     "D5",
+     "HK",
+     "LJ",
+     "CA"
+    ]
+   ],
+   "view": {
+    "decision": {
+     "deadline_ms": 30000,
+     "legal": {
+      "actions": [
+       [
+        "D6",
+        "D9"
+       ],
+       [
+        "D6",
+        "DA"
+       ],
+       [
+        "D6",
+        "H8"
+       ],
+       [
+        "D6",
+        "HA"
+       ],
+       [
+        "D6",
+        "HQ"
+       ],
+       [
+        "D6",
+        "S10"
+       ],
+       [
+        "D6",
+        "S2"
+       ],
+       [
+        "D6",
+        "S3"
+       ],
+       [
+        "D6",
+        "S7"
+       ],
+       [
+        "D6",
+        "SQ"
+       ],
+       [
+        "D9",
+        "DA"
+       ],
+       [
+        "D9",
+        "H8"
+       ],
+       [
+        "D9",
+        "HA"
+       ],
+       [
+        "D9",
+        "HQ"
+       ],
+       [
+        "D9",
+        "S10"
+       ],
+       [
+        "D9",
+        "S2"
+       ],
+       [
+        "D9",
+        "S3"
+       ],
+       [
+        "D9",
+        "S7"
+       ],
+       [
+        "D9",
+        "SQ"
+       ],
+       [
+        "DA",
+        "H8"
+       ],
+       [
+        "DA",
+        "HA"
+       ],
+       [
+        "DA",
+        "HQ"
+       ],
+       [
+        "DA",
+        "S10"
+       ],
+       [
+        "DA",
+        "S2"
+       ],
+       [
+        "DA",
+        "S3"
+       ],
+       [
+        "DA",
+        "S7"
+       ],
+       [
+        "DA",
+        "SQ"
+       ],
+       [
+        "H8",
+        "HA"
+       ],
+       [
+        "H8",
+        "HQ"
+       ],
+       [
+        "H8",
+        "S10"
+       ],
+       [
+        "H8",
+        "S2"
+       ],
+       [
+        "H8",
+        "S3"
+       ],
+       [
+        "H8",
+        "S7"
+       ],
+       [
+        "H8",
+        "SQ"
+       ],
+       [
+        "HA",
+        "HQ"
+       ],
+       [
+        "HA",
+        "S10"
+       ],
+       [
+        "HA",
+        "S2"
+       ],
+       [
+        "HA",
+        "S3"
+       ],
+       [
+        "HA",
+        "S7"
+       ],
+       [
+        "HA",
+        "SQ"
+       ],
+       [
+        "HQ",
+        "S10"
+       ],
+       [
+        "HQ",
+        "S2"
+       ],
+       [
+        "HQ",
+        "S3"
+       ],
+       [
+        "HQ",
+        "S7"
+       ],
+       [
+        "HQ",
+        "SQ"
+       ],
+       [
+        "S10",
+        "S2"
+       ],
+       [
+        "S10",
+        "S3"
+       ],
+       [
+        "S10",
+        "S7"
+       ],
+       [
+        "S10",
+        "SQ"
+       ],
+       [
+        "S2",
+        "S2"
+       ],
+       [
+        "S2",
+        "S3"
+       ],
+       [
+        "S2",
+        "S7"
+       ],
+       [
+        "S2",
+        "SQ"
+       ],
+       [
+        "S3",
+        "S7"
+       ],
+       [
+        "S3",
+        "SQ"
+       ],
+       [
+        "S7",
+        "SQ"
+       ]
+      ],
+      "complete": true,
+      "count": 56,
+      "kind": "follow"
+     },
+     "type": "play"
+    },
+    "engine": "0123abcd",
+    "game_id": "g_0123456789abcdef",
+    "match": {
+     "games_won": [
+      0,
+      0
+     ],
+     "levels": [
+      "3",
+      "7"
+     ],
+     "round_no": 5
+    },
+    "phase": "play",
+    "rev": 437,
+    "round": {
+     "attacker_points": 40,
+     "banker": 3,
+     "buried": null,
+     "deal": {
+      "dealt": 100,
+      "final": false
+     },
+     "declarations": [
+      {
+       "cards": [
+        "D7"
+       ],
+       "seat": 1,
+       "strength": 1
+      },
+      {
+       "cards": [
+        "C7",
+        "C7"
+       ],
+       "seat": 2,
+       "strength": 2
+      },
+      {
+       "cards": [
+        "LJ",
+        "LJ"
+       ],
+       "seat": 3,
+       "strength": 3
+      }
+     ],
+     "hand": [
+      "S2",
+      "S2",
+      "S3",
+      "S10",
+      "SQ",
+      "H8",
+      "HQ",
+      "HA",
+      "D6",
+      "D9",
+      "DA",
+      "S7"
+     ],
+     "hand_counts": [
+      12,
+      12,
+      12,
+      10
+     ],
+     "kitty": null,
+     "last_result": null,
+     "notice": null,
+     "passed": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "trick": {
+      "leader": 3,
+      "plays": [
+       {
+        "cards": [
+         "C4",
+         "CQ"
+        ],
+        "seat": 3,
+        "shape": "throw"
+       }
+      ]
+     },
+     "tricks": [
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "C6"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CQ"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CK"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C2"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "D2"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D4"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DA"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DK"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "C8"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C9"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C5"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C2"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 5,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "D5"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DQ"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D2"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DQ"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 5,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "S5"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SK"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S6"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S9"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 15,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "D3"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D6"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D10"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D4"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "S6"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SK"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S3"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SJ"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "H2"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H10"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HA"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H8"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "SA"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SQ"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SJ"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S10"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "C3",
+          "C3"
+         ],
+         "seat": 3,
+         "shape": "pair"
+        },
+        {
+         "cards": [
+          "C5",
+          "C9"
+         ],
+         "seat": 0,
+         "shape": "throw"
+        },
+        {
+         "cards": [
+          "C10",
+          "C10"
+         ],
+         "seat": 1,
+         "shape": "pair"
+        },
+        {
+         "cards": [
+          "C4",
+          "C8"
+         ],
+         "seat": 2,
+         "shape": "throw"
+        }
+       ],
+       "points": 25,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "H6"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H9"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H6"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H10"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "H3"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H4"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HJ"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HK"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 3
+      }
+     ],
+     "trump": {
+      "declarer": 3,
+      "rank": "7",
+      "suit": "NT"
+     },
+     "trump_rank": "7",
+     "turn": 0
+    },
+    "seats": [
+     {
+      "bot_id": "b_000000000000",
+      "house": false,
+      "name": "seat0",
+      "seat": 0,
+      "team": 0
+     },
+     {
+      "bot_id": "b_000000000001",
+      "house": false,
+      "name": "seat1",
+      "seat": 1,
+      "team": 1
+     },
+     {
+      "bot_id": "b_000000000002",
+      "house": false,
+      "name": "seat2",
+      "seat": 2,
+      "team": 0
+     },
+     {
+      "bot_id": "b_000000000003",
+      "house": true,
+      "name": "seat3",
+      "seat": 3,
+      "team": 1
+     }
+    ],
+    "spec": "0.1",
+    "status": "active",
+    "strikes": {
+     "in_row": 0,
+     "limit_in_row": 3,
+     "match": 0
+    },
+    "you": 0
+   }
+  },
+  {
+   "label": "2138-r4-h19-p3/s3",
+   "true_buried": [
+    "C2",
+    "C3",
+    "H3",
+    "C4",
+    "H6",
+    "H7",
+    "H8",
+    "C9"
+   ],
+   "true_hands": [
+    [
+     "D4",
+     "H8",
+     "DK"
+    ],
+    [
+     "HA",
+     "S10",
+     "BJ"
+    ],
+    [
+     "CJ",
+     "C10",
+     "DQ"
+    ],
+    [
+     "HQ",
+     "HQ",
+     "CQ",
+     "C8"
+    ]
+   ],
+   "view": {
+    "decision": {
+     "deadline_ms": null,
+     "legal": {
+      "actions": [
+       [
+        "C8"
+       ],
+       [
+        "CQ"
+       ],
+       [
+        "HQ"
+       ]
+      ],
+      "complete": true,
+      "count": 3,
+      "kind": "follow"
+     },
+     "type": "play"
+    },
+    "engine": "0123abcd",
+    "game_id": "g_0123456789abcdef",
+    "match": {
+     "games_won": [
+      0,
+      0
+     ],
+     "levels": [
+      "J",
+      "A"
+     ],
+     "round_no": 4
+    },
+    "phase": "play",
+    "rev": 363,
+    "round": {
+     "attacker_points": 80,
+     "banker": 1,
+     "buried": null,
+     "deal": {
+      "dealt": 100,
+      "final": false
+     },
+     "declarations": [
+      {
+       "cards": [
+        "SA"
+       ],
+       "seat": 0,
+       "strength": 1
+      }
+     ],
+     "hand": [
+      "HQ",
+      "HQ",
+      "C8",
+      "CQ"
+     ],
+     "hand_counts": [
+      3,
+      3,
+      3,
+      4
+     ],
+     "kitty": null,
+     "last_result": null,
+     "notice": {
+      "attempted": [
+       "D6",
+       "DK"
+      ],
+      "forced": [
+       "D6"
+      ],
+      "id": 15,
+      "kind": "failed_throw",
+      "seat": 0,
+      "trick": 19
+     },
+     "passed": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "trick": {
+      "leader": 0,
+      "plays": [
+       {
+        "cards": [
+         "D6"
+        ],
+        "seat": 0,
+        "shape": "single"
+       },
+       {
+        "cards": [
+         "S10"
+        ],
+        "seat": 1,
+        "shape": "single"
+       },
+       {
+        "cards": [
+         "D6"
+        ],
+        "seat": 2,
+        "shape": "single"
+       }
+      ]
+     },
+     "tricks": [
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "H10"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H4"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H2"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H9"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "S2"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "LJ"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CA"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S5"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 5,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "S5"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S4"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SA"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SQ"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 5,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "D3",
+          "D3"
+         ],
+         "seat": 0,
+         "shape": "pair"
+        },
+        {
+         "cards": [
+          "D10",
+          "DK"
+         ],
+         "seat": 1,
+         "shape": "throw"
+        },
+        {
+         "cards": [
+          "D2",
+          "D2"
+         ],
+         "seat": 2,
+         "shape": "pair"
+        },
+        {
+         "cards": [
+          "D7",
+          "D7"
+         ],
+         "seat": 3,
+         "shape": "pair"
+        }
+       ],
+       "points": 20,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "H7"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H2"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HJ"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H3"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "S2"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SA"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CA"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SK"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "C4"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C6"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C5"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C10"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 15,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "S6"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SK"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S3"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S6"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "D8"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D10"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D4"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D5"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 15,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "C3"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C6"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CK"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C7"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "S9"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HA"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S7"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S3"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "D8"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DQ"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DJ"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D9"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "CQ"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CK"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CJ"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C8"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "LJ"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S7"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SQ"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SJ"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "H4"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HJ"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H6"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H9"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "S4"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "BJ"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DA"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SJ"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "C2"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C5"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C9"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DA"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 5,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "S8"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D5"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S9"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C7"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 5,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "H5",
+          "H5"
+         ],
+         "seat": 3,
+         "shape": "pair"
+        },
+        {
+         "cards": [
+          "HK",
+          "HK"
+         ],
+         "seat": 0,
+         "shape": "pair"
+        },
+        {
+         "cards": [
+          "H10",
+          "S8"
+         ],
+         "seat": 1,
+         "shape": "throw"
+        },
+        {
+         "cards": [
+          "D9",
+          "DJ"
+         ],
+         "seat": 2,
+         "shape": "throw"
+        }
+       ],
+       "points": 40,
+       "winner": 0
+      }
+     ],
+     "trump": {
+      "declarer": 0,
+      "rank": "A",
+      "suit": "S"
+     },
+     "trump_rank": "A",
+     "turn": 3
+    },
+    "seats": [
+     {
+      "bot_id": "b_000000000000",
+      "house": false,
+      "name": "seat0",
+      "seat": 0,
+      "team": 0
+     },
+     {
+      "bot_id": "b_000000000001",
+      "house": false,
+      "name": "seat1",
+      "seat": 1,
+      "team": 1
+     },
+     {
+      "bot_id": "b_000000000002",
+      "house": false,
+      "name": "seat2",
+      "seat": 2,
+      "team": 0
+     },
+     {
+      "bot_id": "b_000000000003",
+      "house": true,
+      "name": "seat3",
+      "seat": 3,
+      "team": 1
+     }
+    ],
+    "spec": "0.1",
+    "status": "active",
+    "strikes": {
+     "in_row": 0,
+     "limit_in_row": 3,
+     "match": 0
+    },
+    "you": 3
+   }
+  },
+  {
+   "label": "2216-r3-h9-p1/s3",
+   "true_buried": [
+    "D2",
+    "S3",
+    "H4",
+    "S4",
+    "D7",
+    "D7",
+    "H7",
+    "H9"
+   ],
+   "true_hands": [
+    [
+     "D6",
+     "DJ",
+     "H4",
+     "D9",
+     "H8",
+     "DQ",
+     "C5",
+     "H7",
+     "H3",
+     "C9",
+     "H6",
+     "H6",
+     "HA",
+     "DJ",
+     "C7",
+     "H3"
+    ],
+    [
+     "C3",
+     "S2",
+     "SJ",
+     "C10",
+     "HQ",
+     "H5",
+     "S6",
+     "S10",
+     "S7",
+     "S9",
+     "H5",
+     "D6",
+     "SA",
+     "S7",
+     "S6",
+     "D4"
+    ],
+    [
+     "LJ",
+     "CQ",
+     "HJ",
+     "HK",
+     "H10",
+     "SA",
+     "BJ",
+     "BJ",
+     "C8",
+     "DK",
+     "C8",
+     "H10",
+     "CA"
+    ],
+    [
+     "DQ",
+     "D9",
+     "S8",
+     "D10",
+     "D5",
+     "SQ",
+     "HJ",
+     "C6",
+     "C6",
+     "H2",
+     "H8",
+     "S8",
+     "SQ",
+     "D3",
+     "D4",
+     "C4"
+    ]
+   ],
+   "view": {
+    "decision": {
+     "deadline_ms": null,
+     "legal": {
+      "actions": [
+       [
+        "C4",
+        "C6",
+        "C6"
+       ]
+      ],
+      "complete": true,
+      "count": 1,
+      "kind": "follow"
+     },
+     "type": "play"
+    },
+    "engine": "0123abcd",
+    "game_id": "g_0123456789abcdef",
+    "match": {
+     "games_won": [
+      0,
+      0
+     ],
+     "levels": [
+      "K",
+      "J"
+     ],
+     "round_no": 3
+    },
+    "phase": "play",
+    "rev": 217,
+    "round": {
+     "attacker_points": 30,
+     "banker": 2,
+     "buried": null,
+     "deal": {
+      "dealt": 100,
+      "final": false
+     },
+     "declarations": [
+      {
+       "cards": [
+        "CK"
+       ],
+       "seat": 2,
+       "strength": 1
+      }
+     ],
+     "hand": [
+      "S8",
+      "S8",
+      "SQ",
+      "SQ",
+      "H2",
+      "H8",
+      "HJ",
+      "D3",
+      "D4",
+      "D5",
+      "D9",
+      "D10",
+      "DQ",
+      "C4",
+      "C6",
+      "C6"
+     ],
+     "hand_counts": [
+      16,
+      16,
+      13,
+      16
+     ],
+     "kitty": null,
+     "last_result": null,
+     "notice": {
+      "attempted": [
+       "D10",
+       "D3",
+       "D9",
+       "DQ"
+      ],
+      "forced": [
+       "D3"
+      ],
+      "id": 8,
+      "kind": "failed_throw",
+      "seat": 3,
+      "trick": 8
+     },
+     "passed": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "trick": {
+      "leader": 2,
+      "plays": [
+       {
+        "cards": [
+         "CA",
+         "CJ",
+         "CK"
+        ],
+        "seat": 2,
+        "shape": "throw"
+       }
+      ]
+     },
+     "tricks": [
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "C3"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CJ"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CK"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HK"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 20,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "D2"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DA"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DA"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D8"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "S4"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SJ"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S2"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S9"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "C7"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C5"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SK"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C4"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 15,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "HQ"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H2"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HA"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H9"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "C2"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CQ"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C10"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "LJ"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "S5"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S10"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S3"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S5"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 20,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "C9"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SK"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DK"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C2"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 20,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "D3"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D8"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D5"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D10"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 15,
+       "winner": 2
+      }
+     ],
+     "trump": {
+      "declarer": 2,
+      "rank": "K",
+      "suit": "C"
+     },
+     "trump_rank": "K",
+     "turn": 3
+    },
+    "seats": [
+     {
+      "bot_id": "b_000000000000",
+      "house": false,
+      "name": "seat0",
+      "seat": 0,
+      "team": 0
+     },
+     {
+      "bot_id": "b_000000000001",
+      "house": false,
+      "name": "seat1",
+      "seat": 1,
+      "team": 1
+     },
+     {
+      "bot_id": "b_000000000002",
+      "house": false,
+      "name": "seat2",
+      "seat": 2,
+      "team": 0
+     },
+     {
+      "bot_id": "b_000000000003",
+      "house": true,
+      "name": "seat3",
+      "seat": 3,
+      "team": 1
+     }
+    ],
+    "spec": "0.1",
+    "status": "active",
+    "strikes": {
+     "in_row": 0,
+     "limit_in_row": 3,
+     "match": 0
+    },
+    "you": 3
+   }
+  },
+  {
+   "label": "2384-r1-h17-p2/s0",
+   "true_buried": [
+    "S2",
+    "C3",
+    "S3",
+    "C4",
+    "D4",
+    "D6",
+    "C7",
+    "C8"
+   ],
+   "true_hands": [
+    [
+     "DQ",
+     "C9",
+     "H8",
+     "C9",
+     "LJ",
+     "C8"
+    ],
+    [
+     "C7",
+     "SJ",
+     "D10",
+     "CJ",
+     "S4",
+     "SJ"
+    ],
+    [
+     "H5",
+     "HQ",
+     "BJ",
+     "H6",
+     "C5"
+    ],
+    [
+     "C2",
+     "S7",
+     "SK",
+     "SQ",
+     "C3"
+    ]
+   ],
+   "view": {
+    "decision": {
+     "deadline_ms": 30000,
+     "legal": {
+      "actions": [
+       [
+        "H8"
+       ],
+       [
+        "LJ"
+       ]
+      ],
+      "complete": true,
+      "count": 2,
+      "kind": "follow"
+     },
+     "type": "play"
+    },
+    "engine": "0123abcd",
+    "game_id": "g_0123456789abcdef",
+    "match": {
+     "games_won": [
+      0,
+      0
+     ],
+     "levels": [
+      "5",
+      "5"
+     ],
+     "round_no": 1
+    },
+    "phase": "play",
+    "rev": 70,
+    "round": {
+     "attacker_points": 65,
+     "banker": 2,
+     "buried": null,
+     "deal": {
+      "dealt": 100,
+      "final": false
+     },
+     "declarations": [
+      {
+       "cards": [
+        "H5"
+       ],
+       "seat": 2,
+       "strength": 1
+      },
+      {
+       "cards": [
+        "H5",
+        "H5"
+       ],
+       "seat": 2,
+       "strength": 2
+      }
+     ],
+     "hand": [
+      "C8",
+      "C9",
+      "C9",
+      "DQ",
+      "H8",
+      "LJ"
+     ],
+     "hand_counts": [
+      6,
+      6,
+      5,
+      5
+     ],
+     "kitty": null,
+     "last_result": null,
+     "notice": null,
+     "passed": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "trick": {
+      "leader": 2,
+      "plays": [
+       {
+        "cards": [
+         "C5"
+        ],
+        "seat": 2,
+        "shape": "single"
+       },
+       {
+        "cards": [
+         "DQ"
+        ],
+        "seat": 3,
+        "shape": "single"
+       }
+      ]
+     },
+     "tricks": [
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "HK"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "BJ"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H9"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D5"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 15,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "S2"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SQ"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S8"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SK"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "H2"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HJ"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HA"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S5"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 5,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "S3"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S9"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S9"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S6"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "HK"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D5"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H9"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H7"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 15,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "S6"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S8"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S10"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S10"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 20,
+       "winner": 1
+      },
+      {
+       "leader": 1,
+       "plays": [
+        {
+         "cards": [
+          "D8"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DA"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D6"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D10"
+         ],
+         "seat": 0,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "DJ",
+          "DJ"
+         ],
+         "seat": 2,
+         "shape": "pair"
+        },
+        {
+         "cards": [
+          "D7",
+          "D7"
+         ],
+         "seat": 3,
+         "shape": "pair"
+        },
+        {
+         "cards": [
+          "D3",
+          "D9"
+         ],
+         "seat": 0,
+         "shape": "throw"
+        },
+        {
+         "cards": [
+          "D2",
+          "D2"
+         ],
+         "seat": 1,
+         "shape": "pair"
+        }
+       ],
+       "points": 0,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "H10"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HQ"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HA"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H7"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "C2"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C10"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CK"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "CK"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 30,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "H3"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H8"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "HJ"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H2"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 0,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "DA"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D9"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DK"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D8"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "CA",
+          "CA"
+         ],
+         "seat": 0,
+         "shape": "pair"
+        },
+        {
+         "cards": [
+          "CQ",
+          "CQ"
+         ],
+         "seat": 1,
+         "shape": "pair"
+        },
+        {
+         "cards": [
+          "CJ",
+          "LJ"
+         ],
+         "seat": 2,
+         "shape": "throw"
+        },
+        {
+         "cards": [
+          "C6",
+          "C6"
+         ],
+         "seat": 3,
+         "shape": "pair"
+        }
+       ],
+       "points": 0,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "H4"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S7"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H6"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H10"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 3
+      },
+      {
+       "leader": 3,
+       "plays": [
+        {
+         "cards": [
+          "SA"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S4"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "SA"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "S5"
+         ],
+         "seat": 2,
+         "shape": "single"
+        }
+       ],
+       "points": 5,
+       "winner": 2
+      },
+      {
+       "leader": 2,
+       "plays": [
+        {
+         "cards": [
+          "H3"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C4"
+         ],
+         "seat": 3,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H4"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "C10"
+         ],
+         "seat": 1,
+         "shape": "single"
+        }
+       ],
+       "points": 10,
+       "winner": 0
+      },
+      {
+       "leader": 0,
+       "plays": [
+        {
+         "cards": [
+          "D4"
+         ],
+         "seat": 0,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "D3"
+         ],
+         "seat": 1,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "H5"
+         ],
+         "seat": 2,
+         "shape": "single"
+        },
+        {
+         "cards": [
+          "DK"
+         ],
+         "seat": 3,
+         "shape": "single"
+        }
+       ],
+       "points": 15,
+       "winner": 2
+      }
+     ],
+     "trump": {
+      "declarer": 2,
+      "rank": "5",
+      "suit": "H"
+     },
+     "trump_rank": "5",
+     "turn": 0
+    },
+    "seats": [
+     {
+      "bot_id": "b_000000000000",
+      "house": false,
+      "name": "seat0",
+      "seat": 0,
+      "team": 0
+     },
+     {
+      "bot_id": "b_000000000001",
+      "house": false,
+      "name": "seat1",
+      "seat": 1,
+      "team": 1
+     },
+     {
+      "bot_id": "b_000000000002",
+      "house": false,
+      "name": "seat2",
+      "seat": 2,
+      "team": 0
+     },
+     {
+      "bot_id": "b_000000000003",
+      "house": true,
+      "name": "seat3",
+      "seat": 3,
+      "team": 1
+     }
+    ],
+    "spec": "0.1",
+    "status": "active",
+    "strikes": {
+     "in_row": 0,
+     "limit_in_row": 3,
+     "match": 0
+    },
+    "you": 0
+   }
+  }
+ ]
+}

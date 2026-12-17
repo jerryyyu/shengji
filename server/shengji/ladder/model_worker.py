@@ -75,7 +75,12 @@ REBUILDS = 8
 
 
 class HouseUnavailable(RuntimeError):
-    """The house bot gave no answer; the table autoplays the decision."""
+    """The house bot gave no answer; the table autoplays the decision.
+    ``error`` names the exception the bot raised, when it raised one."""
+
+    def __init__(self, message: str, *, error: str | None = None) -> None:
+        super().__init__(message)
+        self.error = error
 
 
 class _Dead(Exception):
@@ -335,7 +340,7 @@ class ModelWorker:
                 raise HouseUnavailable(f"{policy} is not its reference identity")
             if status != "ok":
                 log.warning("ladder house decision failed policy=%s kind=%s error=%s", policy, kind, payload)
-                raise HouseUnavailable(f"the bot raised {payload}")
+                raise HouseUnavailable(f"the bot raised {payload}", error=str(payload))
             return cast("list[str] | None", payload)
 
     def _ready(self) -> _Child:

@@ -7,6 +7,7 @@
 import { useSyncExternalStore } from "react";
 import { openNearbySettings } from "./offline/server/nearby/native";
 import type { LinkState } from "./offline/server/nearby/transport";
+import { offlineGame } from "./components/offlineGame";
 import { setNearbySession } from "./offlineMode";
 import type { ServerMsg } from "./protocol";
 import type { BotLevel } from "./queue/messages";
@@ -112,6 +113,9 @@ export class NearbyHostSession {
     if (m.type === "room" && m.nearby && this.room === null) {
       this.room = m.room;
       void this.advertise(m.room);
+    } else if (m.type === "state" && m.room === this.room) {
+      // A deal can start from the host button or the lobby's bot timer.
+      offlineGame.played = true;
     } else if (m.type === "left" && this.room !== null) {
       // the table ended (Leave from the game's menu, or the host's own end):
       // the links stop once the room has told every joiner

@@ -187,6 +187,32 @@ it("Play opens your table with three bots, marked Offline, and Start deals under
   expect(assign).not.toHaveBeenCalled();
 });
 
+it("switching Nearby off keeps the solo panel, but leaving a hosted game returns to Play", async () => {
+  netUp = false;
+  const { setNearbyGateForTests } = await import("./nearbyGate");
+  const { setNearbyTransportForTests } = await import("./offline/server");
+  const { FakeTransport } = await import("./offline/server/nearby/transport");
+  const { realClock } = await import("./offline/server/clock");
+  setNearbyTransportForTests(new FakeTransport(realClock));
+  await setNearbyGateForTests({ reviewed: true });
+  await mount();
+  const toggle = () => act(() => button("Nearby")!.click());
+  await until(() => button("Start")?.disabled === false);
+  toggle();
+  await until(() => !!button("Start with bots"));
+  toggle();
+  await until(() => button("Start")?.disabled === false);
+  expect(panel()).not.toBeNull();
+  toggle();
+  await until(() => !!button("Start with bots"));
+  act(() => button("Start with bots")!.click());
+  await until(() => !!host.querySelector(".table-screen"));
+  await leaveGame();
+  expect(panel()).toBeNull();
+  expect(host.querySelector(".play-offline")).not.toBeNull();
+  expectNoReload();
+});
+
 it("Start sends one create_room with start, and the local server deals it", async () => {
   await mount();
   const { conn } = await import("./ws");

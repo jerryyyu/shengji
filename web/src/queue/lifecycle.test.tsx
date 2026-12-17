@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WIDE } from "../home/HomeShell";
+import { GUARD_MS } from "./useKindGuard";
 import { framer } from "./testFrames";
 
 class FakeWS {
@@ -136,4 +137,70 @@ it("a reply to a join is applied when it lands before sign-in is known", async (
   await renderApp();
   say({ type: "queue_state", queued: true, count: 2, since: nowSecs(), front: false, party_id: null, leader: true, bots_at: nowSecs() + 60 });
   expect(queue.view.queued).toBe(true);
+});
+
+const primary = () => document.querySelector<HTMLButtonElement>(".play-section .tp .tp-primary")!;
+function seated(role: "solo" | "owner" | "guest", seq: number, ready = false) {
+  const you = role === "guest" ? 1 : 0;
+  say({
+    type: "queue_state", queued: true, count: 2, since: nowSecs(), leader: true, panel_seq: seq,
+    opener: you === 0, bots_at: nowSecs() + 60,
+    table: role === "solo" ? null : {
+      id: "t1", you, opener: 0, timer: null, you_ready: ready, waiting_for: [],
+      seats: [{ name: "Alice", you: you === 0 }, { name: "Bob", you: you === 1, ready }, null, null],
+    },
+  });
+  tick(GUARD_MS + 10);
+}
+
+it("a refused bot start can be retried without leaving the queue", async () => {
+  await renderApp();
+  fakeClock();
+  seated("solo", 7);
+  click(primary());
+  expect(lastSent()).toEqual({ type: "table_start_bots", panel_seq: 7 });
+  say({ type: "error", code: "server_busy", message: "Busy", peek: "ABCD" });
+  expect(primary().disabled).toBe(true);
+  say({ type: "error", code: "server_busy", message: "Busy" });
+  expect(lastSent()).toEqual({ type: "queue_status" });
+  seated("solo", 8);
+  expect(primary().disabled).toBe(false);
+  click(primary());
+  expect(lastSent()).toEqual({ type: "table_start_bots", panel_seq: 8 });
+});
+
+it.each([
+  ["solo", "table_start_bots"], ["owner", "table_start_now"], ["guest", "table_start"],
+] as const)("a lost %s tap unlocks after reconnect without resending", async (role, action) => {
+  await renderApp();
+  fakeClock();
+  seated(role, 7);
+  click(primary());
+  expect(lastSent()).toEqual({ type: action, panel_seq: 7 });
+  if (role === "owner") say({ type: "error", code: "server_busy", message: "Busy" });
+  seated(role, 7);
+  expect(primary().disabled).toBe(true);
+  act(() => ws().close());
+  tick(2000);
+  act(() => ws().onopen?.());
+  seated(role, 8);
+  expect(ws().sent.some((m) => m.type === action)).toBe(false);
+  expect(primary().disabled).toBe(false);
+  click(primary());
+  expect(lastSent()).toEqual({ type: action, panel_seq: 8 });
+});
+
+it("a Ready accepted before the drop is still checked on return", async () => {
+  await renderApp();
+  fakeClock();
+  seated("guest", 7);
+  click(primary());
+  act(() => ws().close());
+  tick(2000);
+  act(() => ws().onopen?.());
+  seated("guest", 8, true);
+  expect(primary().getAttribute("aria-pressed")).toBe("true");
+  expect(ws().sent.some((m) => m.type === "table_start")).toBe(false);
+  click(primary());
+  expect(lastSent()).toEqual({ type: "table_start", on: false });
 });

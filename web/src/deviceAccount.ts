@@ -118,7 +118,7 @@ function identity(): Promise<SetupOutcome> {
  *  also dropped when the page has moved on (its address changed).
  *  `gaveUp` runs when the wait passes INTENT_MS and the tap is dropped. */
 export function beforeOnlineSetup(action: () => void, stillWanted: () => boolean = () => true,
-                                  gaveUp?: () => void): void {
+                                  gaveUp?: () => void, waiting?: (busy: boolean) => void): void {
   if (inAction || !deviceAccountsAvailable()) {
     action();
     return;
@@ -139,6 +139,7 @@ export function beforeOnlineSetup(action: () => void, stillWanted: () => boolean
     done = true;
     window.clearTimeout(timer);
     pending = null;
+    waiting?.(false);
   };
   const timer = window.setTimeout(() => {
     if (done) return;
@@ -147,6 +148,7 @@ export function beforeOnlineSetup(action: () => void, stillWanted: () => boolean
     gaveUp?.();
   }, INTENT_MS);
   pending = { cancel: end };
+  waiting?.(true);
   // the action goes once the identity is settled and its socket has reopened
   void identity().then(async (outcome) => { await auth.settled(); return outcome; }).then((outcome) => {
     if (done) return;

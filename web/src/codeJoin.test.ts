@@ -640,3 +640,74 @@ describe("an invite link's funnel", () => {
     expect(steps).toEqual([["opened", undefined, "0123456789ab"]]);
   });
 });
+
+describe("device setup before taking a seat", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const kept = { type: "queue_state", queued: false, count: 0, back: { code: "FG3K", duo: true } };
+
+  it("keeps Rejoin Duo on timeout or failed send until a reclaim goes out", async () => {
+    const setup = await import("./deviceAccount");
+    const { conn } = await import("./ws");
+    say(kept);
+    vi.spyOn(setup, "beforeOnlineSetup").mockImplementationOnce((_go, _wanted, timeout) => timeout?.());
+    queue.rejoinDuo();
+    expect(queue.backTo()?.code).toBe("FG3K");
+    vi.spyOn(conn, "send").mockReturnValueOnce(false);
+    queue.rejoinDuo();
+    expect(queue.backTo()?.code).toBe("FG3K");
+    queue.rejoinDuo();
+    expect(sent).toEqual([{ type: "table_join", code: "FG3K", name: "Bo", rejoin: true }]);
+    expect(queue.backTo()).toBeNull();
+  });
+
+  it("does not reclaim a withdrawn Duo seat after setup finishes", async () => {
+    const setup = await import("./deviceAccount");
+    say(kept);
+    vi.spyOn(setup, "beforeOnlineSetup").mockImplementationOnce((go, wanted) => {
+      say({ ...kept, back: undefined });
+      if (wanted?.()) go();
+    });
+    queue.rejoinDuo();
+    expect(sent).toEqual([]);
+    expect(queue.backTo()).toBeNull();
+  });
+
+  it("marks the selected panel busy during setup and allows retry after timeout", async () => {
+    const setup = await import("./deviceAccount");
+    codes.setPlace(lobby);
+    codes.open("WXYZ");
+    say(ROOM);
+    vi.spyOn(setup, "beforeOnlineSetup").mockImplementationOnce((_go, _wanted, timeout, waiting) => {
+      waiting?.(true);
+      expect(fromCode(codes.view!, false).primary?.disabled).toBe(true);
+      codes.join("Bo");
+      waiting?.(false);
+      timeout?.();
+    });
+    codes.join("Bo");
+    expect(fromCode(codes.view!, false).primary?.disabled).toBe(false);
+    expect(currentToast()?.text).toBe("Try again");
+    expect(sent).toHaveLength(1);
+    codes.join("Bo");
+    expect(sent.at(-1)).toMatchObject({ type: "table_join", code: "WXYZ", seat: 1 });
+  });
+
+  it("does not join a reopened copy of a cancelled panel", async () => {
+    const setup = await import("./deviceAccount");
+    codes.setPlace(lobby);
+    codes.open("WXYZ");
+    say(ROOM);
+    vi.spyOn(setup, "beforeOnlineSetup").mockImplementationOnce((go, wanted, _timeout, waiting) => {
+      waiting?.(true);
+      codes.cancel();
+      codes.open("WXYZ");
+      say(ROOM);
+      waiting?.(false);
+      if (wanted?.()) go();
+    });
+    codes.join("Bo");
+    expect(sent.map((m) => m.type)).toEqual(["table_peek", "table_peek"]);
+    expect(fromCode(codes.view!, false).primary?.disabled).toBe(false);
+  });
+});

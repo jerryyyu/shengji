@@ -443,7 +443,8 @@ function queuedSeats(peek: TableSeats, you: number | null): ModelSeat[] {
 /** A code's Join panel, in Play's place: the table's seats with you glowing
  *  in the seat Join takes, then Join and Not now. A full table shows the
  *  same panel with Join disabled; before the peek answers, the code alone. */
-export function fromCode(j: CodeJoin, busy: boolean): TableModel {
+export function fromCode(j: CodeJoin, pending: boolean): TableModel {
+  const busy = pending || j.settingUp === true;
   const room = j.peek && !j.peek.table ? j.peek : null;
   const queued = j.peek?.table ? j.peek : null;
   const who = room ? hostName(room) : queued ? tableHostName(queued) : null;

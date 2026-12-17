@@ -679,7 +679,7 @@ export class QueueStore {
     }
     this.joinSentAt = Date.now();
     for (const fn of this.joinSent) fn(code);
-    this.set({ pending: "join", inGame: null });
+    this.set({ pending: "join", inGame: null, ...(rejoin ? { back: null } : {}) });
     this.clearConfirm();
     // Searching shows only once the server confirms; a Play lost on a dead
     // socket reverts instead of searching forever.
@@ -831,18 +831,18 @@ export class QueueStore {
     return b && (b.until === null || b.until > now) ? b : null;
   }
 
-  /** Rejoin Duo (`rejoin`, never a plain join): the kept Duo table by its code, which the queue
-   *  gives back as it was, or your seat in the Duo's room by its code and
-   *  seat, which the server's left-seat rule gives back. A refusal is the
-   *  server's error; Play is Play again either way. */
+  /** Keep a Duo reclaim available until sent. Setup can outlive the seat. */
   rejoinDuo(): void {
     const b = this.backTo();
     if (!b) return;
-    this.set({ back: null });
     if (!b.room) {
-      beforeOnlineSetup(() => this.sendJoin(b.code, false, undefined, true), this.sameIntent(), () => this.notTaken());
+      const idle = this.sameIntent();
+      const wanted = () => idle() && this.backTo()?.code === b.code && !this.view.back?.room;
+      beforeOnlineSetup(() => this.sendJoin(b.code, false, undefined, true), wanted,
+                        () => { if (wanted()) this.notify(t("common.tryAgain")); });
       return;
     }
+    this.set({ back: null });
     if (!this.send({ type: "table_join", code: b.code, expect: "room", rejoin: true,
                      ...(b.seat !== null ? { seat: b.seat } : {}) })) {
       this.set({ back: b });

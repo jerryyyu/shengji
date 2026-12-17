@@ -616,13 +616,17 @@ describe("lead callouts", () => {
   }) as unknown as import("./protocol").GameState;
 
   /** The clips a lead asks for, in order, read off the fetches they trigger. */
-  async function calloutFor(lead: { seat: number; cards: string[]; shape?: string }) {
+  async function calloutFor(
+    lead: { seat: number; cards: string[]; shape?: string },
+    response = { ok: true, status: 200, url: "/sounds/tractor.mp3" },
+    onStart = () => {},
+  ) {
     const audio = await freshModule();
     const urls: string[] = [];
     Object.assign(globalThis, {
       fetch: async (url: string) => {
         urls.push(url);
-        return { ok: true, arrayBuffer: async () => new ArrayBuffer(0) };
+        return { ...response, arrayBuffer: async () => new ArrayBuffer(0) };
       },
     });
     const proto = FakeAudioContext.prototype as unknown as Record<string, unknown>;
@@ -631,7 +635,7 @@ describe("lead callouts", () => {
       const src = {
         buffer: null, onended: null as null | (() => void),
         connect() {},
-        start() { setTimeout(() => src.onended?.(), 0); },
+        start() { onStart(); setTimeout(() => src.onended?.(), 0); },
       };
       return src;
     };
@@ -643,6 +647,22 @@ describe("lead callouts", () => {
     for (let i = 0; i < 20 && urls.length === 0; i++) await new Promise((r) => setTimeout(r, 0));
     return urls.map((u) => u.replace(/^\/sounds\/|\.mp3\?.*$/g, ""));
   }
+
+  it.each([
+    [0, "capacitor://localhost/sounds/tractor.mp3?v=1", 1],
+    [0, "https://playshengji.com/sounds/tractor.mp3", 0],
+    [0, "", 0],
+    [404, "capacitor://localhost/sounds/tractor.mp3", 0],
+  ] as const)("plays only bundled status-zero media (%i %s)", async (status, url, count) => {
+    const start = vi.fn();
+    await calloutFor(
+      { seat: 0, cards: ["S3", "S3", "S4", "S4"], shape: "tractor" },
+      { ok: false, status, url },
+      start,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(start).toHaveBeenCalledTimes(count);
+  });
 
   it("call a trump tractor a tractor, not draw trump", async () => {
     expect(await calloutFor({ seat: 0, cards: ["S3", "S3", "S4", "S4"], shape: "tractor" }))

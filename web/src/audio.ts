@@ -414,7 +414,13 @@ function loadClip(name: string, speculative = false): Promise<AudioBuffer | null
 
 function fetchClip(name: string, speculative: boolean): Promise<AudioBuffer | null> {
   const p = fetch(`/sounds/${name}.mp3?v=${SOUNDS_VERSION}`)
-    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${r.status}`))))
+    .then((r) => {
+      // Capacitor serves bundled MP3s with a non-HTTP URLResponse. WebKit
+      // exposes the bytes with status zero even when the file exists.
+      const bundled = r.status === 0 && r.url.startsWith("capacitor://localhost/sounds/");
+      if (!r.ok && !bundled) throw new Error(String(r.status));
+      return r.arrayBuffer();
+    })
     .then((ab) => ensureCtx().decodeAudioData(ab))
     .catch(() => {
       if (speculative) retryable.add(name);

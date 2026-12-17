@@ -53,23 +53,17 @@ def play_shape(cards: list[str], ordering: Ordering | None) -> str:
     on the trump ordering, where trump-rank cards and jokers sit outside their
     printed ranks.
     """
-    n = len(cards)
-    if n == 0:
-        return "throw"
-    if n == 1:
+    if len(cards) == 1:
         return "single"
-    if ordering is None:
+    # no cards, no trump order yet, or more than one effective suit: a throw
+    if not cards or ordering is None or len({ordering.eff_suit(c) for c in cards}) > 1:
         return "throw"
-    suits = {ordering.eff_suit(c) for c in cards}
-    if len(suits) > 1:
-        return "throw"          # multi-suit is always a throw
     dec = combos.decompose(list(cards), ordering)
-    if len(dec.components) != 1:
-        return "throw"          # e.g. 55 + 99: two components, not a run
-    comp = dec.components[0]
-    if comp.pair_len == 1 and comp.size == 2:
+    # more than one component (e.g. 55 + 99) is not a run
+    comp = dec.components[0] if len(dec.components) == 1 else None
+    if comp is not None and comp.pair_len == 1 and comp.size == 2:
         return "pair"
-    if comp.pair_len >= 2:
+    if comp is not None and comp.pair_len >= 2:
         return "tractor"
     return "throw"
 

@@ -85,6 +85,16 @@ describe("a saved game's page", () => {
     expect(continued).toEqual([]);
   });
 
+  it("keeps Replay but offers no Continue for an incomplete game with levels", async () => {
+    games = [row("g1", { incomplete: true })];
+    await render(<GamesList route={{ page: "game", id: "g1" }} />);
+    expect(host.querySelector(".games-continue")).toBeNull();
+    const replay = host.querySelector<HTMLButtonElement>(".games-round button")!;
+    act(() => replay.click());
+    expect(window.location.hash).toBe("#/games/g1/rounds/2");
+    expect(continued).toEqual([]);
+  });
+
   it("an old record without both levels offers no Continue", async () => {
     games = [row("old", { final_levels: null }), row("odd", { final_levels: ["5", "Z"] })];
     await render(<GamesList route={{ page: "game", id: "old" }} />);

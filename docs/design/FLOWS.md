@@ -466,8 +466,9 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
   again to remove"). A link opened while you sit in a Duo asks with the panel's own Duo line.
 - **Saved games: one place for Continue and Replay.** A list row is one tap target that opens the game: the
   teams ("You & Alice vs Bot Wei, Bot Li"; was the table code and the other three names), the time, rounds,
-  levels and today's rating change, then ›. The game's page holds the one gold Continue and a Replay for each
-  round; the game-level Replay is gone (it opened round 1, as round 1's Replay does). Replaying a round is
+  levels and today's rating change, then ›. The game's page offers Continue only on a complete record with
+  both teams' levels. Incomplete records keep the per-round Replay buttons. The game-level Replay is gone
+  (it opened round 1, as round 1's Replay does). Replaying a round is
   Me → Games → game → round.
 - **Continue keeps one game, ranked if it was ranked** (Jerry 2026-11-19: "If it's a ranked game, I think it
   should continue as ranked. It also made a separate game."). Continue opens a new table, you in your seat

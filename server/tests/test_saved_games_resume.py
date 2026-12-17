@@ -140,6 +140,39 @@ def test_a_missing_or_malformed_record_is_refused(env, game_id):
         ws.__exit__(None, None, None)
 
 
+@pytest.mark.parametrize("gap", ["byte_cap", "missing_round"])
+def test_continue_refuses_a_partial_log_even_when_the_old_summary_matches(env, monkeypatch, gap):
+    from shengji.api import saved_games
+
+    srv, store, browser, cookie, uid, _pem = env
+    t, _ = _saved(srv, uid, rounds=1)
+    path = srv.LOG_DIR / "SAVE.jsonl"
+    boundary = path.stat().st_size
+    # The second round finishes in the log while the stored levels still
+    # describe the first. An incomplete scan hides the second finish.
+    monkeypatch.setattr(store, "record_round_end", lambda *args, **kwargs: None)
+    t.start_round()
+    t.act()
+    saved_games.flush()
+    blob = path.read_bytes()
+    assert blob[boundary:].count(b'"e": "round_end"') == 1
+    if gap == "byte_cap":
+        # Include both starts so only the cap indicates the missing end.
+        monkeypatch.setattr(saved_games, "READ_BYTE_CAP", blob.index(b"\n", boundary) + 1)
+    else:
+        path.write_bytes(blob[:boundary])
+    detail = saved_games._detail(uid, t.game_id)
+    assert detail["incomplete"]
+    assert [row["round"] for row in detail["round_results"]] == [1]
+    assert saved_games.resume_point(uid, t.game_id) is None
+    ws = _continue(browser, cookie, t.game_id)
+    try:
+        assert _drain(ws, "error")["code"] == "resume_unavailable"
+        assert not srv.rooms
+    finally:
+        ws.__exit__(None, None, None)
+
+
 def test_a_hidden_game_is_refused(env):
     srv, store, client, cookie, uid, _pem = env
     t, _last = _saved(srv, uid, seat=0, rounds=1)

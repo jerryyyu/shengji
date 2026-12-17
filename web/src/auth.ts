@@ -5,7 +5,7 @@
 // sends on its own, to `/api/*` and on the `/ws` handshake alike.
 
 import { useEffect, useState } from "react";
-import { forgetPrivateSession } from "./home/session";
+import { forgetPrivateSession, viewerScope } from "./home/session";
 import { keychainAvailable, keychainGet, keychainRemove, keychainSet } from "./keychain";
 import { isNative } from "./native";
 import { nativeAppleSignOut, nativeGoogleSignOut } from "./nativeAuth";
@@ -798,35 +798,32 @@ class AuthStore {
     });
   }
 
-  private signedOut(): void {
-    try {
-      window.google?.accounts?.id?.disableAutoSelect();
-    } catch {
-      /* GIS not loaded */
-    }
-    void nativeGoogleSignOut();
-    void nativeAppleSignOut(false);
+  /** A late refusal must not clear a newer session, even for the same account. */
+  sessionExpired(scope: string): void {
+    if (this.state.status === "in" && viewerScope(this.state) === scope) this.clearSession();
+  }
+
+  private clearSession(): void {
     forgetPrivateSession();
     forgetOwnLook();
     this.set({ status: "out", user: null, collectionLive: undefined });
     this.replaceSocket();
   }
 
-  /** The server deleted the account and cleared its cookie: forget it here
-   *  the way a confirmed sign-out does. */
-  deleted(): void {
-    if (deviceAccountsApply()) void forgetDeviceSecret();
+  private signedOut(deleted = false): void {
     try {
       window.google?.accounts?.id?.disableAutoSelect();
     } catch {
       /* GIS not loaded */
     }
     void nativeGoogleSignOut();
-    void nativeAppleSignOut(true);
-    forgetPrivateSession();
-    forgetOwnLook();
-    this.set({ status: "out", user: null, collectionLive: undefined });
-    this.replaceSocket();
+    void nativeAppleSignOut(deleted);
+    this.clearSession();
+  }
+
+  deleted(): void {
+    if (deviceAccountsApply()) void forgetDeviceSecret();
+    this.signedOut(true);
   }
 
   /** Test seam: forget everything, as a fresh page would. */

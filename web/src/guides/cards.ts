@@ -354,7 +354,7 @@ export function renderBlock(src: string, lang: Lang, inline: (text: string) => s
   if (kind === "hand") r = hand(fields, lang);
   // A sequence illustrates another game's plays with the same animation.
   // Only a Sheng Ji trick has a level and a winner the engine can replay.
-  else if (kind === "trick" || kind === "sequence") {
+  else if (["trick", "sequence"].includes(kind)) {
     r = trick(fields, lang);
     cls = "gv-anim gv-trick";
   }

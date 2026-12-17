@@ -545,9 +545,9 @@ function TableContent({ state }: { state: GameState }) {
   const held = away && !watching && online;
   const back = useAnyTapIsBack(held, () => conn.send({ type: "im_back" }));
 
-
-  // The last trick, reopened on request; it stays until dismissed.
   const [lastOpen, setLastOpen] = useState(false);
+  const lastButton = useRef<HTMLButtonElement>(null);
+  const closeLast = useCallback(() => setLastOpen(false), []);
   useEffect(() => { if (state.phase !== "play") setLastOpen(false); }, [state.phase]);
 
   // A tap on a Play that cannot go yet says why, once, above the hand.
@@ -786,13 +786,13 @@ function TableContent({ state }: { state: GameState }) {
         ))}
 
         {state.phase === "play" && state.last_trick ? (
-          <button className="btn subtle last-trick-btn" aria-expanded={lastOpen}
+          <button ref={lastButton} className="btn subtle last-trick-btn" aria-expanded={lastOpen}
                   onClick={() => setLastOpen((o) => !o)}>
             {t("table.lastTrick")}
           </button>
         ) : null}
         {lastOpen && state.last_trick ? (
-          <LastTrickPanel state={state} trick={state.last_trick} onClose={() => setLastOpen(false)} />
+          <LastTrickPanel state={state} trick={state.last_trick} opener={lastButton} onClose={closeLast} />
         ) : null}
 
         <TrickArea

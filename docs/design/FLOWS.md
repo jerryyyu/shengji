@@ -453,7 +453,8 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
   is a one-line tag (team dot or crown, name, card count; whose turn is its gold edge), and its play lands in front of it: the
   top seat's under its tag, a side seat's under its tag at the felt's edge, yours above your row, which is L2's one row.
   Trick cards are 80 px (as an 11" iPad draws them sideways; 93 px on a 13"), the hand's card is unchanged, and the plays
-  fly in from the tags. Last trick stays the control in the corner. Sideways iPads and every desktop window keep L2.
+  fly in from the tags. Last trick stays the control in the corner. Opening it focuses Close. Escape inside the panel
+  or Close returns focus to Last trick. An outside tap dismisses it and still reaches the tapped control. Sideways iPads and every desktop window keep L2.
 - The round's result dialog grows with the screen, whole (×1.15 from 1100×700, ×1.35 on a 13" iPad).
 - A laptop or desktop window takes the same rule (Jerry 2026-11-25, "do we want to apply the iPad view?"): from
   810×740 the tablet table, below it the wide table at its fixed sizes. A mouse clicks a card (no slide), and the

@@ -2,16 +2,15 @@
 // another player, the controls, the kitty peek, and the watcher's round end
 // with the caught-up line. Every read is a stubbed fetch of the feed.
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import type { Root } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../replay/server-round-finished.fixture.json";
 import WatchScreen, { CARD_HOLD_MS, FOLLOW_MS, RETRY_MS } from "./WatchScreen";
 import { TO_PLAY_MS, watchUsage } from "./usage";
 import { telemetry } from "../telemetry";
 import { clearToast, currentToast } from "../toast";
-import { watch } from "./store";
-import { canWatch } from "./store";
+import { canWatch, watch } from "./store";
+import { BURY_MS } from "./playback";
 import { forgetWatcherToken } from "./api";
 import { setLanguageChoice } from "../i18n";
 
@@ -576,6 +575,7 @@ describe("caught up", () => {
     await nextTable(h);
     expect(urls.some((u) => u.includes("skip=abc123"))).toBe(true);
     expect(tab.getAttribute("aria-selected")).toBe("true");
+    expect(btn(h, "Play")?.getAttribute("aria-pressed")).toBe("true");
     expect(h.querySelector(".watch-hand")!.innerHTML).toBe(before.hand);
     expect(h.querySelector(".felt")!.innerHTML).toBe(before.felt);
     expect(btn(h, "Previous trick")!.disabled).toBe(false);
@@ -590,14 +590,13 @@ describe("caught up", () => {
       return { ...feed, table, round: 3 + order.indexOf(table) };
     };
     const h = await screen();
-    const seen = [];
-    for (let i = 0; i < 4; i++) {
+    await act(async () => { btn(h, "Pause")!.click(); });
+    for (const round of [4, 5, 3, 4]) {
       await nextTable(h);
-      seen.push(h.querySelector(".watch-round")!.textContent);
+      expect(h.querySelector(".watch-round")!.textContent).toBe(`Round ${round} · previous round`);
+      await act(async () => { vi.advanceTimersByTime(BURY_MS); });
+      expect(h.querySelectorAll(".watch-hand .card.selected")).toHaveLength(8);
     }
-    expect(seen).toEqual(["Round 4 · previous round", "Round 5 · previous round",
-                          "Round 3 · previous round", "Round 4 · previous round"]);
-    // a move to another table needs no leave: the server moves the watcher's count with it
     expect(beacons).toEqual([]);
   });
 

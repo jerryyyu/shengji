@@ -324,7 +324,8 @@ def _no_pair(rnd: Round, events: list[FollowEvent]) -> tuple[frozenset[str], ...
     return tuple(frozenset(v) for v in out)
 
 
-def _forbidden(rnd: Round, you: int, pool: Counter[str], events: list[FollowEvent]) -> tuple[frozenset[str], ...]:
+def _forbidden(rnd: Round, you: int, pool: Counter[str], *,
+               events: list[FollowEvent]) -> tuple[frozenset[str], ...]:
     """Codes a seat's hand cannot hold now, one card at a time: any that
     would have beaten a component of a throw that stood, and the twin of a
     card played after a follow that showed the seat held no more pairs."""
@@ -357,17 +358,11 @@ def _slack(items: Sequence[tuple[str, tuple[int, ...]]], left: Sequence[int]) ->
     return None if min(room) < 0 else room
 
 
-def _draw_once(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[str]]], places: _Places,
-               *, rnd: Round, rng: random.Random) -> list[list[str]] | None:
-    """One random placement honouring every capacity, held card, void,
-    forbidden code and pair ban; None at a dead end. The most constrained
-    cards are placed first, each into an open place chosen in proportion to
-    the room left there among the places that leave every card still to
-    come somewhere to go, so capacities alone never end a draw. The history
-    test still checks the result: these bans are the part of it a
-    card-by-card deal can honour."""
-    ordering = rnd.ordering
-    left = [*places.need, places.rest]
+def _items(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[str]]], places: _Places,
+           *, ordering: Ordering | None) -> list[tuple[str, tuple[int, ...]]]:
+    """Each unseen card with the places it may go: a returned card to its
+    seat, a shown one to its seat (or the burial it may sit in), any other
+    to every hand not void in its suit nor barred from it, and ``REST``."""
     free = Counter(pool)
     items: list[tuple[str, tuple[int, ...]]] = []
     shown, back = held
@@ -383,6 +378,21 @@ def _draw_once(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[
         suit = ordering.eff_suit(code) if ordering is not None else None
         items.append((code, (*(s for s in others
                                if suit not in places.voids[s] and code not in places.forbidden[s]), REST)))
+    return items
+
+
+def _draw_once(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[str]]], places: _Places,
+               *, rnd: Round, rng: random.Random) -> list[list[str]] | None:
+    """One random placement honouring every capacity, held card, void,
+    forbidden code and pair ban; None at a dead end. The most constrained
+    cards are placed first, each into an open place chosen in proportion to
+    the room left there among the places that leave every card still to
+    come somewhere to go, so capacities alone never end a draw. The history
+    test still checks the result: these bans are the part of it a
+    card-by-card deal can honour."""
+    ordering = rnd.ordering
+    left = [*places.need, places.rest]
+    items = _items(pool, held, places, ordering=ordering)
     slack = _slack(items, left)
     if slack is None:
         return None
@@ -419,7 +429,7 @@ def _places(rnd: Round, view: Mapping[str, Any], *, pool: Counter[str],
         none = (frozenset[str](),) * 4
         return _Places(you=you, need=need, rest=rest, burial_of=burial_of, voids=none, forbidden=none, no_pair=none)
     return _Places(you=you, need=need, rest=rest, burial_of=burial_of, voids=_voids(rnd, events),
-                   forbidden=_forbidden(rnd, you, pool, events), no_pair=_no_pair(rnd, events))
+                   forbidden=_forbidden(rnd, you, pool, events=events), no_pair=_no_pair(rnd, events))
 
 
 def _check_held(held: tuple[list[Counter[str]], list[Counter[str]]], pool: Counter[str],

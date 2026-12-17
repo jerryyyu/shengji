@@ -84,7 +84,9 @@ The host role passes on, and a ranked leave keeps "at best a draw".
     is not brought back over or after it). No new surface or message.
 
 **Section 4, connection.** One "Reconnecting…" pill, Retry after 10 s, a full-screen state after 30 s (when the bot takes a dropped seat), and a
-bad code shown inline under the code box. The 30 s is one window on both sides (Jerry 2026-11-26, option B):
+bad code shown inline under the code box. Outside a table or queue, How to play, Support, Privacy and Terms
+hide both the pill and the full screen. The outage clock keeps running so returning to Play shows the current
+recovery state immediately. The 30 s is one window on both sides (Jerry 2026-11-26, option B):
 `LOST_AFTER_MS` in `ConnectionPill.tsx` equals the server's `TAKEOVER_AFTER`, pinned by
 `server/tests/test_client_server_constants.py`. Each side counts from when it sees the drop; at a table this device
 sees a silent drop within one missed pong (`TABLE_PING_MS` + `TABLE_PONG_MS`, 14 s at most), so the full screen

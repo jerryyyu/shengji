@@ -1,190 +1,30 @@
 """A ladder match (``shengji.ladder.table``) on a virtual clock: the slow
 live deal, the final window in turn, deadlines, strikes and forfeits,
-illegal attempts, duplicates and stale revs, a cancel that commits nothing,
-and a game rebuilt from its log that goes on exactly as if never stopped."""
+illegal attempts, duplicates and stale revs, and a cancel that commits
+nothing. Resuming from the log is in ``test_ladder_table_resume``."""
 from __future__ import annotations
 
 import asyncio
-import heapq
 import itertools
 import random
-import sqlite3
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import replace
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from shengji.engine.round import Round
-from shengji.ladder.house import Bot, RandomBot, View, house_bot
-from shengji.ladder.store import ActionRow, LadderStore
+from shengji.ladder.house import RandomBot, View
 from shengji.ladder.table import (AUTO_FORFEIT, AUTO_ILLEGAL, AUTO_NONE, AUTO_TIMEOUT, DEAL_CARD_ENV, LadderError,
-                                  LadderTable, Runtime, TableConfig, round_seed)
-from shengji.ladder.view import DEAL_CARDS, LadderSeat
-
-SECRET = bytes(range(32))
-GAME_ID = "g_00112233445566aa"
-FAST = TableConfig(start_level="Q")
-
-
-# ------------------------------------------------------------- the clock
-class VirtualClock:
-    """Time moves only when every task is idle: ``drive`` jumps it to the
-    earliest sleeper."""
-
-    def __init__(self) -> None:
-        self.t = 0.0
-        self._sleepers: list[tuple[float, int, asyncio.Future[None]]] = []
-        self._n = 0
-
-    def now(self) -> float:
-        return self.t
-
-    async def sleep(self, seconds: float) -> None:
-        fut: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        self._n += 1
-        heapq.heappush(self._sleepers, (self.t + max(0.0, seconds), self._n, fut))
-        await fut
-
-    def advance(self) -> bool:
-        while self._sleepers and self._sleepers[0][2].done():
-            heapq.heappop(self._sleepers)
-        if not self._sleepers:
-            return False
-        self.t = max(self.t, self._sleepers[0][0])
-        while self._sleepers and self._sleepers[0][0] <= self.t:
-            fut = heapq.heappop(self._sleepers)[2]
-            if not fut.done():
-                fut.set_result(None)
-        return True
-
-
-async def settle() -> None:
-    """Yield until no other callback is ready to run."""
-    loop = asyncio.get_running_loop()
-    for _ in range(100_000):
-        await asyncio.sleep(0)
-        if not loop._ready:
-            return
-    raise AssertionError("the loop never went idle")
-
-
-async def drive(clock: VirtualClock, done: Callable[[], bool]) -> None:
-    while True:
-        await settle()
-        if done():
-            return
-        if not clock.advance():
-            raise AssertionError("nothing left to wake and not done")
-
-
-async def inline_db[T](fn: Callable[[], T]) -> T:
-    return fn()
-
-
-# ------------------------------------------------------------- the seats
-Policy = Callable[[int, Mapping[str, Any]], dict[str, Any] | None]
-
-
-def seeded_policy(seat: int, view: Mapping[str, Any]) -> dict[str, Any] | None:
-    """A remote bot whose every answer is a function of its view: it may
-    declare its first option, buries and plays at random."""
-    rng = random.Random(f"{seat}:{view['rev']}")
-    decision = view["decision"]
-    if decision["type"] == "declare":
-        if decision["options"] and rng.random() < 0.3:
-            return {"type": "declare", "cards": decision["options"][0]}
-        return {"type": "pass"} if view["round"]["deal"]["final"] else None
-    if decision["type"] == "bury":
-        return {"type": "bury", "cards": rng.sample(view["round"]["hand"], 8)}
-    return {"type": "play", "cards": rng.choice(decision["legal"]["actions"])}
-
-
-class Remote:
-    """One task answering for every remote seat, in seat order, once per
-    seat and rev."""
-
-    def __init__(self, table: LadderTable, policy: Policy = seeded_policy) -> None:
-        self.table = table
-        self.policy = policy
-        self.seats = [s for s, info in enumerate(table.seats) if not info.house]
-        self.asked: set[tuple[int, int]] = set()
-        self.replies: list[tuple[int, dict[str, Any], dict[str, Any] | LadderError]] = []
-
-    async def run(self) -> None:
-        while self.table.status == "active":
-            rev = self.table.rev
-            for seat in self.seats if self.table.game.round is not None else ():
-                view = self.table.view(seat)
-                if view["decision"] is None or (seat, view["rev"]) in self.asked:
-                    continue
-                self.asked.add((seat, view["rev"]))
-                action = self.policy(seat, view)
-                if action is None:
-                    continue
-                try:
-                    reply: dict[str, Any] | LadderError = await self.table.submit(seat, view["rev"], action)
-                except LadderError as exc:
-                    reply = exc
-                self.replies.append((seat, action, reply))
-            await self.table.wait_rev(rev, 1e9)
-
-
-def _seats(remote: tuple[int, ...]) -> list[LadderSeat]:
-    return [LadderSeat(bot_id=f"b_r{s}" if s in remote else "h_random", name=f"seat{s}" if s in remote else "Random",
-                       house=s not in remote) for s in range(4)]
-
-
-def _new(tmp: Path, *, remote: tuple[int, ...] = (), config: TableConfig = FAST,
-         house: Mapping[int, Bot] | None = None, run_db: Any = inline_db) -> tuple[LadderTable, VirtualClock]:
-    store = LadderStore(tmp / "ladder.db")
-    store.ensure_house_bot(bot_id="h_random", name="Random", policy="random")
-    for s in remote:
-        store.create_bot(bot_id=f"b_r{s}", name=f"seat{s}", description="", reg_tag=f"{s:016x}",
-                         key_hash=f"{s:064x}")
-    row = store.create_game(game_id=GAME_ID, seed_secret=SECRET, config=config.__dict__,
-                            seats=[seat.bot_id for seat in _seats(remote)], engine_digest="test")
-    clock = VirtualClock()
-    bots = house if house is not None else {s: RandomBot() for s in range(4) if s not in remote}
-    table = LadderTable(row, _seats(remote), house=bots, runtime=Runtime(store, clock, run_db))
-    return table, clock
-
-
-async def _play_out(table: LadderTable, clock: VirtualClock, policy: Policy = seeded_policy,
-                    until: Callable[[], bool] | None = None) -> Remote:
-    remote = Remote(table, policy)
-    driver = asyncio.ensure_future(remote.run())
-    task = table.start()
-    try:
-        await drive(clock, lambda: task.done() or (until is not None and until()))
-        if task.done() and not task.cancelled():
-            task.result()
-    finally:
-        if until is not None:
-            await table.stop()
-        driver.cancel()
-        crashed = await asyncio.gather(driver, return_exceptions=True)
-    assert not isinstance(crashed[0], Exception), crashed
-    return remote
-
-
-def _log(table: LadderTable) -> list[ActionRow]:
-    return [replace(r, at=0, latency_ms=None) for r in table._rt.store.actions(table.game_id)]
-
-
-def _state(table: LadderTable) -> tuple[object, ...]:
-    game = table.game
-    return (table.rev, table.status, game.round_no, game.levels, tuple(game.games_won), game.game_over,
-            [table.strikes(s) for s in range(4)], sorted(table.forfeited))
-
+                                  LadderTable, TableConfig, round_seed)
+from shengji.ladder.view import DEAL_CARDS
+from tests.ladder_table_helpers import (FAST, GAME_ID, SECRET, Remote, VirtualClock, _final_turn, _log, _new, _play_out, _state, drive, seeded_policy, settle)
 
 # ------------------------------------------------------------ full games
 @pytest.mark.parametrize(("start", "seed"), [("2", 0), ("10", 1), ("K", 2)])
 def test_four_random_bots_finish_a_full_game_to_a(tmp_path, start, seed):
-    table, clock = _new(tmp_path, config=TableConfig(start_level=start))
-    table._secret = bytes([seed]) * 32
+    table, clock = _new(tmp_path, config=TableConfig(start_level=start), secret=bytes([seed]) * 32)
 
     async def main() -> None:
         await _play_out(table, clock)
@@ -285,8 +125,7 @@ def test_any_seat_declares_mid_deal_and_the_final_window_asks_in_turn(tmp_path):
         return {"type": "declare", "cards": options[-1]} if options and seat == 1 else None
 
     for secret in range(30):
-        table, clock = _new(tmp_path / str(secret), remote=(1, 3), house={0: DeclaringBot(), 2: RandomBot()})
-        table._secret = bytes([secret]) * 32
+        table, clock = _new(tmp_path / str(secret), remote=(1, 3), house={0: DeclaringBot(), 2: RandomBot()}, secret=bytes([secret]) * 32)
         windows.clear()
 
         async def main(t: LadderTable = table, c: VirtualClock = clock) -> None:
@@ -317,8 +156,7 @@ def test_a_declaration_in_the_final_window_asks_everyone_again(tmp_path):
         return {"type": "pass"}
 
     for secret in range(40):
-        table, clock = _new(tmp_path / str(secret), remote=(0, 1, 2, 3))
-        table._secret = bytes([secret]) * 32
+        table, clock = _new(tmp_path / str(secret), remote=(0, 1, 2, 3), secret=bytes([secret]) * 32)
 
         async def main(t: LadderTable = table, c: VirtualClock = clock) -> None:
             await _play_out(t, c, policy, until=lambda: t.game.round_no >= 2)
@@ -598,8 +436,7 @@ def _strength(cards: list[str]) -> int:
 def test_a_declaration_overtaken_while_a_house_bot_thinks_is_dropped(tmp_path):
     for secret in range(40):
         slow = SlowDeclarer()
-        table, clock = _new(tmp_path / str(secret), remote=(1,), house={0: slow, 2: RandomBot(), 3: RandomBot()})
-        table._secret = bytes([secret]) * 32
+        table, clock = _new(tmp_path / str(secret), remote=(1,), house={0: slow, 2: RandomBot(), 3: RandomBot()}, secret=bytes([secret]) * 32)
 
         async def main(t: LadderTable = table, c: VirtualClock = clock, slow: SlowDeclarer = slow) -> bool:
             t.start()
@@ -625,127 +462,33 @@ def test_a_declaration_overtaken_while_a_house_bot_thinks_is_dropped(tmp_path):
         pytest.fail("no seed let seat 1 declare while seat 0 thought")
 
 
-# ----------------------------------------------------------------- resume
-def _uninterrupted(tmp: Path, remote: tuple[int, ...], start: str) -> tuple[list[ActionRow], tuple[object, ...]]:
-    table, clock = _new(tmp, remote=remote, config=TableConfig(start_level=start))
+@pytest.mark.parametrize("late", [True, False])
+def test_an_answer_after_the_deadline_loses_to_the_timeout_whatever_the_timer(tmp_path, late):
+    table, clock = _new(tmp_path, remote=(0,))
 
     async def main() -> None:
-        await _play_out(table, clock)
-
-    asyncio.run(main())
-    return _log(table), _state(table)
-
-
-def _killed_and_resumed(tmp: Path, remote: tuple[int, ...], start: str, *, kill_at: int,
-                        run_db: Any = inline_db) -> tuple[list[ActionRow], tuple[object, ...], int]:
-    table, clock = _new(tmp, remote=remote, config=TableConfig(start_level=start), run_db=run_db)
-
-    async def first() -> None:
-        await _play_out(table, clock, until=lambda: table.rev >= kill_at or table.status != "active")
-
-    asyncio.run(first())
-    killed_rev = table.rev
-    store = table._rt.store
-    row = store.game(table.game_id)
-    assert row is not None and row.status == "active"
-    clock2 = VirtualClock()
-    again = LadderTable.resume(Runtime(store, clock2, inline_db), table.game_id, house_bot)
-    assert again.replaying or not store.actions(table.game_id)
-
-    async def second() -> None:
-        await _play_out(again, clock2)
-
-    asyncio.run(second())
-    return _log(again), _state(again), killed_rev
-
-
-@pytest.mark.parametrize("remote", [(0, 1, 2, 3), (1, 2)])
-def test_a_game_killed_anywhere_resumes_bit_identically(tmp_path, remote):
-    want_log, want_state = _uninterrupted(tmp_path / "whole", remote, "K")
-    assert want_state[1] == "finished"
-    rng = random.Random(7)
-    # the last few revs can pass without a pause to stop at
-    points = sorted(rng.sample(range(2, int(want_state[0] * 0.9)), 6))
-    for kill_at in points:
-        got_log, got_state, killed = _killed_and_resumed(tmp_path / f"k{kill_at}", remote, "K", kill_at=kill_at)
-        assert killed >= kill_at
-        assert got_log == want_log, kill_at
-        assert got_state == want_state, kill_at
-
-
-def test_a_kill_after_the_write_and_before_the_apply_resumes_from_the_log(tmp_path):
-    want_log, want_state = _uninterrupted(tmp_path / "whole", (0, 2), "K")
-    # a write of a remote seat's answer, then of a house seat's move
-    for n, seat in ((len(want_log) // 2, 0), (len(want_log) // 3, 1)):
-        nth = next(i for i, r in enumerate(want_log) if i >= n and r.seat == seat)
-        died: list[int] = []
-
-        async def dies_after_write[T](fn: Callable[[], T], nth: int = nth, died: list[int] = died) -> T:
-            out = fn()
-            args = getattr(fn, "args", ())
-            if args and isinstance(args[0], ActionRow) and args[0].seq == nth and not died:
-                died.append(nth)
-                raise asyncio.CancelledError
-            return out
-
-        got_log, got_state, _ = _killed_and_resumed(tmp_path / f"k{seat}", (0, 2), "K", kill_at=10**9,
-                                                    run_db=dies_after_write)
-        assert died == [nth]
-        assert got_log == want_log
-        assert got_state == want_state
-
-
-def test_a_deadline_open_at_the_kill_starts_afresh_on_resume(tmp_path):
-    table, clock = _new(tmp_path, remote=(2,))
-
-    def waiting(t: LadderTable) -> bool:
-        return t.game.round is not None and t.deadline_ms(2) is not None
-
-    async def first() -> None:
         table.start()
-        await drive(clock, lambda: waiting(table))
+        await drive(clock, lambda: _final_turn(table, 0))
+        rev = table.rev
+        deadline = table._open[0].deadline
+        # the clock passes (or nears) the deadline before the timer callback runs
+        clock.t = deadline + 0.01 if late else deadline - 0.01
+        if late:
+            assert table.deadline_ms(0) == 0
+            with pytest.raises(LadderError) as info:
+                await table.submit(0, rev, {"type": "pass"})
+            assert info.value.code == "stale_rev" and info.value.extra["reason"] == "autoplayed"
+        else:
+            reply = await table.submit(0, rev, {"type": "pass"})
+            assert reply["ok"] and not reply["duplicate"]
+        clock.advance()
+        await settle()
+        rows = [r for r in _log(table) if r.seat == 0]
+        assert len(rows) == 1
+        assert (rows[0].rev, rows[0].kind) == (rev, "pass")
+        assert rows[0].auto == (AUTO_TIMEOUT if late else AUTO_NONE)
+        strikes = [(x.seat, x.rev, x.kind) for x in table._rt.store.strikes(table.game_id)]
+        assert strikes == ([(0, rev, "timeout")] if late else [])
         await table.stop()
 
-    asyncio.run(first())
-    assert [r for r in _log(table) if r.seat == 2] == []
-    clock2 = VirtualClock()
-    clock2.t = 1000.0
-    again = LadderTable.resume(Runtime(table._rt.store, clock2, inline_db), table.game_id, house_bot)
-
-    async def second() -> None:
-        again.start()
-        await drive(clock2, lambda: waiting(again))
-        assert again.deadline_ms(2) == 30_000
-        await drive(clock2, lambda: any(r.seat == 2 for r in _log(again)))
-        await again.stop()
-
-    asyncio.run(second())
-    row = next(r for r in _log(again) if r.seat == 2)
-    assert row.auto == AUTO_TIMEOUT
-    assert clock2.t == 1030.0
-    assert again.rev > table.rev
-
-
-def test_resume_refuses_a_log_that_does_not_fit(tmp_path):
-    table, clock = _new(tmp_path, remote=(0, 1, 2, 3))
-
-    async def first() -> None:
-        await _play_out(table, clock, until=lambda: len(_log(table)) >= 12)
-
-    asyncio.run(first())
-    store = table._rt.store
-    conn = sqlite3.connect(store.path)
-    conn.execute("UPDATE ladder_actions SET rev = rev + 1000 WHERE seq = 3")
-    conn.commit()
-    conn.close()
-    again = LadderTable.resume(Runtime(store, VirtualClock(), inline_db), table.game_id, house_bot)
-
-    async def second() -> None:
-        task = again.start()
-        await settle()
-        assert task.done()
-        with pytest.raises(Exception, match="log entry"):
-            task.result()
-
-    asyncio.run(second())
-    assert again.status == "failed"
+    asyncio.run(main())

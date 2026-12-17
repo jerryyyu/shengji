@@ -61,7 +61,7 @@ offers it again, and a repeat after an unconfirmed success writes nothing new.
 - `test_device_accounts.py`: `test_a_fresh_database_matches_a_migrated_one`.
 - `test_ladder_store.py`: `test_a_fresh_database_matches_a_migrated_one`; a ladder
   match resumed from its action log, including a write that landed just before the
-  kill: `test_ladder_table.py`,
+  kill: `test_ladder_table_resume.py`,
   `test_a_kill_after_the_write_and_before_the_apply_resumes_from_the_log`.
 - #1790 (the iOS origin move): a pure `OriginMoveLedger` driven through interrupted
   launches in `web/ios/App/AppChecks/OriginMove/main.swift`, on that PR's branch.

@@ -268,6 +268,7 @@ class LadderTable:
         try:
             while not self.game.game_over:
                 await self._round()
+            await self._finish()
         except asyncio.CancelledError:
             if self.status == "active":
                 self.status = "paused"
@@ -278,6 +279,12 @@ class LadderTable:
             self._wake()
             log.exception("ladder game failed game=%s", self.game_id)
             raise
+
+    async def _finish(self) -> None:
+        """Publish the result, only once every logged row was replayed: a
+        row past the end means the log is not this game's."""
+        if self._replay:
+            raise ReplayError(f"log entry {self._replay[0].seq} follows the end of the game")
         result = {"games_won": list(self.game.games_won), "levels": list(self.game.levels),
                   "rounds": self.game.round_no,
                   "winner_team": self.game.result.winner_team if self.game.result else None,
@@ -487,13 +494,14 @@ class LadderTable:
         self._auto_rev[seat] = self.rev - 1
 
     async def _commit(self, seat: int, action: Action, auto: int, *,
-                      latency_ms: int | None = None) -> dict[str, Any]:
+                      latency_ms: int | None = None, req_rev: int | None = None) -> dict[str, Any]:
         """Check, write, then apply one decision; the caller holds ``lock``.
         Raises ``IllegalPlay`` with nothing written."""
         played = _check(self._rnd, seat, action)
         row = ActionRow(game_id=self.game_id, seq=self._seq, round_no=self.game.round_no, seat=seat, rev=self.rev,
                         kind=action.type, cards=action.cards,
-                        played=played if played != action.cards else None, auto=auto, latency_ms=latency_ms)
+                        played=played if played != action.cards else None, auto=auto, latency_ms=latency_ms,
+                        req_rev=req_rev)
         # house seats are never struck: they have no clock
         kind = None if self.seats[seat].house else STRIKE_KIND.get(auto)
         hit = (StrikeRow(game_id=self.game_id, bot_id=self.seats[seat].bot_id, seat=seat, rev=self.rev, kind=kind)
@@ -520,9 +528,11 @@ class LadderTable:
                 raise ReplayError(f"log entry {row.seq} is illegal: {exc}") from exc
             if (row.played or row.cards) != played:
                 raise ReplayError(f"log entry {row.seq} played other cards")
-            self._apply(row)
+            response = self._apply(row)
             if row.auto in STRIKE_KIND:
                 self._auto_rev[row.seat] = row.rev
+            if row.req_rev is not None:
+                self._answers[row.seat] = _Answer(row.req_rev, action, response)
         if self._replay and self._replay[0].rev < self.rev:
             raise ReplayError(f"log entry {self._replay[0].seq} was skipped")
 
@@ -602,9 +612,16 @@ class LadderTable:
             low = pending.rev if pending is not None else self._declare_rev
             if not low <= rev <= self.rev:
                 raise LadderError("stale_rev", "the table has moved on", status=409, extra={"rev": self.rev})
-            latency = int((self._rt.clock.now() - pending.opened) * 1000) if pending is not None else None
+            now = self._rt.clock.now()
+            if pending is not None and now >= pending.deadline:
+                # past the deadline the answer is the timeout's, whichever
+                # reaches the lock first; the timer then finds it settled
+                await self._autoplay(seat, pending.kind, AUTO_TIMEOUT)
+                raise LadderError("stale_rev", "the deadline passed and the seat was autoplayed", status=409,
+                                  extra={"rev": self.rev, "reason": "autoplayed"})
+            latency = int((now - pending.opened) * 1000) if pending is not None else None
             try:
-                response = await self._commit(seat, action, AUTO_NONE, latency_ms=latency)
+                response = await self._commit(seat, action, AUTO_NONE, latency_ms=latency, req_rev=rev)
             except IllegalPlay as exc:
                 raise await self._illegal(seat, pending, exc) from None
             self._answers[seat] = _Answer(rev, action, response)

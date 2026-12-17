@@ -58,7 +58,9 @@ def _at_version(path: Path, version: int) -> None:
     conn = sqlite3.connect(path, isolation_level=None)
     try:
         for step in SCHEMA[:version]:
-            assert isinstance(step, str)
+            if callable(step):
+                step(conn)
+                continue
             for statement in filter(None, (s.strip() for s in step.split(";"))):
                 conn.execute(statement)
         if version:

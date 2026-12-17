@@ -6,8 +6,9 @@ the live table's own state keeps the leaver's name beside ``left``."""
 from __future__ import annotations
 
 import json
+from contextlib import ExitStack
 
-from tests.test_server_ws import _drain, _start_game, client  # noqa: F401
+from tests.test_server_ws import _drain, _four_humans, _start_game, client, clock  # noqa: F401
 
 
 def test_a_left_seat_lists_under_its_bots_name_and_a_present_or_dropped_one_under_its_own():
@@ -61,3 +62,32 @@ def test_a_seat_left_mid_game_is_the_bots_in_the_round_log_and_the_open_table_vi
         live = next(p for p in st["players"] if p["seat"] == want)
         assert live["left"] is True and live["name"] == "james"
         assert srv._reserved(room, want)
+
+
+def test_code_replacement_does_not_inherit_a_dropped_newcomers_queue_bar(request, monkeypatch):
+    from unittest.mock import Mock
+
+    from shengji.api import server as srv
+
+    tc = request.getfixturevalue("client")
+    now = request.getfixturevalue("clock")
+    bar = Mock()
+    monkeypatch.setattr(srv.MATCHMAKER, "left_open_table", bar)
+    with tc.websocket_connect("/ws") as host, ExitStack() as sockets:
+        code, room, _, peers = _four_humans(tc, host, sockets)
+        # An open-table join leaves its round on the seat across a disconnect.
+        seat = room.seats[1]
+        seat.joined_round = room.game.round_no
+        peers[0].close()
+        now["v"] += srv.TAKEOVER_AFTER + 1
+        with tc.websocket_connect("/ws?device=" + "d" * 22) as replacement:
+            replacement.send_json({"type": "table_join", "expect": "room", "code": code,
+                                   "seat": 1, "name": "newbie"})
+            state = _drain(replacement, "state")
+            assert state["you"] == 1
+            assert seat.queue_id is not None
+            assert state["took_seat"] == {"name": "amy", "is_bot": False}
+            replacement.send_json({"type": "table_leave"})
+            _drain(replacement, "left")
+            bar.assert_not_called()
+            assert seat.left_by_choice and not seat.is_bot

@@ -6,13 +6,14 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from shengji.ladder import keys
 from shengji.ladder.store import (DAY_SECONDS, REQ_META_DAYS, SCHEMA, ActionRow, LadderStore, NameTaken,
-                                  RoundRow, StrikeRow)
+                                  RecordConflict, RoundRow, StrikeRow)
 
 SECRET = b"s" * 32
 T0 = 1_800_000_000
@@ -258,7 +259,8 @@ def test_the_action_log_takes_only_the_next_seq(tmp_path):
                         StrikeRow(game_id=gid, bot_id="h_random", seat=1, rev=11, kind="timeout"))
     for bad in (_row(0), _row(3)):
         with pytest.raises(ValueError, match="not the next"):
-            store.append_action(bad, StrikeRow(game_id=gid, bot_id="h_random", seat=1, rev=99, kind="timeout"))
+            store.append_action(bad, StrikeRow(game_id=gid, bot_id="h_random", seat=bad.seat, rev=bad.rev,
+                                               kind="timeout"))
     rows = store.actions(gid)
     assert [(r.seq, r.cards, r.played, r.auto) for r in rows] == [(0, ("S2",), None, 0), (1, ("S2",), ("S3",), 1)]
     assert [(s.seat, s.rev, s.kind) for s in store.strikes(gid)] == [(1, 11, "timeout")]
@@ -295,3 +297,74 @@ def test_a_house_bot_is_created_once_with_no_key_or_tag(tmp_path):
     store.set_status("h_random", "disabled")
     got = store.bot("h_random")
     assert got is not None and got.want_games == 3 and got.status == "disabled"
+
+
+def _two_games(store: LadderStore) -> None:
+    store.ensure_house_bot(bot_id="h_a", name="A", policy="random")
+    store.ensure_house_bot(bot_id="h_b", name="B", policy="random")
+    for gid, bots in (("g_a", ["h_a", "h_b", "h_a", "h_b"]), ("g_b", ["h_b", "h_a", "h_b", "h_a"])):
+        store.create_game(game_id=gid, seed_secret=b"\x01" * 32, config={}, seats=bots, engine_digest="e1")
+
+
+def _logs(store: LadderStore) -> tuple[object, ...]:
+    return tuple((store.actions(g), store.strikes(g)) for g in ("g_a", "g_b"))
+
+
+def test_a_strike_must_belong_to_its_action(tmp_path):
+    store = _store(tmp_path)
+    _two_games(store)
+    act = ActionRow(game_id="g_a", seq=0, round_no=1, seat=0, rev=7, kind="pass", cards=(), auto=1)
+    before = _logs(store)
+    for wrong in (StrikeRow(game_id="g_b", bot_id="h_b", seat=1, rev=9, kind="timeout"),
+                  StrikeRow(game_id="g_b", bot_id="h_a", seat=0, rev=7, kind="timeout"),
+                  StrikeRow(game_id="g_a", bot_id="h_a", seat=2, rev=7, kind="timeout"),
+                  StrikeRow(game_id="g_a", bot_id="h_a", seat=0, rev=8, kind="timeout"),
+                  StrikeRow(game_id="g_a", bot_id="h_b", seat=0, rev=7, kind="timeout")):
+        with pytest.raises(ValueError, match="strike does not belong"):
+            store.append_action(act, wrong)
+        assert _logs(store) == before
+    with pytest.raises(ValueError, match="seat"):
+        store.append_action(replace(act, seat=4))
+    store.append_action(act, StrikeRow(game_id="g_a", bot_id="h_a", seat=0, rev=7, kind="timeout"))
+    assert [(s.game_id, s.seat, s.rev) for s in store.strikes("g_a")] == [("g_a", 0, 7)]
+    assert store.actions("g_b") == [] and store.strikes("g_b") == []
+
+
+def test_an_ended_game_takes_no_action_and_keeps_its_facts(tmp_path):
+    clock = Clock()
+    store = _store(tmp_path, clock)
+    _two_games(store)
+    store.append_action(ActionRow(game_id="g_a", seq=0, round_no=1, seat=0, rev=1, kind="pass", cards=()))
+    store.finish_game("g_a", status="finished", result={"winner_team": 0}, rated=True)
+    ended = store.game("g_a")
+    late = ActionRow(game_id="g_a", seq=1, round_no=1, seat=1, rev=2, kind="pass", cards=())
+    with pytest.raises(RecordConflict):
+        store.append_action(late)
+    assert len(store.actions("g_a")) == 1
+    clock.t = T0 + 99
+    store.finish_game("g_a", status="finished", result={"winner_team": 0}, rated=True)
+    assert store.game("g_a") == ended
+    for status, result, rated in (("finished", {"winner_team": 1}, True), ("finished", {"winner_team": 0}, False),
+                                  ("void", {"winner_team": 0}, True)):
+        with pytest.raises(RecordConflict):
+            store.finish_game("g_a", status=status, result=result, rated=rated)
+        assert store.game("g_a") == ended
+    with pytest.raises(ValueError):
+        store.finish_game("g_b", status="active", result=None, rated=False)
+
+
+def test_a_round_retry_must_match_and_an_ended_game_takes_no_new_round(tmp_path):
+    store = _store(tmp_path)
+    _two_games(store)
+    row = RoundRow(game_id="g_a", round_no=1, banker=0, banker_declared=True, trump="H", attacker_points=40,
+                   kitty_points=0, winner_team=0, level_change=1)
+    store.record_round(row)
+    store.record_round(row)
+    with pytest.raises(RecordConflict):
+        store.record_round(replace(row, winner_team=1))
+    assert store.rounds("g_a") == [row]
+    store.finish_game("g_a", status="finished", result=None, rated=True)
+    store.record_round(row)
+    with pytest.raises(RecordConflict):
+        store.record_round(replace(row, round_no=2))
+    assert store.rounds("g_a") == [row]

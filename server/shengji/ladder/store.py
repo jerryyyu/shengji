@@ -149,6 +149,12 @@ def ladder_db_path() -> Path:
     return data_dir() / "ladder.db"
 
 
+class RecordConflict(ValueError):
+    """A write that would change a settled record: a finished game, a
+    recorded round, or the log of an ended game. Voiding or correcting one
+    is a separate, explicit step."""
+
+
 class NameTaken(ValueError):
     """Another bot already holds the name, compared without case."""
 
@@ -475,17 +481,47 @@ class LadderStore:
         return [_game(r) for r in rows]
 
     def finish_game(self, game_id: str, *, status: str, result: Mapping[str, Any] | None, rated: bool) -> None:
-        with closing(self._open()) as conn:
-            conn.execute("UPDATE ladder_games SET status = ?, result_json = ?, rated = ?, ended_at = ? "
-                         "WHERE id = ?",
-                         (status, json.dumps(dict(result), sort_keys=True) if result is not None else None,
-                          int(rated), self._now(), game_id))
+        """Move an ``active`` game to a terminal status. Repeating the same
+        terminal facts (a resumed game finishing again) is a no-op; any
+        other change to an ended game raises ``RecordConflict``."""
+        if status == "active":
+            raise ValueError("finish_game takes a terminal status")
+        result_json = json.dumps(dict(result), sort_keys=True) if result is not None else None
+
+        def write(conn: sqlite3.Connection) -> None:
+            row = conn.execute("SELECT status, result_json, rated FROM ladder_games WHERE id = ?",
+                               (game_id,)).fetchone()
+            if row is None:
+                raise KeyError("no such game")
+            if row["status"] != "active":
+                if (row["status"], row["result_json"], bool(row["rated"])) == (status, result_json, rated):
+                    return
+                raise RecordConflict("the game has already ended with other facts")
+            conn.execute("UPDATE ladder_games SET status = ?, result_json = ?, rated = ?, ended_at = ? WHERE id = ?",
+                         (status, result_json, int(rated), self._now(), game_id))
+
+        self._write(write)
 
     def append_action(self, action: ActionRow, strike: StrikeRow | None = None) -> None:
         """One accepted decision, and the strike it carries, in one
-        transaction. ``seq`` must be the next in the game's log: a gap or a
-        repeat raises and writes nothing."""
+        transaction, only while the game is ``active``. ``seq`` must be the
+        next in the game's log, and a strike must name the action's game,
+        seat and rev and the bot holding that seat; otherwise it raises and
+        writes nothing."""
         def write(conn: sqlite3.Connection) -> None:
+            game = conn.execute("SELECT status, seats_json FROM ladder_games WHERE id = ?",
+                                (action.game_id,)).fetchone()
+            if game is None:
+                raise KeyError("no such game")
+            if game["status"] != "active":
+                raise RecordConflict("the game has ended; its log is closed")
+            seats = json.loads(game["seats_json"])
+            if not 0 <= action.seat < len(seats):
+                raise ValueError("the action's seat is not at this table")
+            if strike is not None and ((strike.game_id, strike.seat, strike.rev) != (action.game_id, action.seat,
+                                                                                    action.rev)
+                                       or strike.bot_id != seats[action.seat]):
+                raise ValueError("the strike does not belong to this action's game, seat, rev and bot")
             last = conn.execute("SELECT MAX(seq) AS s FROM ladder_actions WHERE game_id = ?",
                                 (action.game_id,)).fetchone()["s"]
             expected = 0 if last is None else int(last) + 1
@@ -520,14 +556,31 @@ class LadderStore:
                           kind=r["kind"], at=int(r["at"])) for r in rows]
 
     def record_round(self, row: RoundRow) -> None:
-        """A finished round; recording it again (a resumed game replaying
-        its log) replaces it with the same values."""
-        with closing(self._open()) as conn:
+        """A finished round of an ``active`` game. Recording the same round
+        again (a resumed game replaying its log) is a no-op; a round already
+        recorded with other facts raises ``RecordConflict``."""
+        values = (row.banker, int(row.banker_declared), row.trump, row.attacker_points, row.kitty_points,
+                  row.winner_team, row.level_change)
+
+        def write(conn: sqlite3.Connection) -> None:
+            old = conn.execute("SELECT banker, banker_declared, trump, attacker_points, kitty_points, winner_team, "
+                               "level_change FROM ladder_rounds WHERE game_id = ? AND round_no = ?",
+                               (row.game_id, row.round_no)).fetchone()
+            if old is not None:
+                if tuple(old) == values:
+                    return
+                raise RecordConflict("the round is already recorded with other facts")
+            game = conn.execute("SELECT status FROM ladder_games WHERE id = ?", (row.game_id,)).fetchone()
+            if game is None:
+                raise KeyError("no such game")
+            if game["status"] != "active":
+                raise RecordConflict("the game has ended; its rounds are closed")
             conn.execute(
-                "INSERT OR REPLACE INTO ladder_rounds(game_id, round_no, banker, banker_declared, trump, "
-                "attacker_points, kitty_points, winner_team, level_change) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (row.game_id, row.round_no, row.banker, int(row.banker_declared), row.trump,
-                 row.attacker_points, row.kitty_points, row.winner_team, row.level_change))
+                "INSERT INTO ladder_rounds(game_id, round_no, banker, banker_declared, trump, attacker_points, "
+                "kitty_points, winner_team, level_change) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (row.game_id, row.round_no, *values))
+
+        self._write(write)
 
     def rounds(self, game_id: str) -> list[RoundRow]:
         with closing(self._open()) as conn:

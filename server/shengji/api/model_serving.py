@@ -36,6 +36,13 @@ def _semaphore() -> asyncio.Semaphore:
     return sem
 
 
+def search_busy() -> bool:
+    """Whether a model search on this loop holds a permit or waits for one.
+    Ladder house bots wait while it does: human rooms go first."""
+    sem = _SEMAPHORES.get(asyncio.get_running_loop())
+    return sem is not None and (sem.locked() or bool(getattr(sem, "_waiters", None)))
+
+
 async def _send(emit: Callable[..., Any], kind: str, **fields: Any) -> None:
     result = emit(kind, **fields)
     if inspect.isawaitable(result):

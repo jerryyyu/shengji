@@ -17,7 +17,8 @@ seat ``action_deadline_s``. A missed deadline is answered by
 ``actions.autoplay`` and costs a strike; ``illegal_per_decision`` illegal
 attempts do the same. A seat with ``strikes_in_row`` strikes in a row or
 ``strikes_per_match`` in all is forfeited and autoplayed to the end. House
-seats have no clock.
+seats have no clock, and a house bot that gives no answer (its model
+worker down or failing) is autoplayed for that decision, with no strike.
 
 **The log is the truth.** An accepted decision is written to
 ``ladder_actions`` before it changes the round or is acknowledged. A game
@@ -50,6 +51,7 @@ from ..engine.legal import IllegalPlay
 from ..engine.round import KITTY_SIZE, Round, actual_play_after
 from .actions import Action, ActionType, BadAction, DecisionType, autoplay, decode
 from .house import Bot, house_bot
+from .model_worker import HouseUnavailable
 from .store import ActionRow, GameRow, LadderStore, RoundRow, StrikeRow
 from .view import DEAL_CARDS, LadderSeat, Strikes, seat_view
 
@@ -60,6 +62,7 @@ AUTO_NONE = 0  # the seat itself
 AUTO_TIMEOUT = 1  # autoplay after a missed deadline, with a strike
 AUTO_ILLEGAL = 2  # autoplay after too many illegal attempts, with a strike
 AUTO_FORFEIT = 3  # autoplay for a forfeited seat, no strike
+AUTO_HOUSE = 4  # autoplay for a house seat whose bot gave no answer, no strike
 STRIKE_KIND = {AUTO_TIMEOUT: "timeout", AUTO_ILLEGAL: "illegal_cap"}
 
 DEAL_CARD_ENV = "SHENGJI_LADDER_DEAL_CARD_S"
@@ -392,7 +395,11 @@ class LadderTable:
         for seat in sorted(self._house):
             if rnd.phase != "deal" or not rnd.declare_options(seat):
                 continue
-            cards = await self._house[seat].declare(self.view(seat), self._house_rng(seat))
+            try:
+                cards = await self._house[seat].declare(self.view(seat), self._house_rng(seat))
+            except HouseUnavailable:
+                log.warning("ladder house bot unavailable game=%s seat=%d kind=declare", self.game_id, seat)
+                continue
             if not cards:
                 continue
             try:
@@ -421,13 +428,18 @@ class LadderTable:
     async def _house_decide(self, seat: int, kind: DecisionType) -> None:
         bot = self._house[seat]
         view, rng = self.view(seat), self._house_rng(seat)
-        if kind == "declare":
-            cards = await bot.declare(view, rng)
-            action = Action("declare", tuple(cards)) if cards else Action("pass")
-        elif kind == "bury":
-            action = Action("bury", tuple(await bot.bury(view, rng)))
-        else:
-            action = Action("play", tuple(await bot.play(view, rng)))
+        try:
+            if kind == "declare":
+                cards = await bot.declare(view, rng)
+                action = Action("declare", tuple(cards)) if cards else Action("pass")
+            elif kind == "bury":
+                action = Action("bury", tuple(await bot.bury(view, rng)))
+            else:
+                action = Action("play", tuple(await bot.play(view, rng)))
+        except HouseUnavailable:
+            log.warning("ladder house bot unavailable game=%s seat=%d kind=%s", self.game_id, seat, kind)
+            await self._shield(self._locked_auto(seat, kind, AUTO_HOUSE))
+            return
         try:
             await self._shield(self._locked_commit(seat, action, AUTO_NONE))
         except IllegalPlay:

@@ -334,7 +334,8 @@ def _name(body: Mapping[str, object]) -> str:
         raise ApiError(400, "bad_request", "name: 3 to 32 letters, digits, spaces, '_', '.' or '-', "
                                            "starting with a letter or digit")
     name = name.strip()
-    if name.lower() in RESERVED_NAMES or chat_filter.contains(name):
+    # "house" also starts every house bot's name ("House R56")
+    if name.lower() in RESERVED_NAMES or name.lower().startswith("house") or chat_filter.contains(name):
         raise ApiError(400, "bad_request", "that name is not allowed", extra={"reason": "name_not_allowed"})
     return name
 

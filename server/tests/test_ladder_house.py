@@ -1,0 +1,349 @@
+"""House bots Standard and R56 (``ladder.house.ModelBot``) and the child
+process they decide in (``ladder.model_worker``).
+
+Witnesses: model house seats play legal moves through full games, built by
+the server's own path (the served bot, and Standard over it); a killed
+worker leaves its seat autoplayed with no strike and a new worker answers
+after the backoff; a worker past its time is killed and its decision
+autoplayed; the model-table cap holds; shutdown kills the worker and leaves
+the game resumable, with no move autoplayed for it; with the ladder off, or
+with only Random seated, no worker spawns; the brake holds a decision while
+a human model search runs; registration refuses house names."""
+from __future__ import annotations
+
+import asyncio
+import os
+import random
+import signal
+import time
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from shengji.api import model_serving
+from shengji.ladder import routes
+from shengji.ladder.config import MODEL_POLICIES, LadderSettings
+from shengji.ladder.house import NAMES, ModelBot, RandomBot, house_bot
+from shengji.ladder.matchmaker import Entry, Matchmaker, house_id
+from shengji.ladder.model_worker import HouseUnavailable, ModelWorker
+from shengji.ladder.store import LadderStore
+from shengji.ladder.table import AUTO_HOUSE, AUTO_NONE, LadderTable, LoopClock, Runtime, TableConfig
+from shengji.ladder.view import LadderSeat
+from tests.ladder_house_helpers import BUILDER
+from tests.ladder_table_helpers import Remote, inline_db
+from tests.test_relaxed_bots import synthetic_package
+
+QUICK = TableConfig(deal_card_s=0.0005, round_pause_s=0.0, start_level="K")
+GAME_ID = "g_0011223344556677"
+
+
+@pytest.fixture(scope="module")
+def sf_package(tmp_path_factory: pytest.TempPathFactory) -> tuple[str, str]:
+    return synthetic_package(tmp_path_factory.mktemp("sf"))
+
+
+@pytest.fixture
+def cheap_env(sf_package: tuple[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    """The worker's child builds the smart bot as the served one and
+    Standard over it from the synthetic package."""
+    monkeypatch.setenv("SHENGJI_BOT", "smart")
+    monkeypatch.setenv("OSJ_TEST_SF_PACKAGE", sf_package[0])
+    monkeypatch.setenv("OSJ_TEST_SF_SHA256", sf_package[1])
+
+
+def _worker(**kw: object) -> ModelWorker:
+    return ModelWorker(builder=BUILDER, **kw)  # type: ignore[arg-type]
+
+
+def _table(tmp: Path, policies: dict[int, str], worker: ModelWorker, *, secret: bytes = bytes(32),
+           config: TableConfig = QUICK) -> LadderTable:
+    """A table whose seats are the house ``policies`` by seat, the rest remote."""
+    store = LadderStore(tmp / "ladder.db")
+    seats = []
+    for s in range(4):
+        policy = policies.get(s)
+        if policy is None:
+            store.create_bot(bot_id=f"b_r{s}", name=f"seat{s}", description="", reg_tag=f"{s:016x}",
+                             key_hash=f"{s:064x}")
+            seats.append(LadderSeat(bot_id=f"b_r{s}", name=f"seat{s}", house=False))
+        else:
+            store.ensure_house_bot(bot_id=house_id(policy), name=NAMES[policy], policy=policy)
+            seats.append(LadderSeat(bot_id=house_id(policy), name=NAMES[policy], house=True))
+    row = store.create_game(game_id=GAME_ID, seed_secret=secret, config=config.__dict__,
+                            seats=[s.bot_id for s in seats], engine_digest="test")
+    house = {s: house_bot(p, worker) for s, p in policies.items()}
+    return LadderTable(row, seats, house=house, runtime=Runtime(store, LoopClock(), inline_db))
+
+
+async def _until(done: Callable[[], bool], timeout: float) -> None:
+    end = time.monotonic() + timeout
+    while not done():
+        if time.monotonic() > end:
+            raise AssertionError("timed out")
+        await asyncio.sleep(0.01)
+
+
+async def _run(table: LadderTable, done: Callable[[], bool] | None = None, timeout: float = 240.0) -> None:
+    """Play ``table`` with a remote driver until it ends (or ``done``)."""
+    remote = Remote(table)
+    driver = asyncio.ensure_future(remote.run())
+    task = table.start()
+    try:
+        await _until(lambda: task.done() or (done is not None and done()), timeout)
+        if task.done():
+            task.result()
+    finally:
+        if not task.done():
+            await table.stop()
+        driver.cancel()
+        await asyncio.gather(driver, return_exceptions=True)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    # a killed child not yet reaped is a zombie: gone for every purpose here
+    try:
+        waited, _ = os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        return False
+    return waited == 0
+
+
+# ------------------------------------------------------------ full games
+@pytest.mark.parametrize("seed", [0, 1])
+def test_model_house_seats_play_legal_moves_through_full_games(tmp_path, cheap_env, seed):
+    worker = _worker()
+    table = _table(tmp_path, {0: "r56", 2: "standard", 3: "random"}, worker, secret=bytes([seed]) * 32)
+
+    async def main() -> None:
+        try:
+            await _run(table)
+        finally:
+            await worker.close()
+
+    asyncio.run(main())
+    store = table._rt.store
+    game = store.game(table.game_id)
+    assert game is not None and game.status == "finished" and table.game.game_over
+    log = store.actions(table.game_id)
+    # every model seat's decision was the worker's own, accepted as legal
+    model = [r for r in log if r.seat in (0, 2)]
+    assert {r.kind for r in model} >= {"play", "pass"}
+    assert model and all(r.auto == AUTO_NONE for r in model)
+    assert [r.round_no for r in store.rounds(table.game_id)] == list(range(1, table.game.round_no + 1))
+    assert not store.strikes(table.game_id)
+    assert (worker.spawns, worker.failures) == (1, 0)
+
+
+def test_the_model_bots_are_the_ones_a_room_builds(cheap_env, sf_package, monkeypatch):
+    from shengji.api import server
+    from tests.ladder_house_helpers import build
+    monkeypatch.setattr(server, "RELAXED_SF_PACKAGE", server.RELAXED_SF_PACKAGE)
+    monkeypatch.setattr(server, "RELAXED_SF_SHA256", server.RELAXED_SF_SHA256)
+    r56, standard = build("r56", 5), build("standard", 5)
+    served = server.make_bot("smart", seed=5)
+    assert type(r56) is type(served) and r56.policy_name == "smart"
+    relaxed = server.make_relaxed_bot(served, 5)
+    assert relaxed is not served and type(standard) is type(relaxed)
+    assert standard.policy_name == relaxed.policy_name
+
+
+def test_a_missing_standard_package_never_plays_the_served_bot_as_standard(monkeypatch, tmp_path):
+    from shengji.api import server
+    from shengji.ladder.model_worker import build_house_bot
+    monkeypatch.setenv("SHENGJI_BOT", "smart")
+    monkeypatch.setattr(server, "RELAXED_SF_PACKAGE", str(tmp_path / "absent.npz"))
+    with pytest.raises(RuntimeError, match="Standard package"):
+        build_house_bot("standard", 1)
+
+
+# ------------------------------------------------------------ failures
+def test_a_killed_worker_autoplays_the_seat_without_a_strike_and_restarts(tmp_path, cheap_env):
+    worker = _worker(backoff_s=0.3)
+    table = _table(tmp_path, {0: "r56", 1: "r56", 2: "standard"}, worker, config=replace(QUICK, start_level="2"))
+    store = table._rt.store
+    killed: list[int] = []
+
+    def answered(after: int = 0) -> int:
+        return sum(1 for r in store.actions(table.game_id)[after:] if r.seat in (0, 1, 2) and r.auto == AUTO_NONE)
+
+    async def main() -> None:
+        remote = Remote(table)
+        driver = asyncio.ensure_future(remote.run())
+        task = table.start()
+        try:
+            await _until(lambda: answered() >= 20, 60)
+            pid = worker.pid
+            assert pid is not None
+            killed.append(pid)
+            os.kill(pid, signal.SIGKILL)
+            await _until(lambda: any(r.auto == AUTO_HOUSE for r in store.actions(table.game_id)), 30)
+            mark = len(store.actions(table.game_id))
+            await _until(lambda: worker.spawns == 2 and answered(mark) >= 5, 60)
+            assert not task.done()
+        finally:
+            await table.stop()
+            await worker.close()
+            driver.cancel()
+            await asyncio.gather(driver, return_exceptions=True)
+
+    asyncio.run(main())
+    log = store.actions(table.game_id)
+    autoplayed = [r for r in log if r.auto == AUTO_HOUSE]
+    assert autoplayed and all(r.seat in (0, 1, 2) for r in autoplayed)
+    assert not store.strikes(table.game_id)
+    assert worker.failures >= 1 and not _alive(killed[0])
+    assert table.status == "paused" and store.game(table.game_id).status == "active"
+
+
+def test_a_worker_past_its_time_is_killed_and_the_decision_fails(cheap_env, monkeypatch, tmp_path):
+    monkeypatch.setenv("OSJ_TEST_HANG", "r56")
+    worker = _worker(timeout_s=1.0, backoff_s=30.0)
+    table = _table(tmp_path, {0: "r56"}, worker)
+
+    async def main() -> None:
+        table.game.rng.seed(1)
+        table.game.start_round()
+        while table.game.round is not None and table.game.round.phase == "deal":
+            table.game.round.deal_next()
+        view = table.view(0)
+        started = time.monotonic()
+        with pytest.raises(HouseUnavailable):
+            await ModelBot("r56", worker).play(view, random.Random(0))
+        assert time.monotonic() - started < 10
+        pid = worker.pid
+        assert pid is None and worker.failures == 1
+        # inside the backoff a decision fails at once, with no new child
+        with pytest.raises(HouseUnavailable, match="restarting"):
+            await worker.decide("r56", "play", view, 1)
+        assert worker.spawns == 1
+        await worker.close()
+
+    asyncio.run(main())
+
+
+# ------------------------------------------------------------ the cap
+def _mm(tmp: Path, *, house: tuple[str, ...], max_model_tables: int, seed: int = 0) -> Matchmaker:
+    s = LadderSettings(enabled=True, max_tables=6, max_model_tables=max_model_tables, house=house)
+    return Matchmaker(s, Runtime(LadderStore(tmp / "ladder.db"), LoopClock(), inline_db), engine="test",
+                      now=lambda: 1000.0, rng=random.Random(seed), worker=_worker())
+
+
+@pytest.mark.parametrize(("cap", "seed"), [(1, 0), (1, 1), (2, 2), (0, 3)])
+def test_no_more_tables_than_the_cap_hold_a_model_seat(tmp_path, cap, seed):
+    mm = _mm(tmp_path, house=("standard", "r56"), max_model_tables=cap, seed=seed)
+    # six bots of one network: each opens its own table
+    for n in range(6):
+        mm.queue[f"b_{n}"] = Entry(f"b_{n}", f"b_{n}", seen=1000.0, reg_tag="one-network")
+    plans = mm.plan()
+    model = [p for p in plans if any(policy in MODEL_POLICIES for _, policy in p.house)]
+    assert len(plans) == 6 and len(model) == cap
+    assert all(policy == "random" for p in plans if p not in model for _, policy in p.house)
+    assert mm.worker.pid is None
+
+
+def test_a_running_model_table_takes_the_only_model_slot(tmp_path):
+    mm = _mm(tmp_path, house=("r56",), max_model_tables=1)
+    running = _table(tmp_path, {1: "r56", 2: "random", 3: "random"}, mm.worker)
+    mm.tables[running.game_id] = running
+    try:
+        mm.queue["b_x"] = Entry("b_x", "b_x", seen=1000.0, reg_tag="x")
+        (plan,) = mm.plan()
+        assert {policy for _, policy in plan.house} == {"random"}
+    finally:
+        mm.tables.clear()
+
+
+# ------------------------------------------------------------ lifecycle
+def test_shutdown_kills_the_worker_and_leaves_the_game_resumable(tmp_path, cheap_env):
+    mm = _mm(tmp_path, house=("r56",), max_model_tables=1)
+    table = _table(tmp_path, {0: "r56", 1: "r56", 3: "r56"}, mm.worker, config=replace(QUICK, start_level="2"))
+    store = table._rt.store
+
+    async def main() -> None:
+        remote = Remote(table)
+        driver = asyncio.ensure_future(remote.run())
+        mm._launch(table)
+        try:
+            await _until(lambda: len(store.actions(table.game_id)) >= 30 and mm.worker.pid is not None, 60)
+            # stop while a model decision is likely in flight
+            pid = mm.worker.pid
+            assert pid is not None
+            await mm.stop()
+            assert not _alive(pid) and mm.worker.pid is None and mm.worker.closed
+        finally:
+            driver.cancel()
+            await asyncio.gather(driver, return_exceptions=True)
+
+    asyncio.run(main())
+    assert table.status == "paused" and store.game(table.game_id).status == "active"
+    assert not any(r.auto == AUTO_HOUSE for r in store.actions(table.game_id))
+    # the next process resumes it from its log
+    resumed = LadderTable.resume(Runtime(store, LoopClock(), inline_db), table.game_id,
+                                 lambda policy: RandomBot())
+    assert resumed.replaying
+
+
+def test_with_the_ladder_off_or_only_random_seated_no_worker_spawns(tmp_path, monkeypatch):
+    spawned: list[object] = []
+    monkeypatch.setattr(ModelWorker, "_spawn", lambda self: spawned.append(self))
+    built: list[object] = []
+    real_init = ModelWorker.__init__
+
+    def counting(self: ModelWorker, **kw: object) -> None:
+        built.append(self)
+        real_init(self, **kw)  # type: ignore[arg-type]
+    monkeypatch.setattr(ModelWorker, "__init__", counting)
+
+    async def main() -> None:
+        assert await routes.startup(LadderSettings(enabled=False)) is None
+        assert routes.health() == {"enabled": False}
+        await routes.shutdown()
+
+    asyncio.run(main())
+    assert not built and not spawned
+
+    worker = _worker()
+    table = _table(tmp_path, {0: "random", 1: "random", 2: "random"}, worker)
+    asyncio.run(_run(table))
+    assert table.status == "finished" and not spawned and worker.pid is None
+
+
+# ------------------------------------------------------------ the brake
+def test_the_brake_holds_a_decision_while_a_human_model_search_runs(tmp_path, cheap_env):
+    worker = _worker()
+    table = _table(tmp_path, {0: "r56"}, worker)
+
+    async def main() -> None:
+        release = asyncio.Event()
+        human = asyncio.ensure_future(model_serving.run_model_search(release.wait, lambda *a, **k: None))
+        await asyncio.sleep(0.05)
+        assert model_serving.search_busy()
+        table.game.rng.seed(1)
+        table.game.start_round()
+        while table.game.round is not None and table.game.round.phase == "deal":
+            table.game.round.deal_next()
+        decision = asyncio.ensure_future(worker.decide("r56", "declare", table.view(0), 3))
+        await asyncio.sleep(0.5)
+        assert not decision.done() and worker.pid is None
+        release.set()
+        await human
+        assert not model_serving.search_busy()
+        await asyncio.wait_for(decision, 60)
+        assert worker.pid is not None
+        await worker.close()
+
+    asyncio.run(main())
+
+
+def test_registration_refuses_house_names():
+    from shengji.ladder.routes import ApiError, _name
+    for name in ("House R56", "house standard", "Housebot", "random"):
+        with pytest.raises(ApiError):
+            _name({"name": name})
+    assert _name({"name": "My Bot"}) == "My Bot"

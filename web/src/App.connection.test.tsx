@@ -112,6 +112,33 @@ it("at the table the full screen comes 30 s after the drop, when the server's se
   expect(lost()?.textContent).toContain("A bot holds your seat.");
 });
 
+it("a dropped Nearby seat retries the host without offering a solo bot game", async () => {
+  const { ws, LOST_AFTER_MS } = await mount();
+  const mode = await import("./offlineMode");
+  const link = vi.fn(() => new FakeWS() as unknown as WebSocket);
+  act(() => {
+    mode.setOffline(true);
+    mode.setNearbySession(true);
+    ws.conn.useNearby(link);
+  });
+  act(() => latest().open());
+  act(() => latest().deliver(playing));
+  act(() => latest().close());
+  act(() => { vi.advanceTimersByTime(LOST_AFTER_MS); });
+  expect(lost()).not.toBeNull();
+  expect(host.querySelector(".conn-lost-bots")).toBeNull();
+  expect(lost()?.querySelector(".conn-lost-body")).toBeNull();
+  expect(lost()?.hasAttribute("aria-describedby")).toBe(false);
+  const attempts = link.mock.calls.length;
+  act(() => host.querySelector<HTMLButtonElement>(".conn-lost-retry")!.click());
+  act(() => { vi.advanceTimersByTime(0); });
+  expect(link).toHaveBeenCalledTimes(attempts + 1);
+  act(() => latest().open());
+  act(() => latest().deliver(playing));
+  expect(lost()).toBeNull();
+  expect(host.querySelector(".table-screen")).not.toBeNull();
+});
+
 it("at the table a drop shows the pill, Retry at 10 s, the full screen at 30 s, and a reconnect resumes the seat and clears it", async () => {
   const { ws, RETRY_AFTER_MS, LOST_AFTER_MS } = await mount();
   ws.saveName("Me");

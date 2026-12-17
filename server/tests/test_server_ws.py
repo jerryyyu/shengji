@@ -1574,7 +1574,7 @@ def test_play_shape_distinguishes_tractor_from_two_pair_throw():
     import random
 
     from shengji.ai.heuristic import HeuristicBot
-    from shengji.api.server import play_shape
+    from shengji.api.table_view import play_shape
     from shengji.engine.game import Game
 
     g = Game(random.Random(5))

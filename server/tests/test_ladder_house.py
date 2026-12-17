@@ -220,7 +220,7 @@ def test_a_worker_past_its_time_is_killed_and_the_decision_fails(cheap_env, monk
         assert pid is None and worker.failures == 1
         # inside the backoff a decision fails at once, with no new child
         with pytest.raises(HouseUnavailable, match="restarting"):
-            await worker.decide("r56", "play", view, 1)
+            await worker.decide("r56", "play", view, seed=1)
         assert worker.spawns == 1
         await worker.close()
 
@@ -230,8 +230,10 @@ def test_a_worker_past_its_time_is_killed_and_the_decision_fails(cheap_env, monk
 # ------------------------------------------------------------ the cap
 def _mm(tmp: Path, *, house: tuple[str, ...], max_model_tables: int, seed: int = 0) -> Matchmaker:
     s = LadderSettings(enabled=True, max_tables=6, max_model_tables=max_model_tables, house=house)
-    return Matchmaker(s, Runtime(LadderStore(tmp / "ladder.db"), LoopClock(), inline_db), engine="test",
-                      now=lambda: 1000.0, rng=random.Random(seed), worker=_worker())
+    mm = Matchmaker(s, Runtime(LadderStore(tmp / "ladder.db"), LoopClock(), inline_db), engine="test",
+                    now=lambda: 1000.0, rng=random.Random(seed))
+    mm.worker = _worker()
+    return mm
 
 
 @pytest.mark.parametrize(("cap", "seed"), [(1, 0), (1, 1), (2, 2), (0, 3)])
@@ -291,7 +293,10 @@ def test_shutdown_kills_the_worker_and_leaves_the_game_resumable(tmp_path, cheap
 
 def test_with_the_ladder_off_or_only_random_seated_no_worker_spawns(tmp_path, monkeypatch):
     spawned: list[object] = []
-    monkeypatch.setattr(ModelWorker, "_spawn", lambda self: spawned.append(self))
+
+    def spawn(self: ModelWorker) -> None:
+        spawned.append(self)
+    monkeypatch.setattr(ModelWorker, "_spawn", spawn)
     built: list[object] = []
     real_init = ModelWorker.__init__
 
@@ -328,7 +333,7 @@ def test_the_brake_holds_a_decision_while_a_human_model_search_runs(tmp_path, ch
         table.game.start_round()
         while table.game.round is not None and table.game.round.phase == "deal":
             table.game.round.deal_next()
-        decision = asyncio.ensure_future(worker.decide("r56", "declare", table.view(0), 3))
+        decision = asyncio.ensure_future(worker.decide("r56", "declare", table.view(0), seed=3))
         await asyncio.sleep(0.5)
         assert not decision.done() and worker.pid is None
         release.set()

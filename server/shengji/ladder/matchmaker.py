@@ -145,8 +145,7 @@ class Plan:
 
 class Matchmaker:
     def __init__(self, settings: LadderSettings, runtime: Runtime, *, engine: str,
-                 now: Callable[[], float] = time.time, rng: random.Random | None = None,
-                 worker: ModelWorker | None = None) -> None:
+                 now: Callable[[], float] = time.time, rng: random.Random | None = None) -> None:
         self.settings = settings
         self.runtime = runtime
         self.store = runtime.store
@@ -168,7 +167,7 @@ class Matchmaker:
         self._transitions: set[asyncio.Task[None]] = set()
         self._pruned = -math.inf
         # built here but spawned only by a model seat's first decision
-        self.worker = worker if worker is not None else ModelWorker()
+        self.worker = ModelWorker()
 
     # -------------------------------------------------------- lifecycle
     async def start(self) -> None:

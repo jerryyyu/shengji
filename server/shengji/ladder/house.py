@@ -55,7 +55,7 @@ class ModelBot:
         self.worker = worker
 
     async def _ask(self, kind: Kind, view: View, rng: random.Random) -> list[str] | None:
-        return await self.worker.decide(self.policy, kind, view, rng.getrandbits(63))
+        return await self.worker.decide(self.policy, kind, view, seed=rng.getrandbits(63))
 
     async def declare(self, view: View, rng: random.Random) -> list[str] | None:
         return await self._ask("declare", view, rng)

@@ -18,6 +18,9 @@ nothing, sends no later frame and drains its worker.
   `test_a_cancel_while_awaiting_a_remote_seat_commits_nothing`.
 - `test_ladder_routes.py`: `Env` and `answer_until`, as in
   `test_a_shutdown_answers_an_open_long_poll_and_commits_nothing`.
+- `test_ladder_house.py`: a shutdown while a model house bot thinks in its
+  worker process kills the worker and autoplays nothing,
+  `test_shutdown_kills_the_worker_and_leaves_the_game_resumable`.
 
 ## 2. Round replaced during an await
 
@@ -67,6 +70,9 @@ offers it again, and a repeat after an unconfirmed success writes nothing new.
   `test_a_kill_after_the_write_and_before_the_apply_resumes_from_the_log`; the
   server's own startup resuming it and its queue: `test_ladder_routes.py`,
   `test_a_game_running_at_shutdown_resumes_at_startup`.
+- `test_ladder_house.py`: a model worker killed mid-game leaves its house seats
+  autoplayed with no strike and a new worker answers after the backoff,
+  `test_a_killed_worker_autoplays_the_seat_without_a_strike_and_restarts`.
 - #1790 (the iOS origin move): a pure `OriginMoveLedger` driven through interrupted
   launches in `web/ios/App/AppChecks/OriginMove/main.swift`, on that PR's branch.
 

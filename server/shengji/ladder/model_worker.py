@@ -21,7 +21,7 @@ exists then.
   that dies or runs past ``timeout_s`` is killed; until ``backoff`` has
   passed every decision fails at once, then the next one spawns a new
   child. The backoff doubles with each failure in a row, up to
-  ``backoff_max_s``.
+  ``BACKOFF_MAX_S``.
 - ``close`` kills the child (server shutdown). A decision in flight then
   ends at once.
 """
@@ -39,12 +39,14 @@ import random
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, Protocol, cast
 
 from ..api import model_serving
+from ..engine.round import Round
 from .view import view_to_round
 
 log = logging.getLogger(__name__)
@@ -72,12 +74,27 @@ class _Dead(Exception):
     """The child died, closed its pipe or ran past its time."""
 
 
+class SeatBot(Protocol):
+    """What a room's bot answers, on an engine round, for one seat."""
+
+    def decide_declare(self, rnd: Round, seat: int, *, final: bool = False) -> list[str] | None: ...
+
+    def decide_bury(self, rnd: Round, seat: int) -> list[str]: ...
+
+    def decide_play(self, rnd: Round, seat: int) -> list[str]: ...
+
+
+Request = tuple[int, str, str, int, Kind, dict[str, Any], int]
+Reply = tuple[int, str, object]
+
+
 # ------------------------------------------------------------- the child
-def build_house_bot(policy: str, seed: int) -> Any:
+def build_house_bot(policy: str, seed: int) -> SeatBot:
     """The bot a room builds for ``policy``: the served bot for ``r56``, its
     relaxed wrap for ``standard``. A Standard whose package is missing would
-    be the served bot under Standard's name, so it raises instead."""
-    from ..api import server
+    be the served bot under Standard's name, so it raises instead. The
+    server module is imported here, in the child: it imports the ladder."""
+    server = importlib.import_module("shengji.api.server")
     served = server.make_bot(os.environ.get("SHENGJI_BOT", "mc"), seed=seed)
     if policy == "r56":
         return served
@@ -89,12 +106,12 @@ def build_house_bot(policy: str, seed: int) -> Any:
     raise ValueError(f"not a model policy: {policy}")
 
 
-def _resolve(path: str) -> Callable[[str, int], Any]:
+def _resolve(path: str) -> Callable[[str, int], SeatBot]:
     module, _, name = path.partition(":")
     return getattr(importlib.import_module(module), name)
 
 
-def _decide(bot: Any, kind: Kind, view: Mapping[str, Any], rng: random.Random) -> list[str] | None:
+def _decide(bot: SeatBot, kind: Kind, view: Mapping[str, Any], *, rng: random.Random) -> list[str] | None:
     seat = int(view["you"])
     rnd = view_to_round(view, rng)
     if kind == "declare":
@@ -105,56 +122,81 @@ def _decide(bot: Any, kind: Kind, view: Mapping[str, Any], rng: random.Random) -
     return list(bot.decide_play(rnd, seat))
 
 
+class _Bots:
+    """The child's bots, one per game, seat and policy, built on first use
+    with the seed of that first decision; the least recently used go first."""
+
+    def __init__(self, build: Callable[[str, int], SeatBot]) -> None:
+        self.build = build
+        self.bots: OrderedDict[tuple[str, int, str], SeatBot] = OrderedDict()
+
+    def get(self, game_id: str, seat: int, policy: str, *, seed: int) -> SeatBot:
+        key = (game_id, seat, policy)
+        bot = self.bots.get(key)
+        if bot is None:
+            bot = self.bots[key] = self.build(policy, seed & 0x7FFFFFFF)
+            while len(self.bots) > BOT_CACHE:
+                self.bots.popitem(last=False)
+        self.bots.move_to_end(key)
+        return bot
+
+    def answer(self, request: Request) -> Reply:
+        seq, policy, game_id, seat, kind, view, seed = request
+        try:
+            bot = self.get(game_id, seat, policy, seed=seed)
+            return seq, "ok", _decide(bot, kind, view, rng=random.Random(seed))
+        except Exception as exc:  # noqa: BLE001 - the parent autoplays; the child serves on
+            return seq, "error", type(exc).__name__
+
+
 def serve(conn: Connection, builder: str) -> None:
     """The child's loop: answer each request ``(seq, policy, game_id, seat,
     kind, view, seed)`` with ``(seq, "ok", cards)`` or ``(seq, "error",
     class name)``, until the pipe closes."""
     with contextlib.suppress(OSError):
         os.nice(NICE)
-    build = _resolve(builder)
-    bots: OrderedDict[tuple[str, int, str], Any] = OrderedDict()
+    bots = _Bots(_resolve(builder))
     while True:
         try:
-            seq, policy, game_id, seat, kind, view, seed = pickle.loads(conn.recv_bytes())
+            request: Request = pickle.loads(conn.recv_bytes())
+            conn.send_bytes(pickle.dumps(bots.answer(request)))
         except (EOFError, OSError):
-            return
-        try:
-            key = (game_id, seat, policy)
-            bot = bots.get(key)
-            if bot is None:
-                bot = bots[key] = build(policy, seed & 0x7FFFFFFF)
-                while len(bots) > BOT_CACHE:
-                    bots.popitem(last=False)
-            bots.move_to_end(key)
-            reply: tuple[Any, ...] = (seq, "ok", _decide(bot, kind, view, random.Random(seed)))
-        except Exception as exc:  # noqa: BLE001 - the parent autoplays; the child serves on
-            reply = (seq, "error", type(exc).__name__)
-        try:
-            conn.send_bytes(pickle.dumps(reply))
-        except OSError:
             return
 
 
 # ------------------------------------------------------------ the parent
-def _roundtrip(proc: BaseProcess, conn: Connection, request: tuple[Any, ...], timeout: float) -> tuple[Any, ...]:
-    """Send one request and wait for its reply, in a thread. A reply to an
-    earlier request (one whose waiter gave up) is skipped. Pickled here,
-    so a send that fails leaves no buffer export behind."""
-    try:
-        conn.send_bytes(pickle.dumps(request))
-        deadline = time.monotonic() + timeout
-        while True:
-            if conn.poll(POLL_S):
-                reply = pickle.loads(conn.recv_bytes())
+@dataclass(frozen=True)
+class _Child:
+    proc: BaseProcess
+    conn: Connection
+
+    def ask(self, request: Request, timeout: float) -> Reply:
+        """Send one request and wait for its reply, in a thread. A reply to
+        an earlier request (one whose waiter gave up) is skipped. Pickled
+        here, so a send that fails leaves no buffer export behind."""
+        try:
+            self.conn.send_bytes(pickle.dumps(request))
+            deadline = time.monotonic() + timeout
+            while True:
+                reply = self._next(deadline)
                 if reply[0] == request[0]:
                     return reply
-                continue
-            if not proc.is_alive():
+        except (EOFError, OSError) as exc:
+            raise _Dead(type(exc).__name__) from exc
+
+    def _next(self, deadline: float) -> Reply:
+        while not self.conn.poll(POLL_S):
+            if not self.proc.is_alive():
                 raise _Dead("exited")
             if time.monotonic() > deadline:
                 raise _Dead("timeout")
-    except (EOFError, OSError) as exc:
-        raise _Dead(type(exc).__name__) from exc
+        return pickle.loads(self.conn.recv_bytes())
+
+    def kill(self) -> None:
+        """Kill the child by its own pid and wait for it."""
+        if self.proc.is_alive():
+            self.proc.kill()
+        self.proc.join(5)
 
 
 async def _finish[T](work: asyncio.Future[T]) -> T:
@@ -166,7 +208,7 @@ async def _finish[T](work: asyncio.Future[T]) -> T:
             await asyncio.shield(work)
         except asyncio.CancelledError as exc:
             cancelled = exc
-        except Exception:  # noqa: BLE001, S112 - read from ``work`` below
+        except Exception:  # noqa: BLE001 - read from ``work`` below
             break
     if cancelled is not None:
         if not work.cancelled():
@@ -190,18 +232,13 @@ class ModelWorker:
     """The server's handle on the child. ``decide`` spawns it when needed."""
 
     def __init__(self, *, builder: str = DEFAULT_BUILDER, timeout_s: float = TIMEOUT_S,
-                 backoff_s: float = BACKOFF_S, backoff_max_s: float = BACKOFF_MAX_S,
-                 brake: Callable[[], bool] = model_serving.search_busy,
-                 now: Callable[[], float] = time.monotonic) -> None:
+                 backoff_s: float = BACKOFF_S, brake: Callable[[], bool] = model_serving.search_busy) -> None:
         self.builder = builder
         self.timeout_s = timeout_s
         self.backoff_s = backoff_s
-        self.backoff_max_s = backoff_max_s
         self._brake = brake
-        self._now = now
         self._ctx = multiprocessing.get_context("spawn")
-        self._proc: BaseProcess | None = None
-        self._conn: Connection | None = None
+        self._child: _Child | None = None
         self._lock = asyncio.Lock()
         self._seq = 0
         self._backoff = backoff_s
@@ -212,29 +249,22 @@ class ModelWorker:
 
     @property
     def pid(self) -> int | None:
-        return self._proc.pid if self._proc is not None else None
+        return self._child.proc.pid if self._child is not None else None
 
     def health(self) -> dict[str, object]:
         pid = self.pid
-        return {"alive": pid is not None, "spawns": self.spawns, "failures": self.failures,
-                "rss_mb": rss_mb(pid) if pid is not None else None}
+        return {"alive": self._child is not None and self._child.proc.is_alive(), "spawns": self.spawns,
+                "failures": self.failures, "rss_mb": rss_mb(pid) if pid is not None else None}
 
-    async def decide(self, policy: str, kind: Kind, view: Mapping[str, Any], seed: int) -> list[str] | None:
+    async def decide(self, policy: str, kind: Kind, view: Mapping[str, Any], *, seed: int) -> list[str] | None:
         """The model bot's answer for ``view``'s seat, or ``HouseUnavailable``."""
         async with self._lock:
             while self._brake() and not self.closed:
                 await asyncio.sleep(BRAKE_POLL_S)
-            if self.closed:
-                raise HouseUnavailable("the worker is closed")
-            if self._proc is None:
-                if self._now() < self._retry_at:
-                    raise HouseUnavailable("the worker is restarting")
-                self._spawn()
-            proc, conn = self._proc, self._conn
-            assert proc is not None and conn is not None
+            child = self._ready()
             self._seq += 1
-            request = (self._seq, policy, view["game_id"], int(view["you"]), kind, dict(view), seed)
-            work = asyncio.ensure_future(asyncio.to_thread(_roundtrip, proc, conn, request, self.timeout_s))
+            request: Request = (self._seq, policy, view["game_id"], int(view["you"]), kind, dict(view), seed)
+            work = asyncio.ensure_future(asyncio.to_thread(child.ask, request, self.timeout_s))
             try:
                 _, status, payload = await _finish(work)
             except _Dead as exc:
@@ -244,44 +274,46 @@ class ModelWorker:
             if status != "ok":
                 log.warning("ladder house decision failed policy=%s kind=%s error=%s", policy, kind, payload)
                 raise HouseUnavailable(f"the bot raised {payload}")
-            return payload
+            return cast("list[str] | None", payload)
+
+    def _ready(self) -> _Child:
+        """The live child, spawned now if there is none and no backoff runs."""
+        if self.closed:
+            raise HouseUnavailable("the worker is closed")
+        if self._child is None:
+            if time.monotonic() < self._retry_at:
+                raise HouseUnavailable("the worker is restarting")
+            self._spawn()
+        assert self._child is not None
+        return self._child
 
     def _spawn(self) -> None:
         parent, child = self._ctx.Pipe()
         proc = self._ctx.Process(target=serve, args=(child, self.builder), name="ladder-model-worker", daemon=True)
         proc.start()
         child.close()
-        self._proc, self._conn = proc, parent
+        self._child = _Child(proc, parent)
         self.spawns += 1
         log.info("ladder model worker started pid=%d spawns=%d", proc.pid, self.spawns)
 
     def _fail(self, reason: str) -> None:
         self.failures += 1
-        self._retry_at = self._now() + self._backoff
+        self._retry_at = time.monotonic() + self._backoff
         log.warning("ladder model worker down reason=%s retry_in_s=%.1f", reason, self._backoff)
-        self._backoff = min(self._backoff * 2, self.backoff_max_s)
-        self._reap()
-
-    def _reap(self) -> None:
-        """Kill the child (by its own pid) and drop the handle."""
-        proc, conn = self._proc, self._conn
-        self._proc = self._conn = None
-        if proc is not None:
-            if proc.is_alive():
-                proc.kill()
-            proc.join(5)
-        if conn is not None:
-            conn.close()
+        self._backoff = min(self._backoff * 2, BACKOFF_MAX_S)
+        child, self._child = self._child, None
+        if child is not None:
+            child.kill()
+            child.conn.close()
 
     async def close(self) -> None:
         """Kill the child for good: a decision in flight fails at once, and
         every later one too."""
         self.closed = True
-        proc = self._proc
-        if proc is None:
+        child = self._child
+        if child is None:
             return
-        if proc.is_alive():
-            proc.kill()
-        await asyncio.to_thread(proc.join, 5)
+        await asyncio.to_thread(child.kill)
         if not self._lock.locked():
-            self._reap()
+            self._child = None
+            child.conn.close()

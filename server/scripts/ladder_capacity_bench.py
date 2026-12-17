@@ -26,24 +26,26 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import contextlib
 import json
 import random
 import secrets
 import statistics
 import sys
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import httpx2
-import websockets
+from websockets.asyncio.client import ClientConnection, connect
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from shengji.engine.cards import Ordering  # noqa: E402
-from shengji.engine.round import Round, Trick, TrickPlay  # noqa: E402
-from shengji.harvest.legal import enumerate_legal  # noqa: E402
+from shengji.engine.cards import Ordering
+from shengji.engine.round import Round, Trick, TrickPlay
+from shengji.harvest.legal import enumerate_legal
+
+Frame = dict[str, Any]
 
 
 def _pct(values: list[float], q: float) -> float | None:
@@ -58,11 +60,11 @@ def summary(values: list[float]) -> dict[str, Any]:
             "max": max(values) if values else None, "mean": statistics.fmean(values) if values else None}
 
 
-def _code(card: Any) -> str:
+def _code(card: Frame | str) -> str:
     return card["code"] if isinstance(card, dict) else card
 
 
-def choose(st: dict[str, Any], rng: random.Random) -> list[int]:
+def choose(st: Frame, rng: random.Random) -> list[int]:
     """The card ids of a legal bury or play for the frame's own seat."""
     hand = st["hand"]
     if st["phase"] == "bury":
@@ -87,95 +89,102 @@ def choose(st: dict[str, Any], rng: random.Random) -> list[int]:
     return ids
 
 
+def _decision_key(st: Frame) -> tuple[object, ...]:
+    return (st.get("phase"), st.get("turn"), st.get("tricks_done"),
+            len((st.get("trick") or {}).get("plays", [])), len(st.get("hand", [])))
+
+
+@dataclass
 class HumanRoom:
     """One guest at a table with three served bots."""
-
-    def __init__(self, ws_url: str, n: int, think: float, ping_every: float, rng: random.Random) -> None:
-        self.url = f"{ws_url}/ws?device=bench{n}{secrets.token_hex(8)}"
-        self.n = n
-        self.think = think
-        self.ping_every = ping_every
-        self.rng = rng
-        self.room: str | None = None
-        self.rtts: list[float] = []
-        self.measuring = False
-        self.sent: dict[int, float] = {}
-        self.rounds = 0
-        self.errors: list[str] = []
-        self.games = 0
+    ws_url: str
+    n: int
+    think: float
+    ping_every: float
+    rng: random.Random
+    room: str | None = None
+    measuring: bool = False
+    rtts: list[float] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    rounds: int = 0
+    _sent: dict[int, float] = field(default_factory=dict)
+    _acted: tuple[object, ...] | None = None
+    _tasks: set[asyncio.Future[None]] = field(default_factory=set)
 
     async def run(self, stop: asyncio.Event) -> None:
-        async with websockets.connect(self.url, max_size=None) as ws:
+        url = f"{self.ws_url}/ws?device=bench{self.n}{secrets.token_hex(8)}"
+        async with connect(url, max_size=None) as ws:
             await ws.send(json.dumps({"type": "create_room", "start": True, "name": f"Bench{self.n}",
                                       "bot_level": "advanced"}))
-            pinger = asyncio.ensure_future(self._ping(ws, stop))
-            acted: tuple[Any, ...] | None = None
-            moves: set[asyncio.Future[None]] = set()
+            self._spawn(self._ping(ws, stop))
             try:
-                while not stop.is_set():
-                    try:
-                        raw = await asyncio.wait_for(ws.recv(), 1.0)
-                    except TimeoutError:
-                        continue
-                    msg = json.loads(raw)
-                    t = msg.get("type")
-                    if t == "pong":
-                        sent = self.sent.pop(msg.get("nonce"), None)
-                        if sent is not None and self.measuring:
-                            self.rtts.append(time.perf_counter() - sent)
-                        continue
-                    if t == "error":
-                        self.errors.append(str(msg.get("code") or msg.get("message")))
-                        acted = None
-                        continue
-                    if t != "state":
-                        continue
-                    self.room = msg.get("room") or self.room
-                    key = (msg.get("phase"), msg.get("turn"), msg.get("tricks_done"),
-                           len((msg.get("trick") or {}).get("plays", [])), len(msg.get("hand", [])))
-                    if msg.get("phase") == "round_end" and msg.get("you") not in (msg.get("ready") or []):
-                        if acted != key:
-                            acted = key
-                            self.rounds += 1
-                            await ws.send(json.dumps({"type": "next_round"}))
-                    elif msg.get("phase") == "game_over":
-                        if acted != key:
-                            acted = key
-                            self.games += 1
-                            await ws.send(json.dumps({"type": "next_round"}))
-                    elif msg.get("phase") in ("play", "bury") and msg.get("turn") == msg.get("you") and acted != key:
-                        acted = key
-                        # think in a task: the socket keeps being read, so a
-                        # pong is timed when it arrives
-                        moves.add(asyncio.ensure_future(self._move(ws, msg)))
-                        moves = {m for m in moves if not m.done()}
+                await self._read(ws, stop)
             finally:
-                for task in (pinger, *moves):
+                for task in self._tasks:
                     task.cancel()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await task
+                await asyncio.gather(*self._tasks, return_exceptions=True)
 
-    async def _move(self, ws: Any, st: dict[str, Any]) -> None:
+    async def _read(self, ws: ClientConnection, stop: asyncio.Event) -> None:
+        while not stop.is_set():
+            try:
+                raw = await asyncio.wait_for(ws.recv(), 1.0)
+            except TimeoutError:
+                continue
+            self._on(ws, json.loads(raw))
+
+    def _spawn(self, coro: Any) -> None:  # noqa: ANN401 - any coroutine
+        task = asyncio.ensure_future(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def _on(self, ws: ClientConnection, msg: Frame) -> None:
+        kind = msg.get("type")
+        if kind == "pong":
+            sent = self._sent.pop(msg.get("nonce", -1), None)
+            if sent is not None and self.measuring:
+                self.rtts.append(time.perf_counter() - sent)
+        elif kind == "error":
+            self.errors.append(str(msg.get("code") or msg.get("message")))
+            self._acted = None
+        elif kind == "state":
+            self.room = msg.get("room") or self.room
+            self._on_state(ws, msg)
+
+    def _on_state(self, ws: ClientConnection, st: Frame) -> None:
+        key = _decision_key(st)
+        if key == self._acted:
+            return
+        phase = st.get("phase")
+        if (phase == "round_end" and st.get("you") not in (st.get("ready") or [])) or phase == "game_over":
+            self._acted = key
+            self.rounds += 1
+            self._spawn(ws.send(json.dumps({"type": "next_round"})))
+        elif phase in ("play", "bury") and st.get("turn") == st.get("you"):
+            self._acted = key
+            # the move thinks in its own task, so the socket keeps being read
+            # and a pong is timed when it arrives
+            self._spawn(self._move(ws, st))
+
+    async def _move(self, ws: ClientConnection, st: Frame) -> None:
         await asyncio.sleep(self.think)
         await ws.send(json.dumps({"type": st["phase"], "card_ids": choose(st, self.rng)}))
 
-    async def _ping(self, ws: Any, stop: asyncio.Event) -> None:
+    async def _ping(self, ws: ClientConnection, stop: asyncio.Event) -> None:
         nonce = 0
         while not stop.is_set():
             await asyncio.sleep(self.ping_every)
             nonce += 1
-            self.sent[nonce] = time.perf_counter()
+            self._sent[nonce] = time.perf_counter()
             await ws.send(json.dumps({"type": "ping", "nonce": nonce}))
 
 
+@dataclass
 class LadderClient:
     """One remote ladder bot: pass, a random burial, a random legal play."""
-
-    def __init__(self, base: str, rng: random.Random) -> None:
-        self.base = base
-        self.rng = rng
-        self.actions = 0
-        self.refused = 0
+    base: str
+    rng: random.Random
+    actions: int = 0
+    refused: int = 0
 
     async def run(self, stop: asyncio.Event) -> None:
         async with httpx2.AsyncClient(base_url=self.base, timeout=60) as http:
@@ -183,34 +192,34 @@ class LadderClient:
             reg.raise_for_status()
             headers = {"Authorization": f"Bearer {reg.json()['api_key']}"}
             (await http.post("/api/ladder/queue", headers=headers)).raise_for_status()
-            game: str | None = None
-            rev: int | None = None
             while not stop.is_set():
-                if game is None:
-                    await asyncio.sleep(2.0)
-                    got = (await http.get("/api/ladder/games/active", headers=headers)).json()
-                    live = [g for g in got.get("games", []) if g["status"] == "active"]
-                    game, rev = (live[0]["id"], None) if live else (None, None)
-                    continue
-                params = {"after_rev": rev, "wait": 20} if rev is not None else {}
-                r = await http.get(f"/api/ladder/games/{game}/view", headers=headers, params=params)
-                if r.status_code == 429:
-                    await asyncio.sleep(float(r.headers.get("Retry-After", "1")))
-                    continue
-                view = r.json()
-                if r.status_code != 200 or view.get("status") != "active":
-                    game = None
-                    continue
-                rev = view["rev"]
-                action = self._answer(view)
-                if action is None:
-                    continue
+                await asyncio.sleep(2.0)
+                got = (await http.get("/api/ladder/games/active", headers=headers)).json()
+                live = [g["id"] for g in got.get("games", []) if g["status"] == "active"]
+                if live:
+                    await self._play(http, live[0], headers=headers, stop=stop)
+
+    async def _play(self, http: httpx2.AsyncClient, game: str, *, headers: dict[str, str],
+                    stop: asyncio.Event) -> None:
+        rev: int | None = None
+        while not stop.is_set():
+            params = {"after_rev": rev, "wait": 20} if rev is not None else {}
+            r = await http.get(f"/api/ladder/games/{game}/view", headers=headers, params=params)
+            if r.status_code == 429:
+                await asyncio.sleep(float(r.headers.get("Retry-After", "1")))
+                continue
+            view = r.json()
+            if r.status_code != 200 or view.get("status") != "active":
+                return
+            rev = view["rev"]
+            action = self._answer(view)
+            if action is not None:
                 a = await http.post(f"/api/ladder/games/{game}/action", headers=headers,
                                     json={"rev": rev, "action": action})
                 self.actions += 1
                 self.refused += a.status_code != 200
 
-    def _answer(self, view: dict[str, Any]) -> dict[str, Any] | None:
+    def _answer(self, view: Frame) -> Frame | None:
         decision = view.get("decision")
         if decision is None:
             return None
@@ -219,10 +228,6 @@ class LadderClient:
         if decision["type"] == "bury":
             return {"type": "bury", "cards": self.rng.sample(view["round"]["hand"], decision["bury_count"])}
         return {"type": "play", "cards": self.rng.choice(decision["legal"]["actions"])}
-
-
-async def _health(http: httpx2.AsyncClient) -> dict[str, Any]:
-    return (await http.get("/healthz")).json()
 
 
 def bot_timings(logs: Path, rooms: set[str], since: float) -> dict[str, list[float]]:
@@ -239,48 +244,55 @@ def bot_timings(logs: Path, rooms: set[str], since: float) -> dict[str, list[flo
     return out
 
 
+async def _health(http: httpx2.AsyncClient) -> Frame:
+    return (await http.get("/healthz")).json()
+
+
+async def _model_table_up(http: httpx2.AsyncClient, timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        ladder = (await _health(http))["ladder"]
+        if ladder.get("model_tables", 0) >= 1 and ladder.get("worker", {}).get("alive"):
+            return True
+        await asyncio.sleep(1.0)
+    return False
+
+
+async def _measure(http: httpx2.AsyncClient, seconds: float, tasks: list[asyncio.Future[None]]) -> list[Frame]:
+    """``/healthz`` every 15 s for ``seconds``, or until a client stops."""
+    samples, start = [], time.monotonic()
+    while time.monotonic() - start < seconds and not any(t.done() for t in tasks):
+        await asyncio.sleep(min(15.0, max(0.0, seconds - (time.monotonic() - start))))
+        h = await _health(http)
+        samples.append({"t": round(time.monotonic() - start, 1), "rooms": h.get("rooms"), "ladder": h.get("ladder")})
+    return samples
+
+
 async def main(args: argparse.Namespace) -> int:
     rng = random.Random(args.seed)
     base = args.url.rstrip("/")
-    ws_base = base.replace("http", "ws", 1)
     stop = asyncio.Event()
+    tasks: list[asyncio.Future[None]] = []
+    ladder = LadderClient(base, random.Random(rng.random())) if args.arm == "on" else None
     async with httpx2.AsyncClient(base_url=base, timeout=30) as http:
-        health = await _health(http)
-        if bool(health.get("ladder", {}).get("enabled")) != (args.arm == "on"):
-            print(f"the server's ladder is not {args.arm}: {health.get('ladder')}", file=sys.stderr)
+        if bool((await _health(http)).get("ladder", {}).get("enabled")) != (ladder is not None):
+            print(f"the server's ladder is not {args.arm}", file=sys.stderr)
             return 2
-        tasks = []
-        ladder = None
-        if args.arm == "on":
-            ladder = LadderClient(base, random.Random(rng.random()))
+        if ladder is not None:
             tasks.append(asyncio.ensure_future(ladder.run(stop)))
-            deadline = time.monotonic() + 300
-            while True:
-                lb = (await _health(http))["ladder"]
-                if lb.get("model_tables", 0) >= 1 and lb.get("worker", {}).get("alive"):
-                    break
-                if time.monotonic() > deadline:
-                    print(f"no model table came up: {lb}", file=sys.stderr)
-                    return 2
-                await asyncio.sleep(1.0)
-        rooms = [HumanRoom(ws_base, n, args.think, args.ping_every, random.Random(rng.random()))
+            if not await _model_table_up(http, 300.0):
+                print("no model table came up", file=sys.stderr)
+                return 2
+        rooms = [HumanRoom(base.replace("http", "ws", 1), n, args.think, args.ping_every, random.Random(rng.random()))
                  for n in range(args.rooms)]
         tasks += [asyncio.ensure_future(r.run(stop)) for r in rooms]
         await asyncio.sleep(args.warmup)
         since = time.time()
         for r in rooms:
             r.measuring = True
-        samples = []
-        end = time.monotonic() + args.seconds
-        while time.monotonic() < end:
-            await asyncio.sleep(min(15.0, max(0.0, end - time.monotonic())))
-            h = await _health(http)
-            samples.append({"t": round(time.time() - since, 1), "rooms": h.get("rooms"), "ladder": h.get("ladder")})
-            if any(t.done() for t in tasks):
-                break
+        samples = await _measure(http, args.seconds, tasks)
         stop.set()
         results = await asyncio.gather(*tasks, return_exceptions=True)
-    crashed = [repr(r) for r in results if isinstance(r, BaseException)]
     timings = bot_timings(Path(args.logs), {r.room for r in rooms if r.room}, since)
     report = {
         "arm": args.arm, "seconds": args.seconds, "rooms": args.rooms, "think_s": args.think,
@@ -290,16 +302,16 @@ async def main(args: argparse.Namespace) -> int:
         "human_rounds": sum(r.rounds for r in rooms),
         "room_errors": [e for r in rooms for e in r.errors],
         "ladder_client": None if ladder is None else {"actions": ladder.actions, "refused": ladder.refused},
-        "health": samples, "crashed": crashed,
+        "health": samples, "crashed": [repr(r) for r in results if isinstance(r, BaseException)],
     }
     Path(args.out).write_text(json.dumps(report, indent=1))
     print(json.dumps({k: report[k] for k in ("arm", "bot_compute_s", "ws_echo_s", "human_rounds", "crashed")},
                      indent=1))
-    return 1 if crashed else 0
+    return 1 if report["crashed"] else 0
 
 
 def _parse(argv: list[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     p.add_argument("--url", required=True)
     p.add_argument("--arm", choices=("off", "on"), required=True)
     p.add_argument("--seconds", type=float, default=600.0)

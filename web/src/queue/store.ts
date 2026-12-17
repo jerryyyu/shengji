@@ -226,6 +226,7 @@ export class QueueStore {
   /** A table's chat history that came before the queue_state seating you
    *  there (the server sends it as you sit): taken up when that state lands. */
   private chatAhead: { table: string | null; lines: ChatMsg[] } | null = null;
+  private pendingGeneration = 0;
   private droppedWhileQueued = false;
   private resyncTimer: number | null = null;
   /** After a reconnect, how long the server has to hand the pair back. */
@@ -282,6 +283,7 @@ export class QueueStore {
   getSnapshot = (): QueueView => this.view;
 
   private set(next: Partial<QueueView>): void {
+    if (next.pending && next.pending !== this.view.pending) this.pendingGeneration = conn.generation;
     this.view = { ...this.view, ...next };
     if (this.view.pending !== "join") this.clearConfirm();
     this.armCheck();
@@ -531,9 +533,9 @@ export class QueueStore {
           break;
         }
         if (!msg.code || !QUEUE_ANSWERS.has(msg.code)) {
-          // An error the queue does not name may still be the answer to a
-          // Play: never keep searching on it; the server says what it holds.
-          if (this.view.pending === "join" && !("peek" in msg)) {
+          // Capacity refuses a solo bot start but can hold a shared table's Start.
+          const refused = this.view.pending === "bots" && msg.code === "server_busy";
+          if ((this.view.pending === "join" || refused) && !("peek" in msg)) {
             this.joinSentAt = null;
             this.set({ pending: null });
             this.askStatus();
@@ -580,8 +582,7 @@ export class QueueStore {
     }
   }
 
-  /** A queue_state that holds the entry, with the table frame that came
-   *  right after it. */
+  /** Apply the paired queue and table frames together. */
   private seat(msg: QueueStateMsg, raw: TableFrameMsg): void {
     const now = Date.now();
     if (this.joinSentAt !== null && !msg.front && msg.since !== undefined) {
@@ -591,11 +592,11 @@ export class QueueStore {
     this.joinSentAt = null;
     const frame = this.frameView(raw);
     const shared = sharedTable(frame);
-    const youReady = frame.your_ready === true;
+    // Only the socket that sent a tap can still be waiting for its answer.
+    const tap = this.pendingGeneration === conn.generation ? this.view.pending : null;
     const duoReady = msg.duo_ready ?? null;
-    // a Start alone counts only in a Duo made at your table
-    const pending = this.view.pending === "bots" ? "bots"
-      : this.view.pending === "start" && (shared || duoReady !== null) && !youReady ? "start" : null;
+    const pending = tap === "bots" ? "bots"
+      : tap === "start" && (shared || duoReady !== null) && !frame.your_ready ? "start" : null;
     const offer = msg.offer ? this.offerView(msg.offer) : null;
     if (offer && !this.view.offer) haptic("declare");
     // a table's chat belongs to that table: another table starts empty,
@@ -617,8 +618,7 @@ export class QueueStore {
     });
   }
 
-  /** Your table is now `frame`: someone sitting down buzzes, and anyone
-   *  besides your Duo partner who got up is named. */
+  /** Buzz on a new table and name departures outside your Duo. */
   private reseat(frame: TableFrame, rest: Partial<QueueView> = {}): void {
     const was = this.view.frame;
     if (sharedTable(frame) && !sharedTable(was)) haptic("declare");

@@ -289,3 +289,37 @@ if __name__ == "__main__":
     WEB_FIXTURE.parent.mkdir(parents=True, exist_ok=True)
     WEB_FIXTURE.write_text(_web_fixture_text())
     print(f"wrote {WEB_FIXTURE}")
+
+
+def test_owner_sees_capacity_hold_and_cancellation_on_the_same_panel():
+    from tests.test_matchmaking import _full_env, run
+
+    async def check(duo):
+        env, full = _full_env()
+        if duo:
+            pair = await env.pair(1, 2)
+            await env.join(1, party_id=pair.id)
+        else:
+            await env.join(1)
+            await env.join(2)
+        await env.join(3)
+        owner = env.conns[1]
+        seq = owner.last("queue_state")["panel_seq"]
+        await env.send(1, "table_start_now", panel_seq=seq)
+        assert not env.started
+        assert owner.last("queue_state").get("start_held")
+        assert not env.mm.queue_state(3).get("start_held")
+        if duo:
+            env.mm.disconnect(env.conns[2])
+            await env.mm.tick()
+        else:
+            await env.send(2, "queue_leave")
+        state = owner.last("queue_state")
+        assert state["panel_seq"] == seq and state["table"] is not None
+        assert not state.get("start_held")
+        full["v"] = False
+        await env.mm.tick()
+        assert not env.started
+
+    run(check(False))
+    run(check(True))

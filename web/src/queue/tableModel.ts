@@ -364,7 +364,8 @@ export function fromQueue(q: QueueView, { now, picked }: PanelState): TableModel
         secondary: leaveBtn,
       };
     }
-    const ring = q.pending === "start" ? null : botsRing(f.timers.bots?.at ?? null, now);
+    const starting = q.pending === "start" || q.pending === "held";
+    const ring = starting ? null : botsRing(f.timers.bots?.at ?? null, now);
     // only the owner starts, with everyone seated, Ready or not; a
     // joiner's Ready is a signal (its tick and the owner's count)
     const owns = opener && q.leader;
@@ -373,7 +374,7 @@ export function fromQueue(q: QueueView, { now, picked }: PanelState): TableModel
       title: sharedTitle(f), status: { text: owns ? sharedStatusLine(f) : waitingLine(ownerName(f)) },
       seats, you: f.you, led,
       primary: owns
-        ? { label: t(q.pending === "start" ? "queue.btn.starting" : "queue.btn.startBots"),
+        ? { label: t(starting ? "queue.btn.starting" : "queue.btn.startBots"),
             disabled: q.pending !== null, act: { type: "start_now" }, ring }
         : readyToggle(f.your_ready === true, q.pending, ring),
       secondary: leaveBtn,

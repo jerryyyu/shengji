@@ -98,7 +98,7 @@ export interface QueueView {
   front: boolean;
   leader: boolean;
   partyId: string | null;
-  pending: null | "join" | "leave" | "bots" | "start" | "offer";
+  pending: null | "join" | "leave" | "bots" | "start" | "held" | "offer";
   /** Queued: your table (alone, your own), from the `table` frame; null
    *  when not queued or when the search is held elsewhere. */
   frame: TableFrame | null;
@@ -592,10 +592,10 @@ export class QueueStore {
     this.joinSentAt = null;
     const frame = this.frameView(raw);
     const shared = sharedTable(frame);
-    // Only the socket that sent a tap can still be waiting for its answer.
+    // A held Start belongs to the table. An unanswered tap belongs to one socket.
     const tap = this.pendingGeneration === conn.generation ? this.view.pending : null;
     const duoReady = msg.duo_ready ?? null;
-    const pending = tap === "bots" ? "bots"
+    const pending = msg.start_held && shared ? "held" : tap === "bots" ? "bots"
       : tap === "start" && (shared || duoReady !== null) && !frame.your_ready ? "start" : null;
     const offer = msg.offer ? this.offerView(msg.offer) : null;
     if (offer && !this.view.offer) haptic("declare");

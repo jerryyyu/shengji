@@ -140,11 +140,11 @@ it("a reply to a join is applied when it lands before sign-in is known", async (
 });
 
 const primary = () => document.querySelector<HTMLButtonElement>(".play-section .tp .tp-primary")!;
-function seated(role: "solo" | "owner" | "guest", seq: number, ready = false) {
+function seated(role: "solo" | "owner" | "guest", seq: number, ready = false, held = false) {
   const you = role === "guest" ? 1 : 0;
   say({
     type: "queue_state", queued: true, count: 2, since: nowSecs(), leader: true, panel_seq: seq,
-    opener: you === 0, bots_at: nowSecs() + 60,
+    ...(held ? { start_held: true } : {}), opener: you === 0, bots_at: nowSecs() + 60,
     table: role === "solo" ? null : {
       id: "t1", you, opener: 0, timer: null, you_ready: ready, waiting_for: [],
       seats: [{ name: "Alice", you: you === 0 }, { name: "Bob", you: you === 1, ready }, null, null],
@@ -203,4 +203,27 @@ it("a Ready accepted before the drop is still checked on return", async () => {
   expect(ws().sent.some((m) => m.type === "table_start")).toBe(false);
   click(primary());
   expect(lastSent()).toEqual({ type: "table_start", on: false });
+});
+
+it("a held owner Start survives reconnect and unlocks when cancelled on the same panel", async () => {
+  await renderApp();
+  fakeClock();
+  seated("owner", 7);
+  click(primary());
+  expect(lastSent()).toEqual({ type: "table_start_now", panel_seq: 7 });
+  say({ type: "error", code: "server_busy", message: "Busy" });
+  seated("owner", 7, false, true);
+  expect(primary().disabled).toBe(true);
+  seated("owner", 7);
+  expect(primary().disabled).toBe(false);
+  click(primary());
+  seated("owner", 7, false, true);
+  act(() => ws().close());
+  tick(2000);
+  act(() => ws().onopen?.());
+  seated("owner", 7, false, true);
+  expect(primary().disabled).toBe(true);
+  seated("owner", 7);
+  expect(primary().disabled).toBe(false);
+  expect(ws().sent.some((m) => m.type === "table_start_now")).toBe(false);
 });

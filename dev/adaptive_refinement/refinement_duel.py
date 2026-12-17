@@ -155,7 +155,10 @@ def _validate_execution(mirror: dict[str, Any], where: str, *, policy: dict[str,
     plays = []
     for side, status, worlds, belief, seconds in mirror["plays"]:
         if status != "search" or type(belief) is not int or belief != 0 or not common._timing(seconds):
-            raise ValueError(f"{where}: incomplete play or play/belief fallback on side {side}")
+            raise ValueError(
+                f"{where}: incomplete play or play/belief fallback on side {side}: "
+                f"status={status!r}, worlds={worlds!r}, belief_fallbacks={belief!r}, seconds={seconds!r}"
+            )
         plays.append((side, status, worlds))
     play_worlds = {"ex": policy["play_worlds"], "def": policy["play_worlds"]}
     result = common.va.combine([

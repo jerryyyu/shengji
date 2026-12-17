@@ -83,6 +83,10 @@ def _mut_play_belief_fallback(r: dict[str, Any]) -> None:
     r["mirrors"][0]["plays"][0][3] = 1
 
 
+def _mut_play_timing(r: dict[str, Any]) -> None:
+    r["mirrors"][0]["plays"][0][4] = -1.0
+
+
 def _mut_short_play_worlds(r: dict[str, Any]) -> None:
     r["mirrors"][0]["plays"][0][2] = 32
 
@@ -127,8 +131,9 @@ def _mut_outcome_inconsistency(r: dict[str, Any]) -> None:
         pytest.param(_mut_declare_evaluated, "declaration side or completion differs", id="exec_declare_eval"),
         pytest.param(_mut_declare_partial_world_rows, "does not cover complete worlds", id="exec_whole_worlds"),
         pytest.param(_mut_play_wall_over_cap, "malformed play wall or cap", id="exec_play_wall_cap"),
-        pytest.param(_mut_play_status, "incomplete play or play/belief fallback", id="exec_play_status"),
-        pytest.param(_mut_play_belief_fallback, "incomplete play or play/belief fallback", id="exec_belief_fallback"),
+        pytest.param(_mut_play_status, "status='heuristic'", id="exec_play_status"),
+        pytest.param(_mut_play_belief_fallback, "belief_fallbacks=1", id="exec_belief_fallback"),
+        pytest.param(_mut_play_timing, "seconds=-1.0", id="exec_play_timing"),
         pytest.param(_mut_short_play_worlds, "worlds", id="exec_worlds_delivered"),
         pytest.param(_mut_short_declare_completion_shape, "completion|worlds", id="exec_completion_shape"),
         pytest.param(_mut_wrong_round_plan, "differ from the reserved round plan", id="header_round_plan"),

@@ -18,12 +18,17 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
+import pytest
+
+from shengji.ai.history_legality import (first_throw_violation, first_violation, follow_events,
+                                         history_legal, throw_events)
 from shengji.engine.cards import make_deck
 from shengji.engine.game import Game
 from shengji.engine.round import Round, actual_play_after
 from shengji.harvest.legal import enumerate_legal
 from shengji.ladder.actions import autoplay
-from shengji.ladder.view import DEAL_CARDS, LadderSeat, Strikes, seat_view, view_to_round
+from shengji.ladder.view import (DEAL_CARDS, LadderSeat, Strikes, Unreconstructable, seat_view,
+                                 view_to_round)
 
 REDEALS = 200
 DEAL_POINTS = frozenset({3, 22, 47, 71, 99})
@@ -401,3 +406,133 @@ def test_who_is_asked_to_decide():
     for label, table in _all_states():
         rnd = table.game.round
         assert checks[rnd.phase](rnd, deciders(table)), label
+
+
+# ------------------------------------------------------------ evidence
+def _held_now(rnd: Round, world: Round, seat: int, banker_burial: bool) -> bool:
+    """Is every card ``seat`` showed and has not played with it in ``world``
+    (or, for the banker while its burial is hidden, in the burial)?"""
+    shown = Counter()
+    for d in rnd.declarations:
+        if d["seat"] == seat:
+            shown |= Counter(d["cards"])
+    played = Counter(c for t in [*rnd.history, *([rnd.trick] if rnd.trick else [])]
+                     for p in t.plays if p.seat == seat for c in p.cards)
+    room = Counter(world.hands[seat]) + (Counter(world.buried) if banker_burial else Counter())
+    return not (shown - played) - room
+
+
+def _rebuilds_fit(rnd: Round, view: dict, world: Round) -> None:
+    you = view["you"]
+    if rnd.ordering is not None:
+        assert history_legal(world, you, world.hands)
+        assert first_throw_violation(throw_events(world), world.hands, world.ordering) is None
+        for ev in follow_events(rnd, you):
+            suit = rnd.ordering.eff_suit(ev.lead[0])
+            if sum(rnd.ordering.eff_suit(c) == suit for c in ev.cards) < len(ev.lead):
+                assert all(rnd.ordering.eff_suit(c) != suit for c in world.hands[ev.seat])
+    for s in range(4):
+        if s != you:
+            burial = rnd.phase in ("play", "round_end") and s == rnd.banker
+            assert _held_now(rnd, world, s, burial), s
+    notice = rnd.notice
+    if notice is not None and notice["seat"] != you:
+        back = Counter(notice["attempted"]) - Counter(notice["forced"])
+        true_back = back & Counter(rnd.hands[notice["seat"]])
+        assert not true_back - Counter(world.hands[notice["seat"]])
+
+
+def test_the_rebuilt_world_keeps_every_public_fact():
+    """Shown cards stay with their seat, a seat that showed out of a suit
+    holds none of it, and every earlier follow is legal from the hands the
+    world gives; the true deal meets the same tests."""
+    rng = random.Random(23)
+    for _label, table in _all_states():
+        rnd = table.game.round
+        for you in range(4):
+            view = seat_view(table, you)
+            _rebuilds_fit(rnd, view, rnd)
+            for _ in range(3):
+                _rebuilds_fit(rnd, view, view_to_round(view, rng))
+
+
+def _state(label: str) -> StubTable:
+    return next(t for name, t in _all_states() if name == label)
+
+
+def test_a_follow_on_record_binds_the_rebuilt_hands():
+    table = _state("101/r1/play49")
+    rnd = table.game.round
+    world = view_to_round(seat_view(table, 0), random.Random(17))
+    assert first_violation(follow_events(rnd, 0), rnd.hands, rnd.ordering) is None
+    assert first_violation(follow_events(world, 0), world.hands, world.ordering) is None
+
+
+def test_a_failed_throw_leaves_its_returned_cards_with_the_thrower():
+    table = _state("101/r1/play1")
+    rnd = table.game.round
+    notice = rnd.notice
+    assert notice is not None
+    back = Counter(notice["attempted"]) - Counter(notice["forced"])
+    assert back
+    for you in (s for s in range(4) if s != notice["seat"]):
+        for draw in range(20):
+            world = view_to_round(seat_view(table, you), random.Random(draw))
+            assert not back - Counter(world.hands[notice["seat"]])
+
+
+def _shown_pair_buried(tricks: int) -> StubTable:
+    """Seat 0 declares a pair of 2s, wins the deal, buries that pair and
+    six more cards, and the round is autoplayed for ``tricks`` tricks."""
+    game = Game(rng=random.Random(0))
+    table = StubTable(game)
+    rnd = game.start_round()
+    while rnd.phase == "deal":
+        rnd.deal_next()
+    rnd.declare(0, ["S2", "S2"])
+    rnd.finalize_declare()
+    assert rnd.banker == 0
+    rest = [c for c in rnd.hands[0] if c != "S2"]
+    rnd.bury(0, ["S2", "S2", *rest[:6]])
+    while len(rnd.history) < tricks:
+        seat = rnd.turn
+        rnd.play(seat, list(autoplay(rnd, seat, "play").cards))
+    if rnd.phase == "round_end":
+        game.finish_round()
+    return table
+
+
+@pytest.mark.parametrize("tricks", [0, 12, 24, 25])
+def test_a_shown_pair_the_banker_buried_rebuilds_for_an_opponent(tricks):
+    table = _shown_pair_buried(tricks)
+    rnd = table.game.round
+    for you in (1, 2, 3):
+        view = seat_view(table, you)
+        for draw in range(20):
+            world = view_to_round(view, random.Random(draw))
+            assert _wire(seat_view(_twin(table, world), you)) == _wire(view)
+            _rebuilds_fit(rnd, view, world)
+            if tricks == 25:
+                assert Counter(world.buried)["S2"] == 2
+
+
+def _twin(table: StubTable, world: Round) -> StubTable:
+    twin = copy.copy(table)
+    twin.game = copy.copy(table.game)
+    twin.game.round = world
+    return twin
+
+
+def test_a_view_that_contradicts_itself_is_refused():
+    table = _state("101/r1/play49")
+    view = seat_view(table, 0)
+    counts = view["round"]["hand_counts"]
+    seat = 1
+    unseen = Counter(make_deck()) - Counter(view["round"]["hand"]) - Counter(
+        c for t in [*view["round"]["tricks"], view["round"]["trick"] or {"plays": []}]
+        for p in t["plays"] for c in p["cards"])
+    cards = list(unseen.elements())[: counts[seat] + 1]
+    bad = copy.deepcopy(view)
+    bad["round"]["declarations"].append({"seat": seat, "cards": cards, "strength": 1})
+    with pytest.raises(Unreconstructable):
+        view_to_round(bad, random.Random(0))

@@ -24,10 +24,16 @@ from ..api.table_view import round_core, trick_json
 from ..engine.cards import Ordering, make_deck
 from ..engine.game import Game
 from ..engine.round import HAND_SIZE, KITTY_SIZE, Round, Trick, TrickPlay
+from ..ai.history_legality import (FollowEvent, first_throw_violation, first_violation, follow_events,
+                                   ThrowEvent, throw_events)
 from .actions import legal_block
 
 SPEC_VERSION = "0.1"
 DEAL_CARDS = 4 * HAND_SIZE
+# the place index, after the four hands, for unseen cards outside every hand
+REST = 4
+# draws tried before a view is declared unreconstructable
+MAX_DRAWS = 400
 # engine phases as a bot sees them: the deal and its final window are both
 # for declaring, told apart by ``deal.final``
 PHASES = {"deal": "declare", "declare": "declare", "bury": "bury", "play": "play",
@@ -208,15 +214,28 @@ def _played_by(view: Mapping[str, Any]) -> list[Counter[str]]:
     return played
 
 
-def _shown(view: Mapping[str, Any], played: list[Counter[str]]) -> list[Counter[str]]:
-    """Cards each seat showed in a declaration and has not played since:
-    they are still in that seat's hand (or, for the banker, its burial)."""
+def _held(view: Mapping[str, Any], played: list[Counter[str]]) -> tuple[list[Counter[str]], list[Counter[str]]]:
+    """Cards public evidence places with each seat that it has not played
+    since, as (shown in a declaration, handed back by a failed throw). A
+    declared card may since have been buried by the banker; a card a throw
+    handed back during play is in the thrower's hand."""
+    rv = view["round"]
     shown: list[Counter[str]] = [Counter() for _ in range(4)]
-    for d in view["round"]["declarations"]:
-        need = Counter(d["cards"])
-        for code, n in need.items():
-            shown[d["seat"]][code] = max(shown[d["seat"]][code], n)
-    return [shown[s] - played[s] for s in range(4)]
+    for d in rv["declarations"]:
+        shown[d["seat"]] |= Counter(d["cards"])
+    shown = [shown[s] - played[s] for s in range(4)]
+    back: list[Counter[str]] = [Counter() for _ in range(4)]
+    notice = rv["notice"]
+    if notice is not None and notice.get("kind") == "failed_throw":
+        seat = notice["seat"]
+        tricks = [*rv["tricks"], *([rv["trick"]] if rv["trick"] is not None else [])]
+        led = [i for i, t in enumerate(tricks) if t["plays"] and t["plays"][0]["seat"] == seat
+               and Counter(t["plays"][0]["cards"]) == Counter(notice["forced"])]
+        after: Counter[str] = Counter()
+        for t in tricks[led[-1] + 1:] if led else []:
+            after.update(c for p in t["plays"] if p["seat"] == seat for c in p["cards"])
+        back[seat] = Counter(notice["attempted"]) - Counter(notice["forced"]) - after
+    return shown, back
 
 
 def _known_buried(view: Mapping[str, Any]) -> list[str] | None:
@@ -236,35 +255,139 @@ def _round_robin(dealt: list[list[str]], tail: list[str]) -> list[str]:
     return [dealt[i % 4][i // 4] for i in range(n)] + tail
 
 
+class Unreconstructable(ValueError):
+    """No world fitting the view was found: the view contradicts itself, or
+    its constraints left no draw within the budget."""
+
+
+@dataclass(frozen=True)
+class _Places:
+    """Where the unseen cards go: the other seats' hand sizes, the size of
+    ``REST`` (the undealt deck, the final-window kitty or a burial the seat
+    did not see) and which seat's shown cards may sit in that burial."""
+    you: int
+    need: tuple[int, ...]
+    rest: int
+    burial_of: int | None
+    voids: tuple[frozenset[str], ...]
+
+
+def _voids(rnd: Round, events: list[FollowEvent]) -> tuple[frozenset[str], ...]:
+    """Effective suits each seat has shown out of: a follow with fewer cards
+    of the led suit than were led means the seat held no more of it."""
+    out: list[set[str]] = [set() for _ in range(4)]
+    ordering = rnd.ordering
+    for ev in events:
+        assert ordering is not None
+        suit = ordering.eff_suit(ev.lead[0])
+        if sum(ordering.eff_suit(c) == suit for c in ev.cards) < len(ev.lead):
+            out[ev.seat].add(suit)
+    return tuple(frozenset(v) for v in out)
+
+
+def _draw_once(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[str]]], places: _Places,
+               *, rnd: Round, rng: random.Random) -> list[list[str]] | None:
+    """One random placement honouring every capacity, held card and void;
+    None at a dead end. The most constrained cards are placed first, each
+    into an open place chosen in proportion to the room left there."""
+    ordering = rnd.ordering
+    left = [*places.need, places.rest]
+    free = Counter(pool)
+    items: list[tuple[str, tuple[int, ...]]] = []
+    shown, back = held
+    for s in range(4):
+        for code in back[s].elements():
+            free[code] -= 1
+            items.append((code, (s,)))
+        for code in shown[s].elements():
+            free[code] -= 1
+            items.append((code, (s, REST) if s == places.burial_of else (s,)))
+    others = [s for s in range(4) if s != places.you]
+    for code in free.elements():
+        suit = ordering.eff_suit(code) if ordering is not None else None
+        items.append((code, (*(s for s in others if suit not in places.voids[s]), REST)))
+    rng.shuffle(items)
+    items.sort(key=lambda item: len(item[1]))
+    out: list[list[str]] = [[] for _ in range(5)]
+    for code, spots in items:
+        open_spots = [p for p in spots if left[p] > 0]
+        if not open_spots:
+            return None
+        spot = rng.choices(open_spots, weights=[left[p] for p in open_spots])[0]
+        out[spot].append(code)
+        left[spot] -= 1
+    return out
+
+
+def _places(rnd: Round, view: Mapping[str, Any], *, pool: Counter[str],
+            events: list[FollowEvent]) -> _Places:
+    rv = view["round"]
+    you = view["you"]
+    need = tuple(0 if s == you else rv["hand_counts"][s] for s in range(4))
+    rest = sum(pool.values()) - sum(need)
+    hidden_burial = rnd.phase == "play" and rv["buried"] is None
+    return _Places(you=you, need=need, rest=rest,
+                   burial_of=rnd.banker if hidden_burial else None,
+                   voids=_voids(rnd, events) if rnd.ordering is not None else (frozenset(),) * 4)
+
+
+def _check_held(held: tuple[list[Counter[str]], list[Counter[str]]], pool: Counter[str],
+                places: _Places) -> None:
+    shown, back = held
+    claimed = sum(shown, Counter()) + sum(back, Counter())
+    if claimed - pool:
+        raise Unreconstructable(f"cards placed by evidence are not unseen: {sorted((claimed - pool).elements())}")
+    for s in range(4):
+        room = places.need[s] + (places.rest if s == places.burial_of else 0)
+        if sum(shown[s].values()) + sum(back[s].values()) > room or sum(back[s].values()) > places.need[s]:
+            raise Unreconstructable(f"seat {s} must hold more shown cards than it has room for")
+
+
+def _history_fits(rnd: Round, hands: list[list[str]], *, events: list[FollowEvent],
+                  throws: list[ThrowEvent]) -> bool:
+    """Every earlier follow is legal from these hands, and no other hand
+    could have beaten a throw that stood."""
+    if events and first_violation(events, hands, rnd.ordering) is not None:
+        return False
+    return not throws or first_throw_violation(throws, hands, rnd.ordering) is None
+
+
 def _deal_hidden(rnd: Round, view: Mapping[str, Any], rng: random.Random) -> None:
+    """Deal the unseen cards so that every public fact holds: hand sizes,
+    shown cards still held, suits a seat has shown out of, every earlier
+    follow legal and every throw that stood unbeatable."""
     rv = view["round"]
     you = view["you"]
     played = _played_by(view)
     buried = _known_buried(view)
     pool = Counter(make_deck()) - Counter(rv["hand"]) - sum(played, Counter()) - Counter(buried or [])
-    shown = _shown(view, played)
-    hands: list[list[str]] = [[] for _ in range(4)]
-    hands[you] = list(rv["hand"])
-    for s in range(4):
-        if s != you:
-            forced = shown[s] & pool
-            hands[s] = list(forced.elements())
-            pool -= forced
-    rest = list(pool.elements())
-    rng.shuffle(rest)
-    for s in range(4):
-        if s != you:
-            take = rv["hand_counts"][s] - len(hands[s])
-            hands[s] += rest[:take]
-            del rest[:take]
-    rnd.hands = hands
-    _place_kitty(rnd, view, rest=rest, buried=buried, played=played)
+    shown, back = _held(view, played)
+    shown[you] = back[you] = Counter()
+    back = [b & pool for b in back]
+    # a card both shown and handed back is one card, held in the hand
+    shown = [(shown[s] - back[s]) & (pool - sum(back, Counter())) for s in range(4)]
+    held = (shown, back)
+    events = follow_events(rnd, you) if rnd.ordering is not None else []
+    places = _places(rnd, view, pool=pool, events=events)
+    _check_held(held, pool, places)
+    for _ in range(MAX_DRAWS):
+        out = _draw_once(pool, held, places, rnd=rnd, rng=rng)
+        if out is None:
+            continue
+        hands = [list(rv["hand"]) if s == you else out[s] for s in range(4)]
+        if not _history_fits(rnd, hands, events=events, throws=throw_events(rnd) if rnd.ordering is not None else []):
+            continue
+        rnd.hands = hands
+        _place_kitty(rnd, view, rest=out[REST], played=played, held=[a + b for a, b in zip(*held, strict=True)])
+        return
+    raise Unreconstructable(f"no world fits the view in {MAX_DRAWS} draws")
 
 
 def _place_kitty(rnd: Round, view: Mapping[str, Any], *, rest: list[str],
-                 buried: list[str] | None, played: list[Counter[str]]) -> None:
+                 played: list[Counter[str]], held: list[Counter[str]]) -> None:
     """Fill the kitty, burial and deck from what the hands left over."""
     rv = view["round"]
+    buried = _known_buried(view)
     phase = rnd.phase
     if phase == "deal":
         rnd.deck = _round_robin(rnd.hands, rest)
@@ -278,22 +401,30 @@ def _place_kitty(rnd: Round, view: Mapping[str, Any], *, rest: list[str],
     banker = rnd.banker
     assert banker is not None
     if phase == "bury":
-        # the banker's hand holds the kitty: its own view names it,
-        # otherwise any eight of the banker's cards stand in for it
-        rnd.kitty = list(rv["kitty"]) if rv["kitty"] is not None else rnd.hands[banker][-KITTY_SIZE:]
+        # the banker's hand holds the kitty: its own view names it, otherwise
+        # eight of its cards stand in, never one it showed while the deal ran
+        spare = list((Counter(rnd.hands[banker]) - held[banker]).elements())
+        rnd.kitty = list(rv["kitty"]) if rv["kitty"] is not None else spare[-KITTY_SIZE:]
     else:
         rnd.buried = buried if buried is not None else rest
         rnd.kitty = list(rnd.buried)
-    held = [Counter(rnd.hands[s]) + played[s] for s in range(4)]
-    held[banker] = held[banker] + Counter(rnd.buried) - Counter(rnd.kitty)
-    rnd.deck = _round_robin([list(c.elements()) for c in held], list(rnd.kitty))
+    dealt = [Counter(rnd.hands[s]) + played[s] for s in range(4)]
+    dealt[banker] = dealt[banker] + Counter(rnd.buried) - Counter(rnd.kitty)
+    rnd.deck = _round_robin([list(c.elements()) for c in dealt], list(rnd.kitty))
 
 
 def view_to_round(view: Mapping[str, Any], rng: random.Random) -> Round:
     """An engine round consistent with ``view``: the seat's own cards and
     every public fact as shown, every unseen card dealt at random (other
-    hands, the kitty and undealt deck, a burial the seat did not see). A
-    declared card not yet played stays with the seat that showed it."""
+    hands, the kitty and undealt deck, a burial the seat did not see).
+
+    Cards a seat showed (a declaration, a failed throw's returned cards) and
+    has not played stay with it, or for the banker possibly in its burial;
+    a seat that showed out of a suit gets none of it; every earlier follow
+    stays legal, and every throw that stood stays unbeatable, from the hands
+    the world gives. Draws are retried
+    up to ``MAX_DRAWS`` times; ``Unreconstructable`` is raised when none
+    fits."""
     rv = view["round"]
     rnd = Round(rv["trump_rank"], rv["banker"], rng)
     _restore_public(rnd, view)

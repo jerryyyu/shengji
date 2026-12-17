@@ -61,6 +61,22 @@ def test_extra_sampler_attempt_cannot_inflate_the_denominator():
     assert any("recorded draws differ" in reason for reason in result["reasons"])
 
 
+def test_full_delivery_fault_retains_reason_and_invalidates_control():
+    slot = paired_slot()
+    for room in slot["mirrors"]:
+        room["belief_draw_fault_causes"] = {"def": {}, "ex": {}}
+    room = slot["mirrors"][0]
+    room["belief_draws"]["def"].update(independent=3136, faults=1, fault_worlds=64)
+    room["belief_draw_fault_causes"]["def"]["plain_history_fill"] = 1
+    result = summarize(slot)
+    assert result["verdict"] == "DEV_INVALID"
+    assert result["draw_degradation"]["def"]["fault_causes"] == {"plain_history_fill": 1}
+    assert result["draw_degradation"]["ex"]["fault_causes"] == {}
+    room["belief_draw_fault_causes"]["def"].clear()
+    with pytest.raises(ValueError, match="fault causes do not reconcile"):
+        summarize(slot)
+
+
 def test_padding_above_ceiling_cannot_clear(monkeypatch):
     monkeypatch.setattr(readout, "MIN_DEALS", 1)
     slot = paired_slot()
@@ -104,7 +120,8 @@ def test_real_room_sampler_and_reader_agree(tmp_path, monkeypatch, capsys):
     assert lane.main([*argv, "--read", digest, "codex"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["verdict"] == "VALID", result["reasons"]
-    assert all(item["counts"]["draws"] > 0 for item in result["draw_degradation"].values())
+    assert all(item["counts"]["draws"] > 0 and item["fault_causes"] == {}
+               for item in result["draw_degradation"].values())
     assert not result["clears_degradation_bar"]
     (root / "slots/23/result.json").unlink()
     assert lane.main([*argv, "--read", digest, "codex"]) == 0

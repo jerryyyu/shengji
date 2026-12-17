@@ -18,7 +18,7 @@ import GamesList from "./components/GamesList";
 import { useGamesRoute } from "./replay/route";
 import { setContinueHandler } from "./replay/continueGame";
 import HowTo from "./howto/HowTo";
-import { closeHowto, useHowtoRoute } from "./howto/route";
+import { leaveForPractice, useHowtoRoute } from "./howto/route";
 import { randomName } from "./randomName";
 import SupportPage from "./support/SupportPage";
 import PrivacyPage from "./support/PrivacyPage";
@@ -376,6 +376,7 @@ export default function App() {
   // a tap.
   const canPractice = status === "open" && !seatedAnywhere;
   const practice = () => {
+    if (!leaveForPractice()) return;
     if (!guestName.name.trim() && account.status !== "in") guestName.fill(randomName());
     // Offline the game stays on this device, as the offline table's Start's
     // does; the table itself is not opened, so the Play tab that shows while
@@ -384,7 +385,6 @@ export default function App() {
     if (offline) clearSavedRoom();
     else rounds.noteEntry("queue");
     conn.send({ type: "create_room", name: startName(account), start: true, bot_level: "beginner" });
-    closeHowto();
   };
   // The tabs' pages keep the tab bars over a game too; the Your table pill
   // on them leads back to the game.

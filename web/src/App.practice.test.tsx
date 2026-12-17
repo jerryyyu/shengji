@@ -54,8 +54,9 @@ const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)
 const practice = () => [...host.querySelectorAll<HTMLButtonElement>(".howto-nav button")]
   .find((b) => b.textContent === "Play a practice round");
 
-async function openLastStep() {
-  window.history.replaceState(null, "", "/#/howto/10");
+async function openLastStep(fromMe = false) {
+  window.history.replaceState(null, "", fromMe ? "/#/me" : "/#/howto/10");
+  if (fromMe) (await import("./howto/route")).openHowto(10);
   const { saveName } = await import("./ws");
   saveName("Mei");
   const { default: App } = await import("./App");
@@ -106,4 +107,29 @@ it("offers no practice round while you sit in a game", async () => {
   expect(practice()).toBeUndefined();
   const done = [...host.querySelectorAll<HTMLButtonElement>(".howto-nav button")].map((b) => b.textContent);
   expect(done).toEqual(["Done"]);
+});
+
+it("practice from Me goes to Play once and browser Back skips the guide", async () => {
+  const ws = await openLastStep(true);
+  act(() => ws.onopen?.());
+  await settle();
+  const pop = () => new Promise<void>((resolve) => {
+    window.addEventListener("popstate", () => resolve(), { once: true });
+  });
+  await act(async () => {
+    const landed = pop();
+    const start = practice()!;
+    start.click();
+    start.click();
+    await landed;
+  });
+  expect(ws.sent.filter((m) => m.type === "create_room")).toHaveLength(1);
+  expect(window.location.hash).toBe("");
+  expect(host.querySelector(".howto-screen")).toBeNull();
+  await act(async () => {
+    const landed = pop();
+    window.history.back();
+    await landed;
+  });
+  expect(window.location.hash).toBe("#/me");
 });

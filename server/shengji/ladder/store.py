@@ -134,7 +134,21 @@ CREATE TABLE IF NOT EXISTS ladder_ratings (
 # Entry i brings the database to version i + 1: SQL statements separated by
 # ';', or a callable taking the connection. Every statement is idempotent, so
 # a run whose version row was lost re-runs without effect.
-SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [_V1]
+def _migrate_v2(conn: sqlite3.Connection) -> None:
+    """``req_rev``: the rev a seat submitted its action at, which during the
+    live deal can be older than the rev it was logged at; a resumed table
+    answers a resent request from it."""
+    present = {row[1] for row in conn.execute("PRAGMA table_info(ladder_actions)")}
+    if "req_rev" not in present:
+        conn.execute("ALTER TABLE ladder_actions ADD COLUMN req_rev INTEGER")
+
+
+SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
+    # version 1
+    _V1,
+    # version 2: the submitted rev of each action
+    _migrate_v2,
+]
 
 
 def _apply(conn: sqlite3.Connection, step: str | Callable[[sqlite3.Connection], None]) -> None:
@@ -203,6 +217,7 @@ class ActionRow:
     auto: int = 0
     latency_ms: int | None = None
     at: int = 0
+    req_rev: int | None = None
 
 
 @dataclass(frozen=True)
@@ -262,7 +277,8 @@ def _action(row: sqlite3.Row) -> ActionRow:
                      seat=int(row["seat"]), rev=int(row["rev"]), kind=row["kind"],
                      cards=tuple(json.loads(row["cards_json"])),
                      played=tuple(json.loads(played)) if played is not None else None,
-                     auto=int(row["auto"]), latency_ms=row["latency_ms"], at=int(row["at"]))
+                     auto=int(row["auto"]), latency_ms=row["latency_ms"], at=int(row["at"]),
+                     req_rev=row["req_rev"])
 
 
 class LadderStore:
@@ -529,11 +545,11 @@ class LadderStore:
                 raise ValueError(f"action seq {action.seq} is not the next ({expected})")
             conn.execute(
                 "INSERT INTO ladder_actions(game_id, seq, round_no, seat, rev, kind, cards_json, played_json, "
-                "auto, latency_ms, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "auto, latency_ms, at, req_rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (action.game_id, action.seq, action.round_no, action.seat, action.rev, action.kind,
                  json.dumps(list(action.cards)),
                  json.dumps(list(action.played)) if action.played is not None else None,
-                 action.auto, action.latency_ms, action.at or self._now()))
+                 action.auto, action.latency_ms, action.at or self._now(), action.req_rev))
             if strike is not None:
                 conn.execute("INSERT INTO ladder_strikes(game_id, bot_id, seat, rev, kind, at) "
                              "VALUES (?, ?, ?, ?, ?, ?)",

@@ -275,6 +275,8 @@ jobs:
           tests/test_ladder_view.py
           tests/test_ladder_actions.py
           tests/test_ladder_store.py
+          tests/test_ladder_table.py
+          tests/test_ladder_table_resume.py
           tests/test_harvest_trajectory.py
           tests/test_deal_identity.py
           tests/test_human_pointer_attribution.py
@@ -363,6 +365,8 @@ jobs:
           tests/test_table_view_frames.py
           tests/test_ladder_view.py
           tests/test_ladder_actions.py
+          tests/test_ladder_table.py
+          tests/test_ladder_table_resume.py
       # The served bot must still CONSTRUCT from the real production package on this
       # tree. The package is not in the repo; CI fetches it from the repo's
       # `serving-packages` release by tag and verifies the sha256 pinned here and in

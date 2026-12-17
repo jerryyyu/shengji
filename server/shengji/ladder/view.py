@@ -132,10 +132,12 @@ def _round_block(rnd: Round, seat: int, core: dict[str, Any]) -> dict[str, Any]:
 def _decision(table: TableLike, rnd: Round, seat: int, *,
               options: list[list[str]]) -> dict[str, Any] | None:
     """The seat's pending decision. During the deal a seat is asked only
-    when it holds a declaration; in the final window every seat that has
-    not passed is asked, whatever it holds, so the wait reveals nothing."""
+    when it holds a declaration. In the final window the table asks the
+    seats in turn (``turn``), each whatever it holds, so the wait reveals
+    nothing; a round with no turn set asks every seat that has not passed."""
     phase = rnd.phase
-    if (phase == "deal" and options) or (phase == "declare" and seat not in rnd.passed):
+    final_turn = phase == "declare" and seat not in rnd.passed and rnd.turn in (None, seat)
+    if (phase == "deal" and options) or final_turn:
         return {"type": "declare", "deadline_ms": table.deadline_ms(seat), "options": options}
     if phase == "bury" and rnd.banker == seat:
         return {"type": "bury", "deadline_ms": table.deadline_ms(seat), "bury_count": KITTY_SIZE}

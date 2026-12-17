@@ -194,12 +194,37 @@ def test_progress_counts_only_published_pairs_and_reports_eta(tmp_path, monkeypa
     monkeypatch.setattr(launch.subprocess, 'check_output',
                         lambda *a, **k: ' 123 python spawn_main()\n 123 python resource_tracker\n 456 python spawn_main()\n')
     spec = dict(output=str(tmp_path), rounds=10, workers=4, max_seconds=600)
-    got = launch.progress(spec, 123, 20)
+    got = launch.progress(spec, 123, 20, restored_rounds=0)
     assert got['completed_rounds'] == 2
     assert got['percent'] == 20
     assert got['eta_seconds'] == 80
     assert got['live_worker_processes'] == 1
     assert got['deadline_headroom_seconds'] == 580
+
+
+def test_resumed_progress_uses_only_rounds_generated_in_attempt(tmp_path, monkeypatch):
+    shards = tmp_path / 'shards'
+    shards.mkdir()
+    (shards / 'cluster-000000.jsonl').touch()
+    (shards / 'cluster-000000.json').touch()
+    restored_rounds = launch.published_rounds(tmp_path)
+    monkeypatch.setattr(launch.subprocess, 'check_output', lambda *a, **k: '')
+    spec = {'output': str(tmp_path), 'rounds': 6, 'workers': 1, 'max_seconds': 600}
+
+    startup = launch.progress(spec, 123, 20, restored_rounds=restored_rounds)
+    assert startup['completed_rounds'] == 2
+    assert startup['eta_seconds'] is None
+
+    (shards / 'cluster-000001.jsonl').touch()
+    (shards / 'cluster-000001.json').touch()
+    progress = launch.progress(spec, 123, 100, restored_rounds=restored_rounds)
+    assert progress['completed_rounds'] == 4
+    assert progress['eta_seconds'] == 100
+
+    (shards / 'cluster-000002.jsonl').touch()
+    (shards / 'cluster-000002.json').touch()
+    complete = launch.progress(spec, 123, 200, restored_rounds=restored_rounds)
+    assert complete['eta_seconds'] == 0
 
 
 def admission_spec(tmp_path, monkeypatch):

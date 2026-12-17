@@ -179,7 +179,7 @@ def test_a_join_and_a_leave_of_one_bot_leave_the_queue_and_the_store_agreeing(tm
 
 
 async def _held_tick(env: Env) -> tuple[asyncio.Future[list[LadderTable]], Gate]:
-    gate = _gate(env, LadderTable.create)
+    gate = _gate(env, env.store.create_pending_game)
     tick = asyncio.ensure_future(env.ladder.mm.tick())
     await gate.held.wait()
     return tick, gate
@@ -246,6 +246,105 @@ def test_request_tags_expire_after_the_window_in_the_store_and_the_queue(tmp_pat
             assert days and min(days) >= int(env.now()) // DAY_SECONDS - REQ_META_DAYS
             [table] = TABLES.values()
             assert {env.ids["Ann"], env.ids["Bob"]} <= {s.bot_id for s in table.seats}
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+# ------------------------------------------------- failed and cut writes
+def _fail(monkeypatch, store: LadderStore, name: str, *, when: Callable[..., bool] = lambda *a, **k: True,
+          after: bool = False) -> None:
+    """Make ``store.name`` raise when ``when`` holds: before writing, or
+    after the real write committed (``after``)."""
+    real = getattr(store, name)
+
+    def broken(*args: object, **kwargs: object) -> object:
+        if not when(*args, **kwargs):
+            return real(*args, **kwargs)
+        if after:
+            real(*args, **kwargs)
+        raise sqlite3.OperationalError("injected")
+
+    monkeypatch.setattr(store, name, broken)
+
+
+@pytest.mark.parametrize("broken", ["void", "admit"])
+def test_a_match_whose_void_or_activation_write_fails_never_starts_resumes_or_rates(tmp_path, monkeypatch,
+                                                                                     broken):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Bob", "203.0.113.1")
+            if broken == "void":
+                _fail(monkeypatch, env.store, "void_pending", when=lambda game_id=None, *_a: game_id is not None)
+                tick, gate = await _held_tick(env)
+                await env.call("POST", "/admin/pause", headers={"authorization": f"Bearer {ADMIN}"})
+                gate.go.set()
+            else:
+                _fail(monkeypatch, env.store, "admit_game")
+                tick = asyncio.ensure_future(env.ladder.mm.tick())
+            assert await tick == [] and not TABLES
+            [held] = env.store.games_with_status("pending")
+            assert not env.store.games_with_status("active")
+            monkeypatch.undo()
+            await env.stop()
+            await env.start()
+            env.ladder.mm.paused = True
+            assert held.id not in TABLES
+            row = env.store.game(held.id)
+            assert row is not None and row.status == "void" and not row.rated
+            r = await env.call("GET", f"/games/{held.id}/view", bot="Bob", ip="203.0.113.1")
+            assert r.status_code == 410
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize(("method", "after"), [("POST", False), ("DELETE", False), ("POST", True), ("DELETE", True)])
+def test_a_failed_queue_write_leaves_the_queue_and_the_store_agreeing(tmp_path, monkeypatch, method, after):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.register("Ann", "198.51.100.1")
+            if method == "DELETE":
+                await env.queued("Ann", "198.51.100.1")
+            _fail(monkeypatch, env.store, "set_want_games", after=after)
+            r = await env.call(method, "/queue", bot="Ann", ip="198.51.100.1")
+            monkeypatch.undo()
+            # a write that committed before raising is followed; one that did not changes nothing
+            changed = after
+            assert r.status_code == (200 if changed else 500)
+            row = env.store.bot(env.ids["Ann"])
+            assert row is not None
+            queued = env.ids["Ann"] in env.ladder.mm.queue
+            assert queued == ((method == "POST") == changed) and row.want_games == int(queued)
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("method", ["POST", "DELETE"])
+def test_a_queue_request_cancelled_mid_write_still_leaves_both_agreeing(tmp_path, method):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.register("Ann", "198.51.100.1")
+            if method == "DELETE":
+                await env.queued("Ann", "198.51.100.1")
+            gate = _gate(env, env.store.set_want_games)
+            req = asyncio.ensure_future(env.call(method, "/queue", bot="Ann", ip="198.51.100.1"))
+            await gate.held.wait()
+            req.cancel()
+            await settle()
+            gate.go.set()
+            await settle()
+            row = env.store.bot(env.ids["Ann"])
+            assert row is not None
+            queued = env.ids["Ann"] in env.ladder.mm.queue
+            assert queued == (method == "POST") and row.want_games == int(queued)
         finally:
             await env.close()
 

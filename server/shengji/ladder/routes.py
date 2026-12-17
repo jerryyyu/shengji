@@ -135,6 +135,7 @@ class Ladder:
         self.limits = Limits.make()
         self.polls: dict[tuple[str, str], asyncio.Event] = {}
         self._noted: dict[tuple[str, str], float] = {}
+        self._swept = -math.inf
 
     def db[T](self, fn: Callable[[], T]) -> Awaitable[T]:
         return self.mm.runtime.db()(fn)
@@ -171,10 +172,20 @@ class Ladder:
             raise ApiError(401, "unauthorized", "this bot is not active")
         tag = self.tag(request)
         self.mm.seen(bot.id, tag)
+        self._sweep_noted()
         if self.now() - self._noted.get((bot.id, tag), -math.inf) >= NOTE_EVERY_S:
             self._noted[(bot.id, tag)] = self.now()
             await self.db(partial(self.store.note_request, bot.id, tag))
         return bot
+
+    def _sweep_noted(self) -> None:
+        """Forget throttle entries past their ``NOTE_EVERY_S`` horizon, at
+        most once per horizon, so the cache holds only the last minute."""
+        now = self.now()
+        if now - self._swept < NOTE_EVERY_S:
+            return
+        self._swept = now
+        self._noted = {k: t for k, t in self._noted.items() if now - t < NOTE_EVERY_S}
 
     def admin(self, request: Request) -> None:
         token = self.settings.admin_token
@@ -468,7 +479,7 @@ async def replay(game_id: str, request: Request) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
     row = await ladder.db(partial(ladder.store.game, game_id))
-    if row is None or row.status == "active":
+    if row is None or row.status in ("active", "pending"):
         raise ApiError(404, "not_found", "no finished game with that id")
     return await ladder.db(partial(_replay, ladder.store, row))
 

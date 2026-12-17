@@ -35,7 +35,7 @@ class Env:
         self.store = LadderStore(self.tmp / "ladder.db", clock=self.now)
         app = FastAPI()
         routes.register_ladder(app)
-        self.http = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), base_url="http://ladder.test")
+        self.http = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://ladder.test")
 
     def now(self) -> float:
         return EPOCH + self.clock.t

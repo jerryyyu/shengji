@@ -443,3 +443,22 @@ def test_a_rotated_key_keeps_the_seat_and_the_old_key_loses_it_mid_game(tmp_path
         assert view["you"] == seat and env.table_of("Ann")[0] is table
 
     run(tmp_path, body)
+
+
+def test_the_request_tag_throttle_forgets_entries_past_its_horizon(tmp_path):
+    async def body(env: Env) -> None:
+        await env.register("Ann", "198.51.100.1")
+        assert (await env.call("GET", "/bots/me", bot="Ann", ip="10.9.9.9")).status_code == 200
+        far = env.ladder.tag(_req("10.9.9.9"))
+        assert (env.ids["Ann"], far) in env.ladder._noted
+        env.clock.t += 32 * 86400
+        assert (await env.call("GET", "/bots/me", bot="Ann", ip="198.51.100.1")).status_code == 200
+        assert (env.ids["Ann"], far) not in env.ladder._noted
+        assert len(env.ladder._noted) == 1
+
+    run(tmp_path, body)
+
+
+def _req(ip: str):
+    from starlette.requests import Request
+    return Request({"type": "http", "headers": [(b"fly-client-ip", ip.encode())], "client": None})

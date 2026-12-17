@@ -22,11 +22,16 @@ within ``seen_window_s`` and are not already at a table, at most
 
 ``plan`` is synchronous, with no ``await`` between choosing a bot and
 reserving it, so a tick and a burst of requests can never seat one bot
-twice. The game row is written after, and the table is admitted only if
-its plan still holds then (``refusal``: not paused, every bot still
-queued, no two bots now sharing a network); otherwise the row is voided so
-no restart resumes it. Joins and leaves of one bot are serialized, so the
-queue and ``want_games`` always agree.
+twice. The game row is then written ``pending``, which startup never
+resumes (it voids them). Admission is synchronous: the plan must still
+hold (``refusal``: not paused, every bot still queued, no two bots now
+sharing a network), and only then is the row made ``active`` and the table
+started. A refused row is voided; if that write fails it stays pending,
+which is just as inert.
+
+Joins and leaves of one bot run one at a time, each in a task a cancelled
+request cannot stop, writing the store before the queue; a write that
+fails changes neither, after the store is read back in case it committed.
 
 ``pause`` stops new tables; running ones play on. At startup every game the
 store holds as ``active`` is resumed from its log (``LadderTable.resume``),
@@ -43,17 +48,19 @@ import itertools
 import logging
 import math
 import random
+import secrets
 import time
 from collections import OrderedDict
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Coroutine
+from dataclasses import asdict, dataclass, field
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 from . import TABLES
 from .config import MODEL_POLICIES, LadderSettings
 from .house import HOUSE_POLICIES, Bot, house_bot
-from .store import DAY_SECONDS, REQ_META_DAYS
+from .store import DAY_SECONDS, REQ_META_DAYS, GameSpec
 from .store import Bot as BotRow
 from .table import LadderTable, Runtime, TableConfig
 from .view import LadderSeat
@@ -143,6 +150,7 @@ class Matchmaker:
         self._task: asyncio.Task[None] | None = None
         self._house_names: dict[str, str] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._transitions: set[asyncio.Task[None]] = set()
         self._pruned = -math.inf
 
     # -------------------------------------------------------- lifecycle
@@ -155,6 +163,9 @@ class Matchmaker:
                                    policy=policy))
             self._house_names[policy] = row.name
         await self._prune()
+        voided = await db(self.store.void_pending)
+        if voided:
+            log.info("ladder pending games voided at startup n=%d", voided)
         for bot in await db(self.store.queued_bots):
             reg, req = await db(partial(self.store.owner_tag_days, bot.id))
             self.queue[bot.id] = Entry(bot.id, bot.name, seen=float(bot.last_seen_at or 0), reg_tag=reg,
@@ -206,26 +217,51 @@ class Matchmaker:
     def _lock(self, bot_id: str) -> asyncio.Lock:
         return self._locks.setdefault(bot_id, asyncio.Lock())
 
+    async def _shielded(self, coro: Coroutine[Any, Any, None]) -> None:
+        """Run a queue transition to its end even if the request awaiting
+        it is cancelled."""
+        task = asyncio.ensure_future(coro)
+        self._transitions.add(task)
+        task.add_done_callback(self._transitions.discard)
+        await asyncio.shield(task)
+
     async def join(self, bot: BotRow) -> None:
-        """Queue the bot. Joins and leaves of one bot run one at a time, each
-        writing the store before changing the queue, so whichever answers
-        last is what both hold."""
-        db = self.runtime.db()
+        """Queue the bot: the store's ``want_games`` first, then the queue."""
+        await self._shielded(self._join(bot))
+
+    async def leave(self, bot_id: str) -> None:
+        """Unqueue the bot: the store first, then the queue. A game it is
+        playing goes on; a table still forming for it is refused at
+        admission."""
+        await self._shielded(self._leave(bot_id))
+
+    async def _join(self, bot: BotRow) -> None:
         async with self._lock(bot.id):
-            reg, req = await db(partial(self.store.owner_tag_days, bot.id))
-            await db(partial(self.store.set_want_games, bot.id, 1))
+            reg, req = await self.runtime.db()(partial(self.store.owner_tag_days, bot.id))
+            await self._set_want(bot.id, want=True)
             entry = self.queue.setdefault(bot.id, Entry(bot.id, bot.name, seen=self.now()))
             entry.reg_tag = reg
             for tag, day in req.items():
                 entry.req_tags[tag] = max(day, entry.req_tags.get(tag, day))
             entry.seen = self.now()
 
-    async def leave(self, bot_id: str) -> None:
-        """Unqueue the bot; a game it is playing goes on. Its entry leaves
-        the queue first, so a table forming for it is refused at admission."""
+    async def _leave(self, bot_id: str) -> None:
         async with self._lock(bot_id):
+            await self._set_want(bot_id, want=False)
             self.queue.pop(bot_id, None)
-            await self.runtime.db()(partial(self.store.set_want_games, bot_id, 0))
+
+    async def _set_want(self, bot_id: str, *, want: bool) -> None:
+        """Write ``want_games``. On a failure the store is read back: a
+        write that did commit leaves the queue to follow it (the caller's
+        step after this), one that did not leaves the queue as it was."""
+        db = self.runtime.db()
+        try:
+            await db(partial(self.store.set_want_games, bot_id, int(want)))
+        except Exception:
+            row = await db(partial(self.store.bot, bot_id))
+            if row is None or bool(row.want_games) != want:
+                raise
+            log.warning("ladder want_games write raised after committing bot=%s", bot_id)
 
     def seen(self, bot_id: str, tag: str) -> None:
         """A request from a queued bot: it is alive, and ``tag`` is one of
@@ -299,28 +335,39 @@ class Matchmaker:
         return Plan(seats=tuple(s for s in seats if s is not None), house=tuple(house))
 
     async def tick(self) -> list[LadderTable]:
-        """Form and start this tick's tables. Each is admitted only if, once
-        its row is written, its plan still holds (``refusal``); a refused
-        row is voided so no restart resumes it."""
+        """Form and start this tick's tables: each row is written
+        ``pending``, then admitted or voided (``_admit``)."""
         started = []
         for plan in self.plan():
             try:
-                table = await self._create(plan)
-                reason = self.refusal(plan)
-                if reason is not None:
-                    await self.runtime.db()(partial(self.store.finish_game, table.game_id, status="void",
-                                                    result={"refused": reason}, rated=False))
-                    log.info("ladder table refused at admission game=%s reason=%s", table.game_id, reason)
-                    continue
+                table = await self._admit(plan)
             except Exception:
                 log.exception("ladder table not created")
-                continue
+                table = None
             finally:
                 self._reserved.difference_update(plan.remote)
                 self._forming -= 1
-            self._launch(table)
-            started.append(table)
+            if table is not None:
+                self._launch(table)
+                started.append(table)
         return started
+
+    async def _admit(self, plan: Plan) -> LadderTable | None:
+        """Write the plan's row ``pending``; then, judged at once with no
+        await, refuse it (void the row) or admit it (make it ``active``).
+        A row whose void or activation fails stays pending: never resumed."""
+        db = self.runtime.db()
+        spec = GameSpec("g_" + secrets.token_hex(8), secrets.token_bytes(32), asdict(table_config(self.settings)),
+                        [s.bot_id for s in plan.seats], self.engine)
+        row = await db(partial(self.store.create_pending_game, spec))
+        reason = self.refusal(plan)
+        if reason is not None:
+            log.info("ladder table refused at admission game=%s reason=%s", row.id, reason)
+            await db(partial(self.store.void_pending, row.id, reason))
+            return None
+        await db(partial(self.store.admit_game, row.id))
+        house: dict[int, Bot] = {seat: house_bot(policy) for seat, policy in plan.house}
+        return LadderTable(row, plan.seats, house=house, runtime=self.runtime)
 
     def refusal(self, plan: Plan) -> str | None:
         """Why a planned table may no longer start, judged now: the ladder
@@ -336,11 +383,6 @@ class Matchmaker:
         if any(a & b for a, b in itertools.combinations(tags, 2)):
             return "network"
         return None
-
-    async def _create(self, plan: Plan) -> LadderTable:
-        house: dict[int, Bot] = {seat: house_bot(policy) for seat, policy in plan.house}
-        return await self.runtime.db()(partial(LadderTable.create, self.runtime, seats=plan.seats, house=house,
-                                               config=table_config(self.settings), engine=self.engine))
 
     def _launch(self, table: LadderTable) -> None:
         self.tables[table.game_id] = table

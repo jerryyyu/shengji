@@ -202,6 +202,16 @@ class GameRow:
 
 
 @dataclass(frozen=True)
+class GameSpec:
+    """What a new game row is made from."""
+    game_id: str
+    seed_secret: bytes
+    config: dict[str, Any]
+    seats: list[str]
+    engine_digest: str
+
+
+@dataclass(frozen=True)
 class ActionRow:
     """One accepted decision. ``auto`` is 0 for a seat's own answer and
     names the reason otherwise (``table.AUTO_*``); ``played`` differs from
@@ -509,12 +519,20 @@ class LadderStore:
     # ----------------------------------------------------------- games
     def create_game(self, *, game_id: str, seed_secret: bytes, config: Mapping[str, Any],
                     seats: Iterable[str], engine_digest: str) -> GameRow:
+        return self._insert_game(GameSpec(game_id, seed_secret, dict(config), list(seats), engine_digest), "active")
+
+    def create_pending_game(self, spec: GameSpec) -> GameRow:
+        """A game row held ``pending`` until ``admit_game``: never resumed,
+        logged or rated while pending."""
+        return self._insert_game(spec, "pending")
+
+    def _insert_game(self, spec: GameSpec, status: str) -> GameRow:
         with closing(self._open()) as conn:
             conn.execute("INSERT INTO ladder_games(id, status, seed_secret, config_json, seats_json, "
-                         "engine_digest, created_at) VALUES (?, 'active', ?, ?, ?, ?, ?)",
-                         (game_id, seed_secret, json.dumps(dict(config), sort_keys=True),
-                          json.dumps(list(seats)), engine_digest, self._now()))
-        game = self.game(game_id)
+                         "engine_digest, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         (spec.game_id, status, spec.seed_secret, json.dumps(spec.config, sort_keys=True),
+                          json.dumps(spec.seats), spec.engine_digest, self._now()))
+        game = self.game(spec.game_id)
         assert game is not None
         return game
 
@@ -528,6 +546,28 @@ class LadderStore:
             rows = conn.execute("SELECT * FROM ladder_games WHERE status = ? ORDER BY created_at, id",
                                 (status,)).fetchall()
         return [_game(r) for r in rows]
+
+    def admit_game(self, game_id: str) -> None:
+        """Make a ``pending`` game ``active``; anything else raises
+        ``RecordConflict`` and changes nothing."""
+        def write(conn: sqlite3.Connection) -> None:
+            if conn.execute("UPDATE ladder_games SET status = 'active' WHERE id = ? AND status = 'pending'",
+                            (game_id,)).rowcount != 1:
+                raise RecordConflict("only a pending game can be admitted")
+
+        self._write(write)
+
+    def void_pending(self, game_id: str | None = None, reason: str = "not_admitted") -> int:
+        """Void one ``pending`` game, or every one: unrated, never resumed.
+        Returns how many rows changed."""
+        result = json.dumps({"refused": reason}, sort_keys=True)
+        sql = "UPDATE ladder_games SET status = 'void', result_json = ?, rated = 0, ended_at = ? WHERE status = 'pending'"
+        args: tuple[Any, ...] = (result, self._now())
+        if game_id is not None:
+            sql += " AND id = ?"
+            args += (game_id,)
+        with closing(self._open()) as conn:
+            return conn.execute(sql, args).rowcount
 
     def finish_game(self, game_id: str, *, status: str, result: Mapping[str, Any] | None, rated: bool) -> None:
         """Move an ``active`` game to a terminal status. Repeating the same

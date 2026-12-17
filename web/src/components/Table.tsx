@@ -352,6 +352,14 @@ export default function Table({ state }: { state: GameState }) {
   return <PlayerClockScope state={state}><TableContent state={state} /></PlayerClockScope>;
 }
 
+// Timers and covering bots can change the hand without a local send.
+function sameSelectionContext(before: GameState, after: GameState): boolean {
+  if (before.room !== after.room || before.you !== after.you || before.phase !== after.phase) return false;
+  if (before.hand.length !== after.hand.length) return false;
+  const cards = new Map(before.hand.map((c) => [c.id, c.code]));
+  return after.hand.every((c) => cards.get(c.id) === c.code);
+}
+
 function TableContent({ state }: { state: GameState }) {
   const t = useT();
   // The last state without a result, and the socket that delivered it (as
@@ -407,15 +415,6 @@ function TableContent({ state }: { state: GameState }) {
   useEffect(() => syncBlocked(state.room, state.players), [state.room, state.players]);
   const [prevState, setPrevState] = useState(state);
   const handRects = useRef<HandRects>(new Map());
-
-  // Prune selection to ids still in hand (clears selection after successful actions).
-  useEffect(() => {
-    setSelected((prev) => {
-      const ids = new Set(state.hand.map((c) => c.id));
-      const next = new Set([...prev].filter((id) => ids.has(id)));
-      return next.size === prev.size ? prev : next;
-    });
-  }, [state.hand]);
 
   // A play or bury you sent is in flight until the server answers, and Play,
   // Bury and Clear wait meanwhile. Pending belongs to the connection it was
@@ -498,6 +497,7 @@ function TableContent({ state }: { state: GameState }) {
   // already shows the finished trick instead of an empty table.
   if (prevState !== state) {
     setPrevState(state);
+    if (selected.size && !sameSelectionContext(prevState, state)) setSelected(new Set());
     const prevPlays = prevState.trick?.plays.length ?? 0;
     const nowPlays = state.trick?.plays.length ?? 0;
     const lastChanged = JSON.stringify(prevState.last_trick) !== JSON.stringify(state.last_trick);

@@ -226,7 +226,10 @@ async def _lifespan(_app):
     except Exception:
         logging.getLogger(__name__).exception("ladder did not start")
     yield
-    await ladder_routes.shutdown()
+    try:
+        await ladder_routes.shutdown()
+    except Exception:
+        logging.getLogger(__name__).exception("ladder did not stop cleanly")
     await flush_queued_writes()
 
 

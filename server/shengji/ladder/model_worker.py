@@ -281,6 +281,7 @@ class ModelWorker:
         self._backoff = backoff_s
         self._retry_at = -math.inf
         self.closed = False
+        self._shutdown: asyncio.Task[None] | None = None
         self.spawns = 0
         self.failures = 0
         self.answered = 0
@@ -325,13 +326,13 @@ class ModelWorker:
             try:
                 _, status, payload = await _finish(work)
             except _Dead as exc:
-                self._fail(str(exc))
+                await self._fail(str(exc))
                 raise HouseUnavailable("the worker died") from exc
             except asyncio.CancelledError:
                 # cancelled, the request still ran to its end: a child that
                 # died meanwhile (``close``, a crash) is dropped all the same
                 if not work.cancelled() and isinstance(work.exception(), _Dead):
-                    self._fail("died while the decision was cancelled")
+                    await self._fail("died while the decision was cancelled")
                 raise
             self._backoff = self.backoff_s
             if status == "identity":
@@ -363,27 +364,34 @@ class ModelWorker:
         self.spawns += 1
         log.info("ladder model worker started pid=%d spawns=%d", proc.pid, self.spawns)
 
-    def _fail(self, reason: str) -> None:
-        """Drop the dead or hung child; unless the worker was closed, count
-        a failure and start the backoff."""
-        if not self.closed:
-            self.failures += 1
-            self._retry_at = time.monotonic() + self._backoff
-            log.warning("ladder model worker down reason=%s retry_in_s=%.1f", reason, self._backoff)
-            self._backoff = min(self._backoff * 2, BACKOFF_MAX_S)
+    async def _fail(self, reason: str) -> None:
+        """The decision holds the lock until the failed child is reaped."""
+        if self.closed:
+            return  # shutdown owns the child and its pipe
+        self.failures += 1
+        self._retry_at = time.monotonic() + self._backoff
+        log.warning("ladder model worker down reason=%s retry_in_s=%.1f", reason, self._backoff)
+        self._backoff = min(self._backoff * 2, BACKOFF_MAX_S)
         child, self._child = self._child, None
         if child is not None:
-            child.kill()
-            child.conn.close()
+            try:
+                await _finish(asyncio.create_task(asyncio.to_thread(child.kill)))
+            finally:
+                child.conn.close()
 
     async def close(self) -> None:
-        """Kill the child for good: a decision in flight fails at once, and
-        every later one too."""
-        self.closed = True
-        child = self._child
-        if child is None:
-            return
-        await asyncio.to_thread(child.kill)
-        if not self._lock.locked():
-            self._child = None
-            child.conn.close()
+        """Interrupt any decision and share cleanup across shutdown callers."""
+        if self._shutdown is None:
+            self.closed = True
+            self._shutdown = asyncio.create_task(self._stop())
+        await _finish(self._shutdown)
+
+    async def _stop(self) -> None:
+        # Kill before taking the lock to interrupt a blocked read. Wait for
+        # the reader (or a previous failure's cleanup) before closing the pipe.
+        child, self._child = self._child, None
+        if child is not None:
+            await asyncio.to_thread(child.kill)
+        async with self._lock:
+            if child is not None:
+                child.conn.close()

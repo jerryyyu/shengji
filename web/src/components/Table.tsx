@@ -492,17 +492,18 @@ function TableContent({ state }: { state: GameState }) {
                  generation: conn.generation, resent: false });
   };
 
-  // When the trick resets and last_trick changed, linger on the finished trick
-  // briefly. Derived during render, so the frame that delivers the reset
-  // already shows the finished trick instead of an empty table.
+  // Linger only on an empty table. A lead or declaration needs the same space immediately.
   if (prevState !== state) {
     setPrevState(state);
     if (selected.size && !sameSelectionContext(prevState, state)) setSelected(new Set());
-    const prevPlays = prevState.trick?.plays.length ?? 0;
-    const nowPlays = state.trick?.plays.length ?? 0;
-    const lastChanged = JSON.stringify(prevState.last_trick) !== JSON.stringify(state.last_trick);
-    if (state.last_trick && lastChanged && nowPlays < prevPlays) {
-      setShownLastTrick(state.last_trick);
+    if (state.room !== prevState.room || !state.last_trick || state.trick?.plays.length
+        || (state.phase !== "play" && state.phase !== "round_end")) {
+      if (shownLastTrick) setShownLastTrick(null);
+    } else if (prevState.trick?.plays.length) {
+      const finished = state.tricks_done !== undefined && prevState.tricks_done !== undefined
+        ? state.tricks_done > prevState.tricks_done
+        : JSON.stringify(prevState.last_trick) !== JSON.stringify(state.last_trick);
+      if (finished) setShownLastTrick(state.last_trick);
     }
   }
 

@@ -165,6 +165,30 @@ describe("drag-select", () => {
     expect(picked()).toEqual([false, true]);
   });
 
+  it("a previous tap cannot shorten the next tap's synthetic click guard", () => {
+    vi.useFakeTimers();
+    try {
+      mount();
+      act(() => root.render(<Harness codes={["S2", "S3"]} />));
+      finger("pointerdown", cards()[0], 5);
+      finger("pointerup", cards()[0], 5);
+      act(() => cards()[0].click());
+      vi.advanceTimersByTime(550);
+      finger("pointerdown", cards()[1], 15);
+      finger("pointerup", cards()[1], 15);
+      vi.advanceTimersByTime(100);
+      act(() => cards()[1].click());
+      expect(picked()).toEqual([true, true]);
+      finger("pointerdown", cards()[0], 5);
+      finger("pointerup", cards()[0], 5);
+      vi.advanceTimersByTime(601);
+      act(() => cards()[0].click());
+      expect(picked()).toEqual([true, true]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a cancelled press chooses nothing", () => {
     mount();
     act(() => root.render(<Harness codes={["S2", "S3"]} />));

@@ -139,12 +139,12 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const drag = useRef<Drag | null>(null);
-  const swallowClick = useRef(false);
+  const swallowUntil = useRef(0);
   const setTo = (id: number, on: boolean) => {
     if (selectedRef.current.has(id) !== on) onToggle(id);
   };
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    swallowClick.current = false;
+    swallowUntil.current = 0;
     drag.current = null;
     if (!selectable || e.pointerType === "mouse") return;
     const slot = (e.target as HTMLElement).closest<HTMLElement>(".hand-slot");
@@ -177,15 +177,14 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
     // or be dropped; it is swallowed, as is the click after a slide.
     if (d && e.pointerId === d.pointerId) {
       if (!d.moved && e.type === "pointerup") onToggle(d.start);
-      swallowClick.current = true;
-      window.setTimeout(() => { swallowClick.current = false; }, 600);
+      swallowUntil.current = performance.now() + 600;
     }
     drag.current = null;
     setPressed(null);
   };
   const onClickCapture = (e: MouseEvent<HTMLDivElement>) => {
-    if (!swallowClick.current) return;
-    swallowClick.current = false;
+    if (performance.now() >= swallowUntil.current) return;
+    swallowUntil.current = 0;
     e.stopPropagation();
     e.preventDefault();
   };

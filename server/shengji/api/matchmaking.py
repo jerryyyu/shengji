@@ -1172,6 +1172,7 @@ class Matchmaker:
         t = e.table
         return {"type": "queue_state", "queued": True, "since": e.since,
                 "panel_seq": self._panel_seq(e),
+                **({"start_held": True} if t.forced_by == uid else {}),
                 "still_here_until": (e.active_at + TABLE_IDLE_SECS + STILL_HERE_SECS
                                      if e.prompted and t.waiting else None),
                 "count": self.count(), "front": e.front,
@@ -1985,11 +1986,7 @@ class Matchmaker:
             self._send_table(t)
 
     async def _table_start_now(self, uid: int) -> None:
-        """The owner's Start: the waiting table starts at once with everyone
-        seated and connected, Ready or not, bots in its empty seats. Only
-        the owner may; a joiner's tap is ``table_start``. The owner's own
-        partner must be connected: its entry would leave at the start
-        otherwise."""
+        """Start with all connected players, Ready or not, and fill empty seats with bots."""
         e = self._entry(uid)
         t = self._table(e)
         if e is None or t is None:
@@ -2000,6 +1997,8 @@ class Matchmaker:
             raise QueueError("partner_unavailable", "Your partner is not in the lobby.")
         t.forced_by = uid
         await self._start_due()
+        if t.forced_by == uid and self._table(self._entry(uid)) is t:
+            self._send(uid, self.queue_state(uid))
 
     def _table_move(self, uid: int, msg: dict) -> None:
         """A single at a waiting table moves itself to an empty seat, until
@@ -2263,7 +2262,8 @@ class Matchmaker:
             if (owner is not None and owner.leader == t.forced_by
                     and self._entry_available(owner)):
                 return True
-            t.forced_by = None         # the owner who gave the Start is gone
+            t.forced_by = None
+            self._send_table(t)  # a partner drop can cancel Start without changing the panel
         timer = t.timer()
         # four people wait for the owner's Start like any other table
         return timer is not None and now >= timer[0]

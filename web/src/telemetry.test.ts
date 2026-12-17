@@ -190,7 +190,16 @@ describe("funnel events and batch stamps", () => {
     try {
       t.tap("play");
       t.flush();
-      expect((sent[0] as unknown as { lang: string }).lang).toBe("zh");
+      expect(sent[0]).toMatchObject({ lang: "zh", script: "Hans" });
+      setLanguageChoice("zh-Hant");
+      t.tap("play");
+      t.flush();
+      expect(sent[1]).toMatchObject({ lang: "zh", script: "Hant" });
+      setLanguageChoice("en");
+      t.tap("play");
+      t.flush();
+      expect(sent[2]).toMatchObject({ lang: "en" });
+      expect(sent[2]).not.toHaveProperty("script");
     } finally {
       setLanguageChoice("system");
     }

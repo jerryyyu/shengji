@@ -2,16 +2,15 @@
 // another player, the controls, the kitty peek, and the watcher's round end
 // with the caught-up line. Every read is a stubbed fetch of the feed.
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import type { Root } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../replay/server-round-finished.fixture.json";
 import WatchScreen, { CARD_HOLD_MS, FOLLOW_MS, RETRY_MS } from "./WatchScreen";
 import { TO_PLAY_MS, watchUsage } from "./usage";
 import { telemetry } from "../telemetry";
 import { clearToast, currentToast } from "../toast";
-import { watch } from "./store";
-import { canWatch } from "./store";
+import { canWatch, watch } from "./store";
+import { BURY_MS } from "./playback";
 import { forgetWatcherToken } from "./api";
 import { setLanguageChoice } from "../i18n";
 
@@ -136,8 +135,8 @@ describe("the watch screen", () => {
     // (WatchCompanions.test.tsx)
     expect(document.querySelector(".table-companions")).not.toBeNull();
     const labels = [...card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")].map((b) => b.textContent);
-    expect(labels).toEqual(["Take a seat", "Leave"]);
-    await act(async () => { (card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")[0] as HTMLButtonElement).click(); });
+    expect(labels).toEqual(["Leave", "Take a seat"]);
+    await act(async () => { (card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")[1] as HTMLButtonElement).click(); });
     expect(joined).toContain("CSUL");
     expect(card.textContent).not.toContain("Next round");
     // Details swaps the lanes for the kitty and the last trick, as for a player
@@ -145,7 +144,7 @@ describe("the watch screen", () => {
     // caught up: it follows the table for the round after this one
     expect(urls.some((u) => u.startsWith("/api/watch/abc123?after=3"))).toBe(true);
     watch.open("casual");
-    await act(async () => { (card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")[1] as HTMLButtonElement).click(); });
+    await act(async () => { (card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")[0] as HTMLButtonElement).click(); });
     expect(watch.get()).toBeNull();
   });
 });
@@ -464,7 +463,7 @@ describe("caught up", () => {
     await toEnd(h);
     const card = document.querySelector(".round-end")!;
     expect(card.textContent).toContain("Round 5 in play");
-    expect([...card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")].map((b) => b.textContent)).toEqual(["Play", "Leave"]);
+    expect([...card.querySelectorAll(".round-end-actions button:not(.round-end-view-btn)")].map((b) => b.textContent)).toEqual(["Leave", "Play"]);
   });
 
   it("polls on one timer: two viewers behind one address stay well under its 30 reads a minute", async () => {
@@ -554,7 +553,7 @@ describe("caught up", () => {
     const h = await screen();
     await toEnd(h);
     expect(urls.some((u) => u.includes("skip=abc123"))).toBe(true);
-    expect(actions()).toEqual(["Play", "Leave"]);
+    expect(actions()).toEqual(["Leave", "Play"]);
     expect(document.querySelector(".round-end")!.textContent).not.toContain("in play");
   });
 
@@ -576,6 +575,7 @@ describe("caught up", () => {
     await nextTable(h);
     expect(urls.some((u) => u.includes("skip=abc123"))).toBe(true);
     expect(tab.getAttribute("aria-selected")).toBe("true");
+    expect(btn(h, "Play")?.getAttribute("aria-pressed")).toBe("true");
     expect(h.querySelector(".watch-hand")!.innerHTML).toBe(before.hand);
     expect(h.querySelector(".felt")!.innerHTML).toBe(before.felt);
     expect(btn(h, "Previous trick")!.disabled).toBe(false);
@@ -590,14 +590,13 @@ describe("caught up", () => {
       return { ...feed, table, round: 3 + order.indexOf(table) };
     };
     const h = await screen();
-    const seen = [];
-    for (let i = 0; i < 4; i++) {
+    await act(async () => { btn(h, "Pause")!.click(); });
+    for (const round of [4, 5, 3, 4]) {
       await nextTable(h);
-      seen.push(h.querySelector(".watch-round")!.textContent);
+      expect(h.querySelector(".watch-round")!.textContent).toBe(`Round ${round} · previous round`);
+      await act(async () => { vi.advanceTimersByTime(BURY_MS); });
+      expect(h.querySelectorAll(".watch-hand .card.selected")).toHaveLength(8);
     }
-    expect(seen).toEqual(["Round 4 · previous round", "Round 5 · previous round",
-                          "Round 3 · previous round", "Round 4 · previous round"]);
-    // a move to another table needs no leave: the server moves the watcher's count with it
     expect(beacons).toEqual([]);
   });
 
@@ -785,7 +784,7 @@ describe("caught up", () => {
     await flush();
     await toEnd(h);
     expect(h.querySelector(".watch-round")!.textContent).toContain("Round 3");
-    expect(actions()).toEqual(["Take a seat", "Leave"]);
+    expect(actions()).toEqual(["Leave", "Take a seat"]);
   });
 });
 

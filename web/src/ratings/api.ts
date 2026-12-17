@@ -15,15 +15,14 @@ export interface LeaderRow {
   visible?: boolean;
   /** The player's companion, `"<companion>/<colour>"`; absent from older servers. */
   look?: string;
+  /** A rated round in the last seven days; absent from older servers. */
+  active_this_week?: boolean;
   /** Consecutive US Eastern days the player finished an online round, ending
    *  today or yesterday; absent from older servers. */
   streak?: number;
 }
 
-export type Period = "week" | "all";
-
 export interface Leaderboard {
-  period: Period;
   players: LeaderRow[];
   me: LeaderRow | null;
   anchor: { name: string; rating: number };
@@ -73,10 +72,15 @@ async function getJson<T>(path: string): Promise<Loaded<T>> {
   try {
     resp = await fetch(path, { credentials: "same-origin" });
   } catch {
+    console.warn(`GET ${path}: no connection`);
     return { ok: false, reason: "error", status: 0 };
   }
   if (resp.status === 401) return { ok: false, reason: "signed_out", status: 401 };
-  if (resp.status !== 200) return { ok: false, reason: "error", status: resp.status };
+  // the status stays out of the player's line; it is here for a support look
+  if (resp.status !== 200) {
+    console.warn(`GET ${path}: HTTP ${resp.status}`);
+    return { ok: false, reason: "error", status: resp.status };
+  }
   try {
     return { ok: true, data: (await resp.json()) as T };
   } catch {
@@ -84,8 +88,10 @@ async function getJson<T>(path: string): Promise<Loaded<T>> {
   }
 }
 
-export function fetchLeaderboard(period: Period): Promise<Loaded<Leaderboard>> {
-  return getJson<Leaderboard>(`/api/leaderboard?period=${period}`);
+/** The one board: every ranked player. The period is named so a server that
+ *  still defaults to the week's board answers with this one. */
+export function fetchLeaderboard(): Promise<Loaded<Leaderboard>> {
+  return getJson<Leaderboard>("/api/leaderboard?period=all");
 }
 
 export function fetchStats(): Promise<Loaded<MyStats>> {
@@ -106,7 +112,10 @@ export async function setVisibility(visible: boolean): Promise<boolean> {
   } catch {
     throw new Error(t("me.saveOffline"));
   }
-  if (resp.status !== 200) throw new Error(t("me.saveFailed", { status: resp.status }));
+  if (resp.status !== 200) {
+    console.warn(`leaderboard visibility: HTTP ${resp.status}`);
+    throw new Error(t("me.saveFailed"));
+  }
   const body = (await resp.json()) as { visible: boolean };
   return body.visible;
 }

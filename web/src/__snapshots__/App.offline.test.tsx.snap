@@ -68,8 +68,8 @@ exports[`the offline Play block and its table, as drawn 2`] = `
 <span class="tp-chat-label" aria-hidden="true">Chat</span>
 </button>
 <div class="tp-acts">
-<button type="button" class="tp-primary">Start</button>
 <button type="button" class="tp-secondary">Leave</button>
+<button type="button" class="tp-primary">Start</button>
 </div>
 </section>"
 `;
@@ -118,8 +118,8 @@ exports[`the offline Play block and its table, as drawn 3`] = `
 <span class="tp-chat-label" aria-hidden="true">Chat</span>
 </button>
 <div class="tp-acts">
-<button type="button" class="tp-primary" disabled="" aria-busy="true">Starting…</button>
 <button type="button" class="tp-secondary">Leave</button>
+<button type="button" class="tp-primary" disabled="" aria-busy="true">Starting…</button>
 </div>
 </section>"
 `;

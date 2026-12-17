@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ConnStatus } from "../ws";
 import { conn } from "../ws";
+import { useNearbySession } from "../offlineMode";
 import { offlineGame, offlineOffered } from "./offlineGame";
 import { lastInputModality } from "../inputModality";
 import { trapTab } from "../queue/Sheet";
@@ -125,12 +126,22 @@ function restoreFocus(previous: Element | null): void {
   first?.focus({ preventScroll: true });
 }
 
+// The remote takeover deadline does not tell us whether a Nearby host has covered the seat.
+function useRecoveryOptions(inGame: boolean, ended: string | null) {
+  const nearby = useNearbySession();
+  return {
+    showSeatHeld: inGame && !nearby,
+    offerBots: !nearby && !ended && offlineOffered(),
+  };
+}
+
 /** The one full-screen state: a modal dialog over everything, sheets and
  *  alerts included. Retry has focus, Tab stays inside, the page behind is
  *  inert, and Escape does not dismiss it, since only a connection or Retry
  *  ends it. On closing, focus goes back to where it was. */
 function ConnectionLost({ inGame, onRetry, ended = null }: { inGame: boolean; onRetry: () => void; ended?: string | null }) {
   const t = useT();
+  const { showSeatHeld, offerBots } = useRecoveryOptions(inGame, ended);
   const ref = useRef<HTMLDialogElement>(null);
   const retryRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
@@ -152,7 +163,7 @@ function ConnectionLost({ inGame, onRetry, ended = null }: { inGame: boolean; on
   }, []);
   return (
     <dialog ref={ref} className="conn-lost" role="alertdialog" aria-modal="true"
-            aria-labelledby={titleId} aria-describedby={inGame ? bodyId : undefined}
+            aria-labelledby={titleId} aria-describedby={showSeatHeld ? bodyId : undefined}
             onCancel={(e) => e.preventDefault()}
             onKeyDown={(e) => {
               // a sheet underneath listens on the document for Tab and Escape
@@ -162,9 +173,9 @@ function ConnectionLost({ inGame, onRetry, ended = null }: { inGame: boolean; on
             }}>
       <div className="conn-lost-mark" aria-hidden="true">!</div>
       <h1 className="conn-lost-title" id={titleId}>{ended ?? t("roundend.connNone")}</h1>
-      {inGame ? <p className="conn-lost-body" id={bodyId}>{t("roundend.connSeatHeldBody")}</p> : null}
+      {showSeatHeld ? <p className="conn-lost-body" id={bodyId}>{t("roundend.connSeatHeldBody")}</p> : null}
       <button ref={retryRef} type="button" className={`btn ${ended ? "secondary" : "gold"} conn-lost-retry`} onClick={onRetry}>{ended ? t("roundend.connLeave") : t("roundend.connRetry")}</button>
-      {offlineOffered() && !ended ? (
+      {offerBots ? (
         <button type="button" className="btn conn-lost-bots" onClick={() => offlineGame.startFromPlay()}>
           {t("roundend.connPlayOffline")}
         </button>

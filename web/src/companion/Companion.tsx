@@ -51,7 +51,7 @@ export function Room({ size, children }: { size: number; children: ReactNode }) 
  *  eyes of a still drawing for a moment. */
 export function Companion({ kind = "tractor", colour, size, state = "idle", level, max, still, idle = "loop", grow = true, blink = false, onPoseEnd }: {
   kind?: DrawnKind; colour: DrawnColour; size: number; state?: Pose; level?: number; max?: number;
-  still?: boolean; idle?: "loop" | "rest"; grow?: boolean; blink?: boolean; onPoseEnd?: () => void;
+  still?: boolean | undefined; idle?: "loop" | "rest"; grow?: boolean; blink?: boolean; onPoseEnd?: () => void;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const drawing = DRAWINGS[kind];

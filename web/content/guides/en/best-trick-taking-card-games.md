@@ -90,7 +90,7 @@ caption: Sueca's five counting cards, highest first. The deck holds 120 points.
 
 ## 6. Belote
 
-Belote is one of France's most popular card games, a relative of the Dutch Klaverjas. Two teams of two use 32 cards. Each player gets 5, then 3 more, so 8 each.
+Belote is one of France's most popular card games, a relative of the Dutch Klaverjas (one of our [little-known card games](/guides/underrated-card-games)). Two teams of two use 32 cards. Each player gets 5, then 3 more, so 8 each.
 
 **The twist:** in the trump suit, the jack and the 9 jump to the top, above the ace. The king and queen of trump together, belote and rebelote, are worth 20.
 

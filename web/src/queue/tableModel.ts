@@ -140,20 +140,20 @@ export interface TableModel {
   /** The mode tag above the title, where nothing else on screen says the
    *  mode: the offline panels and a code's Join panel. The queue's panels sit
    *  under the Ranked / Casual switch and have none. */
-  tag?: "Casual" | "Offline";
+  tag?: "Casual" | "Offline" | undefined;
   title: string;
   /** `link`: a button at the line's end (the denied line's Open Settings). */
-  status?: { text: string; warn?: boolean; link?: { label: string; act: PanelAction } };
+  status?: { text: string; warn?: boolean; link?: { label: string; act: PanelAction } } | undefined;
   seats: ModelSeat[] | null;
   you: number;
   /** The seat the columns are drawn around, when it is not `you`: a seat
    *  picker's, which stays put while a tap moves `you`, so the tapped seat
    *  glows where it was tapped. */
-  layout?: number;
+  layout?: number | undefined;
   /** The table these seats are at, whatever controls show (a shared
    *  table's id, else its code; a peeked code): the
    *  columns stay drawn around the seat you first had there while you move. */
-  table?: string;
+  table?: string | undefined;
   rows: TableRows | null;
   /** The leader's Wait for people on your own table. */
   waitSwitch: { on: boolean; disabled: boolean } | null;
@@ -166,7 +166,7 @@ export interface TableModel {
   primary: TableButton | null;
   secondary: TableButton | null;
   /** A Duo's other member: who presses the buttons instead. */
-  led?: string;
+  led?: string | undefined;
   leave: LeaveContext;
 }
 
@@ -364,7 +364,8 @@ export function fromQueue(q: QueueView, { now, picked }: PanelState): TableModel
         secondary: leaveBtn,
       };
     }
-    const ring = q.pending === "start" ? null : botsRing(f.timers.bots?.at ?? null, now);
+    const starting = q.pending === "start" || q.pending === "held";
+    const ring = starting ? null : botsRing(f.timers.bots?.at ?? null, now);
     // only the owner starts, with everyone seated, Ready or not; a
     // joiner's Ready is a signal (its tick and the owner's count)
     const owns = opener && q.leader;
@@ -373,7 +374,7 @@ export function fromQueue(q: QueueView, { now, picked }: PanelState): TableModel
       title: sharedTitle(f), status: { text: owns ? sharedStatusLine(f) : waitingLine(ownerName(f)) },
       seats, you: f.you, led,
       primary: owns
-        ? { label: t(q.pending === "start" ? "queue.btn.starting" : "queue.btn.startBots"),
+        ? { label: t(starting ? "queue.btn.starting" : "queue.btn.startBots"),
             disabled: q.pending !== null, act: { type: "start_now" }, ring }
         : readyToggle(f.your_ready === true, q.pending, ring),
       secondary: leaveBtn,
@@ -442,7 +443,8 @@ function queuedSeats(peek: TableSeats, you: number | null): ModelSeat[] {
 /** A code's Join panel, in Play's place: the table's seats with you glowing
  *  in the seat Join takes, then Join and Not now. A full table shows the
  *  same panel with Join disabled; before the peek answers, the code alone. */
-export function fromCode(j: CodeJoin, busy: boolean): TableModel {
+export function fromCode(j: CodeJoin, pending: boolean): TableModel {
+  const busy = pending || j.settingUp === true;
   const room = j.peek && !j.peek.table ? j.peek : null;
   const queued = j.peek?.table ? j.peek : null;
   const who = room ? hostName(room) : queued ? tableHostName(queued) : null;

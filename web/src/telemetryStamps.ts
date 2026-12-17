@@ -9,6 +9,8 @@
 export type DaysBucket = "0" | "1" | "2-7" | "8-30" | "31+";
 export type SessionBucket = "1" | "2" | "3-5" | "6+";
 export type Lang = "en" | "zh";
+/** The Chinese locale's script, sent beside `lang: "zh"` only. */
+export type Script = "Hans" | "Hant";
 
 /** A gap with no activity longer than this starts a new session. */
 export const SESSION_GAP_MS = 30 * 60 * 1000;

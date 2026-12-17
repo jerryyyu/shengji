@@ -32,7 +32,7 @@ const GAME = { id: "g1", room_code: "KQ4X", started_at: Math.floor(Date.now() / 
 const DETAIL = { ...GAME, round_results: [{ round: 1, seat: 0, level: "2", banker: 0, result: { winner_team: 0 } }] };
 const row = (over: object) => ({ rank: 1, name: "Ann", rating: 1700, rounds: 120, levels_per_round: 0.31,
                                  week_rank_move: 3, provisional: false, you: false, ...over });
-const BOARD = { period: "week", players: [row({ rank: 1, name: "Bold", provisional: true })],
+const BOARD = { period: "all", players: [row({ rank: 1, name: "Bold", provisional: true, active_this_week: true })],
                 me: row({ rank: 26, name: "Jerry", rating: 1210, you: true }), anchor: { name: "bot", rating: 1500 } };
 
 beforeAll(() => {
@@ -129,10 +129,10 @@ describe("a saved game in Simplified Chinese", () => {
 });
 
 describe("the leaderboard in Simplified Chinese", () => {
-  it("names the periods, marks the viewer and the provisional rows", async () => {
+  it("marks the viewer, the provisional rows and a ranked round this week", async () => {
     await render(<Leaderboard />);
     expect(host.querySelector(".large-title")?.textContent).toBe("排行榜");
-    expect([...host.querySelectorAll(".segmented-btn")].map((b) => b.textContent)).toEqual(["本周", "总榜"]);
+    expect(host.querySelector(".lb-week")?.getAttribute("aria-label")).toBe("本周打过排位");
     const bold = host.querySelector(".lb-new")!;
     expect(bold.textContent).toBe("新");
     expect(bold.getAttribute("title")).toBe("排位不到 20 局");

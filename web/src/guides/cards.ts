@@ -352,7 +352,12 @@ export function renderBlock(src: string, lang: Lang, inline: (text: string) => s
   let r: Rendered;
   let cls = "";
   if (kind === "hand") r = hand(fields, lang);
-  else if (kind === "trick") { r = trick(fields, lang); cls = "gv-anim gv-trick"; }
+  // A sequence illustrates another game's plays with the same animation.
+  // Only a Sheng Ji trick has a level and a winner the engine can replay.
+  else if (["trick", "sequence"].includes(kind)) {
+    r = trick(fields, lang);
+    cls = "gv-anim gv-trick";
+  }
   else if (kind === "throw") { r = thrown(fields, lang); cls = "gv-anim gv-throw"; }
   else if (kind === "levels") { r = levels(fields, lang); cls = "gv-anim gv-levels"; }
   else throw new DiagramError(`unknown diagram kind ${JSON.stringify(kind)}`);

@@ -221,8 +221,8 @@ describe("each page's metadata", () => {
     }
   });
 
-  it("loads no script or stylesheet from anywhere; only the calculator, the puzzles and how-to-play run one, inline", () => {
-    const scripted = [CALCULATOR_SLUG, PUZZLE_HUB, "how-to-play", ...slugs.filter((s) => s.startsWith("tough-"))];
+  it("loads no script or stylesheet from anywhere; only designated interactive pages run one inline script", () => {
+    const scripted = [CALCULATOR_SLUG, PUZZLE_HUB, "how-to-play", "underrated-card-games", ...slugs.filter((s) => s.startsWith("tough-"))];
     for (const [p, html] of pages) {
       const scripts = html.match(/<script(?![^>]*application\/ld\+json)[^>]*>/g) ?? [];
       expect(scripts, p).toEqual(scripted.some((s) => p.includes(`/${s}/`)) ? ["<script>"] : []);
@@ -251,6 +251,24 @@ describe("the guide visuals", () => {
         expect(svg, p).toMatch(/role="img" aria-labelledby="(gv\d+)"[\s\S]*<title id="\1">[^<]{10,}<\/title>/);
       }
     }
+  });
+
+  it("shows a replayable example for each featured game and honorable mention", () => {
+    const html = built.get("guides/underrated-card-games/index.html") ?? "";
+    const [featured, rest] = html.split('<h2 id="honorable-mentions"');
+    const mentions = rest.split('<h2 id="how-often-each-game-is-looked-up"')[0];
+    const games = featured.split(/<h2 id="[1-8]-/).slice(1);
+    const extras = mentions.split("<p><strong>").slice(1);
+    expect(games).toHaveLength(8);
+    expect(extras).toHaveLength(6);
+    for (const section of [...games, ...extras]) {
+      expect(section.match(/gv-svg gv-anim gv-trick/g)).toHaveLength(1);
+      expect(section).toContain('class="gv-win"');
+    }
+    expect(games[0]).toContain("data-gi-quiz");
+    expect(games[4]).toContain("Capture");
+    expect(games[6]).toContain("Top pair");
+    expect(html).toContain("gv-replay");
   });
 
   it("stop moving under reduced motion", () => {

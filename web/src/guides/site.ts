@@ -9,7 +9,7 @@
 
 import { APP_STORE_URL } from "../appStore.ts";
 import { APP_CARD_CSS, appCard } from "./appCard.ts";
-import { INTERACTIVE_CSS, cardDefs, hasInteractive, interactiveScript } from "./interactive.ts";
+import { EXAMPLE_CSS, EXAMPLE_JS, INTERACTIVE_CSS, cardDefs, hasInteractive, interactiveScript } from "./interactive.ts";
 import { HOWTO_CSS, hasHowto, trustBlock } from "./howto.ts";
 import { SITE_ORIGIN } from "../siteOrigin.ts";
 import { CALCULATOR_SLUG, calculatorHtml } from "./calculator.ts";
@@ -313,6 +313,12 @@ export function earlyToken(lang: Lang, slug: string): string {
   return `gt-${lang}-${slug}`;
 }
 
+function interactiveBody(body: string, { slug, lang }: FrontMatter): string {
+  const css = hasHowto(body) ? `${INTERACTIVE_CSS}${HOWTO_CSS}` : INTERACTIVE_CSS;
+  const examples = slug === "underrated-card-games" && lang === "en";
+  return `<style>${css}${examples ? EXAMPLE_CSS : ""}</style>\n${cardDefs()}\n${body}\n<script>${interactiveScript(lang)}${examples ? EXAMPLE_JS : ""}</script>`;
+}
+
 export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   const { meta } = guide;
   const lang = meta.lang;
@@ -408,10 +414,7 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
   body = withEarlyCard(body, appCard(lang, earlyToken(lang, meta.slug)));
   if (meta.toc) body = beforeH2(body, 0, toc(lang, guide.headings));
   if (meta.trust) body = `${body}\n${trustBlock(lang, meta.updated)}`;
-  if (hasInteractive(body)) {
-    const css = hasHowto(body) ? `${INTERACTIVE_CSS}${HOWTO_CSS}` : INTERACTIVE_CSS;
-    body = `<style>${css}</style>\n${cardDefs()}\n${body}\n<script>${interactiveScript(lang)}</script>`;
-  }
+  if (hasInteractive(body)) body = interactiveBody(body, meta);
   const related = meta.related.map((slug) => {
     const g = byKey.get(`${lang}/${slug}`);
     if (!g) throw new GuideError(`${lang}/${meta.slug}: related guide ${slug} does not exist`);

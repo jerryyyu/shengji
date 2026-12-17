@@ -12,6 +12,8 @@ rated as further rounds of the same rated segment.
 """
 from __future__ import annotations
 
+import errno
+import sqlite3
 import time
 
 import pytest
@@ -175,6 +177,50 @@ def test_a_guest_cannot_resume(env):
         ws.__exit__(None, None, None)
 
 
+def test_a_clean_summary_does_not_clear_an_existing_log_gap(env):
+    srv, store, _client, _cookie, uid, _pem = env
+    t, last = _saved(srv, uid, rounds=1)
+    store.mark_incomplete(t.game_id)
+    store.record_round_end(t.game_id, (1, list(last.new_levels), list(last.games_won)), incomplete=False)
+    assert store.user_game(uid, t.game_id)["incomplete"]
+
+
+def test_round_summary_preserves_a_log_gap_after_storage_recovers(env, monkeypatch):
+    from shengji.api import saved_games
+
+    srv, store, socket_client, cookie, uid, _pem = env
+    t = Table(srv, code="LOGGAP", users=(uid, None, None, None))
+    t.start_round(first=True)
+    t.act(plays=1)  # bury
+    saved_games.flush()
+    attempts = []
+
+    def full(*args, **kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    def unavailable(game_id):
+        attempts.append(game_id)
+        raise sqlite3.OperationalError("database or disk is full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(srv, "open", full, raising=False)
+        patch.setattr(store, "mark_incomplete", unavailable)
+        t.act(plays=1)
+        saved_games.flush()
+    assert attempts == [t.game_id]
+    t.act()
+    saved_games.flush()
+    game = store.user_game(uid, t.game_id)
+    assert game["final_levels"] == list(t.room.game.result.new_levels)
+    assert saved_games.resume_point(uid, t.game_id) is None
+    assert game["incomplete"]
+    ws = _continue(socket_client, cookie, t.game_id)
+    try:
+        assert _drain(ws, "error")["code"] == "resume_unavailable"
+    finally:
+        ws.__exit__(None, None, None)
+
+
 def test_a_lost_round_end_makes_continue_unavailable_not_a_rollback(env):
     """The second round's ``round_end`` never reaches the log (the link worker
     still records its levels and marks the game incomplete): Continue must not
@@ -217,7 +263,7 @@ def test_a_summary_that_disagrees_with_the_latest_logged_round_end_is_refused(en
     t, last = _saved(srv, uid, seat=0, rounds=2)
     assert saved_games.resume_point(uid, t.game_id) is not None
     other = ["A", "A"] if list(last.new_levels) != ["A", "A"] else ["K", "K"]
-    store.record_round_end(t.game_id, 2, other, list(last.games_won))
+    store.record_round_end(t.game_id, (2, other, list(last.games_won)), incomplete=False)
     assert saved_games.resume_point(uid, t.game_id) is None
 
 

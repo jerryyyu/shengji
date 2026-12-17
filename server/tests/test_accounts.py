@@ -911,7 +911,7 @@ def test_saved_game_links_open_close_and_list_per_account(accounts_on):
     # The games row is created once; a second link reuses it.
     assert store.link_seat(_game(last_round=7), b, 2, 3) is True
     store.record_round_start("g1", 2)
-    store.record_round_end("g1", 2, ["4", "2"], [0, 0], now=1234)
+    store.record_round_end("g1", (2, ["4", "2"], [0, 0]), incomplete=False, now=1234)
     [game] = store.list_games(a)
     assert game["id"] == "g1" and game["last_round"] == 2 and game["ended_at"] == 1234
     assert game["final_levels"] == ["4", "2"] and game["games_won"] == [0, 0]

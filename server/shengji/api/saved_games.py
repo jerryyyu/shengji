@@ -92,7 +92,7 @@ class GameLink:
     # seat -> account whose link is open at that seat
     open: dict[int, int] = field(default_factory=dict)
     # the latest round_end summary, replayed into a row created after it
-    last_result: tuple[int, list, list] | None = None
+    last_result: tuple[int, list[str], list[int]] | None = None
     # A continuation: the game rounds already played before this table, so
     # this table's round n is game round n + round_offset.
     round_offset: int = 0
@@ -127,20 +127,20 @@ def _done(fut: "asyncio.Future[Any]") -> None:
         _count_failure(fut.exception())
 
 
-def _submit(method: str, *args: Any) -> None:
+def _submit(method: str, *args: Any, **kwargs: object) -> None:
     """Queue ``accounts.STORE.<method>(*args)`` on the link worker."""
-    bound: Callable[..., Any] = getattr(accounts.STORE, method)
+    bound = functools.partial(getattr(accounts.STORE, method), *args, **kwargs)
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         loop = None
     if loop is None:                # called off the loop (scripts, unit tests)
         try:
-            bound(*args)
+            bound()
         except Exception as exc:    # noqa: BLE001 - never raise into a game
             _count_failure(exc)
         return
-    loop.run_in_executor(_EXECUTOR, bound, *args).add_done_callback(_done)
+    loop.run_in_executor(_EXECUTOR, bound).add_done_callback(_done)
 
 
 async def after_link_writes(fn: Callable[..., Any], *args: Any) -> Any:
@@ -218,7 +218,7 @@ def _open(room: Any, link: GameLink, seat: int, user_id: int, from_round: int) -
     _submit("link_seat", link.header(), user_id, seat, from_round)
     if first:
         if link.last_result is not None:
-            _submit("record_round_end", link.id, *link.last_result)
+            _submit("record_round_end", link.id, link.last_result, incomplete=link.incomplete)
         if link.incomplete:
             link.incomplete_sent = True
         _maybe_purge()
@@ -292,8 +292,10 @@ def round_ended(room: Any, result: Any, finish: "accounts.RoundFinish | None" = 
     if link is None or room.game is None:
         return
     link.last_result = (link.game_round(room), list(result.new_levels), list(result.games_won))
+    # A full volume can lose both the log record and the immediate marker.
+    # Carry the gap in the same write as the levels used by Continue.
     if link.stored:
-        _submit("record_round_end", link.id, *link.last_result)
+        _submit("record_round_end", link.id, link.last_result, incomplete=link.incomplete)
     finish = finish or accounts.round_finish(room)
     if finish.accounts:
         _submit("record_play_days", finish)

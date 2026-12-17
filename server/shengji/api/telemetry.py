@@ -2,10 +2,11 @@
 
 The client batches ``{"type": "client_event", "v": 1, "form": …,
 "platform": …, "first_visit": …, "days_since_first": …, "session_n": …,
-"lang": …, "events": [{"e": …, "t": …, …}]}``. The three later stamps are
-buckets the page computes from a first-seen date and a session counter it
-keeps on the device (``0|1|2-7|8-30|31+`` days, ``1|2|3-5|6+`` sessions,
-``en|zh``); a batch without them is still kept. Every event is
+"lang": …, "script": …, "events": [{"e": …, "t": …, …}]}``. The three later
+stamps are buckets the page computes from a first-seen date and a session
+counter it keeps on the device (``0|1|2-7|8-30|31+`` days, ``1|2|3-5|6+``
+sessions, ``en|zh``); ``script`` (``Hans|Hant``) is the UI locale's script,
+kept only beside ``lang: zh``. A batch without them is still kept. Every event is
 checked against ``SCHEMA``: an unknown event name, an unknown field, or a
 value outside its enum or integer bound drops that field or event. Nothing
 free-form survives: no names, chat, room codes or card codes.
@@ -204,6 +205,9 @@ ROUND_BY = frozenset({"end", "left", "closed"})
 DAYS_BUCKETS = frozenset({"0", "1", "2-7", "8-30", "31+"})
 SESSION_BUCKETS = frozenset({"1", "2", "3-5", "6+"})
 LANGS = frozenset({"en", "zh"})
+# The Chinese UI locale's script; ``lang`` stays ``zh`` for both so a reader
+# of ``lang`` alone still sees one Chinese.
+SCRIPTS = frozenset({"Hans", "Hant"})
 # The companion kinds (``accounts.LOOKS``; a test holds the two equal): the
 # kind of the look a ``companions`` event's viewer wears, never its colour.
 COMPANION_KINDS = frozenset({"tractor", "bun", "chick", "sparrow", "lamb", "panda", "cat", "lion"})
@@ -453,7 +457,8 @@ def clean_event(raw: Any) -> dict[str, Any] | None:
 def clean_message(msg: Any, raw_bytes: int | None = None) -> tuple[list[dict], dict[str, Any]]:
     """The kept events of one ``client_event`` message and its stamps
     (``form``, ``platform``, ``first_visit``, ``days_since_first``, ``session_n``,
-    ``lang``, and ``automated`` only when true); nothing for a malformed or
+    ``lang``, ``script`` only beside ``lang: zh``, and ``automated`` only when
+    true); nothing for a malformed or
     oversize one."""
     if not isinstance(msg, dict) or msg.get("v") != 1:
         return [], {}
@@ -482,7 +487,14 @@ def clean_message(msg: Any, raw_bytes: int | None = None) -> tuple[list[dict], d
         value = _enum(values)(msg.get(field))
         if value is not None:
             stamps[field] = value
+    stamps.update(_script_stamp(msg.get("script"), stamps.get("lang")))
     return kept, stamps
+
+
+def _script_stamp(script: object, lang: object) -> dict[str, str]:
+    """``{"script": …}`` for a known script beside ``lang: zh``, else nothing."""
+    value = _enum(SCRIPTS)(script) if lang == "zh" else None
+    return {} if value is None else {"script": value}
 
 
 def prune(directory: Path, now: float | None = None,

@@ -16,7 +16,8 @@ export default function LastTrickPanel({ state, trick, opener, onClose }: {
   useEffect(() => { closeButton.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
     const outside = (event: PointerEvent) => {
-      const target = event.target as Node;
+      const target = event.target;
+      if (!(target instanceof Node)) return;
       if (!panel.current?.contains(target) && !opener?.current?.contains(target)) onClose();
     };
     document.addEventListener("pointerdown", outside);

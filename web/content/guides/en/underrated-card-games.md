@@ -37,6 +37,8 @@ Sheng Ji (升级, "level up"), also called Tractor, is widely popular in China. 
 
 ```cards
 kind: trick
+trump: H
+rank: 2
 names: First | Second | Third | Last
 plays: C5 C5 | C7 C7 | C10 C10 | C8 C8
 winner: 3
@@ -73,7 +75,7 @@ caption: The four counting cards of a suit in Twenty-Nine. The deck holds 28 poi
 ```
 
 ```cards
-kind: trick
+kind: sequence
 names: First | Second | Third | Last
 plays: SA | S10 | S9 | SJ
 winner: 4
@@ -90,7 +92,7 @@ Jass is called Switzerland's national card game and uses 36 cards. In the German
 **What makes it different:** in trump, the jack (the Under) is top and worth 20, the 9 (the Nell) next at 14, and the ace is worth 11.
 
 ```cards
-kind: trick
+kind: sequence
 names: First | Second | Third | Last
 plays: DA | D8 | D9 | D10
 winner: 3
@@ -113,7 +115,7 @@ caption: Sueca's five counting cards, highest first: 120 points in the deck.
 ```
 
 ```cards
-kind: trick
+kind: sequence
 names: First | Second | Third | Last
 plays: HK | HQ | H6 | H7
 winner: 4
@@ -130,7 +132,7 @@ Cuarenta is played in Ecuador, mostly by people from the mountains, with 40 card
 **What makes it different:** it's a capturing game and a race to 40 points. Match the card the player before you just played and that's a caída, worth 2 points. Clear the table, a limpia, and you score 2 more.
 
 ```cards
-kind: trick
+kind: sequence
 names: Opponent | You
 plays: C5 | H5
 winner: 2
@@ -153,7 +155,7 @@ caption: Diamonds look good, so you name them trump before you see the rest of y
 ```
 
 ```cards
-kind: trick
+kind: sequence
 names: Lead | Partner | Next | You
 plays: SA | SK | S8 | D7
 winner: 4
@@ -170,7 +172,7 @@ Big Two is played across East and Southeast Asia; in the Philippines it's Pusoy 
 **What makes it different:** it's a race to shed your cards, not a trick-taking game. You play singles, pairs, triples or five-card poker hands, and beat the last play with a higher one of the same size. The 2 is the highest rank, and spades are the top suit, so the 2 of spades is the best single card.
 
 ```cards
-kind: trick
+kind: sequence
 names: First | Next | You
 plays: CK HK | DA CA | H2 S2
 winner: 3
@@ -187,7 +189,7 @@ Tarot has become one of France's most popular card games, a trick-taking game wi
 **What makes it different:** the taker plays alone against the other three. The 21 is the top trump and the 1, the petit, the lowest. The Excuse can be played instead of following suit.
 
 ```cards
-kind: trick
+kind: sequence
 names: Taker | Defender | Defender | Defender
 plays: HA | HJ | HQ | HK
 winner: 4
@@ -204,7 +206,7 @@ Six more games to try. Each example links to the full rules on Pagat.
 **Tute (Spain).** One of Spain's most popular card games, also played in parts of Latin America. Four players in two partnerships use the 40-card Spanish deck. Right after you win a trick, you can show a king and horse of one suit from your hand and "sing" them: 20 points, or 40 in trumps.
 
 ```cards
-kind: trick
+kind: sequence
 names: First | Second | Third | Last
 plays: SA | S3 | SK | S7
 winner: 1
@@ -215,7 +217,7 @@ caption: In a plain suit the ace beats the 3, which in turn beats the king. Here
 **Klaverjas (the Netherlands).** One of the most popular games in the Netherlands, played in cafés and clubs. Two teams, 32 cards, and the trump jack (20) and 9 (14) outrank the ace. Take a run of cards in one trick and you score bonus points called roem.
 
 ```cards
-kind: trick
+kind: sequence
 names: First | Second | Third | Last
 plays: C7 | C9 | CJ | CA
 winner: 3
@@ -226,7 +228,7 @@ caption: Clubs are trump. The jack beats the 9 and the ace, collecting 45 points
 **Schafkopf (Bavaria).** Bavaria's national card game, played by an estimated 2.5 million people in southern Germany, by pagat.com's figure. The declarer calls an ace, and whoever holds it is a secret partner. All the Obers and Unters are trumps along with the hearts, so a 32-card pack can hold 14 trumps.
 
 ```cards
-kind: trick
+kind: sequence
 names: First | Second | Third | Last
 plays: HA | H10 | HK | H7
 winner: 1
@@ -237,7 +239,7 @@ caption: In a partnership game all four hearts are trumps. With no Ober or Unter
 **Tressette (Italy).** There are no trumps, and the 3 is the top card in each suit, then the 2, then the ace. Four players in partnerships, 40 cards, played anticlockwise. Partners may talk only in set words: "busso", I knock, asks your partner to play their highest card in the suit.
 
 ```cards
-kind: trick
+kind: sequence
 names: First | Second | Third | Last
 plays: DA | D2 | D3 | D7
 winner: 3
@@ -248,7 +250,7 @@ caption: The 2 overtakes the ace, then the 3 beats both. The last player cannot 
 **Doppelkopf (Germany).** Extremely popular in Germany, mainly in the north. Two 24-card packs are shuffled together. In the normal game, the two players holding the queens of clubs are partners, and nobody says who they are: you work it out from the play.
 
 ```cards
-kind: trick
+kind: sequence
 names: First | Second | Third | Last
 plays: CA | C10 | CA | CK
 winner: 1
@@ -259,7 +261,7 @@ caption: Two identical aces land in a plain-suit trick. The first one wins the t
 **Bid Whist (United States).** A partnership game that's very popular among African Americans, played with 52 cards and two jokers. You bid uptown, where high cards win, or downtown, where low cards win, and the top bidder picks up a six-card kitty.
 
 ```cards
-kind: trick
+kind: sequence
 names: First | Second | Third | Last
 plays: SK | S10 | S5 | S2
 winner: 4

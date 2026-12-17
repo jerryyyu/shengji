@@ -33,6 +33,17 @@ TAG_SECRET_ENV = "SHENGJI_LADDER_TAG_SECRET"
 
 # house policies that run a model and so count against max_model_tables
 MODEL_POLICIES = frozenset(("standard", "r56"))
+# The reference identities the model house seats are bound to: R56 is
+# release 56's served bot (``releases/r56.json`` ``bot_name``, whose name
+# carries its packages' hashes, so a different package never registers it),
+# Standard is the relaxed level over it with its pinned scorer package
+# (``server.RELAXED_BOT``). A server whose bot builds under another name
+# never seats them.
+R56_BOT = ("pv-search-f4f4127e-prior-1fa201b2-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-"
+           "lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-c66a3d463079-sc8-"
+           "ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv")
+STANDARD_SUFFIX = "relax-sf516617b8-t1-d4"
+IDENTITIES = {"r56": R56_BOT, "standard": f"{R56_BOT}-{STANDARD_SUFFIX}"}
 
 
 def _int(env: Mapping[str, str], name: str, default: int) -> int:

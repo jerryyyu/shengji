@@ -1,8 +1,8 @@
-"""Human-room latency with and without a ladder model table: the client side.
+"""Human-room latency with and without a ladder model table.
 
-The server under test runs elsewhere (for the house-bot capacity check, a
-Linux container limited to one CPU and 2 GB, like Fly's performance-1x) and
-this script drives it over loopback for ``--seconds``:
+``run`` is the client side of one arm. The server under test runs elsewhere
+(for the house-bot capacity check, a Linux container limited to one CPU and
+2 GB, like Fly's performance-1x) and ``run`` drives it over loopback:
 
 - ``--rooms`` human rooms, each one guest with three Advanced (served) bots,
   playing its own turns after ``--think`` seconds with a legal play it works
@@ -13,14 +13,26 @@ this script drives it over loopback for ``--seconds``:
   its seat at random, so the matchmaker seats it with model house bots.
   Measuring starts once ``/healthz`` shows the model table and a live worker.
 
-Afterwards it reads the rooms' ``bot_timing`` records from ``--logs`` (the
-server's ``SHENGJI_LOG_DIR``, mounted out of the container) and writes the
-report: p50/p90/p99 of the bots' compute seconds by phase, of the echo
-round trip, and the ``/healthz`` samples (the ladder block carries the
-worker's resident memory).
+It then reads each room's ``bot_timing`` records from ``--logs`` (the
+server's ``SHENGJI_LOG_DIR``, mounted out of the container) and writes a
+report with every raw sample. The report is VALID only when the evidence
+covers the arm it claims (``refusals``): the elapsed time, every room
+present in every ``/healthz`` sample and holding enough bot timings and
+echoes, the served bot's name throughout, and on the ``on`` arm a model
+table and the same live worker in every sample, enough decisions the worker
+answered and none it failed (model fallbacks are counted apart from useful
+work). A REFUSED report exits 3.
 
-    python scripts/ladder_capacity_bench.py --url http://127.0.0.1:8765 \\
+``compare`` pools VALID reports per arm and judges the bar written before
+the runs: human bot-decision p99 on at most 1.10 x off; echo p99 on at most
+max(1.10 x off, off + 5 ms); and, from each container's end record, a
+memory peak under 2 GiB with no OOM kill. Any report that is not VALID, or
+a container record missing, refuses the comparison (exit 3).
+
+    python scripts/ladder_capacity_bench.py run --url http://127.0.0.1:8765 \\
         --arm on --seconds 600 --logs /tmp/run/logs --out /tmp/run/report.json
+    python scripts/ladder_capacity_bench.py compare --off a.json c.json --on b.json d.json \\
+        --container a.txt c.txt b.txt d.txt
 """
 from __future__ import annotations
 
@@ -44,8 +56,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from shengji.engine.cards import Ordering
 from shengji.engine.round import Round, Trick, TrickPlay
 from shengji.harvest.legal import enumerate_legal
+from shengji.ladder.config import R56_BOT
 
 Frame = dict[str, Any]
+REFUSED_EXIT = 3
+MEMORY_LIMIT = 2 * 1024**3
+
+
+@dataclass(frozen=True)
+class Floors:
+    """What a report must hold to count."""
+    min_seconds: float = 300.0
+    # bot decisions per room, and the share of the echoes sent that came back
+    min_timings_per_room: int = 100
+    min_echo_share: float = 0.8
+    # on the on arm: decisions the worker answered in the window
+    min_worker_answers: int = 100
 
 
 def _pct(values: list[float], q: float) -> float | None:
@@ -60,6 +86,7 @@ def summary(values: list[float]) -> dict[str, Any]:
             "max": max(values) if values else None, "mean": statistics.fmean(values) if values else None}
 
 
+# ------------------------------------------------------------ the clients
 def _code(card: Frame | str) -> str:
     return card["code"] if isinstance(card, dict) else card
 
@@ -105,6 +132,7 @@ class HumanRoom:
     room: str | None = None
     measuring: bool = False
     rtts: list[float] = field(default_factory=list)
+    pings: int = 0
     errors: list[str] = field(default_factory=list)
     rounds: int = 0
     _sent: dict[int, float] = field(default_factory=dict)
@@ -175,6 +203,7 @@ class HumanRoom:
             await asyncio.sleep(self.ping_every)
             nonce += 1
             self._sent[nonce] = time.perf_counter()
+            self.pings += self.measuring
             await ws.send(json.dumps({"type": "ping", "nonce": nonce}))
 
 
@@ -230,20 +259,95 @@ class LadderClient:
         return {"type": "play", "cards": self.rng.choice(decision["legal"]["actions"])}
 
 
-def bot_timings(logs: Path, rooms: set[str], since: float) -> dict[str, list[float]]:
-    """The served bots' compute seconds in ``rooms`` after ``since``, by phase."""
-    out: dict[str, list[float]] = {"play": [], "bury": []}
-    for code in rooms:
-        path = logs / f"{code}.jsonl"
-        if not path.exists():
-            continue
-        for line in path.read_text().splitlines():
-            rec = json.loads(line)
-            if rec.get("e") == "bot_timing" and rec.get("acted") and rec["t"] >= since:
-                out.setdefault(rec["phase"], []).append(rec["compute_seconds"])
+# ------------------------------------------------------------ the evidence
+def bot_timings(logs: Path, room: str, since: float) -> list[float]:
+    """The served bots' compute seconds in ``room`` after ``since``."""
+    path = logs / f"{room}.jsonl"
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text().splitlines():
+        rec = json.loads(line)
+        if rec.get("e") == "bot_timing" and rec.get("acted") and rec["t"] >= since:
+            out.append(rec["compute_seconds"])
     return out
 
 
+def _sample(h: Frame, t: float) -> Frame:
+    return {"t": round(t, 1), "rooms": h.get("rooms"), "bot": h.get("bot"), "ladder": h.get("ladder")}
+
+
+def _worker(sample: Frame) -> Frame:
+    return (sample.get("ladder") or {}).get("worker") or {}
+
+
+def _sample_refusals(report: Frame) -> list[str]:
+    """Every ``/healthz`` sample shows the arm it claims and the rooms."""
+    out: list[str] = []
+    samples = report["health"]
+    if len(samples) < 2 or samples[-1]["t"] < report["elapsed_s"] - 30:
+        return ["the /healthz samples do not span the window"]
+    on = report["arm"] == "on"
+    first = _worker(samples[0])
+    for s in samples:
+        ladder = s.get("ladder") or {}
+        if s.get("rooms") != report["rooms"]:
+            out.append(f"t={s['t']}: {s.get('rooms')} rooms, not {report['rooms']}")
+        if s.get("bot") != report["expect_bot"]:
+            out.append(f"t={s['t']}: the served bot is {s.get('bot')!r}")
+        if bool(ladder.get("enabled")) != on:
+            out.append(f"t={s['t']}: the ladder is not {report['arm']}")
+        if on:
+            w = _worker(s)
+            if ladder.get("model_tables", 0) < 1:
+                out.append(f"t={s['t']}: no model table")
+            if not w.get("alive") or w.get("spawns") != first.get("spawns") or w.get("failures") != first.get("failures"):
+                out.append(f"t={s['t']}: the worker is not the same live child ({w})")
+    return out
+
+
+def _work_refusals(report: Frame, floors: Floors) -> list[str]:
+    """On the on arm, the worker did enough useful work and no fallback."""
+    if report["arm"] != "on":
+        return []
+    model = report["model"]
+    out = []
+    if model["answered"] < floors.min_worker_answers:
+        out.append(f"the worker answered {model['answered']} decisions, under {floors.min_worker_answers}")
+    if model["fallbacks"]:
+        out.append(f"{model['fallbacks']} model decisions fell back to autoplay")
+    return out
+
+
+def refusals(report: Frame, floors: Floors) -> list[str]:
+    """Why ``report`` is not evidence for its arm; empty when it is."""
+    out = [f"a client stopped: {c}" for c in report["crashed"]]
+    if report["elapsed_s"] < max(floors.min_seconds, 0.95 * report["seconds"]):
+        out.append(f"measured {report['elapsed_s']:.0f} s of {report['seconds']:.0f}")
+    rooms = report["per_room"]
+    if len(rooms) != report["rooms"] or any(r["room"] is None for r in rooms):
+        out.append(f"{sum(r['room'] is not None for r in rooms)} rooms opened, not {report['rooms']}")
+    for r in rooms:
+        if len(r["timings"]) < floors.min_timings_per_room:
+            out.append(f"room {r['room']}: {len(r['timings'])} bot timings, under {floors.min_timings_per_room}")
+        if len(r["echoes"]) < floors.min_echo_share * max(1, r["pings"]) or not r["echoes"]:
+            out.append(f"room {r['room']}: {len(r['echoes'])} echoes of {r['pings']} pings")
+    return out + _sample_refusals(report) + _work_refusals(report, floors)
+
+
+def finish(report: Frame, floors: Floors, out: Path) -> int:
+    """Judge, write and print the report; 0 when VALID, 3 when REFUSED."""
+    why = refusals(report, floors)
+    report["verdict"], report["refusals"] = ("REFUSED", why) if why else ("VALID", [])
+    timings = [x for r in report["per_room"] for x in r["timings"]]
+    echoes = [x for r in report["per_room"] for x in r["echoes"]]
+    report["summary"] = {"bot_compute_s": summary(timings), "ws_echo_s": summary(echoes)}
+    out.write_text(json.dumps(report, indent=1))
+    print(json.dumps({k: report[k] for k in ("arm", "verdict", "refusals", "summary", "model")}, indent=1))
+    return REFUSED_EXIT if why else 0
+
+
+# ------------------------------------------------------------ run
 async def _health(http: httpx2.AsyncClient) -> Frame:
     return (await http.get("/healthz")).json()
 
@@ -259,71 +363,130 @@ async def _model_table_up(http: httpx2.AsyncClient, timeout: float) -> bool:
 
 
 async def _measure(http: httpx2.AsyncClient, seconds: float, tasks: list[asyncio.Future[None]]) -> list[Frame]:
-    """``/healthz`` every 15 s for ``seconds``, or until a client stops."""
-    samples, start = [], time.monotonic()
+    """``/healthz`` at the start and every 15 s for ``seconds``, or until a
+    client stops."""
+    start = time.monotonic()
+    samples = [_sample(await _health(http), 0.0)]
     while time.monotonic() - start < seconds and not any(t.done() for t in tasks):
         await asyncio.sleep(min(15.0, max(0.0, seconds - (time.monotonic() - start))))
-        h = await _health(http)
-        samples.append({"t": round(time.monotonic() - start, 1), "rooms": h.get("rooms"), "ladder": h.get("ladder")})
+        samples.append(_sample(await _health(http), time.monotonic() - start))
     return samples
 
 
-async def main(args: argparse.Namespace) -> int:
+def _model(samples: list[Frame], ladder: LadderClient | None) -> Frame:
+    first, last = _worker(samples[0]), _worker(samples[-1])
+    return {"answered": last.get("answered", 0) - first.get("answered", 0),
+            "fallbacks": last.get("unavailable", 0) - first.get("unavailable", 0),
+            "rss_mb": [_worker(s).get("rss_mb") for s in samples],
+            "ladder_client": None if ladder is None else {"actions": ladder.actions, "refused": ladder.refused}}
+
+
+async def run(args: argparse.Namespace) -> int:
     rng = random.Random(args.seed)
     base = args.url.rstrip("/")
     stop = asyncio.Event()
     tasks: list[asyncio.Future[None]] = []
     ladder = LadderClient(base, random.Random(rng.random())) if args.arm == "on" else None
     async with httpx2.AsyncClient(base_url=base, timeout=30) as http:
-        if bool((await _health(http)).get("ladder", {}).get("enabled")) != (ladder is not None):
-            print(f"the server's ladder is not {args.arm}", file=sys.stderr)
-            return 2
         if ladder is not None:
             tasks.append(asyncio.ensure_future(ladder.run(stop)))
             if not await _model_table_up(http, 300.0):
                 print("no model table came up", file=sys.stderr)
-                return 2
         rooms = [HumanRoom(base.replace("http", "ws", 1), n, args.think, args.ping_every, random.Random(rng.random()))
                  for n in range(args.rooms)]
         tasks += [asyncio.ensure_future(r.run(stop)) for r in rooms]
         await asyncio.sleep(args.warmup)
-        since = time.time()
+        since, started = time.time(), time.monotonic()
         for r in rooms:
             r.measuring = True
         samples = await _measure(http, args.seconds, tasks)
+        elapsed = time.monotonic() - started
         stop.set()
         results = await asyncio.gather(*tasks, return_exceptions=True)
-    timings = bot_timings(Path(args.logs), {r.room for r in rooms if r.room}, since)
     report = {
-        "arm": args.arm, "seconds": args.seconds, "rooms": args.rooms, "think_s": args.think,
-        "bot_compute_s": {"all": summary([x for v in timings.values() for x in v]),
-                          **{k: summary(v) for k, v in timings.items()}},
-        "ws_echo_s": summary([x for r in rooms for x in r.rtts]),
-        "human_rounds": sum(r.rounds for r in rooms),
-        "room_errors": [e for r in rooms for e in r.errors],
-        "ladder_client": None if ladder is None else {"actions": ladder.actions, "refused": ladder.refused},
-        "health": samples, "crashed": [repr(r) for r in results if isinstance(r, BaseException)],
+        "arm": args.arm, "seconds": args.seconds, "elapsed_s": elapsed, "rooms": args.rooms, "think_s": args.think,
+        "expect_bot": args.expect_bot,
+        "per_room": [{"room": r.room, "rounds": r.rounds, "pings": r.pings, "errors": r.errors,
+                      "timings": bot_timings(Path(args.logs), r.room, since) if r.room else [], "echoes": r.rtts}
+                     for r in rooms],
+        "model": _model(samples, ladder), "health": samples,
+        "crashed": [repr(r) for r in results if isinstance(r, BaseException)],
     }
-    Path(args.out).write_text(json.dumps(report, indent=1))
-    print(json.dumps({k: report[k] for k in ("arm", "bot_compute_s", "ws_echo_s", "human_rounds", "crashed")},
-                     indent=1))
-    return 1 if report["crashed"] else 0
+    return finish(report, Floors(min_seconds=args.min_seconds), Path(args.out))
+
+
+# ------------------------------------------------------------ compare
+def container_end(path: Path) -> dict[str, int | bool]:
+    """The cgroup's memory peak and OOM kills, and Docker's OOMKilled, from
+    the runner's end record."""
+    lines = path.read_text().splitlines()
+    events = dict(line.split() for line in lines if line.split()[:1] and line.split()[0] in ("oom", "oom_kill"))
+    return {"peak": int(lines[0]), "oom_kill": int(events.get("oom_kill", "-1")),
+            "oom_killed": any(line.startswith("true ") for line in lines)}
+
+
+def compare(off: list[Frame], on: list[Frame], containers: list[dict[str, int | bool]]) -> Frame:
+    """The bar over pooled VALID reports; ``REFUSED`` when any input is not
+    evidence."""
+    why = [f"{r.get('arm')} report is {r.get('verdict')}" for r in off + on if r.get("verdict") != "VALID"]
+    why += [f"an off report is {r['arm']}" for r in off if r["arm"] != "off"]
+    why += [f"an on report is {r['arm']}" for r in on if r["arm"] != "on"]
+    if not off or not on or len(containers) != len(off) + len(on):
+        why.append("each arm needs reports and each report its container record")
+    if why:
+        return {"verdict": "REFUSED", "refusals": why}
+
+    def pooled(reports: list[Frame], key: str) -> list[float]:
+        return [x for r in reports for room in r["per_room"] for x in room[key]]
+    bot_off, bot_on = summary(pooled(off, "timings")), summary(pooled(on, "timings"))
+    echo_off, echo_on = summary(pooled(off, "echoes")), summary(pooled(on, "echoes"))
+    peak = max(int(c["peak"]) for c in containers)
+    checks = {
+        "bot_p99": bot_on["p99"] <= 1.10 * bot_off["p99"],
+        "echo_p99": echo_on["p99"] <= max(1.10 * echo_off["p99"], echo_off["p99"] + 0.005),
+        "memory": peak < MEMORY_LIMIT and all(c["oom_kill"] == 0 and not c["oom_killed"] for c in containers),
+    }
+    return {"verdict": "PASS" if all(checks.values()) else "FAIL", "checks": checks,
+            "bot_compute_s": {"off": bot_off, "on": bot_on, "p99_ratio": bot_on["p99"] / bot_off["p99"]},
+            "ws_echo_s": {"off": echo_off, "on": echo_on, "p99_ratio": echo_on["p99"] / echo_off["p99"]},
+            "memory_peak_bytes": peak, "worker_rss_mb": [m for r in on for m in r["model"]["rss_mb"] if m],
+            "model": [r["model"] for r in on]}
 
 
 def _parse(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
-    p.add_argument("--url", required=True)
-    p.add_argument("--arm", choices=("off", "on"), required=True)
-    p.add_argument("--seconds", type=float, default=600.0)
-    p.add_argument("--warmup", type=float, default=20.0)
-    p.add_argument("--rooms", type=int, default=2)
-    p.add_argument("--think", type=float, default=1.0)
-    p.add_argument("--ping-every", type=float, default=0.5)
-    p.add_argument("--logs", required=True)
-    p.add_argument("--out", required=True)
-    p.add_argument("--seed", type=int, default=0)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--url", required=True)
+    r.add_argument("--arm", choices=("off", "on"), required=True)
+    r.add_argument("--seconds", type=float, default=600.0)
+    r.add_argument("--min-seconds", type=float, default=Floors.min_seconds)
+    r.add_argument("--warmup", type=float, default=20.0)
+    r.add_argument("--rooms", type=int, default=2)
+    r.add_argument("--think", type=float, default=1.0)
+    r.add_argument("--ping-every", type=float, default=0.5)
+    r.add_argument("--expect-bot", default=R56_BOT)
+    r.add_argument("--logs", required=True)
+    r.add_argument("--out", required=True)
+    r.add_argument("--seed", type=int, default=0)
+    c = sub.add_parser("compare")
+    c.add_argument("--off", nargs="+", required=True)
+    c.add_argument("--on", nargs="+", required=True)
+    c.add_argument("--container", nargs="+", required=True, help="end records, in --off then --on order")
+    c.add_argument("--out", required=True)
     return p.parse_args(argv)
 
 
+def main(argv: list[str] | None = None) -> int:
+    args = _parse(argv)
+    if args.cmd == "run":
+        return asyncio.run(run(args))
+    load = lambda paths: [json.loads(Path(x).read_text()) for x in paths]  # noqa: E731
+    verdict = compare(load(args.off), load(args.on), [container_end(Path(x)) for x in args.container])
+    Path(args.out).write_text(json.dumps(verdict, indent=1))
+    print(json.dumps(verdict, indent=1))
+    return REFUSED_EXIT if verdict["verdict"] == "REFUSED" else 0
+
+
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main(_parse())))
+    raise SystemExit(main())

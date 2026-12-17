@@ -32,6 +32,7 @@ class _Slow:
     def __init__(self, bot: Any, seconds: float) -> None:
         self.bot = bot
         self.seconds = seconds
+        self.policy_name = bot.policy_name
 
     def decide_declare(self, rnd: Any, seat: int, *, final: bool = False) -> Any:
         return self.bot.decide_declare(rnd, seat, final=final)

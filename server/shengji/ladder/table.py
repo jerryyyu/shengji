@@ -18,7 +18,10 @@ seat ``action_deadline_s``. A missed deadline is answered by
 attempts do the same. A seat with ``strikes_in_row`` strikes in a row or
 ``strikes_per_match`` in all is forfeited and autoplayed to the end. House
 seats have no clock, and a house bot that gives no answer (its model
-worker down or failing) is autoplayed for that decision, with no strike.
+worker down or failing) is autoplayed for that decision, with no strike
+(``AUTO_HOUSE``); a mid-deal declaration it could not answer is logged as a
+``house_fallback`` row. Either is a substitution for the named house policy,
+so a game holding one, live or replayed, ends unrated.
 
 **The log is the truth.** An accepted decision is written to
 ``ladder_actions`` before it changes the round or is acknowledged. A game
@@ -63,6 +66,9 @@ AUTO_TIMEOUT = 1  # autoplay after a missed deadline, with a strike
 AUTO_ILLEGAL = 2  # autoplay after too many illegal attempts, with a strike
 AUTO_FORFEIT = 3  # autoplay for a forfeited seat, no strike
 AUTO_HOUSE = 4  # autoplay for a house seat whose bot gave no answer, no strike
+# a house seat's mid-deal declaration that its bot could not answer: a log
+# row that changes nothing in the round but marks the game unrated
+HOUSE_FALLBACK = "house_fallback"
 STRIKE_KIND = {AUTO_TIMEOUT: "timeout", AUTO_ILLEGAL: "illegal_cap"}
 
 DEAL_CARD_ENV = "SHENGJI_LADDER_DEAL_CARD_S"
@@ -190,6 +196,10 @@ class LadderTable:
         self._in_row = [0] * 4
         self._match = [0] * 4
         self._forfeit: set[int] = set()
+        # house decisions not made by the house bot (logged, so replayed)
+        self.house_fallbacks = 0
+        # logged rows that answered a decision (fallback marks answer none)
+        self._answered = 0
         self._answers: dict[int, _Answer] = {}
         self._auto_rev: dict[int, int] = {}
         self._inflight: set[asyncio.Task[Any]] = set()
@@ -291,9 +301,10 @@ class LadderTable:
         result = {"games_won": list(self.game.games_won), "levels": list(self.game.levels),
                   "rounds": self.game.round_no,
                   "winner_team": self.game.result.winner_team if self.game.result else None,
-                  "forfeited": sorted(self._forfeit)}
+                  "forfeited": sorted(self._forfeit), "house_fallbacks": self.house_fallbacks}
+        # a substituted house decision leaves the named policy's result unrated
         await self._db(partial(self._rt.store.finish_game, self.game_id, status="finished", result=result,
-                               rated=True))
+                               rated=self.house_fallbacks == 0))
         self.status = "finished"
         self._bump()
 
@@ -399,6 +410,7 @@ class LadderTable:
                 cards = await self._house[seat].declare(self.view(seat), self._house_rng(seat))
             except HouseUnavailable:
                 log.warning("ladder house bot unavailable game=%s seat=%d kind=declare", self.game_id, seat)
+                await self._shield(self._locked_fallback(seat))
                 continue
             if not cards:
                 continue
@@ -412,9 +424,9 @@ class LadderTable:
         """One decision by ``seat``: from the log while it lasts, then from
         the house bot, autoplay for a forfeited seat, or the remote seat
         within its deadline."""
-        before = self._seq
+        before = self._answered
         self._drain()
-        if self._seq > before:
+        if self._answered > before:
             return
         if self._replay:
             raise ReplayError(f"log entry {self._replay[0].seq} does not answer seat {seat}'s {kind}")
@@ -533,6 +545,9 @@ class LadderTable:
             row = self._replay.popleft()
             if row.seq != self._seq or row.round_no != self.game.round_no:
                 raise ReplayError(f"log entry {row.seq} is out of place")
+            if row.kind == HOUSE_FALLBACK:
+                self._apply_fallback(row)
+                continue
             action = Action(cast(ActionType, row.kind), row.cards)
             try:
                 played = _check(self._rnd, row.seat, action)
@@ -547,6 +562,27 @@ class LadderTable:
                 self._answers[row.seat] = _Answer(row.req_rev, action, response)
         if self._replay and self._replay[0].rev < self.rev:
             raise ReplayError(f"log entry {self._replay[0].seq} was skipped")
+
+    async def _locked_fallback(self, seat: int) -> None:
+        """Log a house declaration its bot could not answer. It changes
+        nothing at the table, so the rev stays."""
+        async with self.lock:
+            self._require_active()
+            row = ActionRow(game_id=self.game_id, seq=self._seq, round_no=self.game.round_no, seat=seat,
+                            rev=self.rev, kind=HOUSE_FALLBACK, cards=(), played=None, auto=AUTO_HOUSE,
+                            latency_ms=None, req_rev=None)
+            try:
+                await self._db(partial(self._rt.store.append_action, row, None))
+            except BaseException:
+                self._halt()
+                raise
+            self._apply_fallback(row)
+
+    def _apply_fallback(self, row: ActionRow) -> None:
+        if not self.seats[row.seat].house or row.auto != AUTO_HOUSE:
+            raise ReplayError(f"log entry {row.seq} marks a fallback for a seat that is not a house seat")
+        self._seq += 1
+        self.house_fallbacks += 1
 
     def _apply(self, row: ActionRow) -> dict[str, Any]:
         """Change the round by one logged decision; it was checked."""
@@ -568,6 +604,8 @@ class LadderTable:
             if sorted(actual_play_after(rnd, seat, before)) != sorted(row.played or row.cards):
                 raise RuntimeError("the engine played other cards than were logged")
         self._seq += 1
+        self._answered += 1
+        self.house_fallbacks += row.auto == AUTO_HOUSE
         self._open.pop(seat, None)
         self._score(seat, row.auto)
         self._bump()

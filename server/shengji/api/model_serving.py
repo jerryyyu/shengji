@@ -9,6 +9,8 @@ import weakref
 from typing import Any, Awaitable, Callable
 
 _SEMAPHORES: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = weakref.WeakKeyDictionary()
+# searches on each loop between entry and exit, queued or running
+_IN_FLIGHT: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, int] = weakref.WeakKeyDictionary()
 
 
 def _configured_concurrency() -> int:
@@ -37,10 +39,10 @@ def _semaphore() -> asyncio.Semaphore:
 
 
 def search_busy() -> bool:
-    """Whether a model search on this loop holds a permit or waits for one.
-    Ladder house bots wait while it does: human rooms go first."""
-    sem = _SEMAPHORES.get(asyncio.get_running_loop())
-    return sem is not None and (sem.locked() or bool(getattr(sem, "_waiters", None)))
+    """Whether a model search on this loop is running or waiting for a
+    permit, whatever permits are spare. Ladder house bots wait while one is:
+    human rooms go first."""
+    return _IN_FLIGHT.get(asyncio.get_running_loop(), 0) > 0
 
 
 async def _send(emit: Callable[..., Any], kind: str, **fields: Any) -> None:
@@ -73,6 +75,16 @@ async def run_model_search(compute: Callable[[], Awaitable[Any]], emit: Callable
         raise TypeError("compute and emit must be callable")
     if not isinstance(heartbeat_interval, (int, float)) or heartbeat_interval <= 0:
         raise ValueError("heartbeat_interval must be positive")
+    loop = asyncio.get_running_loop()
+    _IN_FLIGHT[loop] = _IN_FLIGHT.get(loop, 0) + 1
+    try:
+        return await _admitted_search(compute, emit, heartbeat_interval)
+    finally:
+        _IN_FLIGHT[loop] -= 1
+
+
+async def _admitted_search(compute: Callable[[], Awaitable[Any]], emit: Callable[..., Any],
+                           heartbeat_interval: float) -> object:
     started = time.monotonic()
     await _send(emit, "queued", stage="queued", elapsed_seconds=0.0)
     sem = _semaphore()

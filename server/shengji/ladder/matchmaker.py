@@ -174,6 +174,9 @@ class Matchmaker:
         """House rows, the queue from the store, every active game resumed,
         then the tick loop."""
         db = self.runtime.db()
+        for policy in self.settings.house:
+            if policy in MODEL_POLICIES and not self.worker.offers(policy):
+                log.error("ladder house policy not offered: SHENGJI_BOT is not its reference policy=%s", policy)
         for policy in self.house_policies():
             row = await db(partial(self.store.ensure_house_bot, bot_id=house_id(policy), name=NAMES[policy],
                                    policy=policy))
@@ -324,7 +327,10 @@ class Matchmaker:
 
     # ------------------------------------------------------------ seats
     def house_policies(self) -> list[str]:
-        allowed = [p for p in self.settings.house if p in HOUSE_POLICIES]
+        """The configured house policies that may be seated now: a model
+        policy only while it is its reference identity (``ModelWorker.offers``)."""
+        allowed = [p for p in self.settings.house
+                   if p in HOUSE_POLICIES and (p not in MODEL_POLICIES or self.worker.offers(p))]
         return allowed or ["random"]
 
     def _model_tables(self) -> int:

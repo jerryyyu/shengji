@@ -29,11 +29,12 @@ from shengji.ladder.house import NAMES, ModelBot, RandomBot, house_bot
 from shengji.ladder.matchmaker import Entry, Matchmaker, house_id
 from shengji.ladder.model_worker import HouseUnavailable, ModelWorker
 from shengji.ladder.store import LadderStore
-from shengji.ladder.table import AUTO_HOUSE, AUTO_NONE, LadderTable, LoopClock, Runtime, TableConfig
+from shengji.ladder.table import AUTO_HOUSE, AUTO_NONE, HOUSE_FALLBACK, LadderTable, LoopClock, Runtime, TableConfig
 from shengji.ladder.view import LadderSeat
 from tests.ladder_house_helpers import BUILDER
 from tests.ladder_table_helpers import Remote, inline_db
 from tests.test_relaxed_bots import synthetic_package
+from shengji.train import relaxed_play as rp
 
 QUICK = TableConfig(deal_card_s=0.0005, round_pause_s=0.0, start_level="K")
 GAME_ID = "g_0011223344556677"
@@ -53,8 +54,14 @@ def cheap_env(sf_package: tuple[str, str], monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("OSJ_TEST_SF_SHA256", sf_package[1])
 
 
+def _test_identities() -> dict[str, str]:
+    """The cheap bots' names: smart as the served bot, Standard over it with
+    the synthetic package (``cheap_env``)."""
+    return {"r56": "smart", "standard": f"smart-{rp.casual_suffix(os.environ.get('OSJ_TEST_SF_SHA256', ''))}"}
+
+
 def _worker(**kw: object) -> ModelWorker:
-    return ModelWorker(builder=BUILDER, **kw)  # type: ignore[arg-type]
+    return ModelWorker(builder=BUILDER, identities=_test_identities(), **kw)  # type: ignore[arg-type]
 
 
 def _table(tmp: Path, policies: dict[int, str], worker: ModelWorker, *, secret: bytes = bytes(32),
@@ -237,7 +244,7 @@ def _mm(tmp: Path, *, house: tuple[str, ...], max_model_tables: int, seed: int =
 
 
 @pytest.mark.parametrize(("cap", "seed"), [(1, 0), (1, 1), (2, 2), (0, 3)])
-def test_no_more_tables_than_the_cap_hold_a_model_seat(tmp_path, cap, seed):
+def test_no_more_tables_than_the_cap_hold_a_model_seat(tmp_path, cheap_env, cap, seed):
     mm = _mm(tmp_path, house=("standard", "r56"), max_model_tables=cap, seed=seed)
     # six bots of one network: each opens its own table
     for n in range(6):
@@ -249,7 +256,7 @@ def test_no_more_tables_than_the_cap_hold_a_model_seat(tmp_path, cap, seed):
     assert mm.worker.pid is None
 
 
-def test_a_running_model_table_takes_the_only_model_slot(tmp_path):
+def test_a_running_model_table_takes_the_only_model_slot(tmp_path, cheap_env):
     mm = _mm(tmp_path, house=("r56",), max_model_tables=1)
     running = _table(tmp_path, {1: "r56", 2: "random", 3: "random"}, mm.worker)
     mm.tables[running.game_id] = running
@@ -355,3 +362,118 @@ def test_registration_refuses_house_names():
         with pytest.raises(ApiError):
             _name({"name": name})
     assert _name({"name": "My Bot"}) == "My Bot"
+
+
+# ------------------------------------------------------------ identity
+def test_the_reference_identities_are_release_56_and_its_standard_level():
+    import json
+    from shengji.api import server
+    from shengji.ladder.config import IDENTITIES, R56_BOT, STANDARD_SUFFIX
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "releases" / "r56.json").read_text())
+    assert R56_BOT == manifest["bot_name"] == manifest["env"]["SHENGJI_BOT"]
+    assert STANDARD_SUFFIX == server.RELAXED_BOT == rp.casual_suffix(server.RELAXED_SF_SHA256)
+    assert {"r56": R56_BOT, "standard": f"{R56_BOT}-{STANDARD_SUFFIX}"} == IDENTITIES
+
+
+def test_a_served_bot_that_is_not_the_reference_is_never_offered_or_played(tmp_path, cheap_env):
+    # the server builds smart, not release 56: no model seat is offered
+    mm = _mm(tmp_path, house=("standard", "r56"), max_model_tables=6)
+    mm.worker = ModelWorker(builder=BUILDER)
+    assert not mm.worker.offers("r56") and not mm.worker.offers("standard")
+    mm.queue["b_x"] = Entry("b_x", "b_x", seen=1000.0, reg_tag="x")
+    (plan,) = mm.plan()
+    assert {policy for _, policy in plan.house} == {"random"}
+
+    # a child that builds a bot under another name is refused for good
+    worker = ModelWorker(builder=BUILDER, identities={**_test_identities(), "r56": "pv-search-elsewhere"})
+    table = _table(tmp_path / "t", {0: "r56"}, worker)
+
+    async def main() -> None:
+        table.game.rng.seed(1)
+        table.game.start_round()
+        while table.game.round is not None and table.game.round.phase == "deal":
+            table.game.round.deal_next()
+        # a resumed game reaches the child whatever is offered
+        with pytest.raises(HouseUnavailable, match="reference"):
+            await worker.decide("r56", "declare", table.view(0), seed=1)
+        assert worker.refused == {"r56"} and not worker.offers("r56")
+        await worker.close()
+
+    asyncio.run(main())
+
+
+# ------------------------------------------------------------ the brake, two permits
+def test_search_busy_counts_a_running_search_with_a_spare_permit(monkeypatch):
+    monkeypatch.setattr(model_serving, "_CONCURRENCY", 2)
+
+    async def main() -> None:
+        release, running = asyncio.Event(), asyncio.Event()
+
+        async def search() -> None:
+            running.set()
+            await release.wait()
+        assert not model_serving.search_busy()
+        human = asyncio.ensure_future(model_serving.run_model_search(search, lambda *a, **k: None))
+        await running.wait()
+        assert not model_serving._semaphore().locked()  # a permit is spare
+        assert model_serving.search_busy()
+        release.set()
+        await human
+        assert not model_serving.search_busy()
+
+    asyncio.run(main())
+
+
+# ------------------------------------------------------------ fallbacks are durable and unrated
+class _Flaky(RandomBot):
+    """A house bot that cannot answer any mid-deal declaration it is asked
+    for, nor every fifth play."""
+
+    async def declare(self, view, rng):
+        raise HouseUnavailable("down")
+
+    async def play(self, view, rng):
+        if view["rev"] % 5 == 0:
+            raise HouseUnavailable("down")
+        return await super().play(view, rng)
+
+
+def test_logged_fallbacks_and_failed_mid_deal_declarations_survive_a_restart_and_unrate_the_game(tmp_path):
+    from tests.ladder_table_helpers import _new, _play_out, _resume
+    table, clock = _new(tmp_path, remote=(1,), house={0: _Flaky(), 2: RandomBot(), 3: _Flaky()},
+                        config=TableConfig(start_level="K"))
+    store = table._rt.store
+
+    def marks() -> list:
+        return [r for r in store.actions(table.game_id) if r.auto == AUTO_HOUSE]
+
+    async def first() -> None:
+        await _play_out(table, clock, until=lambda: any(r.kind == HOUSE_FALLBACK for r in marks())
+                        and any(r.kind == "play" for r in marks()))
+
+    asyncio.run(first())
+    logged = marks()
+    deal = [r for r in logged if r.kind == HOUSE_FALLBACK]
+    assert deal and all(r.seat in (0, 3) and not r.cards for r in deal)
+    assert table.house_fallbacks == len(logged) and table.status == "paused"
+
+    resumed, clock2 = _resume(table)
+
+    async def second() -> None:
+        await _play_out(resumed, clock2)
+
+    asyncio.run(second())
+    game = store.game(table.game_id)
+    assert game is not None and game.status == "finished"
+    # the replay counted every logged fallback before going on
+    assert resumed.house_fallbacks >= len(logged)
+    assert game.rated is False and game.result["house_fallbacks"] == resumed.house_fallbacks
+    assert not store.strikes(table.game_id)
+
+
+def test_a_game_with_no_fallback_stays_rated(tmp_path):
+    from tests.ladder_table_helpers import _new, _play_out
+    table, clock = _new(tmp_path, remote=(1,), config=TableConfig(start_level="K"))
+    asyncio.run(_play_out(table, clock))
+    game = table._rt.store.game(table.game_id)
+    assert game is not None and game.rated is True and game.result["house_fallbacks"] == 0

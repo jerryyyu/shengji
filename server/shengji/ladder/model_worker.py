@@ -15,6 +15,10 @@ exists then.
   ``server.make_bot(SHENGJI_BOT)`` for R56 and ``server.make_relaxed_bot``
   over it for Standard. Each seat of each game gets its own bot, built with
   a seed from that seat's first decision, as a room seeds its bot.
+- Each seat is bound to its reference identity (``config.IDENTITIES``): a
+  bot built under another name is refused (``refused``), and the matchmaker
+  offers a model policy only while the server's own ``SHENGJI_BOT`` is the
+  reference's served bot and the child has not refused it.
 - A decision the child cannot make (a bot that raises, a view that cannot
   be rebuilt, a Standard package that is missing) raises
   ``HouseUnavailable`` and the table autoplays it, with no strike. A child
@@ -47,6 +51,7 @@ from typing import Any, Literal, Protocol, cast
 
 from ..api import model_serving
 from ..engine.round import Round
+from .config import IDENTITIES
 from .view import view_to_round
 
 log = logging.getLogger(__name__)
@@ -72,6 +77,10 @@ class HouseUnavailable(RuntimeError):
 
 class _Dead(Exception):
     """The child died, closed its pipe or ran past its time."""
+
+
+class _NotReference(Exception):
+    """The built bot is not the seat's reference policy."""
 
 
 class SeatBot(Protocol):
@@ -126,15 +135,19 @@ class _Bots:
     """The child's bots, one per game, seat and policy, built on first use
     with the seed of that first decision; the least recently used go first."""
 
-    def __init__(self, build: Callable[[str, int], SeatBot]) -> None:
+    def __init__(self, build: Callable[[str, int], SeatBot], identities: Mapping[str, str]) -> None:
         self.build = build
+        self.identities = identities
         self.bots: OrderedDict[tuple[str, int, str], SeatBot] = OrderedDict()
 
     def get(self, game_id: str, seat: int, policy: str, *, seed: int) -> SeatBot:
         key = (game_id, seat, policy)
         bot = self.bots.get(key)
         if bot is None:
-            bot = self.bots[key] = self.build(policy, seed & 0x7FFFFFFF)
+            bot = self.build(policy, seed & 0x7FFFFFFF)
+            if getattr(bot, "policy_name", None) != self.identities.get(policy):
+                raise _NotReference(policy)
+            self.bots[key] = bot
             while len(self.bots) > BOT_CACHE:
                 self.bots.popitem(last=False)
         self.bots.move_to_end(key)
@@ -145,17 +158,19 @@ class _Bots:
         try:
             bot = self.get(game_id, seat, policy, seed=seed)
             return seq, "ok", _decide(bot, kind, view, rng=random.Random(seed))
+        except _NotReference:
+            return seq, "identity", policy
         except Exception as exc:  # noqa: BLE001 - the parent autoplays; the child serves on
             return seq, "error", type(exc).__name__
 
 
-def serve(conn: Connection, builder: str) -> None:
+def serve(conn: Connection, builder: str, identities: Mapping[str, str]) -> None:
     """The child's loop: answer each request ``(seq, policy, game_id, seat,
     kind, view, seed)`` with ``(seq, "ok", cards)`` or ``(seq, "error",
     class name)``, until the pipe closes."""
     with contextlib.suppress(OSError):
         os.nice(NICE)
-    bots = _Bots(_resolve(builder))
+    bots = _Bots(_resolve(builder), identities)
     while True:
         try:
             request: Request = pickle.loads(conn.recv_bytes())
@@ -231,12 +246,14 @@ def rss_mb(pid: int) -> float | None:
 class ModelWorker:
     """The server's handle on the child. ``decide`` spawns it when needed."""
 
-    def __init__(self, *, builder: str = DEFAULT_BUILDER, timeout_s: float = TIMEOUT_S,
-                 backoff_s: float = BACKOFF_S, brake: Callable[[], bool] = model_serving.search_busy) -> None:
+    def __init__(self, *, builder: str = DEFAULT_BUILDER, identities: Mapping[str, str] = IDENTITIES,
+                 timeout_s: float = TIMEOUT_S, backoff_s: float = BACKOFF_S) -> None:
         self.builder = builder
+        self.identities = dict(identities)
+        # model policies the child built under another identity: never offered again
+        self.refused: set[str] = set()
         self.timeout_s = timeout_s
         self.backoff_s = backoff_s
-        self._brake = brake
         self._ctx = multiprocessing.get_context("spawn")
         self._child: _Child | None = None
         self._lock = asyncio.Lock()
@@ -246,6 +263,14 @@ class ModelWorker:
         self.closed = False
         self.spawns = 0
         self.failures = 0
+        self.answered = 0
+        self.unavailable = 0
+
+    def offers(self, policy: str) -> bool:
+        """Whether a model policy may be seated: the server's served bot is
+        its reference's and the child has not refused it."""
+        return (policy in self.identities and policy not in self.refused
+                and os.environ.get("SHENGJI_BOT") == self.identities["r56"])
 
     @property
     def pid(self) -> int | None:
@@ -254,12 +279,24 @@ class ModelWorker:
     def health(self) -> dict[str, object]:
         pid = self.pid
         return {"alive": self._child is not None and self._child.proc.is_alive(), "spawns": self.spawns,
-                "failures": self.failures, "rss_mb": rss_mb(pid) if pid is not None else None}
+                "failures": self.failures, "refused": sorted(self.refused),
+                "answered": self.answered, "unavailable": self.unavailable,
+                "rss_mb": rss_mb(pid) if pid is not None else None}
 
     async def decide(self, policy: str, kind: Kind, view: Mapping[str, Any], *, seed: int) -> list[str] | None:
-        """The model bot's answer for ``view``'s seat, or ``HouseUnavailable``."""
+        """The model bot's answer for ``view``'s seat, or ``HouseUnavailable``.
+        Counted apart: decisions the bot answered and ones it did not."""
+        try:
+            cards = await self._decide(policy, kind, view, seed=seed)
+        except HouseUnavailable:
+            self.unavailable += 1
+            raise
+        self.answered += 1
+        return cards
+
+    async def _decide(self, policy: str, kind: Kind, view: Mapping[str, Any], *, seed: int) -> list[str] | None:
         async with self._lock:
-            while self._brake() and not self.closed:
+            while model_serving.search_busy() and not self.closed:
                 await asyncio.sleep(BRAKE_POLL_S)
             child = self._ready()
             self._seq += 1
@@ -277,6 +314,10 @@ class ModelWorker:
                     self._fail("died while the decision was cancelled")
                 raise
             self._backoff = self.backoff_s
+            if status == "identity":
+                self.refused.add(policy)
+                log.error("ladder house policy refused: not its reference identity policy=%s", policy)
+                raise HouseUnavailable(f"{policy} is not its reference identity")
             if status != "ok":
                 log.warning("ladder house decision failed policy=%s kind=%s error=%s", policy, kind, payload)
                 raise HouseUnavailable(f"the bot raised {payload}")
@@ -295,7 +336,7 @@ class ModelWorker:
 
     def _spawn(self) -> None:
         parent, child = self._ctx.Pipe()
-        proc = self._ctx.Process(target=serve, args=(child, self.builder), name="ladder-model-worker", daemon=True)
+        proc = self._ctx.Process(target=serve, args=(child, self.builder, self.identities), name="ladder-model-worker", daemon=True)
         proc.start()
         child.close()
         self._child = _Child(proc, parent)

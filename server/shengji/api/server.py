@@ -3354,9 +3354,9 @@ async def _join_room(caller: _Caller, msg: dict) -> tuple[Room, Seat, int] | Non
             me.bot_announced = False
             _player_moved(target, pick)
             me.timeouts_in_round = 0
-            # New owner => new identity. Keeping the old token
-            # would let the previous owner present it later and
-            # displace the person who took the seat.
+            # Queue leave penalties follow the player. Rotate the token
+            # so the former occupant cannot displace the new owner.
+            me.joined_round = None
             me.token = secrets.token_urlsafe(12)
             me.is_bot = False
             me.name = name

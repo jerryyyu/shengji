@@ -17,6 +17,7 @@ import random
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import pytest
 
@@ -29,6 +30,7 @@ from shengji.engine.cards import make_deck
 from shengji.engine.game import Game
 from shengji.engine.round import Round, actual_play_after
 from shengji.harvest.legal import enumerate_legal
+from shengji.ladder import view as ladder_view
 from shengji.ladder.actions import autoplay
 from shengji.ladder.view import (DEAL_CARDS, LadderSeat, Strikes, Unreconstructable, seat_view,
                                  view_to_round)
@@ -571,3 +573,99 @@ def test_a_view_that_contradicts_itself_is_refused():
     bad["round"]["declarations"].append({"seat": seat, "cards": cards, "strength": 1})
     with pytest.raises(Unreconstructable):
         view_to_round(bad, random.Random(0))
+
+
+# ------------------------------------------------------------ the true deal
+CAPTURED = Path(__file__).parent / "fixtures" / "ladder_unreconstructable_views.json"
+
+
+def _restored(view: dict) -> Round:
+    rv = view["round"]
+    rnd = Round(rv["trump_rank"], rv["banker"], random.Random(0))
+    ladder_view._restore_public(rnd, view)
+    return rnd
+
+
+def _breaks(view: dict, hands: list[list[str]], buried: list[str]) -> list[str]:
+    """Every constraint ``view_to_round`` puts on a play-phase world that
+    ``hands`` (with ``buried`` as the burial) breaks."""
+    rnd = _restored(view)
+    problem = ladder_view._problem(rnd, view)
+    places, (shown, back) = problem.places, problem.held
+    you = view["you"]
+    burial = Counter(buried) if places.burial_of is not None else Counter()
+    broken = []
+    if sum((Counter(hands[s]) for s in range(4) if s != you), Counter()) + burial != problem.pool:
+        broken.append("the unseen cards")
+    eff = rnd.ordering.eff_suit
+    for s in (s for s in range(4) if s != you):
+        hand = Counter(hands[s])
+        broken += [f"seat {s} holds {c}, void" for c in hand if eff(c) in places.voids[s]]
+        broken += [f"seat {s} holds {c}, forbidden" for c in hand if c in places.forbidden[s]]
+        broken += [f"seat {s} holds a pair {c}" for c, n in hand.items() if n > 1 and eff(c) in places.no_pair[s]]
+        if back[s] - hand:
+            broken.append(f"seat {s} lacks returned cards")
+        if shown[s] - hand - (burial if s == places.burial_of else Counter()):
+            broken.append(f"seat {s} lacks shown cards")
+    if not ladder_view._history_fits(rnd, hands, events=problem.events, throws=problem.throws):
+        broken.append("the history")
+    return broken
+
+
+def _every_play(seed: int, rounds: int) -> Iterator[StubTable]:
+    """A table at every play decision of random-legal games, burials and
+    declarations, late tricks included."""
+    rng = random.Random(seed)
+    table = StubTable(Game(rng=random.Random(seed + 1), start_level=rng.choice("25JA")))
+    game = table.game
+    while game.round_no < rounds and not game.game_over:
+        rnd = game.start_round()
+        while rnd.phase == "deal":
+            seat, _idx, _code = rnd.deal_next()
+            options = rnd.declare_options(seat)
+            if options and rng.random() < 0.3:
+                rnd.declare(seat, rng.choice(options))
+        rnd.finalize_declare()
+        assert rnd.banker is not None
+        rnd.bury(rnd.banker, list(autoplay(rnd, rnd.banker, "bury").cards)
+                 if rng.random() < 0.5 else rng.sample(rnd.hands[rnd.banker], 8))
+        while rnd.phase == "play":
+            yield table
+            seat = rnd.turn
+            rnd.play(seat, list(rng.choice(enumerate_legal(rnd, seat, cap=256).actions)))
+            table.rev += 1
+        game.finish_round()
+
+
+def test_the_true_deal_meets_every_constraint_and_every_view_rebuilds():
+    """At every play decision of many random games, the true deal breaks no
+    constraint the rebuild draws under, for every seat's view, and the seat
+    to play gets a world on its first seed."""
+    rng = random.Random(41)
+    views = 0
+    for seed in range(8):
+        for table in _every_play(500 + seed, rounds=2):
+            rnd = table.game.round
+            for you in range(4):
+                view = seat_view(table, you)
+                assert _breaks(view, rnd.hands, rnd.buried) == [], (seed, table.rev, you)
+                views += 1
+            view_to_round(seat_view(table, rnd.turn), random.Random(rng.getrandbits(32)))
+    assert views > 4000
+
+
+def _captured() -> list[dict]:
+    return json.loads(CAPTURED.read_text())["views"]
+
+
+@pytest.mark.parametrize("case", _captured(), ids=lambda c: c["label"])
+def test_a_view_the_rejection_draw_missed_rebuilds_on_every_seed(case):
+    """Late-play views on which every one of the old draw's 400 tries died
+    (a throw that stood, a follow's pair obligation, a hidden burial with
+    most suits shown out): the true deal fits them, and every seed now
+    rebuilds a world that fits them too."""
+    view = case["view"]
+    assert _breaks(view, case["true_hands"], case["true_buried"]) == []
+    for draw in range(30):
+        world = view_to_round(view, random.Random(draw))
+        assert _breaks(view, world.hands, world.buried) == [], draw

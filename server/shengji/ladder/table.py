@@ -57,9 +57,10 @@ from ..engine.legal import IllegalPlay
 from ..engine.round import KITTY_SIZE, Round, actual_play_after
 from .actions import Action, ActionType, BadAction, DecisionType, autoplay, decode
 from .house import Bot, house_bot
+from .dump import dump_unreconstructable
 from .model_worker import HouseUnavailable
 from .store import ActionRow, GameRow, LadderStore, RoundRow, StrikeRow
-from .view import DEAL_CARDS, LadderSeat, Strikes, seat_view
+from .view import DEAL_CARDS, LadderSeat, Strikes, Unreconstructable, seat_view
 
 log = logging.getLogger(__name__)
 
@@ -418,8 +419,9 @@ class LadderTable:
             offered = [list(o) for o in (view["decision"] or {}).get("options", [])]
             try:
                 cards = await self._house[seat].declare(view, self._house_rng(seat))
-            except HouseUnavailable:
+            except HouseUnavailable as exc:
                 log.warning("ladder house bot unavailable game=%s seat=%d kind=declare", self.game_id, seat)
+                self._record_miss(view, exc)
                 await self._shield(self._locked_fallback(seat))
                 continue
             if not cards:
@@ -463,8 +465,9 @@ class LadderTable:
                 action = Action("bury", tuple(await bot.bury(view, rng)))
             else:
                 action = Action("play", tuple(await bot.play(view, rng)))
-        except HouseUnavailable:
+        except HouseUnavailable as exc:
             log.warning("ladder house bot unavailable game=%s seat=%d kind=%s", self.game_id, seat, kind)
+            self._record_miss(view, exc)
             await self._shield(self._locked_auto(seat, kind, AUTO_HOUSE))
             return
         try:
@@ -487,6 +490,14 @@ class LadderTable:
                 await self._wait_change(left)
         finally:
             self._open.pop(seat, None)
+
+    def _record_miss(self, view: Mapping[str, Any], exc: HouseUnavailable) -> None:
+        """A view the bot could not rebuild a round from, with the truth
+        beside it, when ``SHENGJI_LADDER_DUMP_DIR`` is set."""
+        if exc.error == Unreconstructable.__name__:
+            game = self.game
+            dump_unreconstructable(view, self._rnd, round_no=game.round_no,
+                                   round_seed=round_seed(self._secret, self.game_id, game.round_no))
 
     def _house_rng(self, seat: int) -> random.Random:
         digest = hmac.new(self._secret, f"house:{self.game_id}:{self.game.round_no}:{self.rev}:{seat}".encode(),

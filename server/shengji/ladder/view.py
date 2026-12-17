@@ -24,8 +24,9 @@ from ..api.table_view import round_core, trick_json
 from ..engine.cards import Ordering, make_deck
 from ..engine.game import Game
 from ..engine.round import HAND_SIZE, KITTY_SIZE, Round, Trick, TrickPlay
-from ..ai.history_legality import (FollowEvent, first_throw_violation, first_violation, follow_events,
-                                   ThrowEvent, throw_events)
+from ..ai.history_legality import (FollowEvent, accepted_throw_forbidden, draw_constraints, first_throw_violation,
+                                   first_violation, follow_events, ThrowEvent, throw_events)
+from ..engine.legal import pair_count
 from ..ai.refusal import observe_refusal, refusal_consistent, throw_trick_index
 from .actions import legal_block
 
@@ -282,12 +283,17 @@ class Unreconstructable(ValueError):
 class _Places:
     """Where the unseen cards go: the other seats' hand sizes, the size of
     ``REST`` (the undealt deck, the final-window kitty or a burial the seat
-    did not see) and which seat's shown cards may sit in that burial."""
+    did not see) and which seat's shown cards may sit in that burial; and
+    what each seat's hand cannot hold now: a suit it showed out of, a code
+    the history excludes, a pair in a suit where a follow showed it held no
+    more pairs."""
     you: int
     need: tuple[int, ...]
     rest: int
     burial_of: int | None
     voids: tuple[frozenset[str], ...]
+    forbidden: tuple[frozenset[str], ...]
+    no_pair: tuple[frozenset[str], ...]
 
 
 def _voids(rnd: Round, events: list[FollowEvent]) -> tuple[frozenset[str], ...]:
@@ -303,13 +309,60 @@ def _voids(rnd: Round, events: list[FollowEvent]) -> tuple[frozenset[str], ...]:
     return tuple(frozenset(v) for v in out)
 
 
-def _draw_once(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[str]]], places: _Places,
-               *, rnd: Round, rng: random.Random) -> list[list[str]] | None:
-    """One random placement honouring every capacity, held card and void;
-    None at a dead end. The most constrained cards are placed first, each
-    into an open place chosen in proportion to the room left there."""
+def _no_pair(rnd: Round, events: list[FollowEvent]) -> tuple[frozenset[str], ...]:
+    """Effective suits in which a seat can hold no pair now: a follow that
+    showed fewer pairs of the led suit than were led means the seat held no
+    more, and every pair it held went into that follow."""
+    out: list[set[str]] = [set() for _ in range(4)]
     ordering = rnd.ordering
-    left = [*places.need, places.rest]
+    assert ordering is not None
+    for ev in events:
+        led = pair_count(list(ev.lead)) if len(ev.lead) > 1 else 0
+        suit = ordering.eff_suit(ev.lead[0])
+        if led and pair_count([c for c in ev.cards if ordering.eff_suit(c) == suit]) < led:
+            out[ev.seat].add(suit)
+    return tuple(frozenset(v) for v in out)
+
+
+def _forbidden(rnd: Round, you: int, pool: Counter[str], *,
+               events: list[FollowEvent]) -> tuple[frozenset[str], ...]:
+    """Codes a seat's hand cannot hold now, one card at a time: any that
+    would have beaten a component of a throw that stood, and the twin of a
+    card played after a follow that showed the seat held no more pairs."""
+    out: list[set[str]] = [set() for _ in range(4)]
+    for seat, codes in accepted_throw_forbidden(rnd, you, set(pool)).items():
+        out[seat] |= codes
+    for (seat, _suit), twins in draw_constraints(rnd, you, events).items():
+        out[seat] |= set(twins)
+    return tuple(frozenset(v) for v in out)
+
+
+def _mask(spots: Sequence[int]) -> int:
+    return sum(1 << p for p in spots)
+
+
+# every set of places, as a bitmask over the four hands and ``REST``
+_SUBSETS = range(1 << (REST + 1))
+
+
+def _slack(items: Sequence[tuple[str, tuple[int, ...]]], left: Sequence[int]) -> list[int] | None:
+    """Per set of places T, its room minus the cards that may go nowhere
+    else (Hall's condition): every card can still be placed exactly when no
+    slack is negative. None when some already is."""
+    room = [sum(left[p] for p in range(REST + 1) if t >> p & 1) for t in _SUBSETS]
+    for _, spots in items:
+        m = _mask(spots)
+        for t in _SUBSETS:
+            if m & ~t == 0:
+                room[t] -= 1
+    return None if min(room) < 0 else room
+
+
+def _items(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[str]]], places: _Places,
+           *, ordering: Ordering | None) -> list[tuple[str, tuple[int, ...]]]:
+    """Each unseen card with the places it may go: a returned card to its
+    seat, a shown one to its seat (or the burial it may sit in), any other
+    to every hand not void in its suit nor barred from it, and ``REST``."""
     free = Counter(pool)
     items: list[tuple[str, tuple[int, ...]]] = []
     shown, back = held
@@ -323,17 +376,44 @@ def _draw_once(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[
     others = [s for s in range(4) if s != places.you]
     for code in free.elements():
         suit = ordering.eff_suit(code) if ordering is not None else None
-        items.append((code, (*(s for s in others if suit not in places.voids[s]), REST)))
+        items.append((code, (*(s for s in others
+                               if suit not in places.voids[s] and code not in places.forbidden[s]), REST)))
+    return items
+
+
+def _draw_once(pool: Counter[str], held: tuple[list[Counter[str]], list[Counter[str]]], places: _Places,
+               *, rnd: Round, rng: random.Random) -> list[list[str]] | None:
+    """One random placement honouring every capacity, held card, void,
+    forbidden code and pair ban; None at a dead end. The most constrained
+    cards are placed first, each into an open place chosen in proportion to
+    the room left there among the places that leave every card still to
+    come somewhere to go, so capacities alone never end a draw. The history
+    test still checks the result: these bans are the part of it a
+    card-by-card deal can honour."""
+    ordering = rnd.ordering
+    left = [*places.need, places.rest]
+    items = _items(pool, held, places, ordering=ordering)
+    slack = _slack(items, left)
+    if slack is None:
+        return None
     rng.shuffle(items)
     items.sort(key=lambda item: len(item[1]))
     out: list[list[str]] = [[] for _ in range(5)]
     for code, spots in items:
-        open_spots = [p for p in spots if left[p] > 0]
+        suit = ordering.eff_suit(code) if ordering is not None else None
+        m = _mask(spots)
+        # placing the card in p uses a unit of room of every set holding p
+        # and frees one of every set holding all its spots
+        open_spots = [p for p in spots if left[p] > 0
+                      and not (p < REST and suit in places.no_pair[p] and code in out[p])
+                      and all(slack[t] > 0 for t in _SUBSETS if t >> p & 1 and m & ~t)]
         if not open_spots:
             return None
         spot = rng.choices(open_spots, weights=[left[p] for p in open_spots])[0]
         out[spot].append(code)
         left[spot] -= 1
+        for t in _SUBSETS:
+            slack[t] += int(m & ~t == 0) - (t >> spot & 1)
     return out
 
 
@@ -344,9 +424,12 @@ def _places(rnd: Round, view: Mapping[str, Any], *, pool: Counter[str],
     need = tuple(0 if s == you else rv["hand_counts"][s] for s in range(4))
     rest = sum(pool.values()) - sum(need)
     hidden_burial = rnd.phase == "play" and rv["buried"] is None
-    return _Places(you=you, need=need, rest=rest,
-                   burial_of=rnd.banker if hidden_burial else None,
-                   voids=_voids(rnd, events) if rnd.ordering is not None else (frozenset(),) * 4)
+    burial_of = rnd.banker if hidden_burial else None
+    if rnd.ordering is None:
+        none = (frozenset[str](),) * 4
+        return _Places(you=you, need=need, rest=rest, burial_of=burial_of, voids=none, forbidden=none, no_pair=none)
+    return _Places(you=you, need=need, rest=rest, burial_of=burial_of, voids=_voids(rnd, events),
+                   forbidden=_forbidden(rnd, you, pool, events=events), no_pair=_no_pair(rnd, events))
 
 
 def _check_held(held: tuple[list[Counter[str]], list[Counter[str]]], pool: Counter[str],
@@ -374,10 +457,22 @@ def _history_fits(rnd: Round, hands: list[list[str]], *, events: list[FollowEven
     return refusal is None or refusal_consistent(rnd, hands, refusal)
 
 
-def _deal_hidden(rnd: Round, view: Mapping[str, Any], rng: random.Random) -> None:
-    """Deal the unseen cards so that every public fact holds: hand sizes,
-    shown cards still held, suits a seat has shown out of, every earlier
-    follow legal and every throw that stood unbeatable."""
+@dataclass(frozen=True)
+class _Problem:
+    """What a world must satisfy: the unseen cards, the cards evidence
+    places, where each card may go, and the history every world is tested
+    against."""
+    played: list[Counter[str]]
+    pool: Counter[str]
+    held: tuple[list[Counter[str]], list[Counter[str]]]
+    places: _Places
+    events: list[FollowEvent]
+    throws: list[ThrowEvent]
+
+
+def _problem(rnd: Round, view: Mapping[str, Any]) -> _Problem:
+    """The constraints ``view`` puts on a world for the round ``rnd``
+    restored from it; ``Unreconstructable`` when the evidence cannot fit."""
     rv = view["round"]
     you = view["you"]
     played = _played_by(view)
@@ -392,15 +487,27 @@ def _deal_hidden(rnd: Round, view: Mapping[str, Any], rng: random.Random) -> Non
     events = follow_events(rnd, you) if rnd.ordering is not None else []
     places = _places(rnd, view, pool=pool, events=events)
     _check_held(held, pool, places)
+    return _Problem(played=played, pool=pool, held=held, places=places, events=events,
+                    throws=throw_events(rnd) if rnd.ordering is not None else [])
+
+
+def _deal_hidden(rnd: Round, view: Mapping[str, Any], rng: random.Random) -> None:
+    """Deal the unseen cards so that every public fact holds: hand sizes,
+    shown cards still held, suits a seat has shown out of, every earlier
+    follow legal and every throw that stood unbeatable."""
+    rv = view["round"]
+    you = view["you"]
+    problem = _problem(rnd, view)
     for _ in range(MAX_DRAWS):
-        out = _draw_once(pool, held, places, rnd=rnd, rng=rng)
+        out = _draw_once(problem.pool, problem.held, problem.places, rnd=rnd, rng=rng)
         if out is None:
             continue
         hands = [list(rv["hand"]) if s == you else out[s] for s in range(4)]
-        if not _history_fits(rnd, hands, events=events, throws=throw_events(rnd) if rnd.ordering is not None else []):
+        if not _history_fits(rnd, hands, events=problem.events, throws=problem.throws):
             continue
         rnd.hands = hands
-        _place_kitty(rnd, view, rest=out[REST], played=played, held=[a + b for a, b in zip(*held, strict=True)])
+        _place_kitty(rnd, view, rest=out[REST], played=problem.played,
+                     held=[a + b for a, b in zip(*problem.held, strict=True)])
         return
     raise Unreconstructable(f"no world fits the view in {MAX_DRAWS} draws")
 

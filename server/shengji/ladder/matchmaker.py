@@ -23,16 +23,17 @@ within ``seen_window_s`` and are not already at a table, at most
 ``plan`` is synchronous, with no ``await`` between choosing a bot and
 reserving it, so a tick and a burst of requests can never seat one bot
 twice. The game row is then written ``pending``, which startup never
-resumes (it voids them). Admission is one step of the event loop with no
-await in it: the plan must still hold (``refusal``: not paused, every bot
-still queued, no two bots now sharing a network), the row is made
-``active`` by a single SQLite update run on the loop itself, and the table
-is published to ``TABLES`` and started. A pause, a leave or a new tag is
-also a step of the loop, so each one falls wholly before or after an
-admission. An activation that raises is settled by reading the row back in
-the same step: active means the table starts, anything else leaves it
-pending. A refused row is voided; if that write fails it stays pending,
-which is just as inert.
+resumes (it voids them). Admission holds ``gate``, a ladder-only
+``asyncio.Lock``, from its check to its publication: the plan must still
+hold (``refusal``: not paused, every bot still queued, no two bots now
+sharing a network), the row is made ``active`` (off the loop, like every
+store call), and the table is published to ``TABLES`` and started. Pause,
+resume, join, leave and every new network tag take the same gate, so each
+falls wholly before or after an admission. An activation that raises is
+settled by reading the row back: active starts the table once, pending
+voids it. When even the read fails, the plan stays reserved
+(``_unsettled``) and each later tick reads again before planning, so a bot
+is never released while it may hold a durable seat.
 
 Joins and leaves of one bot run one at a time, each in a task a cancelled
 request cannot stop, writing the store before the queue; a write that
@@ -155,6 +156,8 @@ class Matchmaker:
         self._task: asyncio.Task[None] | None = None
         self._house_names: dict[str, str] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self.gate = asyncio.Lock()
+        self._unsettled: dict[str, tuple[Plan, GameRow]] = {}
         self._transitions: set[asyncio.Task[None]] = set()
         self._pruned = -math.inf
 
@@ -241,7 +244,7 @@ class Matchmaker:
         await self._shielded(self._leave(bot_id))
 
     async def _join(self, bot: BotRow) -> None:
-        async with self._lock(bot.id):
+        async with self._lock(bot.id), self.gate:
             reg, req = await self.runtime.db()(partial(self.store.owner_tag_days, bot.id))
             await self._set_want(bot.id, want=True)
             entry = self.queue.setdefault(bot.id, Entry(bot.id, bot.name, seen=self.now()))
@@ -251,7 +254,7 @@ class Matchmaker:
             entry.seen = self.now()
 
     async def _leave(self, bot_id: str) -> None:
-        async with self._lock(bot_id):
+        async with self._lock(bot_id), self.gate:
             await self._set_want(bot_id, want=False)
             self.queue.pop(bot_id, None)
 
@@ -268,13 +271,23 @@ class Matchmaker:
                 raise
             log.warning("ladder want_games write raised after committing bot=%s", bot_id)
 
-    def seen(self, bot_id: str, tag: str) -> None:
+    async def seen(self, bot_id: str, tag: str) -> None:
         """A request from a queued bot: it is alive, and ``tag`` is one of
-        its owner's networks for the window from today."""
+        its owner's networks for the window from today. A tag not yet known
+        waits for any admission under way, which it could invalidate."""
         entry = self.queue.get(bot_id)
-        if entry is not None:
-            entry.seen = self.now()
+        if entry is None:
+            return
+        entry.seen = self.now()
+        if tag in entry.req_tags:
+            entry.req_tags[tag] = max(entry.req_tags[tag], self._today())
+            return
+        async with self.gate:
             entry.req_tags[tag] = self._today()
+
+    async def set_paused(self, *, paused: bool) -> None:
+        async with self.gate:
+            self.paused = paused
 
     def seated(self, bot_id: str) -> list[tuple[LadderTable, int]]:
         """The running tables the bot sits at, with its seat."""
@@ -340,56 +353,94 @@ class Matchmaker:
         return Plan(seats=tuple(s for s in seats if s is not None), house=tuple(house))
 
     async def tick(self) -> list[LadderTable]:
-        """Form and start this tick's tables: each row is written
-        ``pending``, then admitted or voided (``_admit``)."""
-        started = []
+        """Settle any activation left unknown, then form and start this
+        tick's tables: each row is written ``pending``, then admitted or
+        voided under ``gate`` (``_admit``)."""
+        started = await self._settle()
         for plan in self.plan():
-            try:
-                table = await self._admit(plan)
-            except Exception:
-                log.exception("ladder table not created")
-                table = None
-            finally:
-                # reached in the same loop step as the admission, so the
-                # reservation is held until the table is live or settled out
-                self._reserved.difference_update(plan.remote)
-                self._forming -= 1
+            table = await self._form(plan)
             if table is not None:
                 started.append(table)
         return started
 
-    async def _admit(self, plan: Plan) -> LadderTable | None:
-        """Write the plan's row ``pending``, then, in one step of the loop,
-        refuse it or admit it (``_activate``). A refused row is voided; one
-        whose void fails stays pending: never resumed."""
+    async def _form(self, plan: Plan) -> LadderTable | None:
         db = self.runtime.db()
         spec = GameSpec("g_" + secrets.token_hex(8), secrets.token_bytes(32), asdict(table_config(self.settings)),
                         [s.bot_id for s in plan.seats], self.engine)
-        row = await db(partial(self.store.create_pending_game, spec))
+        try:
+            row = await db(partial(self.store.create_pending_game, spec))
+        except Exception:
+            # a row that did land is pending: inert, and voided at startup
+            log.exception("ladder table not created")
+            self._release(plan)
+            return None
+        settled = False
+        table = None
+        async with self.gate:
+            try:
+                table, settled = await self._admit(plan, row)
+            except Exception:
+                log.exception("ladder table not admitted game=%s", row.id)
+            finally:
+                if settled:
+                    self._release(plan)
+                else:
+                    self._unsettled[row.id] = (plan, row)
+        return table
+
+    def _release(self, plan: Plan) -> None:
+        self._reserved.difference_update(plan.remote)
+        self._forming -= 1
+
+    async def _admit(self, plan: Plan, row: GameRow) -> tuple[LadderTable | None, bool]:
+        """Refuse or admit a pending row; the caller holds ``gate``. Returns
+        the started table, if any, and whether the row's state is known."""
+        db = self.runtime.db()
         reason = self.refusal(plan)
         if reason is not None:
             log.info("ladder table refused at admission game=%s reason=%s", row.id, reason)
-            await db(partial(self.store.void_pending, row.id, reason))
-            return None
-        return self._activate(plan, row)
-
-    def _activate(self, plan: Plan, row: GameRow) -> LadderTable:
-        """Make the row ``active`` and publish its table, with no await:
-        nothing on the loop runs between the refusal check, the durable
-        write, the launch and the caller releasing the reservation. The
-        update is one small SQLite write run on the loop on purpose. If it
-        raises, the row is read back: a committed activation still starts;
-        otherwise the row is voided (or, failing that, left pending, which
-        startup voids) and the error propagates."""
+            with contextlib.suppress(Exception):
+                await db(partial(self.store.void_pending, row.id, reason))
+            return None, True
         try:
-            self.store.admit_game(row.id)
+            await db(partial(self.store.admit_game, row.id))
         except Exception:
-            back = self.store.game(row.id)
-            if back is None or back.status != "active":
-                with contextlib.suppress(Exception):
-                    self.store.void_pending(row.id, "activation_failed")
-                raise
-            log.warning("ladder activation raised after committing game=%s", row.id)
+            log.exception("ladder activation raised game=%s", row.id)
+            return await self._settle_row(plan, row)
+        return self._publish(plan, row), True
+
+    async def _settle_row(self, plan: Plan, row: GameRow) -> tuple[LadderTable | None, bool]:
+        """Read a row whose activation outcome is unknown: active starts it
+        once, pending voids it, and a failed read leaves it unknown."""
+        db = self.runtime.db()
+        try:
+            back = await db(partial(self.store.game, row.id))
+        except Exception:
+            log.exception("ladder activation unknown, seats held game=%s", row.id)
+            return None, False
+        if back is not None and back.status == "active":
+            return self._publish(plan, row), True
+        with contextlib.suppress(Exception):
+            await db(partial(self.store.void_pending, row.id, "activation_failed"))
+        return None, True
+
+    async def _settle(self) -> list[LadderTable]:
+        """Read again each activation left unknown; the tables that turn out
+        active start now, once."""
+        started: list[LadderTable] = []
+        if not self._unsettled:
+            return started
+        async with self.gate:
+            for game_id, (plan, row) in list(self._unsettled.items()):
+                table, settled = await self._settle_row(plan, row)
+                if settled:
+                    del self._unsettled[game_id]
+                    self._release(plan)
+                if table is not None:
+                    started.append(table)
+        return started
+
+    def _publish(self, plan: Plan, row: GameRow) -> LadderTable:
         house: dict[int, Bot] = {seat: house_bot(policy) for seat, policy in plan.house}
         table = LadderTable(row, plan.seats, house=house, runtime=self.runtime)
         self._launch(table)

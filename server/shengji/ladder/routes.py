@@ -171,7 +171,7 @@ class Ladder:
         if bot.status != "active":
             raise ApiError(401, "unauthorized", "this bot is not active")
         tag = self.tag(request)
-        self.mm.seen(bot.id, tag)
+        await self.mm.seen(bot.id, tag)
         self._sweep_noted()
         if self.now() - self._noted.get((bot.id, tag), -math.inf) >= NOTE_EVERY_S:
             self._noted[(bot.id, tag)] = self.now()
@@ -524,7 +524,7 @@ async def leaderboard(request: Request) -> dict[str, Any]:
 async def admin_pause(request: Request) -> dict[str, object]:
     ladder = _svc()
     ladder.admin(request)
-    ladder.mm.paused = True
+    await ladder.mm.set_paused(paused=True)
     return health()
 
 
@@ -532,7 +532,7 @@ async def admin_pause(request: Request) -> dict[str, object]:
 async def admin_resume(request: Request) -> dict[str, object]:
     ladder = _svc()
     ladder.admin(request)
-    ladder.mm.paused = False
+    await ladder.mm.set_paused(paused=False)
     return health()
 
 

@@ -7,17 +7,20 @@ import asyncio
 import itertools
 import random
 import sqlite3
-from collections.abc import Callable
+import threading
+import time
+from collections.abc import Awaitable, Callable
 from contextlib import closing
 from pathlib import Path
 
+import httpx2
 import pytest
 
 from shengji.ladder import TABLES
 from shengji.ladder.config import LadderSettings
 from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, engine_digest
 from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, LadderStore
-from shengji.ladder.table import LadderTable, Runtime
+from shengji.ladder.table import LadderTable, LoopClock, Runtime
 from tests.ladder_routes_helpers import ADMIN, Env
 from tests.ladder_table_helpers import VirtualClock, inline_db, settle
 
@@ -93,7 +96,7 @@ def test_a_seated_bot_gets_one_game_at_a_time_and_is_seated_again_after(tmp_path
             await table.stop()
             await settle()
             assert not TABLES
-            env.ladder.mm.seen(env.ids["Ann"], "0" * 16)
+            await env.ladder.mm.seen(env.ids["Ann"], "0" * 16)
             [again] = await env.ladder.mm.tick()
             assert again is not table
         finally:
@@ -378,20 +381,6 @@ def test_an_activation_that_commits_then_raises_starts_once_and_one_table_per_bo
     asyncio.run(main())
 
 
-def test_activation_never_awaits_so_the_store_runner_never_sees_it(tmp_path):
-    async def main() -> None:
-        env = await Env(tmp_path).start()
-        try:
-            await env.queued("Bob", "203.0.113.1")
-            gate = _gate(env, env.store.admit_game)
-            [_table] = await env.ladder.mm.tick()
-            assert not gate.held.is_set()
-        finally:
-            await env.close()
-
-    asyncio.run(main())
-
-
 @pytest.mark.parametrize("change", ["pause", "leave"])
 @pytest.mark.parametrize("delay", range(8))
 def test_a_pause_or_leave_answered_before_admission_always_prevents_it(tmp_path, change, delay):
@@ -433,5 +422,132 @@ def test_a_pause_or_leave_answered_before_admission_always_prevents_it(tmp_path,
                 assert len(started) == 1 and env.store.games_with_status("active")
         finally:
             await env.close()
+
+    asyncio.run(main())
+
+
+def test_a_pause_and_a_leave_during_activation_answer_only_after_the_table_is_published(tmp_path):
+    events: list[str] = []
+
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Bob", "203.0.113.1")
+            mm = env.ladder.mm
+            launch = mm._launch
+
+            def recorded(table: LadderTable) -> None:
+                events.append("launch")
+                launch(table)
+
+            mm._launch = recorded  # type: ignore[method-assign]
+            gate = _gate(env, env.store.admit_game)
+            tick = asyncio.ensure_future(mm.tick())
+            await gate.held.wait()
+
+            async def answered(name: str, call: Awaitable[httpx2.Response]) -> None:
+                assert (await call).status_code == 200
+                events.append(name)
+
+            pause = asyncio.ensure_future(answered("pause", env.call(
+                "POST", "/admin/pause", headers={"authorization": f"Bearer {ADMIN}"})))
+            leave = asyncio.ensure_future(answered("leave", env.call("DELETE", "/queue", bot="Bob",
+                                                                      ip="203.0.113.1")))
+            await settle()
+            assert not pause.done() and not leave.done() and events == []
+            gate.go.set()
+            await asyncio.gather(pause, leave)
+            [table] = await tick
+            assert events[0] == "launch" and set(events[1:]) == {"pause", "leave"}
+            assert {table.game_id: table} == TABLES and mm.paused and env.ids["Bob"] not in mm.queue
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_an_activation_whose_outcome_cannot_be_read_holds_the_seat_until_a_later_read(tmp_path, monkeypatch):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Bob", "203.0.113.1")
+            store, mm = env.store, env.ladder.mm
+            real_admit, real_game = store.admit_game, store.game
+            reads_down = {"n": 0}
+
+            def admit(game_id: str) -> None:
+                real_admit(game_id)
+                reads_down["n"] = 1
+                raise sqlite3.OperationalError("injected after commit")
+
+            def game(game_id: str) -> object:
+                if reads_down["n"]:
+                    reads_down["n"] -= 1
+                    raise sqlite3.OperationalError("injected read")
+                return real_game(game_id)
+
+            monkeypatch.setattr(store, "admit_game", admit)
+            monkeypatch.setattr(store, "game", game)
+            assert await mm.tick() == [] and not TABLES
+            [active] = store.games_with_status("active")
+            # unknown: the bot stays reserved, so no second table can seat it
+            assert env.ids["Bob"] in mm._reserved and mm._unsettled
+            [table] = await mm.tick()
+            assert table.game_id == active.id and not mm._unsettled
+            assert await mm.tick() == []
+            monkeypatch.undo()
+            await env.stop()
+            await env.start()
+            assert await env.ladder.mm.tick() == []
+            assert [g.id for g in env.store.games_with_status("active")] == [active.id]
+            assert set(TABLES) == {active.id} and len(env.ladder.mm.seated(env.ids["Bob"])) == 1
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_admission_under_sqlite_contention_never_stalls_the_shared_loop(tmp_path):
+    """A sibling writer holds the database while a table forms: every store
+    call waits off the loop, and a 10 ms heartbeat on the shared loop keeps
+    its beat."""
+    async def main() -> None:
+        store = LadderStore(tmp_path / "ladder.db")
+        store.ensure_house_bot(bot_id="h_random", name="Random", policy="random")
+        store.create_bot(bot_id="b_x", name="Exe", description="", reg_tag="1" * 16, key_hash="2" * 64)
+        mm = Matchmaker(LadderSettings(enabled=True), Runtime(store, LoopClock()), engine="test", now=time.time)
+        mm.queue["b_x"] = Entry("b_x", "Exe", seen=time.time(), reg_tag="1" * 16)
+        held, release = threading.Event(), threading.Event()
+
+        def writer() -> None:
+            with closing(sqlite3.connect(tmp_path / "ladder.db", timeout=5.0, isolation_level=None)) as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                held.set()
+                release.wait(5)
+                conn.execute("COMMIT")
+
+        sibling = threading.Thread(target=writer)
+        sibling.start()
+        held.wait(5)
+        loop = asyncio.get_running_loop()
+        lateness: list[float] = []
+
+        async def heartbeat() -> None:
+            while True:
+                t = loop.time()
+                await asyncio.sleep(0.01)
+                lateness.append(loop.time() - t - 0.01)
+
+        beat = asyncio.ensure_future(heartbeat())
+        tick = asyncio.ensure_future(mm.tick())
+        await asyncio.sleep(0.4)
+        assert not tick.done()
+        release.set()
+        [table] = await tick
+        beat.cancel()
+        sibling.join()
+        await mm.stop()
+        assert table.status in ("active", "paused") and len(lateness) >= 20
+        assert max(lateness) < 0.05, max(lateness)
 
     asyncio.run(main())

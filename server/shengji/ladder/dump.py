@@ -6,8 +6,11 @@ miss writes one JSON file there: the seat's view, the game id, round number
 and round seed, and the true round (every hand, the kitty, the burial and the
 deck), so the miss can be replayed offline and the constraint that rejected
 the true deal found. Bot ids and names are replaced by seat labels, so a
-file names no registrant. At most ``MAX_DUMPS`` files are kept; later misses
-are only counted in the log. Unset, nothing is written.
+file names no registrant. A file holds a live game's hidden cards, so only
+the server's own user may read it: a directory the dump creates is 0700 and
+every file is created 0600, whatever the umask. At most ``MAX_DUMPS`` files
+are kept; later misses are only counted in the log. Unset, nothing is
+written.
 """
 from __future__ import annotations
 
@@ -47,7 +50,9 @@ def dump_unreconstructable(view: Mapping[str, Any], rnd: Round, *, round_no: int
         return None
     try:
         folder = Path(root)
-        folder.mkdir(parents=True, exist_ok=True)
+        if not folder.exists():
+            folder.mkdir(parents=True)
+            folder.chmod(0o700)
         if sum(1 for _ in folder.glob(f"{PREFIX}*.json")) >= MAX_DUMPS:
             log.warning("ladder dump full, not recorded game=%s rev=%s", view["game_id"], view["rev"])
             return None
@@ -55,7 +60,10 @@ def dump_unreconstructable(view: Mapping[str, Any], rnd: Round, *, round_no: int
         record = {"game_id": view["game_id"], "round_no": round_no, "round_seed": str(round_seed),
                   "rev": view["rev"], "seat": view["you"], "view": _redacted(view), "truth": _truth(rnd)}
         part = path.with_suffix(".part")
-        part.write_text(json.dumps(record, sort_keys=True))
+        part.unlink(missing_ok=True)
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as out:
+            json.dump(record, out, sort_keys=True)
         part.replace(path)
     except OSError:
         log.exception("ladder dump not written game=%s", view.get("game_id"))

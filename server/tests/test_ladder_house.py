@@ -17,6 +17,7 @@ import json
 import os
 import random
 import signal
+import stat
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -508,6 +509,37 @@ def test_a_view_the_worker_could_not_rebuild_is_dumped_with_the_true_round(tmp_p
     assert not {"b_r1", "h_random"} & {s["bot_id"] for s in view["seats"]}
     assert sorted(truth["hands"][3]) == sorted(view["round"]["hand"])
     assert [len(h) for h in truth["hands"]] == view["round"]["hand_counts"]
+
+
+def test_a_view_the_worker_cannot_rebuild_is_dumped_readable_only_by_the_server(tmp_path, cheap_env, monkeypatch):
+    """The real worker path under a permissive umask: the child raises
+    ``Unreconstructable``, the table autoplays (a fallback that unrates the
+    game) and dumps the view into a 0700 directory as a 0600 file."""
+    monkeypatch.setenv("OSJ_TEST_UNREBUILDABLE", "r56")
+    folder = tmp_path / "dumps"
+    monkeypatch.setenv(dump.DUMP_DIR_ENV, str(folder))
+    worker = _worker()
+    table = _table(tmp_path, {3: "r56"}, worker)
+
+    async def main() -> None:
+        try:
+            await _run(table, done=lambda: table.house_fallbacks >= 2, timeout=120)
+        finally:
+            await worker.close()
+
+    old = os.umask(0o022)
+    try:
+        asyncio.run(main())
+    finally:
+        os.umask(old)
+    files = sorted(folder.iterdir())
+    assert files and all(f.suffix == ".json" for f in files)
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    assert all(stat.S_IMODE(f.stat().st_mode) == 0o600 for f in files)
+    record = json.loads(files[0].read_text())
+    assert record["seat"] == 3 and len(record["truth"]["hands"]) == 4
+    fallbacks = [r for r in table._rt.store.actions(table.game_id) if r.auto == AUTO_HOUSE]
+    assert fallbacks and all(r.seat == 3 for r in fallbacks) and worker.unavailable >= 2
 
 
 def test_no_dump_is_written_without_the_directory(tmp_path, monkeypatch):

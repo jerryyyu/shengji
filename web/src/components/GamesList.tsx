@@ -144,11 +144,11 @@ function roundLine(row: RoundResult | undefined): string {
 }
 
 /** A saved game's Continue: a new table at its last levels, shown only
- *  when the record has them. Replays are per round, in the game's list. */
+ *  for a complete record with both levels. Replays are per round, in the game's list. */
 function ContinueGame({ game }: { game: GameRow }) {
   const t = useT();
   const can = useCanContinue();
-  if (!hasLevels(game)) return null;
+  if (game.incomplete || !hasLevels(game)) return null;
   return (
     <div className="games-actions">
       <button type="button" className="btn gold games-continue" disabled={!can}

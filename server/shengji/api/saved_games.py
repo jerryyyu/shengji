@@ -452,9 +452,9 @@ def _parts(game: dict) -> list[dict]:
     return [first, *sorted(game.get("segments") or (), key=lambda p: int(p["first_round"]))]
 
 
-def _game_rounds(game: dict) -> tuple[dict[int, GameRound], bool]:
-    """(game round -> where it is logged, whether a scan stopped at the byte
-    cap). A round a later continuation also numbers is the continuation's:
+def _game_rounds(game: dict, rounds: dict[int, int]) -> tuple[dict[int, GameRound], bool]:
+    """Return the round index and whether a scan was capped or missed
+    a linked round or the latest start. A later continuation takes precedence:
     a table continues after the latest finished round, so a round its
     predecessor left unfinished is replaced."""
     parts = _parts(game)
@@ -468,7 +468,7 @@ def _game_rounds(game: dict) -> tuple[dict[int, GameRound], bool]:
             n = int(part["first_round"]) + local - 1
             if until is None or n < until:
                 out[n] = GameRound(part, seg, local)
-    return out, truncated
+    return out, truncated or game["last_round"] not in out or not rounds.keys() <= out.keys()
 
 
 def _round_records(where: GameRound | None, n: int) -> list[dict]:
@@ -647,7 +647,7 @@ def _detail(user_id: int, game_id: str) -> dict | None:
     if found is None:
         return None
     game, rounds = found
-    logged, truncated = _game_rounds(game)
+    logged, incomplete = _game_rounds(game, rounds)
     out = _summary(game, rounds,
                    accounts.STORE.current_seat_names([game["id"]], 1).get(game["id"]))
     _add_rating(out, accounts.STORE.game_ratings(user_id, [game["id"]]).get(game["id"]))
@@ -655,7 +655,6 @@ def _detail(user_id: int, game_id: str) -> dict | None:
     results = []
     for n, seat in rounds.items():
         if n not in logged:
-            out["incomplete"] = True
             continue
         records = _round_records(logged[n], n)
         end = next((r for r in records if r["e"] == "round_end"), None)
@@ -665,8 +664,7 @@ def _detail(user_id: int, game_id: str) -> dict | None:
             if n in deltas:
                 row["rating_delta"] = int(round(deltas[n]))
             results.append(row)
-    if truncated:
-        out["incomplete"] = True
+    out["incomplete"] = out["incomplete"] or incomplete
     out["round_results"] = results
     return out
 
@@ -693,7 +691,9 @@ def resume_point(user_id: int, game_id: str) -> dict | None:
     stored = teams_levels(game["final_levels"])
     if stored is None or game.get("incomplete"):
         return None
-    logged, _truncated = _game_rounds(game)
+    logged, incomplete = _game_rounds(game, rounds)
+    if incomplete:
+        return None
     for n in sorted(logged, reverse=True):
         end = next((r for r in _round_records(logged[n], n) if r["e"] == "round_end"), None)
         if end is None:
@@ -734,7 +734,7 @@ def _round(user_id: int, game_id: str, n: int) -> dict | None:
     game, rounds = found
     if n not in rounds:
         return None
-    records = _round_records(_game_rounds(game)[0].get(n), n)
+    records = _round_records(_game_rounds(game, rounds)[0].get(n), n)
     if not records:
         return None
     seat = rounds[n]

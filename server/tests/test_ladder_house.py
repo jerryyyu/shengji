@@ -18,7 +18,9 @@ import os
 import random
 import signal
 import stat
+import threading
 import time
+from multiprocessing.process import BaseProcess
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -213,6 +215,15 @@ def test_a_killed_worker_autoplays_the_seat_without_a_strike_and_restarts(tmp_pa
 
 
 def test_a_worker_past_its_time_is_killed_and_the_decision_fails(cheap_env, monkeypatch, tmp_path):
+    loop_thread = threading.get_ident()
+    joins: list[int] = []
+    original_join = BaseProcess.join
+
+    def record_join(proc: BaseProcess, timeout: float | None = None) -> None:
+        joins.append(threading.get_ident())
+        original_join(proc, timeout)
+
+    monkeypatch.setattr(BaseProcess, "join", record_join)
     monkeypatch.setenv("OSJ_TEST_HANG", "r56")
     worker = _worker(timeout_s=1.0, backoff_s=30.0)
     table = _table(tmp_path, {0: "r56"}, worker)
@@ -229,6 +240,7 @@ def test_a_worker_past_its_time_is_killed_and_the_decision_fails(cheap_env, monk
         assert time.monotonic() - started < 10
         pid = worker.pid
         assert pid is None and worker.failures == 1
+        assert len(joins) == 1 and loop_thread not in joins
         # inside the backoff a decision fails at once, with no new child
         with pytest.raises(HouseUnavailable, match="restarting"):
             await worker.decide("r56", "play", view, seed=1)
@@ -356,6 +368,34 @@ def test_the_brake_holds_a_decision_while_a_human_model_search_runs(tmp_path, ch
         await asyncio.wait_for(decision, 60)
         assert worker.pid is not None
         await worker.close()
+
+    asyncio.run(main())
+
+
+def test_shutdown_during_the_search_brake_releases_the_idle_worker(tmp_path, cheap_env, monkeypatch):
+    worker = _worker()
+    table = _table(tmp_path, {0: "r56"}, worker)
+
+    async def main() -> None:
+        table.game.start_round()
+        view = table.view(0)
+        await worker.decide("r56", "declare", view, seed=3)
+        pid = worker.pid
+        assert pid is not None
+        waiting = asyncio.Event()
+
+        def busy() -> bool:
+            waiting.set()
+            return True
+
+        monkeypatch.setattr(model_serving, "search_busy", busy)
+        pending = asyncio.create_task(worker.decide("r56", "declare", view, seed=4))
+        await waiting.wait()
+        await worker.close()
+        with pytest.raises(HouseUnavailable, match="closed"):
+            await pending
+        assert worker.pid is None and not _alive(pid)
+        assert worker.failures == 0 and worker.spawns == 1
 
     asyncio.run(main())
 

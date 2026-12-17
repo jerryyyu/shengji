@@ -23,10 +23,15 @@ within ``seen_window_s`` and are not already at a table, at most
 ``plan`` is synchronous, with no ``await`` between choosing a bot and
 reserving it, so a tick and a burst of requests can never seat one bot
 twice. The game row is then written ``pending``, which startup never
-resumes (it voids them). Admission is synchronous: the plan must still
-hold (``refusal``: not paused, every bot still queued, no two bots now
-sharing a network), and only then is the row made ``active`` and the table
-started. A refused row is voided; if that write fails it stays pending,
+resumes (it voids them). Admission is one step of the event loop with no
+await in it: the plan must still hold (``refusal``: not paused, every bot
+still queued, no two bots now sharing a network), the row is made
+``active`` by a single SQLite update run on the loop itself, and the table
+is published to ``TABLES`` and started. A pause, a leave or a new tag is
+also a step of the loop, so each one falls wholly before or after an
+admission. An activation that raises is settled by reading the row back in
+the same step: active means the table starts, anything else leaves it
+pending. A refused row is voided; if that write fails it stays pending,
 which is just as inert.
 
 Joins and leaves of one bot run one at a time, each in a task a cancelled
@@ -60,7 +65,7 @@ from typing import Any
 from . import TABLES
 from .config import MODEL_POLICIES, LadderSettings
 from .house import HOUSE_POLICIES, Bot, house_bot
-from .store import DAY_SECONDS, REQ_META_DAYS, GameSpec
+from .store import DAY_SECONDS, REQ_META_DAYS, GameRow, GameSpec
 from .store import Bot as BotRow
 from .table import LadderTable, Runtime, TableConfig
 from .view import LadderSeat
@@ -345,17 +350,18 @@ class Matchmaker:
                 log.exception("ladder table not created")
                 table = None
             finally:
+                # reached in the same loop step as the admission, so the
+                # reservation is held until the table is live or settled out
                 self._reserved.difference_update(plan.remote)
                 self._forming -= 1
             if table is not None:
-                self._launch(table)
                 started.append(table)
         return started
 
     async def _admit(self, plan: Plan) -> LadderTable | None:
-        """Write the plan's row ``pending``; then, judged at once with no
-        await, refuse it (void the row) or admit it (make it ``active``).
-        A row whose void or activation fails stays pending: never resumed."""
+        """Write the plan's row ``pending``, then, in one step of the loop,
+        refuse it or admit it (``_activate``). A refused row is voided; one
+        whose void fails stays pending: never resumed."""
         db = self.runtime.db()
         spec = GameSpec("g_" + secrets.token_hex(8), secrets.token_bytes(32), asdict(table_config(self.settings)),
                         [s.bot_id for s in plan.seats], self.engine)
@@ -365,9 +371,29 @@ class Matchmaker:
             log.info("ladder table refused at admission game=%s reason=%s", row.id, reason)
             await db(partial(self.store.void_pending, row.id, reason))
             return None
-        await db(partial(self.store.admit_game, row.id))
+        return self._activate(plan, row)
+
+    def _activate(self, plan: Plan, row: GameRow) -> LadderTable:
+        """Make the row ``active`` and publish its table, with no await:
+        nothing on the loop runs between the refusal check, the durable
+        write, the launch and the caller releasing the reservation. The
+        update is one small SQLite write run on the loop on purpose. If it
+        raises, the row is read back: a committed activation still starts;
+        otherwise the row is voided (or, failing that, left pending, which
+        startup voids) and the error propagates."""
+        try:
+            self.store.admit_game(row.id)
+        except Exception:
+            back = self.store.game(row.id)
+            if back is None or back.status != "active":
+                with contextlib.suppress(Exception):
+                    self.store.void_pending(row.id, "activation_failed")
+                raise
+            log.warning("ladder activation raised after committing game=%s", row.id)
         house: dict[int, Bot] = {seat: house_bot(policy) for seat, policy in plan.house}
-        return LadderTable(row, plan.seats, house=house, runtime=self.runtime)
+        table = LadderTable(row, plan.seats, house=house, runtime=self.runtime)
+        self._launch(table)
+        return table
 
     def refusal(self, plan: Plan) -> str | None:
         """Why a planned table may no longer start, judged now: the ladder

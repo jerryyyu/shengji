@@ -15,7 +15,7 @@ import pytest
 
 from shengji.ladder import TABLES
 from shengji.ladder.config import LadderSettings
-from shengji.ladder.matchmaker import Entry, Matchmaker, engine_digest
+from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, engine_digest
 from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, LadderStore
 from shengji.ladder.table import LadderTable, Runtime
 from tests.ladder_routes_helpers import ADMIN, Env
@@ -269,7 +269,7 @@ def _fail(monkeypatch, store: LadderStore, name: str, *, when: Callable[..., boo
     monkeypatch.setattr(store, name, broken)
 
 
-@pytest.mark.parametrize("broken", ["void", "admit"])
+@pytest.mark.parametrize("broken", ["void", "admit", "admit_and_void"])
 def test_a_match_whose_void_or_activation_write_fails_never_starts_resumes_or_rates(tmp_path, monkeypatch,
                                                                                      broken):
     async def main() -> None:
@@ -283,9 +283,13 @@ def test_a_match_whose_void_or_activation_write_fails_never_starts_resumes_or_ra
                 gate.go.set()
             else:
                 _fail(monkeypatch, env.store, "admit_game")
+                if broken == "admit_and_void":
+                    _fail(monkeypatch, env.store, "void_pending",
+                          when=lambda game_id=None, *_a: game_id is not None)
                 tick = asyncio.ensure_future(env.ladder.mm.tick())
             assert await tick == [] and not TABLES
-            [held] = env.store.games_with_status("pending")
+            # voided at once when it can be, else held pending until startup voids it
+            [held] = env.store.games_with_status("void" if broken == "admit" else "pending")
             assert not env.store.games_with_status("active")
             monkeypatch.undo()
             await env.stop()
@@ -345,6 +349,88 @@ def test_a_queue_request_cancelled_mid_write_still_leaves_both_agreeing(tmp_path
             assert row is not None
             queued = env.ids["Ann"] in env.ladder.mm.queue
             assert queued == (method == "POST") and row.want_games == int(queued)
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_an_activation_that_commits_then_raises_starts_once_and_one_table_per_bot_survives_a_restart(
+        tmp_path, monkeypatch):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Bob", "203.0.113.1")
+            _fail(monkeypatch, env.store, "admit_game", after=True)
+            [table] = await env.ladder.mm.tick()
+            monkeypatch.undo()
+            assert await env.ladder.mm.tick() == []
+            [active] = env.store.games_with_status("active")
+            assert active.id == table.game_id and set(TABLES) == {table.game_id}
+            await env.stop()
+            await env.start()
+            assert await env.ladder.mm.tick() == []
+            [active] = env.store.games_with_status("active")
+            assert set(TABLES) == {active.id} and len(env.ladder.mm.seated(env.ids["Bob"])) == 1
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_activation_never_awaits_so_the_store_runner_never_sees_it(tmp_path):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Bob", "203.0.113.1")
+            gate = _gate(env, env.store.admit_game)
+            [_table] = await env.ladder.mm.tick()
+            assert not gate.held.is_set()
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("change", ["pause", "leave"])
+@pytest.mark.parametrize("delay", range(8))
+def test_a_pause_or_leave_answered_before_admission_always_prevents_it(tmp_path, change, delay):
+    """Across every interleaving of the request with the admission step: a
+    table never goes live while its refusal holds, and a request whose 200
+    arrived first always prevents it."""
+    events: list[str] = []
+
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Bob", "203.0.113.1")
+            mm = env.ladder.mm
+            launch = mm._launch
+
+            def checked(table: LadderTable) -> None:
+                assert mm.refusal(Plan(seats=table.seats, house=())) is None
+                events.append("launch")
+                launch(table)
+
+            mm._launch = checked  # type: ignore[method-assign]
+            tick, gate = await _held_tick(env)
+            gate.go.set()
+            for _ in range(delay):
+                await asyncio.sleep(0)
+            if change == "pause":
+                r = await env.call("POST", "/admin/pause", headers={"authorization": f"Bearer {ADMIN}"})
+            else:
+                r = await env.call("DELETE", "/queue", bot="Bob", ip="203.0.113.1")
+            assert r.status_code == 200
+            events.append("answered")
+            started = await tick
+            assert bool(started) == ("launch" in events)
+            if events[0] == "answered":
+                assert not started and not TABLES
+                [void] = env.store.games_with_status("void")
+                assert void.result == {"refused": "paused" if change == "pause" else "left"}
+            else:
+                assert len(started) == 1 and env.store.games_with_status("active")
         finally:
             await env.close()
 

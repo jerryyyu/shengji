@@ -343,7 +343,9 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
    the greyed Play tab (no connection), the Play offline link beside How to play, and the full-screen
    connection state's "Play offline with the bots" all swap the socket to the on-device server in place
    (`conn.useLocalServer()` in `ws.ts`, through `offlineGame.startFromPlay()`) and open the same offline
-   table panel ("You and 3 bots", Start, Leave) on the same Play page. Leaving the table, or the game,
+   table panel ("You and 3 bots", Start, Leave) on the same Play page. During a Nearby drop the full screen
+   offers Retry alone to reconnect to the same table. It cannot confirm whether the host has handed the
+   seat to a bot. Leaving the table, or the game,
    swaps back to the game server in place (`conn.useGameServer()`) and the socket reconnects; with no
    network the Play tab stays offline until the network returns. Nothing reloads or navigates, except the
    app's bundled page (shown when the live site could not load at launch), which has no game server and

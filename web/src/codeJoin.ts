@@ -39,6 +39,7 @@ export interface CodeJoin {
   code: string;
   from: CodeFrom;
   step: JoinStep;
+  settingUp?: boolean;
   /** The table's seats, once peeked: a room's, or a queued table's. */
   peek: RoomSeats | TableSeats | null;
   /** No seat for a joiner. */
@@ -305,10 +306,16 @@ export class CodeStore {
    *  table by its code. */
   join(name: string): void {
     const j = this.view;
-    if (!j || j.step !== "panel") return;
-    // held back for the device's sign-in, it joins only the panel still showing
-    beforeOnlineSetup(() => this.joinNow(name),
-                      () => this.view?.code === j.code && this.view.step === "panel");
+    if (!j || j.step !== "panel" || j.settingUp) return;
+    // A cancelled panel can reopen under the same code during sign-in.
+    let current = true;
+    const wanted = () => current && this.view?.code === j.code && this.view.step === "panel";
+    beforeOnlineSetup(() => this.joinNow(name), wanted,
+      () => { if (wanted()) showToast(t("common.tryAgain")); },
+      (busy) => {
+        if (!busy && !this.view?.settingUp) current = false;
+        if (current) this.patch({ settingUp: busy });
+      });
   }
 
   private joinNow(name: string): void {

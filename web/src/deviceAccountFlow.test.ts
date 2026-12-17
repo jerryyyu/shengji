@@ -266,6 +266,29 @@ describe("switching accounts", () => {
 describe("past the 6 s bound", () => {
   afterEach(() => { vi.useRealTimers(); });
 
+  it("keeps a Duo seat through a setup timeout and sends only the explicit retry", async () => {
+    vi.useFakeTimers();
+    mods.conn.start();
+    await vi.advanceTimersByTimeAsync(10);
+    await mods.auth.init();
+    await vi.advanceTimersByTimeAsync(10);
+    let answer!: (a: Answer) => void;
+    deviceAnswers.push(new Promise<Answer>((r) => { answer = r; }));
+    live()[0].deliver({ type: "queue_state", queued: false, count: 0, back: { code: "FG3K", duo: true } });
+    mods.queue.rejoinDuo();
+    await vi.advanceTimersByTimeAsync(6100);
+    expect(mods.queue.backTo()?.code).toBe("FG3K");
+    expect(mods.queue.getSnapshot().note?.title).toBe("Try again");
+    answer({ status: 429, body: {} });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(joins()).toEqual([]);
+    mods.queue.rejoinDuo();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(joins()).toHaveLength(1);
+    expect(joins()[0].msg).toMatchObject({ type: "table_join", code: "FG3K", rejoin: true });
+    expect(mods.queue.backTo()).toBeNull();
+  });
+
   it("a sign-in answered after the deadline sends nothing for that tap; a new tap queues once on the account's socket", async () => {
     vi.useFakeTimers();
     mods.conn.start();
@@ -384,8 +407,10 @@ describe("the first online Play", () => {
     }
     expect(mods.codes.view?.step).toBe("panel");
     mods.codes.join("Gentle Tractor");
+    expect(mods.codes.view?.settingUp).toBe(true);
     mods.codes.join("Gentle Tractor");
     await settle();
+    expect(mods.codes.view?.settingUp).toBe(false);
     expect(deviceCalls).toHaveLength(1);
     expect(joins()).toHaveLength(1);
     expect(joins()[0].who).toBe("account:9");

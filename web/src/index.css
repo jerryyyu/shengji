@@ -4317,9 +4317,9 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     max(12px, var(--frame-safe-b)) max(12px, var(--frame-safe-l));
 }
 
-/* A dialog opened with showModal() lives in the browser's top layer, which
-   ignores the .app transform, so it takes the same quarter turn itself and
-   reads the same turned frame. */
+/* Top-layer dialogs and the seat menu portaled to body both sit outside
+   the app transform, so they take the same quarter turn themselves. */
+body:has(.app.rotated) > .opp-actions-scrim,
 .app.rotated dialog.conn-lost:modal,
 .app.rotated dialog.modal-backdrop:modal {
   inset: auto;

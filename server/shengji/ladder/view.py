@@ -26,6 +26,7 @@ from ..engine.game import Game
 from ..engine.round import HAND_SIZE, KITTY_SIZE, Round, Trick, TrickPlay
 from ..ai.history_legality import (FollowEvent, first_throw_violation, first_violation, follow_events,
                                    ThrowEvent, throw_events)
+from ..ai.refusal import observe_refusal, refusal_consistent, throw_trick_index
 from .actions import legal_block
 
 SPEC_VERSION = "0.1"
@@ -96,6 +97,14 @@ def _sort_codes(rnd: Round, codes: list[str]) -> list[str]:
     return sorted(codes, key=ordering.sort_key)
 
 
+def _notice(rnd: Round, notice: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The engine's notice, a failed throw's with ``trick``: the index of
+    the trick it led, so a rebuilt round can hold the world to it."""
+    if notice is None or notice.get("kind") != "failed_throw":
+        return notice
+    return {**notice, "trick": throw_trick_index(rnd, notice["seat"], notice["forced"])}
+
+
 def _round_block(rnd: Round, seat: int, core: dict[str, Any]) -> dict[str, Any]:
     banker = rnd.banker == seat
     return {
@@ -115,7 +124,7 @@ def _round_block(rnd: Round, seat: int, core: dict[str, Any]) -> dict[str, Any]:
         "trick": core["trick"],
         "tricks": [trick_json(t, rnd.ordering) for t in rnd.history],
         "attacker_points": core["attacker_points"],
-        "notice": core["notice"],
+        "notice": _notice(rnd, core["notice"]),
         "last_result": core["round_result"],
     }
 
@@ -194,14 +203,23 @@ def _restore_public(rnd: Round, view: Mapping[str, Any]) -> None:
     rnd.trick = _trick(rv["trick"]) if rv["trick"] is not None else None
     rnd.attacker_points = rv["attacker_points"]
     rnd.message = None
-    notice = rv["notice"]
-    rnd.notice = dict(notice) if notice is not None else None
-    rnd._notice_seq = notice["id"] if notice is not None else 0
-    rnd._notice_plays_left = Round.NOTICE_PLAYS if notice is not None else 0
+    _restore_notice(rnd, rv["notice"])
     result = rv["last_result"]
     if rnd.phase == "round_end" and result is not None:
         rnd.kitty_bonus = result["kitty_points"]
         rnd.last_trick_winner = rnd.last_trick.winner if rnd.last_trick else None
+
+
+def _restore_notice(rnd: Round, notice: Mapping[str, Any] | None) -> None:
+    """The notice in engine form, aged by the plays since its throw so the
+    engine and ``refusal.observe_refusal`` place it where the view does."""
+    rnd.notice = {k: v for k, v in notice.items() if k != "trick"} if notice is not None else None
+    rnd._notice_seq = notice["id"] if notice is not None else 0
+    rnd._notice_plays_left = Round.NOTICE_PLAYS if notice is not None else 0
+    index = notice.get("trick") if notice is not None else None
+    if index is not None:
+        committed = 4 * len(rnd.history) + (len(rnd.trick.plays) if rnd.trick else 0)
+        rnd._notice_plays_left = Round.NOTICE_PLAYS - (committed - 1 - 4 * index)
 
 
 def _played_by(view: Mapping[str, Any]) -> list[Counter[str]]:
@@ -226,13 +244,11 @@ def _held(view: Mapping[str, Any], played: list[Counter[str]]) -> tuple[list[Cou
     shown = [shown[s] - played[s] for s in range(4)]
     back: list[Counter[str]] = [Counter() for _ in range(4)]
     notice = rv["notice"]
-    if notice is not None and notice.get("kind") == "failed_throw":
+    if notice is not None and notice.get("kind") == "failed_throw" and notice.get("trick") is not None:
         seat = notice["seat"]
         tricks = [*rv["tricks"], *([rv["trick"]] if rv["trick"] is not None else [])]
-        led = [i for i, t in enumerate(tricks) if t["plays"] and t["plays"][0]["seat"] == seat
-               and Counter(t["plays"][0]["cards"]) == Counter(notice["forced"])]
         after: Counter[str] = Counter()
-        for t in tricks[led[-1] + 1:] if led else []:
+        for t in tricks[notice["trick"] + 1:]:
             after.update(c for p in t["plays"] if p["seat"] == seat for c in p["cards"])
         back[seat] = Counter(notice["attempted"]) - Counter(notice["forced"]) - after
     return shown, back
@@ -345,11 +361,15 @@ def _check_held(held: tuple[list[Counter[str]], list[Counter[str]]], pool: Count
 
 def _history_fits(rnd: Round, hands: list[list[str]], *, events: list[FollowEvent],
                   throws: list[ThrowEvent]) -> bool:
-    """Every earlier follow is legal from these hands, and no other hand
-    could have beaten a throw that stood."""
+    """Every earlier follow is legal from these hands, no other hand could
+    have beaten a throw that stood, and the posted failed throw fails, with
+    the recorded forced cards, against the hands of its time."""
     if events and first_violation(events, hands, rnd.ordering) is not None:
         return False
-    return not throws or first_throw_violation(throws, hands, rnd.ordering) is None
+    if throws and first_throw_violation(throws, hands, rnd.ordering) is not None:
+        return False
+    refusal = observe_refusal(rnd) if rnd.ordering is not None else None
+    return refusal is None or refusal_consistent(rnd, hands, refusal)
 
 
 def _deal_hidden(rnd: Round, view: Mapping[str, Any], rng: random.Random) -> None:
@@ -421,7 +441,8 @@ def view_to_round(view: Mapping[str, Any], rng: random.Random) -> Round:
     Cards a seat showed (a declaration, a failed throw's returned cards) and
     has not played stay with it, or for the banker possibly in its burial;
     a seat that showed out of a suit gets none of it; every earlier follow
-    stays legal, and every throw that stood stays unbeatable, from the hands
+    stays legal, every throw that stood stays unbeatable, and the posted
+    failed throw still fails with its recorded forced cards, from the hands
     the world gives. Draws are retried
     up to ``MAX_DRAWS`` times; ``Unreconstructable`` is raised when none
     fits."""

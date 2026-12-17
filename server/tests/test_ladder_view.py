@@ -20,6 +20,9 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from shengji.ai.refusal import observe_refusal, refusal_consistent
+from shengji.engine.legal import validate_lead
+
 from shengji.ai.history_legality import (first_throw_violation, first_violation, follow_events,
                                          history_legal, throw_events)
 from shengji.engine.cards import make_deck
@@ -435,6 +438,11 @@ def _rebuilds_fit(rnd: Round, view: dict, world: Round) -> None:
         if s != you:
             burial = rnd.phase in ("play", "round_end") and s == rnd.banker
             assert _held_now(rnd, world, s, burial), s
+    refusal = observe_refusal(rnd)
+    if refusal is not None:
+        assert refusal_consistent(rnd, rnd.hands, refusal)
+        assert observe_refusal(world) == refusal
+        assert refusal_consistent(world, world.hands, refusal)
     notice = rnd.notice
     if notice is not None and notice["seat"] != you:
         back = Counter(notice["attempted"]) - Counter(notice["forced"])
@@ -466,6 +474,33 @@ def test_a_follow_on_record_binds_the_rebuilt_hands():
     world = view_to_round(seat_view(table, 0), random.Random(17))
     assert first_violation(follow_events(rnd, 0), rnd.hands, rnd.ordering) is None
     assert first_violation(follow_events(world, 0), world.hands, world.ordering) is None
+
+
+def _lead_check(rnd: Round, hands: list[list[str]]) -> tuple[list[str], str | None]:
+    """``validate_lead`` on the posted throw, from ``hands`` with the
+    current trick's plays put back."""
+    then = [list(h) for h in hands]
+    for p in rnd.trick.plays:
+        then[p.seat] += p.cards
+    seat = rnd.notice["seat"]
+    return validate_lead(list(rnd.notice["attempted"]), then[seat],
+                         [then[s] for s in range(4) if s != seat], rnd.ordering)
+
+
+def test_a_posted_failed_throw_still_fails_in_the_rebuilt_world():
+    table = _state("101/r1/play49")
+    rnd = table.game.round
+    notice = rnd.notice
+    assert notice is not None and notice["forced"] == ["HQ"]
+    assert Counter(notice["attempted"]) == Counter(["HK", "HK", "HQ"])
+    assert rnd.trick.plays[0].seat == notice["seat"]
+    forced, message = _lead_check(rnd, rnd.hands)
+    assert forced == ["HQ"] and message is not None
+    view = seat_view(table, 0)
+    for draw in [3, *range(40)]:
+        world = view_to_round(view, random.Random(draw))
+        forced, message = _lead_check(world, world.hands)
+        assert Counter(forced) == Counter(["HQ"]) and message is not None, draw
 
 
 def test_a_failed_throw_leaves_its_returned_cards_with_the_thrower():

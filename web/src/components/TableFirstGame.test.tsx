@@ -42,7 +42,7 @@ vi.mock("../ws", () => ({
 }));
 
 const { default: Table } = await import("./Table");
-const { PLAYS_KEY, COACH_PLAYS, COACH_KEY, forgetSessionCoach } = await import("../firstTurns");
+const { PLAYS_KEY, COACH_PLAYS, COACH_KEY, forgetSessionCoach, setCoachSetting } = await import("../firstTurns");
 const { PRESELECT_MS, FIRST_GAME_DONE_KEY, FIRST_GAME_ROOM_KEY } = await import("../firstGame");
 const { forgetHintMemory } = await import("./useFirstGameHint");
 const { HEARD_ROUND_KEY } = await import("../heardFrom");
@@ -269,6 +269,29 @@ describe("first game: an idle turn gets the bot's choice selected", () => {
     render(roundOver());
     expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("1");
     expect(localStorage.getItem(FIRST_GAME_DONE_KEY)).toBeNull();
+  });
+
+  it("explains Pass in the existing Coach line when no declaration is available", () => {
+    act(() => setCoachSetting("on"));
+    render(state({ phase: "deal", turn: null }));
+    expect(host.querySelector(".hand-line")).toBeNull();
+
+    const waiting = state({ phase: "declare", turn: null, banker: null, declare_deadline: 4 });
+    render(waiting);
+    expect(host.querySelector(".hand-line")?.textContent).toBe("No declaration available. Tap Pass to continue.");
+
+    const pass = [...host.querySelectorAll<HTMLButtonElement>(".action-bar .btn")].find((b) => b.textContent === "Pass");
+    if (!pass) throw new Error("Expected a Pass button");
+    act(() => pass.click());
+    expect(moves()).toEqual([{ type: "pass_declare" }]);
+    render({ ...waiting, passed: [0] });
+    expect(host.querySelector(".hand-line")).toBeNull();
+
+    render({ ...waiting, declare_options: [[1]] });
+    expect(host.querySelector(".hand-line")?.textContent).toMatch(/Declaring picks trump/);
+    act(() => setCoachSetting("off"));
+    render(waiting);
+    expect(host.querySelector(".hand-line")).toBeNull();
   });
 
   it("a newcomer seated at a round end waits for the first round it plays", () => {

@@ -34,8 +34,9 @@ describe("table copy", () => {
   });
 
   it("explains declaring by whether the banker is already fixed", () => {
-    expect(declareHelp(base)).toContain("makes you banker");
-    expect(declareHelp({ ...base, banker: 2 })).not.toContain("banker");
+    const eligible = { ...base, declare_options: [[1]] };
+    expect(declareHelp(eligible)).toContain("makes you banker");
+    expect(declareHelp({ ...eligible, banker: 2 })).not.toContain("banker");
   });
 
   it("totals the points chosen to bury", () => {

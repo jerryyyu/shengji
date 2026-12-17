@@ -64,7 +64,10 @@ export function declarationWhat(cards: string[]): string {
 
 /** The one-line explanation beside the declare buttons. In the first round
  *  the declarer also becomes banker; later the banker is already fixed. */
-export function declareHelp(state: GameState): string {
+export function declareHelp(state: GameState): string | null {
+  if (state.declare_options.length === 0) {
+    return state.phase === "declare" && !state.passed.includes(state.you) ? t("table.passHelp") : null;
+  }
   return state.banker === null ? t("table.declareHelpFirst") : t("table.declareHelp");
 }
 

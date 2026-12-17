@@ -671,22 +671,22 @@ def test_no_funnel_field_takes_an_id_or_a_name(value):
 
 def test_message_stamps_take_only_their_buckets():
     _, stamps = telemetry.clean_message(
-        {"v": 1, "days_since_first": "2-7", "session_n": "3-5", "lang": "zh",
+        {"v": 1, "days_since_first": "2-7", "session_n": "3-5", "lang": "zh", "script": "Hant",
          "events": [{"e": "tap", "id": "play"}]})
-    assert stamps == {"days_since_first": "2-7", "session_n": "3-5", "lang": "zh"}
+    assert stamps == {"days_since_first": "2-7", "session_n": "3-5", "lang": "zh", "script": "Hant"}
     _, stamps = telemetry.clean_message(
-        {"v": 1, "days_since_first": 3, "session_n": "7", "lang": "zh-Hans",
+        {"v": 1, "days_since_first": 3, "session_n": "7", "lang": "zh-Hans", "script": "Hans",
          "first_seen": "2026-11-20", "device_id": "abc", "events": [{"e": "tap", "id": "play"}]})
     assert stamps == {}
 
 
 def test_the_stamps_reach_every_row_of_the_batch(sink):
     sock = _Sock()
-    msg = {"v": 1, "days_since_first": "0", "session_n": "1", "lang": "en",
+    msg = {"v": 1, "days_since_first": "0", "session_n": "1", "lang": "en", "script": "Hans",
            "events": [{"e": "app_open", "cold": True}, {"e": "round_start", "mode": "casual", "bots": 3}]}
     assert telemetry.receive(sock, msg, "guest") == 2
     for row in _records(sink):
-        assert row["days_since_first"] == "0" and row["session_n"] == "1" and row["lang"] == "en"
+        assert (row["days_since_first"], row["session_n"], row["lang"], row.get("script")) == ("0", "1", "en", None)
 
 
 def test_queue_rows_keep_their_mode_and_nothing_else_new(sink):

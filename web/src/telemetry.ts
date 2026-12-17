@@ -11,8 +11,8 @@ import { conn } from "./ws";
 import { NEARBY_SESSION, OFFLINE, subscribeOffline } from "./offlineMode";
 import { subscribeLink, type DropCause } from "./link";
 import { setReviewReporter, type Trigger as ReviewTrigger } from "./reviewPrompt";
-import { isZh } from "./i18n";
-import { DeviceStamps, playedBefore, type Lang } from "./telemetryStamps";
+import { locale } from "./i18n";
+import { DeviceStamps, playedBefore, type Lang, type Script } from "./telemetryStamps";
 import { setInviteReporter, type InviteStep, type InviteVia } from "./codes";
 import type { CompanionKind } from "./companion/look";
 import type { HeardSource } from "./heardFrom";
@@ -230,11 +230,16 @@ export function platform(): Platform {
   }
 }
 
-function lang(): Lang {
+/** The page's language, and for Chinese its script; `lang` stays `zh` for
+ *  both scripts so readers of `lang` alone still see one Chinese. */
+function langStamps(): { lang: Lang; script?: Script } {
   try {
-    return isZh() ? "zh" : "en";
+    const loc = locale();
+    if (loc === "zh-Hans") return { lang: "zh", script: "Hans" };
+    if (loc === "zh-Hant") return { lang: "zh", script: "Hant" };
+    return { lang: "en" };
   } catch {
-    return "en";
+    return { lang: "en" };
   }
 }
 
@@ -342,8 +347,8 @@ export class Telemetry {
 
   /** The batch's bucket stamps; a bucket the device cannot tell is left out,
    *  and `automated` is sent only when true. */
-  private bucketStamps(): { days_since_first?: string; session_n?: string; lang: Lang; automated?: true } {
-    const out: { days_since_first?: string; session_n?: string; lang: Lang; automated?: true } = { lang: lang() };
+  private bucketStamps(): { days_since_first?: string; session_n?: string; lang: Lang; script?: Script; automated?: true } {
+    const out: { days_since_first?: string; session_n?: string; lang: Lang; script?: Script; automated?: true } = langStamps();
     if (automated()) out.automated = true;
     try {
       const days = this.stamps.days();

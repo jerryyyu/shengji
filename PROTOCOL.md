@@ -445,7 +445,7 @@ other socket with `account_in_game`.
 
 ### Server → Client
 
-- `queue_state {queued, count, mode?, since?, front?, party_id?, leader?, bots_at?, wait_players?, bots_paused?, table?, offer?, open_tables?, replaced?, panel_seq?, still_here_until?, code?, allow_joiners?, start_level?, bot_level?, opener?, duo?, held_seat?, duo_ready?, you_ready?, back?}`:
+- `queue_state {queued, count, mode?, since?, front?, party_id?, leader?, bots_at?, wait_players?, bots_paused?, table?, offer?, open_tables?, replaced?, panel_seq?, start_held?, still_here_until?, code?, allow_joiners?, start_level?, bot_level?, opener?, duo?, held_seat?, duo_ready?, you_ready?, back?}`:
   your entry, after every change to it or to its table, and on reconnect.
   Not queued, `back` is a Duo seat you left that the server keeps for you,
   `{code, duo: true, until, room?, seat?}`: your Duo table, left while still
@@ -494,7 +494,8 @@ other socket with `account_in_game`.
   the seat picked for you; null when none is. `open_tables` counts the open
   tables you waited on that can still be joined; `bots_paused` is true while
   an offer is up or such a table exists, and `bots_at` is then null (the
-  wait stands still and runs on from where it stopped). `panel_seq` is a
+  wait stands still and runs on from where it stopped). Only the waiting-table owner gets `start_held: true`
+  while their Start waits for room capacity. Cancellation clears it even if the panel stays the same. `panel_seq` is a
   number, increasing across the server process, that changes whenever what
   your panel shows changes kind or target (alone, an offer of one room, a
   waiting table) and stays put across re-renders of the same panel; send it

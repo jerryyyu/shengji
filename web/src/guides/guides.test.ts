@@ -253,6 +253,24 @@ describe("the guide visuals", () => {
     }
   });
 
+  it("shows a replayable example for each featured game and honorable mention", () => {
+    const html = built.get("guides/underrated-card-games/index.html") ?? "";
+    const [featured, rest] = html.split('<h2 id="honorable-mentions"');
+    const mentions = rest.split('<h2 id="how-often-each-game-is-looked-up"')[0];
+    const games = featured.split(/<h2 id="[1-8]-/).slice(1);
+    const extras = mentions.split("<p><strong>").slice(1);
+    expect(games).toHaveLength(8);
+    expect(extras).toHaveLength(6);
+    for (const section of [...games, ...extras]) {
+      expect(section.match(/gv-svg gv-anim gv-trick/g)).toHaveLength(1);
+      expect(section).toContain('class="gv-win"');
+    }
+    expect(games[0]).toContain("data-gi-quiz");
+    expect(games[4]).toContain("Capture");
+    expect(games[6]).toContain("Top pair");
+    expect(html).toContain("gv-replay");
+  });
+
   it("stop moving under reduced motion", () => {
     expect(GUIDE_CSS).toContain("@media (prefers-reduced-motion: reduce) { .gv-anim * { animation: none !important; } }");
     for (const [p, html] of guidePages) expect(html, p).toContain(GUIDE_CSS);

@@ -617,3 +617,60 @@ export function interactiveScript(lang: Lang): string {
 export function hasInteractive(html: string): boolean {
   return /data-gi-(play|ladder|quiz|verdicts|slider|follow|timeline)/.test(html);
 }
+
+// A long list of examples should hold the final play between viewings.
+// Static readers see the result even when the playback script never runs.
+export const EXAMPLE_CSS = `
+  .gv-trick .gv-p, .gv-trick .gv-win { animation: none; }
+  .gv-replay { min-height: 44px; padding: 0 12px; margin-top: 6px; font: inherit;
+    color: ${TOK.gold}; border: 1px solid currentColor; border-radius: 12px; background: transparent; cursor: pointer; }
+  @media (prefers-reduced-motion: reduce) { .gv-replay { display: none; } }
+`;
+
+export const EXAMPLE_JS = `
+(function () {
+  if (!Element.prototype.animate) return;
+  var reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  var pending = new Map();
+  var observer = window.IntersectionObserver ? new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      if (entry.intersectionRatio >= 0.6) {
+        var start = pending.get(entry.target);
+        if (start) start();
+      }
+    });
+  }, { threshold: 0.6 }) : null;
+  document.querySelectorAll(".gv-trick").forEach(function (svg) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "gv-replay";
+    button.textContent = "Replay";
+    button.setAttribute("aria-describedby", svg.getAttribute("aria-labelledby"));
+    svg.parentNode.appendChild(button);
+    var running = [];
+    function stop() {
+      running.forEach(function (a) { a.cancel(); });
+      running = [];
+    }
+    reduced.addEventListener("change", stop);
+    function start() {
+      if (observer) observer.unobserve(svg);
+      pending.delete(svg);
+      stop();
+      if (reduced.matches) return;
+      var plays = svg.querySelectorAll(".gv-p");
+      plays.forEach(function (play, i) {
+        running.push(play.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }],
+          { delay: i * 600, duration: 300, easing: "ease-out", fill: "backwards" }));
+      });
+      running.push(svg.querySelector(".gv-win").animate([{ opacity: 0 }, { opacity: 1 }],
+        { delay: plays.length * 600, duration: 300, fill: "backwards" }));
+    }
+    button.addEventListener("click", start);
+    if (observer && !reduced.matches) {
+      pending.set(svg, start);
+      observer.observe(svg);
+    }
+  });
+})();
+`;

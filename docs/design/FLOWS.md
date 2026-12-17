@@ -642,7 +642,8 @@ finished round only), the four tabs centred, and the kitty; the trick cross keep
 a player's buttons, and the watcher's hand is drawn at the bury's size throughout, so nothing moves when the bury
 ends. On the iPad the row and the hand stack, centred, the hand no wider than the screen. A small kitty stack
 beside the tabs opens the kitty peek, the one surface added: the eight
-buried cards, dismissed by a tap. The round end is the game's own card (Details shows the kitty and the last
+buried cards. Tab stays inside. Close, a backdrop tap or Escape returns focus to Kitty.
+Stepping to another trick or reaching the round end clears the peek. The round end is the game's own card (Details shows the kitty and the last
 trick) with the watcher's buttons: Take a seat (a casual table seating joiners: the code's own Join) or Play (a
 ranked table: the queue's Play), and Leave; under it the one line "Round N in play" until that round finishes,
 then its replay plays.

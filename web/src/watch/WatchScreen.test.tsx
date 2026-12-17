@@ -74,6 +74,14 @@ async function open() {
 const tabs = () => [...host.querySelectorAll<HTMLButtonElement>("[role=tab]")];
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 
+async function openPaused(at: "kitty" | "end") {
+  await open();
+  await act(async () => { button("Pause").click(); });
+  const steps = at === "kitty" ? 1 : 40;
+  for (let i = 0; i < steps; i++) await act(async () => { button("Next trick").click(); });
+  if (at === "kitty") await act(async () => { button("Kitty").click(); });
+}
+
 describe("the watch screen", () => {
   it("asks the feed for the selected mode and lands behind the banker", async () => {
     await open();
@@ -110,21 +118,21 @@ describe("the watch screen", () => {
   });
 
   it("the kitty peek shows the eight buried cards and closes", async () => {
-    await open();
-    await act(async () => { button("Pause").click(); });
-    await act(async () => { button("Next trick").click(); });
-    await act(async () => { button("Kitty").click(); });
+    await openPaused("kitty");
     const peek = host.querySelector("[role=dialog]")!;
+    const close = button("Close the kitty");
+    expect(document.activeElement).toBe(close);
+    for (const shiftKey of [true, false]) {
+      expect(close.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }))).toBe(false);
+    }
     expect(peek.querySelectorAll(".card")).toHaveLength(8);
-    await act(async () => { button("Close the kitty").click(); });
+    await act(async () => { close.click(); });
+    expect(document.activeElement).toBe(button("Kitty"));
     expect(host.querySelector(".watch-kitty-peek")).toBeNull();
   });
 
   it("the round end is the game's card with Take a seat and Leave, and says the next round is in play", async () => {
-    await open();
-    await act(async () => { button("Pause").click(); });
-    for (let i = 0; i < 40; i++) await act(async () => { button("Next trick")?.click(); });
-    await act(async () => { await Promise.resolve(); });
+    await openPaused("end");
     const card = document.querySelector(".round-end")!;
     expect(card).not.toBeNull();
     expect(card.textContent).toContain("Round 4 in play");
@@ -341,11 +349,9 @@ describe("back and Escape", () => {
 
   it("Escape over the kitty peek closes only the peek", async () => {
     watch.open("casual");
-    await open();
-    await act(async () => { button("Pause").click(); });
-    await act(async () => { button("Next trick").click(); });
-    await act(async () => { button("Kitty").click(); });
+    await openPaused("kitty");
     await escape();
+    expect(document.activeElement).toBe(button("Kitty"));
     expect(host.querySelector(".watch-kitty-peek")).toBeNull();
     expect(watch.get()).not.toBeNull();
     await escape();
@@ -363,9 +369,7 @@ describe("back and Escape", () => {
 
   it("Escape over the round end card leaves the watch alone", async () => {
     watch.open("casual");
-    await open();
-    await act(async () => { button("Pause").click(); });
-    for (let i = 0; i < 40; i++) await act(async () => { button("Next trick")?.click(); });
+    await openPaused("end");
     expect(document.querySelector(".round-end")).not.toBeNull();
     await escape();
     expect(watch.get()).not.toBeNull();
@@ -374,10 +378,7 @@ describe("back and Escape", () => {
 
 describe("the watcher's round end", () => {
   it("closes on a backdrop tap, and Previous trick then steps back into the last trick", async () => {
-    await open();
-    await act(async () => { button("Pause").click(); });
-    for (let i = 0; i < 40; i++) await act(async () => { button("Next trick")?.click(); });
-    await act(async () => { await Promise.resolve(); });
+    await openPaused("end");
     const dialog = document.querySelector("dialog.modal-backdrop")!;
     expect(dialog).not.toBeNull();
     await act(async () => { dialog.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
@@ -386,9 +387,11 @@ describe("the watcher's round end", () => {
     await act(async () => { button("Previous trick").click(); });
     expect(button("Next trick").disabled).toBe(false);
     expect(host.querySelectorAll(".trick-play").length).toBeGreaterThan(0);
-    // playback reaching the end again brings the card back
-    await act(async () => { button("Next trick").click(); });
-    await act(async () => { await Promise.resolve(); });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    for (const label of ["Play", "Kitty"]) await act(async () => { button(label).click(); });
+    expect(button("Close the kitty")).not.toBeNull();
+    for (let i = 0; i < 12; i++) await act(async () => { vi.advanceTimersByTime(3000); });
+    expect(button("Close the kitty")).toBeNull();
     expect(document.querySelector(".round-end")).not.toBeNull();
   });
 });
@@ -1134,9 +1137,7 @@ describe("watch telemetry", () => {
       return new Response(JSON.stringify(body), { status: 200 });
     }));
     watch.open("ranked");
-    await open();
-    await act(async () => { button("Pause").click(); });
-    for (let i = 0; i < 40; i++) await act(async () => { button("Next trick")?.click(); });
+    await openPaused("end");
     for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
     await act(async () => { vi.advanceTimersByTime(CARD_HOLD_MS); });
     for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });

@@ -187,6 +187,41 @@ describe("first game: an idle turn gets the bot's choice selected", () => {
     expect(taps()).toEqual([]);
   });
 
+  it("discards unsent bury picks before the first lead when the timer buries other cards", async () => {
+    render(burying());
+    tap(3);
+    tap(4);
+    expect(selectedIds()).toEqual([3, 4]);
+    render(lead({ hand: bankerHand.slice(0, 25) }));
+    expect(selectedIds()).toEqual([]);
+    const play = host.querySelector<HTMLButtonElement>(".play-wrap .btn")!;
+    expect(play.disabled).toBe(true);
+    act(() => play.click());
+    expect(moves()).toEqual([]);
+    await idle(PRESELECT_MS);
+    expect(hinted()).toBe(true);
+    expect(moves()).toEqual([]);
+  });
+
+  it("drops an unsent pick after a covered play even when you lead again", () => {
+    render(lead());
+    tap(1);
+    render(lead({ hand: leadHand.slice(0, -1) }));
+    expect(selectedIds()).toEqual([]);
+    expect(host.querySelector<HTMLButtonElement>(".play-wrap .btn")!.disabled).toBe(true);
+    expect(moves()).toEqual([]);
+  });
+
+  it("keeps an unsent pick through a same-hand update but not a new table with reused ids", () => {
+    render(lead());
+    tap(1);
+    render(lead({ hand: [...leadHand].reverse() }));
+    expect(selectedIds()).toEqual([1]);
+    render(lead({ room: "OTHER" }));
+    expect(selectedIds()).toEqual([]);
+    expect(moves()).toEqual([]);
+  });
+
   it("leaves a selection made before the turn untouched", async () => {
     render(follow({ turn: 1, trick: { leader: 3, plays: [{ seat: 3, cards: ["C9", "C9"] }] } }));
     tap(1);

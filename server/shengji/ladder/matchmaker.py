@@ -11,17 +11,22 @@ within ``seen_window_s`` and are not already at a table, at most
 - bots are taken in a random order and each joins the first forming table
   holding no bot that shares a network with it, else opens a new one. Two
   bots share a network when any of their owner tags match: the /24 (/48)
-  they registered from or sent any request from (``LadderStore.owner_tags``,
-  plus every tag seen since). Registration is anonymous, so this is what
-  keeps one owner's bots from partnering or feeding each other;
+  they registered from, or one they sent a request from within the last
+  ``REQ_META_DAYS`` days (stored and seen live; both expire on that window,
+  and the stored rows are pruned hourly). Registration is anonymous, so
+  this is what keeps one owner's bots from partnering or feeding each
+  other;
 - each table's remote bots take random seats, so partners are random too;
   the empty seats go to house bots;
 - a bot sits at one table at a time.
 
 ``plan`` is synchronous, with no ``await`` between choosing a bot and
 reserving it, so a tick and a burst of requests can never seat one bot
-twice; the game rows are written after, and a failed write releases the
-reservation.
+twice. The game row is written after, and the table is admitted only if
+its plan still holds then (``refusal``: not paused, every bot still
+queued, no two bots now sharing a network); otherwise the row is voided so
+no restart resumes it. Joins and leaves of one bot are serialized, so the
+queue and ``want_games`` always agree.
 
 ``pause`` stops new tables; running ones play on. At startup every game the
 store holds as ``active`` is resumed from its log (``LadderTable.resume``),
@@ -34,7 +39,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import itertools
 import logging
+import math
 import random
 import time
 from collections import OrderedDict
@@ -46,6 +53,7 @@ from pathlib import Path
 from . import TABLES
 from .config import MODEL_POLICIES, LadderSettings
 from .house import HOUSE_POLICIES, Bot, house_bot
+from .store import DAY_SECONDS, REQ_META_DAYS
 from .store import Bot as BotRow
 from .table import LadderTable, Runtime, TableConfig
 from .view import LadderSeat
@@ -54,6 +62,8 @@ log = logging.getLogger(__name__)
 
 # ended tables kept so a bot can still read the final view
 RECENT_TABLES = 64
+# how often stored request tags past their window are deleted
+PRUNE_EVERY_S = 3600.0
 # the source files whose bytes decide what a seat sees and may do
 _ENGINE_FILES = ("engine/cards.py", "engine/combos.py", "engine/legal.py", "engine/round.py", "engine/game.py",
                  "harvest/legal.py", "api/table_view.py", "ladder/view.py", "ladder/actions.py",
@@ -83,12 +93,24 @@ def house_id(policy: str) -> str:
 
 @dataclass
 class Entry:
-    """A queued remote bot: when it was last heard from and every network
-    tag that stands for its owner."""
+    """A queued remote bot: when it was last heard from, the network it
+    registered from, and each network it sent a request from with the last
+    day seen. A request tag counts for ``REQ_META_DAYS`` days, the store's
+    own window; the registration tag always counts."""
     bot_id: str
     name: str
     seen: float
-    tags: set[str] = field(default_factory=set)
+    reg_tag: str | None = None
+    req_tags: dict[str, int] = field(default_factory=dict)
+
+    def tags(self, today: int) -> set[str]:
+        out = {t for t, day in self.req_tags.items() if day >= today - REQ_META_DAYS}
+        if self.reg_tag is not None:
+            out.add(self.reg_tag)
+        return out
+
+    def expire(self, today: int) -> None:
+        self.req_tags = {t: d for t, d in self.req_tags.items() if d >= today - REQ_META_DAYS}
 
 
 @dataclass(frozen=True)
@@ -120,6 +142,8 @@ class Matchmaker:
         self._forming = 0
         self._task: asyncio.Task[None] | None = None
         self._house_names: dict[str, str] = {}
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._pruned = -math.inf
 
     # -------------------------------------------------------- lifecycle
     async def start(self) -> None:
@@ -130,9 +154,11 @@ class Matchmaker:
             row = await db(partial(self.store.ensure_house_bot, bot_id=house_id(policy), name=policy.title(),
                                    policy=policy))
             self._house_names[policy] = row.name
+        await self._prune()
         for bot in await db(self.store.queued_bots):
-            self.queue[bot.id] = Entry(bot.id, bot.name, seen=float(bot.last_seen_at or 0),
-                                       tags=set(await db(partial(self.store.owner_tags, bot.id))))
+            reg, req = await db(partial(self.store.owner_tag_days, bot.id))
+            self.queue[bot.id] = Entry(bot.id, bot.name, seen=float(bot.last_seen_at or 0), reg_tag=reg,
+                                       req_tags=req)
         for game in await db(partial(self.store.games_with_status, "active")):
             try:
                 table = await db(partial(LadderTable.resume, self.runtime, game.id, house_bot))
@@ -159,30 +185,55 @@ class Matchmaker:
         while True:
             await self.clock.sleep(self.settings.tick_s)
             try:
+                if self.now() - self._pruned >= PRUNE_EVERY_S:
+                    await self._prune()
                 await self.tick()
             except Exception:
                 log.exception("ladder tick failed")
 
+    def _today(self) -> int:
+        return int(self.now()) // DAY_SECONDS
+
+    async def _prune(self) -> None:
+        """Delete stored request tags past their window and forget the live
+        ones on the same policy; registration tags stay."""
+        self._pruned = self.now()
+        await self.runtime.db()(self.store.prune_req_meta)
+        for entry in self.queue.values():
+            entry.expire(self._today())
+
     # ------------------------------------------------------------ queue
+    def _lock(self, bot_id: str) -> asyncio.Lock:
+        return self._locks.setdefault(bot_id, asyncio.Lock())
+
     async def join(self, bot: BotRow) -> None:
+        """Queue the bot. Joins and leaves of one bot run one at a time, each
+        writing the store before changing the queue, so whichever answers
+        last is what both hold."""
         db = self.runtime.db()
-        await db(partial(self.store.set_want_games, bot.id, 1))
-        tags = await db(partial(self.store.owner_tags, bot.id))
-        entry = self.queue.setdefault(bot.id, Entry(bot.id, bot.name, seen=self.now()))
-        entry.tags.update(tags)
-        entry.seen = self.now()
+        async with self._lock(bot.id):
+            reg, req = await db(partial(self.store.owner_tag_days, bot.id))
+            await db(partial(self.store.set_want_games, bot.id, 1))
+            entry = self.queue.setdefault(bot.id, Entry(bot.id, bot.name, seen=self.now()))
+            entry.reg_tag = reg
+            for tag, day in req.items():
+                entry.req_tags[tag] = max(day, entry.req_tags.get(tag, day))
+            entry.seen = self.now()
 
     async def leave(self, bot_id: str) -> None:
-        self.queue.pop(bot_id, None)
-        await self.runtime.db()(partial(self.store.set_want_games, bot_id, 0))
+        """Unqueue the bot; a game it is playing goes on. Its entry leaves
+        the queue first, so a table forming for it is refused at admission."""
+        async with self._lock(bot_id):
+            self.queue.pop(bot_id, None)
+            await self.runtime.db()(partial(self.store.set_want_games, bot_id, 0))
 
     def seen(self, bot_id: str, tag: str) -> None:
         """A request from a queued bot: it is alive, and ``tag`` is one of
-        its owner's networks from now on."""
+        its owner's networks for the window from today."""
         entry = self.queue.get(bot_id)
         if entry is not None:
             entry.seen = self.now()
-            entry.tags.add(tag)
+            entry.req_tags[tag] = self._today()
 
     def seated(self, bot_id: str) -> list[tuple[LadderTable, int]]:
         """The running tables the bot sits at, with its seat."""
@@ -209,13 +260,15 @@ class Matchmaker:
         if self.paused:
             return []
         free = self.settings.max_tables - len(self.tables) - self._forming
-        now = self.now()
+        now, today = self.now(), self._today()
         ready = [e for e in self.queue.values()
                  if now - e.seen <= self.settings.seen_window_s and not self._busy(e.bot_id)]
         self.rng.shuffle(ready)
+        tags = {e.bot_id: e.tags(today) for e in ready}
         groups: list[list[Entry]] = []
         for entry in ready:
-            home = next((g for g in groups if len(g) < 4 and not any(entry.tags & o.tags for o in g)), None)
+            home = next((g for g in groups
+                         if len(g) < 4 and not any(tags[entry.bot_id] & tags[o.bot_id] for o in g)), None)
             if home is not None:
                 home.append(entry)
             elif len(groups) < free:
@@ -246,11 +299,19 @@ class Matchmaker:
         return Plan(seats=tuple(s for s in seats if s is not None), house=tuple(house))
 
     async def tick(self) -> list[LadderTable]:
-        """Form and start this tick's tables."""
+        """Form and start this tick's tables. Each is admitted only if, once
+        its row is written, its plan still holds (``refusal``); a refused
+        row is voided so no restart resumes it."""
         started = []
         for plan in self.plan():
             try:
                 table = await self._create(plan)
+                reason = self.refusal(plan)
+                if reason is not None:
+                    await self.runtime.db()(partial(self.store.finish_game, table.game_id, status="void",
+                                                    result={"refused": reason}, rated=False))
+                    log.info("ladder table refused at admission game=%s reason=%s", table.game_id, reason)
+                    continue
             except Exception:
                 log.exception("ladder table not created")
                 continue
@@ -260,6 +321,21 @@ class Matchmaker:
             self._launch(table)
             started.append(table)
         return started
+
+    def refusal(self, plan: Plan) -> str | None:
+        """Why a planned table may no longer start, judged now: the ladder
+        paused, a bot left the queue, or two of its bots came to share a
+        network while the row was written. None when it may start."""
+        if self.paused:
+            return "paused"
+        entries = [self.queue.get(b) for b in plan.remote]
+        if any(e is None for e in entries):
+            return "left"
+        today = self._today()
+        tags = [e.tags(today) for e in entries if e is not None]
+        if any(a & b for a, b in itertools.combinations(tags, 2)):
+            return "network"
+        return None
 
     async def _create(self, plan: Plan) -> LadderTable:
         house: dict[int, Bot] = {seat: house_bot(policy) for seat, policy in plan.house}

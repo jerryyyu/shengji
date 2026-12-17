@@ -6,14 +6,19 @@ from __future__ import annotations
 import asyncio
 import itertools
 import random
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
+
+import pytest
 
 from shengji.ladder import TABLES
 from shengji.ladder.config import LadderSettings
 from shengji.ladder.matchmaker import Entry, Matchmaker, engine_digest
-from shengji.ladder.store import LadderStore
-from shengji.ladder.table import Runtime
-from tests.ladder_routes_helpers import Env
+from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, LadderStore
+from shengji.ladder.table import LadderTable, Runtime
+from tests.ladder_routes_helpers import ADMIN, Env
 from tests.ladder_table_helpers import VirtualClock, inline_db, settle
 
 
@@ -27,7 +32,7 @@ def _mm(tmp: Path, seed: int, max_tables: int = 6) -> Matchmaker:
 
 def _queue(mm: Matchmaker, tags: dict[str, set[str]]) -> None:
     for bot_id, t in tags.items():
-        mm.queue[bot_id] = Entry(bot_id, bot_id, seen=1000.0, tags=set(t))
+        mm.queue[bot_id] = Entry(bot_id, bot_id, seen=1000.0, req_tags=dict.fromkeys(t, 0))
 
 
 def test_no_two_bots_sharing_a_network_ever_sit_at_one_table(tmp_path):
@@ -117,3 +122,131 @@ def test_two_bots_of_one_network_over_http_get_separate_tables(tmp_path):
 
 def test_the_engine_digest_is_stable():
     assert engine_digest() == engine_digest() and len(engine_digest()) == 16
+
+
+# ------------------------------------------------- races and retention
+class Gate:
+    """An inline store runner that holds the first call of a chosen store
+    function until released, so a test can act in that await."""
+
+    def __init__(self, target: Callable[..., object]) -> None:
+        self.target = target
+        self.held = asyncio.Event()
+        self.go = asyncio.Event()
+        self.armed = True
+
+    async def __call__[T](self, fn: Callable[[], T]) -> T:
+        if self.armed and getattr(fn, "func", None) == self.target:
+            self.armed = False
+            self.held.set()
+            await self.go.wait()
+        return fn()
+
+
+def _gate(env: Env, target: Callable[..., object]) -> Gate:
+    gate = Gate(target)
+    mm = env.ladder.mm
+    mm.runtime = Runtime(mm.store, mm.clock, gate)
+    return gate
+
+
+@pytest.mark.parametrize("first", ["join", "leave"])
+def test_a_join_and_a_leave_of_one_bot_leave_the_queue_and_the_store_agreeing(tmp_path, first):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.register("Ann", "198.51.100.1")
+            if first == "leave":
+                await env.queued("Ann", "198.51.100.1")
+            bot_id = env.ids["Ann"]
+            gate = _gate(env, env.store.owner_tag_days if first == "join" else env.store.set_want_games)
+            a = asyncio.ensure_future(env.call("POST" if first == "join" else "DELETE", "/queue", bot="Ann",
+                                               ip="198.51.100.1"))
+            await gate.held.wait()
+            b = asyncio.ensure_future(env.call("DELETE" if first == "join" else "POST", "/queue", bot="Ann",
+                                               ip="198.51.100.1"))
+            await settle()
+            gate.go.set()
+            assert (await a).status_code == 200 and (await b).status_code == 200
+            row = env.store.bot(bot_id)
+            assert row is not None
+            queued = bot_id in env.ladder.mm.queue
+            assert queued == (first == "leave") and row.want_games == int(queued)
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+async def _held_tick(env: Env) -> tuple[asyncio.Future[list[LadderTable]], Gate]:
+    gate = _gate(env, LadderTable.create)
+    tick = asyncio.ensure_future(env.ladder.mm.tick())
+    await gate.held.wait()
+    return tick, gate
+
+
+@pytest.mark.parametrize("change", ["pause", "leave", "network"])
+def test_a_table_planned_before_a_pause_a_leave_or_a_shared_network_never_starts(tmp_path, change):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            [running] = await env.ladder.mm.tick()
+            await env.queued("Bob", "203.0.113.1")
+            await env.queued("Cat", "192.0.2.1")
+            tick, gate = await _held_tick(env)
+            if change == "pause":
+                r = await env.call("POST", "/admin/pause", headers={"authorization": f"Bearer {ADMIN}"})
+            elif change == "leave":
+                r = await env.call("DELETE", "/queue", bot="Cat", ip="192.0.2.1")
+            else:
+                r = await env.call("GET", "/bots/me", bot="Cat", ip="203.0.113.77")
+            assert r.status_code == 200
+            gate.go.set()
+            assert await tick == []
+            assert set(TABLES) == {running.game_id} and running.status == "active"
+            [void] = env.store.games_with_status("void")
+            assert void.result == {"refused": "paused" if change == "pause" else
+                                   "left" if change == "leave" else "network"}
+            # the running table plays on, and a restart resumes it but never the refused one
+            rev = running.rev
+            await env.drive(lambda: running.rev > rev)
+            await env.stop()
+            await env.start()
+            assert running.game_id in TABLES and void.id not in TABLES
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_request_tags_expire_after_the_window_in_the_store_and_the_queue(tmp_path):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.register("Ann", "10.1.1.1")
+            assert (await env.call("GET", "/bots/me", bot="Ann", ip="10.2.2.2")).status_code == 200
+            await env.queued("Ann", "10.1.1.1")
+            await env.queued("Bob", "10.2.2.9")
+            mm = env.ladder.mm
+            plans = mm.plan()
+            assert len(plans) == 2
+            mm._reserved.clear()
+            mm._forming = 0
+            stored = env.store.owner_tags(env.ids["Ann"])
+            assert len(stored) == 2
+
+            env.clock.t += (REQ_META_DAYS + 1) * DAY_SECONDS
+            for name, ip in (("Ann", "10.1.1.1"), ("Bob", "10.2.2.9")):
+                assert (await env.call("GET", "/bots/me", bot=name, ip=ip)).status_code == 200
+            await env.drive(lambda: bool(TABLES))
+            assert len(env.store.owner_tags(env.ids["Ann"])) == 1
+            with closing(sqlite3.connect(env.tmp / "ladder.db")) as conn:
+                days = [d for (d,) in conn.execute("SELECT day FROM ladder_req_meta")]
+            assert days and min(days) >= int(env.now()) // DAY_SECONDS - REQ_META_DAYS
+            [table] = TABLES.values()
+            assert {env.ids["Ann"], env.ids["Bob"]} <= {s.bot_id for s in table.seats}
+        finally:
+            await env.close()
+
+    asyncio.run(main())

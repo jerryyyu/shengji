@@ -490,6 +490,17 @@ class LadderStore:
             tags.add(reg["reg_tag"])
         return frozenset(tags)
 
+    def owner_tag_days(self, bot_id: str) -> tuple[str | None, dict[str, int]]:
+        """A bot's registration tag, and each request tag in the kept window
+        with the last day it was seen: what ``owner_tags`` unions, with
+        the days a live matchmaker needs to expire them on the same policy."""
+        since = self._now() // DAY_SECONDS - REQ_META_DAYS
+        with closing(self._open()) as conn:
+            reg = conn.execute("SELECT reg_tag FROM ladder_bots WHERE id = ?", (bot_id,)).fetchone()
+            rows = conn.execute("SELECT ip_tag, MAX(day) AS day FROM ladder_req_meta WHERE bot_id = ? AND day >= ? "
+                                "GROUP BY ip_tag", (bot_id, since)).fetchall()
+        return (reg["reg_tag"] if reg is not None else None), {r["ip_tag"]: int(r["day"]) for r in rows}
+
     def prune_req_meta(self) -> int:
         cutoff = self._now() // DAY_SECONDS - REQ_META_DAYS
         with closing(self._open()) as conn:

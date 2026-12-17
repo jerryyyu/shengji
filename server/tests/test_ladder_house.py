@@ -262,7 +262,8 @@ def test_a_running_model_table_takes_the_only_model_slot(tmp_path):
 
 
 # ------------------------------------------------------------ lifecycle
-def test_shutdown_kills_the_worker_and_leaves_the_game_resumable(tmp_path, cheap_env):
+def test_shutdown_kills_the_worker_and_leaves_the_game_resumable(tmp_path, cheap_env, monkeypatch):
+    monkeypatch.setenv("OSJ_TEST_SLOW_S", "0.3")
     mm = _mm(tmp_path, house=("r56",), max_model_tables=1)
     table = _table(tmp_path, {0: "r56", 1: "r56", 3: "r56"}, mm.worker, config=replace(QUICK, start_level="2"))
     store = table._rt.store
@@ -272,8 +273,10 @@ def test_shutdown_kills_the_worker_and_leaves_the_game_resumable(tmp_path, cheap
         driver = asyncio.ensure_future(remote.run())
         mm._launch(table)
         try:
-            await _until(lambda: len(store.actions(table.game_id)) >= 30 and mm.worker.pid is not None, 60)
-            # stop while a model decision is likely in flight
+            # stop while a model play is in flight in the worker
+            await _until(lambda: table.game.round is not None and table.game.round.phase == "play"
+                         and table._rnd.turn in (0, 1, 3) and mm.worker._lock.locked(), 60)
+            await asyncio.sleep(0.1)
             pid = mm.worker.pid
             assert pid is not None
             await mm.stop()

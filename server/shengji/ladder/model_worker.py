@@ -270,6 +270,12 @@ class ModelWorker:
             except _Dead as exc:
                 self._fail(str(exc))
                 raise HouseUnavailable("the worker died") from exc
+            except asyncio.CancelledError:
+                # cancelled, the request still ran to its end: a child that
+                # died meanwhile (``close``, a crash) is dropped all the same
+                if not work.cancelled() and isinstance(work.exception(), _Dead):
+                    self._fail("died while the decision was cancelled")
+                raise
             self._backoff = self.backoff_s
             if status != "ok":
                 log.warning("ladder house decision failed policy=%s kind=%s error=%s", policy, kind, payload)
@@ -297,10 +303,13 @@ class ModelWorker:
         log.info("ladder model worker started pid=%d spawns=%d", proc.pid, self.spawns)
 
     def _fail(self, reason: str) -> None:
-        self.failures += 1
-        self._retry_at = time.monotonic() + self._backoff
-        log.warning("ladder model worker down reason=%s retry_in_s=%.1f", reason, self._backoff)
-        self._backoff = min(self._backoff * 2, BACKOFF_MAX_S)
+        """Drop the dead or hung child; unless the worker was closed, count
+        a failure and start the backoff."""
+        if not self.closed:
+            self.failures += 1
+            self._retry_at = time.monotonic() + self._backoff
+            log.warning("ladder model worker down reason=%s retry_in_s=%.1f", reason, self._backoff)
+            self._backoff = min(self._backoff * 2, BACKOFF_MAX_S)
         child, self._child = self._child, None
         if child is not None:
             child.kill()

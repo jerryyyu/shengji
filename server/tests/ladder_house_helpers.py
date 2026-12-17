@@ -3,7 +3,8 @@ server's own build path (``model_worker.build_house_bot``) over cheap bots.
 ``SHENGJI_BOT`` names the served bot (the tests use ``smart``), and
 Standard's scorer package is the synthetic one the test names in
 ``OSJ_TEST_SF_PACKAGE`` with its sha256 in ``OSJ_TEST_SF_SHA256``. A policy
-named in ``OSJ_TEST_HANG`` never finishes building."""
+named in ``OSJ_TEST_HANG`` never finishes building, and with
+``OSJ_TEST_SLOW_S`` set every play takes that long."""
 from __future__ import annotations
 
 import os
@@ -22,4 +23,22 @@ def build(policy: str, seed: int) -> Any:
         server.RELAXED_SF_SHA256 = os.environ["OSJ_TEST_SF_SHA256"]
     if os.environ.get("OSJ_TEST_HANG") == policy:
         time.sleep(3600)
-    return build_house_bot(policy, seed)
+    bot = build_house_bot(policy, seed)
+    slow = float(os.environ.get("OSJ_TEST_SLOW_S", "0"))
+    return _Slow(bot, slow) if slow else bot
+
+
+class _Slow:
+    def __init__(self, bot: Any, seconds: float) -> None:
+        self.bot = bot
+        self.seconds = seconds
+
+    def decide_declare(self, rnd: Any, seat: int, *, final: bool = False) -> Any:
+        return self.bot.decide_declare(rnd, seat, final=final)
+
+    def decide_bury(self, rnd: Any, seat: int) -> Any:
+        return self.bot.decide_bury(rnd, seat)
+
+    def decide_play(self, rnd: Any, seat: int) -> Any:
+        time.sleep(self.seconds)
+        return self.bot.decide_play(rnd, seat)

@@ -121,6 +121,16 @@ def _no_model_table(r: dict[str, Any]) -> None:
     r["health"][30]["ladder"]["model_tables"] = 0
 
 
+def _fallback_count_missing(r: dict[str, Any]) -> None:
+    del r["health"][12]["ladder"]["house_fallbacks"]
+
+
+def _fallback_count_falls(r: dict[str, Any]) -> None:
+    # 1 -> 2 -> 1: a count that lost a table's fallbacks
+    for i, s in enumerate(r["health"]):
+        s["ladder"]["house_fallbacks"] = 1 if i < 10 or i > 20 else 2
+
+
 def _crashed(r: dict[str, Any]) -> None:
     r["crashed"] = ["ConnectionClosedError()"]
 
@@ -130,7 +140,8 @@ CONTROLS = {"empty": (_empty, "both"), "one room gone": (_one_room_gone, "both")
             "other served bot": (_other_bot, "both"), "ladder flipped": (_ladder_flipped, "both"),
             "client crashed": (_crashed, "both"), "dead worker": (_dead_worker, "on"),
             "restarted worker": (_restarted_worker, "on"), "fallbacks": (_fallbacks, "on"),
-            "no model table": (_no_model_table, "on")}
+            "no model table": (_no_model_table, "on"), "fallback count missing": (_fallback_count_missing, "on"),
+            "fallback count falls": (_fallback_count_falls, "on")}
 
 
 @pytest.mark.parametrize("name", sorted(CONTROLS))
@@ -191,13 +202,21 @@ def _receipt_missing(off, on, boxes):
     boxes.pop()
 
 
+def _no_docker_oom_witness(off, on, boxes):
+    boxes[2]["oom_killed"] = None
+
+
+def _no_cgroup_oom_count(off, on, boxes):
+    boxes[1]["oom_kill"] = None
+
+
 def _arm_swapped(off, on, boxes):
     off[0], on[0] = on[0], off[0]
 
 
 COMPARE_CONTROLS = {f.__name__.strip("_"): f for f in (
     _invalid, _one_per_arm, _same_report_twice, _other_think_time, _other_duration, _other_rooms,
-    _receipt_of_another_run, _receipt_missing, _arm_swapped)}
+    _receipt_of_another_run, _receipt_missing, _no_docker_oom_witness, _no_cgroup_oom_count, _arm_swapped)}
 
 
 @pytest.mark.parametrize("name", sorted(COMPARE_CONTROLS))
@@ -225,3 +244,14 @@ def test_the_container_record(tmp_path):
     assert bench.container_end(path) == {"run_id": "r1", "peak": 538288128, "oom_kill": 0, "oom_killed": False}
     path.write_text("run_id r2\npeak 2147483648\noom 1\noom_kill 1\ntrue exited\n")
     assert bench.container_end(path) == {"run_id": "r2", "peak": 2147483648, "oom_kill": 1, "oom_killed": True}
+
+
+def test_a_record_without_a_parseable_docker_witness_reads_as_missing(tmp_path):
+    path = tmp_path / "end.txt"
+    path.write_text("run_id r1\npeak 538288128\noom 0\noom_kill 0\n")
+    assert bench.container_end(path)["oom_killed"] is None
+    path.write_text("run_id r1\npeak 538288128\noom_kill 0\nmaybe running\n")
+    assert bench.container_end(path)["oom_killed"] is None
+    path.write_text("run_id r1\npeak lots\noom_kill zero\nfalse running\n")
+    got = bench.container_end(path)
+    assert got["peak"] is None and got["oom_kill"] is None and got["oom_killed"] is False

@@ -52,7 +52,7 @@ from typing import Any, Literal, Protocol, cast
 from ..api import model_serving
 from ..engine.round import Round
 from .config import IDENTITIES
-from .view import view_to_round
+from .view import Unreconstructable, view_to_round
 
 log = logging.getLogger(__name__)
 
@@ -69,6 +69,9 @@ BRAKE_POLL_S = 0.05
 POLL_S = 0.2
 # bots kept in the child, least recently used dropped first
 BOT_CACHE = 16
+# rebuilds tried, each from its own seed, before a decision fails: a late,
+# tightly constrained view can miss every draw of one rebuild
+REBUILDS = 8
 
 
 class HouseUnavailable(RuntimeError):
@@ -120,9 +123,21 @@ def _resolve(path: str) -> Callable[[str, int], SeatBot]:
     return getattr(importlib.import_module(module), name)
 
 
-def _decide(bot: SeatBot, kind: Kind, view: Mapping[str, Any], *, rng: random.Random) -> list[str] | None:
+def rebuild(view: Mapping[str, Any], seed: int) -> Round:
+    """``view_to_round`` from ``seed``, then from each next seed, up to
+    ``REBUILDS`` times."""
+    for n in range(REBUILDS):
+        try:
+            return view_to_round(view, random.Random(seed + n))
+        except Unreconstructable:
+            if n == REBUILDS - 1:
+                raise
+    raise AssertionError("unreachable")
+
+
+def _decide(bot: SeatBot, kind: Kind, view: Mapping[str, Any], *, seed: int) -> list[str] | None:
     seat = int(view["you"])
-    rnd = view_to_round(view, rng)
+    rnd = rebuild(view, seed)
     if kind == "declare":
         cards = bot.decide_declare(rnd, seat, final=rnd.phase == "declare")
         return list(cards) if cards else None
@@ -157,7 +172,7 @@ class _Bots:
         seq, policy, game_id, seat, kind, view, seed = request
         try:
             bot = self.get(game_id, seat, policy, seed=seed)
-            return seq, "ok", _decide(bot, kind, view, rng=random.Random(seed))
+            return seq, "ok", _decide(bot, kind, view, seed=seed)
         except _NotReference:
             return seq, "identity", policy
         except Exception as exc:  # noqa: BLE001 - the parent autoplays; the child serves on

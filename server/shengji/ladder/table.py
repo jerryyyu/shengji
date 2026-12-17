@@ -20,9 +20,10 @@ attempts do the same. A seat with ``strikes_in_row`` strikes in a row or
 seats have no clock, and a house bot that gives no answer (its model
 worker down or failing) is autoplayed for that decision, with no strike
 (``AUTO_HOUSE``), as is an answer the table refused; a mid-deal declaration
-it could not answer is logged as a ``house_fallback`` row. A mid-deal
-declaration refused because another seat declared first is a race, not a
-fallback: the seat simply has not declared. Either is a substitution for the named house policy,
+it could not answer, or answered with a declaration it was not offered, is
+logged as a ``house_fallback`` row. An offered declaration overtaken by
+another seat's while the bot thought is a race, not a fallback: the seat
+simply has not declared. Either is a substitution for the named house policy,
 so a game holding one, live or replayed, ends unrated.
 
 **The log is the truth.** An accepted decision is written to
@@ -200,6 +201,9 @@ class LadderTable:
         self._forfeit: set[int] = set()
         # house decisions not made by the house bot (logged, so replayed)
         self.house_fallbacks = 0
+        # offered house declarations another seat's overtook while the bot
+        # thought: no fallback, nothing logged
+        self.declare_races = 0
         # logged rows that answered a decision (fallback marks answer none)
         self._answered = 0
         self._answers: dict[int, _Answer] = {}
@@ -408,18 +412,27 @@ class LadderTable:
         for seat in sorted(self._house):
             if rnd.phase != "deal" or not rnd.declare_options(seat):
                 continue
+            view = self.view(seat)
+            # the declarations the bot is sent: an answer outside them is the
+            # bot's fault, one inside them that no longer stands is a race
+            offered = [list(o) for o in (view["decision"] or {}).get("options", [])]
             try:
-                cards = await self._house[seat].declare(self.view(seat), self._house_rng(seat))
+                cards = await self._house[seat].declare(view, self._house_rng(seat))
             except HouseUnavailable:
                 log.warning("ladder house bot unavailable game=%s seat=%d kind=declare", self.game_id, seat)
                 await self._shield(self._locked_fallback(seat))
                 continue
             if not cards:
                 continue
+            if list(cards) not in offered:
+                log.warning("ladder house declaration not offered game=%s seat=%d", self.game_id, seat)
+                await self._shield(self._locked_fallback(seat))
+                continue
             try:
                 await self._shield(self._locked_commit(seat, Action("declare", tuple(cards)), AUTO_NONE))
             except IllegalPlay:
-                log.info("ladder house declaration refused game=%s seat=%d", self.game_id, seat)
+                self.declare_races += 1
+                log.info("ladder house declaration overtaken game=%s seat=%d", self.game_id, seat)
 
     # -------------------------------------------------------- decisions
     async def _decide(self, seat: int, kind: DecisionType) -> None:

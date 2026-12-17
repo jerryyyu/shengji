@@ -166,6 +166,8 @@ class Matchmaker:
         self._unsettled: dict[str, tuple[Plan, GameRow]] = {}
         self._transitions: set[asyncio.Task[None]] = set()
         self._pruned = -math.inf
+        # house fallbacks of the tables this process ran that have ended
+        self._ended_fallbacks = 0
         # built here but spawned only by a model seat's first decision
         self.worker = ModelWorker()
 
@@ -502,6 +504,8 @@ class Matchmaker:
         answering views from ``recent``."""
         if self.tables.get(table.game_id) is table:
             del self.tables[table.game_id]
+            # moved from the running sum in the same step: the total never falls
+            self._ended_fallbacks += table.house_fallbacks
         self.recent[table.game_id] = table
         while len(self.recent) > RECENT_TABLES:
             self.recent.popitem(last=False)
@@ -514,8 +518,9 @@ class Matchmaker:
                 "queued": len(self.queue),
                 "ready": sum(1 for e in self.queue.values() if now - e.seen <= self.settings.seen_window_s),
                 "max_tables": self.settings.max_tables,
-                # house decisions the tables substituted, in running and recent tables
-                "house_fallbacks": sum(t.house_fallbacks for t in {**self.recent, **self.tables}.values()),
+                # house decisions the tables substituted since this process
+                # started: never falls
+                "house_fallbacks": self._ended_fallbacks + sum(t.house_fallbacks for t in self.tables.values()),
                 "worker": self.worker.health()}
 
 

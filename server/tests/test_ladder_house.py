@@ -12,6 +12,7 @@ a human model search runs; registration refuses house names."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import random
 import signal
@@ -29,10 +30,10 @@ from shengji.ladder.house import NAMES, ModelBot, RandomBot, house_bot
 from shengji.ladder.matchmaker import Entry, Matchmaker, house_id
 from shengji.ladder.model_worker import HouseUnavailable, ModelWorker
 from shengji.ladder.store import LadderStore
-from shengji.ladder.table import AUTO_HOUSE, AUTO_NONE, HOUSE_FALLBACK, LadderTable, LoopClock, Runtime, TableConfig
+from shengji.ladder.table import AUTO_HOUSE, AUTO_NONE, LadderError, HOUSE_FALLBACK, LadderTable, LoopClock, Runtime, TableConfig
 from shengji.ladder.view import LadderSeat
 from tests.ladder_house_helpers import BUILDER
-from tests.ladder_table_helpers import Remote, VirtualClock, inline_db
+from tests.ladder_table_helpers import Remote, VirtualClock, inline_db, seeded_policy
 from tests.test_relaxed_bots import synthetic_package
 from shengji.train import relaxed_play as rp
 
@@ -487,12 +488,39 @@ class _Absent(RandomBot):
         return [next(c for c in ("BJ", "LJ", "SA", "HA") if c not in hand)]
 
 
-class _Racer(RandomBot):
-    """A house bot whose every mid-deal declaration loses a race: it shows
-    cards that are not a declaration the table can take."""
+class _OffMenu(RandomBot):
+    """A house bot whose every mid-deal declaration is one it was not
+    offered."""
 
     async def declare(self, view, rng):
         return None if view["round"]["deal"]["final"] else ["SA", "SA", "SA"]
+
+
+class _Slowpoke(RandomBot):
+    """A house bot that answers mid-deal with the weakest declaration it was
+    offered; while it thinks, the remote seat 1 declares the strongest one
+    it holds, if any, so the offered answer can be overtaken."""
+
+    def __init__(self) -> None:
+        self.table: LadderTable | None = None
+
+    async def declare(self, view, rng):
+        if view["round"]["deal"]["final"] or not view["decision"]["options"]:
+            return None
+        table = self.table
+        assert table is not None
+        other = table.view(1)
+        if other["decision"] is not None and other["decision"]["options"]:
+            with contextlib.suppress(LadderError):
+                await table.submit(1, other["rev"], {"type": "declare", "cards": other["decision"]["options"][-1]})
+        return view["decision"]["options"][0]
+
+
+def _declares_only_when_asked(seat, view):
+    """Seat 1 declares mid-deal only through ``_Slowpoke``."""
+    if view["decision"]["type"] == "declare" and not view["round"]["deal"]["final"]:
+        return None
+    return seeded_policy(seat, view)
 
 
 def test_a_refused_house_answer_is_a_fallback_through_replay_and_unrates_the_game(tmp_path):
@@ -519,11 +547,70 @@ def test_a_refused_house_answer_is_a_fallback_through_replay_and_unrates_the_gam
     assert again.house_fallbacks == resumed.house_fallbacks and store.game(table.game_id).rated is False
 
 
-def test_a_lost_mid_deal_declaration_race_is_not_a_fallback(tmp_path):
-    from tests.ladder_table_helpers import _new, _play_out
-    table, clock = _new(tmp_path, remote=(1,), house={0: _Racer(), 2: RandomBot(), 3: _Racer()},
+def test_an_off_menu_mid_deal_declaration_is_a_fallback_through_replay_and_unrates_the_game(tmp_path):
+    from tests.ladder_table_helpers import _new, _play_out, _resume
+    table, clock = _new(tmp_path, remote=(1,), house={0: _OffMenu(), 2: RandomBot(), 3: _OffMenu()},
                         config=TableConfig(start_level="K"))
-    asyncio.run(_play_out(table, clock))
+    store = table._rt.store
+    asyncio.run(_play_out(table, clock, until=lambda: table.house_fallbacks >= 3))
+    marks = [r for r in store.actions(table.game_id) if r.kind == HOUSE_FALLBACK]
+    assert len(marks) == table.house_fallbacks >= 3 and {r.seat for r in marks} <= {0, 3}
+    resumed, clock2 = _resume(table)
+    asyncio.run(_play_out(resumed, clock2))
+    game = store.game(table.game_id)
+    assert game is not None and game.status == "finished" and game.rated is False
+    assert resumed.house_fallbacks == len([r for r in store.actions(table.game_id) if r.kind == HOUSE_FALLBACK])
+    assert game.result["house_fallbacks"] == resumed.house_fallbacks and resumed.declare_races == 0
+
+
+@pytest.mark.parametrize("seed", [0, 2, 3])
+def test_an_offered_declaration_overtaken_while_the_bot_thinks_is_a_race_and_the_game_stays_rated(tmp_path, seed):
+    from tests.ladder_table_helpers import _new, _play_out
+    bots = {0: _Slowpoke(), 2: _Slowpoke(), 3: _Slowpoke()}
+    table, clock = _new(tmp_path, remote=(1,), house=bots, config=TableConfig(start_level="K"),
+                        secret=seed.to_bytes(2, "big") * 16)
+    for bot in bots.values():
+        bot.table = table
+    asyncio.run(_play_out(table, clock, _declares_only_when_asked))
     game = table._rt.store.game(table.game_id)
-    assert game is not None and game.rated is True and table.house_fallbacks == 0
+    assert table.declare_races >= 1, "no race happened"
+    assert game is not None and game.status == "finished" and game.rated is True and table.house_fallbacks == 0
     assert not [r for r in table._rt.store.actions(table.game_id) if r.kind == HOUSE_FALLBACK]
+
+
+def test_the_fallback_count_in_health_never_falls(tmp_path):
+    from types import SimpleNamespace
+
+    from shengji.ladder.matchmaker import RECENT_TABLES
+    mm = _mm(tmp_path, house=("random",), max_model_tables=1)
+    seen = []
+    for n in range(RECENT_TABLES + 5):
+        t = SimpleNamespace(game_id=f"g_{n}", house_fallbacks=1 if n == 0 else 0, seats=())
+        mm.tables[t.game_id] = t  # type: ignore[assignment]
+        seen.append(mm.health()["house_fallbacks"])
+        mm._ended(t)  # type: ignore[arg-type]
+        seen.append(mm.health()["house_fallbacks"])
+    assert seen == [1] * len(seen)
+
+
+
+def test_a_view_that_misses_on_one_seed_is_rebuilt_from_the_next(monkeypatch):
+    from shengji.ladder import model_worker
+    from shengji.ladder.view import Unreconstructable
+    tried: list[float] = []
+
+    def flaky(view, rng):
+        tried.append(rng.random())
+        if len(tried) < 3:
+            raise Unreconstructable("no world")
+        return "round"
+    monkeypatch.setattr(model_worker, "view_to_round", flaky)
+    assert model_worker.rebuild({}, 7) == "round" and len(tried) == 3
+    # each try draws from its own seed
+    assert len(set(tried)) == 3
+
+    def never(view, rng):
+        raise Unreconstructable("never")
+    monkeypatch.setattr(model_worker, "view_to_round", never)
+    with pytest.raises(Unreconstructable):
+        model_worker.rebuild({}, 7)

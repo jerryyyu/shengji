@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import itertools
 import json
 import random
 import secrets
@@ -296,6 +297,10 @@ def _sample_refusals(report: Frame) -> list[str]:
         return ["the /healthz samples do not span the window"]
     on = report["arm"] == "on"
     first = _worker(samples[0])
+    counts = [(s.get("ladder") or {}).get("house_fallbacks") for s in samples]
+    ints = [c for c in counts if isinstance(c, int)]
+    if on and (len(ints) != len(counts) or any(b < a for a, b in itertools.pairwise(ints))):
+        out.append(f"the house fallback count is missing or falls: {counts}")
     for s in samples:
         ladder = s.get("ladder") or {}
         if s.get("rooms") != report["rooms"]:
@@ -383,7 +388,7 @@ async def _measure(http: httpx2.AsyncClient, seconds: float, tasks: list[asyncio
 
 def _model(samples: list[Frame], ladder: LadderClient | None) -> Frame:
     first, last = _worker(samples[0]), _worker(samples[-1])
-    tables = [(s.get("ladder") or {}).get("house_fallbacks", 0) for s in (samples[0], samples[-1])]
+    tables = [(s.get("ladder") or {}).get("house_fallbacks") or 0 for s in (samples[0], samples[-1])]
     return {"answered": last.get("answered", 0) - first.get("answered", 0),
             "fallbacks": tables[1] - tables[0],
             "worker_unavailable": last.get("unavailable", 0) - first.get("unavailable", 0),
@@ -428,13 +433,22 @@ async def run(args: argparse.Namespace) -> int:
 # ------------------------------------------------------------ compare
 def container_end(path: Path) -> Frame:
     """The run id, the cgroup's memory peak and OOM kills, and Docker's
-    OOMKilled, from the runner's end record."""
+    ``State.OOMKilled`` (the runner's ``docker inspect`` line, ``true`` or
+    ``false`` then the status), from the runner's end record. A value the
+    record lacks or that does not parse is None."""
     lines = path.read_text().splitlines()
-    pairs = dict(line.split(maxsplit=1) for line in lines if line.split()[:1]
-                 and line.split()[0] in ("run_id", "peak", "oom", "oom_kill"))
-    return {"run_id": pairs.get("run_id"), "peak": int(pairs.get("peak", "-1")),
-            "oom_kill": int(pairs.get("oom_kill", "-1")),
-            "oom_killed": any(line.startswith("true ") for line in lines)}
+    pairs = dict(line.split(maxsplit=1) for line in lines if len(line.split()) == 2
+                 and line.split()[0] in ("run_id", "peak", "oom_kill"))
+    inspect = [line.split()[0] for line in lines if line.split()[:1] in (["true"], ["false"])
+               and len(line.split()) == 2]
+
+    def number(key: str) -> int | None:
+        try:
+            return int(pairs[key])
+        except (KeyError, ValueError):
+            return None
+    return {"run_id": pairs.get("run_id"), "peak": number("peak"), "oom_kill": number("oom_kill"),
+            "oom_killed": inspect[0] == "true" if len(inspect) == 1 else None}
 
 
 def _comparison_refusals(off: list[Frame], on: list[Frame], containers: list[Frame]) -> list[str]:
@@ -455,7 +469,8 @@ def _comparison_refusals(off: list[Frame], on: list[Frame], containers: list[Fra
         why.append(f"{len(containers)} container records for {len(reports)} reports")
     why += [f"container record {c.get('run_id')} is not run {r.get('run_id')}'s"
             for r, c in zip(reports, containers, strict=False) if c.get("run_id") != r.get("run_id")]
-    why += [f"container record {c.get('run_id')} has no memory peak" for c in containers if c.get("peak", -1) < 0]
+    why += [f"container record {c.get('run_id')} lacks {k}" for c in containers
+            for k in ("peak", "oom_kill", "oom_killed") if c.get(k) is None]
     return why
 
 
@@ -474,7 +489,7 @@ def compare(off: list[Frame], on: list[Frame], containers: list[Frame]) -> Frame
     checks = {
         "bot_p99": bot_on["p99"] <= 1.10 * bot_off["p99"],
         "echo_p99": echo_on["p99"] <= max(1.10 * echo_off["p99"], echo_off["p99"] + 0.005),
-        "memory": peak < MEMORY_LIMIT and all(c["oom_kill"] == 0 and not c["oom_killed"] for c in containers),
+        "memory": peak < MEMORY_LIMIT and all(c["oom_kill"] == 0 and c["oom_killed"] is False for c in containers),
     }
     return {"verdict": "PASS" if all(checks.values()) else "FAIL", "checks": checks,
             "bot_compute_s": {"off": bot_off, "on": bot_on, "p99_ratio": bot_on["p99"] / bot_off["p99"]},

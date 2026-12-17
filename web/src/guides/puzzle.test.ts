@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 /// <reference types="node" />
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GuideError } from "./markdown";
 import { STORAGE_KEY } from "./puzzle";
 import { buildSite, type Source } from "./site";
 
-// under jsdom the module URL is served from Vite's /@fs/ prefix
-const WEB = new URL("../..", import.meta.url).pathname.replace(/^\/@fs\//, "/");
+// resolved without the URL class, which jsdom replaces under this environment
+const WEB = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CONTENT = join(WEB, "content", "guides");
 const PUBLIC = join(WEB, "public");
 

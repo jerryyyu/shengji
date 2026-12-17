@@ -164,12 +164,14 @@ export class CodeStore {
       this.stopClosedLooks();
     }
     this.view = next;
-    if (!next?.settingUp) {
-      const cancel = this.cancelSetup;
-      this.cancelSetup = undefined;
-      cancel?.();
-    }
+    if (!next?.settingUp) this.releaseSetup();
     for (const fn of this.listeners) fn();
+  }
+
+  private releaseSetup(): void {
+    const cancel = this.cancelSetup;
+    this.cancelSetup = undefined;
+    cancel?.();
   }
 
   private stopClosedLooks(): void {

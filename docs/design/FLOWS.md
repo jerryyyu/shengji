@@ -453,7 +453,8 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
 
 ## Blocking a player (Jerry 2026-11-17: "Yes" to keeping a mute across games)
 - A long press (or a right click) on another person's seat opens its options (`OpponentActions.tsx`): Block player
-  (Unblock player once blocked), Report player, Cancel. Block replaces the per-game Mute chat: the server sends you none
+  (Unblock player once blocked), Report player, Cancel. The sheet turns with the table and scrolls on short screens
+  so every report reason and Cancel stay reachable. Block replaces the per-game Mute chat: the server sends you none
   of that player's chat, in this game or any later one, and marks their seat blocked in your state; the blocked player
   is not told. Unblock is the same row when they sit with you again. There is no block list elsewhere, so no new surface.
 

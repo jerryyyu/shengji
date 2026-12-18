@@ -467,3 +467,69 @@ def test_mark_handled_refuses_a_non_loopback_listener(dash, monkeypatch):
     rid = "0123456789abcdef"
     assert _http(f"{base}/api/reports/handled?t={'t' * 20}", {"id": rid, "handled": True})[0] == 403
     assert not (home / "state").exists()
+
+
+def test_declare_split_through_room_log_and_collector(tmp_path):
+    import asyncio
+    import random
+
+    from shengji.ai.heuristic import HeuristicBot
+    from shengji.api import server
+    from shengji.engine.game import Game
+
+    class ValueBot(HeuristicBot):
+        value_declare = True
+
+        def decide_declare(self, rnd, seat, final=False):
+            return None
+
+    game = Game(random.Random(13))
+    rnd = game.start_round()
+    room = server.Room(code="HIDE", log_dir=tmp_path, game=game,
+                       seats=[server.Seat(str(s), is_bot=True) for s in range(4)])
+    room.bot = ValueBot()
+
+    async def scenario():
+        seat, _, _ = rnd.deal_next()
+        await server._bot_declares(room, [seat])
+        while rnd.phase == "deal":
+            seat, _, _ = rnd.deal_next()
+        # The last card already changed the round phase but still uses the deal gate.
+        pending = {}
+        await server._schedule_async_mid_deal_declare(room, rnd, seat, pending, set(), [False])
+        await asyncio.gather(*pending.values())
+        await server._bot_declares(room, [seat], final=True)
+
+    asyncio.run(scenario())
+    records = [json.loads(line) for line in (tmp_path / "HIDE.jsonl").read_text().splitlines()]
+    done = [r for r in records if r.get("event") == "completed"]
+    assert [r["final"] for r in done] == [False, False, True]
+    assert [r["queue_seconds"] for r in done] == [
+        r["elapsed_seconds"] for r in records if r.get("event") == "running"]
+    speed = query.bot_speed(tmp_path, done[-1]["t"], [])
+    collector.check_schema({"bot_speed": speed})
+    assert "HIDE" not in json.dumps(speed)
+    w = speed["windows"]["60m"]
+    assert w["deal"]["n"] == 2 and w["final"]["n"] == 1
+    assert w["declare"]["n"] == 3
+
+
+def test_declare_tail_uses_paired_times_and_leaves_legacy_totals_intact(tmp_path):
+    def row(total, wait, **extra):
+        return json.dumps(dict({"e": "model_search", "event": "completed", "phase": "declare",
+                                "t": NOW, "elapsed_seconds": total, "queue_seconds": wait, "final": False},
+                               **extra))
+
+    lines = [row(.15, .01)] * 98 + [row(.25, .20), row(.4, .02)]
+    lines += [row(.3, .4), row(.3, None), row(.3, .05, final=0), row(.3, .05, event="running"),
+              row(.7, .1, t=NOW - 4000, final=True)]
+    path = tmp_path / "logs.jsonl"
+    path.write_text("\n".join(lines))
+    os.utime(path, (NOW, NOW))
+    speed = query.bot_speed(tmp_path, NOW, [])
+    collector.check_schema({"bot_speed": speed})
+    w = speed["windows"]["60m"]
+    assert w["declare"]["n"] == 103
+    assert w["deal"] == {"n": 100, "p99_ms": 250, "queue_p99_ms": 20, "run_p99_ms": 140, "over_150ms": 2}
+    assert w["final"]["n"] == 0 and speed["windows"]["24h"]["final"]["n"] == 1
+    assert collector.speed_state(speed)["state"] == "green"

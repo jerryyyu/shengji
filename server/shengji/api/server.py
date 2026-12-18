@@ -2489,6 +2489,23 @@ def _spawn_room_task(room: "Room", attr: str, coro) -> asyncio.Task:
 
 
 # ---------------------------------------------------------------- deal task
+def _declare_logger(room: Room, seat: int, bot, *, final: bool):
+    """Keep the admission split on the completion, even for overlapping searches."""
+    queue_seconds = None
+
+    def emit(kind, **fields):
+        nonlocal queue_seconds
+        if kind == "running":
+            queue_seconds = fields["elapsed_seconds"]
+        elif kind == "completed":
+            fields.update(final=final, queue_seconds=queue_seconds)
+        room.log_event("model_search", seat=seat, mode="bot", phase="declare",
+                       policy=getattr(bot, "policy_name", "W32"),
+                       event=kind, **fields)
+
+    return emit
+
+
 async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bool:
     """Declare without holding the room lock during optional model search.
 
@@ -2531,18 +2548,14 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
             hands = tuple(tuple(hand) for hand in rnd.hands)
             round_copy, bot_copy = copy.deepcopy(rnd), copy.deepcopy(bot)
 
-        def emit(kind, **fields):
-            room.log_event("model_search", seat=s, mode="bot", phase="declare",
-                           policy=getattr(bot_copy, "policy_name", "W32"),
-                           event=kind, **fields)
-
         # The shared admission wrapper retains its permit through cancellation
         # and drains the thread before returning: no orphan declaration workers.
         # PVSearchBot retains its own cooperative serving budget and heuristic
         # fallback; this wiring does not select a new deployment budget.
         cards = await run_model_search(
             lambda: asyncio.to_thread(bot_copy.decide_declare, round_copy, s,
-                                      final=final), emit)
+                                      final=final),
+            _declare_logger(room, s, bot_copy, final=final))
         async with room.lock:
             if (room.game is not game or room.round is not rnd
                     or _acting_bot(room) is not bot or rnd.phase != phase
@@ -2606,14 +2619,9 @@ async def _run_async_mid_deal_declare(
     cancelling: list[bool],
 ) -> None:
     """Run one mid-deal gated bot declaration off the deal loop and commit if still valid."""
-    def emit(kind, **fields):
-        room.log_event("model_search", seat=seat, mode="bot", phase="declare",
-                       policy=getattr(bot_copy, "policy_name", "W32"),
-                       event=kind, **fields)
-
     cards = await run_model_search(
         lambda: asyncio.to_thread(bot_copy.decide_declare, round_copy, seat, final=False),
-        emit,
+        _declare_logger(room, seat, bot_copy, final=False),
     )
     async with room.lock:
         rnd = room.round

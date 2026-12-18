@@ -1574,6 +1574,7 @@ def test_batched_first_lead_frames_preserve_bury_and_declare_choices_and_values(
 
 def test_native_site_features_preserve_bury_and_declare_choices_and_values(
         release50_packages, pair, monkeypatch, served_functions):
+    from shengji.ai import unified_readout_numpy as readout
     from shengji.train import unified_slots as us
 
     if us._native_leaf_counts() is None:
@@ -1601,8 +1602,19 @@ def test_native_site_features_preserve_bury_and_declare_choices_and_values(
         want = site_decisions(registry_bot(monkeypatch, env, P.SEED), SITE_SEEDS[0])
     reference_scores, scores = scores, []
     assert not native_calls
+
+    scalar_batches = []
+    expand = readout.leaf_scalars
+
+    def tracked_scalars(*columns):
+        scalar_batches.append(len(columns[0]))
+        return expand(*columns)
+
+    monkeypatch.setattr(readout, "leaf_scalars", tracked_scalars)
     got = site_decisions(registry_bot(monkeypatch, env, P.SEED), SITE_SEEDS[0])
     assert sum(native_calls) == sum(len(values) for values in scores) > 0
+    assert scalar_batches == [len(values) for values in scores]
+    assert len(scalar_batches) < len(native_calls)
     for name in ("bury", "declare"):
         assert got[name] == want[name]
         assert got[f"{name}_record"]["unified_value"] == want[f"{name}_record"]["unified_value"]

@@ -568,3 +568,48 @@ def test_cadence_counts_one_maximum_per_complete_deal(tmp_path):
     windows = query.bot_speed(tmp_path, NOW, [])["windows"]
     assert windows["60m"]["cadence"] == {"n": 100, "gap_p99_ms": 400, "span_p99_ms": 21000}
     assert windows["24h"]["cadence"]["n"] == 101
+
+
+def test_declare_coverage_through_served_bot(tmp_path):
+    import asyncio
+    import random
+
+    from test_pv_value_declare import NT_CASE, NTEvaluator, RaisingEvaluator, served, state_at
+
+    from shengji.api import server
+    from shengji.engine.game import Game
+
+    for evaluator, budget, final in [(NTEvaluator(), 60, False), (NTEvaluator(), 1e-9, False),
+                                     (RaisingEvaluator(), 60, True)]:
+        game = Game(random.Random(13))
+        game.round, seat = state_at(*NT_CASE)
+        room = server.Room(code="HIDE", log_dir=tmp_path, game=game,
+                           seats=[server.Seat(str(s), is_bot=True) for s in range(4)])
+        room.bot = served(evaluator, budget=budget, value_declare=True)
+        asyncio.run(server._bot_declares(room, [seat], final=final))
+    path = tmp_path / "HIDE.jsonl"
+    speed = query.bot_speed(tmp_path, path.stat().st_mtime, [])
+    collector.check_schema({"bot_speed": speed})
+    assert "HIDE" not in json.dumps(speed) and "RuntimeError" not in json.dumps(speed)
+    for window in speed["windows"].values():
+        assert window["coverage"] == {
+            "deal": {"n": 2, "complete": 1, "hard_budget": 1, "error": 0, "invalid": 0, "short": 1},
+            "final": {"n": 1, "complete": 0, "hard_budget": 0, "error": 1, "invalid": 0, "short": 1},
+        }
+
+
+def test_declare_coverage_distinguishes_abandonment_from_short_worlds(tmp_path):
+    def event(t, **fields):
+        record = {"schema": "pv-value-declare-decision-v1", "final": False, "evaluated": False,
+                  "fallback_reason": "hard_budget", "worlds": 8, "worlds_completed": 8}
+        return json.dumps({"e": "declare_decision", "t": t, "bot": True, "record": record | fields})
+
+    (tmp_path / "room.jsonl").write_text("\n".join([
+        event(10000), event(10000, evaluated=True, fallback_reason=None, worlds_completed=7),
+        event(10000, worlds_completed=True), event(10000, worlds_completed=9),
+        event(10000, schema="old"), event(10000, final=1), event(10001), event(6000),
+    ]))
+    windows = query.bot_speed(tmp_path, 10000, [])["windows"]
+    assert windows["60m"]["coverage"]["deal"] == {
+        "n": 4, "complete": 0, "hard_budget": 1, "error": 0, "invalid": 3, "short": 1}
+    assert windows["24h"]["coverage"]["deal"]["hard_budget"] == 2

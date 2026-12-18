@@ -80,7 +80,9 @@ _LAT = {k: NUM for k in ("n", "mean", "p50", "p90", "p99", "max", "over")}
 _SPEED_WINDOW = {"play": _LAT, "bury": _LAT, "declare": _LAT, "other": _LAT,
                  "rooms": NUM, "rooms_max": NUM}
 _TAIL = dict.fromkeys(("n", "p99_ms", "queue_p99_ms", "run_p99_ms", "over_150ms"), NUM)
+_COVERAGE = dict.fromkeys(("n", "complete", "hard_budget", "error", "invalid", "short"), NUM)
 _LIVE_SPEED = dict(_SPEED_WINDOW, deal=_TAIL, final=_TAIL,
+                   coverage={"deal": _COVERAGE, "final": _COVERAGE},
                    cadence=dict.fromkeys(("n", "gap_p99_ms", "span_p99_ms"), NUM))
 QUERY_SCHEMA["bot_speed"] = {
     "available": BOOL, "files_scanned": NUM, "since": NUM, "cpu_s": NUM,

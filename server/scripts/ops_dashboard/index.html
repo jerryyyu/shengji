@@ -298,6 +298,15 @@ function declareRows(w) {
     '<p class="note">Each column has its own p99. Queue includes admission overhead. The 150 ms deal target is separate from the 3 s alert.</p>';
 }
 
+function evaluationRows({coverage}) {
+  const phases = ["deal", "final"].filter(p => coverage?.[p]?.n);
+  if (!phases.length) return "";
+  return '<div class="cap">Logged value decisions · budget and error count heuristic fallbacks. Short counts fewer worlds than requested and can overlap fallbacks.</div>' +
+    "<table><tr><th>stage</th><th>n</th><th>complete</th><th>budget</th><th>error</th><th>invalid</th><th>short</th></tr>" +
+    phases.map(p => `<tr><td>${p}</td>` + ["n", "complete", "hard_budget", "error", "invalid", "short"]
+      .map(k => `<td>${fmt(coverage[p][k])}</td>`).join("") + "</tr>").join("") + "</table>";
+}
+
 function renderSpeed(d) {
   const bs = (d.db || {}).bot_speed || {}, st = d.bot_speed_state || {state: "unknown", reason: "no data"};
   const chip = document.getElementById("speedchip");
@@ -318,7 +327,7 @@ function renderSpeed(d) {
     tile(fmt(over), "Over budget", `${fmt(w.rooms)} rooms · up to ${fmt(w.rooms_max)} at once`),
   ].join("");
   document.getElementById("speedwin").innerHTML = `<table><tr><th>phase</th><th>n</th><th>mean</th><th>p50</th><th>p90</th><th>p99</th><th>max</th><th>over</th></tr>` +
-    phaseRows(w, ["play", "bury", "declare"]) + "</table>" + cadenceRow(w) + declareRows(w);
+    phaseRows(w, ["play", "bury", "declare"]) + "</table>" + cadenceRow(w) + declareRows(w) + evaluationRows(w);
   const slow = (bs.slow || []).slice().reverse().slice(0, 10);
   document.getElementById("speedslow").innerHTML = `<div class="cap">Decisions over budget, last 24 h${slow.length ? ` (newest ${slow.length} of ${fmt(sumN((bs.windows || {})["24h"] || {}, "over"))})` : ": none"}</div>` +
     (slow.length ? `<table><tr><th>time (ET)</th><th>phase</th><th>seconds</th><th>rooms at the time</th></tr>` +

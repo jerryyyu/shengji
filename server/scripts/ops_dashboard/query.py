@@ -458,7 +458,7 @@ def bot_speed(log_dir: Path, now: float, day_starts: list[float]) -> dict:
     hours = [h for h in (speed_hour(dec, conc, hour0 + i * 3600)
                          for i in range(int((now - hour0) // 3600) + 1)) if h]
     slow = [{"t": round(t, 1), "phase": PHASES.index(phase), "s": round(s, 2), "rooms": c}
-            for (t, _, phase, s), c in zip(dec, conc)
+            for (t, _, phase, s), c in zip(dec, conc, strict=True)
             if t >= now - DAY and s > BUDGET_S[phase]][-SLOW_LIMIT:]
     slots = {int((now - t) // SLOT_S) for (t, _, phase, s) in dec
              if now - SLOT_S * 6 <= t <= now and s > BUDGET_S[phase]}

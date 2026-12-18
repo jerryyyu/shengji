@@ -732,13 +732,13 @@ class AuthStore {
     this.replaceSocket();
   }
 
-  /** Replace the socket so its handshake carries the current session. In
-   *  the app, `settled` waits for the replacement to open, so a Play is
-   *  never sent on the socket of the identity before. */
+  /** Only the game server reads the session cookie. Keep an offline or
+   *  Nearby seat if a launch restore finishes after the transport swap. */
   private replaceSocket(): void {
     // what was buffered (a sign-in's own steps among it) goes on the socket
     // of the identity it happened under, or nowhere
     telemetry.handover();
+    if (conn.onlineTransportId === null) return;
     if (deviceAccountsApply()) {
       const next = nextOpen();
       this.reopen = next;

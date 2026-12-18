@@ -592,3 +592,42 @@ it("How to play's practice round offline deals under a signed-in account's own n
   expect(sent).toEqual([{ type: "create_room", name: "Jerry", start: true, bot_level: "beginner" }]);
   send.mockRestore();
 });
+
+it("a launch restore finishing after Play offline keeps the seated local socket", async () => {
+  Object.assign(window, { Capacitor: {
+    isNativePlatform: () => true,
+    getPlatform: () => "ios",
+    isPluginAvailable: (name: string) => name === "ShengjiKeychain",
+    registerPlugin: (name: string) => name === "ShengjiKeychain" ? { get: async () => ({ value: "kept" }) }
+      : new Proxy({}, { get: () => () => Promise.resolve(undefined) }),
+  } });
+  let restore!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { restore = resolve; });
+  let requested = false;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input) === "/api/auth/config") return Response.json({ google_client_id: null, device_accounts: true });
+    if (String(input) === "/api/auth/device") { requested = true; return pending; }
+    return new Response(null, { status: 404 });
+  });
+  await mountOnline();
+  await until(() => requested);
+  act(() => playOfflineLink()!.click());
+  await startGame();
+  const { conn } = await import("./ws");
+  const { auth } = await import("./auth");
+  const seated = conn.generation;
+  await act(async () => {
+    restore(Response.json({ user: { name: "Jo", display_name: "Jo", name_shown: "Jo",
+      email: "", picture: null, rounds_played: 3, linked: false } }));
+    await auth.init();
+  });
+  expect(auth.state.status).toBe("in");
+  expect(conn.status).toBe("open");
+  expect(conn.generation).toBe(seated);
+  expect(auth.isReopening()).toBe(false);
+  await leaveGame();
+  await until(() => FakeWS.all.length === 2);
+  act(() => latestWS().open());
+  expect(auth.state.status).toBe("in");
+  expectNoReload();
+});

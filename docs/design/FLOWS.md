@@ -640,7 +640,8 @@ at a game) leave it too, and so does Escape when nothing is open over the table 
 round end card each close first). Every way out lands on the Play tab with its presence line; no surface is added. One row above the hand holds the transport pill (previous
 trick, play/pause, next trick, speed 0.5×/1×/2×, remembered on this device; it steps whole tricks inside the
 finished round only), the four tabs centred, and the kitty; the trick cross keeps clear of that row as it does of
-a player's buttons, and the watcher's hand is drawn at the bury's size throughout, so nothing moves when the bury
+a player's buttons. The transport, seat tabs and kitty buttons answer the tap on release, even when
+WebKit delays the click while cards move. The watcher's hand is drawn at the bury's size throughout, so nothing moves when the bury
 ends. On the iPad the row and the hand stack, centred, the hand no wider than the screen. A small kitty stack
 beside the tabs opens the kitty peek, the one surface added: the eight
 buried cards. Tab stays inside. Close, a backdrop tap or Escape returns focus to Kitty.

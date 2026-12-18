@@ -461,6 +461,7 @@ def test_pass_without_a_declaration_takes_the_engine_flip():
     assert rnd.declaration is None
     hands, kitty = vdm.sample_declare_world(rnd, 1, random.Random(0))
     position = vdm.declare_outcome_position(rnd, 1, hands, kitty, None)
+    assert position.deck == [card for deal in zip(*hands, strict=True) for card in deal] + kitty
     flipped = next(c for c in kitty if not is_joker(c))
     assert position.banker == 0 and position.trump_suit == flipped[0]
     assert position.phase == "play" and len(position.history) == 1

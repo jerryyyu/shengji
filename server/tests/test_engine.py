@@ -449,3 +449,46 @@ def test_declare_options_match_legal_calls_in_tie_order(rank):
     rnd.declaration = None
     rnd.phase = "bury"
     assert declare_options(rnd, 0) == []
+
+
+def _clear_ordering_tables(first, reference):
+    for name, table in vars(first).items():
+        if isinstance(table, (list, dict)):
+            assert list(table) == list(vars(reference)[name])
+            table.clear()
+
+
+def test_ordering_templates_are_exact_and_private():
+    from shengji.engine import fast
+
+    if not fast.HAVE_FAST:
+        pytest.skip("requires compiled routing")
+    active = fast.is_active()
+    fast.deactivate()
+    original = Ordering.__init__
+    references = {(s, r): Ordering(s, r) for s in (None, *SUITS) for r in RANKS}
+    assert fast.activate()
+    try:
+        for (suit, rank), reference in references.items():
+            first = Ordering(suit, rank)
+            second = Ordering(trump_suit=suit, trump_rank=rank)
+            assert vars(first) == vars(second) == vars(reference)
+            _clear_ordering_tables(first, reference)
+            assert vars(second) == vars(Ordering(suit, rank)) == vars(reference)
+            fast._ctx(second)
+            assert vars(Ordering(suit, rank)) == vars(reference)
+        assert fast._ordering_template.cache_info().misses == len(references)
+
+        class Custom(Ordering):
+            def _compute_level(self, code):
+                return 99
+
+        assert Custom("H", "7").level("H2") == 99
+    finally:
+        fast.deactivate()
+        try:
+            assert Ordering.__init__ is original
+            assert fast._ordering_template.cache_info().currsize == 0
+        finally:
+            if active:
+                fast.activate()

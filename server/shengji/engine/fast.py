@@ -29,6 +29,7 @@ Tests:  SHENGJI_FAST=1 uv run python -m pytest tests/ -q   (fast path active)
 from __future__ import annotations
 
 import sys
+from functools import lru_cache
 
 from . import cards as _cards
 from . import combos, legal
@@ -200,6 +201,34 @@ _METHOD_ROUTED = (
 )
 
 
+_ordering_init = Ordering.__init__
+
+
+@lru_cache(maxsize=65)
+def _ordering_template(suit: str | None, rank: str) -> Ordering:
+    template = object.__new__(Ordering)
+    _ordering_init(template, suit, rank)
+    return template
+
+
+def _init_ordering(self: Ordering, trump_suit: str | None, trump_rank: str) -> None:
+    """Reuse the 54 lookups across worlds, never the world's mutable tables."""
+    if (type(self) is not Ordering or vars(self) or type(trump_rank) is not str
+            or type(trump_suit) not in (type(None), str)):
+        _ordering_init(self, trump_suit, trump_rank)
+        return
+    template = _ordering_template(trump_suit, trump_rank)
+    # The tables contain only immutable strings, integers and sort-key tuples.
+    self.trump_suit = trump_suit
+    self.trump_rank = trump_rank
+    self.plain_ranks = template.plain_ranks.copy()
+    self._plain_level = template._plain_level.copy()
+    self._n_plain_trump = template._n_plain_trump
+    self._eff = template._eff.copy()
+    self._lvl = template._lvl.copy()
+    self._key = template._key.copy()
+
+
 def activate() -> bool:
     """Route the ported functions (_ROUTED) and HeuristicBot methods
     (_METHOD_ROUTED) through the kernels.
@@ -239,6 +268,8 @@ def activate() -> bool:
     _fast.set_play_deps(Round, Trick, TrickPlay, _saved["Round.play"],
                         KITTY_MULTIPLIER)
     Round.play = _fast.round_play
+    if Ordering.__init__ is _ordering_init:
+        Ordering.__init__ = _init_ordering
     return True
 
 
@@ -263,6 +294,9 @@ def deactivate() -> None:
     from ..ai.heuristic import HeuristicBot
     for key, attr, _, _ in _METHOD_ROUTED:
         setattr(HeuristicBot, attr, _saved.pop(key))
+    if Ordering.__init__ is _init_ordering:
+        Ordering.__init__ = _ordering_init
+        _ordering_template.cache_clear()
     if "Round.play" in _saved:
         from .round import Round
         Round.play = _saved.pop("Round.play")

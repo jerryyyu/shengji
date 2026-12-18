@@ -322,7 +322,9 @@ Behind the nearby flag (`offline/server/nearby/flag.ts`), decided at run time by
      A tap of yours during the turn stops it for that turn, a card you chose before the turn is kept, and it
      never runs on a declare, on another seat's turn or with the Coach switch off. An unsent selection survives
      a turn change with the same hand. It clears when the hand, phase, seat or table changes, including when
-     a timer or bot finishes a move. Ranked tables count too: a
+     a timer or bot finishes a move. After reconnect, Declare, Pass, Bury and Play wait for the new socket's
+     table state. An unanswered Bury or Play retries once only for the same table, seat, phase, turn and hand,
+     including the faces behind the card IDs. Ranked tables count too: a
      new player's first game may be a matched one, and this is only a selection. The first game is every round of the
      first game you sit in, to the round a team passes A (`firstGame.ts`): a browser that has seen a game end
      keeps `shengji.firstGameDone`; a browser that made the coach's plays before the table is past it; a

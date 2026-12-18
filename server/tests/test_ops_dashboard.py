@@ -613,3 +613,52 @@ def test_declare_coverage_distinguishes_abandonment_from_short_worlds(tmp_path):
     assert windows["60m"]["coverage"]["deal"] == {
         "n": 4, "complete": 0, "hard_budget": 1, "error": 0, "invalid": 3, "short": 1}
     assert windows["24h"]["coverage"]["deal"]["hard_budget"] == 2
+
+
+@pytest.mark.parametrize("second_card", [False, True])
+def test_rejected_async_call_keeps_timing_but_not_decision(tmp_path, monkeypatch, second_card):
+    import asyncio
+    import random
+
+    from test_pv_value_declare import NT_CASE, NTEvaluator, served, state_at
+
+    from shengji.api import server
+    from shengji.engine.game import Game
+
+    game = Game(random.Random(13))
+    game.round, seat = state_at(*NT_CASE)
+    room = server.Room(code="CALL", log_dir=tmp_path, game=game,
+                       seats=[server.Seat(str(s), is_bot=True) for s in range(4)])
+    room.bot = served(NTEvaluator(), budget=60, value_declare=True)
+    decide = type(room.bot).decide_declare
+    answers = []
+
+    def answer(bot, rnd, seat, final=False):
+        cards = decide(bot, rnd, seat, final=final)
+        answers.append(cards)
+        return ["BJ"] if len(answers) == 1 else cards
+
+    async def scenario():
+        pending, dirty, cancelling = {}, set(), [False]
+        await server._schedule_async_mid_deal_declare(room, game.round, seat, pending, dirty, cancelling)
+        if second_card:
+            # Queue the next card before the worker gets its first turn.
+            for _ in range(4):
+                next_seat, _, _ = game.round.deal_next()
+            assert next_seat == seat
+            await server._schedule_async_mid_deal_declare(room, game.round, seat, pending, dirty, cancelling)
+        await server._drain_async_declares(pending, dirty, cancelling, cancel=False)
+
+    monkeypatch.setattr(type(room.bot), "decide_declare", answer)
+    asyncio.run(scenario())
+    path = tmp_path / "CALL.jsonl"
+    speed = query.bot_speed(tmp_path, path.stat().st_mtime, [])
+    collector.check_schema({"bot_speed": speed})
+    window = speed["windows"]["60m"]
+    assert window["deal"]["n"] == len(answers) == 1 + int(second_card)
+    assert window["coverage"]["deal"]["n"] == int(second_card)
+    if second_card:
+        assert game.round.declaration["cards"] == answers[1]
+        events = [json.loads(line) for line in path.read_text().splitlines()]
+        decision, = [event["record"] for event in events if event["e"] == "declare_decision"]
+        assert decision["cards_dealt"] == NT_CASE[1] + 4

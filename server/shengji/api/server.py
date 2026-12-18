@@ -2657,7 +2657,7 @@ async def _run_async_mid_deal_declare(
                 except IllegalPlay:
                     committed = False
             record = getattr(bot_copy, "last_declare_record", None)
-            if record is not None:
+            if record is not None and (not cards or committed):
                 room.log_event("declare_decision", seat=seat, record=record, bot=True)
             if committed:
                 await broadcast(room)

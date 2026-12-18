@@ -42,9 +42,11 @@ vi.mock("../ws", () => ({
 }));
 
 const { default: Table } = await import("./Table");
-const { PLAYS_KEY, COACH_PLAYS, COACH_KEY, forgetSessionCoach } = await import("../firstTurns");
+const { PLAYS_KEY, COACH_PLAYS, COACH_KEY, forgetSessionCoach, setCoachSetting } = await import("../firstTurns");
 const { PRESELECT_MS, FIRST_GAME_DONE_KEY, FIRST_GAME_ROOM_KEY } = await import("../firstGame");
 const { forgetHintMemory } = await import("./useFirstGameHint");
+const { HEARD_ROUND_KEY } = await import("../heardFrom");
+const { setOffline } = await import("../offlineMode");
 const { telemetry } = await import("../telemetry");
 const { auth } = await import("../auth");
 const signIn = (rounds: number | null) => act(() => auth.signedIn({
@@ -185,6 +187,41 @@ describe("first game: an idle turn gets the bot's choice selected", () => {
     expect(taps()).toEqual([]);
   });
 
+  it("discards unsent bury picks before the first lead when the timer buries other cards", async () => {
+    render(burying());
+    tap(3);
+    tap(4);
+    expect(selectedIds()).toEqual([3, 4]);
+    render(lead({ hand: bankerHand.slice(0, 25) }));
+    expect(selectedIds()).toEqual([]);
+    const play = host.querySelector<HTMLButtonElement>(".play-wrap .btn")!;
+    expect(play.disabled).toBe(true);
+    act(() => play.click());
+    expect(moves()).toEqual([]);
+    await idle(PRESELECT_MS);
+    expect(hinted()).toBe(true);
+    expect(moves()).toEqual([]);
+  });
+
+  it("drops an unsent pick after a covered play even when you lead again", () => {
+    render(lead());
+    tap(1);
+    render(lead({ hand: leadHand.slice(0, -1) }));
+    expect(selectedIds()).toEqual([]);
+    expect(host.querySelector<HTMLButtonElement>(".play-wrap .btn")!.disabled).toBe(true);
+    expect(moves()).toEqual([]);
+  });
+
+  it("keeps an unsent pick through a same-hand update but not a new table with reused ids", () => {
+    render(lead());
+    tap(1);
+    render(lead({ hand: [...leadHand].reverse() }));
+    expect(selectedIds()).toEqual([1]);
+    render(lead({ room: "OTHER" }));
+    expect(selectedIds()).toEqual([]);
+    expect(moves()).toEqual([]);
+  });
+
   it("leaves a selection made before the turn untouched", async () => {
     render(follow({ turn: 1, trick: { leader: 3, plays: [{ seat: 3, cards: ["C9", "C9"] }] } }));
     tap(1);
@@ -249,6 +286,105 @@ describe("first game: an idle turn gets the bot's choice selected", () => {
     render(follow({ room: "U" }));
     await idle(PRESELECT_MS * 2);
     expect(selectedIds()).toEqual([]);
+  });
+
+  const gameWon = () => state({ phase: "round_end", turn: null, round_result: {
+    winner_team: 0, defender_points: 0, attacker_points: 0, kitty_points: 0, kitty_multiplier: 1, kitty_cards: [],
+    level_change: 1, next_banker: 0, new_levels: ["2", "2"], games_won: [1, 0], point_scored: true, game_over: false,
+  } as unknown as GameState["round_result"] });
+
+  const roundOver = () => state({ phase: "round_end", turn: null, round_result: {
+    winner_team: 0, defender_points: 0, attacker_points: 0, kitty_points: 0, kitty_multiplier: 1, kitty_cards: [],
+    level_change: 1, next_banker: 0, new_levels: ["3", "2"], games_won: [0, 0], point_scored: false, game_over: false,
+  } as unknown as GameState["round_result"] });
+
+  it("the first round's end at an online table makes the install-source ask due; a round in play does not", () => {
+    render(follow());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBeNull();
+    render(roundOver());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("1");
+    expect(localStorage.getItem(FIRST_GAME_DONE_KEY)).toBeNull();
+  });
+
+  it("explains Pass in the existing Coach line when no declaration is available", () => {
+    act(() => setCoachSetting("on"));
+    render(state({ phase: "deal", turn: null }));
+    expect(host.querySelector(".hand-line")).toBeNull();
+
+    const waiting = state({ phase: "declare", turn: null, banker: null, declare_deadline: 4 });
+    render(waiting);
+    expect(host.querySelector(".hand-line")?.textContent).toBe("No declaration available. Tap Pass to continue.");
+
+    const pass = [...host.querySelectorAll<HTMLButtonElement>(".action-bar .btn")].find((b) => b.textContent === "Pass");
+    if (!pass) throw new Error("Expected a Pass button");
+    act(() => pass.click());
+    expect(moves()).toEqual([{ type: "pass_declare" }]);
+    render({ ...waiting, passed: [0] });
+    expect(host.querySelector(".hand-line")).toBeNull();
+
+    render({ ...waiting, declare_options: [[1]] });
+    expect(host.querySelector(".hand-line")?.textContent).toMatch(/Declaring picks trump/);
+    act(() => setCoachSetting("off"));
+    render(waiting);
+    expect(host.querySelector(".hand-line")).toBeNull();
+  });
+
+  it("a newcomer seated at a round end waits for the first round it plays", () => {
+    const seatedAtEnd = () => ({ ...roundOver(), joining: [{ seat: 0, name: "You", when: "round" as const }] });
+    render(seatedAtEnd());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBeNull();
+    render(follow());
+    render(roundOver());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("1");
+  });
+
+  it("a newcomer seated at a game's final result keeps its first game and is stamped by the round it plays", () => {
+    render({ ...gameWon(), joining: [{ seat: 0, name: "You", when: "round" as const }] });
+    expect(localStorage.getItem(FIRST_GAME_DONE_KEY)).toBeNull();
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBeNull();
+    render(follow());
+    render(roundOver());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("1");
+    expect(localStorage.getItem(FIRST_GAME_DONE_KEY)).toBeNull();
+  });
+
+  it("a round the bot played through a pending handover does not count", () => {
+    render(follow({ joining_you: true }));
+    render({ ...roundOver(), joining_you: true });
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBeNull();
+    render(follow());
+    render(roundOver());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("1");
+  });
+
+  it("a later round leaves the first round's mark as it was", () => {
+    render(follow());
+    render(roundOver());
+    localStorage.setItem(HEARD_ROUND_KEY, "offline");
+    render(follow());
+    render(roundOver());
+    render(follow());
+    render(gameWon());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("offline");
+  });
+
+  it("a first round finished offline settles the device and never makes the ask due", () => {
+    setOffline(true);
+    onTestFinished(() => setOffline(false));
+    render(follow());
+    render(roundOver());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("offline");
+    setOffline(false);
+    render(follow());
+    render(roundOver());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBe("offline");
+  });
+
+  it("a round past the first game, as for a device that played before, makes nothing due", () => {
+    localStorage.setItem(FIRST_GAME_DONE_KEY, "1");
+    render(follow());
+    render(roundOver());
+    expect(localStorage.getItem(HEARD_ROUND_KEY)).toBeNull();
   });
 
   it("an ordinary round's end keeps the first game going", async () => {

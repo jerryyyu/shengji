@@ -77,7 +77,7 @@ function RankedUnavailable() {
  *  table's five characters (and only those when `disabled`, with no
  *  connection), followed by the one nearby line. */
 export function CodeRow({ disabled, code = "", looking = false, onCode, onJoin, nearby = null, nearbyJoinView = null }: {
-  disabled: boolean; code?: string; looking?: boolean; onCode?: (code: string) => void; onJoin?: () => void;
+  disabled: boolean; code?: string; looking?: boolean; onCode?: ((code: string) => void) | undefined; onJoin?: (() => void) | undefined;
   nearby?: NearbyUi | null; nearbyJoinView?: NearbyJoin | null;
 }) {
   const t = useT();

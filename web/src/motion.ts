@@ -1,5 +1,5 @@
 /** Shared motion tokens and helpers. The durations and easings mirror the
- *  `--dur-*` and `--ease-*` custom properties in index.css (a test keeps the
+ *  `--dur-*` and `--ease-*` custom properties in tokens.css (a test keeps the
  *  two in step), so CSS transitions and Web Animations feel like one system.
  *
  *  Every helper is visual only: it never delays, reorders or gates a state
@@ -8,9 +8,17 @@
  *  final state at once. */
 
 export const DUR = {
+  /** the per-pair delay of a staggered move */
+  stagger: 60,
+  /** a fade on press; the pause before a lift */
+  instant: 80,
   fast: 120,
   /** a card growing or shrinking to new content */
   resize: 180,
+  /** a toast, popover or dialog fading in; a dragged sheet let go */
+  enter: 200,
+  /** a sheet in and out */
+  sheet: 320,
   lift: 400,
   flight: 340,
   reflow: 280,
@@ -20,6 +28,10 @@ export const DUR = {
 } as const;
 
 export const EASE = {
+  /** Quick start, soft landing: most UI entrances and slides. */
+  out: "cubic-bezier(0.23, 1, 0.32, 1)",
+  /** Slow start: a sheet closing. */
+  in: "cubic-bezier(0.32, 0, 0.67, 0)",
   /** Fast start, long settle: flights and reflow. */
   outExpo: "cubic-bezier(0.16, 1, 0.3, 1)",
   /** Slight overshoot: lifts and chip pops. */

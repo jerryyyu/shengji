@@ -10,7 +10,7 @@
 // answers as SmartBot does, so the games unfold as recorded; every request it
 // receives must match, digest by digest, and every frame must still match the
 // server_sessions_start fixture.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
@@ -108,7 +108,7 @@ interface Session {
 async function playSession(
   seed: number,
   rounds: number,
-  config: { startLevel: string | null; throws: boolean; botLevel?: string },
+  config: { startLevel: string | null; throws: boolean; botLevel?: string | undefined },
   makeRemote: (server: () => LocalServer, clock: VirtualClock) => RemoteBot | null,
 ): Promise<Session> {
   const clock = new VirtualClock();
@@ -381,4 +381,52 @@ describe("SmartBot takes over when the release bot cannot answer", () => {
     expect(() => parseResponse('{"seconds":1}')).toThrow();
     expect(() => parseResponse(42)).toThrow();
   });
+});
+
+it("lets earlier bots answer a late final call before the human pass locks trump", async () => {
+  // Seat 3 has D2, seat 2 has both S2s, seat 1 has both big jokers. The human has no call.
+  const calls: number[][] = [];
+  const answers = new Map([["3/0", ["D2"]], ["2/1", ["S2", "S2"]], ["1/2", ["BJ", "BJ"]]]);
+  const session = await playSession(3814, 1, { startLevel: "2", throws: true, botLevel: "advanced" }, (server) => {
+    const smart = smartAnswer(server);
+    return standIn(async (req) => {
+      if (req.kind !== "declare") return smart(req);
+      if (!req.final) return null;
+      const strength = [...server().rooms.values()][0].round?.declaration?.strength ?? 0;
+      calls.push([req.seat, strength]);
+      return answers.get(`${req.seat}/${strength}`) ?? null;
+    });
+  });
+  expect(calls).toEqual([[1, 0], [2, 0], [3, 0], [1, 1], [2, 1], [1, 2]]);
+  expect(session.frames.find((f) => f.phase === "bury")?.current_declaration).toEqual({ seat: 1, cards: ["BJ", "BJ"] });
+  expect(session.ended).toBe(true);
+});
+
+it.each(["native", "inline"])("reopens a seat outside the partial reply sweep (%s)", async (mode) => {
+  const rec = JSON.parse(readFileSync(join(DIR, "bridge_counter.json"), "utf8")) as GameRecord;
+  const calls: number[][] = [];
+  const answers = new Map([["2/0", ["D2"]], ["1/1", ["S2", "S2"]], ["3/2", ["BJ", "BJ"]]]);
+  const requests: DecisionRequest[] = [];
+  const spy = vi.spyOn(SmartBot.prototype, "declare").mockImplementation((view, final) => {
+    if (!final) return null;
+    const strength = view.declaration?.strength ?? 0;
+    calls.push([view.seat, strength]);
+    return answers.get(`${view.seat}/${strength}`) ?? null;
+  });
+  try {
+    const session = await playSession(rec.seed, rec.rounds, rec.config, (server) => {
+      if (mode === "inline") return null;
+      const answer = smartAnswer(server);
+      return standIn(async (req) => {
+        requests.push(structuredClone(req));
+        return answer(req);
+      });
+    });
+    expect(calls).toEqual([[1, 0], [2, 0], [3, 1], [1, 1], [3, 2]]);
+    expect(session.frames.find((f) => f.phase === "bury")?.current_declaration).toEqual({ seat: 3, cards: ["BJ", "BJ"] });
+    expect(session.ended).toBe(true);
+    if (mode === "native") expect(requests.map((r) => digest(roundPart(r))).join("")).toBe(rec.digests);
+  } finally {
+    spy.mockRestore();
+  }
 });

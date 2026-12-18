@@ -51,30 +51,14 @@ exports[`the table panel, fixture by fixture > elsewhere: leader 1`] = `
     "<section class="tp tp-elsewhere" aria-labelledby="«id0»">",
     "<h2 class="tp-title" id="«id0»">Your table is open on another device.</h2>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">I’m back</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">I’m back</button>",
     "</div>",
     "</section>",
     "</div>",
   ],
   "sentBySteps": [],
   "taps": [
-    {
-      "change": {
-        "at": 9,
-        "cut": 1,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">I’m back</button>",
-        ],
-      },
-      "control": "button "I’m back"",
-      "sent": [
-        {
-          "mode": "ranked",
-          "type": "queue_join",
-        },
-      ],
-    },
     {
       "change": {
         "at": 12,
@@ -95,6 +79,22 @@ exports[`the table panel, fixture by fixture > elsewhere: leader 1`] = `
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 10,
+        "cut": 1,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">I’m back</button>",
+        ],
+      },
+      "control": "button "I’m back"",
+      "sent": [
+        {
+          "mode": "ranked",
+          "type": "queue_join",
+        },
+      ],
     },
   ],
 }
@@ -139,8 +139,8 @@ exports[`the table panel, fixture by fixture > join code: a dropped player's sea
     "</div>",
     "</div>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Join</button>",
     "<button type="button" class="tp-secondary">Not now</button>",
+    "<button type="button" class="tp-primary">Join</button>",
     "</div>",
     "</section>",
   ],
@@ -151,27 +151,6 @@ exports[`the table panel, fixture by fixture > join code: a dropped player's sea
     },
   ],
   "taps": [
-    {
-      "change": {
-        "at": 39,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Alice dropped out. Take their seat?</h2>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Cancel</button>",
-          "<button type="button" class="leave-sheet-leave confirm-sheet-go seat-take-confirm">Take seat</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Join"",
-      "sent": [],
-    },
     {
       "change": {
         "at": 0,
@@ -198,6 +177,27 @@ exports[`the table panel, fixture by fixture > join code: a dropped player's sea
         ],
       },
       "control": "button "Not now"",
+      "sent": [],
+    },
+    {
+      "change": {
+        "at": 39,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Alice dropped out. Take their seat?</h2>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Cancel</button>",
+          "<button type="button" class="leave-sheet-leave confirm-sheet-go seat-take-confirm">Take seat</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Join"",
       "sent": [],
     },
   ],
@@ -244,8 +244,8 @@ exports[`the table panel, fixture by fixture > join code: a full room 1`] = `
     "</div>",
     "</div>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary" disabled="">Join</button>",
     "<button type="button" class="tp-secondary">Not now</button>",
+    "<button type="button" class="tp-primary" disabled="">Join</button>",
     "</div>",
     "</section>",
   ],
@@ -294,8 +294,8 @@ exports[`the table panel, fixture by fixture > join code: a link mid-peek 1`] = 
     "<section class="tp tp-join-code" aria-labelledby="«id0»">",
     "<h2 class="tp-title" id="«id0»">Join 4N5Z</h2>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary" disabled="">Join</button>",
     "<button type="button" class="tp-secondary">Not now</button>",
+    "<button type="button" class="tp-primary" disabled="">Join</button>",
     "</div>",
     "</section>",
   ],
@@ -375,8 +375,8 @@ exports[`the table panel, fixture by fixture > join code: a queued table with a 
     "</div>",
     "</div>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Join</button>",
     "<button type="button" class="tp-secondary">Not now</button>",
+    "<button type="button" class="tp-primary">Join</button>",
     "</div>",
     "</section>",
   ],
@@ -387,23 +387,6 @@ exports[`the table panel, fixture by fixture > join code: a queued table with a 
     },
   ],
   "taps": [
-    {
-      "change": {
-        "at": 34,
-        "cut": 1,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
-        ],
-      },
-      "control": "button "Join"",
-      "sent": [
-        {
-          "code": "4N5Z",
-          "name": "Jerry",
-          "type": "table_join",
-        },
-      ],
-    },
     {
       "change": {
         "at": 0,
@@ -431,6 +414,23 @@ exports[`the table panel, fixture by fixture > join code: a queued table with a 
       },
       "control": "button "Not now"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 35,
+        "cut": 1,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
+        ],
+      },
+      "control": "button "Join"",
+      "sent": [
+        {
+          "code": "4N5Z",
+          "name": "Jerry",
+          "type": "table_join",
+        },
+      ],
     },
   ],
 }
@@ -472,8 +472,8 @@ exports[`the table panel, fixture by fixture > join code: a ranked queued table 
     "</div>",
     "</div>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Join</button>",
     "<button type="button" class="tp-secondary">Not now</button>",
+    "<button type="button" class="tp-primary">Join</button>",
     "</div>",
     "</section>",
   ],
@@ -484,23 +484,6 @@ exports[`the table panel, fixture by fixture > join code: a ranked queued table 
     },
   ],
   "taps": [
-    {
-      "change": {
-        "at": 33,
-        "cut": 1,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
-        ],
-      },
-      "control": "button "Join"",
-      "sent": [
-        {
-          "code": "4N5Z",
-          "name": "Jerry",
-          "type": "table_join",
-        },
-      ],
-    },
     {
       "change": {
         "at": 0,
@@ -528,6 +511,23 @@ exports[`the table panel, fixture by fixture > join code: a ranked queued table 
       },
       "control": "button "Not now"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 34,
+        "cut": 1,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
+        ],
+      },
+      "control": "button "Join"",
+      "sent": [
+        {
+          "code": "4N5Z",
+          "name": "Jerry",
+          "type": "table_join",
+        },
+      ],
     },
   ],
 }
@@ -572,8 +572,8 @@ exports[`the table panel, fixture by fixture > join code: a room with two bot se
     "</div>",
     "</div>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Join</button>",
     "<button type="button" class="tp-secondary">Not now</button>",
+    "<button type="button" class="tp-primary">Join</button>",
     "</div>",
     "</section>",
   ],
@@ -608,8 +608,36 @@ exports[`the table panel, fixture by fixture > join code: a room with two bot se
     },
     {
       "change": {
+        "at": 0,
+        "cut": 39,
+        "put": [
+          "<div class="sr-only" role="status" aria-live="polite">",
+          "</div>",
+          "<section class="play-section" aria-label="Play">",
+          "<div class="play-mode" role="group" aria-label="Mode">",
+          "<button type="button" class="play-mode-opt on" aria-pressed="true">Ranked</button>",
+          "<button type="button" class="play-mode-opt" aria-pressed="false">Casual</button>",
+          "</div>",
+          "<div class="play-ranked-row">",
+          "<button type="button" class="btn gold play-main q-find">Play</button>",
+          "<button type="button" class="btn play-duo">Duo</button>",
+          "</div>",
+          "<p class="play-presence">",
+          "<span class="play-presence-dot" aria-hidden="true">",
+          "</span>",
+          "<span>",
+          "<span>Nobody is playing right now</span>",
+          "</span>",
+          "</p>",
+        ],
+      },
+      "control": "button "Not now"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 7,
-        "cut": 30,
+        "cut": 31,
         "put": [
           "<button type="button" class="tp-seat bot team0" aria-label="Bot, your team. Sit here" disabled="">",
           "<span class="tp-av" aria-hidden="true">·</span>",
@@ -640,6 +668,7 @@ exports[`the table panel, fixture by fixture > join code: a room with two bot se
           "</div>",
           "</div>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Not now</button>",
           "<button type="button" class="tp-primary" disabled="">Joining…</button>",
         ],
       },
@@ -653,34 +682,6 @@ exports[`the table panel, fixture by fixture > join code: a room with two bot se
           "type": "table_join",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 0,
-        "cut": 39,
-        "put": [
-          "<div class="sr-only" role="status" aria-live="polite">",
-          "</div>",
-          "<section class="play-section" aria-label="Play">",
-          "<div class="play-mode" role="group" aria-label="Mode">",
-          "<button type="button" class="play-mode-opt on" aria-pressed="true">Ranked</button>",
-          "<button type="button" class="play-mode-opt" aria-pressed="false">Casual</button>",
-          "</div>",
-          "<div class="play-ranked-row">",
-          "<button type="button" class="btn gold play-main q-find">Play</button>",
-          "<button type="button" class="btn play-duo">Duo</button>",
-          "</div>",
-          "<p class="play-presence">",
-          "<span class="play-presence-dot" aria-hidden="true">",
-          "</span>",
-          "<span>",
-          "<span>Nobody is playing right now</span>",
-          "</span>",
-          "</p>",
-        ],
-      },
-      "control": "button "Not now"",
-      "sent": [],
     },
   ],
 }
@@ -724,6 +725,7 @@ exports[`the table panel, fixture by fixture > join: Mei 1`] = `
     "</div>",
     "</div>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Keep looking</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="20 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 20s; --ring-at: 0s; --ring-steps: 10;" aria-hidden="true">",
@@ -738,7 +740,6 @@ exports[`the table panel, fixture by fixture > join: Mei 1`] = `
     "</span>",
     "<span class="timer-ring-secs">20</span>",
     "</span>Join</button>",
-    "<button type="button" class="tp-secondary">Keep looking</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -804,33 +805,6 @@ exports[`the table panel, fixture by fixture > join: Mei 1`] = `
     },
     {
       "change": {
-        "at": 26,
-        "cut": 24,
-        "put": [
-          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
-          "<span class="tp-av" aria-hidden="true">+</span>",
-          "</button>",
-          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
-          "<span class="tp-av" aria-hidden="true">+</span>",
-          "</button>",
-          "</div>",
-          "</div>",
-          "<div class="tp-acts">",
-          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
-          "<button type="button" class="tp-secondary" disabled="">Keep looking</button>",
-        ],
-      },
-      "control": "button "20Join"",
-      "sent": [
-        {
-          "room": "OPEN",
-          "seat": 2,
-          "type": "open_table_join",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 0,
         "cut": 50,
         "put": [
@@ -884,14 +858,41 @@ exports[`the table panel, fixture by fixture > join: Mei 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
-          "<button type="button" class="tp-primary" disabled="">Start with bots</button>",
           "<button type="button" class="tp-secondary">Leave</button>",
+          "<button type="button" class="tp-primary" disabled="">Start with bots</button>",
         ],
       },
       "control": "button "Keep looking"",
       "sent": [
         {
           "type": "open_table_wait",
+        },
+      ],
+    },
+    {
+      "change": {
+        "at": 26,
+        "cut": 24,
+        "put": [
+          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
+          "<span class="tp-av" aria-hidden="true">+</span>",
+          "</button>",
+          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
+          "<span class="tp-av" aria-hidden="true">+</span>",
+          "</button>",
+          "</div>",
+          "</div>",
+          "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary" disabled="">Keep looking</button>",
+          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
+        ],
+      },
+      "control": "button "20Join"",
+      "sent": [
+        {
+          "room": "OPEN",
+          "seat": 2,
+          "type": "open_table_join",
         },
       ],
     },
@@ -937,6 +938,7 @@ exports[`the table panel, fixture by fixture > join: Mei, wide 1`] = `
     "</div>",
     "</div>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Keep looking</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="20 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 20s; --ring-at: 0s; --ring-steps: 10;" aria-hidden="true">",
@@ -951,7 +953,6 @@ exports[`the table panel, fixture by fixture > join: Mei, wide 1`] = `
     "</span>",
     "<span class="timer-ring-secs">20</span>",
     "</span>Join</button>",
-    "<button type="button" class="tp-secondary">Keep looking</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -1017,33 +1018,6 @@ exports[`the table panel, fixture by fixture > join: Mei, wide 1`] = `
     },
     {
       "change": {
-        "at": 26,
-        "cut": 24,
-        "put": [
-          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
-          "<span class="tp-av" aria-hidden="true">+</span>",
-          "</button>",
-          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
-          "<span class="tp-av" aria-hidden="true">+</span>",
-          "</button>",
-          "</div>",
-          "</div>",
-          "<div class="tp-acts">",
-          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
-          "<button type="button" class="tp-secondary" disabled="">Keep looking</button>",
-        ],
-      },
-      "control": "button "20Join"",
-      "sent": [
-        {
-          "room": "OPEN",
-          "seat": 2,
-          "type": "open_table_join",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 0,
         "cut": 50,
         "put": [
@@ -1097,14 +1071,41 @@ exports[`the table panel, fixture by fixture > join: Mei, wide 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
-          "<button type="button" class="tp-primary" disabled="">Start with bots</button>",
           "<button type="button" class="tp-secondary">Leave</button>",
+          "<button type="button" class="tp-primary" disabled="">Start with bots</button>",
         ],
       },
       "control": "button "Keep looking"",
       "sent": [
         {
           "type": "open_table_wait",
+        },
+      ],
+    },
+    {
+      "change": {
+        "at": 26,
+        "cut": 24,
+        "put": [
+          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
+          "<span class="tp-av" aria-hidden="true">+</span>",
+          "</button>",
+          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
+          "<span class="tp-av" aria-hidden="true">+</span>",
+          "</button>",
+          "</div>",
+          "</div>",
+          "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary" disabled="">Keep looking</button>",
+          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
+        ],
+      },
+      "control": "button "20Join"",
+      "sent": [
+        {
+          "room": "OPEN",
+          "seat": 2,
+          "type": "open_table_join",
         },
       ],
     },
@@ -1156,6 +1157,7 @@ exports[`the table panel, fixture by fixture > join: a Duo's offer 1`] = `
     "</div>",
     "</div>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Keep looking</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring low" role="timer" aria-label="10 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 20s; --ring-at: -10s; --ring-steps: 10;" aria-hidden="true">",
@@ -1170,31 +1172,12 @@ exports[`the table panel, fixture by fixture > join: a Duo's offer 1`] = `
     "</span>",
     "<span class="timer-ring-secs">10</span>",
     "</span>Join</button>",
-    "<button type="button" class="tp-secondary">Keep looking</button>",
     "</div>",
     "</section>",
     "</div>",
   ],
   "sentBySteps": [],
   "taps": [
-    {
-      "change": {
-        "at": 41,
-        "cut": 15,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
-          "<button type="button" class="tp-secondary" disabled="">Keep looking</button>",
-        ],
-      },
-      "control": "button "10Join"",
-      "sent": [
-        {
-          "room": "OPEN",
-          "seat": 3,
-          "type": "open_table_join",
-        },
-      ],
-    },
     {
       "change": {
         "at": 0,
@@ -1255,6 +1238,24 @@ exports[`the table panel, fixture by fixture > join: a Duo's offer 1`] = `
         },
       ],
     },
+    {
+      "change": {
+        "at": 41,
+        "cut": 15,
+        "put": [
+          "<button type="button" class="tp-secondary" disabled="">Keep looking</button>",
+          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
+        ],
+      },
+      "control": "button "10Join"",
+      "sent": [
+        {
+          "room": "OPEN",
+          "seat": 3,
+          "type": "open_table_join",
+        },
+      ],
+    },
   ],
 }
 `;
@@ -1300,6 +1301,7 @@ exports[`the table panel, fixture by fixture > join: an away seat, round end 1`]
     "</div>",
     "</div>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Keep looking</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="20 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 20s; --ring-at: 0s; --ring-steps: 10;" aria-hidden="true">",
@@ -1314,7 +1316,6 @@ exports[`the table panel, fixture by fixture > join: an away seat, round end 1`]
     "</span>",
     "<span class="timer-ring-secs">20</span>",
     "</span>Join</button>",
-    "<button type="button" class="tp-secondary">Keep looking</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -1351,50 +1352,6 @@ exports[`the table panel, fixture by fixture > join: an away seat, round end 1`]
       },
       "control": "button "Open seat, your team. Sit here"",
       "sent": [],
-    },
-    {
-      "change": {
-        "at": 12,
-        "cut": 41,
-        "put": [
-          "<button type="button" class="tp-seat open bare team0" aria-label="Open seat, your team. Sit here" disabled="">",
-          "<span class="tp-av" aria-hidden="true">+</span>",
-          "</button>",
-          "<div class="tp-seat you team0" role="group" aria-label="You, your team">",
-          "<span class="tp-av" aria-hidden="true">J</span>",
-          "<span class="tp-seat-text" aria-hidden="true">",
-          "<span class="tp-seat-name">You</span>",
-          "</span>",
-          "</div>",
-          "</div>",
-          "<div class="tp-col">",
-          "<div class="tp-seat person team1" role="group" aria-label="Sam, playing, other team">",
-          "<span class="tp-av" aria-hidden="true">SA</span>",
-          "<span class="tp-seat-text" aria-hidden="true">",
-          "<span class="tp-seat-name">Sam</span>",
-          "</span>",
-          "</div>",
-          "<div class="tp-seat person team1" role="group" aria-label="Mei, playing, other team">",
-          "<span class="tp-av" aria-hidden="true">ME</span>",
-          "<span class="tp-seat-text" aria-hidden="true">",
-          "<span class="tp-seat-name">Mei</span>",
-          "</span>",
-          "</div>",
-          "</div>",
-          "</div>",
-          "<div class="tp-acts">",
-          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
-          "<button type="button" class="tp-secondary" disabled="">Keep looking</button>",
-        ],
-      },
-      "control": "button "20Join"",
-      "sent": [
-        {
-          "room": "OPEN",
-          "seat": 1,
-          "type": "open_table_join",
-        },
-      ],
     },
     {
       "change": {
@@ -1459,14 +1416,58 @@ exports[`the table panel, fixture by fixture > join: an away seat, round end 1`]
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
-          "<button type="button" class="tp-primary" disabled="">Start with bots</button>",
           "<button type="button" class="tp-secondary">Leave</button>",
+          "<button type="button" class="tp-primary" disabled="">Start with bots</button>",
         ],
       },
       "control": "button "Keep looking"",
       "sent": [
         {
           "type": "open_table_wait",
+        },
+      ],
+    },
+    {
+      "change": {
+        "at": 12,
+        "cut": 41,
+        "put": [
+          "<button type="button" class="tp-seat open bare team0" aria-label="Open seat, your team. Sit here" disabled="">",
+          "<span class="tp-av" aria-hidden="true">+</span>",
+          "</button>",
+          "<div class="tp-seat you team0" role="group" aria-label="You, your team">",
+          "<span class="tp-av" aria-hidden="true">J</span>",
+          "<span class="tp-seat-text" aria-hidden="true">",
+          "<span class="tp-seat-name">You</span>",
+          "</span>",
+          "</div>",
+          "</div>",
+          "<div class="tp-col">",
+          "<div class="tp-seat person team1" role="group" aria-label="Sam, playing, other team">",
+          "<span class="tp-av" aria-hidden="true">SA</span>",
+          "<span class="tp-seat-text" aria-hidden="true">",
+          "<span class="tp-seat-name">Sam</span>",
+          "</span>",
+          "</div>",
+          "<div class="tp-seat person team1" role="group" aria-label="Mei, playing, other team">",
+          "<span class="tp-av" aria-hidden="true">ME</span>",
+          "<span class="tp-seat-text" aria-hidden="true">",
+          "<span class="tp-seat-name">Mei</span>",
+          "</span>",
+          "</div>",
+          "</div>",
+          "</div>",
+          "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary" disabled="">Keep looking</button>",
+          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
+        ],
+      },
+      "control": "button "20Join"",
+      "sent": [
+        {
+          "room": "OPEN",
+          "seat": 1,
+          "type": "open_table_join",
         },
       ],
     },
@@ -1512,6 +1513,7 @@ exports[`the table panel, fixture by fixture > join: guest 1`] = `
     "</div>",
     "</div>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Keep looking</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="20 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 20s; --ring-at: 0s; --ring-steps: 10;" aria-hidden="true">",
@@ -1526,7 +1528,6 @@ exports[`the table panel, fixture by fixture > join: guest 1`] = `
     "</span>",
     "<span class="timer-ring-secs">20</span>",
     "</span>Join</button>",
-    "<button type="button" class="tp-secondary">Keep looking</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -1589,34 +1590,6 @@ exports[`the table panel, fixture by fixture > join: guest 1`] = `
       },
       "control": "button "Open seat, other team. Sit here"",
       "sent": [],
-    },
-    {
-      "change": {
-        "at": 26,
-        "cut": 24,
-        "put": [
-          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
-          "<span class="tp-av" aria-hidden="true">+</span>",
-          "</button>",
-          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
-          "<span class="tp-av" aria-hidden="true">+</span>",
-          "</button>",
-          "</div>",
-          "</div>",
-          "<div class="tp-acts">",
-          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
-          "<button type="button" class="tp-secondary" disabled="">Keep looking</button>",
-        ],
-      },
-      "control": "button "20Join"",
-      "sent": [
-        {
-          "name": "Cheerful Tractor",
-          "room": "OPEN",
-          "seat": 2,
-          "type": "open_table_join",
-        },
-      ],
     },
     {
       "change": {
@@ -1673,8 +1646,8 @@ exports[`the table panel, fixture by fixture > join: guest 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
-          "<button type="button" class="tp-primary" disabled="">Start with bots</button>",
           "<button type="button" class="tp-secondary">Leave</button>",
+          "<button type="button" class="tp-primary" disabled="">Start with bots</button>",
         ],
       },
       "control": "button "Keep looking"",
@@ -1682,6 +1655,34 @@ exports[`the table panel, fixture by fixture > join: guest 1`] = `
         {
           "name": "Cheerful Tractor",
           "type": "open_table_wait",
+        },
+      ],
+    },
+    {
+      "change": {
+        "at": 26,
+        "cut": 24,
+        "put": [
+          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
+          "<span class="tp-av" aria-hidden="true">+</span>",
+          "</button>",
+          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
+          "<span class="tp-av" aria-hidden="true">+</span>",
+          "</button>",
+          "</div>",
+          "</div>",
+          "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary" disabled="">Keep looking</button>",
+          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
+        ],
+      },
+      "control": "button "20Join"",
+      "sent": [
+        {
+          "name": "Cheerful Tractor",
+          "room": "OPEN",
+          "seat": 2,
+          "type": "open_table_join",
         },
       ],
     },
@@ -1727,6 +1728,7 @@ exports[`the table panel, fixture by fixture > join: nearly lapsed 1`] = `
     "</div>",
     "</div>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Keep looking</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring low" role="timer" aria-label="4 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 20s; --ring-at: -16s; --ring-steps: 10;" aria-hidden="true">",
@@ -1741,7 +1743,6 @@ exports[`the table panel, fixture by fixture > join: nearly lapsed 1`] = `
     "</span>",
     "<span class="timer-ring-secs">4</span>",
     "</span>Join</button>",
-    "<button type="button" class="tp-secondary">Keep looking</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -1804,33 +1805,6 @@ exports[`the table panel, fixture by fixture > join: nearly lapsed 1`] = `
       },
       "control": "button "Open seat, other team. Sit here"",
       "sent": [],
-    },
-    {
-      "change": {
-        "at": 26,
-        "cut": 24,
-        "put": [
-          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
-          "<span class="tp-av" aria-hidden="true">+</span>",
-          "</button>",
-          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
-          "<span class="tp-av" aria-hidden="true">+</span>",
-          "</button>",
-          "</div>",
-          "</div>",
-          "<div class="tp-acts">",
-          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
-          "<button type="button" class="tp-secondary" disabled="">Keep looking</button>",
-        ],
-      },
-      "control": "button "4Join"",
-      "sent": [
-        {
-          "room": "OPEN",
-          "seat": 2,
-          "type": "open_table_join",
-        },
-      ],
     },
     {
       "change": {
@@ -1895,6 +1869,7 @@ exports[`the table panel, fixture by fixture > join: nearly lapsed 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">",
           "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
           "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: -0.5s; --ring-steps: 30;" aria-hidden="true">",
@@ -1909,13 +1884,39 @@ exports[`the table panel, fixture by fixture > join: nearly lapsed 1`] = `
           "</span>",
           "<span class="timer-ring-secs">60</span>",
           "</span>Start with bots</button>",
-          "<button type="button" class="tp-secondary">Leave</button>",
         ],
       },
       "control": "button "Keep looking"",
       "sent": [
         {
           "type": "open_table_wait",
+        },
+      ],
+    },
+    {
+      "change": {
+        "at": 26,
+        "cut": 24,
+        "put": [
+          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
+          "<span class="tp-av" aria-hidden="true">+</span>",
+          "</button>",
+          "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Sit here" disabled="">",
+          "<span class="tp-av" aria-hidden="true">+</span>",
+          "</button>",
+          "</div>",
+          "</div>",
+          "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary" disabled="">Keep looking</button>",
+          "<button type="button" class="tp-primary" disabled="">Joining…</button>",
+        ],
+      },
+      "control": "button "4Join"",
+      "sent": [
+        {
+          "room": "OPEN",
+          "seat": 2,
+          "type": "open_table_join",
         },
       ],
     },
@@ -2158,6 +2159,7 @@ exports[`the table panel, fixture by fixture > own: Duo friend, none ready 1`] =
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary" aria-pressed="false">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -2172,7 +2174,6 @@ exports[`the table panel, fixture by fixture > own: Duo friend, none ready 1`] =
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Ready</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -2297,21 +2298,6 @@ exports[`the table panel, fixture by fixture > own: Duo friend, none ready 1`] =
     },
     {
       "change": {
-        "at": 53,
-        "cut": 14,
-        "put": [
-          "<button type="button" class="tp-primary" aria-pressed="false" disabled="">Ready</button>",
-        ],
-      },
-      "control": "button "60Ready"",
-      "sent": [
-        {
-          "type": "table_start",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 69,
         "cut": 0,
         "put": [
@@ -2331,6 +2317,21 @@ exports[`the table panel, fixture by fixture > own: Duo friend, none ready 1`] =
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 54,
+        "cut": 14,
+        "put": [
+          "<button type="button" class="tp-primary" aria-pressed="false" disabled="">Ready</button>",
+        ],
+      },
+      "control": "button "60Ready"",
+      "sent": [
+        {
+          "type": "table_start",
+        },
+      ],
     },
   ],
 }
@@ -2393,6 +2394,7 @@ exports[`the table panel, fixture by fixture > own: Duo friend, you ready 1`] = 
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary waiting" aria-pressed="true">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -2407,7 +2409,6 @@ exports[`the table panel, fixture by fixture > own: Duo friend, you ready 1`] = 
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Ready</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -2532,16 +2533,6 @@ exports[`the table panel, fixture by fixture > own: Duo friend, you ready 1`] = 
       "sent": [],
     },
     {
-      "change": null,
-      "control": "button "60Ready"",
-      "sent": [
-        {
-          "on": false,
-          "type": "table_start",
-        },
-      ],
-    },
-    {
       "change": {
         "at": 70,
         "cut": 0,
@@ -2562,6 +2553,16 @@ exports[`the table panel, fixture by fixture > own: Duo friend, you ready 1`] = 
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": null,
+      "control": "button "60Ready"",
+      "sent": [
+        {
+          "on": false,
+          "type": "table_start",
+        },
+      ],
     },
   ],
 }
@@ -2631,6 +2632,7 @@ exports[`the table panel, fixture by fixture > own: Duo opener, leave sheet 1`] 
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -2645,7 +2647,6 @@ exports[`the table panel, fixture by fixture > own: Duo opener, leave sheet 1`] 
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
     "<div class="leave-sheet">",
@@ -2720,6 +2721,7 @@ exports[`the table panel, fixture by fixture > own: Duo opener, leave sheet 1`] 
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary">",
           "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
           "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -2734,7 +2736,6 @@ exports[`the table panel, fixture by fixture > own: Duo opener, leave sheet 1`] 
           "</span>",
           "<span class="timer-ring-secs">60</span>",
           "</span>Start with bots</button>",
-          "<button type="button" class="tp-secondary">Leave</button>",
           "</div>",
           "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id2»" aria-describedby="«id3»" open="">",
           "<div class="leave-sheet">",
@@ -2845,6 +2846,7 @@ exports[`the table panel, fixture by fixture > own: Duo opener, leave sheet 1`] 
           "</div>",
           "</div>",
           "<div class="tp-acts" inert="">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary">",
           "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
           "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -2859,7 +2861,6 @@ exports[`the table panel, fixture by fixture > own: Duo opener, leave sheet 1`] 
           "</span>",
           "<span class="timer-ring-secs">60</span>",
           "</span>Start with bots</button>",
-          "<button type="button" class="tp-secondary">Leave</button>",
           "</div>",
           "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id2»" aria-describedby="«id3»" open="">",
           "<div class="leave-sheet">",
@@ -2872,8 +2873,13 @@ exports[`the table panel, fixture by fixture > own: Duo opener, leave sheet 1`] 
       "sent": [],
     },
     {
+      "change": null,
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
       "change": {
-        "at": 61,
+        "at": 62,
         "cut": 14,
         "put": [
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
@@ -2885,11 +2891,6 @@ exports[`the table panel, fixture by fixture > own: Duo opener, leave sheet 1`] 
           "type": "table_start_bots",
         },
       ],
-    },
-    {
-      "change": null,
-      "control": "button "Leave"",
-      "sent": [],
     },
     {
       "change": {
@@ -2905,6 +2906,7 @@ exports[`the table panel, fixture by fixture > own: Duo opener, leave sheet 1`] 
         "at": 61,
         "cut": 28,
         "put": [
+          "<button type="button" class="tp-secondary" disabled="">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">",
           "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
           "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -2919,7 +2921,6 @@ exports[`the table panel, fixture by fixture > own: Duo opener, leave sheet 1`] 
           "</span>",
           "<span class="timer-ring-secs">60</span>",
           "</span>Start with bots</button>",
-          "<button type="button" class="tp-secondary" disabled="">Leave</button>",
           "</div>",
         ],
       },
@@ -2998,6 +2999,7 @@ exports[`the table panel, fixture by fixture > own: Duo opener, partner not read
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -3012,7 +3014,6 @@ exports[`the table panel, fixture by fixture > own: Duo opener, partner not read
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -3176,21 +3177,6 @@ exports[`the table panel, fixture by fixture > own: Duo opener, partner not read
     },
     {
       "change": {
-        "at": 61,
-        "cut": 14,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "60Start with bots"",
-      "sent": [
-        {
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 77,
         "cut": 0,
         "put": [
@@ -3210,6 +3196,21 @@ exports[`the table panel, fixture by fixture > own: Duo opener, partner not read
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 62,
+        "cut": 14,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "60Start with bots"",
+      "sent": [
+        {
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -3280,6 +3281,7 @@ exports[`the table panel, fixture by fixture > own: Duo opener, partner ready 1`
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -3294,7 +3296,6 @@ exports[`the table panel, fixture by fixture > own: Duo opener, partner ready 1`
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -3459,21 +3460,6 @@ exports[`the table panel, fixture by fixture > own: Duo opener, partner ready 1`
     },
     {
       "change": {
-        "at": 62,
-        "cut": 14,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "60Start with bots"",
-      "sent": [
-        {
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 78,
         "cut": 0,
         "put": [
@@ -3493,6 +3479,21 @@ exports[`the table panel, fixture by fixture > own: Duo opener, partner ready 1`
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 63,
+        "cut": 14,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "60Start with bots"",
+      "sent": [
+        {
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -3562,6 +3563,7 @@ exports[`the table panel, fixture by fixture > own: Duo opener, partner ready, c
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -3576,7 +3578,6 @@ exports[`the table panel, fixture by fixture > own: Duo opener, partner ready, c
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -3765,21 +3766,6 @@ exports[`the table panel, fixture by fixture > own: Duo opener, partner ready, c
     },
     {
       "change": {
-        "at": 61,
-        "cut": 14,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "60Start with bots"",
-      "sent": [
-        {
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 77,
         "cut": 0,
         "put": [
@@ -3799,6 +3785,21 @@ exports[`the table panel, fixture by fixture > own: Duo opener, partner ready, c
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 62,
+        "cut": 14,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "60Start with bots"",
+      "sent": [
+        {
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -3868,6 +3869,7 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -3882,7 +3884,6 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held 1`] = `
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -4043,21 +4044,6 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held 1`] = `
     },
     {
       "change": {
-        "at": 61,
-        "cut": 14,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "60Start with bots"",
-      "sent": [
-        {
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 77,
         "cut": 0,
         "put": [
@@ -4076,6 +4062,21 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held 1`] = `
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 62,
+        "cut": 14,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "60Start with bots"",
+      "sent": [
+        {
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -4145,6 +4146,7 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held, leave sheet 
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -4159,7 +4161,6 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held, leave sheet 
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" open="">",
     "<div class="leave-sheet">",
@@ -4230,6 +4231,7 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held, leave sheet 
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary">",
           "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
           "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -4244,7 +4246,6 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held, leave sheet 
           "</span>",
           "<span class="timer-ring-secs">60</span>",
           "</span>Start with bots</button>",
-          "<button type="button" class="tp-secondary">Leave</button>",
           "</div>",
           "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id2»" open="">",
           "<div class="leave-sheet">",
@@ -4354,6 +4355,7 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held, leave sheet 
           "</div>",
           "</div>",
           "<div class="tp-acts" inert="">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary">",
           "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
           "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -4368,7 +4370,6 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held, leave sheet 
           "</span>",
           "<span class="timer-ring-secs">60</span>",
           "</span>Start with bots</button>",
-          "<button type="button" class="tp-secondary">Leave</button>",
           "</div>",
           "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id2»" open="">",
           "<div class="leave-sheet">",
@@ -4380,8 +4381,13 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held, leave sheet 
       "sent": [],
     },
     {
+      "change": null,
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
       "change": {
-        "at": 61,
+        "at": 62,
         "cut": 14,
         "put": [
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
@@ -4393,11 +4399,6 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held, leave sheet 
           "type": "table_start_bots",
         },
       ],
-    },
-    {
-      "change": null,
-      "control": "button "Leave"",
-      "sent": [],
     },
     {
       "change": {
@@ -4413,6 +4414,7 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held, leave sheet 
         "at": 61,
         "cut": 27,
         "put": [
+          "<button type="button" class="tp-secondary" disabled="">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">",
           "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
           "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -4427,7 +4429,6 @@ exports[`the table panel, fixture by fixture > own: Duo, seat held, leave sheet 
           "</span>",
           "<span class="timer-ring-secs">60</span>",
           "</span>Start with bots</button>",
-          "<button type="button" class="tp-secondary" disabled="">Leave</button>",
           "</div>",
         ],
       },
@@ -4503,6 +4504,7 @@ exports[`the table panel, fixture by fixture > own: bots nearly here 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring low" role="timer" aria-label="5 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: -55s; --ring-steps: 30;" aria-hidden="true">",
@@ -4517,7 +4519,6 @@ exports[`the table panel, fixture by fixture > own: bots nearly here 1`] = `
     "</span>",
     "<span class="timer-ring-secs">5</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -4675,21 +4676,6 @@ exports[`the table panel, fixture by fixture > own: bots nearly here 1`] = `
     },
     {
       "change": {
-        "at": 58,
-        "cut": 14,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "5Start with bots"",
-      "sent": [
-        {
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 74,
         "cut": 0,
         "put": [
@@ -4708,6 +4694,21 @@ exports[`the table panel, fixture by fixture > own: bots nearly here 1`] = `
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 59,
+        "cut": 14,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "5Start with bots"",
+      "sent": [
+        {
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -4774,8 +4775,8 @@ exports[`the table panel, fixture by fixture > own: bots paused, open tables 1`]
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -4933,21 +4934,6 @@ exports[`the table panel, fixture by fixture > own: bots paused, open tables 1`]
     },
     {
       "change": {
-        "at": 58,
-        "cut": 1,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "Start with bots"",
-      "sent": [
-        {
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 61,
         "cut": 0,
         "put": [
@@ -4966,6 +4952,21 @@ exports[`the table panel, fixture by fixture > own: bots paused, open tables 1`]
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 59,
+        "cut": 1,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "Start with bots"",
+      "sent": [
+        {
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -5031,6 +5032,7 @@ exports[`the table panel, fixture by fixture > own: casual, level 4 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -5045,7 +5047,6 @@ exports[`the table panel, fixture by fixture > own: casual, level 4 1`] = `
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -5227,21 +5228,6 @@ exports[`the table panel, fixture by fixture > own: casual, level 4 1`] = `
     },
     {
       "change": {
-        "at": 57,
-        "cut": 14,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "60Start with bots"",
-      "sent": [
-        {
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 73,
         "cut": 0,
         "put": [
@@ -5260,6 +5246,21 @@ exports[`the table panel, fixture by fixture > own: casual, level 4 1`] = `
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 58,
+        "cut": 14,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "60Start with bots"",
+      "sent": [
+        {
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -5325,6 +5326,7 @@ exports[`the table panel, fixture by fixture > own: chat history 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -5339,7 +5341,6 @@ exports[`the table panel, fixture by fixture > own: chat history 1`] = `
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -5500,21 +5501,6 @@ exports[`the table panel, fixture by fixture > own: chat history 1`] = `
     },
     {
       "change": {
-        "at": 57,
-        "cut": 14,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "60Start with bots"",
-      "sent": [
-        {
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 73,
         "cut": 0,
         "put": [
@@ -5533,6 +5519,21 @@ exports[`the table panel, fixture by fixture > own: chat history 1`] = `
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 58,
+        "cut": 14,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "60Start with bots"",
+      "sent": [
+        {
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -5634,6 +5635,7 @@ exports[`the table panel, fixture by fixture > own: chat sent 1`] = `
     "</div>",
     "</div>",
     "<div class="tp-acts" inert="">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -5648,7 +5650,6 @@ exports[`the table panel, fixture by fixture > own: chat sent 1`] = `
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -5883,21 +5884,6 @@ exports[`the table panel, fixture by fixture > own: chat sent 1`] = `
     },
     {
       "change": {
-        "at": 93,
-        "cut": 14,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "60Start with bots"",
-      "sent": [
-        {
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 109,
         "cut": 0,
         "put": [
@@ -5916,6 +5902,21 @@ exports[`the table panel, fixture by fixture > own: chat sent 1`] = `
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 94,
+        "cut": 14,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "60Start with bots"",
+      "sent": [
+        {
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -5974,6 +5975,7 @@ exports[`the table panel, fixture by fixture > own: guest 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -5988,7 +5990,6 @@ exports[`the table panel, fixture by fixture > own: guest 1`] = `
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -6121,22 +6122,6 @@ exports[`the table panel, fixture by fixture > own: guest 1`] = `
     },
     {
       "change": {
-        "at": 50,
-        "cut": 14,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "60Start with bots"",
-      "sent": [
-        {
-          "name": "Cheerful Tractor",
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 66,
         "cut": 0,
         "put": [
@@ -6155,6 +6140,22 @@ exports[`the table panel, fixture by fixture > own: guest 1`] = `
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 51,
+        "cut": 14,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "60Start with bots"",
+      "sent": [
+        {
+          "name": "Cheerful Tractor",
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -6221,6 +6222,7 @@ exports[`the table panel, fixture by fixture > own: leave sheet 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -6235,7 +6237,6 @@ exports[`the table panel, fixture by fixture > own: leave sheet 1`] = `
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" open="">",
     "<div class="leave-sheet">",
@@ -6306,6 +6307,7 @@ exports[`the table panel, fixture by fixture > own: leave sheet 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary">",
           "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
           "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -6320,7 +6322,6 @@ exports[`the table panel, fixture by fixture > own: leave sheet 1`] = `
           "</span>",
           "<span class="timer-ring-secs">60</span>",
           "</span>Start with bots</button>",
-          "<button type="button" class="tp-secondary">Leave</button>",
           "</div>",
           "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id2»" open="">",
           "<div class="leave-sheet">",
@@ -6427,6 +6428,7 @@ exports[`the table panel, fixture by fixture > own: leave sheet 1`] = `
           "</div>",
           "</div>",
           "<div class="tp-acts" inert="">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary">",
           "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
           "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -6441,7 +6443,6 @@ exports[`the table panel, fixture by fixture > own: leave sheet 1`] = `
           "</span>",
           "<span class="timer-ring-secs">60</span>",
           "</span>Start with bots</button>",
-          "<button type="button" class="tp-secondary">Leave</button>",
           "</div>",
           "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id2»" open="">",
           "<div class="leave-sheet">",
@@ -6453,8 +6454,13 @@ exports[`the table panel, fixture by fixture > own: leave sheet 1`] = `
       "sent": [],
     },
     {
+      "change": null,
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
       "change": {
-        "at": 58,
+        "at": 59,
         "cut": 14,
         "put": [
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
@@ -6466,11 +6472,6 @@ exports[`the table panel, fixture by fixture > own: leave sheet 1`] = `
           "type": "table_start_bots",
         },
       ],
-    },
-    {
-      "change": null,
-      "control": "button "Leave"",
-      "sent": [],
     },
     {
       "change": {
@@ -6486,6 +6487,7 @@ exports[`the table panel, fixture by fixture > own: leave sheet 1`] = `
         "at": 58,
         "cut": 27,
         "put": [
+          "<button type="button" class="tp-secondary" disabled="">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">",
           "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
           "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -6500,7 +6502,6 @@ exports[`the table panel, fixture by fixture > own: leave sheet 1`] = `
           "</span>",
           "<span class="timer-ring-secs">60</span>",
           "</span>Start with bots</button>",
-          "<button type="button" class="tp-secondary" disabled="">Leave</button>",
           "</div>",
         ],
       },
@@ -6568,6 +6569,7 @@ exports[`the table panel, fixture by fixture > own: no code 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -6582,7 +6584,6 @@ exports[`the table panel, fixture by fixture > own: no code 1`] = `
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -6715,21 +6716,6 @@ exports[`the table panel, fixture by fixture > own: no code 1`] = `
     },
     {
       "change": {
-        "at": 50,
-        "cut": 14,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "60Start with bots"",
-      "sent": [
-        {
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 66,
         "cut": 0,
         "put": [
@@ -6748,6 +6734,21 @@ exports[`the table panel, fixture by fixture > own: no code 1`] = `
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 51,
+        "cut": 14,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "60Start with bots"",
+      "sent": [
+        {
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -6814,6 +6815,7 @@ exports[`the table panel, fixture by fixture > own: ranked 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -6828,7 +6830,6 @@ exports[`the table panel, fixture by fixture > own: ranked 1`] = `
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -6986,21 +6987,6 @@ exports[`the table panel, fixture by fixture > own: ranked 1`] = `
     },
     {
       "change": {
-        "at": 58,
-        "cut": 14,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "60Start with bots"",
-      "sent": [
-        {
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 74,
         "cut": 0,
         "put": [
@@ -7019,6 +7005,21 @@ exports[`the table panel, fixture by fixture > own: ranked 1`] = `
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 59,
+        "cut": 14,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "60Start with bots"",
+      "sent": [
+        {
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -7085,6 +7086,7 @@ exports[`the table panel, fixture by fixture > own: ranked, wide 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="60 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: 0s; --ring-steps: 30;" aria-hidden="true">",
@@ -7099,7 +7101,6 @@ exports[`the table panel, fixture by fixture > own: ranked, wide 1`] = `
     "</span>",
     "<span class="timer-ring-secs">60</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -7257,21 +7258,6 @@ exports[`the table panel, fixture by fixture > own: ranked, wide 1`] = `
     },
     {
       "change": {
-        "at": 58,
-        "cut": 14,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "60Start with bots"",
-      "sent": [
-        {
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 74,
         "cut": 0,
         "put": [
@@ -7290,6 +7276,21 @@ exports[`the table panel, fixture by fixture > own: ranked, wide 1`] = `
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 59,
+        "cut": 14,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "60Start with bots"",
+      "sent": [
+        {
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -7356,8 +7357,8 @@ exports[`the table panel, fixture by fixture > own: waiting for people 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -7515,21 +7516,6 @@ exports[`the table panel, fixture by fixture > own: waiting for people 1`] = `
     },
     {
       "change": {
-        "at": 58,
-        "cut": 1,
-        "put": [
-          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
-        ],
-      },
-      "control": "button "Start with bots"",
-      "sent": [
-        {
-          "type": "table_start_bots",
-        },
-      ],
-    },
-    {
-      "change": {
         "at": 61,
         "cut": 0,
         "put": [
@@ -7548,6 +7534,21 @@ exports[`the table panel, fixture by fixture > own: waiting for people 1`] = `
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": {
+        "at": 59,
+        "cut": 1,
+        "put": [
+          "<button type="button" class="tp-primary" disabled="">Starting…</button>",
+        ],
+      },
+      "control": "button "Start with bots"",
+      "sent": [
+        {
+          "type": "table_start_bots",
+        },
+      ],
     },
   ],
 }
@@ -7615,8 +7616,8 @@ exports[`the table panel, fixture by fixture > shared: Alice ready, the owner's 
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -7803,8 +7804,30 @@ exports[`the table panel, fixture by fixture > shared: Alice ready, the owner's 
     },
     {
       "change": {
+        "at": 62,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 47,
+        "cut": 48,
         "put": [
           "<button type="button" class="tp-seat open bare team0" aria-label="Open seat, your team. Move here" disabled="">",
           "<span class="tp-av" aria-hidden="true">+</span>",
@@ -7852,6 +7875,7 @@ exports[`the table panel, fixture by fixture > shared: Alice ready, the owner's 
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -7861,28 +7885,6 @@ exports[`the table panel, fixture by fixture > shared: Alice ready, the owner's 
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 62,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -7950,8 +7952,8 @@ exports[`the table panel, fixture by fixture > shared: Alice reconnecting, the o
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -8138,8 +8140,30 @@ exports[`the table panel, fixture by fixture > shared: Alice reconnecting, the o
     },
     {
       "change": {
+        "at": 62,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 47,
+        "cut": 48,
         "put": [
           "<button type="button" class="tp-seat open bare team0" aria-label="Open seat, your team. Move here" disabled="">",
           "<span class="tp-av" aria-hidden="true">+</span>",
@@ -8187,6 +8211,7 @@ exports[`the table panel, fixture by fixture > shared: Alice reconnecting, the o
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -8196,28 +8221,6 @@ exports[`the table panel, fixture by fixture > shared: Alice reconnecting, the o
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 62,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -8700,8 +8703,8 @@ exports[`the table panel, fixture by fixture > shared: a Duo at the table 1`] = 
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -8860,8 +8863,30 @@ exports[`the table panel, fixture by fixture > shared: a Duo at the table 1`] = 
     },
     {
       "change": {
+        "at": 64,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Li &amp; Kai stay at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 27,
-        "cut": 35,
+        "cut": 36,
         "put": [
           "<button type="button" class="tp-seat person team1" aria-label="Li, other team. Move" aria-pressed="false" disabled="">",
           "<span class="tp-av" aria-hidden="true">LI</span>",
@@ -8897,6 +8922,7 @@ exports[`the table panel, fixture by fixture > shared: a Duo at the table 1`] = 
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -8906,28 +8932,6 @@ exports[`the table panel, fixture by fixture > shared: a Duo at the table 1`] = 
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 64,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Li &amp; Kai stay at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -8997,8 +9001,8 @@ exports[`the table panel, fixture by fixture > shared: a new sitting drops the p
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -9196,8 +9200,30 @@ exports[`the table panel, fixture by fixture > shared: a new sitting drops the p
     },
     {
       "change": {
+        "at": 64,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice &amp; Li stay at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 49,
+        "cut": 50,
         "put": [
           "<button type="button" class="tp-seat person team0" aria-label="Li, your team. Move" aria-pressed="false" disabled="">",
           "<span class="tp-av" aria-hidden="true">LI</span>",
@@ -9247,6 +9273,7 @@ exports[`the table panel, fixture by fixture > shared: a new sitting drops the p
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -9256,28 +9283,6 @@ exports[`the table panel, fixture by fixture > shared: a new sitting drops the p
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 64,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice &amp; Li stay at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -9347,8 +9352,8 @@ exports[`the table panel, fixture by fixture > shared: casual, joiner 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary" aria-pressed="false">Ready</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary" aria-pressed="false">Ready</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -9526,8 +9531,30 @@ exports[`the table panel, fixture by fixture > shared: casual, joiner 1`] = `
     },
     {
       "change": {
+        "at": 64,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Mei stays at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 27,
-        "cut": 35,
+        "cut": 36,
         "put": [
           "<button type="button" class="tp-seat open bare team1" aria-label="Open seat, other team. Move here" disabled="">",
           "<span class="tp-av" aria-hidden="true">+</span>",
@@ -9563,6 +9590,7 @@ exports[`the table panel, fixture by fixture > shared: casual, joiner 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" aria-pressed="false" disabled="">Ready</button>",
         ],
       },
@@ -9572,28 +9600,6 @@ exports[`the table panel, fixture by fixture > shared: casual, joiner 1`] = `
           "type": "table_start",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 64,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Mei stays at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -9660,8 +9666,8 @@ exports[`the table panel, fixture by fixture > shared: chat history 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -9849,8 +9855,30 @@ exports[`the table panel, fixture by fixture > shared: chat history 1`] = `
     },
     {
       "change": {
+        "at": 61,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 46,
+        "cut": 47,
         "put": [
           "<button type="button" class="tp-seat open bare team0" aria-label="Open seat, your team. Move here" disabled="">",
           "<span class="tp-av" aria-hidden="true">+</span>",
@@ -9897,6 +9925,7 @@ exports[`the table panel, fixture by fixture > shared: chat history 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -9906,28 +9935,6 @@ exports[`the table panel, fixture by fixture > shared: chat history 1`] = `
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 61,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -10032,8 +10039,8 @@ exports[`the table panel, fixture by fixture > shared: chat sent 1`] = `
     "</div>",
     "</div>",
     "<div class="tp-acts" inert="">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -10275,8 +10282,30 @@ exports[`the table panel, fixture by fixture > shared: chat sent 1`] = `
     },
     {
       "change": {
+        "at": 99,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id2»" aria-describedby="«id3»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id2»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id3»" class="leave-sheet-line">Alice stays at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 84,
+        "cut": 85,
         "put": [
           "<button type="button" class="tp-seat open bare team0" aria-label="Open seat, your team. Move here" disabled="">",
           "<span class="tp-av" aria-hidden="true">+</span>",
@@ -10361,6 +10390,7 @@ exports[`the table panel, fixture by fixture > shared: chat sent 1`] = `
           "</div>",
           "</div>",
           "<div class="tp-acts" inert="">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -10370,28 +10400,6 @@ exports[`the table panel, fixture by fixture > shared: chat sent 1`] = `
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 99,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id2»" aria-describedby="«id3»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id2»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id3»" class="leave-sheet-line">Alice stays at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -10456,8 +10464,8 @@ exports[`the table panel, fixture by fixture > shared: held seat 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary" aria-pressed="false">Ready</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary" aria-pressed="false">Ready</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -10592,8 +10600,30 @@ exports[`the table panel, fixture by fixture > shared: held seat 1`] = `
     },
     {
       "change": {
+        "at": 59,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Jerry stays at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 44,
+        "cut": 45,
         "put": [
           "<button type="button" class="tp-seat open bare team0" aria-label="Open seat, your team. Move here" disabled="">",
           "<span class="tp-av" aria-hidden="true">+</span>",
@@ -10638,6 +10668,7 @@ exports[`the table panel, fixture by fixture > shared: held seat 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" aria-pressed="false" disabled="">Ready</button>",
         ],
       },
@@ -10647,28 +10678,6 @@ exports[`the table panel, fixture by fixture > shared: held seat 1`] = `
           "type": "table_start",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 59,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Jerry stays at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -10731,8 +10740,8 @@ exports[`the table panel, fixture by fixture > shared: joiner ready, waiting for
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary waiting" aria-pressed="true">Ready</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary waiting" aria-pressed="true">Ready</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -10854,16 +10863,6 @@ exports[`the table panel, fixture by fixture > shared: joiner ready, waiting for
       "sent": [],
     },
     {
-      "change": null,
-      "control": "button "Ready"",
-      "sent": [
-        {
-          "on": false,
-          "type": "table_start",
-        },
-      ],
-    },
-    {
       "change": {
         "at": 57,
         "cut": 0,
@@ -10884,6 +10883,16 @@ exports[`the table panel, fixture by fixture > shared: joiner ready, waiting for
       },
       "control": "button "Leave"",
       "sent": [],
+    },
+    {
+      "change": null,
+      "control": "button "Ready"",
+      "sent": [
+        {
+          "on": false,
+          "type": "table_start",
+        },
+      ],
     },
   ],
 }
@@ -10951,6 +10960,7 @@ exports[`the table panel, fixture by fixture > shared: just joined, timer 1`] = 
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
+    "<button type="button" class="tp-secondary">Leave</button>",
     "<button type="button" class="tp-primary">",
     "<span class="timer-ring" role="timer" aria-label="42 seconds left">",
     "<span class="timer-ring-band" style="--ring-total: 60s; --ring-at: -18s; --ring-steps: 30;" aria-hidden="true">",
@@ -10965,7 +10975,6 @@ exports[`the table panel, fixture by fixture > shared: just joined, timer 1`] = 
     "</span>",
     "<span class="timer-ring-secs">42</span>",
     "</span>Start with bots</button>",
-    "<button type="button" class="tp-secondary">Leave</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -11152,8 +11161,30 @@ exports[`the table panel, fixture by fixture > shared: just joined, timer 1`] = 
     },
     {
       "change": {
+        "at": 75,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 60,
+        "cut": 61,
         "put": [
           "<button type="button" class="tp-seat open bare team0" aria-label="Open seat, your team. Move here" disabled="">",
           "<span class="tp-av" aria-hidden="true">+</span>",
@@ -11201,6 +11232,7 @@ exports[`the table panel, fixture by fixture > shared: just joined, timer 1`] = 
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -11210,28 +11242,6 @@ exports[`the table panel, fixture by fixture > shared: just joined, timer 1`] = 
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 75,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -11301,8 +11311,8 @@ exports[`the table panel, fixture by fixture > shared: leave sheet 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
     "<div class="leave-sheet">",
@@ -11505,8 +11515,8 @@ exports[`the table panel, fixture by fixture > shared: leave sheet 1`] = `
           "</div>",
           "</div>",
           "<div class="tp-acts" inert="">",
-          "<button type="button" class="tp-primary">Start with bots</button>",
           "<button type="button" class="tp-secondary">Leave</button>",
+          "<button type="button" class="tp-primary">Start with bots</button>",
           "</div>",
           "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id2»" aria-describedby="«id3»" open="">",
           "<div class="leave-sheet">",
@@ -11519,9 +11529,14 @@ exports[`the table panel, fixture by fixture > shared: leave sheet 1`] = `
       "sent": [],
     },
     {
+      "change": null,
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
       "change": {
         "at": 13,
-        "cut": 49,
+        "cut": 50,
         "put": [
           "<button type="button" class="tp-seat person team0" aria-label="Li, your team. Move" aria-pressed="false" disabled="">",
           "<span class="tp-av" aria-hidden="true">LI</span>",
@@ -11571,6 +11586,7 @@ exports[`the table panel, fixture by fixture > shared: leave sheet 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -11580,11 +11596,6 @@ exports[`the table panel, fixture by fixture > shared: leave sheet 1`] = `
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": null,
-      "control": "button "Leave"",
-      "sent": [],
     },
     {
       "change": {
@@ -11648,8 +11659,8 @@ exports[`the table panel, fixture by fixture > shared: leave sheet 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
-          "<button type="button" class="tp-primary" disabled="">Start with bots</button>",
           "<button type="button" class="tp-secondary" disabled="">Leave</button>",
+          "<button type="button" class="tp-primary" disabled="">Start with bots</button>",
           "</div>",
         ],
       },
@@ -11725,8 +11736,8 @@ exports[`the table panel, fixture by fixture > shared: no timer, waiting for peo
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -11911,8 +11922,30 @@ exports[`the table panel, fixture by fixture > shared: no timer, waiting for peo
     },
     {
       "change": {
+        "at": 61,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 46,
+        "cut": 47,
         "put": [
           "<button type="button" class="tp-seat open bare team0" aria-label="Open seat, your team. Move here" disabled="">",
           "<span class="tp-av" aria-hidden="true">+</span>",
@@ -11959,6 +11992,7 @@ exports[`the table panel, fixture by fixture > shared: no timer, waiting for peo
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -11968,28 +12002,6 @@ exports[`the table panel, fixture by fixture > shared: no timer, waiting for peo
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 61,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -12059,8 +12071,8 @@ exports[`the table panel, fixture by fixture > shared: opener moves Alice, confi
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" open="">",
     "<div class="leave-sheet">",
@@ -12257,8 +12269,8 @@ exports[`the table panel, fixture by fixture > shared: opener moves Alice, confi
           "</div>",
           "</div>",
           "<div class="tp-acts" inert="">",
-          "<button type="button" class="tp-primary">Start with bots</button>",
           "<button type="button" class="tp-secondary">Leave</button>",
+          "<button type="button" class="tp-primary">Start with bots</button>",
           "</div>",
           "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id2»" open="">",
           "<div class="leave-sheet">",
@@ -12271,8 +12283,27 @@ exports[`the table panel, fixture by fixture > shared: opener moves Alice, confi
     },
     {
       "change": {
+        "at": 64,
+        "cut": 8,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice &amp; Li stay at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 49,
+        "cut": 50,
         "put": [
           "<button type="button" class="tp-seat person team0" aria-label="Li, your team. Move" aria-pressed="false" disabled="">",
           "<span class="tp-av" aria-hidden="true">LI</span>",
@@ -12322,6 +12353,7 @@ exports[`the table panel, fixture by fixture > shared: opener moves Alice, confi
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -12331,25 +12363,6 @@ exports[`the table panel, fixture by fixture > shared: opener moves Alice, confi
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 64,
-        "cut": 8,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice &amp; Li stay at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
     {
       "change": {
@@ -12399,8 +12412,8 @@ exports[`the table panel, fixture by fixture > shared: opener moves Alice, confi
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
-          "<button type="button" class="tp-primary">Start with bots</button>",
           "<button type="button" class="tp-secondary">Leave</button>",
+          "<button type="button" class="tp-primary">Start with bots</button>",
           "</div>",
         ],
       },
@@ -12482,8 +12495,8 @@ exports[`the table panel, fixture by fixture > shared: opener picks Alice 1`] = 
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -12692,8 +12705,30 @@ exports[`the table panel, fixture by fixture > shared: opener picks Alice 1`] = 
     },
     {
       "change": {
+        "at": 64,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice &amp; Li stay at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 49,
+        "cut": 50,
         "put": [
           "<button type="button" class="tp-seat person team0" aria-label="Li, your team. Move" aria-pressed="false" disabled="">",
           "<span class="tp-av" aria-hidden="true">LI</span>",
@@ -12743,6 +12778,7 @@ exports[`the table panel, fixture by fixture > shared: opener picks Alice 1`] = 
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -12752,28 +12788,6 @@ exports[`the table panel, fixture by fixture > shared: opener picks Alice 1`] = 
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 64,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice &amp; Li stay at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -12846,8 +12860,8 @@ exports[`the table panel, fixture by fixture > shared: opener picks Alice, held 
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -13018,8 +13032,30 @@ exports[`the table panel, fixture by fixture > shared: opener picks Alice, held 
     },
     {
       "change": {
+        "at": 67,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice &amp; Li stay at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 27,
-        "cut": 38,
+        "cut": 39,
         "put": [
           "<button type="button" class="tp-seat person team1 picked" aria-label="Alice, other team. Moving; tap again to cancel" aria-pressed="true" disabled="">",
           "<span class="tp-av" aria-hidden="true">AL</span>",
@@ -13058,6 +13094,7 @@ exports[`the table panel, fixture by fixture > shared: opener picks Alice, held 
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -13067,28 +13104,6 @@ exports[`the table panel, fixture by fixture > shared: opener picks Alice, held 
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 67,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice &amp; Li stay at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -13133,8 +13148,8 @@ exports[`the table panel, fixture by fixture > shared: still here 1`] = `
     "</div>",
     "</div>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">I’m back</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">I’m back</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -13143,8 +13158,30 @@ exports[`the table panel, fixture by fixture > shared: still here 1`] = `
   "taps": [
     {
       "change": {
+        "at": 39,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 0,
-        "cut": 37,
+        "cut": 38,
         "put": [
           "<div class="sr-only" role="status" aria-live="polite">Table. You and Alice. 0 of 1 ready.</div>",
           "<div class="play-section play-table">",
@@ -13204,6 +13241,7 @@ exports[`the table panel, fixture by fixture > shared: still here 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Start with bots</button>",
         ],
       },
@@ -13213,28 +13251,6 @@ exports[`the table panel, fixture by fixture > shared: still here 1`] = `
           "type": "table_here",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 39,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -13304,8 +13320,8 @@ exports[`the table panel, fixture by fixture > shared: three, no Ready yet 1`] =
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -13503,8 +13519,30 @@ exports[`the table panel, fixture by fixture > shared: three, no Ready yet 1`] =
     },
     {
       "change": {
+        "at": 64,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice &amp; Li stay at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 49,
+        "cut": 50,
         "put": [
           "<button type="button" class="tp-seat person team0" aria-label="Li, your team. Move" aria-pressed="false" disabled="">",
           "<span class="tp-av" aria-hidden="true">LI</span>",
@@ -13554,6 +13592,7 @@ exports[`the table panel, fixture by fixture > shared: three, no Ready yet 1`] =
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -13563,28 +13602,6 @@ exports[`the table panel, fixture by fixture > shared: three, no Ready yet 1`] =
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 64,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice &amp; Li stay at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -13646,8 +13663,8 @@ exports[`the table panel, fixture by fixture > shared: two, non-opener 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary" aria-pressed="false">Ready</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary" aria-pressed="false">Ready</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -13789,8 +13806,30 @@ exports[`the table panel, fixture by fixture > shared: two, non-opener 1`] = `
     },
     {
       "change": {
+        "at": 56,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 41,
+        "cut": 42,
         "put": [
           "<button type="button" class="tp-seat open bare team0" aria-label="Open seat, your team. Move here" disabled="">",
           "<span class="tp-av" aria-hidden="true">+</span>",
@@ -13832,6 +13871,7 @@ exports[`the table panel, fixture by fixture > shared: two, non-opener 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" aria-pressed="false" disabled="">Ready</button>",
         ],
       },
@@ -13841,28 +13881,6 @@ exports[`the table panel, fixture by fixture > shared: two, non-opener 1`] = `
           "type": "table_start",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 56,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -13929,8 +13947,8 @@ exports[`the table panel, fixture by fixture > shared: two, opener 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -14115,8 +14133,30 @@ exports[`the table panel, fixture by fixture > shared: two, opener 1`] = `
     },
     {
       "change": {
+        "at": 61,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 46,
+        "cut": 47,
         "put": [
           "<button type="button" class="tp-seat open bare team0" aria-label="Open seat, your team. Move here" disabled="">",
           "<span class="tp-av" aria-hidden="true">+</span>",
@@ -14163,6 +14203,7 @@ exports[`the table panel, fixture by fixture > shared: two, opener 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -14172,28 +14213,6 @@ exports[`the table panel, fixture by fixture > shared: two, opener 1`] = `
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 61,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }
@@ -14260,8 +14279,8 @@ exports[`the table panel, fixture by fixture > shared: two, opener, wide 1`] = `
     "</svg>",
     "</button>",
     "<div class="tp-acts">",
-    "<button type="button" class="tp-primary">Start with bots</button>",
     "<button type="button" class="tp-secondary">Leave</button>",
+    "<button type="button" class="tp-primary">Start with bots</button>",
     "</div>",
     "</section>",
     "</div>",
@@ -14446,8 +14465,30 @@ exports[`the table panel, fixture by fixture > shared: two, opener, wide 1`] = `
     },
     {
       "change": {
+        "at": 61,
+        "cut": 0,
+        "put": [
+          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
+          "<div class="leave-sheet">",
+          "<div class="leave-sheet-text">",
+          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
+          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
+          "</div>",
+          "<div class="leave-sheet-actions">",
+          "<button type="button" class="leave-sheet-stay">Stay</button>",
+          "<button type="button" class="leave-sheet-leave">Leave</button>",
+          "</div>",
+          "</div>",
+          "</dialog>",
+        ],
+      },
+      "control": "button "Leave"",
+      "sent": [],
+    },
+    {
+      "change": {
         "at": 13,
-        "cut": 46,
+        "cut": 47,
         "put": [
           "<button type="button" class="tp-seat open bare team0" aria-label="Open seat, your team. Move here" disabled="">",
           "<span class="tp-av" aria-hidden="true">+</span>",
@@ -14494,6 +14535,7 @@ exports[`the table panel, fixture by fixture > shared: two, opener, wide 1`] = `
           "</svg>",
           "</button>",
           "<div class="tp-acts">",
+          "<button type="button" class="tp-secondary">Leave</button>",
           "<button type="button" class="tp-primary" disabled="">Starting…</button>",
         ],
       },
@@ -14503,28 +14545,6 @@ exports[`the table panel, fixture by fixture > shared: two, opener, wide 1`] = `
           "type": "table_start_now",
         },
       ],
-    },
-    {
-      "change": {
-        "at": 61,
-        "cut": 0,
-        "put": [
-          "<dialog class="modal-backdrop leave-sheet-backdrop leave-sheet-bottom" role="alertdialog" aria-modal="true" aria-labelledby="«id1»" aria-describedby="«id2»" open="">",
-          "<div class="leave-sheet">",
-          "<div class="leave-sheet-text">",
-          "<h2 id="«id1»" class="leave-sheet-title">Leave the table?</h2>",
-          "<p id="«id2»" class="leave-sheet-line">Alice stays at the table.</p>",
-          "</div>",
-          "<div class="leave-sheet-actions">",
-          "<button type="button" class="leave-sheet-stay">Stay</button>",
-          "<button type="button" class="leave-sheet-leave">Leave</button>",
-          "</div>",
-          "</div>",
-          "</dialog>",
-        ],
-      },
-      "control": "button "Leave"",
-      "sent": [],
     },
   ],
 }

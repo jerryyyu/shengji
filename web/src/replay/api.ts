@@ -2,6 +2,8 @@
 // replays. Same-origin requests, so the session cookie goes along as it does
 // for `/api/me`. A 401 means signed out; a 404 means the game or round is
 // not this account's to read (the server never distinguishes the two).
+import { auth } from "../auth";
+import { viewerScope } from "../home/session";
 import type { RoundReplayDoc } from "./reducer";
 
 export interface GameRow {
@@ -55,13 +57,17 @@ export type Fetched<T> =
 export const PAGE_SIZE = 20;
 
 async function getJson<T>(path: string): Promise<Fetched<T>> {
+  const scope = viewerScope(auth.state);
   let resp: Response;
   try {
     resp = await fetch(path, { credentials: "same-origin" });
   } catch {
     return { ok: false, reason: "error", status: 0 };
   }
-  if (resp.status === 401) return { ok: false, reason: "signed_out", status: 401 };
+  if (resp.status === 401) {
+    auth.sessionExpired(scope);
+    return { ok: false, reason: "signed_out", status: 401 };
+  }
   if (resp.status === 404) return { ok: false, reason: "not_found", status: 404 };
   if (resp.status !== 200) return { ok: false, reason: "error", status: resp.status };
   try {
@@ -97,7 +103,8 @@ export async function removeGame(id: string): Promise<void> {
   }
   if (status === 401) throw new Error("Sign in to change your history.");
   if (status !== 204 && status !== 200 && status !== 404) {
-    throw new Error(`Could not remove the game (${status}).`);
+    console.warn(`remove game: HTTP ${status}`);
+    throw new Error("Could not remove the game.");
   }
 }
 

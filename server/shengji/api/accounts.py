@@ -2178,14 +2178,14 @@ class Store:
             conn.execute("UPDATE games SET last_round = MAX(last_round, ?) WHERE id = ?",
                          (round_no, game_id))
 
-    def record_round_end(self, game_id: str, round_no: int, final_levels: Any,
-                         games_won: Any, now: float | None = None) -> None:
-        t = int(now if now is not None else time.time())
+    def record_round_end(self, game_id: str, result: tuple[int, list[str], list[int]], *,
+                         incomplete: bool, now: float | None = None) -> None:
+        round_no, final_levels, games_won = result
         with closing(self._open()) as conn:
-            conn.execute(
-                """UPDATE games SET last_round = MAX(last_round, ?), ended_at = ?,
-                       final_levels = ?, games_won = ? WHERE id = ?""",
-                (round_no, t, json.dumps(final_levels), json.dumps(games_won), game_id))
+            conn.execute("""UPDATE games SET last_round = MAX(last_round, ?), ended_at = ?,
+                       final_levels = ?, games_won = ?, incomplete = MAX(incomplete, ?) WHERE id = ?""",
+                (round_no, int(time.time() if now is None else now), json.dumps(final_levels),
+                 json.dumps(games_won), int(incomplete), game_id))
 
     def mark_incomplete(self, game_id: str) -> None:
         with closing(self._open()) as conn:

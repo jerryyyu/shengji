@@ -9,6 +9,9 @@ import weakref
 from typing import Any, Awaitable, Callable
 
 _SEMAPHORES: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = weakref.WeakKeyDictionary()
+_PLAY_SLOTS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = weakref.WeakKeyDictionary()
+# searches on each loop between entry and exit, queued or running
+_IN_FLIGHT: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, int] = weakref.WeakKeyDictionary()
 
 
 def _configured_concurrency() -> int:
@@ -27,13 +30,21 @@ def _configured_concurrency() -> int:
 _CONCURRENCY = _configured_concurrency()
 
 
-def _semaphore() -> asyncio.Semaphore:
+def _semaphore(*, search_free: bool = False) -> asyncio.Semaphore:
     loop = asyncio.get_running_loop()
-    sem = _SEMAPHORES.get(loop)
+    slots = _PLAY_SLOTS if search_free else _SEMAPHORES
+    sem = slots.get(loop)
     if sem is None:
-        sem = asyncio.Semaphore(_CONCURRENCY)
-        _SEMAPHORES[loop] = sem
+        sem = asyncio.Semaphore(1 if search_free else _CONCURRENCY)
+        slots[loop] = sem
     return sem
+
+
+def search_busy() -> bool:
+    """Whether a model search on this loop is running or waiting for a
+    permit, whatever permits are spare. Ladder house bots wait while one is:
+    human rooms go first."""
+    return _IN_FLIGHT.get(asyncio.get_running_loop(), 0) > 0
 
 
 async def _send(emit: Callable[..., Any], kind: str, **fields: Any) -> None:
@@ -55,9 +66,11 @@ async def run_debug_search(compute: Callable[[], Awaitable[Any]]) -> Any:
 
 
 async def run_model_search(compute: Callable[[], Awaitable[Any]], emit: Callable[..., Any], *,
-                           heartbeat_interval: float = 10.0) -> Any:
+                           heartbeat_interval: float = 10.0, search_free: bool = False) -> Any:
     """Run one admitted search, preserving cancellation until worker drain.
 
+    Search-free card plays share one separate permit so a long search cannot
+    block their scorer. Both queues count as busy for background work.
     ``compute`` is never started before semaphore admission.  Events contain
     stage and elapsed time only; failures deliberately expose exception class,
     never exception text or model/search inputs.
@@ -66,9 +79,18 @@ async def run_model_search(compute: Callable[[], Awaitable[Any]], emit: Callable
         raise TypeError("compute and emit must be callable")
     if not isinstance(heartbeat_interval, (int, float)) or heartbeat_interval <= 0:
         raise ValueError("heartbeat_interval must be positive")
+    loop = asyncio.get_running_loop()
+    _IN_FLIGHT[loop] = _IN_FLIGHT.get(loop, 0) + 1
+    try:
+        return await _admitted_search(compute, emit, heartbeat_interval, sem=_semaphore(search_free=search_free))
+    finally:
+        _IN_FLIGHT[loop] -= 1
+
+
+async def _admitted_search(compute: Callable[[], Awaitable[Any]], emit: Callable[..., Any],
+                           heartbeat_interval: float, *, sem: asyncio.Semaphore) -> object:
     started = time.monotonic()
     await _send(emit, "queued", stage="queued", elapsed_seconds=0.0)
-    sem = _semaphore()
     acquired = False
     worker: asyncio.Task | None = None
     heartbeat: asyncio.Task | None = None

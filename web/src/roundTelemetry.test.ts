@@ -18,7 +18,7 @@ function memKv(): Kv & { data: Record<string, string> } {
 }
 
 let done = 0;
-function state(phase: Phase, over: Partial<GameState> = {}): GameState {
+function state(phase: Phase, over: { [K in keyof GameState]?: GameState[K] | undefined } = {}): GameState {
   return {
     type: "state", room: "ROOM", you: 0, phase, players: [0, 1, 2, 3].map((seat) => ({
       seat, name: seat === 0 ? "Me" : `Bot ${seat}`, is_bot: seat !== 0, connected: true, team: seat % 2,

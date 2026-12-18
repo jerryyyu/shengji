@@ -208,6 +208,44 @@ describe("the last trick", () => {
     }
   });
 
+  it("returns focus on Escape and Close but lets a tap outside select a card", () => {
+    const state = withBanker(makeState({
+      turn: 0, hand: hand(["S3", "H8"]),
+      last_trick: { leader: 0, winner: 0, points: 0,
+        plays: ["SA", "S2", "S4", "S6"].map((code, seat) => ({ seat, cards: [code] })) },
+    }), 0);
+    const view = render(<Table state={state} />);
+    const trigger = view.host.querySelector<HTMLButtonElement>(".last-trick-btn")!;
+    const close = () => view.host.querySelector<HTMLButtonElement>(".last-trick-close")!;
+    const down = (node: HTMLElement) => act(() => {
+      node.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    });
+    try {
+      act(() => trigger.click());
+      expect(document.activeElement).toBe(close());
+      down(close());
+      act(() => close().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+      expect(close()).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+      act(() => trigger.click());
+      act(() => close().click());
+      expect(document.activeElement).toBe(trigger);
+      act(() => trigger.click());
+      down(trigger);
+      act(() => trigger.click());
+      expect(close()).toBeNull();
+      act(() => trigger.click());
+      const card = view.host.querySelector<HTMLButtonElement>(".hand-slot .card")!;
+      down(card);
+      expect(close()).toBeNull();
+      act(() => { card.focus(); card.click(); });
+      expect(card.getAttribute("aria-pressed")).toBe("true");
+      expect(document.activeElement).toBe(card);
+    } finally {
+      view.unmount();
+    }
+  });
+
   it("offers no control before any trick is finished", () => {
     const view = render(<Table state={makeState({ turn: 1 })} />);
     expect([...view.host.querySelectorAll("button")].some((b) => b.textContent === "Last trick")).toBe(false);

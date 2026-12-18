@@ -187,6 +187,32 @@ it("Play opens your table with three bots, marked Offline, and Start deals under
   expect(assign).not.toHaveBeenCalled();
 });
 
+it("switching Nearby off keeps the solo panel, but leaving a hosted game returns to Play", async () => {
+  netUp = false;
+  const { setNearbyGateForTests } = await import("./nearbyGate");
+  const { setNearbyTransportForTests } = await import("./offline/server");
+  const { FakeTransport } = await import("./offline/server/nearby/transport");
+  const { realClock } = await import("./offline/server/clock");
+  setNearbyTransportForTests(new FakeTransport(realClock));
+  await setNearbyGateForTests({ reviewed: true });
+  await mount();
+  const toggle = () => act(() => button("Nearby")!.click());
+  await until(() => button("Start")?.disabled === false);
+  toggle();
+  await until(() => !!button("Start with bots"));
+  toggle();
+  await until(() => button("Start")?.disabled === false);
+  expect(panel()).not.toBeNull();
+  toggle();
+  await until(() => !!button("Start with bots"));
+  act(() => button("Start with bots")!.click());
+  await until(() => !!host.querySelector(".table-screen"));
+  await leaveGame();
+  expect(panel()).toBeNull();
+  expect(host.querySelector(".play-offline")).not.toBeNull();
+  expectNoReload();
+});
+
 it("Start sends one create_room with start, and the local server deals it", async () => {
   await mount();
   const { conn } = await import("./ws");
@@ -565,4 +591,43 @@ it("How to play's practice round offline deals under a signed-in account's own n
   const sent = send.mock.calls.map(([m]) => m).filter((m) => m.type === "create_room");
   expect(sent).toEqual([{ type: "create_room", name: "Jerry", start: true, bot_level: "beginner" }]);
   send.mockRestore();
+});
+
+it("a launch restore finishing after Play offline keeps the seated local socket", async () => {
+  Object.assign(window, { Capacitor: {
+    isNativePlatform: () => true,
+    getPlatform: () => "ios",
+    isPluginAvailable: (name: string) => name === "ShengjiKeychain",
+    registerPlugin: (name: string) => name === "ShengjiKeychain" ? { get: async () => ({ value: "kept" }) }
+      : new Proxy({}, { get: () => () => Promise.resolve(undefined) }),
+  } });
+  let restore!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { restore = resolve; });
+  let requested = false;
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input) === "/api/auth/config") return Response.json({ google_client_id: null, device_accounts: true });
+    if (String(input) === "/api/auth/device") { requested = true; return pending; }
+    return new Response(null, { status: 404 });
+  });
+  await mountOnline();
+  await until(() => requested);
+  act(() => playOfflineLink()!.click());
+  await startGame();
+  const { conn } = await import("./ws");
+  const { auth } = await import("./auth");
+  const seated = conn.generation;
+  await act(async () => {
+    restore(Response.json({ user: { name: "Jo", display_name: "Jo", name_shown: "Jo",
+      email: "", picture: null, rounds_played: 3, linked: false } }));
+    await auth.init();
+  });
+  expect(auth.state.status).toBe("in");
+  expect(conn.status).toBe("open");
+  expect(conn.generation).toBe(seated);
+  expect(auth.isReopening()).toBe(false);
+  await leaveGame();
+  await until(() => FakeWS.all.length === 2);
+  act(() => latestWS().open());
+  expect(auth.state.status).toBe("in");
+  expectNoReload();
 });

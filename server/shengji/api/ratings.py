@@ -468,7 +468,8 @@ def _public_row(row: Mapping[str, Any], rank: int | None, you: bool,
     """One leaderboard row: the display name, the look (``accounts.shown_look``
     held to the account's products in ``owned``) and numbers only, never the
     account id or email. ``streak`` is the account's day streak
-    (``day_streak``) over its online rounds."""
+    (``day_streak``) over its online rounds; ``active_this_week`` says it
+    had a rated round in the last seven days."""
     return {
         "rank": rank,
         "name": accounts.effective_name(row) or "Player",
@@ -480,6 +481,7 @@ def _public_row(row: Mapping[str, Any], rank: int | None, you: bool,
         "you": you,
         "look": accounts.shown_look(row, (owned or {}).get(row["id"], frozenset())),
         "streak": (streaks or {}).get(row["id"], 0),
+        "active_this_week": int(row["week_rounds"]) > 0,
     }
 
 
@@ -521,11 +523,12 @@ def listed_ids(store: accounts.Store, now: float | None = None) -> set[int]:
 def leaderboard(store: accounts.Store, period: str, viewer: int | None,
                 now: float | None = None) -> dict:
     """The top ``LEADERBOARD_SIZE`` visible players by current rating, among
-    everyone with a rated round ("all") or a rated round in the last seven
-    days ("week"), plus the viewer's own row wherever it ranks. A week row
-    carries ``week_rank_move`` (``_week_rank_moves``); an all-time row's is
-    None. Every row carries ``streak`` (``day_streak``), read only for the
-    rows returned."""
+    everyone with a rated round ("all", the one board the web shows) or a
+    rated round in the last seven days ("week", kept for older clients), plus
+    the viewer's own row wherever it ranks. A week row carries
+    ``week_rank_move`` (``_week_rank_moves``); an all-time row's is None, as
+    no client draws it. Every row carries ``streak`` (``day_streak``), read
+    only for the rows returned, and ``active_this_week``."""
     t = int(now if now is not None else time.time())
     with closing(store._open()) as conn:
         players = _player_rows(conn, t - WEEK_SECONDS)
@@ -970,7 +973,7 @@ async def _required(request: Request) -> dict:
 
 
 @router.get("/leaderboard")
-async def get_leaderboard(request: Request, period: str = "week") -> dict:
+async def get_leaderboard(request: Request, period: str = "all") -> dict:
     if period not in ("week", "all"):
         raise HTTPException(status_code=400, detail="period must be week or all.")
     user = await _viewer(request)

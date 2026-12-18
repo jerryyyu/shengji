@@ -84,7 +84,8 @@ describe("the Play tab on a phone", () => {
     expect(bar.position).toBe("absolute");
     expect(bar.height).toBe("var(--tabbar-h)");
     expect(rule(".home-narrow")["--tabbar-h"]).toBe("64px");
-    expect(bar["border-radius"]).toBe("32px");
+    // a pill: the radius is at least half the 64px height
+    expect(bar["border-radius"]).toBe("var(--r-pill)");
     expect(bar.left).toBe("max(16px, env(safe-area-inset-left, 0px))");
     expect(bar.right).toBe("max(16px, env(safe-area-inset-right, 0px))");
     expect(rule(".home-narrow")["--tabbar-bottom"]).toBe("max(8px, env(safe-area-inset-bottom, 0px))");

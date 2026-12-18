@@ -5,7 +5,7 @@
 // sends on its own, to `/api/*` and on the `/ws` handshake alike.
 
 import { useEffect, useState } from "react";
-import { forgetPrivateSession } from "./home/session";
+import { forgetPrivateSession, viewerScope } from "./home/session";
 import { keychainAvailable, keychainGet, keychainRemove, keychainSet } from "./keychain";
 import { isNative } from "./native";
 import { nativeAppleSignOut, nativeGoogleSignOut } from "./nativeAuth";
@@ -13,6 +13,7 @@ import { telemetry } from "./telemetry";
 import { conn } from "./ws";
 import { onServerCollection } from "./serverCollection";
 import { t } from "./i18n";
+import { failed } from "./refusal";
 import { COMPANION_MODES } from "./companion/look";
 import { forgetOwnLook, rememberOwnLook } from "./companion/own";
 import type { CompanionMode, LookEntry } from "./companion/look";
@@ -30,9 +31,9 @@ export interface AuthUser {
   rounds_played?: number | null;
   /** False for an account with no Google or Apple identity (the iOS app's
    *  own); absent when the server does not say. */
-  linked?: boolean;
+  linked?: boolean | undefined;
   /** The equipped companion, `"<companion>/<colour>"`; absent from older servers. */
-  look?: string;
+  look?: string | undefined;
   /** Rated rounds the account's team won, which unlock a colour. */
   ranked_wins?: number;
   /** Ranked games won, the count that unlocks the Tractor's colours. */
@@ -40,9 +41,9 @@ export interface AuthUser {
   /** Every look and whether this account has unlocked it. */
   looks?: LookEntry[];
   /** The looks this account has put in use, the latest first. */
-  recent_looks?: string[];
+  recent_looks?: string[] | undefined;
   /** Where this account's own screen draws companions. */
-  companions?: CompanionMode;
+  companions?: CompanionMode | undefined;
   /** The App Store products this account owns (verified by the server). */
   products?: string[];
   /** The date (`YYYY-MM-DD`, UTC) each owned product was bought. */
@@ -51,7 +52,7 @@ export interface AuthUser {
   gifts?: string[];
   /** The UUID every purchase carries as its `appAccountToken`, so Apple
    *  signs which account paid; sent only where the store is on. */
-  store_token?: string;
+  store_token?: string | undefined;
   /** What the server has turned on for this account. */
   features?: { collection?: boolean; store?: boolean };
 }
@@ -107,7 +108,7 @@ export interface AuthState {
    *  and the account's `features`, read once at load, so a secret change
    *  reaches an open page. An identity change clears it until the new
    *  socket says. */
-  collectionLive?: boolean;
+  collectionLive?: boolean | undefined;
 }
 
 const GIS_SRC = "https://accounts.google.com/gsi/client";
@@ -214,7 +215,7 @@ export class NameRejected extends Error {
   reason: string;
 
   constructor(reason: string) {
-    super(NAME_MESSAGES[reason] ?? t("home.nameNotSaved", { code: reason }));
+    super(NAME_MESSAGES[reason] ?? t("home.nameNotSaved"));
     this.reason = reason;
   }
 }
@@ -229,7 +230,7 @@ export async function updateDisplayName(name: string | null): Promise<AuthUser> 
   });
   if (status === 400 && body?.detail) throw new NameRejected(body.detail);
   if (status === 429) throw new Error(t("home.tooManyChanges"));
-  if (status !== 200 || !body) throw new Error(t("home.nameNotSavedStatus", { n: status }));
+  if (status !== 200 || !body) throw failed("home.nameNotSaved", status);
   return toUser(body);
 }
 
@@ -243,7 +244,7 @@ export async function putLook(change: { look?: string; companions?: CompanionMod
     body: JSON.stringify(change),
   });
   if (status === 429) throw new Error(t("home.tooManyChanges"));
-  if (status !== 200 || !body) throw new Error(t("home.lookNotSaved", { n: status }));
+  if (status !== 200 || !body) throw failed("home.lookNotSaved", status);
   return toUser(body);
 }
 
@@ -301,9 +302,8 @@ async function signInAnswer(status: number, body: SignInBody | null): Promise<Au
   if (status === 409 && typeof detail === "object" && detail?.code === "account_exists") {
     throw new AccountExists(typeof detail.name === "string" && detail.name ? detail.name : t("home.holderFallback"));
   }
-  if (status !== 200 || !body) {
-    throw new Error(typeof detail === "string" ? detail : t("home.signInFailedStatus", { n: status }));
-  }
+  if (status === 429) throw new Error(t("roundend.srvSlowDown"));
+  if (status !== 200 || !body) throw failed("home.signInFailedStatus", status, detail);
   if (typeof body.device_token === "string" && body.device_token && deviceAccountsApply()) {
     await keepDeviceSecret(body.device_token);
   }
@@ -359,7 +359,7 @@ export async function logout(deviceToken: string | null = null): Promise<void> {
   } catch {
     throw new Error(t("home.signOutOffline"));
   }
-  if (status !== 200) throw new Error(t("home.signOutStatus", { n: status }));
+  if (status !== 200) throw failed("home.signOutStatus", status);
 }
 
 /** `DELETE /api/me`: remove the account for good. Resolves once the server
@@ -373,7 +373,7 @@ export async function deleteAccount(): Promise<void> {
     throw new Error(t("home.deleteOffline"));
   }
   if (status === 429) throw new Error(t("home.tooManyChanges"));
-  if (status !== 204) throw new Error(t("home.deleteStatus", { n: status }));
+  if (status !== 204) throw failed("home.deleteStatus", status);
 }
 
 /** The display-name default for a signed-in player who typed none. */
@@ -732,13 +732,13 @@ class AuthStore {
     this.replaceSocket();
   }
 
-  /** Replace the socket so its handshake carries the current session. In
-   *  the app, `settled` waits for the replacement to open, so a Play is
-   *  never sent on the socket of the identity before. */
+  /** Only the game server reads the session cookie. Keep an offline or
+   *  Nearby seat if a launch restore finishes after the transport swap. */
   private replaceSocket(): void {
     // what was buffered (a sign-in's own steps among it) goes on the socket
     // of the identity it happened under, or nowhere
     telemetry.handover();
+    if (conn.onlineTransportId === null) return;
     if (deviceAccountsApply()) {
       const next = nextOpen();
       this.reopen = next;
@@ -798,35 +798,32 @@ class AuthStore {
     });
   }
 
-  private signedOut(): void {
-    try {
-      window.google?.accounts?.id?.disableAutoSelect();
-    } catch {
-      /* GIS not loaded */
-    }
-    void nativeGoogleSignOut();
-    void nativeAppleSignOut(false);
+  /** A late refusal must not clear a newer session, even for the same account. */
+  sessionExpired(scope: string): void {
+    if (this.state.status === "in" && viewerScope(this.state) === scope) this.clearSession();
+  }
+
+  private clearSession(): void {
     forgetPrivateSession();
     forgetOwnLook();
     this.set({ status: "out", user: null, collectionLive: undefined });
     this.replaceSocket();
   }
 
-  /** The server deleted the account and cleared its cookie: forget it here
-   *  the way a confirmed sign-out does. */
-  deleted(): void {
-    if (deviceAccountsApply()) void forgetDeviceSecret();
+  private signedOut(deleted = false): void {
     try {
       window.google?.accounts?.id?.disableAutoSelect();
     } catch {
       /* GIS not loaded */
     }
     void nativeGoogleSignOut();
-    void nativeAppleSignOut(true);
-    forgetPrivateSession();
-    forgetOwnLook();
-    this.set({ status: "out", user: null, collectionLive: undefined });
-    this.replaceSocket();
+    void nativeAppleSignOut(deleted);
+    this.clearSession();
+  }
+
+  deleted(): void {
+    if (deviceAccountsApply()) void forgetDeviceSecret();
+    this.signedOut(true);
   }
 
   /** Test seam: forget everything, as a fresh page would. */

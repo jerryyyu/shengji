@@ -342,6 +342,42 @@ describe("trick sweep", () => {
     view.unmount();
   });
 
+  it("shows a fast lead immediately and cancels the old trick's sweep", () => {
+    const view = renderTable(makeState({ trick: trick(1, four.slice(0, 3)) }));
+    view.rerender(makeState({ trick: trick(3, []), last_trick: last }));
+    expect(plays(view.container)).toHaveLength(4);
+    view.rerender(makeState({ trick: trick(3, [[3, "H8"]]), last_trick: last }));
+    expect(plays(view.container)).toHaveLength(1);
+    expect(view.container.querySelector(".showing-last")).toBeNull();
+    act(() => { vi.advanceTimersByTime(1600); });
+    expect(sweeps()).toHaveLength(0);
+    view.unmount();
+  });
+
+  it("a new deal's declaration replaces the finished trick before its timer expires", () => {
+    const view = renderTable(makeState({ trick: trick(1, four.slice(0, 3)) }));
+    view.rerender(makeState({ phase: "round_end", last_trick: last }));
+    expect(plays(view.container)).toHaveLength(4);
+    view.rerender(makeState({ phase: "deal", current_declaration: { seat: 2, cards: ["D2"] } }));
+    expect(view.container.querySelector(".trick-play.declaration")).not.toBeNull();
+    expect(view.container.querySelector(".winner")).toBeNull();
+    view.unmount();
+  });
+
+  it("uses the completed trick count when both copies produce identical plays", () => {
+    const copies: [number, string][] = [[1, "SA"], [2, "S9"], [3, "S7"], [0, "S5"]];
+    const won = { ...trick(1, copies), winner: 1, points: 5 };
+    const view = renderTable(makeState({ trick: trick(1, copies.slice(0, 3)), tricks_done: 1, last_trick: won }));
+    view.rerender(makeState({ trick: trick(1, []), tricks_done: 2, last_trick: won }));
+    expect(plays(view.container)).toHaveLength(4);
+    act(() => { vi.advanceTimersByTime(1500 - DUR.sweep); });
+    expect(sweeps()).toHaveLength(4);
+    view.rerender(makeState({ trick: trick(1, [[1, "C7"]]), tricks_done: 2, last_trick: won }));
+    expect(sweeps().every((s) => s.anim.cancel.mock.calls.length === 1)).toBe(true);
+    expect(plays(view.container)).toHaveLength(1);
+    view.unmount();
+  });
+
   it("cancels a pending sweep on unmount and leaves no timers behind", () => {
     const view = renderTable(makeState({ trick: trick(1, four.slice(0, 3)) }));
     view.rerender(makeState({ trick: { leader: 3, plays: [] }, last_trick: last }));

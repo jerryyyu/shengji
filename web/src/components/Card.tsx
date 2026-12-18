@@ -48,9 +48,9 @@ export function shortLabel(code: string): string {
 
 interface CardProps {
   /** Card code ("S2", "H10", "BJ"...). Omit for a face-down back. */
-  code?: string;
+  code?: string | undefined;
   selected?: boolean;
-  onClick?: () => void;
+  onClick?: (() => void) | undefined;
   className?: string;
 }
 

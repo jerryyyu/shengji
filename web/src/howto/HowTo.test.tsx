@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameState, StatePlayer } from "../protocol";
 import HowTo from "./HowTo";
-import { parseHowto, useHowtoRoute } from "./route";
+import { openHowto, parseHowto, useHowtoRoute } from "./route";
 
 function Guide() {
   const route = useHowtoRoute();
@@ -339,4 +339,52 @@ describe("the guide's pictures and copy against today's table", () => {
     }
     await render(<HowTo route={{ step: 1 }} />, "#/howto");
   });
+});
+
+async function traverse(move: () => void) {
+  await act(async () => {
+    const landed = new Promise<void>((resolve) => {
+      window.addEventListener("popstate", () => resolve(), { once: true });
+    });
+    move();
+    await landed;
+  });
+}
+
+it("browser Back walks steps, then the guide Back returns to Me without leaving steps behind", async () => {
+  await open("#/leaderboard");
+  window.history.pushState(null, "", "/?lang=en#/me/games");
+  act(() => openHowto());
+  await tick();
+  await click(button("Next"));
+  await click(button("Next"));
+  await traverse(() => window.history.back());
+  expect(counter()).toBe("2 of 10");
+  await traverse(() => button("‹ Back")!.click());
+  expect(window.location.hash).toBe("#/me/games");
+  expect(window.location.search).toBe("?lang=en");
+  await traverse(() => window.history.back());
+  expect(window.location.hash).toBe("#/leaderboard");
+});
+
+it("Done returns to the opener even when the first step shown was not step one", async () => {
+  await open("#/me");
+  act(() => openHowto(9));
+  await tick();
+  await click(button("Next"));
+  await traverse(() => button("Done")!.click());
+  expect(window.location.hash).toBe("#/me");
+});
+
+it("leaving a stepped deep link stays in Play and skips the dismissed guide on browser Back", async () => {
+  await open("#/leaderboard");
+  window.history.pushState(null, "", "/#/howto/8");
+  act(() => { window.dispatchEvent(new HashChangeEvent("hashchange")); });
+  await click(button("Next"));
+  await click(button("Next"));
+  await traverse(() => button("Done")!.click());
+  expect(window.location.hash).toBe("");
+  expect(host.querySelector(".no-guide")).not.toBeNull();
+  await traverse(() => window.history.back());
+  expect(window.location.hash).toBe("#/leaderboard");
 });

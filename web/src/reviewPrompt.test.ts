@@ -165,6 +165,19 @@ describe("review prompt rules", () => {
     expect(h.asked).toBe(0);
   });
 
+  it("tells the install-source ask that this page visit called the shell for the sheet", async () => {
+    const h = harness();
+    await secondSession(h);
+    await win(h.prompt, "ranked");
+    expect(h.prompt.requestedThisPage()).toBe(false);
+    expect(await win(h.prompt, "ranked")).toBe("ranked2");
+    expect(await h.prompt.ask("ranked2")).toBe(true);
+    expect(h.prompt.requestedThisPage()).toBe(true);
+    const none = harness({ plugin: false });
+    expect(await none.prompt.ask("ranked2")).toBe(false);
+    expect(none.prompt.requestedThisPage()).toBe(false);
+  });
+
   it("a request the shell did not make (no foreground scene) marks nothing and reports nothing", async () => {
     let result: unknown = { requested: false };
     const h = harness({ result: async () => result });

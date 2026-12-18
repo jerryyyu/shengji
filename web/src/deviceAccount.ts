@@ -32,6 +32,7 @@ import { keychainGet } from "./keychain";
 import { telemetry } from "./telemetry";
 import { deviceIdiom } from "./native";
 import { useT } from "./i18n";
+import { conn } from "./ws";
 
 /** How long a Play, Duo or Join waits for the device's sign-in. */
 export const INTENT_MS = 6000;
@@ -116,9 +117,11 @@ function identity(): Promise<SetupOutcome> {
 /** Run `action` (an online Play, Duo or Join) as the device's account.
  *  `stillWanted` is asked before a deferred action fires; the action is
  *  also dropped when the page has moved on (its address changed).
- *  `gaveUp` runs when the wait passes INTENT_MS and the tap is dropped. */
+ *  `gaveUp` runs when the wait passes INTENT_MS and the tap is dropped.
+ *  The returned function cancels just this tap, leaving sign-in available
+ *  to a later action. */
 export function beforeOnlineSetup(action: () => void, stillWanted: () => boolean = () => true,
-                                  gaveUp?: () => void): void {
+                                  gaveUp?: () => void, waiting?: (busy: boolean) => void): void | (() => void) {
   if (inAction || !deviceAccountsAvailable()) {
     action();
     return;
@@ -133,12 +136,17 @@ export function beforeOnlineSetup(action: () => void, stillWanted: () => boolean
     action();
     return;
   }
+  // Identity can replace the online socket, but a switch to a local table
+  // retires the tap even if we come back online before sign-in finishes.
+  const transport = conn.onlineTransportId;
   const where = window.location.href;
   let done = false;
   const end = () => {
+    if (done) return;
     done = true;
     window.clearTimeout(timer);
     pending = null;
+    waiting?.(false);
   };
   const timer = window.setTimeout(() => {
     if (done) return;
@@ -147,11 +155,13 @@ export function beforeOnlineSetup(action: () => void, stillWanted: () => boolean
     gaveUp?.();
   }, INTENT_MS);
   pending = { cancel: end };
+  waiting?.(true);
   // the action goes once the identity is settled and its socket has reopened
   void identity().then(async (outcome) => { await auth.settled(); return outcome; }).then((outcome) => {
     if (done) return;
     end();
     lastOutcome = outcome;
+    if (transport === null || transport !== conn.onlineTransportId) return;
     if (window.location.href !== where || !stillWanted()) return;
     inAction = true;
     try {
@@ -160,6 +170,7 @@ export function beforeOnlineSetup(action: () => void, stillWanted: () => boolean
       inAction = false;
     }
   });
+  return end;
 }
 
 /** The one line saying where the app's own account lives, by the device the

@@ -256,6 +256,7 @@ def test_release55_wiring_matches_its_manifest(release50_packages, release55_pai
     assert any(row["exact_follow_attempted"] for row in exact)
 
 
+@pytest.mark.usefixtures("served_functions")
 def test_release56_pinned_packages_build_the_live_bot(release50_packages, release56_pair):
     manifest = releases.load(56)
     paths = {

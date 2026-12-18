@@ -10,7 +10,7 @@
 // answers as SmartBot does, so the games unfold as recorded; every request it
 // receives must match, digest by digest, and every frame must still match the
 // server_sessions_start fixture.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
@@ -400,4 +400,33 @@ it("lets earlier bots answer a late final call before the human pass locks trump
   expect(calls).toEqual([[1, 0], [2, 0], [3, 0], [1, 1], [2, 1], [1, 2]]);
   expect(session.frames.find((f) => f.phase === "bury")?.current_declaration).toEqual({ seat: 1, cards: ["BJ", "BJ"] });
   expect(session.ended).toBe(true);
+});
+
+it.each(["native", "inline"])("reopens a seat outside the partial reply sweep (%s)", async (mode) => {
+  const rec = JSON.parse(readFileSync(join(DIR, "bridge_counter.json"), "utf8")) as GameRecord;
+  const calls: number[][] = [];
+  const answers = new Map([["2/0", ["D2"]], ["1/1", ["S2", "S2"]], ["3/2", ["BJ", "BJ"]]]);
+  const requests: DecisionRequest[] = [];
+  const spy = vi.spyOn(SmartBot.prototype, "declare").mockImplementation((view, final) => {
+    if (!final) return null;
+    const strength = view.declaration?.strength ?? 0;
+    calls.push([view.seat, strength]);
+    return answers.get(`${view.seat}/${strength}`) ?? null;
+  });
+  try {
+    const session = await playSession(rec.seed, rec.rounds, rec.config, (server) => {
+      if (mode === "inline") return null;
+      const answer = smartAnswer(server);
+      return standIn(async (req) => {
+        requests.push(structuredClone(req));
+        return answer(req);
+      });
+    });
+    expect(calls).toEqual([[1, 0], [2, 0], [3, 1], [1, 1], [3, 2]]);
+    expect(session.frames.find((f) => f.phase === "bury")?.current_declaration).toEqual({ seat: 3, cards: ["BJ", "BJ"] });
+    expect(session.ended).toBe(true);
+    if (mode === "native") expect(requests.map((r) => digest(roundPart(r))).join("")).toBe(rec.digests);
+  } finally {
+    spy.mockRestore();
+  }
 });

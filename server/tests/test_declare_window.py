@@ -61,3 +61,36 @@ def test_final_bot_call_reopens_earlier_seats_before_trump(monkeypatch, gated, c
     assert not any(strength == 1 and 0 in passed for strength, passed in passes)
     assert calls == [(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (0, 2)]
     assert rnd.phase == "bury"
+
+
+def test_rejected_final_answer_does_not_restart_sweep(monkeypatch):
+    room = srv.Room(code="DECL")
+    room.game = Game(random.Random(91))
+    rnd = room.game.start_round()
+    while rnd.phase == "deal":
+        rnd.deal_next()
+    room.seats = [srv.Seat(name=f"Bot {seat}", is_bot=True) for seat in range(4)]
+    room.log_event = lambda *args, **kwargs: None
+    rnd.declare(0, ["D2"])
+    assert rnd.hands[1].count("BJ") == 2
+    calls = []
+
+    class InvalidBot(HeuristicBot):
+        value_declare = True
+
+        def decide_declare(self, rnd, seat, final=False):
+            assert final
+            calls.append(seat)
+            assert calls.count(seat) == 1
+            return ["BJ"] if seat == 1 else None
+
+    async def broadcast(room):
+        pass
+
+    room.bot = InvalidBot()
+    monkeypatch.setattr(srv, "broadcast", broadcast)
+    monkeypatch.setattr(srv, "kick_bots", lambda _: None)
+    asyncio.run(srv.run_deal(room))
+    assert 1 in calls
+    assert rnd.phase == "bury"
+    assert [d["seat"] for d in rnd.declarations] == [0]

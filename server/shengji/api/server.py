@@ -2570,7 +2570,7 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
                     rnd.declare(s, cards)
                     room.log_event("declare", seat=s, cards=cards, bot=True)
                 except IllegalPlay:
-                    complete = False
+                    # A rejected answer counts as a pass on this unchanged table.
                     continue
             _keep_acting_bot(room, bot, bot_copy)
             record = getattr(bot_copy, "last_declare_record", None)

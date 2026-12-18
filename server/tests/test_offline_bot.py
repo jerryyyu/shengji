@@ -185,6 +185,8 @@ def test_an_unsettled_decision_is_dropped_once_the_log_moves_past_it(mc_games):
 
 
 def test_committed_bridge_fixture_regenerates_identically():
+    counter = FIXTURE.with_name(gen_bridge_fixtures.COUNTER_FIXTURE)
+    assert gen_bridge_fixtures.counter_text() == counter.read_text(encoding="utf-8")
     text = gzip.decompress(FIXTURE.read_bytes()).decode("utf-8")
     header = json.loads(text.split("\n", 1)[0])
     assert header["format"] == gen_bridge_fixtures.FORMAT

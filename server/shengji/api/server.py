@@ -14,6 +14,7 @@ import time
 import weakref
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +31,7 @@ from ..ai.registry import make_bot
 from ..engine.cards import RANKS
 from ..engine.game import Game
 from ..engine.legal import IllegalPlay
-from ..engine.round import Round, actual_play_after
+from ..engine.round import HAND_SIZE, Round, actual_play_after
 from ..ladder import routes as ladder_routes
 from . import accounts, blocks, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, saved_games, spectate, support, tables, telemetry
 from .model_serving import run_model_search
@@ -2805,19 +2806,18 @@ async def run_deal(room: Room) -> None:
     assert rnd is not None
     room.declare_until = None
     loop = asyncio.get_event_loop()
-    published = None
+    published: list[float] = []
     in_flight: dict[int, asyncio.Task] = {}
     dirty: set[int] = set()
     cancelling: list[bool] = [False]
     normal_exit = False
 
     async def pace() -> None:
-        # The next frame is due DEAL_DELAY after the last one; a bot's
-        # declare search for the card just shown runs inside that gap.
+        # The declare search runs inside the gap between card frames.
         if room.closing:
             await asyncio.sleep(0.0)
-        elif published is not None:
-            wait = published + DEAL_DELAY - loop.time()
+        elif published:
+            wait = published[-1] + DEAL_DELAY - loop.time()
             if wait > 0:
                 await asyncio.sleep(wait)
 
@@ -2833,15 +2833,11 @@ async def run_deal(room: Room) -> None:
                 seat, idx, code = rnd.deal_next()
                 room.ids[seat][idx] = code
                 if rnd.phase == "declare" and not ASYNC_DEAL_DECLARES:
-                    # provisional, so the frames before the window opens (the
-                    # last card, the bots' last declarations) already count down.
-                    # Async declares leave it unset: the end-of-deal drain has no
-                    # bound, and a countdown must not restart upward when it ends.
+                    # An unbounded async drain could restart a provisional countdown.
                     room.declare_until = asyncio.get_running_loop().time() + DECLARE_GRACE
-                # The card shows at once; the bots decide on it inside its gap,
-                # and each declaration they make publishes as it commits.
+                # Time card publications only, excluding intermediate declaration frames.
                 await broadcast(room)
-                published = loop.time()
+                published.append(loop.time())
             if ASYNC_DEAL_DECLARES:
                 await _schedule_async_mid_deal_declare(room, rnd, seat, in_flight, dirty, cancelling)
             else:
@@ -2900,9 +2896,13 @@ async def run_deal(room: Room) -> None:
                 continue
             room.declare_until = None
             rnd.finalize_declare()
+            timing = {}
+            if len(published) == 4 * HAND_SIZE and not room.closing:
+                timing = {"deal_seconds": published[-1] - published[0],
+                          "card_gap_seconds": max(b - a for a, b in pairwise(published))}
             room.log_event("trump", suit=rnd.trump_suit or "NT",
                            rank=rnd.trump_rank, banker=rnd.banker,
-                           declared=rnd.declaration is not None)
+                           declared=rnd.declaration is not None, **timing)
             await broadcast(room)
             kick_bots(room)
             return

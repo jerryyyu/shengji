@@ -278,6 +278,36 @@ SLOT_S = 600               # the last hour splits into six 10-minute slots
 
 
 DeclareTiming = tuple[float, bool, float, float]
+DealTiming = tuple[float, float, float]
+
+
+def _deal_timing(line: bytes, since: float, deals: list[DealTiming]) -> None:
+    try:
+        rec = json.loads(line)
+    except ValueError:
+        return
+    if not isinstance(rec, dict) or rec.get("e") != "trump":
+        return
+    t, gap, span = rec.get("t"), rec.get("card_gap_seconds"), rec.get("deal_seconds")
+    if not all(type(v) in (int, float) for v in (t, gap, span)):
+        return
+    try:
+        valid = math.isfinite(t) and math.isfinite(span * 1000.0)
+    except OverflowError:
+        return
+    if valid and t >= since and 0 <= gap <= span:
+        deals.append((t, gap, span))
+
+
+def cadence_tail(deals: list[DealTiming], lo: float, hi: float) -> dict:
+    """Nearest-rank p99 over complete deals, one longest gap per deal."""
+    rows = [(gap, span) for t, gap, span in deals if lo <= t < hi]
+    n = len(rows)
+    if not n:
+        return {"n": 0}
+    i = n - 1 - n // 100
+    return {"n": n, "gap_p99_ms": round(sorted(g for g, _ in rows)[i] * 1000, 1),
+            "span_p99_ms": round(sorted(s for _, s in rows)[i] * 1000, 1)}
 
 
 def _completion(line: bytes, since: float,
@@ -304,7 +334,8 @@ def _completion(line: bytes, since: float,
 
 
 def read_decisions(paths: Iterable[str], since: float, *,
-                   declarations: list[DeclareTiming] | None = None) -> list[tuple[float, str, str, float]]:
+                   declarations: list[DeclareTiming] | None = None,
+                   deals: list[DealTiming] | None = None) -> list[tuple[float, str, str, float]]:
     """``(t, room file, phase, elapsed)`` for each completed bot decision at or
     after ``since``, sorted by time."""
     out = []
@@ -312,6 +343,8 @@ def read_decisions(paths: Iterable[str], since: float, *,
         name = os.path.basename(path)
         with open(path, "rb") as fh:
             for line in fh:
+                if deals is not None and b'"card_gap_seconds"' in line:
+                    _deal_timing(line, since, deals)
                 if b'"model_search"' not in line or b'"completed"' not in line:
                     continue
                 row = _completion(line, since, declarations)
@@ -416,22 +449,22 @@ def bot_speed(log_dir: Path, now: float, day_starts: list[float]) -> dict:
     paths = [e.path for e in os.scandir(log_dir)
              if e.name.endswith(".jsonl") and e.is_file() and e.stat().st_mtime >= since]
     declarations: list[DeclareTiming] = []
-    dec = read_decisions(paths, since, declarations=declarations)
+    deals: list[DealTiming] = []
+    dec = read_decisions(paths, since, declarations=declarations, deals=deals)
     conc = concurrent_rooms(dec)
     days = []
     for lo, hi in zip(day_starts, [*day_starts[1:], now + 1], strict=False):
-        w = speed_window(dec, conc, lo, hi)
-        w["start"] = lo
-        days.append(w)
+        days.append(dict(speed_window(dec, conc, lo, hi), start=lo))
     hours = [h for h in (speed_hour(dec, conc, hour0 + i * 3600)
                          for i in range(int((now - hour0) // 3600) + 1)) if h]
     slow = [{"t": round(t, 1), "phase": PHASES.index(phase), "s": round(s, 2), "rooms": c}
-            for (t, _, phase, s), c in zip(dec, conc)
+            for (t, _, phase, s), c in zip(dec, conc, strict=True)
             if t >= now - DAY and s > BUDGET_S[phase]][-SLOW_LIMIT:]
     slots = {int((now - t) // SLOT_S) for (t, _, phase, s) in dec
              if now - SLOT_S * 6 <= t <= now and s > BUDGET_S[phase]}
     return {"available": True, "files_scanned": len(paths), "since": since,
             "windows": {key: dict(speed_window(dec, conc, now - length, now + 1),
+                                  cadence=cadence_tail(deals, now - length, now + 1),
                                   deal=declare_tail(declarations, final=False, lo=now - length, hi=now + 1),
                                   final=declare_tail(declarations, final=True, lo=now - length, hi=now + 1))
                         for key, length in (("60m", 3600), ("24h", DAY))},

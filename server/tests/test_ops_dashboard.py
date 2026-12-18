@@ -533,3 +533,38 @@ def test_declare_tail_uses_paired_times_and_leaves_legacy_totals_intact(tmp_path
     assert w["deal"] == {"n": 100, "p99_ms": 250, "queue_p99_ms": 20, "run_p99_ms": 140, "over_150ms": 2}
     assert w["final"]["n"] == 0 and speed["windows"]["24h"]["final"]["n"] == 1
     assert collector.speed_state(speed)["state"] == "green"
+
+
+@pytest.mark.parametrize("overlap", [False, True])
+def test_deal_cadence_through_trump_log_and_collector(tmp_path, monkeypatch, overlap):
+    from shengji.api import server
+    from tests.test_bot_scheduler import _paced_deal
+
+    monkeypatch.setattr(server, "ASYNC_DEAL_DECLARES", overlap)
+    gaps, _, _, room = _paced_deal(monkeypatch, {50: .3, 100: .7})
+    trump, = [fields for kind, fields in room.records if kind == "trump"]
+    assert trump["card_gap_seconds"] == pytest.approx(max(gaps.values()))
+    assert trump["deal_seconds"] == pytest.approx(sum(gaps.values()))
+    room.log_dir = tmp_path
+    server.Room.log_event(room, "trump", **trump)
+    now = (tmp_path / "DECL.jsonl").stat().st_mtime
+    speed = query.bot_speed(tmp_path, now, [])
+    collector.check_schema({"bot_speed": speed})
+    assert "DECL" not in json.dumps(speed)
+    assert speed["windows"]["60m"]["cadence"] == {
+        "n": 1, "gap_p99_ms": 200 if overlap else 300, "span_p99_ms": 19800 if overlap else 19900}
+
+
+def test_cadence_counts_one_maximum_per_complete_deal(tmp_path):
+    def row(gap, **extra):
+        return json.dumps({"e": "trump", "t": NOW, "card_gap_seconds": gap, "deal_seconds": 21, **extra})
+
+    lines = [row(.2)] * 98 + [row(.4), row(1), row(2, t=NOW - 4000)]
+    lines += [row(None), row(-1), row(True), row(22), row(.8, e="play"), row(.9, deal_seconds=None),
+              json.dumps({"e": "trump", "t": NOW})]
+    path = tmp_path / "logs.jsonl"
+    path.write_text("\n".join(lines))
+    os.utime(path, (NOW, NOW))
+    windows = query.bot_speed(tmp_path, NOW, [])["windows"]
+    assert windows["60m"]["cadence"] == {"n": 100, "gap_p99_ms": 400, "span_p99_ms": 21000}
+    assert windows["24h"]["cadence"]["n"] == 101

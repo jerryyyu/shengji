@@ -382,3 +382,22 @@ describe("SmartBot takes over when the release bot cannot answer", () => {
     expect(() => parseResponse(42)).toThrow();
   });
 });
+
+it("lets earlier bots answer a late final call before the human pass locks trump", async () => {
+  // Seat 3 has D2, seat 2 has both S2s, seat 1 has both big jokers. The human has no call.
+  const calls: number[][] = [];
+  const answers = new Map([["3/0", ["D2"]], ["2/1", ["S2", "S2"]], ["1/2", ["BJ", "BJ"]]]);
+  const session = await playSession(3814, 1, { startLevel: "2", throws: true, botLevel: "advanced" }, (server) => {
+    const smart = smartAnswer(server);
+    return standIn(async (req) => {
+      if (req.kind !== "declare") return smart(req);
+      if (!req.final) return null;
+      const strength = [...server().rooms.values()][0].round?.declaration?.strength ?? 0;
+      calls.push([req.seat, strength]);
+      return answers.get(`${req.seat}/${strength}`) ?? null;
+    });
+  });
+  expect(calls).toEqual([[1, 0], [2, 0], [3, 0], [1, 1], [2, 1], [1, 2]]);
+  expect(session.frames.find((f) => f.phase === "bury")?.current_declaration).toEqual({ seat: 1, cards: ["BJ", "BJ"] });
+  expect(session.ended).toBe(true);
+});

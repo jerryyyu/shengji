@@ -96,3 +96,23 @@ def test_mcbot_level_objective_and_mc_bury():
     game = Game(random.Random(2))
     play_round(game, bots)
     assert all(len(h) == 0 for h in game.round.hands)
+
+
+def test_opening_unseen_preserves_draw_order_and_burial_privacy():
+    from collections import Counter
+
+    from shengji.engine.cards import make_deck
+
+    rnd = make_round_with_history()
+    banker = rnd.banker
+    rnd.bury(banker, HeuristicBot().decide_bury(rnd, banker))
+    deck = Counter(sorted(make_deck()))
+    for seat in range(4):
+        for private in (False, True):
+            expected = deck - Counter(rnd.hands[seat])
+            if private and seat == banker:
+                expected -= Counter(rnd.buried)
+            mem = Memory(rnd, seat, own_kitty=private)
+            assert list(mem.unseen.items()) == list(expected.items())
+            mem.unseen.clear()
+            assert Memory(rnd, seat, own_kitty=private).unseen == expected

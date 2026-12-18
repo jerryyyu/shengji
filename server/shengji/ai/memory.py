@@ -13,6 +13,8 @@ unseen, which errs on the cautious side.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
+from itertools import chain
 
 from ..engine.cards import TRUMP, make_deck
 from ..engine.combos import decompose, pair_count
@@ -23,6 +25,7 @@ from ..engine.round import Round
 #: fixed list), so this is the same value every call used to rebuild -- hoisted because
 #: Memory is constructed on every encode and every bot decision.
 _DECK_CODES: tuple[str, ...] = tuple(sorted(set(make_deck())))
+_FULL_COUNTS = dict.fromkeys(_DECK_CODES, 2)
 
 
 def iter_known(mem):
@@ -43,6 +46,29 @@ def iter_known(mem):
         merged[(code, holder)] = max(merged.get((code, holder), 0), count)
     for (code, holder), count in merged.items():
         yield code, (holder, count)
+
+
+def _unseen(played: Counter[str], cards_in_hand: Sequence[str], burial: Sequence[str]) -> Counter[str]:
+    # Samplers consume unseen in sorted order. Before the first play only
+    # the actor's own cards can remove copies from the full deck.
+    if not played and isinstance(cards_in_hand, (list, tuple)) and isinstance(burial, (list, tuple)):
+        counts = _FULL_COUNTS.copy()
+        for code in chain(cards_in_hand, burial):
+            if counts.get(code) == 2:
+                counts[code] = 1
+            else:
+                counts.pop(code, None)
+        return Counter(counts)
+
+    hand = Counter(cards_in_hand)
+    if burial:
+        hand = hand + Counter(burial)
+    unseen = Counter()
+    for code in _DECK_CODES:
+        n = 2 - played.get(code, 0) - hand.get(code, 0)
+        if n > 0:
+            unseen[code] = n
+    return unseen
 
 
 class Memory:
@@ -130,7 +156,6 @@ class Memory:
                 if left > 0:
                     self.known[code] = (decl["seat"], left)
 
-        hand = Counter(rnd.hands[seat])
         # The BANKER buried 8 cards itself — its own private information,
         # exactly like its hand, and it makes those cards provably
         # unavailable to opponents. Without this a banker that buried the
@@ -143,18 +168,7 @@ class Memory:
         # candidate 0 with no search at all. Codex audit, 2026-08-03).
         self.own_kitty_known = bool(own_kitty and rnd.banker == seat
                                     and rnd.buried)
-        if self.own_kitty_known:
-            hand = hand + Counter(rnd.buried)
-        self.unseen: Counter[str] = Counter()
-        # sorted: set iteration is hash-randomized PER PROCESS — unseen's
-        # insertion order fed the world sampler and made "fixed-seed" MC
-        # runs differ across processes (caught by the golden parity test,
-        # 2026-08-02; same bug class as the tournament-chunk incident).
-        played = self.played
-        for code in _DECK_CODES:
-            n = 2 - played.get(code, 0) - hand.get(code, 0)
-            if n > 0:
-                self.unseen[code] = n
+        self.unseen = _unseen(self.played, rnd.hands[seat], rnd.buried if self.own_kitty_known else ())
 
     # ------------------------------------------------------------------ query
     @property

@@ -24,6 +24,7 @@ import random
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -1582,18 +1583,13 @@ def test_native_site_features_preserve_bury_and_declare_choices_and_values(
     env = unified_env(release50_packages, pair, {**release52_fly_env(), **SITES_ON})
     score = us.site_values
     scores = []
-    native_calls = []
+    native = Mock(wraps=us._leaf_counts_native)
+    expand = Mock(wraps=readout.leaf_scalars)
 
-    def capture(evaluator, positions, seats, site):
-        values = score(evaluator, positions, seats, site)
+    def capture(*args):
+        values = score(*args)
         scores.append(values)
         return values
-
-    counts = us._leaf_counts_native
-
-    def native(frame, leaves, width, kernel):
-        native_calls.append(len(leaves))
-        return counts(frame, leaves, width, kernel)
 
     monkeypatch.setattr(us, "site_values", capture)
     monkeypatch.setattr(us, "_leaf_counts_native", native)
@@ -1601,20 +1597,12 @@ def test_native_site_features_preserve_bury_and_declare_choices_and_values(
         control.setattr(us, "_native_leaf_counts", lambda: None)
         want = site_decisions(registry_bot(monkeypatch, env, P.SEED), SITE_SEEDS[0])
     reference_scores, scores = scores, []
-    assert not native_calls
-
-    scalar_batches = []
-    expand = readout.leaf_scalars
-
-    def tracked_scalars(*columns):
-        scalar_batches.append(len(columns[0]))
-        return expand(*columns)
-
-    monkeypatch.setattr(readout, "leaf_scalars", tracked_scalars)
+    native.assert_not_called()
+    monkeypatch.setattr(readout, "leaf_scalars", expand)
     got = site_decisions(registry_bot(monkeypatch, env, P.SEED), SITE_SEEDS[0])
-    assert sum(native_calls) == sum(len(values) for values in scores) > 0
-    assert scalar_batches == [len(values) for values in scores]
-    assert len(scalar_batches) < len(native_calls)
+    assert sum(len(call.args[1]) for call in native.call_args_list) == sum(map(len, scores)) > 0
+    assert [len(call.args[0]) for call in expand.call_args_list] == list(map(len, scores))
+    assert expand.call_count < native.call_count
     for name in ("bury", "declare"):
         assert got[name] == want[name]
         assert got[f"{name}_record"]["unified_value"] == want[f"{name}_record"]["unified_value"]

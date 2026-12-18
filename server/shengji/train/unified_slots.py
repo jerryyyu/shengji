@@ -735,11 +735,9 @@ def site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
 
 
 def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
-    """``positions`` (value leaves of a bury or declaration decision) scored by the readout from the
-    banker's first-lead frame, from each ``seats`` entry's team.  One trunk forward per distinct
-    banker view, kept in ``site`` for the rest of the decision.  A position that is not such a leaf,
-    or any model error, raises: the decision then falls back to its heuristic incumbent as on any
-    other search error, so no decision mixes readout and served values."""
+    """Score bury or declare leaves for each seat's team, caching one first-lead trunk forward
+    per banker view for the decision. Invalid leaves and model errors raise so the entire decision
+    falls back to the heuristic without mixing readout and served values."""
     from ..ai.belief_numpy import decision_inputs
     from ..ai.unified_readout_numpy import N_PLANES, leaf_scalars
     bot, m = evaluator.unified_bot, evaluator.unified_model

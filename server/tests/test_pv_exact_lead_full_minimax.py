@@ -166,9 +166,9 @@ def test_served_bot_leads_the_truly_better_card_only_with_the_variant(release50_
 
 
 
-@pytest.mark.parametrize('cap', [1.8, 2.0, 2.25])
+@pytest.mark.parametrize("cap, lifted", [(1.8, False), (2.0, False), (2.25, False), (2.25, True)])
 def test_lower_cap_reaches_minimax_and_keeps_baseline_on_expiry(
-        release50_packages, monkeypatch, cap):
+        release50_packages, monkeypatch, cap, lifted):
     import copy
     import numpy as np
     from shengji.train import pv_exact_deep
@@ -193,6 +193,9 @@ def test_lower_cap_reaches_minimax_and_keeps_baseline_on_expiry(
     base = (np.zeros(3), 1, 0, actions[0], 2)
     policy._tiebreak = {'baseline': True}
     before = copy.deepcopy(policy._tiebreak)
+    if lifted:
+        P.lift(policy)
+    elapsed_seconds = 601.0 if lifted else 2.01
     clock = [0.0]
     monkeypatch.setattr(pv.time, 'perf_counter', lambda: clock[0])
     original = pv_exact_deep.exact_root_means
@@ -202,8 +205,7 @@ def test_lower_cap_reaches_minimax_and_keeps_baseline_on_expiry(
         assert args[4] is pv._lead_only_leaf
         entered.append(True)
         policy._tiebreak = {'partial': True}
-        # Exercise the real leaf/scorer guard with elapsed time below the default cap.
-        clock[0] = 2.01
+        clock[0] = elapsed_seconds
         return original(*args, **kwargs)
 
     monkeypatch.setattr(pv_exact_deep, 'exact_root_means', elapsed)
@@ -211,8 +213,8 @@ def test_lower_cap_reaches_minimax_and_keeps_baseline_on_expiry(
                                          None, [0.0] * 3, base)
     state = policy._exact_lead
     assert entered == [True] and state['exact_lead_first_trick'] == 'minimax'
-    assert state['exact_lead_seconds'] == 2.01
-    if cap < 2.01:
+    assert state['exact_lead_seconds'] == elapsed_seconds
+    if not lifted and cap < elapsed_seconds:
         assert result is base
         assert state['exact_lead_status'] == 'abandoned'
         assert state['exact_lead_abandon_reason'] == 'soft_budget'

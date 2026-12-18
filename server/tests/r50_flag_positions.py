@@ -57,10 +57,13 @@ def replay(key: str, trick: int, pos: int):
 
 
 def lift(bot):
-    """The serving budget, the exact lead's deadline and the greedy finish's
-    deadline set far beyond any decision here, the same for every arm."""
-    bot.serving_budget_seconds = 600.0
-    bot.exact_lead_max_seconds = 300.0
+    """Compare the same bounded search on both arms, independent of solver speed.
+
+    The pure minimax solver can take minutes. Keep its node cap and serving
+    callbacks, but neither wall clock may cut a completed ballot short.
+    """
+    bot.serving_budget_seconds = float("inf")
+    bot.exact_lead_max_seconds = float("inf")
     if bot.leaf_greedy_deadline_ms:
         bot.leaf_greedy_deadline_ms = 600_000
     return bot

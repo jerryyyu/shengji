@@ -69,25 +69,26 @@ class HeuristicBot:
     def decide_bury(self, rnd: Round, seat: int) -> list[str]:
         assert rnd.ordering is not None
         o = rnd.ordering
-        hand = list(rnd.hands[seat])
+        hand = rnd.hands[seat]
         cnt = Counter(hand)
-        suit_len = Counter(o.eff_suit(c) for c in hand)
+        suit_len = Counter(map(o.eff_suit, hand))
+        multiplier = self._bury_points_mult(suit_len[TRUMP], BJ in cnt)
+        bonus = {s: self._bury_short_bonus(n) for s, n in suit_len.items() if s != TRUMP}
+        top = len(o.plain_ranks) - 1
 
         def keep_value(c: str) -> float:
-            if o.eff_suit(c) == TRUMP:
-                return 100 + o.level(c)
-            v = float(o.level(c))
-            if o.level(c) >= len(o.plain_ranks) - 1:
+            suit = o.eff_suit(c)
+            level = o.level(c)
+            if suit == TRUMP:
+                return 100 + level
+            v = float(level)
+            if level >= top:
                 v += 40  # aces
             if cnt[c] >= 2:
                 v += 25  # don't break pairs
-            v += points(c) * self._bury_points_mult(suit_len[TRUMP],
-                                                    hand.count("BJ") > 0)
-            v -= self._bury_short_bonus(suit_len[o.eff_suit(c)])  # shed short suits
-            return v
+            return v + points(c) * multiplier - bonus[suit]
 
-        ranked = sorted(hand, key=keep_value)
-        return ranked[:8]
+        return sorted(hand, key=keep_value)[:8]
 
     def _bury_short_bonus(self, suit_len: int) -> float:
         return (8 - min(suit_len, 8)) * 0.5

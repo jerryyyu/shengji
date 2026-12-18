@@ -13,6 +13,7 @@ import GoogleSignIn, { SignInUnavailable } from "./GoogleSignIn";
 import { followInfoLink } from "../support/route";
 import { useScreen } from "../telemetry";
 import { useCollection } from "../companion/feature";
+import { LineIcon } from "../LineIcon";
 
 /** A guest's chip, in the signed-in chip's place: the name's initial (the
  *  default portrait where the Collection is shown), the
@@ -34,7 +35,7 @@ export default function GuestChip({ compact = false }: { compact?: boolean }) {
         : <span className="avatar avatar-sm" aria-hidden="true">{shown.slice(0, 1).toUpperCase()}</span>}
       <span className="account-pill-name">{shown}</span>
       {pending ? null : <span className="account-pill-rating">{guestLine()}</span>}
-      {compact ? null : <span className="guest-pill-edit" aria-hidden="true">✎</span>}
+      {compact ? null : <LineIcon name="pencil" className="line-icon guest-pill-edit" />}
     </button>
   );
 }

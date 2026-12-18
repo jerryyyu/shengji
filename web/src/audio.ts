@@ -414,7 +414,13 @@ function loadClip(name: string, speculative = false): Promise<AudioBuffer | null
 
 function fetchClip(name: string, speculative: boolean): Promise<AudioBuffer | null> {
   const p = fetch(`/sounds/${name}.mp3?v=${SOUNDS_VERSION}`)
-    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${r.status}`))))
+    .then((r) => {
+      // Capacitor serves bundled MP3s with a non-HTTP URLResponse. WebKit
+      // exposes the bytes with status zero even when the file exists.
+      const bundled = r.status === 0 && r.url.startsWith("capacitor://localhost/sounds/");
+      if (!r.ok && !bundled) throw new Error(String(r.status));
+      return r.arrayBuffer();
+    })
     .then((ab) => ensureCtx().decodeAudioData(ab))
     .catch(() => {
       if (speculative) retryable.add(name);
@@ -589,10 +595,11 @@ export function announceState(state: GameState, seedOnly = false): void {
       // consecutiveness under the trump ordering, which this side cannot see.
       const isPair = n === 2 && p.cards[0] === p.cards[1];
       const shape = p.shape ?? (n === 1 ? "single" : isPair ? "pair" : "throw");
-      if (allTrump) play([VOICE_CLIPS.drawTrump]);
+      // A tractor is the bigger news, so it wins over "draw trump" on a trump lead.
+      if (shape === "tractor") play([VOICE_CLIPS.tractor]);
+      else if (allTrump) play([VOICE_CLIPS.drawTrump]);
       else if (shape === "single") play([p.cards[0]]);
       else if (shape === "pair") play([VOICE_CLIPS.pair, p.cards[0]]);
-      else if (shape === "tractor") play([VOICE_CLIPS.tractor]);
       else play([VOICE_CLIPS.throw]);
     } else playTick(); // followers: just a click (ruffs handled above)
   });

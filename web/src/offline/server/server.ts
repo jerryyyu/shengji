@@ -333,6 +333,16 @@ export class LocalRoom {
     this.logAction(["pass", seat]);
   }
 
+  clearInheritedPass(seat: number): void {
+    const rnd = this.round;
+    if (rnd?.phase === "declare" && rnd.passed.includes(seat)) {
+      rnd.passed.splice(rnd.passed.indexOf(seat), 1);
+      // Native replay must forget just this pass since the latest call.
+      const i = this.actions.map(([kind, s]) => kind === "pass" ? s : null).lastIndexOf(seat);
+      if (i >= 0) this.actions.splice(i, 1);
+    }
+  }
+
   removeIds(seat: number, cardIds: number[]): void {
     for (const i of cardIds) this.ids[seat].delete(i);
   }
@@ -1194,52 +1204,51 @@ export class LocalServer {
       const declared = this.declares(room, [seat], false);
       if (declared instanceof Promise) {
         await declared;
-        if (room.closed || room.round !== rnd) return;
       }
-      if (room.round !== rnd) return;
+      if (room.closed || room.round !== rnd) return;
       await sleep(this.clock, Math.max(0, DEAL_DELAY - (this.clock.now() - shown)));
     }
 
-    const first = this.declares(room, [0, 1, 2, 3], true);
-    let needsResponse = !(first instanceof Promise ? await first : first);
-    if (room.closed || room.round !== rnd || rnd.phase !== "declare") return;
-    for (let s = 0; s < 4; s++) {
-      if (this.drives(room, s) && !needsResponse) room.addPass(s);
-    }
-    let deadline = this.clock.now() + DECLARE_GRACE;
-    room.declareUntil = deadline;
-    this.broadcast(room);
-    let lastDeclaration = rnd.declaration;
+    const all = [0, 1, 2, 3];
+    let pending = all;
+    let last = rnd.declaration;
+    let deadline: number | null = null;
     for (;;) {
-      await sleep(this.clock, DECLARE_POLL);
-      if (room.closed || room.round !== rnd || rnd.phase !== "declare") return;
-      // the window moved on over a pause of the host page (paused())
+      if (deadline !== null) {
+        await sleep(this.clock, DECLARE_POLL);
+        if (room.closed || room.round !== rnd || rnd.phase !== "declare") return;
+        this.pauses.poll();
+      }
+      const before = rnd.declaration;
+      const wave = before === last ? pending : all;
+      if (wave.length) {
+        if (deadline !== null) deadline = Math.max(deadline, this.clock.now() + DECLARE_EXTEND);
+        const response = this.declares(room, wave, true);
+        const complete = response instanceof Promise ? await response : response;
+        if (room.closed || room.round !== rnd || rnd.phase !== "declare") return;
+        last = rnd.declaration;
+        if (!complete) pending = all;
+        else if (last === before) pending = [];
+        else if (!last || !wave.includes(last.seat) || !room.seats[last.seat].isBot) pending = all;
+        else {
+          // Only the caller and the rest of this sweep have seen the latest call.
+          const answered = wave.slice(wave.indexOf(last.seat));
+          pending = all.filter(s => !answered.includes(s) && room.seats[s].isBot && declareOptions(rnd, s).length);
+        }
+        for (const s of all) if (this.drives(room, s) && !pending.includes(s)) room.addPass(s);
+      }
+      if (deadline === null) {
+        room.declareUntil = deadline = this.clock.now() + DECLARE_GRACE;
+        this.broadcast(room);
+        continue;
+      }
+      // A host pause during a native reply can move the deadline while we wait.
       this.pauses.poll();
-      if (room.declareUntil !== null && room.declareUntil > deadline) deadline = room.declareUntil;
-      let respond = false;
-      if (needsResponse || rnd.declaration !== lastDeclaration) {
-        lastDeclaration = rnd.declaration;
-        deadline = Math.max(deadline, this.clock.now() + DECLARE_EXTEND);
-        respond = true;
-      }
-      if (respond) {
-        const again = this.declares(room, [0, 1, 2, 3], true);
-        needsResponse = !(again instanceof Promise ? await again : again);
-      }
-      if (room.closed || room.round !== rnd || rnd.phase !== "declare") return;
-      if (needsResponse) continue;
-      if (respond) {
-        if (rnd.declaration !== lastDeclaration) {
-          deadline = Math.max(deadline, this.clock.now() + DECLARE_EXTEND);
-        }
-        for (let s = 0; s < 4; s++) {
-          if (this.drives(room, s)) room.addPass(s);
-        }
-      }
-      const humans = room.seats.flatMap((s, i) => (!s.isBot && s.connected ? [i] : []));
-      if (!(humans.every((i) => rnd.passed.includes(i)) || this.clock.now() >= deadline)) {
+      deadline = Math.max(deadline, room.declareUntil ?? deadline);
+      if (last !== before) deadline = Math.max(deadline, this.clock.now() + DECLARE_EXTEND);
+      const waiting = room.seats.some((s, i) => !s.isBot && s.connected && !rnd.passed.includes(i));
+      if (pending.length || (waiting && this.clock.now() < deadline)) {
         if (deadline !== room.declareUntil) {
-          // a new declaration bought more time: the countdown shows it
           room.declareUntil = deadline;
           this.broadcast(room);
         }
@@ -1711,12 +1720,8 @@ export class LocalConnection {
     }
   }
 
-  /** A held seat's phone back by its token with another seat picked: the
-   *  player moves to that seat when it is free, and the one held is given
-   *  up, so the player sits in one seat. Before the start the lobby seat
-   *  moves (as a seat move); in a game the held seat is left by choice for
-   *  its bot and the picked one is taken over. False (the seat is resumed
-   *  in place) when the pick is the held seat, or not free. */
+  /** A returning player can move to a free seat, releasing the old one
+   *  to its bot during play. An unavailable pick resumes the held seat. */
   private moveChosen(room: LocalRoom, held: Seat, msg: Json): boolean {
     const want = msg.seat;
     const from = room.seatIndex(held);
@@ -1736,13 +1741,6 @@ export class LocalConnection {
     return true;
   }
 
-  /** A newcomer at a nearby game in progress takes the seat it picked
-   *  when that one may be taken, else the first that may (the hello's
-   *  rule), from this moment on. The seat changes hands in place: its hand,
-   *  its card ids and its place in the trick stay, and the bot stops
-   *  playing it. A new token, so whoever held the seat before cannot take
-   *  it back by theirs. No seat (every seat a connected person's or held,
-   *  or Allow joiners off) is the table-full refusal. */
   private takeOver(room: LocalRoom, msg: Json): void {
     const server = this.server;
     const claimable = nearbyClaimable(room, server.clock.now());
@@ -1752,6 +1750,7 @@ export class LocalConnection {
       this.sendDirect({ type: "error", code: "room_full", message: NEARBY_COPY.full });
       return;
     }
+    room.clearInheritedPass(pick);
     const seat = room.seats[pick];
     const took = seat.name;
     const fromPerson = !seat.isBot;

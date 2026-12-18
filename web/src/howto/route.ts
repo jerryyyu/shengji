@@ -21,21 +21,60 @@ function currentHash(): string {
   }
 }
 
+// Count only entries pushed by this guide. A deep link starts at depth
+// zero, and a browser Back restores the depth of the step it returns to.
+function depth(): number {
+  const n = window.history.state?.howtoDepth;
+  return parseHowto(currentHash()) && Number.isSafeInteger(n) && n > 0 && n < window.history.length ? n : 0;
+}
+
+let closing = false;
+
 export function openHowto(step = 1): void {
   try {
-    window.location.hash = step > 1 ? `#/howto/${step}` : "#/howto";
+    const hash = step > 1 ? `#/howto/${step}` : "#/howto";
+    if (closing || currentHash() === hash) return;
+    window.history.pushState({ howtoDepth: depth() + 1 }, "", hash);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
   } catch {
     /* a sandboxed location */
   }
 }
 
-export function closeHowto(): void {
+function leaveGuide(practice: boolean): boolean {
+  if (closing || !parseHowto(currentHash())) return false;
+  const landed = () => {
+    closing = false;
+    const play = window.location.pathname + window.location.search;
+    // A direct link has no opener. Practice always needs Play, even from Me.
+    if (parseHowto(currentHash())) window.history.replaceState(null, "", play);
+    else if (practice && currentHash()) window.history.pushState(null, "", play);
+  };
   try {
-    window.history.pushState(null, "", window.location.pathname + window.location.search);
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    const steps = depth();
+    if (steps) {
+      closing = true;
+      // Resolve the destination before the route listeners read the URL.
+      window.addEventListener("popstate", landed, { once: true, capture: true });
+      window.history.go(-steps);
+    } else {
+      landed();
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    }
+    return true;
   } catch {
-    /* a sandboxed location */
+    closing = false;
+    window.removeEventListener("popstate", landed, true);
+    return false;
   }
+}
+
+export function closeHowto(): void {
+  leaveGuide(false);
+}
+
+export function leaveForPractice(): boolean {
+  return leaveGuide(true);
 }
 
 export function useHowtoRoute(): HowtoRoute | null {

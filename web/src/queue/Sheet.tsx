@@ -1,12 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { useT } from "../i18n";
-import { prefersReducedMotion } from "../motion";
+import { DUR, prefersReducedMotion } from "../motion";
 import { useSheetDrag } from "./useSheetDrag";
 
 /** How long a sheet slides in or out, and its scrim fades; `.q-in` and
- *  `.q-out` in index.css use the same number. */
-export const SHEET_IN_MS = 320;
+ *  `.q-out` in index.css use the same token, --dur-sheet. */
+export const SHEET_IN_MS = DUR.sheet;
 
 /** What Tab can reach inside the sheet. */
 const FOCUSABLE =

@@ -32,7 +32,7 @@ const at = (m: M, x: number, y: number): [number, number] => [m[0] * x + m[2] * 
 
 interface Box { x: number; y: number; w: number; h: number }
 interface Fn { name: string; args: { v: number; unit: string }[]; mix?: { a: Fn[]; b: Fn[]; f: number } }
-interface Frame { offset: number; transform?: Fn[]; opacity?: number; easing?: string }
+interface Frame { offset: number; transform?: Fn[] | undefined; opacity?: number | undefined; easing?: string | undefined }
 interface Anim { name: string; ms: number; delay: number; count: number; easing: string; fill: string }
 interface Rule { path: string[][]; decl: [string, string][]; weight: number }
 
@@ -470,7 +470,7 @@ describe("the moves that answer the game", () => {
       .map((to): [string, Keyframe[], string] => [`look ${to.dir} ${to.lean}${to.up ? " up" : ""}`, lookFrames({ dir: 1, lean: 0, up: false }, to, true), "ease-out"]),
   ];
   /** How far the move goes past the figure's own box, sampled through its length by this file's evaluator. */
-  const swept = (frames: Keyframe[], easing: string, px: number) => {
+  const swept = (frames: readonly { offset?: number | null | undefined; transform?: string | number | null | undefined }[], easing: string, px: number) => {
     const list: Frame[] = frames.map((k, i) => ({ offset: k.offset ?? i / (frames.length - 1), transform: fns(String(k.transform)) }));
     const out = { l: 0, r: 0, up: 0, down: 0 };
     for (let n = 0; n <= 200; n++) {

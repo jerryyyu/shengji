@@ -217,7 +217,7 @@ describe("a game", () => {
     await mount({ page: "game", id: "g1" });
     await click(button("Remove from my games"));
     await click(button("Remove"));
-    expect(q("[role=alert]")?.textContent).toContain("Could not remove the game (500)");
+    expect(q("[role=alert]")?.textContent).toBe("Could not remove the game.");
     expect(q(".games-title")?.textContent).toBe("Game");
   });
 
@@ -395,5 +395,50 @@ describe("a cached list on refresh", () => {
     await renderList(key);
     expect(qa(".games-day-row")).toHaveLength(1);
     expect(button("Load more")).toBeUndefined();
+  });
+});
+
+describe("saved links across session changes", () => {
+  const player = { name: "Ana", email: "ana@example.com", name_shown: "Ana", display_name: null, picture: null };
+  beforeEach(async () => {
+    auth.reset();
+    routes["GET /api/auth/config"] = { status: 200, body: { google_client_id: "cid" } };
+    routes["GET /api/me"] = { status: 200, body: player };
+    await auth.init();
+  });
+  afterEach(() => { auth.reset(); });
+
+  it.each(["game", "replay"] as const)("recovers a lapsed %s link in place", async (page) => {
+    const replay = page === "replay";
+    const path = "GET /api/me/games/g1" + (replay ? "/rounds/3" : "");
+    routes[path] = { status: 401 };
+    await mount(replay ? { page, id: "g1", round: 3 } : { page, id: "g1" });
+    const hash = window.location.hash;
+    expect(button("Sign in")).toBeDefined();
+    routes[path] = { status: 200, body: replay ? roundFixture : { ...row("g1", 10), round_results: [] } };
+    act(() => auth.signedIn(player));
+    await settle();
+    expect(window.location.hash).toBe(hash);
+    expect(q(replay ? ".replay-caption" : ".games-round button")).not.toBeNull();
+    routes[path] = { status: 404 };
+    act(() => auth.signedIn({ ...player, email: "other@example.com" }));
+    expect(q(replay ? ".replay-caption" : ".games-round button")).toBeNull();
+    await settle();
+    expect(button("My games")).toBeDefined();
+    expect(auth.state.status).toBe("in");
+  });
+
+  it("ignores a late 401 after a fresh sign-in to the same account", async () => {
+    let refuse!: () => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => {
+      refuse = () => resolve({ status: 401 } as Response);
+    }));
+    await mount({ page: "replay", id: "g1", round: 3 });
+    routes["GET /api/me/games/g1/rounds/3"] = { status: 200, body: roundFixture };
+    act(() => auth.signedIn(player));
+    await settle();
+    await act(async () => { refuse(); });
+    expect(auth.state.status).toBe("in");
+    expect(q(".replay-caption")).not.toBeNull();
   });
 });

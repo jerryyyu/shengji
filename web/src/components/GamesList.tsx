@@ -9,7 +9,8 @@ import { GamesHead, GamesNotice, GamesUnavailable, SignInPrompt } from "./GamesS
 import ReplayView from "./ReplayView";
 import ConfirmSheet from "./ConfirmSheet";
 import { dayLabel } from "../home/dayLabel";
-import { cached, remember } from "../home/session";
+import { useAuth } from "../auth";
+import { cached, remember, viewerScope } from "../home/session";
 import { deltaText } from "../ratings/api";
 import { useScreen } from "../telemetry";
 import { t, tx, useT } from "../i18n";
@@ -20,7 +21,7 @@ function deltaClass(delta: number): string {
 
 /** The viewer's rating change, ▲/▼ as on the leaderboard; nothing for an
  *  unrated round or game. */
-export function RatingDelta({ delta, className = "" }: { delta?: number; className?: string }) {
+export function RatingDelta({ delta, className = "" }: { delta?: number | undefined; className?: string }) {
   if (delta === undefined) return null;
   return <span className={`rating-change ${deltaClass(delta)} ${className}`.trim()}>{deltaText(delta)}</span>;
 }
@@ -144,11 +145,11 @@ function roundLine(row: RoundResult | undefined): string {
 }
 
 /** A saved game's Continue: a new table at its last levels, shown only
- *  when the record has them. Replays are per round, in the game's list. */
+ *  for a complete record with both levels. Replays are per round, in the game's list. */
 function ContinueGame({ game }: { game: GameRow }) {
   const t = useT();
   const can = useCanContinue();
-  if (!hasLevels(game)) return null;
+  if (game.incomplete || !hasLevels(game)) return null;
   return (
     <div className="games-actions">
       <button type="button" className="btn gold games-continue" disabled={!can}
@@ -189,7 +190,7 @@ function GameView({ id }: { id: string }) {
   else if (!res.ok) {
     body = res.reason === "signed_out" ? <SignInPrompt />
       : res.reason === "not_found" ? <GamesUnavailable />
-      : <p className="lobby-error" role="alert">{t("me.games.gameFailed", { status: res.status || t("me.noConnection") })}</p>;
+      : <p className="lobby-error" role="alert">{t(res.status ? "me.games.gameFailed" : "me.noConnection")}</p>;
   } else {
     const game = res.data;
     const results = new Map((game.round_results ?? []).map((r) => [r.round, r]));
@@ -381,7 +382,7 @@ export function SavedGames({ onPlay, cacheKey, onReady, refreshRef }: {
   if (list.status === "loading") return <SkeletonRows kind="games" />;
   if (list.status === "failed") {
     return list.reason === "signed_out" ? <SignInPrompt />
-      : <p className="lobby-error" role="alert">{t("me.games.listFailed", { status: list.code || t("me.noConnection") })}</p>;
+      : <p className="lobby-error" role="alert">{t(list.code ? "me.games.listFailed" : "me.noConnection")}</p>;
   }
   if (list.games.length === 0) {
     return (
@@ -436,9 +437,10 @@ export function SavedGames({ onPlay, cacheKey, onReady, refreshRef }: {
  *  tab's Games section. */
 export default function GamesList({ route }: { route: GamesRoute }) {
   useScreen(route.page === "list" ? "games" : "game");
+  const scope = viewerScope(useAuth());
   let page;
   if (route.page === "replay") page = <ReplayView id={route.id} round={route.round} />;
   else if (route.page === "game") page = <GameView id={route.id} />;
   else page = null;
-  return <div className="screen games-screen">{page}</div>;
+  return <div key={scope} className="screen games-screen">{page}</div>;
 }

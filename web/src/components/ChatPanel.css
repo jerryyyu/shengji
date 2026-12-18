@@ -46,14 +46,14 @@
    row scrolls sideways rather than wrapping or squeezing them. */
 .chat-quick {
   display: flex; flex-wrap: nowrap; gap: 6px; flex-shrink: 0; padding: 8px 8px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  border-top: 1px solid rgba(var(--white-rgb), 0.12);
   overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
 }
 .chat-quick::-webkit-scrollbar { display: none; }
 .chat-quick + .chat-input { border-top: 0; }
 .chat-quick-btn {
-  appearance: none; flex: 1 0 auto; min-height: 36px; padding: 0 10px; border-radius: 18px;
-  border: 1px solid #3a4250; background: rgba(255, 255, 255, 0.06); color: #e9ecf2;
+  appearance: none; flex: 1 0 auto; min-height: 36px; padding: 0 10px; border-radius: var(--r-pill);
+  border: 1px solid var(--edge-raised); background: rgba(var(--white-rgb), 0.06); color: var(--text);
   font: inherit; font-size: var(--fs-14, 14px); white-space: nowrap; cursor: pointer;
 }
 .chat-quick-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }

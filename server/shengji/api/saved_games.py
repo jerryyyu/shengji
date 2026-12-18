@@ -92,7 +92,7 @@ class GameLink:
     # seat -> account whose link is open at that seat
     open: dict[int, int] = field(default_factory=dict)
     # the latest round_end summary, replayed into a row created after it
-    last_result: tuple[int, list, list] | None = None
+    last_result: tuple[int, list[str], list[int]] | None = None
     # A continuation: the game rounds already played before this table, so
     # this table's round n is game round n + round_offset.
     round_offset: int = 0
@@ -127,20 +127,20 @@ def _done(fut: "asyncio.Future[Any]") -> None:
         _count_failure(fut.exception())
 
 
-def _submit(method: str, *args: Any) -> None:
+def _submit(method: str, *args: Any, **kwargs: object) -> None:
     """Queue ``accounts.STORE.<method>(*args)`` on the link worker."""
-    bound: Callable[..., Any] = getattr(accounts.STORE, method)
+    bound = functools.partial(getattr(accounts.STORE, method), *args, **kwargs)
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         loop = None
     if loop is None:                # called off the loop (scripts, unit tests)
         try:
-            bound(*args)
+            bound()
         except Exception as exc:    # noqa: BLE001 - never raise into a game
             _count_failure(exc)
         return
-    loop.run_in_executor(_EXECUTOR, bound, *args).add_done_callback(_done)
+    loop.run_in_executor(_EXECUTOR, bound).add_done_callback(_done)
 
 
 async def after_link_writes(fn: Callable[..., Any], *args: Any) -> Any:
@@ -218,7 +218,7 @@ def _open(room: Any, link: GameLink, seat: int, user_id: int, from_round: int) -
     _submit("link_seat", link.header(), user_id, seat, from_round)
     if first:
         if link.last_result is not None:
-            _submit("record_round_end", link.id, *link.last_result)
+            _submit("record_round_end", link.id, link.last_result, incomplete=link.incomplete)
         if link.incomplete:
             link.incomplete_sent = True
         _maybe_purge()
@@ -292,8 +292,10 @@ def round_ended(room: Any, result: Any, finish: "accounts.RoundFinish | None" = 
     if link is None or room.game is None:
         return
     link.last_result = (link.game_round(room), list(result.new_levels), list(result.games_won))
+    # A full volume can lose both the log record and the immediate marker.
+    # Carry the gap in the same write as the levels used by Continue.
     if link.stored:
-        _submit("record_round_end", link.id, *link.last_result)
+        _submit("record_round_end", link.id, link.last_result, incomplete=link.incomplete)
     finish = finish or accounts.round_finish(room)
     if finish.accounts:
         _submit("record_play_days", finish)
@@ -452,9 +454,9 @@ def _parts(game: dict) -> list[dict]:
     return [first, *sorted(game.get("segments") or (), key=lambda p: int(p["first_round"]))]
 
 
-def _game_rounds(game: dict) -> tuple[dict[int, GameRound], bool]:
-    """(game round -> where it is logged, whether a scan stopped at the byte
-    cap). A round a later continuation also numbers is the continuation's:
+def _game_rounds(game: dict, rounds: dict[int, int]) -> tuple[dict[int, GameRound], bool]:
+    """Return the round index and whether a scan was capped or missed
+    a linked round or the latest start. A later continuation takes precedence:
     a table continues after the latest finished round, so a round its
     predecessor left unfinished is replaced."""
     parts = _parts(game)
@@ -468,7 +470,7 @@ def _game_rounds(game: dict) -> tuple[dict[int, GameRound], bool]:
             n = int(part["first_round"]) + local - 1
             if until is None or n < until:
                 out[n] = GameRound(part, seg, local)
-    return out, truncated
+    return out, truncated or game["last_round"] not in out or not rounds.keys() <= out.keys()
 
 
 def _round_records(where: GameRound | None, n: int) -> list[dict]:
@@ -647,7 +649,7 @@ def _detail(user_id: int, game_id: str) -> dict | None:
     if found is None:
         return None
     game, rounds = found
-    logged, truncated = _game_rounds(game)
+    logged, incomplete = _game_rounds(game, rounds)
     out = _summary(game, rounds,
                    accounts.STORE.current_seat_names([game["id"]], 1).get(game["id"]))
     _add_rating(out, accounts.STORE.game_ratings(user_id, [game["id"]]).get(game["id"]))
@@ -655,7 +657,6 @@ def _detail(user_id: int, game_id: str) -> dict | None:
     results = []
     for n, seat in rounds.items():
         if n not in logged:
-            out["incomplete"] = True
             continue
         records = _round_records(logged[n], n)
         end = next((r for r in records if r["e"] == "round_end"), None)
@@ -665,8 +666,7 @@ def _detail(user_id: int, game_id: str) -> dict | None:
             if n in deltas:
                 row["rating_delta"] = int(round(deltas[n]))
             results.append(row)
-    if truncated:
-        out["incomplete"] = True
+    out["incomplete"] = out["incomplete"] or incomplete
     out["round_results"] = results
     return out
 
@@ -693,7 +693,9 @@ def resume_point(user_id: int, game_id: str) -> dict | None:
     stored = teams_levels(game["final_levels"])
     if stored is None or game.get("incomplete"):
         return None
-    logged, _truncated = _game_rounds(game)
+    logged, incomplete = _game_rounds(game, rounds)
+    if incomplete:
+        return None
     for n in sorted(logged, reverse=True):
         end = next((r for r in _round_records(logged[n], n) if r["e"] == "round_end"), None)
         if end is None:
@@ -734,7 +736,7 @@ def _round(user_id: int, game_id: str, n: int) -> dict | None:
     game, rounds = found
     if n not in rounds:
         return None
-    records = _round_records(_game_rounds(game)[0].get(n), n)
+    records = _round_records(_game_rounds(game, rounds)[0].get(n), n)
     if not records:
         return None
     seat = rounds[n]

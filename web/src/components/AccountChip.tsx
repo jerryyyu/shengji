@@ -6,6 +6,7 @@ import { fetchStats } from "../ratings/api";
 import { Avatar } from "../home/HomeShell";
 import { openTab } from "../home/route";
 import { useT } from "../i18n";
+import { LineIcon } from "../LineIcon";
 
 /** The signed-in player's chip: avatar, the name they play under and their
  *  rating once it has loaded. One button that opens Me, where the name is
@@ -33,7 +34,7 @@ export default function AccountChip({ user, compact = false }: { user: AuthUser;
       <Avatar user={user} />
       <span className="account-pill-name">{name}</span>
       {rating !== null ? <span className="account-pill-rating">{rating.toLocaleString("en-US")}</span> : null}
-      {device && !compact ? <span className="guest-pill-edit" aria-hidden="true">✎</span> : null}
+      {device && !compact ? <LineIcon name="pencil" className="line-icon guest-pill-edit" /> : null}
     </button>
   );
 }

@@ -217,7 +217,7 @@ No list can settle it. Ours puts twelve in S tier: Sheng Ji, Bridge, Dou Dizhu, 
 
 ### How did you rank 100 card games?
 
-Fun at a table with other people, how long skill keeps paying off, and how easy it is to find players, in person, in clubs or in apps. That's why the solo games sit in D tier, and why a deep game with a small player base, like Hungarian Tarokk, sits lower than its rules alone would put it.
+Fun at a table with other people, how long skill keeps paying off, and how easy it is to find players, in person, in clubs or in apps. That's why the solo games sit in D tier, and why a deep game with a small player base, like Hungarian Tarokk, sits lower than its rules alone would put it. More games like that, with how rarely each is looked up, are in [little-known card games](/guides/underrated-card-games).
 
 ### Why is poker only C tier?
 

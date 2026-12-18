@@ -12,7 +12,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { SHORT_VIEWPORT, TABLET_SCREEN, TABLET_UPRIGHT } from "./phoneLayout";
 
-const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+// tokens.css first, as index.css imports it
+const css = readFileSync(new URL("./tokens.css", import.meta.url), "utf8") + readFileSync(new URL("./index.css", import.meta.url), "utf8");
 
 const PHONE_BLOCK = ":where(.phone-landscape) {";
 const TABLET_BLOCK = "\n.tablet-table {";
@@ -553,7 +554,7 @@ describe("phone controls", () => {
     expect(on.background).toBe("var(--gold)");
     expect(on["box-shadow"]).toBe("none");
     expect(on.animation).toBeUndefined();
-    expect(rule(block, ".opponent.on-turn .opp-name").color).toBe("#1a1a1a");
+    expect(rule(block, ".opponent.on-turn .opp-name").color).toBe("var(--ink-dark)");
     expect(rule(block, ".opponent .turn-dots").display).toBe("inline-block");
     // on turn the fill stands for the seat: the dot is hidden but keeps its room
     expect(rule(block, ".opponent.on-turn .seat-dot").visibility).toBe("hidden");
@@ -633,7 +634,7 @@ describe("phone controls", () => {
 
   it("gives every seat label one height, radius and type size; ready is a small check", () => {
     const o = rule(block, ".opponent");
-    expect([o.height, o["border-radius"]]).toEqual(["var(--header-h)", "999px"]);
+    expect([o.height, o["border-radius"]]).toEqual(["var(--header-h)", "var(--r-pill)"]);
     for (const sel of [".opponent.pos-left, .opponent.pos-right", ".opponent.pos-left", ".opponent.pos-right", ".opponent.pos-top"]) {
       expect(rule(block, sel).height ?? "var(--header-h)").toBe("var(--header-h)");
       expect(rule(block, sel)["border-radius"]).toBeUndefined();
@@ -661,8 +662,9 @@ describe("phone controls", () => {
 
   it("puts felt text on the dark pill", () => {
     for (const sel of [".lead-tag", ".declare-tag", ".deal-deck-count"]) {
-      expect(rule(block, sel).background).toMatch(/^rgba\(8, 20, 14, 0\.7\d\)$/);
+      expect(rule(block, sel).background).toMatch(/^rgba\(var\(--felt-ink-rgb\), 0\.7\d\)$/);
     }
+    expect(css).toContain("--felt-ink-rgb: 8, 20, 14;");
   });
 });
 
@@ -844,16 +846,16 @@ describe("the one toast at the table", () => {
   }
 });
 
-describe("the round-end dialog in a turned portrait game", () => {
-  it("takes the table's quarter turn itself, since the top layer ignores the .app transform", () => {
-    const app = css.match(/\.app\.rotated \{[^}]*\}/)?.[0] ?? "";
-    const modal = css.match(/\.app\.rotated dialog\.modal-backdrop:modal \{[^}]*\}/)?.[0] ?? "";
-    const turn = /transform:\s*([^;]+);/;
-    expect(modal).not.toBe("");
-    expect(modal.match(turn)?.[1]).toBe(app.match(turn)?.[1]);
-    for (const decl of ["width: 100dvh", "height: 100dvw", "transform-origin: top left", "--frame-w: 100dvh"]) {
-      expect(modal).toContain(decl);
+describe("overlays in a turned portrait game", () => {
+  it("turns top-layer dialogs and the seat portal with the table and keeps report actions reachable", () => {
+    const sheet = readFileSync(new URL("./components/OpponentActions.css", import.meta.url), "utf8");
+    const overlays = rule(css, "body:has(.app.rotated) > .opp-actions-scrim, .app.rotated dialog.conn-lost:modal, .app.rotated dialog.modal-backdrop:modal");
+    const app = rule(css, ".app.rotated");
+    for (const key of ["transform", "width", "height", "transform-origin", "--frame-w", "--frame-h"]) {
+      expect(overlays[key]).toBe(app[key]);
     }
+    expect(rule(sheet, ".opp-actions")).toMatchObject({ "max-height": "100%", "overflow-y": "auto" });
+    expect(rule(sheet, ".opp-actions-row")["min-height"]).toBe("44px");
   });
 });
 
@@ -971,7 +973,7 @@ describe("the lobby on a phone, upright or sideways", () => {
     const i = css.indexOf("@media (max-width: 600px) and (pointer: coarse), (max-height: 500px) and (pointer: coarse) {\n  .lobby-screen,");
     expect(i).toBeGreaterThan(-1);
     const block = css.slice(i, css.indexOf("\n}\n", i));
-    expect(block).toContain("background: linear-gradient(180deg, var(--panel)");
+    expect(block).toContain("background: linear-gradient(180deg, var(--page)");
     expect(block).toMatch(/\.lobby-screen > \.panel,[\s\S]*border: 0;[\s\S]*box-shadow: none;/);
   });
 });

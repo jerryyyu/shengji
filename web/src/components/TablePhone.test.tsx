@@ -2,6 +2,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { GameState, HandCard, StatePlayer } from "../protocol";
+import { cards, player, state } from "./tablePhone.testutil";
 
 const tableRenders = vi.hoisted(() => ({ hud: 0 }));
 vi.mock("./Hud", async (importOriginal) => {
@@ -53,22 +54,6 @@ const { noteReceipt } = await import("../stateReceipt");
 const { default: Hand } = await import("./Hand");
 const { telemetry } = await import("../telemetry");
 const { setNearbySession, setOffline } = await import("../offlineMode");
-
-function player(seat: number, over: Partial<StatePlayer> = {}): StatePlayer {
-  return { seat, name: seat ? `Bot ${seat}` : "You", is_bot: seat !== 0, connected: true,
-    team: (seat % 2) as 0 | 1, cards_left: 25, is_banker: false, takeover_in: null,
-    controller: seat ? "bot" : "human", reserved_for: null, reserved_secs: null, ...over };
-}
-const cards = (n: number): HandCard[] => Array.from({ length: n }, (_, i) => ({ id: i + 1, code: `S${(i % 9) + 2}` }));
-
-function state(over: Partial<GameState> = {}): GameState {
-  return {
-    type: "state", room: "T", you: 0, phase: "play", players: [0, 1, 2, 3].map((s) => player(s)),
-    hand: cards(25), levels: ["2", "2"], games_won: [0, 0], banker: 1, trump: null, turn: 1,
-    declare_options: [], current_declaration: null, passed: [], trick: null, last_trick: null,
-    attacker_points: 0, kitty_count: 8, round_result: null, message: null, notice: null, ...over,
-  };
-}
 
 // audio.ts unlocks an AudioContext on the first click; jsdom has none
 beforeAll(() => {
@@ -371,24 +356,6 @@ describe("sending a play", () => {
 });
 
 
-it("resends an unanswered play once after reconnecting to the unchanged authoritative state", () => {
-  const unchanged = state({ turn: 0, trick: { leader: 0, plays: [] } });
-  render(unchanged);
-  act(() => host.querySelectorAll<HTMLButtonElement>(".hand .card.clickable")[0].click());
-  const play = () => host.querySelector<HTMLButtonElement>(".action-bar .btn.primary")!;
-  act(() => play().click());
-  expect(sent).toHaveLength(1);
-  for (const status of ["closed", "connecting", "open"]) {
-    act(() => { link.status = status; for (const fn of link.statusListeners) fn(status); });
-  }
-  serverSays({ ...unchanged, type: "state" });
-  render({ ...unchanged });
-  expect(sent).toEqual([{ type: "play", card_ids: [1] }, { type: "play", card_ids: [1] }]);
-  expect(play().disabled).toBe(true);           // the resend is in flight
-  render({ ...unchanged, hand: unchanged.hand.slice(1), turn: 1 });
-  expect(sent).toHaveLength(2);
-});
-
 describe("a pending action across a reconnect", () => {
   const reconnect = () => {
     for (const status of ["closed", "connecting", "open"]) {
@@ -404,6 +371,44 @@ describe("a pending action across a reconnect", () => {
   const burying = (over: Partial<GameState> = {}) => state({
     phase: "bury", turn: 0, hand: cards(33), banker: 0,
     players: [player(0, { is_banker: true, cards_left: 33 }), player(1), player(2), player(3)], ...over });
+
+  it("resends an unanswered play once after reconnecting to the unchanged authoritative state", () => {
+    deliver(playing());
+    pick(0);
+    act(() => primary().click());
+    const delayed = playing();
+    noteReceipt(delayed, link.generation);
+    reconnect();
+    render(delayed);
+    expect(sent).toHaveLength(1);
+    const resumed = playing();
+    serverSays(resumed);
+    deliver(resumed);
+    expect(sent).toEqual([{ type: "play", card_ids: [1] }, { type: "play", card_ids: [1] }]);
+    expect(primary().disabled).toBe(true);
+    deliver(playing({ hand: resumed.hand.slice(1), turn: 1 }));
+    expect(sent).toHaveLength(2);
+  });
+
+  it("waits for the resumed hand before accepting a fresh play", () => {
+    deliver(playing());
+    pick(0);
+    reconnect();
+    expect(primary().disabled).toBe(true);
+    deliver(playing());
+    expect(primary().disabled).toBe(false);
+  });
+
+  it.each([{ room: "OTHER" }, { hand: [{ id: 1, code: "HA" }, ...cards(25).slice(1)] }])(
+    "does not resend after a table or face change with reused card IDs (%#)", (change) => {
+      deliver(playing());
+      pick(0);
+      act(() => primary().click());
+      reconnect();
+      deliver(playing(change));
+      expect(sent).toHaveLength(1);
+      expect(selected()).toEqual([]);
+    });
 
   it("play that never committed: it goes again once on the new connection; a second loss frees Play with the selection kept", () => {
     render(playing());

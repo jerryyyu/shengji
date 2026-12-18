@@ -11,10 +11,11 @@ import { conn } from "./ws";
 import { NEARBY_SESSION, OFFLINE, subscribeOffline } from "./offlineMode";
 import { subscribeLink, type DropCause } from "./link";
 import { setReviewReporter, type Trigger as ReviewTrigger } from "./reviewPrompt";
-import { isZh } from "./i18n";
-import { DeviceStamps, playedBefore, type Lang } from "./telemetryStamps";
+import { locale } from "./i18n";
+import { DeviceStamps, playedBefore, type Lang, type Script } from "./telemetryStamps";
 import { setInviteReporter, type InviteStep, type InviteVia } from "./codes";
 import type { CompanionKind } from "./companion/look";
+import type { HeardSource } from "./heardFrom";
 
 export type Screen =
   | "play" | "howto" | "name_sheet" | "duo_sheet" | "room" | "waiting_table"
@@ -140,7 +141,9 @@ type Event =
   | ({ e: "companion_round"; t: number } & CompanionRound)
   | { e: "watch_open"; t: number; kind: WatchKind; from: WatchFrom }
   | { e: "watch_leave"; t: number; by: WatchBy; secs: number; kind?: WatchKind }
-  | { e: "watch_to_play"; t: number; secs: number; by: WatchBy };
+  | { e: "watch_to_play"; t: number; secs: number; by: WatchBy }
+  | { e: "heard"; t: number; source: HeardSource }
+  | { e: "heard_shown"; t: number };
 
 export const FLUSH_MS = 10_000;
 export const FLUSH_AT = 20;
@@ -227,11 +230,16 @@ export function platform(): Platform {
   }
 }
 
-function lang(): Lang {
+/** The page's language, and for Chinese its script; `lang` stays `zh` for
+ *  both scripts so readers of `lang` alone still see one Chinese. */
+function langStamps(): { lang: Lang; script?: Script } {
   try {
-    return isZh() ? "zh" : "en";
+    const loc = locale();
+    if (loc === "zh-Hans") return { lang: "zh", script: "Hans" };
+    if (loc === "zh-Hant") return { lang: "zh", script: "Hant" };
+    return { lang: "en" };
   } catch {
-    return "en";
+    return { lang: "en" };
   }
 }
 
@@ -339,8 +347,8 @@ export class Telemetry {
 
   /** The batch's bucket stamps; a bucket the device cannot tell is left out,
    *  and `automated` is sent only when true. */
-  private bucketStamps(): { days_since_first?: string; session_n?: string; lang: Lang; automated?: true } {
-    const out: { days_since_first?: string; session_n?: string; lang: Lang; automated?: true } = { lang: lang() };
+  private bucketStamps(): { days_since_first?: string; session_n?: string; lang: Lang; script?: Script; automated?: true } {
+    const out: { days_since_first?: string; session_n?: string; lang: Lang; script?: Script; automated?: true } = langStamps();
     if (automated()) out.automated = true;
     try {
       const days = this.stamps.days();
@@ -492,6 +500,22 @@ export class Telemetry {
   /** An online round began `secs` after a watch that ended `by`. */
   watchToPlay(secs: number, by: WatchBy): void {
     this.push({ e: "watch_to_play", t: now(), secs: clamp(secs, 0, MAX_WATCH_SECS), by });
+  }
+
+  /** The one install-source answer (heardFrom.ts), or "skip" for a
+   *  dismiss; sent at once, and counted by the server apart from every
+   *  other event. */
+  heard(source: HeardSource): void {
+    this.push({ e: "heard", t: now(), source });
+    this.flush();
+  }
+
+  /** The install-source ask was drawn (heardFrom.ts), so its answers can be
+   *  read against the asks; sent at once, since the page may close with the
+   *  ask open, and counted by the server apart from every other event. */
+  heardShown(): void {
+    this.push({ e: "heard_shown", t: now() });
+    this.flush();
   }
 
   turnDone(turn: TurnDone): void {

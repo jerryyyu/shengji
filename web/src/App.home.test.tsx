@@ -81,7 +81,7 @@ beforeEach(() => {
       : url === "/api/me" ? { name: "Jerry Yu", email: "j@x", picture: null, display_name: null, name_shown: "Jerry", ...meExtra }
       : url === "/api/me/stats" ? STATS
       : url.startsWith("/api/me/games?") ? { games: [], next_before: null }
-      : url.startsWith("/api/leaderboard") ? { period: "week", players: [], me: null, anchor: { name: "Sheng Ji bot", rating: 1500 } }
+      : url.startsWith("/api/leaderboard") ? { period: "all", players: [], me: null, anchor: { name: "Sheng Ji bot", rating: 1500 } }
       : null;
     return { status: body ? 200 : 404, json: async () => body ?? {} } as Response;
   }) as typeof fetch;
@@ -366,15 +366,12 @@ describe("tab context", () => {
   const seg = (label: string) =>
     [...host.querySelectorAll<HTMLButtonElement>(".segmented-btn")].find((b) => b.textContent === label)!;
 
-  it("returning to a tab resumes its section, period and scroll, with the last data drawn at once", async () => {
+  it("returning to a tab resumes its section and scroll, with the last data drawn at once", async () => {
     await renderApp();
     await go("Me");
     expect(seg("Stats").getAttribute("aria-pressed")).toBe("true");
     await act(async () => { seg("Games").click(); await new Promise((r) => setTimeout(r, 0)); });
     await go("Leaderboard");
-    // this fixture's week is empty, so the board opens on All time
-    expect(seg("All time").getAttribute("aria-pressed")).toBe("true");
-    await act(async () => { seg("All time").click(); await new Promise((r) => setTimeout(r, 0)); });
     scrollTo(host.querySelector(".lb-page")!, 240);
     await go("Me");
     expect(window.location.hash).toBe("#/me/games");
@@ -384,7 +381,6 @@ describe("tab context", () => {
     globalThis.fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
       String(input).startsWith("/api/leaderboard") ? new Promise<Response>(() => {}) : real(input, init)) as typeof fetch;
     await go("Leaderboard");
-    expect(seg("All time").getAttribute("aria-pressed")).toBe("true");
     expect(host.querySelector(".lb-list")).not.toBeNull();
     expect(host.querySelector(".lb-page [role=status]")).toBeNull();
     expect(host.querySelector(".lb-page")!.scrollTop).toBe(240);

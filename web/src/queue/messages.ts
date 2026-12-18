@@ -136,6 +136,8 @@ export interface QueueStateMsg {
    *  one room, a waiting table); the same across re-renders of one panel.
    *  Send it back with a Start or Join. */
   panel_seq?: number;
+  /** The server still holds your waiting-table Start at room capacity. */
+  start_held?: boolean;
   /** Asked "still here?" at a table with no timer: answer with table_here
    *  before then, or you leave the table (queue_removed idle). */
   still_here_until?: number | null;

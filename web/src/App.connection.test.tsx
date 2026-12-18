@@ -112,6 +112,33 @@ it("at the table the full screen comes 30 s after the drop, when the server's se
   expect(lost()?.textContent).toContain("A bot holds your seat.");
 });
 
+it("a dropped Nearby seat retries the host without offering a solo bot game", async () => {
+  const { ws, LOST_AFTER_MS } = await mount();
+  const mode = await import("./offlineMode");
+  const link = vi.fn(() => new FakeWS() as unknown as WebSocket);
+  act(() => {
+    mode.setOffline(true);
+    mode.setNearbySession(true);
+    ws.conn.useNearby(link);
+  });
+  act(() => latest().open());
+  act(() => latest().deliver(playing));
+  act(() => latest().close());
+  act(() => { vi.advanceTimersByTime(LOST_AFTER_MS); });
+  expect(lost()).not.toBeNull();
+  expect(host.querySelector(".conn-lost-bots")).toBeNull();
+  expect(lost()?.querySelector(".conn-lost-body")).toBeNull();
+  expect(lost()?.hasAttribute("aria-describedby")).toBe(false);
+  const attempts = link.mock.calls.length;
+  act(() => host.querySelector<HTMLButtonElement>(".conn-lost-retry")!.click());
+  act(() => { vi.advanceTimersByTime(0); });
+  expect(link).toHaveBeenCalledTimes(attempts + 1);
+  act(() => latest().open());
+  act(() => latest().deliver(playing));
+  expect(lost()).toBeNull();
+  expect(host.querySelector(".table-screen")).not.toBeNull();
+});
+
 it("at the table a drop shows the pill, Retry at 10 s, the full screen at 30 s, and a reconnect resumes the seat and clears it", async () => {
   const { ws, RETRY_AFTER_MS, LOST_AFTER_MS } = await mount();
   ws.saveName("Me");
@@ -537,4 +564,59 @@ it("leaving the table lets a held seat line go: it does not come back at the nex
   expect(host.querySelector(".table-screen")).toBeNull();
   expect(toast.heldToastKey()).toBeNull();
   expect(host.querySelector(".toast.held")).toBeNull();
+});
+
+function navigate(pathname: string, hash = "") {
+  Object.assign(window.location, { pathname, hash });
+  act(() => { window.dispatchEvent(new Event("popstate")); });
+}
+
+it.each(["/privacy", "/terms", "/support", "/#/howto/10"])(
+  "keeps %s readable through an outage and restores recovery immediately on Play", async (path) => {
+    const { LOST_AFTER_MS } = await mount();
+    const [pathname, hash] = path.split("#");
+    navigate(pathname, hash ? "#" + hash : "");
+    expect(host.querySelector(".games-title, .howto-page")).not.toBeNull();
+    expect(banner()).toBeNull();
+    act(() => { vi.advanceTimersByTime(LOST_AFTER_MS); });
+    expect(lost()).toBeNull();
+    navigate("/");
+    expect(lost()).not.toBeNull();
+    recover();
+    expect(lost()).toBeNull();
+  },
+);
+
+it("still warns a seated player reading the rules about takeover", async () => {
+  const { LOST_AFTER_MS } = await mount();
+  act(() => latest().open());
+  act(() => latest().deliver(playing));
+  navigate("/", "#/howto/10");
+  expect(host.querySelector(".howto-page")).not.toBeNull();
+  act(() => latest().close());
+  expect(banner()).not.toBeNull();
+  act(() => { vi.advanceTimersByTime(LOST_AFTER_MS); });
+  expect(lost()?.textContent).toContain("A bot holds your seat.");
+});
+
+it("waits for the new socket's declaration options even after the seat token arrives", async () => {
+  await mount();
+  const declaring = { ...playing, phase: "declare", turn: null, trick: null, trump: null,
+    hand: [{ id: 1, code: "S2" }], declare_options: [[1]], declare_deadline: 4 };
+  act(() => latest().open());
+  act(() => latest().deliver({ type: "resume", token: "tok-1", gen: 1 }));
+  act(() => latest().deliver(declaring));
+  const choices = () => [...host.querySelectorAll<HTMLButtonElement>(".action-bar button")];
+  expect(choices().map((button) => button.disabled)).toEqual([false, false]);
+  act(() => latest().close());
+  recover();
+  const back = latest();
+  act(() => back.deliver({ type: "resume", token: "tok-1", gen: 2 }));
+  expect(choices().map((button) => button.disabled)).toEqual([true, true]);
+  act(() => { for (const button of choices()) button.click(); });
+  expect(back.sent.some((m) => m.type === "declare" || m.type === "pass_declare")).toBe(false);
+  act(() => back.deliver({ ...declaring, declare_options: [] }));
+  expect(choices().map((button) => button.disabled)).toEqual([false]);
+  act(() => choices()[0].click());
+  expect(back.sent.filter((m) => m.type === "pass_declare")).toHaveLength(1);
 });

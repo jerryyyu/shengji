@@ -24,6 +24,8 @@ const NAMES_A_LANGUAGE = new Set<string>(["language.en", "language.zh", "languag
 const SAME_IN_EVERY_LANGUAGE = new Set<string>([
   "table.jokerFace", "table.quickGg", "table.rankJ", "table.rankQ", "table.rankK", "table.rankA",
   "howto.throw.vs",
+  // a brand name, written the same in every language
+  "home.heardTiktok",
 ]);
 
 const HAN = /\p{Script=Han}/u;

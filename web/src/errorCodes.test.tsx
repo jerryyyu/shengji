@@ -35,7 +35,7 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 const realMatchMedia = window.matchMedia;
 /** Every toast shown since the app rendered, in order. */
-let shown: { text: string; sub?: string; info?: boolean }[];
+let shown: { text: string; sub?: string | undefined; info?: boolean | undefined }[];
 
 beforeEach(() => {
   FakeWS.all = [];

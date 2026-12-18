@@ -18,7 +18,7 @@ import GamesList from "./components/GamesList";
 import { useGamesRoute } from "./replay/route";
 import { setContinueHandler } from "./replay/continueGame";
 import HowTo from "./howto/HowTo";
-import { closeHowto, useHowtoRoute } from "./howto/route";
+import { leaveForPractice, useHowtoRoute } from "./howto/route";
 import { randomName } from "./randomName";
 import SupportPage from "./support/SupportPage";
 import PrivacyPage from "./support/PrivacyPage";
@@ -29,6 +29,7 @@ import MePage from "./components/MePage";
 import HomeShell from "./home/HomeShell";
 import CollectionPage from "./components/CollectionPage";
 import { IdentitySheet } from "./components/GuestChip";
+import { HeardAsk } from "./components/HeardSheet";
 import { openTab, useHomeRoute } from "./home/route";
 import { noteReceipt } from "./stateReceipt";
 import { haptic, hideSplash, lockFor, setBackGesture, setGameMode, startShell } from "./native";
@@ -375,6 +376,7 @@ export default function App() {
   // a tap.
   const canPractice = status === "open" && !seatedAnywhere;
   const practice = () => {
+    if (!leaveForPractice()) return;
     if (!guestName.name.trim() && account.status !== "in") guestName.fill(randomName());
     // Offline the game stays on this device, as the offline table's Start's
     // does; the table itself is not opened, so the Play tab that shows while
@@ -383,7 +385,6 @@ export default function App() {
     if (offline) clearSavedRoom();
     else rounds.noteEntry("queue");
     conn.send({ type: "create_room", name: startName(account), start: true, bot_level: "beginner" });
-    closeHowto();
   };
   // The tabs' pages keep the tab bars over a game too; the Your table pill
   // on them leads back to the game.
@@ -434,10 +435,13 @@ export default function App() {
       {hostLeft && nearbyUi ? (
         <ConnectionPill status={status} inRoom={inRoom} inGame={false}
                         ended={{ title: nearbyUi.NEARBY_COPY.hostLeft, onLeave: () => nearbyUi.nearbyJoin.cancel() }} />
-      ) : offline && !inRoom ? null : <ConnectionPill status={status} inRoom={inRoom} inGame={game !== null} pill={!playNoTable} />}
+      ) : offline && !inRoom ? null : <ConnectionPill status={status} inRoom={inRoom} inGame={game !== null}
+          reading={!seatedAnywhere && !!(infoRoute || howtoRoute)} pill={!playNoTable} />}
       {screenIsTable ? null : <Toast />}
       {/* the one identity sheet: a guest's chip, Edit name and every Sign in */}
       <IdentitySheet />
+      {/* the one install-source ask, on the Play tab after a new player's first finished round */}
+      <HeardAsk calm={playNoTable && status === "open" && !offline && linkPrompt === null} />
       {linkPrompt && status === "open" && seatedAnywhere ? (
         // a link to another table while seated: the leave sheet, asked about the link
         <LeaveSheet context={linkLeaveContext(game, q)} title={t("roundend.leaveToJoin", { code: linkPrompt })}

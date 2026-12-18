@@ -17,10 +17,10 @@ interface ChatProps {
   you: number;
   /** The companion look of the person at a seat, for each line's portrait;
    *  without it every line shows the default. */
-  lookOf?: (seat: number) => string | null | undefined;
+  lookOf?: ((seat: number) => string | null | undefined) | undefined;
   /** Where a line goes: room chat unless a waiting table sends its own.
    *  `phrase`: the quick phrase `text` words in this player's language. */
-  onSend?: (text: string, phrase?: string) => void;
+  onSend?: ((text: string, phrase?: string) => void) | undefined;
 }
 
 interface BodyProps extends ChatProps {

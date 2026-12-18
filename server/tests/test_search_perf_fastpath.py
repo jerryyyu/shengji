@@ -16,7 +16,7 @@ from shengji.engine.round import Round
 from shengji.train import _slots_fast, pv_tree_search as search, unified_slots as us
 
 
-def _tiny_readout_model() -> urn.UnifiedReadoutNumpy:
+def _tiny_readout_model(dtype: type[np.float32] | type[np.float64] = np.float32) -> urn.UnifiedReadoutNumpy:
     rng = np.random.default_rng(42)
     trunk_cfg = {
         "d": 16, "heads": 2, "enc_layers": 1, "xattn_layers": 1,
@@ -40,7 +40,7 @@ def _tiny_readout_model() -> urn.UnifiedReadoutNumpy:
         k: (rng.standard_normal(s) * 0.1).astype(np.float32)
         for k, s in urn.readout_shapes(cfg).items()
     }
-    return urn.UnifiedReadoutNumpy(cfg, trunk_w, head_w, readout_w, {"temperature": 1.0})
+    return urn.UnifiedReadoutNumpy(cfg, trunk_w, head_w, readout_w, {"temperature": 1.0}, dtype=dtype)
 
 
 def test_cwv_math_residual_add_bias_parity() -> None:
@@ -66,6 +66,11 @@ def test_readout_non_aliasing_and_near_tie_value_ordering() -> None:
     s_mat = rng.standard_normal((54, 4)).astype(np.float32)
     ctx = rng.standard_normal((8,)).astype(np.float32)
     fused = model.fused_stem((s_mat, ctx))
+    # Only the completed fold should round to the serving dtype.
+    double = _tiny_readout_model(dtype=np.float64)
+    for actual, reference in zip(fused, double.fused_stem((s_mat, ctx)), strict=True):
+        assert actual.dtype == np.float32
+        np.testing.assert_array_equal(actual, reference.astype(np.float32))
     planes_a = (rng.random((12, 486)) < 0.08).astype(np.uint8)
     scalars_a = rng.standard_normal((12, 12)).astype(np.float32)
     planes_b = (rng.random((12, 486)) < 0.08).astype(np.uint8)

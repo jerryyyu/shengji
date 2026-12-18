@@ -442,3 +442,23 @@ describe("a seated joiner's random frames, paced under the rate limit", () => {
     for (let s = 0; s < 4; s++) if (s !== t.joiners[0].seat) expect(rnd.hands[s].length).toBeGreaterThan(0);
   });
 });
+
+it("shows the extended reply time on the first frame of a late call", async () => {
+  const t = new NearbyTable(191, 1, 0, { ready: () => true, decide: async () => null });
+  await t.open();
+  const j = await t.join("Mei", { seat: 1 });
+  t.send(t.host, { type: "table_start_bots" });
+  await t.settle(() => t.lastState(j)?.phase === "declare", 100_000);
+  await t.advance(4.8);
+  const single = (t.lastState(t.host)!.declare_options as number[][]).find(ids => ids.length === 1);
+  t.send(t.host, { type: "declare", card_ids: single });
+  await t.settle(() => !!t.lastState(j)?.current_declaration, 1000);
+  expect(t.lastState(j)?.current_declaration).toEqual({ seat: 0, cards: ["H2"] });
+  expect(t.lastState(j)?.declare_deadline).toBe(3);
+  await t.advance(1);
+  const pair = (t.lastState(j)!.declare_options as number[][]).find(ids => ids.length === 2);
+  expect(pair).toBeDefined();
+  t.send(j, { type: "declare", card_ids: pair });
+  await t.advance(0.1);
+  expect(t.lastState(t.host)?.current_declaration).toEqual({ seat: 1, cards: ["S2", "S2"] });
+});

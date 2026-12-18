@@ -2882,7 +2882,9 @@ async def run_deal(room: Room) -> None:
             pending = _pending_declare_replies(room, rnd, wave, before=before, complete=complete)
             last_declaration = rnd.declaration
             if wave:
-                rnd.passed.update(s for s in range(4) if room.seats[s].is_bot and s not in pending)
+                for s in range(4):
+                    if room.seats[s].is_bot and s not in pending:
+                        rnd.passed.add(s)
             if deadline is None:
                 room.declare_until = deadline = loop.time() + DECLARE_GRACE
                 await broadcast(room)

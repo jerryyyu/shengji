@@ -1204,9 +1204,8 @@ export class LocalServer {
       const declared = this.declares(room, [seat], false);
       if (declared instanceof Promise) {
         await declared;
-        if (room.closed || room.round !== rnd) return;
       }
-      if (room.round !== rnd) return;
+      if (room.closed || room.round !== rnd) return;
       await sleep(this.clock, Math.max(0, DEAL_DELAY - (this.clock.now() - shown)));
     }
 
@@ -1219,7 +1218,6 @@ export class LocalServer {
         await sleep(this.clock, DECLARE_POLL);
         if (room.closed || room.round !== rnd || rnd.phase !== "declare") return;
         this.pauses.poll();
-        deadline = Math.max(deadline, room.declareUntil ?? deadline);
       }
       const before = rnd.declaration;
       const wave = before === last ? pending : all;
@@ -1244,11 +1242,13 @@ export class LocalServer {
         this.broadcast(room);
         continue;
       }
+      // A host pause during a native reply can move the deadline while we wait.
+      this.pauses.poll();
+      deadline = Math.max(deadline, room.declareUntil ?? deadline);
       if (last !== before) deadline = Math.max(deadline, this.clock.now() + DECLARE_EXTEND);
       const waiting = room.seats.some((s, i) => !s.isBot && s.connected && !rnd.passed.includes(i));
       if (pending.length || (waiting && this.clock.now() < deadline)) {
         if (deadline !== room.declareUntil) {
-          // a new declaration bought more time: the countdown shows it
           room.declareUntil = deadline;
           this.broadcast(room);
         }

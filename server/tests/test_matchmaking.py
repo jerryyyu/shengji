@@ -2208,6 +2208,24 @@ def _wait_until(pred, timeout=15.0):
     raise AssertionError("condition never held")
 
 
+def _hold_at_first_trick_boundary(srv, portal, room, monkeypatch):
+    """Keep zero-delay bots from finishing the round while the joiner's socket opens."""
+    boundary = Event()
+    auto_mode = srv._auto_mode
+
+    def until_boundary(table, seat):
+        if table is room and table.round.phase == "play" and table.round.history:
+            boundary.set()
+            return None
+        return auto_mode(table, seat)
+
+    monkeypatch.setattr(srv, "_auto_mode", until_boundary)
+    room.seats[0].away = True
+    portal.call(srv.kick_bots, room)
+    assert boundary.wait(15.0), "bots never completed the first trick"
+    assert len(room.round.history) == 1
+
+
 def test_ws_join_then_leave_gives_the_seat_back_to_a_bot_with_a_cooldown(
         wsenv, monkeypatch):
     srv, store, client, clock = wsenv
@@ -2216,14 +2234,8 @@ def test_ws_join_then_leave_gives_the_seat_back_to_a_bot_with_a_cooldown(
     alice, alice_headers = _user(store, "alice", "Alice")
     with client.websocket_connect("/ws", headers=host_headers) as h, \
             client.websocket_connect("/ws", headers=alice_headers) as a:
-        h.send_json({"type": "queue_join"})
-        _drain(h, "queue_state")
-        h.send_json({"type": "table_start_bots"})
-        code = _drain(h, "match_started")["room"]
-        room = srv.rooms[code]
-        room.seats[0].away = True                    # the bot plays the host's seat too
-        client.portal.call(srv.kick_bots, room)
-        _wait_until(lambda: room.round is not None and room.round.phase == "play")
+        code, room = _start_ranked(srv, h)
+        _hold_at_first_trick_boundary(srv, client.portal, room, monkeypatch)
         a.send_json({"type": "queue_join"})
         offer = _drain(a, "queue_state")["offer"]
         assert offer["room"] == code and offer["pick"] == 2
@@ -2260,21 +2272,16 @@ def test_ws_leaving_the_round_joined_mid_way_leaves_the_next_rated_round_uncappe
     alice, alice_headers = _user(store, "alice", "Alice")
     with client.websocket_connect("/ws", headers=host_headers) as h, \
             client.websocket_connect("/ws", headers=alice_headers) as a:
-        h.send_json({"type": "queue_join"})
-        _drain(h, "queue_state")
-        h.send_json({"type": "table_start_bots"})
-        code = _drain(h, "match_started")["room"]
-        room = srv.rooms[code]
-        room.seats[0].away = True                    # the bot plays the host's seat too
-        client.portal.call(srv.kick_bots, room)
-        _wait_until(lambda: room.round is not None and room.round.phase == "play")
-        a.send_json({"type": "queue_join"})
-        assert _drain(a, "queue_state")["offer"]["room"] == code
-        a.send_json({"type": "open_table_join", "room": code, "seat": 2})
-        _drain(a, "match_started")
-        _wait_until(lambda: room.seats[2].user_id == alice)
-        round_no = room.game.round_no
-        assert room.seats[2].joined_round == round_no
+        code, room = _start_ranked(srv, h)
+        with monkeypatch.context() as hold:
+            _hold_at_first_trick_boundary(srv, client.portal, room, hold)
+            a.send_json({"type": "queue_join"})
+            assert _drain(a, "queue_state")["offer"]["room"] == code
+            a.send_json({"type": "open_table_join", "room": code, "seat": 2})
+            _drain(a, "match_started")
+            _wait_until(lambda: room.seats[2].user_id == alice)
+            round_no = room.game.round_no
+            assert room.seats[2].joined_round == round_no
         if how == "leave":
             a.send_json({"type": "table_leave"})
             _drain(a, "left")
@@ -2357,22 +2364,17 @@ def test_a_newcomer_leaving_at_the_end_of_the_round_it_joined_has_no_cooldown(
     alice, alice_headers = _user(store, "alice", "Alice")
     with client.websocket_connect("/ws", headers=host_headers) as h, \
             client.websocket_connect("/ws", headers=alice_headers) as a:
-        h.send_json({"type": "queue_join"})
-        _drain(h, "queue_state")
-        h.send_json({"type": "table_start_bots"})
-        code = _drain(h, "match_started")["room"]
-        room = srv.rooms[code]
-        room.seats[0].away = True                    # the bot plays the host's seat too
-        client.portal.call(srv.kick_bots, room)
-        _wait_until(lambda: room.round is not None and room.round.phase == "play")
-        a.send_json({"type": "queue_join"})
-        offer = _drain(a, "queue_state")["offer"]
-        assert offer["room"] == code and offer["pick"] == 2
-        a.send_json({"type": "open_table_join", "room": code, "seat": 2})
-        _drain(a, "match_started")
-        _wait_until(lambda: room.seats[2].user_id == alice)
-        round_no = room.game.round_no
-        assert room.seats[2].joined_round == round_no
+        code, room = _start_ranked(srv, h)
+        with monkeypatch.context() as hold:
+            _hold_at_first_trick_boundary(srv, client.portal, room, hold)
+            a.send_json({"type": "queue_join"})
+            offer = _drain(a, "queue_state")["offer"]
+            assert offer["room"] == code and offer["pick"] == 2
+            a.send_json({"type": "open_table_join", "room": code, "seat": 2})
+            _drain(a, "match_started")
+            _wait_until(lambda: room.seats[2].user_id == alice)
+            round_no = room.game.round_no
+            assert room.seats[2].joined_round == round_no
         # the bot plays Alice's cards for her; it stands in for her own plays,
         # so that cover is not itself read as abandoning the round
         monkeypatch.setattr(srv, "_joined_round_ended", lambda room: None)
@@ -3605,31 +3607,23 @@ def test_ws_a_joined_seat_reconnecting_gets_joined_round_in_its_state_frames(wse
     host, host_headers = _user(store, "host", "Host")
     alice, alice_headers = _user(store, "alice", "Alice")
     with client.websocket_connect("/ws", headers=host_headers) as h:
-        h.send_json({"type": "queue_join"})
-        _drain(h, "queue_state")
-        h.send_json({"type": "table_start_bots"})
-        code = _drain(h, "match_started")["room"]
-        room = srv.rooms[code]
-        room.seats[0].away = True
-        client.portal.call(srv.kick_bots, room)
-        _wait_until(lambda: room.round is not None and room.round.phase == "play")
+        code, room = _start_ranked(srv, h)
+        _hold_at_first_trick_boundary(srv, client.portal, room, monkeypatch)
         with client.websocket_connect("/ws", headers=alice_headers) as a:
             a.send_json({"type": "queue_join"})
             assert _drain(a, "queue_state")["offer"]["room"] == code
             a.send_json({"type": "open_table_join", "room": code, "seat": 2})
-            assert _drain(a, "match_started")["joining"] is True
-            _wait_until(lambda: room.seats[2].user_id == alice)
+            joined = _drain_all(a, {"match_started", "state"})
+            assert joined["match_started"]["joining"] is True
+            assert joined["state"]["joined_round"] is True
         round_no = room.game.round_no
         assert room.seats[2].joined_round == round_no and room.seats[2].user_id == alice
         with client.websocket_connect("/ws", headers=alice_headers) as a2:
             a2.send_json({"type": "table_join", "expect": "room", "code": code, "name": "Alice"})
-            seen = []
-            for _ in range(80):
-                msg = a2.receive_json()
-                seen.append(msg["type"])
-                if msg["type"] == "state" and msg.get("room") == code:
-                    break
-            assert "match_started" not in seen
+            frames = _frames_until(a2, lambda m: m["type"] == "state" and m.get("room") == code,
+                                   "the reconnected seat's state")
+            assert all(m["type"] != "match_started" for m in frames)
+            msg = frames[-1]
             assert msg["type"] == "state" and msg["you"] == 2
             assert room.game.round_no == round_no and msg["phase"] != "round_end"
             assert msg["joined_round"] is True
@@ -4533,9 +4527,7 @@ def test_ws_leaving_a_casual_table_one_joined_is_free_but_the_table_stays_barred
         # the bot plays the host's seat too: away needs the move timer, which
         # a casual room keeps off, so the test turns it on for the host alone
         room.move_timer = True
-        room.seats[0].away = True
-        client.portal.call(srv.kick_bots, room)
-        _wait_until(lambda: room.round is not None and room.round.phase == "play")
+        _hold_at_first_trick_boundary(srv, client.portal, room, monkeypatch)
         a.send_json({"type": "queue_join", "mode": "casual"})
         offer = _drain(a, "queue_state")["offer"]
         assert offer["room"] == code and offer["pick"] == 2

@@ -43,6 +43,22 @@ def _tiny_readout_model(dtype: type[np.float32] | type[np.float64] = np.float32)
     return urn.UnifiedReadoutNumpy(cfg, trunk_w, head_w, readout_w, {"temperature": 1.0}, dtype=dtype)
 
 
+@pytest.mark.parametrize("dtype", ["float32", "float64"])
+def test_layer_norm_preserves_bits_and_read_only_inputs(dtype: str) -> None:
+    rng = np.random.default_rng(19)
+    x = rng.standard_normal((8, 54, 128)).astype(dtype)
+    x[0] = 1
+    x.flags.writeable = False
+    w, b = rng.standard_normal((2, 128)).astype(dtype)
+    for rows in (x, x[:, ::2], x[1], x[1, 0]):
+        mu = rows.mean(-1, keepdims=True)
+        var = ((rows - mu) ** 2).mean(-1, keepdims=True)
+        expected = (rows - mu) / np.sqrt(var + bn.LAYERNORM_EPS) * w + b
+        actual = bn._ln(rows, w, b)
+        assert actual.tobytes() == expected.tobytes()
+        assert not np.shares_memory(actual, rows)
+
+
 def test_cwv_math_residual_add_bias_parity() -> None:
     if urn._residual_add_bias is None:
         pytest.skip("compiled _cwv_math extension unavailable")

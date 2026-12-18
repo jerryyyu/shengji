@@ -493,3 +493,18 @@ def test_completed_resume_preserves_existing_history_consumer(tmp_path, monkeypa
                 np.testing.assert_array_equal(actual[key], expected[entry["path"]][key])
     assert manifest_path.read_bytes() == manifest_bytes
     assert manifest_path.stat().st_mtime_ns == manifest_mtime
+
+
+def test_live_residual_mask_matches_full_feasibility_through_play(cluster):
+    from shengji.ai.belief_numpy import decision_inputs
+
+    coverage = set()
+    for d in bl.iter_decisions(cluster):
+        mem = bl.actor_memory(d.rnd, d.seat, d.refusals)
+        row = decision_inputs(d.rnd, d.seat, d.refusals, mem)
+        expected = bl.feasible_mask(d.rnd, d.seat, mem)
+        expected &= (row["n_c"] > 0)[:, None]
+        expected &= (row["sizes"] > 0)[None, :]
+        np.testing.assert_array_equal(row["M"], expected, strict=True)
+        coverage.add((any(mem.voids.values()), mem.own_kitty_known))
+    assert coverage == {(False, False), (False, True), (True, False), (True, True)}

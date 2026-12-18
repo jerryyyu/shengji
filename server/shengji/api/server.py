@@ -524,10 +524,15 @@ class Seat:
     table_sent: dict | None = field(default=None, repr=False, compare=False)
 
 
+def _relaxed_play_module():
+    from ..train import relaxed_play
+    return relaxed_play
+
+
 def make_relaxed_bot(served, seed: int):
     """``served`` wrapped as the relaxed level (RELAXED_BOT), or ``served``
     itself when the scorer package is missing or fails its sha256."""
-    from ..train import relaxed_play
+    relaxed_play = _relaxed_play_module()
     try:
         return relaxed_play.build_casual(served, RELAXED_SF_PACKAGE, seed=seed,
                                          sha256=RELAXED_SF_SHA256)
@@ -541,7 +546,7 @@ def make_relaxed_bot(served, seed: int):
 def make_beginner_bot(served, seed: int):
     """``served`` wrapped as the Beginner level (BEGINNER_BOT), or ``served``
     itself when the scorer package is missing or fails its sha256."""
-    from ..train import relaxed_play
+    relaxed_play = _relaxed_play_module()
     try:
         return relaxed_play.build_beginner(served, RELAXED_SF_PACKAGE, seed=seed,
                                            sha256=RELAXED_SF_SHA256)
@@ -2027,6 +2032,21 @@ async def _compute_bot_turn_off_loop(
     return result
 
 
+def _search_free_play(snapshot: _BotTurnSnapshot) -> bool:
+    """Admission follows the pinned player, even if the live seat changes."""
+    if snapshot.phase != "play":
+        return False
+    bot = snapshot.bot_copy
+    if isinstance(bot, ranked_bots.RankedBots):
+        if snapshot.level not in ranked_bots.RELAXED_LEVELS:
+            return False
+        bot = bot.relaxed
+    # Keep the optional scorer module off the Advanced-only path.
+    if getattr(bot, "mode", None) != "search_free":
+        return False
+    return isinstance(bot, _relaxed_play_module().RelaxedBot)
+
+
 async def _paced_bot_step(room: Room, seat: int, *,
                           turn_started: float | None = None,
                           mode: str = "bot",
@@ -2057,7 +2077,8 @@ async def _paced_bot_step(room: Room, seat: int, *,
                            phase=snapshot.phase, event=kind, **fields)
         try:
             decision = await run_model_search(
-                lambda: _compute_bot_turn_off_loop(snapshot), emit)
+                lambda: _compute_bot_turn_off_loop(snapshot), emit,
+                search_free=_search_free_play(snapshot))
         except Exception:
             # No silent policy downgrade or commit of a partially advanced
             # snapshot. Leave the live state/RNG intact and make the failure

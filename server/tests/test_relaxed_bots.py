@@ -295,3 +295,57 @@ def test_the_mistake_dashboard_excludes_beginner_rounds(tmp_path):
     path.write_text("".join(json.dumps(r) + "\n" for r in marked))
     rounds, notes = md.load_prod([str(path)])
     assert rounds == [] and notes["rounds excluded: standard bots"] > 0
+
+
+@pytest.mark.parametrize("level,ranked", [("standard", False), ("beginner", True)])
+def test_search_free_play_can_commit_while_advanced_is_busy(relaxed_env, tmp_path, monkeypatch, level, ranked):
+    from types import SimpleNamespace
+
+    from shengji.api import model_serving, ranked_bots
+
+    monkeypatch.setattr(model_serving, "_CONCURRENCY", 1)
+    game = _play_state(11)
+    rnd = game.round
+    seat = rnd.turn
+    room = server.Room(code="FAST", game=game, log_dir=tmp_path, bot_seed=21, bot_level=level,
+                       seats=[server.Seat(str(s), is_bot=True) for s in range(4)])
+    room.ids = [dict(enumerate(hand)) for hand in rnd.hands]
+    room._kitty_given = True
+    room.bot.served.evaluator = SimpleNamespace(backend="numpy")
+    if ranked:
+        room.bot_levels = ranked_bots.SeatLevels(standard={seat}, level=level)
+        room.bot = ranked_bots.RankedBots(room.bot, room.bot_levels, level)
+    control = server._compute_bot_turn(server._snapshot_bot_turn(room, seat, "bot"))
+
+    async def scenario():
+        async with model_serving._semaphore():
+            prepared = await asyncio.wait_for(server._paced_bot_step(room, seat, minimum_turn_seconds=0), 2)
+            assert prepared.decision.cards == control.cards
+            assert "candidates" in prepared.decision.snapshot.bot_copy.last_decision_record
+            assert server._commit_bot_turn(room, prepared)
+            assert rnd.turn != seat
+
+    asyncio.run(scenario())
+
+
+def test_only_pinned_search_free_card_plays_get_the_separate_slot(relaxed_env, tmp_path):
+    from dataclasses import replace
+
+    from shengji.api import ranked_bots
+
+    game = _play_state(11)
+    seat = game.round.turn
+    room = server.Room(code="PINS", game=game, log_dir=tmp_path, bot_seed=21, bot_level="standard",
+                       seats=[server.Seat(str(s), is_bot=True) for s in range(4)])
+    room.bot_levels = ranked_bots.SeatLevels(standard={seat})
+    room.bot = ranked_bots.RankedBots(room.bot, room.bot_levels)
+    standard = server._snapshot_bot_turn(room, seat, "bot")
+    room.bot_levels.standard.clear()
+    advanced = server._snapshot_bot_turn(room, seat, "bot")
+    room.bot_levels.standard.add(seat)
+    assert server._search_free_play(standard)
+    assert not server._search_free_play(advanced)
+    assert not server._search_free_play(replace(standard, phase="bury"))
+    assert not server._search_free_play(replace(standard, bot_copy=room.bot.served))
+    standard.bot_copy.relaxed.mode = "search"
+    assert not server._search_free_play(standard)

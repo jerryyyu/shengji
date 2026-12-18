@@ -11,6 +11,7 @@ import sqlite3
 from contextlib import closing
 from dataclasses import replace
 
+import numpy as np
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -165,6 +166,37 @@ def test_a_fit_is_written_whole_and_only_the_newest_are_kept(tmp_path):
     with closing(sqlite3.connect(store.path)) as conn:
         assert [r[0] for r in conn.execute("SELECT id FROM ladder_fits ORDER BY id")] == ids[2:]
         assert {r[0] for r in conn.execute("SELECT fit_id FROM ladder_ratings")} == set(ids[2:])
+
+
+def test_an_unconverged_fit_is_never_saved_and_the_rounds_stay_eligible(tmp_path, monkeypatch):
+    store = LadderStore(tmp_path / "ladder.db")
+    _house(store)
+    _league(store, games=60)
+    good = ratings.refit(store)
+    assert good is not None
+    _league(store, games=62, order=[60, 61])
+    monkeypatch.setattr(ratings, "MAX_ITERATIONS", 1)
+    assert ratings.refit(store) is None
+    latest = store.latest_fit()
+    assert latest is not None and latest.id == good and latest.n_rounds == 1200
+    monkeypatch.undo()
+    again = ratings.refit(store)
+    latest = store.latest_fit()
+    assert again is not None and latest is not None and latest.id == again and latest.n_rounds == 1240
+
+
+def test_an_exhausted_line_search_is_not_convergence():
+    class Refuses:
+        """Every step away from zero raises the loss."""
+
+        def loss(self, theta: np.ndarray) -> float:
+            return 0.0 if not theta.any() else 1.0
+
+        def derivatives(self, theta: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            return np.ones_like(theta), np.eye(len(theta))
+
+    theta, _hess, _it, converged = ratings._newton(Refuses(), np.zeros(2))  # type: ignore[arg-type]
+    assert not converged and not theta.any()
 
 
 # ------------------------------------------------------- the leaderboard

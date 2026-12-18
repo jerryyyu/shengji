@@ -15,8 +15,9 @@ gauge. Every other bot carries ``PRIOR_GAMES`` virtual drawn rounds against
 1000, and each banker edge a Gaussian prior around the human ladder's
 value, so a bot that won or lost everything still has a finite rating and
 the Hessian is always invertible. Newton's method with step halving runs
-for at most ``MAX_ITERATIONS``; the standard errors are the square roots of
-the inverse Hessian's diagonal at the optimum.
+for at most ``MAX_ITERATIONS``, and a fit that does not converge is never
+saved. The standard errors are the square roots of the inverse Hessian's
+diagonal at the optimum.
 
 **What counts** is what the table marked: only rounds of ``finished`` games
 stored with ``rated`` (``LadderStore.rated_rounds``). A game with a house
@@ -33,6 +34,7 @@ random.
 from __future__ import annotations
 
 import json
+import logging
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -45,6 +47,8 @@ from ..api.ratings import (ADVANCED_BOT_RATING, BANKER_ADVANTAGE_DECLARED, BANKE
                            STANDARD_BOT_RATING, round_score)
 from .store import Bot, LadderStore, RatingRow, RoundRow
 
+log = logging.getLogger(__name__)
+
 ANCHORS: Mapping[str, float] = {"h_standard": STANDARD_BOT_RATING, "h_r56": ADVANCED_BOT_RATING}
 PRIOR_MEAN = STANDARD_BOT_RATING
 PRIOR_GAMES = 2.0
@@ -53,6 +57,7 @@ BANKER_PRIOR_SD = 50.0
 PROVISIONAL_ROUNDS = 30
 PROVISIONAL_PARTNERS = 4
 MAX_ITERATIONS = 100
+MAX_HALVINGS = 40
 TOLERANCE = 1e-6
 # a refit runs this often, or sooner once this many games have finished
 FIT_EVERY_S = 3600.0
@@ -158,21 +163,25 @@ class _Objective:
 
 def _newton(obj: _Objective, theta: Array) -> tuple[Array, Array, int, bool]:
     """The minimum from ``theta``, the Hessian there, the iterations used,
-    and whether the last step fell under ``TOLERANCE``."""
+    and whether it converged: a full Newton step under ``TOLERANCE``. A line
+    search that finds no lower loss within ``MAX_HALVINGS`` ends the fit
+    unconverged; a higher loss is never accepted."""
     loss = obj.loss(theta)
     for it in range(1, MAX_ITERATIONS + 1):
         grad, hess = obj.derivatives(theta)
         step = np.linalg.solve(hess, grad)
+        if float(np.abs(step).max(initial=0.0)) < TOLERANCE:
+            return theta, hess, it, True
         t = 1.0
-        while True:
+        for _ in range(MAX_HALVINGS):
             trial = theta - t * step
             trial_loss = obj.loss(trial)
-            if trial_loss <= loss or t < 1e-9:
+            if trial_loss <= loss:
+                theta, loss = trial, trial_loss
                 break
             t *= 0.5
-        theta, loss = trial, trial_loss
-        if float(np.abs(t * step).max(initial=0.0)) < TOLERANCE:
-            return theta, obj.derivatives(theta)[1], it, True
+        else:
+            return theta, hess, it, False
     return theta, obj.derivatives(theta)[1], MAX_ITERATIONS, False
 
 
@@ -219,12 +228,17 @@ def fit(rounds: Rounds, *, anchors: Mapping[str, float] = ANCHORS, include: Iter
 
 def refit(store: LadderStore) -> int | None:
     """Fit every rated round and save it as the newest fit. Returns its id,
-    or None when no rated round has arrived since the last fit."""
+    or None when no rated round has arrived since the last fit or the fit
+    did not converge; an unconverged fit is never saved, so the board keeps
+    the last good one and the next period fits the same rounds again."""
     rounds = store.rated_rounds()
     last = store.latest_fit()
     if len(rounds) == (last.n_rounds if last is not None else 0):
         return None
     result = fit(rounds, include=[b for b in ANCHORS if store.bot(b) is not None])
+    if not result.converged:
+        log.warning("ladder ratings fit did not converge rounds=%d iterations=%d", result.n_rounds, result.iterations)
+        return None
     gauge = json.dumps({"anchors": dict(ANCHORS), "prior_games": PRIOR_GAMES,
                         "banker": {"declared": result.banker[0], "preset": result.banker[1]},
                         "iterations": result.iterations, "converged": result.converged}, sort_keys=True)

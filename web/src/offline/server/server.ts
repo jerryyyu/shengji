@@ -333,6 +333,16 @@ export class LocalRoom {
     this.logAction(["pass", seat]);
   }
 
+  clearInheritedPass(seat: number): void {
+    const rnd = this.round;
+    if (rnd?.phase === "declare" && rnd.passed.includes(seat)) {
+      rnd.passed.splice(rnd.passed.indexOf(seat), 1);
+      // Native replay must forget just this pass since the latest call.
+      const i = this.actions.map(([kind, s]) => kind === "pass" ? s : null).lastIndexOf(seat);
+      if (i >= 0) this.actions.splice(i, 1);
+    }
+  }
+
   removeIds(seat: number, cardIds: number[]): void {
     for (const i of cardIds) this.ids[seat].delete(i);
   }
@@ -1710,12 +1720,8 @@ export class LocalConnection {
     }
   }
 
-  /** A held seat's phone back by its token with another seat picked: the
-   *  player moves to that seat when it is free, and the one held is given
-   *  up, so the player sits in one seat. Before the start the lobby seat
-   *  moves (as a seat move); in a game the held seat is left by choice for
-   *  its bot and the picked one is taken over. False (the seat is resumed
-   *  in place) when the pick is the held seat, or not free. */
+  /** A returning player can move to a free seat, releasing the old one
+   *  to its bot during play. An unavailable pick resumes the held seat. */
   private moveChosen(room: LocalRoom, held: Seat, msg: Json): boolean {
     const want = msg.seat;
     const from = room.seatIndex(held);
@@ -1735,13 +1741,6 @@ export class LocalConnection {
     return true;
   }
 
-  /** A newcomer at a nearby game in progress takes the seat it picked
-   *  when that one may be taken, else the first that may (the hello's
-   *  rule), from this moment on. The seat changes hands in place: its hand,
-   *  its card ids and its place in the trick stay, and the bot stops
-   *  playing it. A new token, so whoever held the seat before cannot take
-   *  it back by theirs. No seat (every seat a connected person's or held,
-   *  or Allow joiners off) is the table-full refusal. */
   private takeOver(room: LocalRoom, msg: Json): void {
     const server = this.server;
     const claimable = nearbyClaimable(room, server.clock.now());
@@ -1751,6 +1750,7 @@ export class LocalConnection {
       this.sendDirect({ type: "error", code: "room_full", message: NEARBY_COPY.full });
       return;
     }
+    room.clearInheritedPass(pick);
     const seat = room.seats[pick];
     const took = seat.name;
     const fromPerson = !seat.isBot;

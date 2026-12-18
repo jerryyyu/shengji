@@ -114,3 +114,20 @@ describe("a kept token's join with a seat picked", () => {
     expect(t.room!.seats[1].isBot).toBe(true);
   }, 60_000);
 });
+
+it("lets a new owner answer in the remaining declaration window", async () => {
+  const t = new NearbyTable(9, 1, 0.05);
+  await t.open(false);
+  t.send(t.host, { type: "table_start_bots" });
+  await t.settle(() => t.room?.round?.phase === "declare" && t.room.round.passed.includes(1));
+  expect(t.room!.round!.passed).toContain(1);
+  const actions = [...t.room!.actions];
+  const zed = await t.join("Zed", { seat: 1 });
+  await t.settle(() => !!t.lastState(zed));
+  expect(t.lastState(zed)?.phase).toBe("declare");
+  expect(t.lastState(zed)?.passed).toEqual([2, 3]);
+  const i = actions.findLastIndex(([kind, seat]) => kind === "pass" && seat === 1);
+  expect(i).toBeGreaterThanOrEqual(0);
+  actions.splice(i, 1);
+  expect(t.room!.actions).toEqual(actions);
+});

@@ -278,6 +278,12 @@ function phaseRows(w, phases) {
   }).join("");
 }
 
+function cadenceRow({cadence: c}) {
+  if (!c?.n) return "";
+  return `<p class="note">Server broadcasts · ${fmt(c.n)} full deals · p99 longest card gap ${fmt(c.gap_p99_ms)} ms` +
+    ` · p99 first to last card ${sec(c.span_p99_ms / 1000)} s</p>`;
+}
+
 function declareRows(w) {
   const rows = [["deal", "During deal"], ["final", "Final window"]].filter(([key]) => w[key]?.n);
   if (!rows.length) return "";
@@ -312,7 +318,7 @@ function renderSpeed(d) {
     tile(fmt(over), "Over budget", `${fmt(w.rooms)} rooms · up to ${fmt(w.rooms_max)} at once`),
   ].join("");
   document.getElementById("speedwin").innerHTML = `<table><tr><th>phase</th><th>n</th><th>mean</th><th>p50</th><th>p90</th><th>p99</th><th>max</th><th>over</th></tr>` +
-    phaseRows(w, ["play", "bury", "declare"]) + "</table>" + declareRows(w);
+    phaseRows(w, ["play", "bury", "declare"]) + "</table>" + cadenceRow(w) + declareRows(w);
   const slow = (bs.slow || []).slice().reverse().slice(0, 10);
   document.getElementById("speedslow").innerHTML = `<div class="cap">Decisions over budget, last 24 h${slow.length ? ` (newest ${slow.length} of ${fmt(sumN((bs.windows || {})["24h"] || {}, "over"))})` : ": none"}</div>` +
     (slow.length ? `<table><tr><th>time (ET)</th><th>phase</th><th>seconds</th><th>rooms at the time</th></tr>` +

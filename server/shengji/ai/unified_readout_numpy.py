@@ -128,11 +128,18 @@ class UnifiedReadoutNumpy(UnifiedNumpy):
 
     def decision_cache(self, q: np.ndarray, g: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """``((54, dp) projected card states, (dc,) context)`` of one decision's ``card_states``."""
+        cards, context = self._cache_inputs(q, g)
+        return cards, self._context(context)
+
+    def _cache_inputs(self, q: np.ndarray, g: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Keep the card axes intact so each matrix product retains its scalar shape."""
         r = self.r
         n = _ln(q, r["card_ln.weight"], r["card_ln.bias"])
         S = n @ self._t["card_proj.weight"] + r["card_proj.bias"]
-        c = np.maximum(np.concatenate([g, n.mean(0)]) @ self._t["ctx.weight"] + r["ctx.bias"], 0.0)
-        return np.ascontiguousarray(S, self.dtype), c.astype(self.dtype)
+        return np.ascontiguousarray(S, self.dtype), np.concatenate([g, n.mean(-2)], axis=-1)
+
+    def _context(self, row: np.ndarray) -> np.ndarray:
+        return np.maximum(row @ self._t["ctx.weight"] + self.r["ctx.bias"], 0.0).astype(self.dtype)
 
     def leaf_hidden(self, cache, planes: np.ndarray, scalars: np.ndarray) -> np.ndarray:
         r, t = self.r, self._t
@@ -316,3 +323,13 @@ def belief_package(model: UnifiedReadoutNumpy, path) -> str:
     """The trunk as a served-shape belief package (temperature from the metadata); its sha256."""
     return bn.save_package(path, model.trunk.config, dict(model.trunk.w),
                            {"temperature": float(model.metadata["temperature"]), "source_unified_package": model.package_sha256})
+
+
+def first_lead_caches(model: UnifiedReadoutNumpy, qs: np.ndarray,
+                      gs: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Batch card normalization but retain each context's vector product and rounding."""
+    if (type(model) is not UnifiedReadoutNumpy or "decision_cache" in vars(model)
+            or not isinstance(qs, np.ndarray) or not isinstance(gs, np.ndarray)):
+        return [model.decision_cache(q, g) for q, g in zip(qs, gs, strict=True)]
+    cards, contexts = model._cache_inputs(qs, gs)
+    return [(s, model._context(row)) for s, row in zip(cards, contexts, strict=True)]

@@ -315,3 +315,21 @@ def test_wide_follow_cancellation_and_grid_limits(small: float, large: float, ex
     expected = np.argsort(-(replies.multiplicity() @ logits), kind="stable")
     np.testing.assert_array_equal(search._top_replies(scoring, logits, 4), expected)
     assert (scoring.slot.dense is None) == exact
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_first_lead_caches_match_independent_views(dtype, monkeypatch):
+    model = _tiny_readout_model(dtype)
+    rng = np.random.default_rng(42)
+    qs = rng.standard_normal((8, 54, 16)).astype(dtype)
+    gs = rng.standard_normal((8, 16)).astype(dtype)
+    qs.setflags(write=False)
+    gs.setflags(write=False)
+    for rows in (slice(None), slice(None, None, -2), slice(0, 1)):
+        actual = urn.first_lead_caches(model, qs[rows], gs[rows])
+        for (cards, context), q, g in zip(actual, qs[rows], gs[rows], strict=True):
+            expected = model.decision_cache(q, g)
+            assert cards.tobytes() == expected[0].tobytes()
+            assert context.tobytes() == expected[1].tobytes()
+    monkeypatch.setattr(model, "decision_cache", lambda q, g: (q, g))
+    assert np.shares_memory(urn.first_lead_caches(model, qs, gs)[0][0], qs)

@@ -108,6 +108,9 @@ class UnifiedReadoutNumpy(UnifiedNumpy):
         self.r = r
         # the transposed matrices a batch forward multiplies by, contiguous
         self._t = {k: np.ascontiguousarray(r[k].T) for k in r if k.endswith(".weight") and r[k].ndim == 2}
+        # The fold uses the same immutable weights in double precision for every decision.
+        self._stem64 = np.asarray(r["stem.weight"], np.float64)
+        self._stem64.setflags(write=False)
         self.blocks = int(self.config["readout"]["blocks"])
         self._scratch = threading.local()
 
@@ -207,17 +210,17 @@ class UnifiedReadoutNumpy(UnifiedNumpy):
         `leaf_hidden`'s stem input times the stem, summed in another order (float32 rounding only).
         The fold is computed in float64 and stored in the model's dtype."""
         S, c = cache
-        W = self.r["stem.weight"].astype(np.float64)
+        W = self._stem64
         width, dp = W.shape[0], S.shape[1]
         flat = N_PLANES * N_CARDS
         w_planes = W[:, :flat].reshape(width, N_PLANES, N_CARDS)
         w_pool = W[:, flat + N_SCALARS:flat + N_SCALARS + N_PLANES * dp].reshape(width, N_PLANES, dp)
         S64 = np.asarray(S, np.float64)
-        M = np.empty((N_PLANES, N_CARDS, width), np.float64)
+        M = np.empty((N_PLANES, N_CARDS, width), self.dtype)
         for p in range(N_PLANES):
             M[p] = w_planes[:, p, :].T + POOL_SCALE * (S64 @ w_pool[:, p, :].T)
         const = np.asarray(c, np.float64) @ W[:, flat + N_SCALARS + N_PLANES * dp:].T + self.r["stem.bias"]
-        return (np.ascontiguousarray(M.reshape(flat, width), self.dtype),
+        return (M.reshape(flat, width),
                 np.ascontiguousarray(W[:, flat:flat + N_SCALARS].T, self.dtype), const.astype(self.dtype))
 
     def _run_fused_blocks(self, h: np.ndarray) -> np.ndarray:

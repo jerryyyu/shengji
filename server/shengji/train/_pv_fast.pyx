@@ -791,3 +791,42 @@ def leaf_counts(int seat, int tricks, int pos, object leaves, int width, tuple p
         mine.append(i)
         m += 1
     return mine, out[:m], meta_out[:m]
+
+
+def expand_belief_hands(worlds, pins, codes, int seat, known_kitty):
+    """Restore public copies and materialize each receiver in card-index order."""
+    if (type(worlds) is not np.ndarray or type(pins) is not np.ndarray
+            or worlds.dtype != np.int16 or pins.dtype != np.dtype("l")
+            or worlds.ndim != 3 or worlds.shape[1:] != (54, 4) or pins.shape != (54, 4)
+            or not worlds.flags.c_contiguous or not pins.flags.c_contiguous
+            or not worlds.flags.aligned or not pins.flags.aligned
+            or type(codes) is not list or len(codes) != 54 or not 0 <= seat < 4):
+        return None
+    cdef const short[:, :, ::1] draws = worlds
+    cdef const long[:, ::1] fixed = pins
+    cdef Py_ssize_t w
+    cdef int r, c, count, receivers = 4 if known_kitty is None else 3
+    cdef list batch = [], hand, kitty
+    cdef dict hands
+    for w in range(draws.shape[0]):
+        hands = {}
+        for r in range(receivers):
+            hand = []
+            for c in range(54):
+                if not 0 <= fixed[c, r] <= 2:
+                    return None
+                count = draws[w, c, r] + fixed[c, r]
+                if not 0 <= count <= 2:
+                    return None
+                if count:
+                    hand.append(codes[c])
+                    if count == 2:
+                        hand.append(codes[c])
+            if r < 3:
+                hands[(seat + r + 1) % 4] = hand
+            else:
+                kitty = hand
+        if known_kitty is not None:
+            kitty = list(known_kitty)
+        batch.append((hands, kitty))
+    return batch

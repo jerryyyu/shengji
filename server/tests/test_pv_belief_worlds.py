@@ -478,3 +478,45 @@ def test_projection_preserves_replaced_reference(monkeypatch):
     monkeypatch.setattr(belief_seq, "project_sizes", lambda *args: seen.append(True) or table)
     assert pv_native.belief_projection(table, np.ones(54, int), np.ones(4, int), table > 0) is table
     assert seen == [True]
+
+
+@pytest.mark.skipif(not pv_native.HAVE_NATIVE, reason="requires compiled hand expansion")
+@pytest.mark.parametrize("hidden", [True, False])
+@pytest.mark.parametrize("dtype", [np.int16, np.int32])
+def test_expand_hands_restores_pins_and_keeps_draw_order(monkeypatch, hidden, dtype):
+    from types import SimpleNamespace
+
+    cards = bn._codes()
+    worlds = np.zeros((64, 54, 4), dtype)
+    worlds[:, 1, 1] = 1
+    worlds[:, 3, 2] = 2
+    worlds[:, 5, 3] = 1
+    worlds[np.arange(64), np.arange(64) % 32 + 6, 0] = 1
+    pins = np.zeros((54, 4), np.int64)
+    pins[1, 1] = 1
+    pins[2, 0] = 2
+    rnd = SimpleNamespace(buried=[cards[4], cards[0]])
+    proposal = bn.BeliefProposal.__new__(bn.BeliefProposal)
+    proposal.rnd, proposal.seat = rnd, 2
+    proposal.inp, proposal.kitty_hidden = {"K": pins}, hidden
+    proposal.native, proposal.queue, proposal.drawn = True, [], 0
+    draws = iter([worlds])
+    monkeypatch.setattr(proposal, "_draw_world_counts", lambda: next(draws))
+    expand = pv_native.expand_belief_hands
+    batches = []
+
+    def counted(*args):
+        batch = expand(*args)
+        batches.append(None if batch is None else len(batch))
+        return batch
+
+    monkeypatch.setattr(pv_native, "expand_belief_hands", counted)
+    for i in range(64):
+        hands, buried = proposal(rnd, 2, None)
+        assert list(hands) == [3, 0, 1]
+        assert hands == {3: [cards[2], cards[2], cards[i % 32 + 6]], 0: [cards[1]] * 2, 1: [cards[3]] * 2}
+        assert buried == ([cards[5]] if hidden else rnd.buried)
+        hands[0].clear()
+        buried.clear()
+    assert rnd.buried == [cards[4], cards[0]]
+    assert batches == [64 if dtype is np.int16 else None] and not proposal.queue

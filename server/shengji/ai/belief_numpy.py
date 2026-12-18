@@ -633,7 +633,7 @@ class BeliefProposal:
         if prep_telemetry and check_budget is not None:
             check_budget()
 
-    def preparation_fields(self, prefix="belief"):
+    def preparation_fields(self, prefix: str = "belief") -> dict[str, float]:
         return {f"{prefix}_prep_ms": round(1e3 * self.prep_seconds, 3),
                 f"{prefix}_prep_slow": int(self.prep_seconds > PREP_SECONDS)}
 
@@ -670,9 +670,18 @@ class BeliefProposal:
     def _refill(self) -> None:
         inp, rnd, seat = self.inp, self.rnd, self.seat
         codes = _codes()
-        idx = np.arange(N_CARDS)
         K = inp["K"]
-        for w in self._draw_world_counts():
+        worlds = self._draw_world_counts()
+        if self.native:
+            from ..train.pv_native import expand_belief_hands
+            if expand_belief_hands is not None:
+                batch = expand_belief_hands(worlds, K, codes, seat, None if self.kitty_hidden else rnd.buried)
+                if batch is not None:
+                    self.queue.extend(batch)
+                    self.queue.reverse()
+                    return
+        idx = np.arange(N_CARDS)
+        for w in worlds:
             hands = {}
             for rel in (1, 2, 3):
                 cnt = w[:, rel - 1].astype(np.int64) + K[:, rel - 1]

@@ -107,3 +107,15 @@ def test_bury_suit_bonuses_preserve_ordered_kitty_and_hand():
             for bot in bots:
                 assert bot.decide_bury(rnd, 0) == _bury_by_card(bot, hand, rnd.ordering)
                 assert rnd.hands[0] == hand
+
+
+def test_bury_respects_custom_card_levels():
+    class Reversed(Ordering):
+        def level(self, code):
+            return -super().level(code)
+
+    rnd = Round("7", 0, random.Random(7))
+    rnd.ordering = Reversed("H", "7")
+    hand = rnd.hands[0] = make_deck()[:33]
+    bot = heuristic.HeuristicBot()
+    assert bot.decide_bury(rnd, 0) == _bury_by_card(bot, hand, rnd.ordering)

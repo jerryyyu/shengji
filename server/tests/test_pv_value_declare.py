@@ -515,3 +515,34 @@ def test_the_deadline_worker_returns_declare_records():
         assert "declare_decisions" not in remote.session.checkpoints[remote.index]["timing"]
     finally:
         session.close()
+
+
+def test_bury_preserves_every_declaration_kitty(monkeypatch):
+    from shengji.engine import fast
+    from test_heuristic_suit_groups import _bury_by_card
+
+    def reference(world, banker):
+        return _bury_by_card(vdm._HEURISTIC, world.hands[banker], world.ordering)
+
+    actual = vdm._HEURISTIC.decide_bury
+    if fast.is_active():
+        assert actual.__func__ is fast._bury_fast
+    rnd, seat = state_at(*NT_CASE)
+
+    def decision(bury):
+        kitties = []
+
+        def observe(world, banker):
+            cards = bury(world, banker)
+            kitties.append(tuple(cards))
+            return cards
+
+        monkeypatch.setattr(vdm._HEURISTIC, "decide_bury", observe)
+        bot = served(NTEvaluator(), value_declare=True, value_declare_worlds=64)
+        pick = bot.decide_declare(rnd, seat)
+        record = bot.last_declare_record.copy()
+        assert record["worlds_completed"] == 64 and len(kitties) >= 128
+        record.pop("seconds")
+        return kitties, pick, record
+
+    assert decision(actual) == decision(reference)

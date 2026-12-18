@@ -734,16 +734,15 @@ def site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
         raise
 
 
-def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
+def _site_values(evaluator, positions, seats: list[int] | np.ndarray, site: dict) -> np.ndarray:
     """Score bury or declare leaves for each seat's team, caching one first-lead trunk forward
     per banker view for the decision. Invalid leaves and model errors raise so the entire decision
     falls back to the heuristic without mixing readout and served values."""
     from ..ai.belief_numpy import decision_inputs
     from ..ai.unified_readout_numpy import N_PLANES, leaf_scalars
-    bot, m = evaluator.unified_bot, evaluator.unified_model
-    frames = site["frames"]
-    groups: dict = {}
-    missing = {}
+    from ..ai.unified_readout_numpy import first_lead_caches
+    bot, m, frames = evaluator.unified_bot, evaluator.unified_model, site["frames"]
+    groups, missing = {}, {}
     for i, leaf in enumerate(positions):
         start = start_of_play(leaf)
         if start is None:
@@ -764,8 +763,9 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
     build_inputs = site.get("first_lead_inputs", decision_inputs)
     project_all = site.get("first_lead_map", map)
     for batch, (qs, gs) in zip(batches, project_all(project, batches), strict=True):
-        for (key, start), q, g in zip(batch, qs, gs, strict=True):
-            frames[key] = LeafFrame.at_states(bot, start, start.banker, m, q, g)
+        for (key, start), cache in zip(batch, first_lead_caches(m, qs, gs), strict=True):
+            frames[key] = LeafFrame(bot, start, start.banker)
+            frames[key]._cache = cache
             site["trunk"] += 1
     kernel = _native_leaf_counts()
     order, caches, group_sizes, all_planes, scalar_inputs, sign = [], [], [], [], [], []

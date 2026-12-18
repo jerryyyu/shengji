@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from contextlib import ExitStack
 
+from tests.test_matchmaking import accounts_on, keypair, otenv  # noqa: F401
 from tests.test_server_ws import _drain, _four_humans, _start_game, client, clock  # noqa: F401
 
 
@@ -91,3 +92,58 @@ def test_code_replacement_does_not_inherit_a_dropped_newcomers_queue_bar(request
             _drain(replacement, "left")
             bar.assert_not_called()
             assert seat.left_by_choice and not seat.is_bot
+
+
+def test_code_claim_opens_declaration_but_token_resume_keeps_own_pass(request, monkeypatch):
+    import random
+
+    from shengji.api import server as srv
+    from tests.test_server_ws import _next_where, _room_with_bots
+
+    tc = request.getfixturevalue("client")
+    monkeypatch.setattr(srv, "live_deck_rng", lambda: random.Random(91))
+    monkeypatch.setenv("SHENGJI_BOT", "heuristic")
+    monkeypatch.setattr(srv, "DECLARE_GRACE", 30)
+    with tc.websocket_connect("/ws") as host:
+        code = _room_with_bots(host)
+        room = srv.rooms[code]
+        _next_where(host, "state", lambda st: st["phase"] == "declare" and 1 in st["passed"])
+        deadline = room.declare_until
+        with tc.websocket_connect("/ws") as player:
+            player.send_json({"type": "table_join", "code": code, "seat": 1, "name": "mei"})
+            first = _drain(player, "state")
+            assert first["you"] == 1 and first["phase"] == "declare"
+            assert set(first["passed"]) == {2, 3}
+            assert room.declare_until == deadline
+            token = room.seats[1].token
+            player.send_json({"type": "pass_declare"})
+            _next_where(player, "state", lambda st: 1 in st["passed"])
+        with tc.websocket_connect("/ws") as resumed:
+            resumed.send_json({"type": "table_join", "code": code, "token": token, "name": "mei"})
+            state = _drain(resumed, "state")
+            assert state["you"] == 1 and 1 in state["passed"]
+
+
+def test_open_table_claim_does_not_inherit_the_bot_pass(request):
+    import asyncio
+
+    from tests.test_matchmaking import OpenRoom, _newcomer_joins, _user
+
+    srv, store, env = request.getfixturevalue("otenv")
+    host, _ = _user(store, "host")
+    new, _ = _user(store, "new")
+
+    async def scenario():
+        room = OpenRoom(srv, [host, "bot", "bot", "bot"]).room
+        rnd = room.game.start_round()
+        room.index_round()
+        while rnd.phase == "deal":
+            seat, idx, code = rnd.deal_next()
+            room.ids[seat][idx] = code
+        for seat in (1, 2, 3):
+            rnd.pass_declare(seat)
+        await _newcomer_joins(env, new, 2, "Mei")
+        assert room.seats[2].user_id == new
+        assert set(srv.state_for(room, 2)["passed"]) == {1, 3}
+
+    asyncio.run(scenario())

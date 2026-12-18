@@ -3584,24 +3584,23 @@ async def _join_room(caller: _Caller, msg: dict) -> tuple[Room, Seat, int] | Non
                                    "is taken by a human."})
                 return None
             me = target.seats[pick]
-            # Name whoever they replaced: "took Bot 1's seat"
-            # says WHICH seat far better than "a bot's seat".
             took_from = me.name
             took_over_human = not me.is_bot
             held_by = None if me.is_bot else me.user_id
             me.bot_announced = False
             _player_moved(target, pick)
+            # A pass belongs to the previous player. Token resumes keep it.
+            if target.round is not None and target.round.phase == "declare":
+                target.round.passed.discard(pick)
             me.timeouts_in_round = 0
-            # Queue leave penalties follow the player. Rotate the token
-            # so the former occupant cannot displace the new owner.
+            # Queue penalties and resume tokens belong to the former occupant.
             me.joined_round = None
             me.token = secrets.token_urlsafe(12)
             me.is_bot = False
             me.name = name
             me.user_id = account_id()
             me.device = device
-            # the queue's name for them, so an open-table
-            # offer never brings them back to this seat
+            # Keep the queue from offering them their own seat.
             me.queue_id = qid
             saved_games.seat_changed(target, pick)
             target.companion_homes.pop(pick, None)
@@ -4602,6 +4601,8 @@ def _seat_newcomer(room: Room, seat: int, pj: PendingJoin) -> None:
     gets a new Seat and its owner's socket is sent back to the lobby."""
     old = room.seats[seat]
     at_round_end = room.round.phase == "round_end"
+    if room.round.phase == "declare":
+        room.round.passed.discard(seat)
     took = old.name
     took_bot = old.is_bot
     before = None if old.is_bot else old.user_id

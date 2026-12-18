@@ -331,7 +331,11 @@ def history_tokens(rnd, refusals: Sequence[Any] = ()) -> dict[str, np.ndarray]:
     o = rnd.ordering
     attempts = {(int(r.trick_index), int(r.seat)): tuple(r.attempted) for r in refusals}
     tricks = list(rnd.history) + ([rnd.trick] if rnd.trick is not None and rnd.trick.plays else [])
-    ints, fs, cards, atts = [], [], [], []
+    count = sum(len(trick.plays) for trick in tricks)
+    ints = []
+    fs = np.zeros((count, N_TOKEN_FLOAT), np.float32)
+    cards = np.zeros((count, N_CARDS), np.float32)
+    atts = np.zeros((count, N_CARDS), np.float32)
     for t_index, trick in enumerate(tricks):
         lead_eff = o.eff_suit(trick.plays[0].cards[0])
         prior_pts = 0
@@ -342,7 +346,8 @@ def history_tokens(rnd, refusals: Sequence[Any] = ()) -> dict[str, np.ndarray]:
             failed = attempted is not None and Counter(attempted) != Counter(played)
             n_lead = sum(o.eff_suit(c) == lead_eff for c in played)
             play_pts = sum(points(c) for c in played)
-            f = np.zeros(N_TOKEN_FLOAT, np.float32)
+            row = len(ints)
+            f = fs[row]
             f[0] = len(played) / 8.0
             f[1] = n_lead / len(played)
             f[2] = all(o.eff_suit(c) == TRUMP for c in played)
@@ -355,23 +360,16 @@ def history_tokens(rnd, refusals: Sequence[Any] = ()) -> dict[str, np.ndarray]:
             f[8] = prior_pts / 50.0
             f[9] = failed
             prior_pts += play_pts
-            c = np.zeros(N_CARDS, np.float32)
             for code in played:
-                c[CARD_INDEX[code]] += 1
-            a = np.zeros(N_CARDS, np.float32)
+                cards[row, CARD_INDEX[code]] += 1
             if failed:
                 for code in attempted:
-                    a[CARD_INDEX[code]] += 1
+                    atts[row, CARD_INDEX[code]] += 1
             ints.append((int(tp.seat), pos, t_index, eff_order.index(lead_eff)))
-            fs.append(f)
-            cards.append(c)
-            atts.append(a)
-    T = len(ints)
-    return {"tok_int": np.asarray(ints, np.int64).reshape(T, 4),
+    return {"tok_int": np.asarray(ints, np.int64).reshape(count, 4),
             # the extract stores token floats at float16
-            "tok_f": np.asarray(fs, np.float16).astype(np.float32).reshape(T, N_TOKEN_FLOAT),
-            "tok_cards": np.asarray(cards, np.float32).reshape(T, N_CARDS),
-            "tok_att": np.asarray(atts, np.float32).reshape(T, N_CARDS)}
+            "tok_f": fs.astype(np.float16).astype(np.float32),
+            "tok_cards": cards, "tok_att": atts}
 
 
 @functools.lru_cache(maxsize=65)

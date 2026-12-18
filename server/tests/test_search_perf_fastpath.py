@@ -112,10 +112,12 @@ def _advance_deal(seed: int, plies: int) -> Round:
     return rnd
 
 
-def test_incremental_history_tokens_matches_reference() -> None:
+@pytest.mark.parametrize("plies", [0, 34])
+def test_incremental_history_tokens_matches_reference(plies: int) -> None:
+    from shengji.rl.encode import CARD_INDEX
     from shengji.train.belief_history import _winner_so_far
 
-    rnd = _advance_deal(12345, plies=34)
+    rnd = _advance_deal(12345, plies=plies)
     tokens = bn.history_tokens(rnd)
     tricks = list(rnd.history) + ([rnd.trick] if rnd.trick is not None and rnd.trick.plays else [])
     idx = 0
@@ -130,8 +132,14 @@ def test_incremental_history_tokens_matches_reference() -> None:
             if prev_w is not None:
                 assert bool(row_f[5]) == ((prev_w - tp.seat) % 4 == 2)
                 assert bool(row_f[6]) == ((prev_w - tp.seat) % 2 == 1)
+            expected = np.zeros(bn.N_CARDS, np.float32)
+            for code in tp.cards:
+                expected[CARD_INDEX[code]] += 1
+            np.testing.assert_array_equal(tokens["tok_cards"][idx], expected)
             idx += 1
     assert idx == len(tokens["tok_int"])
+    assert tokens["tok_cards"].shape == tokens["tok_att"].shape == (idx, bn.N_CARDS)
+    assert not tokens["tok_att"].any()
 
 
 def test_encode_history_refused_throw_exact_addition_order() -> None:

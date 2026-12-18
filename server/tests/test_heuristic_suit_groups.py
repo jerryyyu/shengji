@@ -1,11 +1,15 @@
-"""One-pass lead partition versus the historical five stable filters."""
+"""Suit grouping and bury scores preserve hand order across ties."""
 
 import random
+from collections import Counter
+from itertools import product
 
 from shengji.ai import heuristic
+from shengji.ai.smart import SmartBot
 from shengji.engine import fast
-from shengji.engine.cards import Ordering, RANKS, TRUMP, make_deck
+from shengji.engine.cards import BJ, RANKS, TRUMP, Ordering, make_deck, points
 from shengji.engine.legal import suit_cards
+from shengji.engine.round import Round
 
 from test_heuristic_lead_prefilter import _pure_lead, _round
 
@@ -69,3 +73,37 @@ def test_custom_ordering_preserves_filter_call_order_and_unknown_tags(monkeypatc
     actual = heuristic._lead_suit_groups(hand, ordering)
     assert ordering.calls == hand * 5
     assert actual == {"S": ["S2", "S2"], "H": ["H3"], "D": [], "C": [], TRUMP: []}
+
+
+def _bury_by_card(bot, hand, ordering):
+    lengths = Counter(ordering.eff_suit(c) for c in hand)
+
+    def score(card):
+        suit = ordering.eff_suit(card)
+        level = ordering.level(card)
+        if suit == TRUMP:
+            return 100 + level
+        value = float(level)
+        if level >= len(ordering.plain_ranks) - 1:
+            value += 40
+        if hand.count(card) >= 2:
+            value += 25
+        value += points(card) * bot._bury_points_mult(lengths[TRUMP], hand.count(BJ) > 0)
+        return value - bot._bury_short_bonus(lengths[suit])
+
+    return sorted(hand, key=score)[:8]
+
+
+def test_bury_suit_bonuses_preserve_ordered_kitty_and_hand():
+    rng = random.Random(91)
+    deck = make_deck()
+    bots = (heuristic.HeuristicBot(), SmartBot())
+    for rank, suit in product(RANKS, (None, *heuristic.PLAIN_SUITS)):
+        rnd = Round(rank, 0, rng)
+        rnd.ordering = Ordering(suit, rank)
+        for _ in range(8):
+            hand = rng.sample(deck, 33)
+            rnd.hands[0] = hand.copy()
+            for bot in bots:
+                assert bot.decide_bury(rnd, 0) == _bury_by_card(bot, hand, rnd.ordering)
+                assert rnd.hands[0] == hand

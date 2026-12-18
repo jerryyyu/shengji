@@ -61,7 +61,8 @@ def test_committed_fixtures_exercise_every_rule_area():
                 "You must play all your cards of the led suit."):
         assert msg in probe_errors, msg
     assert sorted(f.name for f in FIXTURES.iterdir()) == [
-        "bot_primitives.json.gz", "bot_rounds.jsonl.gz", "bridge_requests.jsonl.gz",
+        "bot_primitives.json.gz", "bot_rounds.jsonl.gz",
+        "bridge_counter.json", "bridge_requests.jsonl.gz",
         "online_only.json", "primitives.json.gz", "rounds.jsonl.gz",
         "server_sessions_start.jsonl.gz"]
     assert sum(f.stat().st_size for f in FIXTURES.iterdir()) < 5_000_000

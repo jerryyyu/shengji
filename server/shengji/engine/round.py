@@ -6,7 +6,7 @@ import random
 from collections import Counter
 from dataclasses import dataclass, field
 
-from .cards import BJ, LJ, SUITS, Ordering, card_rank, card_suit, is_joker, make_deck, total_points
+from .cards import BJ, LJ, Ordering, card_rank, card_suit, is_joker, make_deck, total_points
 from .combos import decompose
 from .legal import IllegalPlay, beats, check_in_hand, uniform_suit, validate_follow, validate_lead
 
@@ -120,22 +120,18 @@ class Round:
         if self.phase not in ("deal", "declare"):
             return []
         current = self.declaration["strength"] if self.declaration else 0
-        hand = self.hands[seat]
+        hand = Counter(self.hands[seat])
         options: list[list[str]] = []
-        if current < 2:
-            for suit in SUITS:
-                code = suit + self.trump_rank
-                count = hand.count(code)
-                if count and current < 1:
+        for code, n in sorted(hand.items()):
+            if card_rank(code) == self.trump_rank:
+                if current < 1:
                     options.append([code])
-                if count >= 2:
+                if n >= 2 and current < 2:
                     options.append([code, code])
-        if current < 3 and hand.count(LJ) >= 2:
-            options.append([LJ, LJ])
-        if current < 4 and hand.count(BJ) >= 2:
-            options.append([BJ, BJ])
-        # Ties depend on card-code order, with each single before its pair.
-        options.sort()
+            if code == LJ and n >= 2 and current < 3:
+                options.append([code, code])
+            if code == BJ and n >= 2 and current < 4:
+                options.append([code, code])
         return options
 
     def declare(self, seat: int, cards: list[str]) -> None:

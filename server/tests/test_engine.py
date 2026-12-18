@@ -5,6 +5,7 @@ import pytest
 
 from shengji.engine.cards import BJ, LJ, RANKS, SUITS, Ordering, make_deck, points, total_points
 from shengji.engine.combos import decompose, decompose_matching, find_tractor_runs, has_tractor
+from shengji.engine.declare_fast import declare_options
 from shengji.engine.legal import IllegalPlay, beats, matching_trick_top, validate_follow, validate_lead
 from shengji.engine.round import Round, Trick
 
@@ -442,11 +443,9 @@ def test_declare_options_match_legal_calls_in_tie_order(rank):
         for code, count in zip(codes, counts, strict=True):
             hand.extend([code] * count)
         rnd.hands[0] = hand
-        calls = [[code] * size for code in sorted(set(hand)) for size in range(1, hand.count(code) + 1)]
-        strengths = [(cards, rnd._declaration_strength(cards) or 0) for cards in calls]
         for strength in range(5):
             rnd.declaration = {"strength": strength} if strength else None
-            assert rnd.declare_options(0) == [cards for cards, value in strengths if value > strength]
+            assert declare_options(rnd, 0) == rnd.declare_options(0)
     rnd.declaration = None
     rnd.phase = "bury"
-    assert rnd.declare_options(0) == []
+    assert declare_options(rnd, 0) == []

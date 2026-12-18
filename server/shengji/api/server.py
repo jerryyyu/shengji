@@ -524,10 +524,15 @@ class Seat:
     table_sent: dict | None = field(default=None, repr=False, compare=False)
 
 
+def _relaxed_play_module():
+    from ..train import relaxed_play
+    return relaxed_play
+
+
 def make_relaxed_bot(served, seed: int):
     """``served`` wrapped as the relaxed level (RELAXED_BOT), or ``served``
     itself when the scorer package is missing or fails its sha256."""
-    from ..train import relaxed_play
+    relaxed_play = _relaxed_play_module()
     try:
         return relaxed_play.build_casual(served, RELAXED_SF_PACKAGE, seed=seed,
                                          sha256=RELAXED_SF_SHA256)
@@ -541,7 +546,7 @@ def make_relaxed_bot(served, seed: int):
 def make_beginner_bot(served, seed: int):
     """``served`` wrapped as the Beginner level (BEGINNER_BOT), or ``served``
     itself when the scorer package is missing or fails its sha256."""
-    from ..train import relaxed_play
+    relaxed_play = _relaxed_play_module()
     try:
         return relaxed_play.build_beginner(served, RELAXED_SF_PACKAGE, seed=seed,
                                            sha256=RELAXED_SF_SHA256)
@@ -2039,8 +2044,7 @@ def _search_free_play(snapshot: _BotTurnSnapshot) -> bool:
     # Keep the optional scorer module off the Advanced-only path.
     if getattr(bot, "mode", None) != "search_free":
         return False
-    from ..train.relaxed_play import RelaxedBot
-    return isinstance(bot, RelaxedBot)
+    return isinstance(bot, _relaxed_play_module().RelaxedBot)
 
 
 async def _paced_bot_step(room: Room, seat: int, *,

@@ -82,13 +82,13 @@ async def run_model_search(compute: Callable[[], Awaitable[Any]], emit: Callable
     loop = asyncio.get_running_loop()
     _IN_FLIGHT[loop] = _IN_FLIGHT.get(loop, 0) + 1
     try:
-        return await _admitted_search(compute, emit, heartbeat_interval, _semaphore(search_free=search_free))
+        return await _admitted_search(compute, emit, heartbeat_interval, sem=_semaphore(search_free=search_free))
     finally:
         _IN_FLIGHT[loop] -= 1
 
 
 async def _admitted_search(compute: Callable[[], Awaitable[Any]], emit: Callable[..., Any],
-                           heartbeat_interval: float, sem: asyncio.Semaphore) -> object:
+                           heartbeat_interval: float, *, sem: asyncio.Semaphore) -> object:
     started = time.monotonic()
     await _send(emit, "queued", stage="queued", elapsed_seconds=0.0)
     acquired = False

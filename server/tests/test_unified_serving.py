@@ -156,13 +156,13 @@ def adapter_bot(monkeypatch, env, pair, seed):
 
 
 def decide(bot, rnd):
-    """`P.decision` plus the slot counters the decision moved; the registry bot's own account of
-    them (the record's ``unified`` entry, which the adapter's bot does not write) is checked against
-    the counters and taken out, so the two bots' results compare whole."""
+    """Check the registry's slot accounting before comparing it with the adapter."""
     from shengji.train import unified_serving as serving
 
     before = [getattr(bot, name, 0) for name in COUNTERS]
     out = P.decision(P.lift(bot), rnd)
+    assert out["record"].get("exact_lead_status") != "skipped_budget"
+    assert out["record"].get("exact_lead_abandon_reason") not in ("soft_budget", "hard_budget")
     assert out["record"]["belief_fallback"] == 0, out["record"].get("belief_fallback_reason")
     out["counters"] = dict(zip(COUNTERS, (getattr(bot, name, 0) - b for name, b in zip(COUNTERS, before))))
     account = out["record"].pop(serving.RECORD_KEY, None)

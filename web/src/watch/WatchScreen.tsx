@@ -193,7 +193,7 @@ function KittyPeek({ cards, onClose }: { cards: string[]; onClose: () => void })
     <div ref={box} className="watch-kitty-peek" role="dialog" aria-modal="true" aria-label={t("watch.kitty")} onClick={onClose}>
       <div className="watch-kitty-cards" onClick={(e) => e.stopPropagation()}>
         {cards.map((code, i) => <Card key={i} code={code} />)}
-        <button ref={close} type="button" className="last-trick-close" onClick={onClose} aria-label={t("watch.closeKitty")}>×</button>
+        <button ref={close} type="button" className="last-trick-close" {...tapHandlers(onClose)} aria-label={t("watch.closeKitty")}>×</button>
       </div>
     </div>
   );
@@ -609,15 +609,15 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
           <div className="watch-tabs-row">
             <div className="watch-controls">
               <button type="button" className="watch-ctl" aria-label={t("watch.back")}
-                      disabled={at === 0} onClick={() => goTo(backTrick(beats, at))}><Icon d={ICON.back} /></button>
+                      disabled={at === 0} {...tapHandlers(() => goTo(backTrick(beats, at)))}><Icon d={ICON.back} /></button>
               <button type="button" className="watch-ctl" aria-label={paused ? t("watch.resume") : t("watch.pause")}
-                      aria-pressed={paused} onClick={() => setPaused((p) => !p)}>
+                      aria-pressed={paused} {...tapHandlers(() => setPaused((p) => !p))}>
                 <Icon d={paused ? ICON.play : ICON.pause} />
               </button>
               <button type="button" className="watch-ctl" aria-label={t("watch.forward")}
-                      disabled={atEnd} onClick={() => goTo(forwardTrick(beats, at))}><Icon d={ICON.forward} /></button>
+                      disabled={atEnd} {...tapHandlers(() => goTo(forwardTrick(beats, at)))}><Icon d={ICON.forward} /></button>
               <button type="button" className="watch-ctl watch-speed" aria-label={t("watch.speed", { n: speed })}
-                      onClick={() => { const s = nextSpeed(speed); setSpeed(s); saveSpeed(s); }}>{speed}×</button>
+                      {...tapHandlers(() => { const s = nextSpeed(speed); setSpeed(s); saveSpeed(s); })}>{speed}×</button>
             </div>
             <div className="watch-tabs" role="tablist" aria-label={t("watch.players")}>
               {order.map((s) => {
@@ -625,7 +625,7 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
                 const name = displayName(p.name, p.is_bot);
                 return (
                   <button key={s} type="button" role="tab" aria-selected={s === seat}
-                          className={`watch-tab${s === seat ? " on" : ""}`} onClick={() => setSeat(s)}>
+                          className={`watch-tab${s === seat ? " on" : ""}`} {...tapHandlers(() => setSeat(s))}>
                     <span className={`seat-dot t${s % 2}`} aria-hidden="true" />
                     {setup.banker === s ? <span className="banker-crown" aria-hidden="true">👑</span> : null}
                     <span className="watch-tab-name">{name}</span>
@@ -636,7 +636,7 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
             </div>
             <div className="watch-kitty-slot">{kittyShown ? (
               <button type="button" className="watch-kitty" aria-label={t("watch.kitty")}
-                      aria-haspopup="dialog" onClick={(e) => setKitty(e.currentTarget)}>
+                      aria-haspopup="dialog" {...tapHandlers<HTMLButtonElement>((e) => setKitty(e.currentTarget))}>
                 <Card className="stacked" /><Card className="stacked" /><Card className="stacked" />
               </button>
             ) : null}</div>

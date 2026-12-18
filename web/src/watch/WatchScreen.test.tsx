@@ -1,3 +1,4 @@
+import { tap } from "./watchTouch";
 // The watch screen against a real finished round: the tabs, the turn to
 // another player, the controls, the kitty peek, and the watcher's round end
 // with the caught-up line. Every read is a stubbed fetch of the feed.
@@ -107,7 +108,7 @@ describe("the watch screen", () => {
   it("has icon controls with names, a speed toggle and no step past the end", async () => {
     await open();
     for (const name of ["Previous trick", "Pause", "Next trick", "Speed 1×"]) expect(button(name)).not.toBeNull();
-    await act(async () => { button("Speed 1×").click(); });
+    await (await tap(button("Speed 1×")))();
     expect(button("Speed 2×")).not.toBeNull();
     expect(localStorage.getItem("shengji.watch.speed")).toBe("2");
     await act(async () => { button("Pause").click(); });
@@ -791,12 +792,7 @@ describe("caught up", () => {
   });
 });
 
-// A live table changes under the watcher on every play, and iOS WebKit holds
-// back the click of a tap while the page changes under it (its hover
-// heuristic), letting it land only after the change has settled: a control
-// that answers only the click toggles on a later play, not on the tap. A
-// control that answers the touch acts on the tap and cancels the click.
-describe("the menu while plays arrive", () => {
+describe("the controls while plays arrive", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
   });
@@ -816,25 +812,32 @@ describe("the menu while plays arrive", () => {
     for (let i = 0; i < 200 && felt() === was; i++) await act(async () => { vi.advanceTimersByTime(50); });
     expect(felt()).not.toBe(was);
   }
-  /** A tap as iOS WebKit delivers it while plays arrive: the touch now, and
-   *  its click, unless the touch cancelled it, only after the next play. */
-  async function tap(el: Element) {
-    const touch = { identifier: 1, clientX: 10, clientY: 10, target: el };
-    const fire = (type: string, touches: unknown[]) => {
-      const e = new Event(type, { bubbles: true, cancelable: true });
-      Object.defineProperty(e, "touches", { value: touches });
-      Object.defineProperty(e, "changedTouches", { value: [touch] });
-      Object.defineProperty(e, "targetTouches", { value: touches });
-      el.dispatchEvent(e);
-      return e;
-    };
-    let end: Event | null = null;
-    await act(async () => { fire("touchstart", [touch]); end = fire("touchend", []); });
-    return async () => {
-      if (end!.defaultPrevented) return;
-      await act(async () => { (el as HTMLElement).click(); });
-    };
-  }
+  it("pauses on touch before another play and resumes once", async () => {
+    await open();
+    await nextPlay();
+    const late = await tap(button("Pause"));
+    expect(button("Play")).not.toBeNull();
+    const paused = felt();
+    await act(async () => { vi.advanceTimersByTime(3000); });
+    await late();
+    expect(felt()).toBe(paused);
+    await (await tap(button("Play")))();
+    await nextPlay();
+  });
+
+  it("steps, changes seats and opens the kitty without waiting for clicks", async () => {
+    await open();
+    await tap(button("Next trick"));
+    expect(button("Kitty")).not.toBeNull();
+    const other = tabs().find((tab) => tab.getAttribute("aria-selected") === "false")!;
+    await tap(other);
+    expect(other.getAttribute("aria-selected")).toBe("true");
+    await tap(button("Kitty"));
+    await (await tap(button("Close the kitty")))();
+    expect(button("Close the kitty")).toBeNull();
+    await tap(button("Previous trick"));
+    expect(button("Kitty")).toBeNull();
+  });
 
   it("stays closed across plays with no tap", async () => {
     await open();

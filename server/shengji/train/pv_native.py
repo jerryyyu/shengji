@@ -64,7 +64,6 @@ class ReferenceSnapshot:
         the keys the fast path depends on: that global is held by identity and
         only those keys' entries (a dict's value, a set's membership) are
         frozen, so an unrelated registration is not drift."""
-        import numpy as np
         self._np = np
         self.keyed = dict(keyed or {})
         self.entries = []
@@ -164,6 +163,7 @@ class _KeyedEntries:
 
 _LISTING_REFERENCES = ReferenceSnapshot(harvest_legal.multiset_subsets,
                                         harvest_legal.iter_follow_actions)
+_PROJECT_REFERENCES = ReferenceSnapshot(belief_seq.project_sizes)
 _DRAW_REFERENCES = ReferenceSnapshot(belief_seq.sample_worlds)
 _COMPLETION_REFERENCES = ReferenceSnapshot(MCBot._complete_determinized_hands)
 
@@ -251,11 +251,28 @@ def is_reference_belief_draw(draw) -> bool:
     return draw is _REFERENCE_BELIEF_DRAW and _DRAW_REFERENCES.intact(draw)
 
 
+def belief_projection(P: np.ndarray, n_c: np.ndarray, sizes: np.ndarray, M: np.ndarray) -> np.ndarray:
+    """Use the compiled scaling loop only for standard served marginals."""
+    project = belief_seq.project_sizes
+    kernel = getattr(_pv_fast, "project_receivers", None)
+    if (kernel is None or not _PROJECT_REFERENCES.intact(project)
+            or any(type(a) is not np.ndarray or not a.flags.c_contiguous or not a.flags.aligned
+                   for a in (P, n_c, sizes, M))
+            or P.shape != (54, 4) or P.dtype != np.float64 or M.shape != P.shape or M.dtype != np.bool_
+            or n_c.shape != (54,) or sizes.shape != (4,) or n_c.dtype != np.dtype("l")
+            or sizes.dtype != np.dtype("l") or not np.isfinite(P).all()
+            or (P < 0).any() or (P > 1).any() or (n_c < 0).any() or (sizes < 0).any()):
+        return project(P, n_c, sizes, M)
+    q = np.where(M, np.maximum(P, 1e-9), 0.0)
+    q /= np.maximum(q.sum(-1, keepdims=True), belief_seq.EPS)
+    kernel(q, n_c, sizes, 20, belief_seq.EPS)
+    return q
+
+
 def belief_sample_worlds(P, n_c, M, sizes, W, rng):
     """`belief_seq.sample_worlds(P, n_c, M, sizes, W, rng)`: its prologue
     here, its copy loop compiled; None (the generator untouched) without the
     compiled module or for arrays the kernel does not take."""
-    import numpy as np
     from .belief_seq import N_CARDS, N_RECV, BeliefSeqError
     if _pv_fast is None:
         return None
@@ -338,6 +355,6 @@ def world_completion(bot, rnd, seat):
     return complete
 
 
-__all__ = ["HAVE_NATIVE", "ReferenceSnapshot", "belief_sample_worlds", "follow_listing",
+__all__ = ["HAVE_NATIVE", "ReferenceSnapshot", "belief_projection", "belief_sample_worlds", "follow_listing",
            "listing_intact", "is_reference_belief_draw",
            "world_completion"]

@@ -19,7 +19,7 @@ import pytest
 from shengji.ai import belief_numpy as bn
 from shengji.ai import history_legality as HL
 from shengji.ai.memory import Memory
-from shengji.train import pv_search_policy as pv
+from shengji.train import pv_native, pv_search_policy as pv
 from test_refusal_constraints import PRODUCTION_ENV, PRODUCTION_NAME, PRODUCTION_SHA
 from test_world_history_legal import RELEASE45_ENV, RELEASE45_NAME, W, fixture, served
 from test_encoder_round_compat import pinned_production_package  # noqa: F401
@@ -434,3 +434,47 @@ def _r49_env():
     release-49 recipe the identities in this module are derived from)."""
     from release_fixtures import release_env
     return release_env(49)
+
+
+@pytest.mark.skipif(not pv_native.HAVE_NATIVE, reason="requires the compiled projection")
+def test_native_projection_preserves_proposal_and_draw_stream(monkeypatch):
+    from shengji.ai.belief_numpy import BeliefProposal
+    from shengji.train import _pv_fast
+    from test_world_history_draw import states
+
+    calls = []
+    kernel = _pv_fast.project_receivers
+
+    def counted(*args):
+        calls.append(1)
+        return kernel(*args)
+
+    monkeypatch.setattr(_pv_fast, "project_receivers", counted)
+    rng = np.random.default_rng(112)
+
+    class Model:
+        def marginals(self, inp):
+            return table
+
+    positions = states(n_games=1, every=1)
+    for rnd, seat in positions:
+        table = rng.random((54, 4)) ** 12
+        table.flags.writeable = False
+        ref, fast = (BeliefProposal(Model(), rnd, seat, seed=3, batch=7, native=flag,
+                                    prep_telemetry=True) for flag in (False, True))
+        assert ref.Q.tobytes() == fast.Q.tobytes()
+        assert ref.P is fast.P is table
+        ref._refill()
+        fast._refill()
+        assert ref.rng.bit_generator.state == fast.rng.bit_generator.state
+        assert ref.queue == fast.queue
+    assert len(calls) == len(positions) > 50
+
+
+def test_projection_preserves_replaced_reference(monkeypatch):
+    from shengji.train import belief_seq
+    table = np.ones((54, 4))
+    seen = []
+    monkeypatch.setattr(belief_seq, "project_sizes", lambda *args: seen.append(True) or table)
+    assert pv_native.belief_projection(table, np.ones(54, int), np.ones(4, int), table > 0) is table
+    assert seen == [True]

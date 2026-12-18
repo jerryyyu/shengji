@@ -24,9 +24,9 @@ import hashlib
 import json
 import math
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -550,6 +550,14 @@ def _native_plain_draw(P, n_c, M, sizes, W, rng):
     return belief_seq.sample_worlds(P, n_c, M, sizes, W, rng) if out is None else out
 
 
+def _projector(*, native: bool) -> Callable:
+    if native:
+        from ..train.pv_native import belief_projection as project
+    else:
+        from ..train.belief_seq import project_sizes as project
+    return project
+
+
 class BeliefProposal:
     """One decision's world proposal for ``ai.history_legality``'s ``propose``
     hook: ``(rnd, seat, mem) -> (hands, buried)`` with ``hands`` a dict over the
@@ -574,7 +582,7 @@ class BeliefProposal:
                  declarations: bool = False, faithful: bool = False,
                  condition_single_refusals: bool = False, condition_accepted_throws: bool = False,
                  replay_receiver_exclusions: list | None = None, prep_telemetry: bool = False):
-        from ..train.belief_seq import project_sizes
+        project_sizes = _projector(native=native)
         import time
         t0 = time.perf_counter()
         if check_budget is not None:

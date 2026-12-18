@@ -583,6 +583,38 @@ def encode_static_batch(tuple tricks, object ordering, double[:, ::1] prefix_pla
 
 
 
+def project_receivers(table, const long[::1] copies,
+                      const long[::1] sizes, int iterations, double eps):
+    """Scale a private table, keeping both reductions on NumPy's active CPU path."""
+    cdef double[:, ::1] q = table
+    cdef int i, j, step
+    cdef double total
+    if (q.shape[0] != 54 or q.shape[1] != 4 or copies.shape[0] != 54
+            or sizes.shape[0] != 4):
+        raise ValueError("invalid receiver projection dimensions")
+    weighted = np.empty((54, 4), dtype=np.float64)
+    columns = np.empty(4, dtype=np.float64)
+    rows = np.empty(54, dtype=np.float64)
+    cdef double[:, ::1] w = weighted
+    cdef double[::1] col = columns
+    cdef double[::1] row = rows
+    for step in range(iterations):
+        for i in range(54):
+            for j in range(4):
+                w[i, j] = q[i, j] * copies[i]
+        weighted.sum(0, out=columns)
+        for j in range(4):
+            col[j] = sizes[j] / max(col[j], eps) if col[j] > 0 else 1.0
+        for i in range(54):
+            for j in range(4):
+                q[i, j] *= col[j]
+        table.sum(-1, out=rows)
+        for i in range(54):
+            total = max(row[i], eps)
+            for j in range(4):
+                q[i, j] /= total
+
+
 # --------------------------------------------------------------- world draw
 #
 # `belief_draw` is the copy loop of `train.belief_seq.sample_worlds`: the same

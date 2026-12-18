@@ -735,11 +735,9 @@ def site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
 
 
 def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
-    """``positions`` (value leaves of a bury or declaration decision) scored by the readout from the
-    banker's first-lead frame, from each ``seats`` entry's team.  One trunk forward per distinct
-    banker view, kept in ``site`` for the rest of the decision.  A position that is not such a leaf,
-    or any model error, raises: the decision then falls back to its heuristic incumbent as on any
-    other search error, so no decision mixes readout and served values."""
+    """Score bury or declare leaves for each seat's team, caching one first-lead trunk forward
+    per banker view for the decision. Invalid leaves and model errors raise so the entire decision
+    falls back to the heuristic without mixing readout and served values."""
     from ..ai.belief_numpy import decision_inputs
     from ..ai.unified_readout_numpy import N_PLANES, leaf_scalars
     bot, m = evaluator.unified_bot, evaluator.unified_model
@@ -770,24 +768,26 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
             frames[key] = LeafFrame.at_states(bot, start, start.banker, m, q, g)
             site["trunk"] += 1
     kernel = _native_leaf_counts()
-    order, caches, group_sizes, all_planes, all_scalars, sign = [], [], [], [], [], []
+    order, caches, group_sizes, all_planes, scalar_inputs, sign = [], [], [], [], [], []
     for key, rows in groups.items():
         frame = frames[key]
         leaves = [positions[i] for i in rows]
         if kernel is None:
-            mine, planes, scalars = leaf_features_batch(frame, leaves)
+            mine, planes, scalar_rows = leaf_features_batch(frame, leaves)
         else:
-            mine, planes, meta = _leaf_counts_native(frame, leaves, N_PLANES * N_CARDS, kernel)
-            scalars = leaf_scalars(*meta.T)
+            mine, planes, scalar_rows = _leaf_counts_native(frame, leaves, N_PLANES * N_CARDS, kernel)
         if len(mine) != len(rows):
             raise UnifiedSlotError(f"{site['site']}: the readout covers {len(mine)} of {len(rows)} leaves")
         caches.append(frame.cache(m))
         order += rows
         group_sizes.append(len(rows))
         all_planes.append(planes)
-        all_scalars.append(scalars)
+        scalar_inputs.append(scalar_rows)
         sign += [1.0 if (int(seats[i]) - frame.seat) % 2 == 0 else -1.0 for i in rows]
-    probs = m.leaf_value_probs_grouped(caches, np.concatenate(all_planes), np.concatenate(all_scalars),
+    # Native counts carry raw trick metadata. Expand it once in the same grouped order as the planes.
+    stacked = np.concatenate(scalar_inputs)
+    scalars = stacked if kernel is None else leaf_scalars(*stacked.T)
+    probs = m.leaf_value_probs_grouped(caches, np.concatenate(all_planes), scalars,
                                        group_sizes=group_sizes)
     values = np.empty(len(positions), dtype=np.float64)
     values[order] = np.asarray(sign) * (probs @ evaluator.support)

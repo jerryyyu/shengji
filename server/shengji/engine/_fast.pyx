@@ -642,6 +642,35 @@ cdef inline long _pts_of(object code) except -1:
     return 0
 
 
+def heuristic_bury(bot, list hand, ordering):
+    """Score each distinct card once and let stable sort retain the hand's ties."""
+    cdef dict counts = {}, lengths = {}, bonus = {}, scores = {}
+    cdef dict suits = ordering._eff, levels = ordering._lvl
+    cdef object card, suit, level, value, multiplier
+    cdef Py_ssize_t top = len(ordering.plain_ranks) - 1
+    for card in hand:
+        suit = suits[card]
+        counts[card] = counts.get(card, 0) + 1
+        lengths[suit] = lengths.get(suit, 0) + 1
+    multiplier = bot._bury_points_mult(lengths.get("T", 0), "BJ" in counts)
+    for suit, n in lengths.items():
+        if suit != "T":
+            bonus[suit] = bot._bury_short_bonus(n)
+    for card, n in counts.items():
+        suit = suits[card]
+        level = levels[card]
+        if suit == "T":
+            scores[card] = 100 + level
+        else:
+            value = float(level)
+            if level >= top:
+                value += 40
+            if n >= 2:
+                value += 25
+            scores[card] = value + _pts_of(card) * multiplier - bonus[suit]
+    return sorted(hand, key=scores.__getitem__)[:8]
+
+
 def points(code):
     """cards.points drop-in."""
     return _pts_of(code)

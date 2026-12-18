@@ -30,11 +30,16 @@ from __future__ import annotations
 
 import sys
 from functools import lru_cache
+from typing import TYPE_CHECKING
 
 from . import cards as _cards
 from . import combos, legal
 from .cards import Ordering, make_deck
 from .combos import Decomposition
+
+if TYPE_CHECKING:
+    from ..ai.heuristic import HeuristicBot
+    from .round import Round
 
 try:
     from . import _fast  # compiled extension; see setup.py
@@ -186,11 +191,20 @@ def _cheapest_winning_fast(self, hand, lead, inc_suit, inc_top, o, opposing=True
     return _fast.cheapest_winning(self, hand, lead, inc_suit, inc_top, o, opposing)
 
 
+def _bury_fast(self: HeuristicBot, rnd: Round, seat: int) -> list[str]:
+    ordering = rnd.ordering
+    if (type(ordering) is not Ordering or type(rnd.hands[seat]) is not list
+            or "eff_suit" in vars(ordering) or "level" in vars(ordering)):
+        return _saved["HeuristicBot.decide_bury"](self, rnd, seat)
+    return _fast.heuristic_bury(self, rnd.hands[seat], ordering)
+
+
 _METHOD_ROUTED = (
     # (save-key, class attr on HeuristicBot, wrapper,
     #  require-no-subclass-override).  A subclass's own `_lead` wins normal
     # Python dispatch and is therefore safe to preserve; the other wrappers
     # are shared policy primitives whose semantics must remain uniform.
+    ("HeuristicBot.decide_bury", "decide_bury", _bury_fast, False),
     ("HeuristicBot._lowest", "_lowest", _lowest_fast, True),
     ("HeuristicBot._forced_follow", "_forced_follow", _forced_follow_fast,
      True),

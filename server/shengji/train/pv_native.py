@@ -64,7 +64,6 @@ class ReferenceSnapshot:
         the keys the fast path depends on: that global is held by identity and
         only those keys' entries (a dict's value, a set's membership) are
         frozen, so an unrelated registration is not drift."""
-        import numpy as np
         self._np = np
         self.keyed = dict(keyed or {})
         self.entries = []
@@ -252,7 +251,7 @@ def is_reference_belief_draw(draw) -> bool:
     return draw is _REFERENCE_BELIEF_DRAW and _DRAW_REFERENCES.intact(draw)
 
 
-def belief_projection(P, n_c, sizes, M) -> np.ndarray:
+def belief_projection(P: np.ndarray, n_c: np.ndarray, sizes: np.ndarray, M: np.ndarray) -> np.ndarray:
     """Use the compiled scaling loop only for standard served marginals."""
     project = belief_seq.project_sizes
     kernel = getattr(_pv_fast, "project_receivers", None)
@@ -274,7 +273,6 @@ def belief_sample_worlds(P, n_c, M, sizes, W, rng):
     """`belief_seq.sample_worlds(P, n_c, M, sizes, W, rng)`: its prologue
     here, its copy loop compiled; None (the generator untouched) without the
     compiled module or for arrays the kernel does not take."""
-    import numpy as np
     from .belief_seq import N_CARDS, N_RECV, BeliefSeqError
     if _pv_fast is None:
         return None

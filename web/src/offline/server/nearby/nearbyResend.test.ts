@@ -95,6 +95,33 @@ describe("a move sent on a link that is rebuilt applies exactly once", () => {
     expect(t.room!.actions.filter((a) => a[0] === "pass" && a[1] === j.seat)).toHaveLength(1);
   }, 60_000);
 
+  it("drops a lost pass when the host declares before the joiner resumes", async () => {
+    const t = new NearbyTable(191, 1, DELAY, { ready: () => true, decide: async () => null });
+    await t.open();
+    const j = await t.join("Mei", { seat: 1 });
+    t.send(t.host, { type: "table_start_bots" });
+    await t.settle(() => t.lastState(j)?.phase === "declare", 100_000);
+    expect(t.lastState(j)?.current_declaration).toBeNull();
+    const single = (t.lastState(t.host)!.declare_options as number[][]).find(ids => ids.length === 1);
+    expect(single).toBeDefined();
+    const count = counter(t);
+    await sendOnALostLink(t, j, { type: "pass_declare" }, (data) => {
+      j.sock.send(data);
+      t.clock.setTimeout(() => t.send(t.host, { type: "declare", card_ids: single }), 3);
+    });
+    expect(t.lastState(j)?.current_declaration).toEqual({ seat: 0, cards: ["H2"] });
+    t.send(t.host, { type: "pass_declare" });
+    await t.advance(0.3);
+    expect(t.room!.round!.phase).toBe("declare");
+    expect(count(j.seat!, "pass_declare")).toBe(0);
+    expect(t.lastState(j)?.passed).not.toContain(j.seat);
+    const pair = (t.lastState(j)!.declare_options as number[][]).find(ids => ids.length === 2);
+    expect(pair).toBeDefined();
+    t.send(j, { type: "declare", card_ids: pair });
+    await t.advance(0.3);
+    expect(t.room!.round!.declaration).toMatchObject({ seat: 1, cards: ["S2", "S2"] });
+  });
+
   it("Next at the round end", async () => {
     const t = new NearbyTable(3, 2, DELAY);
     await t.open(true);

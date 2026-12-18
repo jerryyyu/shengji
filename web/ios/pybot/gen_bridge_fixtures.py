@@ -30,7 +30,8 @@ import gen_offline_server_fixtures as sessions  # noqa: E402  (on sys.path via b
 from gen_offline_engine_fixtures import _gzip_bytes  # noqa: E402
 from shengji.ai.registry import make_bot  # noqa: E402
 
-from shengji.ai.smart import SmartBot  # noqa: E402
+from shengji.ai.smart import SmartBot
+from shengji.engine.round import Round
 
 FORMAT = 1
 FIXTURE = "bridge_requests.jsonl.gz"
@@ -59,7 +60,7 @@ COUNTER_FIXTURE = "bridge_counter.json"
 def counter_text() -> str:
     """The joker holder passes on the single, then answers the earlier seat's pair."""
     class CounterBot(SmartBot):
-        def decide_declare(self, rnd, seat, final=False, **kw):
+        def decide_declare(self, rnd: Round, seat: int, *, final: bool = False) -> list[str] | None:
             if not final:
                 return None
             strength = rnd.declaration["strength"] if rnd.declaration else 0

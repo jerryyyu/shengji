@@ -738,7 +738,7 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
     """Score bury or declare leaves for each seat's team, caching one first-lead trunk forward
     per banker view for the decision. Invalid leaves and model errors raise so the entire decision
     falls back to the heuristic without mixing readout and served values."""
-    from ..ai.belief_numpy import decision_inputs
+    from ..ai.unified_numpy import first_lead_inputs
     from ..ai.unified_readout_numpy import N_PLANES, leaf_scalars
     bot, m = evaluator.unified_bot, evaluator.unified_model
     frames = site["frames"]
@@ -757,11 +757,10 @@ def _site_values(evaluator, positions, seats, site: dict) -> np.ndarray:
     starts = list(missing.items())
 
     def project(batch):
-        inputs = [build_inputs(start, start.banker, ()) for _, start in batch]
+        inputs = first_lead_inputs([start for _, start in batch], site.get("first_lead_inputs"))
         return m.first_lead_card_states(inputs)
 
     batches = [starts[i:i + batch_size] for i in range(0, len(starts), batch_size)]
-    build_inputs = site.get("first_lead_inputs", decision_inputs)
     project_all = site.get("first_lead_map", map)
     for batch, (qs, gs) in zip(batches, project_all(project, batches), strict=True):
         for (key, start), q, g in zip(batch, qs, gs, strict=True):

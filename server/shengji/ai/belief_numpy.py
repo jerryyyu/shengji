@@ -26,7 +26,11 @@ import math
 import os
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ..engine.round import Round
+    from .memory import Memory
 
 import numpy as np
 
@@ -382,20 +386,30 @@ def _live_card_features(trump_suit: str | None, trump_rank: str) -> np.ndarray:
     return np.frombuffer(values.tobytes(), dtype=values.dtype).reshape(values.shape)
 
 
-def decision_inputs(rnd, seat: int, refusals: Sequence[Any] = (), mem=None, *,
+def decision_inputs(rnd: Round, seat: int, refusals: Sequence[Any] = (), mem: Memory | None = None, *,
                     reuse_card_features: bool = True) -> dict[str, Any]:
     """Everything the model reads at one live decision, plus the residual
     bookkeeping a world sampler needs: ``n_c`` (unknown copies per card),
     ``sizes`` (unknown slots per receiver) and ``K`` (pinned copies per card and
     receiver, placed with their holder in every world)."""
     from ..train.belief_eval import known_counts
-    from ..train.belief_labels import (actor_memory, belief_features, feasible_mask,
-                                       hidden_counts, receiver_sizes)
+    from ..train.belief_labels import actor_memory, belief_features
     from ..train.belief_seq import row_card_planes
     if mem is None:
         mem = actor_memory(rnd, seat, refusals)
     x = belief_features(rnd, seat, refusals, mem=mem).astype(np.float16).astype(np.float32)
-    K = known_counts(x[None])[0]
+    features = x, known_counts(x[None])[0], row_card_planes(x[None])[0]
+    inp = history_tokens(rnd, refusals)
+    inp.update(_decision_row(rnd, seat, mem, features=features, reuse_card_features=reuse_card_features))
+    return inp
+
+
+def _decision_row(rnd: Round, seat: int, mem: Memory, *,
+                  features: tuple[np.ndarray, np.ndarray, np.ndarray],
+                  reuse_card_features: bool = True) -> dict[str, Any]:
+    from ..train.belief_labels import feasible_mask, hidden_counts, receiver_sizes
+
+    x, K, planes = features
     n_c = hidden_counts(mem) - K.sum(-1)
     sizes = receiver_sizes(rnd, seat, mem).astype(np.int64) - K.sum(0)
     if (n_c < 0).any() or (sizes < 0).any():
@@ -406,15 +420,13 @@ def decision_inputs(rnd, seat: int, refusals: Sequence[Any] = (), mem=None, *,
     else:
         from ..train.belief_history import card_features
         card_feat = card_features(rnd.ordering).astype(np.float16).astype(np.float32)
-    inp = history_tokens(rnd, refusals)
-    inp.update({
+    return {
         "card_feat": card_feat,
         "banker": None if rnd.banker is None else int(rnd.banker), "seat": int(seat),
         "X": np.concatenate([x, sizes.astype(np.float32) / 25.0]),
-        "row_card": row_card_planes(x[None])[0], "M": M,
+        "row_card": planes, "M": M,
         "n_c": n_c, "sizes": sizes, "K": K,
-    })
-    return inp
+    }
 
 
 def belief_memory(rnd, seat: int, refusals: Sequence[Any], *, declarations: bool = False):

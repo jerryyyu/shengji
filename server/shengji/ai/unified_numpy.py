@@ -23,11 +23,15 @@ import io
 import json
 import os
 from pathlib import Path
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any
+from collections.abc import Callable, Mapping, Sequence
+
+if TYPE_CHECKING:
+    from ..engine.round import Round
 
 import numpy as np
 
-from .belief_numpy import DIMS, BeliefNumpy, _attend, _gelu, _ln
+from .belief_numpy import DIMS, BeliefNumpy, _attend, _decision_row, _gelu, _ln, history_tokens
 
 try:
     from ._cwv_math import gelu_float32 as _gelu_float32
@@ -140,7 +144,7 @@ class UnifiedNumpy:
         mem = np.concatenate([t.w["null_kv"][0], enc], 0)
         return self._card_queries(ce, rc, g, mem, self._activation), g
 
-    def first_lead_card_states(self, inputs) -> tuple[np.ndarray, np.ndarray]:
+    def first_lead_card_states(self, inputs: Sequence[Mapping[str, Any]]) -> tuple[np.ndarray, np.ndarray]:
         """Batched card states and row contexts of banker views before the first lead."""
         tables = {}
         ce = []
@@ -156,7 +160,7 @@ class UnifiedNumpy:
                              np.stack([inp["M"] for inp in inputs]).astype(self.dtype)), axis=-1)
         return self._card_queries(np.stack(ce), rc, g, self.trunk.w["null_kv"][0], _first_lead_gelu), g
 
-    def _card_queries(self, ce, rc, g, mem, activation) -> np.ndarray:
+    def _card_queries(self, ce: np.ndarray, rc: np.ndarray, g: np.ndarray, mem: np.ndarray, activation: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
         t = self.trunk
         w = t.w
         d, heads = t.d, t.heads
@@ -275,3 +279,26 @@ def batch_inputs(batch: Mapping[str, np.ndarray], i: int, *, with_play: bool) ->
     return {"tok_int": batch["tok_int"][r, :T], "tok_f": batch["tok_f"][r, :T], "tok_cards": batch["tok_cards"][r, :T],
             "tok_att": batch["tok_att"][r, :T], "card_feat": batch["card_feat"][r], "banker": int(batch["banker"][r]),
             "seat": int(batch["seat"][i]), "X": batch["X"][i], "row_card": batch["row_card"][i], "M": batch["M"][i]}
+
+
+def first_lead_inputs(starts: Sequence[Round],
+                      override: Callable[..., dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Batch the pin checks and plane gather while keeping each banker's memory private."""
+    from ..train.belief_eval import known_counts
+    from ..train.belief_labels import actor_memory, belief_features
+    from ..train.belief_seq import row_card_planes
+
+    if override is not None:
+        return [override(r, r.banker, ()) for r in starts]
+    contexts, summaries = [], []
+    for rnd in starts:
+        seat = rnd.banker
+        if seat is None:
+            raise UnifiedNumpyError("first lead requires a banker")
+        mem = actor_memory(rnd, seat, ())
+        contexts.append((rnd, seat, mem))
+        summaries.append(belief_features(rnd, seat, (), mem=mem))
+    rows = np.stack(summaries).astype(np.float16).astype(np.float32)
+    features = zip(rows, known_counts(rows), row_card_planes(rows), strict=True)
+    return [history_tokens(r, ()) | _decision_row(r, seat, mem, features=row)
+            for (r, seat, mem), row in zip(contexts, features, strict=True)]

@@ -1101,9 +1101,14 @@ export class LocalServer {
   }
 
   // --------------------------------------------------------------- deal
-  /** Bot declarations through the release bot, as server.py's _bot_declares:
-   *  each decision sees the last committed declaration, and one that a human
-   *  declaration overtook while it was being decided is dropped (false). */
+  private commitDeclaration(room: LocalRoom, rnd: RoundState, seat: number, cards: readonly Card[]): void {
+    declare(rnd, seat, cards);
+    // Send the reply window with the call, before a native bot can delay the next poll.
+    if (room.declareUntil !== null) room.declareUntil = Math.max(room.declareUntil, this.clock.now() + DECLARE_EXTEND);
+    room.logAction(["declare", seat, [...cards]]);
+  }
+
+  /** A human call that overtakes a pending reply invalidates that reply and requests another sweep. */
   private async botDeclaresRemote(room: LocalRoom, seats: number[], final: boolean): Promise<boolean> {
     const original = room.round;
     let complete = true;
@@ -1134,8 +1139,7 @@ export class LocalServer {
       let declared = false;
       if (cards) {
         try {
-          declare(rnd, s, cards);
-          room.logAction(["declare", s, [...cards]]);
+          this.commitDeclaration(room, rnd, s, cards);
           declared = true;
         } catch (e) {
           if (token) gate!.drop(token, "invalid");
@@ -1166,8 +1170,7 @@ export class LocalServer {
       const cards = room.bot.declare(viewFor(rnd, s), final);
       if (cards) {
         try {
-          declare(rnd, s, cards);
-          room.logAction(["declare", s, [...cards]]);
+          this.commitDeclaration(room, rnd, s, cards);
         } catch (e) {
           if (!(e instanceof IllegalPlay)) throw e;
           continue;
@@ -1202,9 +1205,7 @@ export class LocalServer {
       this.broadcast(room);
       const shown = this.clock.now();
       const declared = this.declares(room, [seat], false);
-      if (declared instanceof Promise) {
-        await declared;
-      }
+      if (declared instanceof Promise) await declared;
       if (room.closed || room.round !== rnd) return;
       await sleep(this.clock, Math.max(0, DEAL_DELAY - (this.clock.now() - shown)));
     }
@@ -1338,8 +1339,7 @@ export class LocalServer {
       }
     } else if (t === "declare") {
       const codes = room.codesFor(seat, cardIds(msg));
-      declare(rnd, seat, codes);
-      room.logAction(["declare", seat, [...codes]]);
+      this.commitDeclaration(room, rnd, seat, codes);
       this.playerMoved(room, seat);
     } else if (t === "pass_declare") {
       if (msg.seen_call !== undefined && msg.seen_call !== (rnd.declaration?.cards.join(" ") ?? "")) return;

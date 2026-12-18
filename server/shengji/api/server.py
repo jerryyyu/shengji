@@ -2507,6 +2507,14 @@ def _declare_logger(room: Room, seat: int, bot, *, final: bool):
     return emit
 
 
+def _commit_declaration(room: Room, rnd: Round, seat: int, *, cards: list[str], bot: bool) -> None:
+    rnd.declare(seat, cards)
+    # The first frame of the new call can precede the next poll by a bot search.
+    if room.declare_until is not None:
+        room.declare_until = max(room.declare_until, asyncio.get_running_loop().time() + DECLARE_EXTEND)
+    room.log_event("declare", seat=seat, cards=cards, bot=bot)
+
+
 async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bool:
     """Declare without holding the room lock during optional model search.
 
@@ -2536,8 +2544,7 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
                 cards = bot.decide_declare(rnd, s, final=final)
                 if cards:
                     try:
-                        rnd.declare(s, cards)
-                        room.log_event("declare", seat=s, cards=cards, bot=True)
+                        _commit_declaration(room, rnd, s, cards=cards, bot=True)
                     except IllegalPlay:
                         pass
                     else:
@@ -2568,8 +2575,7 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
                 continue
             if cards:
                 try:
-                    rnd.declare(s, cards)
-                    room.log_event("declare", seat=s, cards=cards, bot=True)
+                    _commit_declaration(room, rnd, s, cards=cards, bot=True)
                 except IllegalPlay:
                     # A rejected answer counts as a pass on this unchanged table.
                     continue
@@ -2639,18 +2645,14 @@ async def _run_async_mid_deal_declare(
         if not still_valid_seat:
             return
         if rnd.declaration is not declaration:
-            # Another player's declaration landed while we searched: discard the stale
-            # result and mark this seat dirty so it re-evaluates once against the new state.
+            # Recheck against the new call instead of committing a stale answer.
             dirty.add(seat)
         else:
-            # Intentionally do not call _keep_acting_bot here so concurrent per-seat tasks
-            # keep seeing the same _acting_bot(room) identity; PVSearchBot.decide_declare
-            # only mutates last_declare_record, which is logged below.
+            # Keep the shared bot identity stable for other seats. Only the copy's record changes.
             committed = False
             if cards:
                 try:
-                    rnd.declare(seat, cards)
-                    room.log_event("declare", seat=seat, cards=cards, bot=True)
+                    _commit_declaration(room, rnd, seat, cards=cards, bot=True)
                     committed = True
                 except IllegalPlay:
                     committed = False
@@ -2673,8 +2675,7 @@ async def _run_async_mid_deal_declare(
                 inline_cards = bot.decide_declare(rnd, seat, final=False)
                 if inline_cards:
                     try:
-                        rnd.declare(seat, inline_cards)
-                        room.log_event("declare", seat=seat, cards=inline_cards, bot=True)
+                        _commit_declaration(room, rnd, seat, cards=inline_cards, bot=True)
                     except IllegalPlay:
                         pass
                     else:
@@ -2713,8 +2714,7 @@ async def _schedule_async_mid_deal_declare(
             cards = bot.decide_declare(rnd, seat, final=False)
             if cards:
                 try:
-                    rnd.declare(seat, cards)
-                    room.log_event("declare", seat=seat, cards=cards, bot=True)
+                    _commit_declaration(room, rnd, seat, cards=cards, bot=True)
                 except IllegalPlay:
                     pass
                 else:
@@ -3037,8 +3037,7 @@ async def handle_action(room: Room, seat: int, msg: dict) -> None:
             sd.turn_started = now()
     elif t == "declare":
         codes = room.codes_for(seat, _card_ids(msg))
-        rnd.declare(seat, codes)
-        room.log_event("declare", seat=seat, cards=codes, bot=False)
+        _commit_declaration(room, rnd, seat, cards=codes, bot=False)
         _player_moved(room, seat)
     elif t == "pass_declare":
         call = " ".join(rnd.declaration["cards"]) if rnd.declaration else ""

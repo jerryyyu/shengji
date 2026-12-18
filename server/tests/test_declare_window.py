@@ -118,3 +118,41 @@ def test_delayed_pass_only_answers_the_call_on_screen():
     assert not rnd.passed
     send(2, seen_call="BJ BJ")
     assert rnd.passed == {2}
+
+
+@pytest.mark.parametrize("actor", ["human", "inline", "gated"])
+def test_first_counter_frame_includes_reply_time(monkeypatch, actor):
+    room = srv.Room(code="LATE")
+    room.game = Game(random.Random(91))
+    rnd = room.game.start_round()
+    while rnd.phase == "deal":
+        seat, idx, code = rnd.deal_next()
+        room.ids[seat][idx] = code
+    room.seats = [srv.Seat(name=str(i)) for i in range(4)]
+    room.log_event = lambda *args, **kwargs: None
+    frames = []
+
+    class Caller(HeuristicBot):
+        value_declare = actor == "gated"
+
+        def decide_declare(self, rnd, seat, final=False):
+            return ["D2"]
+
+    room.seats[1].connected = True
+    monkeypatch.setattr(srv, "enqueue", lambda seat, frame: frames.append(frame))
+    monkeypatch.setattr(srv, "_send_table_frame", lambda *args: None)
+
+    async def scenario():
+        room.declare_until = asyncio.get_running_loop().time() + 0.2
+        if actor == "human":
+            card = next(i for i, code in room.ids[0].items() if code == "D2")
+            await srv.handle_action(room, 0, {"type": "declare", "card_ids": [card]})
+            await srv.broadcast(room)
+        else:
+            room.seats[0].is_bot = True
+            room.bot = Caller()
+            await srv._bot_declares(room, [0], final=True)
+
+    asyncio.run(scenario())
+    assert frames[0]["current_declaration"]["cards"] == ["D2"]
+    assert frames[0]["declare_deadline"] == pytest.approx(srv.DECLARE_EXTEND, abs=0.1)

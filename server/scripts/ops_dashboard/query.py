@@ -310,6 +310,57 @@ def cadence_tail(deals: list[DealTiming], lo: float, hi: float) -> dict:
             "span_p99_ms": round(sorted(s for _, s in rows)[i] * 1000, 1)}
 
 
+def _evaluation(record: dict) -> tuple[str, bool]:
+    worlds, done = record.get("worlds"), record.get("worlds_completed")
+    if type(worlds) is not int or type(done) is not int or not 0 <= done <= worlds or worlds < 1:
+        return "invalid", False
+    short = done < worlds
+    reason = record.get("fallback_reason", "missing")
+    if record.get("evaluated") is True and reason is None and not short:
+        return "complete", False
+    if record.get("evaluated") is False and reason in ("hard_budget", "error"):
+        return reason, short
+    return "invalid", short
+
+
+class DealSamples:
+    """Separate log populations. A stale search can finish without an accepted decision."""
+
+    def __init__(self) -> None:
+        self.deals: list[DealTiming] = []
+        self.declarations: list[DeclareTiming] = []
+        self.evaluations: list[tuple[float, bool, str, bool]] = []
+
+    def observe(self, line: bytes, since: float) -> None:
+        if b'"card_gap_seconds"' in line:
+            _deal_timing(line, since, self.deals)
+        if b'"declare_decision"' not in line:
+            return
+        try:
+            event = json.loads(line)
+        except ValueError:
+            return
+        if not isinstance(event, dict) or event.get("e") != "declare_decision" or event.get("bot") is not True:
+            return
+        t, record = event.get("t"), event.get("record")
+        if not isinstance(record, dict) or record.get("schema") != "pv-value-declare-decision-v1":
+            return
+        final = record.get("final")
+        if isinstance(final, bool) and type(t) in (int, float) and since <= t < math.inf:
+            self.evaluations.append((t, final, *_evaluation(record)))
+
+    def coverage(self, lo: float, hi: float) -> dict:
+        counts = {phase: dict.fromkeys(("n", "complete", "hard_budget", "error", "invalid", "short"), 0)
+                  for phase in ("deal", "final")}
+        for t, final, outcome, short in self.evaluations:
+            if lo <= t < hi:
+                row = counts["final" if final else "deal"]
+                row["n"] += 1
+                row[outcome] += 1
+                row["short"] += int(short)
+        return counts
+
+
 def _completion(line: bytes, since: float,
                 declarations: list[DeclareTiming] | None) -> tuple[float, str, float] | None:
     try:
@@ -334,8 +385,7 @@ def _completion(line: bytes, since: float,
 
 
 def read_decisions(paths: Iterable[str], since: float, *,
-                   declarations: list[DeclareTiming] | None = None,
-                   deals: list[DealTiming] | None = None) -> list[tuple[float, str, str, float]]:
+                   samples: DealSamples | None = None) -> list[tuple[float, str, str, float]]:
     """``(t, room file, phase, elapsed)`` for each completed bot decision at or
     after ``since``, sorted by time."""
     out = []
@@ -343,11 +393,11 @@ def read_decisions(paths: Iterable[str], since: float, *,
         name = os.path.basename(path)
         with open(path, "rb") as fh:
             for line in fh:
-                if deals is not None and b'"card_gap_seconds"' in line:
-                    _deal_timing(line, since, deals)
+                if samples is not None:
+                    samples.observe(line, since)
                 if b'"model_search"' not in line or b'"completed"' not in line:
                     continue
-                row = _completion(line, since, declarations)
+                row = _completion(line, since, samples.declarations if samples else None)
                 if row is not None:
                     t, phase, s = row
                     out.append((t, name, phase, s))
@@ -448,9 +498,8 @@ def bot_speed(log_dir: Path, now: float, day_starts: list[float]) -> dict:
         return {"available": False}
     paths = [e.path for e in os.scandir(log_dir)
              if e.name.endswith(".jsonl") and e.is_file() and e.stat().st_mtime >= since]
-    declarations: list[DeclareTiming] = []
-    deals: list[DealTiming] = []
-    dec = read_decisions(paths, since, declarations=declarations, deals=deals)
+    samples = DealSamples()
+    dec = read_decisions(paths, since, samples=samples)
     conc = concurrent_rooms(dec)
     days = []
     for lo, hi in zip(day_starts, [*day_starts[1:], now + 1], strict=False):
@@ -464,9 +513,10 @@ def bot_speed(log_dir: Path, now: float, day_starts: list[float]) -> dict:
              if now - SLOT_S * 6 <= t <= now and s > BUDGET_S[phase]}
     return {"available": True, "files_scanned": len(paths), "since": since,
             "windows": {key: dict(speed_window(dec, conc, now - length, now + 1),
-                                  cadence=cadence_tail(deals, now - length, now + 1),
-                                  deal=declare_tail(declarations, final=False, lo=now - length, hi=now + 1),
-                                  final=declare_tail(declarations, final=True, lo=now - length, hi=now + 1))
+                                  coverage=samples.coverage(now - length, now + 1),
+                                  cadence=cadence_tail(samples.deals, now - length, now + 1),
+                                  deal=declare_tail(samples.declarations, final=False, lo=now - length, hi=now + 1),
+                                  final=declare_tail(samples.declarations, final=True, lo=now - length, hi=now + 1))
                         for key, length in (("60m", 3600), ("24h", DAY))},
             "days": days, "hours": hours, "slow": slow,
             "slots_over_60m": len(slots & set(range(6))),

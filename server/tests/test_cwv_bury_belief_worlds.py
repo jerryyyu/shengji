@@ -239,6 +239,7 @@ def _boom(*a, **k):
     ("model", "BeliefNumpyError"),
     ("proposal", "RuntimeError"),
     ("kitty", "BuryPolicyError"),
+    ("deck", "DeterminizationContractError"),
 ])
 @pytest.mark.parametrize("index", ROOTS[:3])
 def test_a_failed_draw_falls_back_to_the_flag_off_worlds_and_is_counted(index, break_it, error,
@@ -246,15 +247,20 @@ def test_a_failed_draw_falls_back_to_the_flag_off_worlds_and_is_counted(index, b
     off_chosen, off_record = decide(served_bury(bury_wide_value=True, bury_wide_k=64), index)
     if break_it == "proposal":
         monkeypatch.setattr(bn, "BeliefProposal", _boom)
-    if break_it == "kitty":
+    if break_it in ("kitty", "deck"):
         real = bn.BeliefProposal
 
-        class MovedKitty(real):
+        class InvalidWorld(real):
             def __call__(self, rnd, seat, mem):
                 hands, buried = super().__call__(rnd, seat, mem)
+                if break_it == "deck":
+                    hand = hands[(seat + 1) % 4]
+                    hand[0] = next(card for card in hand if card != hand[0])
+                    return hands, buried
                 return hands, list(buried[1:]) + ["SJ"]
-        monkeypatch.setattr(bn, "BeliefProposal", MovedKitty)
+        monkeypatch.setattr(bn, "BeliefProposal", InvalidWorld)
     bot = bbw(model=None) if break_it == "model" else bbw()
+    bot.world_fast = break_it == "deck"
     before = bot.sampler.rng.getstate()
     chosen, record = decide(bot, index)
     assert record.pop("model_ids") == bot.model_ids("bury")
@@ -487,7 +493,8 @@ def test_the_room_log_carries_the_fallback_count_only_for_a_bbw_bury(tmp_path, m
 
 
 
-def test_nested_chooser_reuses_the_banker_view_and_served_selection(monkeypatch):
+@pytest.mark.parametrize("fast", [False, True])
+def test_nested_chooser_reuses_the_banker_view_and_served_selection(monkeypatch, fast):
     def refuse_split(*args, **kwargs):
         pytest.fail("a successful belief draw must not invoke the split sampler")
     monkeypatch.setattr(bwv, "_worlds", refuse_split)
@@ -503,6 +510,7 @@ def test_nested_chooser_reuses_the_banker_view_and_served_selection(monkeypatch)
     assert hidden_variant.hands != rnd.hands
 
     bot = bbw(value_declare=True, value_declare_served_bury=True)
+    bot.world_fast = fast
     bot.bury_wide_k = dsb.K_DEFAULT
     bot.bury_config = replace(bot.bury_config, model_worlds=dsb.MODEL_WORLDS_DEFAULT)
     served_worlds = spy_worlds(monkeypatch)
@@ -574,3 +582,37 @@ def test_failed_nested_belief_draw_is_counted_before_using_the_split_sampler(mon
     served = record["served_bury"]
     assert served["bury_belief_worlds"] == 0
     assert served["bury_belief_fallbacks"] == served["bury_completed"] == dsb.WORLDS_DEFAULT * dsb.OUTCOMES
+
+
+def test_world_fast_validates_each_bury_draw_on_the_original_deck(monkeypatch):
+    from shengji.train import pv_native
+
+    seen = spy_worlds(monkeypatch)
+    bot = bbw()
+    bot.world_fast = True
+    prepare = pv_native.world_completion
+    completed = []
+
+    def tracked(helper, rnd, seat):
+        assert rnd.phase == "bury"
+        validate = prepare(helper, rnd, seat)
+        assert validate is not None
+
+        def check(root, actor, hands, *, buried):
+            assert root is rnd and actor == seat and buried == []
+            result = validate(root, actor, hands, buried=buried)
+            assert result == helper._complete_determinized_hands(root, actor, hands, buried=buried)
+            completed.append(result)
+            return result
+
+        return check
+
+    monkeypatch.setattr(pv_native, "world_completion", tracked)
+    chosen, record = decide(bot, 63)
+    assert not record["bury_belief_fallbacks"]
+    assert len(completed) == BURY.model_worlds
+    monkeypatch.setattr(pv_native, "world_completion", lambda *args: None)
+    other, plain = decide(bot, 63)
+    assert not plain["bury_belief_fallbacks"]
+    assert chosen == other and seen[0] == seen[1]
+    assert untimed(dict(record, bury_belief_ms=0)) == untimed(dict(plain, bury_belief_ms=0))

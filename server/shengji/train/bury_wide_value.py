@@ -286,7 +286,7 @@ def belief_seed(bot: Any) -> int:
     return _seed("belief", bot.seed)
 
 
-def belief_bury_worlds(bot: Any, model_bot: Any, rnd, seat: int, incumbent, count: int,
+def belief_bury_worlds(bot: Any, model_bot: Any, rnd, seat: int, incumbent: list[str], count: int,
                        check_budget=None, *, preparation=None) -> list:
     """``count`` complete bury worlds drawn by the bot's belief package
     (`ai.belief_numpy.BeliefProposal`) on the trick-1 twin of the bury state
@@ -311,13 +311,20 @@ def belief_bury_worlds(bot: Any, model_bot: Any, rnd, seat: int, incumbent, coun
                              **native)
     if preparation is not None:
         preparation.update(propose.preparation_fields("bury_belief"))
+    # The draw uses the trick-one twin, but the scorer needs the banker's
+    # original hand with the kitty still in it. Only the other hands vary.
+    complete = None
+    if native:
+        from .pv_native import world_completion
+        complete = world_completion(model_bot, rnd, seat)
     kitty = Counter(incumbent)
     worlds = []
     for _ in range(count):
         hands, buried = propose(twin, seat, None)
         if Counter(buried) != kitty:
             raise BuryPolicyError("belief world moved the twin's kitty")
-        worlds.append((model_bot._complete_determinized_hands(rnd, seat, hands, buried=[]), []))
+        validate = complete if complete is not None else model_bot._complete_determinized_hands
+        worlds.append((validate(rnd, seat, hands, buried=[]), []))
     if check_budget is not None:
         check_budget()
     return worlds

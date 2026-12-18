@@ -44,6 +44,10 @@ decide in one ``ModelWorker`` child, spawned on their first decision, and at
 most ``max_model_tables`` running tables hold such a seat; a table planned
 past that cap gets only Random house seats.
 
+The same loop refits the ratings (``ratings.refit``) hourly, or sooner
+once ``FIT_AFTER_GAMES`` matches have finished, off the loop like every
+store call; with the ladder off no loop runs, so no fit does either.
+
 ``pause`` stops new tables; running ones play on. At startup every game the
 store holds as ``active`` is resumed from its log (``LadderTable.resume``),
 and at shutdown each running table stops without ending, to be resumed by
@@ -68,7 +72,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from . import TABLES
+from . import TABLES, ratings
 from .config import MODEL_POLICIES, LadderSettings
 from .house import HOUSE_POLICIES, NAMES, Bot, house_bot
 from .model_worker import ModelWorker
@@ -166,6 +170,8 @@ class Matchmaker:
         self._unsettled: dict[str, tuple[Plan, GameRow]] = {}
         self._transitions: set[asyncio.Task[None]] = set()
         self._pruned = -math.inf
+        self._fitted = -math.inf
+        self._finished_since_fit = 0
         # house fallbacks of the tables this process ran that have ended
         self._ended_fallbacks = 0
         # built here but spawned only by a model seat's first decision
@@ -227,6 +233,9 @@ class Matchmaker:
             try:
                 if self.now() - self._pruned >= PRUNE_EVERY_S:
                     await self._prune()
+                if (self.now() - self._fitted >= ratings.FIT_EVERY_S
+                        or self._finished_since_fit >= ratings.FIT_AFTER_GAMES):
+                    await self._refit()
                 await self.tick()
             except Exception:
                 log.exception("ladder tick failed")
@@ -241,6 +250,14 @@ class Matchmaker:
         await self.runtime.db()(self.store.prune_req_meta)
         for entry in self.queue.values():
             entry.expire(self._today())
+
+    async def _refit(self) -> None:
+        """Refit the ratings on the store's thread; marked done first, so a
+        failing fit is retried on the next period, not every tick."""
+        self._fitted, self._finished_since_fit = self.now(), 0
+        fit_id = await self.runtime.db()(partial(ratings.refit, self.store))
+        if fit_id is not None:
+            log.info("ladder ratings refit fit=%d", fit_id)
 
     # ------------------------------------------------------------ queue
     def _lock(self, bot_id: str) -> asyncio.Lock:
@@ -506,6 +523,8 @@ class Matchmaker:
             del self.tables[table.game_id]
             # moved from the running sum in the same step: the total never falls
             self._ended_fallbacks += table.house_fallbacks
+            if table.status == "finished":
+                self._finished_since_fit += 1
         self.recent[table.game_id] = table
         while len(self.recent) > RECENT_TABLES:
             self.recent.popitem(last=False)

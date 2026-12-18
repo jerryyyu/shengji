@@ -1,0 +1,268 @@
+"""The ladder's ratings: a team Bradley-Terry fit over every rated round.
+
+**The model.** For one round, the banker team's expected score is
+``1 / (1 + 10 ** (-(R_banker - R_attackers + b) / 400))``, where a team's
+strength is the mean of its two seats' ratings and ``b`` is the banker's
+edge: one value for a banker who won the deal by declaring, one for a preset
+banker, both fitted over all rounds. The banker team's actual score is the
+human ladder's ``round_score``: graded by levels, ``TAKEOVER_WIN_SCORE`` for
+a takeover. A bot seated twice at a table counts in both seats.
+
+**The fit** is one penalized maximum-likelihood batch over every round, so
+the result does not depend on the order games were played. Standard and R56
+are pinned at the human scale's anchors (1000 and 1059), which fixes the
+gauge. Every other bot carries ``PRIOR_GAMES`` virtual drawn rounds against
+1000, and each banker edge a Gaussian prior around the human ladder's
+value, so a bot that won or lost everything still has a finite rating and
+the Hessian is always invertible. Newton's method with step halving runs
+for at most ``MAX_ITERATIONS``, and a fit that does not converge is never
+saved. The standard errors are the square roots of the inverse Hessian's
+diagonal at the optimum.
+
+**What counts** is what the table marked: only rounds of ``finished`` games
+stored with ``rated`` (``LadderStore.rated_rounds``). A game with a house
+fallback, a voided game or one that never finished adds nothing.
+
+**Provisional:** a bot with fewer than ``PROVISIONAL_ROUNDS`` rated rounds or
+fewer than ``PROVISIONAL_PARTNERS`` distinct partners is listed without a
+rank. The pinned anchors never are.
+
+The same rounds always give the same ratings: the store returns them in
+game and round order, bots are indexed in sorted order, and nothing is
+random.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import numpy as np
+import numpy.typing as npt
+
+from ..api.ratings import (ADVANCED_BOT_RATING, BANKER_ADVANTAGE_DECLARED, BANKER_ADVANTAGE_PRESET,
+                           STANDARD_BOT_RATING, round_score)
+from .store import Bot, LadderStore, RatingRow, RoundRow
+
+log = logging.getLogger(__name__)
+
+ANCHORS: Mapping[str, float] = {"h_standard": STANDARD_BOT_RATING, "h_r56": ADVANCED_BOT_RATING}
+PRIOR_MEAN = STANDARD_BOT_RATING
+PRIOR_GAMES = 2.0
+BANKER_PRIOR = (BANKER_ADVANTAGE_DECLARED, BANKER_ADVANTAGE_PRESET)
+BANKER_PRIOR_SD = 50.0
+PROVISIONAL_ROUNDS = 30
+PROVISIONAL_PARTNERS = 4
+MAX_ITERATIONS = 100
+MAX_HALVINGS = 40
+TOLERANCE = 1e-6
+# a refit runs this often, or sooner once this many games have finished
+FIT_EVERY_S = 3600.0
+FIT_AFTER_GAMES = 5
+KEEP_FITS = 48
+Z95 = 1.96
+_C = math.log(10.0) / 400.0
+# a round's terms: at most four seats and one banker edge
+_TERMS = 5
+
+type Array = npt.NDArray[np.float64]
+type Rounds = Sequence[tuple[Sequence[str], RoundRow]]
+
+
+@dataclass(frozen=True)
+class Fit:
+    ratings: list[RatingRow]
+    banker: tuple[float, float]
+    iterations: int
+    converged: bool
+    n_rounds: int
+
+
+@dataclass(frozen=True)
+class _Design:
+    """The rounds as a sparse linear model: round ``r``'s rating gap is
+    ``const[r] + sum(coef[r] * theta[idx[r]])``; column ``n_free + 2`` is a
+    zero padding slot."""
+    idx: npt.NDArray[np.int64]
+    coef: Array
+    const: Array
+    score: Array
+    n_free: int
+
+
+def _design(rounds: Rounds, col: Mapping[str, int], anchors: Mapping[str, float]) -> _Design:
+    n = len(col)
+    idx = np.full((len(rounds), _TERMS), n + 2, dtype=np.int64)
+    coef = np.zeros((len(rounds), _TERMS))
+    const = np.zeros(len(rounds))
+    score = np.zeros(len(rounds))
+    for r, (seats, row) in enumerate(rounds):
+        team = row.banker % 2
+        terms = {n + (0 if row.banker_declared else 1): 1.0}
+        for s, bot in enumerate(seats):
+            sign = 0.5 if s % 2 == team else -0.5
+            if bot in anchors:
+                const[r] += sign * anchors[bot]
+            else:
+                terms[col[bot]] = terms.get(col[bot], 0.0) + sign
+        for k, (j, c) in enumerate(sorted(terms.items())):
+            idx[r, k], coef[r, k] = j, c
+        score[r] = round_score(row.winner_team == team, row.level_change)
+    return _Design(idx, coef, const, score, n)
+
+
+def _sigmoid(x: Array) -> Array:
+    return 0.5 * (1.0 + np.tanh(0.5 * x))
+
+
+class _Objective:
+    """The penalized negative log-likelihood, its gradient and Hessian."""
+
+    def __init__(self, design: _Design) -> None:
+        self.d = design
+        self.size = design.n_free + 2
+        self.prior = np.array(BANKER_PRIOR)
+        self.lam = 1.0 / BANKER_PRIOR_SD**2
+
+    def _x(self, theta: Array) -> tuple[Array, Array]:
+        padded = np.append(theta, 0.0)
+        rounds = _C * (self.d.const + (self.d.coef * padded[self.d.idx]).sum(axis=1))
+        bots = _C * (theta[:self.d.n_free] - PRIOR_MEAN)
+        return rounds, bots
+
+    def loss(self, theta: Array) -> float:
+        x, xb = self._x(theta)
+        edge = theta[self.d.n_free:] - self.prior
+        return float((np.logaddexp(0.0, x) - self.d.score * x).sum()
+                     + PRIOR_GAMES * (np.logaddexp(0.0, xb) - 0.5 * xb).sum() + 0.5 * self.lam * (edge @ edge))
+
+    def derivatives(self, theta: Array) -> tuple[Array, Array]:
+        x, xb = self._x(theta)
+        p, pb = _sigmoid(x), _sigmoid(xb)
+        n, width = self.d.n_free, self.size + 1
+        flat_idx = self.d.idx.ravel()
+        # with no rounds bincount answers integers
+        grad = np.bincount(flat_idx, (self.d.coef * (_C * (p - self.d.score))[:, None]).ravel(),
+                           minlength=width).astype(np.float64)
+        curve = _C * _C * p * (1.0 - p)
+        hess = np.zeros(width * width)
+        for a in range(_TERMS):
+            for b in range(_TERMS):
+                hess += np.bincount(self.d.idx[:, a] * width + self.d.idx[:, b],
+                                    curve * self.d.coef[:, a] * self.d.coef[:, b], minlength=width * width)
+        grad, hess = grad[:self.size], hess.reshape(width, width)[:self.size, :self.size]
+        grad[:n] += PRIOR_GAMES * _C * (pb - 0.5)
+        grad[n:] += self.lam * (theta[n:] - self.prior)
+        hess[np.arange(n), np.arange(n)] += PRIOR_GAMES * _C * _C * pb * (1.0 - pb)
+        hess[np.arange(n, self.size), np.arange(n, self.size)] += self.lam
+        return grad, hess
+
+
+def _newton(obj: _Objective, theta: Array) -> tuple[Array, Array, int, bool]:
+    """The minimum from ``theta``, the Hessian there, the iterations used,
+    and whether it converged: a full Newton step under ``TOLERANCE``. A line
+    search that finds no lower loss within ``MAX_HALVINGS`` ends the fit
+    unconverged; a higher loss is never accepted."""
+    loss = obj.loss(theta)
+    for it in range(1, MAX_ITERATIONS + 1):
+        grad, hess = obj.derivatives(theta)
+        step = np.linalg.solve(hess, grad)
+        if float(np.abs(step).max(initial=0.0)) < TOLERANCE:
+            return theta, hess, it, True
+        t = 1.0
+        for _ in range(MAX_HALVINGS):
+            trial = theta - t * step
+            trial_loss = obj.loss(trial)
+            if trial_loss <= loss:
+                theta, loss = trial, trial_loss
+                break
+            t *= 0.5
+        else:
+            return theta, hess, it, False
+    return theta, obj.derivatives(theta)[1], MAX_ITERATIONS, False
+
+
+def _exposure(rounds: Rounds) -> tuple[dict[str, int], dict[str, set[str]]]:
+    played: dict[str, int] = {}
+    partners: dict[str, set[str]] = {}
+    for seats, _row in rounds:
+        for bot in set(seats):
+            played[bot] = played.get(bot, 0) + 1
+        for s, bot in enumerate(seats):
+            mate = seats[(s + 2) % 4]
+            if mate != bot:
+                partners.setdefault(bot, set()).add(mate)
+    return played, partners
+
+
+def _rows(rounds: Rounds, bots: Iterable[str], *, anchors: Mapping[str, float],
+          fitted: Mapping[str, tuple[float, float]]) -> list[RatingRow]:
+    played, partners = _exposure(rounds)
+    rows = []
+    for bot in sorted(bots):
+        pinned = bot in anchors
+        rating, se = (anchors[bot], 0.0) if pinned else fitted[bot]
+        n_played, n_partners = played.get(bot, 0), len(partners.get(bot, ()))
+        rows.append(RatingRow(bot_id=bot, rating=rating, se=se, rounds=n_played, partners=n_partners,
+                              provisional=not pinned and (n_played < PROVISIONAL_ROUNDS
+                                                          or n_partners < PROVISIONAL_PARTNERS)))
+    return rows
+
+
+def fit(rounds: Rounds, *, anchors: Mapping[str, float] = ANCHORS, include: Iterable[str] = ()) -> Fit:
+    """Ratings for every bot in ``rounds`` and in ``include``."""
+    bots = set(include).union(*(seats for seats, _ in rounds))
+    free = sorted(b for b in bots if b not in anchors)
+    obj = _Objective(_design(rounds, {b: i for i, b in enumerate(free)}, anchors))
+    start = np.concatenate([np.full(len(free), PRIOR_MEAN), np.array(BANKER_PRIOR)])
+    theta, hess, iterations, converged = _newton(obj, start)
+    se = np.sqrt(np.diag(np.linalg.inv(hess)))
+    fitted = {b: (float(theta[i]), float(se[i])) for i, b in enumerate(free)}
+    n = len(free)
+    return Fit(_rows(rounds, bots, anchors=anchors, fitted=fitted), (float(theta[n]), float(theta[n + 1])), iterations, converged,
+               len(rounds))
+
+
+def refit(store: LadderStore) -> int | None:
+    """Fit every rated round and save it as the newest fit. Returns its id,
+    or None when no rated round has arrived since the last fit or the fit
+    did not converge; an unconverged fit is never saved, so the board keeps
+    the last good one and the next period fits the same rounds again."""
+    rounds = store.rated_rounds()
+    last = store.latest_fit()
+    if len(rounds) == (last.n_rounds if last is not None else 0):
+        return None
+    result = fit(rounds, include=[b for b in ANCHORS if store.bot(b) is not None])
+    if not result.converged:
+        log.warning("ladder ratings fit did not converge rounds=%d iterations=%d", result.n_rounds, result.iterations)
+        return None
+    gauge = json.dumps({"anchors": dict(ANCHORS), "prior_games": PRIOR_GAMES,
+                        "banker": {"declared": result.banker[0], "preset": result.banker[1]},
+                        "iterations": result.iterations, "converged": result.converged}, sort_keys=True)
+    return store.save_fit(n_rounds=result.n_rounds, gauge=gauge, rows=result.ratings, keep=KEEP_FITS)
+
+
+def _entry(rank: int | None, row: RatingRow, bot: Bot) -> dict[str, Any]:
+    return {"rank": rank, "id": bot.id, "name": bot.name, "rating": round(row.rating, 1), "se": round(row.se, 1),
+            "ci95": [round(row.rating - Z95 * row.se, 1), round(row.rating + Z95 * row.se, 1)],
+            "rounds": row.rounds, "partners": row.partners, "provisional": row.provisional,
+            "house": bot.kind == "house", "pinned": bot.id in ANCHORS}
+
+
+def leaderboard(store: LadderStore) -> dict[str, Any]:
+    """The newest fit as the public board: ranked bots by rating, then the
+    provisional ones unranked. Names and numbers only; a bot's tags and
+    keys never leave the store."""
+    latest = store.latest_fit()
+    if latest is None:
+        return {"bots": [], "fit": None}
+    rows = sorted(((r, b) for r, b in store.fit_ratings(latest.id) if b.status == "active"),
+                  key=lambda rb: (rb[0].provisional, -rb[0].rating, rb[1].name.lower(), rb[1].id))
+    ranked = sum(1 for r, _ in rows if not r.provisional)
+    gauge = json.loads(latest.gauge)
+    return {"bots": [_entry(i + 1 if i < ranked else None, r, b) for i, (r, b) in enumerate(rows)],
+            "fit": {"at": latest.at, "rounds": latest.n_rounds, "anchors": gauge["anchors"],
+                    "banker": {k: round(v, 1) for k, v in gauge["banker"].items()}}}

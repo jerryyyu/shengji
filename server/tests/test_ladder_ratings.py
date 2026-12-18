@@ -1,0 +1,276 @@
+"""The ladder's team Bradley-Terry ratings (``shengji.ladder.ratings``):
+recovery of a synthetic league, pinned anchors, the provisional rule, which
+games count, determinism, the empty store, the periodic refit and the
+public leaderboard."""
+from __future__ import annotations
+
+import asyncio
+import math
+import random
+import sqlite3
+from contextlib import closing
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from shengji.ladder import TABLES, ratings, routes
+from shengji.ladder.house import NAMES
+from shengji.ladder.store import LadderStore, RoundRow
+from tests.ladder_routes_helpers import Env
+
+# true strengths; the two anchors sit at their pins
+TRUE = {"h_random": 600.0, "b_low": 760.0, "b_mid": 900.0, "h_standard": 1000.0, "h_r56": 1059.0,
+        "b_good": 1180.0, "b_top": 1320.0}
+TRUE_BANKER = (80.0, 40.0)
+
+
+@pytest.fixture(autouse=True)
+def _no_ladder_left():
+    yield
+    assert routes.LADDER is None and not TABLES
+
+
+def _round(game_id: str, round_no: int, seats: list[str], rng: random.Random) -> RoundRow:
+    """A round drawn from the model with binary outcomes (three levels, so
+    the winner scores 1 and the loser 0)."""
+    banker = rng.randrange(4)
+    declared = rng.random() < 0.5
+    team = banker % 2
+    gap = sum((0.5 if s % 2 == team else -0.5) * TRUE[b] for s, b in enumerate(seats))
+    gap += TRUE_BANKER[0 if declared else 1]
+    won = rng.random() < 1.0 / (1.0 + 10.0 ** (-gap / 400.0))
+    return RoundRow(game_id=game_id, round_no=round_no, banker=banker, banker_declared=declared, trump="S",
+                    attacker_points=40, kitty_points=0, winner_team=team if won else 1 - team, level_change=3)
+
+
+def _add_game(store: LadderStore, game_id: str, seats: list[str], rounds: list[RoundRow], *,
+              status: str = "finished", rated: bool = True) -> None:
+    store.create_game(game_id=game_id, seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+    with closing(sqlite3.connect(store.path)) as conn, conn:
+        conn.executemany("INSERT INTO ladder_rounds VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         [(r.game_id, r.round_no, r.banker, int(r.banker_declared), r.trump, r.attacker_points,
+                           r.kitty_points, r.winner_team, r.level_change) for r in rounds])
+    if status != "active":
+        store.finish_game(game_id, status=status, result={"winner_team": 0}, rated=rated)
+
+
+def _league(store: LadderStore, *, games: int = 150, per_game: int = 20, seed: int = 7,
+            order: list[int] | None = None) -> None:
+    rng = random.Random(seed)
+    made = []
+    for g in range(games):
+        seats = rng.sample(sorted(TRUE), 4)
+        game_id = f"g_{g:04d}"
+        made.append((game_id, seats, [_round(game_id, n + 1, seats, rng) for n in range(per_game)]))
+    for g in order if order is not None else range(games):
+        _add_game(store, *made[g])
+
+
+def _house(store: LadderStore) -> None:
+    for policy in ("random", "standard", "r56"):
+        store.ensure_house_bot(bot_id=f"h_{policy}", name=NAMES[policy], policy=policy)
+
+
+# ------------------------------------------------------------- the fit
+def test_fit_recovers_a_synthetic_league_and_holds_the_anchors(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    _league(store)
+    result = ratings.fit(store.rated_rounds())
+    assert result.converged and result.n_rounds == 3000
+    got = {r.bot_id: r for r in result.ratings}
+    assert sorted(got, key=lambda b: got[b].rating) == sorted(TRUE, key=TRUE.__getitem__)
+    assert (got["h_standard"].rating, got["h_standard"].se) == (1000.0, 0.0)
+    assert (got["h_r56"].rating, got["h_r56"].se) == (1059.0, 0.0)
+    for bot, true in TRUE.items():
+        if bot not in ratings.ANCHORS:
+            assert 5.0 < got[bot].se < 40.0, bot
+            assert abs(got[bot].rating - true) < 3.5 * got[bot].se, (bot, got[bot].rating, true)
+    assert all(abs(f - t) < 30.0 for f, t in zip(result.banker, TRUE_BANKER, strict=True))
+
+
+def test_a_bot_that_wins_every_round_still_has_a_finite_rating():
+    seats = ["b_win", "h_standard", "h_r56", "b_lose"]
+    rounds = [(seats, RoundRow("g", n, 0, True, "S", 0, 0, 0, 3)) for n in range(1, 41)]
+    got = {r.bot_id: r for r in ratings.fit(rounds).ratings}
+    assert math.isfinite(got["b_win"].rating) and got["b_win"].rating > 1100
+    assert math.isfinite(got["b_lose"].rating) and got["b_lose"].rating < 1000
+
+
+def test_provisional_needs_thirty_rounds_and_four_distinct_partners():
+    def rounds_with(partners: list[str], n: int) -> list[tuple[list[str], RoundRow]]:
+        return [(["b_new", "h_standard", partners[i % len(partners)], "h_r56"],
+                 RoundRow("g", i, 0, True, "S", 0, 0, i % 2, 1)) for i in range(n)]
+
+    def provisional(partners: list[str], n: int) -> bool:
+        return {r.bot_id: r for r in ratings.fit(rounds_with(partners, n)).ratings}["b_new"].provisional
+
+    four = ["p1", "p2", "p3", "p4"]
+    assert provisional(four, 29) and not provisional(four, 30)
+    assert provisional(four[:3], 60)
+    assert provisional(["b_new"], 60)  # a bot seated as its own partner has no partner
+    anchors = {r.bot_id: r for r in ratings.fit(rounds_with(four, 2)).ratings}
+    assert not anchors["h_standard"].provisional and anchors["h_standard"].rounds == 2
+
+
+def test_only_finished_rated_games_count(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    _league(store, games=40)
+    before = ratings.fit(store.rated_rounds())
+    assert ratings.refit(store) is not None
+    # lopsided rounds where the weakest bot beats R56, in games the table did not rate
+    seats = ["h_random", "b_low", "h_r56", "b_mid"]
+    upset = [RoundRow("", n, 1, True, "S", 200, 0, 0, 3) for n in range(1, 30)]
+    for game_id, status, rated in (("g_fallback", "finished", False), ("g_void", "void", False),
+                                   ("g_failed", "failed", True), ("g_live", "active", True)):
+        _add_game(store, game_id, seats, [replace(r, game_id=game_id) for r in upset], status=status, rated=rated)
+    assert ratings.fit(store.rated_rounds()) == before
+    assert ratings.refit(store) is None
+
+
+def test_the_same_rounds_give_the_same_ratings_in_any_insertion_order(tmp_path):
+    a, b = LadderStore(tmp_path / "a.db"), LadderStore(tmp_path / "b.db")
+    order = list(range(60))
+    random.Random(3).shuffle(order)
+    _league(a, games=60)
+    _league(b, games=60, order=order)
+    _house(a)
+    _house(b)
+    ratings.refit(a)
+    ratings.refit(b)
+    fa, fb = a.latest_fit(), b.latest_fit()
+    assert fa is not None and fb is not None and fa.gauge == fb.gauge
+    assert [r for r, _ in a.fit_ratings(fa.id)] == [r for r, _ in b.fit_ratings(fb.id)]
+    assert ratings.fit(a.rated_rounds()) == ratings.fit(a.rated_rounds())
+
+
+def test_an_empty_store_has_no_fit_and_an_empty_board(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    assert ratings.refit(store) is None
+    assert store.latest_fit() is None
+    assert ratings.leaderboard(store) == {"bots": [], "fit": None}
+    empty = ratings.fit([], include=["h_standard", "h_r56"])
+    assert empty.converged and [(r.bot_id, r.rating, r.rounds) for r in empty.ratings] == [
+        ("h_r56", 1059.0, 0), ("h_standard", 1000.0, 0)]
+
+
+def test_a_fit_is_written_whole_and_only_the_newest_are_kept(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    _house(store)
+    rows = ratings.fit([], include=["h_standard"]).ratings
+    ids = [store.save_fit(n_rounds=n, gauge="{}", rows=rows, keep=2) for n in range(4)]
+    latest = store.latest_fit()
+    assert latest is not None and (latest.id, latest.n_rounds) == (ids[-1], 3)
+    with closing(sqlite3.connect(store.path)) as conn:
+        assert [r[0] for r in conn.execute("SELECT id FROM ladder_fits ORDER BY id")] == ids[2:]
+        assert {r[0] for r in conn.execute("SELECT fit_id FROM ladder_ratings")} == set(ids[2:])
+
+
+def test_an_unconverged_fit_is_never_saved_and_the_rounds_stay_eligible(tmp_path, monkeypatch):
+    store = LadderStore(tmp_path / "ladder.db")
+    _house(store)
+    _league(store, games=60)
+    good = ratings.refit(store)
+    assert good is not None
+    _league(store, games=62, order=[60, 61])
+    monkeypatch.setattr(ratings, "MAX_ITERATIONS", 1)
+    assert ratings.refit(store) is None
+    latest = store.latest_fit()
+    assert latest is not None and latest.id == good and latest.n_rounds == 1200
+    monkeypatch.undo()
+    again = ratings.refit(store)
+    latest = store.latest_fit()
+    assert again is not None and latest is not None and latest.id == again and latest.n_rounds == 1240
+
+
+def test_an_exhausted_line_search_is_not_convergence():
+    class Refuses:
+        """Every step away from zero raises the loss."""
+
+        def loss(self, theta: np.ndarray) -> float:
+            return 0.0 if not theta.any() else 1.0
+
+        def derivatives(self, theta: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+            return np.ones_like(theta), np.eye(len(theta))
+
+    theta, _hess, _it, converged = ratings._newton(Refuses(), np.zeros(2))  # type: ignore[arg-type]
+    assert not converged and not theta.any()
+
+
+# ------------------------------------------------------- the leaderboard
+def test_leaderboard_answers_503_when_the_ladder_is_off():
+    app = FastAPI()
+    routes.register_ladder(app)
+    with TestClient(app) as c:
+        r = c.get("/api/ladder/leaderboard")
+    assert (r.status_code, r.json()["error"]["code"]) == (503, "ladder_disabled")
+
+
+def test_leaderboard_lists_ranked_then_provisional_bots_with_no_tags(tmp_path):
+    async def main() -> None:
+        env = Env(tmp_path)
+        await env.start()
+        try:
+            for name in ("Low", "Mid", "Good", "Top", "Fresh"):
+                assert (await env.register(name, f"198.51.{len(env.ids)}.7")).status_code == 201
+            ids = {"b_low": env.ids["Low"], "b_mid": env.ids["Mid"], "b_good": env.ids["Good"],
+                   "b_top": env.ids["Top"]}
+            _house(env.store)
+            _league(env.store, games=60)
+            with closing(sqlite3.connect(env.store.path)) as conn, conn:
+                for old, new in ids.items():
+                    conn.execute("UPDATE ladder_games SET seats_json = replace(seats_json, ?, ?)",
+                                 (f'"{old}"', f'"{new}"'))
+            _add_game(env.store, "g_fresh", [env.ids["Fresh"], "h_random", "h_standard", "h_r56"],
+                      [RoundRow("g_fresh", 1, 0, True, "S", 40, 0, 0, 1)])
+            ratings.refit(env.store)
+            r = await env.call("GET", "/leaderboard")
+            assert r.status_code == 200
+            body = r.json()
+            assert set(body["fit"]) == {"at", "rounds", "anchors", "banker"} and body["fit"]["rounds"] == 1201
+            bots = body["bots"]
+            assert {tuple(sorted(b)) for b in bots} == {("ci95", "house", "id", "name", "partners", "pinned",
+                                                        "provisional", "rank", "rating", "rounds", "se")}
+            ranked = [b for b in bots if b["rank"] is not None]
+            assert [b["rank"] for b in ranked] == list(range(1, len(ranked) + 1))
+            assert [b["rating"] for b in ranked] == sorted((b["rating"] for b in ranked), reverse=True)
+            assert [b["name"] for b in ranked][:2] == ["Top", "Good"]
+            fresh = bots[-1]
+            assert (fresh["name"], fresh["rank"], fresh["provisional"], fresh["rounds"]) == ("Fresh", None, True, 1)
+            by_name = {b["name"]: b for b in bots}
+            assert by_name["House R56"]["house"] and by_name["House R56"]["pinned"] and by_name["House R56"]["rating"] == 1059.0
+            assert by_name["House Random"]["house"] and not by_name["House Random"]["pinned"]
+            assert not by_name["Top"]["house"]
+            lo, hi = by_name["Top"]["ci95"]
+            assert lo < by_name["Top"]["rating"] < hi
+            tags = [b.reg_tag for b in map(env.store.bot, env.ids.values()) if b is not None]
+            assert tags and not any(t in r.text for t in tags if t)
+            assert "198.51" not in r.text and "tag" not in r.text and "key" not in r.text
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_the_matchmaker_refits_on_its_first_tick_and_then_hourly(tmp_path):
+    async def main() -> None:
+        env = Env(tmp_path)
+        _house(env.store)
+        _league(env.store, games=10)
+        await env.start()
+        try:
+            await env.drive(lambda: env.store.latest_fit() is not None)
+            first = env.store.latest_fit()
+            assert first is not None and first.n_rounds == 200
+            _league(env.store, games=12, order=[10, 11])
+            await env.drive(lambda: env.clock.t > ratings.FIT_EVERY_S - 10)
+            assert env.store.latest_fit() == first
+            await env.drive(lambda: env.store.latest_fit() != first)
+            latest = env.store.latest_fit()
+            assert latest is not None and latest.n_rounds == 240 and env.clock.t >= ratings.FIT_EVERY_S
+        finally:
+            await env.close()
+
+    asyncio.run(main())

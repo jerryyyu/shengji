@@ -55,9 +55,10 @@ class BeliefPreparationTimeout(BeliefNumpyError):
 
 
 def _ln(x: np.ndarray, w: np.ndarray, b: np.ndarray) -> np.ndarray:
-    mu = x.mean(-1, keepdims=True)
-    var = ((x - mu) ** 2).mean(-1, keepdims=True)
-    return (x - mu) / np.sqrt(var + LAYERNORM_EPS) * w + b
+    centered = x - x.mean(-1, keepdims=True)
+    var = (centered ** 2).mean(-1, keepdims=True)
+    centered /= np.sqrt(var + LAYERNORM_EPS)
+    return centered * w + b
 
 
 def _gelu(x: np.ndarray) -> np.ndarray:

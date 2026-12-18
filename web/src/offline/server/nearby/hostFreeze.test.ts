@@ -83,6 +83,42 @@ describe("a host page frozen 30 s", () => {
     expect(sd.timeoutsInRound).toBe(1);
   }, 60_000);
 
+  it("keeps the human reply window when a native counter decision spans the freeze", async () => {
+    let dc!: DeviceClock;
+    let waiting = false;
+    let first = true;
+    const t = new NearbyTable(191, 1, 0, {
+      ready: () => true,
+      decide: async (req) => {
+        if (req.kind !== "declare" || !req.final) return null;
+        if (req.seat === 2) return ["D2"];
+        if (req.seat === 1) {
+          if (!first) {
+            waiting = true;
+            await new Promise<void>((resolve) => dc.setTimeout(resolve, 0.1));
+          }
+          first = false;
+        }
+        return null;
+      },
+    }, (vc) => (dc = new DeviceClock(vc)));
+    await t.open();
+    t.send(t.host, { type: "table_start_bots" });
+    await t.settle(() => waiting, 10_000);
+    expect(waiting).toBe(true);
+    const left = t.room!.declareUntil! - t.clock.now();
+    expect(left).toBeGreaterThan(4);
+    await freeze(t, dc, 30);
+    expect(t.room!.round!.phase).toBe("declare");
+    expect(t.room!.declareUntil! - t.clock.now()).toBeGreaterThan(left - 1.6);
+    const options = t.lastState(t.host)!.declare_options as number[][];
+    const pair = options.find((cards) => cards.length === 2);
+    expect(pair).toBeDefined();
+    t.send(t.host, { type: "declare", card_ids: pair });
+    await t.advance(0.2);
+    expect(t.room!.round!.declaration).toMatchObject({ seat: 0, cards: ["H2", "H2"] });
+  });
+
   it("the declare window keeps what it had left", async () => {
     const { t, dc } = await frozenHostTable(22);
     await t.settle(() => t.room!.round?.phase === "declare" && t.room!.declareUntil !== null, 3_000_000);

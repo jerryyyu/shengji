@@ -56,6 +56,13 @@ def replay(key: str, trick: int, pos: int):
     raise KeyError((key, trick, pos))
 
 
+def lift_belief_prep(monkeypatch):
+    """Parity requires model draws even when preparation exceeds the serving cutoff."""
+    from shengji.ai import belief_numpy
+
+    monkeypatch.setattr(belief_numpy, "PREP_SECONDS", 600.0)
+
+
 def lift(bot):
     """Compare the same bounded search on both arms, independent of solver speed.
 

@@ -58,6 +58,7 @@ def test_unset_rule_flags_at_zero_keep_the_recipe_and_the_name(monkeypatch):
 
 @pytest.mark.parametrize("key,trick,pos", P.POSITIONS, ids=[P.label(*p) for p in P.POSITIONS])
 def test_flag_off_decisions_are_mains(release50_packages, monkeypatch, key, trick, pos):
+    P.lift_belief_prep(monkeypatch)
     name, bot = served_bot(release50_packages, monkeypatch, seed=P.SEED)
     assert name == bot.policy_name == RELEASE50
     got = P.decision(P.lift(bot), P.replay(key, trick, pos))
@@ -66,6 +67,7 @@ def test_flag_off_decisions_are_mains(release50_packages, monkeypatch, key, tric
 
 def test_flag_off_at_zero_decides_as_main(release50_packages, monkeypatch):
     env = release_env(50)
+    P.lift_belief_prep(monkeypatch)
     name, bot = served_bot(release50_packages, monkeypatch, env={**env, **unset_rule_flags_at_zero(env)},
                            seed=P.SEED)
     assert name == bot.policy_name == RELEASE50

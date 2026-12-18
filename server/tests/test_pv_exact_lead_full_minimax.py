@@ -141,6 +141,7 @@ def test_lead_only_means_are_the_true_minimax_where_the_heuristic_finish_mispric
 
 def test_served_bot_leads_the_truly_better_card_only_with_the_variant(release50_packages,
                                                                       monkeypatch):
+    P.lift_belief_prep(monkeypatch)
     rnd = P.replay(*MISPRICED)
     seat = rnd.turn
     env = release_env(50)
@@ -154,6 +155,7 @@ def test_served_bot_leads_the_truly_better_card_only_with_the_variant(release50_
         assert ("exact_lead_full_minimax" in vars(bot)) is (label == "elm")
         picks[label] = sorted(P.lift(bot).decide_play(rnd, seat))
         record = bot.last_decision_record
+        assert record["belief_fallback_any"] == 0, record.get("belief_error")
         assert record["exact_lead_status"] == "complete"
         assert (record.get("exact_lead_first_trick") == "minimax") is (label == "elm")
     # off and the tie rule alone keep the head's D3 (main's pinned pick); the

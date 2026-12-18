@@ -414,7 +414,11 @@ def _decision_row(rnd: Round, seat: int, mem: Memory, *,
     sizes = receiver_sizes(rnd, seat, mem).astype(np.int64) - K.sum(0)
     if (n_c < 0).any() or (sizes < 0).any():
         raise BeliefNumpyError("pinned copies exceed the hidden copies or a receiver")
-    M = feasible_mask(rnd, seat, mem) & (n_c > 0)[:, None] & (sizes > 0)[None, :]
+    # Positive residuals already imply a hidden copy and a nonempty receiver
+    # (including an unknown kitty). Only proven voids can exclude more pairs.
+    M = (n_c > 0)[:, None] & (sizes > 0)[None, :]
+    if any(mem.voids.values()):
+        M &= feasible_mask(rnd, seat, mem)
     if reuse_card_features:
         card_feat = _live_card_features(rnd.ordering.trump_suit, rnd.ordering.trump_rank).copy()
     else:

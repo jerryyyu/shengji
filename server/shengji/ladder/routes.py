@@ -44,7 +44,7 @@ from fastapi.responses import JSONResponse
 
 from ..api import chat_filter
 from ..api.accounts import RateLimiter, client_ip
-from . import keys
+from . import keys, ratings
 from .config import LadderSettings, load
 from .matchmaker import Matchmaker, engine_digest, table_config
 from .store import Bot, GameRow, LadderStore, NameTaken
@@ -518,7 +518,7 @@ async def info(request: Request) -> dict[str, Any]:
 async def leaderboard(request: Request) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
-    return {"bots": [], "fit": None}
+    return await ladder.db(partial(ratings.leaderboard, ladder.store))
 
 
 @router.post("/admin/pause")

@@ -253,6 +253,24 @@ class RoundRow:
     level_change: int
 
 
+@dataclass(frozen=True)
+class FitRow:
+    id: int
+    at: int
+    n_rounds: int
+    gauge: str
+
+
+@dataclass(frozen=True)
+class RatingRow:
+    bot_id: str
+    rating: float
+    se: float
+    rounds: int
+    partners: int
+    provisional: bool
+
+
 def _check_hash(key_hash: str) -> None:
     if not _HASH_RE.fullmatch(key_hash):
         raise ValueError("a key hash is 64 lowercase hex characters")
@@ -289,6 +307,13 @@ def _action(row: sqlite3.Row) -> ActionRow:
                      played=tuple(json.loads(played)) if played is not None else None,
                      auto=int(row["auto"]), latency_ms=row["latency_ms"], at=int(row["at"]),
                      req_rev=row["req_rev"])
+
+
+def _round(row: sqlite3.Row) -> RoundRow:
+    return RoundRow(game_id=row["game_id"], round_no=int(row["round_no"]), banker=int(row["banker"]),
+                    banker_declared=bool(row["banker_declared"]), trump=row["trump"],
+                    attacker_points=int(row["attacker_points"]), kitty_points=int(row["kitty_points"]),
+                    winner_team=int(row["winner_team"]), level_change=int(row["level_change"]))
 
 
 class LadderStore:
@@ -675,8 +700,50 @@ class LadderStore:
         with closing(self._open()) as conn:
             rows = conn.execute("SELECT * FROM ladder_rounds WHERE game_id = ? ORDER BY round_no",
                                 (game_id,)).fetchall()
-        return [RoundRow(game_id=r["game_id"], round_no=int(r["round_no"]), banker=int(r["banker"]),
-                         banker_declared=bool(r["banker_declared"]), trump=r["trump"],
-                         attacker_points=int(r["attacker_points"]), kitty_points=int(r["kitty_points"]),
-                         winner_team=int(r["winner_team"]), level_change=int(r["level_change"]))
+        return [_round(r) for r in rows]
+
+    # --------------------------------------------------------- ratings
+    def rated_rounds(self) -> list[tuple[list[str], RoundRow]]:
+        """Every round of a ``finished`` game the table marked rated, with
+        the game's seats, in game and round order: the rating fit's input."""
+        with closing(self._open()) as conn:
+            rows = conn.execute("SELECT g.seats_json, r.* FROM ladder_rounds r JOIN ladder_games g ON g.id = r.game_id "
+                                "WHERE g.status = 'finished' AND g.rated = 1 ORDER BY r.game_id, r.round_no").fetchall()
+        return [(json.loads(r["seats_json"]), _round(r)) for r in rows]
+
+    def save_fit(self, *, n_rounds: int, gauge: str, rows: Iterable[RatingRow], keep: int) -> int:
+        """A fit and its ratings in one transaction, so a reader sees all of
+        it or none; only the newest ``keep`` fits are kept."""
+        t = self._now()
+
+        def write(conn: sqlite3.Connection) -> int:
+            fit_id = conn.execute("INSERT INTO ladder_fits(at, n_rounds, gauge) VALUES (?, ?, ?)",
+                                  (t, n_rounds, gauge)).lastrowid
+            assert fit_id is not None
+            conn.executemany("INSERT INTO ladder_ratings(fit_id, bot_id, rating, se, rounds, partners, provisional) "
+                             "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                             [(fit_id, r.bot_id, r.rating, r.se, r.rounds, r.partners, int(r.provisional))
+                              for r in rows])
+            old = "SELECT id FROM ladder_fits ORDER BY id DESC LIMIT -1 OFFSET ?"
+            conn.execute(f"DELETE FROM ladder_ratings WHERE fit_id IN ({old})", (keep,))
+            conn.execute(f"DELETE FROM ladder_fits WHERE id IN ({old})", (keep,))
+            return fit_id
+
+        return self._write(write)
+
+    def latest_fit(self) -> FitRow | None:
+        with closing(self._open()) as conn:
+            row = conn.execute("SELECT * FROM ladder_fits ORDER BY id DESC LIMIT 1").fetchone()
+        return FitRow(id=int(row["id"]), at=int(row["at"]), n_rounds=int(row["n_rounds"]),
+                      gauge=row["gauge"]) if row is not None else None
+
+    def fit_ratings(self, fit_id: int) -> list[tuple[RatingRow, Bot]]:
+        """A fit's ratings with each bot's row; a rating whose bot has no
+        row is left out."""
+        with closing(self._open()) as conn:
+            rows = conn.execute("SELECT r.rating, r.se, r.rounds, r.partners, r.provisional, b.* FROM ladder_ratings r "
+                                "JOIN ladder_bots b ON b.id = r.bot_id WHERE r.fit_id = ? ORDER BY r.bot_id",
+                                (fit_id,)).fetchall()
+        return [(RatingRow(bot_id=r["id"], rating=float(r["rating"]), se=float(r["se"]), rounds=int(r["rounds"]),
+                           partners=int(r["partners"]), provisional=bool(r["provisional"])), _bot(r))
                 for r in rows]

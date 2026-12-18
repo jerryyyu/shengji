@@ -705,7 +705,7 @@ def test_the_fallback_count_in_health_never_falls(tmp_path):
     mm = _mm(tmp_path, house=("random",), max_model_tables=1)
     seen = []
     for n in range(RECENT_TABLES + 5):
-        t = SimpleNamespace(game_id=f"g_{n}", house_fallbacks=1 if n == 0 else 0, seats=())
+        t = SimpleNamespace(game_id=f"g_{n}", house_fallbacks=1 if n == 0 else 0, seats=(), status="finished")
         mm.tables[t.game_id] = t  # type: ignore[assignment]
         seen.append(mm.health()["house_fallbacks"])
         mm._ended(t)  # type: ignore[arg-type]

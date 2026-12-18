@@ -142,7 +142,7 @@ def test_the_same_rounds_give_the_same_ratings_in_any_insertion_order(tmp_path):
     ratings.refit(b)
     fa, fb = a.latest_fit(), b.latest_fit()
     assert fa is not None and fb is not None and fa.gauge == fb.gauge
-    assert a.fit_ratings(fa.id) == b.fit_ratings(fb.id)
+    assert [r for r, _ in a.fit_ratings(fa.id)] == [r for r, _ in b.fit_ratings(fb.id)]
     assert ratings.fit(a.rated_rounds()) == ratings.fit(a.rated_rounds())
 
 

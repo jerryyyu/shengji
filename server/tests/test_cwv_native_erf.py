@@ -54,13 +54,16 @@ def test_first_lead_gelu_keeps_libc_rounding_at_intervals_and_midpoints():
         lo = np.where(below, x, lo)
         hi = np.where(below, hi, x)
 
-    scaled = np.concatenate((np.arange(513) / 128, (lo + hi) / 2))
+    scaled = np.concatenate((np.arange(2049) / 512, (lo + hi) / 2))
     centers = (scaled * math.sqrt(2.0)).astype(np.float32)
     near_zero = np.array([0.0, np.finfo(np.float32).smallest_subnormal,
                           np.finfo(np.float32).smallest_normal], dtype=np.float32)
     values = np.concatenate((centers, np.nextafter(centers, np.float32(-np.inf)),
                              np.nextafter(centers, np.float32(np.inf)), near_zero,
                              np.random.default_rng(23).uniform(0.0, 8.0, 100_000).astype(np.float32)))
+    # Interior points exercise the largest interpolation errors between knots.
+    interior = (np.arange(2048)[:, None] + np.array([0.25, 0.5, 0.75])) / 512
+    values = np.concatenate((values, (interior.ravel() * math.sqrt(2.0)).astype(np.float32)))
     signed = np.stack((values, -values))
     want = unified_numpy._gelu(signed)
     got = kernel(signed)

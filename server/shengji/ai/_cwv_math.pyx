@@ -19,7 +19,7 @@ def erf_array(values):
 
 
 cdef enum:
-    _ERF_INTERVALS_PER_UNIT = 128
+    _ERF_INTERVALS_PER_UNIT = 512
     _ERF_INTERVALS = 4 * _ERF_INTERVALS_PER_UNIT
 
 cdef double[_ERF_INTERVALS][4] _erf_intervals
@@ -59,11 +59,11 @@ cdef inline float _rounded_erf(float x) noexcept nogil:
     frac = scaled - interval
     coeffs = &_erf_intervals[interval][0]
     value = ((coeffs[3] * frac + coeffs[2]) * frac + coeffs[1]) * frac + coeffs[0]
-    # The fourth derivative is below 10 in magnitude. The 2e-10 bound
-    # covers the Hermite error 10 / (384 * 128 ** 4) and double rounding.
+    # The fourth derivative is below 10 in magnitude. The 1e-12 bound
+    # covers the Hermite error 10 / (384 * 512 ** 4) and double rounding.
     # Use libc when the bounds round to different float32 values.
-    lower = <float>(value - 2e-10)
-    upper = <float>(value + 2e-10)
+    lower = <float>(value - 1e-12)
+    upper = <float>(value + 1e-12)
     if lower != upper:
         return <float>erf(x)
     return -lower if x < 0.0 else lower

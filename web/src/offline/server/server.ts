@@ -1200,44 +1200,43 @@ export class LocalServer {
       await sleep(this.clock, Math.max(0, DEAL_DELAY - (this.clock.now() - shown)));
     }
 
-    const first = this.declares(room, [0, 1, 2, 3], true);
-    let needsResponse = !(first instanceof Promise ? await first : first);
-    if (room.closed || room.round !== rnd || rnd.phase !== "declare") return;
-    for (let s = 0; s < 4; s++) {
-      if (this.drives(room, s) && !needsResponse) room.addPass(s);
-    }
-    let deadline = this.clock.now() + DECLARE_GRACE;
-    room.declareUntil = deadline;
-    this.broadcast(room);
-    let lastDeclaration = rnd.declaration;
+    const all = [0, 1, 2, 3];
+    let pending = all;
+    let last = rnd.declaration;
+    let deadline: number | null = null;
     for (;;) {
-      await sleep(this.clock, DECLARE_POLL);
-      if (room.closed || room.round !== rnd || rnd.phase !== "declare") return;
-      // the window moved on over a pause of the host page (paused())
-      this.pauses.poll();
-      if (room.declareUntil !== null && room.declareUntil > deadline) deadline = room.declareUntil;
-      let respond = false;
-      if (needsResponse || rnd.declaration !== lastDeclaration) {
-        lastDeclaration = rnd.declaration;
-        deadline = Math.max(deadline, this.clock.now() + DECLARE_EXTEND);
-        respond = true;
+      if (deadline !== null) {
+        await sleep(this.clock, DECLARE_POLL);
+        if (room.closed || room.round !== rnd || rnd.phase !== "declare") return;
+        this.pauses.poll();
+        deadline = Math.max(deadline, room.declareUntil ?? deadline);
       }
-      if (respond) {
-        const again = this.declares(room, [0, 1, 2, 3], true);
-        needsResponse = !(again instanceof Promise ? await again : again);
-      }
-      if (room.closed || room.round !== rnd || rnd.phase !== "declare") return;
-      if (needsResponse) continue;
-      if (respond) {
-        if (rnd.declaration !== lastDeclaration) {
-          deadline = Math.max(deadline, this.clock.now() + DECLARE_EXTEND);
+      const before = rnd.declaration;
+      const wave = before === last ? pending : all;
+      if (wave.length) {
+        if (deadline !== null) deadline = Math.max(deadline, this.clock.now() + DECLARE_EXTEND);
+        const response = this.declares(room, wave, true);
+        const complete = response instanceof Promise ? await response : response;
+        if (room.closed || room.round !== rnd || rnd.phase !== "declare") return;
+        last = rnd.declaration;
+        if (!complete) pending = all;
+        else if (last === before) pending = [];
+        else if (!last || !wave.includes(last.seat) || !room.seats[last.seat].isBot) pending = all;
+        else {
+          // Only the caller and the rest of this sweep have seen the latest call.
+          const answered = wave.slice(wave.indexOf(last.seat));
+          pending = all.filter(s => !answered.includes(s) && room.seats[s].isBot && declareOptions(rnd, s).length);
         }
-        for (let s = 0; s < 4; s++) {
-          if (this.drives(room, s)) room.addPass(s);
-        }
+        for (const s of all) if (this.drives(room, s) && !pending.includes(s)) room.addPass(s);
       }
-      const humans = room.seats.flatMap((s, i) => (!s.isBot && s.connected ? [i] : []));
-      if (!(humans.every((i) => rnd.passed.includes(i)) || this.clock.now() >= deadline)) {
+      if (deadline === null) {
+        room.declareUntil = deadline = this.clock.now() + DECLARE_GRACE;
+        this.broadcast(room);
+        continue;
+      }
+      if (last !== before) deadline = Math.max(deadline, this.clock.now() + DECLARE_EXTEND);
+      const waiting = room.seats.some((s, i) => !s.isBot && s.connected && !rnd.passed.includes(i));
+      if (pending.length || (waiting && this.clock.now() < deadline)) {
         if (deadline !== room.declareUntil) {
           // a new declaration bought more time: the countdown shows it
           room.declareUntil = deadline;

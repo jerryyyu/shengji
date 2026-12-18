@@ -123,6 +123,7 @@ class _CompactSolver:
         self.kitty_profile = _rules_profile.DEFAULT
         self._sorted: dict[tuple, tuple] = {}
         self._moves: dict[tuple, list] = {}
+        self._leads: dict[tuple, tuple[list, list[int]]] = {}
         self._removed: dict[tuple, tuple] = {}
         self._resolved: dict[tuple, tuple] = {}
 
@@ -166,49 +167,51 @@ class _CompactSolver:
         if not hand:
             raise ExactEndgameRefusal("acting seat has an empty hand")
         ordering = self.ordering
-        hand_l = list(hand)
-        actions: list[tuple] = []
         if not plays:
-            other_l = [list(h) for h in others]
-            uniform_suit = _endgame.uniform_suit
-            validate_lead = _endgame.validate_lead
-            for size in range(1, len(hand) + 1):
-                for action in _endgame._distinct_multisets(hand_l, size):
-                    if uniform_suit(list(action), ordering) is None:
-                        continue
-                    try:
-                        validate_lead(list(action), hand_l, other_l, ordering)
-                    except IllegalPlay:
-                        continue
-                    actions.append(action)
+            moves = self._lead_moves(hand, others)
         else:
             if len(lead) > len(hand):
                 raise ExactEndgameRefusal(
                     "acting hand is shorter than the current lead")
             validate_follow = _endgame.validate_follow
-            lead_l = list(lead)
+            hand_l, lead_l = list(hand), list(lead)
+            moves = []
             for action in _endgame._distinct_multisets(hand_l, len(lead)):
                 try:
                     validate_follow(list(action), hand_l, lead_l, ordering)
                 except IllegalPlay:
                     continue
-                actions.append(action)
-        actions.sort(key=lambda a: (len(a), a))
-        if not actions:
+                moves.append((action, action))
+            moves.sort()
+        if not moves:
             raise ExactEndgameRefusal("active state has no enumerated legal action")
-        moves = []
-        for action in actions:
-            if plays:
-                # Round.play re-validates the follow (no trusted fast path in
-                # an exact clone); it is the same call enumeration just made.
-                played = action
-            else:
-                cards, _msg = _round.validate_lead(
-                    list(action), list(hand), [list(h) for h in others], ordering)
-                played = tuple(cards)
-            moves.append((action, played))
         self._moves[key] = moves
         return moves
+
+    def _lead_moves(self, hand: tuple, others: tuple) -> list:
+        """Only the forced part of a throw depends on the other hands."""
+        template = self._leads.get(hand)
+        if template is None:
+            hand_l = list(hand)
+            actions = [action for size in range(1, len(hand) + 1)
+                       for action in _endgame._distinct_multisets(hand_l, size)
+                       if _endgame.uniform_suit(list(action), self.ordering) is not None]
+            actions.sort(key=lambda a: (len(a), a))
+            moves = [(action, action) for action in actions]
+            throws = [i for i, action in enumerate(actions)
+                      if len(action) > 1 and len(_round.decompose(list(action), self.ordering).components) > 1]
+            self._leads[hand] = moves, throws
+        else:
+            moves, throws = template
+        if not throws:
+            return moves
+        resolved = moves.copy()
+        other_l = [list(h) for h in others]
+        for i in throws:
+            action = moves[i][0]
+            cards, _msg = _round.validate_lead(list(action), list(hand), other_l, self.ordering)
+            resolved[i] = (action, tuple(cards))
+        return resolved
 
     def _resolve(self, plays: tuple) -> tuple:
         """``Round._resolve_trick``: (winning play index, trick points)."""

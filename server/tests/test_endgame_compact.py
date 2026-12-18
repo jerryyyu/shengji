@@ -389,3 +389,16 @@ def test_compiled_tables_live_exactly_as_long_as_the_decision(ending):
     assert [r() for r in orderings] == [None] * 4
     assert [t() for t in tables] == [None] * 4
     assert len(_endgame_fast._TABLES) == baseline
+
+
+def test_lead_template_resolves_the_same_throw_against_each_opposing_hand():
+    from shengji.ai.endgame_compact import _CompactSolver
+
+    hand = ("CK", "CQ")
+    weak = (hand, ("C3", "C4"), ("H3", "H4"), ("D2", "D3"))
+    strong = (hand, ("CA", "C4"), weak[2], weak[3])
+    solver = _CompactSolver(max_hand_cards=2, max_nodes=100)
+    solver.bind(_play_round("H", "7", 0, weak, [], leader=0, attacker_points=0))
+    for hands, played in [(weak, hand), (strong, ("CQ",)), (weak, hand)]:
+        moves = solver._legal(hand, 0, hands, ())
+        assert moves == [(("CK",), ("CK",)), (("CQ",), ("CQ",)), (hand, played)]

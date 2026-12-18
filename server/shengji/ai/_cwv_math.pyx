@@ -1,7 +1,7 @@
 """Optional array kernels for model inference."""
 import numpy as np
 cimport cython
-from libc.math cimport M_PI, erf, exp, fabs, sqrt
+from libc.math cimport M_PI, copysignf, erf, exp, fabs, sqrt
 
 
 @cython.boundscheck(False)
@@ -54,7 +54,7 @@ cdef inline float _rounded_erf(float x) noexcept nogil:
     cdef float lower, upper
     if scaled >= _ERF_INTERVALS:
         # At 4 and beyond, erfc is less than half the float32 ulp below one.
-        return -1.0 if x < 0.0 else 1.0
+        return copysignf(1.0, x)
     interval = <int>scaled
     frac = scaled - interval
     coeffs = &_erf_intervals[interval][0]
@@ -66,7 +66,7 @@ cdef inline float _rounded_erf(float x) noexcept nogil:
     upper = <float>(value + 1e-12)
     if lower != upper:
         return <float>erf(x)
-    return -lower if x < 0.0 else lower
+    return copysignf(lower, x)
 
 
 @cython.boundscheck(False)
@@ -74,10 +74,10 @@ cdef inline float _rounded_erf(float x) noexcept nogil:
 def gelu_float32(values):
     """Fuse the GELU operations with the NumPy float32 rounding order."""
     array = np.asarray(values)
-    scaled = array / sqrt(2.0)
+    # Each scaled argument is consumed once before its slot holds the output.
     result = np.empty(array.shape, dtype=np.float32)
+    np.divide(array, sqrt(2.0), out=result)
     cdef const float[::1] src = array.reshape(-1)
-    cdef const float[::1] arg = scaled.reshape(-1)
     cdef float[::1] dest = result.reshape(-1)
     cdef Py_ssize_t i, n = src.shape[0]
     cdef float probability, tail, product
@@ -86,10 +86,10 @@ def gelu_float32(values):
     with nogil:
         for i in range(n):
             # NumPy handles invalid arithmetic and potential overflow through its error policy.
-            if not -overflow_bound < src[i] < overflow_bound:
+            if not fabs(src[i]) < overflow_bound:
                 needs_numpy = True
                 break
-            probability = _rounded_erf(arg[i])
+            probability = _rounded_erf(dest[i])
             tail = 1.0 + probability
             product = src[i] * tail
             dest[i] = product * 0.5

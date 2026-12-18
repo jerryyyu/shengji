@@ -254,3 +254,22 @@ def test_shared_forward_refuses_another_trunk_and_leaves_other_bots_alone(packag
     after = _belief_bot(package, belief_package)
     assert not {"scores", "_belief_worlds", "policy_name"} & set(vars(after)) and type(after.belief_model) is bn.BeliefNumpy
     assert after.decide_play(copy.deepcopy(rnd), rnd.turn) == played and _record(after) == record
+
+
+@pytest.mark.parametrize("trump", ["H", None])
+def test_single_lead_winner_uses_public_plays_for_every_card(trump):
+    from shengji.engine import combos, legal
+    from shengji.engine.cards import Ordering
+    from shengji.engine.round import Trick, TrickPlay
+    from shengji.train.belief_history import _winner_so_far
+
+    ordering = Ordering(trump, "7")
+    for lead in CARD_INDEX:
+        trick = Trick(3, [TrickPlay(3, [lead])])
+        trick.incumbent = (2, "T", 99)
+        expected = (3, legal.uniform_suit([lead], ordering), combos.decompose([lead], ordering).top_level())
+        assert us._winner_fast(trick, ordering, combos, legal, with_level=True) == expected
+        for follow in CARD_INDEX:
+            trick.plays[1:] = [TrickPlay(0, [follow])]
+            winner = _winner_so_far(trick, ordering)
+            assert us._winner_fast(trick, ordering, combos, legal) == winner

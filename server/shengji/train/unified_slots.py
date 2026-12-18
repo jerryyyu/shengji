@@ -372,10 +372,10 @@ def _winner_fast(trick, ordering, combos, legal, *, with_level=False):
     if not trick.plays:
         return None
     lead = trick.plays[0].cards
-    inc_suit = legal.uniform_suit(lead, ordering)
+    inc_suit = ordering.eff_suit(lead[0]) if len(lead) == 1 else legal.uniform_suit(lead, ordering)
     if inc_suit is None:
         return (trick.plays[0].seat, None, None) if with_level else trick.plays[0].seat
-    inc_top = combos.decompose(lead, ordering).top_level()
+    inc_top = ordering.level(lead[0]) if len(lead) == 1 else combos.decompose(lead, ordering).top_level()
     winner = trick.plays[0].seat
     for tp in trick.plays[1:]:
         won, top = legal.beats(tp.cards, lead, inc_suit, inc_top, ordering)

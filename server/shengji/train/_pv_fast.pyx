@@ -12,6 +12,7 @@ check and falls back to the reference whenever a kernel declines.
   (`unified_slots.leaf_features_fast`), written straight into a uint8 row
   per covered leaf.
 """
+from libc.math cimport trunc
 from libc.stdlib cimport malloc, free, realloc
 from libc.string cimport memcpy
 
@@ -20,9 +21,9 @@ import numpy as np
 
 def top_short_follows(const signed char[::1] cards, const int[::1] offsets,
                       const double[::1] logits, int keep):
-    """Stable top follows for one or two cards, where the score is one lookup or one addition."""
+    """Stable top follows when every summation order gives the same scores."""
     cdef Py_ssize_t n = offsets.shape[0] - 1
-    cdef int width, first, second, j, used = 0
+    cdef int width, first, second, j, k, used = 0
     cdef Py_ssize_t i, start
     cdef Py_ssize_t best[4]
     cdef double scores[4]
@@ -30,8 +31,17 @@ def top_short_follows(const signed char[::1] cards, const int[::1] offsets,
     if n < 1 or keep < 1 or keep > 4 or logits.shape[0] != 54:
         return None
     width = offsets[1]
-    if width not in (1, 2) or offsets[0] != 0 or cards.shape[0] != n * width:
+    if width < 1 or width > 25 or offsets[0] != 0 or cards.shape[0] != n * width:
         return None
+    if width > 2:
+        # On this binary grid every count product and partial sum is exact:
+        # 25 * 256 * 2**40 < 2**53, including duplicates and cancellation.
+        for j in range(54):
+            if not (-256.0 <= logits[j] <= 256.0):
+                return None
+            score = logits[j] * 1099511627776.0
+            if score != trunc(score):
+                return None
     for i in range(n):
         start = i * width
         if offsets[i + 1] != start + width:
@@ -40,8 +50,8 @@ def top_short_follows(const signed char[::1] cards, const int[::1] offsets,
         if first < 0 or first >= 54:
             raise ValueError("invalid reply card index")
         score = logits[first]
-        if width == 2:
-            second = cards[start + 1]
+        for k in range(1, width):
+            second = cards[start + k]
             if second < 0 or second >= 54:
                 raise ValueError("invalid reply card index")
             score += logits[second]

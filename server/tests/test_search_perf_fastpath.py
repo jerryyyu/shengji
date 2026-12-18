@@ -283,3 +283,19 @@ def test_slots_fast_partial_finished_lookup_and_recycled_id_miss() -> None:
     assert vals[0] == 0.75
     assert (evaluator.positions, evaluator.model_rows, bot.unified_value_rows, bot.unified_value_memo) == (1, 1, 1, 1)
     assert _slots_fast.lookup_finished_values(frame, [other_pos], [1], evaluator=evaluator) is None
+
+
+@pytest.mark.parametrize("small,large,exact", [(2.0**-40, 256., True), (2.0**-41, 256., False), (1., 257., False)])
+def test_wide_follow_cancellation_and_grid_limits(small: float, large: float, exact: bool) -> None:
+    from shengji.train import pv_native
+
+    if not pv_native.HAVE_NATIVE:
+        pytest.skip("compiled follow ranking unavailable")
+    cards = np.array([0, 1, 2, 1, 0, 2, 2, 2, 2, 0, 0, 1], dtype=np.int8)
+    replies = search.CompactReplies.from_arrays(cards, np.arange(0, 13, 3, dtype=np.int32), leads=False)
+    scoring = search.LazyScoring(replies, search._DenseSlot(), native=True)
+    logits = np.zeros(54)
+    logits[:3] = (large, -large, small)
+    expected = np.argsort(-(replies.multiplicity() @ logits), kind="stable")
+    np.testing.assert_array_equal(search._top_replies(scoring, logits, 4), expected)
+    assert (scoring.slot.dense is None) == exact

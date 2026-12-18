@@ -97,10 +97,10 @@ function cardsOf(frame: Record<string, unknown>): string[] {
  *  won, this seat's own cards (id and code) and the table's public cards
  *  (the trick, the last trick, the round's result). A later decision of
  *  the same kind changes one of them within a round, and a later round
- *  shows the same only if its shuffle dealt the same. What can change while the decision still waits
- *  (who else is ready or has passed, connections, clocks, a rival
- *  declaration) is left out. A declare during the deal names its round by
- *  the cards it was sent with, which stay in hand as more are dealt. */
+ *  shows the same only if its shuffle dealt the same. Other players'
+ *  passes, connections and clocks can change while a decision waits.
+ *  A pass answers only the call on screen. A mid-deal declaration uses
+ *  the cards already in hand to identify its round as more arrive. */
 function decisionAt(frame: Record<string, unknown>, kind: MoveKind): string | null {
   if (frame.type !== "state" || frame.joining_you) return null;
   const game = { levels: frame.levels, games_won: frame.games_won };
@@ -121,7 +121,7 @@ function decisionAt(frame: Record<string, unknown>, kind: MoveKind): string | nu
       return JSON.stringify({ ...game, banker: frame.banker, trump: frame.trump, turn: frame.turn, hand: cardsOf(frame) });
     case "pass_declare":
       if (frame.phase !== "declare") return null;
-      return JSON.stringify({ ...game, hand: cardsOf(frame) });
+      return JSON.stringify({ ...game, hand: cardsOf(frame), declaration: frame.current_declaration });
     default:
       return null;
   }

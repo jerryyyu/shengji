@@ -583,6 +583,36 @@ def encode_static_batch(tuple tricks, object ordering, double[:, ::1] prefix_pla
 
 
 
+def project_receivers(double[:, ::1] q, const long[::1] copies,
+                      const long[::1] sizes, int iterations, double eps):
+    """Scale a private normalized probability table in NumPy reduction order."""
+    cdef int i, j, step
+    cdef double col[4]
+    cdef double total
+    # NumPy rounds the product before the column sum, including on FMA targets.
+    cdef volatile double product
+    if (q.shape[0] != 54 or q.shape[1] != 4 or copies.shape[0] != 54
+            or sizes.shape[0] != 4):
+        raise ValueError("invalid receiver projection dimensions")
+    for step in range(iterations):
+        for j in range(4):
+            col[j] = 0.0
+        for i in range(54):
+            for j in range(4):
+                product = q[i, j] * copies[i]
+                col[j] += product
+        for j in range(4):
+            col[j] = sizes[j] / max(col[j], eps) if col[j] > 0 else 1.0
+        for i in range(54):
+            total = 0.0
+            for j in range(4):
+                q[i, j] *= col[j]
+                total += q[i, j]
+            total = max(total, eps)
+            for j in range(4):
+                q[i, j] /= total
+
+
 # --------------------------------------------------------------- world draw
 #
 # `belief_draw` is the copy loop of `train.belief_seq.sample_worlds`: the same

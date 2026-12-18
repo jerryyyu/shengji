@@ -43,7 +43,7 @@ export type ClientMsg =
       bot_level?: BotLevel;
     }
   | { type: "declare"; card_ids: number[] } // anytime during deal or declare phase
-  | { type: "pass_declare" } // declare phase: marks you done with the declare window
+  | { type: "pass_declare"; seen_call?: string } // Space-separated public cards, empty before the first call.
   | { type: "bury"; card_ids: number[] }
   | { type: "play"; card_ids: number[] }
   | { type: "next_round" }

@@ -94,3 +94,27 @@ def test_rejected_final_answer_does_not_restart_sweep(monkeypatch):
     assert 1 in calls
     assert rnd.phase == "bury"
     assert [d["seat"] for d in rnd.declarations] == [0]
+
+
+def test_delayed_pass_only_answers_the_call_on_screen():
+    room = srv.Room(code="PASS")
+    room.game = Game(random.Random(91))
+    rnd = room.game.start_round()
+    while rnd.phase == "deal":
+        rnd.deal_next()
+    room.seats = [srv.Seat(name=str(i)) for i in range(4)]
+    rnd.declare(0, ["D2"])
+
+    def send(seat, **fields):
+        asyncio.run(srv.handle_action(room, seat, {"type": "pass_declare", **fields}))
+
+    send(1, seen_call="")
+    assert not rnd.passed
+    send(2, seen_call="D2")
+    send(3)
+    assert rnd.passed == {2, 3}
+    rnd.declare(1, ["BJ", "BJ"])
+    send(2, seen_call="D2")
+    assert not rnd.passed
+    send(2, seen_call="BJ BJ")
+    assert rnd.passed == {2}

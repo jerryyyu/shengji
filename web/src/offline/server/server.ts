@@ -1328,8 +1328,7 @@ export class LocalServer {
       if (seat !== room.host) throw new IllegalPlay("Only the table's opener sets Allow joiners.");
       room.allowJoiners = msg.on === true;
     } else if (t === "im_back") {
-      // the player is back: the bot stops playing for the seat, and a
-      // decision it owes now gets a fresh clock
+      // Returning gives an outstanding decision a fresh clock.
       const sd = room.seats[seat];
       const wasAway = sd.away;
       this.playerMoved(room, seat);
@@ -1343,6 +1342,7 @@ export class LocalServer {
       room.logAction(["declare", seat, [...codes]]);
       this.playerMoved(room, seat);
     } else if (t === "pass_declare") {
+      if (msg.seen_call !== undefined && msg.seen_call !== (rnd.declaration?.cards.join(" ") ?? "")) return;
       const wasPassed = rnd.passed.includes(seat);
       passDeclare(rnd, seat);
       if (!wasPassed) room.logAction(["pass", seat]);

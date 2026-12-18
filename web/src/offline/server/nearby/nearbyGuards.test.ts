@@ -305,6 +305,26 @@ describe("resume tokens", () => {
   });
 });
 
+it("keeps a counter open when the host declares while a joiner's pass is in transit", async () => {
+  const t = new NearbyTable(191, 1, 0.05, { ready: () => true, decide: async () => null });
+  await t.open();
+  const j = await t.join("Mei", { seat: 1 });
+  t.send(t.host, { type: "table_start_bots" });
+  await t.settle(() => t.lastState(j)?.phase === "declare", 100_000);
+  expect(t.lastState(j)?.current_declaration).toBeNull();
+  const single = (t.lastState(t.host)!.declare_options as number[][]).find(ids => ids.length === 1);
+  t.send(j, { type: "pass_declare", seen_call: "" });
+  t.send(t.host, { type: "declare", card_ids: single });
+  await t.advance(0.3);
+  expect(t.lastState(j)?.current_declaration).toEqual({ seat: 0, cards: ["H2"] });
+  expect(t.lastState(j)?.passed).not.toContain(1);
+  expect(t.room!.actions).not.toContainEqual(["pass", 1]);
+  t.send(j, { type: "pass_declare", seen_call: "H2" });
+  await t.advance(0.3);
+  expect(t.lastState(j)?.passed).toContain(1);
+  expect(t.room!.actions).toContainEqual(["pass", 1]);
+});
+
 describe("names and the joiner allow-list on the host", () => {
   it("a name the rules refuse, sent raw past the joiner's socket, is seated as Player N", async () => {
     const t = await lobby(1);
@@ -329,6 +349,14 @@ describe("names and the joiner allow-list on the host", () => {
     expect(validNearbyName("‮evil")).toBe("evil");
     expect(validNearbyName("﻿Ann")).toBe("Ann");
     expect(validNearbyName("A​nn")).toBe("Ann");
+  });
+
+  it("keeps legacy passes but never turns a malformed call into one", () => {
+    const pass = { type: "pass_declare" };
+    expect(cleanJoinerMessage(pass)).toEqual(pass);
+    expect(cleanJoinerMessage({ ...pass, seen_call: null })).toBeNull();
+    expect(cleanJoinerMessage({ ...pass, seen_call: "12345678" })).toBeNull();
+    expect(cleanJoinerMessage({ ...pass, seen_call: "D10 D10", seat: 3 })).toEqual({ ...pass, seen_call: "D10 D10" });
   });
 
   it("a joiner's seat move never carries another seat", () => {

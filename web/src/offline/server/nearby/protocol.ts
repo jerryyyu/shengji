@@ -117,6 +117,9 @@ export function cleanJoinerMessage(msg: Json): Json | null {
       return ids ? { type: msg.type, card_ids: ids } : null;
     }
     case "pass_declare":
+      if (msg.seen_call === undefined) return { type: msg.type };
+      return typeof msg.seen_call === "string" && msg.seen_call.length <= 7
+        ? { type: msg.type, seen_call: msg.seen_call } : null;
     case "next_round":
     case "im_back":
     case "table_leave":

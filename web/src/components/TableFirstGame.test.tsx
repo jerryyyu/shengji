@@ -318,7 +318,7 @@ describe("first game: an idle turn gets the bot's choice selected", () => {
     const pass = [...host.querySelectorAll<HTMLButtonElement>(".action-bar .btn")].find((b) => b.textContent === "Pass");
     if (!pass) throw new Error("Expected a Pass button");
     act(() => pass.click());
-    expect(moves()).toEqual([{ type: "pass_declare" }]);
+    expect(moves()).toEqual([{ type: "pass_declare", seen_call: "" }]);
     render({ ...waiting, passed: [0] });
     expect(host.querySelector(".hand-line")).toBeNull();
 

@@ -2993,8 +2993,7 @@ def _start_game(room: Room) -> None:
 
 async def handle_action(room: Room, seat: int, msg: dict) -> None:
     """Caller holds room.lock. Raises IllegalPlay on bad input."""
-    t = msg.get("type")
-    game, rnd = room.game, room.round
+    t, game, rnd = msg.get("type"), room.game, room.round
     if t == "start_game":
         # The creator's start, sent for them by ``create_room``: the one way
         # a room's game begins.
@@ -3023,16 +3022,14 @@ async def handle_action(room: Room, seat: int, msg: dict) -> None:
                   sender=sender)
         return
     elif t == "allow_joiners":
-        # The table's opener switches it either way, ranked or casual; a
-        # Join already waiting for its trick goes ahead.
+        # A join already waiting for its trick still goes ahead.
         if room.seats[seat].is_bot:
             raise IllegalPlay("This table takes no joiners.")
         if seat != room.host:
             raise NotOpener("Only the table's opener sets Allow joiners.")
         room.allow_joiners = msg.get("on") is True
     elif t == "im_back":
-        # The player is back: the bot stops playing for the seat, and a
-        # decision it owes now gets a fresh clock.
+        # Returning gives an outstanding decision a fresh clock.
         sd = room.seats[seat]
         was_away = sd.away
         _player_moved(room, seat)
@@ -3044,6 +3041,9 @@ async def handle_action(room: Room, seat: int, msg: dict) -> None:
         room.log_event("declare", seat=seat, cards=codes, bot=False)
         _player_moved(room, seat)
     elif t == "pass_declare":
+        call = " ".join(rnd.declaration["cards"]) if rnd.declaration else ""
+        if msg.get("seen_call", call) != call:
+            return
         rnd.pass_declare(seat)
         _player_moved(room, seat)
     elif t == "bury":

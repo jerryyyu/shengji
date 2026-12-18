@@ -1164,10 +1164,10 @@ describe("declaring by touch alone", () => {
     expect(end.defaultPrevented).toBe(true);
     expect(sent).toEqual([{ type: "declare", card_ids: [1] }]);
     sent.length = 0;
-    render(state({ phase: "declare", turn: null, hand: cards(25), declare_options: [], declare_deadline: 4 }));
+    render(state({ phase: "declare", turn: null, hand: cards(25), declare_deadline: 4, current_declaration: { seat: 2, cards: ["H2", "H2"] } }));
     const pass = [...host.querySelectorAll<HTMLButtonElement>(".action-bar .btn")].find((b) => b.textContent === "Pass")!;
     touchOnly(pass);
-    expect(sent).toEqual([{ type: "pass_declare" }]);
+    expect(sent).toEqual([{ type: "pass_declare", seen_call: "H2 H2" }]);
     // a mouse or keyboard still arrives as the click
     sent.length = 0;
     render(state({ phase: "deal", turn: null, hand: cards(13), declare_options: [[1]] }));

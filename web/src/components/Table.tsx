@@ -672,8 +672,8 @@ function TableContent({ state }: { state: GameState }) {
   if (watching) {
     actionBar = null;
   } else if (state.phase === "deal" || state.phase === "declare") {
-    // Declaration is a race: options can appear for anyone during dealing and
-    // during the short declare window afterwards. No Pass while dealing.
+    // A stronger call can arrive while this pass is in flight.
+    const seenCall = state.current_declaration?.cards.join(" ") ?? "";
     const iPassed = state.passed.includes(state.you);
     if (coachOn) phaseHelp = declareHelp(state);
     actionBar = (
@@ -693,7 +693,7 @@ function TableContent({ state }: { state: GameState }) {
           <button
             className="btn"
             disabled={iPassed || !online}
-            {...tapHandlers(() => currentFrame() && conn.send({ type: "pass_declare" }))}
+            {...tapHandlers(() => currentFrame() && conn.send({ type: "pass_declare", seen_call: seenCall }))}
           >
             {iPassed ? t("table.passed") : t("table.pass")}
           </button>

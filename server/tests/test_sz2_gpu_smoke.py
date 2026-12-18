@@ -133,15 +133,15 @@ import sys
 import time
 d = Path(__file__).parent
 assert sys.argv[1] == "-p"
-pid = sys.argv[2]
 if (d / "footprint_unavailable").exists():
     raise SystemExit(1)
 if (d / "footprint_timeout").exists():
     time.sleep(5)
 counter = d / "footprint_count"
 n = int(counter.read_text()) if counter.exists() else 0
-value = "65 GB" if (d / "footprint_high").exists() else ("1488 KB" if n == 0 else "32 MB")
-print(f"python [{pid}]: 64-bit    Footprint: {value} (16384 bytes per page)")
+high = (d / "footprint_high").exists() and f"train {sys.argv[2]}" in (d / "events").read_text().splitlines()
+value = "65 GB" if high else ("1488 KB" if n == 0 else "32 MB")
+print(f"python [{sys.argv[2]}]: 64-bit    Footprint: {value} (16384 bytes per page)")
 counter.write_text(str(n + 1))
 """)
     footprint.chmod(0o755)

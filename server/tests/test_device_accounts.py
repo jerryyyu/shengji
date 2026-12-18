@@ -323,13 +323,13 @@ def test_a_chinese_interface_gets_a_chinese_name_and_falls_back_to_english(devic
     # any other language, or none, is English
     resp = client.post("/api/auth/device", headers=APP, json={"lang": "fr"})
     assert resp.json()["user"]["display_name"] in set(device_names.all_names())
-    # a spent Chinese pool draws an English name
-    monkeypatch.setattr(device_names, "ZH_HANS_MOODS", ("淡定",))
+    # The singleton must be outside the pool used by the earlier random draws.
+    monkeypatch.setattr(device_names, "ZH_HANS_MOODS", ("测试",))
     monkeypatch.setattr(device_names, "ZH_HANS_WORDS", ("庄家",))
     store = device_on.STORE
     first = store.create_device_user("a" * 43, lang="zh-Hans")["display_name"]
     second = store.create_device_user("b" * 43, lang="zh-Hans")["display_name"]
-    assert first == "淡定的庄家" and second in set(device_names.all_names())
+    assert first == "测试的庄家" and second in set(device_names.all_names())
 
 
 def test_generated_names_are_unique_case_insensitively(device_on, monkeypatch):

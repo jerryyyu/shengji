@@ -15,6 +15,7 @@ from typing import Any, Protocol
 
 from ..engine import combos
 from ..engine.cards import Ordering
+from ..engine.declare_fast import declare_options
 from ..engine.game import Game
 from ..engine.round import KITTY_SIZE, Round, Trick
 
@@ -105,7 +106,7 @@ def round_core(game: Game, rnd: Round, seat: int, *,
         "banker": rnd.banker,
         "trump": trump,
         "turn": rnd.turn,
-        "declare_options": [card.option(opt) for opt in rnd.declare_options(seat)],
+        "declare_options": [card.option(opt) for opt in declare_options(rnd, seat)],
         "passed": sorted(rnd.passed),
         "current_declaration": (
             {"seat": rnd.declaration["seat"], "cards": rnd.declaration["cards"]}

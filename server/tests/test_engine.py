@@ -1,9 +1,11 @@
 import random
+from itertools import product
 
 import pytest
 
-from shengji.engine.cards import BJ, LJ, Ordering, make_deck, points, total_points
+from shengji.engine.cards import BJ, LJ, RANKS, SUITS, Ordering, make_deck, points, total_points
 from shengji.engine.combos import decompose, decompose_matching, find_tractor_runs, has_tractor
+from shengji.engine.declare_fast import declare_options
 from shengji.engine.legal import IllegalPlay, beats, matching_trick_top, validate_follow, validate_lead
 from shengji.engine.round import Round, Trick
 
@@ -192,7 +194,6 @@ def test_single_beats_specialization_matches_legacy(monkeypatch):
 
 def test_submultiset_matches_counter_reference_without_mutation():
     from collections import Counter
-    from itertools import product
     from shengji.engine.legal import _is_submultiset
 
     pools = [list(cards) for n in range(5)
@@ -430,3 +431,21 @@ def test_heuristic_single_forced_follow_preserves_selection_and_inputs():
                         assert actual == expected
                         validate_follow(actual, hand, lead, ordering)
                         assert (hand, lead, avoid) == original
+
+
+@pytest.mark.parametrize("rank", RANKS)
+def test_declare_options_match_legal_calls_in_tie_order(rank):
+    rnd = Round(rank, None, random.Random(77))
+    codes = [BJ, LJ, *(suit + rank for suit in SUITS)]
+    filler = "H3" if rank == "2" else "H2"
+    for counts in product(range(3), repeat=len(codes)):
+        hand = [filler, filler]
+        for code, count in zip(codes, counts, strict=True):
+            hand.extend([code] * count)
+        rnd.hands[0] = hand
+        for strength in range(5):
+            rnd.declaration = {"strength": strength} if strength else None
+            assert declare_options(rnd, 0) == rnd.declare_options(0)
+    rnd.declaration = None
+    rnd.phase = "bury"
+    assert declare_options(rnd, 0) == []

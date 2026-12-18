@@ -896,6 +896,7 @@ from ..ai.cwv_policy import file_sha256, sample_worlds, shared_evaluator
 from ..ai.declaration_pins import pin_prior_declarations
 from ..engine.cards import card_suit, is_joker, total_points
 from ..engine.combos import decompose
+from ..engine.declare_fast import declare_options
 from ..engine.legal import beats, uniform_suit
 from ..ai.heuristic import HeuristicBot
 from ..ai.memory import Memory
@@ -3217,7 +3218,7 @@ class PVSearchBot(PolicyValueBot):
         or None. The final and heuristic gates keep their names. An additional
         chance admitted by either flag is ``every_first`` without a banker. An
         additional chance with a fixed banker records ``every``."""
-        if not self.value_declare or not rnd.declare_options(seat):
+        if not self.value_declare or not declare_options(rnd, seat):
             return None
         if final:
             return "final"
@@ -3296,7 +3297,7 @@ class PVSearchBot(PolicyValueBot):
         gate = self._declare_gate_name(rnd, seat, final, heuristic)
         if gate is None:
             return heuristic
-        options = rnd.declare_options(seat)
+        options = declare_options(rnd, seat)
         budget = self.serving_budget_seconds
         caller_check = check_budget
         check_budget = None
@@ -3317,7 +3318,7 @@ class PVSearchBot(PolicyValueBot):
         self.last_declare_record = None
         if rnd.banker is not None:
             return heuristic
-        options = rnd.declare_options(seat)
+        options = declare_options(rnd, seat)
         if not options:
             return None
         hand = rnd.hands[seat]
@@ -3632,7 +3633,7 @@ class PVSearchBot(PolicyValueBot):
                 progress["end_choices_scored"] = progress.get("end_choices_scored", 0) + scored
                 ends.append((sim, choice, value_declare_model.outcome_key(sim, seat, choice)))
             (now_sim, now_choice, now_key), (wait_sim, wait_choice, wait_key) = ends
-            if any(sorted(option) == sorted(now) for option in wait_sim.declare_options(seat)):
+            if any(sorted(option) == sorted(now) for option in declare_options(wait_sim, seat)):
                 progress["now_still_legal_worlds"] = progress.get("now_still_legal_worlds", 0) + 1
             if wait_choice is not None:
                 progress["wait_end_declares"] = progress.get("wait_end_declares", 0) + 1

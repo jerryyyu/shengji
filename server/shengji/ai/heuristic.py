@@ -12,6 +12,7 @@ from itertools import combinations
 
 from ..engine.cards import BJ, LJ, TRUMP, Ordering, card_rank, is_joker, points
 from ..engine.combos import decompose, find_tractor_runs, pair_count
+from ..engine.declare_fast import declare_options
 from ..engine.legal import IllegalPlay, beats, matching_trick_top, suit_cards, uniform_suit, validate_follow
 from ..engine.round import Round
 
@@ -42,7 +43,7 @@ class HeuristicBot:
                        final: bool = False) -> list[str] | None:
         """Called after each dealt card and once more in the grace window
         (``final=True``, lower bar so weak-trump rounds still get a suit)."""
-        options = rnd.declare_options(seat)
+        options = declare_options(rnd, seat)
         if not options:
             return None
         hand = rnd.hands[seat]

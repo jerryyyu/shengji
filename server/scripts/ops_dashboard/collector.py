@@ -79,10 +79,12 @@ QUERY_SCHEMA = {
 _LAT = {k: NUM for k in ("n", "mean", "p50", "p90", "p99", "max", "over")}
 _SPEED_WINDOW = {"play": _LAT, "bury": _LAT, "declare": _LAT, "other": _LAT,
                  "rooms": NUM, "rooms_max": NUM}
+_TAIL = dict.fromkeys(("n", "p99_ms", "queue_p99_ms", "run_p99_ms", "over_150ms"), NUM)
+_LIVE_SPEED = dict(_SPEED_WINDOW, deal=_TAIL, final=_TAIL)
 QUERY_SCHEMA["bot_speed"] = {
     "available": BOOL, "files_scanned": NUM, "since": NUM, "cpu_s": NUM,
     "slots_over_60m": NUM,
-    "windows": {"60m": _SPEED_WINDOW, "24h": _SPEED_WINDOW},
+    "windows": {"60m": _LIVE_SPEED, "24h": _LIVE_SPEED},
     "days": [dict(_SPEED_WINDOW, start=NUM)],
     "hours": [{k: NUM for k in ("start", "n", "play_n", "p50", "p90", "p99", "max", "over",
                                 "rooms_max")}],

@@ -21,10 +21,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import sqlite3
 import sys
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 DAY = 86400
@@ -275,7 +277,34 @@ SLOW_LIMIT = 20
 SLOT_S = 600               # the last hour splits into six 10-minute slots
 
 
-def read_decisions(paths, since: float) -> list[tuple[float, str, str, float]]:
+DeclareTiming = tuple[float, bool, float, float]
+
+
+def _completion(line: bytes, since: float,
+                declarations: list[DeclareTiming] | None) -> tuple[float, str, float] | None:
+    try:
+        rec = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(rec, dict) or rec.get("e") != "model_search" or rec.get("event") != "completed":
+        return None
+    try:
+        t = float(rec.get("t"))
+        s = float(rec.get("elapsed_seconds"))
+    except (TypeError, ValueError):
+        return None
+    if t < since or not math.isfinite(t) or not math.isfinite(s) or s < 0:
+        return None
+    phase = rec.get("phase")
+    if phase == "declare" and declarations is not None:
+        final, wait = rec.get("final"), rec.get("queue_seconds")
+        if isinstance(final, bool) and type(wait) in (float, int) and 0 <= wait <= s:
+            declarations.append((t, final, s, wait))
+    return t, phase if phase in BUDGET_S else "other", s
+
+
+def read_decisions(paths: Iterable[str], since: float, *,
+                   declarations: list[DeclareTiming] | None = None) -> list[tuple[float, str, str, float]]:
     """``(t, room file, phase, elapsed)`` for each completed bot decision at or
     after ``since``, sorted by time."""
     out = []
@@ -285,21 +314,10 @@ def read_decisions(paths, since: float) -> list[tuple[float, str, str, float]]:
             for line in fh:
                 if b'"model_search"' not in line or b'"completed"' not in line:
                     continue
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if rec.get("e") != "model_search" or rec.get("event") != "completed":
-                    continue
-                try:
-                    t = float(rec.get("t"))
-                    s = float(rec.get("elapsed_seconds"))
-                except (TypeError, ValueError):
-                    continue
-                if t < since or s != s:
-                    continue
-                phase = rec.get("phase")
-                out.append((t, name, phase if phase in BUDGET_S else "other", s))
+                row = _completion(line, since, declarations)
+                if row is not None:
+                    t, phase, s = row
+                    out.append((t, name, phase, s))
     out.sort()
     return out
 
@@ -369,6 +387,20 @@ def speed_hour(decisions, conc, lo: float) -> dict | None:
             "p99": st.get("p99"), "max": st.get("max"), "over": over, "rooms_max": rooms_max}
 
 
+def declare_tail(rows: list[DeclareTiming], *, final: bool, lo: float, hi: float) -> dict:
+    """Compute each tail from paired completion times, excluding unsplit logs."""
+    pairs = [(s, wait) for t, end, s, wait in rows if end == final and lo <= t < hi]
+    n = len(pairs)
+    if not n:
+        return {"n": 0}
+
+    def p99(values: Iterable[float]) -> float:
+        return round(sorted(values)[n - 1 - n // 100] * 1000, 1)
+
+    return {"n": n, "p99_ms": p99(s for s, _ in pairs), "queue_p99_ms": p99(w for _, w in pairs),
+            "run_p99_ms": p99(s - w for s, w in pairs), "over_150ms": sum(s > .150 for s, _ in pairs)}
+
+
 def bot_speed(log_dir: Path, now: float, day_starts: list[float]) -> dict:
     """Latency windows for the last hour and day, the ET days starting at
     ``day_starts`` (each runs to the next, the last to ``now``), the last
@@ -378,16 +410,16 @@ def bot_speed(log_dir: Path, now: float, day_starts: list[float]) -> dict:
     only files changed since then are read."""
     t0 = time.process_time()
     hour0 = (now - SPEED_HOURS * 3600) // 3600 * 3600
-    since = min([hour0, now - DAY] + list(day_starts))
+    since = min([hour0, now - DAY, *day_starts])
     if not log_dir.is_dir():
         return {"available": False}
     paths = [e.path for e in os.scandir(log_dir)
              if e.name.endswith(".jsonl") and e.is_file() and e.stat().st_mtime >= since]
-    dec = read_decisions(paths, since)
+    declarations: list[DeclareTiming] = []
+    dec = read_decisions(paths, since, declarations=declarations)
     conc = concurrent_rooms(dec)
-    ends = list(day_starts[1:]) + [now + 1]
     days = []
-    for lo, hi in zip(day_starts, ends):
+    for lo, hi in zip(day_starts, [*day_starts[1:], now + 1], strict=False):
         w = speed_window(dec, conc, lo, hi)
         w["start"] = lo
         days.append(w)
@@ -399,8 +431,10 @@ def bot_speed(log_dir: Path, now: float, day_starts: list[float]) -> dict:
     slots = {int((now - t) // SLOT_S) for (t, _, phase, s) in dec
              if now - SLOT_S * 6 <= t <= now and s > BUDGET_S[phase]}
     return {"available": True, "files_scanned": len(paths), "since": since,
-            "windows": {"60m": speed_window(dec, conc, now - 3600, now + 1),
-                        "24h": speed_window(dec, conc, now - DAY, now + 1)},
+            "windows": {key: dict(speed_window(dec, conc, now - length, now + 1),
+                                  deal=declare_tail(declarations, final=False, lo=now - length, hi=now + 1),
+                                  final=declare_tail(declarations, final=True, lo=now - length, hi=now + 1))
+                        for key, length in (("60m", 3600), ("24h", DAY))},
             "days": days, "hours": hours, "slow": slow,
             "slots_over_60m": len(slots & set(range(6))),
             "cpu_s": round(time.process_time() - t0, 3)}

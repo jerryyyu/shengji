@@ -278,6 +278,20 @@ function phaseRows(w, phases) {
   }).join("");
 }
 
+function declareRows(w) {
+  const rows = [["deal", "During deal"], ["final", "Final window"]].filter(([key]) => w[key]?.n);
+  if (!rows.length) return "";
+  const count = rows.reduce((n, [key]) => n + w[key].n, 0);
+  return `<div class="cap">Declare p99 in ms · ${fmt(count)} of ${fmt(w.declare.n)} completions timed by stage</div>` +
+    "<table><tr><th>When</th><th>n</th><th>Total</th><th>Queue</th><th>After admission</th><th>Total &gt;150 ms</th></tr>" +
+    rows.map(([key, label]) => {
+      const r = w[key];
+      return `<tr><td>${label}</td><td>${fmt(r.n)}</td><td>${fmt(r.p99_ms)}</td><td>${fmt(r.queue_p99_ms)}</td>` +
+        `<td>${fmt(r.run_p99_ms)}</td><td>${fmt(r.over_150ms)}</td></tr>`;
+    }).join("") + "</table>" +
+    '<p class="note">Each column has its own p99. Queue includes admission overhead. The 150 ms deal target is separate from the 3 s alert.</p>';
+}
+
 function renderSpeed(d) {
   const bs = (d.db || {}).bot_speed || {}, st = d.bot_speed_state || {state: "unknown", reason: "no data"};
   const chip = document.getElementById("speedchip");
@@ -298,7 +312,7 @@ function renderSpeed(d) {
     tile(fmt(over), "Over budget", `${fmt(w.rooms)} rooms · up to ${fmt(w.rooms_max)} at once`),
   ].join("");
   document.getElementById("speedwin").innerHTML = `<table><tr><th>phase</th><th>n</th><th>mean</th><th>p50</th><th>p90</th><th>p99</th><th>max</th><th>over</th></tr>` +
-    phaseRows(w, ["play", "bury", "declare"]) + "</table>";
+    phaseRows(w, ["play", "bury", "declare"]) + "</table>" + declareRows(w);
   const slow = (bs.slow || []).slice().reverse().slice(0, 10);
   document.getElementById("speedslow").innerHTML = `<div class="cap">Decisions over budget, last 24 h${slow.length ? ` (newest ${slow.length} of ${fmt(sumN((bs.windows || {})["24h"] || {}, "over"))})` : ": none"}</div>` +
     (slow.length ? `<table><tr><th>time (ET)</th><th>phase</th><th>seconds</th><th>rooms at the time</th></tr>` +

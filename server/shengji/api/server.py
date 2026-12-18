@@ -508,10 +508,15 @@ class Seat:
     table_sent: dict | None = field(default=None, repr=False, compare=False)
 
 
+def _relaxed_play_module():
+    from ..train import relaxed_play
+    return relaxed_play
+
+
 def make_relaxed_bot(served, seed: int):
     """``served`` wrapped as the relaxed level (RELAXED_BOT), or ``served``
     itself when the scorer package is missing or fails its sha256."""
-    from ..train import relaxed_play
+    relaxed_play = _relaxed_play_module()
     try:
         return relaxed_play.build_casual(served, RELAXED_SF_PACKAGE, seed=seed,
                                          sha256=RELAXED_SF_SHA256)
@@ -525,7 +530,7 @@ def make_relaxed_bot(served, seed: int):
 def make_beginner_bot(served, seed: int):
     """``served`` wrapped as the Beginner level (BEGINNER_BOT), or ``served``
     itself when the scorer package is missing or fails its sha256."""
-    from ..train import relaxed_play
+    relaxed_play = _relaxed_play_module()
     try:
         return relaxed_play.build_beginner(served, RELAXED_SF_PACKAGE, seed=seed,
                                            sha256=RELAXED_SF_SHA256)
@@ -2050,6 +2055,21 @@ async def _compute_bot_turn_off_loop(
     return result
 
 
+def _search_free_play(snapshot: _BotTurnSnapshot) -> bool:
+    """Admission follows the pinned player, even if the live seat changes."""
+    if snapshot.phase != "play":
+        return False
+    bot = snapshot.bot_copy
+    if isinstance(bot, ranked_bots.RankedBots):
+        if snapshot.level not in ranked_bots.RELAXED_LEVELS:
+            return False
+        bot = bot.relaxed
+    # Keep the optional scorer module off the Advanced-only path.
+    if getattr(bot, "mode", None) != "search_free":
+        return False
+    return isinstance(bot, _relaxed_play_module().RelaxedBot)
+
+
 async def _paced_bot_step(room: Room, seat: int, *,
                           turn_started: float | None = None,
                           mode: str = "bot",
@@ -2080,7 +2100,8 @@ async def _paced_bot_step(room: Room, seat: int, *,
                            phase=snapshot.phase, event=kind, **fields)
         try:
             decision = await run_model_search(
-                lambda: _compute_bot_turn_off_loop(snapshot), emit)
+                lambda: _compute_bot_turn_off_loop(snapshot), emit,
+                search_free=_search_free_play(snapshot))
         except Exception:
             # No silent policy downgrade or commit of a partially advanced
             # snapshot. Leave the live state/RNG intact and make the failure
@@ -2491,6 +2512,23 @@ def _spawn_room_task(room: "Room", attr: str, coro) -> asyncio.Task:
 
 
 # ---------------------------------------------------------------- deal task
+def _declare_logger(room: Room, seat: int, bot, *, final: bool):
+    """Keep the admission split on the completion, even for overlapping searches."""
+    queue_seconds = None
+
+    def emit(kind, **fields):
+        nonlocal queue_seconds
+        if kind == "running":
+            queue_seconds = fields["elapsed_seconds"]
+        elif kind == "completed":
+            fields.update(final=final, queue_seconds=queue_seconds)
+        room.log_event("model_search", seat=seat, mode="bot", phase="declare",
+                       policy=getattr(bot, "policy_name", "W32"),
+                       event=kind, **fields)
+
+    return emit
+
+
 async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bool:
     """Declare without holding the room lock during optional model search.
 
@@ -2533,18 +2571,14 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
             hands = tuple(tuple(hand) for hand in rnd.hands)
             round_copy, bot_copy = copy.deepcopy(rnd), copy.deepcopy(bot)
 
-        def emit(kind, **fields):
-            room.log_event("model_search", seat=s, mode="bot", phase="declare",
-                           policy=getattr(bot_copy, "policy_name", "W32"),
-                           event=kind, **fields)
-
         # The shared admission wrapper retains its permit through cancellation
         # and drains the thread before returning: no orphan declaration workers.
         # PVSearchBot retains its own cooperative serving budget and heuristic
         # fallback; this wiring does not select a new deployment budget.
         cards = await run_model_search(
             lambda: asyncio.to_thread(bot_copy.decide_declare, round_copy, s,
-                                      final=final), emit)
+                                      final=final),
+            _declare_logger(room, s, bot_copy, final=final))
         async with room.lock:
             if (room.game is not game or room.round is not rnd
                     or _acting_bot(room) is not bot or rnd.phase != phase
@@ -2559,7 +2593,7 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
                     rnd.declare(s, cards)
                     room.log_event("declare", seat=s, cards=cards, bot=True)
                 except IllegalPlay:
-                    complete = False
+                    # A rejected answer counts as a pass on this unchanged table.
                     continue
             _keep_acting_bot(room, bot, bot_copy)
             record = getattr(bot_copy, "last_declare_record", None)
@@ -2568,6 +2602,23 @@ async def _bot_declares(room: Room, seats: list[int], final: bool = False) -> bo
             if cards:
                 await broadcast(room)
     return complete
+
+
+def _pending_declare_replies(room: Room, rnd: Round, wave: list[int], *,
+                             before: dict | None, complete: bool) -> list[int]:
+    """A pass answers only the declaration that seat saw."""
+    current = rnd.declaration
+    if not complete:
+        return list(range(4))
+    if current is before:
+        return []
+    if not current or current == before or current["seat"] not in wave or not room.seats[current["seat"]].is_bot:
+        # A replaced snapshot or human call needs a fresh sweep.
+        return list(range(4))
+    # The caller and subsequent seats already acted on this declaration.
+    # A counter in a partial wave also reopens seats outside that wave.
+    answered = wave[wave.index(current["seat"]):]
+    return [s for s in range(4) if s not in answered and room.seats[s].is_bot and rnd.declare_options(s)]
 
 
 async def run_deal(room: Room) -> None:
@@ -2613,50 +2664,39 @@ async def run_deal(room: Room) -> None:
     # a ranked game's bot level, read while the cards were dealt; card play
     # starts only after the declare window this task closes
     await ranked_bots.settle_game(room, make_relaxed_bot, make_beginner_bot)
-    needs_response = not await _bot_declares(room, list(range(4)), final=True)
-    async with room.lock:
-        if room.round is not rnd or rnd.phase != "declare":
-            return
-        for s in range(4):
-            if room.seats[s].is_bot and not needs_response:
-                rnd.passed.add(s)
-        deadline = loop.time() + DECLARE_GRACE
-        room.declare_until = deadline
-        await broadcast(room)
+    pending = list(range(4))
     last_declaration = rnd.declaration
+    deadline = None
     while True:
-        await asyncio.sleep(0.0 if room.closing else 0.25)
+        if deadline is not None:
+            await asyncio.sleep(0.0 if room.closing else 0.25)
         async with room.lock:
             if room.round is not rnd or rnd.phase != "declare":
                 return
-            if needs_response or rnd.declaration is not last_declaration:
-                last_declaration = rnd.declaration
+            before = rnd.declaration
+            wave = pending if before is last_declaration else list(range(4))
+            if wave and deadline is not None:
                 deadline = max(deadline, loop.time() + DECLARE_EXTEND)
-                respond = True
-            else:
-                respond = False
-        if respond:
-            needs_response = not await _bot_declares(room, list(range(4)), final=True)
+        complete = not wave or await _bot_declares(room, wave, final=True)
         async with room.lock:
             if room.round is not rnd or rnd.phase != "declare":
                 return
-            if needs_response:
-                # A human changed the position during search. Do not mark a
-                # stale response as a pass or finalize before the next attempt.
-                continue
-            if respond:
-                if rnd.declaration is not last_declaration:
-                    # Search may consume the old grace period. Give humans a
-                    # full response window to a declaration committed afterward.
-                    deadline = max(deadline, loop.time() + DECLARE_EXTEND)
+            pending = _pending_declare_replies(room, rnd, wave, before=before, complete=complete)
+            last_declaration = rnd.declaration
+            if wave:
                 for s in range(4):
-                    if room.seats[s].is_bot:
+                    if room.seats[s].is_bot and s not in pending:
                         rnd.passed.add(s)
-            humans = [i for i, s in enumerate(room.seats)
-                      if not s.is_bot and s.connected]
-            if not (all(i in rnd.passed for i in humans) or loop.time() >= deadline):
+            if deadline is None:
+                room.declare_until = deadline = loop.time() + DECLARE_GRACE
+                await broadcast(room)
+                continue
+            # A search can consume the old deadline before a new call commits.
+            if last_declaration is not before:
+                deadline = max(deadline, loop.time() + DECLARE_EXTEND)
+            waiting = any(not s.is_bot and s.connected and i not in rnd.passed for i, s in enumerate(room.seats))
+            if pending or (waiting and loop.time() < deadline):
                 if deadline != room.declare_until:
-                    # a new declaration bought more time: the countdown shows it
                     room.declare_until = deadline
                     await broadcast(room)
                 continue
@@ -3353,6 +3393,9 @@ async def _join_room(caller: _Caller, msg: dict) -> tuple[Room, Seat, int] | Non
             held_by = None if me.is_bot else me.user_id
             me.bot_announced = False
             _player_moved(target, pick)
+            # A pass belongs to the previous player. Token resumes keep it.
+            if target.round is not None and target.round.phase == "declare":
+                target.round.passed.discard(pick)
             me.timeouts_in_round = 0
             # Queue leave penalties follow the player. Rotate the token
             # so the former occupant cannot displace the new owner.
@@ -4364,6 +4407,8 @@ def _seat_newcomer(room: Room, seat: int, pj: PendingJoin) -> None:
     gets a new Seat and its owner's socket is sent back to the lobby."""
     old = room.seats[seat]
     at_round_end = room.round.phase == "round_end"
+    if room.round.phase == "declare":
+        room.round.passed.discard(seat)
     took = old.name
     took_bot = old.is_bot
     before = None if old.is_bot else old.user_id

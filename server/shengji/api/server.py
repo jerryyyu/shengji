@@ -2782,6 +2782,23 @@ async def _drain_async_declares(
         raise asyncio.CancelledError
 
 
+def _pending_declare_replies(room: Room, rnd: Round, wave: list[int], *,
+                             before: dict | None, complete: bool) -> list[int]:
+    """A pass answers only the declaration that seat saw."""
+    current = rnd.declaration
+    if not complete:
+        return list(range(4))
+    if current is before:
+        return []
+    if not current or current == before or current["seat"] not in wave or not room.seats[current["seat"]].is_bot:
+        # A replaced snapshot or human call needs a fresh sweep.
+        return list(range(4))
+    # The caller and subsequent seats already acted on this declaration.
+    # A counter in a partial wave also reopens seats outside that wave.
+    answered = wave[wave.index(current["seat"]):]
+    return [s for s in range(4) if s not in answered and room.seats[s].is_bot and rnd.declare_options(s)]
+
+
 async def run_deal(room: Room) -> None:
     """Stream the deal card by card, then run the declare grace window."""
     rnd = room.round
@@ -2845,50 +2862,39 @@ async def run_deal(room: Room) -> None:
     # a ranked game's bot level, read while the cards were dealt; card play
     # starts only after the declare window this task closes
     await ranked_bots.settle_game(room, make_relaxed_bot, make_beginner_bot)
-    needs_response = not await _bot_declares(room, list(range(4)), final=True)
-    async with room.lock:
-        if room.round is not rnd or rnd.phase != "declare":
-            return
-        for s in range(4):
-            if room.seats[s].is_bot and not needs_response:
-                rnd.passed.add(s)
-        deadline = loop.time() + DECLARE_GRACE
-        room.declare_until = deadline
-        await broadcast(room)
+    pending = list(range(4))
     last_declaration = rnd.declaration
+    deadline = None
     while True:
-        await asyncio.sleep(0.0 if room.closing else 0.25)
+        if deadline is not None:
+            await asyncio.sleep(0.0 if room.closing else 0.25)
         async with room.lock:
             if room.round is not rnd or rnd.phase != "declare":
                 return
-            if needs_response or rnd.declaration is not last_declaration:
-                last_declaration = rnd.declaration
+            before = rnd.declaration
+            wave = pending if before is last_declaration else list(range(4))
+            if wave and deadline is not None:
                 deadline = max(deadline, loop.time() + DECLARE_EXTEND)
-                respond = True
-            else:
-                respond = False
-        if respond:
-            needs_response = not await _bot_declares(room, list(range(4)), final=True)
+        complete = not wave or await _bot_declares(room, wave, final=True)
         async with room.lock:
             if room.round is not rnd or rnd.phase != "declare":
                 return
-            if needs_response:
-                # A human changed the position during search. Do not mark a
-                # stale response as a pass or finalize before the next attempt.
-                continue
-            if respond:
-                if rnd.declaration is not last_declaration:
-                    # Search may consume the old grace period. Give humans a
-                    # full response window to a declaration committed afterward.
-                    deadline = max(deadline, loop.time() + DECLARE_EXTEND)
+            pending = _pending_declare_replies(room, rnd, wave, before=before, complete=complete)
+            last_declaration = rnd.declaration
+            if wave:
                 for s in range(4):
-                    if room.seats[s].is_bot:
+                    if room.seats[s].is_bot and s not in pending:
                         rnd.passed.add(s)
-            humans = [i for i, s in enumerate(room.seats)
-                      if not s.is_bot and s.connected]
-            if not (all(i in rnd.passed for i in humans) or loop.time() >= deadline):
+            if deadline is None:
+                room.declare_until = deadline = loop.time() + DECLARE_GRACE
+                await broadcast(room)
+                continue
+            # A search can consume the old deadline before a new call commits.
+            if last_declaration is not before:
+                deadline = max(deadline, loop.time() + DECLARE_EXTEND)
+            waiting = any(not s.is_bot and s.connected and i not in rnd.passed for i, s in enumerate(room.seats))
+            if pending or (waiting and loop.time() < deadline):
                 if deadline != room.declare_until:
-                    # a new declaration bought more time: the countdown shows it
                     room.declare_until = deadline
                     await broadcast(room)
                 continue

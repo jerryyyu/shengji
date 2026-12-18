@@ -147,6 +147,34 @@ describe("restore after a reinstall", () => {
     expect(live().map((w) => w.who)).toEqual(["account:7"]);
   });
 
+  it.each([false, true])("a held Play expires when switching to Nearby (back online %s)", async (back) => {
+    keychain.value = "tok-kept";
+    let answer!: (a: Answer) => void;
+    deviceAnswers.push(new Promise<Answer>((r) => { answer = r; }));
+    mods.conn.start();
+    const init = mods.auth.init();
+    await settle();
+    mods.queue.join();
+    mods.conn.useNearby(() => new FakeWS() as unknown as WebSocket);
+    await settle();
+    const nearby = live()[0];
+    if (back) mods.conn.leaveNearby();
+    await settle();
+    answer({ status: 200, body: { user: DEVICE_USER }, cookie: "account:7" });
+    await init;
+    await settle();
+    expect(joins()).toEqual([]);
+    if (!back) {
+      expect(live()[0]).toBe(nearby);
+      mods.conn.leaveNearby();
+      await settle();
+    }
+    expect(live().map((w) => w.who)).toEqual(["account:7"]);
+    mods.queue.join();
+    await settle();
+    expect(joins()).toEqual([{ who: "account:7", msg: { type: "queue_join", mode: "ranked" } }]);
+  });
+
   it("a restore with no tap replaces the guest socket, so the first Play is the account's", async () => {
     keychain.value = "tok-kept";
     deviceAnswers.push({ status: 200, body: { user: DEVICE_USER }, cookie: "account:7" });

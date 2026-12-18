@@ -32,6 +32,7 @@ import { keychainGet } from "./keychain";
 import { telemetry } from "./telemetry";
 import { deviceIdiom } from "./native";
 import { useT } from "./i18n";
+import { conn } from "./ws";
 
 /** How long a Play, Duo or Join waits for the device's sign-in. */
 export const INTENT_MS = 6000;
@@ -135,6 +136,9 @@ export function beforeOnlineSetup(action: () => void, stillWanted: () => boolean
     action();
     return;
   }
+  // Identity can replace the online socket, but a switch to a local table
+  // retires the tap even if we come back online before sign-in finishes.
+  const transport = conn.onlineTransportId;
   const where = window.location.href;
   let done = false;
   const end = () => {
@@ -157,6 +161,7 @@ export function beforeOnlineSetup(action: () => void, stillWanted: () => boolean
     if (done) return;
     end();
     lastOutcome = outcome;
+    if (transport === null || transport !== conn.onlineTransportId) return;
     if (window.location.href !== where || !stillWanted()) return;
     inAction = true;
     try {

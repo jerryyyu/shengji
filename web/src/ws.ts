@@ -286,15 +286,14 @@ class Connection {
   /** Opens the transport: the game server's WebSocket, or offline the
    *  in-page server's look-alike (set once its module has loaded). */
   private makeSocket: () => WebSocket = () => new WebSocket(socketUrl());
-  /** Which server the socket talks to. "local" is set as soon as offline play
-   *  is asked for, while the on-device server's module may still be loading;
-   *  browser wake events never open the network socket then. */
+  /** Local from the request onward, so wake events during module loading
+   *  cannot reopen the network socket. */
   private transport: "remote" | "local" | "nearby" = "remote";
   /** The transport a nearby join replaced, which its end goes back to. */
   private beforeNearby: "remote" | "local" = "remote";
-  /** Bumped on every transport request, so a module load that finishes after
-   *  a later request changes nothing. */
+  /** Invalidates pending module loads and online taps across transport changes. */
   private transportSeq = 0;
+  get onlineTransportId(): number | null { return this.transport === "remote" ? this.transportSeq : null; }
   /** A socket has been opened on this page: a swap after that ends its room. */
   private opened = false;
   private stopHeartbeat: (() => void) | null = null;

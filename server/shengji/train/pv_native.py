@@ -37,6 +37,7 @@ except ImportError:      # not built: every caller keeps its Python reference
     _pv_fast = None
 
 HAVE_NATIVE = _pv_fast is not None
+expand_belief_hands = getattr(_pv_fast, "expand_belief_hands", None)
 
 #: the reference functions the listing kernel stands for, as imported: a
 #: listing call declines (the caller's Python listing runs) once either is
@@ -355,6 +356,6 @@ def world_completion(bot, rnd, seat):
     return complete
 
 
-__all__ = ["HAVE_NATIVE", "ReferenceSnapshot", "belief_projection", "belief_sample_worlds", "follow_listing",
-           "listing_intact", "is_reference_belief_draw",
+__all__ = ["HAVE_NATIVE", "expand_belief_hands", "ReferenceSnapshot", "belief_projection", "belief_sample_worlds",
+           "follow_listing", "listing_intact", "is_reference_belief_draw",
            "world_completion"]

@@ -2027,6 +2027,22 @@ async def _compute_bot_turn_off_loop(
     return result
 
 
+def _search_free_play(snapshot: _BotTurnSnapshot) -> bool:
+    """Admission follows the pinned player, even if the live seat changes."""
+    if snapshot.phase != "play":
+        return False
+    bot = snapshot.bot_copy
+    if isinstance(bot, ranked_bots.RankedBots):
+        if snapshot.level not in ranked_bots.RELAXED_LEVELS:
+            return False
+        bot = bot.relaxed
+    # Keep the optional scorer module off the Advanced-only path.
+    if getattr(bot, "mode", None) != "search_free":
+        return False
+    from ..train.relaxed_play import RelaxedBot
+    return isinstance(bot, RelaxedBot)
+
+
 async def _paced_bot_step(room: Room, seat: int, *,
                           turn_started: float | None = None,
                           mode: str = "bot",
@@ -2057,7 +2073,8 @@ async def _paced_bot_step(room: Room, seat: int, *,
                            phase=snapshot.phase, event=kind, **fields)
         try:
             decision = await run_model_search(
-                lambda: _compute_bot_turn_off_loop(snapshot), emit)
+                lambda: _compute_bot_turn_off_loop(snapshot), emit,
+                search_free=_search_free_play(snapshot))
         except Exception:
             # No silent policy downgrade or commit of a partially advanced
             # snapshot. Leave the live state/RNG intact and make the failure

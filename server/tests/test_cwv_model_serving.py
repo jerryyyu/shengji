@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from shengji.api.model_serving import run_model_search
+from shengji.api.model_serving import run_model_search, search_busy
 
 
 def test_concurrency_one_and_queued_cancel():
@@ -26,23 +26,27 @@ def test_concurrency_one_and_queued_cancel():
     asyncio.run(scenario())
 
 
-def test_running_cancel_drains_and_releases_then_next_runs():
+@pytest.mark.parametrize("search_free", [False, True])
+def test_running_cancel_drains_and_releases_then_next_runs(search_free):
     async def scenario():
         started = asyncio.Event(); release = asyncio.Event(); calls = 0
         async def compute():
             nonlocal calls
             calls += 1; started.set(); await release.wait(); return calls
         events = []
-        task = asyncio.create_task(run_model_search(compute, lambda k, **f: events.append(k)))
+        task = asyncio.create_task(run_model_search(compute, lambda k, **f: events.append(k),
+                                                    search_free=search_free))
         await started.wait(); task.cancel(); await asyncio.sleep(0)
-        assert calls == 1
-        blocked = asyncio.create_task(run_model_search(compute, lambda k, **f: events.append(k)))
+        assert calls == 1 and search_busy()
+        blocked = asyncio.create_task(run_model_search(compute, lambda k, **f: events.append(k),
+                                                    search_free=search_free))
         await asyncio.sleep(0); assert calls == 1
         task.cancel(); await asyncio.sleep(0); await asyncio.sleep(0)
         assert not task.done() and calls == 1
         release.set()
         with pytest.raises(asyncio.CancelledError): await task
         assert await blocked == 2
+        assert not search_busy()
     asyncio.run(scenario())
 
 

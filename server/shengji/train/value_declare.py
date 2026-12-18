@@ -186,7 +186,10 @@ def declare_outcome_position(rnd, seat: int, hands, kitty, option, policy=None, 
     world.hands = [list(h) for h in hands]
     world.kitty = list(kitty)
     # a deck consistent with this world (the real deck is hidden information)
-    world.deck = [hands[i % 4][i // 4] for i in range(4 * HAND_SIZE)] + list(kitty)
+    world.deck = [""] * (4 * HAND_SIZE)
+    for player in range(4):
+        world.deck[player::4] = world.hands[player]
+    world.deck.extend(world.kitty)
     world._deal_pos = 4 * HAND_SIZE
     world.phase = "declare"
     if option is None:

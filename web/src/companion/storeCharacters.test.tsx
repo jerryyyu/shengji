@@ -118,6 +118,31 @@ describe("the figure", () => {
   beforeEach(() => { host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host); });
   afterEach(() => { act(() => root.unmount()); host.remove(); });
 
+  it("reuses two pose drawings per figure and refreshes them for motion and colour changes", () => {
+    const markup = vi.spyOn(DRAWINGS.panda, "markup");
+    const show = (state: "idle" | "react", still: boolean, colour: "gilded" | "classic" = "gilded") =>
+      act(() => root.render(<Companion kind="panda" colour={colour} size={40} state={state} still={still} />));
+    try {
+      show("idle", true);
+      const idle = host.innerHTML;
+      show("react", false);
+      const reaction = host.innerHTML;
+      show("idle", true);
+      expect(host.innerHTML).toBe(idle);
+      show("react", false);
+      expect(host.innerHTML).toBe(reaction);
+      expect(markup).toHaveBeenCalledTimes(2);
+      show("react", true);
+      show("idle", true);
+      expect(markup).toHaveBeenCalledTimes(4);
+      show("idle", true, "classic");
+      expect(host.innerHTML).not.toBe(idle);
+      expect(markup).toHaveBeenCalledTimes(5);
+    } finally {
+      markup.mockRestore();
+    }
+  });
+
   it("sets the Lucky Cat's suit on each play of its reaction, and on nothing else", () => {
     act(() => root.render(<Companion kind="cat" colour={"white" as never} size={120} state="idle" />));
     expect(host.querySelector("svg")!.hasAttribute("data-suit")).toBe(false);

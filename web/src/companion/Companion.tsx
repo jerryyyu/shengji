@@ -57,9 +57,19 @@ export function Companion({ kind = "tractor", colour, size, state = "idle", leve
   const drawing = DRAWINGS[kind];
   const px = level === undefined ? size : companionSize(size, level, max ?? Number.POSITIVE_INFINITY);
   const calm = still ?? prefersReducedMotion();
-  // the colourway's textures (curls, trims, ridges) are drawn at every size, at the table as on the stage
-  const art = useMemo(() => renderArt(parseArt(drawing.markup(colour, id, { pose: state, detail: true, still: calm }))),
-    [drawing, colour, id, state, calm]);
+  // Keep the idle and reaction drawings local to this figure's SVG ids. A new look starts fresh.
+  const draw = useMemo(() => {
+    const recent: { pose: Pose; reduced: boolean; nodes: ReactNode[] }[] = [];
+    return (pose: Pose, reduced: boolean) => {
+      const hit = recent.find((entry) => entry.pose === pose && entry.reduced === reduced);
+      if (hit) return hit.nodes;
+      const nodes = renderArt(parseArt(drawing.markup(colour, id, { pose, detail: true, still: reduced })));
+      if (recent.length === 2) recent.shift();
+      recent.push({ pose, reduced, nodes });
+      return nodes;
+    };
+  }, [drawing, colour, id]);
+  const art = draw(state, calm);
 
   // each play of the Lucky Cat's reaction turns up a card of its own
   const suit = useMemo(() => (kind === "cat" && state === "react" ? pickSuit(Math.random()) : undefined), [kind, state]);

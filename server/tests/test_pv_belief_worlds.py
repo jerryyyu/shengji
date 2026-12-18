@@ -520,3 +520,25 @@ def test_expand_hands_restores_pins_and_keeps_draw_order(monkeypatch, hidden, dt
         buried.clear()
     assert rnd.buried == [cards[4], cards[0]]
     assert batches == [64 if dtype is np.int16 else None] and not proposal.queue
+
+
+@pytest.mark.parametrize("size", [1, 8])
+def test_first_lead_batch_matches_each_bankers_scalar_inputs(size):
+    from shengji.ai.heuristic import HeuristicBot
+    from shengji.ai.unified_numpy import first_lead_inputs
+    from test_unified_serving import bury_round
+
+    starts = [bury_round(seed) for seed in range(size)]
+    for rnd in starts:
+        rnd.bury(rnd.banker, HeuristicBot().decide_bury(rnd, rnd.banker))
+    actual = first_lead_inputs(starts)
+    expected = first_lead_inputs(starts, bn.decision_inputs)
+    for got, want in zip(actual, expected, strict=True):
+        assert got.keys() == want.keys()
+        for key, value in want.items():
+            if isinstance(value, np.ndarray):
+                assert got[key].dtype == value.dtype
+                assert got[key].shape == value.shape
+                assert got[key].tobytes() == value.tobytes(), key
+            else:
+                assert got[key] == value

@@ -598,3 +598,25 @@ it("still warns a seated player reading the rules about takeover", async () => {
   act(() => { vi.advanceTimersByTime(LOST_AFTER_MS); });
   expect(lost()?.textContent).toContain("A bot holds your seat.");
 });
+
+it("waits for the new socket's declaration options even after the seat token arrives", async () => {
+  await mount();
+  const declaring = { ...playing, phase: "declare", turn: null, trick: null, trump: null,
+    hand: [{ id: 1, code: "S2" }], declare_options: [[1]], declare_deadline: 4 };
+  act(() => latest().open());
+  act(() => latest().deliver({ type: "resume", token: "tok-1", gen: 1 }));
+  act(() => latest().deliver(declaring));
+  const choices = () => [...host.querySelectorAll<HTMLButtonElement>(".action-bar button")];
+  expect(choices().map((button) => button.disabled)).toEqual([false, false]);
+  act(() => latest().close());
+  recover();
+  const back = latest();
+  act(() => back.deliver({ type: "resume", token: "tok-1", gen: 2 }));
+  expect(choices().map((button) => button.disabled)).toEqual([true, true]);
+  act(() => { for (const button of choices()) button.click(); });
+  expect(back.sent.some((m) => m.type === "declare" || m.type === "pass_declare")).toBe(false);
+  act(() => back.deliver({ ...declaring, declare_options: [] }));
+  expect(choices().map((button) => button.disabled)).toEqual([false]);
+  act(() => choices()[0].click());
+  expect(back.sent.filter((m) => m.type === "pass_declare")).toHaveLength(1);
+});

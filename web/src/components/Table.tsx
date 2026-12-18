@@ -416,29 +416,20 @@ function TableContent({ state }: { state: GameState }) {
   const [prevState, setPrevState] = useState(state);
   const handRects = useRef<HandRects>(new Map());
 
-  // A play or bury you sent is in flight until the server answers, and Play,
-  // Bury and Clear wait meanwhile. Pending belongs to the connection it was
-  // sent on, and only a state settles it:
-  // - your hand changed or the turn moved on: it committed, so the whole
-  //   selection clears, including cards a failed throw handed back;
-  // - the first state after a reconnect still shows the same hand and turn:
-  //   it never reached the server, so it goes again once on the new
-  //   connection while its cards are still in hand (the server refuses it
-  //   if it is no longer legal; a socket it replaced can no longer act); a
-  //   second reconnect with it still unanswered clears pending, and the
-  //   selection stays for a retry;
-  // - an error comes back: pending clears and the selection stays.
-  // The socket opening alone settles nothing, and neither does a same-hand
-  // broadcast on the connection the play was sent on.
+  // Only a frame from the current socket can settle a send or allow a
+  // retry. A hand or turn change clears the whole pick, including cards
+  // returned by a failed throw. A refusal or second loss keeps the pick.
+  const currentFrame = () => !receipt || receipt.generation === conn.generation;
   const [pending, setPending] = useState<{
     kind: "play" | "bury"; cardIds: number[]; handKey: string; turn: number | null;
     generation: number; resent: boolean;
   } | null>(null);
-  const handKey = state.hand.map((c) => c.id).join(",");
+  // Card handles are local to a seat and can be reused in a new deal.
+  const handKey = JSON.stringify([state.room, state.you, state.phase, state.hand.map((c) => [c.id, c.code])]);
   // your own plays so far in this browser; the first few get the coach
   const [plays, setPlays] = useState(playsMade);
   useEffect(() => {
-    if (!pending) return;
+    if (!pending || !currentFrame()) return;
     if (handKey !== pending.handKey || state.turn !== pending.turn) {
       // Only a state on the connection the play went out on proves it was
       // yours: across a reconnect the seat's bot may have moved instead.
@@ -470,7 +461,7 @@ function TableContent({ state }: { state: GameState }) {
   }), []);
   const [status, setStatus] = useState<ConnStatus>(conn.status);
   useEffect(() => conn.subscribeStatus(setStatus), []);
-  const online = status === "open";
+  const online = status === "open" && currentFrame();
   // What Play or Bury says while its send is unanswered: the cards stay put
   // until the server's state moves them, and a dropped connection says so
   // instead of waiting silently.
@@ -487,7 +478,7 @@ function TableContent({ state }: { state: GameState }) {
   const pendingLabel = pending === null ? null : !online ? t("table.reconnecting")
     : NEARBY_SESSION && !late ? null : t("table.sending");
   const sendAction = (msg: { type: "play" | "bury"; card_ids: number[] }) => {
-    if (!conn.send(msg)) return;
+    if (!currentFrame() || !conn.send(msg)) return;
     setPending({ kind: msg.type, cardIds: msg.card_ids, handKey, turn: state.turn,
                  generation: conn.generation, resent: false });
   };
@@ -692,7 +683,8 @@ function TableContent({ state }: { state: GameState }) {
           <button
             key={ids.join("-")}
             className="btn gold"
-            {...tapHandlers(() => conn.send({ type: "declare", card_ids: ids }))}
+            disabled={!online}
+            {...tapHandlers(() => currentFrame() && conn.send({ type: "declare", card_ids: ids }))}
           >
             {declareLabel(ids, state.hand)}
           </button>
@@ -700,8 +692,8 @@ function TableContent({ state }: { state: GameState }) {
         {state.phase === "declare" ? (
           <button
             className="btn"
-            disabled={iPassed}
-            {...tapHandlers(() => conn.send({ type: "pass_declare" }))}
+            disabled={iPassed || !online}
+            {...tapHandlers(() => currentFrame() && conn.send({ type: "pass_declare" }))}
           >
             {iPassed ? t("table.passed") : t("table.pass")}
           </button>

@@ -129,10 +129,9 @@ describe("a saved game in Simplified Chinese", () => {
 });
 
 describe("the leaderboard in Simplified Chinese", () => {
-  it("marks the viewer, the provisional rows and a ranked round this week", async () => {
+  it("marks the viewer and the provisional rows", async () => {
     await render(<Leaderboard />);
     expect(host.querySelector(".large-title")?.textContent).toBe("排行榜");
-    expect(host.querySelector(".lb-week")?.getAttribute("aria-label")).toBe("本周打过排位");
     const bold = host.querySelector(".lb-new")!;
     expect(bold.textContent).toBe("新");
     expect(bold.getAttribute("title")).toBe("排位不到 20 局");

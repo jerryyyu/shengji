@@ -65,7 +65,7 @@ import math
 import random
 import secrets
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable, Coroutine
 from dataclasses import asdict, dataclass, field
 from functools import partial
@@ -147,6 +147,13 @@ class Plan:
         return [s.bot_id for s in self.seats if not s.house]
 
 
+class NetworkFull(Exception):
+    """A queue slot is unavailable on one of the bot's networks."""
+
+
+NETWORK_SLOTS = 3
+
+
 class Matchmaker:
     def __init__(self, settings: LadderSettings, runtime: Runtime, *, engine: str,
                  now: Callable[[], float] = time.time, rng: random.Random | None = None) -> None:
@@ -195,8 +202,11 @@ class Matchmaker:
             log.info("ladder pending games voided at startup n=%d", voided)
         for bot in await db(self.store.queued_bots):
             reg, req = await db(partial(self.store.owner_tag_days, bot.id))
-            self.queue[bot.id] = Entry(bot.id, bot.name, seen=float(bot.last_seen_at or 0), reg_tag=reg,
-                                       req_tags=req)
+            entry = Entry(bot.id, bot.name, seen=float(bot.last_seen_at or 0), reg_tag=reg, req_tags=req)
+            if self._live(entry) and self._full(entry):
+                await self._set_want(bot.id, want=False)
+            else:
+                self.queue[bot.id] = entry
         for game in await db(partial(self.store.games_with_status, "active")):
             try:
                 table = await db(partial(LadderTable.resume, self.runtime, game.id, self._house_bot))
@@ -281,20 +291,45 @@ class Matchmaker:
         admission."""
         await self._shielded(self._leave(bot_id))
 
+    def _live(self, entry: Entry) -> bool:
+        return self.now() - entry.seen <= self.settings.seen_window_s
+
+    def _full(self, candidate: Entry) -> bool:
+        """Count a live queue member once per network, including seated bots."""
+        today = self._today()
+        tags = candidate.tags(today)
+        counts: Counter[str] = Counter()
+        for other in self.queue.values():
+            if other.bot_id == candidate.bot_id or not self._live(other):
+                continue
+            for tag in tags.intersection(other.tags(today)):
+                counts[tag] += 1
+                if counts[tag] >= NETWORK_SLOTS:
+                    return True
+        return False
+
     async def _join(self, bot: BotRow) -> None:
         async with self._lock(bot.id), self.gate:
             reg, req = await self.runtime.db()(partial(self.store.owner_tag_days, bot.id))
-            await self._set_want(bot.id, want=True)
-            entry = self.queue.setdefault(bot.id, Entry(bot.id, bot.name, seen=self.now()))
+            entry = self.queue.get(bot.id) or Entry(bot.id, bot.name, seen=self.now())
             entry.reg_tag = reg
             for tag, day in req.items():
                 entry.req_tags[tag] = max(day, entry.req_tags.get(tag, day))
+            if self._full(entry):
+                if bot.id in self.queue:
+                    await self._unqueue(bot.id)
+                raise NetworkFull
+            await self._set_want(bot.id, want=True)
             entry.seen = self.now()
+            self.queue[bot.id] = entry
 
     async def _leave(self, bot_id: str) -> None:
         async with self._lock(bot_id), self.gate:
-            await self._set_want(bot_id, want=False)
-            self.queue.pop(bot_id, None)
+            await self._unqueue(bot_id)
+
+    async def _unqueue(self, bot_id: str) -> None:
+        await self._set_want(bot_id, want=False)
+        self.queue.pop(bot_id, None)
 
     async def _set_want(self, bot_id: str, *, want: bool) -> None:
         """Write ``want_games``. On a failure the store is read back: a
@@ -310,24 +345,28 @@ class Matchmaker:
             log.warning("ladder want_games write raised after committing bot=%s", bot_id)
 
     async def seen(self, bot_id: str, tag: str) -> None:
-        """A request from a queued bot: it is alive, and ``tag`` is one of
-        its owner's networks for the window from today. A tag that is not
-        effective today (new, or past its window and not yet pruned) changes
-        the bot's tags, so it waits for any admission under way; renewing an
-        effective one changes nothing and does not wait."""
+        """Only a live member renewing an effective tag can skip admission."""
         entry = self.queue.get(bot_id)
         if entry is None:
             return
-        entry.seen = self.now()
         today = self._today()
-        if tag in entry.tags(today) and tag in entry.req_tags:
-            # already effective today: renewing it changes no table's tags
+        if self._live(entry) and tag in entry.tags(today) and tag in entry.req_tags:
+            entry.seen = self.now()
             entry.req_tags[tag] = max(entry.req_tags[tag], today)
             return
-        async with self.gate:
+        await self._shielded(self._refresh(bot_id, tag))
+
+    async def _refresh(self, bot_id: str, tag: str) -> None:
+        async with self._lock(bot_id), self.gate:
             entry = self.queue.get(bot_id)
-            if entry is not None:
-                entry.req_tags[tag] = max(entry.req_tags.get(tag, today), self._today())
+            if entry is None:
+                return
+            entry.req_tags[tag] = self._today()
+            if self._full(entry):
+                # Drop only future matchmaking. A seated bot must still answer.
+                await self._unqueue(bot_id)
+            else:
+                entry.seen = self.now()
 
     async def set_paused(self, *, paused: bool) -> None:
         async with self.gate:

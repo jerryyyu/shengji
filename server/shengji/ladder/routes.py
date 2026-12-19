@@ -46,7 +46,7 @@ from ..api import chat_filter
 from ..api.accounts import RateLimiter, client_ip
 from . import keys, ratings
 from .config import LadderSettings, load
-from .matchmaker import Matchmaker, engine_digest, table_config
+from .matchmaker import Matchmaker, NetworkFull, engine_digest, table_config
 from .store import Bot, GameRow, LadderStore, NameTaken
 from .table import Clock, DbRunner, LadderError, LadderTable, LoopClock, Runtime
 from .view import SPEC_VERSION
@@ -171,11 +171,13 @@ class Ladder:
         if bot.status != "active":
             raise ApiError(401, "unauthorized", "this bot is not active")
         tag = self.tag(request)
-        await self.mm.seen(bot.id, tag)
         self._sweep_noted()
-        if self.now() - self._noted.get((bot.id, tag), -math.inf) >= NOTE_EVERY_S:
-            self._noted[(bot.id, tag)] = self.now()
+        now = self.now()
+        if now - self._noted.get((bot.id, tag), -math.inf) >= NOTE_EVERY_S:
             await self.db(partial(self.store.note_request, bot.id, tag))
+            self._noted[(bot.id, tag)] = now
+        # A concurrent join may have populated the queue during the write.
+        await self.mm.seen(bot.id, tag)
         return bot
 
     def _sweep_noted(self) -> None:
@@ -446,7 +448,11 @@ async def join_queue(request: Request) -> dict[str, object]:
     ladder.limit(ladder.limits.other, bot.id)
     if ladder.mm.paused:
         raise ApiError(503, "ladder_paused", "the ladder is paused; no new games start")
-    await ladder.mm.join(bot)
+    try:
+        await ladder.mm.join(bot)
+    except NetworkFull as exc:
+        raise ApiError(429, "rate_limited", "network queue limit reached",
+                       retry_after=max(1, math.ceil(ladder.mm.settings.seen_window_s))) from exc
     return {"queued": True}
 
 

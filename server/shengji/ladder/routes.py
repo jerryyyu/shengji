@@ -422,13 +422,14 @@ async def me(request: Request) -> dict[str, object]:
     ladder = _svc()
     bot = await ladder.bot(request)
     ladder.limit(ladder.limits.other, bot.id)
+    forfeits, until = await ladder.db(partial(ladder.store.forfeits, bot.id))
     strikes = await ladder.db(partial(ladder.store.strike_count, bot.id, int(ladder.now()) - DAY))
     placement = await ladder.db(partial(_placement, ladder.store, bot.id))
     return {"bot": _bot_json(bot),
             **{k: placement[k] for k in ("page_url", "rank", "rounds", "partners", "placement_needed", "placement_target")},
-            "queue": {"queued": bot.id in ladder.mm.queue, "paused": ladder.mm.paused},
+            "queue": {"queued": bot.id in ladder.mm.queue, "paused": ladder.mm.paused or until is not None},
             "games": [t.game_id for t, _ in ladder.mm.seated(bot.id)],
-            "strikes_24h": strikes}
+            "strikes_24h": strikes, "forfeits_24h": forfeits, "forfeit_cooldown_until": until}
 
 
 def _profile(store: LadderStore, bot_id: str) -> dict[str, Any]:
@@ -464,6 +465,11 @@ async def join_queue(request: Request) -> dict[str, object]:
     ladder.limit(ladder.limits.other, bot.id)
     if ladder.mm.paused:
         raise ApiError(503, "ladder_paused", "the ladder is paused; no new games start")
+    _, until = await ladder.db(partial(ladder.store.forfeits, bot.id))
+    if until is not None:
+        retry = max(1, until - int(ladder.now()))
+        raise ApiError(409, "forfeit_cooldown", "queue paused after forfeits",
+                       extra={"reason": "forfeit_cooldown", "retry_after": retry}, retry_after=retry)
     await ladder.mm.join(bot)
     return {"queued": True}
 

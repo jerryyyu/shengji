@@ -6,6 +6,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as beats from "../companion/beats";
+import { useRoundEnds } from "../companion/roundEnds";
 import fixture from "../replay/server-round-finished.fixture.json";
 import { TABLES } from "../companion/seatZones.fixtures";
 import type { Rect } from "../companion/seatZones";
@@ -160,5 +162,86 @@ describe("the setting", () => {
     collection.on = false;
     await open();
     expect(host.querySelector(".table-companions, .watch-own")).toBeNull();
+  });
+});
+
+describe("spectator playback", () => {
+  const loaded = load(feed as never)!;
+  const before = watchState(loaded, loaded.beats[loaded.beats.length - 2], 0, []);
+  const end = watchState(loaded, loaded.beats[loaded.beats.length - 1], 0, []);
+  const click = async (selector: string) => {
+    await act(async () => { host.querySelector<HTMLElement>(selector)!.click(); });
+  };
+
+  it("measures each turn while paused and faces inward", async () => {
+    await open();
+    await click('[aria-label="Pause"]');
+    const animate = vi.fn(() => ({ cancel: vi.fn(), finished: Promise.resolve() }));
+    Object.defineProperty(host.querySelector('.tc-seat[data-seat="0"] .tc-walk')!, "animate", { value: animate });
+    const positions = new Set<string>();
+    for (const tab of host.querySelectorAll<HTMLButtonElement>(".watch-tab")) {
+      if (tab.classList.contains("on")) continue;
+      spy.mockClear();
+      await act(async () => { tab.click(); });
+      expect(spy.mock.contexts).toContain(host.querySelector(".felt"));
+      const seat = host.querySelector<HTMLElement>('.tc-seat[data-seat="0"]')!;
+      positions.add(seat.dataset.pos!);
+      expect(seat.querySelector<HTMLElement>(".tc-face")!.style.transform)
+        .toContain(seat.dataset.pos === "right" ? "scaleX(-1)" : "scaleX(1)");
+    }
+    expect(animate).toHaveBeenCalledWith(expect.any(Array), expect.objectContaining({ duration: 500 }));
+    expect(positions.size).toBeGreaterThanOrEqual(3);
+  });
+
+  it("starts fresh level and reaction history on Next table", async () => {
+    await open();
+    const old = own()!;
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...feed, table: "def456" })));
+    await click('[aria-label="More"]');
+    await click('[role="menuitem"]');
+    expect(own()).toBeTruthy();
+    expect(own()).not.toBe(old);
+  });
+
+  it("does not dispatch trick reactions when skipping either way", async () => {
+    await open();
+    await click('[aria-label="Pause"]');
+    const dispatch = vi.spyOn(beats, "reactions");
+    try {
+      await click(".watch-controls .watch-ctl:nth-child(3)");
+      expect(host.querySelector<HTMLButtonElement>(".watch-controls .watch-ctl")!.disabled).toBe(false);
+      await click(".watch-controls .watch-ctl");
+      expect(dispatch).not.toHaveBeenCalled();
+    } finally {
+      dispatch.mockRestore();
+    }
+  });
+
+  it("keeps hops, cheers and tractors at double speed without big jumps or droops", () => {
+    const prev = { ...before, trick: null, last_trick: null };
+    const taken = (points: number) => ({ ...before, last_trick: { ...end.last_trick!, winner: 0, points } });
+    const limit = { big: -Infinity, fast: true };
+    expect(beats.reactions(taken(5), prev, 0, limit)).toEqual({ 0: "hop", 2: "hop" });
+    expect(beats.reactions(taken(20), prev, 0, limit)).toEqual({ 0: "cheer", 2: "cheer" });
+    const lead = { ...end.last_trick!.plays[0], seat: 0, shape: "tractor" as const };
+    expect(beats.reactions({ ...prev, trick: { leader: 0, plays: [lead] } }, prev, 0, limit))
+      .toEqual({ 0: "chug", 2: "chug" });
+    expect(beats.reactions(taken(20), prev, 0, { big: -Infinity })).toMatchObject({ 0: "big", 1: "droop" });
+  });
+
+  it.each([false, true])("delivers kitty capture on dismissal, fast=%s", (fast) => {
+    expect(before.round_result).toBeNull();
+    expect(end.round_result).toBeTruthy();
+    const droop = vi.fn();
+    function Probe({ cardShown }: { cardShown: boolean }) {
+      const state = { ...end, banker: 1, last_trick: { ...end.last_trick!, winner: 0 },
+        round_result: { ...end.round_result!, winner_team: 0 as const, kitty_points: 20 } };
+      return useRoundEnds(state, 1, { quiet: false, fast, cardShown }, droop).join(",");
+    }
+    act(() => root.render(<Probe cardShown />));
+    expect(host.textContent).toBe("0,0");
+    act(() => root.render(<Probe cardShown={false} />));
+    expect(host.textContent).toBe("1,0");
+    expect(droop.mock.calls).toEqual(fast ? [] : [[1]]);
   });
 });

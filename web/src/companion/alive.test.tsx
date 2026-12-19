@@ -558,13 +558,13 @@ describe("character and material at the table", () => {
     for (const s of seats) expect(kids.indexOf(s)).toBeLessThan(kids.length - 1);
   });
 
-  it("the watch screen draws the figures with no pieces", async () => {
+  it("the watch screen gives store figures both flair layers", async () => {
     await act(async () => { root.render(<div className="felt"><div className="opponent pos-left" /><div className="opponent pos-top" /><div className="opponent pos-right" />
       <div className="you-row" /><div className="hand"><div className="hand-slot" /></div><TableCompanions state={paid()} watch={{ quiet: false }} /></div>); });
     expect(host.querySelectorAll(".tc-seat").length).toBeGreaterThan(0);
-    expect(host.querySelectorAll("canvas")).toHaveLength(0);
+    expect(host.querySelectorAll("canvas.tc-flair")).toHaveLength(2);
     await advance(20000);
-    expect(spawn).not.toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalled();
   });
 
   /** The table before its other three people sit down: bots, who have no companion. */

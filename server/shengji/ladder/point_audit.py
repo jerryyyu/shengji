@@ -1,4 +1,4 @@
-"""Private daily point-card review on a ladder database snapshot.
+"""Private daily point-card and pair review on a ladder database snapshot.
 
 Run python -m shengji.ladder.point_audit DATABASE --day YYYY-MM-DD.
 The window is the UTC day of game completion. Output goes to private stdout.
@@ -19,6 +19,7 @@ from typing import Any
 
 from ..engine.cards import points
 from .matchmaker import engine_digest
+from .pair_audit import PairAudit
 from .store import DAY_SECONDS, GameRow, _action, _game, _round
 from .table import AUTO_NONE
 from .watch import replay_round
@@ -58,7 +59,7 @@ class Sample:
         return self.lost_scoring / self.scoring - self.lost_plain / self.plain
 
 
-def _sample(conn: sqlite3.Connection, game: GameRow) -> list[Sample] | None:
+def _sample(conn: sqlite3.Connection, game: GameRow) -> tuple[list[Sample], list[int]] | None:
     rounds = [_round(r) for r in conn.execute(
         "SELECT * FROM ladder_rounds WHERE game_id = ? ORDER BY round_no", (game.id,))]
     if not rounds or len(rounds) != (game.result or {}).get("rounds"):
@@ -78,7 +79,7 @@ def _sample(conn: sqlite3.Connection, game: GameRow) -> list[Sample] | None:
             for play in event["plays"]:
                 seat = play["seat"]
                 seats[seat].record(play["cards"], lost=seat % 2 != event["winner"] % 2)
-    return seats
+    return seats, [row.winner_team for row in rounds]
 
 
 def _skip(conn: sqlite3.Connection, game: GameRow, engine: str) -> str | None:
@@ -108,9 +109,20 @@ def review(house: Sample, players: dict[str, Sample]) -> dict[str, Any]:
             "review_only": flags, "min_games": MIN_GAMES, "min_cards_per_group": MIN_CARDS, "threshold": EXCESS}
 
 
+def _aggregate(seats: list[str], kinds: dict[str, str], samples: list[Sample], *,
+               house: Sample, players: dict[str, Sample]) -> None:
+    for bot, sample in zip(seats, samples, strict=True):
+        target = house if kinds[bot] == "house" else players.setdefault(bot, Sample())
+        target.add(sample)
+    for bot in set(seats).intersection(players):
+        players[bot].games += 1
+    house.games += int(any(kinds[b] == "house" for b in seats))
+
+
 def report(path: Path, day: date) -> dict[str, Any]:
     start = int(datetime.combine(day, time.min, tzinfo=UTC).timestamp())
     engine = engine_digest()
+    pairs = PairAudit()
     house = Sample()
     players: dict[str, Sample] = {}
     counts: Counter[str] = Counter()
@@ -118,9 +130,10 @@ def report(path: Path, day: date) -> dict[str, Any]:
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN")
         kinds = dict(conn.execute("SELECT id, kind FROM ladder_bots"))
-        rows = conn.execute("SELECT * FROM ladder_games WHERE status = 'finished' AND ended_at >= ? AND ended_at < ?",
-                            (start, start + DAY_SECONDS))
-        for row in rows:
+        for row in conn.execute(
+            "SELECT * FROM ladder_games WHERE status = 'finished' AND ended_at >= ? AND ended_at < ?",
+            (start, start + DAY_SECONDS),
+        ):
             game = _game(row)
             skip = _skip(conn, game, engine)
             if skip:
@@ -129,18 +142,16 @@ def report(path: Path, day: date) -> dict[str, Any]:
             if len(game.seats) != 4 or any(b not in kinds for b in game.seats):
                 counts["invalid"] += 1
                 continue
-            samples = _sample(conn, game)
-            if samples is None:
+            validated = _sample(conn, game)
+            if validated is None:
                 counts["invalid"] += 1
                 continue
+            samples, winners = validated
+            pairs.add(game.seats, kinds, winners)
             counts["included"] += 1
-            for bot, sample in zip(game.seats, samples, strict=True):
-                target = house if kinds[bot] == "house" else players.setdefault(bot, Sample())
-                target.add(sample)
-            for bot in set(game.seats).intersection(players):
-                players[bot].games += 1
-            house.games += int(any(kinds[b] == "house" for b in game.seats))
-    return {"day_utc": day.isoformat(), "engine": engine, "games": dict(counts), **review(house, players)}
+            _aggregate(game.seats, kinds, samples, house=house, players=players)
+    return {"day_utc": day.isoformat(), "engine": engine, "games": dict(counts),
+            "pairs": pairs.report(), **review(house, players)}
 
 
 if __name__ == "__main__":

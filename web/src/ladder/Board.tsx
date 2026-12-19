@@ -29,6 +29,7 @@ interface Profile {
   standing: Standing | null;
   games: Game[];
   playing_now?: boolean;
+  placement_target?: { rounds: number; partners: number };
   placement_needed?: { rounds: number; partners: number };
   rounds?: number;
   partners?: number;
@@ -100,17 +101,17 @@ function Replays({ games }: { games: Game[] }) {
 
 function Placement({ profile }: { profile: Profile }) {
   const t = useT();
-  const { standing, placement_needed: needed, rounds, partners } = profile;
-  if (!needed || rounds === undefined || partners === undefined || (standing && !standing.provisional)) return null;
+  const { standing, placement_needed: needed, placement_target: target, rounds, partners } = profile;
+  if (!target || !needed || rounds === undefined || partners === undefined || (standing && !standing.provisional)) return null;
   if (!needed.rounds && !needed.partners) return <p>{t("watch.awaitFit")}</p>;
-  const roundProgress = Math.min(rounds, 30);
-  const partnerProgress = Math.min(partners, 4);
+  const roundProgress = Math.min(rounds, target.rounds);
+  const partnerProgress = Math.min(partners, target.partners);
   return <div className="placement">
-    <label>{t("me.games.roundsHead")} <strong>{roundProgress} / 30</strong>
-      <progress value={roundProgress} max={30} />
+    <label>{t("me.games.roundsHead")} <strong>{roundProgress} / {target.rounds}</strong>
+      <progress value={roundProgress} max={target.rounds} />
     </label>
-    <label>{t("watch.partners")} <strong>{partnerProgress} / 4</strong>
-      <progress value={partnerProgress} max={4} />
+    <label>{t("watch.partners")} <strong>{partnerProgress} / {target.partners}</strong>
+      <progress value={partnerProgress} max={target.partners} />
     </label>
   </div>;
 }

@@ -63,7 +63,7 @@ async function profile(body: object, status = 200) {
 
 it("separates live placement progress from published estimates and never links active games", async () => {
   const data = { bot: fresh, standing: null, games: [], rounds: 31, partners: 1,
-    playing_now: true, placement_needed: { rounds: 0, partners: 3 } };
+    playing_now: true, placement_target: { rounds: 30, partners: 3 }, placement_needed: { rounds: 0, partners: 2 } };
   const page = await profile(data);
   expect(page.textContent).toContain("Playing now");
   expect(page.textContent).toContain("30 / 30");
@@ -71,8 +71,11 @@ it("separates live placement progress from published estimates and never links a
   expect(page.textContent).not.toContain("hidden");
   expect(page.querySelectorAll("a")).toHaveLength(1);
   expect(page.querySelector("a")?.getAttribute("href")).toBe("/ladder");
-  expect([...page.querySelectorAll("progress")].map(p => [p.value, p.max])).toEqual([[30, 30], [1, 4]]);
-  const pending = await profile({ ...data, partners: 4, placement_needed: { rounds: 0, partners: 0 } });
+  expect([...page.querySelectorAll("progress")].map(p => [p.value, p.max])).toEqual([[30, 30], [1, 3]]);
+  expect(page.textContent).toContain("1 / 3");
+  const older = await profile({ ...data, placement_target: undefined });
+  expect(older.querySelector("progress")).toBeNull();
+  const pending = await profile({ ...data, partners: 3, placement_needed: { rounds: 0, partners: 0 } });
   expect(pending.textContent).toContain("Waiting for the next rating update");
   expect(pending.querySelector("progress")).toBeNull();
 });

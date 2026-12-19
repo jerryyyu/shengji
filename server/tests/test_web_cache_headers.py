@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from shengji.api.server import WebFiles
+from shengji.ladder import routes
 
 
 def _client(tmp_path):
@@ -107,3 +108,16 @@ def test_a_versioned_sound_is_cached_for_good_and_an_unversioned_one_is_not(tmp_
     assert c.get("/sounds/bi.mp3?v=9").headers["cache-control"] == "public, max-age=31536000, immutable"
     assert c.get("/sounds/bi.mp3").headers["cache-control"] == "no-cache"
     assert c.get("/sounds/bi.mp3?x=9").headers["cache-control"] == "no-cache"
+
+def test_ladder_game_links_serve_the_shell_only_when_enabled(tmp_path, monkeypatch):
+    client = _client(tmp_path)
+    path = "/ladder/games/g_0123456789abcdef"
+    monkeypatch.setattr(routes, "LADDER", None)
+    for url in (path, path + "/1"):
+        assert client.get(url).status_code == 404
+    monkeypatch.setattr(routes, "LADDER", object())
+    for url in (path, path + "/1"):
+        response = client.get(url)
+        assert response.status_code == 200 and "<title>t</title>" in response.text
+        assert response.headers["cache-control"] == "no-store"
+    assert client.get(path + "/0").status_code == 404

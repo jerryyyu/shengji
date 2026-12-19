@@ -60,7 +60,7 @@ def test_off_by_default_every_route_answers_503_and_nothing_starts(tmp_path, mon
     routes.register_ladder(app)
 
     paths = [(m, r.path) for r in routes.router.routes for m in r.methods]
-    assert len(paths) == 16
+    assert len(paths) == 17
     with TestClient(app) as c:
         for method, path in paths:
             r = c.request(method, path.replace("{bot_id}", "b_1").replace("{game_id}", "g_1"),
@@ -381,6 +381,7 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path, m
         gid = table.game_id
         assert (await env.call("GET", "/games/recent")).json() == {"games": []}
         path = f"/games/{gid}/rounds"
+        assert (await env.call("GET", path)).status_code == 404
         assert (await env.call("GET", f"{path}/1")).status_code == 404
         assert (await env.call("GET", f"{path}/0")).status_code == 400
         r = await env.call("GET", f"/games/{gid}/replay")
@@ -400,6 +401,10 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path, m
         assert doc["seed_secret"] == row.seed_secret.hex() and doc["game"]["status"] == "finished"
         assert len(doc["actions"]) == len(env.store.actions(gid)) and doc["rounds"]
         assert [s["name"] for s in doc["game"]["seats"]].count("Ann") == 1
+        listing = (await env.call("GET", path)).json()
+        assert listing == {"players": [s["name"] for s in doc["game"]["seats"]],
+                           "rounds": [{"round": r["round_no"], "winner_team": r["winner_team"],
+                                       "level_change": r["level_change"]} for r in doc["rounds"]]}
         n = len(doc["rounds"])
         assert (await env.call("GET", f"{path}/{n + 1}")).status_code == 404
         for number in {1, n}:

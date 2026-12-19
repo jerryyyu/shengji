@@ -5038,6 +5038,13 @@ class WebFiles(StaticFiles):
     async def get_response(self, path, scope):
         from urllib.parse import parse_qs
 
+        if re.fullmatch(r"ladder/games/g_[0-9a-f]{16}(?:/[1-9][0-9]{0,8})?", path):
+            if ladder_routes.LADDER is None:
+                return Response(status_code=404, headers={"Cache-Control": "no-store"})
+            page = await super().get_response("index.html", scope)
+            page.headers["Cache-Control"] = "no-store"
+            page.headers["X-Robots-Tag"] = "noindex"
+            return page
         if path.startswith("assets/"):
             response = await self._precompressed(path, scope)
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"

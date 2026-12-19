@@ -652,3 +652,71 @@ def test_the_request_tag_throttle_forgets_entries_past_its_horizon(tmp_path):
 def _req(ip: str):
     from starlette.requests import Request
     return Request({"type": "http", "headers": [], "client": (ip, 1234)})
+
+
+@pytest.mark.parametrize("prefix", ["203.0.113.", "2001:db8:abcd:"])
+def test_network_slots_follow_live_queue_membership(tmp_path, prefix):
+    async def body(env: Env) -> None:
+        names = ["Ann", "Bob", "Cat", "Dan"]
+        addresses = {n: f"{prefix}{i}" + ("::1" if ":" in prefix else "") for i, n in enumerate(names, 1)}
+        for i, name in enumerate(names):
+            assert (await env.register(name, f"10.0.{i}.1")).status_code == 201
+
+        async def join(name):
+            return await env.call("POST", "/queue", bot=name, ip=addresses[name])
+
+        replies = await asyncio.gather(*(join(n) for n in names))
+        assert sorted(r.status_code for r in replies) == [200, 200, 200, 429]
+        denied = next(i for i, r in enumerate(replies) if r.status_code == 429)
+        assert code(replies[denied]) == "rate_limited"
+        assert int(replies[denied].headers["retry-after"]) > 0
+        fourth = names.pop(denied)
+        assert (await join(names[0])).status_code == 200
+        assert {b.id for b in env.store.queued_bots()} == {env.ids[n] for n in names}
+        await env.stop()
+        await env.start()
+        assert (await join(fourth)).status_code == 429
+        await env.call("DELETE", "/queue", bot=names[0], ip=addresses[names[0]])
+        assert (await join(fourth)).status_code == 200
+        env.clock.t += env.settings.seen_window_s + 1
+        for name in names:
+            assert (await join(name)).status_code == 200
+        # An expired heartbeat cannot silently restore a fourth slot.
+        me = await env.call("GET", "/bots/me", bot=fourth, ip=addresses[fourth])
+        assert me.status_code == 200 and not me.json()["queue"]["queued"]
+        assert env.ids[fourth] not in {b.id for b in env.store.queued_bots()}
+
+    run(tmp_path, body)
+
+
+def test_changing_network_cannot_add_a_fourth_live_bot(tmp_path):
+    async def body(env: Env) -> None:
+        for i, name in enumerate(("Ann", "Bob", "Cat"), 1):
+            await env.queued(name, f"198.51.100.{i}")
+        await env.queued("Dan", "203.0.113.1")
+        await env.ladder.mm.tick()
+        table, _ = env.table_of("Dan")
+        me = await env.call("GET", "/bots/me", bot="Dan", ip="198.51.100.4")
+        assert me.status_code == 200 and not me.json()["queue"]["queued"]
+        assert table.game_id in me.json()["games"]
+        view = await env.call("GET", f"/games/{table.game_id}/view", bot="Dan", ip="198.51.100.4")
+        assert view.status_code == 200
+        assert (await env.call("POST", "/queue", bot="Dan", ip="203.0.113.1")).status_code == 429
+        assert len(env.ladder.mm.queue) == 3
+
+    run(tmp_path, body)
+
+
+def test_startup_reconciles_an_overfull_live_queue(tmp_path):
+    async def body(env: Env) -> None:
+        for i, name in enumerate(("Ann", "Bob", "Cat", "Dan")):
+            assert (await env.register(name, f"10.0.{i}.1")).status_code == 201
+            await env.call("GET", "/bots/me", bot=name)
+            env.store.set_want_games(env.ids[name], 1)
+        expected = {b.id for b in env.store.queued_bots()[:3]}
+        await env.stop()
+        await env.start()
+        assert set(env.ladder.mm.queue) == expected
+        assert {b.id for b in env.store.queued_bots()} == expected
+
+    run(tmp_path, body)

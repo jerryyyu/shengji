@@ -635,3 +635,27 @@ def test_an_expired_shared_tag_renewed_before_admission_keeps_the_bots_apart(tmp
             await env.close()
 
     asyncio.run(main())
+
+
+def test_last_forfeit_frees_the_slot_after_committing_the_full_replay(tmp_path):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            mm = env.ladder.mm
+            [table] = await mm.tick()
+            await env.drive(lambda: bool(table.forfeited))
+            at = env.clock.now()
+            await env.drive(lambda: table.game_id not in mm.tables)
+            assert env.clock.now() == at
+            assert table.status == "finished" and mm.health()["tables"] == 0
+            replay = await env.call("GET", f"/games/{table.game_id}/replay")
+            assert replay.status_code == 200
+            assert len(replay.json()["rounds"]) == table.game.round_no > 1
+            await env.queued("Bob", "203.0.113.1")
+            [other] = await mm.tick()
+            assert other.game_id != table.game_id
+        finally:
+            await env.close()
+
+    asyncio.run(main())

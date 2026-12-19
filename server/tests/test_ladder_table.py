@@ -492,3 +492,29 @@ def test_an_answer_after_the_deadline_loses_to_the_timeout_whatever_the_timer(tm
         await table.stop()
 
     asyncio.run(main())
+
+
+def test_only_the_last_remote_forfeit_removes_pacing_and_preserves_play(tmp_path):
+    async def play(name: str, *, paced: bool = False, partner: bool = False):
+        table, clock = _new(tmp_path / name, remote=(0, 2) if partner else (2,))
+        if paced:
+            # Reference timing for the same fresh game, with every gap paid.
+            table._gap = clock.sleep
+        await _play_out(table, clock, lambda s, v: seeded_policy(s, v) if s == 0 else None)
+        assert table.forfeited == {2} and table.status == "finished"
+        assert table.game.round_no > 1
+        return table, clock.t
+
+    async def main() -> None:
+        reference, before = await play("paced", paced=True)
+        table, after = await play("alone")
+        assert _log(table) == _log(reference)
+        assert _state(table) == _state(reference)
+        assert table._rt.store.rounds(GAME_ID) == reference._rt.store.rounds(GAME_ID)
+        deal = DEAL_CARDS * FAST.deal_card_s
+        assert after == deal + FAST.strikes_in_row * FAST.action_deadline_s
+        assert before - after == (table.game.round_no - 1) * (deal + FAST.round_pause_s)
+        live, duration = await play("partner", partner=True)
+        assert duration == after + (live.game.round_no - 1) * (deal + FAST.round_pause_s)
+
+    asyncio.run(main())

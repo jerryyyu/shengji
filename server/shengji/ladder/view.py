@@ -148,7 +148,7 @@ def _decision(table: TableLike, rnd: Round, seat: int, *,
     return None
 
 
-def seat_view(table: TableLike, seat: int) -> dict[str, Any]:
+def seat_view(table: TableLike, seat: int, *, forfeited: bool = False) -> dict[str, Any]:
     """The ladder view of ``seat``: spec section 2, in plain engine codes."""
     game = table.game
     rnd = game.round
@@ -168,7 +168,7 @@ def seat_view(table: TableLike, seat: int) -> dict[str, Any]:
                   "games_won": core["games_won"]},
         "phase": PHASES[core["phase"]],
         "round": _round_block(rnd, seat, core),
-        "decision": None if over else _decision(table, rnd, seat, options=core["declare_options"]),
+        "decision": None if over or forfeited else _decision(table, rnd, seat, options=core["declare_options"]),
         "strikes": asdict(table.strikes(seat)),
     }
 

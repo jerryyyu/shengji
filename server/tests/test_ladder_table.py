@@ -239,6 +239,21 @@ def test_a_seat_without_a_decision_is_not_your_turn(tmp_path):
 
 
 # ------------------------------------------------- deadlines and strikes
+def test_only_live_seats_receive_decisions_after_forfeit(tmp_path):
+    table, clock = _new(tmp_path, remote=(0, 2))
+    asked = set()
+
+    def policy(seat, view):
+        if 2 in table.forfeited:
+            asked.add(seat)
+        return None if seat == 2 else seeded_policy(seat, view)
+
+    asyncio.run(_play_out(table, clock, policy))
+    assert table.status == "finished" and table.forfeited == {2}
+    assert any(row.seat == 2 and row.auto == AUTO_FORFEIT for row in _log(table))
+    assert asked == {0}
+
+
 def test_a_silent_seat_is_autoplayed_struck_and_forfeited(tmp_path):
     table, clock = _new(tmp_path, remote=(2,))
 

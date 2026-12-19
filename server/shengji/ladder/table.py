@@ -254,7 +254,7 @@ class LadderTable:
                        limit_in_row=self.config.strikes_in_row)
 
     def view(self, seat: int) -> dict[str, Any]:
-        return seat_view(self, seat)
+        return seat_view(self, seat, forfeited=seat in self._forfeit)
 
     @property
     def forfeited(self) -> frozenset[int]:

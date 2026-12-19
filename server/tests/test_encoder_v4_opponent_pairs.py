@@ -33,6 +33,19 @@ def test_v4_extends_v2_without_disturbing_its_bytes():
     assert ev.encode_obs(rnd, seat, version=1) == v2[:531]
 
 
+def test_v4_public_trump_fraction_matches_v2_for_every_seat(monkeypatch):
+    rnd = play_state()
+    expected = [ev.encode_obs(rnd, seat, version=2) for seat in range(4)]
+
+    def reject_expansion(self):
+        pytest.fail("The public suit totals already count both copies")
+
+    monkeypatch.setattr(Counter, "elements", reject_expansion)
+    for seat, prefix in enumerate(expected):
+        obs = ev.encode_obs(rnd, seat, version=4)
+        assert obs[:len(prefix)] == prefix
+
+
 def test_columns_are_computed_from_public_state_only():
     """Swapping a hidden card between the two OPPONENTS changes no public fact,
     so the v4 block must be byte-identical; the world planes are not consulted."""

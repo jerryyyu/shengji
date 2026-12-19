@@ -173,7 +173,7 @@ def encode_obs_v2_columns(rnd: Round, seat: int, *, mem: Memory | None = None) -
 
 
 def _v2_columns_from_unseen(rnd: Round, seat: int,
-                            unseen: Counter[str]) -> list[float]:
+                            unseen: Counter[str], *, trump_fraction: float | None = None) -> list[float]:
     """Shared feature arithmetic after public unseen counts are available.
 
     The reference entry point obtains them from Memory. The inference-only
@@ -218,8 +218,9 @@ def _v2_columns_from_unseen(rnd: Round, seat: int,
     eff = [o.eff_suit(c) for c in hand]
     for name in list(SUITS) + [TRUMP]:
         obs.append(eff.count(name) / 27.0)
-    obs.append(sum(1 for c in unseen.elements()
-                   if o.eff_suit(c) == TRUMP) / 27.0)
+    if trump_fraction is None:
+        trump_fraction = sum(1 for c in unseen.elements() if o.eff_suit(c) == TRUMP) / 27.0
+    obs.append(trump_fraction)
     counts = Counter(hand)
     obs.append(sum(1 for v in counts.values() if v >= 2) / 13.0)
     obs.append(len(hand) / 27.0)
@@ -241,12 +242,15 @@ def encode_obs(rnd: Round, seat: int, *, version: int = ENC_VERSION) -> list[flo
     mem = Memory(rnd, seat, own_kitty=False)
     obs = _v1.encode_obs(rnd, seat, mem=mem)
     assert len(obs) == OBS_DIM
-    if version >= 2:
-        obs += encode_obs_v2_columns(rnd, seat, mem=mem)
     if version == 4:
-        from .encode_opponent_pairs import opponent_pair_columns
-        # the same public memory the v1/v2 columns see (own_kitty=False)
-        obs += opponent_pair_columns(rnd, seat, mem)
+        from .encode_opponent_pairs import OPPONENT_PAIR_COLUMNS, opponent_pair_columns
+        # Both blocks use the same public unseen counts and divide by 27.
+        pairs = opponent_pair_columns(rnd, seat, mem)
+        trump = pairs[OPPONENT_PAIR_COLUMNS.index(f"unseen_frac:{TRUMP}")]
+        obs += _v2_columns_from_unseen(rnd, seat, mem.unseen, trump_fraction=trump)
+        obs += pairs
+    elif version >= 2:
+        obs += encode_obs_v2_columns(rnd, seat, mem=mem)
     if version == 5:
         # The ONE block that adds a fact rather than restating one: the burial
         # the acting seat made itself.  Zero for every other seat.

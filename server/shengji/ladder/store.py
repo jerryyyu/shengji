@@ -184,6 +184,22 @@ def _action(row: sqlite3.Row) -> ActionRow:
                      req_rev=row["req_rev"])
 
 
+def _finished_result(row: sqlite3.Row) -> dict[str, Any] | None:
+    """Use the same forfeit seats for refits, placement and queue admission."""
+    try:
+        result = json.loads(row["result_json"] if row["result_json"] is not None else "{}")
+    except (ValueError, RecursionError):
+        result = None
+    if isinstance(result, dict):
+        seats = result.get("forfeited", [])
+        if (isinstance(seats, list) and len(seats) <= 4
+                and all(type(seat) is int and 0 <= seat < 4 for seat in seats)
+                and len(set(seats)) == len(seats)):
+            return result
+    logging.getLogger(__name__).warning("skipping invalid ladder result game=%s", row["id"])
+    return None
+
+
 def _rated_games(conn: sqlite3.Connection, bot_id: str | None = None
                  ) -> Iterator[tuple[str, list[str], int | None]]:
     """A forfeited seat takes no further strikes. Its last strike identifies
@@ -198,7 +214,10 @@ def _rated_games(conn: sqlite3.Connection, bot_id: str | None = None
         gid = game["id"]
         seats = json.loads(game["seats_json"])
         stop: int | None = None
-        for seat in json.loads(game["result_json"] or "{}").get("forfeited", []):
+        result = _finished_result(game)
+        if result is None:
+            continue
+        for seat in result.get("forfeited", []):
             hit = conn.execute("""
                 SELECT a.round_no FROM ladder_actions a
                 JOIN ladder_rounds r ON r.game_id = a.game_id AND r.round_no = a.round_no
@@ -375,13 +394,17 @@ class LadderStore:
         """
         now = self._now()
         with closing(self._open()) as conn:
-            times = [row[0] for row in conn.execute("""
-                SELECT MAX(s.at) AS event FROM ladder_strikes s
+            events: dict[str, int] = {}
+            for row in conn.execute("""
+                SELECT g.id, g.result_json, s.seat, MAX(s.at) AS event FROM ladder_strikes s
                 JOIN ladder_games g ON g.id = s.game_id
                 WHERE s.bot_id = ? AND s.at > ? AND g.status = 'finished'
-                  AND EXISTS (SELECT 1 FROM json_each(g.result_json, '$.forfeited') WHERE value = s.seat)
-                GROUP BY s.game_id ORDER BY event DESC
-            """, (bot_id, now - 2 * DAY_SECONDS))]
+                GROUP BY s.game_id, s.seat ORDER BY event DESC
+            """, (bot_id, now - 2 * DAY_SECONDS)):
+                result = _finished_result(row)
+                if result is not None and row["seat"] in result.get("forfeited", []):
+                    events.setdefault(row["id"], row["event"])
+        times = list(events.values())
         until = None
         for i, third in enumerate(times[:-2]):
             if third - times[i + 2] < DAY_SECONDS and third + DAY_SECONDS > now:
@@ -505,7 +528,9 @@ class LadderStore:
             """, (bot_id, bot_id)).fetchall()
             games: list[dict[str, Any]] = []
             for row in rows:
-                result = json.loads(row["result_json"] or "{}")
+                result = _finished_result(row)
+                if result is None:
+                    continue
                 seats = json.loads(row["seats_json"])
                 games.append({"id": row["id"], "ended_at": row["ended_at"], "rated": bool(row["rated"]),
                               "winner_team": result.get("winner_team"), "rounds": result.get("rounds"),

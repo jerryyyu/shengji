@@ -148,6 +148,29 @@ def test_first_forfeit_limits_all_seats_and_corrupt_game_is_skipped(tmp_path, ca
     assert ratings.refit(store) is not None
 
 
+@pytest.mark.parametrize("payload", [
+    "{", "[]", '{"forfeited":null}', '{"forfeited":[false]}', '{"forfeited":[[0]]}',
+    '{"forfeited":[4]}', '{"forfeited":[0,0]}', '{"forfeited":"0"}',
+])
+def test_corrupt_result_is_local_to_one_game(tmp_path, payload):
+    store = LadderStore(tmp_path / "ladder.db")
+    for gid in ("bad", "good"):
+        store.create_game(game_id=gid, seed_secret=b"s" * 32, config={}, seats=list("abcd"), engine_digest="e")
+        for n in (1, 2):
+            store.record_round(RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1))
+        store.append_action(ActionRow(gid, 0, 2, 0, 1, "pass", (), auto=1),
+                            StrikeRow(gid, "a", 0, 1, "timeout"))
+        store.finish_game(gid, status="finished", rated=True, result={"forfeited": [0]})
+    with closing(store._open()) as conn, conn:
+        conn.execute("UPDATE ladder_games SET result_json = ? WHERE id = 'bad'", (payload,))
+
+    assert store.forfeits("a") == (1, None)
+    assert ratings.refit(store) is not None
+    assert [r.game_id for _, r in store.rated_rounds()] == ["good"]
+    assert store.rated_exposure("a") == (1, 1)
+    assert [game["id"] for game in store.recent_games("a")] == ["good"]
+
+
 def test_only_finished_rated_games_count(tmp_path):
     store = LadderStore(tmp_path / "ladder.db")
     _league(store, games=40)

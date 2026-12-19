@@ -34,6 +34,7 @@ from ..engine.legal import IllegalPlay
 from ..engine.round import HAND_SIZE, Round, actual_play_after
 from ..ladder import routes as ladder_routes
 from . import accounts, blocks, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, saved_games, spectate, support, tables, telemetry
+from .web_assets import accepted_encodings
 from .model_serving import run_model_search
 from .table_view import CardForm, round_core
 from .table_view import trick_json as trick_json
@@ -5000,27 +5001,6 @@ ratings.register_ratings(app)
 nearby_logs.register_nearby_logs(app)
 
 # ------------------------------------------------------------------ static
-def _accepted_encodings(scope) -> set[str]:
-    """The content codings an ``Accept-Encoding`` header allows (q > 0)."""
-    accepted = set()
-    for name, value in scope.get("headers", ()):
-        if name != b"accept-encoding":
-            continue
-        for item in value.decode("latin-1").split(","):
-            coding, _, params = item.strip().partition(";")
-            q = 1.0
-            for param in params.split(";"):
-                key, _, number = param.strip().partition("=")
-                if key == "q":
-                    try:
-                        q = float(number)
-                    except ValueError:
-                        q = 0.0
-            if coding and q > 0:
-                accepted.add(coding.strip().lower())
-    return accepted
-
-
 class WebFiles(StaticFiles):
     """The built page. Vite names every file under assets/ by its content
     hash, so those may be cached forever, and the sound clips are fetched
@@ -5092,7 +5072,7 @@ class WebFiles(StaticFiles):
 
         import anyio
 
-        accepted = _accepted_encodings(scope)
+        accepted = accepted_encodings(scope)
         if scope["method"] in ("GET", "HEAD") and not path.endswith((".br", ".gz")):
             for coding, suffix in self.PRECOMPRESSED:
                 if coding not in accepted:

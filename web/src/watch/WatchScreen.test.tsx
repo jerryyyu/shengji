@@ -6,7 +6,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fixture from "../replay/server-round-finished.fixture.json";
-import LadderGame from "./LadderGame";
 import WatchScreen, { CARD_HOLD_MS, FOLLOW_MS, RETRY_MS } from "./WatchScreen";
 import { TO_PLAY_MS, watchUsage } from "./usage";
 import { telemetry } from "../telemetry";
@@ -1169,50 +1168,5 @@ describe("watch telemetry", () => {
     for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); });
     expect(open_).not.toHaveBeenCalled();
     expect(leave).toHaveBeenLastCalledWith("error", 2, null);
-  });
-});
-
-describe("ladder replay", () => {
-  const game = "g_0123456789abcdef";
-  const path = `/ladder/games/${game}`;
-  afterEach(() => history.replaceState(null, "", "/"));
-
-  it("links directly to rounds and displays the winning partnership", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
-      players: feed.players, rounds: [{ round: 1, winner_team: 1, level_change: 2 }],
-    })));
-    await act(async () => root.render(<LadderGame game={game} initial={0} />));
-    const link = host.querySelector("a");
-    expect(link?.getAttribute("href")).toBe(`${path}/1`);
-    expect(link?.textContent).toContain("Li & Lin");
-    expect(link?.textContent).toContain("+2");
-  });
-
-  it("hides the page if the ladder was disabled", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 })));
-    await act(async () => root.render(<LadderGame game={game} initial={0} />));
-    expect(host.textContent).toBe("");
-  });
-
-  it("advances only within this game and stops without a spectator or queue session", async () => {
-    vi.useFakeTimers();
-    joined.length = 0;
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      urls.push(url);
-      const round = Number(url.split("/").at(-1));
-      return Response.json({ ...feed, table: game, rerun: true, round,
-        events: fixture.events.map(e => e.e === "round_end" ? { ...e, game_over: round === 2 } : e) });
-    }));
-    await act(async () => root.render(<LadderGame game={game} initial={1} />));
-    for (const n of [1, 2]) {
-      expect(tabs()).toHaveLength(4);
-      for (let i = 0; i < 40; i++) await act(async () => { button("Next trick").click(); });
-      expect(!!host.querySelector("dialog .primary")).toBe(n === 1);
-      await act(async () => { await vi.advanceTimersByTimeAsync(CARD_HOLD_MS + FOLLOW_MS); });
-      expect(location.pathname).toBe(`${path}/2`);
-    }
-    expect(urls).toEqual([1, 2].map(n => `/api${path}/rounds/${n}`));
-    expect(joined).toEqual([]);
-    expect(beacons).toEqual([]);
   });
 });

@@ -1,0 +1,109 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import fixture from "../replay/server-round-finished.fixture.json";
+import LadderGame from "./LadderGame";
+import { CARD_HOLD_MS, FOLLOW_MS } from "./WatchScreen";
+const joined: string[] = [];
+vi.mock("../audio", () => ({ prewarmAudio: () => {}, isMuted: () => true, setMuted: () => {},
+  subscribeMuted: () => () => {}, play: () => {}, resetAnnouncer: () => {}, announceState: () => {} }));
+vi.mock("../queue/store", () => ({ queue: { setPlayMode: () => {}, join: () => { joined.push("queue"); } } }));
+vi.mock("../codeJoin", () => ({ codes: { open: (code: string) => { joined.push(code); return true; } } }));
+vi.mock("../roundTelemetry", () => ({ rounds: { noteEntry: () => {} } }));
+vi.mock("../ws", () => ({ conn: { send: () => true, subscribe: () => () => {}, subscribeStatus: () => () => {},
+  status: "open", generation: 1, chatHistory: () => [] } }));
+
+const banker = fixture.events.find((e) => e.e === "trump")?.banker;
+const feed = {
+  table: "abc123", watcher: "w".repeat(32), mode: "casual", live_round: 4, code: "CSUL",
+  rerun: false, waiting: false, round: 3, seat: banker, players: ["Mei", "Li", "Alice", "Lin"],
+  finished: true, events: fixture.events,
+};
+const urls: string[] = [];
+const beacons: string[] = [];
+let root: Root;
+let host: HTMLDivElement;
+
+beforeEach(() => {
+  // jsdom has no modal top layer: the round end's dialog only needs to open
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true,
+    value: function (this: HTMLDialogElement) { this.setAttribute("open", ""); } });
+  Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true,
+    value: function (this: HTMLDialogElement) { this.removeAttribute("open"); } });
+  urls.length = 0;
+  beacons.length = 0;
+  sessionStorage.clear();
+  Object.defineProperty(navigator, "sendBeacon", { configurable: true,
+    value: (url: string) => { beacons.push(url); return true; } });
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const tabs = () => [...host.querySelectorAll<HTMLButtonElement>("[role=tab]")];
+describe("ladder replay", () => {
+  const game = "g_0123456789abcdef";
+  const path = `/ladder/games/${game}`;
+  afterEach(() => history.replaceState(null, "", "/"));
+
+  it("links directly to rounds and displays the winning partnership", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      players: feed.players, rounds: [{ round: 1, winner_team: 1, level_change: 2 }],
+    })));
+    await act(async () => root.render(<LadderGame game={game} initial={0} />));
+    const link = host.querySelector("a");
+    expect(link?.getAttribute("href")).toBe(`${path}/1`);
+    expect(link?.textContent).toContain("Li & Lin");
+    expect(link?.textContent).toContain("+2");
+  });
+
+  it("hides the page if the ladder was disabled", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 })));
+    await act(async () => root.render(<LadderGame game={game} initial={0} />));
+    expect(host.textContent).toBe("");
+  });
+
+  it.each([
+    { table: "g_ffffffffffffffff" },
+    { round: 2 },
+    { finished: false },
+    { rerun: false },
+    { events: fixture.events.filter(e => e.e !== "round_end") },
+  ])("refuses a mismatched or incomplete round %#", async (override) => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+      ...feed, table: game, round: 1, rerun: true, ...override,
+    })));
+    await act(async () => root.render(<LadderGame game={game} initial={1} />));
+    expect(tabs()).toHaveLength(0);
+    expect(host.querySelector("a")?.getAttribute("href")).toBe(path);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("advances only within this game and stops without a spectator or queue session", async () => {
+    vi.useFakeTimers();
+    joined.length = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(url);
+      const round = Number(url.split("/").at(-1));
+      return Response.json({ ...feed, table: game, rerun: true, round,
+        events: fixture.events.map(e => e.e === "round_end" ? { ...e, game_over: round === 2 } : e) });
+    }));
+    await act(async () => root.render(<LadderGame game={game} initial={1} />));
+    for (const n of [1, 2]) {
+      expect(tabs()).toHaveLength(4);
+      for (let i = 0; i < 40; i++) await act(async () => { host.querySelector<HTMLButtonElement>('button[aria-label="Next trick"]')?.click(); });
+      expect(!!host.querySelector("dialog .primary")).toBe(n === 1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(CARD_HOLD_MS + FOLLOW_MS); });
+      expect(location.pathname).toBe(`${path}/2`);
+    }
+    expect(urls).toEqual([1, 2].map(n => `/api${path}/rounds/${n}`));
+    expect(joined).toEqual([]);
+    expect(beacons).toEqual([]);
+  });
+});

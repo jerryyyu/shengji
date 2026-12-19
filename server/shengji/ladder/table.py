@@ -1,17 +1,10 @@
-"""One ladder match: a single asyncio task that deals, takes declarations,
-asks for the burial and each play, and records every accepted decision.
+"""One asyncio task runs a ladder match to A (``games_to_win``). Each deck
+is reproducible from ``HMAC(seed_secret, "game_id:round_no")``.
 
-A match is a full game to A (``games_to_win``). Each round's deck comes
-from ``HMAC(seed_secret, "game_id:round_no")``, so no generator state
-carries between rounds and the deal can be rebuilt from the secret alone.
-
-**The deal** is paced until every remote seat forfeits. While live,
-one card arrives every ``deal_card_s`` seconds, and
-``rev`` rises with each. Any seat may declare at any moment of it. After the
-last card the seats are asked in turn, from seat 0, to declare or pass; a
-declaration clears the passes and the asking goes on from the next seat, so
-the window ends once all four have passed in a row (each declaration must
-be stronger, so that happens). Then trump is fixed.
+Each card raises ``rev``. Until all remote seats forfeit, cards arrive every
+``deal_card_s`` seconds. Any seat may declare during the deal. Afterward,
+seats starting at 0 take turns passing or making a stronger declaration.
+Each declaration resets the pass count. Four consecutive passes fix trump.
 
 **Decisions** (each final-window turn, the burial, each play) give a remote
 seat ``action_deadline_s``. A missed deadline is answered by

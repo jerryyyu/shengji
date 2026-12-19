@@ -53,6 +53,7 @@ from functools import partial
 from typing import Any, Literal, Protocol, cast
 
 from ..engine import legal
+from ..engine.declare_fast import declare_options
 from ..engine.game import Game, RoundResult
 from ..engine.legal import IllegalPlay
 from ..engine.round import KITTY_SIZE, Round, actual_play_after
@@ -254,8 +255,35 @@ class LadderTable:
         return Strikes(in_row=self._in_row[seat], match=self._match[seat],
                        limit_in_row=self.config.strikes_in_row)
 
+    def remote_to_act(self, seat: int) -> bool:
+        """The active list needs no hand, trick history or legal play list."""
+        rnd = self.game.round
+        if self.replaying or rnd is None or self.game.game_over or seat in self._forfeit:
+            return False
+        if rnd.phase == "deal":
+            return bool(declare_options(rnd, seat))
+        return seat in self._open
+
     def view(self, seat: int) -> dict[str, Any]:
-        return seat_view(self, seat)
+        remote = not self.seats[seat].house
+        timed = self._rnd.phase != "deal"
+        can_act = seat not in self._forfeit and (not remote or not timed or seat in self._open)
+        return seat_view(self, seat, can_act=can_act)
+
+    async def remote_view(self, seat: int) -> dict[str, Any]:
+        """Publish a timed turn only once its answer can be accepted.
+
+        Applying the previous action wakes readers before the driver opens
+        the next clock. Both events share a revision, so returning an empty
+        decision in between would strand a reader polling past that revision.
+        """
+        while self.status == "active" and seat not in self._open and seat not in self._forfeit:
+            rnd = self._rnd
+            owner = rnd.banker if rnd.phase == "bury" else rnd.turn
+            if rnd.phase not in ("declare", "bury", "play") or owner != seat or self.seats[seat].house:
+                break
+            await self._changed.wait()
+        return self.view(seat)
 
     @property
     def forfeited(self) -> frozenset[int]:

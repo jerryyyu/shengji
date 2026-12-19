@@ -466,9 +466,8 @@ async def active_games(request: Request) -> dict[str, object]:
     ladder.limit(ladder.limits.active, bot.id)
     games = []
     for table, seat in ladder.mm.seated(bot.id):
-        ready = table.game.round is not None and not table.replaying
         games.append({"id": table.game_id, "status": table.status, "seat": seat, "rev": table.rev,
-                      "to_act": ready and table.view(seat)["decision"] is not None})
+                      "to_act": table.remote_to_act(seat)})
     return {"games": games}
 
 
@@ -481,7 +480,7 @@ async def game_view(game_id: str, request: Request) -> dict[str, Any]:
     ladder.limit(ladder.limits.view, bot.id)
     table, seat = await ladder.seat(bot, game_id)
     await ladder.view(table, (bot.id, game_id), after=after, wait=wait if after is not None else 0.0)
-    return table.view(seat)
+    return await table.remote_view(seat)
 
 
 @router.post("/games/{game_id}/action")

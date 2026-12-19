@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from shengji.ladder import TABLES, routes
 from shengji.ladder.config import LadderSettings, load
 from shengji.ladder.store import LadderStore
+from shengji.ladder.table import AUTO_FORFEIT
 from tests.ladder_routes_helpers import ADMIN, Env, answer_until, code
 from tests.ladder_table_helpers import settle
 
@@ -238,15 +239,93 @@ def test_every_error_code_of_the_spec(tmp_path):
     assert seen == SPEC_CODES
 
 
-def test_a_forfeited_seat_is_refused_as_not_its_turn(tmp_path):
+def test_active_reports_an_open_play_without_building_legal_moves(tmp_path, monkeypatch):
     async def body(env: Env) -> None:
         await env.queued("Ann", "198.51.100.1")
         await env.ladder.mm.tick()
         table, seat = env.table_of("Ann")
-        table._forfeit.add(seat)
-        r = await env.call("POST", f"/games/{table.game_id}/action", bot="Ann",
-                           json={"rev": table.rev, "action": {"type": "pass"}})
-        assert (r.status_code, code(r), r.json()["error"]["reason"]) == (409, "not_your_turn", "forfeited")
+        await answer_until(env, table, lambda: (table.view(seat)["decision"] or {}).get("type") == "play",
+                           hold=lambda s, v: s == seat and v["decision"]["type"] == "play")
+        with monkeypatch.context() as patch:
+            patch.setattr(table, "view", lambda _: pytest.fail("active built a full seat view"))
+            response = await env.call("GET", "/games/active", bot="Ann")
+            assert response.json()["games"][0]["to_act"] is True
+
+    run(tmp_path, body)
+
+
+@pytest.mark.parametrize("pause", [False, True])
+def test_first_view_of_a_timed_turn_can_be_answered_once(tmp_path, monkeypatch, pause):
+    async def body(env: Env) -> None:
+        await env.queued("Ann", "198.51.100.1")
+        await env.ladder.mm.tick()
+        table, seat = env.table_of("Ann")
+        reached, release = asyncio.Event(), asyncio.Event()
+        original = table._remote
+
+        async def before_open(who, kind):
+            if who == seat and kind == "declare":
+                reached.set()
+                await release.wait()
+            await original(who, kind)
+
+        monkeypatch.setattr(table, "_remote", before_open)
+        try:
+            await env.drive(reached.is_set)
+            rev = table.rev
+            path = f"/games/{table.game_id}"
+            active = (await env.call("GET", "/games/active", bot="Ann")).json()
+            poll = asyncio.create_task(env.call("GET", f"{path}/view?after_rev={rev - 1}&wait=25", bot="Ann"))
+            await settle()
+            assert not poll.done()
+            assert active["games"][0]["to_act"] is False
+            if pause:
+                await table.stop()
+                await settle()
+                assert poll.done()
+                paused = poll.result().json()
+                assert paused["status"] == "paused" and paused["decision"] is None
+                return
+        finally:
+            release.set()
+        await env.drive(poll.done)
+        view = poll.result().json()
+        assert view["rev"] == rev and view["decision"]["deadline_ms"] > 0
+        reply = await env.call("POST", f"{path}/action", bot="Ann",
+                               json={"rev": rev, "action": {"type": "pass"}})
+        assert reply.status_code == 200 and not reply.json()["duplicate"]
+        assert table.strikes(seat).in_row == 0
+
+    run(tmp_path, body)
+
+
+def test_a_forfeited_seat_is_refused_as_not_its_turn(tmp_path, monkeypatch):
+    async def body(env: Env) -> None:
+        await env.queued("Ann", "198.51.100.1")
+        await env.ladder.mm.tick()
+        table, seat = env.table_of("Ann")
+        reached, release = asyncio.Event(), asyncio.Event()
+        original = table._locked_auto
+
+        async def hold_auto(who, kind, auto):
+            if who == seat and auto == AUTO_FORFEIT:
+                reached.set()
+                await release.wait()
+            await original(who, kind, auto)
+
+        monkeypatch.setattr(table, "_locked_auto", hold_auto)
+        try:
+            await env.drive(reached.is_set)
+            assert table.forfeited == {seat}
+            view = (await env.call("GET", f"/games/{table.game_id}/view", bot="Ann")).json()
+            active = (await env.call("GET", "/games/active", bot="Ann")).json()
+            assert view["rev"] == table.rev and view["decision"] is None
+            assert active["games"][0]["to_act"] is False
+            r = await env.call("POST", f"/games/{table.game_id}/action", bot="Ann",
+                               json={"rev": table.rev, "action": {"type": "pass"}})
+            assert (r.status_code, code(r), r.json()["error"]["reason"]) == (409, "not_your_turn", "forfeited")
+        finally:
+            release.set()
 
     run(tmp_path, body)
 

@@ -1,4 +1,4 @@
-"""Private daily point-card and pair review on a ladder database snapshot.
+"""Private daily point-card, pair and activity review on a ladder database snapshot.
 
 Run python -m shengji.ladder.point_audit DATABASE --day YYYY-MM-DD.
 The window is the UTC day of game completion. Output goes to private stdout.
@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from ..engine.cards import points
+from .activity_audit import activity
 from .matchmaker import engine_digest
 from .pair_audit import PairAudit
 from .store import DAY_SECONDS, ActionRow, GameRow, _action, _game, _round
@@ -175,10 +176,10 @@ def report(path: Path, day: date) -> dict[str, Any]:
             counts["included"] += 1
             pairs.add(game.seats, kinds, validated.winners)
             _aggregate(policies, validated, houses=houses, players=players)
-    return {"day_utc": day.isoformat(), "engine": engine, "games": dict(counts),
-            "pairs": pairs.report(), "automatic_games": automatic, "baseline": "random",
-            "house_excess_by_policy": {k: v.excess() for k, v in houses.items()},
-            **review(houses.get("random", Sample()), players)}
+        return {"day_utc": day.isoformat(), "engine": engine, "games": dict(counts),
+                "activity": activity(conn, start), "pairs": pairs.report(), "automatic_games": automatic, "baseline": "random",
+                "house_excess_by_policy": {k: v.excess() for k, v in houses.items()},
+                **review(houses.get("random", Sample()), players)}
 
 
 if __name__ == "__main__":

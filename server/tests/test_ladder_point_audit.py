@@ -174,3 +174,63 @@ def test_joint_lift_requires_both_players_apart_with_enough_games() -> None:
     assert [r["wins"] for r in flag["apart"]] == [10, 11]
     audit.add(["b", "h", "h", "h"], kinds, [0])
     assert not audit.report()["partners_review_only"]
+
+
+def test_activity_joins_registration_and_request_tags_without_exporting_them(tmp_path: Path) -> None:
+    async def body(env: Env) -> None:
+        day = datetime.fromtimestamp(env.now(), UTC).date()
+        path = env.store.path
+        assert (await env.register("Ann", "198.51.100.1")).status_code == 201
+        assert (await env.register("Bob", "203.0.113.2")).status_code == 201
+        assert not point_audit.report(path, day)["activity"]["shared_groups"]
+        env.clock.t += 6 * 86400
+        for name in ("Bob", "Bob"):
+            assert (await env.call("GET", "/bots/me", bot=name, ip="198.51.100.9")).status_code == 200
+        assert not point_audit.report(path, day)["activity"]["shared_groups"]
+        result = point_audit.report(path, day + timedelta(days=6))["activity"]
+        assert result["registrations"] == 0 and result["shared_groups"] == 1
+        assert result["network_review_only"] == [
+            {"bots": 2, "seen_today": 1, "sample_ids": [env.ids["Bob"], env.ids["Ann"]]}]
+        tags = env.store.owner_tag_days(env.ids["Bob"])[1]
+        assert tags and all(tag not in json.dumps(result) for tag in tags)
+        env.clock.t += 86400
+        assert (await env.call("GET", "/bots/me", bot="Bob", ip="198.51.100.9")).status_code == 200
+        assert not point_audit.report(path, day + timedelta(days=7))["activity"]["shared_groups"]
+
+    run(tmp_path, body)
+
+
+def test_activity_burst_crosses_midnight_and_excludes_exactly_one_minute_old(tmp_path: Path) -> None:
+    async def body(env: Env) -> None:
+        env.clock.t += 86400 - env.now() % 86400 - 60
+        for i in range(11):
+            if i == 1:
+                env.clock.t += 1
+            if i == 9:
+                env.clock.t += 59
+            assert (await env.register(f"Bot{i}", f"198.51.{i}.1")).status_code == 201
+            day = datetime.fromtimestamp(env.now(), UTC).date()
+            result = point_audit.report(env.store.path, day)["activity"]
+            assert result["burst_review_only"] == (i == 10)
+            if i >= 9:
+                assert result["registrations"] == i - 8
+                assert result["peak"] == i and result["peak_end_second_utc"] == 0
+
+    run(tmp_path, body)
+
+
+def test_activity_bounds_groups_and_members_even_for_a_shared_gateway(tmp_path: Path) -> None:
+    async def body(env: Env) -> None:
+        for i in range(11):
+            name = f"Bot{i}"
+            assert (await env.register(name, f"198.51.{i}.1")).status_code == 201
+            for j in range(12):
+                env.store.note_request(env.ids[name], f"{j:016x}")
+        day = datetime.fromtimestamp(env.now(), UTC).date()
+        result = point_audit.report(env.store.path, day)["activity"]
+        assert result["shared_groups"] == 12
+        assert len(result["network_review_only"]) == 10
+        for group in result["network_review_only"]:
+            assert group["bots"] == 11 and len(group["sample_ids"]) == 10
+
+    run(tmp_path, body)

@@ -231,6 +231,9 @@ class LadderClient:
     slots: asyncio.Semaphore | None = None
     key: str | None = field(default=None, repr=False)
 
+    def counts(self) -> dict[str, int]:
+        return {"accepted": self.actions - self.refused, "refused": self.refused}
+
     async def register(self, http: httpx2.AsyncClient) -> None:
         reg = await http.post("/api/ladder/bots", json={"name": f"Bench {secrets.token_hex(3)}"})
         reg.raise_for_status()
@@ -364,6 +367,13 @@ def _full(ladder: Frame) -> bool:
             and ladder.get("model_tables") == CAPS.max_model_tables and not ladder.get("paused"))
 
 
+def _active_client(counts: object) -> bool:
+    if not isinstance(counts, dict):
+        return False
+    accepted, refused = counts.get("accepted"), counts.get("refused")
+    return type(accepted) is int and accepted > 0 and type(refused) is int and refused >= 0
+
+
 def _cap_refusals(report: Frame) -> list[str]:
     if not report.get("at_caps") or report["arm"] != "on":
         return []
@@ -375,8 +385,8 @@ def _cap_refusals(report: Frame) -> list[str]:
     if report["model"].get("worker_unavailable") != 0:
         why.append("worker availability unconfirmed")
     clients = report.get("client_actions", [])
-    if len(clients) != CAPS.max_tables or not all(n > 0 for n in clients):
-        why.append("missing active remote clients")
+    if not isinstance(clients, list) or len(clients) != CAPS.max_tables or not all(map(_active_client, clients)):
+        why.append("expected accepted actions and refusal counts for every remote client")
     return why
 
 
@@ -503,7 +513,7 @@ async def run(args: argparse.Namespace) -> int:
             client.actions = client.refused = 0
         samples = await _measure(http, args.seconds, tasks)
         elapsed = time.monotonic() - started
-        client_actions = [c.actions for c in clients]
+        client_actions = [c.counts() for c in clients]
         stop.set()
         results = await asyncio.gather(*tasks, return_exceptions=True)
     report = {

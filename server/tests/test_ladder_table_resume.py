@@ -271,3 +271,19 @@ def test_resume_refuses_a_log_that_does_not_fit(tmp_path):
 
     asyncio.run(second())
     assert again.status == "failed"
+
+
+def test_resumed_forfeit_keeps_autoplay_without_live_deal_waits(tmp_path):
+    async def main() -> None:
+        whole, clock = _new(tmp_path / "whole", remote=(1, 2), config=TableConfig(start_level="Q"))
+        await _play_out(whole, clock, lambda _s, _v: None)
+        first, start = _new(tmp_path / "split", remote=(1, 2), config=whole.config)
+        await _play_out(first, start, lambda _s, _v: None, until=lambda: first.game.round_no == 2)
+        assert first.forfeited == {1, 2} and first.status != "finished"
+        again, rest = _resume(first)
+        await _play_out(again, rest)
+        assert _state(again) == _state(whole)
+        assert _log(again) == _log(whole)
+        assert rest.t == 0
+
+    asyncio.run(main())

@@ -5,7 +5,8 @@ A match is a full game to A (``games_to_win``). Each round's deck comes
 from ``HMAC(seed_secret, "game_id:round_no")``, so no generator state
 carries between rounds and the deal can be rebuilt from the secret alone.
 
-**The deal** is slow and live: one card every ``deal_card_s`` seconds, and
+**The deal** is paced until every remote seat forfeits. While live,
+one card arrives every ``deal_card_s`` seconds, and
 ``rev`` rises with each. Any seat may declare at any moment of it. After the
 last card the seats are asked in turn, from seat 0, to declare or pass; a
 declaration clears the passes and the asking goes on from the next seat, so
@@ -393,8 +394,13 @@ class LadderTable:
     async def _gap(self, seconds: float) -> None:
         """A pause in the deal or between rounds; replay does not wait."""
         self._drain()
-        if not self._replay:
-            await self._rt.clock.sleep(seconds)
+        if self._replay:
+            return
+        # With no remote left to act, yield for cancellation and other tables
+        # but keep every card, declaration opportunity and revision in order.
+        if self._forfeit and all(info.house or seat in self._forfeit for seat, info in enumerate(self.seats)):
+            seconds = 0.0
+        await self._rt.clock.sleep(seconds)
 
     async def _final_window(self) -> None:
         """Seat 0 is asked first; each answer passes the turn on in the

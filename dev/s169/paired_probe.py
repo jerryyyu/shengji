@@ -64,8 +64,16 @@ class RecordedSide:
             draws = record.get("world_draws_by_stage")
             sampling = {field: record.get(key) for field, key in SAMPLING_FIELDS.items()}
             sampling["draws"] = sum(draws.values()) if isinstance(draws, dict) else None
-            self.plays.append(dict(seat=seat, trick=len(rnd.history), position=len(rnd.trick.plays),
-                                   draws=receipts, sampling=sampling))
+            audit = dict(seat=seat, trick=len(rnd.history), position=len(rnd.trick.plays),
+                         draws=receipts, sampling=sampling)
+            try:
+                _check_sampling(audit, treated=self.arm is not None)
+            except OracleProbeError as exc:
+                raise OracleProbeError(
+                    f"{exc} seat={seat} trick={audit['trick']} position={audit['position']} "
+                    f"logged={sampling['draws']} receipts={len(receipts)}"
+                ) from exc
+            self.plays.append(audit)
             return cards
 
         bot.decide_play = observed
@@ -125,7 +133,8 @@ def _valid_draw(draw, seat, arm, banker):
     return True
 
 
-def _sampling(audit, treated, totals):
+def _check_sampling(audit: dict, *, treated: bool) -> dict[str, int]:
+    """Reject unusable decisions before a worker can persist the pair and again on read."""
     counts = audit.get("sampling")
     if not isinstance(counts, dict) or set(counts) != {"draws", *SAMPLING_FIELDS} \
             or not all(_nonnegative_int(value) for value in counts.values()):
@@ -142,6 +151,12 @@ def _sampling(audit, treated, totals):
                     or counts["unchecked"] != sum(draw["unchecked_worlds"] for draw in draws)
                     or counts["fill"] != sum(draw["fill_worlds"] for draw in draws)):
         raise OracleProbeError("conditional draws disagree with the sampling log")
+    return counts
+
+
+def _sampling(audit, treated, totals):
+    counts = _check_sampling(audit, treated=treated)
+    side = "treated" if treated else "control"
     totals.update({f"{side}_{field}": value for field, value in counts.items()})
     totals[f"{side}_fill_plays"] += counts["fill"] > 0
 

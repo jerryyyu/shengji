@@ -151,3 +151,41 @@ def test_pair_failure_keeps_reservation_and_mirror(monkeypatch):
     with pytest.raises(probe.OracleProbeError) as error:
         probe.play_pair(side, "opponents", SEED, SEED)
     assert error.value.__notes__ == [f"S169 pair arm=opponents seed={SEED} mirror=0"]
+
+
+@pytest.mark.parametrize("receipts,logged,fill", [(0, 1, 0), (1, 2, 0), (1, 1, 1), (2, 2, 0)])
+def test_recorded_sampling_before_pair_completion(monkeypatch, receipts, logged, fill):
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    @contextmanager
+    def capture(bot, arm, draws):
+        yield
+        draws.extend({"unchecked_worlds": 0, "fill_worlds": 0} for _ in range(receipts))
+
+    def make(seed):
+        record = dict.fromkeys(probe.SAMPLING_FIELDS.values(), 0)
+        record["world_draws_by_stage"] = {"root": 1, "extra": logged - 1}
+        record[probe.SAMPLING_FIELDS["fill"]] = fill
+        return SimpleNamespace(decide_play=lambda rnd, seat: [], last_decision_record=record)
+
+    def mirror(seed, seed0, index, ordinary, treated):
+        rnd = SimpleNamespace(history=[], trick=SimpleNamespace(plays=[]))
+        treated.make(seed).decide_play(rnd, 1)
+        ordinary.make(seed).decide_play(rnd, 2)
+        return {}
+
+    monkeypatch.setattr(probe, "oracle_play", capture)
+    monkeypatch.setattr(probe.mirrored, "play_mirror", mirror)
+    side = SimpleNamespace(make=make, name="stub", env={})
+    if receipts == logged and not fill:
+        result = probe.play_pair(side, "opponents", SEED, SEED)
+        for row in result["mirrors"]:
+            treated, ordinary = row["draws_by_play"]
+            assert len(treated["draws"]) == logged
+            assert ordinary["draws"] == []
+        return
+    with pytest.raises(probe.OracleProbeError, match="conditional draws disagree") as error:
+        probe.play_pair(side, "opponents", SEED, SEED)
+    assert f"seat=1 trick=0 position=0 logged={logged} receipts={receipts}" in str(error.value)
+    assert error.value.__notes__ == [f"S169 pair arm=opponents seed={SEED} mirror=0"]

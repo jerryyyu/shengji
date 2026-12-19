@@ -402,13 +402,29 @@ async def rotate_key(bot_id: str, request: Request) -> dict[str, object]:
                                                                                         bot.id))}
 
 
+def _placement(store: LadderStore, bot_id: str) -> dict[str, Any]:
+    # The published rank changes only on a fit. A builder can see a
+    # finished game's progress immediately, even before the first fit.
+    board = ratings.leaderboard(store)
+    entry = next((row for row in board["bots"] if row["id"] == bot_id), None)
+    rounds, partners = store.rated_exposure(bot_id)
+    pinned = bot_id in ratings.ANCHORS
+    needed = {"rounds": 0 if pinned else max(0, ratings.PROVISIONAL_ROUNDS - rounds),
+              "partners": 0 if pinned else max(0, ratings.PROVISIONAL_PARTNERS - partners)}
+    return {"standing": entry, "rank": entry["rank"] if entry else None,
+            "rounds": rounds, "partners": partners, "placement_needed": needed,
+            "page_url": f"https://playshengji.com/ladder/bots/{bot_id}"}
+
+
 @router.get("/bots/me")
 async def me(request: Request) -> dict[str, object]:
     ladder = _svc()
     bot = await ladder.bot(request)
     ladder.limit(ladder.limits.other, bot.id)
     strikes = await ladder.db(partial(ladder.store.strike_count, bot.id, int(ladder.now()) - DAY))
+    placement = await ladder.db(partial(_placement, ladder.store, bot.id))
     return {"bot": _bot_json(bot),
+            **{k: placement[k] for k in ("page_url", "rank", "rounds", "partners", "placement_needed")},
             "queue": {"queued": bot.id in ladder.mm.queue, "paused": ladder.mm.paused},
             "games": [t.game_id for t, _ in ladder.mm.seated(bot.id)],
             "strikes_24h": strikes}
@@ -418,18 +434,18 @@ def _profile(store: LadderStore, bot_id: str) -> dict[str, Any]:
     bot = store.bot(bot_id)
     if bot is None or bot.status != "active":
         raise ApiError(404, "not_found", "no public bot with that id")
-    # A newly registered bot can have finished games before its first fit.
-    board = ratings.leaderboard(store)
-    entry = next((row for row in board["bots"] if row["id"] == bot_id), None)
     return {"bot": {"id": bot.id, "name": bot.name, "house": bot.kind == "house"},
-            "standing": entry, "games": store.recent_games(bot_id)}
+            **_placement(store, bot_id), "games": store.recent_games(bot_id)}
 
 
 @router.get("/bots/{bot_id}")
 async def profile(bot_id: str, request: Request) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
-    return await ladder.db(partial(_profile, ladder.store, bot_id))
+    result = await ladder.db(partial(_profile, ladder.store, bot_id))
+    result["playing_now"] = any(table.status == "active" and any(seat.bot_id == bot_id for seat in table.seats)
+                                for table in ladder.mm.tables.values())
+    return result
 
 
 @router.get("/games/recent")

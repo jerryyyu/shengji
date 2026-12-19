@@ -8,6 +8,7 @@ import { guestLine, guestName, useGuestName } from "../guestName";
 import { tx, useT } from "../i18n";
 import { randomName } from "../randomName";
 import Sheet from "../queue/Sheet";
+import { ownLook } from "../companion/own";
 import { Portrait } from "../companion/Companion";
 import GoogleSignIn, { SignInUnavailable } from "./GoogleSignIn";
 import { followInfoLink } from "../support/route";
@@ -16,7 +17,7 @@ import { useCollection } from "../companion/feature";
 import { LineIcon } from "../LineIcon";
 
 /** A guest's chip, in the signed-in chip's place: the name's initial (the
- *  default portrait where the Collection is shown), the
+ *  device-assigned portrait where the Collection is shown), the
  *  name, the guest line where a rating would be, and a pencil, since a tap
  *  opens the identity sheet on every tab. `compact` (the wide top bar) has no
  *  pencil. */
@@ -31,7 +32,7 @@ export default function GuestChip({ compact = false }: { compact?: boolean }) {
     <button type="button" className="account-pill guest-pill" onClick={() => guestName.open("chip")}
             aria-label={t(pending ? "home.guestChipAriaPending" : "home.guestChipAria", { name: shown })}>
       {companions
-        ? <span className="avatar avatar-sm avatar-portrait" aria-hidden="true"><Portrait look={null} size={28} /></span>
+        ? <span className="avatar avatar-sm avatar-portrait" aria-hidden="true"><Portrait look={ownLook(null)} size={28} /></span>
         : <span className="avatar avatar-sm" aria-hidden="true">{shown.slice(0, 1).toUpperCase()}</span>}
       <span className="account-pill-name">{shown}</span>
       {pending ? null : <span className="account-pill-rating">{guestLine()}</span>}

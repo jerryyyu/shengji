@@ -50,7 +50,7 @@ from .matchmaker import Matchmaker, NetworkFull, engine_digest, table_config
 from .store import Bot, GameRow, LadderStore, NameTaken
 from .table import Clock, DbRunner, LadderError, LadderTable, LoopClock, Runtime
 from .view import SPEC_VERSION
-from .watch import watch_round
+from .watch import round_listing, watch_round
 
 BODY_MAX = 4 * 1024
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.\-]{2,31}")
@@ -528,6 +528,21 @@ async def game_action(game_id: str, request: Request) -> dict[str, Any]:
         return await table.submit(seat, rev, body["action"])
     except LadderError as exc:
         raise _table_error(table, exc) from None
+
+
+@router.get("/games/{game_id}/rounds")
+async def round_list(game_id: str, request: Request) -> dict[str, Any]:
+    ladder = _svc()
+    ladder.limit(ladder.limits.public, client_ip(request))
+
+    def listing() -> dict[str, Any]:
+        row = ladder.store.game(game_id)
+        if row is None or row.status != "finished" or row.engine_digest != ladder.mm.engine:
+            raise ApiError(404, "not_found", "no replayable finished game with that id")
+        names = [bot.name if (bot := ladder.store.bot(b)) else b for b in row.seats]
+        return {"players": names, "rounds": round_listing(row, ladder.store.rounds(game_id))}
+
+    return await ladder.db(listing)
 
 
 @router.get("/games/{game_id}/rounds/{number}")

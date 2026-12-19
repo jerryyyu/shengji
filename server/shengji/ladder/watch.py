@@ -23,16 +23,31 @@ def _start(row: GameRow, rounds: list[RoundRow], number: int) -> Game:
     game = Game(random.Random(round_seed(row.seed_secret, row.id, number)),
                 start_level=config.start_level, games_to_win=config.games_to_win)
     for prior in rounds[:number - 1]:
-        team = prior.winner_team
-        defended = team == prior.banker % 2
-        game.banker = (prior.banker + (2 if defended else 1)) % 4
-        if defended and game.level_idx[team] == A_INDEX:
-            game.games_won[team] += 1
-            game.level_idx = [game.start_idx, game.start_idx]
-        else:
-            game.level_idx[team] = min(A_INDEX, game.level_idx[team] + prior.level_change)
+        _advance(game, prior)
     game.round_no = number - 1
     return game
+
+
+def _advance(game: Game, prior: RoundRow) -> None:
+    team = prior.winner_team
+    defended = team == prior.banker % 2
+    game.banker = (prior.banker + (2 if defended else 1)) % 4
+    if defended and game.level_idx[team] == A_INDEX:
+        game.games_won[team] += 1
+        game.level_idx = [game.start_idx, game.start_idx]
+    else:
+        game.level_idx[team] = min(A_INDEX, game.level_idx[team] + prior.level_change)
+
+
+def round_listing(row: GameRow, rounds: list[RoundRow]) -> list[dict[str, int | str]]:
+    """Recover trump ranks in a single pass with the replay's level rules."""
+    game = _start(row, [], 1)
+    result: list[dict[str, int | str]] = []
+    for r in rounds:
+        result.append({"round": r.round_no, "winner_team": r.winner_team, "level_change": r.level_change,
+                       "trump": r.trump, "trump_rank": game.levels[r.banker % 2], "banker": r.banker})
+        _advance(game, r)
+    return result
 
 
 def _apply(rnd: Round, action: ActionRow, events: list[dict[str, Any]]) -> None:

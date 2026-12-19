@@ -213,9 +213,12 @@ const ICON = {
 
 /** Watching a table, one round behind: the table drawn from the seat whose
  *  tab is selected, four tabs, that player's hand, and the round end. */
-export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
+export default function WatchScreen({ mode, ladder }: {
+  mode: "ranked" | "casual";
+  ladder?: { round: Loaded; leave: () => void; advance: () => void };
+}) {
   const t = useT();
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | null>(ladder?.round ?? null);
   // the table drawn, for reads that answer after the render that sent them
   const loadedRef = useRef<Loaded | null>(null);
   loadedRef.current = loaded;
@@ -223,7 +226,7 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
   const [at, setAt] = useState(0);
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState<Speed>(savedSpeed);
-  const [seat, setSeatNow] = useState(0);
+  const [seat, setSeatNow] = useState(ladder?.round.doc.seat ?? 0);
   // the last move was a jump (a step back, a turn to another seat), not a
   // play: the companions keep still for it
   const [jumped, setJumped] = useState(false);
@@ -386,6 +389,7 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
   // server the session left; a page shown again from the back-forward cache
   // watches on as a new session.
   useEffect(() => {
+    if (ladder) return;
     const r: Run = { dead: false, session: nextWatchSession(), busy: false, picking: false,
                      waiting: null, more: false, retry: null };
     run.current = r;
@@ -455,14 +459,19 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
     if (endedAt.current === null) endedAt.current = Date.now();
     const { doc } = loaded;
     let on = true;
-    const play = (l: Loaded) => {
+    const hold = (go: () => void) => {
       const wait = CARD_HOLD_MS - (Date.now() - (endedAt.current ?? 0));
-      next.current = l;
       if (holdTimer.current !== null) window.clearTimeout(holdTimer.current);
       holdTimer.current = window.setTimeout(() => {
         holdTimer.current = null;
-        if (on && next.current === l && table.current === doc.table) show(l);
+        if (on) go();
       }, Math.max(0, wait));
+    };
+    const play = (l: Loaded) => {
+      next.current = l;
+      hold(() => {
+        if (next.current === l && table.current === doc.table) show(l);
+      });
     };
     const ask = () => {
       const r = idleRun();
@@ -484,9 +493,14 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
         }
       });
     };
-    if (next.current) play(next.current);
-    else ask();
-    const poll = window.setInterval(ask, FOLLOW_MS);
+    let poll: number | undefined;
+    if (ladder) {
+      if (loaded.replay.frames.at(-1)?.result?.game_over === false) hold(ladder.advance);
+    } else {
+      if (next.current) play(next.current);
+      else ask();
+      poll = window.setInterval(ask, FOLLOW_MS);
+    }
     return () => {
       on = false;
       window.clearInterval(poll);
@@ -498,7 +512,7 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
 
   useTurn(root, seat);
 
-  const leave = () => { watch.close(); };
+  const leave = ladder?.leave ?? (() => watch.close());
   // Escape leaves, unless it is closing something drawn over the table
   // first: the menu, the kitty peek or the round end card (each closes itself)
   const cardShown = atEnd && !!loaded && !!loaded.replay.frames[beat.frame].result && !endClosed;
@@ -508,11 +522,12 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       if (menu) setMenu(false);
+      else if (ladder) ladder.leave();
       else watch.close("escape");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [kitty, cardShown, menu]);
+  }, [kitty, cardShown, menu, ladder]);
   if (!loaded || !beat) {
     return (
       <div className="table-screen watch-screen watch-empty">
@@ -533,6 +548,7 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
   const buried = loaded.buried ?? setup.kitty ?? [];
   const kittyShown = beat.kind !== "bury" && beat.kind !== "buryLift" && buried.length > 0;
   const end = frame.result;
+  const roundLabel = doc.rerun ? t("watch.replay") : t("watch.previousRound", { n: doc.round ?? 0 });
   const caughtUp = live.round !== null && doc.round !== undefined && live.round > doc.round
     ? t("watch.inPlay", { n: live.round }) : null;
   const goTo = (i: number) => { setKitty(null); setJumped(i < at); setAt(i); };
@@ -560,7 +576,7 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
             {/* a live table: how many watch it, and that this is the round before the one in play */}
             <span className="chip watch-round"><Icon d={ICON.eye} />
               {!doc.rerun && live.watchers ? <span className="watch-count" aria-label={t("watch.watching", { n: live.watchers })}>{live.watchers}</span> : null}
-              {doc.rerun ? t("watch.replay") : t("watch.previousRound", { n: doc.round ?? 0 })}</span>
+              {ladder ? <><span className="ladder-beta">{t("watch.beta")}</span> {t("me.games.round", { n: doc.round ?? 0 })}</> : roundLabel}</span>
             <TrumpChip state={state} />
             <span className="chip points-chip">
               <span className="points-big">{frame.attackerPoints}</span>
@@ -657,7 +673,9 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
                        watch={{
                          note: caughtUp,
                          onDismiss: () => setEndClosed(true),
-                         primary: <button type="button" className="btn primary big gold" onClick={takeSeat}>{seatLabel}</button>,
+                         primary: ladder ? (!end.game_over && <button type="button" className="btn primary big gold"
+                           onClick={ladder.advance}>{t("roundend.nextRound")}</button>) :
+                           <button type="button" className="btn primary big gold" onClick={takeSeat}>{seatLabel}</button>,
                          leave: <button type="button" className="btn danger big dialog-leave-btn" onClick={leave}>{t("common.leave")}</button>,
                        }} />
       ) : null}

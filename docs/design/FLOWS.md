@@ -576,6 +576,14 @@ switch between accounts included, and goes once as whoever that leaves signed in
   If the old origin was signed in and the app still settles signed out, the one identity sheet opens once at
   Sign in; no new surface or copy.
 
+## Ladder game replays
+
+With the ladder enabled, web visitors at `/ladder/games/<game>` see Beta, the two teams and
+a link per finished round showing the winners and levels gained. A round opens at
+`/ladder/games/<game>/<round>` in the watch player. The round card advances within that game
+after the usual hold or on Next round. The final card stays. Leave returns to the list.
+No live spectator session, human queue, native entry or lobby link.
+
 ## Watching a table (Jerry 2026-11-26: "The spectate flow looks great in the video, let's build it")
 Behind the server's `SPECTATE_ENABLED`, or for the accounts its `SPECTATE_ACCOUNTS` lists (a tester before
 everyone; such an account may watch any live table); for anyone else nothing below shows. The way in is the Play tab's presence line: its

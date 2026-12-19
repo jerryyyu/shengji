@@ -524,6 +524,23 @@ async def game_action(game_id: str, request: Request) -> dict[str, Any]:
         raise _table_error(table, exc) from None
 
 
+@router.get("/games/{game_id}/rounds")
+async def round_list(game_id: str, request: Request) -> dict[str, Any]:
+    ladder = _svc()
+    ladder.limit(ladder.limits.public, client_ip(request))
+
+    def listing() -> dict[str, Any]:
+        row = ladder.store.game(game_id)
+        if row is None or row.status != "finished" or row.engine_digest != ladder.mm.engine:
+            raise ApiError(404, "not_found", "no replayable finished game with that id")
+        names = [bot.name if (bot := ladder.store.bot(b)) else b for b in row.seats]
+        return {"players": names, "rounds": [{"round": r.round_no, "winner_team": r.winner_team,
+                                              "level_change": r.level_change}
+                                             for r in ladder.store.rounds(game_id)]}
+
+    return await ladder.db(listing)
+
+
 @router.get("/games/{game_id}/rounds/{number}")
 async def round_replay(game_id: str, number: str, request: Request) -> dict[str, Any]:
     ladder = _svc()

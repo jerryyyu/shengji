@@ -94,7 +94,7 @@ export function kittyCapture(state: GameState): 0 | 1 | null {
  *  inside the gap is the plain cheer, and nothing for the losers. Nothing
  *  big starts behind the round-end sheet. A level gained is not here: it
  *  waits for the sheet to close (`useLevelUps`). */
-export function reactions(state: GameState, prev: GameState | null, now: number, limit: { big: number }): Record<number, TableMove> {
+export function reactions(state: GameState, prev: GameState | null, now: number, limit: { big: number; fast?: boolean }): Record<number, TableMove> {
   const out: Record<number, TableMove> = {};
   if (!prev) return out;
   const here = (seat: number) => { const p = state.players.find((q) => q.seat === seat); return !!p && p.connected && !p.away; };
@@ -102,7 +102,7 @@ export function reactions(state: GameState, prev: GameState | null, now: number,
   const done = state.last_trick;
   if (done && trickTaken(state, prev)) {
     const team = state.players.find((p) => p.seat === done.winner)?.team;
-    const big = done.points >= BIG_POINTS && free();
+    const big = !limit.fast && done.points >= BIG_POINTS && free();
     if (big) limit.big = now;
     const pose: TableMove = big ? "big" : done.points >= CHEER_POINTS ? "cheer" : "hop";
     for (const p of state.players) {

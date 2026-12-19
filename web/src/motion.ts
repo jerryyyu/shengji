@@ -27,6 +27,8 @@ export const DUR = {
   pulse: 900,
 } as const;
 
+export const TURN_MS = 500;
+
 export const EASE = {
   /** Quick start, soft landing: most UI entrances and slides. */
   out: "cubic-bezier(0.23, 1, 0.32, 1)",

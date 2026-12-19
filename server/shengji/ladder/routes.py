@@ -437,20 +437,21 @@ async def me(request: Request) -> dict[str, object]:
             "strikes_24h": strikes, "forfeits_24h": forfeits, "forfeit_cooldown_until": until}
 
 
-def _profile(store: LadderStore, bot_id: str) -> dict[str, Any]:
+def _profile(store: LadderStore, bot_id: str, engine: str | None) -> dict[str, Any]:
     bot = store.bot(bot_id)
     if bot is None or bot.status != "active":
         raise ApiError(404, "not_found", "no public bot with that id")
     return {"bot": {"id": bot.id, "name": bot.name, "house": bot.kind == "house"},
-            **_placement(store, bot_id), "games": store.recent_games(bot_id),
+            **_placement(store, bot_id), "games": store.recent_games(bot_id, engine=engine),
             "history": store.rating_history(bot_id)}
 
 
 @router.get("/bots/{bot_id}")
-async def profile(bot_id: str, request: Request) -> dict[str, Any]:
+async def profile(bot_id: str, request: Request, *, current_engine: bool = False) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
-    result = await ladder.db(partial(_profile, ladder.store, bot_id))
+    engine = ladder.mm.engine if current_engine else None
+    result = await ladder.db(partial(_profile, ladder.store, bot_id, engine))
     result["playing_now"] = any(table.status == "active" and any(seat.bot_id == bot_id for seat in table.seats)
                                 for table in ladder.mm.tables.values())
     return result

@@ -403,13 +403,16 @@ def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path
             gid = f"g_{i:016x}"
             env.store.create_game(game_id=gid, seed_secret=b"x" * 32, config={},
                                   engine_digest=env.ladder.mm.engine if i == 0 else "e",
-                                  seats=[bid if i in (0, 22) else "h_other"] * 4)
+                                  seats=[bid if i in (0, 22) else "h_random"] * 4)
             env.store.finish_game(gid, status="failed" if i == 22 else "finished",
                                   result={"winner_team": 0, "rounds": 5, "private": "hidden"}, rated=False)
         games = (await env.call("GET", "/games/recent")).json()["games"]
         assert [g["id"] for g in games] == [f"g_{i:016x}" for i in range(21, 1, -1)]
         [compatible] = (await env.call("GET", "/games/recent?current_engine=true")).json()["games"]
         assert compatible["id"] == "g_0000000000000000"
+        filtered = (await env.call("GET", f"/bots/{bid}?current_engine=true")).json()
+        assert filtered["games"] == [compatible]
+        assert (await env.call("GET", "/bots/h_random?current_engine=true")).json()["games"] == []
         profile = (await env.call("GET", f"/bots/{bid}")).json()
         assert set(profile) == {"bot", "standing", "games", "rank", "rounds", "partners",
                                 "placement_needed", "placement_target", "page_url", "playing_now", "history"}
@@ -463,6 +466,8 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path, m
         assert mine["partners"] == profile["partners"] == 1
         assert mine["placement_needed"] == {"rounds": max(0, 30 - mine["rounds"]), "partners": 2}
         assert mine["rank"] is None
+        profile_path = f"/bots/{env.ids['Ann']}?current_engine=true"
+        assert (await env.call("GET", profile_path)).json()["games"] == [recent]
         row = env.store.game(gid)
         assert row is not None
         assert doc["seed_secret"] == row.seed_secret.hex() and doc["game"]["status"] == "finished"

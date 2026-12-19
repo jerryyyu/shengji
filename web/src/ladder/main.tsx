@@ -9,5 +9,6 @@ const root = document.getElementById("board");
 if (root && !isNative()) {
   document.documentElement.lang = locale();
   document.title = t("watch.ladder") + " · Sheng Ji";
-  createRoot(root).render(<Board />);
+  const botId = /^\/ladder\/bots\/([^/]+)\/?$/.exec(location.pathname)?.[1];
+  createRoot(root).render(botId ? <Board botId={botId} /> : <Board />);
 }

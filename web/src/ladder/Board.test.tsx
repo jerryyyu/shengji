@@ -38,7 +38,7 @@ it("keeps the published order and shows a half-width only on estimates", async (
   const replay = board.querySelector("a");
   expect(replay?.getAttribute("href")).toBe("/ladder/games/" + game.id);
   expect(replay?.textContent).toContain("A & C vs B & D");
-  expect(replay?.textContent).toContain("Unrated");
+  expect(replay?.textContent).toContain("Excluded from ratings");
 });
 
 it("distinguishes an empty fit from disabled and unavailable responses", async () => {

@@ -66,7 +66,7 @@ function Replays({ games }: { games: Game[] }) {
         <div className="detail">
           {new Date(game.ended_at * 1000).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}
           {" · "}{t("me.games.rounds", { n: game.rounds })}
-          {!game.rated && <small>{t("watch.unrated")}</small>}
+          {!game.rated && <small>{t("watch.excluded")}</small>}
         </div>
       </div>
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">

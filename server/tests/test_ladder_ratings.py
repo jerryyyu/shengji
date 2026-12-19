@@ -127,6 +127,8 @@ def test_only_finished_rated_games_count(tmp_path):
                                    ("g_failed", "failed", True), ("g_live", "active", True)):
         _add_game(store, game_id, seats, [replace(r, game_id=game_id) for r in upset], status=status, rated=rated)
     assert ratings.fit(store.rated_rounds()) == before
+    for entry in before.ratings:
+        assert store.rated_exposure(entry.bot_id) == (entry.rounds, entry.partners)
     assert ratings.refit(store) is None
 
 
@@ -208,6 +210,35 @@ def test_leaderboard_answers_503_when_the_ladder_is_off():
     assert (r.status_code, r.json()["error"]["code"]) == (503, "ladder_disabled")
 
 
+def test_placement_updates_between_fits_without_publishing_a_rank_early(tmp_path):
+    async def main() -> None:
+        env = Env(tmp_path)
+        await env.start()
+        try:
+            await env.register("Builder", "198.51.100.1")
+            bot = env.ids["Builder"]
+            _house(env.store)
+            for i, partner in enumerate(("h_standard", "h_random", "h_r56", "b_last")):
+                gid = f"g_{i}"
+                seats = [bot, "h_standard", partner, "h_r56"]
+                rounds = [RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1) for n in range(1, 11)]
+                _add_game(env.store, gid, seats, rounds)
+                if i == 2:
+                    ratings.refit(env.store)
+                    mine = (await env.call("GET", "/bots/me", bot="Builder")).json()
+                    assert mine["placement_needed"] == {"rounds": 0, "partners": 1}
+            profile = (await env.call("GET", f"/bots/{bot}")).json()
+            assert profile["standing"]["rounds"] == 30 and profile["rounds"] == 40
+            assert profile["placement_needed"] == {"rounds": 0, "partners": 0}
+            assert profile["rank"] is None
+            ratings.refit(env.store)
+            assert (await env.call("GET", "/bots/me", bot="Builder")).json()["rank"] is not None
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
 def test_leaderboard_lists_ranked_then_provisional_bots_with_no_tags(tmp_path):
     async def main() -> None:
         env = Env(tmp_path)
@@ -240,6 +271,10 @@ def test_leaderboard_lists_ranked_then_provisional_bots_with_no_tags(tmp_path):
             for entry in (ranked[0], bots[-1]):
                 profile = await env.call("GET", f"/bots/{entry['id']}")
                 assert profile.json()["standing"] == entry
+            for entry in bots:
+                assert env.store.rated_exposure(entry["id"]) == (entry["rounds"], entry["partners"])
+            top = (await env.call("GET", "/bots/me", bot="Top")).json()
+            assert top["rank"] == 1 and top["placement_needed"] == {"rounds": 0, "partners": 0}
             fresh = bots[-1]
             assert (fresh["name"], fresh["rank"], fresh["provisional"], fresh["rounds"]) == ("Fresh", None, True, 1)
             by_name = {b["name"]: b for b in bots}

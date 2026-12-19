@@ -353,12 +353,15 @@ def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path
         assert (await env.call("GET", "/bots/missing")).status_code == 404
         for i in range(23):
             gid = f"g_{i:016x}"
-            env.store.create_game(game_id=gid, seed_secret=b"x" * 32, config={}, engine_digest="e",
+            env.store.create_game(game_id=gid, seed_secret=b"x" * 32, config={},
+                                  engine_digest=env.ladder.mm.engine if i == 0 else "e",
                                   seats=[bid if i in (0, 22) else "h_other"] * 4)
             env.store.finish_game(gid, status="failed" if i == 22 else "finished",
                                   result={"winner_team": 0, "rounds": 5, "private": "hidden"}, rated=False)
         games = (await env.call("GET", "/games/recent")).json()["games"]
         assert [g["id"] for g in games] == [f"g_{i:016x}" for i in range(21, 1, -1)]
+        [compatible] = (await env.call("GET", "/games/recent?current_engine=true")).json()["games"]
+        assert compatible["id"] == "g_0000000000000000"
         profile = (await env.call("GET", f"/bots/{bid}")).json()
         assert set(profile) == {"bot", "standing", "games"}
         assert profile["bot"] == {"id": bid, "name": "Ann", "house": False}

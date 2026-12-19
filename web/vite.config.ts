@@ -89,6 +89,9 @@ function appStoreBundle(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [appStoreBundle(), react(), precompressAssets(), buildId()],
+  ...(!APP_STORE && !NEARBY_SPIKE
+    ? { build: { rollupOptions: { input: { main: "index.html", ladder: "ladder.html" } } } }
+    : {}),
   ...(NEARBY_SPIKE
     ? { build: { rollupOptions: { input: { main: "index.html", spike: "nearby-spike.html" } } } }
     : {}),

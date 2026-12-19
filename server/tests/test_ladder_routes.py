@@ -58,7 +58,7 @@ def test_off_by_default_every_route_answers_503_and_nothing_starts(tmp_path, mon
     routes.register_ladder(app)
 
     paths = [(m, r.path) for r in routes.router.routes for m in r.methods]
-    assert len(paths) == 13
+    assert len(paths) == 15
     with TestClient(app) as c:
         for method, path in paths:
             r = c.request(method, path.replace("{bot_id}", "b_1").replace("{game_id}", "g_1"),
@@ -252,12 +252,54 @@ def test_a_forfeited_seat_is_refused_as_not_its_turn(tmp_path):
 
 
 # ---------------------------------------------------------------- replay
+def test_public_profiles_and_games_share_the_board_rate_limit(tmp_path):
+    async def body(env: Env) -> None:
+        for _ in range(59):
+            assert (await env.call("GET", "/leaderboard")).status_code == 200
+        assert (await env.call("GET", "/games/recent")).status_code == 200
+        for path in ("/bots/missing", "/games/recent"):
+            r = await env.call("GET", path)
+            assert (r.status_code, code(r)) == (429, "rate_limited")
+
+    run(tmp_path, body)
+
+
+def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path):
+    async def body(env: Env) -> None:
+        await env.register("Ann", "198.51.100.1")
+        bid = env.ids["Ann"]
+        assert (await env.call("GET", "/bots/me")).status_code == 401
+        assert (await env.call("GET", "/bots/me", bot="Ann")).status_code == 200
+        assert (await env.call("GET", "/bots/missing")).status_code == 404
+        for i in range(23):
+            gid = f"g_{i:016x}"
+            env.store.create_game(game_id=gid, seed_secret=b"x" * 32, config={}, engine_digest="e",
+                                  seats=[bid if i in (0, 22) else "h_other"] * 4)
+            env.store.finish_game(gid, status="failed" if i == 22 else "finished",
+                                  result={"winner_team": 0, "rounds": 5, "private": "hidden"}, rated=False)
+        games = (await env.call("GET", "/games/recent")).json()["games"]
+        assert [g["id"] for g in games] == [f"g_{i:016x}" for i in range(21, 1, -1)]
+        profile = (await env.call("GET", f"/bots/{bid}")).json()
+        assert set(profile) == {"bot", "standing", "games"}
+        assert profile["bot"] == {"id": bid, "name": "Ann", "house": False}
+        assert profile["standing"] is None
+        [game] = profile["games"]
+        assert game == {"id": "g_0000000000000000", "ended_at": int(env.now()), "rated": False,
+                        "winner_team": 0, "rounds": 5,
+                        "seats": [{"seat": i, "bot_id": bid, "name": "Ann"} for i in range(4)]}
+        env.store.set_status(bid, "disabled")
+        assert (await env.call("GET", f"/bots/{bid}")).status_code == 404
+
+    run(tmp_path, body)
+
+
 def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
     async def body(env: Env) -> None:
         await env.queued("Ann", "198.51.100.1")
         await env.ladder.mm.tick()
         table, _ = env.table_of("Ann")
         gid = table.game_id
+        assert (await env.call("GET", "/games/recent")).json() == {"games": []}
         r = await env.call("GET", f"/games/{gid}/replay")
         assert (r.status_code, code(r)) == (404, "not_found")
         await env.call("DELETE", "/queue", bot="Ann")
@@ -266,6 +308,10 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
         r = await env.call("GET", f"/games/{gid}/replay")
         assert r.status_code == 200
         doc = r.json()
+        [recent] = (await env.call("GET", "/games/recent")).json()["games"]
+        assert recent["id"] == gid and recent["winner_team"] == doc["game"]["result"]["winner_team"]
+        assert recent["rounds"] == len(doc["rounds"])
+        assert (await env.call("GET", f"/bots/{env.ids['Ann']}")).json()["games"] == [recent]
         row = env.store.game(gid)
         assert row is not None
         assert doc["seed_secret"] == row.seed_secret.hex() and doc["game"]["status"] == "finished"

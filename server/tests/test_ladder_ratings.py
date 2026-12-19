@@ -237,6 +237,9 @@ def test_leaderboard_lists_ranked_then_provisional_bots_with_no_tags(tmp_path):
             assert [b["rank"] for b in ranked] == list(range(1, len(ranked) + 1))
             assert [b["rating"] for b in ranked] == sorted((b["rating"] for b in ranked), reverse=True)
             assert [b["name"] for b in ranked][:2] == ["Top", "Good"]
+            for entry in (ranked[0], bots[-1]):
+                profile = await env.call("GET", f"/bots/{entry['id']}")
+                assert profile.json()["standing"] == entry
             fresh = bots[-1]
             assert (fresh["name"], fresh["rank"], fresh["provisional"], fresh["rounds"]) == ("Fresh", None, True, 1)
             by_name = {b["name"]: b for b in bots}

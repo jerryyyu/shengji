@@ -215,9 +215,13 @@ class HumanRoom:
         nonce = 0
         while not stop.is_set():
             await asyncio.sleep(self.ping_every)
+            if stop.is_set():
+                return
             nonce += 1
-            self._sent[nonce] = time.perf_counter()
-            self.pings += self.measuring
+            # Only measured sends can contribute a reply to the echo share.
+            if self.measuring:
+                self._sent[nonce] = time.perf_counter()
+                self.pings += 1
             await ws.send(json.dumps({"type": "ping", "nonce": nonce}))
 
 
@@ -538,6 +542,8 @@ async def run(args: argparse.Namespace) -> int:
             client.actions = client.refused = 0
         samples = await _measure(http, args.seconds, tasks)
         elapsed = time.monotonic() - started
+        for r in rooms:
+            r.measuring = False
         client_actions = [c.counts() for c in clients]
         stop.set()
         results = await asyncio.gather(*tasks, return_exceptions=True)

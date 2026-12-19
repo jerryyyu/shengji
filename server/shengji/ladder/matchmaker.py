@@ -125,6 +125,7 @@ class Entry:
     seen: float
     reg_tag: str | None = None
     req_tags: dict[str, int] = field(default_factory=dict)
+    cooldown_until: int = 0
 
     def tags(self, today: int) -> set[str]:
         out = {t for t, day in self.req_tags.items() if day >= today - REQ_META_DAYS}
@@ -405,7 +406,7 @@ class Matchmaker:
         free = self.settings.max_tables - len(self.tables) - self._forming
         now, today = self.now(), self._today()
         ready = [e for e in self.queue.values()
-                 if now - e.seen <= self.settings.seen_window_s and not self._busy(e.bot_id)]
+                 if e.cooldown_until <= now and now - e.seen <= self.settings.seen_window_s and not self._busy(e.bot_id)]
         self.rng.shuffle(ready)
         tags = {e.bot_id: e.tags(today) for e in ready}
         groups: list[list[Entry]] = []
@@ -486,6 +487,12 @@ class Matchmaker:
         the started table, if any, and whether the row's state is known."""
         db = self.runtime.db()
         reason = self.refusal(plan)
+        if reason is None:
+            for bot_id in plan.remote:
+                _, until = await db(partial(self.store.forfeits, bot_id))
+                if until is not None:
+                    self.queue[bot_id].cooldown_until = until
+                    reason = "forfeit_cooldown"
         if reason is not None:
             log.info("ladder table refused at admission game=%s reason=%s", row.id, reason)
             with contextlib.suppress(Exception):

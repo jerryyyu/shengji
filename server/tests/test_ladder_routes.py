@@ -407,7 +407,10 @@ def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path
         games = (await env.call("GET", "/games/recent")).json()["games"]
         assert [g["id"] for g in games] == [f"g_{i:016x}" for i in range(21, 1, -1)]
         profile = (await env.call("GET", f"/bots/{bid}")).json()
-        assert set(profile) == {"bot", "standing", "games"}
+        assert set(profile) == {"bot", "standing", "games", "rank", "rounds", "partners",
+                                "placement_needed", "placement_target", "page_url", "playing_now"}
+        assert profile["placement_needed"] == {"rounds": 30, "partners": 3}
+        assert profile["playing_now"] is False
         assert profile["bot"] == {"id": bid, "name": "Ann", "house": False}
         assert profile["standing"] is None
         [game] = profile["games"]
@@ -427,6 +430,10 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
         table, _ = env.table_of("Ann")
         gid = table.game_id
         assert (await env.call("GET", "/games/recent")).json() == {"games": []}
+        path = f"/bots/{env.ids['Ann']}"
+        live = await env.call("GET", path)
+        assert live.json()["playing_now"] is True and gid not in live.text
+        assert live.json()["rounds"] == 0 and not live.json()["games"]
         r = await env.call("GET", f"/games/{gid}/replay")
         assert (r.status_code, code(r)) == (404, "not_found")
         await env.call("DELETE", "/queue", bot="Ann")
@@ -438,7 +445,15 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
         [recent] = (await env.call("GET", "/games/recent")).json()["games"]
         assert recent["id"] == gid and recent["winner_team"] == doc["game"]["result"]["winner_team"]
         assert recent["rounds"] == len(doc["rounds"])
-        assert (await env.call("GET", f"/bots/{env.ids['Ann']}")).json()["games"] == [recent]
+        profile = (await env.call("GET", path)).json()
+        assert profile["games"] == [recent] and profile["playing_now"] is False
+        mine = (await env.call("GET", "/bots/me", bot="Ann")).json()
+        assert mine["page_url"] == f"https://playshengji.com/ladder{path}"
+        assert mine["rounds"] == profile["rounds"] == len(doc["rounds"])
+        assert mine["placement_target"] == profile["placement_target"] == {"rounds": 30, "partners": 3}
+        assert mine["partners"] == profile["partners"] == 1
+        assert mine["placement_needed"] == {"rounds": max(0, 30 - mine["rounds"]), "partners": 2}
+        assert mine["rank"] is None
         row = env.store.game(gid)
         assert row is not None
         assert doc["seed_secret"] == row.seed_secret.hex() and doc["game"]["status"] == "finished"

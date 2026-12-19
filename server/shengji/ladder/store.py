@@ -729,6 +729,26 @@ class LadderStore:
         return [_round(r) for r in rows]
 
     # --------------------------------------------------------- ratings
+    def rated_exposure(self, bot_id: str) -> tuple[int, int]:
+        """Placement counts between fits. Count rounds once per game even
+        when a house policy occupies multiple seats."""
+        with closing(self._open()) as conn:
+            rows = conn.execute("""
+                SELECT g.seats_json, (SELECT count(*) FROM ladder_rounds r WHERE r.game_id = g.id) AS n
+                FROM ladder_games g WHERE g.status = 'finished' AND g.rated = 1
+                AND EXISTS (SELECT 1 FROM json_each(g.seats_json) WHERE value = ?)
+            """, (bot_id,))
+            played = 0
+            partners: set[str] = set()
+            for row in rows:
+                if not row["n"]:
+                    continue
+                played += row["n"]
+                seats = json.loads(row["seats_json"])
+                partners.update(seats[(i + 2) % 4] for i, seat in enumerate(seats) if seat == bot_id)
+        partners.discard(bot_id)
+        return played, len(partners)
+
     def rated_rounds(self) -> list[tuple[list[str], RoundRow]]:
         """Every round of a ``finished`` game the table marked rated, with
         the game's seats, in game and round order: the rating fit's input."""

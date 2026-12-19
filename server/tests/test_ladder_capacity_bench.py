@@ -89,6 +89,68 @@ def _few_timings(r: dict[str, Any]) -> None:
     r["per_room"][1]["timings"] = r["per_room"][1]["timings"][:20]
 
 
+def test_late_warmup_pong_cannot_mask_a_lost_measured_ping(tmp_path):
+    import asyncio
+    import random
+
+    room = bench.HumanRoom("", 0, 0, 0, random.Random(0))
+    stop = asyncio.Event()
+
+    class Socket:
+        async def send(self, data):
+            nonce = json.loads(data)["nonce"]
+            if nonce == 1:
+                room.measuring = True
+            else:
+                room._on(self, {"type": "pong", "nonce": 1})
+                stop.set()
+
+    asyncio.run(room._ping(Socket(), stop))
+    assert room.pings == 1
+    report = valid("off")
+    report["per_room"][0].update(pings=room.pings, echoes=room.rtts)
+    assert _judge(report, tmp_path)[0] == 3
+    assert room.rtts == []
+
+
+def test_ending_the_window_freezes_ping_and_echo_counts(tmp_path, monkeypatch):
+    import asyncio
+
+    sent = asyncio.Event()
+    output = tmp_path / "window.json"
+
+    async def client(room, stop):
+        class Socket:
+            async def send(self, data):
+                nonce = json.loads(data)["nonce"]
+                if nonce == 1:
+                    pong = {"type": "pong", "nonce": nonce}
+                    room._on(self, pong)
+                    room._on(self, pong)
+                else:
+                    sent.set()
+                    await stop.wait()
+                    room._on(self, {"type": "pong", "nonce": nonce})
+
+        await room._ping(Socket(), stop)
+
+    async def measure(http, seconds, tasks):
+        await asyncio.wait_for(sent.wait(), 2)
+        return [_health(t, arm="off") for t in (0, 1)]
+
+    monkeypatch.setattr(bench.HumanRoom, "run", client)
+    monkeypatch.setattr(bench, "_measure", measure)
+    # No real room or bot timings, so only inspect the captured window.
+    assert bench.main(["run", "--arm", "off", "--rooms", "1", "--warmup", "0", "--ping-every", "0",
+                       "--url", "http://localhost", "--logs", str(tmp_path), "--out", str(output),
+                       "--run-id", "window"]) == 3
+    report = json.loads(output.read_text())
+    assert report["crashed"] == []
+    room = report["per_room"][0]
+    assert room["pings"] == 2
+    assert len(room["echoes"]) == 1
+
+
 def _few_echoes(r: dict[str, Any]) -> None:
     r["per_room"][0]["echoes"] = r["per_room"][0]["echoes"][:300]
 

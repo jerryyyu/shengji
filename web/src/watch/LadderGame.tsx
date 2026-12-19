@@ -50,20 +50,20 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
     </div>;
   }
   return <main className="ladder-game">
-    <header><span className="ladder-beta">Beta</span> {t("watch.replay")}</header>
+    <header><span className="ladder-beta">{t("watch.beta")}</span> {t("watch.replay")}</header>
     {typeof page === "string" ? <>
       <p role="status">{t(page === "loading" ? "common.loading" : "watch.failed")}</p>
       {round > 0 && <a href={base}>{t("me.games.roundsHead")}</a>}
     </> : <>
       <h1>
-        <span>{page.list.players[0]} &amp; {page.list.players[2]}</span>
-        <small>vs</small>
-        <span>{page.list.players[1]} &amp; {page.list.players[3]}</span>
+        <span>{t("watch.partnership", { a: page.list.players[0], b: page.list.players[2] })}</span>
+        <small>{t("me.games.vs")}</small>
+        <span>{t("watch.partnership", { a: page.list.players[1], b: page.list.players[3] })}</span>
       </h1>
       <ol>{page.list.rounds.map(({ round: n, winner_team: team, level_change: gain }) =>
         <li key={n}><a href={`${base}/${n}`}>
           <strong>{t("me.games.round", { n })}</strong>
-          <span>{page.list.players[team]} &amp; {page.list.players[team + 2]}</span>
+          <span>{t("watch.partnership", { a: page.list.players[team], b: page.list.players[team + 2] })}</span>
           <b>+{gain}</b><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
             <path fill="currentColor" d="M4 2 L15 8 L4 14 Z" />
           </svg>

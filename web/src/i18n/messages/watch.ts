@@ -5,6 +5,8 @@ import { defineMessages } from "../define";
 export const watch = defineMessages({
   "watch.previousRound": { en: "Round {n} · previous round", zh: "第 {n} 局 · 上一局", hant: "第 {n} 局 · 上一局" },
   "watch.watching": { en: "{n} watching", zh: "{n} 人观战", hant: "{n} 人觀戰" },
+  "watch.partnership": { en: "{a} & {b}", zh: "{a} 和 {b}", hant: "{a} 和 {b}" },
+  "watch.beta": { en: "Beta", zh: "测试版", hant: "測試版" },
   "watch.replay": { en: "Replay", zh: "回放", hant: "回放" },
   "watch.liveLink": { en: "Watch a table", zh: "看一桌", hant: "看一桌" },
   "watch.rerunLink": { en: "Watch a replay", zh: "看回放", hant: "看回放" },

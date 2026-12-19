@@ -113,7 +113,12 @@ def encode_obs(rnd: Round, seat: int, *, mem: "Memory | None" = None) -> list[fl
         obs += _counts(played_by[(seat + rel) % 4])
     for plane in trick_planes:
         obs += plane
-    obs += _counts(mem.unseen.elements())
+    # Public memory already stores multiplicities in deck units.
+    unseen = [0.0] * N_CARDS
+    for code, copies in mem.unseen.items():
+        if copies > 0:
+            unseen[CARD_INDEX[code]] = copies * 0.5
+    obs += unseen
 
     suit_onehot = [0.0] * 5  # S H D C NT
     if rnd.trump_is_nt:

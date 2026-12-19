@@ -17,6 +17,11 @@ Use --at-caps on both arms to require the configured table limits on every
 on-arm sample. The clients queue for one game at a time, three at most
 waiting together. They leave the queue when seated, as a single-game SDK
 client does. Use an isolated server with only R56 configured as house.
+Both capped arms require declaration completions per room. Report their
+elapsed, queue and execution times separately from the acted bot timings,
+pooled and split by mid-deal and final call. These are local measurements;
+the comparison thresholds below apply to the original decision and echo
+metrics only.
 
 It then reads each room's ``bot_timing`` records from ``--logs`` (the
 server's ``SHENGJI_LOG_DIR``, mounted out of the container) and writes a
@@ -49,6 +54,7 @@ import argparse
 import asyncio
 import itertools
 import json
+import math
 import random
 import secrets
 import statistics
@@ -316,17 +322,64 @@ class LadderClient:
 
 
 # ------------------------------------------------------------ the evidence
-def bot_timings(logs: Path, room: str, since: float) -> list[float]:
-    """The served bots' compute seconds in ``room`` after ``since``."""
+def room_timings(logs: Path, room: str | None, since: float, *, elapsed: float) -> Frame:
+    """Count completions inside the window, excluding warmup and client shutdown."""
+    timings: list[float] = []
+    declares: list[Frame] = []
+    result = {"timings": timings, "declarations": declares}
     path = logs / f"{room}.jsonl"
-    if not path.exists():
-        return []
-    out = []
+    if not room or not path.exists():
+        return result
     for line in path.read_text().splitlines():
         rec = json.loads(line)
-        if rec.get("e") == "bot_timing" and rec.get("acted") and rec["t"] >= since:
-            out.append(rec["compute_seconds"])
-    return out
+        if not since <= rec["t"] < since + elapsed:
+            continue
+        if rec.get("e") == "bot_timing" and rec.get("acted"):
+            timings.append(rec["compute_seconds"])
+        if rec.get("e") == "model_search" and rec.get("phase") == "declare":
+            if rec.get("event") in ("queued", "running", "heartbeat"):
+                continue
+            # Keep failure events so the comparison can refuse them too.
+            declares.append({"event": rec.get("event"), "room": rec.get("room"), "t": rec["t"] - since,
+                             "final": rec.get("final"), "elapsed_s": rec.get("elapsed_seconds"),
+                             "queue_s": rec.get("queue_seconds")})
+    return result
+
+
+def _duration(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < math.inf
+
+
+def _declaration_ok(row: Frame, room: str, elapsed: float) -> bool:
+    return (isinstance(row, dict) and row.get("event") == "completed" and row.get("room") == room
+            and type(row.get("final")) is bool and _duration(row.get("t")) and row["t"] < elapsed
+            and _duration(row.get("elapsed_s")) and _duration(row.get("queue_s"))
+            and row["queue_s"] <= row["elapsed_s"])
+
+
+def _declare_refusals(report: Frame) -> list[str]:
+    if not report.get("at_caps"):
+        return []
+    rooms = report["per_room"]
+    if not rooms or len(rooms) != report["rooms"]:
+        return ["missing human rooms for declaration timing"]
+    for room in rooms:
+        rows = room.get("declarations")
+        if (not room.get("room") or not isinstance(rows, list) or not rows
+                or not all(_declaration_ok(row, room["room"], report["elapsed_s"]) for row in rows)):
+            return [f"room {room.get('room')}: missing or invalid declaration timing"]
+    return []
+
+
+def _declare_summary(rows: list[Frame]) -> Frame:
+    def stats(calls: list[Frame]) -> Frame:
+        return {"elapsed_s": summary([r["elapsed_s"] for r in calls]),
+                "queue_s": summary([r["queue_s"] for r in calls]),
+                "execution_s": summary([r["elapsed_s"] - r["queue_s"] for r in calls]),
+                "over_150ms": sum(r["elapsed_s"] > 0.150 for r in calls)}
+
+    return {"all": stats(rows), "mid_deal": stats([r for r in rows if not r["final"]]),
+            "final": stats([r for r in rows if r["final"]])}
 
 
 def _sample(h: Frame, t: float) -> Frame:
@@ -434,7 +487,7 @@ def _work_refusals(report: Frame, floors: Floors) -> list[str]:
 
 def refusals(report: Frame, floors: Floors) -> list[str]:
     """Why ``report`` is not evidence for its arm; empty when it is."""
-    out = _cap_refusals(report)
+    out = _cap_refusals(report) + _declare_refusals(report)
     out += [f"a client stopped: {c}" for c in report["crashed"]]
     if report["elapsed_s"] < max(floors.min_seconds, 0.95 * report["seconds"]):
         out.append(f"measured {report['elapsed_s']:.0f} s of {report['seconds']:.0f}")
@@ -551,7 +604,7 @@ async def run(args: argparse.Namespace) -> int:
         "run_id": args.run_id, "arm": args.arm, "seconds": args.seconds, "elapsed_s": elapsed, "rooms": args.rooms,
         "think_s": args.think, "ping_every_s": args.ping_every, "warmup_s": args.warmup, "expect_bot": args.expect_bot,
         "per_room": [{"room": r.room, "rounds": r.rounds, "pings": r.pings, "errors": r.errors,
-                      "timings": bot_timings(Path(args.logs), r.room, since) if r.room else [], "echoes": r.rtts}
+                      "echoes": r.rtts, **room_timings(Path(args.logs), r.room, since, elapsed=elapsed)}
                      for r in rooms],
         "seed": args.seed, "at_caps": args.at_caps, "house": house,
         "client_actions": client_actions,
@@ -586,6 +639,8 @@ def _comparison_refusals(off: list[Frame], on: list[Frame], containers: list[Fra
     reports = off + on
     why = [f"{r.get('arm')} report {r.get('run_id')} is {r.get('verdict')}" for r in reports
            if r.get("verdict") != "VALID"]
+    for report in reports:
+        why.extend(_declare_refusals(report))
     for report in on:
         why.extend(_cap_refusals(report))
         if report.get("at_caps"):
@@ -626,7 +681,14 @@ def compare(off: list[Frame], on: list[Frame], containers: list[Frame]) -> Frame
         "echo_p99": echo_on["p99"] <= max(1.10 * echo_off["p99"], echo_off["p99"] + 0.005),
         "memory": peak < MEMORY_LIMIT and all(c["oom_kill"] == 0 and c["oom_killed"] is False for c in containers),
     }
+    declarations = {}
+    if off[0].get("at_caps"):
+        for arm, reports in (("off", off), ("on", on)):
+            declarations[arm] = _declare_summary([row for r in reports for room in r["per_room"]
+                                                  for row in room["declarations"]])
     return {"verdict": "PASS" if all(checks.values()) else "FAIL", "checks": checks,
+            "declarations": declarations,
+            "worker_answers_per_minute": [60 * r["model"]["answered"] / r["elapsed_s"] for r in on],
             "bot_compute_s": {"off": bot_off, "on": bot_on, "p99_ratio": bot_on["p99"] / bot_off["p99"]},
             "ws_echo_s": {"off": echo_off, "on": echo_on, "p99_ratio": echo_on["p99"] / echo_off["p99"]},
             "memory_peak_bytes": peak, "worker_rss_mb": [m for r in on for m in r["model"]["rss_mb"] if m],

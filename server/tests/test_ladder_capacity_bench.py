@@ -323,6 +323,9 @@ def _capped_runs():
     off, on, boxes = _runs()
     for r in off + on:
         r.update(at_caps=True, seed=0)
+        for room in r["per_room"]:
+            room["declarations"] = [{"event": "completed", "room": room["room"], "t": 1.0, "final": False,
+                                     "elapsed_s": 0.150, "queue_s": 0.025}]
     for r in on:
         r.update(house=["r56"], client_actions=[{"accepted": 10, "refused": 0} for _ in range(6)])
         for sample in r["health"]:
@@ -473,3 +476,56 @@ def test_six_clients_register_and_reach_six_real_tables_with_bounded_queue(tmp_p
             await env.close()
 
     asyncio.run(exercise())
+
+
+def test_declaration_completion_window_and_split(tmp_path, monkeypatch):
+    import asyncio
+
+    from shengji.api.model_serving import run_model_search
+    from shengji.api.server import Room, _declare_logger
+
+    room = Room(log_dir=tmp_path, code="AAAA")
+
+    async def exercise():
+        for t in (99, 100, 699, 700):
+            monkeypatch.setattr("time.time", lambda t=t: t)
+            await run_model_search(lambda: asyncio.sleep(0), _declare_logger(room, 2, None, final=t == 699))
+            room.log_event("bot_timing", acted=True, compute_seconds=t / 1000)
+
+    asyncio.run(exercise())
+    data = bench.room_timings(tmp_path, "AAAA", 100, elapsed=600)
+    assert data["timings"] == [0.1, 0.699]
+    assert [(d["t"], d["final"]) for d in data["declarations"]] == [(0, False), (599, True)]
+    off, on, boxes = _capped_runs()
+    on[0]["per_room"][0]["declarations"] = data["declarations"]
+    assert not bench.refusals(on[0], FLOORS)
+    data["declarations"][0].update(elapsed_s=0.1, queue_s=0.01)
+    data["declarations"][1].update(elapsed_s=0.52, queue_s=0.02)
+    result = bench.compare(off, on, boxes)
+    assert result["verdict"] == "PASS"
+    assert result["worker_answers_per_minute"] == pytest.approx([400 * 60 / 600.2] * 2)
+    splits = result["declarations"]
+    assert splits["on"]["all"]["elapsed_s"]["n"] == 5
+    assert splits["on"]["all"]["elapsed_s"]["p99"] == 0.52
+    assert splits["on"]["final"]["execution_s"]["p99"] == 0.5
+    assert splits["on"]["final"]["queue_s"]["p99"] == 0.02
+    assert splits["off"]["final"]["elapsed_s"]["p99"] is None
+    assert splits["off"]["mid_deal"]["over_150ms"] == 0
+    assert splits["on"]["final"]["over_150ms"] == 1
+
+
+@pytest.mark.parametrize("arm", ["off", "on"])
+def test_cap_requires_valid_declaration_evidence_in_each_room(tmp_path, arm):
+    off, on, boxes = _capped_runs()
+    report = (off if arm == "off" else on)[1]
+    room = report["per_room"][1]
+    row = room.pop("declarations")[0]
+    changes = (
+            {"room": "AAAA"}, {"event": "cancelled"}, {"event": "error"}, {"final": 1},
+            {"t": -0.1}, {"t": report["elapsed_s"]}, {"elapsed_s": float("inf")},
+            {"queue_s": None}, {"queue_s": float("nan")}, {"queue_s": -0.01}, {"queue_s": 0.16})
+    for bad in [None, [], [None]] + [[{**row, **change}] for change in changes]:
+        room["declarations"] = bad
+        assert _judge(report, tmp_path)[0] == 3
+        report["verdict"] = "VALID"
+        assert bench.compare(off, on, boxes)["verdict"] == "REFUSED"

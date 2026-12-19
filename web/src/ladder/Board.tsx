@@ -122,7 +122,6 @@ function BotPage({ profile }: { profile: Profile }) {
   const locale = useLocale();
   const { bot, standing, history } = profile;
   return <>
-    <a href="/ladder">‹ {t("watch.ladder")}</a>
     <h1><bdi>{bot.name}</bdi> <small>{t("watch.beta")}</small></h1>
     <div className="status">
       {(!standing || standing.provisional) && <small className="new-bot">{t("watch.newBot")}</small>}
@@ -168,7 +167,7 @@ export default function Board({ botId }: { botId?: string }) {
     <p role="status">{t(data === "loading" ? "common.loading" : "watch.boardFailed")}</p>
     {botId && data === "failed" && <a href="/ladder">{t("watch.ladder")}</a>}
   </>;
-  if ("bot" in data) return <SiteFrame><BotPage profile={data} /></SiteFrame>;
+  if ("bot" in data) return <SiteFrame back><BotPage profile={data} /></SiteFrame>;
   return <SiteFrame>
     <h1>{t("watch.ladder")} <small>{t("watch.beta")}</small></h1>
     {data.fit && <p>{t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}

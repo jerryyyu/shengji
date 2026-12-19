@@ -24,8 +24,16 @@
   text-underline-offset: 3px;
 }
 .ladder-site-top a:first-child {
-  color: var(--gold);
+  color: var(--text-strong);
   font-size: 20px;
   font-weight: 700;
   text-decoration: none;
+}
+.ladder-site-top a:last-child {
+  background: var(--gold);
+  color: var(--ground);
+  font-weight: 600;
+  text-decoration: none;
+  padding: 0 16px;
+  border-radius: var(--r-pill);
 }

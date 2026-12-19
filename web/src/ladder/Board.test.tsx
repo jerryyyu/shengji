@@ -35,6 +35,9 @@ it("keeps the published order and shows a half-width only on estimates", async (
   expect(board.textContent).not.toContain("hidden");
   expect(board.querySelector("caption")).toBeNull();
   expect(board.querySelector("header a")?.getAttribute("href")).toBe("/");
+  expect(board.querySelector("header a:last-child")?.textContent).toBe("Play");
+  expect([...board.querySelectorAll("footer a")].map(a => a.getAttribute("href")))
+    .toEqual(["/rules", "/guides", "/privacy", "/terms"]);
   expect(board.querySelector("footer a[href='/privacy']")).not.toBeNull();
   expect(rows[1].querySelector(".new-bot")?.textContent).toBe("New");
   expect(board.querySelector("bot")).toBeNull();
@@ -73,8 +76,8 @@ it("separates live placement progress from published estimates and never links a
   expect(page.textContent).toContain("30 / 30");
   expect(page.textContent).toContain("New");
   expect(page.textContent).not.toContain("hidden");
-  expect(page.querySelectorAll(".ladder-content a")).toHaveLength(1);
-  expect(page.querySelector(".ladder-content a")?.getAttribute("href")).toBe("/ladder");
+  expect(page.querySelectorAll(".ladder-content a")).toHaveLength(0);
+  expect(page.querySelector("header a")?.getAttribute("href")).toBe("/ladder");
   expect([...page.querySelectorAll("progress")].map(p => [p.value, p.max])).toEqual([[30, 30], [1, 3]]);
   expect(page.textContent).toContain("1 / 3");
   const older = await profile({ ...data, placement_target: undefined });

@@ -579,7 +579,7 @@ switch between accounts included, and goes once as whoever that leaves signed in
 ## Bot ladder
 
 When enabled, the standalone web page at `/ladder` shows Beta and the latest public
-standings. The standings, profile and game list share links to the site, guides, support,
+standings. The standings, profile and game list share a Play link and links to rules, guides,
 privacy and terms. Full-screen replay keeps the watch controls. New bots have a gold
 outline and follow the ranked field without a rank. Whole-number ratings show the
 95% interval half-width. Fixed anchors omit it. Recent games from the current engine link

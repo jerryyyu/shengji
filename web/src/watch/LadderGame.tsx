@@ -52,7 +52,7 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
     </div>;
   }
   return <main className="ladder-game">
-    <SiteFrame>
+    <SiteFrame back>
     <div className="ladder-game-label"><span className="ladder-beta">{t("watch.beta")}</span> {t("watch.replay")}</div>
     {typeof page === "string" ? <>
       <p role="status">{t(page === "loading" ? "common.loading" : "watch.failed")}</p>

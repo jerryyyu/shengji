@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { SUIT_SYMBOL } from "../components/Card";
 import { useT } from "../i18n";
 import { usePhoneLayout } from "../phoneLayout";
 import WatchScreen, { load, type Loaded } from "./WatchScreen";
@@ -7,7 +8,7 @@ import "./ladder.css";
 
 interface Listing {
   players: string[];
-  rounds: { round: number; winner_team: number; level_change: number }[];
+  rounds: { round: number; winner_team: number; level_change: number; banker: number; trump: string }[];
 }
 
 type Page = { list: Listing } | { replay: Loaded } | "loading" | "failed" | "disabled";
@@ -60,11 +61,14 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
         <small>{t("me.games.vs")}</small>
         <span>{t("watch.partnership", { a: page.list.players[1], b: page.list.players[3] })}</span>
       </h1>
-      <ol>{page.list.rounds.map(({ round: n, winner_team: team, level_change: gain }) =>
+      <ol>{page.list.rounds.map(({ round: n, winner_team: team, level_change: gain, banker, trump }) =>
         <li key={n}><a href={`${base}/${n}`}>
           <strong>{t("me.games.round", { n })}</strong>
-          <span>{t("watch.partnership", { a: page.list.players[team], b: page.list.players[team + 2] })}</span>
-          <b>+{gain}</b><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
+          <span>{t("watch.partnership", { a: page.list.players[team], b: page.list.players[team + 2] })}
+            <small>{t("me.replay.trump")} {trump === "NT" ? t("table.nt") : SUIT_SYMBOL[trump] ?? trump}
+              {" · "}{t("me.replay.banker")} <bdi>{page.list.players[banker]}</bdi></small>
+          </span>
+          <b>{gain === 0 ? "—" : `+${gain}`}</b><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
             <path fill="currentColor" d="M4 2 L15 8 L4 14 Z" />
           </svg>
         </a></li>)}</ol>

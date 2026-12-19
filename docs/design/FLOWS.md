@@ -579,7 +579,7 @@ switch between accounts included, and goes once as whoever that leaves signed in
 ## Ladder game replays
 
 With the ladder enabled, web visitors at `/ladder/games/<game>` see Beta, the two teams and
-a link per finished round showing the winners and levels gained. A round opens at
+a link per finished round showing trump, banker, winners and levels gained (— for zero). A round opens at
 `/ladder/games/<game>/<round>` in the watch player. The round card advances within that game
 after the usual hold or on Next round. The final card stays. Leave returns to the list.
 No live spectator session, human queue, native entry or lobby link.

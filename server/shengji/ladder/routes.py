@@ -535,7 +535,7 @@ async def round_list(game_id: str, request: Request) -> dict[str, Any]:
             raise ApiError(404, "not_found", "no replayable finished game with that id")
         names = [bot.name if (bot := ladder.store.bot(b)) else b for b in row.seats]
         return {"players": names, "rounds": [{"round": r.round_no, "winner_team": r.winner_team,
-                                              "level_change": r.level_change}
+                                              "level_change": r.level_change, "trump": r.trump, "banker": r.banker}
                                              for r in ladder.store.rounds(game_id)]}
 
     return await ladder.db(listing)

@@ -468,7 +468,8 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path, m
         listing = (await env.call("GET", path)).json()
         assert listing == {"players": [s["name"] for s in doc["game"]["seats"]],
                            "rounds": [{"round": r["round_no"], "winner_team": r["winner_team"],
-                                       "level_change": r["level_change"]} for r in doc["rounds"]]}
+                                       "level_change": r["level_change"], "trump": r["trump"], "banker": r["banker"]}
+                                      for r in doc["rounds"]]}
         n = len(doc["rounds"])
         assert (await env.call("GET", f"{path}/{n + 1}")).status_code == 404
         for number in {1, n}:

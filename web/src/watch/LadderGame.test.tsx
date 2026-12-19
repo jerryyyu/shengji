@@ -54,13 +54,19 @@ describe("ladder replay", () => {
 
   it("links directly to rounds and displays the winning partnership", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({
-      players: feed.players, rounds: [{ round: 1, winner_team: 1, level_change: 2 }],
+      players: feed.players, rounds: [
+        { round: 1, winner_team: 1, level_change: 2, banker: 0, trump: "H" },
+        { round: 2, winner_team: 0, level_change: 0, banker: 3, trump: "NT" },
+      ],
     })));
     await act(async () => root.render(<LadderGame game={game} initial={0} />));
-    const link = host.querySelector("a");
+    const link = host.querySelector("ol a");
     expect(link?.getAttribute("href")).toBe(`${path}/1`);
     expect(link?.textContent).toContain("Li & Lin");
     expect(link?.textContent).toContain("+2");
+    expect(link?.textContent).toContain("Trump ♥ · Banker Mei");
+    expect(host.querySelector("li:last-child b")?.textContent).toBe("—");
+    expect(host.querySelector("li:last-child small")?.textContent).toContain("Banker Lin");
   });
 
   it("hides the page if the ladder was disabled", async () => {

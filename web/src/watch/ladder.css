@@ -37,5 +37,6 @@
 }
 .ladder-game a strong { color: var(--text-strong); }
 .ladder-game a span:first-of-type { color: var(--text-2); overflow-wrap: anywhere; }
+.ladder-game li small { display: block; color: var(--text-dim); margin-top: 4px; }
 .ladder-game a:hover { background: var(--raised-on); }
 .ladder-game a:focus-visible { outline: 2px solid var(--gold); }

@@ -296,6 +296,18 @@ class LadderStore:
             conn.execute("COMMIT")
             return out
 
+    def paused(self) -> bool:
+        """The last committed operator setting survives server restarts."""
+        with closing(self._open()) as conn:
+            row = conn.execute("SELECT paused FROM ladder_controls ORDER BY id DESC LIMIT 1").fetchone()
+            return bool(row and row[0])
+
+    def set_paused(self, *, paused: bool) -> None:
+        def write(conn: sqlite3.Connection) -> None:
+            conn.execute("INSERT INTO ladder_controls(changed_at, paused) VALUES (?, ?)", (self._now(), int(paused)))
+
+        self._write(write)
+
     def schema_version(self) -> int:
         with closing(self._open()) as conn:
             return self._stored_version(conn)

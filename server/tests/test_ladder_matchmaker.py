@@ -18,7 +18,7 @@ import pytest
 
 from shengji.ladder import TABLES
 from shengji.ladder.config import LadderSettings
-from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, engine_digest
+from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, QueuePaused, engine_digest
 from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, LadderStore
 from shengji.ladder.table import LadderTable, LoopClock, Runtime
 from tests.ladder_routes_helpers import ADMIN, Env
@@ -208,6 +208,10 @@ def test_a_table_planned_before_a_pause_a_leave_or_a_shared_network_never_starts
             assert r.status_code == 200
             gate.go.set()
             assert await tick == []
+            if change == "pause":
+                assert not TABLES and running.status == "paused"
+                await env.ladder.mm.set_paused(paused=False)
+                running = TABLES[running.game_id]
             assert set(TABLES) == {running.game_id} and running.status == "active"
             [void] = env.store.games_with_status("void")
             assert void.result == {"refused": "paused" if change == "pause" else
@@ -460,7 +464,7 @@ def test_a_pause_and_a_leave_during_activation_answer_only_after_the_table_is_pu
             await asyncio.gather(pause, leave)
             [table] = await tick
             assert events[0] == "launch" and set(events[1:]) == {"pause", "leave"}
-            assert {table.game_id: table} == TABLES and mm.paused and env.ids["Bob"] not in mm.queue
+            assert not TABLES and table.status == "paused" and mm.paused and env.ids["Bob"] not in mm.queue
         finally:
             await env.close()
 
@@ -655,6 +659,60 @@ def test_last_forfeit_frees_the_slot_after_committing_the_full_replay(tmp_path):
             await env.queued("Bob", "203.0.113.1")
             [other] = await mm.tick()
             assert other.game_id != table.game_id
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_cancelled_operator_request_finishes_pause_and_refuses_a_waiting_join(tmp_path):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            mm = env.ladder.mm
+            [table] = await mm.tick()
+            await env.register("Bob", "203.0.113.1")
+            bot = env.store.bot(env.ids["Bob"])
+            assert bot is not None
+            gate = _gate(env, env.store.set_paused)
+            request = asyncio.create_task(mm.set_paused(paused=True))
+            await gate.held.wait()
+            request.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await request
+            assert mm.paused and table.status == "paused"
+            waiting = asyncio.create_task(mm.join(bot))
+            await settle()
+            assert not waiting.done()
+            gate.go.set()
+            with pytest.raises(QueuePaused):
+                await waiting
+            assert env.store.paused() and env.ids["Bob"] not in mm.queue
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("after", [False, True])
+def test_resume_only_publishes_after_confirmed_storage(tmp_path, monkeypatch, after):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            mm = env.ladder.mm
+            [table] = await mm.tick()
+            await mm.set_paused(paused=True)
+            _fail(monkeypatch, env.store, "set_paused", after=after)
+            if after:
+                await mm.set_paused(paused=False)
+                assert not mm.paused and not env.store.paused()
+                assert list(TABLES) == [table.game_id]
+            else:
+                with pytest.raises(sqlite3.OperationalError):
+                    await mm.set_paused(paused=False)
+                assert mm.paused and env.store.paused() and not TABLES
         finally:
             await env.close()
 

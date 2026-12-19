@@ -500,7 +500,7 @@ The server is a **single stateful process**: rooms and games live in memory, and
 |---|---|
 | exactly one instance: no replicas, autoscaling or serverless | two instances would each hold half the rooms |
 | deploy when quiet (0 rooms) | a restart drops games ("That game has ended.") |
-| with the ladder on, pause it first (`POST /api/ladder/admin/pause`, Bearer `SHENGJI_LADDER_ADMIN_TOKEN`) | no new ladder match starts; running ones resume from their logs after the restart, so human rooms stay the only hard gate |
+| with the ladder on, pause it first (`POST /api/ladder/admin/pause`, Bearer `SHENGJI_LADDER_ADMIN_TOKEN`) | require a successful response with `paused=true` and zero running tables. The pause survives restart. Only an authorized `POST /api/ladder/admin/resume` reopens matchmaking and restores active games from their logs with fresh deadlines. Preserve any prior operator hold |
 | TLS at the platform or proxy | the frontend picks `wss://` on https pages itself |
 | bot chosen by `SHENGJI_BOT` | source fallback is `mc` (N=10); Fly sets the served name |
 

@@ -18,8 +18,9 @@ from fastapi.testclient import TestClient
 
 from shengji.ladder import TABLES, ratings, routes
 from shengji.ladder.house import NAMES
-from shengji.ladder.store import LadderStore, RoundRow
+from shengji.ladder.store import ActionRow, LadderStore, RoundRow, StrikeRow
 from tests.ladder_routes_helpers import Env
+from tests.ladder_table_helpers import _new, _play_out
 
 # true strengths; the two anchors sit at their pins
 TRUE = {"h_random": 600.0, "b_low": 760.0, "b_mid": 900.0, "h_standard": 1000.0, "h_r56": 1059.0,
@@ -113,6 +114,61 @@ def test_provisional_needs_thirty_rounds_and_three_distinct_partners():
     assert provisional(["b_new"], 60)  # a bot seated as its own partner has no partner
     anchors = {r.bot_id: r for r in ratings.fit(rounds_with(three, 2)).ratings}
     assert not anchors["h_standard"].provisional and anchors["h_standard"].rounds == 2
+
+
+def test_first_round_forfeit_has_no_rating_effect(tmp_path):
+    table, clock = _new(tmp_path, remote=(2,))
+    asyncio.run(_play_out(table, clock, lambda _seat, _view: None))
+    store = table._rt.store
+    assert table.forfeited == {2}
+    assert store.rated_rounds() == []
+    assert store.rated_exposure("b_r2") == (0, 0)
+    assert ratings.refit(store) is None
+
+
+def test_first_forfeit_limits_all_seats_and_corrupt_game_is_skipped(tmp_path, caplog):
+    store = LadderStore(tmp_path / "ladder.db")
+    seats = ["a", "b", "c", "d"]
+    store.create_game(game_id="g", seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+    for seq, (seat, n) in enumerate(((0, 1), (0, 2), (1, 2), (0, 2), (1, 3), (1, 3))):
+        store.append_action(ActionRow("g", seq, n, seat, seq, "pass", (), auto=1),
+                            StrikeRow("g", seats[seat], seat, seq, "timeout"))
+    for n in range(1, 5):
+        store.record_round(RoundRow("g", n, 0, True, "S", 40, 0, 0, 1))
+    store.finish_game("g", status="finished", rated=True, result={"forfeited": [0, 1]})
+    observations = store.rated_rounds()
+    assert [(bots, r.round_no) for bots, r in observations] == [(seats, 1)]
+    assert [store.rated_exposure(b) for b in seats] == [(1, 1)] * 4
+    assert ratings.fit(observations).converged
+    store.create_game(game_id="bad", seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+    store.finish_game("bad", status="finished", rated=True, result={"forfeited": [3]})
+    assert store.rated_rounds() == observations
+    assert store.rated_exposure("a") == (1, 1)
+    assert "missing forfeit strike game=bad" in caplog.text
+    assert ratings.refit(store) is not None
+
+
+@pytest.mark.parametrize("payload", [
+    "{", "[]", '{"forfeited":null}', '{"forfeited":[false]}', '{"forfeited":[[0]]}',
+    '{"forfeited":[4]}', '{"forfeited":[0,0]}', '{"forfeited":"0"}',
+])
+def test_corrupt_result_is_local_to_one_game(tmp_path, payload):
+    store = LadderStore(tmp_path / "ladder.db")
+    for gid in ("bad", "good"):
+        store.create_game(game_id=gid, seed_secret=b"s" * 32, config={}, seats=list("abcd"), engine_digest="e")
+        for n in (1, 2):
+            store.record_round(RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1))
+        store.append_action(ActionRow(gid, 0, 2, 0, 1, "pass", (), auto=1),
+                            StrikeRow(gid, "a", 0, 1, "timeout"))
+        store.finish_game(gid, status="finished", rated=True, result={"forfeited": [0]})
+    with closing(store._open()) as conn, conn:
+        conn.execute("UPDATE ladder_games SET result_json = ? WHERE id = 'bad'", (payload,))
+
+    assert store.forfeits("a") == (1, None)
+    assert ratings.refit(store) is not None
+    assert [r.game_id for _, r in store.rated_rounds()] == ["good"]
+    assert store.rated_exposure("a") == (1, 1)
+    assert [game["id"] for game in store.recent_games("a")] == ["good"]
 
 
 def test_only_finished_rated_games_count(tmp_path):
@@ -314,6 +370,46 @@ def test_the_matchmaker_refits_on_its_first_tick_and_then_hourly(tmp_path):
             await env.drive(lambda: env.store.latest_fit() != first)
             latest = env.store.latest_fit()
             assert latest is not None and latest.n_rounds == 240 and env.clock.t >= ratings.FIT_EVERY_S
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_forfeit_pause_survives_restart_and_ages_from_third_event(tmp_path):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Silent", "192.0.2.7")
+            bot = env.ids["Silent"]
+            for i in range(3):
+                env.clock.t += 60
+                gid = f"game{i}"
+                env.store.create_game(game_id=gid, seed_secret=b"s" * 32, config={},
+                                      seats=[bot, "b", "c", "d"], engine_digest="e")
+                for seq in range(3):
+                    env.store.append_action(ActionRow(gid, seq, 1, 0, seq, "pass", (), auto=1),
+                                            StrikeRow(gid, bot, 0, seq, "timeout"))
+                env.store.finish_game(gid, status="finished", rated=False, result={"forfeited": [0]})
+                if i < 2:
+                    assert (await env.call("POST", "/queue", bot="Silent")).status_code == 200
+            until = int(env.now()) + 86400
+            me = (await env.call("GET", "/bots/me", bot="Silent")).json()
+            assert me["forfeits_24h"] == 3 and me["forfeit_cooldown_until"] == until
+            assert me["queue"]["paused"]
+            assert await env.ladder.mm.tick() == []
+            await env.stop()
+            await env.start()
+            env.clock.t += 86399
+            r = await env.call("POST", "/queue", bot="Silent")
+            assert r.status_code == 409 and r.headers["retry-after"] == "1"
+            assert r.json()["error"]["reason"] == "forfeit_cooldown"
+            assert env.store.forfeits(bot) == (1, until)
+            assert await env.ladder.mm.tick() == []
+            env.clock.t += 1
+            assert env.store.forfeits(bot) == (0, None)
+            assert (await env.call("POST", "/queue", bot="Silent")).status_code == 200
+            assert len(await env.ladder.mm.tick()) == 1
         finally:
             await env.close()
 

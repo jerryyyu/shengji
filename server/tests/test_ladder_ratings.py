@@ -232,7 +232,12 @@ def test_placement_updates_between_fits_without_publishing_a_rank_early(tmp_path
             assert profile["standing"]["rounds"] == 30 and profile["rounds"] == 40
             assert profile["placement_needed"] == {"rounds": 0, "partners": 0}
             assert profile["rank"] is None
+            assert profile["history"] == [{"at": int(env.now()), "rating": profile["standing"]["rating"],
+                                           "rounds": 30, "provisional": True}]
             ratings.refit(env.store)
+            updated = (await env.call("GET", f"/bots/{bot}")).json()
+            assert updated["history"] == [{"at": int(env.now()), "rating": updated["standing"]["rating"],
+                                           "rounds": 40, "provisional": False}]
             assert (await env.call("GET", "/bots/me", bot="Builder")).json()["rank"] is not None
         finally:
             await env.close()

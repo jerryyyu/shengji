@@ -71,6 +71,23 @@ def test_first_lead_gelu_keeps_libc_rounding_at_intervals_and_midpoints():
     assert got.tobytes() == want.tobytes()
 
 
+def test_first_lead_gelu_owns_its_workspace_even_when_falling_back():
+    kernel = pytest.importorskip("shengji.ai._cwv_math").gelu_float32
+    x = np.array([[-8.0, -0.0, 0.0, 8.0], [-0.3, 0.1, 0.5, 1.5]], dtype=np.float32)
+    x.setflags(write=False)
+    for values in (x, x.T, x[:, ::-1]):
+        before = values.tobytes()
+        result = kernel(values)
+        assert result.tobytes() == unified_numpy._gelu(values).tobytes()
+        assert not np.shares_memory(result, values)
+        assert values.tobytes() == before
+    late = x.copy()
+    late[-1, -1] = np.nan
+    before = late.tobytes()
+    assert kernel(late) is None
+    assert late.tobytes() == before
+
+
 def test_first_lead_gelu_preserves_numpy_scalar_promotion(monkeypatch):
     def reject_scalar(_):
         pytest.fail("Native GELU requires array scalar-promotion rules")

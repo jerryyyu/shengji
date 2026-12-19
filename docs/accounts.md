@@ -85,8 +85,17 @@ default) that sends one `PATCH` on create/join. Guests see none of this.
 
 Security notes: the client id is public; there is no client secret anywhere.
 Tokens are never logged (refusals carry only a short reason code). The login
-endpoint is rate-limited in memory per client IP (10/min; Fly's
-`Fly-Client-IP` header names the client). CSRF: Lax cookies plus a JSON POST
+endpoint allows 10 attempts per minute per client address in memory.
+HTTP, WebSocket and ladder limits share `accounts.client_ip`. Keep the Fly
+HTTP service as the only ingress to the IPv4 listener. On Fly the
+[proxy sets the client address](https://fly.io/docs/networking/request-headers/)
+and [overwrites the incoming field](https://community.fly.io/t/security-guidance-verifying-fly-proxy-socket-peers-and-forwarded-headers/28891).
+The server uses the socket peer off Fly or if the stamp is missing or ambiguous.
+Keep `FLY_APP_NAME` unset on direct listeners. Revisit this boundary before
+adding another proxy, private listener or alternate server entry point.
+A shared address can group unrelated players, so treat it as a quota signal.
+
+CSRF: Lax cookies plus a JSON POST
 (a cross-site form cannot send it; no CORS headers are emitted, so a
 cross-origin fetch is refused by the browser). The one exception is
 `POST /api/nearby-log`, which answers exactly `capacitor://localhost` (the

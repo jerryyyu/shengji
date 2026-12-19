@@ -5128,6 +5128,6 @@ if dist.is_dir():
 
 def main() -> None:
     import uvicorn
-    uvicorn.run("shengji.api.server:app", host="0.0.0.0", port=8000,
+    uvicorn.run("shengji.api.server:app", host="0.0.0.0", port=8000, proxy_headers=False,
                 ws_max_size=limits.WS_MAX_BYTES,
                 ws_ping_interval=WS_PING_INTERVAL, ws_ping_timeout=WS_PING_TIMEOUT)

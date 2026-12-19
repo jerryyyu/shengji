@@ -47,7 +47,7 @@ some close, and a queue start, by Play with bots or a due waiting table, stays
 in the queue with its table and seats, and starts once one closes; a due start
 tells each person once).
 
-Per client address (`Fly-Client-IP`): at most 40 open sockets (past it the
+Per [client address](docs/accounts.md) the limits are 40 open sockets (past it the
 handshake is refused with close code 1013), 12 live rooms it created and 30
 creates per 10 minutes, 120 code lookups (`table_peek`, `table_join` to a room)
 per minute and 30 lookups of codes that name nothing per 10 minutes (then

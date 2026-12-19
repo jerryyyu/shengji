@@ -24,6 +24,7 @@ COOKIE_VALUE = "session-token-that-must-not-be-read"
 @pytest.fixture()
 def nearby(tmp_path, monkeypatch):
     """A private root, fresh limiters and a fresh sweep clock."""
+    monkeypatch.setenv("FLY_APP_NAME", "shengji")
     from shengji.api import accounts, nearby_logs
 
     monkeypatch.setenv(nearby_logs.ROOT_ENV, str(tmp_path / "nearby"))

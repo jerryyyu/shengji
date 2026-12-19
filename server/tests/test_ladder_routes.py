@@ -239,6 +239,51 @@ def test_every_error_code_of_the_spec(tmp_path):
     assert seen == SPEC_CODES
 
 
+@pytest.mark.parametrize("pause", [False, True])
+def test_first_view_of_a_timed_turn_can_be_answered_once(tmp_path, monkeypatch, pause):
+    async def body(env: Env) -> None:
+        await env.queued("Ann", "198.51.100.1")
+        await env.ladder.mm.tick()
+        table, seat = env.table_of("Ann")
+        reached, release = asyncio.Event(), asyncio.Event()
+        original = table._remote
+
+        async def before_open(who, kind):
+            if who == seat and kind == "declare":
+                reached.set()
+                await release.wait()
+            await original(who, kind)
+
+        monkeypatch.setattr(table, "_remote", before_open)
+        try:
+            await env.drive(reached.is_set)
+            rev = table.rev
+            path = f"/games/{table.game_id}"
+            active = (await env.call("GET", "/games/active", bot="Ann")).json()
+            poll = asyncio.create_task(env.call("GET", f"{path}/view?after_rev={rev - 1}&wait=25", bot="Ann"))
+            await settle()
+            assert not poll.done()
+            assert active["games"][0]["to_act"] is False
+            if pause:
+                await table.stop()
+                await settle()
+                assert poll.done()
+                paused = poll.result().json()
+                assert paused["status"] == "paused" and paused["decision"] is None
+                return
+        finally:
+            release.set()
+        await env.drive(poll.done)
+        view = poll.result().json()
+        assert view["rev"] == rev and view["decision"]["deadline_ms"] > 0
+        reply = await env.call("POST", f"{path}/action", bot="Ann",
+                               json={"rev": rev, "action": {"type": "pass"}})
+        assert reply.status_code == 200 and not reply.json()["duplicate"]
+        assert table.strikes(seat).in_row == 0
+
+    run(tmp_path, body)
+
+
 def test_a_forfeited_seat_is_refused_as_not_its_turn(tmp_path, monkeypatch):
     async def body(env: Env) -> None:
         await env.queued("Ann", "198.51.100.1")

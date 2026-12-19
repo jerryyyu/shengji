@@ -456,7 +456,7 @@ async def game_view(game_id: str, request: Request) -> dict[str, Any]:
     ladder.limit(ladder.limits.view, bot.id)
     table, seat = await ladder.seat(bot, game_id)
     await ladder.view(table, (bot.id, game_id), after=after, wait=wait if after is not None else 0.0)
-    return table.view(seat)
+    return await table.remote_view(seat)
 
 
 @router.post("/games/{game_id}/action")

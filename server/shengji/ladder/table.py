@@ -254,7 +254,25 @@ class LadderTable:
                        limit_in_row=self.config.strikes_in_row)
 
     def view(self, seat: int) -> dict[str, Any]:
-        return seat_view(self, seat, forfeited=seat in self._forfeit)
+        remote = not self.seats[seat].house
+        timed = self._rnd.phase != "deal"
+        can_act = seat not in self._forfeit and (not remote or not timed or seat in self._open)
+        return seat_view(self, seat, can_act=can_act)
+
+    async def remote_view(self, seat: int) -> dict[str, Any]:
+        """Publish a timed turn only once its answer can be accepted.
+
+        Applying the previous action wakes readers before the driver opens
+        the next clock. Both events share a revision, so returning an empty
+        decision in between would strand a reader polling past that revision.
+        """
+        while self.status == "active" and seat not in self._open and seat not in self._forfeit:
+            rnd = self._rnd
+            owner = rnd.banker if rnd.phase == "bury" else rnd.turn
+            if rnd.phase not in ("declare", "bury", "play") or owner != seat or self.seats[seat].house:
+                break
+            await self._changed.wait()
+        return self.view(seat)
 
     @property
     def forfeited(self) -> frozenset[int]:

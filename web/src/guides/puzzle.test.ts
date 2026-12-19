@@ -147,12 +147,12 @@ describe("a puzzle page with its script", () => {
 
   it("names neither bot's play, nor the answer in the tab title, before the pick", () => {
     const cases: [string, string, string, string][] = [
-      ["en", "tough-bury-short-suits", "A is our bot's choice", "Toughest decisions 1: what would you bury? | Sheng Ji guides"],
-      ["en", "tough-keep-the-big-jokers", "This is our bot's play", "Toughest decisions 4: what would you play? | Sheng Ji guides"],
-      ["zh", "tough-dont-feed-the-trick", "这是规则机器人的出法", "难题精选 3：你出什么？ | 升级攻略"],
-      ["zh", "tough-keep-the-big-jokers", "这是我们 AI 的出法", "难题精选 4：你出什么？ | 升级攻略"],
-      ["hant", "tough-dont-feed-the-trick", "這是規則機器人的出法", "難題精選 3：你出什麼？ | 升級攻略"],
-      ["hant", "tough-keep-the-big-jokers", "這是我們 AI 的出法", "難題精選 4：你出什麼？ | 升級攻略"],
+      ["en", "tough-bury-short-suits", "A is our bot's choice", "Toughest decisions 1: what would you bury?"],
+      ["en", "tough-keep-the-big-jokers", "This is our bot's play", "Toughest decisions 4: what would you play?"],
+      ["zh", "tough-dont-feed-the-trick", "这是规则机器人的出法", "难题精选 3：你出什么？"],
+      ["zh", "tough-keep-the-big-jokers", "这是我们 AI 的出法", "难题精选 4：你出什么？"],
+      ["hant", "tough-dont-feed-the-trick", "這是規則機器人的出法", "難題精選 3：你出什麼？"],
+      ["hant", "tough-keep-the-big-jokers", "這是我們 AI 的出法", "難題精選 4：你出什麼？"],
     ];
     for (const [lang, slug, hint, tab] of cases) {
       const html = page(lang as keyof typeof DIRS, slug);
@@ -223,7 +223,7 @@ describe("a puzzle page before the pick", () => {
 
   it("keeps the full title and lede in the static HTML and the <title>", () => {
     const html = page("en", "tough-feed-partners-throw");
-    expect(html).toContain("<title>Toughest decisions 2: partner's throw stands, so pile your points on it | Sheng Ji guides</title>");
+    expect(html).toContain("<title>Toughest decisions 2: partner's throw stands, so pile your points on it</title>");
     expect(html).toMatch(/<h1 data-pz-title="Toughest decisions 2: what would you play\?">Toughest decisions 2: partner's throw stands/);
     expect(html).toMatch(/<p class="sub" data-pz-lede>[^<]+<\/p>/);
     expect(html.replace(/<script>[\s\S]*?<\/script>/g, "")).not.toMatch(/data-pz-lede[^>]*hidden/);

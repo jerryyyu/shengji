@@ -1,11 +1,11 @@
 ---
-title: "8 Underrated Card Games for 4 Players, From Omi to Big Two"
-seotitle: "8 Underrated Card Games for 4 Players, From Omi to Big Two"
-description: "Compare eight little-known card games by deck and play style. Watch animated examples, from trumping an ace in Omi to beating a pair of aces in Big Two."
+title: "Little-Known Card Games: 8 Underrated Games Most People Have Never Heard Of"
+seotitle: "Little-Known Card Games: 8 Underrated Games Most People Have Never Heard Of"
+description: "Eight lesser-known card games from Sri Lanka to Ecuador, and what makes each worth learning, like a trump called on half a hand or a 9 that beats the ace."
 slug: underrated-card-games
 order: 22
 related: [card-game-tier-list, best-trick-taking-card-games, card-games-around-the-world, how-to-play, counting-cards]
-updated: 2026-12-17
+updated: 2026-12-18
 published: 2026-11-29
 author: Jerry Yu
 lang: en
@@ -13,6 +13,8 @@ langs: en
 about: Card games
 schema: FAQPage
 ---
+
+> **What's the least-known card game here?** Omi, from Sri Lanka. Its only Wikipedia article is in Sinhala and drew 2,198 views in a year, against 817,379 for Bridge.
 
 You pick up ♦A, ♦K, ♦9 and ♠Q. Would you call diamonds as trump before you see the other half of your hand? That's the opening decision in [Omi](#6-omi-sri-lanka), a Sri Lankan favorite with just [2,198 Wikipedia views in a year](#how-often-each-game-is-looked-up).
 
@@ -298,7 +300,7 @@ Big Two is the exception on the list: it out-draws Spades, with about half its v
 
 ## Questions
 
-### What is the most unknown card game?
+### What is the least known card game?
 
 On this list, Omi. Sri Lanka's partnership game has a Wikipedia article only in Sinhala, and it drew 2,198 views in a year, against 817,379 for Bridge. Next is Cuarenta from Ecuador, with 8,881.
 
@@ -306,7 +308,11 @@ On this list, Omi. Sri Lanka's partnership game has a Wikipedia article only in 
 
 Nobody counts card players worldwide, so there's no exact answer. What can be counted is lookups: of the Wikipedia articles in our table, Omi's had the fewest views, then Cuarenta's. A game can be looked up rarely and still fill tables at home.
 
-### What are some niche card games?
+### What are some unpopular card games worth playing?
+
+Start with Omi, Cuarenta and Twenty-Nine, the three least looked-up of the main eight. In Omi you call trump after seeing half your hand. Cuarenta is a quick capturing game for a standard deck without the 8s, 9s and 10s. In Twenty-Nine the jack and 9 outrank the ace, and trump stays face down until someone asks to see it.
+
+### What are niche card games?
 
 Games with a big following in one place and little anywhere else. Omi, Cuarenta, Bid Whist, Tute, Klaverjas, Sueca and Sheng Ji all drew under 40,000 Wikipedia views in a year. Bid Whist is a different kind of niche: pagat.com describes it as very popular among African Americans, and nearly all its lookups are in English.
 

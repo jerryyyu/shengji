@@ -62,7 +62,7 @@ export function outputFile(path: string): string {
 const T = {
   en: {
     htmlLang: "en", ogLocale: "en_US", switchLabel: "English",
-    crumbsLabel: "Breadcrumb", titleSuffix: " | Sheng Ji guides",
+    crumbsLabel: "Breadcrumb",
     play: "Play now",
     home: "Home", hub: "Guides",
     rules: "/rules", rulesText: "The full rules",
@@ -80,7 +80,7 @@ const T = {
   },
   zh: {
     htmlLang: "zh-Hans", ogLocale: "zh_CN", switchLabel: "简体中文",
-    crumbsLabel: "导航", titleSuffix: " | 升级攻略",
+    crumbsLabel: "导航",
     play: "开始游戏",
     home: "首页", hub: "攻略",
     rules: "/rules/zh", rulesText: "完整规则",
@@ -98,7 +98,7 @@ const T = {
   },
   hant: {
     htmlLang: "zh-Hant", ogLocale: "zh_TW", switchLabel: "繁體中文",
-    crumbsLabel: "導覽", titleSuffix: " | 升級攻略",
+    crumbsLabel: "導覽",
     play: "開始遊戲",
     home: "首頁", hub: "攻略",
     rules: "/rules/zh", rulesText: "完整規則",
@@ -421,7 +421,7 @@ export function guidePage(guide: Guide, byKey: Map<string, Guide>): string {
     return `<li><a href="${guidePath(lang, slug)}">${esc(plain(g.meta.title))}</a></li>`;
   });
   return `${head({
-    lang, title: seoTitle ?? `${title}${t.titleSuffix}`, description, url, slug: meta.slug, langs: meta.langs,
+    lang, title: seoTitle ?? title, description, url, slug: meta.slug, langs: meta.langs,
     ogTitle: seoTitle ?? title, ogType: "article", ld: { "@context": "https://schema.org", "@graph": graph },
   })}
 <body>

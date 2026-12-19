@@ -4,7 +4,7 @@ description: "Eight card games for 4 players: Spades, Hearts, Euchre, Sheng Ji, 
 slug: card-games-for-4-players
 order: 24
 related: [underrated-card-games, card-game-tier-list, card-games-around-the-world, best-trick-taking-card-games, how-to-play]
-updated: 2026-12-03
+updated: 2026-12-18
 published: 2026-12-03
 author: Jerry Yu
 lang: en
@@ -111,6 +111,20 @@ caption: Hearts are trump. West has no spades, trumps with the ♥3 and takes 25
 **Why it's good with 4:** the auction is a language you and your partner share. It's the deepest game on this list and the slowest to learn well.
 
 **Start with:** rubber bridge at home, and learn the play before you worry about bidding systems.
+
+## Card games for 4 players with one deck
+
+Seven of the eight need only one ordinary deck. Four use all 52 cards and three take out the low ones. Sheng Ji is the only one that needs two.
+
+| Game | Cards | What you need |
+| --- | --- | --- |
+| Spades, Hearts, Big Two, Bridge | 52 | one standard deck |
+| Euchre | 24 | one deck, 9s to aces |
+| Durak | 36 | one deck, 6s to aces |
+| Jass | 36 | one deck, 6s to aces, or a Swiss-suited pack |
+| Sueca | 40 | one deck without the 8s, 9s and 10s |
+| Tichu | 56 | one deck plus four special cards, sold as a Tichu pack |
+| Sheng Ji | 108 | two decks with all four jokers |
 
 ## Also good with four
 

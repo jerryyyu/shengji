@@ -75,15 +75,12 @@ it("is one board with no period switch", async () => {
   expect(host.querySelector(".large-title")?.textContent).toBe("Leaderboard");
 });
 
-it("marks a ranked round this week with a quiet dot after the streak, dimming no row", async () => {
+it("shows the streak flame as the only activity mark, dimming no row", async () => {
   await render();
   const listed = [...host.querySelectorAll(".lb-list")[0].querySelectorAll(".lb-row")];
-  expect(listed.map((r) => r.querySelector(".lb-week") !== null)).toEqual([true, false, true, false]);
-  const dot = listed[0].querySelector(".lb-week")!;
-  // no visible word; a screen reader hears it
-  expect(dot.textContent).toBe("");
-  expect(dot.getAttribute("aria-label")).toBe("Played this week");
-  expect([...dot.parentElement!.children].map((c) => c.className)).toEqual(["lb-name-text", "streak-chip", "lb-week"]);
+  // a ranked round this week adds no dot; the streak flame alone marks activity
+  expect(host.querySelector(".lb-week")).toBeNull();
+  expect([...listed[0].querySelector(".lb-name")!.children].map((c) => c.className)).toEqual(["lb-name-text", "streak-chip"]);
   expect(listed.map((r) => r.className)).toEqual(["lb-row", "lb-row", "lb-row", "lb-row"]);
 });
 
@@ -154,7 +151,7 @@ it("shows a day streak of 2 or more as a flame and the number, after the name's 
     .toEqual([["Shrewd", "🔥5"], ["Bold", "🔥2"]]);
   // the flame follows the new chip and the you label, so a long name truncates first
   expect([...streaks[1].parentElement!.children].map((c) => c.className))
-    .toEqual(["lb-name-text", "lb-new", "streak-chip", "lb-week"]);
+    .toEqual(["lb-name-text", "lb-new", "streak-chip"]);
   const own = document.createElement("ul");
   host.appendChild(own);
   const ownRoot = createRoot(own);

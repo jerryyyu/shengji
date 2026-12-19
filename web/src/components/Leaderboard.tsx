@@ -27,13 +27,6 @@ export function DayStreak({ n }: { n: number | undefined }) {
   return n !== undefined && n >= STREAK_MIN ? <span className="streak-chip">🔥{n}</span> : null;
 }
 
-/** A ranked round in the last seven days: the presence line's green dot,
- *  smaller, at the name's end; no word, and no row is dimmed without one. */
-function PlayedThisWeek({ on }: { on: boolean | undefined }) {
-  const t = useT();
-  return on ? <span className="lb-week" role="img" aria-label={t("me.board.playedThisWeek")} /> : null;
-}
-
 /** One player. The top three's ranks sit on gold, silver and bronze discs. */
 export function Row({ row }: { row: LeaderRow }) {
   const t = useT();
@@ -51,7 +44,6 @@ export function Row({ row }: { row: LeaderRow }) {
         {row.you ? <span className="lb-you">{t("me.board.you")}</span> : null}
         {row.provisional ? <span className="lb-new" title={t("me.board.newTitle")}>{t("me.board.new")}</span> : null}
         <DayStreak n={row.streak} />
-        <PlayedThisWeek on={row.active_this_week} />
       </span>
       <span className="lb-rating">{ratingText(row.rating)}</span>
     </li>

@@ -360,8 +360,8 @@ def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path
         assert [g["id"] for g in games] == [f"g_{i:016x}" for i in range(21, 1, -1)]
         profile = (await env.call("GET", f"/bots/{bid}")).json()
         assert set(profile) == {"bot", "standing", "games", "rank", "rounds", "partners",
-                                "placement_needed", "page_url", "playing_now"}
-        assert profile["placement_needed"] == {"rounds": 30, "partners": 4}
+                                "placement_needed", "placement_target", "page_url", "playing_now"}
+        assert profile["placement_needed"] == {"rounds": 30, "partners": 3}
         assert profile["playing_now"] is False
         assert profile["bot"] == {"id": bid, "name": "Ann", "house": False}
         assert profile["standing"] is None
@@ -402,8 +402,9 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
         mine = (await env.call("GET", "/bots/me", bot="Ann")).json()
         assert mine["page_url"] == f"https://playshengji.com/ladder{path}"
         assert mine["rounds"] == profile["rounds"] == len(doc["rounds"])
+        assert mine["placement_target"] == profile["placement_target"] == {"rounds": 30, "partners": 3}
         assert mine["partners"] == profile["partners"] == 1
-        assert mine["placement_needed"] == {"rounds": max(0, 30 - mine["rounds"]), "partners": 3}
+        assert mine["placement_needed"] == {"rounds": max(0, 30 - mine["rounds"]), "partners": 2}
         assert mine["rank"] is None
         row = env.store.game(gid)
         assert row is not None

@@ -21,9 +21,11 @@ from dataclasses import asdict, fields
 from types import ModuleType, SimpleNamespace
 from typing import Any, TypeGuard
 
+from fastapi.routing import APIRoute
+
 from shengji.engine import legal as engine_legal
 from shengji.engine import round as engine_round
-from shengji.ladder import actions, config, keys, routes, table
+from shengji.ladder import actions, config, keys, matchmaker, ratings, routes, table
 from shengji.ladder import view as ladder_view
 from shengji.ladder.matchmaker import engine_digest, table_config
 
@@ -52,12 +54,26 @@ CONSTANTS: dict[str, tuple[Callable[[], object], str]] = {
                        "Names refused, as are names starting with `house`."),
     "description_max": (lambda: routes.DESCRIPTION_MAX, "Longest bot description."),
     "registrations_per_day": (lambda: routes.REGISTRATIONS_PER_DAY, "Bots one network may register per day."),
+    "placement_rounds": (lambda: ratings.PROVISIONAL_ROUNDS, "Rated rounds needed for placement."),
+    "placement_partners": (lambda: ratings.PROVISIONAL_PARTNERS, "Distinct partners needed for placement."),
+    "network_slots": (lambda: matchmaker.NETWORK_SLOTS, "Live queued bots allowed per network."),
     "key_prefix": (lambda: keys.KEY_PREFIX, "Every API key starts with this."),
 }
 
 
-def _calls(module: ModuleType, func: str) -> list[ast.Call]:
+def _public_tree(module: ModuleType) -> ast.Module:
+    """Exclude operator handlers from the same blocks that describe bot requests."""
     tree = ast.parse(inspect.getsource(module))
+    if module is routes:
+        private = {r.endpoint.__name__ for r in routes.router.routes
+                   if isinstance(r, APIRoute) and _auth(r.endpoint) is None}
+        tree.body = [node for node in tree.body
+                     if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or node.name not in private]
+    return tree
+
+
+def _calls(module: ModuleType, func: str) -> list[ast.Call]:
+    tree = _public_tree(module)
     return [n for n in ast.walk(tree)
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == func]
 
@@ -131,7 +147,7 @@ def _md_cell(text: str) -> str:
 
 def _failed_auth_messages() -> list[str]:
     """The messages bots can get from ``_failed_auth`` (the admin one aside)."""
-    calls = [n for n in ast.walk(ast.parse(inspect.getsource(routes)))
+    calls = [n for n in ast.walk(_public_tree(routes))
              if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "_failed_auth"]
     texts = [_text(c.args[1], routes) for c in calls]
     return [t for t in texts if t and "admin" not in t]
@@ -174,7 +190,7 @@ def render_limits() -> str:
     """Each bucket's limit and how it is keyed, read from the ``limit``
     calls in the routes (failed authentication counts per address)."""
     keyed: dict[str, set[str]] = {"auth_fail": {"ip"}}
-    for node in ast.walk(ast.parse(inspect.getsource(routes))):
+    for node in ast.walk(_public_tree(routes)):
         if _is_limit_call(node):
             bucket = node.args[0]
             assert isinstance(bucket, ast.Attribute)

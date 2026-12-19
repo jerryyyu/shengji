@@ -797,11 +797,19 @@ describe("the table", () => {
     }
   });
 
+  const nextLayoutFrame = async () => {
+    await act(async () => {
+      if (vi.isFakeTimers()) vi.advanceTimersToNextFrame();
+      else await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+    });
+  };
+
   it("steps off a spot cards land on", async () => {
     await draw(table(state()));
     const was = spotOf(1);
     rects["trick-play"] = { x: was.x - 6, y: was.y - 6, w: 60, h: 60 };
     await draw(table(state({ trick: { leader: 1, plays: [{ seat: 1, cards: ["HA"] }] } } as Partial<GameState>)));
+    await nextLayoutFrame();
     const now = spotOf(1);
     expect(now).not.toEqual(was);
     expect(clear(now, 56, false, layout())).toBe(true);
@@ -817,12 +825,14 @@ describe("the table", () => {
       // cards over the whole of seat 1's corner: it has nowhere clear to stand
       rects["trick-play"] = { x: 0, y: 40, w: 340, h: 225 };
       await draw(table(state({ trick: { leader: 1, plays: [{ seat: 1, cards: ["HA"] }] } } as Partial<GameState>)));
+      await nextLayoutFrame();
       expect(host.querySelector('.tc-seat[data-seat="1"]')).not.toBeNull();
       const out = spotOf(1);
       expect(meets(figureBox(out, 56, false), rects["trick-play"])).toBe(false);
       expect(clear(out, 56, false, { ...layout(), obstacles: [...layout().obstacles, rects["trick-play"]] })).toBe(true);
       rects["trick-play"] = { x: 0, y: 0, w: 0, h: 0 };
       await draw(table(state({ trick: { leader: 2, plays: [] } } as Partial<GameState>)));
+      await nextLayoutFrame();
       const w = host.querySelector<HTMLElement>('.tc-seat[data-seat="1"] .tc-walk')!;
       expect(spotOf(1)).toEqual(out);
       await act(async () => { await new Promise((r) => setTimeout(r, RETURN_MS + 100)); });
@@ -853,6 +863,7 @@ describe("the table", () => {
       const to = spotOf(1);
       rects["trick-play"] = { x: to.x - 4, y: to.y - 4, w: 50, h: 50 };
       await act(async () => { root.render(table(state({ trick: { leader: 1, plays: [{ seat: 1, cards: ["HA"] }] } } as Partial<GameState>))); });
+      await nextLayoutFrame();
       expect(flight.every((a) => a.cancel.mock.calls.length >= 1)).toBe(true);
       expect(clear(spotOf(1), 56, false, layout())).toBe(true);
     } finally {
@@ -1232,6 +1243,7 @@ describe("the table", () => {
       rects["trick-play"] = { ...landing, x: flying.x, y: flying.y };
       (host.querySelector(".trick-play") as HTMLElement).style.transform = `matrix(1, 0, 0, 1, ${flying.x - landing.x}, ${flying.y - landing.y})`;
       await render(state({ trick: { leader: 1, plays: [{ seat: 1, cards: ["HA"] }] } } as Partial<GameState>));
+      await nextLayoutFrame();
       expect(walks("1")).toHaveLength(1);
       await advance(500);
       expect(meets(boxOf(1, 56), landing)).toBe(false);
@@ -1337,6 +1349,7 @@ describe("the table", () => {
       rects["trick-play"] = { x: end.x + 4, y: end.y + 10, w: 24, h: 24 };
       const before = walks("0").length;
       await render(state({ trick: { leader: 1, plays: [{ seat: 1, cards: ["HA"] }] } } as Partial<GameState>));
+      await nextLayoutFrame();
       const hop = walks("0").slice(before);
       expect(hop).toHaveLength(1);
       expect(hop[0].ms).toBeLessThanOrEqual(500);
@@ -1535,6 +1548,7 @@ describe("the table", () => {
       // cards cover the tapped spot and your corner: yours hops to the nearest clear spot
       rects["trick-play"] = { x: 0, y: 40, w: 340, h: 225 };
       await render(state({ players: bots, trick: { leader: 1, plays: [{ seat: 1, cards: ["HA"] }] } } as Partial<GameState>));
+      await nextLayoutFrame();
       expect(clear(spotOf(0), 44, true, layout())).toBe(true);
       // the cards clear and a person takes the left seat
       rects["trick-play"] = { x: 0, y: 0, w: 0, h: 0 };
@@ -1701,11 +1715,27 @@ describe("the table", () => {
       expect(back).toEqual([]);
     });
 
+    it("coalesces consecutive plays into one felt measurement on the next frame", async () => {
+      await render(state());
+      await nextLayoutFrame();
+      const felt = host.querySelector(".felt");
+      const reads = () => spy.mock.contexts.filter((node: unknown) => node === felt).length;
+      const before = reads();
+      const lead = { seat: 1, cards: ["HA"] };
+      await render(state({ trick: { leader: 1, plays: [lead] } }));
+      await render(state({ trick: { leader: 1, plays: [lead, { seat: 2, cards: ["HK"] }] } }));
+      expect(reads()).toBe(before);
+      await nextLayoutFrame();
+      expect(reads()).toBe(before + 1);
+    });
+
     it("a real new obstacle over a figure still walks it clear within half a second, and it does not walk back within 1 s", async () => {
       await render(state());
       const was = spotOf(1);
       rects["trick-play"] = { x: was.x + 4, y: was.y + 10, w: 24, h: 24 };
       await render(state({ trick: { leader: 1, plays: [{ seat: 1, cards: ["HA"] }] } } as Partial<GameState>));
+      expect(walks("1")).toHaveLength(0);
+      await nextLayoutFrame();
       expect(walks("1")).toHaveLength(1);
       await advance(500);
       const out = spotOf(1);
@@ -1722,6 +1752,7 @@ describe("the table", () => {
       const was = spotOf(1);
       rects["trick-play"] = { x: was.x + 4, y: was.y + 10, w: 24, h: 24 };
       await render(state({ trick: { leader: 1, plays: [{ seat: 1, cards: ["HA"] }] } } as Partial<GameState>));
+      await nextLayoutFrame();
       const step = walks("1");
       expect(step).toHaveLength(1);
       expect(step[0].frames[0].transform).toBe(`translate(${was.x}px, ${was.y}px)`);
@@ -1743,6 +1774,7 @@ describe("the table", () => {
       try {
         rects["trick-play"] = { x: dest.x + 4, y: dest.y + 10, w: 24, h: 24 };
         await render(state({ trick: { leader: 1, plays: [{ seat: 1, cards: ["HA"] }] } } as Partial<GameState>));
+        await nextLayoutFrame();
       } finally {
         css.mockRestore();
       }
@@ -1923,6 +1955,7 @@ describe("the table", () => {
       const was = spotOf(0);
       rects["trick-play"] = { x: was.x - 6, y: was.y - 20, w: 120, h: 70 };
       await render(state({ trick: { leader: 1, plays: [{ seat: 1, cards: ["HA"] }] } } as Partial<GameState>));
+      await nextLayoutFrame();
       const hop = walks("0").at(-1)!;
       expect(hop.ms).toBeLessThanOrEqual(500);
       const n = walks("0").length;

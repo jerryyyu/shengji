@@ -581,7 +581,10 @@ switch between accounts included, and goes once as whoever that leaves signed in
 When enabled, the standalone web page at `/ladder` shows Beta and the latest public
 standings. New bots follow the ranked field without a rank. Estimated ratings show the
 95% interval half-width. Fixed anchors omit it. Recent games from the current engine link
-to the finished game list. No registration, app navigation or live table entry.
+to the finished game list. A bot name opens `/ladder/bots/<id>` with its published rating
+and finished replays. The public placement and history feeds add progress toward 30 rounds
+and four partners, a playing indicator and daily UTC ratings. An active game exposes no
+cards. The ladder link returns to the standings. No registration, app navigation or live table entry.
 
 ## Ladder game replays
 

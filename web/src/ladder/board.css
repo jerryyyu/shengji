@@ -12,17 +12,26 @@ caption { caption-side: bottom; text-align: start; padding: 10px 4px; }
 th, td { padding: 14px 10px; text-align: right; }
 thead th { color: var(--text-2); font-size: 13px; }
 tbody :is(th, td) { border-top: 1px solid var(--edge); }
-th:nth-child(2) { text-align: left; overflow-wrap: anywhere; }
+table.standings th:nth-child(2) { text-align: left; overflow-wrap: anywhere; }
 td:first-child, th:first-child { text-align: center; color: var(--gold); }
 td span { white-space: nowrap; }
 ul { list-style: none; padding: 0; }
-a { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px;
+a { color: var(--gold); text-underline-offset: 3px; }
+h1 { overflow-wrap: anywhere; }
+#board > a { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); }
+.status { margin-bottom: 16px; }
+.status small:first-child { margin: 0; }
+.placement { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 20px 0; }
+.placement label { min-width: 0; color: var(--text-2); font-size: 14px; }
+.placement strong { float: right; }
+progress { display: block; width: 100%; accent-color: var(--gold); }
+ul a { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px;
   margin-bottom: 8px; padding: 10px 16px; box-sizing: border-box; min-height: var(--ctl-h);
   border-radius: var(--ctl-r); background: var(--raised); text-decoration: none; color: var(--text-2); overflow-wrap: anywhere; }
 strong { color: var(--text-strong); }
 .detail { margin-top: 4px; }
 svg { color: var(--gold); }
-a:hover { background: var(--raised-on); }
+ul a:hover { background: var(--raised-on); }
 a:focus-visible { outline: 2px solid var(--gold); }
 @media (max-width: 480px) {
   th, td { padding: 12px 6px; }

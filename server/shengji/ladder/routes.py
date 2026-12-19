@@ -438,7 +438,8 @@ def _profile(store: LadderStore, bot_id: str) -> dict[str, Any]:
     if bot is None or bot.status != "active":
         raise ApiError(404, "not_found", "no public bot with that id")
     return {"bot": {"id": bot.id, "name": bot.name, "house": bot.kind == "house"},
-            **_placement(store, bot_id), "games": store.recent_games(bot_id)}
+            **_placement(store, bot_id), "games": store.recent_games(bot_id),
+            "history": store.rating_history(bot_id)}
 
 
 @router.get("/bots/{bot_id}")

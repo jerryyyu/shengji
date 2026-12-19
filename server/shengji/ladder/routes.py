@@ -21,8 +21,8 @@ per network; public reads 60/min per address. A refused request gets 429
 ``rate_limited`` with ``Retry-After``.
 
 Admin: ``/admin/pause`` and ``/admin/resume`` take the shared secret
-``SHENGJI_LADDER_ADMIN_TOKEN`` as a Bearer token. Pause stops new tables;
-running matches play on, and after a restart they resume from their logs.
+``SHENGJI_LADDER_ADMIN_TOKEN`` as a Bearer token. Pause stops all tables
+across restarts. Resume restores active games from their logs.
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ from ..api import chat_filter
 from ..api.accounts import RateLimiter, client_ip
 from . import keys, ratings
 from .config import LadderSettings, load
-from .matchmaker import Matchmaker, engine_digest, table_config
+from .matchmaker import Matchmaker, QueuePaused, engine_digest, table_config
 from .store import Bot, GameRow, LadderStore, NameTaken
 from .table import Clock, DbRunner, LadderError, LadderTable, LoopClock, Runtime
 from .view import SPEC_VERSION
@@ -210,6 +210,8 @@ class Ladder:
         seat = next((s for s, info in enumerate(table.seats) if info.bot_id == bot.id and not info.house), None)
         if seat is None:
             raise ApiError(403, "not_seated", "this bot is not seated in that game")
+        if self.mm.paused and table.status in ("active", "paused"):
+            raise ApiError(503, "ladder_paused", "the ladder is paused")
         return table, seat
 
     async def poll(self, table: LadderTable, key: tuple[str, str], *, after: int, wait: float) -> bool:
@@ -470,7 +472,10 @@ async def join_queue(request: Request) -> dict[str, object]:
         retry = max(1, until - int(ladder.now()))
         raise ApiError(409, "forfeit_cooldown", "queue paused after forfeits",
                        extra={"reason": "forfeit_cooldown", "retry_after": retry}, retry_after=retry)
-    await ladder.mm.join(bot)
+    try:
+        await ladder.mm.join(bot)
+    except QueuePaused as exc:
+        raise ApiError(503, "ladder_paused", "the ladder is paused") from exc
     return {"queued": True}
 
 
@@ -487,6 +492,8 @@ async def leave_queue(request: Request) -> dict[str, object]:
 async def active_games(request: Request) -> dict[str, object]:
     ladder = _svc()
     bot = await ladder.bot(request)
+    if ladder.mm.paused:
+        raise ApiError(503, "ladder_paused", "the ladder is paused")
     ladder.limit(ladder.limits.active, bot.id)
     games = []
     for table, seat in ladder.mm.seated(bot.id):

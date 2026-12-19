@@ -48,7 +48,7 @@ The same loop refits the ratings (``ratings.refit``) hourly, or sooner
 once ``FIT_AFTER_GAMES`` matches have finished, off the loop like every
 store call; with the ladder off no loop runs, so no fit does either.
 
-``pause`` stops new tables; running ones play on. At startup every game the
+An operator pause stops all tables. Unless paused, at startup every game the
 store holds as ``active`` is resumed from its log (``LadderTable.resume``),
 and at shutdown each running table stops without ending, to be resumed by
 the next process; the model worker is killed. Tables are held in ``ladder.TABLES``, never in
@@ -148,6 +148,10 @@ class Plan:
         return [s.bot_id for s in self.seats if not s.house]
 
 
+class QueuePaused(Exception):
+    """Admission closed while the join was waiting for its turn."""
+
+
 class Matchmaker:
     def __init__(self, settings: LadderSettings, runtime: Runtime, *, engine: str,
                  now: Callable[[], float] = time.time, rng: random.Random | None = None) -> None:
@@ -162,6 +166,7 @@ class Matchmaker:
         self.tables = TABLES
         self.recent: OrderedDict[str, LadderTable] = OrderedDict()
         self.paused = False
+        self._stopping = False
         self._reserved: set[str] = set()
         self._forming = 0
         self._task: asyncio.Task[None] | None = None
@@ -198,20 +203,35 @@ class Matchmaker:
             reg, req = await db(partial(self.store.owner_tag_days, bot.id))
             self.queue[bot.id] = Entry(bot.id, bot.name, seen=float(bot.last_seen_at or 0), reg_tag=reg,
                                        req_tags=req)
-        for game in await db(partial(self.store.games_with_status, "active")):
-            try:
-                table = await db(partial(LadderTable.resume, self.runtime, game.id, self._house_bot))
-            except (ValueError, KeyError):
-                log.exception("ladder game not resumed game=%s", game.id)
-                continue
-            self._launch(table)
-            log.info("ladder game resumed game=%s", game.id)
+        self.paused = await db(self.store.paused)
+        if not self.paused:
+            for table in await self._restore():
+                self._launch(table)
         self._task = asyncio.get_running_loop().create_task(self._loop(), name="ladder matchmaker")
+
+    async def _restore(self) -> list[LadderTable]:
+        """Prepare every replay before publishing any after an operator pause."""
+        db = self.runtime.db()
+        tables = []
+        for game in await db(partial(self.store.games_with_status, "active")):
+            # An uncertain admission still owns its seats and publishes via _settle.
+            if game.id in self._unsettled or game.id in self.tables:
+                continue
+            try:
+                tables.append(await db(partial(LadderTable.resume, self.runtime, game.id, self._house_bot)))
+            except (ValueError, KeyError):
+                if self.paused:
+                    raise
+                log.exception("ladder game not resumed game=%s", game.id)
+        return tables
 
     async def stop(self) -> None:
         """Stop ticking, pause every running table (their games stay
         ``active`` for the next process to resume) and kill the model
         worker."""
+        self._stopping = True
+        if self._transitions:
+            await asyncio.gather(*self._transitions, return_exceptions=True)
         if self._task is not None:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -284,6 +304,8 @@ class Matchmaker:
 
     async def _join(self, bot: BotRow) -> None:
         async with self._lock(bot.id), self.gate:
+            if self.paused:
+                raise QueuePaused
             reg, req = await self.runtime.db()(partial(self.store.owner_tag_days, bot.id))
             await self._set_want(bot.id, want=True)
             entry = self.queue.setdefault(bot.id, Entry(bot.id, bot.name, seen=self.now()))
@@ -331,8 +353,36 @@ class Matchmaker:
                 entry.req_tags[tag] = max(entry.req_tags.get(tag, today), self._today())
 
     async def set_paused(self, *, paused: bool) -> None:
+        await self._shielded(self._change_pause(paused=paused))
+
+    async def _change_pause(self, *, paused: bool) -> None:
         async with self.gate:
-            self.paused = paused
+            if self._stopping:
+                raise RuntimeError("ladder stopping")
+            if paused:
+                self.paused = True
+                # Stop clocks before waiting on storage. Drain any committed
+                # decision so the next replay starts from a settled log.
+                await asyncio.gather(*(t.stop() for t in list(self.tables.values())))
+                await self._persist_pause(paused=True)
+            elif self.paused:
+                tables = await self._restore()
+                await self._persist_pause(paused=False)
+                self.paused = False
+                for table in tables:
+                    self._launch(table)
+            log.info("ladder admin paused=%s tables=%d", self.paused, len(self.tables))
+
+    async def _persist_pause(self, *, paused: bool) -> None:
+        db = self.runtime.db()
+        try:
+            await db(partial(self.store.set_paused, paused=paused))
+        except Exception:
+            # The writer can fail after commit. Only a matching readback
+            # permits reporting success or starting any replay.
+            if await db(self.store.paused) != paused:
+                raise
+            log.warning("ladder operator setting confirmed by readback paused=%s", paused)
 
     def seated(self, bot_id: str) -> list[tuple[LadderTable, int]]:
         """The running tables the bot sits at, with its seat."""
@@ -488,6 +538,8 @@ class Matchmaker:
         if not self._unsettled:
             return started
         async with self.gate:
+            if self.paused:
+                return started
             for game_id, (plan, row) in list(self._unsettled.items()):
                 table, settled = await self._settle_row(plan, row)
                 if settled:

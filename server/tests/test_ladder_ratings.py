@@ -16,11 +16,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from shengji.ladder import TABLES, ratings, routes
+from shengji.ladder import TABLES, matchmaker, ratings, routes
 from shengji.ladder.house import NAMES
 from shengji.ladder.store import ActionRow, LadderStore, RoundRow, StrikeRow
-from tests.ladder_routes_helpers import ADMIN, Env
-from tests.ladder_table_helpers import _new, _play_out
+from tests.ladder_routes_helpers import ADMIN, Env, answer_until
+from tests.ladder_table_helpers import _new, _play_out, settle
 from tests.test_ladder_matchmaker import _fail
 from tests.test_ladder_routes import run
 
@@ -516,5 +516,50 @@ def test_ban_during_fit_cannot_republish_a_void_round(tmp_path, monkeypatch):
         assert ratings.refit(env.store) is None
         assert env.store.latest_fit() is None and not env.store.rating_history("b_a")
         assert ratings.leaderboard(env.store) == {"bots": [], "fit": None}
+
+    run(tmp_path, body)
+
+
+def test_fifth_finish_publishes_completed_placement_before_the_hour(tmp_path, monkeypatch):
+    # Keep five real games within the hourly window on the virtual clock.
+    config = matchmaker.table_config
+    monkeypatch.setattr(matchmaker, "table_config", lambda s: replace(config(s), start_level="A", deal_card_s=0.01))
+
+    async def body(env: Env) -> None:
+        await env.register("Builder", "198.51.100.1")
+        bot = env.ids["Builder"]
+        _house(env.store)
+        # Existing partners from previous sessions. The live games add
+        # Random as the third, without needing a model worker in this test.
+        for i, partner in enumerate(("h_standard", "h_r56")):
+            gid = f"prior_{i}"
+            seats = [bot, "h_random", partner, "h_random"]
+            _add_game(env.store, gid, seats, [RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1)
+                                             for n in range(1, 16)])
+        await env.drive(lambda: env.store.latest_fit() is not None)
+        expected = 30
+        # A different bot finishes the fifth game. The counter is global.
+        for i in range(5):
+            name = "Builder" if i < 4 else "Other"
+            await env.queued(name, "198.51.100.1" if i < 4 else "203.0.113.1")
+            [table] = await env.ladder.mm.tick()
+            await env.call("DELETE", "/queue", bot=name)
+            await answer_until(env, table, lambda table=table: table.status != "active")
+            await settle()
+            assert table.status == "finished"
+            if name == "Builder":
+                expected += len(env.store.rounds(table.game_id))
+            end = env.clock.t
+            await env.drive(lambda end=end: env.clock.t >= end + 2 * env.settings.tick_s)
+            await settle()
+            mine = (await env.call("GET", "/bots/me", bot="Builder")).json()
+            assert mine["page_url"].endswith(f"/ladder/bots/{bot}")
+            assert mine["placement_needed"] == {"rounds": 0, "partners": 0}
+            assert mine["partners"] == 3 and mine["rounds"] == expected
+            assert (mine["rank"] is not None) == (i == 4)
+        assert env.clock.t < 3600
+        profile = (await env.call("GET", f"/bots/{bot}")).json()
+        assert profile["standing"]["rank"] == mine["rank"]
+        assert profile["standing"]["rounds"] == mine["rounds"]
 
     run(tmp_path, body)

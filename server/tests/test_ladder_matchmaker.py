@@ -717,3 +717,28 @@ def test_resume_only_publishes_after_confirmed_storage(tmp_path, monkeypatch, af
             await env.close()
 
     asyncio.run(main())
+
+
+@pytest.mark.parametrize("after", [False, True])
+def test_ban_reconciles_uncertain_commit_before_resuming(tmp_path, monkeypatch, after):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            mm = env.ladder.mm
+            [table] = await mm.tick()
+            bot_id = env.ids["Ann"]
+            _fail(monkeypatch, env.store, "ban", after=after)
+            if after:
+                assert await mm.ban(bot_id, "farming") == 1
+                assert not TABLES and bot_id not in mm.queue
+                assert env.store.ban_count(bot_id) == 1
+            else:
+                with pytest.raises(sqlite3.OperationalError):
+                    await mm.ban(bot_id, "farming")
+                assert TABLES[table.game_id] is not table and bot_id in mm.queue
+                assert env.store.ban_count(bot_id) is None
+        finally:
+            await env.close()
+
+    asyncio.run(main())

@@ -8,7 +8,7 @@ import "./ladder.css";
 
 interface Listing {
   players: string[];
-  rounds: { round: number; winner_team: number; level_change: number; banker: number; trump: string }[];
+  rounds: { round: number; winner_team: number; level_change: number; banker: number; trump: string; trump_rank: string }[];
 }
 
 type Page = { list: Listing } | { replay: Loaded } | "loading" | "failed" | "disabled";
@@ -61,11 +61,11 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
         <small>{t("me.games.vs")}</small>
         <span>{t("watch.partnership", { a: page.list.players[1], b: page.list.players[3] })}</span>
       </h1>
-      <ol>{page.list.rounds.map(({ round: n, winner_team: team, level_change: gain, banker, trump }) =>
+      <ol>{page.list.rounds.map(({ round: n, winner_team: team, level_change: gain, banker, trump, trump_rank }) =>
         <li key={n}><a href={`${base}/${n}`}>
           <strong>{t("me.games.round", { n })}</strong>
           <span>{t("watch.partnership", { a: page.list.players[team], b: page.list.players[team + 2] })}
-            <small>{t("me.replay.trump")} {trump === "NT" ? t("table.nt") : SUIT_SYMBOL[trump] ?? trump}
+            <small>{t("me.replay.trump")} {trump === "NT" ? t("table.nt") : SUIT_SYMBOL[trump] ?? trump} {trump_rank}
               {" · "}{t("me.replay.banker")} <bdi>{page.list.players[banker]}</bdi></small>
           </span>
           <b>{gain === 0 ? "—" : `+${gain}`}</b><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">

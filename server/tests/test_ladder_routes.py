@@ -466,6 +466,7 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path, m
         assert len(doc["actions"]) == len(env.store.actions(gid)) and doc["rounds"]
         assert [s["name"] for s in doc["game"]["seats"]].count("Ann") == 1
         listing = (await env.call("GET", path)).json()
+        ranks = [r.pop("trump_rank") for r in listing["rounds"]]
         assert listing == {"players": [s["name"] for s in doc["game"]["seats"]],
                            "rounds": [{"round": r["round_no"], "winner_team": r["winner_team"],
                                        "level_change": r["level_change"], "trump": r["trump"], "banker": r["banker"]}
@@ -479,6 +480,7 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path, m
             assert watch["rerun"] and watch["finished"] and watch["live_round"] is None
             assert "seed_secret" not in response.text and row.seed_secret.hex() not in response.text
             events = watch["events"]
+            assert ranks[number - 1] == events[0]["trump_rank"]
             assert events[0]["e"] == "round_start" and len(events[0]["deck"]) == 108
             assert events[-1]["e"] == "round_end" and events[-1]["game_over"] == (number == n)
             assert events[-1]["attacker_points"] == doc["rounds"][number - 1]["attacker_points"]

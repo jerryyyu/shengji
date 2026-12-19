@@ -55,8 +55,8 @@ describe("ladder replay", () => {
   it("links directly to rounds and displays the winning partnership", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({
       players: feed.players, rounds: [
-        { round: 1, winner_team: 1, level_change: 2, banker: 0, trump: "H" },
-        { round: 2, winner_team: 0, level_change: 0, banker: 3, trump: "NT" },
+        { round: 1, winner_team: 1, level_change: 2, banker: 0, trump: "H", trump_rank: "2" },
+        { round: 2, winner_team: 0, level_change: 0, banker: 3, trump: "NT", trump_rank: "5" },
       ],
     })));
     await act(async () => root.render(<LadderGame game={game} initial={0} />));
@@ -64,7 +64,7 @@ describe("ladder replay", () => {
     expect(link?.getAttribute("href")).toBe(`${path}/1`);
     expect(link?.textContent).toContain("Li & Lin");
     expect(link?.textContent).toContain("+2");
-    expect(link?.textContent).toContain("Trump ♥ · Banker Mei");
+    expect(link?.textContent).toContain("Trump ♥ 2 · Banker Mei");
     expect(host.querySelector("li:last-child b")?.textContent).toBe("—");
     expect(host.querySelector("li:last-child small")?.textContent).toContain("Banker Lin");
   });

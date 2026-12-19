@@ -434,10 +434,11 @@ async def profile(bot_id: str, request: Request) -> dict[str, Any]:
 
 
 @router.get("/games/recent")
-async def recent_games(request: Request) -> dict[str, Any]:
+async def recent_games(request: Request, *, current_engine: bool = False) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
-    return {"games": await ladder.db(ladder.store.recent_games)}
+    engine = ladder.mm.engine if current_engine else None
+    return {"games": await ladder.db(partial(ladder.store.recent_games, engine=engine))}
 
 
 @router.post("/queue")

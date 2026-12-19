@@ -89,9 +89,11 @@ function appStoreBundle(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [appStoreBundle(), react(), precompressAssets(), buildId()],
-  ...(NEARBY_SPIKE
-    ? { build: { rollupOptions: { input: { main: "index.html", spike: "nearby-spike.html" } } } }
-    : {}),
+  build: { rollupOptions: { input: {
+    main: "index.html",
+    ...(!APP_STORE && { ladder: "ladder.html" }),
+    ...(NEARBY_SPIKE && { spike: "nearby-spike.html" }),
+  } } },
   server: {
     // Same-origin /api in dev: the session cookie is set and read on one
     // host, so no CORS and nothing differs from the served build. The

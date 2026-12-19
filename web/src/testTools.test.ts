@@ -83,6 +83,8 @@ describe("the App Store's bundled page", () => {
     expect([...store.keys()].some((f) => /spike/.test(f))).toBe(false);
 
     const served = await buildPage(false);
+    expect(store.has("ladder.html")).toBe(false);
+    expect(served.has("ladder.html")).toBe(true);
     // every marker is in the build that carries its tool: the spike's in the spike's build
     for (const s of markers.filter((m) => m !== "spikeBench")) expect(holding(served, s).length, s).toBeGreaterThan(0);
     expect([...served.keys()].some((f) => /nearbySoak-[\w-]+\.js$/.test(f))).toBe(true);

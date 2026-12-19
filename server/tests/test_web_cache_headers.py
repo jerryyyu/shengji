@@ -121,3 +121,18 @@ def test_ladder_game_links_serve_the_shell_only_when_enabled(tmp_path, monkeypat
         assert response.status_code == 200 and "<title>t</title>" in response.text
         assert response.headers["cache-control"] == "no-store"
     assert client.get(path + "/0").status_code == 404
+
+
+def test_ladder_board_only_at_the_enabled_entry(tmp_path, monkeypatch):
+    client = _client(tmp_path)
+    (tmp_path / "ladder.html").write_text("<title>ladder</title>")
+    monkeypatch.setattr(routes, "LADDER", None)
+    for path in ("/ladder", "/ladder/", "/ladder.html"):
+        assert client.get(path).status_code == 404
+    monkeypatch.setattr(routes, "LADDER", object())
+    assert client.get("/ladder.html").status_code == 404
+    for path in ("/ladder", "/ladder/"):
+        response = client.get(path)
+        assert response.status_code == 200 and response.text == "<title>ladder</title>"
+        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["x-robots-tag"] == "noindex"

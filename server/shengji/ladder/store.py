@@ -19,7 +19,7 @@ import re
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -341,6 +341,34 @@ def _action(row: sqlite3.Row) -> ActionRow:
                      played=tuple(json.loads(played)) if played is not None else None,
                      auto=int(row["auto"]), latency_ms=row["latency_ms"], at=int(row["at"]),
                      req_rev=row["req_rev"])
+
+
+def _rated_games(conn: sqlite3.Connection, bot_id: str | None = None
+                 ) -> Iterator[tuple[str, list[str], dict[int, list[str]]]]:
+    """A forfeited seat takes no further strikes. Its last strike identifies
+    the boundary even when the last action of a round triggered it."""
+    games = conn.execute("""
+        SELECT id, seats_json, result_json FROM ladder_games
+        WHERE status = 'finished' AND rated = 1
+          AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(seats_json) WHERE value = ?))
+        ORDER BY id
+    """, (bot_id, bot_id))
+    for game in games:
+        gid = game["id"]
+        seats = json.loads(game["seats_json"])
+        losses: dict[int, list[str]] = {}
+        for seat in json.loads(game["result_json"] or "{}").get("forfeited", []):
+            hit = conn.execute("""
+                SELECT a.round_no FROM ladder_actions a
+                JOIN ladder_rounds r ON r.game_id = a.game_id AND r.round_no = a.round_no
+                WHERE a.game_id = ? AND a.seat = ? AND a.rev = (
+                    SELECT max(rev) FROM ladder_strikes WHERE game_id = ? AND seat = ?
+                )
+            """, (gid, seat, gid, seat)).fetchone()
+            if hit is None:
+                raise RecordConflict("forfeit has no matching strike action and round")
+            losses.setdefault(hit["round_no"], []).append(seats[seat])
+        yield gid, seats, losses
 
 
 def _round(row: sqlite3.Row) -> RoundRow:
@@ -763,32 +791,34 @@ class LadderStore:
 
     # --------------------------------------------------------- ratings
     def rated_exposure(self, bot_id: str) -> tuple[int, int]:
-        """Placement counts between fits. Count rounds once per game even
-        when a house policy occupies multiple seats."""
+        """Count shared rounds and isolated losses without loading round payloads."""
+        played = 0
+        partners: set[str] = set()
         with closing(self._open()) as conn:
-            rows = conn.execute("""
-                SELECT g.seats_json, (SELECT count(*) FROM ladder_rounds r WHERE r.game_id = g.id) AS n
-                FROM ladder_games g WHERE g.status = 'finished' AND g.rated = 1
-                AND EXISTS (SELECT 1 FROM json_each(g.seats_json) WHERE value = ?)
-            """, (bot_id,))
-            played = 0
-            partners: set[str] = set()
-            for row in rows:
-                if not row["n"]:
-                    continue
-                played += row["n"]
-                seats = json.loads(row["seats_json"])
-                partners.update(seats[(i + 2) % 4] for i, seat in enumerate(seats) if seat == bot_id)
+            for gid, seats, losses in _rated_games(conn, bot_id):
+                stop = min(losses, default=None)
+                n = conn.execute("SELECT count(*) FROM ladder_rounds WHERE game_id = ? "
+                                 "AND (? IS NULL OR round_no < ?)", (gid, stop, stop)).fetchone()[0]
+                played += n + sum(bots.count(bot_id) for bots in losses.values())
+                if n:
+                    partners.update(seats[(i + 2) % 4] for i, seat in enumerate(seats) if seat == bot_id)
         partners.discard(bot_id)
         return played, len(partners)
 
     def rated_rounds(self) -> list[tuple[list[str], RoundRow]]:
-        """Every round of a ``finished`` game the table marked rated, with
-        the game's seats, in game and round order: the rating fit's input."""
+        """Four seats for a played round, one for an isolated forfeit loss."""
+        observations: list[tuple[list[str], RoundRow]] = []
         with closing(self._open()) as conn:
-            rows = conn.execute("SELECT g.seats_json, r.* FROM ladder_rounds r JOIN ladder_games g ON g.id = r.game_id "
-                                "WHERE g.status = 'finished' AND g.rated = 1 ORDER BY r.game_id, r.round_no").fetchall()
-        return [(json.loads(r["seats_json"]), _round(r)) for r in rows]
+            for gid, seats, losses in _rated_games(conn):
+                stop = min(losses, default=None)
+                shared = conn.execute("SELECT * FROM ladder_rounds WHERE game_id = ? "
+                                      "AND (? IS NULL OR round_no < ?) ORDER BY round_no", (gid, stop, stop))
+                observations.extend((seats, _round(row)) for row in shared)
+                for n, losers in sorted(losses.items()):
+                    row = conn.execute("SELECT * FROM ladder_rounds WHERE game_id = ? AND round_no = ?",
+                                       (gid, n)).fetchone()
+                    observations.extend(([loser], _round(row)) for loser in losers)
+        return observations
 
     def save_fit(self, *, n_rounds: int, gauge: str, rows: Iterable[RatingRow], keep: int) -> int:
         """A fit and its ratings in one transaction, so a reader sees all of

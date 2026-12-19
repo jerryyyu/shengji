@@ -21,7 +21,9 @@ diagonal at the optimum.
 
 **What counts** is what the table marked: only rounds of ``finished`` games
 stored with ``rated`` (``LadderStore.rated_rounds``). A game with a house
-fallback, a voided game or one that never finished adds nothing.
+fallback, a voided game or one that never finished adds nothing. Shared
+observations stop before the first forfeit round. Each forfeiting seat
+takes one loss against the prior mean, with no partner or banker term.
 
 **Provisional:** a bot with fewer than ``PROVISIONAL_ROUNDS`` rated rounds or
 fewer than ``PROVISIONAL_PARTNERS`` distinct partners is listed without a
@@ -100,6 +102,13 @@ def _design(rounds: Rounds, col: Mapping[str, int], anchors: Mapping[str, float]
     const = np.zeros(len(rounds))
     score = np.zeros(len(rounds))
     for r, (seats, row) in enumerate(rounds):
+        if len(seats) == 1:
+            # A forfeit is one loss against the fixed prior mean. No other
+            # bot or banker term gets evidence from the autoplay result.
+            idx[r, 0] = col[seats[0]]
+            coef[r, 0] = 1.0
+            const[r] = -PRIOR_MEAN
+            continue
         team = row.banker % 2
         terms = {n + (0 if row.banker_declared else 1): 1.0}
         for s, bot in enumerate(seats):
@@ -191,6 +200,8 @@ def _exposure(rounds: Rounds) -> tuple[dict[str, int], dict[str, set[str]]]:
     for seats, _row in rounds:
         for bot in set(seats):
             played[bot] = played.get(bot, 0) + 1
+        if len(seats) == 1:
+            continue
         for s, bot in enumerate(seats):
             mate = seats[(s + 2) % 4]
             if mate != bot:
@@ -233,13 +244,15 @@ def refit(store: LadderStore) -> int | None:
     the last good one and the next period fits the same rounds again."""
     rounds = store.rated_rounds()
     last = store.latest_fit()
-    if len(rounds) == (last.n_rounds if last is not None else 0):
+    if not rounds and last is None:
+        return None
+    if last is not None and len(rounds) == last.n_rounds and json.loads(last.gauge).get("isolated_forfeits"):
         return None
     result = fit(rounds, include=[b for b in ANCHORS if store.bot(b) is not None])
     if not result.converged:
         log.warning("ladder ratings fit did not converge rounds=%d iterations=%d", result.n_rounds, result.iterations)
         return None
-    gauge = json.dumps({"anchors": dict(ANCHORS), "prior_games": PRIOR_GAMES,
+    gauge = json.dumps({"isolated_forfeits": True, "anchors": dict(ANCHORS), "prior_games": PRIOR_GAMES,
                         "banker": {"declared": result.banker[0], "preset": result.banker[1]},
                         "iterations": result.iterations, "converged": result.converged}, sort_keys=True)
     return store.save_fit(n_rounds=result.n_rounds, gauge=gauge, rows=result.ratings, keep=KEEP_FITS)

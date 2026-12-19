@@ -18,8 +18,9 @@ from fastapi.testclient import TestClient
 
 from shengji.ladder import TABLES, ratings, routes
 from shengji.ladder.house import NAMES
-from shengji.ladder.store import LadderStore, RoundRow
+from shengji.ladder.store import ActionRow, LadderStore, RecordConflict, RoundRow, StrikeRow
 from tests.ladder_routes_helpers import Env
+from tests.ladder_table_helpers import _new, _play_out
 
 # true strengths; the two anchors sit at their pins
 TRUE = {"h_random": 600.0, "b_low": 760.0, "b_mid": 900.0, "h_standard": 1000.0, "h_r56": 1059.0,
@@ -113,6 +114,46 @@ def test_provisional_needs_thirty_rounds_and_three_distinct_partners():
     assert provisional(["b_new"], 60)  # a bot seated as its own partner has no partner
     anchors = {r.bot_id: r for r in ratings.fit(rounds_with(three, 2)).ratings}
     assert not anchors["h_standard"].provisional and anchors["h_standard"].rounds == 2
+
+
+def test_silent_bot_gets_one_loss_even_if_autoplay_wins(tmp_path):
+    table, clock = _new(tmp_path, remote=(2,))
+    asyncio.run(_play_out(table, clock, lambda _seat, _view: None))
+    store = table._rt.store
+    assert table.forfeited == {2}
+    [observation] = store.rated_rounds()
+    seats, row = observation
+    assert seats == ["b_r2"] and row.round_no == 1
+    assert store.rated_exposure("h_random") == (0, 0)
+    assert store.rated_exposure("b_r2") == (1, 0)
+    fit = ratings.fit([observation])
+    assert fit == ratings.fit([(seats, replace(row, winner_team=1 - row.winner_team))])
+    [bot] = fit.ratings
+    assert bot.rating < ratings.PRIOR_MEAN and bot.rounds == 1 and bot.partners == 0
+    store.save_fit(n_rounds=1, gauge="{}", rows=[], keep=2)
+    assert ratings.refit(store) is not None
+    assert ratings.refit(store) is None
+    assert store.rating_history("b_r2")[0]["rating"] == round(bot.rating, 1)
+
+
+def test_last_strike_voids_shared_results_and_later_forfeits_are_separate(tmp_path):
+    store = LadderStore(tmp_path / "ladder.db")
+    seats = ["a", "b", "c", "d"]
+    store.create_game(game_id="g", seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+    for seq, (seat, n) in enumerate(((0, 1), (0, 2), (1, 2), (0, 2), (1, 3), (1, 3))):
+        store.append_action(ActionRow("g", seq, n, seat, seq, "pass", (), auto=1),
+                            StrikeRow("g", seats[seat], seat, seq, "timeout"))
+    for n in range(1, 5):
+        store.record_round(RoundRow("g", n, 0, True, "S", 40, 0, 0, 1))
+    store.finish_game("g", status="finished", rated=True, result={"forfeited": [0, 1]})
+    observations = store.rated_rounds()
+    assert [(bots, r.round_no) for bots, r in observations] == [(seats, 1), (["a"], 2), (["b"], 3)]
+    assert [store.rated_exposure(b) for b in seats] == [(2, 1), (2, 1), (1, 1), (1, 1)]
+    assert ratings.fit(observations).converged
+    store.create_game(game_id="bad", seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
+    store.finish_game("bad", status="finished", rated=True, result={"forfeited": [3]})
+    with pytest.raises(RecordConflict, match="strike action"):
+        store.rated_rounds()
 
 
 def test_only_finished_rated_games_count(tmp_path):

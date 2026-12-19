@@ -2,4 +2,5 @@
 // checks each one for English left in JSX or a copy field.
 export const FILES: string[] = [
   "watch/WatchScreen.tsx",
+  "watch/LadderGame.tsx",
 ];

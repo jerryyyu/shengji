@@ -62,6 +62,29 @@ def test_smolgen_zero_init_matches_control_and_trains_non_zero_bias(world, tmp_p
     assert float((after["leaf_value"] - c_out["leaf_value"]).abs().max()) > 1e-4
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_attention_reuses_scores_without_mutating_inputs(dtype):
+    rng = np.random.default_rng(81)
+    qkv = rng.normal(size=(2, 54, 3 * 16)).astype(dtype)
+    bias = rng.normal(size=(2, 4, 54, 54)).astype(dtype)
+    mask = np.tri(54, dtype=bool)
+    for array in (qkv, bias, mask):
+        array.setflags(write=False)
+    q, k, v = np.split(qkv, 3, axis=-1)
+    qh, kh, vh = (a.reshape(2, 54, 4, 4).swapaxes(1, 2) for a in (q, k, v))
+    scores = qh @ kh.swapaxes(-1, -2) / 2.0
+
+    def reference(z):
+        e = np.exp(z - z.max(-1, keepdims=True))
+        return ((e / e.sum(-1, keepdims=True)) @ vh).swapaxes(1, 2).reshape(q.shape)
+
+    for m in (None, mask):
+        want = reference(scores if m is None else np.where(m, scores, -np.inf))
+        assert bn._attend(q, k, v, 4, m).tobytes() == want.tobytes()
+    got = bn._sg.attend_biased(qkv, 4, bias, softmax=bn._softmax_inplace)
+    assert got.tobytes() == reference(scores + bias).tobytes()
+
+
 def test_smolgen_numpy_parity_single_and_batched_first_lead(world, tmp_path):
     torch.manual_seed(11)
     model = ur.build({**ARCH, "smolgen_dim": 16}, READOUT)

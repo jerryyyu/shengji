@@ -70,10 +70,10 @@ def _gelu(x: np.ndarray) -> np.ndarray:
     return x * (1.0 + erf(x / math.sqrt(2.0)).astype(x.dtype, copy=False)) * 0.5
 
 
-def _softmax(z: np.ndarray) -> np.ndarray:
-    z = z - z.max(-1, keepdims=True)
-    e = np.exp(z)
-    return e / e.sum(-1, keepdims=True)
+def _softmax_inplace(z: np.ndarray) -> np.ndarray:
+    z -= z.max(-1, keepdims=True)
+    np.exp(z, out=z)
+    return np.divide(z, z.sum(-1, keepdims=True), out=z)
 
 
 def _attend(q: np.ndarray, k: np.ndarray, v: np.ndarray, heads: int,
@@ -87,7 +87,7 @@ def _attend(q: np.ndarray, k: np.ndarray, v: np.ndarray, heads: int,
     s = qh @ kh.swapaxes(-1, -2) / math.sqrt(dh)
     if mask is not None:
         s = np.where(mask, s, -np.inf)
-    return (_softmax(s) @ vh).swapaxes(-3, -2).reshape(*q.shape[:-2], L, d)
+    return (_softmax_inplace(s) @ vh).swapaxes(-3, -2).reshape(*q.shape[:-2], L, d)
 
 
 def expected_shapes(config: Mapping[str, Any], *, feature_dim: int, n_card_features: int,
@@ -187,7 +187,7 @@ class BeliefNumpy:
         d = self.d
         qkv = x @ w[prefix + "in_proj_weight"].T + w[prefix + "in_proj_bias"]
         if attn_bias is not None and mask is None:
-            out = _sg.attend_biased(qkv, self.heads, attn_bias, softmax=_softmax)
+            out = _sg.attend_biased(qkv, self.heads, attn_bias, softmax=_softmax_inplace)
         else:
             out = _attend(qkv[..., :d], qkv[..., d:2 * d], qkv[..., 2 * d:], self.heads, mask)
         return out @ w[prefix + "out_proj.weight"].T + w[prefix + "out_proj.bias"]

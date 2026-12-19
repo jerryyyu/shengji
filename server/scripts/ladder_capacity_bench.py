@@ -17,7 +17,10 @@ Use --at-caps on both arms to require the configured table limits on every
 on-arm sample. The clients queue for one game at a time, three at most
 waiting together. They leave the queue when seated, as a single-game SDK
 client does. Use an isolated server with only R56 configured as house.
-Both capped arms require declaration completions per room. Report their
+Both capped arms require declaration completions per room. Select acted
+decisions and declarations by start time, including late finishes. Count
+shutdown cancellations up to 150 ms separately. Longer cuts and errors
+refuse the comparison. Report completed declarations'
 elapsed, queue and execution times separately from the acted bot timings,
 pooled and split by mid-deal and final call. These are local measurements;
 the comparison thresholds below apply to the original decision and echo
@@ -322,28 +325,52 @@ class LadderClient:
 
 
 # ------------------------------------------------------------ the evidence
+def _terminal_declare(rec: Frame, pending: dict[int, float]) -> bool:
+    if rec.get("e") != "model_search" or rec.get("phase") != "declare":
+        return False
+    seat = rec.get("seat", -1)
+    if rec.get("event") == "queued":
+        pending[seat] = rec["t"]
+        return False
+    if rec.get("event") in ("running", "heartbeat"):
+        return False
+    pending.pop(seat, None)
+    return True
+
+
 def room_timings(logs: Path, room: str | None, since: float, *, elapsed: float) -> Frame:
-    """Count completions inside the window, excluding warmup and client shutdown."""
+    """Select by start so slow completions cannot disappear at the right edge."""
     timings: list[float] = []
     declares: list[Frame] = []
-    result = {"timings": timings, "declarations": declares}
+    pending: dict[int, float] = {}
+    cut = 0
     path = logs / f"{room}.jsonl"
     if not room or not path.exists():
-        return result
+        return {"timings": timings, "declarations": declares, "cut_at_shutdown": cut}
     for line in path.read_text().splitlines():
         rec = json.loads(line)
-        if not since <= rec["t"] < since + elapsed:
-            continue
         if rec.get("e") == "bot_timing" and rec.get("acted"):
-            timings.append(rec["compute_seconds"])
-        if rec.get("e") == "model_search" and rec.get("phase") == "declare":
-            if rec.get("event") in ("queued", "running", "heartbeat"):
-                continue
-            # Keep failure events so the comparison can refuse them too.
-            declares.append({"event": rec.get("event"), "room": rec.get("room"), "t": rec["t"] - since,
-                             "final": rec.get("final"), "elapsed_s": rec.get("elapsed_seconds"),
-                             "queue_s": rec.get("queue_seconds")})
-    return result
+            seconds = rec["compute_seconds"]
+            if since <= rec["t"] - seconds < since + elapsed:
+                timings.append(seconds)
+        if not _terminal_declare(rec, pending):
+            continue
+        seconds = rec.get("elapsed_seconds")
+        if not _duration(seconds):
+            declares.append({"event": "invalid"})
+            continue
+        start = rec["t"] - seconds - since
+        if not 0 <= start < elapsed:
+            continue
+        if rec["t"] >= since + elapsed and rec.get("event") == "cancelled" and seconds <= 0.150:
+            cut += 1
+            continue
+        declares.append({"event": rec.get("event"), "room": rec.get("room"), "start_s": start,
+                         "final": rec.get("final"), "elapsed_s": seconds, "queue_s": rec.get("queue_seconds")})
+    # A still-pending search at log collection has no measurable upper bound.
+    if any(since <= queued < since + elapsed for queued in pending.values()):
+        declares.append({"event": "unfinished"})
+    return {"timings": timings, "declarations": declares, "cut_at_shutdown": cut}
 
 
 def _duration(value: object) -> bool:
@@ -352,7 +379,7 @@ def _duration(value: object) -> bool:
 
 def _declaration_ok(row: Frame, room: str, elapsed: float) -> bool:
     return (isinstance(row, dict) and row.get("event") == "completed" and row.get("room") == room
-            and type(row.get("final")) is bool and _duration(row.get("t")) and row["t"] < elapsed
+            and type(row.get("final")) is bool and _duration(row.get("start_s")) and row["start_s"] < elapsed
             and _duration(row.get("elapsed_s")) and _duration(row.get("queue_s"))
             and row["queue_s"] <= row["elapsed_s"])
 
@@ -365,6 +392,9 @@ def _declare_refusals(report: Frame) -> list[str]:
         return ["missing human rooms for declaration timing"]
     for room in rooms:
         rows = room.get("declarations")
+        cut = room.get("cut_at_shutdown")
+        if type(cut) is not int or cut < 0:
+            return ["missing or invalid shutdown count"]
         if (not room.get("room") or not isinstance(rows, list) or not rows
                 or not all(_declaration_ok(row, room["room"], report["elapsed_s"]) for row in rows)):
             return [f"room {room.get('room')}: missing or invalid declaration timing"]
@@ -686,6 +716,8 @@ def compare(off: list[Frame], on: list[Frame], containers: list[Frame]) -> Frame
         for arm, reports in (("off", off), ("on", on)):
             declarations[arm] = _declare_summary([row for r in reports for room in r["per_room"]
                                                   for row in room["declarations"]])
+            declarations[arm]["cut_at_shutdown"] = sum(room["cut_at_shutdown"] for r in reports
+                                                       for room in r["per_room"])
     return {"verdict": "PASS" if all(checks.values()) else "FAIL", "checks": checks,
             "declarations": declarations,
             "worker_answers_per_minute": [60 * r["model"]["answered"] / r["elapsed_s"] for r in on],

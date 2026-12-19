@@ -324,7 +324,8 @@ def _capped_runs():
     for r in off + on:
         r.update(at_caps=True, seed=0)
         for room in r["per_room"]:
-            room["declarations"] = [{"event": "completed", "room": room["room"], "t": 1.0, "final": False,
+            room["cut_at_shutdown"] = 0
+            room["declarations"] = [{"event": "completed", "room": room["room"], "start_s": 1.0, "final": False,
                                      "elapsed_s": 0.150, "queue_s": 0.025}]
     for r in on:
         r.update(house=["r56"], client_actions=[{"accepted": 10, "refused": 0} for _ in range(6)])
@@ -487,15 +488,16 @@ def test_declaration_completion_window_and_split(tmp_path, monkeypatch):
     room = Room(log_dir=tmp_path, code="AAAA")
 
     async def exercise():
-        for t in (99, 100, 699, 700):
+        for t in (99, 101, 699, 701):
             monkeypatch.setattr("time.time", lambda t=t: t)
             await run_model_search(lambda: asyncio.sleep(0), _declare_logger(room, 2, None, final=t == 699))
             room.log_event("bot_timing", acted=True, compute_seconds=t / 1000)
 
     asyncio.run(exercise())
     data = bench.room_timings(tmp_path, "AAAA", 100, elapsed=600)
-    assert data["timings"] == [0.1, 0.699]
-    assert [(d["t"], d["final"]) for d in data["declarations"]] == [(0, False), (599, True)]
+    assert data["timings"] == [0.101, 0.699]
+    assert [d["final"] for d in data["declarations"]] == [False, True]
+    assert [d["start_s"] + d["elapsed_s"] for d in data["declarations"]] == pytest.approx([1, 599])
     off, on, boxes = _capped_runs()
     on[0]["per_room"][0]["declarations"] = data["declarations"]
     assert not bench.refusals(on[0], FLOORS)
@@ -522,10 +524,45 @@ def test_cap_requires_valid_declaration_evidence_in_each_room(tmp_path, arm):
     row = room.pop("declarations")[0]
     changes = (
             {"room": "AAAA"}, {"event": "cancelled"}, {"event": "error"}, {"final": 1},
-            {"t": -0.1}, {"t": report["elapsed_s"]}, {"elapsed_s": float("inf")},
+            {"start_s": -0.1}, {"start_s": report["elapsed_s"]}, {"elapsed_s": float("inf")},
             {"queue_s": None}, {"queue_s": float("nan")}, {"queue_s": -0.01}, {"queue_s": 0.16})
     for bad in [None, [], [None]] + [[{**row, **change}] for change in changes]:
         room["declarations"] = bad
         assert _judge(report, tmp_path)[0] == 3
         report["verdict"] = "VALID"
         assert bench.compare(off, on, boxes)["verdict"] == "REFUSED"
+
+
+@pytest.mark.parametrize(("event", "duration", "end", "expected"), [
+    ("heartbeat", 305, 605, "REFUSED"),
+    ("cancelled", 305, 605, "REFUSED"),
+    ("error", 305, 605, "REFUSED"),
+    ("completed", 0.04, 600.02, "PASS"),
+    ("cancelled", 0.04, 600.02, "PASS"),
+    ("cancelled", 0.04, 599, "REFUSED"),
+])
+def test_window_selects_starts_and_preserves_late_tails(tmp_path, event, duration, end, expected):
+    off, on, boxes = _capped_runs()
+    room = on[0]["per_room"][0]
+    base = {"e": "model_search", "phase": "declare", "room": room["room"], "final": False, "queue_seconds": 0}
+    rows = [
+        dict(base, event="completed", t=0.01, elapsed_seconds=0.2),
+        dict(base, event="completed", t=10, elapsed_seconds=0.1),
+        dict(base, event="queued", t=end - duration, elapsed_seconds=0),
+        dict(base, event=event, t=end, elapsed_seconds=duration),
+        {"e": "bot_timing", "acted": True, "t": 0.01, "compute_seconds": 0.2},
+        {"e": "bot_timing", "acted": True, "t": 600.02, "compute_seconds": 0.04},
+    ]
+    (tmp_path / f"{room['room']}.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    data = bench.room_timings(tmp_path, room["room"], 0, elapsed=600)
+    assert data.pop("timings") == [0.04]
+    room.update(data)
+    result = bench.compare(off, on, boxes)
+    assert result["verdict"] == expected
+    if expected == "REFUSED":
+        assert bench.refusals(on[0], FLOORS)
+    else:
+        assert result["declarations"]["on"]["cut_at_shutdown"] == int(event == "cancelled")
+        assert len(room["declarations"]) == (2 if event == "completed" else 1)
+        if event == "completed":
+            assert room["declarations"][-1]["start_s"] == pytest.approx(599.98)

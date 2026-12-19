@@ -13,7 +13,7 @@ import { renderFollow, renderSeats, renderSlider, renderTimeline, renderVerdicts
 
 export interface FrontMatter {
   title: string;
-  /** The whole <title> and the share title, written to the search phrasing; without it the page's is the title plus the site name. The H1 stays the title. */
+  /** The whole <title> and the share title, written to the search phrasing; without it the page's is the title. The H1 stays the title. */
   seotitle?: string;
   description: string;
   slug: string;

@@ -338,7 +338,7 @@ describe("the Markdown converter", () => {
       .find(([p]) => p === "guides/test/index.html")!;
     expect(html).not.toContain("<script>alert");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt; &amp; &lt;b&gt;x&lt;/b&gt;");
-    expect(html).toContain("<title>A &lt;b&gt;bold&lt;/b&gt; &quot;title&quot; | Sheng Ji guides</title>");
+    expect(html).toContain("<title>A &lt;b&gt;bold&lt;/b&gt; &quot;title&quot;</title>");
     expect(html).toContain("&lt;img src=x&gt;");
     expect(html).not.toContain("<img src=x");
     expect(html).toContain('<p class="sub byline">By A &lt;i&gt;writer&lt;/i&gt;</p>');

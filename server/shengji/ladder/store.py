@@ -555,10 +555,11 @@ class LadderStore:
 
         self._write(write)
 
-    def actions(self, game_id: str) -> list[ActionRow]:
+    def actions(self, game_id: str, *, round_no: int | None = None) -> list[ActionRow]:
         with closing(self._open()) as conn:
-            rows = conn.execute("SELECT * FROM ladder_actions WHERE game_id = ? ORDER BY seq",
-                                (game_id,)).fetchall()
+            rows = conn.execute("SELECT * FROM ladder_actions WHERE game_id = ? "
+                                "AND (? IS NULL OR round_no = ?) ORDER BY seq",
+                                (game_id, round_no, round_no)).fetchall()
         return [_action(r) for r in rows]
 
     def strikes(self, game_id: str) -> list[StrikeRow]:

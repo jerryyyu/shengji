@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -59,7 +60,7 @@ def test_off_by_default_every_route_answers_503_and_nothing_starts(tmp_path, mon
     routes.register_ladder(app)
 
     paths = [(m, r.path) for r in routes.router.routes for m in r.methods]
-    assert len(paths) == 15
+    assert len(paths) == 16
     with TestClient(app) as c:
         for method, path in paths:
             r = c.request(method, path.replace("{bot_id}", "b_1").replace("{game_id}", "g_1"),
@@ -424,17 +425,20 @@ def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path
     run(tmp_path, body)
 
 
-def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
+def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path, monkeypatch):
     async def body(env: Env) -> None:
         await env.queued("Ann", "198.51.100.1")
         await env.ladder.mm.tick()
         table, _ = env.table_of("Ann")
         gid = table.game_id
         assert (await env.call("GET", "/games/recent")).json() == {"games": []}
-        path = f"/bots/{env.ids['Ann']}"
-        live = await env.call("GET", path)
+        bot_path = f"/bots/{env.ids['Ann']}"
+        live = await env.call("GET", bot_path)
         assert live.json()["playing_now"] is True and gid not in live.text
         assert live.json()["rounds"] == 0 and not live.json()["games"]
+        path = f"/games/{gid}/rounds"
+        assert (await env.call("GET", f"{path}/1")).status_code == 404
+        assert (await env.call("GET", f"{path}/0")).status_code == 400
         r = await env.call("GET", f"/games/{gid}/replay")
         assert (r.status_code, code(r)) == (404, "not_found")
         await env.call("DELETE", "/queue", bot="Ann")
@@ -446,10 +450,10 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
         [recent] = (await env.call("GET", "/games/recent")).json()["games"]
         assert recent["id"] == gid and recent["winner_team"] == doc["game"]["result"]["winner_team"]
         assert recent["rounds"] == len(doc["rounds"])
-        profile = (await env.call("GET", path)).json()
+        profile = (await env.call("GET", bot_path)).json()
         assert profile["games"] == [recent] and profile["playing_now"] is False
         mine = (await env.call("GET", "/bots/me", bot="Ann")).json()
-        assert mine["page_url"] == f"https://playshengji.com/ladder{path}"
+        assert mine["page_url"] == f"https://playshengji.com/ladder{bot_path}"
         assert mine["rounds"] == profile["rounds"] == len(doc["rounds"])
         assert mine["placement_target"] == profile["placement_target"] == {"rounds": 30, "partners": 3}
         assert mine["partners"] == profile["partners"] == 1
@@ -460,6 +464,28 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path):
         assert doc["seed_secret"] == row.seed_secret.hex() and doc["game"]["status"] == "finished"
         assert len(doc["actions"]) == len(env.store.actions(gid)) and doc["rounds"]
         assert [s["name"] for s in doc["game"]["seats"]].count("Ann") == 1
+        n = len(doc["rounds"])
+        assert (await env.call("GET", f"{path}/{n + 1}")).status_code == 404
+        for number in {1, n}:
+            response = await env.call("GET", f"{path}/{number}")
+            assert response.status_code == 200
+            watch = response.json()
+            assert watch["rerun"] and watch["finished"] and watch["live_round"] is None
+            assert "seed_secret" not in response.text and row.seed_secret.hex() not in response.text
+            events = watch["events"]
+            assert events[0]["e"] == "round_start" and len(events[0]["deck"]) == 108
+            assert events[-1]["e"] == "round_end" and events[-1]["game_over"] == (number == n)
+            assert events[-1]["attacker_points"] == doc["rounds"][number - 1]["attacker_points"]
+            assert [e["cards"] for e in events if e["e"] == "play"] == [
+                a["played"] or a["cards"] for a in doc["actions"] if a["round_no"] == number and a["kind"] == "play"]
+        with monkeypatch.context() as patch:
+            patch.setattr(env.store, "game", lambda _: replace(row, engine_digest="other"))
+            assert (await env.call("GET", f"{path}/1")).status_code == 404
+        with monkeypatch.context() as patch:
+            rounds = env.store.rounds(gid)
+            rounds[0] = replace(rounds[0], attacker_points=rounds[0].attacker_points + 5)
+            patch.setattr(env.store, "rounds", lambda _: rounds)
+            assert (await env.call("GET", f"{path}/1")).status_code == 404
         # the ended table still answers its seat's view, as over
         view = (await env.call("GET", f"/games/{gid}/view", bot="Ann")).json()
         assert view["phase"] == "over" and view["status"] == "finished"

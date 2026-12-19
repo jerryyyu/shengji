@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,7 +14,7 @@ import pytest
 
 from shengji.ladder import keys
 from shengji.ladder.store import (DAY_SECONDS, REQ_META_DAYS, SCHEMA, ActionRow, LadderStore, NameTaken,
-                                  RecordConflict, RoundRow, StrikeRow)
+                                  RatingRow, RecordConflict, RoundRow, StrikeRow)
 
 SECRET = b"s" * 32
 T0 = 1_800_000_000
@@ -83,6 +84,44 @@ def test_a_fresh_database_matches_a_migrated_one(tmp_path, version):
     _at_version(migrated, version)
     assert LadderStore(migrated).schema_version() == len(SCHEMA)
     assert _shape(migrated) == _shape(fresh)
+
+
+def test_daily_ratings_backfill_survive_pruning_and_skip_missing_days(tmp_path):
+    path = tmp_path / "ladder.db"
+    _at_version(path, 3)
+    midnight = T0 - T0 % DAY_SECONDS
+    with closing(sqlite3.connect(path)) as conn, conn:
+        for i, at in enumerate((midnight - 1, midnight, midnight), start=1):
+            conn.execute("INSERT INTO ladder_fits VALUES (?, ?, ?, '{}')", (i, at, i))
+            conn.execute("INSERT INTO ladder_ratings VALUES (?, 'a', ?, 10, ?, 1, 1)", (i, 1000 + i, i))
+    now = midnight + 2 * DAY_SECONDS
+    store = LadderStore(path, clock=lambda: now)
+    old = [{"at": midnight - 1, "rating": 1001.0, "rounds": 1, "provisional": True},
+           {"at": midnight, "rating": 1003.0, "rounds": 3, "provisional": True}]
+    assert store.rating_history("a") == old
+    store.save_fit(n_rounds=42, gauge="{}", keep=1, rows=iter([
+        RatingRow("a", 1042.16, 8, 42, 5, False), RatingRow("b", 990, 12, 4, 1, True)]))
+    reopened = LadderStore(path)
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("SELECT id FROM ladder_fits").fetchall() == [(4,)]
+    assert reopened.rating_history("a") == [*old,
+        {"at": now, "rating": 1042.2, "rounds": 42, "provisional": False}]
+    assert reopened.rating_history("b") == [{"at": now, "rating": 990.0, "rounds": 4, "provisional": True}]
+
+
+def test_a_failed_snapshot_does_not_publish_a_partial_fit(tmp_path):
+    store = _store(tmp_path)
+    rows = [RatingRow("a", 1010, 8, 42, 5, False)]
+    store.save_fit(n_rounds=42, gauge="{}", keep=1, rows=rows)
+    before = store.latest_fit()
+    points = store.rating_history("a")
+    with closing(sqlite3.connect(store.path)) as conn:
+        conn.execute("""CREATE TRIGGER refuse_snapshot BEFORE UPDATE ON ladder_daily
+                        BEGIN SELECT RAISE(ABORT, 'snapshot refused'); END""")
+    with pytest.raises(sqlite3.IntegrityError, match="snapshot refused"):
+        store.save_fit(n_rounds=43, gauge="{}", keep=1, rows=[replace(rows[0], rounds=43)])
+    assert store.latest_fit() == before
+    assert store.rating_history("a") == points
 
 
 def test_a_lost_version_row_reruns_without_changing_anything(tmp_path):

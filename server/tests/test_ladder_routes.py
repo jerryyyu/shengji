@@ -360,7 +360,8 @@ def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path
         assert [g["id"] for g in games] == [f"g_{i:016x}" for i in range(21, 1, -1)]
         profile = (await env.call("GET", f"/bots/{bid}")).json()
         assert set(profile) == {"bot", "standing", "games", "rank", "rounds", "partners",
-                                "placement_needed", "placement_target", "page_url", "playing_now"}
+                                "placement_needed", "placement_target", "page_url", "playing_now", "history"}
+        assert profile["history"] == []
         assert profile["placement_needed"] == {"rounds": 30, "partners": 3}
         assert profile["playing_now"] is False
         assert profile["bot"] == {"id": bid, "name": "Ann", "house": False}

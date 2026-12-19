@@ -143,12 +143,45 @@ def _migrate_v2(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE ladder_actions ADD COLUMN req_rev INTEGER")
 
 
+def _snapshot(conn: sqlite3.Connection, fit_id: int) -> None:
+    """Keep the last published fit per bot and UTC day. Fit IDs order
+    publications even when two fits share a timestamp."""
+    conn.execute("""
+        INSERT INTO ladder_daily(bot_id, day, fit_id, at, rating, rounds, provisional)
+        SELECT r.bot_id, f.at / ?, f.id, f.at, r.rating, r.rounds, r.provisional
+        FROM ladder_ratings r JOIN ladder_fits f ON f.id = r.fit_id WHERE f.id = ?
+        ON CONFLICT(bot_id, day) DO UPDATE SET
+            fit_id = excluded.fit_id, at = excluded.at, rating = excluded.rating,
+            rounds = excluded.rounds, provisional = excluded.provisional
+        WHERE excluded.fit_id > ladder_daily.fit_id
+    """, (DAY_SECONDS, fit_id))
+
+
+def _migrate_v4(conn: sqlite3.Connection) -> None:
+    # A point outlives the fit that produced it, so fit_id is not a foreign key.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS ladder_daily (
+            bot_id TEXT NOT NULL,
+            day INTEGER NOT NULL,
+            fit_id INTEGER NOT NULL,
+            at INTEGER NOT NULL,
+            rating REAL NOT NULL,
+            rounds INTEGER NOT NULL,
+            provisional INTEGER NOT NULL,
+            PRIMARY KEY (bot_id, day)
+        )
+    """)
+    for (fit_id,) in conn.execute("SELECT id FROM ladder_fits ORDER BY id"):
+        _snapshot(conn, fit_id)
+
+
 SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
     # version 1
     _V1,
     # version 2: the submitted rev of each action
     _migrate_v2,
     "CREATE INDEX IF NOT EXISTS ladder_recent ON ladder_games(status, ended_at DESC, id DESC)",
+    _migrate_v4,
 ]
 
 
@@ -770,12 +803,21 @@ class LadderStore:
                              "VALUES (?, ?, ?, ?, ?, ?, ?)",
                              [(fit_id, r.bot_id, r.rating, r.se, r.rounds, r.partners, int(r.provisional))
                               for r in rows])
+            _snapshot(conn, fit_id)
             old = "SELECT id FROM ladder_fits ORDER BY id DESC LIMIT -1 OFFSET ?"
             conn.execute(f"DELETE FROM ladder_ratings WHERE fit_id IN ({old})", (keep,))
             conn.execute(f"DELETE FROM ladder_fits WHERE id IN ({old})", (keep,))
             return fit_id
 
         return self._write(write)
+
+    def rating_history(self, bot_id: str) -> list[dict[str, Any]]:
+        """Public chart points in time order, with gaps on days without a fit."""
+        with closing(self._open()) as conn:
+            rows = conn.execute("SELECT at, rating, rounds, provisional FROM ladder_daily "
+                                "WHERE bot_id = ? ORDER BY day", (bot_id,))
+            return [{"at": r["at"], "rating": round(r["rating"], 1), "rounds": r["rounds"],
+                     "provisional": bool(r["provisional"])} for r in rows]
 
     def latest_fit(self) -> FitRow | None:
         with closing(self._open()) as conn:

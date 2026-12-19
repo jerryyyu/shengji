@@ -1,4 +1,4 @@
-"""Private daily point-card, pair and activity review on a ladder database snapshot.
+"""Private daily point-card, pair, timing and activity review on a ladder database snapshot.
 
 Run python -m shengji.ladder.point_audit DATABASE --day YYYY-MM-DD.
 The window is the UTC day of game completion. Output goes to private stdout.
@@ -23,6 +23,7 @@ from .matchmaker import engine_digest
 from .pair_audit import PairAudit
 from .store import DAY_SECONDS, ActionRow, GameRow, _action, _game, _round
 from .table import AUTO_HOUSE, AUTO_NONE, STRIKE_KIND
+from .timing_audit import PlayClock, TimingAudit
 from .watch import replay_round
 
 # Review thresholds are deliberately explicit and provisional.
@@ -66,6 +67,7 @@ class GameSample:
     bot_ids: list[str]
     seats: list[Sample]
     winners: list[int]
+    clocks: list[PlayClock] = field(default_factory=lambda: [PlayClock() for _ in range(4)])
     automatic: set[tuple[str, str]] = field(default_factory=set)
 
 
@@ -75,6 +77,8 @@ def _sample(conn: sqlite3.Connection, game: GameRow) -> GameSample | None:
     if not rounds or len(rounds) != (game.result or {}).get("rounds"):
         return None
     sample = GameSample(game.seats, [Sample() for _ in range(4)], [r.winner_team for r in rounds])
+    deadline = game.config.get("action_deadline_s")
+    deadline_ms = deadline * 1000.0 if isinstance(deadline, (int, float)) else 0.0
     for number, row in enumerate(rounds, 1):
         if row.round_no != number:
             return None
@@ -86,6 +90,7 @@ def _sample(conn: sqlite3.Connection, game: GameRow) -> GameSample | None:
         if doc is None or not _record_plays(sample, actions, doc["events"]):
             return None
         for action in actions:
+            sample.clocks[action.seat].record(action, deadline_ms)
             if action.auto != AUTO_NONE:
                 sample.automatic.add((game.seats[action.seat], AUTO_KINDS[action.auto]))
     return sample
@@ -147,6 +152,7 @@ def report(path: Path, day: date) -> dict[str, Any]:
     engine = engine_digest()
     automatic: dict[str, Counter[str]] = {}
     pairs = PairAudit()
+    timing = TimingAudit()
     houses: dict[str, Sample] = {}
     players: dict[str, Sample] = {}
     counts: Counter[str] = Counter()
@@ -174,10 +180,14 @@ def report(path: Path, day: date) -> dict[str, Any]:
             for bot, kind in validated.automatic:
                 automatic.setdefault(bot, Counter())[kind] += 1
             counts["included"] += 1
+            for bot, clock in zip(game.seats, validated.clocks, strict=True):
+                if kinds[bot] == "remote":
+                    timing.add(bot, clock)
             pairs.add(game.seats, kinds, validated.winners)
             _aggregate(policies, validated, houses=houses, players=players)
         return {"day_utc": day.isoformat(), "engine": engine, "games": dict(counts),
-                "activity": activity(conn, start), "pairs": pairs.report(), "automatic_games": automatic, "baseline": "random",
+                "activity": activity(conn, start), "timing": timing.report(),
+                "pairs": pairs.report(), "automatic_games": automatic, "baseline": "random",
                 "house_excess_by_policy": {k: v.excess() for k, v in houses.items()},
                 **review(houses.get("random", Sample()), players)}
 

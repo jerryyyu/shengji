@@ -1,4 +1,4 @@
-"""Private daily point-card review on a ladder database snapshot.
+"""Private daily point-card and pair review on a ladder database snapshot.
 
 Run python -m shengji.ladder.point_audit DATABASE --day YYYY-MM-DD.
 The window is the UTC day of game completion. Output goes to private stdout.
@@ -19,6 +19,7 @@ from typing import Any
 
 from ..engine.cards import points
 from .matchmaker import engine_digest
+from .pair_audit import PairAudit
 from .store import DAY_SECONDS, ActionRow, GameRow, _action, _game, _round
 from .table import AUTO_HOUSE, AUTO_NONE, STRIKE_KIND
 from .watch import replay_round
@@ -144,6 +145,7 @@ def report(path: Path, day: date) -> dict[str, Any]:
     start = int(datetime.combine(day, time.min, tzinfo=UTC).timestamp())
     engine = engine_digest()
     automatic: dict[str, Counter[str]] = {}
+    pairs = PairAudit()
     houses: dict[str, Sample] = {}
     players: dict[str, Sample] = {}
     counts: Counter[str] = Counter()
@@ -171,9 +173,10 @@ def report(path: Path, day: date) -> dict[str, Any]:
             for bot, kind in validated.automatic:
                 automatic.setdefault(bot, Counter())[kind] += 1
             counts["included"] += 1
+            pairs.add(game.seats, kinds, validated.winners)
             _aggregate(policies, validated, houses=houses, players=players)
     return {"day_utc": day.isoformat(), "engine": engine, "games": dict(counts),
-            "automatic_games": automatic, "baseline": "random",
+            "pairs": pairs.report(), "automatic_games": automatic, "baseline": "random",
             "house_excess_by_policy": {k: v.excess() for k, v in houses.items()},
             **review(houses.get("random", Sample()), players)}
 

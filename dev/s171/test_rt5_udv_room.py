@@ -29,6 +29,14 @@ def test_pinned_room_compares_full_and_adaptive_udv(monkeypatch, tmp_path):
     report = probe.summarize(rows, sides, 5, 2)
     assert report["agreement_vs_full_w64"]["matched"] > 0
     assert report["faults"] == {"incomplete": 0, "fallbacks": 0, "abandons": 0}
+    assert report["agreement_vs_incumbent"]["matched"] > 0
+    work = report["optimized_world_counts"]
+    completed = [entry["completed"] for record in rows if record["arm"] == "optimized_one"
+                 for entry in record["row"]["declares"] if entry["side"] == "ex" and not entry["final"]]
+    assert work["admitted"] == {"w16": completed.count(16), "w64": completed.count(64)}
+    for phase, counts in work.items():
+        timing = report["timing"]["optimized_one"][phase]
+        assert sum(counts.values()) == (timing["n"] if timing else 0)
     assert not report["clears_150ms"]
     assert all(arm["longest_gap"]["n"] == 4 for arm in report["timing"].values())
     root = tmp_path / "cohort"
@@ -42,6 +50,16 @@ def test_pinned_room_compares_full_and_adaptive_udv(monkeypatch, tmp_path):
     pooled = cohort.read_once(root, plan_path, plan_sha, **read_args)
     assert pooled["timing"] == report["timing"]
     assert pooled["agreement_vs_full_w64"] == report["agreement_vs_full_w64"]
+    assert pooled["agreement_vs_incumbent"] == report["agreement_vs_incumbent"]
+    assert pooled["optimized_world_counts"] == work
+
+    for arm in probe.ARMS:
+        altered = copy.deepcopy(rows)
+        entry = next(entry for record in altered if record["arm"] == arm
+                     for entry in record["row"]["declares"] if entry["side"] == "ex")
+        entry["leaf_first_trick_fallbacks"] = 1
+        with pytest.raises(ValueError, match="first-trick evaluation"):
+            probe.summarize(altered, sides, 5, 2)
 
     altered = copy.deepcopy(rows)
     for record in altered:
@@ -68,6 +86,9 @@ def test_pinned_room_compares_full_and_adaptive_udv(monkeypatch, tmp_path):
     changed = probe.summarize(altered, sides, 5, 2)
     assert changed["timing"]["optimized_one"]["admitted"] == report["timing"]["optimized_one"]["admitted"]
     assert changed["timing"]["optimized_one"]["final_admitted"]["max"] == 10
+    assert changed["optimized_world_counts"]["admitted"] == work["admitted"]
+    bucket = f"w{entry['completed']}"
+    assert changed["optimized_world_counts"]["final_admitted"][bucket] == work["final_admitted"][bucket] + 1
 
     altered = copy.deepcopy(rows)
     next(record["row"] for record in altered if record["arm"] == "optimized_one"

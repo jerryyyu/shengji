@@ -128,6 +128,7 @@ def summarize(records, sides, seed0, count, *, start=0, comparison_arm="optimize
     readout = timing.dev.readout
     arms = ("incumbent", "full_w64", comparison_arm)
     lanes = {arm: {} for arm in arms}
+    optimized_work = {phase: {"w16": 0, "w64": 0} for phase in ("admitted", "final_admitted")}
     timings = {arm: dict(admitted=[], final_admitted=[], card_gap=[], longest_gap=[],
                          declare_total=[], deal_total=[]) for arm in arms}
     incumbent = sides["incumbent"].name
@@ -160,6 +161,9 @@ def summarize(records, sides, seed0, count, *, start=0, comparison_arm="optimize
                     or type(completed) is not int
                     or completed not in complete_counts):
                 raise ValueError(f"{arm}: incomplete or faulted declaration")
+            leaf_fallbacks = entry.get("leaf_first_trick_fallbacks")
+            if not student_entry and (type(leaf_fallbacks) is not int or leaf_fallbacks != 0):
+                raise ValueError(f"{arm}: missing or faulted first-trick evaluation")
             if student_entry:
                 if not student_receipt(entry["receipt"]):
                     raise ValueError(f"{arm}: invalid distilled declaration receipt")
@@ -168,7 +172,7 @@ def summarize(records, sides, seed0, count, *, start=0, comparison_arm="optimize
                                                side == "ex" and arm != "incumbent", unified_model=model)
                 if errors:
                     raise ValueError(errors[0])
-            admitted.append((side, entry["final"]))
+            admitted.append((side, entry["final"], completed))
         gaps, details = row["card_gaps"], row["declare_details"]
         trace = row["declare_comparison"]
         secs = [call["seconds"] for call in details]
@@ -183,9 +187,13 @@ def summarize(records, sides, seed0, count, *, start=0, comparison_arm="optimize
                        or detail["final"] != call[2]
                        for i, (choice, detail, call) in enumerate(zip(trace, details, calls, strict=True)))):
             raise ValueError(f"{arm}: incomplete or inconsistent paced-room timing")
-        for (side, final), seconds in zip(admitted, wall, strict=True):
-            if side == "ex":
-                timings[arm]["final_admitted" if final else "admitted"].append(seconds)
+        for (side, final, completed), seconds in zip(admitted, wall, strict=True):
+            if side != "ex":
+                continue
+            phase = "final_admitted" if final else "admitted"
+            timings[arm][phase].append(seconds)
+            if arm == "optimized_one" and not student:
+                optimized_work[phase][f"w{completed}"] += 1
         timings[arm]["card_gap"].extend(gaps)
         timings[arm]["longest_gap"].append(max(gaps))
         timings[arm]["deal_total"].append(deal_total)
@@ -230,8 +238,9 @@ def summarize(records, sides, seed0, count, *, start=0, comparison_arm="optimize
                 clears_150ms=enough and candidate["admitted"]["p99"] <= TARGET_SECONDS,
                 keeps_r55_deal_pace=enough and all(delta <= 0 for delta in pace_deltas.values())
                 and candidate["longest_gap"]["p99"] <= CARD_GAP_SECONDS)
-    if student_receipt is not None:
-        report["agreement_vs_incumbent"] = compare("incumbent")
+    report["agreement_vs_incumbent"] = compare("incumbent")
+    if comparison_arm == "optimized_one" and student_receipt is None:
+        report["optimized_world_counts"] = optimized_work
     return report
 
 

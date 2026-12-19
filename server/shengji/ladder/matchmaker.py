@@ -192,7 +192,9 @@ class Matchmaker:
         for policy in self.settings.house:
             if policy in MODEL_POLICIES and not self.worker.offers(policy):
                 log.error("ladder house policy not offered: SHENGJI_BOT is not its reference policy=%s", policy)
-        for policy in self.house_policies():
+        # Tables above the model cap use Random even in a model-only pool.
+        # Persist its identity without adding it to the configured draw.
+        for policy in dict.fromkeys([*self.house_policies(), "random"]):
             row = await db(partial(self.store.ensure_house_bot, bot_id=house_id(policy), name=NAMES[policy],
                                    policy=policy))
             self._house_names[policy] = row.name

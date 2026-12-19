@@ -11,17 +11,18 @@ import threading
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 
 import httpx2
 import pytest
 
-from shengji.ladder import TABLES
-from shengji.ladder.config import LadderSettings
+from shengji.ladder import TABLES, ratings
+from shengji.ladder.config import R56_BOT, LadderSettings
 from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, engine_digest
 from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, LadderStore
 from shengji.ladder.table import LadderTable, LoopClock, Runtime
-from tests.ladder_routes_helpers import ADMIN, Env
+from tests.ladder_routes_helpers import ADMIN, SETTINGS, Env, answer_until
 from tests.test_ladder_routes import _req
 from tests.ladder_table_helpers import VirtualClock, inline_db, settle
 
@@ -70,6 +71,32 @@ def test_four_bots_of_distinct_networks_share_one_table_and_one_network_fills_fo
     _queue(mm, {f"b{i}": {"same"} for i in range(4)})
     plans = mm.plan()
     assert len(plans) == 4 and all(len(p.remote) == 1 and len(p.house) == 3 for p in plans)
+
+
+def test_random_seats_at_the_model_cap_keep_their_public_identity(tmp_path, monkeypatch):
+    monkeypatch.setenv("SHENGJI_BOT", R56_BOT)
+
+    async def main() -> None:
+        settings = replace(SETTINGS, house=("r56",), max_model_tables=0)
+        env = await Env(tmp_path, settings=settings).start()
+        try:
+            assert (await env.call("GET", "/info")).json()["house"] == ["r56"]
+            await env.queued("Ann", "198.51.100.1")
+            [table] = await env.ladder.mm.tick()
+            await env.call("DELETE", "/queue", bot="Ann")
+            await answer_until(env, table, lambda: table.status != "active")
+            assert table.status == "finished" and env.ladder.mm.worker.spawns == 0
+            [game] = (await env.call("GET", "/games/recent")).json()["games"]
+            assert [s["name"] for s in game["seats"] if s["bot_id"] == "h_random"] == ["House Random"] * 3
+            assert (await env.call("GET", "/bots/h_random")).status_code == 200
+            ratings.refit(env.store)
+            board = (await env.call("GET", "/leaderboard")).json()
+            [row] = [b for b in board["bots"] if b["id"] == "h_random"]
+            assert row["rounds"] == game["rounds"]
+        finally:
+            await env.close()
+
+    asyncio.run(main())
 
 
 def test_the_table_cap_liveness_and_reservation(tmp_path):

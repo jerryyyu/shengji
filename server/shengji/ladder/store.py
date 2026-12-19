@@ -174,12 +174,19 @@ def _game(row: sqlite3.Row) -> GameRow:
                    rated=bool(row["rated"]))
 
 
+def _action_cards(raw: str) -> tuple[str, ...]:
+    cards = json.loads(raw)
+    if not isinstance(cards, list) or not all(isinstance(card, str) for card in cards):
+        raise ValueError("invalid card list in ladder action")
+    return tuple(cards)
+
+
 def _action(row: sqlite3.Row) -> ActionRow:
     played = row["played_json"]
     return ActionRow(game_id=row["game_id"], seq=int(row["seq"]), round_no=int(row["round_no"]),
                      seat=int(row["seat"]), rev=int(row["rev"]), kind=row["kind"],
-                     cards=tuple(json.loads(row["cards_json"])),
-                     played=tuple(json.loads(played)) if played is not None else None,
+                     cards=_action_cards(row["cards_json"]),
+                     played=_action_cards(played) if played is not None else None,
                      auto=int(row["auto"]), latency_ms=row["latency_ms"], at=int(row["at"]),
                      req_rev=row["req_rev"])
 

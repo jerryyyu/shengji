@@ -20,7 +20,7 @@ import pytest
 from shengji.ladder import TABLES, ratings
 from shengji.ladder.config import R56_BOT, LadderSettings
 from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, QueuePaused, engine_digest
-from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, LadderStore
+from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, ActionRow, LadderStore
 from shengji.ladder.table import LadderTable, LoopClock, Runtime
 from tests.ladder_routes_helpers import ADMIN, SETTINGS, Env, answer_until
 from tests.test_ladder_routes import _req
@@ -746,7 +746,7 @@ def test_resume_only_publishes_after_confirmed_storage(tmp_path, monkeypatch, af
     asyncio.run(main())
 
 
-@pytest.mark.parametrize("broken", ["payload", "seat", "storage"])
+@pytest.mark.parametrize("broken", ["payload", "seat", "storage", "cards", "played"])
 def test_resume_isolates_irrecoverable_games(tmp_path, caplog, monkeypatch, broken):
     async def main():
         env = await Env(tmp_path).start()
@@ -763,8 +763,15 @@ def test_resume_isolates_irrecoverable_games(tmp_path, caplog, monkeypatch, brok
                 assert mm.paused and env.store.paused() and not TABLES
                 assert set(env.store.active_game_ids()) == {bad.game_id, good.game_id}
                 return
+            if broken in ("cards", "played"):
+                seq = len(env.store.actions(bad.game_id))
+                env.store.append_action(ActionRow(bad.game_id, seq, 1, 0, 1, "pass", ()))
             with closing(env.store._open()) as conn, conn:
-                if broken == "payload":
+                if broken == "cards":
+                    conn.execute("UPDATE ladder_actions SET cards_json = 'null' WHERE game_id = ?", (bad.game_id,))
+                elif broken == "played":
+                    conn.execute("UPDATE ladder_actions SET played_json = '0' WHERE game_id = ?", (bad.game_id,))
+                elif broken == "payload":
                     conn.execute("UPDATE ladder_games SET config_json = '{' WHERE id = ?", (bad.game_id,))
                 else:
                     conn.execute("""UPDATE ladder_games SET seats_json = '["missing","a","b","c"]'

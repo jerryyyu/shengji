@@ -1,21 +1,10 @@
-"""NumPy runtime for the S17 history belief model (``train.belief_seq.HistoryBelief``).
+"""NumPy inference for the S17 history belief model (train.belief_seq.HistoryBelief). Each hidden copy has
+probabilities for next seat, partner, previous seat and kitty. Engine features load lazily.
 
-One decision at a time: per hidden card copy, the probability that each
-seat-relative receiver (next, partner, previous, kitty) holds it.  The module
-imports only NumPy and the standard library at load time; the live featurizer
-(``decision_inputs``) imports the engine-side feature code lazily.
-
-Package (``.npz``): ``schema``, ``config`` and ``metadata`` (JSON strings) plus
-one array per torch parameter under its ``state_dict`` name.  ``metadata``
-carries the source checkpoint's sha256 and the calibration temperature.
-
-The forward is the torch model specialised to one row:
-
-* the history encoder runs on the actor's frame only, over the plays before the
-  decision (``T = ply``); the encoder is causal and the cross-attention masks
-  every slot at or after ``ply``, so the later tokens a training batch carries
-  never reach a row and dropping them leaves the output unchanged;
-* inputs are rounded through float16 exactly as the extract stores them.
+The npz stores schema, config and metadata as JSON plus arrays named by state_dict.
+Metadata includes the source checkpoint sha256 and calibration temperature.
+Inputs round through float16 as in the extract. The causal encoder uses the actor's
+frame up to this decision. Cross-attention masks every slot at or after this ply.
 """
 from __future__ import annotations
 
@@ -58,10 +47,21 @@ class BeliefPreparationTimeout(BeliefNumpyError):
     """The proposal exceeded its preparation time limit."""
 
 
+def _row_mean(x: np.ndarray) -> np.ndarray:
+    if x.dtype.type not in (np.float32, np.float64) or not x.shape[-1]:
+        return x.mean(-1, keepdims=True)
+    total = np.add.reduce(x, axis=-1, keepdims=True)
+    total /= x.shape[-1]
+    return total
+
+
 def _ln(x: np.ndarray, w: np.ndarray, b: np.ndarray) -> np.ndarray:
-    centered = x - x.mean(-1, keepdims=True)
-    var = (centered ** 2).mean(-1, keepdims=True)
+    centered = x - _row_mean(x)
+    var = _row_mean(centered ** 2)
     centered /= np.sqrt(var + LAYERNORM_EPS)
+    if centered.dtype == w.dtype == b.dtype and w.shape == b.shape == x.shape[-1:]:
+        np.multiply(centered, w, out=centered)
+        return np.add(centered, b, out=centered)
     return centered * w + b
 
 

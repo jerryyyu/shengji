@@ -50,13 +50,28 @@ def test_layer_norm_preserves_bits_and_read_only_inputs(dtype: str) -> None:
     x[0] = 1
     x.flags.writeable = False
     w, b = rng.standard_normal((2, 128)).astype(dtype)
-    for rows in (x, x[:, ::2], x[1], x[1, 0]):
+    w.flags.writeable = b.flags.writeable = False
+    for rows in (x, x[:, ::2], x[1], x[1, 0], x[:, :, ::-1], x[:0]):
         mu = rows.mean(-1, keepdims=True)
         var = ((rows - mu) ** 2).mean(-1, keepdims=True)
         expected = (rows - mu) / np.sqrt(var + bn.LAYERNORM_EPS) * w + b
         actual = bn._ln(rows, w, b)
         assert actual.tobytes() == expected.tobytes()
         assert not np.shares_memory(actual, rows)
+
+
+def test_layer_norm_preserves_promotion_and_broadcasting() -> None:
+    rng = np.random.default_rng(58)
+    x = rng.standard_normal((1, 193)).astype(np.float32)
+    for rows in (x, x.astype(np.float16)):
+        w = rng.standard_normal((3, 193))
+        b = rng.standard_normal(193)
+        centered = rows - rows.mean(-1, keepdims=True)
+        var = (centered ** 2).mean(-1, keepdims=True)
+        expected = centered / np.sqrt(var + bn.LAYERNORM_EPS) * w + b
+        actual = bn._ln(rows, w, b)
+        assert actual.dtype == expected.dtype and actual.shape == expected.shape
+        assert actual.tobytes() == expected.tobytes()
 
 
 def test_cwv_math_residual_add_bias_parity() -> None:

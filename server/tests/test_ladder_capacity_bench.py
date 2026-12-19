@@ -268,6 +268,45 @@ def _capped_runs():
     return off, on, boxes
 
 
+@pytest.mark.parametrize(("index", "changes"), [
+    (5, {"answered": 0}), (0, {"answered": None}), (4, {"unavailable": False}),
+    (2, {"alive": False}), (-1, {"spawns": 2}),
+])
+def test_cap_worker_counter_or_continuity_fault(tmp_path, index, changes):
+    off, on, boxes = _capped_runs()
+    report = on[0]
+    report["health"][index]["ladder"]["worker"].update(changes)
+    report["model"] = bench._model(report["health"], None)
+    assert _judge(report, tmp_path)[0] == 3
+    report["verdict"] = "VALID"
+    assert bench.compare(off, on, boxes)["verdict"] == "REFUSED"
+
+
+@pytest.mark.parametrize("fault", ["missing", "stale", "fallback", "idle"])
+def test_cap_worker_evidence_survives_comparison(tmp_path, fault):
+    off, on, boxes = _capped_runs()
+    report = on[0]
+    samples = report["health"]
+    for sample in samples:
+        worker = sample["ladder"]["worker"]
+        worker["answered"] = 75 if fault == "idle" else 75 + worker["answered"]
+        worker["unavailable"] = 2
+        if fault == "missing":
+            del worker["unavailable"]
+    if fault == "fallback":
+        samples[-1]["ladder"]["house_fallbacks"] += 1
+    report["model"] = bench._model(samples, None)
+    if fault == "stale":
+        assert report["model"]["answered"] == 400
+        assert report["model"]["worker_unavailable"] == 0
+        assert _judge(report, tmp_path)[0] == 0
+        assert bench.compare(off, on, boxes)["verdict"] == "PASS"
+        report["model"]["answered"] += 1
+    assert _judge(report, tmp_path)[0] == 3
+    report["verdict"] = "VALID"
+    assert bench.compare(off, on, boxes)["verdict"] == "REFUSED"
+
+
 def test_capped_workload_checks_every_sample_and_client():
     off, on, boxes = _capped_runs()
     assert bench.compare(off, on, boxes)["verdict"] == "PASS"

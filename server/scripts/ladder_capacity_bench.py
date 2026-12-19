@@ -374,6 +374,17 @@ def _active_client(counts: object) -> bool:
     return type(accepted) is int and accepted > 0 and type(refused) is int and refused >= 0
 
 
+def _counter_delta(rows: list[Frame], key: str) -> int | None:
+    """Subtract warmup only when every sample carries a cumulative counter."""
+    values: list[int] = []
+    for row in rows:
+        value = row.get(key)
+        if type(value) is not int or value < 0 or (values and value < values[-1]):
+            return None
+        values.append(value)
+    return values[-1] - values[0] if len(values) >= 2 else None
+
+
 def _cap_refusals(report: Frame) -> list[str]:
     if not report.get("at_caps") or report["arm"] != "on":
         return []
@@ -382,8 +393,19 @@ def _cap_refusals(report: Frame) -> list[str]:
         why.append("expected R56 as the only configured house policy")
     if not report["health"] or any(not _full(s.get("ladder") or {}) for s in report["health"]):
         why.append("ladder below or outside table caps")
-    if report["model"].get("worker_unavailable") != 0:
-        why.append("worker availability unconfirmed")
+    workers = [_worker(s) for s in report["health"]]
+    ladders = [s.get("ladder") or {} for s in report["health"]]
+    for rows, key, metric in ((workers, "answered", "answered"), (workers, "unavailable", "worker_unavailable"),
+                             (ladders, "house_fallbacks", "fallbacks")):
+        delta = _counter_delta(rows, key)
+        recorded = report["model"].get(metric)
+        if delta is None or type(recorded) is not int or recorded != delta:
+            why.append(f"missing, decreasing or inconsistent {key} counters")
+        elif key != "answered" and delta:
+            why.append(f"{key} increased during measurement")
+    if (any(worker.get("alive") is not True for worker in workers)
+            or any(_counter_delta(workers, key) != 0 for key in ("spawns", "failures"))):
+        why.append("worker continuity unconfirmed")
     clients = report.get("client_actions", [])
     if not isinstance(clients, list) or len(clients) != CAPS.max_tables or not all(map(_active_client, clients)):
         why.append("expected accepted actions and refusal counts for every remote client")
@@ -397,7 +419,9 @@ def _work_refusals(report: Frame, floors: Floors) -> list[str]:
         return []
     model = report["model"]
     out = []
-    if model["answered"] < floors.min_worker_answers:
+    if type(model.get("answered")) is not int:
+        out.append("worker answer count unconfirmed")
+    elif model["answered"] < floors.min_worker_answers:
         out.append(f"the worker answered {model['answered']} decisions, under {floors.min_worker_answers}")
     if model["fallbacks"]:
         out.append(f"the tables substituted {model['fallbacks']} house decisions")
@@ -461,11 +485,12 @@ async def _measure(http: httpx2.AsyncClient, seconds: float, tasks: list[asyncio
 
 
 def _model(samples: list[Frame], ladder: LadderClient | None) -> Frame:
-    first, last = _worker(samples[0]), _worker(samples[-1])
-    tables = [(s.get("ladder") or {}).get("house_fallbacks") or 0 for s in (samples[0], samples[-1])]
-    return {"answered": last.get("answered", 0) - first.get("answered", 0),
-            "fallbacks": tables[1] - tables[0],
-            "worker_unavailable": last.get("unavailable", 0) - first.get("unavailable", 0),
+    workers = [_worker(s) for s in samples]
+    ladders = [s.get("ladder") or {} for s in samples]
+    enabled = any(row.get("enabled") for row in ladders)
+    return {"answered": _counter_delta(workers, "answered") if enabled else 0,
+            "fallbacks": _counter_delta(ladders, "house_fallbacks") if enabled else 0,
+            "worker_unavailable": _counter_delta(workers, "unavailable") if enabled else 0,
             "rss_mb": [_worker(s).get("rss_mb") for s in samples],
             "ladder_client": None if ladder is None else {"actions": ladder.actions, "refused": ladder.refused}}
 
@@ -557,6 +582,8 @@ def _comparison_refusals(off: list[Frame], on: list[Frame], containers: list[Fra
            if r.get("verdict") != "VALID"]
     for report in on:
         why.extend(_cap_refusals(report))
+        if report.get("at_caps"):
+            why.extend(_work_refusals(report, Floors()))
     why += [f"an off report is {r.get('arm')}" for r in off if r.get("arm") != "off"]
     why += [f"an on report is {r.get('arm')}" for r in on if r.get("arm") != "on"]
     if len(off) != RUNS_PER_ARM or len(on) != RUNS_PER_ARM:

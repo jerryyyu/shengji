@@ -373,13 +373,13 @@ def test_rejected_tokens_answer_401_without_echoing_them(accounts_on, keypair, c
 
 
 def test_the_login_endpoint_is_rate_limited_per_ip(accounts_on, keypair, client, monkeypatch):
-    private_pem, _ = keypair
+    monkeypatch.delenv("FLY_APP_NAME", raising=False)
     monkeypatch.setattr(accounts_on, "LIMITER", accounts_on.RateLimiter(limit=2, window=60))
-    bad = _sign(private_pem, _claims(aud="other"))
+    bad = _sign(keypair[0], _claims(aud="other"))
     assert _login(client, bad).status_code == 401
     assert _login(client, bad).status_code == 401
-    assert _login(client, bad).status_code == 429
-    # another client (Fly stamps the real address) has its own budget
+    assert _login(client, bad, headers={"fly-client-ip": "203.0.113.9"}).status_code == 429
+    monkeypatch.setenv("FLY_APP_NAME", "shengji")
     assert _login(client, bad, headers={"fly-client-ip": "203.0.113.9"}).status_code == 401
     limiter = accounts_on.RateLimiter(limit=1, window=10)
     assert limiter.allow("a", now=100.0) and not limiter.allow("a", now=105.0)

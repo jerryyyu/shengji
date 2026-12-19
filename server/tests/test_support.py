@@ -132,7 +132,8 @@ def test_the_honeypot_reads_as_success_and_stores_nothing(client, support_on):
     assert _stored(support_on) == []
 
 
-def test_five_messages_an_hour_per_address(client, support_on):
+def test_five_messages_an_hour_per_address(client, support_on, monkeypatch):
+    monkeypatch.setenv("FLY_APP_NAME", "shengji")
     ip = {"fly-client-ip": "203.0.113.9"}
     for _ in range(5):
         assert _post(client, VALID, headers=ip).status_code == 200

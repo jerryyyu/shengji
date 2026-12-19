@@ -195,14 +195,22 @@ def test_each_client_names_its_own_address_and_the_server_keys_limits_by_it():
     from shengji.api import accounts
     a = client.SoakClient("a", "d1", 9, 1.0, None, None, None, client_ip=soak.client_ip(1))
     b = client.SoakClient("b", "d2", 9, 1.0, None, None, None, client_ip=soak.client_ip(2))
-    assert a.headers["Fly-Client-IP"] != b.headers["Fly-Client-IP"]
-    peer = SimpleNamespace(host="127.0.0.1")
-    keys = {accounts.client_ip(SimpleNamespace(headers={k.lower(): v for k, v in c.headers.items()},
-                                               client=peer)) for c in (a, b)}
-    assert keys == {soak.client_ip(1), soak.client_ip(2)}
+    from starlette.requests import HTTPConnection
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    async def address(scope, receive, send):
+        return accounts.client_ip(HTTPConnection(scope))
+
+    proxy = ProxyHeadersMiddleware(address, trusted_hosts="127.0.0.1,::1")
+
+    def key(c):
+        headers = [(k.lower().encode(), v.encode()) for k, v in c.headers.items()]
+        scope = {"type": "websocket", "headers": headers, "client": ("127.0.0.1", 1234)}
+        return asyncio.run(proxy(scope, None, None))
+
+    assert {key(a), key(b)} == {soak.client_ip(1), soak.client_ip(2)}
     shared = client.SoakClient("c", "d3", 9, 1.0, None, None, None)
-    assert shared.headers == {}
-    assert accounts.client_ip(SimpleNamespace(headers={}, client=peer)) == "127.0.0.1"
+    assert key(shared) == "127.0.0.1"
 
 
 # the verdict: every fault accounted for, and a thin run is not a PASS

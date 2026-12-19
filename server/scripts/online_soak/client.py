@@ -100,8 +100,7 @@ class SoakClient:
         # ws.ts socketUrl(): the table heartbeat on, then the device key
         self.url = require_local(ws_url(host, port, f"/ws?heartbeat=1&device={device}"))
         # the address the server's per-address limits key this client by
-        # (accounts.client_ip reads Fly-Client-IP before the socket peer)
-        self.headers = {"Fly-Client-IP": client_ip} if client_ip else {}
+        self.headers = {"X-Forwarded-For": client_ip} if client_ip else {}
         self.scale = scale
         self.rng = rng
         self.brain = brain

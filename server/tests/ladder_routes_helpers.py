@@ -35,7 +35,7 @@ class Env:
         self.store = LadderStore(self.tmp / "ladder.db", clock=self.now)
         app = FastAPI()
         routes.register_ladder(app)
-        self.http = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://ladder.test")
+        self.app = app
 
     def now(self) -> float:
         return EPOCH + self.clock.t
@@ -54,16 +54,17 @@ class Env:
 
     async def close(self) -> None:
         await self.stop()
-        await self.http.aclose()
 
     # ------------------------------------------------------------ calls
     async def call(self, method: str, path: str, *, bot: str | None = None, ip: str = "198.51.100.7",
                    json: Any = None, content: bytes | None = None,
                    headers: Mapping[str, str] | None = None) -> httpx2.Response:
-        h = {"fly-client-ip": ip, **(headers or {})}
+        h = dict(headers or {})
         if bot is not None:
             h["authorization"] = f"Bearer {self.keys[bot]}"
-        return await self.http.request(method, "/api/ladder" + path, json=json, content=content, headers=h)
+        transport = httpx2.ASGITransport(app=self.app, client=(ip, 1234), raise_app_exceptions=False)
+        async with httpx2.AsyncClient(transport=transport, base_url="http://ladder.test") as http:
+            return await http.request(method, "/api/ladder" + path, json=json, content=content, headers=h)
 
     async def register(self, name: str, ip: str) -> httpx2.Response:
         r = await self.call("POST", "/bots", ip=ip, json={"name": name, "description": "a test bot"})

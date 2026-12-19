@@ -110,6 +110,54 @@ def test_registration_returns_the_key_once_and_stores_only_its_hash(tmp_path, ca
     run(tmp_path, body)
 
 
+def test_served_entrypoint_preserves_transport_peer(monkeypatch):
+    import uvicorn
+
+    from shengji.api import server
+
+    options = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: options.update(kwargs))
+    server.main()
+    assert options["proxy_headers"] is False
+    assert options["host"] == "0.0.0.0"
+
+
+def test_proxy_address_requires_one_valid_fly_stamp(monkeypatch):
+    from starlette.requests import Request
+    from starlette.websockets import WebSocket
+
+    from shengji.api import accounts, server
+
+    monkeypatch.setenv("FLY_APP_NAME", "shengji")
+    peer = "192.0.2.5"
+    for values, expected in [
+        ([], peer), ([b""], peer), ([b"bad"], peer), ([b"fe80::1%lo"], peer),
+        ([b"192.0.2.6", b"192.0.2.7"], peer), ([b"192.0.2.6, 192.0.2.7"], peer),
+        ([b"::ffff:192.0.2.6"], "192.0.2.6"), ([b"2001:0db8::1"], "2001:db8::1"),
+    ]:
+        headers = [(b"fly-client-ip", v) for v in values] + [(b"x-forwarded-for", b"192.0.2.8")]
+        scope = {"client": (peer, 1234), "headers": headers}
+        assert accounts.client_ip(Request(dict(scope, type="http"))) == expected
+        ws = WebSocket(dict(scope, type="websocket"), None, None)
+        assert server._socket_ip(ws) == expected
+
+
+def test_registration_uses_peer_off_fly_and_proxy_stamp_on_fly(tmp_path, monkeypatch):
+    monkeypatch.delenv("FLY_APP_NAME", raising=False)
+
+    async def body(env: Env) -> None:
+        for i in range(4):
+            result = await env.call("POST", "/bots", json={"name": f"Local{i}"},
+                                    headers={"fly-client-ip": f"192.0.{i}.1"})
+            assert result.status_code == (201 if i < 3 else 429)
+        monkeypatch.setenv("FLY_APP_NAME", "shengji")
+        result = await env.call("POST", "/bots", json={"name": "Remote"},
+                                headers={"fly-client-ip": "192.0.2.7"})
+        assert result.status_code == 201
+
+    run(tmp_path, body)
+
+
 def test_registration_is_limited_per_network_in_bursts_and_per_day(tmp_path):
     async def body(env: Env) -> None:
         # three a burst from one /24, whichever address in it
@@ -588,4 +636,4 @@ def test_the_request_tag_throttle_forgets_entries_past_its_horizon(tmp_path):
 
 def _req(ip: str):
     from starlette.requests import Request
-    return Request({"type": "http", "headers": [(b"fly-client-ip", ip.encode())], "client": None})
+    return Request({"type": "http", "headers": [], "client": (ip, 1234)})

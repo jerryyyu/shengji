@@ -12,8 +12,8 @@ handler, the move-clock strike, the room log and nothing else), and a
 client picks its cards from its own seat's legal plays in the server's
 round. Every address goes through ``localonly.require_local``.
 
-Each client gives the server its own address in ``Fly-Client-IP``, which
-``accounts.client_ip`` reads before the socket peer: behind one loopback
+Each client gives the server its own address in ``X-Forwarded-For``, which
+only the loopback harness accepts: behind one loopback
 peer, 22 clients would share one per-address budget (``limits.QUEUE_STARTS``,
 60 queue starts per 10 min), which no set of real players shares.
 
@@ -577,6 +577,7 @@ class Soak:
         host = require_local(self.args.host)
         loopback_family(host)
         cfg = uvicorn.Config(srv.app, host=host, port=0, log_level="warning",
+                             proxy_headers=True, forwarded_allow_ips="127.0.0.1,::1",
                              ws_ping_interval=srv.WS_PING_INTERVAL, ws_ping_timeout=srv.WS_PING_TIMEOUT)
         server = uvicorn.Server(cfg)
         serving = asyncio.create_task(server.serve())
@@ -710,7 +711,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--host", default="127.0.0.1",
                     help="loopback address for the server, the proxies and the clients: 127.0.0.1 or ::1")
     ap.add_argument("--shared-client-ip", action="store_true",
-                    help="send no Fly-Client-IP, so every client shares the loopback peer's limits")
+                    help="send no X-Forwarded-For, so every client shares the loopback peer's limits")
     ap.add_argument("--min-rooms", type=int, default=3, help="floor: rooms seen, else INCONCLUSIVE")
     ap.add_argument("--min-rounds", type=int, default=10, help="floor: rounds logged, else INCONCLUSIVE")
     ap.add_argument("--min-faults", type=int, default=0, help="floor: total injected faults, else INCONCLUSIVE")

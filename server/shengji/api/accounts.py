@@ -53,6 +53,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, WebSocket
 from pydantic import BaseModel
 
 from . import chat_filter, device_names, telemetry
+from .ingress import client_ip as client_ip
 
 log = logging.getLogger(__name__)
 
@@ -2622,15 +2623,6 @@ class RateLimiter:
 
 
 LIMITER = RateLimiter()
-
-
-def client_ip(request: Request) -> str:
-    """Fly's proxy stamps the real client on ``Fly-Client-IP``; without a
-    proxy the socket peer is the client."""
-    forwarded = request.headers.get("fly-client-ip")
-    if forwarded:
-        return forwarded.strip()
-    return request.client.host if request.client else "unknown"
 
 
 # ---------------------------------------------------------------- HTTP API

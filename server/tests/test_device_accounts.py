@@ -619,14 +619,14 @@ def test_the_edit_rule_is_off_with_the_flag(device_on, client, keypair, monkeypa
 
 
 # ---------------------------------------------------------------- rate limit
-def test_creation_is_limited_per_address(device_on, client):
+def test_creation_is_limited_per_address(device_on, client, monkeypatch):
+    monkeypatch.setenv("FLY_APP_NAME", "shengji")
     accounts = device_on
     for _ in range(accounts.DEVICE_CREATES_PER_HOUR):
         assert _create(client).status_code == 200
     resp = _create(client)
     assert resp.status_code == 429 and "set-cookie" not in resp.headers
     assert _rows(accounts.STORE.path, "SELECT COUNT(*) FROM users") == [(5,)]
-    # Another address has its own budget.
     assert _create(client, **{"fly-client-ip": "203.0.113.9"}).status_code == 200
 
 

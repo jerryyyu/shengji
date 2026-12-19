@@ -12,18 +12,19 @@ import json
 import sqlite3
 from collections import Counter
 from contextlib import closing
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 from typing import Any
 
 from ..engine.cards import points
 from .matchmaker import engine_digest
-from .store import DAY_SECONDS, GameRow, _action, _game, _round
-from .table import AUTO_NONE
+from .store import DAY_SECONDS, ActionRow, GameRow, _action, _game, _round
+from .table import AUTO_HOUSE, AUTO_NONE, STRIKE_KIND
 from .watch import replay_round
 
 # Review thresholds are deliberately explicit and provisional.
+AUTO_KINDS = {**STRIKE_KIND, AUTO_HOUSE: "house"}
 MIN_GAMES = 5
 MIN_CARDS = 50
 EXCESS = 0.20
@@ -58,42 +59,62 @@ class Sample:
         return self.lost_scoring / self.scoring - self.lost_plain / self.plain
 
 
-def _sample(conn: sqlite3.Connection, game: GameRow) -> list[Sample] | None:
+@dataclass
+class GameSample:
+    bot_ids: list[str]
+    seats: list[Sample]
+    winners: list[int]
+    automatic: set[tuple[str, str]] = field(default_factory=set)
+
+
+def _sample(conn: sqlite3.Connection, game: GameRow) -> GameSample | None:
     rounds = [_round(r) for r in conn.execute(
         "SELECT * FROM ladder_rounds WHERE game_id = ? ORDER BY round_no", (game.id,))]
     if not rounds or len(rounds) != (game.result or {}).get("rounds"):
         return None
-    seats = [Sample() for _ in range(4)]
+    sample = GameSample(game.seats, [Sample() for _ in range(4)], [r.winner_team for r in rounds])
     for number, row in enumerate(rounds, 1):
         if row.round_no != number:
             return None
         actions = [_action(r) for r in conn.execute(
             "SELECT * FROM ladder_actions WHERE game_id = ? AND round_no = ? ORDER BY seq", (game.id, number))]
-        doc = replay_round(game, rounds, actions, number=number, names=[""] * 4)
-        if doc is None:
+        if any(a.seat not in range(4) or (a.auto != AUTO_NONE and a.auto not in AUTO_KINDS) for a in actions):
             return None
-        for event in doc["events"]:
-            if event["e"] != "trick":
-                continue
-            for play in event["plays"]:
-                seat = play["seat"]
-                seats[seat].record(play["cards"], lost=seat % 2 != event["winner"] % 2)
-    return seats
+        doc = replay_round(game, rounds, actions, number=number, names=[""] * 4)
+        if doc is None or not _record_plays(sample, actions, doc["events"]):
+            return None
+        for action in actions:
+            if action.auto != AUTO_NONE:
+                sample.automatic.add((game.seats[action.seat], AUTO_KINDS[action.auto]))
+    return sample
 
 
-def _skip(conn: sqlite3.Connection, game: GameRow, engine: str) -> str | None:
+def _record_plays(sample: GameSample, actions: list[ActionRow], events: list[dict[str, Any]]) -> bool:
+    # The replay emits tricks in play order with any downgraded throws resolved.
+    plays = iter(a for a in actions if a.kind == "play")
+    for event in events:
+        if event["e"] != "trick":
+            continue
+        for play in event["plays"]:
+            seat = play["seat"]
+            logged = next(plays, None)
+            if logged is None or logged.seat != seat:
+                return False
+            if logged.auto == AUTO_NONE:
+                sample.seats[seat].record(play["cards"], lost=seat % 2 != event["winner"] % 2)
+    return next(plays, None) is None
+
+
+def _skip(game: GameRow, engine: str) -> str | None:
     if game.engine_digest != engine:
         return "other_engine"
     if not game.rated or (game.result or {}).get("forfeited"):
         return "unrated_or_forfeit"
-    if conn.execute("SELECT 1 FROM ladder_actions WHERE game_id = ? AND auto != ? LIMIT 1",
-                    (game.id, AUTO_NONE)).fetchone():
-        return "automatic"
     return None
 
 
 def review(house: Sample, players: dict[str, Sample]) -> dict[str, Any]:
-    """Compare loss of scoring cards versus plain cards with the house difference."""
+    """Compare loss of scoring cards versus plain cards with House Random alone."""
     baseline = house.excess()
     flags = []
     eligible = 0
@@ -108,39 +129,53 @@ def review(house: Sample, players: dict[str, Sample]) -> dict[str, Any]:
             "review_only": flags, "min_games": MIN_GAMES, "min_cards_per_group": MIN_CARDS, "threshold": EXCESS}
 
 
+def _aggregate(policies: dict[str, str], game: GameSample, *,
+               houses: dict[str, Sample], players: dict[str, Sample]) -> None:
+    for bot, sample in zip(game.bot_ids, game.seats, strict=True):
+        target = houses.setdefault(policies[bot], Sample()) if bot in policies else players.setdefault(bot, Sample())
+        target.add(sample)
+    for bot in set(game.bot_ids).intersection(players):
+        players[bot].games += 1
+    for policy in {policies[b] for b in game.bot_ids if b in policies}:
+        houses[policy].games += 1
+
+
 def report(path: Path, day: date) -> dict[str, Any]:
     start = int(datetime.combine(day, time.min, tzinfo=UTC).timestamp())
     engine = engine_digest()
-    house = Sample()
+    automatic: dict[str, Counter[str]] = {}
+    houses: dict[str, Sample] = {}
     players: dict[str, Sample] = {}
     counts: Counter[str] = Counter()
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         conn.row_factory = sqlite3.Row
         conn.execute("BEGIN")
         kinds = dict(conn.execute("SELECT id, kind FROM ladder_bots"))
-        rows = conn.execute("SELECT * FROM ladder_games WHERE status = 'finished' AND ended_at >= ? AND ended_at < ?",
-                            (start, start + DAY_SECONDS))
-        for row in rows:
+        policies = dict(conn.execute("SELECT id, house_policy FROM ladder_bots WHERE kind = 'house'"))
+        for row in conn.execute(
+            "SELECT * FROM ladder_games WHERE status = 'finished' AND ended_at >= ? AND ended_at < ?",
+            (start, start + DAY_SECONDS),
+        ):
             game = _game(row)
-            skip = _skip(conn, game, engine)
+            skip = _skip(game, engine)
             if skip:
                 counts[skip] += 1
                 continue
             if len(game.seats) != 4 or any(b not in kinds for b in game.seats):
                 counts["invalid"] += 1
                 continue
-            samples = _sample(conn, game)
-            if samples is None:
+            validated = _sample(conn, game)
+            if validated is None:
                 counts["invalid"] += 1
                 continue
+            for bot, kind in validated.automatic:
+                automatic.setdefault(bot, Counter())[kind] += 1
             counts["included"] += 1
-            for bot, sample in zip(game.seats, samples, strict=True):
-                target = house if kinds[bot] == "house" else players.setdefault(bot, Sample())
-                target.add(sample)
-            for bot in set(game.seats).intersection(players):
-                players[bot].games += 1
-            house.games += int(any(kinds[b] == "house" for b in game.seats))
-    return {"day_utc": day.isoformat(), "engine": engine, "games": dict(counts), **review(house, players)}
+            _aggregate(policies, validated, houses=houses, players=players)
+    return {"day_utc": day.isoformat(), "engine": engine, "games": dict(counts),
+            "automatic_games": automatic, "baseline": "random",
+            "house_excess_by_policy": {k: v.excess() for k, v in houses.items()},
+            **review(houses.get("random", Sample()), players)}
 
 
 if __name__ == "__main__":

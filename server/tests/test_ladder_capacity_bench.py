@@ -255,3 +255,120 @@ def test_a_record_without_a_parseable_docker_witness_reads_as_missing(tmp_path):
     path.write_text("run_id r1\npeak lots\noom_kill zero\nfalse running\n")
     got = bench.container_end(path)
     assert got["peak"] is None and got["oom_kill"] is None and got["oom_killed"] is False
+
+
+def _capped_runs():
+    off, on, boxes = _runs()
+    for r in off + on:
+        r.update(at_caps=True, seed=0)
+    for r in on:
+        r.update(house=["r56"], client_actions=[{"accepted": 10, "refused": 0} for _ in range(6)])
+        for sample in r["health"]:
+            sample["ladder"].update(tables=6, max_tables=6)
+    return off, on, boxes
+
+
+def test_capped_workload_checks_every_sample_and_client():
+    off, on, boxes = _capped_runs()
+    assert bench.compare(off, on, boxes)["verdict"] == "PASS"
+    ladder = on[0]["health"][3]["ladder"]
+    for target, key, value in [(ladder, "tables", 5), (ladder, "max_tables", 7), (ladder, "model_tables", 2),
+                               (on[0], "house", ["standard"]), (on[0], "client_actions", [1] * 5 + [0]),
+                               (on[0]["model"], "worker_unavailable", 1)]:
+        original = target[key]
+        target[key] = value
+        assert bench.refusals(on[0], FLOORS)
+        assert bench.compare(off, on, boxes)["verdict"] == "REFUSED"
+        target[key] = original
+    off[0]["at_caps"] = False
+    assert bench.compare(off, on, boxes)["verdict"] == "REFUSED"
+
+
+@pytest.mark.parametrize("invalid", [1, None, {}, {"accepted": 1}, {"refused": 0},
+                                    {"accepted": True, "refused": 0}, {"accepted": 1, "refused": -1}])
+def test_capped_client_counts_require_both_integer_fields(invalid):
+    off, on, boxes = _capped_runs()
+    on[1]["client_actions"][2] = invalid
+    assert bench.refusals(on[1], FLOORS)
+    assert bench.compare(off, on, boxes)["verdict"] == "REFUSED"
+
+
+@pytest.mark.parametrize("statuses", [(429,), (429, 200)])
+def test_capped_client_must_get_an_action_accepted(statuses):
+    import asyncio
+    from types import SimpleNamespace
+
+    async def exercise():
+        client = bench._clients(SimpleNamespace(arm="on", at_caps=True, seed=1), "http://ladder.test")[0]
+        stop = asyncio.Event()
+        remaining = list(statuses)
+
+        class Http:
+            async def get(self, *args, **kwargs):
+                view = {"status": "active", "rev": 1, "decision": {"type": "declare"},
+                        "round": {"deal": {"final": True}}}
+                return SimpleNamespace(status_code=200, json=lambda: view)
+
+            async def post(self, *args, **kwargs):
+                status = remaining.pop(0)
+                if not remaining:
+                    stop.set()
+                return SimpleNamespace(status_code=status)
+
+        await client._play(Http(), "game", headers={}, stop=stop)
+        return client.counts()
+
+    counts = asyncio.run(exercise())
+    assert counts == {"accepted": statuses.count(200), "refused": 1}
+    off, on, boxes = _capped_runs()
+    on[0]["client_actions"][5] = counts
+    assert bool(bench.refusals(on[0], FLOORS)) == (200 not in statuses)
+    assert bench.compare(off, on, boxes)["verdict"] == ("PASS" if 200 in statuses else "REFUSED")
+
+
+def test_six_clients_register_and_reach_six_real_tables_with_bounded_queue(tmp_path, monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    import httpx2
+
+    from tests.ladder_routes_helpers import Env
+
+    async def exercise():
+        env = await Env(tmp_path).start()
+        stop = asyncio.Event()
+        clients = bench._clients(SimpleNamespace(arm="on", at_caps=True, seed=1), "http://ladder.test")
+        tasks = []
+        try:
+            monkeypatch.setattr(bench, "asyncio", SimpleNamespace(sleep=env.clock.sleep))
+            transport = httpx2.ASGITransport(app=env.app)
+            async with httpx2.AsyncClient(transport=transport, base_url="http://ladder.test") as http:
+                register = asyncio.create_task(bench._register_clients(http, clients))
+                await env.drive(register.done)
+                await register
+                assert 601 <= env.clock.t <= 605
+                assert len({c.key for c in clients}) == 6
+                tasks = [asyncio.create_task(c._capped(http, {"Authorization": f"Bearer {c.key}"}, stop))
+                         for c in clients]
+
+                def full():
+                    assert len(env.ladder.mm.queue) <= 3
+                    assert not any(t.done() for t in tasks) and env.clock.t < 950
+                    return len(env.ladder.mm.tables) == 6 and not env.ladder.mm.queue
+
+                await env.drive(full)
+                assert env.clock.t < 630
+
+                def all_played():
+                    assert full()
+                    return all(c.counts()["accepted"] > 0 for c in clients)
+
+                await env.drive(all_played)
+        finally:
+            stop.set()
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await env.close()
+
+    asyncio.run(exercise())

@@ -13,6 +13,11 @@
   its seat at random, so the matchmaker seats it with model house bots.
   Measuring starts once ``/healthz`` shows the model table and a live worker.
 
+Use --at-caps on both arms to require the configured table limits on every
+on-arm sample. The clients queue for one game at a time, three at most
+waiting together. They leave the queue when seated, as a single-game SDK
+client does. Use an isolated server with only R56 configured as house.
+
 It then reads each room's ``bot_timing`` records from ``--logs`` (the
 server's ``SHENGJI_LOG_DIR``, mounted out of the container) and writes a
 report with every raw sample. The report is VALID only when the evidence
@@ -61,13 +66,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from shengji.engine.cards import Ordering
 from shengji.engine.round import Round, Trick, TrickPlay
 from shengji.harvest.legal import enumerate_legal
-from shengji.ladder.config import R56_BOT
+from shengji.ladder.config import R56_BOT, LadderSettings
 
 Frame = dict[str, Any]
 REFUSED_EXIT = 3
 RUNS_PER_ARM = 2
 # what every compared run must share
-WORKLOAD_KEYS = ("seconds", "rooms", "think_s", "ping_every_s", "warmup_s", "expect_bot")
+WORKLOAD_KEYS = ("seconds", "rooms", "think_s", "ping_every_s", "warmup_s", "expect_bot", "at_caps", "seed")
+CAPS = LadderSettings()
 MEMORY_LIMIT = 2 * 1024**3
 
 
@@ -222,12 +228,25 @@ class LadderClient:
     rng: random.Random
     actions: int = 0
     refused: int = 0
+    slots: asyncio.Semaphore | None = None
+    key: str | None = field(default=None, repr=False)
+
+    def counts(self) -> dict[str, int]:
+        return {"accepted": self.actions - self.refused, "refused": self.refused}
+
+    async def register(self, http: httpx2.AsyncClient) -> None:
+        reg = await http.post("/api/ladder/bots", json={"name": f"Bench {secrets.token_hex(3)}"})
+        reg.raise_for_status()
+        self.key = reg.json()["api_key"]
 
     async def run(self, stop: asyncio.Event) -> None:
         async with httpx2.AsyncClient(base_url=self.base, timeout=60) as http:
-            reg = await http.post("/api/ladder/bots", json={"name": f"Bench {secrets.token_hex(3)}"})
-            reg.raise_for_status()
-            headers = {"Authorization": f"Bearer {reg.json()['api_key']}"}
+            if self.key is None:
+                await self.register(http)
+            headers = {"Authorization": f"Bearer {self.key}"}
+            if self.slots is not None:
+                await self._capped(http, headers, stop)
+                return
             (await http.post("/api/ladder/queue", headers=headers)).raise_for_status()
             while not stop.is_set():
                 await asyncio.sleep(2.0)
@@ -235,6 +254,31 @@ class LadderClient:
                 live = [g["id"] for g in got.get("games", []) if g["status"] == "active"]
                 if live:
                     await self._play(http, live[0], headers=headers, stop=stop)
+
+    async def _capped(self, http: httpx2.AsyncClient, headers: dict[str, str], stop: asyncio.Event) -> None:
+        assert self.slots is not None
+        while not stop.is_set():
+            async with self.slots:
+                if stop.is_set():
+                    return
+                game = await self._single_game(http, headers, stop)
+            if game is not None:
+                await self._play(http, game, headers=headers, stop=stop)
+
+    @staticmethod
+    async def _single_game(http: httpx2.AsyncClient, headers: dict[str, str], stop: asyncio.Event) -> str | None:
+        (await http.post("/api/ladder/queue", headers=headers)).raise_for_status()
+        try:
+            while not stop.is_set():
+                await asyncio.sleep(2.1)
+                response = await http.get("/api/ladder/games/active", headers=headers)
+                response.raise_for_status()
+                live = [g for g in response.json()["games"] if g["status"] == "active"]
+                if live:
+                    return str(live[0]["id"])
+            return None
+        finally:
+            (await http.delete("/api/ladder/queue", headers=headers)).raise_for_status()
 
     async def _play(self, http: httpx2.AsyncClient, game: str, *, headers: dict[str, str],
                     stop: asyncio.Event) -> None:
@@ -318,6 +362,34 @@ def _sample_refusals(report: Frame) -> list[str]:
     return out
 
 
+def _full(ladder: Frame) -> bool:
+    return (ladder.get("tables") == ladder.get("max_tables") == CAPS.max_tables
+            and ladder.get("model_tables") == CAPS.max_model_tables and not ladder.get("paused"))
+
+
+def _active_client(counts: object) -> bool:
+    if not isinstance(counts, dict):
+        return False
+    accepted, refused = counts.get("accepted"), counts.get("refused")
+    return type(accepted) is int and accepted > 0 and type(refused) is int and refused >= 0
+
+
+def _cap_refusals(report: Frame) -> list[str]:
+    if not report.get("at_caps") or report["arm"] != "on":
+        return []
+    why = []
+    if report.get("house") != ["r56"]:
+        why.append("expected R56 as the only configured house policy")
+    if not report["health"] or any(not _full(s.get("ladder") or {}) for s in report["health"]):
+        why.append("ladder below or outside table caps")
+    if report["model"].get("worker_unavailable") != 0:
+        why.append("worker availability unconfirmed")
+    clients = report.get("client_actions", [])
+    if not isinstance(clients, list) or len(clients) != CAPS.max_tables or not all(map(_active_client, clients)):
+        why.append("expected accepted actions and refusal counts for every remote client")
+    return why
+
+
 def _work_refusals(report: Frame, floors: Floors) -> list[str]:
     """On the on arm, the worker did enough useful work and the tables
     substituted no house decision."""
@@ -334,7 +406,8 @@ def _work_refusals(report: Frame, floors: Floors) -> list[str]:
 
 def refusals(report: Frame, floors: Floors) -> list[str]:
     """Why ``report`` is not evidence for its arm; empty when it is."""
-    out = [f"a client stopped: {c}" for c in report["crashed"]]
+    out = _cap_refusals(report)
+    out += [f"a client stopped: {c}" for c in report["crashed"]]
     if report["elapsed_s"] < max(floors.min_seconds, 0.95 * report["seconds"]):
         out.append(f"measured {report['elapsed_s']:.0f} s of {report['seconds']:.0f}")
     rooms = report["per_room"]
@@ -365,11 +438,12 @@ async def _health(http: httpx2.AsyncClient) -> Frame:
     return (await http.get("/healthz")).json()
 
 
-async def _model_table_up(http: httpx2.AsyncClient, timeout: float) -> bool:
+async def _model_table_up(http: httpx2.AsyncClient, timeout: float, *, at_caps: bool) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         ladder = (await _health(http))["ladder"]
-        if ladder.get("model_tables", 0) >= 1 and ladder.get("worker", {}).get("alive"):
+        if (ladder.get("model_tables", 0) >= 1 and ladder.get("worker", {}).get("alive")
+                and (not at_caps or _full(ladder))):
             return True
         await asyncio.sleep(1.0)
     return False
@@ -396,26 +470,50 @@ def _model(samples: list[Frame], ladder: LadderClient | None) -> Frame:
             "ladder_client": None if ladder is None else {"actions": ladder.actions, "refused": ladder.refused}}
 
 
-async def run(args: argparse.Namespace) -> int:
+def _clients(args: argparse.Namespace, base: str) -> list[LadderClient]:
+    if args.arm == "off":
+        return []
+    slots = asyncio.Semaphore(3) if args.at_caps else None
     rng = random.Random(args.seed)
-    base = args.url.rstrip("/")
+    return [LadderClient(base, random.Random(rng.random()), slots=slots)
+            for _ in range(CAPS.max_tables if args.at_caps else 1)]
+
+
+async def _register_clients(http: httpx2.AsyncClient, clients: list[LadderClient]) -> None:
+    # A single source network may register three bots per ten minutes.
+    # Complete admission before queueing anyone or starting the warmup.
+    for i, client in enumerate(clients):
+        if i and i % 3 == 0:
+            await asyncio.sleep(601)
+        await client.register(http)
+
+
+async def run(args: argparse.Namespace) -> int:
     stop = asyncio.Event()
     tasks: list[asyncio.Future[None]] = []
-    ladder = LadderClient(base, random.Random(rng.random())) if args.arm == "on" else None
-    async with httpx2.AsyncClient(base_url=base, timeout=30) as http:
-        if ladder is not None:
-            tasks.append(asyncio.ensure_future(ladder.run(stop)))
-            if not await _model_table_up(http, 300.0):
+    clients = _clients(args, args.url.rstrip("/"))
+    house = []
+    async with httpx2.AsyncClient(base_url=args.url.rstrip("/"), timeout=30) as http:
+        if clients:
+            await _register_clients(http, clients)
+            tasks.extend(asyncio.ensure_future(c.run(stop)) for c in clients)
+            if not await _model_table_up(http, 300.0, at_caps=args.at_caps):
                 print("no model table came up", file=sys.stderr)
-        rooms = [HumanRoom(base.replace("http", "ws", 1), n, args.think, args.ping_every, random.Random(rng.random()))
+        if clients and args.at_caps:
+            house = (await http.get("/api/ladder/info")).json()["house"]
+        rooms = [HumanRoom(args.url.rstrip("/").replace("http", "ws", 1), n, args.think, args.ping_every,
+                           random.Random(f"{args.seed}:room:{n}"))
                  for n in range(args.rooms)]
         tasks += [asyncio.ensure_future(r.run(stop)) for r in rooms]
         await asyncio.sleep(args.warmup)
         since, started = time.time(), time.monotonic()
         for r in rooms:
             r.measuring = True
+        for client in clients:
+            client.actions = client.refused = 0
         samples = await _measure(http, args.seconds, tasks)
         elapsed = time.monotonic() - started
+        client_actions = [c.counts() for c in clients]
         stop.set()
         results = await asyncio.gather(*tasks, return_exceptions=True)
     report = {
@@ -424,7 +522,9 @@ async def run(args: argparse.Namespace) -> int:
         "per_room": [{"room": r.room, "rounds": r.rounds, "pings": r.pings, "errors": r.errors,
                       "timings": bot_timings(Path(args.logs), r.room, since) if r.room else [], "echoes": r.rtts}
                      for r in rooms],
-        "model": _model(samples, ladder), "health": samples,
+        "seed": args.seed, "at_caps": args.at_caps, "house": house,
+        "client_actions": client_actions,
+        "model": _model(samples, clients[0] if len(clients) == 1 else None), "health": samples,
         "crashed": [repr(r) for r in results if isinstance(r, BaseException)],
     }
     return finish(report, Floors(min_seconds=args.min_seconds), Path(args.out))
@@ -455,6 +555,8 @@ def _comparison_refusals(off: list[Frame], on: list[Frame], containers: list[Fra
     reports = off + on
     why = [f"{r.get('arm')} report {r.get('run_id')} is {r.get('verdict')}" for r in reports
            if r.get("verdict") != "VALID"]
+    for report in on:
+        why.extend(_cap_refusals(report))
     why += [f"an off report is {r.get('arm')}" for r in off if r.get("arm") != "off"]
     why += [f"an on report is {r.get('arm')}" for r in on if r.get("arm") != "on"]
     if len(off) != RUNS_PER_ARM or len(on) != RUNS_PER_ARM:
@@ -507,6 +609,7 @@ def _parse(argv: list[str] | None = None) -> argparse.Namespace:
     r.add_argument("--seconds", type=float, default=600.0)
     r.add_argument("--min-seconds", type=float, default=Floors.min_seconds)
     r.add_argument("--warmup", type=float, default=20.0)
+    r.add_argument("--at-caps", action="store_true")
     r.add_argument("--rooms", type=int, default=2)
     r.add_argument("--think", type=float, default=1.0)
     r.add_argument("--ping-every", type=float, default=0.5)

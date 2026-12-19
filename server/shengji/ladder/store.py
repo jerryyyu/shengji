@@ -148,6 +148,7 @@ SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
     _V1,
     # version 2: the submitted rev of each action
     _migrate_v2,
+    "CREATE INDEX IF NOT EXISTS ladder_recent ON ladder_games(status, ended_at DESC, id DESC)",
 ]
 
 
@@ -565,6 +566,31 @@ class LadderStore:
         with closing(self._open()) as conn:
             row = conn.execute("SELECT * FROM ladder_games WHERE id = ?", (game_id,)).fetchone()
         return _game(row) if row is not None else None
+
+    def recent_games(self, bot_id: str | None = None) -> list[dict[str, Any]]:
+        """Public game cards. Filter before limiting, including each game
+        once even when a house bot filled more than one seat."""
+        with closing(self._open()) as conn:
+            rows = conn.execute("""
+                SELECT id, ended_at, rated, seats_json, result_json FROM ladder_games
+                WHERE status = 'finished'
+                  AND (? IS NULL OR EXISTS (SELECT 1 FROM json_each(seats_json) WHERE value = ?))
+                ORDER BY ended_at DESC, id DESC LIMIT 20
+            """, (bot_id, bot_id)).fetchall()
+            games: list[dict[str, Any]] = []
+            for row in rows:
+                result = json.loads(row["result_json"] or "{}")
+                seats = json.loads(row["seats_json"])
+                games.append({"id": row["id"], "ended_at": row["ended_at"], "rated": bool(row["rated"]),
+                              "winner_team": result.get("winner_team"), "rounds": result.get("rounds"),
+                              "seats": seats})
+            ids = {seat for game in games for seat in game["seats"]}
+            names = dict(conn.execute("SELECT id, name FROM ladder_bots WHERE id IN (SELECT value FROM json_each(?))",
+                                      (json.dumps(sorted(ids)),)))
+        for game in games:
+            game["seats"] = [{"seat": i, "bot_id": seat, "name": names.get(seat, seat)}
+                             for i, seat in enumerate(game["seats"])]
+        return games
 
     def games_with_status(self, status: str) -> list[GameRow]:
         with closing(self._open()) as conn:

@@ -17,6 +17,7 @@ vi.mock("../auth", async (importOriginal) => {
 });
 
 import CollectionPage from "./CollectionPage";
+import GuestChip from "./GuestChip";
 import { forgetHomeSession } from "../home/session";
 import { guestLookFor, lookCatalogue } from "../companion/look";
 import { setLanguageChoice } from "../i18n";
@@ -185,6 +186,26 @@ describe("Yours", () => {
 });
 
 describe("a guest", () => {
+  it.each([
+    ["abcdefghijklmnopqrstuv", "Tractor", "Sparrow"],
+    ["0123456789abcdefghijKL", "Sparrow", "Tractor"],
+  ])("keeps the guest chip and ticks on the device look while previewing (%s)", async (key, worn, preview) => {
+    window.localStorage.setItem("shengji.device", key);
+    authState.current = { status: "out", clientId: "cid", user: null, collection: true };
+    await act(async () => root.render(<><GuestChip compact /><CollectionPage /></>));
+    const portrait = () => host.querySelector(".guest-pill .portrait")?.getAttribute("data-look");
+    expect(portrait()).toBe(guestLookFor(key));
+    expect(host.querySelector(".coll-swatch.on .coll-tick")).not.toBeNull();
+    await act(async () => { tile(preview).click(); });
+    expect(tile(worn).querySelector(".coll-tick")).not.toBeNull();
+    expect(tile(preview).querySelector(".coll-tick")).toBeNull();
+    expect(host.querySelector(".coll-swatch.on")).not.toBeNull();
+    expect(host.querySelector(".coll-swatch .coll-tick")).toBeNull();
+    expect(host.querySelector(".coll-use")?.textContent).toBe("Sign in to use");
+    expect(portrait()).toBe(guestLookFor(key));
+    expect(puts).toEqual([]);
+  });
+
   it("wears the free look its device key draws, the same on every visit", async () => {
     window.localStorage.setItem("shengji.device", "AAAAAAAAAAAAAAAAAAAAAA");    // draws bun/plain
     await draw();

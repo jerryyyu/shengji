@@ -21,7 +21,8 @@ diagonal at the optimum.
 
 **What counts** is what the table marked: only rounds of ``finished`` games
 stored with ``rated`` (``LadderStore.rated_rounds``). A game with a house
-fallback, a voided game or one that never finished adds nothing.
+fallback, a voided game or one that never finished adds nothing. A forfeit
+ends the sample before its round for every seat.
 
 **Provisional:** a bot with fewer than ``PROVISIONAL_ROUNDS`` rated rounds or
 fewer than ``PROVISIONAL_PARTNERS`` distinct partners is listed without a
@@ -233,13 +234,15 @@ def refit(store: LadderStore) -> int | None:
     the last good one and the next period fits the same rounds again."""
     rounds = store.rated_rounds()
     last = store.latest_fit()
-    if len(rounds) == (last.n_rounds if last is not None else 0):
+    if not rounds and last is None:
+        return None
+    if last is not None and len(rounds) == last.n_rounds and json.loads(last.gauge).get("before_forfeit"):
         return None
     result = fit(rounds, include=[b for b in ANCHORS if store.bot(b) is not None])
     if not result.converged:
         log.warning("ladder ratings fit did not converge rounds=%d iterations=%d", result.n_rounds, result.iterations)
         return None
-    gauge = json.dumps({"anchors": dict(ANCHORS), "prior_games": PRIOR_GAMES,
+    gauge = json.dumps({"before_forfeit": True, "anchors": dict(ANCHORS), "prior_games": PRIOR_GAMES,
                         "banker": {"declared": result.banker[0], "preset": result.banker[1]},
                         "iterations": result.iterations, "converged": result.converged}, sort_keys=True)
     return store.save_fit(n_rounds=result.n_rounds, gauge=gauge, rows=result.ratings, keep=KEEP_FITS)

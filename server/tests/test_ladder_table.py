@@ -239,6 +239,25 @@ def test_a_seat_without_a_decision_is_not_your_turn(tmp_path):
 
 
 # ------------------------------------------------- deadlines and strikes
+def test_active_turn_matches_every_remote_view_through_a_game(tmp_path, monkeypatch):
+    table, clock = _new(tmp_path, remote=(0, 1, 2, 3), config=TableConfig(start_level="K"))
+    original = table.view
+    observed = set()
+
+    def checked(seat):
+        view = original(seat)
+        offered = view["decision"] is not None
+        assert table.remote_to_act(seat) == offered
+        observed.add((table._rnd.phase, offered))
+        return view
+
+    assert not table.remote_to_act(0)
+    monkeypatch.setattr(table, "view", checked)
+    asyncio.run(_play_out(table, clock))
+    assert {("deal", False), ("deal", True), ("declare", True), ("bury", True), ("play", True)} <= observed
+    assert not any(table.remote_to_act(seat) for seat in range(4))
+
+
 def test_only_live_seats_receive_decisions_after_forfeit(tmp_path):
     table, clock = _new(tmp_path, remote=(0, 2))
     asked = set()

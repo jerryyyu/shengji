@@ -239,6 +239,21 @@ def test_every_error_code_of_the_spec(tmp_path):
     assert seen == SPEC_CODES
 
 
+def test_active_reports_an_open_play_without_building_legal_moves(tmp_path, monkeypatch):
+    async def body(env: Env) -> None:
+        await env.queued("Ann", "198.51.100.1")
+        await env.ladder.mm.tick()
+        table, seat = env.table_of("Ann")
+        await answer_until(env, table, lambda: (table.view(seat)["decision"] or {}).get("type") == "play",
+                           hold=lambda s, v: s == seat and v["decision"]["type"] == "play")
+        with monkeypatch.context() as patch:
+            patch.setattr(table, "view", lambda _: pytest.fail("active built a full seat view"))
+            response = await env.call("GET", "/games/active", bot="Ann")
+            assert response.json()["games"][0]["to_act"] is True
+
+    run(tmp_path, body)
+
+
 @pytest.mark.parametrize("pause", [False, True])
 def test_first_view_of_a_timed_turn_can_be_answered_once(tmp_path, monkeypatch, pause):
     async def body(env: Env) -> None:

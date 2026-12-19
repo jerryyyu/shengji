@@ -52,6 +52,7 @@ from functools import partial
 from typing import Any, Literal, Protocol, cast
 
 from ..engine import legal
+from ..engine.declare_fast import declare_options
 from ..engine.game import Game, RoundResult
 from ..engine.legal import IllegalPlay
 from ..engine.round import KITTY_SIZE, Round, actual_play_after
@@ -252,6 +253,15 @@ class LadderTable:
     def strikes(self, seat: int) -> Strikes:
         return Strikes(in_row=self._in_row[seat], match=self._match[seat],
                        limit_in_row=self.config.strikes_in_row)
+
+    def remote_to_act(self, seat: int) -> bool:
+        """The active list needs no hand, trick history or legal play list."""
+        rnd = self.game.round
+        if self.replaying or rnd is None or self.game.game_over or seat in self._forfeit:
+            return False
+        if rnd.phase == "deal":
+            return bool(declare_options(rnd, seat))
+        return seat in self._open
 
     def view(self, seat: int) -> dict[str, Any]:
         remote = not self.seats[seat].house

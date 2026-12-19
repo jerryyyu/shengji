@@ -441,9 +441,8 @@ async def active_games(request: Request) -> dict[str, object]:
     ladder.limit(ladder.limits.active, bot.id)
     games = []
     for table, seat in ladder.mm.seated(bot.id):
-        ready = table.game.round is not None and not table.replaying
         games.append({"id": table.game_id, "status": table.status, "seat": seat, "rev": table.rev,
-                      "to_act": ready and table.view(seat)["decision"] is not None})
+                      "to_act": table.remote_to_act(seat)})
     return {"games": games}
 
 

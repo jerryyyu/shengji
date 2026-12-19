@@ -413,6 +413,7 @@ def _placement(store: LadderStore, bot_id: str) -> dict[str, Any]:
               "partners": 0 if pinned else max(0, ratings.PROVISIONAL_PARTNERS - partners)}
     return {"standing": entry, "rank": entry["rank"] if entry else None,
             "rounds": rounds, "partners": partners, "placement_needed": needed,
+            "placement_target": {"rounds": ratings.PROVISIONAL_ROUNDS, "partners": ratings.PROVISIONAL_PARTNERS},
             "page_url": f"https://playshengji.com/ladder/bots/{bot_id}"}
 
 
@@ -424,7 +425,7 @@ async def me(request: Request) -> dict[str, object]:
     strikes = await ladder.db(partial(ladder.store.strike_count, bot.id, int(ladder.now()) - DAY))
     placement = await ladder.db(partial(_placement, ladder.store, bot.id))
     return {"bot": _bot_json(bot),
-            **{k: placement[k] for k in ("page_url", "rank", "rounds", "partners", "placement_needed")},
+            **{k: placement[k] for k in ("page_url", "rank", "rounds", "partners", "placement_needed", "placement_target")},
             "queue": {"queued": bot.id in ladder.mm.queue, "paused": ladder.mm.paused},
             "games": [t.game_id for t, _ in ladder.mm.seated(bot.id)],
             "strikes_24h": strikes}

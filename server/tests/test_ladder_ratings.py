@@ -99,7 +99,7 @@ def test_a_bot_that_wins_every_round_still_has_a_finite_rating():
     assert math.isfinite(got["b_lose"].rating) and got["b_lose"].rating < 1000
 
 
-def test_provisional_needs_thirty_rounds_and_four_distinct_partners():
+def test_provisional_needs_thirty_rounds_and_three_distinct_partners():
     def rounds_with(partners: list[str], n: int) -> list[tuple[list[str], RoundRow]]:
         return [(["b_new", "h_standard", partners[i % len(partners)], "h_r56"],
                  RoundRow("g", i, 0, True, "S", 0, 0, i % 2, 1)) for i in range(n)]
@@ -107,11 +107,11 @@ def test_provisional_needs_thirty_rounds_and_four_distinct_partners():
     def provisional(partners: list[str], n: int) -> bool:
         return {r.bot_id: r for r in ratings.fit(rounds_with(partners, n)).ratings}["b_new"].provisional
 
-    four = ["p1", "p2", "p3", "p4"]
-    assert provisional(four, 29) and not provisional(four, 30)
-    assert provisional(four[:3], 60)
+    three = ["p1", "p2", "p3"]
+    assert provisional(three, 29) and not provisional(three, 30)
+    assert provisional(three[:2], 60)
     assert provisional(["b_new"], 60)  # a bot seated as its own partner has no partner
-    anchors = {r.bot_id: r for r in ratings.fit(rounds_with(four, 2)).ratings}
+    anchors = {r.bot_id: r for r in ratings.fit(rounds_with(three, 2)).ratings}
     assert not anchors["h_standard"].provisional and anchors["h_standard"].rounds == 2
 
 
@@ -218,9 +218,10 @@ def test_placement_updates_between_fits_without_publishing_a_rank_early(tmp_path
             await env.register("Builder", "198.51.100.1")
             bot = env.ids["Builder"]
             _house(env.store)
-            for i, partner in enumerate(("h_standard", "h_random", "h_r56", "b_last")):
+            for i, partner in enumerate(("h_standard", "h_random", "h_standard", "h_r56")):
                 gid = f"g_{i}"
-                seats = [bot, "h_standard", partner, "h_r56"]
+                left, right = sorted({"h_standard", "h_random", "h_r56"} - {partner})
+                seats = [bot, left, partner, right]
                 rounds = [RoundRow(gid, n, 0, True, "S", 40, 0, 0, 1) for n in range(1, 11)]
                 _add_game(env.store, gid, seats, rounds)
                 if i == 2:

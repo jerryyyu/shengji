@@ -1091,7 +1091,7 @@ const measured = (n: Node): boolean => n instanceof Element && !n.closest(".tabl
  *  home indicator: the insets are read against the viewport, which only a table that fills the screen sits
  *  flush with. A preview inside a scrolling page takes none, or a page scrolled under the status bar as it
  *  measures would cover its whole felt and leave yours nowhere to stand. */
-function useLayout(root: RefObject<HTMLDivElement | null>, on: boolean, key: string, phone = false, dealing = false, safe = true): Layout | null {
+function useLayout(root: RefObject<HTMLDivElement | null>, on: boolean, key: string, trick: string, phone = false, dealing = false, safe = true): Layout | null {
   const [layout, setLayout] = useState<Layout | null>(null);
   // what a measure reads as it runs, so a change of them only asks for one
   const opts = useRef({ phone, dealing });
@@ -1173,19 +1173,21 @@ function useLayout(root: RefObject<HTMLDivElement | null>, on: boolean, key: str
       ro?.disconnect(); mo?.disconnect();
     };
   }, [root, on, safe]);
-  // the cards, the phase or the layout changed: measured before the frame
-  // is drawn (a figure the cards will land on steps aside as they set off),
-  // and while cards are flying in, once more as they land and again after
-  // a slow flight
+  // Phase and seat changes need a settled layout before paint. New plays
+  // share the frame already requested by the card and hand observers.
+  const previousKey = useRef(key);
   const first = useRef(true);
   useLayoutEffect(() => {
     if (first.current) { first.current = false; return; }
-    ask.current?.now();
+    if (previousKey.current === key) ask.current?.soon();
+    else ask.current?.now();
+    previousKey.current = key;
+    // Recheck moving cards after normal and slow flights.
     const again = () => { if (ask.current?.flying()) ask.current.soon(); };
     const later = window.setTimeout(again, 450);
     const slow = window.setTimeout(again, 1200);
     return () => { window.clearTimeout(later); window.clearTimeout(slow); };
-  }, [key, phone, dealing]);
+  }, [key, trick, phone, dealing]);
   return on ? layout : null;
 }
 
@@ -1417,8 +1419,8 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
   // the card the table watches, and whether it waits on you
   const played = on ? live.play : null;
   const ready = on && live.ready;
-  const key = JSON.stringify([state.phase, state.trick, state.last_trick?.winner, state.players.map((p) => [p.seat, p.is_bot, p.left]), tablet, levels]);
-  const layout = useLayout(root, on, key, !tablet, state.phase === "deal", preview === null);
+  const key = JSON.stringify([state.phase, state.last_trick?.winner, state.players.map((p) => [p.seat, p.is_bot, p.left]), tablet, levels]);
+  const layout = useLayout(root, on, key, JSON.stringify(state.trick), !tablet, state.phase === "deal", preview === null);
   const people = state.players.filter((p) => !p.is_bot && !p.left && (!watch || !!p.look));
   // a store character at the table brings its pieces: one layer for the
   // felt, none on the watch screen (its figures keep their gait and habit)

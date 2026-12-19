@@ -16,7 +16,7 @@ export const watch = defineMessages({
   "watch.rating": { en: "Rating", zh: "评分", hant: "評分" },
   "watch.noRatings": { en: "No ratings yet.", zh: "暂无评分。", hant: "暫無評分。" },
   "watch.newBot": { en: "New", zh: "新", hant: "新" },
-  "watch.interval": { en: "± shows the 95% confidence interval around each estimated rating.", zh: "± 表示评分估计值的 95% 置信区间范围。", hant: "± 表示評分估計值的 95% 信賴區間範圍。" },
+  "watch.guides": { en: "Guides", zh: "指南", hant: "指南" },
   "watch.excluded": { en: "Excluded from ratings", zh: "不计分", hant: "不計分" },
   "watch.boardFailed": { en: "Couldn’t load the ladder.", zh: "无法加载排行。", hant: "無法載入排行。" },
   "watch.updated": { en: "Ratings updated {at}", zh: "评分更新于 {at}", hant: "評分更新於 {at}" },

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { SUIT_SYMBOL } from "../components/Card";
 import { useT } from "../i18n";
+import SiteFrame from "../ladder/SiteFrame";
 import { usePhoneLayout } from "../phoneLayout";
 import WatchScreen, { load, type Loaded } from "./WatchScreen";
 import type { WatchDoc } from "./api";
@@ -51,7 +52,8 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
     </div>;
   }
   return <main className="ladder-game">
-    <header><span className="ladder-beta">{t("watch.beta")}</span> {t("watch.replay")}</header>
+    <SiteFrame>
+    <div className="ladder-game-label"><span className="ladder-beta">{t("watch.beta")}</span> {t("watch.replay")}</div>
     {typeof page === "string" ? <>
       <p role="status">{t(page === "loading" ? "common.loading" : "watch.failed")}</p>
       {round > 0 && <a href={base}>{t("me.games.roundsHead")}</a>}
@@ -73,5 +75,6 @@ export default function LadderGame({ game, initial }: { game: string; initial: n
           </svg>
         </a></li>)}</ol>
     </>}
+    </SiteFrame>
   </main>;
 }

@@ -7,7 +7,7 @@
   padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
   color: var(--text);
 }
-.ladder-game header, .ladder-game h1 small { color: var(--text-dim); }
+.ladder-game-label, .ladder-game h1 small { color: var(--text-dim); }
 .ladder-beta {
   display: inline-block;
   padding: 2px 8px;
@@ -21,7 +21,7 @@
 .ladder-game h1 span { display: inline-block; }
 .ladder-game h1 small { display: block; font-size: 14px; margin: 4px 0; }
 .ladder-game ol { list-style: none; padding: 0; }
-.ladder-game a {
+.ladder-game ol a {
   display: grid;
   grid-template-columns: minmax(8ch, auto) 1fr auto auto;
   align-items: center;

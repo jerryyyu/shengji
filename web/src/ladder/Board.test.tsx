@@ -5,7 +5,7 @@ import Board from "./Board";
 
 const anchor = { id: "h_r56", name: "House R56", rank: 1, rating: 1059, rounds: 200,
   pinned: true, provisional: false, ci95: [1059, 1059] };
-const fresh = { ...anchor, id: "b_000000000001", name: "<Bot>", rating: 1100, rank: null,
+const fresh = { ...anchor, id: "b_000000000001", name: "<Bot>", rating: 1099.8, rank: null,
   pinned: false, provisional: true, ci95: [1010, 1190], description: "hidden" };
 const game = { id: "g_0000000000000001", seats: ["A", "B", "C", "D"].map(name => ({ name })),
   ended_at: 1000, rounds: 5, rated: false };
@@ -31,8 +31,12 @@ it("keeps the published order and shows a half-width only on estimates", async (
   expect(rows[0].textContent).toContain("House R56");
   expect(rows[0].textContent).not.toContain("±");
   expect(rows[1].textContent).toContain("—<Bot>New");
-  expect(rows[1].textContent).toContain("1100.0 ± 90.0");
+  expect(rows[1].textContent).toContain("1100 ± 90");
   expect(board.textContent).not.toContain("hidden");
+  expect(board.querySelector("caption")).toBeNull();
+  expect(board.querySelector("header a")?.getAttribute("href")).toBe("/");
+  expect(board.querySelector("footer a[href='/privacy']")).not.toBeNull();
+  expect(rows[1].querySelector(".new-bot")?.textContent).toBe("New");
   expect(board.querySelector("bot")).toBeNull();
   expect(fetch).toHaveBeenCalledWith("/api/ladder/games/recent?current_engine=true", expect.anything());
   expect(rows[1].querySelector("a")?.getAttribute("href")).toBe("/ladder/bots/" + fresh.id);
@@ -69,8 +73,8 @@ it("separates live placement progress from published estimates and never links a
   expect(page.textContent).toContain("30 / 30");
   expect(page.textContent).toContain("New");
   expect(page.textContent).not.toContain("hidden");
-  expect(page.querySelectorAll("a")).toHaveLength(1);
-  expect(page.querySelector("a")?.getAttribute("href")).toBe("/ladder");
+  expect(page.querySelectorAll(".ladder-content a")).toHaveLength(1);
+  expect(page.querySelector(".ladder-content a")?.getAttribute("href")).toBe("/ladder");
   expect([...page.querySelectorAll("progress")].map(p => [p.value, p.max])).toEqual([[30, 30], [1, 3]]);
   expect(page.textContent).toContain("1 / 3");
   const older = await profile({ ...data, placement_target: undefined });
@@ -92,8 +96,8 @@ it("links finished replays and presents daily snapshots newest first without inv
   ] });
   const history = page.querySelectorAll("table:last-child tbody tr");
   expect(history).toHaveLength(2);
-  expect(history[0].textContent).toContain("987.0");
-  expect(history[1].textContent).toContain("923.0New");
+  expect(history[0].textContent).toContain("987");
+  expect(history[1].textContent).toContain("923New");
 });
 
 it("hides disabled profiles and refuses the wrong bot", async () => {

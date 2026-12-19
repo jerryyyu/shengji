@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useT, useLocale } from "../i18n";
 
+import SiteFrame from "./SiteFrame";
+
 interface Standing {
   id: string;
   name: string;
@@ -58,7 +60,6 @@ function Standings({ bots, profile = false }: { bots: Standing[]; profile?: bool
   const t = useT();
   if (!bots.length) return <p>{t("watch.noRatings")}</p>;
   return <table className={profile ? "summary" : "standings"}>
-    {bots.some(bot => !bot.pinned) && <caption>{t("watch.interval")}</caption>}
     <thead><tr>
       <th scope="col">#</th>{!profile && <th scope="col">{t("watch.bot")}</th>}
       <th scope="col">{t("watch.rating")}</th><th scope="col">{t("me.games.roundsHead")}</th>
@@ -67,10 +68,10 @@ function Standings({ bots, profile = false }: { bots: Standing[]; profile?: bool
       <td>{bot.provisional ? "—" : bot.rank}</td>
       {!profile && <th scope="row">
         <a href={`/ladder/bots/${bot.id}`}><bdi>{bot.name}</bdi></a>
-        {bot.provisional && <small>{t("watch.newBot")}</small>}
+        {bot.provisional && <small className="new-bot">{t("watch.newBot")}</small>}
       </th>}
-      <td>{bot.rating.toFixed(1)}{!bot.pinned &&
-        <span> ± {((bot.ci95[1] - bot.ci95[0]) / 2).toFixed(1)}</span>}</td>
+      <td>{bot.rating.toFixed(0)}{!bot.pinned &&
+        <span> ± {((bot.ci95[1] - bot.ci95[0]) / 2).toFixed(0)}</span>}</td>
       <td>{bot.rounds}</td>
     </tr>)}</tbody>
   </table>;
@@ -124,7 +125,7 @@ function BotPage({ profile }: { profile: Profile }) {
     <a href="/ladder">‹ {t("watch.ladder")}</a>
     <h1><bdi>{bot.name}</bdi> <small>{t("watch.beta")}</small></h1>
     <div className="status">
-      {(!standing || standing.provisional) && <small>{t("watch.newBot")}</small>}
+      {(!standing || standing.provisional) && <small className="new-bot">{t("watch.newBot")}</small>}
       {profile.playing_now && <small>{t("watch.playingNow")}</small>}
     </div>
     {standing && <Standings bots={[standing]} profile />}
@@ -141,7 +142,7 @@ function BotPage({ profile }: { profile: Profile }) {
         </tr></thead>
         <tbody>{history.slice().reverse().map(point => <tr key={point.at}>
           <th scope="row">{new Date(point.at * 1000).toLocaleDateString(locale, { timeZone: "UTC" })}</th>
-          <td>{point.rating.toFixed(1)}{point.provisional && <small>{t("watch.newBot")}</small>}</td>
+          <td>{point.rating.toFixed(0)}{point.provisional && <small className="new-bot">{t("watch.newBot")}</small>}</td>
           <td>{point.rounds}</td>
         </tr>)}</tbody>
       </table>
@@ -167,12 +168,12 @@ export default function Board({ botId }: { botId?: string }) {
     <p role="status">{t(data === "loading" ? "common.loading" : "watch.boardFailed")}</p>
     {botId && data === "failed" && <a href="/ladder">{t("watch.ladder")}</a>}
   </>;
-  if ("bot" in data) return <BotPage profile={data} />;
-  return <>
+  if ("bot" in data) return <SiteFrame><BotPage profile={data} /></SiteFrame>;
+  return <SiteFrame>
     <h1>{t("watch.ladder")} <small>{t("watch.beta")}</small></h1>
     {data.fit && <p>{t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
     <Standings bots={data.bots} />
     <h2>{t("watch.recent")}</h2>
     <Replays games={data.games} />
-  </>;
+  </SiteFrame>;
 }

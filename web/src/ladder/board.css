@@ -5,10 +5,10 @@ h2 { margin: 32px 0 12px; font-size: 21px; }
 small { display: inline-block; border-radius: var(--r-pill); padding: 2px 8px; font-size: 12px;
   margin-inline-start: 6px; vertical-align: middle; background: var(--raised-on); color: var(--text); }
 h1 small { background: var(--gold); color: var(--ground); }
-p, caption, .detail, td span { color: var(--text-dim); font-size: 14px; }
+p, .detail, td span { color: var(--text-dim); font-size: 14px; }
 p { margin: 4px 0 20px; }
 table { width: 100%; border-spacing: 0; background: var(--page); border-radius: var(--r-l); }
-caption { caption-side: bottom; text-align: start; padding: 10px 4px; }
+small.new-bot { background: transparent; border: 1px solid currentColor; color: var(--gold); }
 th, td { padding: 14px 10px; text-align: right; }
 thead th { color: var(--text-2); font-size: 13px; }
 tbody :is(th, td) { border-top: 1px solid var(--edge); }
@@ -18,7 +18,7 @@ td span { white-space: nowrap; }
 ul { list-style: none; padding: 0; }
 a { color: var(--gold); text-underline-offset: 3px; }
 h1 { overflow-wrap: anywhere; }
-#board > a { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); }
+.ladder-content > a { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm); }
 .status { margin-bottom: 16px; }
 .status small:first-child { margin: 0; }
 .placement { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 20px 0; }

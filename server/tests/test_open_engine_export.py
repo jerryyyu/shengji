@@ -114,6 +114,28 @@ def test_spec_blocks_render():
     assert "admin" not in out.split("generated:routes -->")[1].split("<!-- END")[0]
 
 
+def test_spec_targets_follow_the_live_rules(monkeypatch):
+    monkeypatch.setattr(open_spec.ratings, "PROVISIONAL_ROUNDS", 37)
+    monkeypatch.setattr(open_spec.ratings, "PROVISIONAL_PARTNERS", 4)
+    monkeypatch.setattr(open_spec.matchmaker, "NETWORK_SLOTS", 5)
+    constants = open_spec.render_constants()
+    assert "| `placement_rounds` | `37` |" in constants
+    assert "| `placement_partners` | `4` |" in constants
+    assert "| `network_slots` | `5` |" in constants
+
+
+def test_public_errors_skip_operator_handlers(monkeypatch):
+    source = open_spec.inspect.getsource
+    original = source(open_spec.routes)
+    injected = original.replace("ladder.admin(request)", """ladder.admin(request)
+    raise ApiError(400, "bad_request", "operator only")""")
+    assert injected != original
+    monkeypatch.setattr(open_spec.inspect, "getsource", lambda obj: injected if obj is open_spec.routes else source(obj))
+    errors = open_spec.render_errors()
+    assert "operator only" not in errors
+    assert "network queue limit reached" in errors
+
+
 def test_spec_without_a_block_refuses():
     with pytest.raises(KeyError, match="lacks blocks"):
         open_spec.render_spec("no blocks", views={})

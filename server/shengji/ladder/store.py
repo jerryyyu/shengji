@@ -555,6 +555,12 @@ class LadderStore:
                              for i, seat in enumerate(game["seats"])]
         return games
 
+    def active_game_ids(self) -> list[str]:
+        """Decode each game's payload separately so one bad row cannot hide the rest."""
+        with closing(self._open()) as conn:
+            return [row["id"] for row in conn.execute(
+                "SELECT id FROM ladder_games WHERE status = 'active' ORDER BY created_at, id")]
+
     def games_with_status(self, status: str) -> list[GameRow]:
         with closing(self._open()) as conn:
             rows = conn.execute("SELECT * FROM ladder_games WHERE status = ? ORDER BY created_at, id",

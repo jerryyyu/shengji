@@ -225,16 +225,17 @@ class Matchmaker:
         """Prepare every replay before publishing any after an operator pause."""
         db = self.runtime.db()
         tables = []
-        for game in await db(partial(self.store.games_with_status, "active")):
+        for game_id in await db(self.store.active_game_ids):
             # An uncertain admission still owns its seats and publishes via _settle.
-            if game.id in self._unsettled or game.id in self.tables:
+            if game_id in self._unsettled or game_id in self.tables:
                 continue
             try:
-                tables.append(await db(partial(LadderTable.resume, self.runtime, game.id, self._house_bot)))
+                tables.append(await db(partial(LadderTable.resume, self.runtime, game_id, self._house_bot)))
             except (ValueError, KeyError):
-                if self.paused:
-                    raise
-                log.exception("ladder game not resumed game=%s", game.id)
+                # A storage error must still abort resume before publishing any tables.
+                await db(partial(self.store.finish_game, game_id, status="void", rated=False,
+                                 result={"refused": "restore_failed"}))
+                log.exception("ladder game voided on restore game=%s", game_id)
         return tables
 
     async def stop(self) -> None:

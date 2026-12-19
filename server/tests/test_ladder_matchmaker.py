@@ -744,3 +744,39 @@ def test_resume_only_publishes_after_confirmed_storage(tmp_path, monkeypatch, af
             await env.close()
 
     asyncio.run(main())
+
+
+@pytest.mark.parametrize("broken", ["payload", "seat", "storage"])
+def test_resume_isolates_irrecoverable_games(tmp_path, caplog, monkeypatch, broken):
+    async def main():
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            await env.queued("Bob", "198.51.100.2")
+            mm = env.ladder.mm
+            bad, good = await mm.tick()
+            await mm.set_paused(paused=True)
+            if broken == "storage":
+                _fail(monkeypatch, env.store, "actions")
+                with pytest.raises(sqlite3.OperationalError):
+                    await mm.set_paused(paused=False)
+                assert mm.paused and env.store.paused() and not TABLES
+                assert set(env.store.active_game_ids()) == {bad.game_id, good.game_id}
+                return
+            with closing(env.store._open()) as conn, conn:
+                if broken == "payload":
+                    conn.execute("UPDATE ladder_games SET config_json = '{' WHERE id = ?", (bad.game_id,))
+                else:
+                    conn.execute("""UPDATE ladder_games SET seats_json = '["missing","a","b","c"]'
+                                    WHERE id = ?""", (bad.game_id,))
+            await mm.set_paused(paused=False)
+            assert not mm.paused and not env.store.paused()
+            assert list(TABLES) == env.store.active_game_ids() == [good.game_id]
+            assert f"voided on restore game={bad.game_id}" in caplog.text
+            with closing(env.store._open()) as conn:
+                row = conn.execute("SELECT status, rated FROM ladder_games WHERE id = ?", (bad.game_id,)).fetchone()
+                assert tuple(row) == ("void", 0)
+        finally:
+            await env.close()
+
+    asyncio.run(main())

@@ -226,6 +226,9 @@ class LadderTable:
         row = store.game(game_id)
         if row is None or row.status != "active":
             raise ValueError("not an active ladder game")
+        if (not isinstance(row.config, dict) or not isinstance(row.seats, list) or len(row.seats) != 4
+                or not all(isinstance(bot_id, str) for bot_id in row.seats)):
+            raise ValueError("invalid ladder game payload")
         seats: list[LadderSeat] = []
         house: dict[int, Bot] = {}
         for seat, bot_id in enumerate(row.seats):
@@ -316,10 +319,15 @@ class LadderTable:
                 self.status = "paused"
             self._wake()
             raise
-        except Exception:
+        except Exception as exc:
             self.status = "failed"
             self._wake()
-            log.exception("ladder game failed game=%s", self.game_id)
+            if isinstance(exc, ReplayError):
+                await self._db(partial(self._rt.store.finish_game, self.game_id, status="void", rated=False,
+                                       result={"refused": "restore_failed"}))
+                log.exception("ladder game voided on replay game=%s", self.game_id)
+            else:
+                log.exception("ladder game failed game=%s", self.game_id)
             raise
 
     async def _finish(self) -> None:

@@ -400,8 +400,11 @@ async def rotate_key(bot_id: str, request: Request) -> dict[str, object]:
     ladder.limit(ladder.limits.other, bot.id)
     if bot.id != bot_id:
         raise ApiError(403, "owner_required", "a bot's key rotates only with its own current key")
-    return {"bot": {"id": bot.id, "name": bot.name}, "api_key": await ladder.db(partial(keys.rotate, ladder.store,
-                                                                                        bot.id))}
+    try:
+        new_key = await ladder.db(partial(keys.rotate, ladder.store, bot.id))
+    except KeyError as exc:
+        raise ApiError(401, "unauthorized", "this bot is not active") from exc
+    return {"bot": {"id": bot.id, "name": bot.name}, "api_key": new_key}
 
 
 def _placement(store: LadderStore, bot_id: str) -> dict[str, Any]:
@@ -474,6 +477,8 @@ async def join_queue(request: Request) -> dict[str, object]:
                        extra={"reason": "forfeit_cooldown", "retry_after": retry}, retry_after=retry)
     try:
         await ladder.mm.join(bot)
+    except KeyError as exc:
+        raise ApiError(401, "unauthorized", "this bot is not active") from exc
     except QueuePaused as exc:
         raise ApiError(503, "ladder_paused", "the ladder is paused") from exc
     return {"queued": True}
@@ -535,7 +540,7 @@ async def replay(game_id: str, request: Request) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
     row = await ladder.db(partial(ladder.store.game, game_id))
-    if row is None or row.status in ("active", "pending"):
+    if row is None or row.status != "finished":
         raise ApiError(404, "not_found", "no finished game with that id")
     return await ladder.db(partial(_replay, ladder.store, row))
 
@@ -574,6 +579,21 @@ async def leaderboard(request: Request) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
     return await ladder.db(partial(ratings.leaderboard, ladder.store))
+
+
+@router.post("/admin/bots/{bot_id}/ban")
+async def ban(bot_id: str, request: Request) -> dict[str, object]:
+    ladder = _svc()
+    ladder.admin(request)
+    body = await _body(request)
+    reason = body.get("reason") if isinstance(body, dict) else None
+    if not isinstance(reason, str) or reason not in {"collusion", "feeding", "farming", "automation", "abuse"}:
+        raise ApiError(400, "bad_request", "a moderation reason code is required")
+    try:
+        count = await ladder.mm.ban(bot_id, reason)
+    except KeyError as exc:
+        raise ApiError(404, "not_found", "no remote bot with that id") from exc
+    return {"banned": True, "voided": count}
 
 
 @router.post("/admin/pause")

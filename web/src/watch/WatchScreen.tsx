@@ -10,7 +10,7 @@ import RoundEndModal from "../components/RoundEndModal";
 import { OpponentPanel } from "../components/Table";
 import { TrumpChip } from "../components/Hud";
 import { displayName, t, useT } from "../i18n";
-import { EASE, canAnimate, prefersReducedMotion } from "../motion";
+import { EASE, canAnimate, prefersReducedMotion, TURN_MS } from "../motion";
 import { trapTab } from "../queue/Sheet";
 import { queue } from "../queue/store";
 import { codes } from "../codeJoin";
@@ -35,7 +35,7 @@ export const FOLLOW_MS = 15000;
 /** The round-end card stays at least this long before the next round plays. */
 export const CARD_HOLD_MS = 5000;
 /** How long the table takes to turn to another player. */
-export const TURN_MS = 500;
+export { TURN_MS };
 /** A read that failed (refused, a server error, no network) is tried once
  *  more after this. */
 export const RETRY_MS = 1500;
@@ -131,7 +131,7 @@ export function watchState(loaded: Loaded, beat: Beat, seat: number, hand: HandC
     last_trick: lastTrickOf(replay, beat.frame),
     attacker_points: frame.attackerPoints,
     kitty_count: 8,
-    round_result: null, message: null, notice: null,
+    round_result: beat.kind === "end" && frame.result ? asResult(frame.result, loaded.buried) : null, message: null, notice: null,
     matched: doc.mode === "ranked",
   };
 }
@@ -224,7 +224,7 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState<Speed>(savedSpeed);
   const [seat, setSeatNow] = useState(0);
-  // the last move was a jump (a step back, a turn to another seat), not a
+  // the last move was a jump (a trick skip or a seat change), not a
   // play: the companions keep still for it
   const [jumped, setJumped] = useState(false);
   const setSeat = (s: number) => { setJumped(true); setSeatNow(s); };
@@ -535,8 +535,7 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
   const end = frame.result;
   const caughtUp = live.round !== null && doc.round !== undefined && live.round > doc.round
     ? t("watch.inPlay", { n: live.round }) : null;
-  const goTo = (i: number) => { setKitty(null); setJumped(i < at); setAt(i); };
-  const quiet = jumped || speed >= 2;
+  const goTo = (i: number) => { setKitty(null); setJumped(true); setAt(i); };
   // a trick worth 10 or more, as it is won: the watcher's own companion cheers it
   const big = frame.winner !== null && (frame.trickPoints ?? 0) >= CHEER_POINTS && beat.kind === "play" ? beat.frame : null;
   const takeSeat = () => {
@@ -596,7 +595,7 @@ export default function WatchScreen({ mode }: { mode: "ranked" | "casual" }) {
       </div>
       <PopLayer />
       <div className="felt">
-        <TableCompanions state={state} watch={{ quiet, cheer: big }} />
+        <TableCompanions key={doc.table} state={state} watch={{ quiet: jumped, fast: speed === 2, cardShown, cheer: big }} />
         {opponents.map((p) => (
           <div key={p.seat} className="watch-seat" onClick={() => setSeat(p.seat)}>
             <OpponentPanel player={p} state={state} readOnly />

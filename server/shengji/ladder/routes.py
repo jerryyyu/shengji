@@ -415,7 +415,7 @@ async def me(request: Request) -> dict[str, object]:
             "strikes_24h": strikes}
 
 
-def _profile(store: LadderStore, bot_id: str) -> dict[str, Any]:
+def _profile(store: LadderStore, bot_id: str, engine: str | None) -> dict[str, Any]:
     bot = store.bot(bot_id)
     if bot is None or bot.status != "active":
         raise ApiError(404, "not_found", "no public bot with that id")
@@ -423,14 +423,15 @@ def _profile(store: LadderStore, bot_id: str) -> dict[str, Any]:
     board = ratings.leaderboard(store)
     entry = next((row for row in board["bots"] if row["id"] == bot_id), None)
     return {"bot": {"id": bot.id, "name": bot.name, "house": bot.kind == "house"},
-            "standing": entry, "games": store.recent_games(bot_id)}
+            "standing": entry, "games": store.recent_games(bot_id, engine=engine)}
 
 
 @router.get("/bots/{bot_id}")
-async def profile(bot_id: str, request: Request) -> dict[str, Any]:
+async def profile(bot_id: str, request: Request, *, current_engine: bool = False) -> dict[str, Any]:
     ladder = _svc()
     ladder.limit(ladder.limits.public, client_ip(request))
-    return await ladder.db(partial(_profile, ladder.store, bot_id))
+    engine = ladder.mm.engine if current_engine else None
+    return await ladder.db(partial(_profile, ladder.store, bot_id, engine))
 
 
 @router.get("/games/recent")

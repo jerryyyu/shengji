@@ -127,11 +127,15 @@ def test_ladder_board_only_at_the_enabled_entry(tmp_path, monkeypatch):
     client = _client(tmp_path)
     (tmp_path / "ladder.html").write_text("<title>ladder</title>")
     monkeypatch.setattr(routes, "LADDER", None)
-    for path in ("/ladder", "/ladder/", "/ladder.html"):
+    entries = ("/ladder", "/ladder/", "/ladder/bots/b_abcdef012345", "/ladder/bots/h_random",
+               "/ladder/bots/h_standard", "/ladder/bots/h_r56")
+    for path in (*entries, "/ladder.html"):
         assert client.get(path).status_code == 404
     monkeypatch.setattr(routes, "LADDER", object())
     assert client.get("/ladder.html").status_code == 404
-    for path in ("/ladder", "/ladder/"):
+    for path in ("/ladder/bots/me", "/ladder/bots/b_abc", "/ladder/bots/h_other", "/ladder/bots/h_r56/more"):
+        assert client.get(path).status_code == 404
+    for path in entries:
         response = client.get(path)
         assert response.status_code == 200 and response.text == "<title>ladder</title>"
         assert response.headers["cache-control"] == "no-store"

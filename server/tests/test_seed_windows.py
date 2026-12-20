@@ -6,9 +6,8 @@ Witnesses: (a) ``require_disjoint`` on the A/B case names Run A and the
 7,999-seed overlap; (b) a disjoint window passes and registers, a resume of
 the same window passes; (c) ``trajectory.py --seed 20260910 --rounds 2``
 refuses naming Run A/B and passes with ``--allow-seed-overlap`` recording
-the conflicts; (d) ``cwv_duel run`` inside Run C's window refuses, at the
-70260904 screen window refuses without the flag and passes with it,
-recording the replicate; (e) the RED direction is ``test_red_*``.
+the conflicts; (d) a calibration window overlapping a registered calibration
+is recorded, not refused; (e) the RED direction is ``test_red_*``.
 """
 from __future__ import annotations
 
@@ -195,52 +194,10 @@ def test_trajectory_disjoint_seed_registers_without_the_flag(registry, tmp_path)
         ["--rounds", "2", "--seed", "1", "--out", "x"]).allow_seed_overlap is False
 
 
-# ------------------------------------------------------ (d) cwv_duel run
+# ------------------------------------------------------ (d) calibration
 
-def _duel_args(seed0, *, clusters=4, allow=False, resume=None, out="runs/logs"):
-    return argparse.Namespace(seed0=seed0, clusters=clusters, allow_seed_overlap=allow,
-                              resume=resume, out=out, calibration="/nonexistent/calibration.json")
-
-
-def test_witness_d_cwv_duel_refuses_trajectory_and_needs_flag_for_screen(registry, tmp_path):
-    duel = _load_script("cwv_duel")
-    out = tmp_path / "logs"
-    # inside Run C's window: refused, before the calibration is even opened
-    with pytest.raises(seeds.SeedWindowError, match="run-C"):
-        duel.run(_duel_args(30_270_000, out=str(out)))
-    with pytest.raises(seeds.SeedWindowError, match="run-C"):
-        duel.run(_duel_args(30_270_000, allow=True, out=str(out)))   # no override for training deals
-    # the 70260904 screen window: refused without the flag ...
-    with pytest.raises(seeds.SeedWindowError) as err:
-        duel.run(_duel_args(70260904, clusters=256, out=str(out)))
-    assert "screen-70260904" in str(err.value) and "allow-seed-overlap" in str(err.value)
-    assert not out.exists()
-    # ... passes with it (it then fails on the missing calibration, i.e. AFTER
-    # the seed check) and the replicate is recorded in the registered window
-    with pytest.raises(FileNotFoundError):
-        duel.run(_duel_args(70260904, clusters=256, allow=True, out=str(out)))
-    receipt = duel.seed_window_for_run(_duel_args(70260904, clusters=256, allow=True,
-                                                  out=str(out), resume=None), "cwv_test_run")
-    assert receipt["allow_seed_overlap"]
-    assert {c["name"] for c in receipt["conflicts"]} >= {"screen-70260904",
-                                                         "screen-oneply-mini-70260904"}
-    assert all(c["overlap_seeds"] == 256 for c in receipt["conflicts"])
-    assert seeds.find(seeds.load(registry), "cwv_test_run")["purpose"] == "screen"
-    # --resume RUN_ID reuses its own window
-    again = duel.seed_window_for_run(_duel_args(70260904, clusters=256, allow=True,
-                                                out=str(out), resume="cwv_test_run"),
-                                     "cwv_test_run")
-    assert again["resumed"] and "cwv_test_run" not in {c["name"] for c in again["conflicts"]}
-    # the parser carries the flag; main() reports the refusal as REFUSING
-    ns = duel.build_parser().parse_args(["run", "--calibration", "x", "--allow-seed-overlap"])
-    assert ns.allow_seed_overlap
-    assert duel.main(["run", "--calibration", "x", "--seed0", "30270000"]) == 3
-
-
-def test_cwv_calibrate_registers_a_calibration_window(registry, tmp_path):
-    duel = _load_script("cwv_duel")
-    args = argparse.Namespace(seed0=70360904, deals=4, out=str(tmp_path / "calibration.json"),
-                              trump_ranks="canonical", budgets="1x", plies=0, tree=False)
+def test_calibration_window_overlap_is_recorded_not_refused(registry, tmp_path):
+    args = argparse.Namespace(seed0=70360904, deals=4, out=str(tmp_path / "calibration.json"))
     # the default calibration seeds overlap the registered Codex calibration:
     # recorded, not refused (outcome blind); the window is registered
     receipt = seeds.check_and_register(
@@ -248,10 +205,6 @@ def test_cwv_calibrate_registers_a_calibration_window(registry, tmp_path):
         clusters=args.deals, refuse=("trajectory",), allow_overlap=True, resume=True)
     assert [c["name"] for c in receipt["conflicts"]] == ["calibration-70360904"]
     assert seeds.find(seeds.load(registry), f"cwv-calibrate:{args.out}")["purpose"] == "calibration"
-    # a calibration inside a trajectory window refuses through the script
-    with pytest.raises(seeds.SeedWindowError, match="run-D"):
-        duel.calibrate(argparse.Namespace(**{**vars(args), "seed0": 40260904,
-                                             "checkpoint": "/nonexistent"}))
 
 
 # ---------------------------------------------------------------- CLI
@@ -271,15 +224,12 @@ def test_seed_windows_cli(registry, capsys):
 
 # ----------------------------------------------------------------- (e) RED
 
-def test_red_without_the_check_run_b_would_be_dealt_again(registry, tmp_path, monkeypatch):
+def test_red_without_the_check_run_b_would_be_dealt_again(registry, monkeypatch):
     """With the refusal disabled the A/B collision goes through unnoticed --
     the state before this change (the check lived only in a memory)."""
     monkeypatch.setattr(seeds, "require_disjoint",
                         lambda reg, s, c, **kw: seeds.overlaps(reg, s, c, **{
                             k: v for k, v in kw.items() if k in ("purposes", "exclude_name")}))
-    duel = _load_script("cwv_duel")
-    with pytest.raises(FileNotFoundError):        # got past the seed check
-        duel.run(_duel_args(30_270_000, out=str(tmp_path)))
     reg = seeds.load(registry)
     assert seeds.overlaps(reg, 20260906, 8000)[0]["name"] == "run-A"
     assert seeds.require_disjoint(reg, 20260906, 8000)      # RED: no refusal

@@ -409,11 +409,12 @@ def test_registration_refuses_house_names():
 
 
 # ------------------------------------------------------------ identity
-def test_the_reference_identities_are_release_56_and_its_standard_level():
+def test_the_reference_identities_are_the_served_release_and_its_standard_level():
     import json
     from shengji.api import server
     from shengji.ladder.config import IDENTITIES, R56_BOT, STANDARD_SUFFIX
-    manifest = json.loads((Path(__file__).resolve().parents[1] / "releases" / "r56.json").read_text())
+    # release 57: release 56's replayed decisions (observed parity) under the name without the unconsulted packages
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "releases" / "r57.json").read_text())
     assert R56_BOT == manifest["bot_name"] == manifest["env"]["SHENGJI_BOT"]
     assert STANDARD_SUFFIX == server.RELAXED_BOT == rp.casual_suffix(server.RELAXED_SF_SHA256)
     assert {"r56": R56_BOT, "standard": f"{R56_BOT}-{STANDARD_SUFFIX}"} == IDENTITIES

@@ -73,8 +73,7 @@ case "$1" in
 esac
 """
 
-IDENTITY = {"bot": "pv-search-r51", "fast": True,
-            "prior": {"sha256": "0d17fd03" * 8, "threshold": 1, "top": 3},
+IDENTITY = {"bot": "pv-search-r51", "fast": True, "prior": None,
             "pv_search": {"sha256": "f4f4127e" * 8, "worlds": 8, "candidates": 8,
                           "budget_seconds": "1.0", "bury_arm": "heuristic",
                           "bury_budget_seconds": None,
@@ -501,8 +500,8 @@ def test_a_failed_local_build_refuses_before_the_push(repo, tmp_path, env):
     {"rooms": False},
     {"rooms": "0"},
     {"rooms": -1},
-    {"prior": None},
     {"prior": {"error": "missing package"}},
+    {"prior": "0d17fd03" * 8},
     {"pv_search": {"sha256": "truncated"}},
 ])
 def test_invalid_health_refuses_real_cli(repo, tmp_path, env, phase, bad):
@@ -535,17 +534,18 @@ def test_new_room_after_deploy_does_not_invalidate_identity(repo, tmp_path, env)
 
 
 @pytest.mark.parametrize("section,key", [
-    ("prior", "sha256"), ("prior", "threshold"), ("prior", "top"),
+    (None, "prior"), ("prior", "sha256"), ("prior", "threshold"), ("prior", "top"),
     ("pv_search", "sha256"), ("pv_search", "worlds"),
     ("pv_search", "candidates"), ("pv_search", "budget_seconds"),
     ("pv_search", "bury_arm"), ("pv_search", "bury_budget_seconds"),
     ("pv_search", "latency_switches"),
 ])
 def test_identity_requires_each_package_field(env, section, key):
-    health = json.loads(json.dumps({"ok": True, "rooms": 0, **IDENTITY}))
-    del health[section][key]
-    result = _call("healthz_identity", json.dumps(health), "before", env=env)
-    assert result.returncode != 0
+    bound = {"sha256": "0d17fd03" * 8, "threshold": 1, "top": 3}  # IDENTITY's CWV prior is null
+    health = json.loads(json.dumps({"ok": True, "rooms": 0, **IDENTITY, "prior": bound}))
+    assert json.loads(_call("healthz_identity", json.dumps(health), "before", env=env).stdout)["prior"] == bound
+    del (health if section is None else health[section])[key]
+    assert _call("healthz_identity", json.dumps(health), "before", env=env).returncode != 0
 
 
 def test_rollback_command_uses_preserved_config_from_foreign_cwd(repo, tmp_path, env):

@@ -10,9 +10,9 @@ Release records through release 46 in full: [docs_archive/deploy-through-2026-10
 |---|---|
 | served name | the `SHENGJI_BOT` value; the registry derives it from the `fly.toml` env, and `/healthz` reports it as `bot` |
 | play package | the NumPy value net (the evaluator at every stage): G3 Stage A's `g3a-e04-f4f4127e.npz` in release 50; `smv3out-491ee4bf.npz` in releases 36–49, where it was also the card-play policy head |
-| card-play prior | the policy net that admits the card-play candidates, under `SHENGJI_PV_PRIOR_*`: FT1's `p0-ft1-1fa201b2.npz` in release 50 (releases 36–49 used the play package's own head) |
+| card-play prior | the policy net that admits the card-play candidates, under `SHENGJI_PV_PRIOR_*`: FT1's `p0-ft1-1fa201b2.npz` in releases 50–56; releases 36–49 and 57 bind none and use the play package's own head |
 | unified package | the all-data unified model's readout, under `SHENGJI_PV_UNIFIED_*` (releases 53 and 54: `ut-all-97c07be8.npz`): the root prior, the own-trick leaf values and the greedy-finish reply ranking, from the trunk forward the belief package's proposal runs |
-| prior (`/healthz` `prior`) | the JS-M1 package `js-m1-0d17fd03.npz`, kept under the `SHENGJI_CWV_PRIOR_*` keys for the release-28 rollback; the served `pv-search` bot does not consult it |
+| prior (`/healthz` `prior`) | the `SHENGJI_CWV_PRIOR_*` package, which the `pv-search` bot never consults; release 57 binds none and `/healthz` reports `null` (releases up to 56 carried JS-M1's `js-m1-0d17fd03.npz` there) |
 | belief package | the hidden-hand model: the unified model's `ut-all-belief-1b1fd2de.npz` in releases 53 and 54; B1a's `b1a-028131a0.npz` in releases 50–52; S58's `s58-e6-42444515.npz` in releases 48 and 49; S17's `s17long-e2-763b5e05.npz` in release 46 |
 | volume | the Fly volume mounted at `/data`; packages in `/data/models`, room logs in `/data/logs`, support-form messages appended to `/data/support_messages.jsonl` (one JSON line each; nothing is emailed), Nearby device-test logs appended to `/data/nearby_logs/<device>/<UTC date>.txt` (`SHENGJI_NEARBY_LOG_ROOT`; write-only `POST /api/nearby-log`, read over `flyctl ssh`; day files kept 14 days, 500 MB cap) |
 | image | `registry.fly.io/shengji:<image>`; Fly numbers each deploy `vNN` |
@@ -89,10 +89,9 @@ merge with only `web/` and `fly.toml` replaced. Between v199's server tree `6e0e
 code differs in `ai/unified_numpy.py` (a zero-dimension guard), `train/bury_wide_value.py` (`WIDE_K_MAX` 128 → 256)
 and `releases.py` (the witness), all reviewed on #2400.
 
-**Main's `fly.toml` still holds release 55.** Until a follow-up PR moves `fly.toml`, the release-55 fly-config tests
-and the CI package pins to release 56, a full deploy from main reverts the bot to release 55 and ships the
-unreviewed server changes above. Web-only deploys take the served tree, so use `deploy_web_only.sh --served-sha
-3889d64457eca929f38cca4de6d6791c35b72efa`.
+**Main's `fly.toml` holds release 57 (next section), not the served release 56.** A full deploy from main ships
+release 57 and every server change on main since the served tree. Web-only deploys take the served tree, so use
+`deploy_web_only.sh --served-sha` with the served commit.
 
 **Watch list.** Release 55's rows, plus: every first-room `unified` entry names package `d87eed7e`; every bury
 `bot_timing` record shows the wide-value chooser at K=64 with bury-belief fallbacks 0 after the first; belief
@@ -101,6 +100,34 @@ fallbacks on `1885595c`.
 **Release note: what a player will notice.** The bots play their cards and choose their buried cards with a
 stronger model: head to head on the M5 Ultra it gained +0.047 levels per round [+0.037, +0.057] against release 55.
 Pace and the table are unchanged.
+
+## Release 57 (merged, not deployed)
+
+**Release 57** is release 56 without the two packages no decision consults: JS-M1 (`js-m1-0d17fd03`, the seven
+`SHENGJI_CWV_SHORTLIST_CKPT`, `SHENGJI_CWV_PRIOR_*` and `SHENGJI_CWV_BURY_*` lines) and FT1 (`p0-ft1-1fa201b2`,
+`SHENGJI_PV_PRIOR_CKPT` and `_SHA256`). Every other bot line is release 56's (`server/releases/r57.json`;
+`test_release57_is_release56_without_the_unconsulted_packages`). With no separate prior the bot's `predict` is G3 A's
+own policy head (same encoder version), which ranks only a greedy-finish reply the unified readout does not cover;
+no traced decision reaches it. Jerry approved the cleanup, and losing the release-28 rollback with it, in session
+2026-12-20 ("C1 ok").
+
+| field | value |
+|---|---|
+| decisions | observed replay parity with release 56: the release-56 decision replay holds row for row on both engines with the name mapped (`decision_replay.py`, `RENAMED`). Not proven on one path: an uncovered greedy-finish batch goes to `greedy_reply_ply`, whose non-forced reply calls `bot.predict`, now G3 A's head instead of FT1's; the trace saw no such call, so parity there is unproven |
+| served name | loses `-prior-1fa201b2`; the bury digest moves `c66a3d463079` → `a6b2b21dc5d2` (the bury identity drops `prior_sha256`) |
+| `/healthz` | `bot` the name below, `prior: null`, `pv_search` unchanged; `deploy_web_only.sh` accepts a null `prior` and still checks the bot |
+| packages | none to upload. FT1 and JS-M1 stay on the volume while release 56 is the rollback target |
+| app | the iOS payload bundles only what `fly.toml` names, so the next build drops both files (about 4.6 MB) |
+| ladder | the `r56` house seat binds this name (`ladder/config.py`) and keeps its ratings, on the observed replay parity (same limit as above) |
+| comparator | deploying release 57 moves the comparator to release 57 as served (observed replay parity with 56) |
+
+Served name:
+
+```
+pv-search-f4f4127e-w64-k8-div-rc-rcec-whl-whd-wht-bw-tb-ele-elt-elm-la-dtr-dtrx-vd-vdef-lgf-lgfx-lgfd2000-ed7-els1600-xf7-xfcompactlevel-rd983ae66-bury-hybrid-bwv-bbw-a6b2b21dc5d2-sc8-ushared87eed7e-uvalued87eed7e-ureplyd87eed7e-ufast-ubv
+```
+
+Deploying it is Jerry's call, at 0 rooms; its rollback is the release-56 image with release 56's `fly.toml`.
 
 ## Rollback
 
@@ -322,7 +349,7 @@ Release 55 changes four `fly.toml` lines and the name, and adds two packages (Ro
    reads them.
 3. **Merged-tree full-round smoke**, against the sha-verified packages, from `server/`:
    ```
-   SHENGJI_FAST=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 python scripts/smoke_release45_bury.py --fly-toml ../fly.toml --map /data/models/g3a-e04-f4f4127e.npz=<local> --map /data/models/p0-ft1-1fa201b2.npz=<local> --map /data/models/b1a-028131a0.npz=<local> --map /data/models/js-m1-0d17fd03.npz=<local> --rounds 10 --full-round --receipt smoke50.jsonl
+   SHENGJI_FAST=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 python scripts/smoke_release45_bury.py --fly-toml ../fly.toml --map /data/models/g3a-e04-f4f4127e.npz=<local> --map /data/models/p0-ft1-1fa201b2.npz=<local> --map /data/models/b1a-028131a0.npz=<local> --rounds 10 --full-round --receipt smoke50.jsonl
    ```
    Pass: validator PASS; the receipt's `bot.files` lists each package at its sha; the first-room reader (step 9)
    over `smoke50.jsonl.logs/*.jsonl` shows belief fallbacks 0, exact-eligible decisions > 0, abandons 0,
@@ -345,7 +372,7 @@ Web-only deploys: `server/scripts/deploy_web_only.sh`.
 **After the deploy**
 
 7. **`/healthz`.** `bot` is the new served name, `fast: true`, `pv_search.sha256` `f4f4127e…`, `prior`
-   `0d17fd03…` (the JS-M1 rollback key; the card-play prior shows in the name), `budget_seconds "3"`, `bury_arm hybrid`, `bury_budget_seconds "2"`, and `latency_switches` as
+   as the release binds it (`null` from release 57; a bound card-play prior shows in the name), `budget_seconds "3"`, `bury_arm hybrid`, `bury_budget_seconds "2"`, and `latency_switches` as
    the release's `fly.toml` sets them. `/healthz` does not report the belief package; the bot registering at all
    shows its sha matched.
 8. **In-machine compiled/belief check** (read-only, same image and interpreter as the server):
@@ -624,9 +651,10 @@ Policy cost, not the rules engine, sets CPU capacity.
     (Jerry 2026-10-16, #707 issuecomment-6223485189), and before that release 45 (Jerry 2026-10-13, #988 issuecomment-6142666693). Confirmations keep their parent's comparator.
 [^belief]: Registration refuses a missing or mismatched belief file, so a served bot at all means the sha matched;
     the in-machine line (Release checklist, step 8) prints its first eight hex digits.
-[^pvprior]: `/healthz` `prior` is the JS-M1 rollback key (`SHENGJI_CWV_PRIOR_*`), not the card-play prior.
-    Registration refuses a `SHENGJI_PV_PRIOR_CKPT` file whose hash is not `SHENGJI_PV_PRIOR_SHA256`, and the served
-    name carries its first eight hex digits (`-prior-1fa201b2`), so the name on `/healthz` shows the sha matched.
+[^pvprior]: `/healthz` `prior` reports `SHENGJI_CWV_PRIOR_*`, not the card-play prior; release 57 binds neither.
+    Where a release binds a card-play prior, registration refuses a `SHENGJI_PV_PRIOR_CKPT` file whose hash is not
+    `SHENGJI_PV_PRIOR_SHA256`, and the served name carries its first eight hex digits (`-prior-1fa201b2` in releases
+    50–56), so the name on `/healthz` shows the sha matched.
 [^fast]: Its `ls` fails the build if a `.so` is missing; `.dockerignore` keeps a local Darwin `_endgame_fast*.so`
     out of the build context. The pure-Python twin returns identical results, only slower: a `python` backend in
     production is a latency regression, not a wrong play.

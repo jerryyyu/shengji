@@ -4,7 +4,8 @@
 The replay runs in a fresh process: the server registers the served bot from the
 environment at import, which an earlier test in this session may already have done
 with another environment.  It inherits this session's engine (`test_checkout.py`), and each engine has its own
-recording: the two engines do not make every decision alike on these seeds.
+recording: the two engines do not make every decision alike on these seeds.  A release renamed from an earlier
+one (`RENAMED`) replays against that release's recording, digests included, with only its name mapped.
 """
 
 from __future__ import annotations
@@ -28,8 +29,6 @@ from test_action_semantics import _failed_throw_round
 SERVER = Path(__file__).resolve().parents[1]
 SCRIPT = SERVER / "scripts" / "decision_replay.py"
 ENGINE = "compiled" if os.environ.get("SHENGJI_FAST") == "1" else "pure"
-# a subdirectory: readers glob ``releases/r*.json`` as manifests
-RECORDING = SERVER / "releases" / "replay" / f"r56.{ENGINE}.json"
 REQUIRE_PACKAGE = os.environ.get("SHENGJI_REQUIRE_PV_PACKAGE") == "1"
 
 spec = importlib.util.spec_from_file_location("decision_replay", SCRIPT)
@@ -38,10 +37,15 @@ replay = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = replay  # a dataclass resolves its module by name
 spec.loader.exec_module(replay)
 
+#: the release whose recording the served release must reproduce
+RECORDED = replay.RENAMED.get(replay.RELEASE, replay.RELEASE)
+# a subdirectory: readers glob ``releases/r*.json`` as manifests
+RECORDING = SERVER / "releases" / "replay" / f"r{RECORDED}.{ENGINE}.json"
+
 
 def package_dir() -> Path | None:
     """Where the release's packages are, by basename: the release package directory, or
-    the one holding the release-56 unified package."""
+    the one holding the RT5 unified package."""
     if os.environ.get("SHENGJI_RELEASE_PACKAGE_DIR"):
         return Path(os.environ["SHENGJI_RELEASE_PACKAGE_DIR"])
     unified = os.environ.get("SHENGJI_PV_RT5_UNIFIED_PACKAGE_PATH")
@@ -52,10 +56,10 @@ def test_the_served_bot_decides_as_recorded(tmp_path: Path) -> None:
     directory = package_dir()
     if directory is None:
         if REQUIRE_PACKAGE:
-            pytest.fail("SHENGJI_REQUIRE_PV_PACKAGE=1 but no release-56 package directory is set")
-        pytest.skip("set SHENGJI_RELEASE_PACKAGE_DIR to a directory holding the r56 packages")
+            pytest.fail("SHENGJI_REQUIRE_PV_PACKAGE=1 but no release package directory is set")
+        pytest.skip("set SHENGJI_RELEASE_PACKAGE_DIR to a directory holding the served release's packages")
     # CI uploads this file, so a recording made on the CI platform can replace a stale one
-    observed = Path(os.environ.get("SHENGJI_REPLAY_OUT_DIR", tmp_path)) / RECORDING.name
+    observed = Path(os.environ.get("SHENGJI_REPLAY_OUT_DIR", tmp_path)) / f"r{replay.RELEASE}.{ENGINE}.json"
     observed.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
         [sys.executable, str(SCRIPT), "check", str(RECORDING), "--package-dir", str(directory),
@@ -65,12 +69,13 @@ def test_the_served_bot_decides_as_recorded(tmp_path: Path) -> None:
         capture_output=True, text=True, check=False, cwd=SERVER)
     assert result.returncode == 0, result.stdout[-6000:] + result.stderr[-6000:]
     assert "replay holds" in result.stdout
+    assert ("checked against release" in result.stdout) == (RECORDED != replay.RELEASE)
 
 
 def test_the_recording_names_the_release_and_covers_every_decision_kind() -> None:
     recording = json.loads(RECORDING.read_text())
     assert recording["schema"] == replay.SCHEMA
-    assert recording["release"] == replay.RELEASE
+    assert recording["release"] == RECORDED
     assert recording["games"] == [list(game) for game in replay.GAMES[ENGINE]]
     assert recording["play_limit"] == replay.PLAY_LIMIT[ENGINE]
     kinds = {"declare", "bury", "play", *replay.COMMITTED.values(), "trump"}
@@ -116,6 +121,49 @@ def test_differences_tell_a_changed_decision_from_a_changed_record() -> None:
     assert [problem.split(":")[0] for problem in problems] == ["row 0 record", "row 1 decision"]
     assert replay.differences(recorded, recorded) == []
     assert replay.differences(recorded, {**observed, "rows": []}) == ["rows: recorded 2, observed 0"]
+
+
+def _recording(release: int, name: str, policy: str, *, picked: int = 2) -> dict[str, object]:
+    """A recording whose decision records name their bot, as the served records do."""
+    records = [{"policy": policy, "model_ids": {"value": "f4f4127e"}, "seconds": 1.0},
+               {"policy": policy, "picked_index": picked}]
+    rows = [["declare", 0, False, ["D2"], replay.record_digest(records[0])], ["declared", 0, ["D2"]],
+            ["bury", 0, ["3S"], replay.record_digest(records[1])], ["buried", 0, ["3S"]]]
+    return {"schema": replay.SCHEMA, "release": release, "bot_name": name, "games": [[5, 1]],
+            "play_limit": None, "bot_seed": 13, "rows": rows, "records": records}
+
+
+def test_a_renamed_release_reproduces_the_earlier_recording_digests_included() -> None:
+    old, new = "pv-search-x-prior-1fa201b2-c66a", "pv-search-x-a6b2"
+    release = next(iter(replay.RENAMED))
+    recorded = _recording(replay.RENAMED[release], old, old)
+    observed = _recording(release, new, f"{new}-relax")
+    # the name enters every decision record, so every digest moves with it
+    assert replay.differences(recorded, observed)
+    same = replay.renamed(observed, recorded)
+    assert same["release"] == recorded["release"] and same["bot_name"] == old
+    assert same["records"][0]["policy"] == f"{old}-relax"
+    assert replay.differences(recorded, _recording(recorded["release"], old, f"{old}-relax")) != []
+    assert replay.differences(_recording(recorded["release"], old, f"{old}-relax"), same) == []
+    # any other change to a record is still a changed digest, and a changed card a changed decision
+    other = replay.renamed(_recording(release, new, new, picked=3), recorded)
+    assert [p.split(":")[0] for p in replay.differences(recorded, other)] == ["row 2 record"]
+    moved = _recording(release, new, new)
+    moved["rows"][2][2] = ["4S"]
+    assert [p.split(":")[0] for p in replay.differences(recorded, replay.renamed(moved, recorded))] == [
+        "row 2 decision"]
+
+
+def test_only_a_listed_rename_is_compared_across_releases() -> None:
+    release = next(iter(replay.RENAMED))
+    observed = _recording(release, "new", "new")
+    for other in (release - 2, release + 1):
+        if other != replay.RENAMED[release]:
+            with pytest.raises(replay.ReplayError, match="is not renamed from"):
+                replay.renamed(observed, _recording(other, "old", "old"))
+    short = {**observed, "records": observed["records"][:1]}
+    with pytest.raises(replay.ReplayError, match="2 decision rows but 1 records"):
+        replay.renamed(short, _recording(replay.RENAMED[release], "old", "old"))
 
 
 def test_dump_is_one_row_per_line_and_round_trips() -> None:

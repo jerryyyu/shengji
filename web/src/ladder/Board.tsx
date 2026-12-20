@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useT, useLocale } from "../i18n";
 
+import SiteFrame from "./SiteFrame";
+
 interface Standing {
   id: string;
   name: string;
@@ -24,7 +26,27 @@ interface Data {
   games: Game[];
 }
 
-async function readBoard(signal: AbortSignal): Promise<Data | null> {
+interface Profile {
+  bot: { id: string; name: string };
+  standing: Standing | null;
+  games: Game[];
+  playing_now?: boolean;
+  placement_target?: { rounds: number; partners: number };
+  placement_needed?: { rounds: number; partners: number };
+  rounds?: number;
+  partners?: number;
+  history?: { at: number; rating: number; rounds: number; provisional: boolean }[];
+}
+
+async function readBoard(signal: AbortSignal, id?: string): Promise<Data | Profile | null> {
+  if (id) {
+    const response = await fetch(`/api/ladder/bots/${encodeURIComponent(id)}?current_engine=true`, { signal });
+    if (response.status === 503) return null;
+    if (!response.ok) throw new Error("profile unavailable");
+    const result: Profile = await response.json();
+    if (result.bot.id !== id) throw new Error("wrong profile");
+    return result;
+  }
   const [board, recent] = await Promise.all(["leaderboard", "games/recent?current_engine=true"]
     .map(path => fetch("/api/ladder/" + path, { signal })));
   if (board.status === 503 || recent.status === 503) return null;
@@ -34,20 +56,22 @@ async function readBoard(signal: AbortSignal): Promise<Data | null> {
   return { bots, fit, games };
 }
 
-function Standings({ bots }: { bots: Standing[] }) {
+function Standings({ bots, profile = false }: { bots: Standing[]; profile?: boolean }) {
   const t = useT();
   if (!bots.length) return <p>{t("watch.noRatings")}</p>;
-  return <table>
-    <caption>{t("watch.interval")}</caption>
+  return <table className={profile ? "summary" : "standings"}>
     <thead><tr>
-      <th scope="col">#</th><th scope="col">{t("watch.bot")}</th>
+      <th scope="col">#</th>{!profile && <th scope="col">{t("watch.bot")}</th>}
       <th scope="col">{t("watch.rating")}</th><th scope="col">{t("me.games.roundsHead")}</th>
     </tr></thead>
     <tbody>{bots.map(bot => <tr key={bot.id}>
       <td>{bot.provisional ? "—" : bot.rank}</td>
-      <th scope="row"><bdi>{bot.name}</bdi>{bot.provisional && <small>{t("watch.newBot")}</small>}</th>
-      <td>{bot.rating.toFixed(1)}{!bot.pinned &&
-        <span> ± {((bot.ci95[1] - bot.ci95[0]) / 2).toFixed(1)}</span>}</td>
+      {!profile && <th scope="row">
+        <a href={`/ladder/bots/${bot.id}`}><bdi>{bot.name}</bdi></a>
+        {bot.provisional && <small className="new-bot">{t("watch.newBot")}</small>}
+      </th>}
+      <td>{bot.rating.toFixed(0)}{!bot.pinned &&
+        <span> ± {((bot.ci95[1] - bot.ci95[0]) / 2).toFixed(0)}</span>}</td>
       <td>{bot.rounds}</td>
     </tr>)}</tbody>
   </table>;
@@ -76,26 +100,79 @@ function Replays({ games }: { games: Game[] }) {
   </li>)}</ul>;
 }
 
-export default function Board() {
+function Placement({ profile }: { profile: Profile }) {
+  const t = useT();
+  const { standing, placement_needed: needed, placement_target: target, rounds, partners } = profile;
+  if (!target || !needed || rounds === undefined || partners === undefined || (standing && !standing.provisional)) return null;
+  if (!needed.rounds && !needed.partners) return <p>{t("watch.awaitFit")}</p>;
+  const roundProgress = Math.min(rounds, target.rounds);
+  const partnerProgress = Math.min(partners, target.partners);
+  return <div className="placement">
+    <label>{t("me.games.roundsHead")} <strong>{roundProgress} / {target.rounds}</strong>
+      <progress value={roundProgress} max={target.rounds} />
+    </label>
+    <label>{t("watch.partners")} <strong>{partnerProgress} / {target.partners}</strong>
+      <progress value={partnerProgress} max={target.partners} />
+    </label>
+  </div>;
+}
+
+function BotPage({ profile }: { profile: Profile }) {
   const t = useT();
   const locale = useLocale();
-  const [data, setData] = useState<Data | null | "loading" | "failed">("loading");
+  const { bot, standing, history } = profile;
+  return <>
+    <h1><bdi>{bot.name}</bdi> <small>{t("watch.beta")}</small></h1>
+    <div className="status">
+      {(!standing || standing.provisional) && <small className="new-bot">{t("watch.newBot")}</small>}
+      {profile.playing_now && <small>{t("watch.playingNow")}</small>}
+    </div>
+    {standing && <Standings bots={[standing]} profile />}
+    <Placement profile={profile} />
+    <h2>{t("watch.recent")}</h2>
+    <Replays games={profile.games} />
+    {history && history.length > 0 && <>
+      <h2>{t("watch.daily")}</h2>
+      <table>
+        <thead><tr>
+          <th scope="col">{t("watch.day")}</th>
+          <th scope="col">{t("watch.rating")}</th>
+          <th scope="col">{t("me.games.roundsHead")}</th>
+        </tr></thead>
+        <tbody>{history.slice().reverse().map(point => <tr key={point.at}>
+          <th scope="row">{new Date(point.at * 1000).toLocaleDateString(locale, { timeZone: "UTC" })}</th>
+          <td>{point.rating.toFixed(0)}{point.provisional && <small className="new-bot">{t("watch.newBot")}</small>}</td>
+          <td>{point.rounds}</td>
+        </tr>)}</tbody>
+      </table>
+    </>}
+  </>;
+}
+
+export default function Board({ botId }: { botId?: string }) {
+  const t = useT();
+  const locale = useLocale();
+  const [data, setData] = useState<Data | Profile | null | "loading" | "failed">("loading");
   useEffect(() => {
     const controller = new AbortController();
-    void readBoard(controller.signal).then(result => {
+    void readBoard(controller.signal, botId).then(result => {
       if (!controller.signal.aborted) setData(result);
     }).catch(() => {
       if (!controller.signal.aborted) setData("failed");
     });
     return () => controller.abort();
-  }, []);
+  }, [botId]);
   if (data === null) return null;
-  if (typeof data === "string") return <p role="status">{t(data === "loading" ? "common.loading" : "watch.boardFailed")}</p>;
-  return <>
+  if (typeof data === "string") return <>
+    <p role="status">{t(data === "loading" ? "common.loading" : "watch.boardFailed")}</p>
+    {botId && data === "failed" && <a href="/ladder">{t("watch.ladder")}</a>}
+  </>;
+  if ("bot" in data) return <SiteFrame back><BotPage profile={data} /></SiteFrame>;
+  return <SiteFrame>
     <h1>{t("watch.ladder")} <small>{t("watch.beta")}</small></h1>
     {data.fit && <p>{t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
     <Standings bots={data.bots} />
     <h2>{t("watch.recent")}</h2>
     <Replays games={data.games} />
-  </>;
+  </SiteFrame>;
 }

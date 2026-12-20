@@ -5,7 +5,7 @@ import Board from "./Board";
 
 const anchor = { id: "h_r56", name: "House R56", rank: 1, rating: 1059, rounds: 200,
   pinned: true, provisional: false, ci95: [1059, 1059] };
-const fresh = { ...anchor, id: "b_000000000001", name: "<Bot>", rating: 1100, rank: null,
+const fresh = { ...anchor, id: "b_000000000001", name: "<Bot>", rating: 1099.8, rank: null,
   pinned: false, provisional: true, ci95: [1010, 1190], description: "hidden" };
 const game = { id: "g_0000000000000001", seats: ["A", "B", "C", "D"].map(name => ({ name })),
   ended_at: 1000, rounds: 5, rated: false };
@@ -31,11 +31,19 @@ it("keeps the published order and shows a half-width only on estimates", async (
   expect(rows[0].textContent).toContain("House R56");
   expect(rows[0].textContent).not.toContain("±");
   expect(rows[1].textContent).toContain("—<Bot>New");
-  expect(rows[1].textContent).toContain("1100.0 ± 90.0");
+  expect(rows[1].textContent).toContain("1100 ± 90");
   expect(board.textContent).not.toContain("hidden");
+  expect(board.querySelector("caption")).toBeNull();
+  expect(board.querySelector("header a")?.getAttribute("href")).toBe("/");
+  expect(board.querySelector("header a:last-child")?.textContent).toBe("Play");
+  expect([...board.querySelectorAll("footer a")].map(a => a.getAttribute("href")))
+    .toEqual(["/rules", "/guides", "/privacy", "/terms"]);
+  expect(board.querySelector("footer a[href='/privacy']")).not.toBeNull();
+  expect(rows[1].querySelector(".new-bot")?.textContent).toBe("New");
   expect(board.querySelector("bot")).toBeNull();
   expect(fetch).toHaveBeenCalledWith("/api/ladder/games/recent?current_engine=true", expect.anything());
-  const replay = board.querySelector("a");
+  expect(rows[1].querySelector("a")?.getAttribute("href")).toBe("/ladder/bots/" + fresh.id);
+  const replay = board.querySelector("ul a");
   expect(replay?.getAttribute("href")).toBe("/ladder/games/" + game.id);
   expect(replay?.textContent).toContain("A & C vs B & D");
   expect(replay?.textContent).toContain("Excluded from ratings");
@@ -45,4 +53,57 @@ it("distinguishes an empty fit from disabled and unavailable responses", async (
   expect((await draw(200, true)).textContent).toContain("No ratings yet");
   expect((await draw(503)).textContent).toBe("");
   expect((await draw(429)).textContent).toContain("Couldn’t load");
+});
+
+async function profile(body: object, status = 200) {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json(body, { status })));
+  await act(async () => root.render(<Board botId={fresh.id} />));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledWith(`/api/ladder/bots/${fresh.id}?current_engine=true`, expect.anything());
+  const result = host.cloneNode(true);
+  act(() => root.unmount());
+  if (!(result instanceof HTMLElement)) throw new Error("missing profile");
+  return result;
+}
+
+it("separates live placement progress from published estimates and never links active games", async () => {
+  const data = { bot: fresh, standing: null, games: [], rounds: 31, partners: 1,
+    playing_now: true, placement_target: { rounds: 30, partners: 3 }, placement_needed: { rounds: 0, partners: 2 } };
+  const page = await profile(data);
+  expect(page.textContent).toContain("Playing now");
+  expect(page.textContent).toContain("30 / 30");
+  expect(page.textContent).toContain("New");
+  expect(page.textContent).not.toContain("hidden");
+  expect(page.querySelectorAll(".ladder-content a")).toHaveLength(0);
+  expect(page.querySelector("header a")?.getAttribute("href")).toBe("/ladder");
+  expect([...page.querySelectorAll("progress")].map(p => [p.value, p.max])).toEqual([[30, 30], [1, 3]]);
+  expect(page.textContent).toContain("1 / 3");
+  const older = await profile({ ...data, placement_target: undefined });
+  expect(older.querySelector("progress")).toBeNull();
+  const pending = await profile({ ...data, partners: 3, placement_needed: { rounds: 0, partners: 0 } });
+  expect(pending.textContent).toContain("Waiting for the next rating update");
+  expect(pending.querySelector("progress")).toBeNull();
+});
+
+it("links finished replays and presents daily snapshots newest first without inventing missing dates", async () => {
+  const data = { bot: fresh, standing: fresh, games: [game] };
+  const base = await profile(data);
+  expect(base.querySelector("ul a")?.getAttribute("href")).toBe("/ladder/games/" + game.id);
+  expect(base.textContent).not.toContain("Playing now");
+  expect(base.querySelector("progress")).toBeNull();
+  const page = await profile({ ...data, history: [
+    { at: 1, rating: 923, provisional: true, rounds: 3 },
+    { at: 172801, rating: 987, provisional: false, rounds: 31 },
+  ] });
+  const history = page.querySelectorAll("table:last-child tbody tr");
+  expect(history).toHaveLength(2);
+  expect(history[0].textContent).toContain("987");
+  expect(history[1].textContent).toContain("923New");
+});
+
+it("hides disabled profiles and refuses the wrong bot", async () => {
+  expect((await profile({}, 503)).textContent).toBe("");
+  expect((await profile({ bot: anchor, games: [] })).querySelector("h1")).toBeNull();
 });

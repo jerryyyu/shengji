@@ -2,13 +2,13 @@
   "name": "s217-c2-3217010000",
   "purpose": "other",
   "seed0": 3217010000,
-  "clusters": 4,
+  "clusters": 16,
   "span": [
     3217010000,
-    3217010004
+    3217010016
   ],
   "host": "ultra",
   "created_at": "2026-12-20T16:19:00+00:00",
   "git_head": "591ee3252690deb2c5e7ef501b915c3fbc3fd520",
-  "note": "R57 versus pooled async declaration smoke only. Four mirrored deals for fallback counts under load. Exclude from screen and strength estimates. Requires separate admission and RELEASE."
+  "note": "R57 versus pooled async declaration smoke only. Sixteen parallel one-deal shards, both mirrors. No score. Stop on any play or belief fallback or play above half the 3 s budget. Separate review and RELEASE required."
 }

@@ -235,7 +235,8 @@ def test_direct_duel_pool_and_mirrored_score(monkeypatch, tmp_path):
         score()
 
 
-def test_direct_packet_sealed_room(monkeypatch, tmp_path):
+@pytest.mark.parametrize("smoke", [False, True])
+def test_direct_packet_sealed_room(monkeypatch, tmp_path, smoke):
     packages = os.environ.get("S217_PACKAGES")
     if not fast.is_active() or not packages:
         pytest.skip("requires compiled room and R57 packages")
@@ -243,9 +244,13 @@ def test_direct_packet_sealed_room(monkeypatch, tmp_path):
         monkeypatch.setattr(packet.releases, "RELEASES_DIR", Path(directory))
     root = tmp_path.resolve()
     reader = Path(packet.__file__).resolve()
-    window = "direct-room-fixture"
+    window = "direct-room-smoke-fixture" if smoke else "direct-room-fixture"
+    seed = 23
+    if smoke:
+        monkeypatch.setattr(packet, "SMOKE_SEED0", seed)
+        monkeypatch.setattr(packet, "SMOKE_WINDOW", window)
     plan = {
-        "root": str(root), "host": socket.gethostname(), "window": window, "seed0": 23, "deals": 1,
+        "root": str(root), "host": socket.gethostname(), "window": window, "seed0": seed, "deals": 1,
         "reader": {"name": "codex", "path": str(reader), "sha256": packet._sha(reader)},
         "producer_sha256": packet._sha(Path(strength.__file__)),
         "room_sha256": packet._sha(Path(strength.room.__file__)),
@@ -254,25 +259,61 @@ def test_direct_packet_sealed_room(monkeypatch, tmp_path):
         "package_dirs": [packages], "deal_delay_seconds": 0.05,
         "bar": {"lb95_min": -0.010, "max_play_fault_share": 0.0001}, "lower_bound": "lb95_one_sided",
     }
+    if smoke:
+        plan.update(smoke=True, shards=[1], workers=1, deal_delay_seconds=0.2)
+        del plan["bar"], plan["lower_bound"]
+    purpose = "other" if smoke else "screen"
     monkeypatch.setattr(packet.seeds, "load", lambda _: {
-        "windows": [{"name": window, "purpose": "screen", "seed0": 23, "clusters": 1, "span": [23, 24]}]
+        "windows": [{"name": window, "purpose": purpose, "seed0": seed, "clusters": 1,
+                     "span": [seed, seed + 1]}]
     })
     reservation = root / "reservation.json"
     reservation.write_text(json.dumps(plan))
     pin = packet._sha(reservation)
-    with pytest.raises(ValueError, match="complete R57"):
+    with pytest.raises(ValueError, match=r"reserved R57 smoke|complete R57"):
         packet._reservation(root, pin)
     monkeypatch.setattr(packet, "DIRECT_DEALS", 1)
+    monkeypatch.setattr(packet, "SMOKE_DEALS", 1)
     with pytest.raises(ValueError, match="seal differs"):
         packet._sides({**plan, "manifest_sha256": "0" * 64})
     with pytest.raises(ValueError, match="incomplete local"):
         packet._sides({**plan, "package_dirs": [str(root)]})
-    terminal = asyncio.run(packet.capture(root, pin))
+    if smoke:
+        shard = asyncio.run(packet.capture(root, pin, index=0))
+        with pytest.raises(FileExistsError):
+            asyncio.run(packet.capture(root, pin, index=0))
+        terminal = packet.seal_shards(root, pin, [shard])
+        tape = root / "shard-00000" / "rooms.jsonl"
+    else:
+        terminal = asyncio.run(packet.capture(root, pin))
+        tape = root / "rooms.jsonl"
     assert json.loads((root / "terminal.json").read_bytes())["rooms"] == 2
     result = packet.read(root, pin, terminal, "codex")
-    assert result["direct_levels"]["n"] == 1
-    assert result["verdict"] == ("PASS" if result["direct_levels"]["lb95_one_sided"] > -0.010 else "FAIL")
-    assert result["manifest_sha256"] == plan["manifest_sha256"]
+    if smoke:
+        assert set(result) == {"rooms", "room_wall_s", "rooms_per_worker_minute", "work"}
+        assert len(result["room_wall_s"]) == 2
+        assert result["rooms_per_worker_minute"] == 120 / sum(result["room_wall_s"])
+        for side in result["work"].values():
+            assert side["played_turns"] > 0
+            assert side["play_budget_share"]["max"] == side["play_elapsed_s"]["max"] / 3
+            assert side["belief_observed"] + side["belief_unobserved"] == side["played_turns"]
+        records = [json.loads(line) for line in tape.read_bytes().splitlines()]
+        sides = packet._sides(plan)
+        play = records[0]["plays"][0]
+        side = "ex" if play["seat"] % 2 == records[0]["row"]["mirror"] else "def"
+        play.update(fallback=True, belief_fallback=None, elapsed_s=3)
+        faulted = strength.summarize(records, sides, seed, 1, smoke=True)["work"][side]
+        assert faulted["play_fallbacks"] >= 1
+        assert faulted["belief_unobserved"] >= 1
+        assert faulted["play_elapsed_s"]["max"] >= 3
+        play["elapsed_s"] = float("nan")
+        with pytest.raises(ValueError, match="smoke play time"):
+            strength.summarize(records, sides, seed, 1, smoke=True)
+    else:
+        assert result["direct_levels"]["n"] == 1
+        assert result["verdict"] == ("PASS" if result["direct_levels"]["lb95_one_sided"] > -0.010 else "FAIL")
+        assert result["manifest_sha256"] == plan["manifest_sha256"]
+    tape.unlink()
     assert packet.read(root, pin, terminal, "codex") == result
 
 
@@ -286,3 +327,17 @@ def test_direct_verdict_uses_strict_one_sided_bound():
     for bad in (float("nan"), float("inf"), False):
         with pytest.raises(ValueError, match="paired direct"):
             packet._direct_verdict({**levels, "lb95_one_sided": bad}, 3920, -0.010)
+
+
+def test_smoke_plan_requires_the_full_distinct_workload():
+    plan = {
+        "direct_release": 57, "seed0": 3217010000, "deals": 16, "workers": 16,
+        "window": "s217-c2-3217010000", "shards": [1] * 16, "deal_delay_seconds": 0.2,
+    }
+    packet._validate_smoke_plan(plan)
+    for change in (
+        {"direct_release": 56}, {"workers": 4}, {"shards": [4] * 4}, {"seed0": 3217000000},
+        {"deal_delay_seconds": 0.05}, {"bar": {}}, {"lower_bound": "lb95_one_sided"},
+    ):
+        with pytest.raises(ValueError, match="reserved R57 smoke"):
+            packet._validate_smoke_plan({**plan, **change})

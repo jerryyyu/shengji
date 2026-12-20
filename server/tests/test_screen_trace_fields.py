@@ -29,8 +29,8 @@ def _record():
         "tiebreak_near_set": [1, 3],
         "tiebreak_points": [12.5, 10.0],
         "tiebreak_applied": False,
-        "forced_single_added": [30],
-        "forced_single_detail": [{"index": 30, "component": "pair"}],
+        "lead_confirm_deltas": [30],
+        "singleton_challenger_added": [{"index": 30, "component": "pair"}],
         "refusal_codes": ["S", "H"],
         "admitted": [["S2"], ["H3", "H3"]] * 4,
         "policy_log_odds_listing": [0.5] * 40,
@@ -62,10 +62,10 @@ def test_each_list_type_is_summarized_with_correct_lengths_and_values():
     rec = _record()
     out = _trace(rec)
     for field in ("admitted_indices", "value_means", "diversity_skipped", "tiebreak_near_set",
-                  "tiebreak_points", "forced_single_added"):
+                  "tiebreak_points", "lead_confirm_deltas"):
         assert out[f"{field}__len"] == len(rec[field])
         assert out[field] == rec[field]                       # short numeric: kept whole
-    for field in ("forced_single_detail", "refusal_codes", "admitted", "policy_log_odds_listing"):
+    for field in ("singleton_challenger_added", "refusal_codes", "admitted", "policy_log_odds_listing"):
         assert out[f"{field}__len"] == len(rec[field])
         assert field not in out                               # non-numeric or long: length only
     assert "sampling_detail" not in out and "sampling_detail__len" not in out
@@ -151,13 +151,12 @@ def test_an_old_format_reader_still_parses_a_new_shard():
 
 
 def test_a_real_pv_search_record_round_trips(package):
-    """End to end on the served bot with diversity + tie-break + forced-single on."""
+    """End to end on the served bot with diversity + tie-break on."""
     from test_pv_search_hooks import _state
     from shengji.train import pv_search_policy as pv
     path, sha = package
     bot = pv.make_pv_search_bot(path, sha256=sha, seed=3, worlds=3, candidates=4, cap=400,
-                                batch_size=16, admission_diversity=True,
-                                admit_forced_single=True, tiebreak_points=True)
+                                batch_size=16, admission_diversity=True, tiebreak_points=True)
     rnd = _state()
     policy = S.TimedPolicy(bot)
     policy.decide_play(copy.deepcopy(rnd), rnd.turn)

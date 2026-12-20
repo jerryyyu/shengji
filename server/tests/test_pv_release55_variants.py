@@ -160,7 +160,6 @@ def test_early_follow_width_respects_trick_and_exact_boundaries(
                          checkpoint="/dev/null")
     rnd = SimpleNamespace(trick=SimpleNamespace(plays=[None] if following else []),
                           history=[None] * completed, hands=[["S3"] * cards] * 4)
-    bot.candidates_lead_multi = 8
     assert bot._admission_k(rnd, (), ()) == (expected, expected == 12)
     assert bot._candidate_limit(rnd) == expected
 

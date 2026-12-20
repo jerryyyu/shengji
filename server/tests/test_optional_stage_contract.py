@@ -1,8 +1,7 @@
 """`shengji.train.optional_stage`: the shared transaction for an optional
 serving stage after a finalized base decision, and the reusable contract
 (`optional_stage_contract.CONTRACT`) applied to every stage that uses it:
-``adaptive_worlds`` (#936), ``doomed_throw_reselect`` (#946) and
-``value_declare`` (its nested step is `PVSearchBot._value_declare_means`) and
+``doomed_throw_reselect`` (#946) and ``value_declare`` (its nested step is `PVSearchBot._value_declare_means`) and
 ``lead_confirm`` (its nested step is `PVSearchBot._score_leaves`).
 
 A NEW optional stage adds a `StageCase` to ``CASES`` below.
@@ -17,9 +16,6 @@ from optional_stage_contract import CONTRACT, Deadline, StageCase
 from shengji.ai.heuristic import HeuristicBot
 from shengji.train.optional_stage import OptionalStage, OptionalStageTripped
 from shengji.train.pv_search_policy import PVSearchBot, PVSearchBudgetExceeded
-from test_policy_world_search import state
-from test_pv_adaptive_worlds import (RELEASE42_RULES, NoisyEvaluator, _comparable,
-                                     served as aw_served)
 from test_pv_doomed_throw_reselect import (DECISIONS, draw, served as dtr_served, tail,
                                            yjqj)
 from test_pv_value_declare import NT_CASE, NTEvaluator, served as vd_served, state_at
@@ -31,27 +27,6 @@ from shengji.train import pv_exact_follow
 
 
 # ------------------------------------------------------- the stages under the contract
-
-def _aw_run(deadline, adaptive=True):
-    """One served `_search` (release 42 + ``adaptive_worlds``) on a near-tie,
-    under ``deadline``; the budget is set (so the stage is guarded) and far."""
-    bot = aw_served(NoisyEvaluator(), budget=1e6, adaptive_worlds=adaptive, **RELEASE42_RULES)
-    rnd = state()
-    seat = rnd.turn
-    anchor = HeuristicBot.decide_play(bot, copy.deepcopy(rnd), seat)
-    played = bot._search(copy.deepcopy(rnd), seat, anchor, time.perf_counter(), deadline)
-    record = bot.last_decision_record
-    if adaptive:
-        assert record["adaptive_worlds_triggered"] is True
-    return bot, (list(played), _comparable(record))
-
-
-def _aw_abandon(bot):
-    record = bot.last_decision_record
-    if not record.get("adaptive_worlds_abandoned"):
-        return None
-    return record["adaptive_worlds_abandon_reason"], record["adaptive_worlds_abandon_error"]
-
 
 _DTR = DECISIONS["SJ"]
 _DTR_ADMITTED = [_DTR["throw"], ["CA"], ["S4", "S4"]]
@@ -213,9 +188,6 @@ CASES = [
                   bot.last_decision_record.get('exact_follow_abandoned'),
                   bot.last_decision_record.get('exact_follow_error')),
               abandons_errors=True, nested=(pv_exact_follow, 'rerank_follow')),
-    StageCase("adaptive_worlds", run=_aw_run,
-              base=lambda: _aw_run(Deadline(), adaptive=False)[1],
-              abandon=_aw_abandon, abandons_errors=True),
     StageCase("doomed_throw_reselect", run=_dtr_run,
               base=lambda: _dtr_run(Deadline(), reselect=False)[1],
               abandon=_dtr_abandon, abandons_errors=False),

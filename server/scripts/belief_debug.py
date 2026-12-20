@@ -107,13 +107,10 @@ def shard_fields(record):
     if "belief_proposal" not in belief and "policy" in record:
         belief["policy"] = record["policy"]
     if "worlds" not in belief:
-        # Exact search may price only a prefix of the base proposal draw.
+        # the belief draw width: the widest selection pass, else the priced worlds
         allocation = record.get("allocation") or {}
         width = max(allocation.get("selection_worlds") or [], default=0)
         if not width:
-            exact = av.get("exact_search") or {}
-            if exact.get("exact_lead_status") == "complete" and exact.get("exact_lead_subset_worlds"):
-                raise BeliefDebugError("exact subset recorded without the base belief draw width")
             width = av.get("worlds")
         belief["worlds"] = width
     return belief

@@ -21,7 +21,7 @@ import pytest
 
 from shengji.train import pv_search_policy as pv
 from test_pv_admission_rules import ZeroEvaluator, predict
-from test_pv_adaptive_worlds import RELEASE42_RULES
+from test_pv_small_joker_lead import RELEASE42_RULES
 from test_pv_doomed_throw_reselect import DECISIONS, DTR_RULES, HashNoiseEvaluator, SEAT, yjqj
 from test_pv_doomed_throw_reselect_exact_guard import R46_ENV
 from test_pv_leaf_greedy_finish import R46_RULES

@@ -981,7 +981,6 @@ jobs:
             tests/test_pair_resource_admission.py \
             tests/test_world_history_draw.py \
             tests/test_world_history_throws.py \
-            tests/test_pv_adaptive_worlds_leads.py \
             tests/test_pv_declare_pass_worlds.py \
             tests/test_optional_stage_contract.py \
             tests/test_pv_wide_lead_admission.py \
@@ -1015,14 +1014,12 @@ jobs:
             tests/test_tactical_public_observations.py \
             tests/test_pv_declare_wait.py \
             tests/test_model_ids_stamp.py \
-            tests/test_pv_adaptive_k.py \
             tests/test_pv_declare_served_bury.py \
             tests/test_pv_belief_worlds.py \
             tests/test_pv_exact_lead_variants.py \
             tests/test_pv_search_prior_package.py \
             tests/test_belief_seq_speed.py \
             tests/test_pv_doomed_throw_reselect.py \
-            tests/test_pv_adaptive_worlds.py \
             tests/test_r50_flag_off_parity.py \
             tests/test_rules_profile.py \
             tests/test_rules_profile_r50.py \
@@ -1058,7 +1055,6 @@ jobs:
             tests/test_belief_labels.py \
             tests/test_unified_value_gate.py \
             ../tools/y_datagen/test_launch.py \
-            tests/test_pv_exact_world_subset.py \
             tests/test_declare_pass_evidence.py \
             tests/test_endgame_level.py \
             tests/test_pv_two_trick_lead.py \

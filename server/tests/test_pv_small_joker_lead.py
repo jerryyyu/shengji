@@ -314,26 +314,19 @@ class LegacyServed(pv.PVSearchBot):
     `_admission` / `_admission_record` at main 9763d686)."""
 
     def _admit(self, rnd, seat, actions, preferences, anchor_index):
-        worlds, check_budget = self._admission_context
         ranked = sorted(range(len(actions)), key=lambda i: (-preferences[i], i))
         if self.lead_anchor:
             anchor_index = self._lead_anchor_index(rnd, seat, actions, preferences,
                                                    anchor_index, ranked)
-        k, applied = self._admission_k(rnd, actions, preferences)
-        self._adaptive = {'adaptive_k_applied': applied, 'k_used': int(k)}
+        k, _ = self._admission_k(rnd, actions, preferences)
+        self._adaptive = {'k_used': int(k)}
         self._diversity_skipped = []
-        self._forced_added, self._forced_detail = [], []
         if not self.admission_diversity:
             chosen = [anchor_index]
             chosen.extend(i for i in ranked if i != anchor_index)
             chosen = chosen[:k]
         else:
             chosen = self._admit_diverse(rnd, actions, ranked, anchor_index, k)
-        if self.admit_forced_single:
-            extras, detail = self._forced_extras(rnd, seat, actions, chosen, worlds,
-                                                 check_budget=check_budget)
-            self._forced_added, self._forced_detail = extras, detail
-            chosen = list(chosen) + extras
         return chosen
 
     def _effective_anchor_key(self, anchor_key):
@@ -354,11 +347,6 @@ class LegacyServed(pv.PVSearchBot):
         record = {}
         if self.admission_diversity:
             record["diversity_skipped"] = [int(i) for i in self._diversity_skipped]
-        if self.admit_forced_single:
-            record["forced_single_added"] = [int(i) for i in self._forced_added]
-            record["forced_single_detail"] = list(self._forced_detail)
-        if self.adaptive_k:
-            record.update(self._adaptive)
         if self.lead_anchor and self._lead_anchor is not None:
             record.update(self._lead_anchor)
         return record
@@ -435,6 +423,10 @@ RELEASE38_ENV = {**PRODUCTION_ENV, "SHENGJI_PV_ADMISSION_DIVERSITY": "1",
                  "SHENGJI_PV_REFUSAL_CONSTRAINTS": "1", "SHENGJI_PV_TIEBREAK_POINTS": "1",
                  "SHENGJI_PV_LEAD_ANCHOR": "1"}
 RELEASE38_NAME = "pv-search-491ee4bf-w64-k8-div-rc-tb-la-r7092480e-bury-hybrid-5517ddbd7457"
+#: release 42: release 38 plus the doomed-throw swap
+RELEASE42_ENV = {**RELEASE38_ENV, "SHENGJI_PV_DOOMED_THROW_SWAP": "1"}
+RELEASE42_NAME = "pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-r0f40c8b5-bury-hybrid-273fed4cd40d"
+RELEASE42_RULES = {**RELEASE38_RULES, "doomed_throw_swap": True}
 
 
 def test_release38_name_unchanged_when_off_and_sjg_when_on(production_package):

@@ -398,7 +398,7 @@ def exact_follow_summary(shards):
                     done, target = row.get(done_key), row.get(target_key)
                     valid = (valid and abandoned is not None and type(done) is int
                              and type(target) is int and 0 <= done <= target and target > 0
-                             and target == row.get('exact_follow_subset_worlds', row.get('worlds', target)))
+                             and target == row.get('worlds', target))
                 independent_worlds = None
                 if 'exact_follow_baseline_index' in row and 'history_solver_worlds' in row:
                     independent_worlds = row.get('history_valid_worlds')

@@ -282,15 +282,6 @@ def test_payload_carries_the_rule_only_when_on():
     assert {k: v for k, v in on.items() if k not in ("leaf_greedy_finish", "leaf_finish")} == off
 
 
-@pytest.mark.parametrize("other", [dict(adaptive_worlds=True), dict(adaptive_worlds_leads=True)])
-def test_the_rule_refuses_the_adaptive_worlds(other):
-    config = pv.PVSearchConfig(checkpoint_sha256="f" * 64, leaf_greedy_finish=True, **other)
-    with pytest.raises(pv.PVSearchPolicyError, match="does not combine"):
-        pv.recipe_payload(config)
-    with pytest.raises(pv.PVSearchPolicyError, match="does not combine"):
-        pv.PVSearchBot(predict, evaluator=ZeroEvaluator(), version=2, config=config,
-                       checkpoint="/dev/null", seed=1)
-
 
 def test_env_flag_refuses_anything_but_0_or_1_and_bad_values(production_package):
     for bad in ("2", "true", "yes", " 1"):

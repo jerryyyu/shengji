@@ -85,7 +85,7 @@ def test_fly_toml_check_fails_when_either_side_is_edited(tmp_path):
     fly = _edited_fly(tmp_path, "SHENGJI_PV_WORLDS = '64'", "SHENGJI_PV_WORLDS = '48'")
     assert releases.fly_env(fly) != manifest["env"]
     fly = _edited_fly(tmp_path, "SHENGJI_PV_WORLDS = '64'",
-                      "SHENGJI_PV_WORLDS = '64'\n  SHENGJI_PV_ADAPTIVE_WORLDS = '1'")
+                      "SHENGJI_PV_WORLDS = '64'\n  SHENGJI_PV_SMALL_JOKER_GUARD = '1'")
     assert releases.fly_env(fly) != manifest["env"]
     # manifest edited, fly.toml not
     edited = copy.deepcopy(manifest)

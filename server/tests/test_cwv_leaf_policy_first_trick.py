@@ -44,7 +44,7 @@ from shengji.train import value_declare as vdm
 from shengji.train.cwv_bury_diagnostic import capture_state, reopen_state
 from shengji.train.cwv_prior_admission import action_scores
 from shengji.train.policy_prior import CARD_INDEX, N_CARDS, input_dim
-from test_pv_adaptive_worlds import RELEASE42_ENV, RELEASE42_NAME
+from test_pv_small_joker_lead import RELEASE42_ENV, RELEASE42_NAME
 from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_SHA, names,
                                      production_package)  # noqa: F401
 from test_pv_declare_first_round import RELEASE43_VD, drive as drive_declare, fresh as fresh_deal

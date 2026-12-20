@@ -111,8 +111,7 @@ def test_the_switches_leave_the_served_name_unchanged(monkeypatch, pinned_produc
     base = {**release_env(46), "SHENGJI_PV_CKPT": str(pinned_production_package),
             "SHENGJI_PV_SHA256": PACKAGE_SHA,
             "SHENGJI_PV_BELIEF_CKPT": str(pinned_belief_package)}
-    for extra in ({}, {PREFIX: "1"}, {SINGLE: "1"}, {PREFIX: "1", SINGLE: "1"},
-                  {"SHENGJI_PV_EXACT_WORLD_SUBSET": "64"}):
+    for extra in ({}, {PREFIX: "1"}, {SINGLE: "1"}, {PREFIX: "1", SINGLE: "1"}):
         recipe = pv.pv_env_recipe({**base, **extra})
         assert list(pv.pv_registry_entries(**recipe)) == [RELEASE46]
 

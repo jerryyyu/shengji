@@ -15,6 +15,7 @@ cut greedy finish keep the base decision and its records; (d) exact-stage leads
 and follows are untouched; (e) env, name token, payload and refusals.
 """
 import copy
+import hashlib
 import types
 
 import numpy as np
@@ -23,11 +24,61 @@ import pytest
 from shengji.train import pv_search_policy as pv
 from shengji.train.policy_value_search import leading
 from test_policy_world_search import state
-from test_pv_adaptive_worlds import ClockEvaluator, FakeClock, _action_value, _root_cards
 from test_pv_admission_rules import PRODUCTION_ENV, names, predict, production_package  # noqa: F401
 from test_pv_doomed_throw_reselect import HashNoiseEvaluator, throw_loving_scores
 from test_pv_leaf_greedy_finish import R46_RULES, leaf_bot
 from test_pv_small_joker_lead import _fresh_round
+
+
+# ------------------------------------------------------- stub value heads and a fake clock
+
+def _root_cards(leaf, seat):
+    trick = leaf.last_trick
+    return tuple(sorted(next(p.cards for p in trick.plays if p.seat == seat)))
+
+
+def _action_value(cards):
+    """A distinct, world-independent value per card multiset."""
+    return int(hashlib.sha256(" ".join(cards).encode()).hexdigest()[:8], 16) / 2 ** 32
+
+
+class NoisyEvaluator:
+    """A tiny action term under large leaf noise (seeded): a near-tie."""
+    backend = "numpy"
+    max_batch = 128
+
+    def __init__(self, seed=5):
+        self.rng = np.random.default_rng(seed)
+
+    def score(self, leaves, seat):
+        base = np.asarray([1e-4 * _action_value(_root_cards(leaf, seat)) for leaf in leaves])
+        return base + self.rng.normal(0.0, 1.0, len(leaves))
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def perf_counter(self):
+        return self.now
+
+
+class ClockEvaluator:
+    """Advances the fake clock by ``steps[i]`` on its i-th call (0 after)."""
+    backend = "numpy"
+    max_batch = 128
+
+    def __init__(self, clock, steps, inner=None):
+        self.clock, self.steps, self.calls = clock, list(steps), 0
+        self.inner = inner or NoisyEvaluator()
+
+    def score(self, leaves, seat):
+        out = self.inner.score(leaves, seat)
+        if self.calls < len(self.steps):
+            self.clock.now += self.steps[self.calls]
+        self.calls += 1
+        return out
+
 
 ENV = "SHENGJI_PV_LEAD_CONFIRM"
 KEYS = {"lead_confirm_status", "lead_confirm_pool", "lead_confirm_screen_worlds",
@@ -322,8 +373,6 @@ def test_env_refuses_bad_values(raw, production_package):
 
 
 @pytest.mark.parametrize("bad", [dict(lead_confirm=8), dict(lead_confirm=True), dict(lead_confirm=65),
-                                 dict(lead_confirm=24, adaptive_worlds=True),
-                                 dict(lead_confirm=24, adaptive_worlds_leads=True),
                                  dict(lead_confirm=12, candidates=12)])
 def test_config_refusals(bad):
     with pytest.raises(pv.PVSearchPolicyError):

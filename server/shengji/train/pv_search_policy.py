@@ -88,16 +88,14 @@ serving budget's start gate and soft deadline still apply, so a ceiling run also
 raises ``SHENGJI_PV_SERVING_BUDGET_SECONDS``.
 Follow decisions take the separate ``exact_follow`` stage (`pv_exact_follow`).
 
-Optional admission rules (#676 A/C, #677 strategy 1), BOTH OFF BY DEFAULT:
+Optional admission rule (#676 A), OFF BY DEFAULT:
 ``SHENGJI_PV_ADMISSION_DIVERSITY=1`` caps near-duplicate throws in the K-1
-policy slots and ``SHENGJI_PV_ADMIT_FORCED_SINGLE=1`` also admits, next to an
-admitted throw, the component the engine would force in most sampled worlds
-(definitions and defaults: `policy_value_search`).  Each accepts only ``0`` or
-``1``.  A rule that is on enters the recipe digest and adds ``-div`` / ``-fs``
-to the registry name before ``-r<recipe8>``; with both off the recipe payload,
-the digest, the name (production:
+policy slots (definition and defaults: `policy_value_search`).  It accepts only
+``0`` or ``1``.  On, it enters the recipe digest and adds ``-div`` to the
+registry name before ``-r<recipe8>``; off, the recipe payload, the digest, the
+name (production:
 ``pv-search-491ee4bf-w64-k8-r4a09aef5-bury-hybrid-355958b4db25``) and the
-admitted indices are exactly what they were before the rules existed.
+admitted indices do not depend on it.
 
 Optional sampler rule (#676 B, the repeated doomed throws), OFF BY DEFAULT:
 ``SHENGJI_PV_REFUSAL_CONSTRAINTS=1`` makes the world sampler honour every
@@ -155,8 +153,9 @@ the attempt cap, filled by the plain production draw, never by a belief
 proposal); off, every existing name, digest, sampled world and decision record
 is unchanged.  These base-draw fields describe the decision's first draw only.
 The record also counts every completed draw of the decision, by the stage that
-made it (``base``, ``lead_confirm``, ``adaptive_worlds``; an abandoned stage's
-draws included, since they ran): ``world_draws_by_stage``,
+made it (``base``, ``lead_confirm``, ``adaptive_worlds``, the last always 0 and
+kept so every reader sees one key set; an abandoned stage's draws included,
+since they ran): ``world_draws_by_stage``,
 ``history_fill_worlds_by_stage``, ``history_unchecked_worlds_by_stage`` and
 their sums ``history_fill_worlds_all_draws`` and
 ``history_unchecked_worlds_all_draws``.  The counts only read each draw's own
@@ -244,15 +243,6 @@ their summary (``belief_entropy_bits``, ``belief_top_mass``,
 It only reads what the draw computed: no name, digest, draw or decision depends
 on it (`scripts/belief_debug.py` replays a logged decision's worlds).
 
-Optional admission width rule (#676 C), OFF BY DEFAULT: ``SHENGJI_PV_ADAPTIVE_K=1``
-admits ``candidates_lead_multi`` (16) instead of ``candidates`` (8) when the seat
-is leading and the scored legal set holds a multi-card action -- the K=8 ballot
-plus the next-best eight by the same policy preference, decided before the
-diversity caps and the forced extras (definition and the evidence:
-`policy_value_search`).  ``0`` or ``1`` only; on, it enters the recipe digest
-with its width and adds ``-ak16`` (the width) to the name as the last token; off,
-it is absent from the payload and K is 8 everywhere.
-
 Optional selection rule (#676 E, #677 strategy 2), OFF BY DEFAULT:
 ``SHENGJI_PV_TIEBREAK_POINTS=1`` lets the final choice among candidates whose
 value means lie within ``tiebreak_epsilon`` (0.02 of a signed level, the head's
@@ -319,43 +309,16 @@ payload, so every existing name (release 38:
 and the admitted ballot are unchanged.  No model call and no leaf rebuild is
 added.
 
-Optional unresolved-decision evidence rule, OFF BY DEFAULT:
-``SHENGJI_PV_ADAPTIVE_WORLDS=1`` -- when the top-2 admitted candidates' value
-gap on the W base worlds is below ``ADAPTIVE_WORLDS_Z`` (2) paired standard
-errors, the admitted candidates are scored on ``ADAPTIVE_WORLDS_EXTRA_ROUNDS``
-(3) more batches of W sampled worlds and selected on the 4W means; under a
-serving budget the extra stage starts only below 50% of it, after the base
-decision is finalized, and abandons itself at 80% or on the hard budget or any
-error, playing the cached base decision (definition and evidence: `PVSearchBot`).
-``0`` or ``1`` only; on, it enters the recipe digest with its constants and adds
-``-aw`` to the name as the last rule token.  Off, it is
-absent from the payload, so every existing name (release 42:
-``pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-r0f40c8b5-bury-hybrid-273fed4cd40d``)
-and every decision are unchanged.
-
-Its leads-only scope, OFF BY DEFAULT: ``SHENGJI_PV_ADAPTIVE_WORLDS_LEADS=1`` --
-exactly the same rule (the same constants, the same `_adaptive_worlds_decision`),
-run only when the acting seat LEADS (`policy_value_search.leading`); on a follow
-the decision takes the flag-off path, byte for byte (no matrix, no extra draw,
-no record key).  ``0`` or ``1`` only; exclusive with ``SHENGJI_PV_ADAPTIVE_WORLDS``
-(both on refuses); on, it enters the recipe digest with the same constants and
-adds ``-awl`` to the name as the last rule token.  Off,
-every existing name (release 42 above; the ``aw`` name
-``pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-aw-reba5b0fc-bury-hybrid-0fc096017bf0``)
-and every decision are unchanged.
-
 Optional lead admission width rule, OFF BY DEFAULT:
 ``SHENGJI_PV_WIDE_LEAD_ADMISSION=1`` -- when the acting seat LEADS
 (`policy_value_search.leading`) the policy admission shortlist is
 ``WIDE_LEAD_K`` (32) wide instead of ``candidates`` (8), through the same
-admission path (anchor slot 0, ``lead_anchor``, the diversity caps, the forced
-extras, the small-joker guard -- all as served, only K is larger); on a follow
-the decision is the flag-off one, byte for byte (definition and evidence:
-`PVSearchBot`).  ``0`` or ``1`` only; it refuses ``SHENGJI_PV_ADAPTIVE_K`` (two
-lead-width rules); on, it enters the recipe digest with ``WIDE_LEAD_K`` and adds
-``-wla`` to the name in the width slot, right after ``-ak16`` (the two are
-exclusive, so they never both appear) and before ``-la``.  Off, every existing
-name (release 42, ``aw``, ``awl`` above) and every decision are unchanged.
+admission path (anchor slot 0, ``lead_anchor``, the diversity caps, the
+small-joker guard -- all as served, only K is larger); on a follow the decision
+is the flag-off one, byte for byte (definition and evidence: `PVSearchBot`).
+``0`` or ``1`` only; on, it enters the recipe digest with ``WIDE_LEAD_K`` and
+adds ``-wla`` to the name in the width slot, before ``-la``.  Off, every
+existing name (release 42 above) and every decision are unchanged.
 
 Optional late-hand finish admission, OFF BY DEFAULT:
 ``SHENGJI_PV_FINISH_LEAD_ADMISSION=1`` adds at most ONE whole-hand lead when
@@ -378,9 +341,7 @@ admitted candidates (definition, record and budget semantics:
 ``SHENGJI_PV_DOOMED_THROW_SWAP`` (both on refuses); on,
 it enters the recipe digest and adds ``-dtr`` to the name as the last rule
 token.  Off, it is absent from the payload, so every existing name (release 42
-above; the ``aw`` name above; the ``awl`` name
-``pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-awl-r7965ea65-bury-hybrid-ed3b15d1e9a0``)
-and every decision are unchanged.  No model call and no leaf rebuild beyond the
+above) and every decision are unchanged.  No model call and no leaf rebuild beyond the
 selection rules' own is added.
 
 Its optional exact-stage guard, OFF BY DEFAULT:
@@ -568,19 +529,6 @@ the Python enumeration, stored as `pv_tree_search.CompactReplies`; without the
 compiled module the Python listing runs.  Without
 ``SHENGJI_PV_LEAF_GREEDY_STREAM=1`` nothing reads it.
 
-The exact stages' world subset, OFF BY DEFAULT and a search-policy change
-where it applies: ``SHENGJI_PV_EXACT_WORLD_SUBSET=<n>`` (an int in [1, 512];
-unset, empty or ``0`` is off) has the exact lead and exact follow stages solve
-the first ``n`` sampled worlds in draw order, equally weighted, when more than
-``n`` are drawn (every admitted candidate on the same subset); the value pass,
-the selection rules and the doomed-throw test still read every world, and an
-abandoned stage keeps the complete baseline as before.  With ``n`` at least
-``SHENGJI_PV_WORLDS`` it is the same search and absent from the payload and
-the name; narrower, it needs an exact stage (refused otherwise), enters the
-payload as ``exact_world_subset`` and adds ``-exs<n>`` after the exact follow
-tokens, and the stage records gain ``exact_lead_subset_worlds`` /
-``exact_follow_subset_worlds``.
-
 Optional declaration rule, OFF BY DEFAULT: ``SHENGJI_PV_VALUE_DECLARE=1`` --
 the trump declaration is chosen with the value head instead of the inherited
 heuristic count (`HeuristicBot.decide_declare`, unchanged and still computed
@@ -752,8 +700,8 @@ gain ``leaf_first_trick`` (``"heuristic"`` / ``"policy"``) and
 leaves are untouched, so every existing name (release 44:
 ``pv-search-491ee4bf-w64-k8-div-rc-tb-la-dtr-vd-radd86676-bury-hybrid-6c1fb26b80e6``)
 and every decision are unchanged.  Rule token order:
-div, fs, rc, rcec, whl, whd, bw, bwc, tb, ak16, wla, la, lp, dts, sjg, aw, awl, dtr, vd,
-vdef, vdsb, vdpw, vdw, asap, lpft.
+div, rc, rcec, whl, whd, bw, bwc, tb, wla, la, lp, dts, sjg, dtr, vd, vdef, vdsb, vdpw,
+vdw, asap, lpft.
 
 Optional wide value-only bury chooser (#707 S15), OFF BY DEFAULT:
 ``SHENGJI_PV_BURY_WIDE_VALUE=1`` (`bury_wide_value`; a BURY setting of
@@ -856,7 +804,7 @@ from ..harvest.legal import enumerate_legal
 from .cwv_prior_admission import (CWVPriorAdmissionBot, load_prior_checked,
                                   prior_encoder_version, root_clone)
 from .policy_value_search import _cards_text
-from .policy_value_search import (ADAPTIVE_K_DEFAULTS, ADMISSION_DEFAULTS, FORCED_EXTRA_SLOTS,
+from .policy_value_search import (ADMISSION_DEFAULTS, FORCED_EXTRA_SLOTS,
                                   DOOMED_THROW_DEFAULTS, DOOMED_THROW_RESELECT_DEFAULTS,
                                   DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS,
                                   LEAF_GREEDY_DEFAULTS, LEAF_GREEDY_REPLIES,
@@ -893,11 +841,10 @@ FALLBACK_SCHEMA = "pv-search-fallback-v1"
 ENCODING = "mlp-static"
 DEFAULTS = dict(worlds=64, candidates=8, cap=4000, batch_size=128, seed=0,
                 serving_budget_seconds=None)
-#: the optional admission rules (`policy_value_search`): env flag -> recipe key
-ADMISSION_RULES = {"ADMISSION_DIVERSITY": "admission_diversity",
-                   "ADMIT_FORCED_SINGLE": "admit_forced_single"}
-#: name tokens, in name order, for the rules that are on
-ADMISSION_TOKENS = (("admission_diversity", "div"), ("admit_forced_single", "fs"))
+#: the optional admission rule (`policy_value_search`): env flag -> recipe key
+ADMISSION_RULES = {"ADMISSION_DIVERSITY": "admission_diversity"}
+#: its name token, when on
+ADMISSION_TOKENS = (("admission_diversity", "div"),)
 #: the optional sampler rule (`ai.refusal`) and its event-complete observation
 #: (#707 S8; requires the sampler rule): env flag -> recipe key, and the defaults
 #: and the history-legal world test (`ai.history_legality`, board row S27)
@@ -928,10 +875,6 @@ SAMPLER_TOKENS = (("refusal_constraints", "rc"), ("refusal_event_complete", "rce
                   ("history_valid_fill", "hvf"))
 #: the optional selection rule (`policy_value_search`): env flag -> recipe key
 TIEBREAK_RULE = {"TIEBREAK_POINTS": "tiebreak_points"}
-#: the optional admission width rule (`policy_value_search`): env flag -> recipe key
-ADAPTIVE_K_RULE = {"ADAPTIVE_K": "adaptive_k"}
-#: its name token encodes the width it admits on a multi-card lead
-ADAPTIVE_K_TOKEN = ("adaptive_k", f"ak{ADAPTIVE_K_DEFAULTS['candidates_lead_multi']}")
 #: the optional anchor rule (`policy_value_search`): env flag -> recipe key
 LEAD_ANCHOR_RULE = {"LEAD_ANCHOR": "lead_anchor"}
 #: the optional lead selection rule (`policy_value_search`): env flag -> recipe key
@@ -957,16 +900,11 @@ PUBLIC_FORCED_SINGLETON_OFF_BALLOT_RULE = "public-proof-outside-ballot"
 _PUBLIC_FORCED_SINGLETON_OFF_BALLOT_REQUIRES = (
     "public_forced_singleton_off_ballot requires public_forced_singleton "
     "(SHENGJI_PV_PUBLIC_FORCED_SINGLETON_OFF_BALLOT=1 needs SHENGJI_PV_PUBLIC_FORCED_SINGLETON=1)")
-#: the optional value-leaf finisher (`policy_value_search`; refused with the
-#: adaptive worlds rule)
+#: the optional value-leaf finisher (`policy_value_search`)
 LEAF_GREEDY_RULE = {"LEAF_GREEDY_FINISH": "leaf_greedy_finish"}
 #: its recipe identity: the scored leaf's current trick is finished by the greedy
 #: reply ply with the policy's top-R follows plus the heuristic's
 LEAF_GREEDY_FINISH_RULE = f"value-leaf-trick-greedy-r{LEAF_GREEDY_REPLIES}"
-_LEAF_GREEDY_EXCLUSIVE = (
-    "leaf_greedy_finish does not combine with adaptive_worlds "
-    "(SHENGJI_PV_LEAF_GREEDY_FINISH=1 with SHENGJI_PV_ADAPTIVE_WORLDS "
-    "or SHENGJI_PV_ADAPTIVE_WORLDS_LEADS)")
 #: its exact-stage yield (requires it and an exact stage): the plain leaf on a
 #: decision an exact stage is eligible for
 LEAF_GREEDY_EXACT_SKIP_RULE = {"LEAF_GREEDY_FINISH_EXACT_SKIP": "leaf_greedy_finish_exact_skip"}
@@ -1001,11 +939,6 @@ _LEAF_GREEDY_EXACT_SKIP_REQUIRES = (
     "SHENGJI_PV_EXACT_LEAD_ENDGAME=1 or SHENGJI_PV_EXACT_FOLLOW=1)")
 #: the optional single small-joker lead exclusion (`policy_value_search`, #707 S4)
 SMALL_JOKER_GUARD_RULE = {"SMALL_JOKER_GUARD": "small_joker_guard"}
-#: the optional unresolved-decision evidence rule (`PVSearchBot._adaptive_worlds_means`)
-#: and its leads-only scope (the same rule, run only on a lead; exclusive with it)
-ADAPTIVE_WORLDS_RULE = {"ADAPTIVE_WORLDS": "adaptive_worlds",
-                        "ADAPTIVE_WORLDS_LEADS": "adaptive_worlds_leads"}
-ADAPTIVE_WORLDS_DEFAULTS = dict(adaptive_worlds=False, adaptive_worlds_leads=False)
 #: the optional lead admission width rule (`PVSearchBot._admission_k`)
 WIDE_LEAD_RULE = {"WIDE_LEAD_ADMISSION": "wide_lead_admission"}
 WIDE_LEAD_DEFAULTS = dict(wide_lead_admission=False)
@@ -1030,15 +963,13 @@ LEAD_CONFIRM_K_RANGE = (9, 64)
 #: and the start / soft shares of the serving budget
 LEAD_CONFIRM_PARAMS = dict(screen_worlds=32, challengers=2, rounds=2, z=1.0, margin=0.0,
                            start_fraction=0.4, soft_fraction=0.8)
-#: the stages whose `_worlds` draws the decision record counts, and the counts
+#: the stages whose `_worlds` draws the decision record counts, and the counts;
+#: ``adaptive_worlds`` draws nothing and stays so every tally keeps one key set
 DRAW_STAGES = ("base", "lead_confirm", "adaptive_worlds")
 DRAW_TALLY_FIELDS = ("draws", "belief_fallback", "history_fill_worlds",
                      "history_unchecked_worlds")
 #: the per-decision rule records the base finalization set; an abandon restores them
 LEAD_CONFIRM_RULE_STATE = ("_tiebreak", "_lead_tiebreak", "_doomed_throw", "_last_sampling")
-_LEAD_CONFIRM_EXCLUSIVE = ("lead_confirm does not combine with adaptive worlds "
-                           "(SHENGJI_PV_LEAD_CONFIRM with "
-                           "SHENGJI_PV_ADAPTIVE_WORLDS or SHENGJI_PV_ADAPTIVE_WORLDS_LEADS)")
 FINISH_LEAD_RULE = {"FINISH_LEAD_ADMISSION": "finish_lead_admission"}
 EXACT_LEAD_RULE = {"EXACT_LEAD_ENDGAME": "exact_lead_endgame"}
 EXACT_FOLLOW_RULE = {"EXACT_FOLLOW": "exact_follow"}
@@ -1094,20 +1025,6 @@ EXACT_LEAD_CAP_DEFAULTS = dict(exact_lead_max_seconds=EXACT_LEAD_LIMITS["max_sec
 EXACT_LEAD_MAX_SECONDS_RANGE = (0.001, 86400.0)
 EXACT_DEEP_MAX_NODES_RANGE = (1, 10**12)
 FINISH_LEAD_MAX_CARDS = 8
-#: `adaptive_worlds`: the top-2 value gap is unresolved when it is below this many
-#: paired standard errors of (v_a - v_b) over the base worlds
-ADAPTIVE_WORLDS_Z = 2.0
-#: `adaptive_worlds`: on an unresolved decision, this many further batches of W
-#: worlds are drawn and the admitted candidates scored on them (4W in all)
-ADAPTIVE_WORLDS_EXTRA_ROUNDS = 3
-#: `adaptive_worlds` under a serving budget: the extra stage starts only while
-#: the decision has used less than this share of the budget ...
-ADAPTIVE_WORLDS_START_FRACTION = 0.5
-#: ... and abandons itself (base means and worlds kept) at this share
-ADAPTIVE_WORLDS_SOFT_FRACTION = 0.8
-#: `adaptive_worlds`: the per-decision rule records the base finalization sets
-#: and an abandoned re-selection could overwrite; snapshotted and restored
-ADAPTIVE_WORLDS_RULE_STATE = ("_tiebreak", "_lead_tiebreak", "_doomed_throw", "_last_sampling")
 #: the optional declaration rule (`PVSearchBot.decide_declare`, `value_declare`)
 VALUE_DECLARE_RULE = {"VALUE_DECLARE": "value_declare"}
 #: its parameters: sampled deals per evaluation, and the value margin (expected
@@ -1221,15 +1138,15 @@ _BURY_BELIEF_WORLDS_EXCLUSIVE = ("bury_belief_worlds is exclusive with bury_two_
 #: pass-conditioned worlds, its wait option, the model-free first-round
 #: declaration, the policy-played value leaf, the greedy-finished value leaf,
 #: its exact-stage yield):
-#: div, fs, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, fla, ele, elt, elp, elm, ak16, wla, efk12, pfs, la, lp, dts, sjg,
-#: aw, awl, dtr, dtrx,
+#: div, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, fla, ele, elt, elp, elm, wla, efk12, pfs, la, lp, dts, sjg,
+#: dtr, dtrx,
 #: vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx
-RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE, **ADAPTIVE_K_RULE,
+RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE,
               "PUBLIC_FORCED_SINGLETON": "public_forced_singleton",
               "PUBLIC_FORCED_SINGLETON_OFF_BALLOT": "public_forced_singleton_off_ballot",
               "POLICY_FALLBACK": "policy_fallback",
               **LEAD_ANCHOR_RULE, **LEAD_TIEBREAK_RULE, **DOOMED_THROW_RULE,
-              **SMALL_JOKER_GUARD_RULE, **ADAPTIVE_WORLDS_RULE, **WIDE_LEAD_RULE,
+              **SMALL_JOKER_GUARD_RULE, **WIDE_LEAD_RULE,
               "EARLY_FOLLOW_K12": "early_follow_k12",
               **DOOMED_THROW_RESELECT_RULE, **DOOMED_THROW_RESELECT_EXACT_GUARD_RULE,
               **VALUE_DECLARE_RULE,
@@ -1251,7 +1168,6 @@ RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("exact_lead_policy_first", "elp"),
                                                    ("exact_lead_full_minimax", "elm"),
                                                    ("exact_lead_strict_selection", "elst"),
-                                                   ADAPTIVE_K_TOKEN,
                                                    ("wide_lead_admission", "wla"),
                                                    ("early_follow_k12", "efk12"),
                                                    ("public_forced_singleton", "pfs"),
@@ -1261,8 +1177,6 @@ RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("lead_tiebreak_prior", "lp"),
                                                    ("doomed_throw_swap", "dts"),
                                                    ("small_joker_guard", "sjg"),
-                                                   ("adaptive_worlds", "aw"),
-                                                   ("adaptive_worlds_leads", "awl"),
                                                    ("doomed_throw_reselect", "dtr"),
                                                    ("doomed_throw_reselect_exact_guard", "dtrx"),
                                                    ("value_declare", "vd"),
@@ -1302,10 +1216,6 @@ _VALUE_DECLARE_WAIT_REQUIRES = ("value_declare_wait requires value_declare "
                                 "SHENGJI_PV_VALUE_DECLARE=1)")
 _DECLARE_ASAP_EXCLUSIVE = ("declare_asap_first and value_declare are exclusive "
                            "(SHENGJI_PV_DECLARE_ASAP_FIRST=1 with SHENGJI_PV_VALUE_DECLARE=1)")
-_WIDE_LEAD_EXCLUSIVE = ("wide_lead_admission and adaptive_k are exclusive "
-                        "(SHENGJI_PV_WIDE_LEAD_ADMISSION=1 with SHENGJI_PV_ADAPTIVE_K=1)")
-_ADAPTIVE_WORLDS_EXCLUSIVE = ("adaptive_worlds and adaptive_worlds_leads are exclusive "
-                              "(SHENGJI_PV_ADAPTIVE_WORLDS=1 with SHENGJI_PV_ADAPTIVE_WORLDS_LEADS=1)")
 _HISTORY_THROWS_REQUIRES = ("world_history_throws requires world_history_legal "
                             "(SHENGJI_PV_WORLD_HISTORY_THROWS=1 needs "
                             "SHENGJI_PV_WORLD_HISTORY_LEGAL=1)")
@@ -1345,16 +1255,6 @@ def belief_log_enabled(environ=None) -> bool:
     return raw == "1"
 
 
-#: the exact stages' world subset (module docstring): its env, name token and the
-#: pinned selection and weighting it enters the payload with
-EXACT_WORLD_SUBSET_ENV = "EXACT_WORLD_SUBSET"
-EXACT_WORLD_SUBSET_TOKEN = "exs"
-EXACT_WORLD_SUBSET_RULE = {"selection": "first-n-in-draw-order", "weights": "uniform",
-                           "other_rules": "every-world"}
-_EXACT_WORLD_SUBSET_REQUIRES = (
-    "exact_world_subset narrower than worlds needs an exact stage "
-    "(SHENGJI_PV_EXACT_WORLD_SUBSET below SHENGJI_PV_WORLDS needs "
-    "SHENGJI_PV_EXACT_LEAD_ENDGAME=1 or SHENGJI_PV_EXACT_FOLLOW=1)")
 #: the latency switches (module docstring): ``0`` or ``1``, unset (or empty) is off
 LATENCY_SWITCH_ENV = {"encode_prefix_cache": "SHENGJI_PV_ENCODE_PREFIX_CACHE",
                       "single_candidate_fast": "SHENGJI_PV_SINGLE_CANDIDATE_FAST",
@@ -1499,11 +1399,10 @@ class PVSearchConfig:
     serving_budget_seconds: float | None = DEFAULTS["serving_budget_seconds"]
     encoding: str = ENCODING
     schema: str = SCHEMA
-    # the optional admission rules (#676 A/C) and the sampler rule (#676 B); OFF by
+    # the optional admission rule (#676 A) and the sampler rule (#676 B); OFF by
     # default and, while off, ABSENT from the recipe payload so every pre-existing
     # name is unchanged
     admission_diversity: bool = ADMISSION_DEFAULTS["admission_diversity"]
-    admit_forced_single: bool = ADMISSION_DEFAULTS["admit_forced_single"]
     refusal_constraints: bool = SAMPLER_DEFAULTS["refusal_constraints"]
     # the event-complete observation of the sampler rule (#707 S8): the same
     # contract, and on only together with ``refusal_constraints``
@@ -1524,8 +1423,6 @@ class PVSearchConfig:
     belief_faithful: bool = SAMPLER_DEFAULTS["belief_faithful"]
     # the optional selection rule (#676 E); the same contract
     tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"]
-    # the optional admission width rule (#676 C); the same contract
-    adaptive_k: bool = ADAPTIVE_K_DEFAULTS["adaptive_k"]
     # the optional anchor rule (#676 online lead review); the same contract
     lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"]
     # the optional lead selection rule (board A8); the same contract
@@ -1534,11 +1431,7 @@ class PVSearchConfig:
     doomed_throw_swap: bool = DOOMED_THROW_DEFAULTS["doomed_throw_swap"]
     # the optional single small-joker lead exclusion (#707 S4); the same contract
     small_joker_guard: bool = SMALL_JOKER_GUARD_DEFAULTS["small_joker_guard"]
-    # the optional unresolved-decision evidence rule; the same contract
-    adaptive_worlds: bool = ADAPTIVE_WORLDS_DEFAULTS["adaptive_worlds"]
-    # its leads-only scope (exclusive with ``adaptive_worlds``); the same contract
-    adaptive_worlds_leads: bool = ADAPTIVE_WORLDS_DEFAULTS["adaptive_worlds_leads"]
-    # the optional lead admission width (exclusive with ``adaptive_k``); the same contract
+    # the optional lead admission width; the same contract
     wide_lead_admission: bool = WIDE_LEAD_DEFAULTS["wide_lead_admission"]
     # its width (module docstring); the default is the payload's long-standing 32
     wide_lead_k: int = WIDE_LEAD_K
@@ -1568,9 +1461,6 @@ class PVSearchConfig:
     exact_follow_points: bool = False
     exact_follow_anytime_eight: bool = False
     exact_follow_eight_wall: bool = False
-    # the exact stages' world subset (module docstring): 0 = every world; a
-    # subset at least ``worlds`` wide is the same search and ABSENT from the payload
-    exact_world_subset: int = 0
     # the optional selection rule replacing the swap (exclusive with it); the same contract
     doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"]
     # its exact-stage guard (requires it and ``exact_lead_endgame``); the same contract
@@ -1579,7 +1469,7 @@ class PVSearchConfig:
     public_forced_singleton: bool = False
     public_forced_singleton_off_ballot: bool = False
     policy_fallback: bool = False
-    # the optional value-leaf finisher (refused with adaptive worlds); the same contract
+    # the optional value-leaf finisher; the same contract
     leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"]
     # its exact-stage yield (requires it and an exact stage); the same contract
     leaf_greedy_finish_exact_skip: bool = \
@@ -1791,8 +1681,7 @@ def _check_exact_follow_params(config: PVSearchConfig) -> None:
         raise PVSearchPolicyError("exact_follow_eight_wall requires anytime eight")
     if config.exact_follow_anytime_eight and not (
             config.exact_follow and config.exact_follow_max_cards == 7
-            and config.exact_follow_solver == "compact-level" and config.worlds == 64
-            and not config.exact_world_subset):
+            and config.exact_follow_solver == "compact-level" and config.worlds == 64):
         raise PVSearchPolicyError("anytime eight requires compact xf7 and all 64 worlds")
     if type(config.exact_follow) is not bool:
         raise PVSearchPolicyError("exact_follow must be a bool")
@@ -1809,20 +1698,6 @@ def _check_exact_follow_params(config: PVSearchConfig) -> None:
         raise PVSearchPolicyError("exact_follow_points must be a bool")
     if config.exact_follow_points and not config.exact_follow:
         raise PVSearchPolicyError("exact_follow_points needs exact_follow (SHENGJI_PV_EXACT_FOLLOW=1)")
-
-
-def _check_exact_world_subset(config) -> int:
-    """The subset width the exact stages use, 0 when every world is used (off,
-    or a subset at least ``worlds`` wide); refuses a malformed width and an
-    active subset without an exact stage."""
-    n = config.exact_world_subset
-    if isinstance(n, bool) or type(n) is not int or not 0 <= n <= 512:
-        raise PVSearchPolicyError("exact_world_subset must be an int in [0, 512]")
-    if not n or n >= config.worlds:
-        return 0
-    if not (config.exact_lead_endgame or config.exact_follow):
-        raise PVSearchPolicyError(_EXACT_WORLD_SUBSET_REQUIRES)
-    return n
 
 
 def _check_leaf_greedy_top(config) -> int:
@@ -1887,8 +1762,6 @@ def _check_value_prune_lead(config) -> bool:
         clashes = [name for name, value in (
             ("two_trick_lead (SHENGJI_PV_TT2)", config.two_trick_lead),
             ("lead_confirm (SHENGJI_PV_LEAD_CONFIRM)", config.lead_confirm),
-            ("adaptive_worlds", config.adaptive_worlds),
-            ("adaptive_worlds_leads", config.adaptive_worlds_leads),
             ("leaf_greedy_top", config.leaf_greedy_top)) if value]
         if clashes:
             raise PVSearchPolicyError("value_prune_lead (SHENGJI_PV_VP2=1) does not combine with "
@@ -1898,8 +1771,7 @@ def _check_value_prune_lead(config) -> bool:
 
 def _check_lead_confirm(config) -> int:
     """The confirmation pool width ``k``, 0 when off; refuses a malformed value,
-    one not wider than ``candidates``, and adaptive worlds (its reducer
-    re-selects on a matrix this rule does not see)."""
+    and one not wider than ``candidates``."""
     k = config.lead_confirm
     lo, hi = LEAD_CONFIRM_K_RANGE
     if isinstance(k, bool) or type(k) is not int or not (k == 0 or lo <= k <= hi):
@@ -1908,8 +1780,6 @@ def _check_lead_confirm(config) -> int:
         return 0
     if k <= config.candidates:
         raise PVSearchPolicyError("lead_confirm must exceed candidates (the served ballot width)")
-    if config.adaptive_worlds or config.adaptive_worlds_leads:
-        raise PVSearchPolicyError(_LEAD_CONFIRM_EXCLUSIVE)
     return k
 
 
@@ -1998,10 +1868,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         payload.pop("exact_follow_max_nodes", None)
         payload.pop("exact_follow_solver", None)
         payload.pop("exact_follow_max_cards", None)
-    del payload["exact_world_subset"]
-    subset = _check_exact_world_subset(config)
-    if subset:
-        payload["exact_world_subset"] = {"worlds": subset, **EXACT_WORLD_SUBSET_RULE}
     for key in RULE_FLAGS.values():
         if type(payload[key]) is not bool:
             raise PVSearchPolicyError(f"{key} must be a bool")
@@ -2043,22 +1909,14 @@ def recipe_payload(config: PVSearchConfig) -> dict:
                                   "SHENGJI_PV_REFUSAL_CONSTRAINTS=1)")
     if config.admission_diversity:
         payload["max_per_structure"] = ADMISSION_DEFAULTS["max_per_structure"]
-    if config.admit_forced_single:
-        payload["forced_min_fraction"] = ADMISSION_DEFAULTS["forced_min_fraction"]
     if config.tiebreak_points:
         payload["tiebreak_epsilon"] = TIEBREAK_DEFAULTS["tiebreak_epsilon"]
-    if config.adaptive_k:
-        payload["candidates_lead_multi"] = ADAPTIVE_K_DEFAULTS["candidates_lead_multi"]
     if config.wide_lead_admission:
-        if config.adaptive_k:
-            raise PVSearchPolicyError(_WIDE_LEAD_EXCLUSIVE)
         payload["wide_lead_k"] = _check_wide_lead_k(config)
     else:
         _check_wide_lead_k(config)
         del payload["wide_lead_k"]
     if config.exact_lead_endgame:
-        if config.adaptive_worlds or config.adaptive_worlds_leads:
-            raise PVSearchPolicyError('exact_lead_endgame excludes adaptive worlds')
         payload['exact_lead_limits'] = EXACT_LEAD_LIMITS
     # the DEV caps enter the payload only through the limits they replace
     lifted_seconds, lifted_nodes = _check_exact_lead_caps(config)
@@ -2107,8 +1965,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
             raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_OFF_BALLOT_REQUIRES)
         payload["public_forced_singleton_off_ballot_rule"] = PUBLIC_FORCED_SINGLETON_OFF_BALLOT_RULE
     if config.leaf_greedy_finish:
-        if config.adaptive_worlds or config.adaptive_worlds_leads:
-            raise PVSearchPolicyError(_LEAF_GREEDY_EXCLUSIVE)
         payload["leaf_finish"] = LEAF_GREEDY_FINISH_RULE
     if config.leaf_greedy_finish_exact_skip:
         if not (config.leaf_greedy_finish
@@ -2145,8 +2001,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         payload["value_prune_lead"] = {"rule": reroot.VP2_RULE_ID,
                                        "max_seconds": float(config.value_prune_lead_max_seconds),
                                        **reroot.VP2_PARAMS}
-    if config.adaptive_worlds and config.adaptive_worlds_leads:
-        raise PVSearchPolicyError(_ADAPTIVE_WORLDS_EXCLUSIVE)
     if config.world_history_draw and not config.world_history_legal:
         raise PVSearchPolicyError("world_history_draw requires world_history_legal "
                                   "(SHENGJI_PV_WORLD_HISTORY_DRAW=1 needs "
@@ -2157,11 +2011,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         raise PVSearchPolicyError("proposal_caps requires world_history_legal and belief_worlds")
     if config.world_history_throws and not config.world_history_legal:
         raise PVSearchPolicyError(_HISTORY_THROWS_REQUIRES)
-    if config.adaptive_worlds or config.adaptive_worlds_leads:
-        payload.update(adaptive_worlds_z=ADAPTIVE_WORLDS_Z,
-                       adaptive_worlds_extra_rounds=ADAPTIVE_WORLDS_EXTRA_ROUNDS,
-                       adaptive_worlds_start_fraction=ADAPTIVE_WORLDS_START_FRACTION,
-                       adaptive_worlds_soft_fraction=ADAPTIVE_WORLDS_SOFT_FRACTION)
     _check_value_declare_params(config.value_declare_worlds, config.value_declare_margin)
     partner_margin = _check_partner_declare_margin(config)
     del payload["partner_declare_margin_milli"]
@@ -2262,9 +2111,6 @@ def pv_policy_name(ckpt8: str, config: PVSearchConfig, prior8: str | None = None
     last_seat = _check_last_seat_points(config)
     if last_seat:
         rules += f"-{LAST_SEAT_POINTS_TOKEN}{last_seat}"
-    subset = _check_exact_world_subset(config)
-    if subset:
-        rules += f"-{EXACT_WORLD_SUBSET_TOKEN}{subset}"
     confirm = _check_lead_confirm(config)
     if confirm:
         rules += f"-{LEAD_CONFIRM_TOKEN}{confirm}"
@@ -2287,70 +2133,13 @@ class _LeadConfirmLeafCut(Exception):
 
 
 class _AdaptiveWorldsExpired(Exception):
-    """The `adaptive_worlds` extra stage reached its soft deadline, or a rule in
-    its re-selection absorbed an expiry (internal)."""
+    """An optional stage (``lead_confirm``, or a hook stage built on
+    `optional_stage.OptionalStage`) reached its soft deadline, or a rule in its
+    re-selection absorbed an expiry (internal)."""
 
 
 class PVSearchBot(PolicyValueBot):
     """`PolicyValueBot` on a NumPy package, with the serving budget and record.
-
-    Optional unresolved-decision evidence rule ``adaptive_worlds`` (OFF BY
-    DEFAULT; while off `_search` takes exactly the path it always took, no
-    matrix is allocated, no extra world is drawn, and the record gains no key).
-    Evidence: on release 42 (smv3out-491ee4bf, W64, K8) the value head decides
-    about 90% of picks, and on LEADS the top-2 value gap was within one paired
-    standard error in 35% of decisions (two SE in 56%); resampling the 64 worlds
-    flipped the pick 18% of the time.  With the rule on, after the admitted
-    candidates are scored on the W base worlds (serving's `_score_leaves`, with
-    its additive ``capture`` keeping the W x K matrix) and when at least two
-    are admitted: ``a`` is the value-mean argmax, ``b`` the runner-up (highest
-    other mean, lowest admitted position on a tie), ``margin = m_a - m_b`` and
-    ``se`` the paired standard error of ``v_a - v_b`` over the base worlds
-    (sample std, ddof 1, over sqrt W; W < 2 never triggers).  The decision is
-    unresolved when ``margin < ADAPTIVE_WORLDS_Z * se`` (2.0), or when both are
-    exactly zero.  Then ``ADAPTIVE_WORLDS_EXTRA_ROUNDS`` (3) further batches of
-    W worlds are drawn through this bot's own `_worlds` (the same sampler, the
-    refusal-aware path, the void check), ONLY the admitted candidates are scored
-    on them (`_score_leaves`), and the means are ``(base sums + extra sums) /
-    4W``.  Admission is unchanged (base worlds only); `_select` and
-    `_swap_doomed_throw` receive the combined world list, so every later rule
-    sees the same evidence the means came from.
-    Budget: the extra stage must never cost the decision its search result
-    (#936 HOLD).  The base decision is FINALIZED first, exactly as the flag-off
-    path finalizes it (`_select` and `_swap_doomed_throw` on the base worlds
-    after the pre-success hard check), and cached with a snapshot of the rule
-    records it set.  With a serving budget the extra stage starts only while
-    elapsed < ``START_FRACTION`` (50%) of the budget, and every check inside it
-    (sampling, scoring, the 4W `_select` and `_swap_doomed_throw`) tests the
-    hard budget, then a soft deadline at ``SOFT_FRACTION`` (80%); a final hard
-    check precedes publishing the 4W decision.  Any expiry or error there --
-    including a hard expiry a rule absorbed -- abandons the stage: the
-    snapshot is restored and the cached base decision is played (the shared
-    transaction `optional_stage.OptionalStage`),
-    ``work_complete`` True, never the heuristic fallback
-    (`_adaptive_worlds_decision`).  A failure in the base pass or base
-    finalization is a base failure and falls back exactly as flag-off.
-    Record (only with the rule on): ``adaptive_worlds_triggered`` (the decision
-    was unresolved), ``_total`` (worlds behind the selection), ``_margin``,
-    ``_se``, ``_skipped_budget`` (unresolved but past the start share),
-    ``_abandoned`` (+ ``_abandon_reason`` ``soft_budget``/``hard_budget``/
-    ``error``, ``_abandon_error`` the exception class, ``_abandoned_evaluations``
-    the leaves of COMPLETED extra rounds thrown away; a round cut by a check
-    is not counted), ``_changed`` (the selection's value
-    argmax differs from the base argmax), ``_played_changed`` (the cards differ
-    from the base decision's), ``_sampler_advanced`` (extra draws were begun:
-    the sampler stream moved, even when abandoned -- later decisions' worlds
-    differ, never this one's result) and ``_base_seconds`` (elapsed at the base
-    finalization; ``seconds`` stays the total).  ``value_means``,
-    ``value_batches`` and ``value_evaluations`` describe the published
-    selection: the 4W pass when it completed, else exactly the base pass;
-    ``worlds`` stays the base W.
-    Leads-only scope ``adaptive_worlds_leads`` (exclusive with the rule): the
-    same `_adaptive_worlds_decision`, entered only when `leading(rnd)`; on a
-    follow `_search` takes the flag-off path and the record carries no
-    ``adaptive_worlds_*`` key, so a follow's decision, record and sampler
-    stream are the flag-off ones (the record's key set says whether the rule
-    ran: present on every lead, absent on every follow).
 
     Optional lead admission width ``wide_lead_admission`` (OFF BY DEFAULT;
     while off `_admission_k` is the harness's and nothing else differs).  On a
@@ -2358,19 +2147,14 @@ class PVSearchBot(PolicyValueBot):
     ``max(candidates, WIDE_LEAD_K)`` (32 against the served 8), decided in
     `_admission_k`, i.e. inside the harness's own `_admit`: slot 0 (the
     heuristic anchor, ``lead_anchor``'s replacement, the small-joker guard's),
-    the ``admission_diversity`` caps and back-fill and the ``admit_forced_single``
-    extras all run exactly as served, only with the wider K, so the ballot is
+    the ``admission_diversity`` caps and back-fill all run exactly as served,
+    only with the wider K, so the ballot is
     what a ``candidates=32`` recipe admits on that lead.  On a FOLLOW the width
     is ``candidates`` and the decision, the record (no ``wide_lead_*`` key) and
     the sampler stream are the flag-off ones.  The candidate-budget check in
     `_search` allows ``k_used`` up to ``WIDE_LEAD_K`` on a lead (plus the
-    ``FORCED_EXTRA_SLOTS``), and the existing bound elsewhere.  Refuses
-    ``adaptive_k`` (two width rules on the same leads would need a precedence
-    nobody has measured).  Combines with ``adaptive_worlds`` /
-    ``adaptive_worlds_leads``: their extra stage re-scores the admitted set,
-    which on a lead is the wider one (4W x up to 34 leaves), under the same
-    50%/80% budget guards.  Record (leads only, flag on):
-    ``wide_lead_admission_k`` (the width used, before forced extras) and
+    ``FORCED_EXTRA_SLOTS`` hook slack), and the existing bound elsewhere.
+    Record (leads only, flag on): ``wide_lead_admission_k`` (the width used) and
     ``wide_lead_admission_applied`` (it exceeded ``candidates``).
     Evidence (DEV diagnostics on release 42, archives
     ``~/shengji-archive/2026-09-13/readouts/leaddiag-r42-20261008`` and
@@ -2398,8 +2182,8 @@ class PVSearchBot(PolicyValueBot):
     when its paired mean difference there exceeds ``z`` paired standard errors
     plus ``margin`` (the largest such difference wins).  The fresh worlds never
     took part in choosing the challenger, so the confirmation is not inflated by
-    the screen's selection among the pool (`LEAD_CONFIRM_PARAMS`).  Budget: as
-    ``adaptive_worlds``, through `optional_stage.OptionalStage` -- it starts only
+    the screen's selection among the pool (`LEAD_CONFIRM_PARAMS`).  Budget:
+    through `optional_stage.OptionalStage` -- it starts only
     below ``start_fraction`` of the serving budget, every check tests the hard
     budget then a soft deadline at ``soft_fraction``, a greedy finish cut by
     its deadline abandons, and any abandon plays the base decision with its
@@ -2411,18 +2195,10 @@ class PVSearchBot(PolicyValueBot):
     ``_applied``, ``_to`` and ``_seconds`` (+ ``_abandon_reason`` / ``_error``).
     An applied challenger is appended to the admitted ballot with a None value
     mean and is the selected index; ``value_means`` is otherwise the base pass's.
-
-    Only this class: the harness `PolicyValueBot.decide_play` has no budget and
-    no capture path.  A subclass that replaces `_value_means` (the belief-weighted exploiter) is
-    refused with the rule on: its reducer and this rule's would disagree about
-    what the means are.
     """
 
     # class-level OFF default (as `small_joker_guard`): a bare instance built
     # without __init__ takes the served path
-    adaptive_worlds = ADAPTIVE_WORLDS_DEFAULTS["adaptive_worlds"]
-    adaptive_worlds_leads = ADAPTIVE_WORLDS_DEFAULTS["adaptive_worlds_leads"]
-    _adaptive_worlds = None
     wide_lead_admission = WIDE_LEAD_DEFAULTS["wide_lead_admission"]
     early_follow_k12 = False
     _wide_lead = None
@@ -2517,8 +2293,6 @@ class PVSearchBot(PolicyValueBot):
     leaf_trick_cache = False
     world_fast = False
     single_candidate_fast = False
-    #: the exact stages' world subset (module docstring): 0 = every world
-    exact_world_subset = 0
     #: the bury arm a subclass binds BEFORE `__init__` (`PVSearchBuryBot`), so the
     #: leaf rule's effect check knows whether a bury leaf exists; None = no bury arm
     _leaf_bury_arm = None
@@ -2533,9 +2307,7 @@ class PVSearchBot(PolicyValueBot):
                          batch_size=config.batch_size, worlds=config.worlds,
                          cap=config.cap, seed=seed,
                          admission_diversity=config.admission_diversity,
-                         admit_forced_single=config.admit_forced_single,
                          tiebreak_points=config.tiebreak_points,
-                         adaptive_k=config.adaptive_k,
                          lead_anchor=config.lead_anchor,
                          lead_tiebreak_prior=config.lead_tiebreak_prior,
                          doomed_throw_swap=config.doomed_throw_swap,
@@ -2611,21 +2383,8 @@ class PVSearchBot(PolicyValueBot):
             if not self.belief_worlds:
                 raise PVSearchPolicyError(_BELIEF_DECLARATIONS_REQUIRES)
             self.belief_declarations = True
-        for key in ("adaptive_worlds", "adaptive_worlds_leads"):
-            if type(getattr(config, key)) is not bool:
-                raise PVSearchPolicyError(f"{key} must be a bool")
-            if getattr(config, key) and type(self)._value_means is not PVSearchBot._value_means:
-                raise PVSearchPolicyError(f"{key} needs serving's own _value_means; "
-                                          f"{type(self).__name__} replaces it")
-        if config.adaptive_worlds and config.adaptive_worlds_leads:
-            raise PVSearchPolicyError(_ADAPTIVE_WORLDS_EXCLUSIVE)
-        self.adaptive_worlds = config.adaptive_worlds
-        self.adaptive_worlds_leads = config.adaptive_worlds_leads
-        self._adaptive_worlds = None
         if type(config.wide_lead_admission) is not bool:
             raise PVSearchPolicyError("wide_lead_admission must be a bool")
-        if config.wide_lead_admission and config.adaptive_k:
-            raise PVSearchPolicyError(_WIDE_LEAD_EXCLUSIVE)
         self.wide_lead_admission = config.wide_lead_admission
         if type(config.early_follow_k12) is not bool:
             raise PVSearchPolicyError("early_follow_k12 must be a bool")
@@ -2637,8 +2396,6 @@ class PVSearchBot(PolicyValueBot):
         self.finish_lead_admission = config.finish_lead_admission
         if type(config.exact_lead_endgame) is not bool:
             raise PVSearchPolicyError('exact_lead_endgame must be a bool')
-        if config.exact_lead_endgame and (config.adaptive_worlds or config.adaptive_worlds_leads):
-            raise PVSearchPolicyError('exact_lead_endgame excludes adaptive worlds')
         self.exact_lead_endgame = config.exact_lead_endgame
         self._exact_lead = None
         for key in EXACT_LEAD_VARIANT_RULES.values():
@@ -2692,20 +2449,11 @@ class PVSearchBot(PolicyValueBot):
         self.exact_follow_anytime_eight = config.exact_follow_anytime_eight
         self.exact_follow_eight_wall = config.exact_follow_eight_wall
         self.exact_follow_points = config.exact_follow_points
-        subset = _check_exact_world_subset(config)
-        if subset:
-            # instance state only when active: an inactive bot's attributes are unchanged
-            self.exact_world_subset = subset
-        if self.exact_follow and (config.adaptive_worlds or config.adaptive_worlds_leads):
-            raise PVSearchPolicyError(
-                "exact_follow does not combine with adaptive_worlds")
         self._exact_follow_state = None
         self._finish_lead_added = False
         self._wide_lead = None
         if config.doomed_throw_reselect_exact_guard and not config.exact_lead_endgame:
             raise PVSearchPolicyError(_DOOMED_THROW_RESELECT_EXACT_GUARD_REQUIRES)
-        if config.leaf_greedy_finish and (config.adaptive_worlds or config.adaptive_worlds_leads):
-            raise PVSearchPolicyError(_LEAF_GREEDY_EXCLUSIVE)
         if type(config.leaf_greedy_finish_exact_skip) is not bool:
             raise PVSearchPolicyError("leaf_greedy_finish_exact_skip must be a bool")
         if config.leaf_greedy_finish_exact_skip:
@@ -3800,7 +3548,7 @@ class PVSearchBot(PolicyValueBot):
 
     def _candidate_limit(self, rnd):
         """Bound ``k_used`` by the configured widths for this root."""
-        limit = max(self.candidates, self.candidates_lead_multi)
+        limit = self.candidates
         if self.wide_lead_admission and leading(rnd):
             limit = max(limit, self.wide_lead_k)
         if self._wide_early_follow(rnd):
@@ -3854,7 +3602,7 @@ class PVSearchBot(PolicyValueBot):
             raise PVSearchPolicyError("admission must return distinct indices into the scored set, anchor first",
                                       stage="admission_contract")
         # The candidate budget bounds what PRODUCTION admits (k_used plus the
-        # forced extras).  The harvest mixin appends its exploration draw AFTER the
+        # hook slack).  The harvest mixin appends its exploration draw AFTER the
         # production ballot (keyed in ``_draw_keys``); on the data path there is
         # no serving budget and so no fallback, so counting the draw here raised
         # on a full ballot (#680 at f78ecbe1, found stacking #687).  Draws are
@@ -3873,42 +3621,31 @@ class PVSearchBot(PolicyValueBot):
             self._leaf_greedy_exact_skipped = (
                 (self.exact_lead_endgame and self._exact_lead_gate(rnd, admitted) is None)
                 or self._exact_follow_eligible(rnd, admitted))
-        if self.adaptive_worlds_leads:
-            # the leads-only scope: no rule state survives from an earlier lead
-            self._adaptive_worlds = None
-        if self.adaptive_worlds or (self.adaptive_worlds_leads and leading(rnd)):
-            # the optional evidence rule (class docstring): the FINALIZED base
-            # decision first, then -- only if it is unresolved and in time -- the
-            # 4W re-selection, which on any failure returns the base decision
-            means, batches, winner, played, evaluations = self._adaptive_worlds_decision(
-                rnd, seat, admitted, worlds, started, check_budget,
-                [float(preferences[i]) for i in chosen])
+        single_fast = self._single_candidate_fast(rnd, admitted)
+        if single_fast:
+            # one admitted candidate: no consumer reads its value (the
+            # selection of one is index 0 and no exact stage starts), so
+            # the pass is skipped; the worlds, the sampler stream and the
+            # finalization below are unchanged
+            means, batches, evaluations = np.zeros(1, dtype=np.float64), 0, 0
         else:
-            single_fast = self._single_candidate_fast(rnd, admitted)
-            if single_fast:
-                # one admitted candidate: no consumer reads its value (the
-                # selection of one is index 0 and no exact stage starts), so
-                # the pass is skipped; the worlds, the sampler stream and the
-                # finalization below are unchanged
-                means, batches, evaluations = np.zeros(1, dtype=np.float64), 0, 0
-            else:
-                means, batches = self._value_means(rnd, seat, admitted, worlds, check_budget)
-                evaluations = len(worlds) * len(admitted)
-            if check_budget is not None:
-                check_budget()   # pre-success: nothing past the deadline is published
-            # the optional tie-break rebuilds leaves under the same deadline and, on
-            # expiry, abandons itself in favour of the argmax (`policy_value_search`)
-            winner = self._select(rnd, seat, admitted, means, worlds=worlds,
-                                  check_budget=check_budget,
-                                  priors=[float(preferences[i]) for i in chosen])
-            if self.value_prune_lead and self._vp2 is not None and self._vp2["eligible"]:
-                # the optional value-pruned lead lookahead (`pv_reroot`): from the served
-                # pick and the served pass it captured; the pick stands unless depth evidence
-                # switches it
-                winner = reroot.apply(self, rnd, seat, admitted, means, winner, check_budget)
-            # the optional doomed-throw swap changes only the cards played, never the
-            # selection (``selected_index`` and ``value_means`` still describe the search)
-            played = self._swap_doomed_throw(rnd, seat, admitted[winner], worlds, check_budget)
+            means, batches = self._value_means(rnd, seat, admitted, worlds, check_budget)
+            evaluations = len(worlds) * len(admitted)
+        if check_budget is not None:
+            check_budget()   # pre-success: nothing past the deadline is published
+        # the optional tie-break rebuilds leaves under the same deadline and, on
+        # expiry, abandons itself in favour of the argmax (`policy_value_search`)
+        winner = self._select(rnd, seat, admitted, means, worlds=worlds,
+                              check_budget=check_budget,
+                              priors=[float(preferences[i]) for i in chosen])
+        if self.value_prune_lead and self._vp2 is not None and self._vp2["eligible"]:
+            # the optional value-pruned lead lookahead (`pv_reroot`): from the served
+            # pick and the served pass it captured; the pick stands unless depth evidence
+            # switches it
+            winner = reroot.apply(self, rnd, seat, admitted, means, winner, check_budget)
+        # the optional doomed-throw swap changes only the cards played, never the
+        # selection (``selected_index`` and ``value_means`` still describe the search)
+        played = self._swap_doomed_throw(rnd, seat, admitted[winner], worlds, check_budget)
         if self.exact_lead_endgame:
             means, batches, winner, played, evaluations = self._exact_lead_decision(
                 rnd, seat, admitted, worlds, started, check_budget,
@@ -4005,12 +3742,11 @@ class PVSearchBot(PolicyValueBot):
                 final_check=check_budget)
             exact = None
             progress = ExactFollowProgress()
-            solved = self._exact_worlds(worlds)
             with stage:
                 if stage.guard is not None:
                     stage.guard()
                 exact = rerank_follow(
-                    rnd, seat, admitted, solved, baseline_index=winner,
+                    rnd, seat, admitted, worlds, baseline_index=winner,
                     max_nodes=self.exact_follow_max_nodes,
                     max_hand_cards=self.exact_follow_max_cards,
                     solver=self.exact_follow_solver,
@@ -4032,7 +3768,7 @@ class PVSearchBot(PolicyValueBot):
                     "exact_follow_abandoned": stage.reason,
                     "exact_follow_error": stage.error,
                     "exact_follow_aborted_worlds_completed": progress.completed_worlds,
-                    "exact_follow_aborted_worlds_requested": len(solved),
+                    "exact_follow_aborted_worlds_requested": len(worlds),
                 }
             else:
                 exact_follow_record = {
@@ -4043,8 +3779,6 @@ class PVSearchBot(PolicyValueBot):
                     "exact_follow_nodes": exact.nodes,
                     "exact_follow_scores": list(exact.scores),
                 }
-            if solved is not worlds:
-                exact_follow_record["exact_follow_subset_worlds"] = len(solved)
             # The optional point tie-break is a second transaction.  It is deliberately
             # after the primary exact stage's publish, so any deadline/refusal
             # restores the already-finalized exact level winner rather than the
@@ -4053,7 +3787,7 @@ class PVSearchBot(PolicyValueBot):
                     and exact is not None
                     and sum(value == max(exact.scores) for value in exact.scores) >= 2):
                 winner, points_record = self._exact_follow_points_stage(
-                    rnd, seat, admitted, solved, exact,
+                    rnd, seat, admitted, worlds, exact,
                     check_budget=check_budget, soft_deadline=soft_deadline)
                 played = list(admitted[winner])
                 exact_follow_record.update(points_record)
@@ -4091,7 +3825,6 @@ class PVSearchBot(PolicyValueBot):
             **self._lead_confirm_record(),
             **(two_trick.record(self._two_trick) if self.two_trick_lead else {}),
             **(reroot.record(self._vp2) if self.value_prune_lead else {}),
-            **self._adaptive_worlds_record(),
             **(self._exact_lead if self.exact_lead_endgame else {}),
             **({} if exact_follow_record is None else exact_follow_record),
         }
@@ -4270,15 +4003,6 @@ class PVSearchBot(PolicyValueBot):
                     and not (self.exact_lead_endgame
                              and self._exact_lead_gate(rnd, admitted) is None))
 
-    def _exact_worlds(self, worlds):
-        """The worlds an exact stage solves: ``worlds`` itself, or with
-        ``exact_world_subset`` narrower than them its first ``exact_world_subset``
-        in draw order, equally weighted (module docstring)."""
-        n = self.exact_world_subset
-        if not n or len(worlds) <= n:
-            return worlds
-        return list(worlds[:n])
-
     def _exact_follow_points_stage(self, rnd, seat, admitted, solved, exact, *,
                                    check_budget, soft_deadline):
         """Publish a complete secondary ranking or preserve the exact winner."""
@@ -4366,7 +4090,7 @@ class PVSearchBot(PolicyValueBot):
         deadline = now + self.exact_lead_max_seconds
         if budget is not None:
             deadline = min(deadline, started + EXACT_LEAD_LIMITS['soft_fraction'] * budget)
-        stage = OptionalStage(self, ADAPTIVE_WORLDS_RULE_STATE, hard_check=check_budget,
+        stage = OptionalStage(self, LEAD_CONFIRM_RULE_STATE, hard_check=check_budget,
             budget_errors=PVSearchBudgetExceeded, soft_deadline=deadline,
             clock=lambda: time.perf_counter(), soft_error=_AdaptiveWorldsExpired,
             final_check=check_budget, abandon_on=Exception)
@@ -4379,24 +4103,19 @@ class PVSearchBot(PolicyValueBot):
                 seed=f'elp|{self.seed}|{len(rnd.history)}|{seat}',
                 view_worlds=EXACT_LEAD_POLICY_LIMITS['view_worlds'])
         kept_index = None
-        # the solved worlds: every world, or the pinned subset (a prefix, so a
-        # world keeps its index); the selection rules below read every world
-        solved = self._exact_worlds(worlds)
-        if solved is not worlds:
-            state['exact_lead_subset_worlds'] = len(solved)
         with stage:
             leaf_fn = (self._leaf if policy_first is None
-                       else policy_first.leaf_fn(rnd, seat, admitted, solved))
+                       else policy_first.leaf_fn(rnd, seat, admitted, worlds))
             if self.exact_lead_full_minimax:
                 leaf_fn = _lead_only_leaf
             if deep:
                 # the deeper rule (module docstring)
                 from .pv_exact_deep import exact_root_means
                 means, stats = exact_root_means(
-                    rnd, seat, admitted, solved, leaf_fn, stage.guard, max_hand_cards=max_cards,
+                    rnd, seat, admitted, worlds, leaf_fn, stage.guard, max_hand_cards=max_cards,
                     max_nodes=self.exact_deep_max_nodes)
             else:
-                means, stats = exact_lead_means(rnd, seat, admitted, solved, leaf_fn, stage.guard,
+                means, stats = exact_lead_means(rnd, seat, admitted, worlds, leaf_fn, stage.guard,
                                                max_nodes=EXACT_LEAD_LIMITS['max_nodes'])
             stage.guard()
             # ``exact=True``: the doomed-throw re-select's exact-stage guard
@@ -4451,130 +4170,6 @@ class PVSearchBot(PolicyValueBot):
                      exact_lead_base_value_means=base[0].tolist(),
                      exact_lead_base_played=list(base[3]))
         return means, base[1], winner, played, base[4]
-
-    # -- the optional unresolved-decision evidence rule (class docstring) ---------
-
-    def _adaptive_worlds_decision(self, rnd, seat, admitted, worlds, started, check_budget,
-                                  priors):
-        """``(means, batches, winner, played, evaluations)`` under
-        ``adaptive_worlds``; sets ``self._adaptive_worlds`` (the record fields).
-
-        Control flow (#936 HOLD: optional work must never cost the completed
-        base search):
-        1. the base pass and the base FINALIZATION exactly as the flag-off path
-           (the pre-success hard check, `_select` and `_swap_doomed_throw` on the
-           base worlds) -- a failure here is a base failure and takes the normal
-           fallback in `_decide_play`;
-        2. only on an unresolved decision begun below ``START_FRACTION`` of the
-           budget: the extra rounds and the re-selection on the combined worlds,
-           every check under ``guard`` (the hard budget first, then the soft
-           deadline);
-        3. a final hard check before the 4W decision is published.
-        ANY ``Exception`` in 2-3 -- the soft deadline, the hard budget (raised,
-        or absorbed and reported by a rule that abandons itself on it), an
-        error -- abandons the optional stage: the per-decision rule records are
-        restored to the base finalization's snapshot and the cached base
-        decision is returned, ``work_complete`` True.  ``BaseException``
-        propagates.  The sampler stream is NOT rewound on an abandon (the
-        record's ``adaptive_worlds_sampler_advanced`` says it moved); the
-        fallback path's rewind for a genuine base failure is unchanged.
-        """
-        n_worlds, n_admitted = len(worlds), len(admitted)
-        matrix = np.full((n_worlds, n_admitted), np.nan, dtype=np.float64)
-        # serving's loop and accumulator; ``capture`` is additive (`_score_leaves`)
-        sums, batches = self._score_leaves(rnd, seat, admitted, worlds, check_budget,
-                                           capture=matrix)
-        means = sums / n_worlds   # serving's reducer
-        evaluations = n_worlds * n_admitted
-        state = {"adaptive_worlds_triggered": False, "adaptive_worlds_total": n_worlds,
-                 "adaptive_worlds_margin": None, "adaptive_worlds_se": None,
-                 "adaptive_worlds_skipped_budget": False,
-                 "adaptive_worlds_abandoned": False, "adaptive_worlds_changed": False,
-                 "adaptive_worlds_played_changed": False,
-                 "adaptive_worlds_sampler_advanced": False,
-                 "adaptive_worlds_base_seconds": None}
-        self._adaptive_worlds = state
-        triggered, best = False, None
-        if n_admitted >= 2 and n_worlds >= 2:
-            if not np.isfinite(matrix).all():
-                raise PVSearchPolicyError("adaptive_worlds value matrix has unfilled cells",
-                                          stage="adaptive_worlds_matrix")
-            best = int(np.argmax(means))
-            runner = max((i for i in range(n_admitted) if i != best),
-                         key=lambda i: (means[i], -i))
-            margin = float(means[best] - means[runner])
-            se = float(np.std(matrix[:, best] - matrix[:, runner], ddof=1) / math.sqrt(n_worlds))
-            triggered = bool(margin < ADAPTIVE_WORLDS_Z * se or (se == 0.0 and margin == 0.0))
-            state.update(adaptive_worlds_triggered=triggered, adaptive_worlds_margin=margin,
-                         adaptive_worlds_se=se)
-        # 1. the base finalization, exactly the flag-off path
-        if check_budget is not None:
-            check_budget()   # pre-success: nothing past the deadline is published
-        winner = self._select(rnd, seat, admitted, means, worlds=worlds,
-                              check_budget=check_budget, priors=priors)
-        played = self._swap_doomed_throw(rnd, seat, admitted[winner], worlds, check_budget)
-        base = (means, batches, winner, played, evaluations)
-        base_elapsed = time.perf_counter() - started
-        state["adaptive_worlds_base_seconds"] = base_elapsed
-        if not triggered:
-            return base
-        budget = self.serving_budget_seconds
-        if budget is not None and base_elapsed >= ADAPTIVE_WORLDS_START_FRACTION * budget:
-            state["adaptive_worlds_skipped_budget"] = True
-            return base
-        # the finalized base decision's rule records, restored on an abandon;
-        # every check in the stage latches (`optional_stage`)
-        stage = OptionalStage(
-            self, ADAPTIVE_WORLDS_RULE_STATE,
-            hard_check=check_budget if budget is not None else None,
-            budget_errors=PVSearchBudgetExceeded,
-            soft_deadline=(started + ADAPTIVE_WORLDS_SOFT_FRACTION * budget
-                           if budget is not None else None),
-            clock=lambda: time.perf_counter(), soft_error=_AdaptiveWorldsExpired,
-            final_check=check_budget, abandon_on=Exception,
-            # `_worlds` overwrites the sampler record; the record describes the base draw
-            restore_always=("_last_sampling",))
-        guard = stage.guard
-        total_sums, extra_worlds, extra_batches, extra_evaluations = sums.copy(), [], 0, 0
-        with stage:
-            # 2. the optional stage
-            for _ in range(ADAPTIVE_WORLDS_EXTRA_ROUNDS):
-                state["adaptive_worlds_sampler_advanced"] = True
-                drawn, _attempts = self._worlds(rnd, seat, guard)
-                self._tally_draw("adaptive_worlds")
-                round_sums, round_batches = self._score_leaves(rnd, seat, admitted, drawn, guard)
-                extra_evaluations += len(drawn) * n_admitted
-                extra_batches += round_batches
-                total_sums = total_sums + round_sums
-                extra_worlds.extend(drawn)
-            if guard is not None:
-                guard()
-            combined = list(worlds) + extra_worlds
-            combined_means = total_sums / len(combined)
-            combined_winner = self._select(rnd, seat, admitted, combined_means, worlds=combined,
-                                           check_budget=guard, priors=priors)
-            combined_played = self._swap_doomed_throw(rnd, seat, admitted[combined_winner],
-                                                      combined, guard)
-            # 3. an expiry a rule absorbed abandons; nothing past the hard
-            # deadline is published
-            stage.publish()
-        if stage.abandoned:
-            state.update(adaptive_worlds_abandoned=True,
-                         adaptive_worlds_abandon_reason=stage.reason,
-                         adaptive_worlds_abandon_error=stage.error,
-                         adaptive_worlds_abandoned_evaluations=extra_evaluations)
-            return base
-        state.update(adaptive_worlds_total=len(combined),
-                     adaptive_worlds_changed=int(np.argmax(combined_means)) != best,
-                     adaptive_worlds_played_changed=list(combined_played) != list(played))
-        return (combined_means, batches + extra_batches, combined_winner, combined_played,
-                evaluations + extra_evaluations)
-
-    def _adaptive_worlds_record(self):
-        if not (self.adaptive_worlds or self.adaptive_worlds_leads) \
-                or self._adaptive_worlds is None:
-            return {}
-        return dict(self._adaptive_worlds)
 
     def _sampler_record(self):
         """The sampler rules' fields for the decision record: the refusal
@@ -5032,15 +4627,11 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        belief_checkpoint: str | None = None,
                        belief_sha256: str | None = None,
                        admission_diversity: bool = ADMISSION_DEFAULTS["admission_diversity"],
-                       admit_forced_single: bool = ADMISSION_DEFAULTS["admit_forced_single"],
                        tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"],
-                       adaptive_k: bool = ADAPTIVE_K_DEFAULTS["adaptive_k"],
                        lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
                        lead_tiebreak_prior: bool = LEAD_TIEBREAK_DEFAULTS["lead_tiebreak_prior"],
                        doomed_throw_swap: bool = DOOMED_THROW_DEFAULTS["doomed_throw_swap"],
                        small_joker_guard: bool = SMALL_JOKER_GUARD_DEFAULTS["small_joker_guard"],
-                       adaptive_worlds: bool = ADAPTIVE_WORLDS_DEFAULTS["adaptive_worlds"],
-                       adaptive_worlds_leads: bool = ADAPTIVE_WORLDS_DEFAULTS["adaptive_worlds_leads"],
                        wide_lead_admission: bool = WIDE_LEAD_DEFAULTS["wide_lead_admission"],
                        early_follow_k12: bool = False,
                        finish_lead_admission: bool = False,
@@ -5059,7 +4650,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        exact_follow_points: bool = False,
                        exact_follow_anytime_eight: bool = False,
                        exact_follow_eight_wall: bool = False,
-                       exact_world_subset: int = 0,
                        doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                        doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
                        public_forced_singleton: bool = False,
@@ -5132,14 +4722,11 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             belief_prep_telemetry=belief_prep_telemetry,
                             belief_declarations=belief_declarations,
                             admission_diversity=admission_diversity,
-                            admit_forced_single=admit_forced_single,
-                            tiebreak_points=tiebreak_points, adaptive_k=adaptive_k,
+                            tiebreak_points=tiebreak_points,
                             lead_anchor=lead_anchor,
                             lead_tiebreak_prior=lead_tiebreak_prior,
                             doomed_throw_swap=doomed_throw_swap,
                             small_joker_guard=small_joker_guard,
-                            adaptive_worlds=adaptive_worlds,
-                            adaptive_worlds_leads=adaptive_worlds_leads,
                             wide_lead_admission=wide_lead_admission,
                             early_follow_k12=early_follow_k12,
                             finish_lead_admission=finish_lead_admission,
@@ -5158,7 +4745,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             exact_follow_points=exact_follow_points,
                             exact_follow_anytime_eight=exact_follow_anytime_eight,
                             exact_follow_eight_wall=exact_follow_eight_wall,
-                            exact_world_subset=exact_world_subset,
                             doomed_throw_reselect=doomed_throw_reselect,
                             doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
                             public_forced_singleton=public_forced_singleton,
@@ -5278,15 +4864,11 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         belief_checkpoint: str | None = None,
                         belief_sha256: str | None = None,
                         admission_diversity: bool = ADMISSION_DEFAULTS["admission_diversity"],
-                        admit_forced_single: bool = ADMISSION_DEFAULTS["admit_forced_single"],
                         tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"],
-                        adaptive_k: bool = ADAPTIVE_K_DEFAULTS["adaptive_k"],
                         lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
                         lead_tiebreak_prior: bool = LEAD_TIEBREAK_DEFAULTS["lead_tiebreak_prior"],
                         doomed_throw_swap: bool = DOOMED_THROW_DEFAULTS["doomed_throw_swap"],
                         small_joker_guard: bool = SMALL_JOKER_GUARD_DEFAULTS["small_joker_guard"],
-                        adaptive_worlds: bool = ADAPTIVE_WORLDS_DEFAULTS["adaptive_worlds"],
-                        adaptive_worlds_leads: bool = ADAPTIVE_WORLDS_DEFAULTS["adaptive_worlds_leads"],
                         wide_lead_admission: bool = WIDE_LEAD_DEFAULTS["wide_lead_admission"],
                         early_follow_k12: bool = False,
                         finish_lead_admission: bool = False,
@@ -5305,7 +4887,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         exact_follow_points: bool = False,
                         exact_follow_anytime_eight: bool = False,
                         exact_follow_eight_wall: bool = False,
-                        exact_world_subset: int = 0,
                         doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                         doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
                         public_forced_singleton: bool = False,
@@ -5362,14 +4943,11 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             belief_prep_telemetry=belief_prep_telemetry,
                             belief_declarations=belief_declarations,
                             admission_diversity=admission_diversity,
-                            admit_forced_single=admit_forced_single,
-                            tiebreak_points=tiebreak_points, adaptive_k=adaptive_k,
+                            tiebreak_points=tiebreak_points,
                             lead_anchor=lead_anchor,
                             lead_tiebreak_prior=lead_tiebreak_prior,
                             doomed_throw_swap=doomed_throw_swap,
                             small_joker_guard=small_joker_guard,
-                            adaptive_worlds=adaptive_worlds,
-                            adaptive_worlds_leads=adaptive_worlds_leads,
                             wide_lead_admission=wide_lead_admission,
                             early_follow_k12=early_follow_k12,
                             finish_lead_admission=finish_lead_admission,
@@ -5388,7 +4966,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             exact_follow_points=exact_follow_points,
                             exact_follow_anytime_eight=exact_follow_anytime_eight,
                             exact_follow_eight_wall=exact_follow_eight_wall,
-                            exact_world_subset=exact_world_subset,
                             doomed_throw_reselect=doomed_throw_reselect,
                             doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
                             public_forced_singleton=public_forced_singleton,
@@ -5503,15 +5080,11 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                belief_checkpoint=belief_checkpoint,
                                belief_sha256=config.belief_sha256,
                                admission_diversity=config.admission_diversity,
-                               admit_forced_single=config.admit_forced_single,
                                tiebreak_points=config.tiebreak_points,
-                               adaptive_k=config.adaptive_k,
                                lead_anchor=config.lead_anchor,
                                lead_tiebreak_prior=config.lead_tiebreak_prior,
                                doomed_throw_swap=config.doomed_throw_swap,
                                small_joker_guard=config.small_joker_guard,
-                               adaptive_worlds=config.adaptive_worlds,
-                               adaptive_worlds_leads=config.adaptive_worlds_leads,
                                wide_lead_admission=config.wide_lead_admission,
                                early_follow_k12=config.early_follow_k12,
                                finish_lead_admission=config.finish_lead_admission,
@@ -5530,7 +5103,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                exact_follow_points=config.exact_follow_points,
                                exact_follow_anytime_eight=config.exact_follow_anytime_eight,
                                exact_follow_eight_wall=config.exact_follow_eight_wall,
-                               exact_world_subset=config.exact_world_subset,
                                doomed_throw_reselect=config.doomed_throw_reselect,
                                doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard,
                                public_forced_singleton=config.public_forced_singleton,
@@ -5577,18 +5149,17 @@ def pv_env_recipe(environ=None) -> dict:
     the optional ``_PRIOR_CKPT`` + ``_PRIOR_SHA256`` pair (a separate hash-pinned policy
     prior; the value evaluator stays ``_CKPT``) and the optional ``_WORLDS`` / ``_CANDIDATES``
     / ``_CAP`` / ``_BATCH_SIZE`` / ``_SEED`` / ``_SERVING_BUDGET_SECONDS`` knobs and the
-    optional ``_ADMISSION_DIVERSITY`` / ``_ADMIT_FORCED_SINGLE`` / ``_REFUSAL_CONSTRAINTS`` /
+    optional ``_ADMISSION_DIVERSITY`` / ``_REFUSAL_CONSTRAINTS`` /
     ``_REFUSAL_EVENT_COMPLETE`` / ``_WORLD_HISTORY_LEGAL`` / ``_WORLD_HISTORY_DRAW`` /
     ``_WORLD_HISTORY_THROWS`` (needs ``_WORLD_HISTORY_LEGAL=1``) /
     ``_BELIEF_WORLDS`` / ``_BELIEF_CAPACITY`` / ``_BELIEF_DECLARATIONS`` (needs ``_BELIEF_WORLDS=1``) /
-    ``_TIEBREAK_POINTS`` / ``_ADAPTIVE_K`` / ``_LEAD_ANCHOR`` / ``_LEAD_TIEBREAK_PRIOR`` /
-    ``_DOOMED_THROW_SWAP`` / ``_SMALL_JOKER_GUARD`` / ``_ADAPTIVE_WORLDS`` / ``_ADAPTIVE_WORLDS_LEADS`` /
+    ``_TIEBREAK_POINTS`` / ``_LEAD_ANCHOR`` / ``_LEAD_TIEBREAK_PRIOR`` /
+    ``_DOOMED_THROW_SWAP`` / ``_SMALL_JOKER_GUARD`` /
     ``_WIDE_LEAD_ADMISSION`` / ``_FINISH_LEAD_ADMISSION`` / ``_EXACT_LEAD_ENDGAME`` /
     ``_EXACT_LEAD_TIE_BASELINE`` / ``_EXACT_LEAD_POLICY_FIRST`` / ``_EXACT_LEAD_FULL_MINIMAX``
     (needs ``_EXACT_DEEP_CARDS`` and ``_EXACT_LEAD_TIE_BASELINE=1``) / ``_DOOMED_THROW_RESELECT`` /
     ``_DOOMED_THROW_RESELECT_EXACT_GUARD`` (needs ``_DOOMED_THROW_RESELECT=1`` and
-    ``_EXACT_LEAD_ENDGAME=1``) / ``_LEAF_GREEDY_FINISH`` (refused with
-    ``_ADAPTIVE_WORLDS`` or ``_ADAPTIVE_WORLDS_LEADS``) / ``_LEAF_GREEDY_FINISH_EXACT_SKIP``
+    ``_EXACT_LEAD_ENDGAME=1``) / ``_LEAF_GREEDY_FINISH`` / ``_LEAF_GREEDY_FINISH_EXACT_SKIP``
     (needs ``_LEAF_GREEDY_FINISH=1`` and ``_EXACT_LEAD_ENDGAME=1`` or ``_EXACT_FOLLOW=1``) /
     ``_VALUE_DECLARE`` /
     ``_VALUE_DECLARE_EVERY_FIRST`` / ``_VALUE_DECLARE_EVERY`` / ``_VALUE_DECLARE_SERVED_BURY`` / ``_VALUE_DECLARE_PASS_WORLDS``
@@ -5833,14 +5404,6 @@ def pv_env_recipe(environ=None) -> dict:
         _check_value_prune_lead(PVSearchConfig(checkpoint_sha256=recipe["sha256"], value_prune_lead=True,
                                                value_prune_lead_max_seconds=value))
         recipe["value_prune_lead_max_seconds"] = value
-    # the exact stages' world subset: unset, empty or 0 is off
-    raw = env.get(ENV_PREFIX + EXACT_WORLD_SUBSET_ENV)
-    if raw not in (None, "", "0"):
-        try:
-            recipe["exact_world_subset"] = int(raw)
-        except ValueError:
-            raise PVSearchPolicyError(
-                f"{ENV_PREFIX}{EXACT_WORLD_SUBSET_ENV} is not an int: {raw!r}") from None
     # the deeper exact rule's parameter: unset, empty or 0 is off
     for suffix, key in EXACT_DEEP_PARAM.items():
         raw = env.get(ENV_PREFIX + suffix)

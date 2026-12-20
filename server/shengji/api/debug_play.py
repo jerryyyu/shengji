@@ -40,11 +40,6 @@ PV_STAGES = {
         "doomed_throw_reselect_doomed_candidates", "doomed_throw_reselect_forced_excluded",
         "doomed_throw_reselect_fallback_forced", "doomed_throw_reselect_exact_guarded",
         "doomed_throw_reselect_exact_floor_excluded"),
-    "adaptive_worlds": (
-        "adaptive_worlds_triggered", "adaptive_worlds_changed", "adaptive_worlds_played_changed",
-        "adaptive_worlds_abandoned", "adaptive_worlds_skipped_budget",
-        "adaptive_worlds_sampler_advanced", "adaptive_worlds_total", "adaptive_worlds_margin",
-        "adaptive_worlds_se", "adaptive_worlds_base_seconds"),
     "exact_lead": (
         "exact_lead_status", "exact_lead_changed", "exact_lead_change_kind",
         "exact_lead_worlds_completed", "exact_lead_nodes", "exact_lead_cache_hits",
@@ -55,11 +50,10 @@ PV_STAGES = {
         "exact_lead_policy_forced", "exact_lead_policy_fallbacks", "exact_lead_policy_batches",
         "exact_lead_policy_views", "exact_lead_policy_view_worlds",
         "exact_lead_tie_baseline_kept", "exact_lead_tie_baseline_exact_index",
-        "exact_lead_subset_worlds", "exact_deep_cards"),
+        "exact_deep_cards"),
     "exact_follow": (
         "exact_follow_attempted", "exact_follow_applied", "exact_follow_abandoned",
-        "exact_follow_worlds", "exact_follow_nodes", "exact_follow_scores",
-        "exact_follow_subset_worlds"),
+        "exact_follow_worlds", "exact_follow_nodes", "exact_follow_scores"),
     # the held-out lead confirmation; its challengers are card lists, shown as
     # text (`_card_texts`), and its abandon error (an exception name) stays out
     "lead_confirm": (
@@ -107,8 +101,7 @@ PV_SAMPLING_DELTAS = ("impossible_worlds_delta", "rejected_worlds_delta")
 PV_APPLIED_FLAGS = (
     "tiebreak_applied", "lead_tiebreak_applied", "lead_anchor_applied",
     "doomed_throw_swap_applied", "doomed_throw_reselect_applied",
-    "adaptive_worlds_triggered", "exact_lead_changed", "exact_follow_applied",
-    "wide_lead_admission_applied", "adaptive_k_applied",
+    "exact_lead_changed", "exact_follow_applied", "wide_lead_admission_applied",
     "singleton_challenger_applied", "lead_confirm_applied",
 )
 MAX_TEXT = 100
@@ -290,12 +283,10 @@ def _pv_play_analysis(bot, pick, rec, *, elapsed, context=None):
         stages["lead_confirm"]["lead_confirm_challengers"] = confirm_texts
     sampling = _fields(rec, ("worlds", "sample_attempts") + PV_SAMPLING_DELTAS)
     admission = {
-        **_fields(rec, ("legal_count", "actions", "k_used")),
+        **_fields(rec, ("legal_count", "actions")),
         "legal_complete": rec.get("legal_complete"),
         "admitted": len(admitted),
-        "adaptive_k_applied": rec.get("adaptive_k_applied"),
         "diversity_skipped": len(rec.get("diversity_skipped") or []),
-        "forced_single_added": len(rec.get("forced_single_added") or []),
         "finish_lead_admission_added": rec.get("finish_lead_admission_added"),
     }
     # a rule that is off leaves no field; the view does not invent one
@@ -528,7 +519,7 @@ def _pv_warnings(rec):
     if rec.get("exact_follow_abandoned"):
         warn.append(_warning("exact_follow_abandoned",
                              f"exact follow abandoned ({_text(rec.get('exact_follow_abandoned'))})"))
-    for name in ("tiebreak", "doomed_throw_swap", "doomed_throw_reselect", "adaptive_worlds"):
+    for name in ("tiebreak", "doomed_throw_swap", "doomed_throw_reselect"):
         if rec.get(f"{name}_abandoned"):
             warn.append(_warning(f"{name}_abandoned", f"{name} abandoned"))
     for name, label in (("refusal_fallback_worlds", "refusal constraints"),

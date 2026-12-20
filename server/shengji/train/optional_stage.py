@@ -1,8 +1,8 @@
 """One OPTIONAL serving stage after a FINALIZED base decision.
 
 Every optional pv-search stage that runs after the base decision is complete
-(the 4W re-selection of ``adaptive_worlds``; the masked re-selection of
-``doomed_throw_reselect``) has the same contract, and both are exposed to the
+(the masked re-selection of ``doomed_throw_reselect``, ``lead_confirm``, the
+exact stages) has the same contract, and each is exposed to the
 same defect: an expiry that a NESTED rule absorbs (`_select_by_points` catches
 the deadline and returns its argmax) lets the stage publish a degraded result
 after the deadline, or an extra-stage overshoot destroys the completed base

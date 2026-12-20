@@ -31,7 +31,7 @@ from shengji.engine.cards import RANKS, is_joker, make_deck
 from shengji.engine.round import Round
 from shengji.train import pv_search_policy as pv
 from shengji.train import value_declare as vdm
-from test_pv_adaptive_worlds import RELEASE42_ENV, RELEASE42_NAME
+from test_pv_small_joker_lead import RELEASE42_ENV, RELEASE42_NAME
 from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_NAME, PRODUCTION_SHA,
                                      ZeroEvaluator, names, predict,
                                      production_package)  # noqa: F401
@@ -157,8 +157,6 @@ def test_vd_token_last_and_digest_when_on(production_package):
     on, = names({**RELEASE42_ENV, FLAG: "1"})
     assert on.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-vd-r")
     assert "-bury-hybrid-" in on and on != RELEASE42_NAME
-    every, = names({**RELEASE42_ENV, FLAG: "1", "SHENGJI_PV_ADAPTIVE_WORLDS_LEADS": "1"})
-    assert every.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-awl-vd-r")
     # the declare slot: vd, then its first-round gate, then the model-free variant
     assert pv.RULE_TOKENS[-10:-3] == (("value_declare", "vd"), ("value_declare_every_first", "vdef"),
                                      ("value_declare_every", "vde"),

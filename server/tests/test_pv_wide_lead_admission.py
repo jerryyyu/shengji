@@ -6,16 +6,14 @@ through the same admission path; follows are unchanged.
 Torch-free and package-free (except the name pins): real engine positions, the
 served wrapper's own sampler, admission and selection, stub policy and value
 heads.  Witnesses: (a) off == main's served path (`_search` and the harness
-admission verbatim from bf4ecf6c) over self-play, no new record key, pinned
-names/digests (release 38, release 42, ``aw``, ``awl``); (b) on, over the same
-self-play: every follow byte-identical to flag-off (decision, record, sampler
-stream) and every lead identical to a fixed ``candidates=32`` recipe (decision,
-record minus the rule's own keys, stream) -- alone and with ``awl``; (c) a lead
-admits 32 through the real path with diversity, lead anchor and forced extras
-on; (d) the candidate-budget accounting (``k_used``) at 32; (e) the ``awl``
-extra stage re-scores the wide ballot and keeps its 50% start guard; (f) the
-harvest mixin captures the wide ballot; (g) refusal with ``adaptive_k``, env,
-name token, digest, bad values, saved panels.
+admission) over self-play, no new record key, pinned names/digests (release
+38, release 42); (b) on, over the same self-play: every follow byte-identical
+to flag-off (decision, record, sampler stream) and every lead identical to a
+fixed ``candidates=32`` recipe (decision, record minus the rule's own keys,
+stream); (c) a lead admits 32 through the real path with diversity and lead
+anchor on; (d) the candidate-budget accounting (``k_used``) at 32; (e) a wide
+base pass past the budget falls back as flag-off; (f) the harvest mixin
+captures the wide ballot; (g) env, name token, digest, bad values, saved panels.
 """
 import copy
 import random
@@ -30,18 +28,26 @@ from shengji.train import pv_search_policy as pv
 from shengji.train.policy_value_search import FORCED_EXTRA_SLOTS, PolicyValueBot, leading
 from shengji.train.pv_search_policy import RECORD_SCHEMA, PVSearchPolicyError
 from test_policy_world_search import state
-from test_pv_adaptive_worlds import (RELEASE42_ENV, RELEASE42_NAME, RELEASE42_RULES,
-                                     ClockEvaluator, ConstantEvaluator, FakeClock)
-from test_pv_adaptive_worlds_leads import AW_NAME, AWL_NAME, HashNoiseEvaluator
+from test_pv_doomed_throw_reselect import HashNoiseEvaluator
+from test_pv_lead_confirm import ClockEvaluator, FakeClock
 from test_pv_admission_rules import PRODUCTION_ENV, PRODUCTION_SHA, names, predict, \
     production_package  # noqa: F401
-from test_pv_small_joker_lead import RELEASE38_ENV, RELEASE38_NAME, _fresh_round, _strip
+from test_pv_small_joker_lead import (RELEASE38_ENV, RELEASE38_NAME, RELEASE42_ENV, RELEASE42_NAME,
+                                      RELEASE42_RULES, _fresh_round, _strip)
 
 FLAG = "SHENGJI_PV_WIDE_LEAD_ADMISSION"
-AWL_FLAG = "SHENGJI_PV_ADAPTIVE_WORLDS_LEADS"
 WLA_KEYS = {"wide_lead_admission_k", "wide_lead_admission_applied"}
 WIDE = pv.WIDE_LEAD_K
 W = 8
+
+
+class ConstantEvaluator:
+    """Every leaf 0.5."""
+    backend = "numpy"
+    max_batch = 128
+
+    def score(self, leaves, seat):
+        return np.full(len(leaves), 0.5)
 
 
 class Main944(pv.PVSearchBot):
@@ -71,25 +77,18 @@ class Main944(pv.PVSearchBot):
         draw_keys = getattr(self, "_draw_keys", None) or ()
         budgeted = [i for i in chosen if tuple(sorted(actions[i])) not in draw_keys]
         if len(budgeted) > self._adaptive["k_used"] + FORCED_EXTRA_SLOTS \
-                or self._adaptive["k_used"] > max(self.candidates, self.candidates_lead_multi):
+                or self._adaptive["k_used"] > self.candidates:
             raise PVSearchPolicyError("admission exceeded the candidate budget",
                                       stage="admission_budget")
         admitted = [actions[i] for i in chosen]
-        if self.adaptive_worlds_leads:
-            self._adaptive_worlds = None
-        if self.adaptive_worlds or (self.adaptive_worlds_leads and leading(rnd)):
-            means, batches, winner, played, evaluations = self._adaptive_worlds_decision(
-                rnd, seat, admitted, worlds, started, check_budget,
-                [float(preferences[i]) for i in chosen])
-        else:
-            means, batches = self._value_means(rnd, seat, admitted, worlds, check_budget)
-            evaluations = len(worlds) * len(admitted)
-            if check_budget is not None:
-                check_budget()
-            winner = self._select(rnd, seat, admitted, means, worlds=worlds,
-                                  check_budget=check_budget,
-                                  priors=[float(preferences[i]) for i in chosen])
-            played = self._swap_doomed_throw(rnd, seat, admitted[winner], worlds, check_budget)
+        means, batches = self._value_means(rnd, seat, admitted, worlds, check_budget)
+        evaluations = len(worlds) * len(admitted)
+        if check_budget is not None:
+            check_budget()
+        winner = self._select(rnd, seat, admitted, means, worlds=worlds,
+                              check_budget=check_budget,
+                              priors=[float(preferences[i]) for i in chosen])
+        played = self._swap_doomed_throw(rnd, seat, admitted[winner], worlds, check_budget)
         self.last_decision_record = {
             "schema": RECORD_SCHEMA, "policy": getattr(self, "policy_name", None),
             "worlds": len(worlds), "sample_attempts": attempts, "actions": len(actions),
@@ -108,7 +107,6 @@ class Main944(pv.PVSearchBot):
             **self._tiebreak_record(),
             **self._lead_tiebreak_record(),
             **self._doomed_throw_record(),
-            **self._adaptive_worlds_record(),
         }
         return list(played)
 
@@ -122,7 +120,7 @@ def _bot(cls, seat, rules, evaluator, candidates=8, **flags):
 
 def _timeless(record):
     return {k: v for k, v in record.items()
-            if k not in ("seconds", "adaptive_worlds_base_seconds")}
+            if k != "seconds"}
 
 
 def _without_rule(record):
@@ -137,7 +135,7 @@ SELF_PLAY_SEEDS = tuple(range(707001, 707005))
 @pytest.mark.parametrize("rules", [RELEASE42_RULES, {}], ids=["release42", "bare"])
 def test_off_is_main_follows_are_off_and_leads_are_k32_over_self_play(rules):
     evaluator = HashNoiseEvaluator()
-    leads = follows = wide_leads = lead_changed = awl_triggered = 0
+    leads = follows = wide_leads = lead_changed = 0
     for seed in SELF_PLAY_SEEDS:
         rnd = _fresh_round(seed)
         arms = {
@@ -146,12 +144,6 @@ def test_off_is_main_follows_are_off_and_leads_are_k32_over_self_play(rules):
             "wla": [_bot(pv.PVSearchBot, s, rules, evaluator, wide_lead_admission=True)
                     for s in range(4)],
             "k32": [_bot(pv.PVSearchBot, s, rules, evaluator, candidates=WIDE) for s in range(4)],
-            "awl": [_bot(pv.PVSearchBot, s, rules, evaluator, adaptive_worlds_leads=True)
-                    for s in range(4)],
-            "wla_awl": [_bot(pv.PVSearchBot, s, rules, evaluator, wide_lead_admission=True,
-                             adaptive_worlds_leads=True) for s in range(4)],
-            "k32_awl": [_bot(pv.PVSearchBot, s, rules, evaluator, candidates=WIDE,
-                             adaptive_worlds_leads=True) for s in range(4)],
         }
         while rnd.phase == "play":
             seat = rnd.turn
@@ -170,8 +162,8 @@ def test_off_is_main_follows_are_off_and_leads_are_k32_over_self_play(rules):
             assert not WLA_KEYS & set(rec["off"])
             if is_lead:
                 leads += 1
-                # (b) a lead is the K=32 recipe's lead, alone and under awl
-                for wide, k32 in (("wla", "k32"), ("wla_awl", "k32_awl")):
+                # (b) a lead is the K=32 recipe's lead
+                for wide, k32 in (("wla", "k32"),):
                     assert played[wide] == played[k32]
                     assert _without_rule(rec[wide]) == _timeless(rec[k32])
                     assert rng[wide] == rng[k32]
@@ -181,21 +173,17 @@ def test_off_is_main_follows_are_off_and_leads_are_k32_over_self_play(rules):
                     assert len(rec[wide]["admitted"]) <= WIDE + FORCED_EXTRA_SLOTS
                 wide_leads += len(rec["wla"]["admitted"]) > 8
                 lead_changed += played["wla"] != played["off"]
-                awl_triggered += rec["wla_awl"]["adaptive_worlds_triggered"]
             else:
                 follows += 1
                 # (b) a follow is the flag-off follow, byte for byte
                 assert played["wla"] == played["off"]
                 assert _strip(rec["wla"]) == _strip(rec["off"]) and rng["wla"] == rng["off"]
                 assert not WLA_KEYS & set(rec["wla"])
-                assert played["wla_awl"] == played["awl"]
-                assert _timeless(rec["wla_awl"]) == _timeless(rec["awl"])
-                assert rng["wla_awl"] == rng["awl"]
             rnd.play(seat, played["off"])
-    assert leads >= 25 and follows >= 75 and wide_leads > 0 and awl_triggered > 0
+    assert leads >= 25 and follows >= 75 and wide_leads > 0
     print(f"\nwide_lead_admission census [{'release42' if rules else 'bare'}]: "
           f"leads={leads} follows={follows} wide_leads={wide_leads} "
-          f"lead_played_changed={lead_changed} awl_triggered={awl_triggered}")
+          f"lead_played_changed={lead_changed}")
 
 
 # ------------------------------------------------------- (c) the real admission path
@@ -260,9 +248,8 @@ def test_bare_lead_admits_32_as_a_superset_of_the_8_in_order():
     assert not WLA_KEYS & set(narrow)
 
 
-@pytest.mark.parametrize("forced", [False, True], ids=["release42", "release42+fs"])
-def test_lead_with_diversity_anchor_and_forced_extras_is_the_k32_ballot(forced):
-    rules = {**RELEASE42_RULES, "admit_forced_single": forced, "small_joker_guard": True}
+def test_lead_with_diversity_and_anchor_is_the_k32_ballot():
+    rules = {**RELEASE42_RULES, "small_joker_guard": True}
     rnd = state()
     wide_bot = _served(wide_lead_admission=True, **rules)
     k32_bot = _served(candidates=WIDE, **rules)
@@ -270,14 +257,11 @@ def test_lead_with_diversity_anchor_and_forced_extras_is_the_k32_ballot(forced):
     p_k32, k32 = _decide(k32_bot, rnd)
     assert p_wide == p_k32 and _without_rule(wide) == _timeless(k32)
     chosen = wide["admitted_indices"]
-    extras = wide.get("forced_single_added", [])
-    assert len(chosen) == WIDE + len(extras) <= WIDE + FORCED_EXTRA_SLOTS
+    assert len(chosen) == WIDE
     assert "diversity_skipped" in wide and not set(wide["diversity_skipped"]) & set(chosen)
     # slot 0 is the lead anchor rule's choice, recorded as served
     assert "lead_anchor_applied" in wide
     assert sorted(wide["admitted"][0]) == sorted(wide["lead_anchor_to"].split(" "))
-    if forced:
-        assert chosen[WIDE:] == extras
     assert wide["wide_lead_admission_k"] == WIDE
 
 
@@ -318,7 +302,7 @@ def test_candidate_limit_is_32_on_a_lead_and_unchanged_elsewhere():
     on, off = _served(wide_lead_admission=True), _served()
     assert on._candidate_limit(lead) == WIDE
     assert on._candidate_limit(follow) == off._candidate_limit(lead) \
-        == off._candidate_limit(follow) == max(8, off.candidates_lead_multi) == 16
+        == off._candidate_limit(follow) == off.candidates == 8
 
 
 def _padded(bot, extra):
@@ -361,47 +345,13 @@ def test_a_follow_keeps_the_harness_budget():
         _decide(bot, rnd)
 
 
-# ------------------------------------------------------- (e) with awl, under a budget
+# ------------------------------------------------------- (e) under a budget
 
 @pytest.fixture
 def clock(monkeypatch):
     fake = FakeClock()
     monkeypatch.setattr(pv, "time", types.SimpleNamespace(perf_counter=fake.perf_counter))
     return fake
-
-
-def test_awl_rescores_the_wide_ballot_on_4w():
-    bot = _served(ConstantEvaluator(), wide_lead_admission=True, adaptive_worlds_leads=True)
-    _, rec = _decide(bot)
-    n = len(rec["admitted"])
-    assert n == WIDE and rec["wide_lead_admission_k"] == WIDE
-    assert rec["adaptive_worlds_triggered"] is True
-    assert rec["adaptive_worlds_total"] == 4 * W
-    assert rec["value_evaluations"] == 4 * W * n
-
-
-def test_awl_start_guard_skips_when_the_wide_base_pass_passes_half(clock):
-    # the wide base pass is two batches (8 worlds x 32 = 256 leaves, batch 128):
-    # 2 s + 4 s of a 10 s budget, so the extra stage is past its 50% start share
-    bot = _served(ClockEvaluator(clock, [2.0, 4.0], inner=ConstantEvaluator()), budget=10.0,
-                  wide_lead_admission=True, adaptive_worlds_leads=True)
-    played, rec = _decide(bot)
-    assert rec["schema"] == RECORD_SCHEMA and rec["work_complete"] is True
-    assert rec["value_batches"] == 2 and len(rec["admitted"]) == WIDE
-    assert rec["adaptive_worlds_triggered"] is True
-    assert rec["adaptive_worlds_skipped_budget"] is True
-    assert rec["adaptive_worlds_total"] == W and rec["value_evaluations"] == W * WIDE
-    assert played == rec["played"]
-
-
-def test_awl_soft_deadline_keeps_the_wide_base_decision(clock):
-    # base 1 s; the first extra round's first batch runs to 9 s (soft 8 of 10)
-    bot = _served(ClockEvaluator(clock, [0.5, 0.5, 7.0], inner=ConstantEvaluator()),
-                  budget=10.0, wide_lead_admission=True, adaptive_worlds_leads=True)
-    played, rec = _decide(bot)
-    assert rec["schema"] == RECORD_SCHEMA and rec["work_complete"] is True
-    assert rec["adaptive_worlds_abandoned"] is True
-    assert rec["value_evaluations"] == W * WIDE and played == rec["played"]
 
 
 def test_a_wide_base_pass_past_the_budget_falls_back_as_flag_off(clock):
@@ -439,8 +389,6 @@ def test_existing_names_unchanged_when_off(production_package):
         extra = {} if raw is None else {FLAG: raw}
         assert names({**RELEASE38_ENV, **extra}) == [RELEASE38_NAME]
         assert names({**RELEASE42_ENV, **extra}) == [RELEASE42_NAME]
-        assert names({**RELEASE42_ENV, "SHENGJI_PV_ADAPTIVE_WORLDS": "1", **extra}) == [AW_NAME]
-        assert names({**RELEASE42_ENV, AWL_FLAG: "1", **extra}) == [AWL_NAME]
     config = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0)
     assert pv.recipe_digest(config) == "4a09aef5"
     assert not {"wide_lead_admission", "wide_lead_k"} & set(pv.recipe_payload(config))
@@ -449,11 +397,9 @@ def test_existing_names_unchanged_when_off(production_package):
 def test_wla_token_in_the_width_slot_and_digest_when_on(production_package):
     on, = names({**RELEASE42_ENV, FLAG: "1"})
     assert on.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-wla-la-dts-r") and "-bury-hybrid-" in on
-    both, = names({**RELEASE42_ENV, FLAG: "1", AWL_FLAG: "1"})
-    assert both.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-wla-la-dts-awl-r")
-    assert len({on, both, RELEASE42_NAME, AWL_NAME}) == 4
+    assert on != RELEASE42_NAME
     tokens = [t for _, t in pv.RULE_TOKENS]
-    assert tokens[tokens.index("ak16"):tokens.index("la") + 1] == ["ak16", "wla", "efk12", "pfs", "pfso", "pfb", "la"]
+    assert tokens[tokens.index("wla"):tokens.index("la") + 1] == ["wla", "efk12", "pfs", "pfso", "pfb", "la"]
     assert pv.RULE_FLAGS["WIDE_LEAD_ADMISSION"] == "wide_lead_admission"
     base = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0)
     wla = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0,
@@ -483,23 +429,11 @@ def test_bad_values_are_refused():
         _served(wide_lead_admission="1")
 
 
-def test_adaptive_k_is_refused(production_package):
-    both = pv.PVSearchConfig(checkpoint_sha256="f" * 64, wide_lead_admission=True,
-                             adaptive_k=True)
-    with pytest.raises(PVSearchPolicyError, match="are exclusive"):
-        pv.recipe_payload(both)
-    with pytest.raises(PVSearchPolicyError, match="are exclusive"):
-        _served(wide_lead_admission=True, adaptive_k=True)
-    with pytest.raises(PVSearchPolicyError, match="are exclusive"):
-        names({**RELEASE42_ENV, FLAG: "1", "SHENGJI_PV_ADAPTIVE_K": "1"})
-
-
 def test_saved_panel_without_the_field_still_binds():
     from test_panel_rank_root import inputs
     from shengji.eval import panel_rank_root
     panel, fixture, bot = inputs()
-    for field in ("doomed_throw_swap", "small_joker_guard", "adaptive_worlds",
-                  "adaptive_worlds_leads", "wide_lead_admission"):
+    for field in ("doomed_throw_swap", "small_joker_guard", "wide_lead_admission"):
         del panel['config'][field]
     root = panel_rank_root.bind_panel_rank_root(panel, fixture, bot)
     assert root.turn == fixture.seat

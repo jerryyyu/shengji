@@ -31,7 +31,6 @@ from test_cwv_leaf_policy_first_trick import bury_state
 from test_pv_belief_worlds import package  # noqa: F401
 from test_pv_doomed_throw_reselect import HashNoiseEvaluator
 from test_pv_lead_confirm import OutsideBallotEvaluator, _lead, _prime, short_loving_scores
-from test_policy_world_search import state
 from test_pv_leaf_greedy_finish import R46_RULES, leaf_bot
 from test_world_history_legal import W, fixture, served
 
@@ -146,42 +145,6 @@ def test_serving_budget_gate_consumes_later_draw_failures(package, monkeypatch, 
                          {"SHENGJI_PV_SERVING_BUDGET_SECONDS": "3"})
     assert result["belief_fallback_all_draws"] == record["belief_fallback_all_draws"]
     assert result["failures"] == (["belief_all_draws_fallback_or_missing"] if degrade else [])
-
-
-def _adaptive_bot(package):
-    bot = _belief(served(worlds=8, adaptive_worlds=True, belief_worlds=True,
-                         belief_sha256=package["sha256"], **WHL), package)
-    bot.evaluator = HashNoiseEvaluator()
-    return bot
-
-
-def _adaptive_root(package):
-    """The first state of the self-play from ``state()`` whose decision runs
-    the adaptive stage's draws."""
-    rnd = state()
-    while rnd.phase == "play":
-        seat = rnd.turn
-        bot = _adaptive_bot(package)
-        cards = bot.decide_play(copy.deepcopy(rnd), seat)
-        if bot.last_decision_record.get("adaptive_worlds_total", 0) > 8:
-            return rnd, seat
-        rnd.play(seat, cards)
-    pytest.fail("no decision of the self-play runs the adaptive stage")
-
-
-def test_an_adaptive_worlds_draw_that_falls_back_is_counted(package, monkeypatch):
-    now, seat = _adaptive_root(package)
-    bot = _adaptive_bot(package)
-    _fail_belief_after_first_draw(monkeypatch)
-    bot.decide_play(copy.deepcopy(now), seat)
-    rec = bot.last_decision_record
-    assert rec["adaptive_worlds_triggered"] and rec.get("adaptive_worlds_total", 0) > 8, \
-        "the fixture must reach the adaptive stage's draws"
-    extra = rec["world_draws_by_stage"]["adaptive_worlds"]
-    assert extra == pv.ADAPTIVE_WORLDS_EXTRA_ROUNDS and rec["belief_fallback"] == 0
-    assert rec["belief_fallback_by_stage"] == {"base": 0, "lead_confirm": 0,
-                                               "adaptive_worlds": extra}
-    assert rec["belief_fallback_any"] == 1
 
 
 def test_a_base_draw_fallback_is_counted_in_both_fields(package, monkeypatch):

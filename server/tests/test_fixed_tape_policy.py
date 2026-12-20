@@ -138,8 +138,7 @@ def test_release38_adapter_is_bound_to_production_environment(monkeypatch):
     bot = pv.PVSearchBot(predict, evaluator=ZeroEvaluator(), version=2,
                          config=config, checkpoint='/dev/null', seed=17)
     assert (bot.cap, bot.candidates, bot.max_per_structure) == (4000, 8, 2)
-    assert (bot.admission_diversity, bot.lead_anchor,
-            bot.admit_forced_single, bot.adaptive_k) == (True, True, False, False)
+    assert (bot.admission_diversity, bot.lead_anchor) == (True, True)
     assert config.worlds == 64 and config.refusal_constraints and config.tiebreak_points
     _, root, anchor, capture = _admission_fixture('follow')
     result = release38_admission(root, root.turn, capture)

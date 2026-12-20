@@ -637,10 +637,7 @@ def test_lp_token_digest_and_payload_when_on(production_package):
     assert lp.startswith("pv-search-491ee4bf-w64-k8-lp-r") and "-bury-hybrid-" in lp
     candidate, = names({**COMBO_LA_ENV, FLAG: "1"})
     assert candidate.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-lp-r")
-    every, = names({**COMBO_LA_ENV, "SHENGJI_PV_ADMIT_FORCED_SINGLE": "1",
-                    "SHENGJI_PV_ADAPTIVE_K": "1", FLAG: "1"})
-    assert every.startswith("pv-search-491ee4bf-w64-k8-div-fs-rc-tb-ak16-la-lp-r")
-    assert len({lp, candidate, every, PRODUCTION_NAME, COMBO_NAME, COMBO_LA_NAME}) == 6
+    assert len({lp, candidate, PRODUCTION_NAME, COMBO_NAME, COMBO_LA_NAME}) == 5
     config = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0)
     assert pv.recipe_digest(config) == "4a09aef5"
     assert not {"lead_tiebreak_prior", "lead_tiebreak_epsilon"} & set(pv.recipe_payload(config))
@@ -651,8 +648,8 @@ def test_lp_token_digest_and_payload_when_on(production_package):
     assert "tiebreak_epsilon" not in payload
     assert pv.recipe_digest(on) != "4a09aef5"
     assert pv.RULE_FLAGS["LEAD_TIEBREAK_PRIOR"] == "lead_tiebreak_prior"
-    assert pv.RULE_TOKENS[-17] == ("lead_tiebreak_prior", "lp")   # dts, sjg (#707 S4), aw, awl, dtr, dtrx, vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx follow
-    assert [t for _, t in pv.RULE_TOKENS] == ["div", "fs", "rc", "rcec", "whl", "whd", "wht", "bw", "bwc", "bwf", "bwdcl", "bwpt", "pcaps", "hvf", "tb", "fla", "ele", "elt", "elp", "elm", "elst", "ak16", "wla", "efk12", "pfs", "pfso", "pfb", "la", "lp", "dts", "sjg", "aw", "awl", "dtr", "dtrx", "vd", "vdef", "vde", "vdsb", "vdpw", "vdw", "asap", "lpft", "lgf", "lgfx"]
+    assert pv.RULE_TOKENS[-15] == ("lead_tiebreak_prior", "lp")   # dts, sjg, dtr, dtrx, vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx follow
+    assert [t for _, t in pv.RULE_TOKENS] == ["div", "rc", "rcec", "whl", "whd", "wht", "bw", "bwc", "bwf", "bwdcl", "bwpt", "pcaps", "hvf", "tb", "fla", "ele", "elt", "elp", "elm", "elst", "wla", "efk12", "pfs", "pfso", "pfb", "la", "lp", "dts", "sjg", "dtr", "dtrx", "vd", "vdef", "vde", "vdsb", "vdpw", "vdw", "asap", "lpft", "lgf", "lgfx"]
     assert served(lead_tiebreak_prior=True).lead_tiebreak_prior is True
     assert served().lead_tiebreak_prior is False
 
@@ -668,9 +665,8 @@ def test_env_flag_refuses_anything_but_0_or_1(bad):
 
 # ------------------------------------------------------- (j) harvest
 
-ALL_OTHER_RULES = dict(admission_diversity=True, admit_forced_single=True,
-                       refusal_constraints=True, tiebreak_points=True, adaptive_k=True,
-                       lead_anchor=True)
+ALL_OTHER_RULES = dict(admission_diversity=True, refusal_constraints=True,
+                       tiebreak_points=True, lead_anchor=True)
 
 
 @pytest.mark.parametrize("others", [False, True], ids=["alone", "every-rule"])

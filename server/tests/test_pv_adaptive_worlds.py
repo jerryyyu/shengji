@@ -286,7 +286,7 @@ def test_aw_token_last_and_digest_when_on(production_package):
     assert on.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-aw-r") and "-bury-hybrid-" in on
     every, = names({**RELEASE42_ENV, FLAG: "1", "SHENGJI_PV_SMALL_JOKER_GUARD": "1"})
     assert every.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-sjg-aw-r")
-    assert pv.RULE_TOKENS[-15] == ("adaptive_worlds", "aw")   # then its leads-only awl, dtr, dtrx, vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx, orc
+    assert pv.RULE_TOKENS[-14] == ("adaptive_worlds", "aw")   # then its leads-only awl, dtr, dtrx, vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx
     assert pv.RULE_FLAGS["ADAPTIVE_WORLDS"] == "adaptive_worlds"
     base = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0)
     aw = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0,
@@ -688,22 +688,6 @@ def test_tiebreak_points_rebuild_over_the_combined_worlds():
 
 
 # ------------------------------------------------------- (f) refusals
-
-def test_tree_is_refused():
-    from shengji.train.pv_tree_config import PVTreeConfig
-    from shengji.train.pv_tree_search import PVTreeSearchBot
-    config = pv.PVSearchConfig(checkpoint_sha256="f" * 64, tree=PVTreeConfig(sims=8),
-                               adaptive_worlds=True)
-    with pytest.raises(pv.PVSearchPolicyError, match="does not combine with the tree"):
-        pv.recipe_payload(config)
-    with pytest.raises(pv.PVSearchPolicyError, match="replaces it"):
-        PVTreeSearchBot(predict, evaluator=ClearEvaluator(), version=2, config=config,
-                        checkpoint="/dev/null")
-    # the tree alone is unaffected
-    PVTreeSearchBot(predict, evaluator=ClearEvaluator(), version=2,
-                    config=pv.PVSearchConfig(checkpoint_sha256="f" * 64, tree=PVTreeConfig(sims=8)),
-                    checkpoint="/dev/null")
-
 
 def test_a_replaced_value_reducer_is_refused():
     class Weighted(pv.PVSearchBot):

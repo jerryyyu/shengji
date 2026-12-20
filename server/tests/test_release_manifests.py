@@ -284,28 +284,19 @@ def test_release55_wiring_matches_its_manifest(release50_packages, release55_pai
 
 
 @pytest.mark.usefixtures("served_functions")
-def test_release56_pinned_packages_build_the_live_bot(release50_packages, release56_pair):
-    manifest = releases.load(56)
+@pytest.mark.parametrize("release", [56, 57])
+def test_pinned_packages_build_the_live_bot(release50_packages, release56_pair, release):
+    manifest = releases.load(release)
     paths = {
         "g3a-e04-f4f4127e": release50_packages["value"],
         "p0-ft1-1fa201b2": release50_packages["prior"],
         "ut-rt5-a-d87eed7e": release56_pair["unified"],
         "ut-rt5-a-belief-1885595c": release56_pair["belief"],
     }
-    _check_wiring(manifest, paths)
-
-
-@pytest.mark.usefixtures("served_functions")
-def test_release57_pinned_packages_build_the_live_bot(release50_packages, release56_pair):
-    manifest = releases.load(57)
-    paths = {
-        "g3a-e04-f4f4127e": release50_packages["value"],
-        "ut-rt5-a-d87eed7e": release56_pair["unified"],
-        "ut-rt5-a-belief-1885595c": release56_pair["belief"],
-    }
-    report = _check_wiring(manifest, paths)
-    # every package is local, so the build made all the server's boot registrations
-    assert report["registration"] == "server"
+    report = _check_wiring(manifest, {k: v for k, v in paths.items() if k in manifest["packages"]})
+    # release 57 has every package local, so the build made all the server's boot registrations;
+    # release 56's JS-M1 is not fetched
+    assert report["registration"] == ("server" if release == 57 else "pv-search")
 
 
 class _StampBot:
@@ -518,6 +509,14 @@ def test_served_bot_is_release57(release50_packages, release56_pair, monkeypatch
     bot.belief_model.logits(inputs)
     assert bot.belief_model.shared and another.belief_model.shared == {}
 
+    # the rollback, release 56, binds FT1 on the same encoder version; every stage's packages agree
+    name, rollback = r53_served_bot(release50_packages, release56_pair, monkeypatch, env=release_env(56))
+    assert name == rollback.policy_name == RELEASE56
+    assert rollback.prior_sha256 == PRIOR_SHA == rollback.predict.sha256
+    assert rollback.bury_recipe_identity["prior_sha256"] == PRIOR_SHA
+    assert int(rollback.version) == int(bot.version)
+    assert all(rollback.model_ids(stage) == bot.model_ids(stage) for stage in ("declare", "bury", "play"))
+
 
 def test_served_lead_runs_on_the_unified_slots_through_the_server_path(
         release50_packages, release56_pair, tmp_path, monkeypatch, served_functions):
@@ -567,19 +566,6 @@ def test_served_lead_runs_on_the_unified_slots_through_the_server_path(
     assert unified["value_rows"] > 0 and unified["value_left"] == 0
     assert unified["reply_left"] == 0
     assert "singleton_challenger_applied" in record and "lead_confirm_status" not in record
-
-
-def test_rollback_to_release56_rebinds_ft1_on_the_same_encoder(
-        release50_packages, release56_pair, monkeypatch, served_functions):
-    name, bot = r53_served_bot(release50_packages, release56_pair, monkeypatch, env=release_env(56))
-    assert name == bot.policy_name == RELEASE56
-    assert bot.prior_sha256 == PRIOR_SHA and bot.predict.sha256 == PRIOR_SHA
-    assert bot.bury_recipe_identity["prior_sha256"] == PRIOR_SHA
-    _, served = r53_served_bot(release50_packages, release56_pair, monkeypatch, env=release_env(57))
-    assert int(bot.version) == int(served.version)
-    assert bot.model_ids("play") == served.model_ids("play")
-    assert bot.model_ids("declare") == served.model_ids("declare")
-    assert bot.model_ids("bury") == served.model_ids("bury")
 
 
 def test_rollback_to_release55_restores_the_rt4_pair(

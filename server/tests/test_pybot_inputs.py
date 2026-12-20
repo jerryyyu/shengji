@@ -82,6 +82,23 @@ def _package(tree: Path):
         "CODESIGNING_FOLDER_PATH": str(app)})
 
 
+def test_site_packages_keep_runtime_and_licenses_without_build_inputs(tree):
+    site = tree / "web/ios/pybot/site/iphonesimulator/numpy"
+    staged = tree / "App.app/python/app_packages/numpy"
+    site.mkdir()
+    staged.mkdir(parents=True)
+    runtime = ["__init__.py", "core.so", "LICENSE.txt", "data.npy"]
+    development = ["core.a", "core.pyi", "core.pxd", "core.h"]
+    for name in runtime + development:
+        (site / name).write_text(name)
+    for name in development:
+        (staged / name).write_text("stale")
+    _, out = _package(tree)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert {file.name: file.read_text() for file in staged.iterdir()} == {name: name for name in runtime}
+    assert all((site / name).exists() for name in development)
+
+
 def test_unchanged_sources_are_reused_and_the_bundle_identity_printed(tree):
     assert _check(tree, "payload").returncode == 0
     assert _check(tree, "fast").returncode == 0

@@ -298,7 +298,7 @@ def round_ended(room: Any, result: Any, finish: "accounts.RoundFinish | None" = 
         _submit("record_round_end", link.id, link.last_result, incomplete=link.incomplete)
     finish = finish or accounts.round_finish(room)
     if finish.accounts:
-        _submit("record_play_days", finish)
+        _submit("record_round_finish", finish)
 
 
 @_guarded

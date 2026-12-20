@@ -131,7 +131,7 @@ BOT_ANCHORS = {"advanced": ADVANCED_BOT_RATING, "standard": STANDARD_BOT_RATING,
 # about twice a preset banker's.
 BANKER_ADVANTAGE_DECLARED = 80.0
 BANKER_ADVANTAGE_PRESET = 40.0
-PROVISIONAL_ROUNDS = 20   # the "new" label only, over all online rounds (``rounds_played_by``); one K for all
+PROVISIONAL_ROUNDS = 20   # the "new" label only, over finished online rounds (``users.online_rounds``); one K
 K = 40.0
 # Attackers who reach 80 to 115 points take the deal but gain no level.
 TAKEOVER_WIN_SCORE = 0.6
@@ -366,7 +366,7 @@ def apply_round(store: accounts.Store, rec: RoundRecord,
                     (after, p.user_id))
                 out[p.user_id] = {"rating": after, "delta": delta}
             if rec.finish is not None:
-                accounts.write_play_days(conn, rec.finish)
+                accounts.write_round_finish(conn, rec.finish)
             conn.execute("COMMIT")
         except Exception:
             conn.execute("ROLLBACK")
@@ -389,7 +389,7 @@ def set_visible(store: accounts.Store, user_id: int, visible: bool) -> bool:
 
 def _player_rows(conn, since: int) -> list[dict]:
     rows = conn.execute(
-        """SELECT u.id, u.name, u.display_name, u.rating, u.rated_rounds,
+        """SELECT u.id, u.name, u.display_name, u.rating, u.rated_rounds, u.online_rounds,
                   u.leaderboard_visible, u.look_companion, u.look_colour,
                   COALESCE(SUM(CASE WHEN e.created_at >= ? THEN e.delta END), 0) AS week_delta,
                   COUNT(CASE WHEN e.created_at >= ? THEN 1 END) AS week_rounds,
@@ -464,12 +464,12 @@ def _streaks(conn, user_ids: Iterable[int], today: int) -> dict[int, int]:
 def _public_row(row: Mapping[str, Any], rank: int | None, you: bool,
                 moves: Mapping[int, int] | None = None,
                 owned: Mapping[int, frozenset[str]] | None = None,
-                streaks: Mapping[int, int] | None = None, played: Mapping[int, int] | None = None) -> dict:
+                streaks: Mapping[int, int] | None = None) -> dict:
     """One leaderboard row: the display name, the look (``accounts.shown_look``
     held to the account's products in ``owned``) and numbers only, never the
     account id or email. ``streak`` is the account's day streak
     (``day_streak``) over its online rounds; ``active_this_week`` says it
-    had a rated round in the last seven days; ``provisional`` reads ``played``."""
+    had a rated round in the last seven days."""
     return {
         "rank": rank,
         "name": accounts.effective_name(row) or "Player",
@@ -477,7 +477,7 @@ def _public_row(row: Mapping[str, Any], rank: int | None, you: bool,
         "rounds": int(row["rated_rounds"]),
         "levels_per_round": round(float(row["levels_per_round"] or 0.0), 2),
         "week_rank_move": moves.get(row["id"]) if moves is not None else None,
-        "provisional": (played or {}).get(row["id"], 0) < PROVISIONAL_ROUNDS,
+        "provisional": int(row["online_rounds"]) < PROVISIONAL_ROUNDS,
         "you": you,
         "look": accounts.shown_look(row, (owned or {}).get(row["id"], frozenset())),
         "streak": (streaks or {}).get(row["id"], 0),
@@ -527,25 +527,25 @@ def leaderboard(store: accounts.Store, period: str, viewer: int | None,
     rated round in the last seven days ("week", kept for older clients), plus
     the viewer's own row wherever it ranks. A week row carries
     ``week_rank_move`` (``_week_rank_moves``); an all-time row's is None, as
-    no client draws it. Every row carries ``streak`` (``day_streak``) and
-    ``provisional``, read only for the rows returned, and ``active_this_week``."""
+    no client draws it. Every row carries ``streak`` (``day_streak``), read
+    only for the rows returned, and ``active_this_week``."""
     t = int(now if now is not None else time.time())
     with closing(store._open()) as conn:
         players = _player_rows(conn, t - WEEK_SECONDS)
         players, moves = _period_rows(players, period)
         shown = _shown(players)
         mine = next((r for r in players if r["id"] == viewer), None) if viewer is not None else None
-        ids = [r["id"] for r in [*shown, *([mine] if mine else [])]]
-        streaks, played = _streaks(conn, ids, accounts.et_day(t)), accounts.rounds_played_by(conn, ids)
+        streaks = _streaks(conn, [r["id"] for r in [*shown, *([mine] if mine else [])]],
+                           accounts.et_day(t))
     # a sold companion shows only while its account still owns it
     sold = [r["id"] for r in [*shown, *([mine] if mine else [])] if accounts.sold_look(r)]
     owned = store.owned_by(sold) if sold else {}
-    top = [_public_row(r, i + 1, r["id"] == viewer, moves, owned, streaks, played)
+    top = [_public_row(r, i + 1, r["id"] == viewer, moves, owned, streaks)
            for i, r in enumerate(shown)]
     me = None
     if viewer is not None:
         if mine is not None:
-            me = _public_row(mine, _rank_of(players, viewer), True, moves, owned, streaks, played)
+            me = _public_row(mine, _rank_of(players, viewer), True, moves, owned, streaks)
             me["visible"] = bool(mine["leaderboard_visible"])
     # ``anchor`` is the served bot, which plays every partner seat; the
     # relaxed levels' anchors are listed by level
@@ -570,7 +570,6 @@ def stats(store: accounts.Store, user_id: int, now: float | None = None) -> dict
             "SELECT * FROM rating_events WHERE user_id = ? ORDER BY created_at, id", (user_id,))]
         players = _player_rows(conn, t - WEEK_SECONDS)
         day_streak_now = _streaks(conn, [user_id], accounts.et_day(t))[user_id]
-        played = accounts.rounds_played_by(conn, [user_id])
     n = len(events)
     wins = sum(e["won"] for e in events)
     defending = [e for e in events if e["banker_team"]]
@@ -617,7 +616,7 @@ def stats(store: accounts.Store, user_id: int, now: float | None = None) -> dict
         "rating": int(round(user["rating"])),
         "rank": _rank_of(players, user_id) if n else None,
         "rounds": n,
-        "provisional": played.get(user_id, 0) < PROVISIONAL_ROUNDS,
+        "provisional": int(user["online_rounds"]) < PROVISIONAL_ROUNDS,
         "levels_per_round": round(sum(e["levels"] for e in events) / n, 2) if n else None,
         "won_pct": _pct(wins, n),
         "defender_won_pct": _pct(sum(e["won"] for e in defending), len(defending)),

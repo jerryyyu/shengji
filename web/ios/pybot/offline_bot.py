@@ -109,9 +109,6 @@ def verify_weights(env: dict) -> dict:
             want = env.get(key[:-len("_CKPT")] + "_SHA256")
             if want and want != got:
                 raise RuntimeError(f"{key}: {value} sha256 {got} != {want}")
-            # the shortlist checkpoint has no pin of its own: it is the CWV prior file
-            if key == "SHENGJI_CWV_SHORTLIST_CKPT" and got != env["SHENGJI_CWV_PRIOR_SHA256"]:
-                raise RuntimeError("shortlist checkpoint is not the pinned CWV prior file")
     return pins
 
 

@@ -73,12 +73,15 @@ case "$1" in
 esac
 """
 
+#: the served release binds no CWV prior, so ``/healthz`` reports ``prior: null``
 IDENTITY = {"bot": "pv-search-r51", "fast": True,
-            "prior": {"sha256": "0d17fd03" * 8, "threshold": 1, "top": 3},
+            "prior": None,
             "pv_search": {"sha256": "f4f4127e" * 8, "worlds": 8, "candidates": 8,
                           "budget_seconds": "1.0", "bury_arm": "heuristic",
                           "bury_budget_seconds": None,
                           "latency_switches": {"single_candidate_fast": False}}}
+#: a release that binds one (the older rollback targets) reports the whole package
+PRIOR = {"sha256": "0d17fd03" * 8, "threshold": 1, "top": 3}
 
 
 def _git(cwd, *args, env=None):
@@ -501,8 +504,8 @@ def test_a_failed_local_build_refuses_before_the_push(repo, tmp_path, env):
     {"rooms": False},
     {"rooms": "0"},
     {"rooms": -1},
-    {"prior": None},
     {"prior": {"error": "missing package"}},
+    {"prior": "0d17fd03" * 8},
     {"pv_search": {"sha256": "truncated"}},
 ])
 def test_invalid_health_refuses_real_cli(repo, tmp_path, env, phase, bad):
@@ -542,10 +545,23 @@ def test_new_room_after_deploy_does_not_invalidate_identity(repo, tmp_path, env)
     ("pv_search", "latency_switches"),
 ])
 def test_identity_requires_each_package_field(env, section, key):
-    health = json.loads(json.dumps({"ok": True, "rooms": 0, **IDENTITY}))
+    health = json.loads(json.dumps({"ok": True, "rooms": 0, **IDENTITY, "prior": PRIOR}))
     del health[section][key]
     result = _call("healthz_identity", json.dumps(health), "before", env=env)
     assert result.returncode != 0
+
+
+@pytest.mark.parametrize("prior", [None, PRIOR])
+def test_identity_carries_the_bot_and_an_unbound_or_bound_prior(env, prior):
+    health = {"ok": True, "rooms": 0, **IDENTITY, "prior": prior}
+    result = _call("healthz_identity", json.dumps(health), "before", env=env)
+    assert result.returncode == 0, result.stderr
+    identity = json.loads(result.stdout)
+    assert identity["bot"] == IDENTITY["bot"] and identity["prior"] == prior
+    del health["prior"]
+    assert _call("healthz_identity", json.dumps(health), "before", env=env).returncode != 0
+    health = {"ok": True, "rooms": 0, **IDENTITY, "prior": prior, "bot": "smart"}
+    assert _call("healthz_identity", json.dumps(health), "before", env=env).returncode != 0
 
 
 def test_rollback_command_uses_preserved_config_from_foreign_cwd(repo, tmp_path, env):

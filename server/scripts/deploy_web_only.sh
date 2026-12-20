@@ -202,13 +202,17 @@ require(isinstance(h.get("bot"), str) and h["bot"].startswith("pv-search-") and 
 require(integer(h.get("rooms"), 0), "rooms must be a nonnegative integer")
 if sys.argv[2] == "before":
     require(h["rooms"] == 0, "rooms = %s (need 0)" % h["rooms"])
-for key in ("prior", "pv_search"):
+# the CWV prior is reported even when unbound: null, or else a whole package
+require("prior" in h, "prior required (null when unbound)")
+packages = [("pv_search", ("worlds", "candidates"))]
+if h["prior"] is not None:
+    packages.append(("prior", ("threshold", "top")))
+for key, fields in packages:
     package = h.get(key)
     require(isinstance(package, dict) and "error" not in package, key + " package required")
     require(isinstance(package.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", package["sha256"]), key + " full sha256 required")
-for key, fields in (("prior", ("threshold", "top")), ("pv_search", ("worlds", "candidates"))):
     for field in fields:
-        require(integer(h[key].get(field), 1), key + "." + field + " must be positive integer")
+        require(integer(package.get(field), 1), key + "." + field + " must be positive integer")
 pv = h["pv_search"]
 require(isinstance(pv.get("bury_arm"), str) and bool(pv["bury_arm"].strip()), "bury_arm required")
 for key in ("budget_seconds", "bury_budget_seconds"):

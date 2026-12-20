@@ -257,9 +257,6 @@ def test_the_manifest_pins_the_weights_fly_toml_serves():
     for key, value in env.items():
         if key.endswith("_CKPT") and value.startswith(offline_bot.MODEL_PREFIX):
             served[Path(value).name] = env.get(key[:-len("_CKPT")] + "_SHA256")
-    # the shortlist checkpoint is the CWV prior file, pinned by the prior's sha256
-    shortlist = Path(env["SHENGJI_CWV_SHORTLIST_CKPT"]).name
-    served[shortlist] = served.get(shortlist) or env["SHENGJI_CWV_PRIOR_SHA256"]
     assert all(served.values())
     pinned = dict(reversed(line.split("  ", 1)) for line in
                   (PYBOT / "MANIFEST.sha256").read_text().splitlines() if line.endswith(".npz"))

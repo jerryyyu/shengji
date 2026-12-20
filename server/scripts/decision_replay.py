@@ -21,6 +21,11 @@ even then (its soft deadline is 0.8 of the lifted play budget), so the pure repl
 after `PLAY_LIMIT` plays, before any such endgame, and each engine has its own recording.
 The recordings come from the CI runner (Linux x86-64).
 
+A release whose decisions must equal an earlier release's under a new name (`RENAMED`) is
+checked against that release's recording: each decision record is digested again with the
+new bot name written as the recorded one (`renamed`), so every row, digests included, must
+still be identical.
+
 Usage::
 
     decision_replay.py record OUT --package-dir DIR   # write the recording
@@ -35,6 +40,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import hashlib
 import importlib
 import json
@@ -55,7 +61,10 @@ if TYPE_CHECKING:
     from shengji.api.server import Room
 
 SCHEMA = "decision-replay-v1"
-RELEASE = 56
+RELEASE = 57
+#: release -> the earlier release whose recording it must reproduce, the bot's name aside:
+#: release 57 is release 56 without the two packages no decision consults (JS-M1, FT1)
+RENAMED = {57: 56}
 #: engine -> (game seed, rounds): consecutive rounds carry the bot's memory and the levels
 #: forward
 GAMES = {"compiled": ((5, 2), (11, 2)), "pure": ((5, 1),)}
@@ -72,6 +81,8 @@ SELF_REGISTERING = ("shengji.train.pv_search_policy", "shengji.eval.served_confi
 CLOCK_SUFFIXES = ("seconds", "_ms")
 #: what a float becomes in the digested record
 FLOAT = "<float>"
+#: the rows that are decisions, each ending in its record's digest (`_Capture`)
+DECISIONS = ("declare", "bury", "play")
 
 type Row = list[object]
 
@@ -197,8 +208,8 @@ class _Served:
 
 def _served(package_dir: Path) -> _Served:
     """A package absent from ``package_dir`` keeps its volume path, as in
-    `releases.wiring`; the CI runners hold every package the stages name but not the
-    release-28 shortlist package, which only boot registrations of other bots name."""
+    `releases.wiring`; with every package present the build makes all the server's boot
+    registrations."""
     releases = importlib.import_module("shengji.releases")
     manifest = releases.load(RELEASE)
     paths = releases.package_paths(manifest, package_dir)
@@ -301,13 +312,17 @@ def replay(package_dir: Path, log_dir: Path) -> dict[str, object]:
     served = _served(package_dir)
     # Imported before the env is set, as in the release wiring tests: these modules also
     # register bots from the env at import, which `_build_bot` does explicitly, and no
-    # module reads a release-56 key at import.  A package absent here (keeping its volume
+    # module reads a release key at import.  A package absent here (keeping its volume
     # path) is then only named, never opened.
     server = importlib.import_module("shengji.api.server")
     for module in SELF_REGISTERING:
         importlib.import_module(module)
     os.environ.update(served.env)
     engine = _engine()
+    if engine == "pure":
+        # the server's boot path refuses pure-Python fallbacks (`require_all_native`); the
+        # pv-search registration alone builds the same bot
+        served = dataclasses.replace(served, full=False)
     print(f"engine: {engine}; boot registrations: {'all' if served.full else 'pv-search'}",
           flush=True)
     capture = _Capture(play_limit=PLAY_LIMIT[engine])
@@ -329,6 +344,38 @@ def dump(recording: dict[str, object]) -> str:
     assert isinstance(rows, list)
     body = ",\n".join(json.dumps(row) for row in rows)
     return json.dumps(head, sort_keys=True)[:-1] + ', "rows": [\n' + body + "\n]}\n"
+
+
+def _rename(value: object, old: str, new: str) -> object:
+    """``value`` with ``old`` written as ``new`` inside every string."""
+    if isinstance(value, dict):
+        return {key: _rename(item, old, new) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_rename(item, old, new) for item in value]
+    return value.replace(old, new) if isinstance(value, str) else value
+
+
+def renamed(observed: dict[str, object], expected: dict[str, object]) -> dict[str, object]:
+    """``observed`` as the bot of ``expected`` would have recorded it, when ``expected`` is
+    the release ``observed``'s is `RENAMED` from: the header takes ``expected``'s release
+    and bot name, and each decision row's digest is that of its record with the observed
+    bot name written as the recorded one.  Cards, committed rows and every other record
+    field stay as observed.  Raises `ReplayError` for any other pair of releases."""
+    if RENAMED.get(observed["release"]) != expected.get("release"):  # type: ignore[call-overload]
+        raise ReplayError(f"release {observed['release']} is not renamed from release "
+                          f"{expected.get('release')}")
+    old, new = observed["bot_name"], expected["bot_name"]
+    assert isinstance(old, str) and isinstance(new, str)
+    rows, records = observed["rows"], observed["records"]
+    assert isinstance(rows, list) and isinstance(records, list)
+    decisions = [index for index, row in enumerate(rows) if row[0] in DECISIONS]
+    if len(decisions) != len(records):
+        raise ReplayError(f"{len(decisions)} decision rows but {len(records)} records")
+    out = [list(row) for row in rows]
+    for index, record in zip(decisions, records, strict=True):
+        out[index][-1] = record_digest(_rename(record, old, new))
+    return {**observed, "release": expected["release"], "bot_name": new, "rows": out,
+            "records": [_rename(record, old, new) for record in records]}
 
 
 def differences(expected: dict[str, object], observed: dict[str, object]) -> list[str]:
@@ -382,7 +429,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.out is not None:
         args.out.write_text(dump(observed))
-    problems = differences(json.loads(args.file.read_text()), observed)
+    expected = json.loads(args.file.read_text())
+    if expected.get("release") != observed["release"]:
+        release = observed["release"]
+        try:
+            observed = renamed(observed, expected)
+        except ReplayError as error:
+            print(f"REFUSING: {error}", file=sys.stderr)
+            return 2
+        print(f"release {release} checked against release {expected['release']}'s recording, "
+              f"its bot name written as the recorded one")
+    problems = differences(expected, observed)
     for problem in problems[:40]:
         print(problem)
     if problems:

@@ -2,7 +2,7 @@
 
 import asyncio
 from collections import Counter
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -153,9 +153,20 @@ async def collect(
                     row["defender_drain_seconds"] = defender_waits
                     record = dict(seed=seed, mode=mode, row=row, deal_delay_seconds=srv.DEAL_DELAY,
                                   **evidence.finish())
-                    if started is not None:
-                        record["room_wall_s"] = perf_counter() - started
+                    _finish_timing(record, started)
                     yield record
+
+
+def _finish_timing(record: dict[str, Any], started: float | None) -> None:
+    if started is not None:
+        record["room_wall_s"] = perf_counter() - started
+
+
+def _play_elapsed(play: dict[str, Any], duration: float) -> float:
+    elapsed = play.get("elapsed_s")
+    if not room.dev.readout._timing(elapsed) or elapsed > duration:
+        raise ValueError("missing or invalid smoke play time")
+    return elapsed
 
 
 def _smoke_report(
@@ -187,8 +198,17 @@ def _smoke_report(
             "rooms_per_worker_minute": 60 * len(room_seconds) / sum(room_seconds), "work": result}
 
 
-def summarize(records, sides, seed0, count, *, max_play_fault_share: float | None = None, smoke: bool = False):
+def summarize_smoke(records: Iterable[dict[str, Any]], sides: dict[str, Any], span: tuple[int, int]) -> dict[str, Any]:
+    return _summarize(records, sides, span, smoke=True, max_play_fault_share=None)
+
+
+def summarize(records, sides, seed0, count, *, max_play_fault_share: float | None = None):
+    return _summarize(records, sides, (seed0, count), smoke=False, max_play_fault_share=max_play_fault_share)
+
+
+def _summarize(records, sides, span: tuple[int, int], *, smoke: bool, max_play_fault_share: float | None):
     """Score paired declaration policies against a common opponent."""
+    seed0, count = span
     readout = room.dev.readout
     expected = {(seed, mirror) for seed in range(seed0, seed0 + count) for mirror in (0, 1)}
     modes = tuple(mode for mode in sides if mode != "incumbent")
@@ -326,10 +346,7 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share: float | Non
             faults[mode][side]["played_turns"] += 1
             faults[mode][side]["play_fallbacks"] += play["fallback"]
             if smoke:
-                elapsed = play.get("elapsed_s")
-                if not readout._timing(elapsed) or elapsed > duration:
-                    raise ValueError("missing or invalid smoke play time")
-                smoke_play_seconds[side].append(elapsed)
+                smoke_play_seconds[side].append(_play_elapsed(play, smoke_room_seconds[-1]))
                 faults[mode][side]["belief_unobserved"] += belief_unobserved
             faults[mode][side]["belief_fallbacks"] += 0 if belief_unobserved else belief
         outcome = record["outcome"]

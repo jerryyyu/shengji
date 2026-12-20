@@ -39,18 +39,7 @@ def _validate_smoke_plan(plan: dict[str, Any]) -> None:
         raise ValueError("expected the reserved R57 smoke span, concurrency and pace")
 
 
-def _reservation(root: Path, digest: str) -> dict[str, Any]:
-    _hold(root)
-    plan = json.loads(_sealed(root / "reservation.json", META_BYTES, digest))
-    reader = plan["reader"]
-    path = Path(__file__).resolve()
-    if (plan["root"] != str(root) or root.resolve() != root or reader["path"] != str(path)
-            or reader["sha256"] != _sha(path) or not reader["name"]
-            or plan["producer_sha256"] != _sha(Path(strength.__file__))
-            or plan["room_sha256"] != _sha(Path(strength.room.__file__))
-            or plan["runtime_sha256"] != _sha(Path(strength.room.srv.__file__))
-            or not _span(plan["seed0"], plan["deals"])):
-        raise ValueError("strength reservation differs from the exact source or room span")
+def _validate_mode(plan: dict[str, Any]) -> bool:
     smoke = plan.get("smoke", False)
     if type(smoke) is not bool:
         raise ValueError("smoke mode must be a boolean")
@@ -95,6 +84,22 @@ def _reservation(root: Path, digest: str) -> dict[str, Any]:
                 or type(spec.get("include_r56", False)) is not bool
                 or (spec["report_sha256"] == student.NOMINATED_STUDENT_SHA256 and not spec.get("include_r56"))):
             raise ValueError("student strength reservation differs from its exact source or head")
+    return smoke
+
+
+def _reservation(root: Path, digest: str) -> dict[str, Any]:
+    _hold(root)
+    plan = json.loads(_sealed(root / "reservation.json", META_BYTES, digest))
+    reader = plan["reader"]
+    path = Path(__file__).resolve()
+    if (plan["root"] != str(root) or root.resolve() != root or reader["path"] != str(path)
+            or reader["sha256"] != _sha(path) or not reader["name"]
+            or plan["producer_sha256"] != _sha(Path(strength.__file__))
+            or plan["room_sha256"] != _sha(Path(strength.room.__file__))
+            or plan["runtime_sha256"] != _sha(Path(strength.room.srv.__file__))
+            or not _span(plan["seed0"], plan["deals"])):
+        raise ValueError("strength reservation differs from the exact source or room span")
+    smoke = _validate_mode(plan)
     pace = plan.get("deal_delay_seconds")
     if type(pace) not in (int, float) or not math.isfinite(pace) or not 0 < pace <= 0.2:
         raise ValueError("expected the reserved positive card cadence")
@@ -289,7 +294,7 @@ def read(root, reservation_sha256, terminal_sha256, reader):
 
     def analyze():
         if plan.get("smoke"):
-            result = strength.summarize(records(), sides, plan["seed0"], plan["deals"], smoke=True)
+            result = strength.summarize_smoke(records(), sides, (plan["seed0"], plan["deals"]))
             _hold(root)
             return result
         bar = plan["bar"]

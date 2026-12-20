@@ -302,13 +302,13 @@ def test_direct_packet_sealed_room(monkeypatch, tmp_path, smoke):
         play = records[0]["plays"][0]
         side = "ex" if play["seat"] % 2 == records[0]["row"]["mirror"] else "def"
         play.update(fallback=True, belief_fallback=None, elapsed_s=3)
-        faulted = strength.summarize(records, sides, seed, 1, smoke=True)["work"][side]
+        faulted = strength.summarize_smoke(records, sides, (seed, 1))["work"][side]
         assert faulted["play_fallbacks"] >= 1
         assert faulted["belief_unobserved"] >= 1
         assert faulted["play_elapsed_s"]["max"] >= 3
         play["elapsed_s"] = float("nan")
         with pytest.raises(ValueError, match="smoke play time"):
-            strength.summarize(records, sides, seed, 1, smoke=True)
+            strength.summarize_smoke(records, sides, (seed, 1))
     else:
         assert result["direct_levels"]["n"] == 1
         assert result["verdict"] == ("PASS" if result["direct_levels"]["lb95_one_sided"] > -0.010 else "FAIL")

@@ -1,4 +1,5 @@
 import json
+from contextlib import contextmanager
 
 import c2_fly as fly
 import pytest
@@ -105,9 +106,10 @@ def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch):
     root = tmp_path / "run"
     fake = Fake()
 
+    @contextmanager
     def connect(machine, name, timeout):
         assert machine == fake.machine["id"] and timeout > 0
-        return fly.Transfer(name, None, None, url="http://127.0.0.1:8888")
+        yield fly.Transfer(name, None, None, url="http://127.0.0.1:8888")
 
     async def drive(url, output, *, arm, drain_guest, fetch_log):
         self = drain_guest.__self__

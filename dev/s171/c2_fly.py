@@ -7,6 +7,7 @@ import os
 import re
 import time
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -157,23 +158,25 @@ class Session:
             },
         )
 
-    def measure(self, connect: Callable[[str, str, float], Transfer], policies: tuple[str, str]) -> str:
+    def measure(
+        self, connect: Callable[[str, str, float], AbstractContextManager[Transfer]], policies: tuple[str, str]
+    ) -> str:
         if len(set(policies)) != 2 or not all(policies):
             raise ValueError("expected two policies")
 
         def collect(machine: str, name: str, timeout: float) -> str:
             end = time.monotonic() + timeout
-            guest = connect(machine, name, timeout)
-            if guest.dest.name != name:
-                raise ValueError("wrong arm connection")
-            policy = policies[int(name.startswith("pooled-"))]
+            with connect(machine, name, timeout) as guest:
+                if guest.dest.name != name:
+                    raise ValueError("wrong arm connection")
+                policy = policies[int(name.startswith("pooled-"))]
 
-            async def read() -> str:
-                return await asyncio.wait_for(
-                    guest.collect(self.root, policy), min(end - time.monotonic(), self.remaining())
-                )
+                async def read() -> str:
+                    return await asyncio.wait_for(
+                        guest.collect(self.root, policy), min(end - time.monotonic(), self.remaining())
+                    )
 
-            return asyncio.run(read())
+                return asyncio.run(read())
 
         return self.run(collect)
 

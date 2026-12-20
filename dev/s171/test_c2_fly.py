@@ -133,3 +133,68 @@ def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch):
     (root / "teardown.json").write_text("{}")
     with pytest.raises(ValueError, match="teardown"):
         fly.read_timing(root, PLAN, pin, policies=policies)
+
+
+@pytest.mark.parametrize("phase", ["create", "destroy", "ambiguous"])
+def test_controller_signal_preserves_ownership_boundary(tmp_path, phase):
+    import signal
+
+    class Interrupted(Fake):
+        def __call__(self, *args, timeout):
+            result = super().__call__(*args, timeout=timeout)
+            if args[:2] == ("apps", "create") and phase != "destroy":
+                signal.raise_signal(signal.SIGHUP)
+                if phase == "ambiguous":
+                    raise TimeoutError
+            if args[:2] == ("apps", "destroy"):
+                signal.raise_signal(signal.SIGTERM)
+                signal.raise_signal(signal.SIGINT)
+            return result
+
+    fake = Interrupted()
+    root = tmp_path / "run"
+    handlers = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM)}
+    with pytest.raises(TimeoutError if phase == "ambiguous" else InterruptedError):
+        fly.Session(PLAN, root, fake).run(fake.collect)
+    assert all(signal.getsignal(s) == old for s, old in handlers.items())
+    assert fake.calls.count(("machine", "run")) == int(phase == "destroy")
+    assert fake.calls.count(("apps", "destroy")) == int(phase != "ambiguous")
+    assert (root / "teardown.json").exists() == (phase != "ambiguous")
+    assert not (root / "terminal.json").exists()
+
+
+def test_controller_signal_during_blocked_arm(tmp_path):
+    import multiprocessing
+    import signal
+    import time
+
+    from test_c2_watch import Guest
+
+    class Controller(fly.Session):
+        def remaining(self):
+            if list(self.root.glob("baseline-*/report.json")):
+                signal.raise_signal(signal.SIGTERM)
+            return super().remaining()
+
+    closed = []
+
+    @contextmanager
+    def connect(machine, name, timeout):
+        try:
+            yield Guest(name, None, None, url="http://127.0.0.1:8888")
+        finally:
+            closed.append(name)
+
+    fake = Fake()
+    root = tmp_path / "run"
+    session = Controller(PLAN, root, fake)
+    prior = set(multiprocessing.active_children())
+    session.deadline = time.monotonic() + 12
+    with pytest.raises(InterruptedError, match="controller signal"):
+        session.measure(connect, ("block", "pooled"))
+    assert set(multiprocessing.active_children()) <= prior
+    assert closed == fly.arm_ids(PLAN.token, 54)[:1]
+    assert (root / closed[0] / "report.json").exists()
+    assert fake.calls[-2:] == [("apps", "destroy"), ("apps", "list")]
+    assert (root / "teardown.json").exists()
+    assert not (root / "terminal.json").exists()

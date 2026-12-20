@@ -5,6 +5,7 @@ import multiprocessing
 import os
 import signal
 import time
+from collections.abc import Callable
 from multiprocessing.connection import Connection
 from pathlib import Path
 
@@ -23,7 +24,9 @@ def _client(guest: Transfer, root: Path, policy: str, *, writer: Connection) -> 
         writer.send_bytes(pin.encode("ascii"))
 
 
-def check(root: Path, deadline: float) -> float:
+def check(root: Path, deadline: float, poll: Callable[[], float] | None) -> float:
+    if poll is not None:
+        poll()
     if any(os.path.lexists(folder / "HOLD") for folder in (root, root.parent)):
         raise RuntimeError("arm HOLD")
     left = deadline - time.monotonic()
@@ -32,8 +35,10 @@ def check(root: Path, deadline: float) -> float:
     return left
 
 
-def guarded(guest: Transfer, root: Path, policy: str, *, deadline: float) -> str:
-    check(root, deadline)
+def guarded(
+    guest: Transfer, root: Path, policy: str, *, deadline: float, poll: Callable[[], float] | None = None
+) -> str:
+    check(root, deadline, poll)
     ctx = multiprocessing.get_context("spawn")
     reader, writer = ctx.Pipe(duplex=False)
     with reader, writer:
@@ -42,8 +47,8 @@ def guarded(guest: Transfer, root: Path, policy: str, *, deadline: float) -> str
         writer.close()
         try:
             while child.is_alive():
-                child.join(min(0.25, check(root, deadline)))
-            check(root, deadline)
+                child.join(min(0.25, check(root, deadline, poll)))
+            check(root, deadline, poll)
             if child.exitcode != 0 or not reader.poll():
                 raise RuntimeError(f"arm client stopped without success ({child.exitcode})")
             return reader.recv_bytes(64).decode("ascii")

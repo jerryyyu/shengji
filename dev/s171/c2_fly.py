@@ -4,9 +4,10 @@ import json
 import math
 import os
 import re
+import signal
 import time
 from collections.abc import Callable
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -62,6 +63,7 @@ class Session:
         self.transport = transport
         self.machine = ""
         self.started: float | None = None
+        self.interrupted = 0
         self.deadline = time.monotonic() + WORK_SECONDS
 
     def record(self, name: str, data: object) -> None:
@@ -69,6 +71,8 @@ class Session:
             json.dump(data, stream, allow_nan=False, sort_keys=True)
 
     def remaining(self) -> float:
+        if self.interrupted:
+            raise InterruptedError(f"controller signal {self.interrupted}")
         left = self.deadline - time.monotonic()
         if left <= 0 or os.path.lexists(self.root / "HOLD") or os.path.lexists(self.root.parent / "HOLD"):
             raise RuntimeError("deadline or HOLD")
@@ -174,11 +178,23 @@ class Session:
                     raise ValueError("wrong arm connection")
                 policy = policies[int(name.startswith("pooled-"))]
 
-                return guarded(guest, self.root, policy, deadline=min(end, self.deadline))
+                return guarded(guest, self.root, policy, deadline=min(end, self.deadline), poll=self.remaining)
 
         return self.run(collect)
 
     def run(self, collect: Callable[[str, str, float], str]) -> str:
+        # Defer cancellation until ownership is known. Repeated signals during
+        # destruction must not interrupt the bounded absence check.
+        def stop(signum: int, _frame: object) -> None:
+            self.interrupted = signum
+
+        with ExitStack() as handlers:
+            for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                old = signal.signal(sig, stop)
+                handlers.callback(signal.signal, sig, old)
+            return self._run(collect)
+
+    def _run(self, collect: Callable[[str, str, float], str]) -> str:
         self.root.mkdir(mode=0o700)
         if self.app in _names(self.fly("apps", "list", "--org", "personal", "--json")):
             raise ValueError("app already exists")
@@ -188,6 +204,7 @@ class Session:
         pins = {}
         try:
             self.record("created.json", {"output": created})
+            self.remaining()
             self.provision()
             for name in arm_ids(self.plan.token, PAIRS):
                 self.verify()

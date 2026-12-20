@@ -29,7 +29,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, RefObject } from "react";
 import type { CompanionShare, GameState, StatePlayer } from "../protocol";
 import { useAuth } from "../auth";
-import { prefersReducedMotion } from "../motion";
+import { canAnimate, EASE, prefersReducedMotion, TURN_MS } from "../motion";
+import { usePageShown, useRoundEnds, type WatchReactions } from "./roundEnds";
 import { useMediaQuery, TABLET_SCREEN } from "../phoneLayout";
 import { Companion, Room } from "./Companion";
 import { DRAWINGS } from "./kinds";
@@ -39,7 +40,7 @@ import { parseLook } from "./look";
 import { shownAtTable, useCompanionMode } from "./mode";
 import { countPoke, countWalk } from "./usage";
 import { BEAT_MAX, BIG, BeatLog, CHUGS, DROOPS, GROW, LOOK_BACK_MS, LOOK_MS, PERKS, READY_BOB, READY_BOBS, READY_BOB_GAP_MS, READY_HELD, READY_JUMP_GAP_MS, READY_SCALE, RELAX,
-  aim, canWatch, facingCss, fits, kittyCapture, lastPlay, lookFrames, lungeFor, lungeFrames, pickBeat, reactions, sameFacing, underBudget, yourTurn } from "./beats";
+  aim, canWatch, facingCss, fits, lastPlay, lookFrames, lungeFor, lungeFrames, pickBeat, reactions, sameFacing, underBudget, yourTurn } from "./beats";
 import { ARRIVES, GAITS, GOLD_LEVEL, LUNGERS, PLAIN_GAIT, QUIRKS, accentPieces, burstPieces, cuePieces, droopPiece, entrancePieces, gaitFrames, materialOf, restPieces,
   showerPieces, trailPieces, walkAt } from "./flair";
 import type { Material, Piece, Stance } from "./flair";
@@ -296,7 +297,7 @@ function measure(felt: HTMLElement, phone = false, dealing = false, insets: Safe
     const r = { x: b.x - f.x, y: b.y - f.y, w: b.w, h: b.h };
     // played cards (and their LEAD / WINS label) fly in as a transform of
     // their wrapper: they are measured where they land
-    const flying = e.closest(".trick-play");
+    const flying = e.closest(".trick-play, .opponent");
     return flying ? landed(flying as HTMLElement, e === flying, r, rel0(flying)) : r;
   };
   const rel0 = (e: Element): Rect => { const b = framed(e, e.getBoundingClientRect()); return { x: b.x - f.x, y: b.y - f.y, w: b.w, h: b.h }; };
@@ -457,7 +458,7 @@ export const TAP_THROTTLE_MS = 500;
  *  played as a special once any level-up has ended. Every move is a Web
  *  Animation of a transform. Under Reduce Motion it stands on its home;
  *  while the page is hidden it rests. */
-function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal, tapped, wins, poke = 0, dealing, ready, watch, flair = null, gold = false, arrives = false, arrival = false, counted = true, onEnd, onUpEnd, onGoal, onTapped, onStray, onSpecial, onArrived }: {
+function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal, tapped, wins, captures = 0, poke = 0, dealing, ready, watch, flair = null, gold = false, arrives = false, arrival = false, counted = true, onEnd, onUpEnd, onGoal, onTapped, onStray, onSpecial, onArrived }: {
   /** The felt's layer of pieces, for a store character's material; null where none is painted. */
   flair?: FlairLayer | null;
   /** Its team stands at the level from which a trail's pieces turn part gold. */
@@ -472,7 +473,7 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
   player: StatePlayer; team: Team; px: number; pos: SeatPos; dealing: boolean;
   ready: boolean; watch: { pos: SeatPos; key: string } | null;
   zone: Zone; layout: Layout; roam: Layout; pose: TableMove; up: LevelUp | null; you: boolean; goal: { spot: Spot; n: number } | null;
-  tapped: Spot | null; wins: number; onEnd: () => void; onUpEnd: () => void; onGoal?: (n: number) => void;
+  tapped: Spot | null; wins: number; captures?: number; onEnd: () => void; onUpEnd: () => void; onGoal?: (n: number) => void;
   onTapped?: (s: Spot | null) => void; onStray?: (s: Spot | null) => void;
   /** Another seat's person played its special for the table: each new value plays it here. */
   poke?: number;
@@ -648,6 +649,28 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
     if (gait) void gait.finished.then(() => { walking.current = walking.current.filter((x) => x !== gait); }, () => {});
   };
 
+  const lastPosition = useRef(pos);
+  function turnToSeat() {
+    const from = shown();
+    stop();
+    unwait();
+    setStray(null);
+    looking.current?.cancel();
+    facing.current = { dir: pos === "right" ? -1 : 1, lean: 0, up: false };
+    if (face.current) face.current.style.transform = facingCss(facing.current);
+    if (zone.home) {
+      place(zone.home);
+      const el = walk.current;
+      if (from && canAnimate(el)) {
+        const turn = el.animate([{ transform: at(from) }, { transform: at(zone.home) }],
+                                { duration: TURN_MS, easing: EASE.outExpo });
+        walking.current = [turn];
+        void turn.finished.then(() => { walking.current = walking.current.filter((a) => a !== turn); }, () => {});
+      }
+      return true;
+    }
+    return false;
+  }
   // stand on the home, or step off a spot cards have landed on. A figure with
   // no clear spot is not drawn and forgets where it stood, so the next one
   // drawn is placed afresh; a figure that must move (cards landing on it, a
@@ -656,6 +679,10 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
   // cards now cover gives way to the nearest clear spot, which becomes the
   // home; with none clear it goes back to its zone.
   useLayoutEffect(() => {
+    if (lastPosition.current !== pos) {
+      lastPosition.current = pos;
+      if (turnToSeat()) return;
+    }
     const now = cur.current;
     const drawn = now !== null && !!walk.current?.style.transform;
     // while the hand is dealt the cards keep arriving and flying over the
@@ -734,7 +761,7 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
       // way, upward before downward
       if (off || !clear(now, px, you, room)) goTo(off ? home : nearest(here, now, true) ?? home, quick);
     }
-  }, [zone, here, layout, roam, px, you, dealing, settled]);
+  }, [pos, zone, here, layout, roam, px, you, dealing, settled]);
 
   // a tap on the felt sends yours there, once, and makes it the home: each
   // tap is taken (or dropped) the first time it is seen, and one whose spot
@@ -988,14 +1015,15 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
     return () => { live = false; run.stop(); };
   }, [upN, placed]);
 
-  // a round won: its special, once any level-up has ended
+  // A win or a watched kitty capture waits for any level-up to end.
+  const celebrations = wins + captures;
   const played = useRef(0);
   useEffect(() => {
-    if (wins <= played.current || up || !placed || away) return;
-    played.current = wins;
+    if (celebrations <= played.current || up || !placed || away) return;
+    played.current = celebrations;
     setSpecial((n) => n + 1);
     emit("shower", (m, st) => showerPieces(m, st, you ? 6 : 3));
-  }, [wins, up, placed, away]);
+  }, [celebrations, up, placed, away]);
   // another seat's special, shared by its person: played as theirs plays it
   const poked2 = useRef(poke);
   useEffect(() => {
@@ -1191,17 +1219,6 @@ function useLayout(root: RefObject<HTMLDivElement | null>, on: boolean, key: str
   return on ? layout : null;
 }
 
-/** Whether the page is shown, re-read as it is hidden and shown again. */
-function usePageShown(): boolean {
-  const [shown, setShown] = useState(() => document.visibilityState !== "hidden");
-  useEffect(() => {
-    const seen = () => setShown(document.visibilityState !== "hidden");
-    document.addEventListener("visibilitychange", seen);
-    return () => document.removeEventListener("visibilitychange", seen);
-  }, []);
-  return shown;
-}
-
 /** The levels the companions stand at, and each seat's level gained still
  *  to show. A level changes behind the round-end sheet, so the figures keep
  *  the old one while it is open (and while the page is hidden); once the
@@ -1238,36 +1255,6 @@ export function useLevelUps(state: GameState, size: { base: number; max: number 
   return { levels, ups, done };
 }
 
-/** What each team's companions owe a round's end, counted once its sheet
- *  has closed and the table is in view (as a level gained is shown): a
- *  special for your team's round won and for the team that took the kitty
- *  on the last trick, and a droop (`onDroop`) for the team it was taken
- *  from when that team lost the round with it. */
-function useRoundEnds(state: GameState, ours: 0 | 1, onDroop: (team: 0 | 1) => void): readonly [number, number] {
-  const [specials, setSpecials] = useState<readonly [number, number]>([0, 0]);
-  const pending = useRef<{ special: [boolean, boolean]; droop: 0 | 1 | null }>({ special: [false, false], droop: null });
-  const droop = useRef(onDroop);
-  droop.current = onDroop;
-  const pageShown = usePageShown();
-  const covered = state.phase === "round_end" || !pageShown;
-  if (state.phase === "round_end" && state.round_result) {
-    if (state.round_result.winner_team === ours) pending.current.special[ours] = true;
-    const took = kittyCapture(state);
-    if (took !== null) {
-      pending.current.special[took] = true;
-      pending.current.droop = state.round_result.winner_team === took ? ((1 - took) as 0 | 1) : null;
-    }
-  }
-  useEffect(() => {
-    if (covered) return;
-    const { special, droop: lost } = pending.current;
-    pending.current = { special: [false, false], droop: null };
-    if (special[0] || special[1]) setSpecials((n) => [n[0] + (special[0] ? 1 : 0), n[1] + (special[1] ? 1 : 0)]);
-    if (lost !== null) droop.current(lost);
-  }, [covered]);
-  return specials;
-}
-
 /** What a tap on the felt is not: a card, a played trick, a seat, a
  *  control, a panel, or a companion. */
 const noUp = () => {};
@@ -1281,7 +1268,7 @@ const NOT_FELT = "button, a, input, textarea, select, label, [role='button'], [r
  *  it starts just left of the watcher's controls, inside the safe area, a
  *  tap on the felt walks it, a tap on it plays its special, and it cheers
  *  each new `cheer` (a trick worth CHEER_POINTS or more as it is won), at
- *  most once per WATCHER_CHEER_GAP_MS. `quiet` (fast play, a step back, a
+ *  most once per WATCHER_CHEER_GAP_MS. `quiet` (a trick skip or a
  *  turn to another seat) skips the hops and the cheers. */
 export const WATCHER = -1;
 /** At most one cheer of the watcher's own companion in this long. */
@@ -1357,7 +1344,7 @@ export function markArrived(room: string): void {
 export interface TablePreview { cue: { move: "hop" | "cheer" | "big"; n: number } | null }
 
 export default function TableCompanions({ state, watch = null, shared, onShare, preview = null }: {
-  state: GameState; watch?: { quiet: boolean; cheer?: number | null } | null;
+  state: GameState; watch?: WatchReactions | null;
   preview?: TablePreview | null;
   /** The other seats' shared moves (`Table.tsx` reads them off the socket). */
   shared?: SharedMoves;
@@ -1369,7 +1356,7 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
   const mode = useCompanionMode(account.status === "in" ? account.user : null);
   const tablet = useMediaQuery(TABLET_SCREEN);
   const [poses, setPoses] = useState<Record<number, TableMove>>({});
-  const bigAt = useRef({ big: -Infinity });
+  const bigAt = useRef({ big: -Infinity, fast: false });
   // whether the table waits on you and the card it watches, as of the frame
   // whose reactions are in `poses`: getting ready and watching wait for it,
   // so a trick taken is hopped before either. A frame that changes neither
@@ -1394,9 +1381,10 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
   const quiet = watch?.quiet ?? false;
   const watching = watch !== null;
   useEffect(() => {
-    const moves = reactions(state, prev.current, Date.now(), bigAt.current);
+    bigAt.current.fast = !!watch?.fast;
+    const moves = quiet ? {} : reactions(state, prev.current, Date.now(), bigAt.current);
     prev.current = state;
-    if (!quiet && Object.keys(moves).length) setPoses((p) => ({ ...p, ...moves }));
+    if (Object.keys(moves).length) setPoses((p) => ({ ...p, ...moves }));
     const ready = yourTurn(state);
     const play = lastPlay(state);
     setLive((was) => (was.ready === ready && was.play?.key === play?.key ? was : { ready, play }));
@@ -1411,7 +1399,7 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
   const ours = seated?.team ?? 0;
   const players = useRef(state.players);
   players.current = state.players;
-  const specials = useRoundEnds(state, ours, (team) => setPoses((p) => {
+  const specials = useRoundEnds(state, ours, watch, (team) => setPoses((p) => {
     const next = { ...p };
     for (const q of players.current) if (q.team === team && q.connected && !q.away) next[q.seat] = "droop";
     return next;
@@ -1419,12 +1407,10 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
   // the card the table watches, and whether it waits on you
   const played = on ? live.play : null;
   const ready = on && live.ready;
-  const key = JSON.stringify([state.phase, state.last_trick?.winner, state.players.map((p) => [p.seat, p.is_bot, p.left]), tablet, levels]);
+  const key = JSON.stringify([state.you, state.phase, state.last_trick?.winner, state.players.map((p) => [p.seat, p.is_bot, p.left]), tablet, levels]);
   const layout = useLayout(root, on, key, JSON.stringify(state.trick), !tablet, state.phase === "deal", preview === null);
   const people = state.players.filter((p) => !p.is_bot && !p.left && (!watch || !!p.look));
-  // a store character at the table brings its pieces: one layer for the
-  // felt, none on the watch screen (its figures keep their gait and habit)
-  const material = on && !watching && people.some((p) => materialOf(parseLook(p.look).kind) !== null);
+  const material = on && people.some((p) => materialOf(parseLook(p.look).kind) !== null);
   const flair = useFlairLayer(material, flairBack, flairFront, layout?.felt, state.phase === "deal", state.phase === "play");
   // the spot your last tap chose, at this table; yours stands round it, at
   // its full size, whatever room its zone by your hand has
@@ -1685,7 +1671,7 @@ export default function TableCompanions({ state, watch = null, shared, onShare, 
                   px={you && home ? myPx : zone.size ?? companionSize(size.base, levelIndex(levels[p.team]), size.max)}
                   pos={pos} zone={zone} layout={layout} roam={rooms ? rooms[pos] : layout} pose={poses[p.seat] ?? "idle"}
                   up={ups[p.seat] ?? null} you={you} goal={you ? goal : watching ? null : remoteGoals[p.seat] ?? null}
-                  tapped={you ? home : watching ? null : remoteHome(p)} poke={pokes[p.seat] ?? 0}
+                  tapped={you ? home : watching ? null : remoteHome(p)} poke={pokes[p.seat] ?? 0} captures={watching ? specials[p.team] : 0}
                   onSpecial={you ? () => share.current?.({ type: "companion", act: "special" }) : undefined}
                   wins={watching ? 0 : specials[p.team]} dealing={state.phase === "deal"} ready={you && ready}
                   flair={flair} gold={levelIndex(levels[p.team]) >= GOLD_LEVEL} arrives={drawn.current} counted={preview === null}

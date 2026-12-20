@@ -639,8 +639,9 @@ at the table off, or the Collection off for the account, draws none. No surface,
 Companions come along (Jerry 2026-11-27: "Do each companion is by hand and spectate brings theirs"). On the watch
 screen each person's companion stands at their seat as at the table, in the look they wore as that round began; a
 "Player N" seat of a replay is the default red Tractor, so a look never tells who a masked player is, and a bot has
-none. No player's companion is tagged You or takes a tap, and hops are skipped at 2× and on a step back or a
-turn to another seat. The watcher's own companion (Jerry 2026-11-27: "can it follow same movements as in game") moves
+none. No player's companion is tagged You or takes a tap, and skips in either direction and seat changes stay quiet.
+Figures turn with the seats. At 2× they keep hops, cheers and tractor hops while skipping big jumps and droops.
+The kitty capture can still play after the end card closes. A new table starts fresh. The watcher's own companion (Jerry 2026-11-27: "can it follow same movements as in game") moves
 as yours does at the table: it starts just left of the watcher's controls inside the safe area (never under the
 Dynamic Island), a tap on the felt walks it there at the table's pace, it wanders, fidgets and steps aside when
 covered, a tap on it plays its special, and under Reduce Motion it stands still. It is tagged You (你) and cheers a
@@ -834,7 +835,7 @@ keeps the table on screen.
   figure holds still, and a walk (a tap's, or one in flight as the deal begins) drops its trail; a burst, a shower or
   an entrance waits, and those in the air as the deal begins are taken off, so nothing large crosses the cards in
   flight. Nothing starts on a hidden page; with cards in play the trail and
-  the cue are fainter; the watch screen's figures keep their gait and habit and bring no pieces. Under Reduce Motion
+  the cue are fainter; the watch screen uses the same pieces and frame cap as the table. Under Reduce Motion
   nothing moves, and a store character has three still pieces at its feet. The Lamb's horn butt was hard to see at
   table size (Jerry 2026-11-27: "The lamb special doesn't move that much so it's hard to see"), and the room a
   special keeps is a few units past the figure, so the charge is the table's: its figure backs off, lunges up to half

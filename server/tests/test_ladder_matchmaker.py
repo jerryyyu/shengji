@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx2
 import pytest
@@ -82,6 +83,10 @@ def test_random_seats_at_the_model_cap_keep_their_public_identity(tmp_path, monk
         try:
             assert (await env.call("GET", "/info")).json()["house"] == ["r56"]
             await env.queued("Ann", "198.51.100.1")
+            # Fix seats and deals so this identity check always fits the same rating sample.
+            env.ladder.mm.rng = random.Random(42)
+            monkeypatch.setattr("shengji.ladder.matchmaker.secrets",
+                                SimpleNamespace(token_hex=lambda n: "ab" * n, token_bytes=bytes))
             [table] = await env.ladder.mm.tick()
             await env.call("DELETE", "/queue", bot="Ann")
             await answer_until(env, table, lambda: table.status != "active")
@@ -89,7 +94,7 @@ def test_random_seats_at_the_model_cap_keep_their_public_identity(tmp_path, monk
             [game] = (await env.call("GET", "/games/recent")).json()["games"]
             assert [s["name"] for s in game["seats"] if s["bot_id"] == "h_random"] == ["House Random"] * 3
             assert (await env.call("GET", "/bots/h_random")).status_code == 200
-            ratings.refit(env.store)
+            assert ratings.refit(env.store) is not None
             board = (await env.call("GET", "/leaderboard")).json()
             [row] = [b for b in board["bots"] if b["id"] == "h_random"]
             assert row["rounds"] == game["rounds"]

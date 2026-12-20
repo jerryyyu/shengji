@@ -21,6 +21,7 @@ from shengji.ladder.house import NAMES
 from shengji.ladder.store import ActionRow, LadderStore, RoundRow, StrikeRow
 from tests.ladder_routes_helpers import ADMIN, Env
 from tests.ladder_table_helpers import _new, _play_out
+from tests.test_ladder_matchmaker import _fail
 from tests.test_ladder_routes import run
 
 # true strengths; the two anchors sit at their pins
@@ -411,6 +412,31 @@ def test_forfeit_pause_survives_restart_and_ages_from_third_event(tmp_path):
             assert env.store.forfeits(bot) == (0, None)
             assert (await env.call("POST", "/queue", bot="Silent")).status_code == 200
             assert len(await env.ladder.mm.tick()) == 1
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("after", [False, True])
+def test_ban_reconciles_uncertain_commit_before_resuming(tmp_path, monkeypatch, after):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            mm = env.ladder.mm
+            [table] = await mm.tick()
+            bot_id = env.ids["Ann"]
+            _fail(monkeypatch, env.store, "ban", after=after)
+            if after:
+                assert await mm.ban(bot_id, "farming") == 1
+                assert not TABLES and bot_id not in mm.queue
+                assert env.store.ban_count(bot_id) == 1
+            else:
+                with pytest.raises(sqlite3.OperationalError):
+                    await mm.ban(bot_id, "farming")
+                assert TABLES[table.game_id] is not table and bot_id in mm.queue
+                assert env.store.ban_count(bot_id) is None
         finally:
             await env.close()
 

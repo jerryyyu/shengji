@@ -297,6 +297,37 @@ def test_readout_reply_ply_respects_batch_gate_and_memo_accounting(monkeypatch: 
     assert bot.unified_reply_memo == 0
 
 
+@pytest.mark.parametrize("frame", ["none", "short"])
+def test_an_uncovered_reply_falls_back_to_the_bots_own_policy_head(
+        monkeypatch: pytest.MonkeyPatch, frame: str) -> None:
+    """A ply whose clones the readout does not all cover (no frame, or a frame listing fewer)
+    goes whole to the served ply with the bot's own ``predict`` and the caller's own listing:
+    the value package's policy head when no separate prior is bound (release 57,
+    `test_served_bot_is_release57`), never a package the bot does not bind."""
+    own = SimpleNamespace(sha256="f4f4127e" * 8)
+    bot = SimpleNamespace(unified_reply_model=SimpleNamespace(), unified_frame=None,
+                          unified_reply_served=0, unified_reply_rows=0, predict=own)
+    if frame == "short":
+        bot.unified_frame = SimpleNamespace(fast=False)
+        monkeypatch.setattr(us, "leaf_features_batch", lambda _frame, active: (active[:-1], None, None))
+    seen: list[tuple[object, int, object, object]] = []
+
+    def served(b: SimpleNamespace, active: list[object], gate: object, cache: object, stats: object,
+               keep: int, version: int, legal_fn: object, values_fn: object, rows_fn: object = None,
+               ) -> str:
+        seen.append((b.predict, len(active), legal_fn, rows_fn))
+        return "served"
+
+    def legal(*_args: object) -> None:
+        return None
+
+    clones = [object(), object(), object()]
+    assert us.readout_reply_ply(served)(bot, clones, None, {}, {}, 2, 1, legal, None) == "served"
+    assert seen == [(own, 3, legal, None)]
+    assert bot.predict is own
+    assert bot.unified_reply_served == 3 and bot.unified_reply_rows == 0
+
+
 def test_slots_fast_partial_finished_lookup_and_recycled_id_miss() -> None:
     hit_pos = SimpleNamespace(phase="play", history=[0, 1, 2], trick=SimpleNamespace(plays=[]))
     miss_pos = SimpleNamespace(phase="play", history=[0, 1, 2], trick=SimpleNamespace(plays=[]))

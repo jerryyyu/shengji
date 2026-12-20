@@ -18,6 +18,7 @@ FILES = (
     "server/uv.lock",
     "server/setup.py",
     "dev/s171/c2_busy.py",
+    "dev/s171/c2_pace.py",
     "dev/s171/c2_transfer.py",
 )
 

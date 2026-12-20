@@ -1,0 +1,71 @@
+import asyncio
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import c2_busy
+import c2_pace
+import pytest
+from shengji.api.server import Room
+from shengji.engine.round import Round
+from test_c2_busy import _busy_report
+
+
+def test_publications_to_three_room_report(tmp_path, monkeypatch):
+    observer = c2_pace.Pace()
+    publish = observer.observe(AsyncMock())
+    log = observer.attach(Room.log_event)
+    clock = iter(i / 5 for i in range(100))
+    monkeypatch.setattr(c2_pace, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+
+    async def deal(room):
+        for _ in range(100):
+            room.round.deal_next()
+            await publish(room)
+            await publish(room)
+
+    room = Room(code="ABCD", bot=object(), log_dir=tmp_path)
+    room.game = SimpleNamespace(round=Round("2", None), round_no=1)
+    asyncio.run(deal(room))
+    log(room, "trump", deal_seconds=19.8)
+    row = json.loads((tmp_path / "ABCD.jsonl").read_text())
+    assert row["publication_gaps"] == pytest.approx([0.2] * 99)
+    reports = [_busy_report(False), _busy_report(True)]
+    report = reports[1]
+    for item in report["per_room"]:
+        name = item["room"]
+        rows = [dict(row, room=name, t=t) for t in (0, 100, 601)]
+        rows.append(dict(row, room=name, t=101, publication_gaps=[1]))
+        for call in item["declarations"]:
+            call["elapsed_s"] = 0.125
+            rows.append(
+                {
+                    "e": "model_search",
+                    "phase": "declare",
+                    "event": "completed",
+                    "room": name,
+                    "t": 2.125,
+                    "elapsed_seconds": 0.125,
+                    "queue_seconds": call["queue_s"],
+                    "final": False,
+                    "declare_work": {
+                        "model": "d87eed7e",
+                        "pool": True,
+                        "pool_enabled": True,
+                        "target": 64,
+                        "completed": 64,
+                        "evaluated": True,
+                        "reason": None,
+                    },
+                }
+            )
+        (tmp_path / f"{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    c2_busy.check_work(tmp_path, report, pooled=True, since=1)
+    result = c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
+    assert result["timing_bars_met"]
+    pace = result["pace_at_trump"]
+    assert pace["baseline"]["card_gap_p99_s"] is None
+    assert pace["candidate"]["card_gaps"] == 297
+    assert pace["candidate"]["missing_deals"] == 3
+    assert pace["candidate"]["card_gap_p99_s"] == pytest.approx(0.2)
+    assert pace["candidate"]["first_to_last_card_p99_s"] == pytest.approx(19.8)

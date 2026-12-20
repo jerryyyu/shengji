@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import c2_pace
 import numpy as np
 import uvicorn
 from shengji import releases
@@ -79,12 +80,16 @@ def check_work(logs: Path, report: dict[str, Any], *, pooled: bool, since: float
         raise ValueError("three distinct human rooms required")
     statuses = []
     for room in rooms:
+        room.update(publication_gaps=[], missing_deals=0)
         calls = []
         name = room["room"]
         if not name or not name.isalnum() or not room["timings"] or not room["declarations"]:
             raise ValueError("inactive room")
         for line in (logs / f"{name}.jsonl").read_text().splitlines():
             row = json.loads(line)
+            if row.get("e") == "trump" and row.get("room") == name and since <= row["t"] < since + report["elapsed_s"]:
+                c2_pace.collect(room, row)
+                continue
             if (row.get("e"), row.get("phase"), row.get("event")) != ("model_search", "declare", "completed"):
                 continue
             elapsed = row["elapsed_seconds"]
@@ -264,7 +269,12 @@ def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) 
         _accumulate(counts[arm], report["declare_counts"], len(samples["all"]))
         for phase, values in samples.items():
             group.setdefault(phase, []).extend(values)
-    return _evaluate(by_arm, counts)
+    result = _evaluate(by_arm, counts)
+    result["pace_at_trump"] = {
+        "baseline": c2_pace.summary(reports[::2]),
+        "candidate": c2_pace.summary(reports[1::2]),
+    }
+    return result
 
 
 def _evaluate(by_arm: dict[str, dict[str, list[float]]], counts: dict[str, dict[str, int]]) -> dict[str, Any]:
@@ -340,7 +350,10 @@ def serve(models: Path, *, pooled: bool) -> None:
             bot.unified_declare_reuse_world_pool = pooled
         return bot
 
+    pace = c2_pace.Pace()
     with (
+        patch.object(server, "broadcast", pace.observe(server.broadcast)),
+        patch.object(server.Room, "log_event", pace.attach(server.Room.log_event)),
         patch.object(server, "make_bot", build),
         patch.object(server, "_declare_logger", observe(server._declare_logger)),
     ):

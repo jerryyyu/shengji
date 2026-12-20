@@ -1,4 +1,4 @@
-import { Suspense, createContext, useContext, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, createContext, useContext, lazy, memo, useCallback, useEffect, useRef, useState } from "react";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import type { GameState, HandCard, LastTrick, ServerMsg, StatePlayer } from "../protocol";
 import { conn } from "../ws";
@@ -125,8 +125,21 @@ const LONG_PRESS_MS = 450;
 /** One seat round the table. `readOnly` (a watcher's table) offers no
  *  block or report: a watcher is not at the table. */
 export function OpponentPanel({ player, state, readOnly = false }: { player: StatePlayer; state: GameState; readOnly?: boolean }) {
+  // The nameplate uses the seat's values, while the companion owns its coordinates.
+  const { home: _home, ...seat } = player;
+  // An active clock reads each received state's deadline, including repeated seconds.
+  return <OpponentSeat {...seat} readOnly={readOnly} room={state.room} you={state.you}
+                       onTurn={state.turn === seat.seat} phase={state.phase}
+                       hasPassed={state.phase === "declare" && state.passed.includes(seat.seat)}
+                       clockStamp={seat.turn_deadline == null ? undefined : state} />;
+}
+
+const OpponentSeat = memo(function OpponentSeat({ readOnly, room, you, onTurn, phase, hasPassed, clockStamp, ...player }: Omit<StatePlayer, "home"> & {
+  readOnly: boolean; room: string; you: number; onTurn: boolean; phase: GameState["phase"];
+  hasPassed: boolean; clockStamp: GameState | undefined;
+}) {
   const t = useT();
-  const pos = seatPos(player.seat, state.you);
+  const pos = seatPos(player.seat, you);
   // a tap or long press shows the whole name; only the phone layout draws it
   const [fullName, setFullName] = useState(false);
   // a long press (or a right click) on a person's seat also offers block and
@@ -154,13 +167,11 @@ export function OpponentPanel({ player, state, readOnly = false }: { player: Sta
   const takeover = useCountdown(player.takeover_in ?? null);
   // the seat's own move clock, so everyone sees whom the table waits for;
   // only the seat's owner is buzzed
-  const moveClock = useMoveClockSample(player.turn_deadline, state, false);
+  const moveClock = useMoveClockSample(player.turn_deadline, clockStamp, false);
   const status = seatStatus(player, takeover);
   const countdown = seatStatusParts(player, takeover);
-  const onTurn = state.turn === player.seat;
-  const actionPhase = state.phase === "bury" || state.phase === "play";
+  const actionPhase = phase === "bury" || phase === "play";
   const botControlled = player.is_bot || player.controller === "bot_cover";
-  const hasPassed = state.phase === "declare" && state.passed.includes(player.seat);
   const backs = Math.min(player.cards_left, 5);
   const shownName = displayName(player.name, player.is_bot);
   const companions = useCollection();
@@ -198,7 +209,7 @@ export function OpponentPanel({ player, state, readOnly = false }: { player: Sta
                 onClick={(event) => { event.stopPropagation(); openedByButton.current = true; setActions(true); }} />
       ) : null}
       {actions && canAct ? (
-        <OpponentActions room={state.room} seat={player.seat} name={shownName}
+        <OpponentActions room={room} seat={player.seat} name={shownName}
                          onClose={() => {
                            setActions(false);
                            // focus goes back to the seat's button only when it opened the options
@@ -212,7 +223,7 @@ export function OpponentPanel({ player, state, readOnly = false }: { player: Sta
         <span className={`seat-dot t${player.team}`} aria-hidden="true" />
         {/* the crown alone marks the banker; its label says so in words */}
         {player.is_banker ? (
-          <span className="banker-crown" role="img" aria-label={bankerText(player, state.you)}>👑</span>
+          <span className="banker-crown" role="img" aria-label={bankerText(player, you)}>👑</span>
         ) : null}
         {/* a watcher's table carries no looks, so its seats keep their names alone */}
         {!companions || readOnly || player.is_bot || player.left ? null : (
@@ -243,12 +254,12 @@ export function OpponentPanel({ player, state, readOnly = false }: { player: Sta
         <span className="card-count">{player.cards_left}</span>
       </div>
       {onTurn && actionPhase && botControlled ? (
-        <BotThinking key={`${state.room}:${state.phase}:${player.cards_left}`} phase={state.phase as "bury" | "play"} />
+        <BotThinking key={`${room}:${phase}:${player.cards_left}`} phase={phase as "bury" | "play"} />
       ) : null}
       {onTurn && actionPhase && !botControlled ? <div className="their-turn">{t("table.theirTurn")}</div> : null}
     </div>
   );
-}
+});
 
 /** Haptic ticks on the moments that matter (no-ops outside the iOS app):
  *  your turn arriving, a declare option appearing and your team taking the

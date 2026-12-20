@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { DUR } from "../motion";
 import type { GameState, Notice, StatePlayer } from "../protocol";
 import Hud from "./Hud";
+import * as auth from "../auth";
 import { TOAST_MS, clearToast, currentToast, heldToastKey, releaseHeldToast, showToast } from "../toast";
 import { setLanguageChoice } from "../i18n";
 import { applyPlay, newRound } from "../offline/engine/round";
@@ -520,6 +521,27 @@ describe("points pop", () => {
       expect(view.host.querySelector(".points-pop")).toBeNull();
       view.unmount();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("updates the points display without rendering the rest of the HUD on each frame", () => {
+    vi.useFakeTimers();
+    const useAuth = vi.spyOn(auth, "useAuth");
+    const view = render(makeState());
+    try {
+      view.rerender(makeState({ attacker_points: 40 }));
+      useAuth.mockClear();
+      act(() => vi.advanceTimersByTime(48));
+      const score = Number(view.host.querySelector(".points-big")?.textContent);
+      expect(score).toBeGreaterThan(0);
+      expect(score).toBeLessThan(40);
+      expect(useAuth).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(DUR.count));
+      expect(view.host.querySelector(".points-big")?.textContent).toBe("40");
+    } finally {
+      view.unmount();
+      useAuth.mockRestore();
       vi.useRealTimers();
     }
   });

@@ -3,22 +3,26 @@ name: PR checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches:
+      - main
+      - 'deploy/**'
+      - '**/deploy-*'
+      - '**/webdeploy-*'
+      - '**/*-deploy'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A pull request's newer push cancels its older run. Pushes to main share one
-# group: the run in flight finishes, and a newer merge replaces the one still
-# waiting, so a waiting merge's checks are covered by the newer run on its
-# descendant. A manual dispatch keeps its own sha group and runs to completion.
+# A newer PR push cancels that PR's older run. Each push branch has its own
+# group, so a deploy branch cannot displace pending checks on main. Manual
+# dispatches run in their own groups.
 concurrency:
-  group: pr-checks-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || (github.event_name == 'push' && 'main' || github.sha) }}
+  group: pr-checks-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Test selection for the heavy jobs. A push to main (or a manual dispatch)
+  # Test selection for the heavy jobs. A push to main or a deploy branch (or a manual dispatch)
   # runs every module. On a pull request, server/scripts/ci/select_tests.py
   # maps the changed paths through the import graph of server/ and tools/ to
   # the test modules they can reach (`selected`, space-separated; `all` when a
@@ -138,6 +142,10 @@ jobs:
         run: python server/scripts/check_mps_unsafe.py
       # basedpyright analyses against exactly the locked dev environment, as on a developer's
       # checkout, so the counted type errors depend on the code alone.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-0.10.4-dev-${{ runner.os }}-${{ hashFiles('server/uv.lock') }}
       - name: Install the locked dev environment and basedpyright
         working-directory: server
         run: python -m pip install uv==0.10.4 basedpyright==1.40.2 && uv sync --frozen --group dev
@@ -670,8 +678,6 @@ jobs:
           retention-days: 30
 
   import-walk:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -694,8 +700,14 @@ jobs:
         run: python -m pip install uv==0.10.4 && uv sync --frozen --group dev --group rl
       - name: Build compiled engine
         run: uv run python setup.py build_ext --inplace
-      - name: Import every shengji module
-        run: uv run python -P -B -m pytest -q tests/test_import_walk.py
+      - name: Import every shengji module and check encoder identity
+        run: >-
+          uv run python scripts/test_checkout.py --engine pure -- -q
+          tests/test_import_walk.py tests/test_encoder_identity.py tests/test_encoder_bytes_golden.py
+      - name: Check encoder bytes with the compiled engine
+        run: >-
+          uv run python scripts/test_checkout.py --engine compiled -- -q
+          tests/test_encoder_identity.py tests/test_encoder_bytes_golden.py
 
   # The training-pipeline suites. train-cwv runs both engine modes of the
   # CWV consumers side by side (one session per mode per job), each mode's
@@ -743,9 +755,9 @@ jobs:
         run: python3 -c 'import sys; from pathlib import Path; sys.path.insert(0, "."); from review_ledger_guard import enforce_pr_head_extends_base; enforce_pr_head_extends_base(Path.cwd().parents[1])'
       - parallel:
           - name: Test CWV consumers in pure mode
-            run: env -u SHENGJI_FAST python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 3 -- uv run python -B -m pytest -q -p no:cacheprovider --durations=20 tests/test_*cwv*.py tests/test_encoder_bytes_golden.py
+            run: env -u SHENGJI_FAST python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 3 -- uv run python -B -m pytest -q -p no:cacheprovider --durations=20 tests/test_*cwv*.py
           - name: Test CWV consumers in compiled mode
-            run: SHENGJI_FAST=1 python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 3 -- uv run python -B -m pytest -q -p no:cacheprovider --durations=20 tests/test_*cwv*.py tests/test_encoder_bytes_golden.py
+            run: SHENGJI_FAST=1 python3 scripts/ci/parallel.py --shard ${{ matrix.shard }} --shards 3 -- uv run python -B -m pytest -q -p no:cacheprovider --durations=20 tests/test_*cwv*.py
       - name: Upload recorded test durations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -1061,7 +1073,6 @@ jobs:
             tests/test_encode_banker_kitty_corrected.py \
             tests/test_encode_versions.py \
             tests/test_encoder_default_version.py \
-            tests/test_encoder_identity.py \
             tests/test_encoder_v4_opponent_pairs.py \
             tests/test_encoder_v5_banker_kitty.py \
             tests/test_eval_block_skip.py \
@@ -1203,62 +1214,3 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: node scripts/audit.mjs
-
-  # The interaction suites (web/e2e: the table-state matrix and the scripted-socket
-  # client checks) drive the built app in headless Chromium, and the Collection
-  # suite's lower-tile taps also in WebKit. Non-blocking while its
-  # known list, made on macOS, settles on Linux fonts: a failure shows as a warning
-  # and the job summary, and the screenshots are uploaded. The live flows need the
-  # game server and are not run here (`npm run e2e:full` locally).
-  e2e:
-    needs: changes
-    if: needs.changes.outputs.web == 'true'
-    # Playwright 1.58 ships no Chromium build for the newer ubuntu-latest image.
-    runs-on: ubuntu-24.04
-    # The suites take 23-24 min. The step's own limit ends a slow run as a
-    # warning inside the job, so the job finishes rather than being cancelled.
-    timeout-minutes: 50
-    continue-on-error: true
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - name: Playwright version
-        id: pw
-        run: echo "version=$(node -p 'require("playwright-core/package.json").version')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ms-playwright-shell-webkit-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      # WebKit too: the Collection suite repeats its lower-tile taps in the iOS app's engine
-      - name: Install headless Chromium, WebKit and their system libraries
-        run: npx playwright-core install --with-deps --only-shell chromium && npx playwright-core install --with-deps webkit
-      - run: npm run build
-      - name: Interaction suites (matrix + client)
-        id: e2e
-        continue-on-error: true
-        timeout-minutes: 40
-        run: npm run e2e
-      - name: Summary
-        if: always()
-        run: |
-          echo "e2e outcome: ${{ steps.e2e.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-          for f in e2e/out/matrix.json e2e/out/client.json e2e/out/collection.json e2e/out/figures.json e2e/out/menus.json; do
-            [ -f "$f" ] || continue
-            node -e 'const r=require("./"+process.argv[1]); console.log(`- ${r.suite}: ${r.checks} checks, ${r.failed} failed, ${r.known} known, ${r.stale.length} stale known, ${Math.round(r.seconds)} s`)' "$f" >> "$GITHUB_STEP_SUMMARY"
-          done
-      - uses: actions/upload-artifact@v4
-        if: steps.e2e.outcome == 'failure'
-        with:
-          name: e2e-out
-          path: web/e2e/out
-          retention-days: 14

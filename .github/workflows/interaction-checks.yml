@@ -1,0 +1,72 @@
+name: Web interaction checks
+
+on:
+  schedule:
+    - cron: '27 7 * * *'
+  push:
+    branches:
+      - 'deploy/**'
+      - '**/deploy-*'
+      - '**/webdeploy-*'
+      - '**/*-deploy'
+
+permissions:
+  contents: read
+
+jobs:
+  # The interaction suites (web/e2e: the table-state matrix and the scripted-socket
+  # client checks) drive the built app in headless Chromium, and the Collection
+  # suite's lower-tile taps also in WebKit. Non-blocking while its
+  # known list, made on macOS, settles on Linux fonts: a failure shows as a warning
+  # and the job summary, and the screenshots are uploaded. The live flows need the
+  # game server and are not run here (`npm run e2e:full` locally).
+  e2e:
+    # Playwright 1.58 ships no Chromium build for the newer ubuntu-latest image.
+    runs-on: ubuntu-24.04
+    # The suites take 23-24 min. The step's own limit ends a slow run as a
+    # warning inside the job, so the job finishes rather than being cancelled.
+    timeout-minutes: 50
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(node -p 'require("playwright-core/package.json").version')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-shell-webkit-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      # WebKit too: the Collection suite repeats its lower-tile taps in the iOS app's engine
+      - name: Install headless Chromium, WebKit and their system libraries
+        run: npx playwright-core install --with-deps --only-shell chromium && npx playwright-core install --with-deps webkit
+      - run: npm run build
+      - name: Interaction suites (matrix + client)
+        id: e2e
+        continue-on-error: true
+        timeout-minutes: 40
+        run: npm run e2e
+      - name: Summary
+        if: always()
+        run: |
+          echo "e2e outcome: ${{ steps.e2e.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          for f in e2e/out/matrix.json e2e/out/client.json e2e/out/collection.json e2e/out/figures.json e2e/out/menus.json; do
+            [ -f "$f" ] || continue
+            node -e 'const r=require("./"+process.argv[1]); console.log(`- ${r.suite}: ${r.checks} checks, ${r.failed} failed, ${r.known} known, ${r.stale.length} stale known, ${Math.round(r.seconds)} s`)' "$f" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: steps.e2e.outcome == 'failure'
+        with:
+          name: e2e-out
+          path: web/e2e/out
+          retention-days: 14

@@ -21,6 +21,11 @@ from c2_watch import guarded
 # Three rooms at seven rounds project 1528 calls across 54 runs per arm.
 PAIRS = 54
 WORK_SECONDS = 24 * 3600
+GUEST_SECONDS = WORK_SECONDS + 180
+REGION = "ewr"
+# https://docs.fly.io/about/pricing — performance-1x includes 2 GB at the EWR base rate.
+NANO_USD_SECOND = 12_732
+USD_HOUR = NANO_USD_SECOND * 3600 / 1_000_000_000
 GUEST = {"cpu_kind": "performance", "cpus": 1, "memory_mb": 2048}
 
 
@@ -28,19 +33,27 @@ GUEST = {"cpu_kind": "performance", "cpus": 1, "memory_mb": 2048}
 class Plan:
     token: str
     image: str
-    usd_per_hour: float
+    usd_per_hour: float = USD_HOUR
 
     def __post_init__(self) -> None:
         if not re.fullmatch("[a-z0-9]{8,16}", self.token):
             raise ValueError("invalid run token")
         if not re.fullmatch(r"registry\.fly\.io/[a-z0-9-]+@sha256:[a-f0-9]{64}", self.image):
             raise ValueError("unbound image")
-        if (
-            type(self.usd_per_hour) not in (int, float)
-            or not math.isfinite(self.usd_per_hour)
-            or self.usd_per_hour <= 0
-        ):
-            raise ValueError("missing compute rate")
+        if self.usd_per_hour != USD_HOUR:
+            raise ValueError("wrong EWR compute rate")
+
+
+def compute_cost(seconds: int) -> dict[str, object]:
+    if type(seconds) is not int or seconds < 0:
+        raise ValueError("invalid machine seconds")
+    return {
+        "region": REGION,
+        "shape": GUEST,
+        "machine_seconds_upper": seconds,
+        "rate_usd_hour": USD_HOUR,
+        "estimated_usd_upper": seconds * NANO_USD_SECOND / 1_000_000_000,
+    }
 
 
 def _names(raw: str) -> set[str]:
@@ -96,7 +109,7 @@ class Session:
             raise ValueError("unexpected machine identity")
         if self.machine and row["id"] != self.machine:
             raise ValueError("machine changed")
-        if row["region"] != "ewr" or row["image_ref"]["digest"] != self.plan.image.split("@")[1]:
+        if row["region"] != REGION or row["image_ref"]["digest"] != self.plan.image.split("@")[1]:
             raise ValueError("wrong image or region")
         config = row["config"]
         if config["guest"] != GUEST or type(config["guest"]["cpus"]) is not int:
@@ -118,13 +131,13 @@ class Session:
             "run",
             self.plan.image,
             "/bin/sleep",
-            str(WORK_SECONDS + 180),
+            str(GUEST_SECONDS),
             "--app",
             self.app,
             "--name",
             self.app,
             "--region",
-            "ewr",
+            REGION,
             "--vm-cpu-kind",
             "performance",
             "--vm-cpus",
@@ -153,15 +166,13 @@ class Session:
         names = _names(listing)
         if self.app in names:
             raise RuntimeError("app still present")
-        seconds = 0.0 if self.started is None else time.monotonic() - self.started
+        seconds = 0 if self.started is None else math.ceil(time.monotonic() - self.started)
         self.record(
             "teardown.json",
             {
                 "absent": self.app,
                 "checked_apps": len(names),
-                "machine_seconds_upper": seconds,
-                "rate_usd_hour": self.plan.usd_per_hour,
-                "estimated_usd_upper": seconds * self.plan.usd_per_hour / 3600,
+                **compute_cost(seconds),
             },
         )
 
@@ -198,7 +209,15 @@ class Session:
         self.root.mkdir(mode=0o700)
         if self.app in _names(self.fly("apps", "list", "--org", "personal", "--json")):
             raise ValueError("app already exists")
-        self.record("intent.json", {"app": self.app, "image": self.plan.image, "pairs": PAIRS})
+        self.record(
+            "intent.json",
+            {
+                "app": self.app,
+                "image": self.plan.image,
+                "pairs": PAIRS,
+                "guest_sleep_budget": compute_cost(GUEST_SECONDS),
+            },
+        )
         # An ambiguous create cannot establish ownership. Preserve the intent for operator reconciliation.
         created = self.fly("apps", "create", self.app, "--org", "personal")
         pins = {}
@@ -238,6 +257,10 @@ def read_timing(root: Path, plan: Plan, pin: str, *, policies: tuple[str, str]) 
     if terminal["image"] != plan.image or terminal["teardown"] != sha256(proof).hexdigest():
         raise ValueError("wrong image or teardown")
     teardown = json.loads(proof)
-    if teardown["absent"] != "shengji-c2-load-" + plan.token or teardown["rate_usd_hour"] != plan.usd_per_hour:
-        raise ValueError("wrong ownership or rate")
+    if teardown["absent"] != "shengji-c2-load-" + plan.token:
+        raise ValueError("wrong ownership")
+    seconds = teardown["machine_seconds_upper"]
+    expected = compute_cost(seconds)
+    if not seconds or any(teardown.get(key) != value for key, value in expected.items()):
+        raise ValueError("inconsistent compute cost")
     return compare(root, terminal["pins"], token=plan.token, pairs=PAIRS, policies=policies)

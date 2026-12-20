@@ -1,11 +1,12 @@
 import asyncio
 import json
+from hashlib import sha256
 from contextlib import contextmanager
 
 import c2_fly as fly
 import pytest
 
-PLAN = fly.Plan("fixture1", "registry.fly.io/fixture@sha256:" + "a" * 64, 0.1)
+PLAN = fly.Plan("fixture1", "registry.fly.io/fixture@sha256:" + "a" * 64)
 
 
 class Fake:
@@ -50,7 +51,11 @@ def test_frozen_pairs_one_guest_with_teardown(tmp_path):
     assert fake.calls.count(("machine", "run")) == 1
     assert fake.calls[-2:] == [("apps", "destroy"), ("apps", "list")]
     proof = json.loads((root / "teardown.json").read_text())
-    assert proof["estimated_usd_upper"] == proof["machine_seconds_upper"] * 0.1 / 3600
+    budget = json.loads((root / "intent.json").read_text())["guest_sleep_budget"]
+    assert budget["machine_seconds_upper"] == 86580
+    assert budget["estimated_usd_upper"] == 86580 * 12732 / 10**9
+    assert proof["rate_usd_hour"] == 0.0458352
+    assert proof["estimated_usd_upper"] == proof["machine_seconds_upper"] * 12732 / 10**9
     assert len(json.loads((root / "terminal.json").read_text())["pins"]) == 108
     with pytest.raises(FileExistsError):
         session.run(fake.collect)
@@ -198,3 +203,37 @@ def test_controller_signal_during_blocked_arm(tmp_path):
     assert fake.calls[-2:] == [("apps", "destroy"), ("apps", "list")]
     assert (root / "teardown.json").exists()
     assert not (root / "terminal.json").exists()
+
+
+def test_reject_arbitrary_rate():
+    with pytest.raises(ValueError, match="compute rate"):
+        fly.Plan(PLAN.token, PLAN.image, 0.1)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("region", "iad"),
+        ("shape", {}),
+        ("rate_usd_hour", 0.01),
+        ("machine_seconds_upper", True),
+        ("machine_seconds_upper", -1),
+        ("estimated_usd_upper", 0),
+    ],
+)
+def test_cost_checked_before_reading_arms(tmp_path, monkeypatch, field, value):
+    monkeypatch.setattr(fly, "PAIRS", 1)
+    fake = Fake()
+    root = tmp_path / "run"
+    fly.Session(PLAN, root, fake).run(fake.collect)
+    proof = root / "teardown.json"
+    data = json.loads(proof.read_text())
+    data[field] = value
+    proof.write_text(json.dumps(data))
+    terminal = root / "terminal.json"
+    record = json.loads(terminal.read_text())
+    record["teardown"] = sha256(proof.read_bytes()).hexdigest()
+    terminal.write_text(json.dumps(record))
+    pin = sha256(terminal.read_bytes()).hexdigest()
+    with pytest.raises(ValueError, match=r"compute cost|machine seconds"):
+        fly.read_timing(root, PLAN, pin, policies=("served", "pooled"))

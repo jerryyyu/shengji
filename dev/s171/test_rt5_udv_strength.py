@@ -233,3 +233,56 @@ def test_direct_duel_pool_and_mirrored_score(monkeypatch, tmp_path):
     records[0]["row"]["committed_declare_count"] += 1
     with pytest.raises(ValueError, match="commit count"):
         score()
+
+
+def test_direct_packet_sealed_room(monkeypatch, tmp_path):
+    packages = os.environ.get("S217_PACKAGES")
+    if not fast.is_active() or not packages:
+        pytest.skip("requires compiled room and R57 packages")
+    if directory := os.environ.get("S217_FIXTURE_RELEASES"):
+        monkeypatch.setattr(packet.releases, "RELEASES_DIR", Path(directory))
+    root = tmp_path.resolve()
+    reader = Path(packet.__file__).resolve()
+    window = "direct-room-fixture"
+    plan = {
+        "root": str(root), "host": socket.gethostname(), "window": window, "seed0": 23, "deals": 1,
+        "reader": {"name": "codex", "path": str(reader), "sha256": packet._sha(reader)},
+        "producer_sha256": packet._sha(Path(strength.__file__)),
+        "room_sha256": packet._sha(Path(strength.room.__file__)),
+        "runtime_sha256": packet._sha(Path(strength.room.srv.__file__)),
+        "direct_release": 57, "manifest_sha256": packet._sha(packet.releases.manifest_path(57)),
+        "package_dirs": [packages], "deal_delay_seconds": 0.05,
+        "bar": {"lb95_min": -0.010, "max_play_fault_share": 0.0001}, "lower_bound": "lb95_one_sided",
+    }
+    monkeypatch.setattr(packet.seeds, "load", lambda _: {
+        "windows": [{"name": window, "purpose": "screen", "seed0": 23, "clusters": 1, "span": [23, 24]}]
+    })
+    reservation = root / "reservation.json"
+    reservation.write_text(json.dumps(plan))
+    pin = packet._sha(reservation)
+    with pytest.raises(ValueError, match="complete R57"):
+        packet._reservation(root, pin)
+    monkeypatch.setattr(packet, "DIRECT_DEALS", 1)
+    with pytest.raises(ValueError, match="seal differs"):
+        packet._sides({**plan, "manifest_sha256": "0" * 64})
+    with pytest.raises(ValueError, match="incomplete local"):
+        packet._sides({**plan, "package_dirs": [str(root)]})
+    terminal = asyncio.run(packet.capture(root, pin))
+    assert json.loads((root / "terminal.json").read_bytes())["rooms"] == 2
+    result = packet.read(root, pin, terminal, "codex")
+    assert result["direct_levels"]["n"] == 1
+    assert result["verdict"] == ("PASS" if result["direct_levels"]["lb95_one_sided"] > -0.010 else "FAIL")
+    assert result["manifest_sha256"] == plan["manifest_sha256"]
+    assert packet.read(root, pin, terminal, "codex") == result
+
+
+def test_direct_verdict_uses_strict_one_sided_bound():
+    levels = {"n": 3920, "lb95_one_sided": -0.010, "ci95": [-0.02, 0.02]}
+    assert packet._direct_verdict(levels, 3920, -0.010) == "FAIL"
+    levels["lb95_one_sided"] = -0.00999
+    assert packet._direct_verdict(levels, 3920, -0.010) == "PASS"
+    with pytest.raises(ValueError, match="paired direct"):
+        packet._direct_verdict(levels, 3921, -0.010)
+    for bad in (float("nan"), float("inf"), False):
+        with pytest.raises(ValueError, match="paired direct"):
+            packet._direct_verdict({**levels, "lb95_one_sided": bad}, 3920, -0.010)

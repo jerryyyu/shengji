@@ -4,8 +4,11 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
+from hashlib import sha256
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -85,6 +88,99 @@ def check_work(logs: Path, report: dict[str, Any], *, pooled: bool, since: float
             )
         if calls != room["declarations"] or room["cut_at_shutdown"]:
             raise ValueError("declaration evidence differs from benchmark")
+
+
+@dataclass(frozen=True)
+class Arm:
+    pooled: bool
+    policy: str
+    run_id: str
+
+
+def verify_log(path: Path, pin: str) -> None:
+    if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= 32 * 1024**2:
+        raise ValueError("invalid guest log")
+    raw = path.read_bytes()
+    if sha256(raw).hexdigest() != pin or not raw.endswith(b"\n"):
+        raise ValueError("guest seal differs")
+
+
+async def drive(
+    url: str,
+    output: Path,
+    *,
+    arm: Arm,
+    drain_guest: Callable[[], float],
+    fetch_log: Callable[[str, Path], str],
+) -> int:
+    """Drive three external guests, then stop the server once and verify all logs.
+
+    The host wrapper supplies shutdown with a bracketed guest-minus-client clock
+    offset and a sealed transfer per room. It owns the VM and wall deadline.
+    """
+    pooled, policy, run_id = arm.pooled, arm.policy, arm.run_id
+    bench = import_module("scripts.ladder_capacity_bench")
+    logs = output / "logs"
+    logs.mkdir(mode=0o700)
+    args = bench._parse(
+        [
+            "run",
+            "--arm",
+            "off",
+            "--url",
+            url,
+            "--rooms",
+            "3",
+            "--think",
+            "1",
+            "--ping-every",
+            "0.5",
+            "--seed",
+            "0",
+            "--seconds",
+            "600",
+            "--warmup",
+            "20",
+            "--expect-bot",
+            policy,
+            "--run-id",
+            run_id,
+            "--logs",
+            str(logs),
+            "--out",
+            str(output / "report.json"),
+        ]
+    )
+    original, publish = bench.room_timings, bench.finish
+    start = None
+    offset = None
+
+    def receive(directory: Path, room: str, since: float, *, elapsed: float) -> dict[str, Any]:
+        nonlocal start, offset
+        if directory != logs or not re.fullmatch("[A-Z0-9]{4}", room or ""):
+            raise ValueError("unexpected guest room")
+        if offset is None:
+            offset = drain_guest()
+            if not math.isfinite(offset):
+                raise ValueError("missing guest clock")
+            start = since + offset
+        if since + offset != start:
+            raise ValueError("mixed timing windows")
+        path = logs / f"{room}.jsonl"
+        if path.exists() or path.is_symlink():
+            raise ValueError("repeated room")
+        verify_log(path, fetch_log(room, path))
+        return original(logs, room, start, elapsed=elapsed)
+
+    def finish(report: dict[str, Any], floors: object, out: Path) -> int:
+        if start is None or report["expect_bot"] != policy or report["run_id"] != run_id:
+            raise ValueError("wrong guest report")
+        check_work(logs, report, pooled=pooled, since=start)
+        report.update(pooled=pooled, guest_start=start, clock_offset=offset)
+        return publish(report, floors, out)
+
+    with patch.object(bench, "room_timings", receive), patch.object(bench, "finish", finish):
+        return await bench.run(args)
 
 
 def serve(models: Path, *, pooled: bool) -> None:

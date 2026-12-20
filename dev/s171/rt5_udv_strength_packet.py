@@ -19,6 +19,7 @@ from shengji import releases, seeds
 from shengji.luna.benchmark_readout_receipt import run_once
 
 
+DIRECT_SEED0 = 3217000000
 DIRECT_DEALS = 3920
 SMOKE_SEED0 = 3217010000
 SMOKE_DEALS = 16
@@ -39,6 +40,17 @@ def _validate_smoke_plan(plan: dict[str, Any]) -> None:
         raise ValueError("expected the reserved R57 smoke span, concurrency and pace")
 
 
+def _validate_screen_load(plan: dict[str, Any]) -> None:
+    expected = {
+        "seed0": DIRECT_SEED0, "window": f"s217-c2-{DIRECT_SEED0}",
+        "deal_delay_seconds": 0.2, "workers": SMOKE_DEALS,
+    }
+    shards = plan.get("shards")
+    if (any(type(plan.get(k)) is not type(v) or plan[k] != v for k, v in expected.items())
+            or not isinstance(shards, list) or len(shards) < SMOKE_DEALS):
+        raise ValueError("direct duel requires the registered screen, smoke concurrency and real card pace")
+
+
 def _validate_mode(plan: dict[str, Any]) -> bool:
     smoke = plan.get("smoke", False)
     if type(smoke) is not bool:
@@ -57,6 +69,7 @@ def _validate_mode(plan: dict[str, Any]) -> bool:
         if (type(plan["direct_release"]) is not int or plan["direct_release"] != 57
                 or plan["deals"] != DIRECT_DEALS or "student" in plan):
             raise ValueError("direct duel requires the complete R57 screen")
+        _validate_screen_load(plan)
         if (bar != {"lb95_min": -0.010, "max_play_fault_share": 0.0001}
                 or plan.get("lower_bound") != "lb95_one_sided"):
             raise ValueError("direct duel requires the one-sided non-inferiority bar")
@@ -130,8 +143,8 @@ def _sides(plan):
         if paths.keys() != manifest["packages"].keys():
             raise ValueError("incomplete local R57 packages")
         env = releases.local_env(manifest, paths)
-        if plan.get("smoke") and float(env.get("SHENGJI_PV_SERVING_BUDGET_SECONDS", "nan")) != 3:
-            raise ValueError("smoke requires the three-second R57 play budget")
+        if float(env.get("SHENGJI_PV_SERVING_BUDGET_SECONDS", "nan")) != 3:
+            raise ValueError("direct comparison requires the three-second R57 play budget")
         return strength.direct_sides(env)
     pair = json.loads(_sealed(Path(plan["pair_path"]), META_BYTES, plan["pair_sha256"]))
     if "student" in plan:

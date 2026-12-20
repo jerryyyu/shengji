@@ -3,16 +3,18 @@
 import json
 import os
 import re
+import secrets
 import signal
 import subprocess
 import sys
 import time
 from collections.abc import Callable
 from hashlib import sha256
+from http.client import HTTPConnection
 from importlib import import_module
 from pathlib import Path
+from typing import Any
 
-PYTHON = "/app/server/.venv/bin/python"
 ROOT = Path("/tmp/shengji-c2")
 ROOM = re.compile("[A-Z0-9]{4}")
 
@@ -21,6 +23,28 @@ def directory(run_id: str) -> Path:
     if not re.fullmatch(r"(baseline|pooled)-[a-z0-9]{8,32}", run_id):
         raise ValueError("invalid arm identity")
     return ROOT / run_id
+
+
+def clocked(app: Callable, run_id: str) -> Callable:
+    """Only the isolated guest stamps the controller's health probes."""
+    directory(run_id)
+
+    async def wrapped(scope: dict[str, Any], receive: Callable, send: Callable) -> object:
+        if scope["type"] != "http" or scope["path"] != "/healthz":
+            return await app(scope, receive, send)
+        nonce = dict(scope["headers"]).get(b"x-c2-probe", b"")
+        if not re.fullmatch(b"[a-f0-9]{32}", nonce):
+            return await app(scope, receive, send)
+
+        async def stamp(message: dict[str, Any]) -> None:
+            if message["type"] == "http.response.start":
+                value = b" ".join((run_id.encode(), nonce, str(time.time_ns()).encode()))
+                message = {**message, "headers": [*message.get("headers", ()), (b"x-c2-clock", value)]}
+            await send(message)
+
+        return await app(scope, receive, stamp)
+
+    return wrapped
 
 
 def seals(logs: Path) -> dict[str, str]:
@@ -82,6 +106,7 @@ def start(run_id: str) -> None:
         raise ValueError("expected single CPU")
     env = {
         "FLY_APP_NAME": app,
+        "C2_RUN_ID": run_id,
         "PATH": "/usr/bin:/bin",
         "HOME": str(dest),
         "SHENGJI_FAST": "1",
@@ -100,7 +125,14 @@ def start(run_id: str) -> None:
 class Transfer:
     """The outer controller binds command and get to one machine, with its own hard deadline."""
 
-    def __init__(self, run_id: str, command: Callable[..., str], get: Callable[[Path, Path], None]) -> None:
+    def __init__(
+        self, run_id: str, command: Callable[..., str], get: Callable[[Path, Path], None], *, url: str
+    ) -> None:
+        match = re.fullmatch(r"http://127[.]0[.]0[.]1:([1-9][0-9]{0,4})", url)
+        if not match or int(match[1]) > 65535:
+            raise ValueError("expected private proxy on loopback")
+        self.url = url
+        self.port = int(match[1])
         self.dest = directory(run_id)
         self.command = command
         self.get = get
@@ -108,32 +140,46 @@ class Transfer:
         self.start = self.clock()
         self.offset(self.start)
         self.stopped = False
+        self.end: list[tuple[int, int]] = []
 
-    async def drive(self, url: str, output: Path, policy: str) -> int:
+    async def drive(self, output: Path, policy: str) -> int:
         c2_busy = import_module("c2_busy")
 
         arm = c2_busy.Arm(self.dest.name.startswith("pooled-"), policy, self.dest.name)
-        status = await c2_busy.drive(url, output, arm=arm, drain_guest=self.drain_guest, fetch_log=self.fetch_log)
+        status = await c2_busy.drive(self.url, output, arm=arm, drain_guest=self.drain_guest, fetch_log=self.fetch_log)
         if not self.stopped or self.pending:
             raise ValueError("incomplete handoff")
+        with (output / "clock.json").open("x") as stream:
+            json.dump({"run_id": self.dest.name, "start_ns": self.start, "end_ns": self.end}, stream)
         return status
 
     def clock(self) -> list[tuple[int, int]]:
-        samples = []
-        for _ in range(3):
-            before = time.time_ns()
-            value = int(self.command(PYTHON, "-S", "-c", "import time;print(time.time_ns())"))
-            after = time.time_ns()
-            if after < before:
-                raise ValueError("client clock reversed")
-            samples.append((value - after, value - before))
-        return samples
+        client = HTTPConnection("127.0.0.1", self.port, timeout=3)
+        try:
+            return [self.probe(client) for _ in range(3)]
+        finally:
+            client.close()
+
+    def probe(self, client: HTTPConnection) -> tuple[int, int]:
+        nonce = secrets.token_hex(16)
+        before = time.time_ns()
+        client.request("GET", "/healthz", headers={"x-c2-probe": nonce})
+        response = client.getresponse()
+        after = time.time_ns()
+        fields = response.getheader("x-c2-clock", "").split()
+        if len(fields) != 3 or fields[:2] != [self.dest.name, nonce] or not fields[2].isdigit():
+            raise ValueError("wrong guest clock identity")
+        if after < before or response.status != 200 or json.loads(response.read())["ok"] is not True:
+            raise ValueError("invalid guest health or clock")
+        value = int(fields[2])
+        return value - after, value - before
 
     def drain_guest(self) -> float:
         if self.stopped:
             raise ValueError("already stopped")
         self.stopped = True
-        samples = self.start + self.clock()
+        self.end = self.clock()
+        samples = self.start + self.end
         self.command("touch", str(self.dest / "STOP"))
         offset = self.offset(samples)
         terminal = str(self.dest / "end.json")

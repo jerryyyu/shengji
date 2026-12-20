@@ -11,26 +11,37 @@ import c2_transfer as transfer
 import pytest
 
 SERVER = """
-import sys, signal, uvicorn
+import sys, signal, uvicorn, socket
+sys.path.insert(0,sys.argv[2])
+from c2_transfer import clocked
 from pathlib import Path
 root = Path(sys.argv[1])
 async def app(scope, receive, send):
+    if scope['type'] == 'http':
+        await send(dict(type='http.response.start',status=200,headers=[]))
+        await send(dict(type='http.response.body',body=b'{"ok":true}'))
+        return
     assert scope['type'] == 'lifespan'
     await receive()
     await send({'type': 'lifespan.startup.complete'})
-    (root/'ready').touch()
+    (root/'port').write_text(str(sock.getsockname()[1]))
     await receive()
     for room in ('ABCD','DEFG','HIJK'):
         (root/'logs'/(room+'.jsonl')).write_text(room+'\\n')
     await send({'type': 'lifespan.shutdown.complete'})
 signal.signal(signal.SIGINT, lambda *_: None)
-uvicorn.run(app,host='127.0.0.1',port=0)
+sock = socket.socket()
+sock.bind(('127.0.0.1',0))
+class Server(uvicorn.Server):
+    async def startup(self,sockets=None):
+        await super().startup(sockets=sockets)
+        (root/'port').rename(root/'ready')
+Server(uvicorn.Config(clocked(app,root.name))).run(sockets=[sock])
 """
 
 
 def local(*args):
-    cmd = [sys.executable, *args[1:]] if args[0] == transfer.PYTHON else args
-    return subprocess.check_output(cmd, text=True, timeout=30)
+    return subprocess.check_output(args, text=True, timeout=30)
 
 
 def test_shutdown_flushes_three_sealed_logs_before_transfer(tmp_path, monkeypatch):
@@ -38,13 +49,17 @@ def test_shutdown_flushes_three_sealed_logs_before_transfer(tmp_path, monkeypatc
     run_id = "pooled-12345678"
     dest = transfer.directory(run_id)
     with ThreadPoolExecutor(1) as pool:
-        command = [sys.executable, "-c", SERVER, str(dest)]
+        command = [sys.executable, "-c", SERVER, str(dest), os.path.dirname(transfer.__file__)]
         handle = pool.submit(transfer.supervise, dest, command, os.environ.copy(), seconds=15)
         deadline = time.monotonic() + 8
         while not (dest / "ready").exists():
             assert not handle.done() and time.monotonic() < deadline
             time.sleep(0.05)
-        handoff = transfer.Transfer(run_id, local, shutil.copyfile)
+        port = (dest / "ready").read_text()
+        url = f"http://127.0.0.1:{port}"
+        with pytest.raises(ValueError, match="clock identity"):
+            transfer.Transfer("baseline-12345678", local, shutil.copyfile, url=url)
+        handoff = transfer.Transfer(run_id, local, shutil.copyfile, url=url)
         assert not list((dest / "logs").iterdir())
         assert abs(handoff.drain_guest()) < 0.2
         handle.result(timeout=5)
@@ -86,7 +101,8 @@ def test_refuse_wrong_arm_and_partial_log(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="incomplete"):
         transfer.seals(dest)
     (dest / "end.json").write_text(json.dumps({"run_id": "pooled-12345678", "logs": {}}))
-    handoff = transfer.Transfer(run_id, local, shutil.copyfile)
+    monkeypatch.setattr(transfer.Transfer, "clock", lambda self: [(0, 1)])
+    handoff = transfer.Transfer(run_id, local, shutil.copyfile, url="http://127.0.0.1:8888")
     with pytest.raises(ValueError, match="wrong guest"):
         handoff.drain_guest()
 
@@ -99,6 +115,13 @@ def test_controller_binds_arm_and_refuses_incomplete_handoff(monkeypatch, tmp_pa
         return 0
 
     monkeypatch.setattr(c2_busy, "drive", incomplete)
-    handoff = transfer.Transfer("pooled-12345678", local, shutil.copyfile)
+    monkeypatch.setattr(transfer.Transfer, "clock", lambda self: [(0, 1)])
+    handoff = transfer.Transfer("pooled-12345678", local, shutil.copyfile, url="http://127.0.0.1:8888")
     with pytest.raises(ValueError, match="incomplete handoff"):
-        asyncio.run(handoff.drive("http://localhost", tmp_path, "candidate"))
+        asyncio.run(handoff.drive(tmp_path, "candidate"))
+
+
+@pytest.mark.parametrize("url", ["http://localhost:8080", "http://127.0.0.1:70000", "https://example.org:80"])
+def test_clock_requires_private_proxy(url):
+    with pytest.raises(ValueError, match="loopback"):
+        transfer.Transfer("baseline-12345678", local, shutil.copyfile, url=url)

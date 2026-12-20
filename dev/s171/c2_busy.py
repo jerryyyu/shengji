@@ -309,6 +309,9 @@ def serve(models: Path, *, pooled: bool) -> None:
         raise ValueError("requires a clean isolated timing guest")
     if "SHENGJI_ALLOW_PURE" in os.environ:
         raise ValueError("pure fallback forbidden")
+    identity = os.environ["C2_RUN_ID"]
+    if not identity.startswith("pooled-" if pooled else "baseline-"):
+        raise ValueError("wrong guest arm")
     require_all_native("C2 Fly")
     path = releases.manifest_path(57)
     if sha256(path.read_bytes()).hexdigest() != "6319518fa6e7d27ae45462a21952cafd066d593bac55c175ed0d12dd14bb6c51":
@@ -341,7 +344,8 @@ def serve(models: Path, *, pooled: bool) -> None:
         patch.object(server, "make_bot", build),
         patch.object(server, "_declare_logger", observe(server._declare_logger)),
     ):
-        uvicorn.run(server.app, host="::", port=8080, workers=1)
+        app = import_module("c2_transfer").clocked(server.app, identity)
+        uvicorn.run(app, host="::", port=8080, workers=1, proxy_headers=False)
 
 
 if __name__ == "__main__":

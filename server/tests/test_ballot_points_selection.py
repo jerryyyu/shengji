@@ -41,7 +41,6 @@ def assert_served_parity(actions, means, points, result):
     # this tests selector semantics, NOT engine/leaf/world provenance.
     bot = object.__new__(PolicyValueBot)
     bot.tiebreak_points = True
-    bot.lead_tiebreak_prior = False
     bot.tiebreak_epsilon = 0.02
     bot._trick_points = lambda rnd, seat, hands, buried, action, world_index: (
         points[world_index][actions.index(action)])

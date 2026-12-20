@@ -1,5 +1,5 @@
-"""Search variants on release 55's recipe (the served release's rollback): strict exact-lead
-selection, the public forced singleton, the early follow width and unified trunk sharing.  Each
+"""Search variants on release 55's recipe (the served release's rollback): the public
+forced singleton, the early follow width and unified trunk sharing.  Each
 variant leaves release 55's name when off, changes it when on, and reaches the served factory on the
 hash-pinned packages; the package tests fail, never skip, under ``SHENGJI_REQUIRE_PV_PACKAGE=1``.
 """
@@ -16,37 +16,6 @@ from release_fixtures import RELEASE55, r53_local_env, r53_served_bot
 release50_packages = release_fixtures.release50_packages
 release55_pair = release_fixtures.release55_pair
 served_functions = test_unified_serving.served_functions
-
-
-def test_strict_exact_lead_recipe_preserves_r55_off_and_requires_the_exact_guards(
-        release50_packages, release55_pair, monkeypatch, served_functions):
-    from shengji.eval.served_config import registry_name
-    from shengji.train import pv_search_policy as pv
-
-    env = releases.load(55)["env"]
-    flag = "SHENGJI_PV_EXACT_LEAD_STRICT_SELECTION"
-    assert registry_name(r53_local_env(release50_packages, release55_pair, {**env, flag: "0"})) == RELEASE55
-    variant = {**env, flag: "1"}
-    name = registry_name(r53_local_env(release50_packages, release55_pair, variant))
-    built_name, bot = r53_served_bot(release50_packages, release55_pair, monkeypatch,
-                                 env={**variant, "SHENGJI_BOT": name})
-    assert name == built_name == bot.policy_name
-    assert name != RELEASE55 and "elst" in name.split("-")
-    assert bot.exact_lead_strict_selection and bot.doomed_throw_reselect_exact_guard
-    assert pv.recipe_payload(bot.config)["exact_lead_strict_selection"] is True
-
-
-@pytest.mark.parametrize("override,reason", [
-    ({"SHENGJI_PV_EXACT_LEAD_ENDGAME": "0"}, "requires exact_lead_endgame"),
-    ({"SHENGJI_PV_DOOMED_THROW_RESELECT_EXACT_GUARD": "0"}, "requires doomed_throw_reselect_exact_guard"),
-    ({"SHENGJI_PV_EXACT_LEAD_STRICT_SELECTION": "true"}, "must be 0 or 1"),
-])
-def test_strict_exact_lead_refuses_invalid_recipes(override, reason):
-    from shengji.train import pv_search_policy as pv
-
-    env = {**releases.load(55)["env"], "SHENGJI_PV_EXACT_LEAD_STRICT_SELECTION": "1", **override}
-    with pytest.raises(pv.PVSearchPolicyError, match=reason):
-        pv.pv_env_recipe(env)
 
 
 def test_public_forced_singleton_requires_exact_guard():
@@ -127,7 +96,7 @@ def test_public_forced_singleton_reaches_the_r55_factory(
     acts = [throw, ["BJ"]]
     worlds = [(rnd.hands, rnd.buried)]
     chosen = bot._select(rnd, 3, acts, np.array([2.0, 1.0]), worlds, exact=True)
-    played = bot._swap_doomed_throw(rnd, 3, acts[chosen], worlds)
+    played = bot._played_cards(acts[chosen])
     assert chosen == 0 and played == (["C7"] if off_ballot else throw)
     assert bot._doomed_throw_record()["doomed_throw_reselect_fallback_forced"] is off_ballot
     rnd.play(3, played)

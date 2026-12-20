@@ -24,16 +24,8 @@ PV_FALLBACK_SCHEMA = "pv-search-fallback-v1"
 PV_STAGES = {
     "tiebreak": (
         "tiebreak_applied", "tiebreak_abandoned", "tiebreak_near_set", "tiebreak_points"),
-    "lead_tiebreak": (
-        "lead_tiebreak_leading", "lead_tiebreak_applied", "lead_tiebreak_superseded",
-        "lead_tiebreak_near_count", "lead_tiebreak_from_index", "lead_tiebreak_to_index",
-        "lead_tiebreak_from", "lead_tiebreak_to", "lead_tiebreak_value_gap"),
     "lead_anchor": (
         "lead_anchor_applied", "lead_anchor_from", "lead_anchor_to", "lead_anchor_source"),
-    "doomed_throw_swap": (
-        "doomed_throw_swap_applied", "doomed_throw_swap_abandoned", "doomed_throw_swap_from",
-        "doomed_throw_swap_to", "doomed_throw_swap_worlds", "doomed_throw_swap_refused_worlds",
-        "doomed_throw_swap_forced_variants"),
     "doomed_throw_reselect": (
         "doomed_throw_reselect_applied", "doomed_throw_reselect_abandoned",
         "doomed_throw_reselect_from", "doomed_throw_reselect_to",
@@ -78,10 +70,6 @@ PV_STAGES = {
     "refusal": (
         "refusal_observations", "refusal_rejections", "refusal_fallback_worlds",
         "refusal_pinned_codes"),
-    "small_joker": (
-        "small_joker_guard_active", "small_joker_guard_anchor_replaced",
-        "small_joker_guard_anchor_to", "small_joker_guard_big_jokers_out",
-        "small_joker_guard_other_trumps"),
     "wide_lead": ("wide_lead_admission_applied", "wide_lead_admission_k"),
     # the belief proposal's summary only: its seed and snapshot stay in the log
     "belief": (
@@ -99,8 +87,7 @@ MODEL_ID_ROLES = ("value", "prior", "belief")
 PV_SAMPLING_DELTAS = ("impossible_worlds_delta", "rejected_worlds_delta")
 #: the record flags that say a rule changed or extended this decision
 PV_APPLIED_FLAGS = (
-    "tiebreak_applied", "lead_tiebreak_applied", "lead_anchor_applied",
-    "doomed_throw_swap_applied", "doomed_throw_reselect_applied",
+    "tiebreak_applied", "lead_anchor_applied", "doomed_throw_reselect_applied",
     "exact_lead_changed", "exact_follow_applied", "wide_lead_admission_applied",
     "singleton_challenger_applied", "lead_confirm_applied",
 )
@@ -287,7 +274,6 @@ def _pv_play_analysis(bot, pick, rec, *, elapsed, context=None):
         "legal_complete": rec.get("legal_complete"),
         "admitted": len(admitted),
         "diversity_skipped": len(rec.get("diversity_skipped") or []),
-        "finish_lead_admission_added": rec.get("finish_lead_admission_added"),
     }
     # a rule that is off leaves no field; the view does not invent one
     admission = {k: v for k, v in admission.items() if v is not None}
@@ -418,12 +404,7 @@ def _pv_pipeline(rec, admitted, pick, context):
         out.append(_stage("tiebreak", "tiebreak", changed=True,
                           detail=f"near-tied set {_scalar(rec.get('tiebreak_near_set'))} decided on "
                                  f"points {_scalar(rec.get('tiebreak_points'))}"))
-    if rec.get("lead_tiebreak_applied") is True:
-        out.append(_stage("tiebreak", "lead_tiebreak", changed=True, play=rec.get("lead_tiebreak_to"),
-                          detail=f"lead tiebreak {_text(rec.get('lead_tiebreak_from'))} -> "
-                                 f"{_text(rec.get('lead_tiebreak_to'))} (value gap "
-                                 f"{_fmt(rec.get('lead_tiebreak_value_gap'))})"))
-    for name in ("doomed_throw_reselect", "doomed_throw_swap"):
+    for name in ("doomed_throw_reselect",):
         if rec.get(f"{name}_applied") is True:
             out.append(_stage("doomed_throw", name, changed=True, play=rec.get(f"{name}_to"),
                               detail=f"doomed throw {_text(rec.get(f'{name}_from'))} -> "
@@ -519,7 +500,7 @@ def _pv_warnings(rec):
     if rec.get("exact_follow_abandoned"):
         warn.append(_warning("exact_follow_abandoned",
                              f"exact follow abandoned ({_text(rec.get('exact_follow_abandoned'))})"))
-    for name in ("tiebreak", "doomed_throw_swap", "doomed_throw_reselect"):
+    for name in ("tiebreak", "doomed_throw_reselect"):
         if rec.get(f"{name}_abandoned"):
             warn.append(_warning(f"{name}_abandoned", f"{name} abandoned"))
     for name, label in (("refusal_fallback_worlds", "refusal constraints"),

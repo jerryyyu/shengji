@@ -26,7 +26,7 @@ from shengji.train import pv_encode_prefix as pe
 from shengji.train.policy_prior import flat_input, root_tensors
 from test_pv_doomed_throw_reselect import HashNoiseEvaluator, throw_loving_scores
 from test_pv_leaf_greedy_finish import LEAF_KEYS, R46_RULES, leaf_bot
-from test_pv_small_joker_lead import _fresh_round
+from pv_lead_fixtures import _fresh_round
 
 #: a heuristic round with a capped (4000) follow listing on its first trick
 CAPPED_SEED = 707_014

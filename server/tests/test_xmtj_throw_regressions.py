@@ -4,7 +4,7 @@ Fixture is the deck/setup and all 64 committed plays (plus attempted actions)
 from logs/XMTJ.jsonl, SHA256
 b0040f3eea422714afc91ab8ebbdfa0c4ec1def73466bd213b5bd03ab18e19ae.
 Names, timestamps, policy scores and model dependencies are deliberately absent.
-Controlled worlds below test the swap condition, not historical sampled worlds.
+Controlled worlds below test the doomed-throw condition, not historical sampled worlds.
 """
 import copy
 import json
@@ -20,7 +20,7 @@ from shengji.eval.tactical import (not_a_throw_refuted_by_public_refusal,
                                    refusal_args)
 from shengji.harvest.legal import forced_lead
 from shengji.rl.replay_log import rebuild_round
-from test_pv_doomed_throw_swap import served
+from test_pv_doomed_throw_reselect import served
 
 EVENTS = json.loads((Path(__file__).parent / 'fixtures/xmtj_round1.json').read_text())
 PLAYS = [e for e in EVENTS if e['e'] == 'play']
@@ -130,7 +130,7 @@ def test_later_throws_do_not_repeat_a_publicly_refuted_component(index, forced):
 
 
 @pytest.mark.parametrize('index', [40, 44, 48])
-def test_uniform_refusal_swaps_but_one_standing_world_prevents_swap(index):
+def test_uniform_refusal_is_doomed_but_one_standing_world_is_not(index):
     rnd = position(index)
     action, forced = PLAYS[index]['attempted'], PLAYS[index]['cards']
     real = (copy.deepcopy(rnd.hands), [])
@@ -141,14 +141,9 @@ def test_uniform_refusal_swaps_but_one_standing_world_prevents_swap(index):
                  for seat, hand in enumerate(rnd.hands)], [])
     assert forced_lead(rnd, 3, action, real[0]) == forced
     assert forced_lead(rnd, 3, action, standing[0]) is None
-    bot = served(doomed_throw_swap=True)
-    assert bot._swap_doomed_throw(rnd, 3, action, [real, real]) == forced
-    assert bot._doomed_throw_record()['doomed_throw_swap_applied'] is True
-    assert bot._swap_doomed_throw(rnd, 3, action, [real, standing]) == action
-    record = bot._doomed_throw_record()
-    assert record['doomed_throw_swap_applied'] is False
-    assert record['doomed_throw_swap_refused_worlds'] == 1
-    assert record['doomed_throw_swap_forced_variants'] == 1
+    bot = served(doomed_throw_reselect=True)
+    assert bot._doomed_component(rnd, 3, action, [real, real]) == forced
+    assert bot._doomed_component(rnd, 3, action, [real, standing]) is None
 
 
 @pytest.mark.parametrize('index', [40, 44, 48])

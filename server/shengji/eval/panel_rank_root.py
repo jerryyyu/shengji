@@ -15,8 +15,7 @@ from .public_refusal_history import public_root_with_ledger
 
 #: optional PVSearchConfig rules added after panels were first saved; a saved
 #: config without one matches only a strictly-False config AND bot
-_LATER_OPTIONAL_RULES = ('doomed_throw_swap', 'small_joker_guard', 'wide_lead_admission',
-                         'doomed_throw_reselect', 'early_follow_k12')
+_LATER_OPTIONAL_RULES = ('wide_lead_admission', 'doomed_throw_reselect', 'early_follow_k12')
 
 
 def bind_panel_rank_root(panel, fixture, bot):

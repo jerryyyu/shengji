@@ -48,88 +48,21 @@ Optional selection rule (#676 E, #677 strategy 2; OFF BY DEFAULT, and while off
   result, published within budget) is played -- never the anchor fallback --
   with ``tiebreak_applied`` False and ``tiebreak_abandoned`` ``"budget"``.
 
-Optional LEAD selection rule (#676 online lead review, board A8; OFF BY DEFAULT,
-and while off `_select` is exactly what it was):
+Optional SELECTION rule for doomed throws (OFF BY DEFAULT, and while off
+`_select` and the played action are exactly the selection):
 
-* ``lead_tiebreak_prior`` -- ONLY when the acting seat is LEADING (`leading`:
-  no play yet in the current trick).  The near-set is every admitted candidate
-  whose value mean is finite and within ``lead_tiebreak_epsilon`` of the best
-  mean (inclusive).  UNITS: the same as ``tiebreak_epsilon`` -- the value
-  head's expected SIGNED LEVEL (one level = 40 points); the default is the
-  same constant, 0.02 of a level (about 0.8 points).  Among the near-set the
-  candidate with the highest POLICY PRIOR score is played: the admission's own
-  ranking score, i.e. the world-averaged sum of the action's card log-odds
-  (``preferences``; no new model call, nothing rebuilt).  A candidate with a
-  non-finite prior (a masked exploration draw) is never preferred.  The
-  heuristic anchor (slot 0) has no special status.  On an exact prior tie the
-  original argmax stands, then admission order.  Evidence: about 60% of the
-  low-single leads reviewed in production were value near-ties (< 0.02), where
-  the argmax is effectively arbitrary while the policy has a preference.
-  PRECEDENCE with ``tiebreak_points`` when both are on -- the rule is
-  ADDITIVE on top of the points rule, never a replacement.  The points rule
-  runs FIRST, exactly as it does alone (it does act on leads: it prices the
-  trick the heuristic finisher completes), and its record is unchanged.  Any
-  selection it CHANGES is kept: the prior rule stands aside
-  (``lead_tiebreak_applied`` False, ``lead_tiebreak_superseded``
-  ``"tiebreak_points"``).  The prior decides only on a lead where the points
-  rule leaves the original argmax in place (a singleton near-set, the argmax
-  banks the most points or ties for them, or the rebuild abandoned itself on
-  the serving budget).  On a FOLLOW this rule does nothing.  So with both on,
-  every decision the points rule moves is played exactly as without this rule.
-  The record carries scalars only: ``lead_tiebreak_leading``,
-  ``lead_tiebreak_applied`` (this rule moved the selection off the argmax),
-  ``lead_tiebreak_near_count``, ``lead_tiebreak_from_index`` /
-  ``lead_tiebreak_to_index`` (admitted positions: the argmax, this rule's
-  choice), ``lead_tiebreak_from`` / ``lead_tiebreak_to`` (their cards),
-  ``lead_tiebreak_value_gap`` (the value mean given up, >= 0) and, only when
-  the points rule's change was kept, ``lead_tiebreak_superseded``.
-
-Optional PLAYED-ACTION rule (OXPS round 1, release 38; OFF BY DEFAULT, and while
-off the played action is the selected candidate exactly as before):
-
-* ``doomed_throw_swap`` -- after the selection (every selection rule above
-  included), when the acting seat is LEADING and the selected action is a
-  multi-card lead that the engine REFUSES in EVERY sampled world with the SAME
-  forced component (`harvest.legal.forced_lead`, the engine's own
-  ``validate_lead`` on that world's hands), that forced component is played
-  instead of the throw.  The value is unchanged under the search's own model:
-  the throw's leaf in each world (`_leaf` -> `afterstate` -> ``Round.play``)
-  already IS the forced component played, because a rollout clone posts no
-  failed-throw notice and the encoder reads none, so the two leaves are the same
-  state.  The throw was therefore a free alias of its forced card, and it won
-  only by first-argmax order over equal values; played for real it also posts a
-  public notice that shows the thrown cards (and, under the refusal sampler
-  rule, constrains the other bots' worlds).  The swap removes only that.  A
-  throw that stands in some world, or that is forced to different components in
-  different worlds, is played unchanged (its exposure is not priced here).
-  Nothing in the admission, the value pass or the selection changes, no model
-  is called, and ``selected_index`` / ``value_means`` keep describing the
-  search; the record adds scalars only: ``doomed_throw_swap_applied``,
-  ``doomed_throw_swap_from`` / ``doomed_throw_swap_to`` (cards; ``to`` equals
-  ``from`` when nothing was swapped), ``doomed_throw_swap_worlds`` and
-  ``doomed_throw_swap_refused_worlds`` (sampled worlds and how many refused the
-  throw; 0 when the selected action was not a multi-card lead) and
-  ``doomed_throw_swap_forced_variants`` (distinct forced components seen).  The
-  check runs under the serving deadline (strided like the forced-component
-  rule); on expiry it abandons itself and the selected action is played, with
-  ``doomed_throw_swap_abandoned`` ``"budget"``.
-
-Optional SELECTION rule replacing the swap (YJQJ round 1, release 42; OFF BY
-DEFAULT, and while off `_select` and the played action are exactly as before):
-
-* ``doomed_throw_reselect`` -- EXCLUSIVE with ``doomed_throw_swap`` (both on is
-  refused).  After the selection rules above, on a LEAD, the selected candidate
-  is tested with the swap's exact doomed test (`_doomed_component`: a
-  multi-component lead the engine refuses in EVERY sampled world with ONE
+* ``doomed_throw_reselect`` -- after the selection rules above, on a LEAD, the
+  selected candidate is tested with the exact doomed test (`_doomed_component`:
+  a multi-component lead the engine refuses in EVERY sampled world with ONE
   forced component, the same worlds the means came from).  When it is doomed,
-  its forced component is NOT played (the swap played it; production's forced
-  components were the engine's lowest beatable component, e.g. ``SJ`` from
-  ``S4 S4 SJ`` into an outstanding ``SA``).  Instead the doomed throw is
+  its forced component is NOT played (forced components are the engine's
+  lowest beatable component, e.g. ``SJ`` from ``S4 S4 SJ`` into an outstanding
+  ``SA``).  Instead the doomed throw is
   excluded, and so is every admitted candidate that IS its forced component:
   the throw's leaf already is that component played, so the two carry the
   same value mean and the alias would otherwise win the re-selection (YJQJ:
   ``S4 S4 SJ`` and ``SJ`` both -0.3302).  Then the bot's own selection rules
-  (`_select_rules`: argmax, ``tiebreak_points``, ``lead_tiebreak_prior``, their
+  (`_select_rules`: argmax and ``tiebreak_points``, their
   tie-breaks included) are re-run over the admitted ballot with the excluded
   candidates' means masked to ``-inf`` (positions stay admitted positions; no
   rule ever picks a non-finite mean while a finite one exists).  The new
@@ -137,21 +70,22 @@ DEFAULT, and while off `_select` and the played action are exactly as before):
   selection actually reaches are checked: singles, pairs and tractors (one
   component) are never doomed and cost nothing.  If every admitted candidate is
   excluded (not expected: the anchor is the heuristic lead), the original
-  selection stands and its forced component is played, as the swap would
+  selection stands and its forced component is played
   (``doomed_throw_reselect_fallback_forced``).  No model is called; the value
-  means are unchanged.  RECORD SEMANTICS (unlike the swap): ``selected_index``
+  means are unchanged.  RECORD SEMANTICS: ``selected_index``
   is the candidate actually played and ``played`` equals its cards, except in
   a forced fallback, where ``played`` is the forced component of the selected
-  throw (the swap's semantics). The selection rules' own records
-  (``tiebreak_*``, ``lead_tiebreak_*``) describe the FINAL (masked) run when a
+  throw. The selection rules' own records
+  (``tiebreak_*``) describe the FINAL (masked) run when a
   re-selection happened.  Record fields (only with the rule on, on every
   decision): ``doomed_throw_reselect_applied``, ``_from`` (the first
   selection's cards), ``_to`` (the played cards), ``_doomed_candidates`` (doomed
   throws found), ``_forced_excluded`` (admitted forced-component aliases
-  excluded) and ``_fallback_forced``.  Budget: the same strided checks as the
-  swap; on expiry the rule abandons itself, the selection rules' records are
-  restored and the FIRST selection is played as selected (what the swap does on
-  expiry), with ``doomed_throw_reselect_abandoned`` ``"budget"``; never the
+  excluded) and ``_fallback_forced``.  Budget: the doomed test checks
+  ``check_budget`` every `DOOMED_THROW_BUDGET_STRIDE` worlds; on expiry the rule
+  abandons itself, the selection rules' records are restored and the FIRST
+  selection is played as selected, with ``doomed_throw_reselect_abandoned``
+  ``"budget"``; never the
   heuristic fallback.  The re-selection is one transaction under a latching
   deadline: an expiry a nested selection rule absorbs (the points rule abandons
   itself) still abandons it, and a final check precedes publishing any
@@ -225,31 +159,6 @@ while off every leaf the value head scores is `_leaf` exactly as before):
   last to play), ``leaf_greedy_reply_plays``, ``leaf_greedy_reply_evaluations``
   (value-head calls spent on replies), ``leaf_greedy_reply_differs_heuristic``,
   ``leaf_greedy_policy_rows`` and ``leaf_greedy_uncached_leaves``.
-
-Optional ADMISSION exclusion (#676 online lead review, ranked fix 3 "LJ-into-
-unseen-BJ guard", board #707 S4 formerly A9; OFF BY DEFAULT, and while off the
-admitted indices, slot 0 and the record are exactly what they were):
-
-* ``small_joker_guard`` -- when the acting seat is LEADING, holds a small joker
-  (``LJ``) and at least ``SMALL_JOKER_GUARD_MIN_OTHER_TRUMPS`` (3) other trumps
-  (the trumps in its hand minus the one led small joker), and at least one big
-  joker (``BJ``) is OUTSTANDING, the single-``LJ`` lead is dropped from the
-  admission: it never enters the K policy slots, it is never slot 0 (a
-  heuristic or ``lead_anchor`` slot 0 that is the single ``LJ`` is replaced by
-  the best remaining policy-ranked action).
-  The policy back-fills the slot from its own ranking, so K is unchanged.
-  "Outstanding" uses only what the seat knows: the deck's big jokers minus
-  those in its own hand, those played in any resolved trick or the current one,
-  and (banker only) those in its own buried kitty -- never another seat's hand.
-  Multi-card leads that contain an ``LJ`` (``LJ LJ``, a throw) and every
-  follow are untouched.  Evidence (#676, Claude's online lead review): LJ
-  leads won only 6/12 tricks in production and all six losses were to the big
-  joker; self-play won 73% of 67.  No model is called and nothing is rebuilt.
-  The record carries scalars only: ``small_joker_guard_active`` (the condition
-  held and a single-``LJ`` lead was in the scored set, i.e. it was excluded),
-  ``small_joker_guard_big_jokers_out``, ``small_joker_guard_other_trumps`` and
-  ``small_joker_guard_anchor_replaced`` (slot 0 was the single ``LJ``).  The
-  budget fallback still plays the heuristic anchor (the rule does not reach it).
 """
 from __future__ import annotations
 
@@ -260,7 +169,7 @@ import numpy as np
 
 from ..ai.cwv_policy import afterstate
 from ..ai.heuristic import HeuristicBot
-from ..engine.cards import BJ, LJ, TRUMP, make_deck
+from ..engine.cards import TRUMP, make_deck
 from ..engine.combos import decompose
 from ..engine.round import KITTY_SIZE
 from ..harvest.legal import enumerate_legal, forced_lead
@@ -281,22 +190,14 @@ TIEBREAK_DEFAULTS = dict(tiebreak_points=False, tiebreak_epsilon=0.02)
 #: every this-many sampled worlds inside the tie-break's leaf rebuild
 TIEBREAK_BUDGET_STRIDE = FORCED_BUDGET_STRIDE
 
-#: `lead_tiebreak_prior`: the optional lead near-tie rule (module docstring); its
-#: epsilon is on the SAME scale as ``tiebreak_epsilon`` (signed levels) and
-#: defaults to the same constant.
-LEAD_TIEBREAK_DEFAULTS = dict(lead_tiebreak_prior=False,
-                              lead_tiebreak_epsilon=TIEBREAK_DEFAULTS["tiebreak_epsilon"])
-
 #: `lead_anchor`: the optional slot-0 rule on low-single leads (module docstring)
 LEAD_ANCHOR_DEFAULTS = dict(lead_anchor=False)
 
-#: `doomed_throw_swap`: the optional played-action rule (module docstring)
-DOOMED_THROW_DEFAULTS = dict(doomed_throw_swap=False)
 #: the cooperative budget is checked after every this-many sampled worlds
-#: inside the swap's throw-resolution loop
+#: inside the doomed test's throw-resolution loop
 DOOMED_THROW_BUDGET_STRIDE = FORCED_BUDGET_STRIDE
-#: `doomed_throw_reselect`: the optional selection rule replacing the swap
-#: (module docstring); exclusive with ``doomed_throw_swap``
+#: `doomed_throw_reselect`: the optional doomed-throw selection rule (module
+#: docstring)
 DOOMED_THROW_RESELECT_DEFAULTS = dict(doomed_throw_reselect=False)
 #: `doomed_throw_reselect_exact_guard`: the re-selection's exact-mean floor on
 #: an exact-stage selection (module docstring); requires ``doomed_throw_reselect``
@@ -308,14 +209,9 @@ LEAF_GREEDY_DEFAULTS = dict(leaf_greedy_finish=False)
 LEAF_GREEDY_REPLIES = 4
 #: the selection rules' per-decision records a re-selection overwrites; restored
 #: when the re-selection abandons itself on the budget
-_RESELECT_SELECTION_STATE = ("_tiebreak", "_lead_tiebreak")
+_RESELECT_SELECTION_STATE = ("_tiebreak",)
 
-#: `small_joker_guard`: the optional single-LJ lead exclusion (module docstring)
-SMALL_JOKER_GUARD_DEFAULTS = dict(small_joker_guard=False)
-#: the guard needs this many trumps in hand besides the led small joker
-SMALL_JOKER_GUARD_MIN_OTHER_TRUMPS = 3
 _DECK = tuple(sorted(set(make_deck())))
-_BIG_JOKERS_IN_DECK = make_deck().count(BJ)
 
 
 def _cards_text(cards):
@@ -364,21 +260,6 @@ def _public_forced_singleton(rnd, seat, action):
     unseen_higher = sum(2 - accounted[card] for card in _DECK
                         if ordering.eff_suit(card) == suit and ordering.level(card) > singleton.top)
     return singleton.cards if unseen_higher > kitty_capacity else None
-
-
-def big_jokers_outstanding(rnd, seat):
-    """Big jokers ``seat`` cannot account for from public play and its own
-    holdings: the deck's copies minus those in its hand, those played in a
-    resolved trick or the current one, and (banker only) its own buried kitty.
-    Never reads another seat's hand."""
-    gone = rnd.hands[seat].count(BJ)
-    tricks = list(rnd.history) + ([rnd.trick] if rnd.trick is not None else [])
-    for trick in tricks:
-        for play in trick.plays:
-            gone += list(play.cards).count(BJ)
-    if rnd.banker == seat and rnd.buried:
-        gone += list(rnd.buried).count(BJ)
-    return max(0, _BIG_JOKERS_IN_DECK - gone)
 
 
 def leading(rnd):
@@ -463,11 +344,9 @@ def _greedy_lead_aliases(clones, width):
 
 
 class PolicyValueBot(PolicyWorldBot):
-    # class-level OFF defaults for the later optional rule, so a bare instance
+    # class-level OFF defaults for the optional rules, so a bare instance
     # built without __init__ (`eval.fixed_tape_policy.release38_admission`
-    # allocates one and sets only the release-38 fields) admits exactly as before
-    small_joker_guard = SMALL_JOKER_GUARD_DEFAULTS["small_joker_guard"]
-    _small_joker = None
+    # allocates one and sets only the release-38 fields) admits as an all-off bot
     doomed_throw_reselect = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"]
     public_forced_singleton = False
     public_forced_singleton_off_ballot = False
@@ -492,10 +371,6 @@ class PolicyValueBot(PolicyWorldBot):
                  tiebreak_points=TIEBREAK_DEFAULTS["tiebreak_points"],
                  tiebreak_epsilon=TIEBREAK_DEFAULTS["tiebreak_epsilon"],
                  lead_anchor=LEAD_ANCHOR_DEFAULTS["lead_anchor"],
-                 lead_tiebreak_prior=LEAD_TIEBREAK_DEFAULTS["lead_tiebreak_prior"],
-                 lead_tiebreak_epsilon=LEAD_TIEBREAK_DEFAULTS["lead_tiebreak_epsilon"],
-                 doomed_throw_swap=DOOMED_THROW_DEFAULTS["doomed_throw_swap"],
-                 small_joker_guard=SMALL_JOKER_GUARD_DEFAULTS["small_joker_guard"],
                  doomed_throw_reselect=DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                  doomed_throw_reselect_exact_guard=DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS[
                      "doomed_throw_reselect_exact_guard"],
@@ -534,26 +409,9 @@ class PolicyValueBot(PolicyWorldBot):
             raise ValueError('lead_anchor must be a bool')
         self.lead_anchor = lead_anchor
         self._lead_anchor = None
-        if type(lead_tiebreak_prior) is not bool:
-            raise ValueError('lead_tiebreak_prior must be a bool')
-        if type(lead_tiebreak_epsilon) not in (int, float) \
-                or not np.isfinite(lead_tiebreak_epsilon) or lead_tiebreak_epsilon < 0:
-            raise ValueError('lead_tiebreak_epsilon must be a finite non-negative number')
-        self.lead_tiebreak_prior = lead_tiebreak_prior
-        self.lead_tiebreak_epsilon = float(lead_tiebreak_epsilon)
-        self._lead_tiebreak = None
-        if type(doomed_throw_swap) is not bool:
-            raise ValueError('doomed_throw_swap must be a bool')
-        self.doomed_throw_swap = doomed_throw_swap
         self._doomed_throw = None
-        if type(small_joker_guard) is not bool:
-            raise ValueError('small_joker_guard must be a bool')
-        self.small_joker_guard = small_joker_guard
-        self._small_joker = None
         if type(doomed_throw_reselect) is not bool:
             raise ValueError('doomed_throw_reselect must be a bool')
-        if doomed_throw_reselect and doomed_throw_swap:
-            raise ValueError('doomed_throw_swap and doomed_throw_reselect are exclusive')
         self.doomed_throw_reselect = doomed_throw_reselect
         if type(doomed_throw_reselect_exact_guard) is not bool:
             raise ValueError('doomed_throw_reselect_exact_guard must be a bool')
@@ -738,9 +596,10 @@ class PolicyValueBot(PolicyWorldBot):
                 priors=None, exact=False):
         """The admitted position to play.  ``priors`` are the admitted
         candidates' policy preference scores (the admission's ranking scores),
-        needed only by ``lead_tiebreak_prior``.  ``exact`` says ``means`` are
-        an exact lead stage's: with ``doomed_throw_reselect_exact_guard`` on,
-        the re-selection then takes the selection's mean as its floor."""
+        handed to `_select_rules` (a subclass rule may read them).  ``exact``
+        says ``means`` are an exact lead stage's: with
+        ``doomed_throw_reselect_exact_guard`` on, the re-selection then takes
+        the selection's mean as its floor."""
         chosen = self._select_rules(rnd, seat, admitted, means, worlds, check_budget, priors)
         if self.doomed_throw_reselect:
             floor = None
@@ -752,111 +611,31 @@ class PolicyValueBot(PolicyWorldBot):
 
     def _select_rules(self, rnd, seat, admitted, means, worlds=None, check_budget=None,
                       priors=None):
-        """The selection rules (argmax, then ``tiebreak_points``, then
-        ``lead_tiebreak_prior``): `_select` before ``doomed_throw_reselect``."""
+        """The selection rules (argmax, then ``tiebreak_points``): `_select`
+        before ``doomed_throw_reselect``.  ``priors`` are unused here; a
+        subclass override receives them."""
+        del priors
         winner = int(np.argmax(means))  # anchor retained on an exact value tie
         chosen = winner
         if self.tiebreak_points:
             chosen = self._select_by_points(rnd, seat, admitted, means, worlds, winner,
                                             check_budget)
-        if self.lead_tiebreak_prior:
-            # PRECEDENCE: the points rule ran first, unchanged; a selection it
-            # moved is kept, the prior decides only where it left the argmax
-            chosen = self._select_by_prior(rnd, admitted, means, priors, winner, chosen)
         return chosen
 
-    # -- selection: the optional lead near-tie break by the policy prior -------
-
-    def _select_by_prior(self, rnd, admitted, means, priors, argmax, held=None):
-        """The module docstring's ``lead_tiebreak_prior`` rule; sets
-        ``self._lead_tiebreak`` (the record fields) on every decision.
-        ``held`` is the selection so far (the points rule's, when that rule is
-        on; else the argmax): when it already differs from ``argmax`` it is
-        returned untouched."""
-        held = argmax if held is None else held
-        is_lead = leading(rnd)
-        winner, near = argmax, []
-        means = np.asarray(means, dtype=np.float64)
-        superseded = is_lead and held != argmax
-        if is_lead:
-            if priors is None:
-                raise ValueError('lead_tiebreak_prior needs the admitted policy priors')
-            priors = np.asarray(priors, dtype=np.float64)
-            if priors.shape != means.shape:
-                raise ValueError('lead_tiebreak_prior needs one prior per admitted candidate')
-            if np.isfinite(means[argmax]):
-                near = [int(i) for i in np.flatnonzero(
-                    np.isfinite(means) & (means >= means[argmax] - self.lead_tiebreak_epsilon))]
-            rated = [i for i in near if np.isfinite(priors[i])]
-            if len(near) >= 2 and rated and not superseded:
-                # highest prior first; the argmax breaks an exact tie, then admission order
-                winner = min(rated, key=lambda i: (-priors[i], i != argmax, i))
-        self._lead_tiebreak = {
-            'lead_tiebreak_leading': bool(is_lead),
-            'lead_tiebreak_applied': winner != argmax,
-            'lead_tiebreak_near_count': len(near),
-            'lead_tiebreak_from_index': int(argmax),
-            'lead_tiebreak_to_index': int(winner),
-            'lead_tiebreak_from': _cards_text(admitted[argmax]),
-            'lead_tiebreak_to': _cards_text(admitted[winner]),
-            'lead_tiebreak_value_gap': float(means[argmax] - means[winner]) if winner != argmax else 0.0,
-        }
-        if superseded:
-            self._lead_tiebreak['lead_tiebreak_superseded'] = 'tiebreak_points'
-        return winner if held == argmax else held
-
-    def _lead_tiebreak_record(self):
-        if not self.lead_tiebreak_prior or self._lead_tiebreak is None:
-            return {}
-        return dict(self._lead_tiebreak)
-
-    # -- the played action: the optional doomed-throw swap ----------------------
-
-    def _swap_doomed_throw(self, rnd, seat, action, worlds, check_budget=None):
-        """The cards to play for the selected ``action`` (module docstring's
-        ``doomed_throw_swap``): its forced component when the engine refuses it
-        in every one of ``worlds`` with one forced component, else ``action``.
-        Sets ``self._doomed_throw`` (the record fields) whenever the rule is on.
-        On the serving deadline the check abandons itself and ``action`` stands
-        (the value pass and the selection were complete)."""
+    def _played_cards(self, action):
+        """The cards to play for the selected ``action``: ``action`` itself,
+        except under ``doomed_throw_reselect`` when the re-selection (inside
+        `_select`) fell back to the selected throw's forced component, which
+        its record names."""
         action = list(action)
-        if self.doomed_throw_reselect:
-            # the exclusive re-select rule decided inside `_select` and left its
-            # record here; a forced fallback plays the committed component
-            record = self._doomed_throw
-            if record is not None and record.get('doomed_throw_reselect_fallback_forced'):
-                return record['doomed_throw_reselect_to'].split(' ')
-            return action
-        self._doomed_throw = None
-        if not self.doomed_throw_swap:
-            return action
-        record = {'doomed_throw_swap_applied': False,
-                  'doomed_throw_swap_from': _cards_text(action),
-                  'doomed_throw_swap_to': _cards_text(action),
-                  'doomed_throw_swap_worlds': len(worlds) if worlds is not None else 0,
-                  'doomed_throw_swap_refused_worlds': 0,
-                  'doomed_throw_swap_forced_variants': 0}
-        self._doomed_throw = record
-        if not worlds or not leading(rnd) or len(action) < 2:
-            return action
-        try:
-            refused, variants = self._doomed_verdicts(rnd, seat, action, worlds, check_budget)
-        except _budget_exceeded() as exc:
-            record['doomed_throw_swap_abandoned'] = 'budget'
-            record['doomed_throw_swap_abandon_error'] = type(exc).__name__
-            return action
-        record['doomed_throw_swap_refused_worlds'] = refused
-        record['doomed_throw_swap_forced_variants'] = len(variants)
-        if refused != len(worlds) or len(variants) != 1:
-            return action
-        forced = list(next(iter(variants)))
-        record['doomed_throw_swap_applied'] = True
-        record['doomed_throw_swap_to'] = _cards_text(forced)
-        return forced
+        record = self._doomed_throw if self.doomed_throw_reselect else None
+        if record is not None and record.get('doomed_throw_reselect_fallback_forced'):
+            return record['doomed_throw_reselect_to'].split(' ')
+        return action
 
     def _doomed_verdicts(self, rnd, seat, action, worlds, check_budget=None):
         """``(refused, variants)``: how many of ``worlds`` the engine refuses
-        ``action`` in, and the distinct forced components.  The swap's test;
+        ``action`` in, and the distinct forced components.  The doomed test;
         ``check_budget`` every `DOOMED_THROW_BUDGET_STRIDE` worlds and once
         after the loop (its expiry propagates to the caller)."""
         refused, variants = 0, set()
@@ -874,7 +653,7 @@ class PolicyValueBot(PolicyWorldBot):
         return refused, variants
 
     def _doomed_component(self, rnd, seat, action, worlds, check_budget=None):
-        """The forced component when ``action`` is doomed under the swap's test
+        """The forced component when ``action`` is doomed
         (refused in every one of ``worlds`` with one forced component), else
         None.  A one-component lead (single, pair, tractor) stands as led, so
         it is never doomed and costs no engine call."""
@@ -982,8 +761,7 @@ class PolicyValueBot(PolicyWorldBot):
         return current
 
     def _doomed_throw_record(self):
-        if not (self.doomed_throw_swap or self.doomed_throw_reselect) \
-                or self._doomed_throw is None:
+        if not self.doomed_throw_reselect or self._doomed_throw is None:
             return {}
         return dict(self._doomed_throw)
 
@@ -1069,16 +847,9 @@ class PolicyValueBot(PolicyWorldBot):
         of the call (`_admission`).
         """
         ranked = sorted(range(len(actions)), key=lambda i: (-preferences[i], i))
-        guarded = set()
-        if self.small_joker_guard:
-            guarded = self._small_joker_guarded(rnd, seat, actions)
-            if guarded:
-                ranked = [i for i in ranked if i not in guarded]
         if self.lead_anchor:
             anchor_index = self._lead_anchor_index(rnd, seat, actions, preferences,
                                                    anchor_index, ranked)
-        if anchor_index in guarded:
-            anchor_index = self._small_joker_anchor(actions, preferences, anchor_index, ranked)
         k, _ = self._admission_k(rnd, actions, preferences)
         self._adaptive = {'k_used': int(k)}
         self._diversity_skipped = []
@@ -1089,42 +860,6 @@ class PolicyValueBot(PolicyWorldBot):
         else:
             chosen = self._admit_diverse(rnd, actions, ranked, anchor_index, k)
         return chosen
-
-    # -- admission: the optional single small-joker lead exclusion -------------
-
-    def _small_joker_guarded(self, rnd, seat, actions):
-        """The indices (into ``actions``) of the single-``LJ`` lead when the
-        module docstring's ``small_joker_guard`` condition holds, else the empty
-        set.  Sets ``self._small_joker`` (the record fields) on every decision."""
-        hand = rnd.hands[seat]
-        trumps = sum(1 for c in hand if rnd.ordering.eff_suit(c) == TRUMP)
-        other = trumps - 1 if LJ in hand else trumps
-        out = big_jokers_outstanding(rnd, seat)
-        singles = {i for i, action in enumerate(actions) if list(action) == [LJ]}
-        active = bool(leading(rnd) and LJ in hand and out > 0
-                      and other >= SMALL_JOKER_GUARD_MIN_OTHER_TRUMPS
-                      and singles and len(singles) < len(actions))
-        self._small_joker = {
-            "small_joker_guard_active": active,
-            "small_joker_guard_big_jokers_out": int(out),
-            "small_joker_guard_other_trumps": int(other),
-            "small_joker_guard_anchor_replaced": False,
-        }
-        return singles if active else set()
-
-    def _small_joker_anchor(self, actions, preferences, anchor_index, ranked):
-        """Slot 0 when it is the guarded single ``LJ``: the best remaining
-        policy-ranked action (``ranked`` already excludes the guarded lead)."""
-        finite = [i for i in ranked if np.isfinite(preferences[i])]
-        target = finite[0] if finite else ranked[0]
-        self._small_joker["small_joker_guard_anchor_replaced"] = True
-        self._small_joker["small_joker_guard_anchor_to"] = _cards_text(actions[target])
-        return target
-
-    def _small_joker_record(self):
-        if not self.small_joker_guard or self._small_joker is None:
-            return {}
-        return dict(self._small_joker)
 
     def _lead_anchor_index(self, rnd, seat, actions, preferences, anchor_index, ranked):
         """Slot 0 under ``lead_anchor`` (module docstring): the heuristic's index,
@@ -1163,11 +898,7 @@ class PolicyValueBot(PolicyWorldBot):
 
     def _effective_anchor_key(self, anchor_key):
         """The cards key slot 0 must hold: the heuristic anchor's, or (rule on)
-        the one `_lead_anchor_index` chose for this decision, or (guard on) the
-        replacement of a guarded single small joker."""
-        if self.small_joker_guard and self._small_joker is not None \
-                and self._small_joker["small_joker_guard_anchor_replaced"]:
-            return tuple(sorted(self._small_joker["small_joker_guard_anchor_to"].split(" ")))
+        the one `_lead_anchor_index` chose for this decision."""
         if self.lead_anchor and self._lead_anchor is not None:
             return tuple(sorted(self._lead_anchor["lead_anchor_to"].split(" ")))
         return anchor_key
@@ -1205,7 +936,6 @@ class PolicyValueBot(PolicyWorldBot):
         """`_admit` with the per-decision context (worlds, deadline) in place."""
         self._admission_context = (worlds, check_budget)
         self._lead_anchor = None
-        self._small_joker = None
         try:
             return [int(i) for i in self._admit(rnd, seat, actions, preferences, anchor_index)]
         finally:
@@ -1218,7 +948,6 @@ class PolicyValueBot(PolicyWorldBot):
             record["diversity_skipped"] = [int(i) for i in self._diversity_skipped]
         if self.lead_anchor and self._lead_anchor is not None:
             record.update(self._lead_anchor)
-        record.update(self._small_joker_record())
         return record
 
     def decide_play(self, rnd, seat):
@@ -1241,7 +970,7 @@ class PolicyValueBot(PolicyWorldBot):
         means, batches = self._value_means(rnd, seat, admitted, worlds)
         winner = self._select(rnd, seat, admitted, means, worlds=worlds,
                               priors=[float(preferences[i]) for i in chosen])
-        played = self._swap_doomed_throw(rnd, seat, admitted[winner], worlds)
+        played = self._played_cards(admitted[winner])
         self.last_decision_record = {
             'schema': 'policy-admit-value-mean-v1', 'worlds': len(worlds),
             'sample_attempts': attempts, 'actions': len(actions), 'cap': self.cap,
@@ -1252,7 +981,6 @@ class PolicyValueBot(PolicyWorldBot):
             'seconds': time.perf_counter() - started,
             **self._admission_record(),
             **self._tiebreak_record(),
-            **self._lead_tiebreak_record(),
             **self._doomed_throw_record(),
             **self._leaf_greedy_record(),
         }

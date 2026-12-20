@@ -28,7 +28,7 @@ from test_pv_encode_prefix import (SCENARIOS, counters, find_root, leaves_for, s
                                    stub_predict_for, worlds_for)
 from test_pv_leaf_greedy_finish import LEAF_KEYS, R46_RULES
 from test_pv_lgf_reply_prefix import CAPPED_SEED, _roots
-from test_pv_small_joker_lead import _fresh_round
+from pv_lead_fixtures import _fresh_round
 
 FLAG = "SHENGJI_PV_ENCODE_BATCH_FAST"
 FIELDS = ("public", "history", "world", "perspective")

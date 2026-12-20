@@ -970,7 +970,6 @@ jobs:
             tests/test_pv_lead_confirm.py \
             tests/test_belief_history.py \
             tests/test_world_history_legal.py \
-            tests/test_pv_lead_tiebreak_prior.py \
             tests/test_pv_search_bury.py \
             tests/test_pv_sampler_telemetry.py \
             tests/test_pv_leaf_greedy_deadline.py \
@@ -998,14 +997,12 @@ jobs:
             tests/test_pv_encode_batch_fast.py \
             tests/test_lead_capture_collector.py \
             tests/test_pv_refusal_event_complete.py \
-            tests/test_pv_doomed_throw_swap.py \
             tests/test_pv_leaf_greedy_finish.py \
             tests/test_lead_root_capture.py \
             tests/test_pv_search_serving.py \
             tests/test_pv_doomed_throw_reselect_exact_guard.py \
             tests/test_pv_public_forced_singleton.py \
             tests/test_pv_search_hooks.py \
-            tests/test_pv_small_joker_lead.py \
             tests/test_pv_lead_anchor.py \
             tests/test_pv_leaf_greedy_stream.py \
             tests/test_pv_native.py \

@@ -67,7 +67,7 @@ def test_pre_early_follow_config_binds_only_when_widening_is_disabled():
 def test_pre_doomed_throw_config_projects_once_without_rewriting_panel(mode):
     import numpy as np
     selected, fixture, bot = selected_inputs(mode)
-    del selected['panel']['config']['doomed_throw_swap']
+    del selected['panel']['config']['doomed_throw_reselect']
     before = copy.deepcopy(selected)
     calls = []
     def predict(x):
@@ -85,11 +85,11 @@ def test_pre_doomed_throw_config_projects_once_without_rewriting_panel(mode):
 def test_old_config_compatibility_is_narrow_and_strict(damage):
     from dataclasses import replace
     panel, fixture, bot = inputs()
-    del panel['config']['doomed_throw_swap']
+    del panel['config']['doomed_throw_reselect']
     if damage.startswith('config_'):
-        bot.config = replace(bot.config, doomed_throw_swap=True if damage == 'config_true' else 0)
+        bot.config = replace(bot.config, doomed_throw_reselect=True if damage == 'config_true' else 0)
     elif damage.startswith('bot_'):
-        bot.doomed_throw_swap = True if damage == 'bot_true' else 0
+        bot.doomed_throw_reselect = True if damage == 'bot_true' else 0
     elif damage == 'missing_other':
         del panel['config']['lead_anchor']
     elif damage == 'extra':

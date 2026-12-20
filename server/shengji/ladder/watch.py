@@ -87,9 +87,16 @@ def watch_round(store: LadderStore, game_id: str, number: int, *, engine: str) -
     rounds = store.rounds(game_id)
     if not 1 <= number <= len(rounds) or any(r.round_no != i for i, r in enumerate(rounds, 1)):
         return None
+    names = [bot.name if (bot := store.bot(b)) else b for b in row.seats]
+    return replay_round(row, rounds, store.actions(game_id, round_no=number), number=number, names=names)
+
+
+def replay_round(row: GameRow, rounds: list[RoundRow], actions: list[ActionRow], *,
+                 number: int, names: list[str]) -> dict[str, Any] | None:
+    """Replay a finished round from the same log slice for Watch and private review."""
+    game_id = row.id
     game = _start(row, rounds, number)
     rnd = game.start_round()
-    names = [bot.name if (bot := store.bot(b)) else b for b in row.seats]
     events: list[dict[str, Any]] = [
         {"e": "round_start", "deck": rnd.deck, "banker": rnd.banker, "trump_rank": rnd.trump_rank,
          "levels": list(game.levels),
@@ -99,7 +106,7 @@ def watch_round(store: LadderStore, game_id: str, number: int, *, engine: str) -
     for _ in range(DEAL_CARDS):
         rnd.deal_next()
     try:
-        for action in store.actions(game_id, round_no=number):
+        for action in actions:
             _apply(rnd, action, events)
         if rnd.phase != "round_end" or rnd.banker is None:
             raise InvalidReplay

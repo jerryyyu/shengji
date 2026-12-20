@@ -32,7 +32,7 @@ import { useAuth } from "../auth";
 import { canAnimate, EASE, prefersReducedMotion, TURN_MS } from "../motion";
 import { usePageShown, useRoundEnds, type WatchReactions } from "./roundEnds";
 import { useMediaQuery, TABLET_SCREEN } from "../phoneLayout";
-import { Companion, Room } from "./Companion";
+import { TableFigure } from "./Companion";
 import { DRAWINGS } from "./kinds";
 import type { Pose } from "./Companion";
 import { useCollection } from "./feature";
@@ -1088,11 +1088,9 @@ function Walker({ player, team, px, pos, zone, layout, roam, pose, up, you, goal
         {up && !away ? <span className="tc-level" key={up.n}>{up.glyph}</span> : null}
         <span className="tc-face" ref={face}>
           <span className="tc-move" ref={box} data-move={up && !away ? "levelup" : playing && !away ? "react" : move}>
-            <Room size={px}>
-              <Companion kind={kind} colour={colour} size={px} grow={false}
-                         blink={blink && drawn === "idle"} still={drawn === "react" && playing ? undefined : true} idle="rest"
+            <TableFigure kind={kind} colour={colour} size={px} blink={blink && drawn === "idle"}
+                         still={drawn !== "react" || !playing || prefersReducedMotion()}
                          state={drawn === "cheer" ? "cheer" : drawn === "sleep" ? "sleep" : drawn === "react" ? "react" : "idle"} />
-            </Room>
           </span>
         </span>
       </span>

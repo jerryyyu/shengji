@@ -205,8 +205,31 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
   const sawEmpty = useRef(false);
   if (empty) sawEmpty.current = true;
 
+  // A new table snapshot often changes only another seat. Age the flight
+  // origins on every commit, even when the hand needs no layout work.
+  useLayoutEffect(() => {
+    const reg = rects?.current;
+    if (reg) {
+      for (const [id, r] of reg) {
+        if (codes.current.has(id)) continue;
+        if (r.departed) reg.delete(id);
+        else r.departed = true;
+      }
+    }
+  });
+
+  // Preserve order and appearance across freshly decoded copies of the hand.
+  const layoutKey = hand.map(c => `${c.id}:${c.code}${selected.has(c.id) ? "+" : ""}${lit?.has(c.id) ? "*" : ""}`).join(",");
   useLayoutEffect(() => {
     const el = handRef.current;
+    const reg = rects?.current;
+    // A later snapshot may leave the hand untouched after a flight lands.
+    // Keep the final origin even when there is no intervening render.
+    const landed = (slot: HTMLElement) => {
+      if (!reg || !el || slot.parentElement !== el) return;
+      const card = slot.querySelector(".card");
+      if (card) recordCard(reg, slot, card, codes.current);
+    };
     const prev = layoutX.current;
     // Snapshot all transforms before starting any reflows, so writes to one
     // slot cannot force another layout read for the next slot.
@@ -247,7 +270,11 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
           [{ transform: `translateX(${r2(dx)}px)${size}` }, { transform: "none" }],
           { duration: DUR.reflow, easing: EASE.outExpo });
         anims.current.set(id, a);
-        a.onfinish = () => { if (anims.current.get(id) === a) anims.current.delete(id); };
+        a.onfinish = () => {
+          if (anims.current.get(id) !== a) return;
+          anims.current.delete(id);
+          landed(slot);
+        };
       }
     }
     if (el) {
@@ -276,7 +303,7 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
           // it: the class raises the already positioned slot, so landing
           // lays nothing out again
           slot.classList.add(ARRIVING);
-          const land = () => { slot.classList.remove(ARRIVING); };
+          const land = () => { landed(slot); slot.classList.remove(ARRIVING); };
           flight.onfinish = land;
           flight.oncancel = land;
         }
@@ -285,16 +312,8 @@ export default function Hand({ hand, selected, selectable, onToggle, rects, lit 
     for (const id of [...anims.current.keys()]) {
       if (!next.has(id)) anims.current.delete(id);
     }
-    const reg = rects?.current;
-    if (reg) {
-      for (const [id, r] of [...reg]) {
-        if (codes.current.has(id)) continue;
-        if (r.departed) reg.delete(id);
-        else r.departed = true;
-      }
-    }
     recordCards(el, reg, codes.current);
-  });
+  }, [layoutKey, hand.length, pressed, selectable, hinted, rects]);
 
   // Viewport moves (scroll, resize) and finished selection lifts change where
   // cards are drawn without a commit; refresh both maps without animating.

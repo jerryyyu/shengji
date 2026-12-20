@@ -53,13 +53,21 @@ function probe() {
     if (k) Q.listeners.delete(`${k[0]}:${k[1]}:${idOf(k[2])}:${k[3]}`);
     return remove.call(this, type, fn, o);
   };
-  // each walk the table starts, to tell a walk from a jump
+  // each walk the table starts, by seat, from its start until it ends or is cancelled: a figure's
+  // fast frames are a walk only while its own walk runs
   Q.walks = [];
   const animate = Element.prototype.animate;
   Element.prototype.animate = function (k, o) {
-    if (this.classList?.contains("tc-walk")) Q.walks.push({ t: Math.round(performance.now()), ms: Math.round(typeof o === "number" ? o : o?.duration ?? 0),
-      path: Array.isArray(k) ? k.map((f) => f.transform).join(" > ") : "" });
-    return animate.call(this, k, o);
+    const a = animate.call(this, k, o);
+    if (this.classList?.contains("tc-walk")) {
+      const w = { seat: this.closest(".tc-seat")?.getAttribute("data-seat") ?? "?", t: performance.now(), end: Infinity,
+        ms: Math.round(typeof o === "number" ? o : o?.duration ?? 0), path: Array.isArray(k) ? k.map((f) => f.transform).join(" > ") : "" };
+      Q.walks.push(w);
+      const over = () => { w.end = Math.min(w.end, performance.now()); };
+      a.addEventListener("finish", over);
+      a.addEventListener("cancel", over);
+    }
+    return a;
   };
   let last = 0;
   const loop = (t) => {
@@ -133,6 +141,34 @@ const placed = (page) => page.evaluate(() => {
   return out;
 });
 
+/** The walks recorded so far; one still running stays recorded for the next look. */
+const takeWalks = async (page) => (await page.evaluate(() => {
+  const Q = window.__cq, all = Q.walks;
+  Q.walks = all.filter((w) => !Number.isFinite(w.end));
+  return all.map((w) => ({ ...w, end: Number.isFinite(w.end) ? w.end : null }));
+})).map((w) => ({ ...w, end: w.end ?? Infinity }));
+
+/** Put the figure at `seat` 100 px over for two frames, as a snap would. */
+const teleport = (page, seat) => page.evaluate((seat) => new Promise((r) => {
+  const w = document.querySelector(`.table-companions .tc-seat[data-seat="${seat}"] .tc-walk`);
+  w.style.translate = "100px 0";
+  requestAnimationFrame(() => requestAnimationFrame(() => { w.style.translate = ""; r(); }));
+}), seat);
+
+/** Fast frames split into those inside the same figure's own walk (a quick hop-walk, 0.3 to 0.5 s, may be
+ *  fast, never sudden) and the rest, the jumps. A walk counts from its start until it finishes or is
+ *  cancelled, give or take a frame either side for the frame that drew it. */
+function classify(jumps, walks) {
+  const own = (j) => walks.find((w) => w.seat === j.seat && w.t - 20 <= j.t && j.t <= w.end + 20);
+  const walked = [], sudden = [];
+  for (const j of jumps) {
+    const w = own(j);
+    if (w) walked.push({ ...j, walk: `${w.ms} ms walk ${w.path}` });
+    else sudden.push(`seat ${j.seat} moved ${j.d} px in ${j.dt} ms with no walk of its own running`);
+  }
+  return { walked, sudden };
+}
+
 /** The checks after a disturbance, against `base` (taken at rest before it). */
 async function after(rep, name, page, base, { people }) {
   await until(page, () => window.__qa.openSockets() === 1 && !document.querySelector(".reconnect-banner"), { timeout: 15000 });
@@ -140,16 +176,14 @@ async function after(rep, name, page, base, { people }) {
   await sleep(3500);
   const s = await floor(page);
   const jumps = await page.evaluate(() => window.__cq.jumps.splice(0));
-  const walks = await page.evaluate(() => window.__cq.walks.splice(0));
+  const walks = await takeWalks(page);
   const dup = s.figures.filter((x, i) => s.figures.indexOf(x) !== i);
   console.log(`   ${name}: ${JSON.stringify({ ...s, jumps: jumps.length })} base ${JSON.stringify({ timers: base.timers, intervals: base.intervals, obs: base.obs, listeners: base.listeners })}`);
   await rep.check(`${name}: one figure a person`, [dup.length ? `seats drawn twice: ${dup}` : null,
     s.figures.length !== people ? `${s.figures.length} figures for ${people} people` : null], page);
-  const during = (j) => walks.filter((w) => w.t <= j.t && j.t <= w.t + w.ms + 34).map((w) => `${w.ms} ms walk ${w.path}`).join("; ") || "no walk running";
-  // a move with no walk of the table's running is a jump; a quick hop-walk (0.3 to 0.5 s) may be fast, never sudden
-  const walked = jumps.filter((j) => during(j) !== "no walk running");
-  if (walked.length) console.log(`   ${name}: ${walked.length} fast frames, each inside a walk (${during(walked[0])})`);
-  await rep.check(`${name}: no jump`, jumps.filter((j) => during(j) === "no walk running").map((j) => `seat ${j.seat} moved ${j.d} px in ${j.dt} ms with no walk running`), page);
+  const { walked, sudden } = classify(jumps, walks);
+  if (walked.length) console.log(`   ${name}: ${walked.length} fast frames, each inside its own figure's walk (${walked[0].walk})`);
+  await rep.check(`${name}: no jump`, sudden, page);
   await rep.check(`${name}: no pose left running`, [s.anims ? `${s.anims} companion animations still running` : null,
     s.infinite ? `${s.infinite} infinite companion animations` : null,
     ...s.poses.filter((p) => p === "react" || p === "levelup").map((p) => `a figure still in ${p}`)], page);
@@ -223,12 +257,11 @@ for (const device of ["phone-land", "phone-land-se"]) {
     for (let i = 0; i < 6; i++) { await act(a).catch(() => null); await sleep(300); }
     const base = await atRest(a);
     console.log(`   base ${JSON.stringify(base)}`);
-    // the probe sees a jump: yours put 100 px over for two frames
-    await a.evaluate(() => new Promise((r) => { const w = document.querySelector(".tc-mine"), was = w.style.transform;
-      w.style.translate = "100px 0"; requestAnimationFrame(() => requestAnimationFrame(() => { w.style.translate = ""; void was; r(); })); }));
+    // the classifier sees a jump: yours put 100 px over for two frames, with no walk running
+    await teleport(a, (await state(a)).you);
     await sleep(100);
-    const seen = await a.evaluate(() => window.__cq.jumps.splice(0));
-    await rep.check(`solo-${device}: the probe sees a 100 px jump`, seen.length >= 1 ? null : "no jump recorded", a);
+    const seen = classify(await a.evaluate(() => window.__cq.jumps.splice(0)), await takeWalks(a));
+    await rep.check(`solo-${device}: the classifier sees a 100 px jump`, seen.sudden.length >= 1 ? null : "no jump found", a);
     // mid-walk
     const walked = await tapWalk(a);
     await rep.check(`solo-${device}: a tap walks it`, walked ? null : "no walk from five taps on the felt", a);
@@ -310,6 +343,18 @@ if (want("duo")) {
     const seatA = (await state(a)).you;
     const lookA = baseB.looks[baseB.figures.indexOf(String(seatA))];
     console.log(`   duo base A ${JSON.stringify(baseA)} B ${JSON.stringify(baseB)}`);
+    // the classifier ties a walk to its own figure: the partner's snaps while yours walks
+    await a.evaluate(() => { window.__cq.jumps.splice(0); });
+    await takeWalks(a);
+    const walking = await tapWalk(a);
+    const other = baseA.figures.find((f) => f !== String(seatA));
+    await teleport(a, other);
+    await sleep(100);
+    const two = classify(await a.evaluate(() => window.__cq.jumps.splice(0)), await takeWalks(a));
+    await rep.check("duo: a snap by the partner's figure while yours walks is a jump", [walking ? null : "yours did not walk",
+      two.sudden.some((j) => j.startsWith(`seat ${other} `)) ? null : `not caught: ${JSON.stringify(two)}`], a);
+    await sleep(3500);
+    await a.evaluate(() => { window.__cq.jumps.splice(0); });
     await rep.check("duo: both companions drawn on both screens", [baseA.figures.length !== 2 ? `A draws ${baseA.figures}` : null, baseB.figures.length !== 2 ? `B draws ${baseB.figures}` : null], a);
     // A's partner screen keeps playing while A leaves mid-special
     const mine = await a.locator(".tc-mine").boundingBox().catch(() => null);

@@ -8,7 +8,9 @@ from pathlib import Path
 
 from shengji.ladder import point_audit
 from shengji.ladder.pair_audit import PairAudit
+from shengji.ladder.store import ActionRow
 from shengji.ladder.table import AUTO_HOUSE, AUTO_ILLEGAL, AUTO_TIMEOUT
+from shengji.ladder.timing_audit import PlayClock, TimingAudit
 from tests.ladder_routes_helpers import Env, answer_until
 from tests.test_ladder_routes import run
 
@@ -35,12 +37,19 @@ def test_point_audit_counts_played_cards_and_rejects_corrupt_games(tmp_path: Pat
         assert house["scoring"] + house["plain"] == 75 * len(env.store.rounds(gid))
         assert house["lost_scoring"] <= house["scoring"]
         assert house["lost_plain"] <= house["plain"]
+        assert report["timing"]["measured_seats"] == 1
+        assert report["timing"]["review_only"] == []
         output = json.dumps(report)
         assert all(secret not in output for secret in (gid, "Ann", env.keys["Ann"], env.ids["Ann"], "198.51.100"))
+        with contextlib.closing(sqlite3.connect(path)) as db, db:
+            db.execute("UPDATE ladder_actions SET latency_ms = 28000 WHERE game_id = ? AND kind = 'play'", (gid,))
+        delayed = point_audit.report(path, day)["timing"]
+        assert delayed["review_only"] == [{"bot_id": env.ids["Ann"], "flagged_seats": 1, "measured_seats": 1}]
         with contextlib.closing(sqlite3.connect(path)) as db, db:
             db.execute("UPDATE ladder_rounds SET attacker_points = attacker_points + 5 WHERE game_id = ? "
                        "AND round_no = ?", (gid, len(env.store.rounds(gid))))
         broken = point_audit.report(path, day)
+        assert broken["timing"] == TimingAudit().report()
         assert broken["games"] == {"invalid": 1}
         assert broken["house"]["scoring"] == broken["bots"] == 0
     run(tmp_path, body)
@@ -89,6 +98,7 @@ def test_one_timeout_excludes_only_the_automatic_play(tmp_path: Path) -> None:
             assert sample is not None
             manual = sample.seats[seat]
             assert manual.scoring + manual.plain == 25 * len(sample.winners) - len(missed.played or missed.cards)
+            assert sample.clocks[seat].late == 1 and sample.clocks[seat].missing == 0
             extra = [a for a in plays if a.seat == seat and not a.auto]
             house = next(a for a in plays if game.seats[a.seat] not in env.ids.values())
             for kind, action in [(AUTO_TIMEOUT, extra[0]), (AUTO_ILLEGAL, extra[1]), (AUTO_HOUSE, house)]:
@@ -174,3 +184,87 @@ def test_joint_lift_requires_both_players_apart_with_enough_games() -> None:
     assert [r["wins"] for r in flag["apart"]] == [10, 11]
     audit.add(["b", "h", "h", "h"], kinds, [0])
     assert not audit.report()["partners_review_only"]
+
+
+def test_activity_joins_registration_and_request_tags_without_exporting_them(tmp_path: Path) -> None:
+    async def body(env: Env) -> None:
+        day = datetime.fromtimestamp(env.now(), UTC).date()
+        path = env.store.path
+        assert (await env.register("Ann", "198.51.100.1")).status_code == 201
+        assert (await env.register("Bob", "203.0.113.2")).status_code == 201
+        assert not point_audit.report(path, day)["activity"]["shared_groups"]
+        env.clock.t += 6 * 86400
+        for name in ("Bob", "Bob"):
+            assert (await env.call("GET", "/bots/me", bot=name, ip="198.51.100.9")).status_code == 200
+        assert not point_audit.report(path, day)["activity"]["shared_groups"]
+        result = point_audit.report(path, day + timedelta(days=6))["activity"]
+        assert result["registrations"] == 0 and result["shared_groups"] == 1
+        assert result["network_review_only"] == [
+            {"bots": 2, "seen_today": 1, "sample_ids": [env.ids["Bob"], env.ids["Ann"]]}]
+        tags = env.store.owner_tag_days(env.ids["Bob"])[1]
+        assert tags and all(tag not in json.dumps(result) for tag in tags)
+        env.clock.t += 86400
+        assert (await env.call("GET", "/bots/me", bot="Bob", ip="198.51.100.9")).status_code == 200
+        assert not point_audit.report(path, day + timedelta(days=7))["activity"]["shared_groups"]
+
+    run(tmp_path, body)
+
+
+def test_activity_burst_crosses_midnight_and_excludes_exactly_one_minute_old(tmp_path: Path) -> None:
+    async def body(env: Env) -> None:
+        env.clock.t += 86400 - env.now() % 86400 - 60
+        for i in range(11):
+            if i == 1:
+                env.clock.t += 1
+            if i == 9:
+                env.clock.t += 59
+            assert (await env.register(f"Bot{i}", f"198.51.{i}.1")).status_code == 201
+            day = datetime.fromtimestamp(env.now(), UTC).date()
+            result = point_audit.report(env.store.path, day)["activity"]
+            assert result["burst_review_only"] == (i == 10)
+            if i >= 9:
+                assert result["registrations"] == i - 8
+                assert result["peak"] == i and result["peak_end_second_utc"] == 0
+
+    run(tmp_path, body)
+
+
+def test_activity_bounds_groups_and_members_even_for_a_shared_gateway(tmp_path: Path) -> None:
+    async def body(env: Env) -> None:
+        for i in range(11):
+            name = f"Bot{i}"
+            assert (await env.register(name, f"198.51.{i}.1")).status_code == 201
+            for j in range(12):
+                env.store.note_request(env.ids[name], f"{j:016x}")
+        day = datetime.fromtimestamp(env.now(), UTC).date()
+        result = point_audit.report(env.store.path, day)["activity"]
+        assert result["shared_groups"] == 12
+        assert len(result["network_review_only"]) == 10
+        for group in result["network_review_only"]:
+            assert group["bots"] == 11 and len(group["sample_ids"]) == 10
+
+    run(tmp_path, body)
+
+
+def test_play_clock_uses_the_table_deadline_and_skips_incomplete_seats() -> None:
+    action = ActionRow("fixture", 0, 1, 0, 1, "play", ("C5",), latency_ms=900)
+    clock = PlayClock()
+    for _ in range(16):
+        clock.record(action, 1000)
+    for _ in range(4):
+        clock.record(replace(action, latency_ms=899), 1000)
+    clock.record(replace(action, kind="declare", latency_ms=None), 1000)
+    clock.record(replace(action, auto=AUTO_ILLEGAL, latency_ms=None), 1000)
+    assert clock == PlayClock(plays=20, late=16)
+    audit = TimingAudit()
+    audit.add("edge", clock)
+    audit.add("edge", replace(clock, late=15))
+    audit.add("short", replace(clock, plays=19))
+    for latency in (None, -1, 1000):
+        invalid = replace(clock)
+        invalid.record(replace(action, latency_ms=latency), 1000)
+        audit.add("incomplete", invalid)
+    result = audit.report()
+    assert result["short_seats"] == 1 and result["incomplete_seats"] == 3
+    assert result["measured_seats"] == 2 and result["flagged_bots"] == 1
+    assert result["review_only"] == [{"bot_id": "edge", "flagged_seats": 1, "measured_seats": 2}]

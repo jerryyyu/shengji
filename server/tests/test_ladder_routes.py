@@ -541,31 +541,46 @@ def test_a_long_poll_wakes_on_the_next_card_and_times_out_on_its_wait(tmp_path):
 
 
 # ----------------------------------------------------------- pause, rooms
-def test_pause_stops_new_tables_while_running_ones_play_on(tmp_path):
+def test_operator_pause_freezes_turns_across_restart_and_resumes_once(tmp_path):
     async def body(env: Env) -> None:
         admin = {"authorization": f"Bearer {ADMIN}"}
         await env.queued("Ann", "198.51.100.1")
         await env.ladder.mm.tick()
-        table, _ = env.table_of("Ann")
-        assert (await env.call("POST", "/admin/pause", headers=admin)).json()["paused"] is True
+        table, seat = env.table_of("Ann")
+        gid = table.game_id
+        await answer_until(env, table, lambda: (table.view(seat)["decision"] or {}).get("type") == "play",
+                           hold=lambda s, v: s == seat and v["decision"]["type"] == "play")
+        pending = table.view(seat)
+        before = env.store.actions(gid)
+        strikes = env.store.strike_count(env.ids["Ann"], 0)
+        for _ in range(2):
+            assert (await env.call("POST", "/admin/pause", headers=admin)).json()["paused"] is True
+        assert not TABLES and table.status == "paused" and env.store.paused()
+        await env.stop()
+        await env.start()
+        assert routes.health()["paused"] and not TABLES
+        assert (await env.call("POST", "/admin/resume", bot="Ann")).status_code == 401
         await env.register("Bob", "203.0.113.1")
-        r = await env.call("POST", "/queue", bot="Bob", ip="203.0.113.1")
-        assert code(r) == "ladder_paused"
-        # B queued before the pause is held back too
-        env.ladder.mm.paused = False
-        await env.queued("Bob", "203.0.113.1")
-        await env.call("POST", "/admin/pause", headers=admin)
-        rev = table.rev
-        for _ in range(5):
-            await settle()
-            env.clock.advance()
-        await settle()
-        assert table.rev > rev and table.status == "active"
-        assert not env.ladder.mm.seated(env.ids["Bob"]) and len(TABLES) == 1
-        assert routes.health()["paused"] is True
-        assert (await env.call("POST", "/admin/resume", headers=admin)).json()["paused"] is False
-        await env.drive(lambda: bool(env.ladder.mm.seated(env.ids["Bob"])))
-        assert len(TABLES) == 2
+        for method, path, bot in [("POST", "/queue", "Bob"), ("GET", "/games/active", "Ann"),
+                                  ("GET", f"/games/{gid}/view", "Ann")]:
+            r = await env.call(method, path, bot=bot)
+            assert r.status_code == 503 and code(r) == "ladder_paused"
+        env.clock.t += 3600
+        assert await env.ladder.mm.tick() == []
+        assert env.store.actions(gid) == before and env.store.strike_count(env.ids["Ann"], 0) == strikes
+        replies = await asyncio.gather(*(env.call("POST", "/admin/resume", headers=admin) for _ in range(2)))
+        assert all(not r.json()["paused"] for r in replies)
+        assert list(TABLES) == [gid] and not env.store.paused()
+        resumed = TABLES[gid]
+        await env.drive(lambda: not resumed.replaying and resumed.game.round is not None
+                        and resumed.view(seat)["decision"] is not None)
+        view = (await env.call("GET", f"/games/{gid}/view", bot="Ann")).json()
+        assert view["rev"] == pending["rev"] and view["round"]["hand"] == pending["round"]["hand"]
+        r = await env.call("POST", f"/games/{gid}/action", bot="Ann",
+                           json={"rev": view["rev"], "action": {"type": "play",
+                                                                "cards": view["decision"]["legal"]["actions"][0]}})
+        assert r.status_code == 200 and not r.json()["duplicate"]
+        assert env.store.strike_count(env.ids["Ann"], 0) == strikes
 
     run(tmp_path, body)
 

@@ -6,26 +6,19 @@ Each card raises ``rev``. Until all remote seats forfeit, cards arrive every
 seats starting at 0 take turns passing or making a stronger declaration.
 Each declaration resets the pass count. Four consecutive passes fix trump.
 
-**Decisions** (each final-window turn, the burial, each play) give a remote
-seat ``action_deadline_s``. A missed deadline is answered by
-``actions.autoplay`` and costs a strike; ``illegal_per_decision`` illegal
-attempts do the same. A seat with ``strikes_in_row`` strikes in a row or
-``strikes_per_match`` in all is forfeited and autoplayed to the end. House
-seats have no clock, and a house bot that gives no answer (its model
-worker down or failing) is autoplayed for that decision, with no strike
-(``AUTO_HOUSE``), as is an answer the table refused; a mid-deal declaration
-it could not answer, or answered with a declaration it was not offered, is
-logged as a ``house_fallback`` row. An offered declaration overtaken by
-another seat's while the bot thought is a race, not a fallback: the seat
-simply has not declared. Either is a substitution for the named house policy,
-so a game holding one, live or replayed, ends unrated.
+Remote decisions (final declarations, burial and plays) allow
+``action_deadline_s``. Missing the deadline or reaching ``illegal_per_decision``
+triggers autoplay and a strike. Either strike limit forfeits the seat
+and autoplays it through the end. House seats have no clock or strikes.
+Unavailable or illegal house answers cause autoplay (``AUTO_HOUSE``) or
+a mid-deal ``house_fallback`` row. Either substitution makes the game
+unrated, including on replay. A valid offer overtaken during a search
+simply expires.
 
-**The log is the truth.** An accepted decision is written to
-``ladder_actions`` before it changes the round or is acknowledged. A game
-found ``active`` at startup is rebuilt by running this same loop over its
-log (no waits, the logged answers in place of asking anyone) and then goes
-on live; a deadline open at the crash starts afresh. Cards dealt, trump and
-round results follow from the seed and the log, so they are not logged.
+Write accepted decisions to ``ladder_actions`` before changing the round
+or acknowledging them. On resume, replay the log against the seeded deck
+without waits, then restart the open deadline. A replay mismatch voids
+the game. Storage failures leave active games available for recovery.
 
 A table is never registered in ``server.rooms``.
 """
@@ -226,6 +219,9 @@ class LadderTable:
         row = store.game(game_id)
         if row is None or row.status != "active":
             raise ValueError("not an active ladder game")
+        if (not isinstance(row.config, dict) or not isinstance(row.seats, list) or len(row.seats) != 4
+                or not all(isinstance(bot_id, str) for bot_id in row.seats)):
+            raise ValueError("invalid ladder game payload")
         seats: list[LadderSeat] = []
         house: dict[int, Bot] = {}
         for seat, bot_id in enumerate(row.seats):
@@ -316,10 +312,15 @@ class LadderTable:
                 self.status = "paused"
             self._wake()
             raise
-        except Exception:
+        except Exception as exc:
             self.status = "failed"
             self._wake()
-            log.exception("ladder game failed game=%s", self.game_id)
+            if isinstance(exc, ReplayError):
+                await self._db(partial(self._rt.store.finish_game, self.game_id, status="void", rated=False,
+                                       result={"refused": "restore_failed"}))
+                log.exception("ladder game voided on replay game=%s", self.game_id)
+            else:
+                log.exception("ladder game failed game=%s", self.game_id)
             raise
 
     async def _finish(self) -> None:

@@ -154,6 +154,9 @@ SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
     _migrate_v2,
     "CREATE INDEX IF NOT EXISTS ladder_recent ON ladder_games(status, ended_at DESC, id DESC)",
     _migrate_v4,
+    """CREATE TABLE IF NOT EXISTS ladder_controls (
+        id INTEGER PRIMARY KEY, changed_at INTEGER NOT NULL,
+        paused INTEGER NOT NULL CHECK(paused IN (0, 1)))""",
 ]
 
 

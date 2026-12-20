@@ -174,12 +174,19 @@ def _game(row: sqlite3.Row) -> GameRow:
                    rated=bool(row["rated"]))
 
 
+def _action_cards(raw: str) -> tuple[str, ...]:
+    cards = json.loads(raw)
+    if not isinstance(cards, list) or not all(isinstance(card, str) for card in cards):
+        raise ValueError("invalid card list in ladder action")
+    return tuple(cards)
+
+
 def _action(row: sqlite3.Row) -> ActionRow:
     played = row["played_json"]
     return ActionRow(game_id=row["game_id"], seq=int(row["seq"]), round_no=int(row["round_no"]),
                      seat=int(row["seat"]), rev=int(row["rev"]), kind=row["kind"],
-                     cards=tuple(json.loads(row["cards_json"])),
-                     played=tuple(json.loads(played)) if played is not None else None,
+                     cards=_action_cards(row["cards_json"]),
+                     played=_action_cards(played) if played is not None else None,
                      auto=int(row["auto"]), latency_ms=row["latency_ms"], at=int(row["at"]),
                      req_rev=row["req_rev"])
 
@@ -314,6 +321,18 @@ class LadderStore:
                 raise
             conn.execute("COMMIT")
             return out
+
+    def paused(self) -> bool:
+        """The last committed operator setting survives server restarts."""
+        with closing(self._open()) as conn:
+            row = conn.execute("SELECT paused FROM ladder_controls ORDER BY id DESC LIMIT 1").fetchone()
+            return bool(row and row[0])
+
+    def set_paused(self, *, paused: bool) -> None:
+        def write(conn: sqlite3.Connection) -> None:
+            conn.execute("INSERT INTO ladder_controls(changed_at, paused) VALUES (?, ?)", (self._now(), int(paused)))
+
+        self._write(write)
 
     def schema_version(self) -> int:
         with closing(self._open()) as conn:
@@ -542,6 +561,12 @@ class LadderStore:
             game["seats"] = [{"seat": i, "bot_id": seat, "name": names.get(seat, seat)}
                              for i, seat in enumerate(game["seats"])]
         return games
+
+    def active_game_ids(self) -> list[str]:
+        """Decode each game's payload separately so one bad row cannot hide the rest."""
+        with closing(self._open()) as conn:
+            return [row["id"] for row in conn.execute(
+                "SELECT id FROM ladder_games WHERE status = 'active' ORDER BY created_at, id")]
 
     def games_with_status(self, status: str) -> list[GameRow]:
         with closing(self._open()) as conn:

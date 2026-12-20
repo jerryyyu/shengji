@@ -13,14 +13,15 @@ from collections.abc import Awaitable, Callable
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx2
 import pytest
 
 from shengji.ladder import TABLES, ratings
 from shengji.ladder.config import R56_BOT, LadderSettings
-from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, engine_digest
-from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, LadderStore
+from shengji.ladder.matchmaker import Entry, Matchmaker, Plan, QueuePaused, engine_digest
+from shengji.ladder.store import DAY_SECONDS, REQ_META_DAYS, ActionRow, LadderStore
 from shengji.ladder.table import LadderTable, LoopClock, Runtime
 from tests.ladder_routes_helpers import ADMIN, SETTINGS, Env, answer_until
 from tests.test_ladder_routes import _req
@@ -82,6 +83,10 @@ def test_random_seats_at_the_model_cap_keep_their_public_identity(tmp_path, monk
         try:
             assert (await env.call("GET", "/info")).json()["house"] == ["r56"]
             await env.queued("Ann", "198.51.100.1")
+            # Fix seats and deals so this identity check always fits the same rating sample.
+            env.ladder.mm.rng = random.Random(42)
+            monkeypatch.setattr("shengji.ladder.matchmaker.secrets",
+                                SimpleNamespace(token_hex=lambda n: "ab" * n, token_bytes=bytes))
             [table] = await env.ladder.mm.tick()
             await env.call("DELETE", "/queue", bot="Ann")
             await answer_until(env, table, lambda: table.status != "active")
@@ -89,7 +94,7 @@ def test_random_seats_at_the_model_cap_keep_their_public_identity(tmp_path, monk
             [game] = (await env.call("GET", "/games/recent")).json()["games"]
             assert [s["name"] for s in game["seats"] if s["bot_id"] == "h_random"] == ["House Random"] * 3
             assert (await env.call("GET", "/bots/h_random")).status_code == 200
-            ratings.refit(env.store)
+            assert ratings.refit(env.store) is not None
             board = (await env.call("GET", "/leaderboard")).json()
             [row] = [b for b in board["bots"] if b["id"] == "h_random"]
             assert row["rounds"] == game["rounds"]
@@ -235,6 +240,10 @@ def test_a_table_planned_before_a_pause_a_leave_or_a_shared_network_never_starts
             assert r.status_code == 200
             gate.go.set()
             assert await tick == []
+            if change == "pause":
+                assert not TABLES and running.status == "paused"
+                await env.ladder.mm.set_paused(paused=False)
+                running = TABLES[running.game_id]
             assert set(TABLES) == {running.game_id} and running.status == "active"
             [void] = env.store.games_with_status("void")
             assert void.result == {"refused": "paused" if change == "pause" else
@@ -487,7 +496,7 @@ def test_a_pause_and_a_leave_during_activation_answer_only_after_the_table_is_pu
             await asyncio.gather(pause, leave)
             [table] = await tick
             assert events[0] == "launch" and set(events[1:]) == {"pause", "leave"}
-            assert {table.game_id: table} == TABLES and mm.paused and env.ids["Bob"] not in mm.queue
+            assert not TABLES and table.status == "paused" and mm.paused and env.ids["Bob"] not in mm.queue
         finally:
             await env.close()
 
@@ -682,6 +691,103 @@ def test_last_forfeit_frees_the_slot_after_committing_the_full_replay(tmp_path):
             await env.queued("Bob", "203.0.113.1")
             [other] = await mm.tick()
             assert other.game_id != table.game_id
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_cancelled_operator_request_finishes_pause_and_refuses_a_waiting_join(tmp_path):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            mm = env.ladder.mm
+            [table] = await mm.tick()
+            await env.register("Bob", "203.0.113.1")
+            bot = env.store.bot(env.ids["Bob"])
+            assert bot is not None
+            gate = _gate(env, env.store.set_paused)
+            request = asyncio.create_task(mm.set_paused(paused=True))
+            await gate.held.wait()
+            request.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await request
+            assert mm.paused and table.status == "paused"
+            waiting = asyncio.create_task(mm.join(bot))
+            await settle()
+            assert not waiting.done()
+            gate.go.set()
+            with pytest.raises(QueuePaused):
+                await waiting
+            assert env.store.paused() and env.ids["Bob"] not in mm.queue
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("after", [False, True])
+def test_resume_only_publishes_after_confirmed_storage(tmp_path, monkeypatch, after):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            mm = env.ladder.mm
+            [table] = await mm.tick()
+            await mm.set_paused(paused=True)
+            _fail(monkeypatch, env.store, "set_paused", after=after)
+            if after:
+                await mm.set_paused(paused=False)
+                assert not mm.paused and not env.store.paused()
+                assert list(TABLES) == [table.game_id]
+            else:
+                with pytest.raises(sqlite3.OperationalError):
+                    await mm.set_paused(paused=False)
+                assert mm.paused and env.store.paused() and not TABLES
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("broken", ["payload", "seat", "storage", "cards", "played"])
+def test_resume_isolates_irrecoverable_games(tmp_path, caplog, monkeypatch, broken):
+    async def main():
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            await env.queued("Bob", "198.51.100.2")
+            mm = env.ladder.mm
+            bad, good = await mm.tick()
+            await mm.set_paused(paused=True)
+            if broken == "storage":
+                _fail(monkeypatch, env.store, "actions")
+                with pytest.raises(sqlite3.OperationalError):
+                    await mm.set_paused(paused=False)
+                assert mm.paused and env.store.paused() and not TABLES
+                assert set(env.store.active_game_ids()) == {bad.game_id, good.game_id}
+                return
+            if broken in ("cards", "played"):
+                seq = len(env.store.actions(bad.game_id))
+                env.store.append_action(ActionRow(bad.game_id, seq, 1, 0, 1, "pass", ()))
+            with closing(env.store._open()) as conn, conn:
+                if broken == "cards":
+                    conn.execute("UPDATE ladder_actions SET cards_json = 'null' WHERE game_id = ?", (bad.game_id,))
+                elif broken == "played":
+                    conn.execute("UPDATE ladder_actions SET played_json = '0' WHERE game_id = ?", (bad.game_id,))
+                elif broken == "payload":
+                    conn.execute("UPDATE ladder_games SET config_json = '{' WHERE id = ?", (bad.game_id,))
+                else:
+                    conn.execute("""UPDATE ladder_games SET seats_json = '["missing","a","b","c"]'
+                                    WHERE id = ?""", (bad.game_id,))
+            await mm.set_paused(paused=False)
+            assert not mm.paused and not env.store.paused()
+            assert list(TABLES) == env.store.active_game_ids() == [good.game_id]
+            assert f"voided on restore game={bad.game_id}" in caplog.text
+            with closing(env.store._open()) as conn:
+                row = conn.execute("SELECT status, rated FROM ladder_games WHERE id = ?", (bad.game_id,)).fetchone()
+                assert tuple(row) == ("void", 0)
         finally:
             await env.close()
 

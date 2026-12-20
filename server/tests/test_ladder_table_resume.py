@@ -245,7 +245,7 @@ def test_a_log_row_past_the_end_of_the_game_is_refused(tmp_path):
     asyncio.run(second())
     assert again.status == "failed"
     row = again._rt.store.game(again.game_id)
-    assert row is not None and row.status == "active" and not row.rated
+    assert row is not None and row.status == "void" and not row.rated
 
 
 def test_resume_refuses_a_log_that_does_not_fit(tmp_path):
@@ -271,6 +271,8 @@ def test_resume_refuses_a_log_that_does_not_fit(tmp_path):
 
     asyncio.run(second())
     assert again.status == "failed"
+    row = store.game(again.game_id)
+    assert row is not None and row.status == "void" and not row.rated
 
 
 def test_resumed_forfeit_keeps_autoplay_without_live_deal_waits(tmp_path):

@@ -13,8 +13,8 @@ if [ ! -d "$PYBOT/Python.xcframework" ] || [ ! -d "$PYBOT/payload" ]; then
   exit 1
 fi
 case "$EFFECTIVE_PLATFORM_NAME" in
-  -iphonesimulator) SITE=iphonesimulator ;;
-  -iphoneos) SITE=iphoneos ;;
+  -iphonesimulator) SITE=iphonesimulator; SLICE=ios-arm64_x86_64-simulator ;;
+  -iphoneos) SITE=iphoneos; SLICE=ios-arm64 ;;
   *) echo "error: unsupported platform $EFFECTIVE_PLATFORM_NAME"; exit 1 ;;
 esac
 if [ ! -d "$PYBOT/fast/$SITE" ]; then
@@ -29,7 +29,25 @@ if ! "$PYBOT/inputs.sh" check fast "$PYBOT/fast"; then
   echo "error: rerun web/ios/pybot/build_fast_ext.sh <cython>"
   exit 1
 fi
-IDENTITY="$("$PYBOT/inputs.sh" identity "$PYBOT/payload" "$PYBOT/fast" "$PYBOT/offline_bot.py")"
+# The build host's compiler needs the same bytecode format as the selected slice.
+if [ "${PYBOT_PRECOMPILE:-0}" = 1 ]; then
+  COMPILER="${PYBOT_PYTHON:-}"
+  if [ -z "$COMPILER" ]; then
+    COMPILER="$(command -v python3.14 || true)"
+    if [ -z "$COMPILER" ] && [ -x "$HOME/.local/bin/python3.14" ]; then
+      COMPILER="$HOME/.local/bin/python3.14"
+    fi
+    COMPILER="${COMPILER:-$PYBOT/../../../server/.venv/bin/python}"
+  fi
+  if ! command -v "$COMPILER" >/dev/null; then
+    echo "error: install a host Python 3.14 or set PYBOT_PYTHON to its executable"
+    exit 1
+  fi
+  MAGIC_HEADER="$PYBOT/Python.xcframework/$SLICE/include/python3.14/internal/pycore_magic_number.h"
+  IDENTITY="$("$PYBOT/inputs.sh" identity "$PYBOT/payload" "$PYBOT/fast" "$PYBOT/offline_bot.py" "$PYBOT/compile_payload.py" "$MAGIC_HEADER")"
+else
+  IDENTITY="$("$PYBOT/inputs.sh" identity "$PYBOT/payload" "$PYBOT/fast" "$PYBOT/offline_bot.py")"
+fi
 echo "pybot bundle: inputs $IDENTITY (payload $("$PYBOT/inputs.sh" identity "$PYBOT/payload"), fast $("$PYBOT/inputs.sh" identity "$PYBOT/fast"))"
 # A simulator build with signing off still needs ad-hoc signatures on arm64.
 export EXPANDED_CODE_SIGN_IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
@@ -47,15 +65,18 @@ PYVER=$(ls -1 "$DEST/lib" | grep -E "^python3\.[0-9]+$")
 for d in test idlelib tkinter turtledemo ensurepip; do
   rm -rf "$DEST/lib/$PYVER/$d"
 done
-rsync -a --delete --exclude '__pycache__' "$PYBOT/payload/" "$DEST/app/"
+rsync -a --delete --filter='-s __pycache__/' "$PYBOT/payload/" "$DEST/app/"
 cp "$PYBOT/offline_bot.py" "$DEST/app/offline_bot.py"
 echo "$IDENTITY" > "$DEST/app/BUNDLE_INPUTS"
 # Only the build host compiles extensions and checks types. Sender-only
 # filters also retire development files from incremental app bundles.
-rsync -a --delete --exclude '__pycache__' --exclude 'tests/' \
+rsync -a --delete --filter='-s __pycache__/' --exclude 'tests/' \
   --filter='-s *.a' --filter='-s *.pyi' --filter='-s *.pxd' --filter='-s *.h' \
   "$PYBOT/site/$SITE/" "$DEST/app_packages/"
 rsync -a "$PYBOT/fast/$SITE/" "$DEST/app/"
+if [ "${PYBOT_PRECOMPILE:-0}" = 1 ]; then
+  "$COMPILER" -I -B "$PYBOT/compile_payload.py" "$DEST" "$MAGIC_HEADER"
+fi
 process_dylibs "$REL" "python/lib/$PYVER/lib-dynload"
 process_dylibs "$REL" python/app_packages
 process_dylibs "$REL" python/app

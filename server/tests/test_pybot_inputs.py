@@ -10,10 +10,12 @@ scorer package) is refused, an unchanged one is reused.
 """
 
 import ast
+import importlib.util
 import os
 import re
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterator
 from importlib.util import resolve_name
 from pathlib import Path
@@ -22,7 +24,7 @@ import pytest
 
 PYBOT = Path(__file__).resolve().parents[2] / "web" / "ios" / "pybot"
 SCRIPTS = ("inputs.sh", "xcode_install_python.sh", "build_fast_ext.sh", "build_payload.sh", "offline_bot.py",
-           "belief_bundle.py", "MANIFEST.sha256")
+           "belief_bundle.py", "MANIFEST.sha256", "compile_payload.py")
 PYX = ("engine/_fast", "ai/_cwv_math", "ai/_endgame_fast", "train/_pv_fast", "train/_reply_fast")
 
 @pytest.fixture
@@ -51,6 +53,9 @@ def tree(tmp_path):
         inc.mkdir(parents=True)
         (inc / "patchlevel.h").write_text("#define PY_VERSION \"3.14.10\"\n")
         (inc / "pyconfig.h").write_text("\n")
+        (inc / "internal").mkdir()
+        magic = int.from_bytes(importlib.util.MAGIC_NUMBER[:2], "little")
+        (inc / "internal" / "pycore_magic_number.h").write_text(f"#define PYC_MAGIC_NUMBER {magic}\n")
     # the packaging helpers the phase sources (BeeWare's utils.sh), reduced to the layout
     (xc / "build" / "utils.sh").write_text(
         'install_stdlib() { mkdir -p "$CODESIGNING_FOLDER_PATH/python/lib/python3.14"; }\n'
@@ -76,12 +81,13 @@ def _check(tree: Path, part: str):
     return _run(pybot, "inputs.sh", "check", part, str(pybot / part))
 
 
-def _package(tree: Path):
+def _package(tree: Path, *, precompile: bool = False):
     app = tree / "App.app"
     pybot = tree / "web" / "ios" / "pybot"
     return app, _run(pybot, "xcode_install_python.sh", env={
         "PROJECT_DIR": str(tree / "web" / "ios" / "App"), "EFFECTIVE_PLATFORM_NAME": "-iphonesimulator",
-        "CODESIGNING_FOLDER_PATH": str(app)})
+        "CODESIGNING_FOLDER_PATH": str(app), "PYBOT_PYTHON": sys.executable,
+        "PYBOT_PRECOMPILE": "1" if precompile else "0"})
 
 
 def test_site_packages_keep_runtime_and_licenses_without_build_inputs(tree):
@@ -219,3 +225,64 @@ def test_closure_checks_package_init_and_lazy_imports(tmp_path):
         "shengji.wrapper imports stripped shengji.ladder",
         "shengji.wrapper imports stripped shengji.oracle",
     }
+
+
+def test_bytecode_can_import_and_preserves_sources_read_for_model_identity(tree):
+    payload = tree / "web/ios/pybot/payload"
+    pkg = payload / "shengji"
+    (pkg / "rl").mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    source = "class Pinned:\n    '''The packaged docs survive.'''\n    pass\n"
+    (pkg / "rl/encode.py").write_text(source)
+    (pkg / "ordinary.py").write_text("def answer():\n    assert False\n")
+    app, out = _package(tree, precompile=True)
+    assert out.returncode == 0, out.stdout + out.stderr
+    result = subprocess.run([sys.executable, "-I", "-B", "-c", """
+import sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+from shengji import ordinary
+from shengji.rl import encode
+
+assert ordinary.__file__.endswith(".pyc")
+assert not Path(ordinary.__file__).with_suffix(".py").exists()
+assert encode.__file__.endswith(".py")
+assert Path(encode.__file__).read_text() == sys.argv[2]
+assert Path(encode.__cached__).exists()
+assert encode.Pinned.__doc__ == "The packaged docs survive."
+try:
+    ordinary.answer()
+except AssertionError:
+    pass
+else:
+    raise AssertionError("assertions must survive packaging")
+""", str(app / "python/app"), source], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+
+
+def test_mismatched_bytecode_format_refuses_build(tree):
+    header = tree / ("web/ios/pybot/Python.xcframework/ios-arm64_x86_64-simulator"
+                     "/include/python3.14/internal/pycore_magic_number.h")
+    header.write_text("#define PYC_MAGIC_NUMBER 9\n")
+    app, out = _package(tree, precompile=True)
+    assert out.returncode != 0
+    assert "host Python bytecode does not match" in out.stderr
+    assert (app / "python/app/offline_bot.py").is_file()
+    assert not (app / "python/app/offline_bot.pyc").exists()
+
+def test_source_build_retires_unchecked_caches_from_a_previous_bytecode_build(tree):
+    payload = tree / "web/ios/pybot/payload"
+    (payload / "shengji/rl").mkdir(parents=True)
+    source = payload / "shengji/rl/encode.py"
+    source.write_text("VERSION = 1\n")
+    app, out = _package(tree, precompile=True)
+    assert out.returncode == 0, out.stderr
+    staged = app / "python/app/shengji/rl"
+    assert list((staged / "__pycache__").glob("encode.*.pyc"))
+    source.write_text("VERSION = 20\n")
+    _, out = _package(tree)
+    assert out.returncode == 0, out.stderr
+    assert (staged / "encode.py").read_text() == "VERSION = 20\n"
+    assert not (staged / "__pycache__").exists()
+    assert not (app / "python/app/offline_bot.pyc").exists()

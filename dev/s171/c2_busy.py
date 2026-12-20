@@ -42,7 +42,10 @@ def observe(original: Callable) -> Callable:
 
         def event(kind: str, **fields: object) -> None:
             if kind == "completed":
-                fields["declare_work"] = witness(getattr(bot, "last_declare_record", None))
+                work = witness(getattr(bot, "last_declare_record", None))
+                if work is not None:
+                    work["pool_enabled"] = getattr(bot, "unified_declare_reuse_world_pool", None)
+                fields["declare_work"] = work
             emit(kind, **fields)
 
         return event
@@ -52,11 +55,15 @@ def observe(original: Callable) -> Callable:
 
 def _work_status(work: dict[str, Any], *, pooled: bool) -> str:
     expected = "d87eed7e" if pooled else "f4f4127e"
-    if not isinstance(work, dict) or work.get("model") != expected or work.get("pool") is not pooled:
+    if not isinstance(work, dict) or work.get("model") != expected or work.get("pool_enabled") is not pooled:
         raise ValueError("wrong declaration work binding")
     completed = work["completed"]
     if work["target"] != 64 or type(completed) is not int or not 0 <= completed <= 64:
         raise ValueError("wrong declaration work count")
+    # The caller deadline can expire before the first sampler construction.
+    early = work["reason"] == "hard_budget" and completed == 0 and work["evaluated"] is False
+    if work.get("pool") is not pooled and not (early and work.get("pool") is False):
+        raise ValueError("wrong declaration sampler")
     if work["reason"] == "hard_budget":
         return "budget"
     if work["reason"] is not None or (completed == 64 and work["evaluated"] is not True):

@@ -10,7 +10,7 @@ from shengji.api import server
 @pytest.mark.parametrize("pooled", [False, True])
 def test_guest_work_joins_queue_inclusive_three_room_timings(tmp_path, pooled):
     report = {"elapsed_s": 10, "per_room": []}
-    bot = SimpleNamespace(last_declare_record=None)
+    bot = SimpleNamespace(last_declare_record=None, unified_declare_reuse_world_pool=pooled)
     for name in ("ABC", "DEF", "GHI"):
         rows = []
 
@@ -78,6 +78,7 @@ def test_three_clients_share_one_drain_and_verified_clock(monkeypatch, tmp_path,
             "final": False,
             "declare_work": {
                 "pool": True,
+                "pool_enabled": True,
                 "completed": 64,
                 "target": 64,
                 "reason": None,
@@ -215,6 +216,7 @@ def test_incomplete_candidate_fails_with_tails_retained(reason, completed, key):
             "evaluated": False,
         }
     )
+    work["pool_enabled"] = True
     assert c2_busy._work_status(work, pooled=True) == key
     for report in reports:
         report["declare_counts"][key] = 1
@@ -234,3 +236,34 @@ def test_per_phase_noise_allowance():
         for room in report["per_room"]:
             room["timings"] = [play] * 100 + [bury]
     assert c2_busy.busy_tails(reports, baseline="served", candidate="pooled")["timing_bars_met"]
+
+
+def test_deadline_before_first_draw_is_a_measured_stall(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "server/tests"))
+    from test_pv_value_declare import NT_CASE, NTEvaluator, pv, served, state_at
+
+    rnd, seat = state_at(*NT_CASE)
+    evaluator = NTEvaluator()
+    evaluator.checkpoint_sha256 = "d87eed7e" + "0" * 56
+    bot = served(evaluator, value_declare=True, value_declare_worlds=64)
+    bot.unified_declare_reuse_world_pool = True
+    rows = []
+
+    def expired():
+        raise pv.PVSearchBudgetExceeded("expired before draw")
+
+    def log(kind, **fields):
+        rows.append(fields)
+
+    emit = c2_busy.observe(server._declare_logger)(SimpleNamespace(log_event=log), seat, bot, final=False)
+    emit("running", elapsed_seconds=0.1)
+    bot.decide_declare(rnd, seat, check_budget=expired)
+    emit("completed", elapsed_seconds=3.1)
+    work = rows[-1]["declare_work"]
+    assert not evaluator.calls and work["completed"] == 0 and work["pool"] is False
+    assert c2_busy._work_status(work, pooled=True) == "budget"
+    for change in ({"completed": 1}, {"pool_enabled": False}, {"model": "wrong"}, {"reason": "error"}):
+        with pytest.raises(ValueError, match="wrong declaration"):
+            c2_busy._work_status({**work, **change}, pooled=True)

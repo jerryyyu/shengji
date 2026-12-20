@@ -15,7 +15,6 @@ from collections import Counter
 
 from ..ai.endgame import ExactEndgameRefusal, ExactWorldSession
 from ..ai.endgame_compact import CompactWorldSession
-from ..engine.legal import IllegalPlay
 from ..rl.value_afterstate import category_signed_level, signed_level_category
 from .cwv_prior_admission import root_clone
 
@@ -359,60 +358,6 @@ def _world_scores(rnd, seat, admitted, world, max_hand_cards, max_nodes,
         signed = category_signed_level(
             signed_level_category(points, root_attacker))
         scores[index] = float(signed)
-        nodes += solved
-    if check_budget is not None:
-        check_budget()
-    return scores, nodes
-
-
-def _world_scores_fresh_children(rnd, seat, admitted, world, max_hand_cards,
-                                 max_nodes, check_budget, root_attacker,
-                                 *, points=False):
-    """Score a fourth-seat ballot with one fresh solver per played child.
-
-    A sampled root may have one extra card per seat; the exact boundary applies
-    after the fourth play, when the current trick has been resolved.  Keeping
-    sessions child-local also prevents a root session from accepting a larger
-    pre-play hand while silently sharing state between candidate actions.
-    """
-    scores = [0.0] * len(admitted)
-    nodes = 0
-    if check_budget is not None:
-        check_budget()
-    hands, buried = world
-    if len(hands) != 4 or len(buried) != len(rnd.buried) \
-            or [len(hand) for hand in hands] != [len(hand) for hand in rnd.hands]:
-        raise ExactFollowRefusal("sampled world changes public hand or kitty sizes")
-    if Counter(hands[seat]) != Counter(rnd.hands[seat]):
-        raise ExactFollowRefusal("sampled world changes the acting hand")
-    for index, action in enumerate(admitted):
-        if check_budget is not None:
-            check_budget()
-        child = root_clone(rnd, hands, buried)
-        child._trusted_rollout = False
-        try:
-            child.play(seat, list(action))
-        except (IllegalPlay, ValueError) as exc:
-            raise ExactFollowRefusal(str(exc)) from exc
-        if any(len(hand) > max_hand_cards for hand in child.hands):
-            raise ExactFollowRefusal("a candidate child exceeds the exact hand-card boundary")
-        if child.phase == "round_end":
-            points_value = child.attacker_points
-            solved = 0
-        else:
-            session = CompactWorldSession(
-                child, backend="compiled", max_hand_cards=max_hand_cards, max_nodes=max_nodes,
-                check_budget=check_budget, alpha_beta=True, level=True)
-            before = session.nodes
-            points_value = session.solve_points(child) if points else session.solve_level(child)
-            if session.backend != "compiled":
-                raise ExactFollowRefusal("child missed the native solver")
-            solved = session.nodes - before
-        if points:
-            scores[index] = points_value
-        else:
-            scores[index] = float(category_signed_level(
-                signed_level_category(points_value, root_attacker)))
         nodes += solved
     if check_budget is not None:
         check_budget()

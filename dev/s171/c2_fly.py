@@ -1,0 +1,225 @@
+"""Single-attempt C2 machine lifecycle. The release supervisor supplies bounded transport."""
+
+import asyncio
+import json
+import math
+import os
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+from typing import Any
+
+from c2_transfer import Transfer, arm_ids, compare
+
+# The saved W64 cohort had 1725 mid-deal calls in 1280 room-rounds.
+# Three rooms at seven rounds project 1528 calls across 54 runs per arm.
+PAIRS = 54
+WORK_SECONDS = 24 * 3600
+GUEST = {"cpu_kind": "performance", "cpus": 1, "memory_mb": 2048}
+
+
+@dataclass(frozen=True)
+class Plan:
+    token: str
+    image: str
+    usd_per_hour: float
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch("[a-z0-9]{8,16}", self.token):
+            raise ValueError("invalid run token")
+        if not re.fullmatch(r"registry\.fly\.io/[a-z0-9-]+@sha256:[a-f0-9]{64}", self.image):
+            raise ValueError("unbound image")
+        if (
+            type(self.usd_per_hour) not in (int, float)
+            or not math.isfinite(self.usd_per_hour)
+            or self.usd_per_hour <= 0
+        ):
+            raise ValueError("missing compute rate")
+
+
+def _names(raw: str) -> set[str]:
+    rows = json.loads(raw)
+    if not isinstance(rows, list):
+        raise ValueError("unknown app inventory")
+    names = [row.get("Name", row.get("name")) for row in rows]
+    if not all(isinstance(n, str) and n for n in names):
+        raise ValueError("invalid app inventory")
+    return set(names)
+
+
+class Session:
+    def __init__(self, plan: Plan, root: Path, transport: Callable[..., str]) -> None:
+        self.plan = plan
+        self.root = root
+        self.app = "shengji-c2-load-" + plan.token
+        self.transport = transport
+        self.machine = ""
+        self.started: float | None = None
+        self.deadline = time.monotonic() + WORK_SECONDS
+
+    def record(self, name: str, data: object) -> None:
+        with (self.root / name).open("x") as stream:
+            json.dump(data, stream, allow_nan=False, sort_keys=True)
+
+    def remaining(self) -> float:
+        left = self.deadline - time.monotonic()
+        if left <= 0 or os.path.lexists(self.root / "HOLD") or os.path.lexists(self.root.parent / "HOLD"):
+            raise RuntimeError("deadline or HOLD")
+        return left
+
+    def fly(self, *args: str) -> str:
+        return self.transport(*args, timeout=min(45, self.remaining()))
+
+    def inventory(self, kind: str) -> list[dict[str, Any]]:
+        rows = json.loads(self.fly(kind, "list", "-a", self.app, "--json"))
+        if not isinstance(rows, list):
+            raise ValueError("unknown resource inventory")
+        return rows
+
+    def verify(self) -> str:
+        rows = self.inventory("machine")
+        if len(rows) != 1:
+            raise ValueError("expected one machine")
+        row = rows[0]
+        if row["name"] != self.app or not re.fullmatch("[a-f0-9]{10,24}", row["id"]):
+            raise ValueError("unexpected machine identity")
+        if self.machine and row["id"] != self.machine:
+            raise ValueError("machine changed")
+        if row["region"] != "ewr" or row["image_ref"]["digest"] != self.plan.image.split("@")[1]:
+            raise ValueError("wrong image or region")
+        config = row["config"]
+        if config["guest"] != GUEST or type(config["guest"]["cpus"]) is not int:
+            raise ValueError("wrong guest shape")
+        if config.get("services") or config.get("mounts"):
+            raise ValueError("unexpected service or volume")
+        if config.get("auto_destroy") is not True or config["restart"]["policy"] != "no":
+            raise ValueError("wrong lifetime")
+        if row["state"] != "started":
+            raise ValueError("guest not running")
+        return row["id"]
+
+    def provision(self) -> None:
+        if any(self.inventory(kind) for kind in ("machine", "secrets", "volumes", "ips")):
+            raise ValueError("nonempty app")
+        self.started = time.monotonic()
+        output = self.fly(
+            "machine",
+            "run",
+            self.plan.image,
+            "/bin/sleep",
+            str(WORK_SECONDS + 180),
+            "--app",
+            self.app,
+            "--name",
+            self.app,
+            "--region",
+            "ewr",
+            "--vm-cpu-kind",
+            "performance",
+            "--vm-cpus",
+            "1",
+            "--vm-memory",
+            "2048",
+            "--rm",
+            "--restart",
+            "no",
+            "--detach",
+        )
+        self.record("machine.json", {"output": output})
+        rows = self.inventory("machine")
+        if len(rows) != 1 or rows[0]["name"] != self.app or not re.fullmatch("[a-f0-9]{10,24}", rows[0]["id"]):
+            raise ValueError("unexpected creation inventory")
+        self.machine = rows[0]["id"]
+        self.fly("machine", "wait", self.machine, "-a", self.app, "--state", "started", "--wait-timeout", "40s")
+        self.verify()
+        self.record("guest.json", {"id": self.machine, "shape": GUEST, "image": self.plan.image})
+
+    def teardown(self) -> None:
+        # A HOLD blocks further measurement but must never suppress cleanup.
+        output = self.transport("apps", "destroy", self.app, "--yes", timeout=60)
+        self.record("destroy.json", {"app": self.app, "output": output})
+        listing = self.transport("apps", "list", "--org", "personal", "--json", timeout=30)
+        names = _names(listing)
+        if self.app in names:
+            raise RuntimeError("app still present")
+        seconds = 0.0 if self.started is None else time.monotonic() - self.started
+        self.record(
+            "teardown.json",
+            {
+                "absent": self.app,
+                "checked_apps": len(names),
+                "machine_seconds_upper": seconds,
+                "rate_usd_hour": self.plan.usd_per_hour,
+                "estimated_usd_upper": seconds * self.plan.usd_per_hour / 3600,
+            },
+        )
+
+    def measure(self, connect: Callable[[str, str, float], Transfer], policies: tuple[str, str]) -> str:
+        if len(set(policies)) != 2 or not all(policies):
+            raise ValueError("expected two policies")
+
+        def collect(machine: str, name: str, timeout: float) -> str:
+            end = time.monotonic() + timeout
+            guest = connect(machine, name, timeout)
+            if guest.dest.name != name:
+                raise ValueError("wrong arm connection")
+            policy = policies[int(name.startswith("pooled-"))]
+
+            async def read() -> str:
+                return await asyncio.wait_for(
+                    guest.collect(self.root, policy), min(end - time.monotonic(), self.remaining())
+                )
+
+            return asyncio.run(read())
+
+        return self.run(collect)
+
+    def run(self, collect: Callable[[str, str, float], str]) -> str:
+        self.root.mkdir(mode=0o700)
+        if self.app in _names(self.fly("apps", "list", "--org", "personal", "--json")):
+            raise ValueError("app already exists")
+        self.record("intent.json", {"app": self.app, "image": self.plan.image, "pairs": PAIRS})
+        # An ambiguous create cannot establish ownership. Preserve the intent for operator reconciliation.
+        created = self.fly("apps", "create", self.app, "--org", "personal")
+        pins = {}
+        try:
+            self.record("created.json", {"output": created})
+            self.provision()
+            for name in arm_ids(self.plan.token, PAIRS):
+                self.verify()
+                pin = collect(self.machine, name, min(810, self.remaining()))
+                if not re.fullmatch("[a-f0-9]{64}", pin):
+                    raise ValueError("missing arm seal")
+                self.verify()
+                pins[name] = pin
+                self.record(name + ".json", {"seal": pin, "machine": self.machine})
+        finally:
+            self.teardown()
+        self.remaining()
+        self.record(
+            "terminal.json",
+            {
+                "machine": self.machine,
+                "pins": pins,
+                "image": self.plan.image,
+                "teardown": sha256((self.root / "teardown.json").read_bytes()).hexdigest(),
+            },
+        )
+        return sha256((self.root / "terminal.json").read_bytes()).hexdigest()
+
+
+def read_timing(root: Path, plan: Plan, pin: str, *, policies: tuple[str, str]) -> dict[str, Any]:
+    raw = (root / "terminal.json").read_bytes()
+    if sha256(raw).hexdigest() != pin:
+        raise ValueError("terminal seal differs")
+    terminal = json.loads(raw)
+    proof = (root / "teardown.json").read_bytes()
+    if terminal["image"] != plan.image or terminal["teardown"] != sha256(proof).hexdigest():
+        raise ValueError("wrong image or teardown")
+    teardown = json.loads(proof)
+    if teardown["absent"] != "shengji-c2-load-" + plan.token or teardown["rate_usd_hour"] != plan.usd_per_hour:
+        raise ValueError("wrong ownership or rate")
+    return compare(root, terminal["pins"], token=plan.token, pairs=PAIRS, policies=policies)

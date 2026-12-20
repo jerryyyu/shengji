@@ -50,7 +50,11 @@ done
 rsync -a --delete --exclude '__pycache__' "$PYBOT/payload/" "$DEST/app/"
 cp "$PYBOT/offline_bot.py" "$DEST/app/offline_bot.py"
 echo "$IDENTITY" > "$DEST/app/BUNDLE_INPUTS"
-rsync -a --delete --exclude '__pycache__' --exclude 'tests/' --filter='-s *.a' "$PYBOT/site/$SITE/" "$DEST/app_packages/"
+# Only the build host compiles extensions and checks types. Sender-only
+# filters also retire development files from incremental app bundles.
+rsync -a --delete --exclude '__pycache__' --exclude 'tests/' \
+  --filter='-s *.a' --filter='-s *.pyi' --filter='-s *.pxd' --filter='-s *.h' \
+  "$PYBOT/site/$SITE/" "$DEST/app_packages/"
 rsync -a "$PYBOT/fast/$SITE/" "$DEST/app/"
 process_dylibs "$REL" "python/lib/$PYVER/lib-dynload"
 process_dylibs "$REL" python/app_packages

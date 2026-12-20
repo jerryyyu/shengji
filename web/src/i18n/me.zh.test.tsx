@@ -134,7 +134,7 @@ describe("the leaderboard in Simplified Chinese", () => {
     expect(host.querySelector(".large-title")?.textContent).toBe("排行榜");
     const bold = host.querySelector(".lb-new")!;
     expect(bold.textContent).toBe("新");
-    expect(bold.getAttribute("title")).toBe("排位不到 20 局");
+    expect(bold.getAttribute("title")).toBe("不到 20 局");
     expect(host.querySelector(".lb-pin .lb-name")?.textContent).toBe("Jerry（我）");
   });
 });

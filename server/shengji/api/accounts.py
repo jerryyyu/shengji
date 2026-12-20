@@ -52,7 +52,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, Response, WebSocket
 from pydantic import BaseModel
 
-from . import chat_filter, device_names, telemetry
+from . import chat_filter, device_names, round_credits, telemetry
 from .ingress import client_ip as client_ip
 
 log = logging.getLogger(__name__)
@@ -999,7 +999,7 @@ def et_day(t: float) -> int:
 
 # The US Eastern days (``et_day``) on which an account finished at least one
 # online round, rated or not: one row per account and day, written at every
-# round end (``Store.record_play_days``). Only the day is kept, never the
+# round end (``Store.record_round_finish``). Only the day is kept, never the
 # round or the room.
 _PLAY_DAYS_V14 = """
     CREATE TABLE IF NOT EXISTS play_days (
@@ -1023,12 +1023,12 @@ def _backfill_play_days(conn: sqlite3.Connection) -> Iterable[tuple[int, int]]:
 
 @dataclasses.dataclass(frozen=True)
 class RoundFinish:
-    """A round's end as the room saw it: when, and the accounts that played
-    it out. Captured once on the event loop (``round_finish``) and handed to
-    every writer, so each records the same day for the same accounts however
-    late its worker runs."""
+    """A round's end as the room saw it: when, the accounts that played it out and
+    ``key`` (room, room instance, round). Captured once on the event loop (``round_finish``)
+    and handed to every writer, so each records the same facts however late it runs."""
     at: float
     accounts: frozenset[int]
+    key: str = ""
 
 
 def round_finish(room: Any, now: float | None = None) -> RoundFinish:
@@ -1045,16 +1045,19 @@ def round_finish(room: Any, now: float | None = None) -> RoundFinish:
         if not getattr(seat, "connected", True) and getattr(seat, "bot_announced", False):
             continue
         out.add(int(uid))
-    return RoundFinish(at=float(now if now is not None else time.time()), accounts=frozenset(out))
+    game = getattr(room, "game", None)
+    key = f"{room.code}/{getattr(room, 'preview_id', '')}/{game.round_no}" if game is not None else ""
+    return RoundFinish(at=float(now if now is not None else time.time()), accounts=frozenset(out), key=key)
 
 
-def write_play_days(conn: sqlite3.Connection, finish: RoundFinish) -> None:
-    """Mark ``finish``'s Eastern day for its accounts; an account that no
-    longer exists is skipped, and a day already marked stays one row."""
+def write_round_finish(conn: sqlite3.Connection, finish: RoundFinish) -> None:
+    """Mark ``finish``'s day for its accounts; credit each one round per ``finish.key`` (``round_credits``)."""
     day = et_day(finish.at)
     conn.executemany(
         "INSERT OR IGNORE INTO play_days(user_id, day) SELECT id, ? FROM users WHERE id = ?",
         [(day, uid) for uid in sorted(finish.accounts)])
+    if finish.key:
+        round_credits.credit(conn, finish.key, finish.accounts)
 
 
 def _migrate_v14(conn: sqlite3.Connection) -> None:
@@ -1117,6 +1120,8 @@ SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
     _LOOK_USES_V13,
     # version 14: the days each account finished an online round.
     _migrate_v14,
+    # version 15: the online rounds each account finished.
+    lambda conn: round_credits.migrate(conn, et_day),
 ]
 
 # Saved games: kept for twelve months; the history list shows the latest
@@ -1822,7 +1827,7 @@ class Store:
 
     @staticmethod
     def _merge_device(conn: sqlite3.Connection, device_id: int, target_id: int) -> None:
-        """Move a device account's game links, its play days, its purchases,
+        """Move a device account's game links, its play days and finished rounds, its purchases,
         its looks' last uses (the later of the two where both used one) and its blocks, both the ones
         it made and the ones others placed on it, to ``target_id``, then
         delete it (caller holds the transaction). A link the target already
@@ -1855,6 +1860,7 @@ class Store:
             (target_id, device_id))
         conn.execute("UPDATE store_tokens SET user_id = ?, status = 'merged' WHERE user_id = ? AND status != 'deleted'",
                      (target_id, device_id))
+        round_credits.merge(conn, device_id, target_id)
         # the device's play days join the target's; a day both played stays one
         conn.execute(
             """INSERT OR IGNORE INTO play_days(user_id, day)
@@ -2168,11 +2174,12 @@ class Store:
                    WHERE p.user_id = ?""", (user_id,)).fetchone()
         return max(int(rated["rated_rounds"]) if rated else 0, int(linked["n"]))
 
-    def record_play_days(self, finish: RoundFinish) -> None:
-        """Mark the Eastern day of ``finish`` as a play day of each of its
-        accounts (``write_play_days``)."""
+    def record_round_finish(self, finish: RoundFinish) -> None:
+        """``write_round_finish`` in its own transaction."""
         with closing(self._open()) as conn:
-            write_play_days(conn, finish)
+            conn.execute("BEGIN IMMEDIATE")      # closing without COMMIT rolls back
+            write_round_finish(conn, finish)
+            conn.execute("COMMIT")
 
     def record_round_start(self, game_id: str, round_no: int) -> None:
         with closing(self._open()) as conn:

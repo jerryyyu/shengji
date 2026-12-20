@@ -14,8 +14,11 @@ import rt5_udv_room as timing
 import rt5_udv_strength as strength
 import rt5_udv_student_room as student
 from rt5_udv_cohort import META_BYTES, ROOM_BYTES, _bytes, _hold, _sealed, _span
-from shengji import seeds
+from shengji import releases, seeds
 from shengji.luna.benchmark_readout_receipt import run_once
+
+
+DIRECT_DEALS = 3920
 
 
 def _sha(path):
@@ -40,6 +43,13 @@ def _reservation(root, digest):
             or any(type(value) not in (int, float) or not math.isfinite(value) for value in bar.values())
             or not 0 <= bar["max_play_fault_share"] <= 1):
         raise ValueError("expected the preregistered strength and fault bars")
+    if "direct_release" in plan:
+        if (type(plan["direct_release"]) is not int or plan["direct_release"] != 57
+                or plan["deals"] != DIRECT_DEALS or "student" in plan):
+            raise ValueError("direct duel requires the complete R57 screen")
+        if (bar != {"lb95_min": -0.010, "max_play_fault_share": 0.0001}
+                or plan.get("lower_bound") != "lb95_one_sided"):
+            raise ValueError("direct duel requires the one-sided non-inferiority bar")
     if "student" in plan:
         spec = plan["student"]
         expected_source = {
@@ -84,8 +94,17 @@ def _reservation(root, digest):
 
 
 def _sides(plan):
-    pair = json.loads(_sealed(Path(plan["pair_path"]), META_BYTES, plan["pair_sha256"]))
     directories = [Path(path) for path in plan["package_dirs"]]
+    if "direct_release" in plan:
+        manifest = json.loads(_sealed(releases.manifest_path(57), META_BYTES, plan["manifest_sha256"]))
+        releases.validate(manifest)
+        if manifest["release"] != 57 or len(directories) != 1:
+            raise ValueError("direct duel requires R57 and one complete package directory")
+        paths = releases.package_paths(manifest, directories[0])
+        if paths.keys() != manifest["packages"].keys():
+            raise ValueError("incomplete local R57 packages")
+        return strength.direct_sides(releases.local_env(manifest, paths))
+    pair = json.loads(_sealed(Path(plan["pair_path"]), META_BYTES, plan["pair_sha256"]))
     if "student" in plan:
         spec = plan["student"]
         pair = timing.validate_pair(pair)
@@ -102,6 +121,8 @@ def _sides(plan):
 
 
 def _rooms(plan, deals):
+    if "direct_release" in plan:
+        return deals * 2
     third_arm = "full_w64_lb95_min" in plan["bar"] or plan.get("student", {}).get("include_r56", False)
     return deals * (6 if third_arm else 4)
 
@@ -191,6 +212,13 @@ def _check_terminal(terminal, reservation_sha256, rooms):
         raise ValueError("strength terminal does not cover the reservation")
 
 
+def _direct_verdict(levels: dict[str, float], deals: int, threshold: float) -> str:
+    bound = levels["lb95_one_sided"]
+    if levels["n"] != deals or type(bound) not in (int, float) or not math.isfinite(bound):
+        raise ValueError("invalid paired direct strength estimate")
+    return "PASS" if bound > threshold else "FAIL"
+
+
 def read(root, reservation_sha256, terminal_sha256, reader):
     plan = _reservation(root, reservation_sha256)
     if plan["reader"]["name"] != reader:
@@ -238,7 +266,12 @@ def read(root, reservation_sha256, terminal_sha256, reader):
         bar = plan["bar"]
         result = strength.summarize(records(), sides, plan["seed0"], plan["deals"],
                                     max_play_fault_share=bar["max_play_fault_share"])
-        if "paired_delta" in result:
+        if "direct_release" in plan:
+            result.update(direct_release=57, manifest_sha256=plan["manifest_sha256"],
+                          lower_bound=plan["lower_bound"])
+            if result.get("verdict") != "DEV_INVALID":
+                result["verdict"] = _direct_verdict(result["direct_levels"], plan["deals"], bar["lb95_min"])
+        elif "paired_delta" in result:
             passes = result["paired_delta"]["ci95"][0] > bar["lb95_min"]
             result["verdict"] = "PASS" if passes else "FAIL"
             if "full_w64_lb95_min" in bar:

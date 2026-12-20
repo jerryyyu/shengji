@@ -63,7 +63,7 @@ if TYPE_CHECKING:
 SCHEMA = "decision-replay-v1"
 RELEASE = 57
 #: release -> the earlier release whose recording it must reproduce, the bot's name aside:
-#: release 57 is release 56 without the two packages no decision consults (JS-M1, FT1)
+#: release 57 is release 56 without JS-M1 and FT1, which no replayed decision consults
 RENAMED = {57: 56}
 #: engine -> (game seed, rounds): consecutive rounds carry the bot's memory and the levels
 #: forward

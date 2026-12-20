@@ -113,13 +113,13 @@ no traced decision reaches it. Jerry approved the cleanup, and losing the releas
 
 | field | value |
 |---|---|
-| decisions | identical to release 56: the release-56 decision replay holds row for row on both engines with the name mapped (`decision_replay.py`, `RENAMED`) |
+| decisions | observed replay parity with release 56: the release-56 decision replay holds row for row on both engines with the name mapped (`decision_replay.py`, `RENAMED`). Not proven on one path: an uncovered greedy-finish batch goes to `greedy_reply_ply`, whose non-forced reply calls `bot.predict`, now G3 A's head instead of FT1's; the trace saw no such call, so parity there is unproven |
 | served name | loses `-prior-1fa201b2`; the bury digest moves `c66a3d463079` → `a6b2b21dc5d2` (the bury identity drops `prior_sha256`) |
 | `/healthz` | `bot` the name below, `prior: null`, `pv_search` unchanged; `deploy_web_only.sh` accepts a null `prior` and still checks the bot |
 | packages | none to upload. FT1 and JS-M1 stay on the volume while release 56 is the rollback target |
 | app | the iOS payload bundles only what `fly.toml` names, so the next build drops both files (about 4.6 MB) |
-| ladder | the `r56` house seat binds this name (`ladder/config.py`): same decisions, so ratings carry over |
-| comparator | deploying release 57 moves the comparator to release 57 as served (decision-identical to 56) |
+| ladder | the `r56` house seat binds this name (`ladder/config.py`) and keeps its ratings, on the observed replay parity (same limit as above) |
+| comparator | deploying release 57 moves the comparator to release 57 as served (observed replay parity with 56) |
 
 Served name:
 

@@ -36,8 +36,10 @@ MODEL_POLICIES = frozenset(("standard", "r56"))
 # The reference identities the model house seats are bound to: R56 is
 # release 57's served bot (``releases/r57.json`` ``bot_name``, whose name
 # carries its packages' hashes, so a different package never registers it).
-# Release 57 decides exactly as release 56 (the decision replay holds across
-# the rename), so the seat keeps the R56 label and its ratings. Standard is
+# Release 57 matches release 56 on the decision replay across the rename
+# (observed parity: a greedy-finish reply the unified readout leaves now goes
+# to G3 A's policy head instead of FT1's, a path no traced decision reached),
+# so the seat keeps the R56 label and its ratings. Standard is
 # the relaxed level over it with its pinned scorer package
 # (``server.RELAXED_BOT``). A server whose bot builds under another name
 # never seats them.

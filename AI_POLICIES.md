@@ -51,7 +51,8 @@ changed (`server/releases/r55.json`). Release 56: the unified readout `ut-rt5-a-
 `ut-rt5-a-belief-1885595c` in place of release 55's pair, and the bury scored by that readout (`ubv`); G3 Stage A
 still scores the declaration (`server/releases/r56.json`). Release 57 (merged, not yet deployed): release 56 without
 JS-M1's prior keys and without FT1, so G3 Stage A's own policy head ranks any reply the readout leaves; the decision
-replay is identical to release 56's (`server/releases/r57.json`). **Latency switches** (48): prefix-cached and batched encoding and a streamed greedy finish, no name token; on completed decisions the cards played are the switch-off ones. **Logging:** the belief log is on
+replay matches release 56's row for row (observed parity on the replayed rounds; a reply the readout leaves now goes to G3 A's
+head, a path no traced decision reached) (`server/releases/r57.json`). **Latency switches** (48): prefix-cached and batched encoding and a streamed greedy finish, no name token; on completed decisions the cards played are the switch-off ones. **Logging:** the belief log is on
 by default (#1068): each play record carries `belief_seed` and a marginal snapshot; no decision depends on it.
 
 Served name, package SHA256s, `fly.toml`, deploy record and rollback: `DEPLOY.md` "Current production" and the

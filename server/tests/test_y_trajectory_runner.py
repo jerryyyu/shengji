@@ -71,7 +71,6 @@ def test_runner_constructs_exact_served_bot(release50_packages, release56_pair, 
     models = tmp_path / "models"
     models.mkdir()
     packages = {"SHENGJI_PV_CKPT": release50_packages["value"],
-                "SHENGJI_PV_PRIOR_CKPT": release50_packages["prior"],
                 "SHENGJI_PV_BELIEF_CKPT": release56_pair["belief"],
                 "SHENGJI_PV_UNIFIED_CKPT": release56_pair["unified"]}
     for key, package in packages.items():
@@ -94,7 +93,8 @@ def test_runner_constructs_exact_served_bot(release50_packages, release56_pair, 
     report = json.loads(result.stdout.splitlines()[0])
     assert report["candidate"] == report["baseline"] == env["SHENGJI_BOT"]
     assert report["environment"]["SHENGJI_PV_BURY_BELIEF_WORLDS"] == "1"
-    assert report["environment"]["SHENGJI_PV_PRIOR_SHA256"] == env["SHENGJI_PV_PRIOR_SHA256"]
+    assert report["environment"]["SHENGJI_PV_SHA256"] == env["SHENGJI_PV_SHA256"]
+    assert "SHENGJI_PV_PRIOR_SHA256" not in report["environment"]
     assert report["play_seconds"] == 3 and report["bury_seconds"] == 3
 
     if capture:
@@ -149,8 +149,8 @@ def test_launcher_hold_then_guarded_resume_preserves_completed_shard(release50_p
     env = tomllib.loads(fly.read_text())['env']
     models = tmp_path/'models'
     models.mkdir()
-    packages = {'SHENGJI_PV_CKPT': release50_packages['value'], 'SHENGJI_PV_PRIOR_CKPT': release50_packages['prior'],
-                'SHENGJI_PV_BELIEF_CKPT': release56_pair['belief'], 'SHENGJI_PV_UNIFIED_CKPT': release56_pair['unified']}
+    packages = {'SHENGJI_PV_CKPT': release50_packages['value'], 'SHENGJI_PV_BELIEF_CKPT': release56_pair['belief'],
+                'SHENGJI_PV_UNIFIED_CKPT': release56_pair['unified']}
     for key, package in packages.items():
         (models/Path(env[key]).name).symlink_to(package)
     registry = tmp_path/'seeds.json'

@@ -629,9 +629,10 @@ jobs:
           uv run --frozen --group rl python scripts/test_checkout.py --engine compiled -- -q -p no:cacheprovider
           tests/test_release_manifests.py
           tests/test_y_trajectory_runner.py
-      # The served release-56 bot, built by a Room from the manifest env, plays seeded rounds
-      # through run_deal and pump_bots (the snapshot and commit path) and must decide as its
-      # recording for each engine does. A changed recording is uploaded below.
+      # The served release-57 bot, built by a Room from the manifest env, plays seeded rounds
+      # through run_deal and pump_bots (the snapshot and commit path) and must decide as release
+      # 56's recording for each engine does, digests included, with only the bot's name mapped.
+      # A changed recording is uploaded below.
       - name: Replay the served bot's decisions through the server path, compiled engine
         if: matrix.kind == 'compiled' && matrix.shard == 1
         env:

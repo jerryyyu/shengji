@@ -147,6 +147,15 @@ def _aggregate(policies: dict[str, str], game: GameSample, *,
         houses[policy].games += 1
 
 
+def _record_activity(timing: TimingAudit, automatic: dict[str, Counter[str]], *,
+                     kinds: dict[str, str], game: GameSample) -> None:
+    for bot, kind in game.automatic:
+        automatic.setdefault(bot, Counter())[kind] += 1
+    for bot, clock in zip(game.bot_ids, game.clocks, strict=True):
+        if kinds[bot] == "remote":
+            timing.add(bot, clock)
+
+
 def report(path: Path, day: date) -> dict[str, Any]:
     start = int(datetime.combine(day, time.min, tzinfo=UTC).timestamp())
     engine = engine_digest()
@@ -166,8 +175,7 @@ def report(path: Path, day: date) -> dict[str, Any]:
             (start, start + DAY_SECONDS),
         ):
             game = _game(row)
-            skip = _skip(game, engine)
-            if skip:
+            if skip := _skip(game, engine):
                 counts[skip] += 1
                 continue
             if len(game.seats) != 4 or any(b not in kinds for b in game.seats):
@@ -177,12 +185,8 @@ def report(path: Path, day: date) -> dict[str, Any]:
             if validated is None:
                 counts["invalid"] += 1
                 continue
-            for bot, kind in validated.automatic:
-                automatic.setdefault(bot, Counter())[kind] += 1
             counts["included"] += 1
-            for bot, clock in zip(game.seats, validated.clocks, strict=True):
-                if kinds[bot] == "remote":
-                    timing.add(bot, clock)
+            _record_activity(timing, automatic, kinds=kinds, game=validated)
             pairs.add(game.seats, kinds, validated.winners)
             _aggregate(policies, validated, houses=houses, players=players)
         return {"day_utc": day.isoformat(), "engine": engine, "games": dict(counts),

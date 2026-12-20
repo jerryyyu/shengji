@@ -441,3 +441,43 @@ def test_served_beginner_offline_matches_a_beginner_room(tmp_path):
             if out["cards"] != r["cards"] and (kind == "play" or (not clock and not r["clock"])):
                 unexplained.append((g, i, kind, out["cards"], r["cards"]))
     assert sum(len(g) for g in records) >= 200 and plays >= 100 and unexplained == []
+
+
+def test_packaged_belief_restores_original_bytes_only_during_boot(tmp_path):
+    from hashlib import sha256
+
+    import numpy as np
+    from belief_bundle import BELIEF_KEY, SHARED_KEY, sidecar, stage_models
+
+    source, models, reused = (tmp_path / name for name in ("weights", "models", "reused"))
+    for folder in (source, models, reused):
+        folder.mkdir()
+    weight = np.arange(4096, dtype=np.float32)
+    np.savez(source / "belief.npz", **{"w:weight": weight}, metadata=np.array('{"temperature":1.018}'))
+    np.savez(source / "shared.npz", **{"w:weight": weight}, metadata=np.array('{"temperature":1.002}'))
+    (source / "casual.npz").write_bytes(b"scorer")
+    original = (source / "belief.npz").read_bytes()
+    pin = sha256(original).hexdigest()
+    manifest = tmp_path / "MANIFEST.sha256"
+    manifest.write_text("".join(f"{sha256(p.read_bytes()).hexdigest()}  {p.name}\n" for p in source.iterdir()))
+    fly = tmp_path / "fly.toml"
+    fly.write_text(f'''[env]
+{BELIEF_KEY} = "/data/models/belief.npz"
+{SHARED_KEY} = "/data/models/shared.npz"
+SHENGJI_PV_BELIEF_SHA256 = "{pin}"
+''')
+    stage_models(fly, manifest, source, dest=models, casual="casual.npz")
+    stage_models(fly, manifest, models, dest=reused, casual="casual.npz")
+    belief = reused / "belief.npz"
+    assert not belief.exists()
+    assert sidecar(belief).stat().st_size < len(original)
+    _, env = offline_bot.served_env(str(tmp_path), str(tmp_path / "out"))
+    env = {**env, BELIEF_KEY: str(belief), SHARED_KEY: str(reused / "shared.npz")}
+    with offline_bot.resolved_model_files(env) as resolved:
+        restored = Path(resolved[BELIEF_KEY])
+        assert restored.read_bytes() == original
+        assert offline_bot.verify_weights(resolved)[belief.name] == pin
+    assert not restored.exists()
+    with pytest.raises(ValueError, match="release pin"), offline_bot.resolved_model_files(
+            {**env, "SHENGJI_PV_BELIEF_SHA256": "0" * 64}):
+        pytest.fail("wrong belief bytes reached the served loader")

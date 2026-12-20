@@ -60,6 +60,12 @@ import os
 import sys
 import time
 import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import belief_bundle
 
 MODEL_PREFIX = "/data/models/"
 NATIVE_MODULES = ("shengji.engine._fast", "shengji.ai._cwv_math",
@@ -99,6 +105,21 @@ def served_env(payload_dir: str, out_dir: str) -> tuple[dict, dict]:
     return fly, env
 
 
+@contextmanager
+def resolved_model_files(env: dict[str, str]) -> Iterator[dict[str, str]]:
+    """Give the served loader the pinned belief archive for the duration of boot."""
+    belief = env.get(belief_bundle.BELIEF_KEY)
+    if belief is None or not (ref := belief_bundle.sidecar(Path(belief))).is_file():
+        yield env
+        return
+    with TemporaryDirectory(prefix="pybot-belief-") as work:
+        restored = Path(work) / Path(belief).name
+        with restored.open("xb") as output:
+            belief_bundle.restore(ref, Path(env[belief_bundle.SHARED_KEY]),
+                                  env["SHENGJI_PV_BELIEF_SHA256"], output=output)
+        yield {**env, belief_bundle.BELIEF_KEY: str(restored)}
+
+
 def verify_weights(env: dict) -> dict:
     """Every bundled weight file must hash to the sha256 fly.toml pins for it."""
     pins = {}
@@ -121,15 +142,16 @@ def init(payload_dir: str, out_dir: str, seed: int = 13) -> str:
     os.makedirs(out_dir, exist_ok=True)
     fly, env = served_env(payload_dir, out_dir)
     os.makedirs(env["SHENGJI_LOG_DIR"], exist_ok=True)
-    pins = verify_weights(env)
-    t_hash = time.perf_counter()
-    # The server process runs with fly.toml's [env] in its environment; so does this one.
+    # Keep the release environment while the served builder scopes the reconstructed path.
     os.environ.update(env)
-    import numpy
-    from shengji.eval import served_config
-    from shengji.engine import fast as engine_fast
-    t_import = time.perf_counter()
-    name, bot = served_config.build_served_bot(env, seed=int(seed), expected_name=fly["SHENGJI_BOT"])
+    with resolved_model_files(env) as resolved:
+        pins = verify_weights(resolved)
+        t_hash = time.perf_counter()
+        import numpy
+        from shengji.eval import served_config
+        from shengji.engine import fast as engine_fast
+        t_import = time.perf_counter()
+        name, bot = served_config.build_served_bot(resolved, seed=int(seed), expected_name=fly["SHENGJI_BOT"])
     t_build = time.perf_counter()
     # a copy of the bot before its first decision is the served bot freshly
     # built with this seed, which the server wraps for a Standard room

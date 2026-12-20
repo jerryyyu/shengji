@@ -75,22 +75,14 @@ NEW="$HERE/payload.new"
 rm -rf "$NEW"
 mkdir -p "$NEW/models"
 # the bundled weights are exactly the files the served config loads
-MODELS=$(grep -v '^[[:space:]]*#' "$REPO/fly.toml" | grep -o "/data/models/[^'\"]*" | sed 's#^/data/models/##' | LC_ALL=C sort -u)
-[ -n "$MODELS" ] || { echo "fly.toml names no /data/models/ weight file" >&2; exit 2; }
 CASUAL=$(sed -n 's/^CASUAL_PACKAGE = "\(.*\)"$/\1/p' "$REPO/server/shengji/train/relaxed_play.py")
 [ -n "$CASUAL" ] || { echo "relaxed_play.py names no CASUAL_PACKAGE" >&2; exit 2; }
-MODELS="$MODELS $CASUAL"
-for f in $MODELS; do
-  src="${WEIGHTS:-$P/models}/$f"
-  [ -f "$src" ] || { echo "no $f: pass the weights dir (no built payload to reuse)" >&2; exit 2; }
-  check "$src" "$f"
-  cp "$src" "$NEW/models/$f"
-done
+python3 "$HERE/belief_bundle.py" "$REPO/fly.toml" "$MAN" "${WEIGHTS:-$P/models}" "$NEW/models" "$CASUAL"
 rsync -a --exclude '__pycache__' --exclude '*.so' --exclude '*.c' --exclude '*.pyx' \
   --exclude '/shengji/api/' --exclude '/shengji/ladder/' --exclude '/shengji/oracle/' \
   --exclude '.DS_Store' "$REPO/server/shengji" "$NEW/"
 cp "$REPO/fly.toml" "$NEW/fly.toml"
-cp "$HERE/offline_bot.py" "$NEW/offline_bot.py"
+cp "$HERE/offline_bot.py" "$HERE/belief_bundle.py" "$NEW/"
 "$HERE/inputs.sh" record payload "$NEW"
 rm -rf "$P"
 mv "$NEW" "$P"

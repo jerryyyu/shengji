@@ -225,7 +225,8 @@ def served_bot_factory(payload_dir: str, out_dir: str, seed: int, overrides: dic
     from shengji.eval import served_config
     fly, env = offline_bot.served_env(payload_dir, out_dir)
     os.makedirs(env["SHENGJI_LOG_DIR"], exist_ok=True)
-    offline_bot.verify_weights(env)
+    with offline_bot.resolved_model_files(env) as resolved:
+        offline_bot.verify_weights(resolved)
     for key, value in (overrides or {}).items():
         if value == "":
             env.pop(key, None)
@@ -233,12 +234,14 @@ def served_bot_factory(payload_dir: str, out_dir: str, seed: int, overrides: dic
         else:
             env[key] = value
     if overrides:
-        env["SHENGJI_BOT"] = served_config.registry_name(env)
+        with offline_bot.resolved_model_files(env) as resolved:
+            env["SHENGJI_BOT"] = served_config.registry_name(resolved)
     os.environ.update(env)
     name = env["SHENGJI_BOT"]
 
     def make():
-        return served_config.build_served_bot(env, seed=seed, expected_name=name)[1]
+        with offline_bot.resolved_model_files(env) as resolved:
+            return served_config.build_served_bot(resolved, seed=seed, expected_name=name)[1]
 
     make.bot_name = name
     return make

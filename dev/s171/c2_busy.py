@@ -5,6 +5,7 @@ import json
 import math
 import os
 import re
+import signal
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -348,4 +349,6 @@ if __name__ == "__main__":
     parser.add_argument("arm", choices=["baseline", "pooled"])
     parser.add_argument("models", type=Path)
     args = parser.parse_args()
+    # Uvicorn replays SIGINT after completing its graceful shutdown.
+    signal.signal(signal.SIGINT, lambda *_: None)
     serve(args.models, pooled=args.arm == "pooled")

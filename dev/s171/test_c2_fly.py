@@ -1,3 +1,4 @@
+import asyncio
 import json
 from contextlib import contextmanager
 
@@ -103,6 +104,7 @@ def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch):
     from test_c2_busy import _busy_report
 
     monkeypatch.setattr(fly, "PAIRS", 1)
+    monkeypatch.setattr(fly, "guarded", lambda guest, root, policy, **kw: asyncio.run(guest.collect(root, policy)))
     root = tmp_path / "run"
     fake = Fake()
 

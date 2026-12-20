@@ -1,0 +1,57 @@
+"""Keep the private proxy and teardown in the parent while bounding the arm client."""
+
+import asyncio
+import multiprocessing
+import os
+import signal
+import time
+from multiprocessing.connection import Connection
+from pathlib import Path
+
+from c2_transfer import Transfer
+
+
+def _cancel(*_args: object) -> None:
+    # Unwind any subprocess.run so it can reap the CLI it started.
+    raise SystemExit(124)
+
+
+def _client(guest: Transfer, root: Path, policy: str, *, writer: Connection) -> None:
+    signal.signal(signal.SIGTERM, _cancel)
+    with writer:
+        pin = asyncio.run(guest.collect(root, policy))
+        writer.send_bytes(pin.encode("ascii"))
+
+
+def check(root: Path, deadline: float) -> float:
+    if any(os.path.lexists(folder / "HOLD") for folder in (root, root.parent)):
+        raise RuntimeError("arm HOLD")
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TimeoutError("arm deadline")
+    return left
+
+
+def guarded(guest: Transfer, root: Path, policy: str, *, deadline: float) -> str:
+    check(root, deadline)
+    ctx = multiprocessing.get_context("spawn")
+    reader, writer = ctx.Pipe(duplex=False)
+    with reader, writer:
+        child = ctx.Process(target=_client, args=(guest, root, policy), kwargs={"writer": writer})
+        child.start()
+        writer.close()
+        try:
+            while child.is_alive():
+                child.join(min(0.25, check(root, deadline)))
+            check(root, deadline)
+            if child.exitcode != 0 or not reader.poll():
+                raise RuntimeError(f"arm client stopped without success ({child.exitcode})")
+            return reader.recv_bytes(64).decode("ascii")
+        finally:
+            if child.is_alive():
+                child.terminate()
+                child.join(5)
+            if child.is_alive():
+                child.kill()
+                child.join(5)
+            child.close()

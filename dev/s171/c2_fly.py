@@ -1,6 +1,5 @@
 """Single-attempt C2 machine lifecycle. The release supervisor supplies bounded transport."""
 
-import asyncio
 import json
 import math
 import os
@@ -13,7 +12,9 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
+from c2_cli import FlyCLI
 from c2_transfer import Transfer, arm_ids, compare
+from c2_watch import guarded
 
 # The saved W64 cohort had 1725 mid-deal calls in 1280 room-rounds.
 # Three rooms at seven rounds project 1528 calls across 54 runs per arm.
@@ -52,10 +53,12 @@ def _names(raw: str) -> set[str]:
 
 
 class Session:
-    def __init__(self, plan: Plan, root: Path, transport: Callable[..., str]) -> None:
+    def __init__(self, plan: Plan, root: Path, transport: FlyCLI) -> None:
         self.plan = plan
         self.root = root
         self.app = "shengji-c2-load-" + plan.token
+        if isinstance(transport, FlyCLI) and transport.app != self.app:
+            raise ValueError("CLI app differs from reservation")
         self.transport = transport
         self.machine = ""
         self.started: float | None = None
@@ -171,12 +174,7 @@ class Session:
                     raise ValueError("wrong arm connection")
                 policy = policies[int(name.startswith("pooled-"))]
 
-                async def read() -> str:
-                    return await asyncio.wait_for(
-                        guest.collect(self.root, policy), min(end - time.monotonic(), self.remaining())
-                    )
-
-                return asyncio.run(read())
+                return guarded(guest, self.root, policy, deadline=min(end, self.deadline))
 
         return self.run(collect)
 

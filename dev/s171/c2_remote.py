@@ -128,9 +128,9 @@ class PrivateLink:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         app = self.session.app
-        args = ["fly", "proxy", f"{port}:8080", f"{machine}.vm.{app}.internal", "--bind-addr", "127.0.0.1", "-a", app]
+        args = ["proxy", f"{port}:8080", f"{machine}.vm.{app}.internal", "--bind-addr", "127.0.0.1", "-a", app]
         with (self.session.root / f"{name}.proxy").open("xb") as log:
-            proxy = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+            proxy = self.session.transport.proxy(args, log)
             try:
                 self.start(name)
                 yield self.wait_ready(proxy, name, port)

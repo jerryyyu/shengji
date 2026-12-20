@@ -1,3 +1,4 @@
+import asyncio
 import json
 import shlex
 from hashlib import sha256
@@ -53,12 +54,12 @@ def link(tmp_path, monkeypatch):
     monkeypatch.setattr(remote, "packages", lambda _: {path: sha256(path.read_bytes()).hexdigest()})
     proxies = []
 
-    def launch(args, **kwargs):
-        assert args[3] == f"{wire.machine}.vm.{session.app}.internal"
-        assert args[4:6] == ["--bind-addr", "127.0.0.1"]
+    def launch(args, log):
+        assert args[2] == f"{wire.machine}.vm.{session.app}.internal"
+        assert args[3:5] == ["--bind-addr", "127.0.0.1"]
         return SimpleNamespace(poll=lambda: None, terminate=lambda: None, wait=lambda seconds: proxies.append(args))
 
-    monkeypatch.setattr(remote.subprocess, "Popen", launch)
+    wire.proxy = launch
     monkeypatch.setattr(remote.Transfer, "clock", lambda self: [(0, 1)] * 3)
     return remote.PrivateLink(session, tmp_path, ("served", "pooled")), wire, proxies
 
@@ -136,6 +137,8 @@ def test_pair_collection_owns_both_proxy_lifetimes(link, monkeypatch, tmp_path):
         return sha256(self.dest.name.encode()).hexdigest()
 
     monkeypatch.setattr(c2_fly, "PAIRS", 1)
+    monkeypatch.setattr(c2_fly, "guarded", lambda guest, root, policy, **kw: asyncio.run(guest.collect(root, policy)))
+    transport.proxy = wire.proxy
     monkeypatch.setattr(session, "transport", transport)
     monkeypatch.setattr(remote, "check_health", lambda *args: None)
     monkeypatch.setattr(remote.Transfer, "collect", collect)

@@ -267,3 +267,51 @@ def test_deadline_before_first_draw_is_a_measured_stall(monkeypatch):
     for change in ({"completed": 1}, {"pool_enabled": False}, {"model": "wrong"}, {"reason": "error"}):
         with pytest.raises(ValueError, match="wrong declaration"):
             c2_busy._work_status({**work, **change}, pooled=True)
+
+
+def test_single_early_deadline_fails_even_when_p99_passes(tmp_path):
+    reports = []
+    for pooled in (False, True):
+        report = _busy_report(pooled)
+        report["model"] = {}
+        logs = tmp_path / report["run_id"]
+        logs.mkdir()
+        for room in report["per_room"]:
+            events = _room_events(room, pooled)
+            path = logs / (room["room"] + ".jsonl")
+            path.write_text("".join(json.dumps(event) + "\n" for event in events))
+            room.pop("timing_phases")
+            room.update(bench.room_timings(logs, room["room"], 100, elapsed=600))
+        c2_busy.check_work(logs, report, pooled=pooled, since=100)
+        assert bench.finish(report, bench.Floors(), logs / "report.json") == 0
+        reports.append(json.loads((logs / "report.json").read_text()))
+    result = c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
+    assert result["tails"]["candidate"]["mid"] == {"n": 1000, "p99_s": 0.15}
+    assert result["declare_counts"]["candidate"] == {"budget": 1, "complete": 999, "short": 0}
+    assert not result["clears_150ms"] and not result["timing_bars_met"]
+
+
+def _room_events(room, pooled):
+    for index, _ in enumerate(room["declarations"]):
+        expired = pooled and room["room"] == "ABCD" and index == 0
+        yield {
+            "e": "model_search",
+            "phase": "declare",
+            "event": "completed",
+            "room": room["room"],
+            "final": False,
+            "t": 104 + index,
+            "elapsed_seconds": 3.1 if expired else 0.15,
+            "queue_seconds": 0.025,
+            "declare_work": {
+                "pool_enabled": pooled,
+                "pool": pooled and not expired,
+                "model": "d87eed7e" if pooled else "f4f4127e",
+                "evaluated": not expired,
+                "reason": "hard_budget" if expired else None,
+                "target": 64,
+                "completed": 0 if expired else 64,
+            },
+        }
+    for phase, seconds in zip(room["timing_phases"], room["timings"], strict=True):
+        yield {"e": "bot_timing", "acted": True, "t": 102, "phase": phase, "compute_seconds": seconds}

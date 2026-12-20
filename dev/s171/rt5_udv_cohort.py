@@ -222,6 +222,8 @@ def read_once(root, plan_path, plan_sha, *, reader, inputs, pair_path, clock_rec
         report = summarize(records(), sides, plan["seed0"], plan["count"], **kwargs)
         if not cpu_evidence or clock_recovery is not None:
             report["clears_150ms"] = False
+            if "clears_queued_150ms" in report:
+                report["clears_queued_150ms"] = False
             if "keeps_r55_deal_pace" in report:
                 report["keeps_r55_deal_pace"] = False
             if "keeps_r56_deal_pace" in report:

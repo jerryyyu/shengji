@@ -25,7 +25,7 @@ export const me = defineMessages({
   "me.count.rounds": { en: "Rounds played", zh: "总局数", hant: "總局數" },
   "me.count.defenders": { en: "Won as defenders", zh: "坐庄胜率", hant: "坐莊勝率" },
   "me.count.attackers": { en: "Won as attackers", zh: "闲家胜率", hant: "閒家勝率" },
-  "me.provisional": { en: "Your rating is provisional until 20 ranked rounds.", zh: "排位满 20 局前，积分是暂定的。", hant: "排位滿 20 局前，積分是暫定的。" },
+  "me.provisional": { en: "Your rating is provisional until 20 rounds.", zh: "满 20 局前，积分是暂定的。", hant: "滿 20 局前，積分是暫定的。" },
   "me.delete.row": { en: "Delete account", zh: "注销账号", hant: "刪除帳號" },
   "me.delete.title": { en: "Delete your account?", zh: "注销账号？", hant: "刪除帳號？" },
   "me.delete.line": { en: "Your rating and games are deleted.", zh: "积分和对局都会删除。", hant: "積分和對局都會刪除。" },
@@ -47,7 +47,7 @@ export const me = defineMessages({
   "me.board.title": { en: "Leaderboard", zh: "排行榜", hant: "排行榜" },
   "me.board.you": { en: " (you)", zh: "（我）", hant: "（我）" },
   "me.board.new": { en: "new", zh: "新", hant: "新" },
-  "me.board.newTitle": { en: "Fewer than 20 ranked rounds", zh: "排位不到 20 局", hant: "排位不到 20 局" },
+  "me.board.newTitle": { en: "Fewer than 20 rounds", zh: "不到 20 局", hant: "不到 20 局" },
   "me.spark": {
     en: (p) => `Rating over your last ${p.n} ${p.n === 1 ? "round" : "rounds"}, from ${p.from} to ${p.to}`,
     zh: (p) => `最近 ${p.n} 局的积分，从 ${p.from} 到 ${p.to}`,

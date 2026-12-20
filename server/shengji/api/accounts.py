@@ -1021,6 +1021,18 @@ def _backfill_play_days(conn: sqlite3.Connection) -> Iterable[tuple[int, int]]:
         yield int(row["user_id"]), et_day(row["created_at"])
 
 
+def rounds_played_by(conn: sqlite3.Connection, user_ids: Iterable[int]) -> dict[int, int]:
+    """Rounds each existing account in ``user_ids`` has sat in, ranked or casual, in one query: its saved-game
+    rounds (an open link up to the game's last round started, hidden games included), or its rated rounds when
+    those are more, since a purged game drops its links but not the rating count."""
+    ids = sorted(set(user_ids))
+    rows = conn.execute(f"""SELECT u.id, MAX(u.rated_rounds, COALESCE(SUM(MAX(0, MIN(COALESCE(p.to_round,
+        g.last_round), g.last_round) - MAX(1, p.from_round) + 1)), 0)) AS n FROM users u LEFT JOIN game_players p
+        ON p.user_id = u.id LEFT JOIN games g ON g.id = p.game_id WHERE u.id IN ({",".join("?" * len(ids))})
+        GROUP BY u.id""", ids)
+    return {int(r["id"]): int(r["n"]) for r in rows}
+
+
 @dataclasses.dataclass(frozen=True)
 class RoundFinish:
     """A round's end as the room saw it: when, and the accounts that played
@@ -2154,19 +2166,9 @@ class Store:
                 "ranked_games": self.ranked_games(user_id)}
 
     def rounds_played(self, user_id: int) -> int:
-        """Rounds the account has sat in: its saved-game rounds (each link's
-        interval, an open one up to the game's last round started, hidden
-        games included), or its rated rounds when those are more, since a
-        purged game drops its links but not the rating count."""
+        """``rounds_played_by`` of one account."""
         with closing(self._open()) as conn:
-            rated = conn.execute("SELECT rated_rounds FROM users WHERE id = ?",
-                                 (user_id,)).fetchone()
-            linked = conn.execute(
-                """SELECT COALESCE(SUM(MAX(0, MIN(COALESCE(p.to_round, g.last_round), g.last_round)
-                                           - MAX(1, p.from_round) + 1)), 0) AS n
-                   FROM game_players p JOIN games g ON g.id = p.game_id
-                   WHERE p.user_id = ?""", (user_id,)).fetchone()
-        return max(int(rated["rated_rounds"]) if rated else 0, int(linked["n"]))
+            return rounds_played_by(conn, [user_id]).get(user_id, 0)
 
     def record_play_days(self, finish: RoundFinish) -> None:
         """Mark the Eastern day of ``finish`` as a play day of each of its

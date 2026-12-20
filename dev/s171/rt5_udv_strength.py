@@ -1,4 +1,4 @@
-"""Compare RT5 declaration paths against the same R55 policy."""
+"""Compare RT5 declaration paths in seat-swapped rooms."""
 
 import asyncio
 from collections import Counter
@@ -19,6 +19,35 @@ def build_sides(directories, pair, *, include_full_w64=False):
     if include_full_w64:
         sides["sync_full_w64"] = sides["async"]
     return sides
+
+
+def _direct_env(baseline: dict[str, str]) -> dict[str, str]:
+    """Take one resolved served environment for both seats, changing only declaration."""
+    challenger = timing.served_config.apply_overrides(baseline, ("udv",))
+    challenger["SHENGJI_BOT"] = timing.served_config.registry_name(challenger)
+    if (baseline.get("SHENGJI_PV_UNIFIED_DECLARE_VALUE", "0") != "0"
+            or baseline.get("SHENGJI_PV_UNIFIED_BURY_VALUE") != "1"):
+        raise ValueError("direct baseline requires unified bury and incumbent declaration")
+    return challenger
+
+
+def direct_sides(baseline: dict[str, str]) -> dict[str, room.dev.duel.Side | timing.PreparedPoolSide]:
+    challenger = _direct_env(baseline)
+    return {"incumbent": room.dev.duel.Side(baseline),
+            "async": timing.PreparedPoolSide(room.dev.duel.Side(challenger))}
+
+
+def _validate_direct_clock(attempt: dict[str, object]) -> None:
+    valid = room.dev.readout._timing
+    elapsed, queued = attempt.get("elapsed_seconds"), attempt.get("queue_seconds")
+    if not valid(elapsed) or not valid(queued) or queued > elapsed:
+        raise ValueError("invalid direct declaration timing")
+    if "commit_seconds" in attempt:
+        commit = attempt["commit_seconds"]
+        if not valid(commit) or commit < elapsed:
+            raise ValueError("invalid direct declaration commit time")
+    elif attempt["final"]:
+        raise ValueError("uncommitted final declaration")
 
 
 class RoundEvidence:
@@ -59,7 +88,7 @@ class RoundEvidence:
 
 
 async def collect(sides, seed0, count, scratch, hold, *, start=0):
-    """Keep the common R55 opponent, seats and deals paired across candidates."""
+    """Keep the common opponent, seats and deals paired across candidates."""
     srv = room.srv
     if not hasattr(srv, "ASYNC_DEAL_DECLARES"):
         raise ValueError("async strength requires the async declare runtime")
@@ -113,7 +142,7 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
 
 
 def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
-    """Score paired declaration policies against the same R55 opponent."""
+    """Score paired declaration policies against a common opponent."""
     readout = room.dev.readout
     expected = {(seed, mirror) for seed in range(seed0, seed0 + count) for mirror in (0, 1)}
     modes = tuple(mode for mode in sides if mode != "incumbent")
@@ -125,7 +154,15 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
     rooms_with_defender_wait = 0
     distilled = student.STUDENT_ARM in modes
     candidate_mode = student.STUDENT_ARM if distilled else "async"
-    model = sides["full_w64" if distilled else "async"].env["SHENGJI_PV_UNIFIED_SHA256"][:8]
+    direct = modes == ("async",)
+    candidate_side = sides["full_w64" if distilled else "async"]
+    if direct:
+        if not isinstance(candidate_side, timing.PreparedPoolSide) or max_play_fault_share != 0.0001:
+            raise ValueError("direct duel requires pooled candidate and symmetric 0.01% fault ceiling")
+        candidate_side = candidate_side.full
+        if candidate_side.env != _direct_env(sides["incumbent"].env):
+            raise ValueError("direct duel differs outside declaration")
+    model = candidate_side.env["SHENGJI_PV_UNIFIED_SHA256"][:8]
 
     for record in records:
         mode, row = record["mode"], record["row"]
@@ -152,12 +189,17 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
         defender_waits.extend(drained)
         if distilled and row.get("committed_declare_count") != len(row["declare_admissions"]):
             raise ValueError("scored room has incomplete declaration commits")
+        if direct and (type(row.get("committed_declare_count")) is not int
+                       or row["committed_declare_count"] != sum("commit_seconds" in a for a in row["declare_admissions"])):
+            raise ValueError("direct duel declaration commit count mismatch")
         mid_deal_admissions = 0
         for attempt in row["declare_admissions"]:
             seat = attempt["seat"]
             if not readout._seat(seat) or attempt["status"] != "completed":
                 raise ValueError("incomplete declare admission in strength room")
             side = "ex" if seat % 2 == mirror else "def"
+            if direct and attempt.get("world_pool_reused") is not (side == "ex"):
+                raise ValueError("direct duel world pool binding mismatch")
             student_attempt = student_room and side == "ex"
             worlds = 0 if student_attempt else 64
             if any(type(attempt.get(key)) is not int or attempt[key] != worlds
@@ -180,6 +222,8 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
                 raise ValueError("invalid declaration snapshot hand size")
             if side == "ex" and not attempt["final"]:
                 mid_deal_admissions += 1
+            if direct:
+                _validate_direct_clock(attempt)
             if not attempt["final"]:
                 elapsed = attempt.get("elapsed_seconds")
                 queued = attempt.get("queue_seconds")
@@ -209,7 +253,7 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
         bury = record["bury"]
         if not readout._seat(banker) or banker != bury["seat"]:
             raise ValueError("strength room did not bury with its banker")
-        errors = readout._site_reasons(mode, "bury", bury["receipt"], banker % 2 == mirror,
+        errors = readout._site_reasons(mode, "bury", bury["receipt"], direct or banker % 2 == mirror,
                                        unified_model=model)
         if errors:
             raise ValueError(errors[0])
@@ -262,7 +306,13 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
         return dict(paired_delta=readout.boot(estimates, ci80=True),
                     changed_declares=dict(rooms=changed, total=len(expected), rate=changed / len(expected)))
 
-    comparisons = compare("full_w64" if distilled else "sync")
+    if direct:
+        # Each mirror already scores the candidate against its opponent.
+        paired = [(levels("async", seed, 0) + levels("async", seed, 1)) / 2
+                  for seed in range(seed0, seed0 + count)]
+        comparisons = {"direct_levels": readout.boot(paired, lb95_one_sided=True)}
+    else:
+        comparisons = compare("full_w64" if distilled else "sync")
     if "sync_full_w64" in modes:
         comparisons["vs_full_w64"] = compare("sync_full_w64")
     if distilled and "r56" in modes:

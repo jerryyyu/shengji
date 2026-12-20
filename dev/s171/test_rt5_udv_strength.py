@@ -180,3 +180,56 @@ def test_strength_collect_scores_paired_room_modes_with_pinned_bots(monkeypatch,
     for tape in tapes:
         tape.unlink()
     assert packet.read(root, reservation_sha, terminal_sha, "codex") == pooled
+
+
+def test_direct_duel_pool_and_mirrored_score(monkeypatch, tmp_path):
+    pair = os.environ.get("S208_RT5_PAIR")
+    inputs = os.environ.get("S208_R55_INPUTS")
+    if not fast.is_active() or not pair or not inputs:
+        pytest.skip("requires compiled room and pinned RT5 fixtures")
+    _, baseline = strength.timing.rt5_envs([Path(p) for p in inputs.split(os.pathsep)],
+                                            json.loads(Path(pair).read_bytes()))
+    sides = strength.direct_sides(baseline)
+    monkeypatch.setattr(strength.room.srv, "DEAL_DELAY", 0)
+
+    async def capture():
+        return [r async for r in strength.collect(sides, 23, 1, tmp_path, tmp_path / "HOLD")]
+
+    records = asyncio.run(capture())
+
+    def score():
+        return strength.summarize(records, sides, 23, 1, max_play_fault_share=0.0001)
+
+    report = score()
+    assert [r["row"]["mirror"] for r in records] == [0, 1]
+    expected = sum(r["outcome"]["level_change"] * (1 if r["outcome"]["winner_team"] == i else -1)
+                   for i, r in enumerate(records)) / 2
+    assert report["direct_levels"]["n"] == 1
+    assert report["direct_levels"]["mean"] == report["direct_levels"]["lb95_one_sided"] == expected
+    assert report["work"]["async"]["ex"]["async_declare_tasks"] > 0
+    for pooled in (True, False):
+        attempt = next(a for r in records for a in r["row"]["declare_admissions"]
+                       if a["world_pool_reused"] is pooled)
+        attempt["world_pool_reused"] = not pooled
+        with pytest.raises(ValueError, match="pool binding"):
+            score()
+        attempt["world_pool_reused"] = pooled
+    for team in (0, 1):
+        play = next(p for p in records[0]["plays"] if p["seat"] % 2 == team)
+        play["belief_fallback"] = True
+        assert score()["verdict"] == "DEV_INVALID"
+        play["belief_fallback"] = False
+    committed = next(a for r in records for a in r["row"]["declare_admissions"] if "commit_seconds" in a)
+    with monkeypatch.context() as patch:
+        patch.setitem(committed, "commit_seconds", -1)
+        with pytest.raises(ValueError, match="commit time"):
+            score()
+    with monkeypatch.context() as patch:
+        patch.setitem(sides["async"].full.env, "SHENGJI_PV_UNIFIED_BURY_VALUE", "0")
+        with pytest.raises(ValueError, match="outside declaration"):
+            score()
+    with pytest.raises(ValueError, match="fault ceiling"):
+        strength.summarize(records, sides, 23, 1)
+    records[0]["row"]["committed_declare_count"] += 1
+    with pytest.raises(ValueError, match="commit count"):
+        score()

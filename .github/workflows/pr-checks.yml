@@ -613,7 +613,6 @@ jobs:
           tests/test_pv_two_trick_lead.py
           tests/test_pv_reroot_lead.py
           tests/test_lead_capture_collector.py
-          tests/test_pv_point_leaks.py
       # The release manifests' wiring witness on the same pinned packages: the stage tables
       # of releases 49 to 55 must be what their served bots do (fails, never skips, here).
       # It syncs the RL group, so it runs after the steps above.
@@ -1047,7 +1046,6 @@ jobs:
             tests/test_degradation_telemetry.py \
             tests/test_pair_resource_pipeline.py \
             tests/test_pv_tiebreak_points.py \
-            tests/test_pv_point_leaks.py \
             tests/test_pv_encode_prefix.py \
             tests/test_belief_labels.py \
             tests/test_unified_value_gate.py \

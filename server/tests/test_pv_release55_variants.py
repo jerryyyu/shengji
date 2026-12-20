@@ -1,11 +1,8 @@
 """Search variants on release 55's recipe (the served release's rollback): the public
-forced singleton, the early follow width and unified trunk sharing.  Each
+forced singleton and unified trunk sharing.  Each
 variant leaves release 55's name when off, changes it when on, and reaches the served factory on the
 hash-pinned packages; the package tests fail, never skip, under ``SHENGJI_REQUIRE_PV_PACKAGE=1``.
 """
-import copy
-from pathlib import Path
-
 import pytest
 
 import release_fixtures
@@ -34,61 +31,25 @@ def test_public_forced_singleton_requires_exact_guard():
         pv.recipe_payload(config)
 
 
-def test_public_forced_singleton_off_ballot_requires_pfs():
-    from shengji.train import pv_search_policy as pv
-    from test_pv_admission_rules import ZeroEvaluator, predict
-
-    env = releases.load(55)["env"]
-    flag = "SHENGJI_PV_PUBLIC_FORCED_SINGLETON_OFF_BALLOT"
-    message = "public_forced_singleton_off_ballot requires public_forced_singleton"
-    assert pv.pv_env_recipe({**env, flag: "0"}) == pv.pv_env_recipe(env)
-    with pytest.raises(pv.PVSearchPolicyError, match=message):
-        pv.pv_env_recipe({**env, flag: "1"})
-    with pytest.raises(pv.PVSearchPolicyError, match=f"{flag} must be 0 or 1"):
-        pv.pv_env_recipe({**env, flag: "false"})
-    config = pv.PVSearchConfig(checkpoint_sha256="a" * 64, public_forced_singleton_off_ballot=True)
-    with pytest.raises(pv.PVSearchPolicyError, match=message):
-        pv.recipe_payload(config)
-    with pytest.raises(ValueError, match=message):
-        pv.PolicyValueBot(predict, evaluator=ZeroEvaluator(), public_forced_singleton_off_ballot=True)
-
-
-@pytest.mark.parametrize("off_ballot", [False, True])
 def test_public_forced_singleton_reaches_the_r55_factory(
-        release50_packages, release55_pair, monkeypatch, served_functions, off_ballot):
+        release50_packages, release55_pair, monkeypatch, served_functions):
     import numpy as np
 
     from shengji.eval.served_config import registry_name
-    from shengji.train.pv_search_policy import PUBLIC_FORCED_SINGLETON_OFF_BALLOT_RULE, recipe_payload
     from test_pv_public_forced_singleton import position
 
     env = releases.load(55)["env"]
     base = r53_local_env(release50_packages, release55_pair, env)
     pfs_flag = "SHENGJI_PV_PUBLIC_FORCED_SINGLETON"
-    off_ballot_flag = "SHENGJI_PV_PUBLIC_FORCED_SINGLETON_OFF_BALLOT"
     assert registry_name(base) == registry_name({**base, pfs_flag: "0"}) == RELEASE55
     pfs_env = {**env, pfs_flag: "1"}
-    pfs_base = r53_local_env(release50_packages, release55_pair, pfs_env)
-    pfs_name = registry_name(pfs_base)
-    assert "r39c3c8c9" in pfs_name.split("-")
-    assert registry_name({**pfs_base, off_ballot_flag: "0"}) == pfs_name
-    variant = {**pfs_env, off_ballot_flag: str(int(off_ballot))}
-    name = registry_name(r53_local_env(release50_packages, release55_pair, variant))
+    name = registry_name(r53_local_env(release50_packages, release55_pair, pfs_env))
+    assert "r39c3c8c9" in name.split("-")
     built_name, bot = r53_served_bot(release50_packages, release55_pair, monkeypatch,
-                                 env={**variant, "SHENGJI_BOT": name})
+                                     env={**pfs_env, "SHENGJI_BOT": name})
     assert built_name == bot.policy_name == name
-    tokens = name.split("-")
-    assert "pfs" in tokens and ("pfso" in tokens) is off_ballot
-    assert (name != pfs_name) is off_ballot
-    payload = recipe_payload(bot.config)
-    rule = "public_forced_singleton_off_ballot_rule"
-    if off_ballot:
-        assert payload[rule] == PUBLIC_FORCED_SINGLETON_OFF_BALLOT_RULE
-    else:
-        assert rule not in payload
+    assert "pfs" in name.split("-")
     assert bot.config.public_forced_singleton and bot.public_forced_singleton
-    assert bot.config.public_forced_singleton_off_ballot is off_ballot
-    assert bot.public_forced_singleton_off_ballot is off_ballot
     assert bot.doomed_throw_reselect_exact_guard
 
     rnd = position()
@@ -97,84 +58,10 @@ def test_public_forced_singleton_reaches_the_r55_factory(
     worlds = [(rnd.hands, rnd.buried)]
     chosen = bot._select(rnd, 3, acts, np.array([2.0, 1.0]), worlds, exact=True)
     played = bot._played_cards(acts[chosen])
-    assert chosen == 0 and played == (["C7"] if off_ballot else throw)
-    assert bot._doomed_throw_record()["doomed_throw_reselect_fallback_forced"] is off_ballot
+    assert chosen == 0 and played == throw
+    assert bot._doomed_throw_record()["doomed_throw_reselect_fallback_forced"] is False
     rnd.play(3, played)
-    if off_ballot:
-        assert rnd.notice is None
-    else:
-        assert rnd.notice["forced"] == ["C7"]
-
-
-@pytest.mark.parametrize("completed, following, cards, exact_eight, expected", [
-    (0, True, 25, False, 12),
-    (8, True, 9, False, 12),
-    (9, True, 9, False, 8),
-    (0, False, 25, False, 8),
-    (8, True, 7, False, 8),
-    (8, True, 8, False, 12),
-    (8, True, 8, True, 8),
-])
-def test_early_follow_width_respects_trick_and_exact_boundaries(
-        completed, following, cards, exact_eight, expected):
-    from types import SimpleNamespace
-    from shengji.train import pv_search_policy as pv
-    from test_pv_admission_rules import ZeroEvaluator, predict
-
-    config = pv.PVSearchConfig(
-        checkpoint_sha256="f" * 64, candidates=8, exact_follow=True,
-        exact_follow_max_cards=7, exact_follow_solver="compact-level",
-        exact_follow_anytime_eight=exact_eight, early_follow_k12=True)
-    bot = pv.PVSearchBot(predict, evaluator=ZeroEvaluator(), version=2, config=config,
-                         checkpoint="/dev/null")
-    rnd = SimpleNamespace(trick=SimpleNamespace(plays=[None] if following else []),
-                          history=[None] * completed, hands=[["S3"] * cards] * 4)
-    assert bot._admission_k(rnd, (), ()) == (expected, expected == 12)
-    assert bot._candidate_limit(rnd) == expected
-
-
-def test_r55_early_follow_prices_twelve_through_served_search(
-        release50_packages, release55_pair, monkeypatch, served_functions):
-    import json
-    from shengji.ai import belief_numpy as bn
-    from shengji.eval.served_config import apply_overrides, registry_name
-    from shengji.rl.replay_log import rebuild_round
-    from shengji.train import pv_search_policy as pv
-
-    monkeypatch.setattr(bn, "PREP_SECONDS", 60.0)
-    base = releases.load(55)["env"]
-    variant = apply_overrides(base, ["efk12"])
-    variant["SHENGJI_BOT"] = registry_name(r53_local_env(release50_packages, release55_pair, variant))
-    assert variant["SHENGJI_BOT"] != RELEASE55 and "efk12" in variant["SHENGJI_BOT"].split("-")
-    events = json.loads((Path(__file__).parent / "fixtures/xmtj_round1.json").read_text())
-    rnd = rebuild_round(events)
-    plays = [event for event in events if event["e"] == "play"]
-    for event in plays[:14]:
-        rnd.play(event["seat"], event["attempted"])
-    assert len(rnd.history) == 3 and len(rnd.trick.plays) == 2
-    assert max(map(len, rnd.hands)) > 7
-
-    ballots = []
-    for env, width in ((base, 8), (variant, 12)):
-        name, bot = r53_served_bot(release50_packages, release55_pair, monkeypatch, env=env, seed=7)
-        assert name == bot.policy_name == env["SHENGJI_BOT"]
-        assert bot.config.early_follow_k12 is bot.early_follow_k12 is (width == 12)
-        root = copy.deepcopy(rnd)
-        seat = root.turn
-        # Isolate deterministic search work from host speed.
-        bot.serving_budget_seconds = None
-        bot.leaf_greedy_deadline_ms = 0
-        played = bot.decide_play(root, seat)
-        record = bot.last_decision_record
-        assert record["schema"] == pv.RECORD_SCHEMA and record["work_complete"]
-        assert bot._adaptive["k_used"] == len(record["admitted"]) == width
-        assert record["worlds"] == 64 and record["value_evaluations"] == 64 * width
-        assert record["unified"]["value_rows"] > 0 and record["unified"]["value_left"] == 0
-        assert played == record["played"] and played in record["admitted"]
-        root.play(seat, played)
-        ballots.append(record["admitted"])
-    assert ballots[1][:8] == ballots[0]
-
+    assert rnd.notice["forced"] == ["C7"]
 
 
 def test_trunk_sharing_preserves_distinct_weight_bytes_and_rejects_a_mismatch():

@@ -362,10 +362,6 @@ def test_exact_flag_identity_and_incompatible_recipes(package):
     assert '-ele-' in name and on[name](seed=1).exact_lead_endgame
     with pytest.raises(pv.PVSearchPolicyError):
         pv.pv_env_recipe({**env, 'SHENGJI_PV_EXACT_LEAD_ENDGAME':'yes'})
-    for other in ('adaptive_worlds', 'adaptive_worlds_leads'):
-        with pytest.raises(pv.PVSearchPolicyError, match='excludes'):
-            pv.recipe_payload(pv.PVSearchConfig(checkpoint_sha256=sha,
-                                               exact_lead_endgame=True, **{other: True}))
 
 
 def test_exact_failure_preserves_completed_base_and_selection_state(package, monkeypatch):

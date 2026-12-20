@@ -29,15 +29,30 @@ import pytest
 
 from shengji.ai.memory import Memory
 from shengji.ai.refusal import RefusalLedger, pin_unplayed_attempt
-from shengji.harvest.legal import forced_lead
+from shengji.harvest.legal import enumerate_legal, forced_lead
 from shengji.rl.replay_log import rebuild_round
 from shengji.train import policy_value_search as module
 from shengji.train import pv_search_policy as pv
 from shengji.train.policy_value_search import PolicyValueBot
 from test_policy_world_search import state
-from test_pv_adaptive_k import follow_position
 from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_SHA, ZeroEvaluator, names,
                                      predict, production_package)  # noqa: F401
+
+
+def follow_position():
+    """The fixture round walked by the heuristic to the first FOLLOW with at
+    least nine legal actions, some of them multi-card (the first trick's
+    fourth seat: 18 actions)."""
+    rnd = state()
+    h = module.HeuristicBot()
+    while True:
+        rnd.play(rnd.turn, h.decide_play(rnd, rnd.turn))
+        legal = enumerate_legal(rnd, rnd.turn, cap=4000)
+        if not module.leading(rnd) and len(legal.actions) >= 9 \
+                and any(len(a) >= 2 for a in legal.actions):
+            assert rnd.trick.plays
+            return rnd
+
 
 # Room OXPS round 1 (logs/OXPS.jsonl, release 38): the deal, the declaration, the
 # bury and the first trick -- everything `rebuild_round` and the play replay need

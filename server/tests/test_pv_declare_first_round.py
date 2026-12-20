@@ -36,7 +36,7 @@ from shengji.ai.heuristic import HeuristicBot
 from shengji.engine.cards import RANKS
 from shengji.engine.round import Round
 from shengji.train import pv_search_policy as pv
-from test_pv_adaptive_worlds import RELEASE42_ENV, RELEASE42_NAME
+from test_pv_small_joker_lead import RELEASE42_ENV, RELEASE42_NAME
 from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_SHA, ZeroEvaluator, names,
                                      production_package)  # noqa: F401
 from test_pv_value_declare import NTEvaluator, RaisingEvaluator, served
@@ -174,8 +174,6 @@ def test_vdef_token_follows_vd_and_asap_takes_the_declare_slot(production_packag
     assert vdef.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-vd-vdef-r")
     asap, = names({**RELEASE42_ENV, ASAP: "1"})
     assert asap.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-asap-r")
-    awl, = names({**RELEASE42_ENV, "SHENGJI_PV_ADAPTIVE_WORLDS_LEADS": "1", ASAP: "1"})
-    assert awl.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-awl-asap-r")
     assert pv.RULE_TOKENS[-10:-3] == (("value_declare", "vd"), ("value_declare_every_first", "vdef"),
                                      ("value_declare_every", "vde"),
                                      ("value_declare_served_bury", "vdsb"),

@@ -35,15 +35,13 @@ from shengji.rl.replay_log import rebuild_round
 from shengji.train import policy_value_search as module
 from shengji.train import pv_search_policy as pv
 from shengji.train.policy_value_search import PolicyValueBot, leading
-from test_pv_adaptive_worlds import RELEASE42_ENV, RELEASE42_NAME, RELEASE42_RULES
+from test_pv_small_joker_lead import RELEASE42_ENV, RELEASE42_NAME, RELEASE42_RULES
 from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_SHA, ZeroEvaluator, names,
                                      predict, production_package)  # noqa: F401
 from test_pv_small_joker_lead import (RELEASE38_ENV, RELEASE38_NAME, PointsEvaluator,
                                       _fresh_round)
 
 FLAG = "SHENGJI_PV_DOOMED_THROW_RESELECT"
-AW_NAME = "pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-aw-reba5b0fc-bury-hybrid-0fc096017bf0"
-AWL_NAME = "pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-awl-r7965ea65-bury-hybrid-ed3b15d1e9a0"
 RULE_KEYS = {"doomed_throw_reselect_applied", "doomed_throw_reselect_from",
              "doomed_throw_reselect_to", "doomed_throw_reselect_doomed_candidates",
              "doomed_throw_reselect_forced_excluded", "doomed_throw_reselect_fallback_forced"}
@@ -614,8 +612,6 @@ def test_swap_and_reselect_are_exclusive(production_package):
 def test_release_names_unchanged_when_off(production_package):
     assert names(RELEASE38_ENV) == [RELEASE38_NAME]
     assert names(RELEASE42_ENV) == [RELEASE42_NAME]
-    assert names({**RELEASE42_ENV, "SHENGJI_PV_ADAPTIVE_WORLDS": "1"}) == [AW_NAME]
-    assert names({**RELEASE42_ENV, "SHENGJI_PV_ADAPTIVE_WORLDS_LEADS": "1"}) == [AWL_NAME]
     for raw in ("0", ""):
         assert names({**RELEASE42_ENV, FLAG: raw}) == [RELEASE42_NAME]
         assert names({**RELEASE38_ENV, FLAG: raw}) == [RELEASE38_NAME]
@@ -631,9 +627,8 @@ def test_dtr_token_last_and_digest_when_on(production_package):
     on, = names(env)
     assert on.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dtr-r") and "-bury-hybrid-" in on
     assert on != RELEASE42_NAME
-    every, = names({**env, "SHENGJI_PV_SMALL_JOKER_GUARD": "1",
-                    "SHENGJI_PV_ADAPTIVE_WORLDS_LEADS": "1"})
-    assert every.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-sjg-awl-dtr-r")
+    every, = names({**env, "SHENGJI_PV_SMALL_JOKER_GUARD": "1"})
+    assert every.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-sjg-dtr-r")
     wide, = names({**env, "SHENGJI_PV_WIDE_LEAD_ADMISSION": "1"})    # #945's width slot
     assert wide.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-wla-la-dtr-r")
     assert pv.RULE_TOKENS[-12] == ("doomed_throw_reselect", "dtr")  # then dtrx, vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx

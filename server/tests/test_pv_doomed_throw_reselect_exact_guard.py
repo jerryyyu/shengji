@@ -25,7 +25,7 @@ from shengji.train import pv_exact_endgame as exact
 from shengji.train import pv_search_policy as pv
 from shengji.train.policy_value_search import PolicyValueBot
 from test_pv_admission_rules import PRODUCTION_SHA, ZeroEvaluator, names, predict, production_package  # noqa: F401
-from test_pv_adaptive_worlds import RELEASE42_ENV
+from test_pv_small_joker_lead import RELEASE42_ENV
 from test_pv_doomed_throw_reselect import (DECISIONS, DTR_RULES, RULE_KEYS, SEAT, Expire,
                                            HashNoiseEvaluator, draw, served, throw_loving_scores,
                                            yjqj)

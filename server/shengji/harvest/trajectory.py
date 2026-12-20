@@ -877,13 +877,11 @@ class PVTrajectoryMixin:
         return legal
 
     def _admit(self, rnd, seat, actions, preferences, anchor_index):
-        # Production's admission below is the FINAL scored ballot: its optional
-        # forced-component extras (#680) are admitted inside ``super()._admit``, so
-        # the record and this capture never disagree.
+        # Production's admission below is the FINAL scored ballot, so the record
+        # and this capture never disagree.
         # Production admission sees only the served scored set. Merely masking
-        # missing draws with -inf is insufficient: structural back-fill and
-        # forced-component lookup can still use those actions (and consume the
-        # forced-extra quota). Remove missing draws for the entire admission,
+        # missing draws with -inf is insufficient: structural back-fill can
+        # still use those actions. Remove missing draws for the entire admission,
         # then map the chosen indices and diagnostics back to the scored list.
         draw = [i for i, a in enumerate(actions) if action_key(a) in self._draw_keys]
         forced = [i for i, a in enumerate(actions) if action_key(a) in getattr(self, "_forced_draw_keys", set())]
@@ -899,14 +897,6 @@ class PVTrajectoryMixin:
             base = [served_indices[int(i)] for i in admitted]
             self._diversity_skipped = [served_indices[int(i)]
                                        for i in getattr(self, "_diversity_skipped", ())]
-            self._forced_added = [served_indices[int(i)]
-                                  for i in getattr(self, "_forced_added", ())]
-            self._forced_detail = [
-                {**entry,
-                 "throw_index": served_indices[int(entry["throw_index"])],
-                 "index": (None if entry["index"] is None else
-                           served_indices[int(entry["index"])])}
-                for entry in getattr(self, "_forced_detail", ())]
         else:
             base = [int(i) for i in super()._admit(
                 rnd, seat, actions, preferences, anchor_index)]
@@ -1571,14 +1561,13 @@ def pv_fields_from_record(rec: dict, ballot: list[list[str]], *,
     exact = {key: rec[key] for key in (
         "exact_lead_status", "exact_follow_attempted", "exact_follow_applied",
         "exact_follow_aborted_worlds_completed", "exact_follow_aborted_worlds_requested",
-        "exact_follow_abandoned", "exact_follow_error", "exact_lead_subset_worlds",
-        "exact_follow_subset_worlds") if key in rec}
+        "exact_follow_abandoned", "exact_follow_error") if key in rec}
     if exact:
         action_values["exact_search"] = exact
     if rec.get("exact_lead_status") == "complete":
         action_values["value_source"] = (
             "pv-search: exact-lead sampled-world minimax level values, mean over the exact-solved worlds")
-        action_values["worlds"] = int(rec.get("exact_lead_subset_worlds", worlds))
+        action_values["worlds"] = int(worlds)
     belief = {key: rec[key] for key in rec if key.startswith(BELIEF_RECORD_PREFIX)}
     if belief:
         # the belief proposal's record fields as the producer wrote them (its

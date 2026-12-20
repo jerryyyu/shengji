@@ -4,9 +4,8 @@ This is a policy change, not a decision-preserving optimization. The value
 contract matches CWV shortlist: apply the candidate, heuristically finish the
 current trick, and evaluate from the root team's perspective.
 
-Optional admission rules (#676 A/C, #677 strategy 1; BOTH OFF BY DEFAULT, and
-with both off the admitted indices are exactly the ranked prefix they always
-were):
+Optional admission rule (#676 A; OFF BY DEFAULT, and while off the admitted
+indices are exactly the ranked prefix):
 
 * ``admission_diversity`` -- after the anchor, the K-1 policy slots are filled
   in preference order but near-duplicate throws are capped: at most
@@ -16,44 +15,6 @@ were):
   If the caps leave slots empty, the capped actions back-fill in preference
   order, so K is filled whenever the legal set allows.  The survey's KHPX
   decision (7 of 8 slots on one diamond combination) is the case.
-* ``admit_forced_single`` -- for every admitted multi-component lead (a throw
-  the engine may refuse), the component the engine would force is computed in
-  every sampled world (`harvest.legal.forced_lead`: the verdict depends on the
-  other three hands, so it is world-dependent); the component forced most often
-  is admitted too when it is forced in at least ``forced_min_fraction`` of the
-  worlds and is not already admitted, at most ``FORCED_EXTRA_SLOTS`` extra
-  slots.  The search then prices the realised fallback next to the throw
-  (71% of refused throws had never admitted the forced card, #676).
-
-Optional admission WIDTH rule (#676 C; OFF BY DEFAULT, and while off K is
-``candidates`` on every decision exactly as before):
-
-* ``adaptive_k`` -- when the acting seat is LEADING (no play yet in the current
-  trick) and the scored legal set holds at least one multi-card action (a
-  pair, tractor or throw), the admission takes
-  ``max(candidates, candidates_lead_multi)`` slots (default 16 against
-  production's 8); on a single-only lead and on every follow K is unchanged.
-  The rule never SHRINKS the ballot: a recipe whose ``candidates`` already
-  meets the width (K=32..512) admits ``candidates`` as before, and with the
-  rule off ``candidates_lead_multi`` is unused and never constrains
-  ``candidates`` (every K in 1..512 constructs exactly as before the rule).  The anchor keeps slot 0 and the extra slots
-  are the next-best by the same policy preference, so the widened ballot is a
-  strict superset of the K=8 ballot in the same order (`admission_diversity`,
-  when on, applies its caps within the widened K).  The width is decided
-  INSIDE `_admit`, FIRST -- before the diversity caps and before the forced
-  components of `admit_forced_single` are appended -- so the final ballot is
-  at most ``K + FORCED_EXTRA_SLOTS`` (K the decided width) and a wrapper that
-  captures the ballot at the admission boundary (the harvest mixin) sees the
-  widened, final one.  Evidence (#676 category 2): an exploration draw
-  out-valued all 8 shortlisted candidates in 12.4% of multi-card leads
-  against 2.1% of single leads, 1.3% of multi-card follows and 0.07% of
-  single follows.  Cost: the value pass is K x W leaves, so a widened
-  decision does twice the value work; `_value_means` flushes in
-  ``batch_size`` batches and the served `_score_leaves` checks the serving
-  budget around every flush, so the extra batches sit inside the cooperative
-  deadline.  The record carries ``adaptive_k_applied`` and ``k_used`` (the
-  width before any forced extras).
-
 Optional selection rule (#676 E, #677 strategy 2; OFF BY DEFAULT, and while off
 `_select` is the plain ``argmax`` it always was):
 
@@ -275,7 +236,7 @@ admitted indices, slot 0 and the record are exactly what they were):
   joker (``BJ``) is OUTSTANDING, the single-``LJ`` lead is dropped from the
   admission: it never enters the K policy slots, it is never slot 0 (a
   heuristic or ``lead_anchor`` slot 0 that is the single ``LJ`` is replaced by
-  the best remaining policy-ranked action), and it is never a forced extra.
+  the best remaining policy-ranked action).
   The policy back-fills the slot from its own ranking, so K is unchanged.
   "Outstanding" uses only what the seat knows: the deck's big jokers minus
   those in its own hand, those played in any resolved trick or the current one,
@@ -306,13 +267,13 @@ from ..harvest.legal import enumerate_legal, forced_lead
 from .optional_stage import OptionalStage
 from .policy_world_search import PolicyWorldBot
 
-#: `admit_forced_single` may grow the shortlist by at most this many slots (K+2).
+#: the candidate budget's slack: an admission hook may price at most this many
+#: candidates beyond the decided width K
 FORCED_EXTRA_SLOTS = 2
 #: the cooperative budget is checked before every admitted throw and after
 #: every this-many sampled worlds inside the throw-resolution loop
 FORCED_BUDGET_STRIDE = 16
-ADMISSION_DEFAULTS = dict(admission_diversity=False, max_per_structure=2,
-                          admit_forced_single=False, forced_min_fraction=0.25)
+ADMISSION_DEFAULTS = dict(admission_diversity=False, max_per_structure=2)
 #: `tiebreak_points`: epsilon in the value head's units (signed levels, see the
 #: module docstring); 0.02 of a level is #676's near-tie figure.
 TIEBREAK_DEFAULTS = dict(tiebreak_points=False, tiebreak_epsilon=0.02)
@@ -325,10 +286,6 @@ TIEBREAK_BUDGET_STRIDE = FORCED_BUDGET_STRIDE
 #: defaults to the same constant.
 LEAD_TIEBREAK_DEFAULTS = dict(lead_tiebreak_prior=False,
                               lead_tiebreak_epsilon=TIEBREAK_DEFAULTS["tiebreak_epsilon"])
-
-#: `adaptive_k`: the admission width on a lead whose legal set holds a
-#: multi-card action (module docstring); 16 = twice production's K=8.
-ADAPTIVE_K_DEFAULTS = dict(adaptive_k=False, candidates_lead_multi=16)
 
 #: `lead_anchor`: the optional slot-0 rule on low-single leads (module docstring)
 LEAD_ANCHOR_DEFAULTS = dict(lead_anchor=False)
@@ -426,7 +383,7 @@ def big_jokers_outstanding(rnd, seat):
 
 def leading(rnd):
     """True when the acting seat opens the current trick: a trick is open and
-    holds no play yet (the complement is exactly `_forced_extras`' follow test)."""
+    holds no play yet."""
     return rnd.trick is not None and not rnd.trick.plays
 
 
@@ -532,12 +489,8 @@ class PolicyValueBot(PolicyWorldBot):
     def __init__(self, predict, *, evaluator, candidates=8, batch_size=128,
                  admission_diversity=ADMISSION_DEFAULTS["admission_diversity"],
                  max_per_structure=ADMISSION_DEFAULTS["max_per_structure"],
-                 admit_forced_single=ADMISSION_DEFAULTS["admit_forced_single"],
-                 forced_min_fraction=ADMISSION_DEFAULTS["forced_min_fraction"],
                  tiebreak_points=TIEBREAK_DEFAULTS["tiebreak_points"],
                  tiebreak_epsilon=TIEBREAK_DEFAULTS["tiebreak_epsilon"],
-                 adaptive_k=ADAPTIVE_K_DEFAULTS["adaptive_k"],
-                 candidates_lead_multi=ADAPTIVE_K_DEFAULTS["candidates_lead_multi"],
                  lead_anchor=LEAD_ANCHOR_DEFAULTS["lead_anchor"],
                  lead_tiebreak_prior=LEAD_TIEBREAK_DEFAULTS["lead_tiebreak_prior"],
                  lead_tiebreak_epsilon=LEAD_TIEBREAK_DEFAULTS["lead_tiebreak_epsilon"],
@@ -556,23 +509,17 @@ class PolicyValueBot(PolicyWorldBot):
         for name, value in (('candidates', candidates), ('batch_size', batch_size)):
             if type(value) is not int or not 1 <= value <= 512:
                 raise ValueError(f'{name} must be an integer in [1,512]')
-        for name, value in (('admission_diversity', admission_diversity),
-                            ('admit_forced_single', admit_forced_single)):
-            if type(value) is not bool:
-                raise ValueError(f'{name} must be a bool')
+        if type(admission_diversity) is not bool:
+            raise ValueError('admission_diversity must be a bool')
         if type(max_per_structure) is not int or max_per_structure < 1:
             raise ValueError('max_per_structure must be a positive integer')
-        if type(forced_min_fraction) not in (int, float) or not 0 < forced_min_fraction <= 1:
-            raise ValueError('forced_min_fraction must be in (0,1]')
         self.evaluator = evaluator
         self.candidates = candidates
         self.batch_size = batch_size
         self.admission_diversity = admission_diversity
         self.max_per_structure = max_per_structure
-        self.admit_forced_single = admit_forced_single
-        self.forced_min_fraction = float(forced_min_fraction)
         self._admission_context = (None, None)
-        self._diversity_skipped, self._forced_added, self._forced_detail = [], [], []
+        self._diversity_skipped = []
         if type(tiebreak_points) is not bool:
             raise ValueError('tiebreak_points must be a bool')
         if type(tiebreak_epsilon) not in (int, float) or not np.isfinite(tiebreak_epsilon) \
@@ -581,18 +528,8 @@ class PolicyValueBot(PolicyWorldBot):
         self.tiebreak_points = tiebreak_points
         self.tiebreak_epsilon = float(tiebreak_epsilon)
         self._tiebreak = None
-        if type(adaptive_k) is not bool:
-            raise ValueError('adaptive_k must be a bool')
-        # Range-checked on its own, NEVER against ``candidates``: with the rule
-        # off the width is unused, so every K main accepted (1..512) must still
-        # construct (#687 HOLD: K32..512 refused against the default 16).  With
-        # the rule on, a width below ``candidates`` is not a narrowing either:
-        # `_admission_k` takes max(candidates, candidates_lead_multi).
-        if type(candidates_lead_multi) is not int or not 1 <= candidates_lead_multi <= 512:
-            raise ValueError('candidates_lead_multi must be an integer in [1,512]')
-        self.adaptive_k = adaptive_k
-        self.candidates_lead_multi = candidates_lead_multi
-        self._adaptive = {'adaptive_k_applied': False, 'k_used': int(candidates)}
+        # the width `_admission_k` decided for the current decision
+        self._adaptive = {'k_used': int(candidates)}
         if type(lead_anchor) is not bool:
             raise ValueError('lead_anchor must be a bool')
         self.lead_anchor = lead_anchor
@@ -1110,44 +1047,27 @@ class PolicyValueBot(PolicyWorldBot):
 
     # -- admission ------------------------------------------------------------
 
-    def _admission_k(self, rnd, actions, preferences):
-        """``(K, applied)`` for this decision: ``candidates``, or with
-        ``adaptive_k`` on a lead whose scored set holds a multi-card action,
-        ``max(candidates, candidates_lead_multi)`` (module docstring).  The
-        rule only ever WIDENS: when ``candidates`` already meets or exceeds
-        ``candidates_lead_multi`` (e.g. a fixed K=32 recipe with the default
-        16) the ballot stays ``candidates`` wide and ``applied`` is False, so
-        ``applied`` means exactly "this decision admitted more than
-        ``candidates``".  An entry with a non-finite preference is not
-        production's (the harvest mixin masks a forced-in exploration draw to
-        -inf) and never decides the width."""
-        if not self.adaptive_k or not leading(rnd):
-            return self.candidates, False
-        multi = any(len(action) >= 2 and np.isfinite(preferences[i])
-                    for i, action in enumerate(actions))
-        if not multi:
-            return self.candidates, False
-        k = max(self.candidates, self.candidates_lead_multi)
-        return k, k > self.candidates
+    def _admission_k(self, _rnd, _actions, _preferences):
+        """``(K, applied)`` for this decision: ``candidates`` here; a subclass
+        widens it (``applied`` means the decision admits more than
+        ``candidates``)."""
+        return self.candidates, False
 
     def _admit(self, rnd, seat, actions, preferences, anchor_index):
         """Indices (into ``actions``) the value head prices -- THE FINAL scored
         ballot: the anchor first, then the policy's best scores, K in all
-        (``self.candidates``, or the widened width of `_admission_k` under
-        ``adaptive_k``, decided first), then (``admit_forced_single``) the forced components, at most
-        `FORCED_EXTRA_SLOTS`.  With ``admission_diversity`` the structural caps
-        apply (module docstring); the capped indices that stayed out are kept in
-        ``self._diversity_skipped``, the forced extras in ``self._forced_added``.
+        (the width `_admission_k` decides first).  With ``admission_diversity``
+        the structural caps apply (module docstring); the capped indices that
+        stayed out are kept in ``self._diversity_skipped``.
 
         Everything that reaches the value head is decided HERE, so a wrapper that
         captures the ballot at the admission boundary (the trajectory mixin's
         production ballot, a hook override's ``super()._admit``) sees exactly what
         is priced.  The signature is the hook contract (five positionals); the
-        sampled worlds and the serving deadline callback the forced-component rule
-        needs arrive through ``self._admission_context``, set by the caller for
-        the duration of the call (`_admission`).
+        sampled worlds and the serving deadline callback a hook needs arrive
+        through ``self._admission_context``, set by the caller for the duration
+        of the call (`_admission`).
         """
-        worlds, check_budget = self._admission_context
         ranked = sorted(range(len(actions)), key=lambda i: (-preferences[i], i))
         guarded = set()
         if self.small_joker_guard:
@@ -1159,25 +1079,15 @@ class PolicyValueBot(PolicyWorldBot):
                                                    anchor_index, ranked)
         if anchor_index in guarded:
             anchor_index = self._small_joker_anchor(actions, preferences, anchor_index, ranked)
-        k, applied = self._admission_k(rnd, actions, preferences)
-        self._adaptive = {'adaptive_k_applied': applied, 'k_used': int(k)}
+        k, _ = self._admission_k(rnd, actions, preferences)
+        self._adaptive = {'k_used': int(k)}
         self._diversity_skipped = []
-        self._forced_added, self._forced_detail = [], []
         if not self.admission_diversity:
             chosen = [anchor_index]
             chosen.extend(i for i in ranked if i != anchor_index)
             chosen = chosen[:k]
         else:
             chosen = self._admit_diverse(rnd, actions, ranked, anchor_index, k)
-        if self.admit_forced_single:
-            if worlds is None:
-                raise ValueError('admit_forced_single needs the sampled worlds at admission')
-            extras, detail = self._forced_extras(rnd, seat, actions, chosen, worlds,
-                                                 check_budget=check_budget)
-            if guarded:
-                extras = [i for i in extras if i not in guarded]
-            self._forced_added, self._forced_detail = extras, detail
-            chosen = list(chosen) + extras
         return chosen
 
     # -- admission: the optional single small-joker lead exclusion -------------
@@ -1290,53 +1200,6 @@ class PolicyValueBot(PolicyWorldBot):
         self._diversity_skipped = skipped[len(backfill):]
         return chosen
 
-    def _forced_extras(self, rnd, seat, actions, chosen, worlds, check_budget=None):
-        """Indices of the forced components to admit next to the admitted throws
-        (``admit_forced_single``) and their detail records.  Empty on a follow,
-        and whenever the rule is off.  ``check_budget`` (the serving deadline)
-        runs before every admitted throw and every `FORCED_BUDGET_STRIDE` worlds
-        inside the resolution loop, so the work between two checks is bounded
-        by one stride of engine validations, never by throws x worlds."""
-        if not self.admit_forced_single or not leading(rnd):
-            return [], []
-        index_of = {tuple(a): i for i, a in enumerate(actions)}
-        admitted = set(chosen)
-        extras, detail = [], []
-        for throw_index in chosen:
-            if len(extras) >= FORCED_EXTRA_SLOTS:
-                break
-            action = actions[throw_index]
-            if len(action) < 2 or len(decompose(list(action), rnd.ordering).components) < 2:
-                continue
-            if check_budget is not None:
-                check_budget()
-            tally = Counter()
-            for world_index, (hands, _) in enumerate(worlds):
-                if check_budget is not None and world_index and world_index % FORCED_BUDGET_STRIDE == 0:
-                    check_budget()
-                forced = forced_lead(rnd, seat, action, hands)
-                if forced is not None:
-                    tally[tuple(forced)] += 1
-            if not tally:
-                continue
-            # most worlds first; ties by the forced component's enumeration order
-            # (an unlisted component -- the capped listing withheld it -- sorts last
-            # and is never admitted, only recorded)
-            forced, count = min(tally.items(),
-                                key=lambda kv: (-kv[1], index_of.get(kv[0], len(actions))))
-            fraction = count / len(worlds)
-            entry = {"throw_index": int(throw_index), "forced": list(forced),
-                     "index": index_of.get(forced), "worlds_forced": int(count),
-                     "fraction": fraction, "admitted": False}
-            index = entry["index"]
-            if index is not None and fraction >= self.forced_min_fraction \
-                    and index not in admitted:
-                extras.append(index)
-                admitted.add(index)
-                entry["admitted"] = True
-            detail.append(entry)
-        return extras, detail
-
     def _admission(self, rnd, seat, actions, preferences, anchor_index, worlds,
                    check_budget=None):
         """`_admit` with the per-decision context (worlds, deadline) in place."""
@@ -1349,15 +1212,10 @@ class PolicyValueBot(PolicyWorldBot):
             self._admission_context = (None, None)
 
     def _admission_record(self):
-        """The rule fields of the decision record; EMPTY with both rules off."""
+        """The admission rule fields of the decision record; EMPTY with every rule off."""
         record = {}
         if self.admission_diversity:
             record["diversity_skipped"] = [int(i) for i in self._diversity_skipped]
-        if self.admit_forced_single:
-            record["forced_single_added"] = [int(i) for i in self._forced_added]
-            record["forced_single_detail"] = list(self._forced_detail)
-        if self.adaptive_k:
-            record.update(self._adaptive)
         if self.lead_anchor and self._lead_anchor is not None:
             record.update(self._lead_anchor)
         record.update(self._small_joker_record())

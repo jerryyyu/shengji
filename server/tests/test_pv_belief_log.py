@@ -378,7 +378,7 @@ def test_trajectory_carries_the_fields(arms):
 
 
 @pytest.mark.parametrize("declarations", [False, True])
-def test_shard_replays_base_draw_when_exact_lead_prices_a_subset(tmp_path, belief_package,
+def test_shard_replays_the_base_draw_of_an_exact_lead(tmp_path, belief_package,
                                                                 declarations):
     from shengji.harvest.rebuild import setup_from_round
     from shengji.harvest.trajectory import pv_fields_from_record
@@ -397,9 +397,9 @@ def test_shard_replays_base_draw_when_exact_lead_prices_a_subset(tmp_path, belie
     ballot = [[rnd.hands[rnd.turn][0]]]
     rec = dict(fields, **log, belief_proposed=proposal.drawn, history_fill_worlds=0, admitted=ballot, admitted_indices=[0],
                selected_index=0, played=ballot[0], value_means=[0.5],
-               exact_lead_status="complete", exact_lead_subset_worlds=1)
+               exact_lead_status="complete")
     allocation, _, values = pv_fields_from_record(rec, ballot)
-    assert values["worlds"] == 1
+    assert values["worlds"] == 4
     shard = tmp_path / "row.jsonl"
     shard.write_text(json.dumps(dict(decision_kind="play", seat=rnd.turn, deck=rnd.deck,
                                      setup=setup, plays_prefix=[], allocation=allocation,
@@ -419,11 +419,6 @@ def test_shard_replays_base_draw_when_exact_lead_prices_a_subset(tmp_path, belie
     assert result["checks"]["belief_proposed"] is True
     row = json.loads(shard.read_text())
     del row["allocation"]
-    shard.write_text(json.dumps(row) + "\n")
-    with pytest.raises(belief_debug.BeliefDebugError, match="base belief draw width"):
-        belief_debug.shard_decision(shard, 0)
-    del row["action_values"]["exact_search"]
-    row["action_values"]["worlds"] = 4
     shard.write_text(json.dumps(row) + "\n")
     assert belief_debug.shard_decision(shard, 0)[2]["worlds"] == 4
 

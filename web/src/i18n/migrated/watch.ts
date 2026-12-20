@@ -3,4 +3,5 @@
 export const FILES: string[] = [
   "watch/WatchScreen.tsx",
   "watch/LadderGame.tsx",
+  "ladder/Board.tsx",
 ];

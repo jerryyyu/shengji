@@ -341,18 +341,20 @@ def _terminal_declare(rec: Frame, pending: dict[int, float]) -> bool:
 def room_timings(logs: Path, room: str | None, since: float, *, elapsed: float) -> Frame:
     """Select by start so slow completions cannot disappear at the right edge."""
     timings: list[float] = []
+    phases: list[str | None] = []
     declares: list[Frame] = []
     pending: dict[int, float] = {}
     cut = 0
     path = logs / f"{room}.jsonl"
     if not room or not path.exists():
-        return {"timings": timings, "declarations": declares, "cut_at_shutdown": cut}
+        return {"timings": timings, "timing_phases": phases, "declarations": declares, "cut_at_shutdown": cut}
     for line in path.read_text().splitlines():
         rec = json.loads(line)
         if rec.get("e") == "bot_timing" and rec.get("acted"):
             seconds = rec["compute_seconds"]
             if since <= rec["t"] - seconds < since + elapsed:
                 timings.append(seconds)
+                phases.append(rec.get("phase"))
         if not _terminal_declare(rec, pending):
             continue
         seconds = rec.get("elapsed_seconds")
@@ -370,7 +372,23 @@ def room_timings(logs: Path, room: str | None, since: float, *, elapsed: float) 
     # A still-pending search at log collection has no measurable upper bound.
     if any(since <= queued < since + elapsed for queued in pending.values()):
         declares.append({"event": "unfinished"})
-    return {"timings": timings, "declarations": declares, "cut_at_shutdown": cut}
+    return {"timings": timings, "timing_phases": phases, "declarations": declares, "cut_at_shutdown": cut}
+
+
+def phase_compute(reports: list[Frame]) -> Frame | None:
+    """Pool the same acted samples by phase. Legacy or incomplete labels cannot support a split."""
+    samples: dict[str, list[float]] = {"play": [], "bury": []}
+    rooms = (room for report in reports for room in report["per_room"])
+    for room in rooms:
+        phases = room.get("timing_phases")
+        timings = room["timings"]
+        if not isinstance(phases, list) or len(phases) != len(timings):
+            return None
+        for phase, seconds in zip(phases, timings, strict=True):
+            if not isinstance(phase, str) or phase not in samples or not _duration(seconds):
+                return None
+            samples[phase].append(seconds)
+    return {phase: summary(values) for phase, values in samples.items()} if all(samples.values()) else None
 
 
 def _duration(value: object) -> bool:
@@ -538,7 +556,8 @@ def finish(report: Frame, floors: Floors, out: Path) -> int:
     report["verdict"], report["refusals"] = ("REFUSED", why) if why else ("VALID", [])
     timings = [x for r in report["per_room"] for x in r["timings"]]
     echoes = [x for r in report["per_room"] for x in r["echoes"]]
-    report["summary"] = {"bot_compute_s": summary(timings), "ws_echo_s": summary(echoes)}
+    report["summary"] = {"bot_compute_s": summary(timings), "ws_echo_s": summary(echoes),
+                         "phase_compute_s": phase_compute([report])}
     out.write_text(json.dumps(report, indent=1))
     print(json.dumps({k: report[k] for k in ("arm", "verdict", "refusals", "summary", "model")}, indent=1))
     return REFUSED_EXIT if why else 0
@@ -720,6 +739,7 @@ def compare(off: list[Frame], on: list[Frame], containers: list[Frame]) -> Frame
                                                        for room in r["per_room"])
     return {"verdict": "PASS" if all(checks.values()) else "FAIL", "checks": checks,
             "declarations": declarations,
+            "phase_compute_s": {"off": phase_compute(off), "on": phase_compute(on)},
             "worker_answers_per_minute": [60 * r["model"]["answered"] / r["elapsed_s"] for r in on],
             "bot_compute_s": {"off": bot_off, "on": bot_on, "p99_ratio": bot_on["p99"] / bot_off["p99"]},
             "ws_echo_s": {"off": echo_off, "on": echo_on, "p99_ratio": echo_on["p99"] / echo_off["p99"]},

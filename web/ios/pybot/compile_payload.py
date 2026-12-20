@@ -9,31 +9,55 @@ import re
 from pathlib import Path
 
 
-# Model identity checks hash these sources at runtime. A regular, unchecked
-# hash cache preserves the loader's __file__ and the source bytes.
-SOURCE_REQUIRED = frozenset({
-    "app/shengji/ai/cwv_static_encoding.py",
-    "app/shengji/ai/mcbot.py",
-    "app/shengji/ai/memory.py",
-    "app/shengji/engine/cards.py",
-    "app/shengji/engine/combos.py",
-    "app/shengji/engine/round.py",
-    "app/shengji/harvest/rebuild.py",
-    "app/shengji/rl/actions.py",
-    "app/shengji/rl/douzero_micro.py",
-    "app/shengji/rl/encode.py",
-    "app/shengji/rl/encode_banker_kitty.py",
-    "app/shengji/rl/encode_banker_kitty_corrected.py",
-    "app/shengji/rl/encode_next_actor.py",
-    "app/shengji/rl/encode_opponent_pairs.py",
-    "app/shengji/rl/encode_versions.py",
-    "app/shengji/rl/exact_resume.py",
-    "app/shengji/rl/public_history.py",
-    "app/shengji/rl/selfplay_contract.py",
-    "app/shengji/rl/synchronous_selfplay.py",
-    "app/shengji/rl/value_afterstate.py",
-    "app/shengji/teacher_v1.py",
-})
+# Only large modules observed during offline_bot.init are worth the download
+# cost. Keep source-hashed modules, the standard library, third-party packages
+# and new modules as source unless explicitly qualified.
+BOOT_MODULES = (
+    "offline_bot.py",
+    "shengji/ai/belief_numpy.py",
+    "shengji/ai/bury.py",
+    "shengji/ai/cwv_numpy.py",
+    "shengji/ai/cwv_policy.py",
+    "shengji/ai/heuristic.py",
+    "shengji/ai/history_legality.py",
+    "shengji/ai/refusal.py",
+    "shengji/ai/registry.py",
+    "shengji/ai/smart.py",
+    "shengji/ai/unified_numpy.py",
+    "shengji/ai/unified_readout_numpy.py",
+    "shengji/engine/fast.py",
+    "shengji/engine/legal.py",
+    "shengji/eval/served_config.py",
+    "shengji/harvest/legal.py",
+    "shengji/harvest/schema.py",
+    "shengji/train/_smolgen.py",
+    "shengji/train/belief_eval.py",
+    "shengji/train/belief_history.py",
+    "shengji/train/belief_labels.py",
+    "shengji/train/belief_seq.py",
+    "shengji/train/bury_two_stage.py",
+    "shengji/train/bury_wide_value.py",
+    "shengji/train/cwv_bury.py",
+    "shengji/train/cwv_bury_diagnostic.py",
+    "shengji/train/cwv_bury_policy.py",
+    "shengji/train/cwv_prior_admission.py",
+    "shengji/train/cwv_shortlist.py",
+    "shengji/train/declare_wait.py",
+    "shengji/train/exact_lead_policy_first.py",
+    "shengji/train/leaf_first_trick.py",
+    "shengji/train/policy_value_search.py",
+    "shengji/train/pv_encode_prefix.py",
+    "shengji/train/pv_native.py",
+    "shengji/train/pv_reroot.py",
+    "shengji/train/pv_search_policy.py",
+    "shengji/train/pv_tree_search.py",
+    "shengji/train/pv_two_trick.py",
+    "shengji/train/relaxed_play.py",
+    "shengji/train/search_free_play.py",
+    "shengji/train/unified_serving.py",
+    "shengji/train/unified_slots.py",
+    "shengji/train/value_declare.py",
+)
 
 
 def check_magic(header: Path) -> None:
@@ -46,24 +70,21 @@ def check_magic(header: Path) -> None:
 
 
 def compile_bundle(bundle: Path) -> None:
-    """Use adjacent bytecode for ordinary modules and caches for source pins."""
-    files = sorted(bundle.rglob("*.py"))
-    if any(file.is_symlink() for file in files):
-        message = f"unexpected Python source symlink under {bundle}"
-        raise ValueError(message)
+    """Compile the boot subset, leaving the rest of the bundle untouched."""
+    app = bundle / "app"
     remove = []
-    for file in files:
-        name = file.relative_to(bundle).as_posix()
-        if name in SOURCE_REQUIRED:
-            bytecode = Path(importlib.util.cache_from_source(str(file), optimization=""))
-        else:
-            bytecode = file.with_suffix(".pyc")
-            remove.append(file)
-        py_compile.compile(str(file), str(bytecode), f"python/{name}", doraise=True, optimize=0,
+    for name in BOOT_MODULES:
+        file = app / name
+        if file.is_symlink() or not file.resolve().is_relative_to(app.resolve()):
+            raise ValueError(f"unexpected source path {file}")
+        if not file.is_file():
+            continue
+        py_compile.compile(str(file), str(file.with_suffix(".pyc")), f"python/app/{name}", doraise=True, optimize=0,
                            invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+        remove.append(file)
     for file in remove:
         file.unlink()
-    print(f"pybot bytecode: {len(files)} compiled, {len(files) - len(remove)} sources retained")
+    print(f"pybot bytecode: {len(remove)} boot modules compiled")
 
 
 def main() -> None:

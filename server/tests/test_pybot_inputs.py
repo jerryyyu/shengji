@@ -11,6 +11,7 @@ scorer package) is refused, an unchanged one is reused.
 
 import ast
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -234,7 +235,9 @@ def test_bytecode_can_import_and_preserves_sources_read_for_model_identity(tree)
     (pkg / "__init__.py").write_text("")
     source = "class Pinned:\n    '''The packaged docs survive.'''\n    pass\n"
     (pkg / "rl/encode.py").write_text(source)
-    (pkg / "ordinary.py").write_text("def answer():\n    assert False\n")
+    (pkg / "ordinary.py").write_text("pass")
+    (pkg / "train").mkdir()
+    (pkg / "train/pv_native.py").write_text("def answer():\n    assert False\n")
     app, out = _package(tree, precompile=True)
     assert out.returncode == 0, out.stdout + out.stderr
     result = subprocess.run([sys.executable, "-I", "-B", "-c", """
@@ -242,14 +245,15 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, sys.argv[1])
-from shengji import ordinary
+from shengji.train import pv_native as ordinary
 from shengji.rl import encode
 
 assert ordinary.__file__.endswith(".pyc")
 assert not Path(ordinary.__file__).with_suffix(".py").exists()
 assert encode.__file__.endswith(".py")
 assert Path(encode.__file__).read_text() == sys.argv[2]
-assert Path(encode.__cached__).exists()
+assert not Path(encode.__cached__).exists()
+assert (Path(sys.argv[1]) / "shengji/ordinary.py").is_file()
 assert encode.Pinned.__doc__ == "The packaged docs survive."
 try:
     ordinary.answer()
@@ -271,7 +275,8 @@ def test_mismatched_bytecode_format_refuses_build(tree):
     assert (app / "python/app/offline_bot.py").is_file()
     assert not (app / "python/app/offline_bot.pyc").exists()
 
-def test_source_build_retires_unchecked_caches_from_a_previous_bytecode_build(tree):
+
+def test_source_build_retires_adjacent_bytecode_from_a_previous_build(tree):
     payload = tree / "web/ios/pybot/payload"
     (payload / "shengji/rl").mkdir(parents=True)
     source = payload / "shengji/rl/encode.py"
@@ -279,10 +284,41 @@ def test_source_build_retires_unchecked_caches_from_a_previous_bytecode_build(tr
     app, out = _package(tree, precompile=True)
     assert out.returncode == 0, out.stderr
     staged = app / "python/app/shengji/rl"
-    assert list((staged / "__pycache__").glob("encode.*.pyc"))
+    assert not (staged / "__pycache__").exists()
+    assert (app / "python/app/offline_bot.pyc").exists()
     source.write_text("VERSION = 20\n")
     _, out = _package(tree)
     assert out.returncode == 0, out.stderr
     assert (staged / "encode.py").read_text() == "VERSION = 20\n"
     assert not (staged / "__pycache__").exists()
     assert not (app / "python/app/offline_bot.pyc").exists()
+
+
+@pytest.mark.skipif(not os.environ.get("SHENGJI_OFFLINE_BOT_PAYLOAD"), reason="needs a built offline payload")
+def test_boot_bytecode_matches_source_bot_identity(tmp_path):
+    app = tmp_path / "app"
+    shutil.copytree(os.environ["SHENGJI_OFFLINE_BOT_PAYLOAD"], app, ignore=shutil.ignore_patterns("__pycache__"))
+
+    def boot(mode):
+        code = """
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import offline_bot
+assert Path(offline_bot.__file__).suffix == sys.argv[3]
+print(offline_bot.init(sys.argv[1], sys.argv[2], 13))
+"""
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(app), str(tmp_path / mode), mode],
+                                capture_output=True, text=True, check=True, timeout=90)
+        identity = json.loads(result.stdout.splitlines()[-1])
+        assert identity["matches_fly_toml"] and not identity["standard_error"] and not identity["beginner_error"]
+        identity.pop("seconds")
+        return identity
+
+    original = boot(".py")
+    header = tmp_path / "magic.h"
+    magic = int.from_bytes(importlib.util.MAGIC_NUMBER[:2], "little")
+    header.write_text(f"#define PYC_MAGIC_NUMBER {magic}\n")
+    subprocess.run([sys.executable, "-I", "-B", str(PYBOT / "compile_payload.py"), str(tmp_path), str(header)],
+                   check=True, timeout=60)
+    assert boot(".pyc") == original

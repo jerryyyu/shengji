@@ -361,7 +361,8 @@ def renamed(observed: dict[str, object], expected: dict[str, object]) -> dict[st
     and bot name, and each decision row's digest is that of its record with the observed
     bot name written as the recorded one.  Cards, committed rows and every other record
     field stay as observed.  Raises `ReplayError` for any other pair of releases."""
-    if RENAMED.get(observed["release"]) != expected.get("release"):  # type: ignore[call-overload]
+    release = observed["release"]
+    if not isinstance(release, int) or RENAMED.get(release) != expected.get("release"):
         raise ReplayError(f"release {observed['release']} is not renamed from release "
                           f"{expected.get('release')}")
     old, new = observed["bot_name"], expected["bot_name"]

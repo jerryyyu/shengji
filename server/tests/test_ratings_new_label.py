@@ -113,30 +113,61 @@ def test_purging_old_saved_games_keeps_the_count(request):
     assert store.user(uid)["online_rounds"] == 20 and _new(store, uid, other) is False
 
 
-def test_the_migration_floors_the_count_and_a_merge_adds_it(request):
-    accounts = request.getfixturevalue("accounts_on")
-    _, store, uid, other = _players(request)
-    store.link_seat(_game("g"), uid, 0, 1)
-    store.record_round_start("g", 7)
+def _to_v14(store):
+    """Take ``store`` back to schema 14 (no counter yet) and reopen it."""
     with closing(store._open()) as conn:
-        conn.execute("UPDATE users SET rated_rounds = 3 WHERE id = ?", (uid,))
-        conn.execute("UPDATE users SET rated_rounds = 9 WHERE id = ?", (other,))
         conn.execute("UPDATE users SET online_rounds = 0")
         conn.execute("DROP TABLE round_credits")
         conn.execute("UPDATE schema_version SET version = 14")
     for p in store.path.parent.glob("*.bak"):
         p.unlink()
-    for _ in range(2):                               # a second open changes nothing
-        store = accounts.Store(store.path)
-        assert store.schema_version() == len(accounts.SCHEMA) == 15
-        assert (store.user(uid)["online_rounds"], store.user(other)["online_rounds"]) == (7, 9)
-    room = _casual_room("M", uid)
-    _finish_casual(store, room, 1)
+    return type(store)(store.path)
+
+
+def test_the_migration_counts_only_proven_finishes(request):
+    """19 rated rounds played out, then a twentieth left mid-round whose seat
+    link already reached round 20: the account migrates at 19 and stays new.
+    A play day with no rated round played out counts one round."""
+    accounts = request.getfixturevalue("accounts_on")
+    srv, store, uid, other = _players(request)
+    table = _ranked(srv, uid, other, 19)
+    table.start_round(banker=0)
+    store.link_seat(_game("g20"), uid, 0, 1)
+    store.record_round_start("g20", 20)
+    with closing(store._open()) as conn:
+        conn.execute("""INSERT INTO rating_events(game_id, round_no, user_id, created_at, team, banker_team, won,
+                            levels, abandoned, expected, actual, k, rating_before, rating_after, delta)
+                        VALUES ('left', 20, ?, ?, 0, 0, 0, -1, 1, 0.5, 0, 40, 1000, 985, -15)""",
+                     (uid, int(time.time())))
+        conn.execute("UPDATE users SET rated_rounds = 20 WHERE id = ?", (uid,))
+        today = accounts.et_day(time.time())
+        conn.executemany("INSERT INTO play_days(user_id, day) VALUES (?, ?)",
+                         [(other, today - 3), (other, today - 5)])
+    assert store.rounds_played(uid) == 20
+    migrated = _to_v14(store)
+    for opened in (migrated, type(store)(store.path)):     # a second open changes nothing
+        assert opened.schema_version() == len(accounts.SCHEMA) == 15
+        assert (opened.user(uid)["online_rounds"], opened.user(other)["online_rounds"]) == (19, 21)
+    assert _new(migrated, uid, other) is True
+
+
+def test_a_merge_counts_a_round_both_accounts_were_credited_for_once(request):
+    accounts = request.getfixturevalue("accounts_on")
+    _, store, uid, other = _players(request)
+    _finish_casual(store, _casual_room("DEV", uid), 9)
+    _finish_casual(store, _casual_room("TGT", other), 9)
+    shared = _casual_room("BOTH", uid)
+    shared.seats.append(SimpleNamespace(user_id=other, is_bot=False, away=False, connected=True))
+    _finish_casual(store, shared, 1)
+    assert (store.user(uid)["online_rounds"], store.user(other)["online_rounds"]) == (10, 10)
     with closing(store._open()) as conn:
         conn.execute("BEGIN IMMEDIATE")
         accounts.Store._merge_device(conn, uid, other)
         conn.execute("COMMIT")
-    assert store.user(other)["online_rounds"] == 17
-    room.seats[0].user_id = other
-    store.record_round_finish(accounts.round_finish(room))
-    assert store.user(other)["online_rounds"] == 17   # the moved credit still blocks a repeat
+    assert store.user(other)["online_rounds"] == 19
+    shared.seats = [shared.seats[1]]
+    store.record_round_finish(accounts.round_finish(shared))
+    assert store.user(other)["online_rounds"] == 19   # the shared credit still blocks a repeat
+    from shengji.api import ratings
+
+    assert ratings.stats(store, other)["provisional"] is True

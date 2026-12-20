@@ -52,7 +52,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, Response, WebSocket
 from pydantic import BaseModel
 
-from . import chat_filter, device_names, telemetry
+from . import chat_filter, device_names, round_credits, telemetry
 from .ingress import client_ip as client_ip
 
 log = logging.getLogger(__name__)
@@ -1021,17 +1021,6 @@ def _backfill_play_days(conn: sqlite3.Connection) -> Iterable[tuple[int, int]]:
         yield int(row["user_id"]), et_day(row["created_at"])
 
 
-def rounds_played_by(conn: sqlite3.Connection, user_ids: Iterable[int]) -> dict[int, int]:
-    """Rounds each account in ``user_ids`` sat in, in one query: its saved-game rounds (an open link up to the game's
-    last round started, hidden games included), or its rated rounds when more, as a purge drops links only."""
-    ids = sorted(set(user_ids))
-    rows = conn.execute(f"""SELECT u.id, MAX(u.rated_rounds, COALESCE(SUM(MAX(0, MIN(COALESCE(p.to_round,
-        g.last_round), g.last_round) - MAX(1, p.from_round) + 1)), 0)) AS n FROM users u LEFT JOIN game_players p
-        ON p.user_id = u.id LEFT JOIN games g ON g.id = p.game_id WHERE u.id IN ({",".join("?" * len(ids))})
-        GROUP BY u.id""", ids)
-    return {int(r["id"]): int(r["n"]) for r in rows}
-
-
 @dataclasses.dataclass(frozen=True)
 class RoundFinish:
     """A round's end as the room saw it: when, the accounts that played it out and
@@ -1062,14 +1051,13 @@ def round_finish(room: Any, now: float | None = None) -> RoundFinish:
 
 
 def write_round_finish(conn: sqlite3.Connection, finish: RoundFinish) -> None:
-    """Mark ``finish``'s day for its accounts; credit each one round per ``finish.key`` (``users.online_rounds``)."""
+    """Mark ``finish``'s day for its accounts; credit each one round per ``finish.key`` (``round_credits``)."""
     day = et_day(finish.at)
-    for uid in sorted(finish.accounts):
-        conn.execute("INSERT OR IGNORE INTO play_days(user_id, day) SELECT id, ? FROM users WHERE id = ?",
-                     (day, uid))
-        if finish.key and conn.execute("INSERT OR IGNORE INTO round_credits(user_id, round_key) "
-                                       "SELECT id, ? FROM users WHERE id = ?", (finish.key, uid)).rowcount:
-            conn.execute("UPDATE users SET online_rounds = online_rounds + 1 WHERE id = ?", (uid,))
+    conn.executemany(
+        "INSERT OR IGNORE INTO play_days(user_id, day) SELECT id, ? FROM users WHERE id = ?",
+        [(day, uid) for uid in sorted(finish.accounts)])
+    if finish.key:
+        round_credits.credit(conn, finish.key, finish.accounts)
 
 
 def _migrate_v14(conn: sqlite3.Connection) -> None:
@@ -1079,18 +1067,6 @@ def _migrate_v14(conn: sqlite3.Connection) -> None:
     conn.execute(_PLAY_DAYS_V14.strip())
     conn.executemany("INSERT OR IGNORE INTO play_days(user_id, day) VALUES (?, ?)",
                      set(_backfill_play_days(conn)))
-
-
-# Finished online rounds per account and the rounds credited (``write_round_finish``); the
-# first count is the larger of the rated and saved-game rounds (``rounds_played_by``).
-def _migrate_v15(conn: sqlite3.Connection) -> None:
-    _add_column_if_missing(conn, "users", "online_rounds", "INTEGER NOT NULL DEFAULT 0")
-    conn.execute("""CREATE TABLE IF NOT EXISTS round_credits (
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        round_key TEXT NOT NULL, PRIMARY KEY (user_id, round_key)) WITHOUT ROWID""")
-    conn.executemany("UPDATE users SET online_rounds = MAX(online_rounds, ?) WHERE id = ?",
-                     [(n, uid) for uid, n in rounds_played_by(
-                         conn, [r[0] for r in conn.execute("SELECT id FROM users")]).items()])
 
 
 # Each entry is one version: SQL statements separated by ';', or a callable
@@ -1145,7 +1121,7 @@ SCHEMA: list[str | Callable[[sqlite3.Connection], None]] = [
     # version 14: the days each account finished an online round.
     _migrate_v14,
     # version 15: the online rounds each account finished.
-    _migrate_v15,
+    lambda conn: round_credits.migrate(conn, et_day),
 ]
 
 # Saved games: kept for twelve months; the history list shows the latest
@@ -1884,9 +1860,7 @@ class Store:
             (target_id, device_id))
         conn.execute("UPDATE store_tokens SET user_id = ?, status = 'merged' WHERE user_id = ? AND status != 'deleted'",
                      (target_id, device_id))
-        conn.execute("""UPDATE users SET online_rounds = online_rounds
-                            + (SELECT online_rounds FROM users WHERE id = ?) WHERE id = ?""", (device_id, target_id))
-        conn.execute("UPDATE OR IGNORE round_credits SET user_id = ? WHERE user_id = ?", (target_id, device_id))
+        round_credits.merge(conn, device_id, target_id)
         # the device's play days join the target's; a day both played stays one
         conn.execute(
             """INSERT OR IGNORE INTO play_days(user_id, day)
@@ -2182,9 +2156,23 @@ class Store:
     def look_progress(self, user_id: int) -> dict[str, int]:
         """Rounds played and ranked rounds won, the counts ``LOOK_UNLOCKS``
         reads, and ranked games won, which ``/api/me`` reports."""
+        return {"rounds": self.rounds_played(user_id), "ranked_wins": self.ranked_wins(user_id),
+                "ranked_games": self.ranked_games(user_id)}
+
+    def rounds_played(self, user_id: int) -> int:
+        """Rounds the account has sat in: its saved-game rounds (each link's
+        interval, an open one up to the game's last round started, hidden
+        games included), or its rated rounds when those are more, since a
+        purged game drops its links but not the rating count."""
         with closing(self._open()) as conn:
-            rounds = rounds_played_by(conn, [user_id]).get(user_id, 0)
-        return {"rounds": rounds, "ranked_wins": self.ranked_wins(user_id), "ranked_games": self.ranked_games(user_id)}
+            rated = conn.execute("SELECT rated_rounds FROM users WHERE id = ?",
+                                 (user_id,)).fetchone()
+            linked = conn.execute(
+                """SELECT COALESCE(SUM(MAX(0, MIN(COALESCE(p.to_round, g.last_round), g.last_round)
+                                           - MAX(1, p.from_round) + 1)), 0) AS n
+                   FROM game_players p JOIN games g ON g.id = p.game_id
+                   WHERE p.user_id = ?""", (user_id,)).fetchone()
+        return max(int(rated["rated_rounds"]) if rated else 0, int(linked["n"]))
 
     def record_round_finish(self, finish: RoundFinish) -> None:
         """``write_round_finish`` in its own transaction."""
@@ -2784,7 +2772,7 @@ def public_user(row: Mapping[str, Any], rounds_played: int = 0, ranked_wins: int
                 purchased: Mapping[str, str] | None = None) -> dict:
     """The ``/api/me`` payload: the Google profile, the chosen display name
     (null when none), ``name_shown``, the effective name, and
-    ``rounds_played`` (``Store.look_progress``), which tells the client
+    ``rounds_played`` (``Store.rounds_played``), which tells the client
     whether the account is still new, ``linked``: whether it has a
     Google or Apple identity (a device account has neither until it links),
     ``look``, the equipped companion (``look_id``, held to ``owned`` by

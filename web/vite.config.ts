@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { defineConfig, type Plugin } from 'vite'
@@ -74,8 +74,24 @@ if (APP_STORE && MIXED.length > 0) {
 }
 
 function appStoreBundle(): Plugin {
+  let publicDir: string;
   return {
     name: "shengji-app-store-bundle",
+    config() {
+      if (APP_STORE) return { build: { copyPublicDir: false } };
+    },
+    configResolved(config) {
+      publicDir = config.publicDir;
+    },
+    writeBundle({ dir }) {
+      if (!APP_STORE) return;
+      // The native launch page hides the website intro. Keep its runtime
+      // assets without shipping the guide trees, crawler files or previews.
+      if (!dir) throw new Error("Missing App Store output directory");
+      for (const entry of ["sounds", "badges", "apple-touch-icon.png", "favicon.svg", "icons.svg"]) {
+        cpSync(join(publicDir, entry), join(dir, entry), { recursive: true });
+      }
+    },
     apply: "build",
     enforce: "pre",
     resolveId(source, importer) {
@@ -88,9 +104,16 @@ function appStoreBundle(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [appStoreBundle(), react(), precompressAssets(), buildId()],
+  plugins: [appStoreBundle(), react(), !APP_STORE && precompressAssets(), buildId()],
   ...(!APP_STORE && !NEARBY_SPIKE
-    ? { build: { rollupOptions: { input: { main: "index.html", ladder: "ladder.html" } } } }
+    ? { build: { rolldownOptions: {
+        input: { main: "index.html", ladder: "ladder.html" },
+        // Shared copy changes frequently. Keep React under one reusable
+        // immutable URL across game and ladder releases.
+        output: { codeSplitting: { groups: [
+          { name: "framework", test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+        ] } },
+      } } }
     : {}),
   ...(NEARBY_SPIKE
     ? { build: { rollupOptions: { input: { main: "index.html", spike: "nearby-spike.html" } } } }

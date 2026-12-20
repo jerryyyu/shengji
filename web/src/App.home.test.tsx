@@ -504,7 +504,12 @@ describe("the Collection, behind its allowlist", () => {
     expect(host.querySelector(".me-companions")).toBeNull();
   });
 
-  it("a guest sees three tabs and initials until the Collection is on for everyone", async () => {
+  // Use server-checked guest vectors from look.test.ts so a fixed fallback cannot pass.
+  it.each([
+    ["AAAAAAAAAAAAAAAAAAAAAA", "bun/plain"],
+    ["abcdefghijklmnopqrstuv", "tractor/red"],
+  ])("a guest on device %s sees three tabs until Collection opens with %s", async (device, look) => {
+    localStorage.setItem("shengji.device", device);
     signedIn = false;
     await renderApp();
     const { guestName } = await import("./guestName");
@@ -517,6 +522,6 @@ describe("the Collection, behind its allowlist", () => {
     vi.resetModules();
     await renderApp();
     expect(tabs()).toEqual(["Play", "Leaderboard", "Collection", "Me"]);
-    expect(host.querySelector(".guest-pill .portrait")?.getAttribute("data-look")).toBe("tractor/red");
+    expect(host.querySelector(".guest-pill .portrait")?.getAttribute("data-look")).toBe(look);
   });
 });

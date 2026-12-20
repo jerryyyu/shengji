@@ -68,6 +68,8 @@ for p in iphoneos iphonesimulator; do
   fi
 done
 
+# The WebView owns offline room state. HTTP/ladder handlers, their assets and
+# the oracle research runner are server-side and have no offline consumer.
 P="$HERE/payload"
 NEW="$HERE/payload.new"
 rm -rf "$NEW"
@@ -85,6 +87,7 @@ for f in $MODELS; do
   cp "$src" "$NEW/models/$f"
 done
 rsync -a --exclude '__pycache__' --exclude '*.so' --exclude '*.c' --exclude '*.pyx' \
+  --exclude '/shengji/api/' --exclude '/shengji/ladder/' --exclude '/shengji/oracle/' \
   --exclude '.DS_Store' "$REPO/server/shengji" "$NEW/"
 cp "$REPO/fly.toml" "$NEW/fly.toml"
 cp "$HERE/offline_bot.py" "$NEW/offline_bot.py"

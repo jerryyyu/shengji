@@ -9,9 +9,13 @@ or weight manifest (a new pinned weight file, such as the Standard level's
 scorer package) is refused, an unchanged one is reused.
 """
 
+import ast
 import os
+import re
 import shutil
 import subprocess
+from collections.abc import Iterator
+from importlib.util import resolve_name
 from pathlib import Path
 
 import pytest
@@ -21,14 +25,12 @@ SCRIPTS = ("inputs.sh", "xcode_install_python.sh", "build_fast_ext.sh", "build_p
            "MANIFEST.sha256")
 PYX = ("engine/_fast", "ai/_cwv_math", "ai/_endgame_fast", "train/_pv_fast", "train/_reply_fast")
 
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None or shutil.which("rsync") is None,
-                                reason="needs bash and rsync")
-
-
 @pytest.fixture
 def tree(tmp_path):
     """A checkout with the pybot scripts, a tiny shengji package and fly.toml,
     a stand-in xcframework, and both parts recorded as built."""
+    if shutil.which("bash") is None or shutil.which("rsync") is None:
+        pytest.skip("needs bash and rsync")
     pkg = tmp_path / "server" / "shengji"
     for rel in ("__init__.py", "engine/round.py", "ai/smart.py"):
         (pkg / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -139,3 +141,80 @@ def test_a_part_built_before_input_tracking_is_refused(tree):
     (tree / "web" / "ios" / "pybot" / "payload" / "INPUTS.sha256").unlink()
     out = _check(tree, "payload")
     assert out.returncode == 1 and "predates input tracking" in out.stderr
+
+
+def _import_names(node: ast.AST, package: str) -> Iterator[str]:
+    if isinstance(node, ast.Import):
+        yield from (alias.name for alias in node.names)
+    elif isinstance(node, ast.ImportFrom):
+        imported = node.module or ""
+        if node.level:
+            imported = resolve_name("." * node.level + imported, package)
+        yield imported
+        # An imported attribute may itself be a submodule.
+        yield from (f"{imported}.{alias.name}" for alias in node.names)
+    elif isinstance(node, ast.Call) and node.args:
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+        arg = node.args[0]
+        if (
+            name in {"import_module", "__import__"}
+            and isinstance(arg, ast.Constant)
+            and isinstance(arg.value, str)
+        ):
+            yield arg.value
+
+
+def _excluded_offline_imports(pybot: Path, server: Path) -> set[str]:
+    """Return imports from the offline Python source closure into stripped packages."""
+    recipe = (pybot / "build_payload.sh").read_text()
+    excluded = {path.replace("/", ".") for path in re.findall(r"""--exclude\s+['"]/(shengji/[\w/]+)/['"]""", recipe)}
+    modules = {
+        ".".join(path.relative_to(server).with_suffix("").parts).removesuffix(".__init__"): path
+        for path in (server / "shengji").rglob("*.py")
+    }
+    modules.update({path.stem: path for path in pybot.glob("*.py")})
+    pending = ["offline_bot"]
+    seen: set[str] = set()
+    missing: set[str] = set()
+    while pending:
+        module = pending.pop()
+        if module in seen:
+            continue
+        seen.add(module)
+        source = modules[module]
+        package = module if source.name == "__init__.py" else module.rpartition(".")[0]
+        tree = ast.parse(source.read_text(), filename=str(source))
+        imports = (name for node in ast.walk(tree) for name in _import_names(node, package))
+        for imported in imports:
+            parts = imported.split(".")
+            prefixes = {".".join(parts[:end]) for end in range(1, len(parts) + 1)}
+            missing.update(f"{module} imports stripped {name}" for name in prefixes & excluded)
+            pending.extend((prefixes & modules.keys()) - seen)
+    return missing
+
+
+def test_payload_keeps_offline_import_closure():
+    assert not _excluded_offline_imports(PYBOT, PYBOT.parents[2] / "server")
+
+
+def test_closure_checks_package_init_and_lazy_imports(tmp_path):
+    pybot = tmp_path / "pybot"
+    pybot.mkdir()
+    pkg = tmp_path / "server" / "shengji"
+    pkg.mkdir(parents=True)
+    (pybot / "build_payload.sh").write_text(
+        "rsync --exclude '/shengji/api/' --exclude '/shengji/ladder/' --exclude '/shengji/oracle/'"
+    )
+    (pybot / "offline_bot.py").write_text("from shengji import wrapper")
+    (pkg / "__init__.py").write_text("from . import api")
+    (pkg / "wrapper.py").write_text(
+        "def run():\n"
+        "    import shengji.oracle.eval\n"
+        "    importlib.import_module('shengji.ladder')\n"
+    )
+    assert _excluded_offline_imports(pybot, pkg.parent) == {
+        "shengji imports stripped shengji.api",
+        "shengji.wrapper imports stripped shengji.ladder",
+        "shengji.wrapper imports stripped shengji.oracle",
+    }

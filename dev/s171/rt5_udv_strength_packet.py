@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import re
 import socket
+from typing import Any
 from unittest.mock import patch
 
 import rt5_udv_room as timing
@@ -19,31 +20,40 @@ from shengji.luna.benchmark_readout_receipt import run_once
 
 
 DIRECT_DEALS = 3920
+SMOKE_SEED0 = 3217010000
+SMOKE_DEALS = 16
+SMOKE_WINDOW = "s217-c2-3217010000"
 
 
 def _sha(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def _reservation(root, digest):
-    _hold(root)
-    plan = json.loads(_sealed(root / "reservation.json", META_BYTES, digest))
-    reader = plan["reader"]
-    path = Path(__file__).resolve()
-    if (plan["root"] != str(root) or root.resolve() != root or reader["path"] != str(path)
-            or reader["sha256"] != _sha(path) or not reader["name"]
-            or plan["producer_sha256"] != _sha(Path(strength.__file__))
-            or plan["room_sha256"] != _sha(Path(strength.room.__file__))
-            or plan["runtime_sha256"] != _sha(Path(strength.room.srv.__file__))
-            or not _span(plan["seed0"], plan["deals"])):
-        raise ValueError("strength reservation differs from the exact source or room span")
-    bar = plan["bar"]
+def _validate_smoke_plan(plan: dict[str, Any]) -> None:
+    expected = {
+        "direct_release": 57, "seed0": SMOKE_SEED0, "deals": SMOKE_DEALS, "workers": SMOKE_DEALS,
+        "window": SMOKE_WINDOW, "shards": [1] * SMOKE_DEALS, "deal_delay_seconds": 0.2,
+    }
+    if (any(type(plan.get(key)) is not type(value) or plan[key] != value for key, value in expected.items())
+            or {"student", "bar", "lower_bound"} & plan.keys()):
+        raise ValueError("expected the reserved R57 smoke span, concurrency and pace")
+
+
+def _validate_mode(plan: dict[str, Any]) -> bool:
+    smoke = plan.get("smoke", False)
+    if type(smoke) is not bool:
+        raise ValueError("smoke mode must be a boolean")
+    if smoke:
+        _validate_smoke_plan(plan)
+        bar = {}
+    else:
+        bar = plan["bar"]
     required = {"lb95_min", "max_play_fault_share"}
-    if (not required <= bar.keys() <= required | {"full_w64_lb95_min"}
+    if not smoke and (not required <= bar.keys() <= required | {"full_w64_lb95_min"}
             or any(type(value) not in (int, float) or not math.isfinite(value) for value in bar.values())
             or not 0 <= bar["max_play_fault_share"] <= 1):
         raise ValueError("expected the preregistered strength and fault bars")
-    if "direct_release" in plan:
+    if not smoke and "direct_release" in plan:
         if (type(plan["direct_release"]) is not int or plan["direct_release"] != 57
                 or plan["deals"] != DIRECT_DEALS or "student" in plan):
             raise ValueError("direct duel requires the complete R57 screen")
@@ -74,13 +84,29 @@ def _reservation(root, digest):
                 or type(spec.get("include_r56", False)) is not bool
                 or (spec["report_sha256"] == student.NOMINATED_STUDENT_SHA256 and not spec.get("include_r56"))):
             raise ValueError("student strength reservation differs from its exact source or head")
+    return smoke
+
+
+def _reservation(root: Path, digest: str) -> dict[str, Any]:
+    _hold(root)
+    plan = json.loads(_sealed(root / "reservation.json", META_BYTES, digest))
+    reader = plan["reader"]
+    path = Path(__file__).resolve()
+    if (plan["root"] != str(root) or root.resolve() != root or reader["path"] != str(path)
+            or reader["sha256"] != _sha(path) or not reader["name"]
+            or plan["producer_sha256"] != _sha(Path(strength.__file__))
+            or plan["room_sha256"] != _sha(Path(strength.room.__file__))
+            or plan["runtime_sha256"] != _sha(Path(strength.room.srv.__file__))
+            or not _span(plan["seed0"], plan["deals"])):
+        raise ValueError("strength reservation differs from the exact source or room span")
+    smoke = _validate_mode(plan)
     pace = plan.get("deal_delay_seconds")
     if type(pace) not in (int, float) or not math.isfinite(pace) or not 0 < pace <= 0.2:
         raise ValueError("expected the reserved positive card cadence")
     registry = seeds.load(seeds.DEFAULT_REGISTRY)
     window = seeds.find(registry, plan["window"])
     if window is None or (window["purpose"], window["seed0"], window["clusters"]) != (
-            "screen", plan["seed0"], plan["deals"]):
+            "other" if smoke else "screen", plan["seed0"], plan["deals"]):
         raise ValueError("strength reservation differs from its registered window")
     if "shards" in plan:
         counts = plan["shards"]
@@ -103,7 +129,10 @@ def _sides(plan):
         paths = releases.package_paths(manifest, directories[0])
         if paths.keys() != manifest["packages"].keys():
             raise ValueError("incomplete local R57 packages")
-        return strength.direct_sides(releases.local_env(manifest, paths))
+        env = releases.local_env(manifest, paths)
+        if plan.get("smoke") and float(env.get("SHENGJI_PV_SERVING_BUDGET_SECONDS", "nan")) != 3:
+            raise ValueError("smoke requires the three-second R57 play budget")
+        return strength.direct_sides(env)
     pair = json.loads(_sealed(Path(plan["pair_path"]), META_BYTES, plan["pair_sha256"]))
     if "student" in plan:
         spec = plan["student"]
@@ -150,10 +179,11 @@ async def capture(root, reservation_sha256, *, index=None):
         directory, start, count = root, 0, plan["deals"]
     digest = sha256()
     size = rooms = 0
+    smoke_options = {"smoke": True} if plan.get("smoke") else {}
     with (directory / "rooms.jsonl").open("xb") as stream, patch.object(
             strength.room.srv, "DEAL_DELAY", plan["deal_delay_seconds"]):
         async for row in strength.collect(sides, plan["seed0"], count, directory, root / "HOLD",
-                                          start=start):
+                                          start=start, **smoke_options):
             _hold(root)
             if row.get("deal_delay_seconds") != plan["deal_delay_seconds"]:
                 raise ValueError("scored strength room differs from the reserved card cadence")
@@ -263,6 +293,10 @@ def read(root, reservation_sha256, terminal_sha256, reader):
                 yield row
 
     def analyze():
+        if plan.get("smoke"):
+            result = strength.summarize_smoke(records(), sides, (plan["seed0"], plan["deals"]))
+            _hold(root)
+            return result
         bar = plan["bar"]
         result = strength.summarize(records(), sides, plan["seed0"], plan["deals"],
                                     max_play_fault_share=bar["max_play_fault_share"])

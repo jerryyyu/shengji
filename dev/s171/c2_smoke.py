@@ -1,0 +1,184 @@
+"""Stage and supervise a single fixed-concurrency, verdict-free Ultra smoke."""
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from hashlib import sha256
+from pathlib import Path
+from importlib import import_module
+
+from shengji.native_check import NATIVE_MODULES, require_all_native
+
+ROOT = Path("/Users/jeryyu/fleet/codex-s217-smoke-v1")
+TREE = ROOT / "source"
+WORKERS = 16
+WINDOW = "s217-c2-3217010000"
+MANIFEST = "6319518fa6e7d27ae45462a21952cafd066d593bac55c175ed0d12dd14bb6c51"
+
+
+def digest(path: Path) -> str:
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def guard(root: Path) -> None:
+    if any(os.path.lexists(root / name) for name in ("HOLD", "READOUT.HOLD", "launcher.HOLD")):
+        raise RuntimeError("smoke held")
+
+
+def queue(path: Path, token: str) -> None:
+    if path.is_symlink() or not 0 <= time.time() - path.stat().st_mtime < 30:
+        raise ValueError("stale queue snapshot")
+    rows = json.loads(path.read_bytes())["hosts"]["ultra"]
+    active = [row for row in rows if not row.get("filler")]
+    if not active or any(row["state"] == "running" for row in rows):
+        raise ValueError("Ultra unavailable")
+    first = active[0]
+    if (
+        (first["id"], first["state"]) != (ROOT.name, "released")
+        or first["sha"] != token
+        or first.get("blocked_on")
+        or first["launcher"] != str(TREE / "dev/s171/c2_smoke.sh")
+    ):
+        raise ValueError("queue does not release this launcher first")
+
+
+def evidence(root: Path) -> None:
+    exposure = json.loads((root / "exposure.json").read_bytes())
+    checks = json.loads((root / "check.json").read_bytes())
+    name = "6210a45fbb04e6e83878b7cd21e75d2c1c1271583cfab0c8f6d292f3ace40a27"
+    expected = {"seed0": 3217010000, "count": 16, "deals_used": 16, "deal_keys_sha256": name}
+    if exposure["windows"] != {WINDOW: expected} or exposure["distinct"] != WORKERS:
+        raise ValueError("unexpected smoke population")
+    if checks != {"holdout": 12048, "roster": 273819, "screen": 3920}:
+        raise ValueError("RT6 inventory differs")
+    if exposure["rt5"] != {"controls": 50, "keys": 250000, "overlaps": 0, "spans": 50}:
+        raise ValueError("RT5 exposure differs")
+    if exposure["initializer"] != {"control_hits": 1, "overlaps": 0, "seeds": 834400, "stores": 132}:
+        raise ValueError("initializer exposure differs")
+
+
+def stage(head: str) -> None:
+    evidence(ROOT)
+    packet = import_module("rt5_udv_strength_packet")
+    manifest = TREE / "server/releases/r57.json"
+    if digest(manifest) != MANIFEST:
+        raise ValueError("unexpected R57 release")
+    paths = [
+        manifest,
+        TREE / "server/runs/seed_windows.d" / f"{WINDOW}.json",
+        ROOT / "exposure.json",
+        ROOT / "check.json",
+        Path(sys.executable).resolve(),
+    ]
+    sources = [
+        Path(m.__file__).resolve() for m in (packet, packet.strength, packet.strength.room, packet.strength.room.srv)
+    ]
+    native = [Path(import_module(name).__file__).resolve() for name in NATIVE_MODULES]
+    if any(not path.is_relative_to(TREE) for path in sources + native):
+        raise ValueError("foreign runtime")
+    models = ROOT / "models"
+    weights = [models / item["basename"] for item in json.loads(manifest.read_bytes())["packages"].values()]
+    if len(weights) != 3 or any(p.is_symlink() or not p.is_file() for p in weights):
+        raise ValueError("expected three local R57 packages")
+    plan = {
+        "root": str(ROOT),
+        "host": socket.gethostname(),
+        "head": head,
+        "workers": WORKERS,
+        "smoke": True,
+        "direct_release": 57,
+        "manifest_sha256": MANIFEST,
+        "deal_delay_seconds": 0.2,
+        "package_dirs": [str(models)],
+        "window": WINDOW,
+        "seed0": 3217010000,
+        "deals": WORKERS,
+        "shards": [1] * WORKERS,
+        "reader": {"name": "codex", "path": str(sources[0]), "sha256": digest(sources[0])},
+        "producer_sha256": digest(sources[1]),
+        "room_sha256": digest(sources[2]),
+        "runtime_sha256": digest(sources[3]),
+    }
+    packet._sides(plan)
+    with (ROOT / "reservation.json").open("x") as stream:
+        print(json.dumps(plan, sort_keys=True), file=stream)
+    packet._reservation(ROOT, digest(ROOT / "reservation.json"))
+    with (ROOT / "pins").open("x") as stream:
+        for path in paths + sources + native + weights:
+            if not path.stat().st_size or path.is_symlink():
+                raise ValueError("invalid pin input")
+            print(digest(path), path, sep="  ", file=stream)
+
+
+def supervise(root: Path, command: list[str], seconds: float) -> None:
+    guard(root)
+    children = []
+    deadline = time.monotonic() + seconds
+    try:
+        for index in range(WORKERS):
+            guard(root)
+            with (root / f"child-{index}.log").open("xb") as log:
+                children.append(subprocess.Popen([*command, "--capture", "--shard-index", str(index)], stdout=log))
+        while True:
+            guard(root)
+            statuses = [child.poll() for child in children]
+            if any(status not in (None, 0) for status in statuses):
+                raise RuntimeError("smoke shard failed")
+            if time.monotonic() >= deadline:
+                raise TimeoutError("shard watchdog")
+            if None not in statuses:
+                break
+            time.sleep(0.2)
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+        for child in children:
+            child.wait()
+    pins = [(root / f"child-{index}.log").read_text().strip().splitlines()[-1] for index in range(WORKERS)]
+    guard(root)
+    subprocess.run([*command, "--seal-shards", *pins], check=True, timeout=60)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=["stage", "guard", "capture"])
+    action = parser.parse_args().action
+    if socket.gethostname() != "Jerrys-Mac-Studio.local" or Path.cwd() != ROOT or "SHENGJI_ALLOW_PURE" in os.environ:
+        raise ValueError("unexpected smoke environment")
+    guard(ROOT)
+    require_all_native("Ultra smoke")
+    head = subprocess.check_output(["git", "-C", TREE, "rev-parse", "HEAD"], text=True).strip()
+    if action == "stage":
+        stage(head)
+        return
+    plan = json.loads((ROOT / "reservation.json").read_bytes())
+    if plan["head"] != head or plan.get("smoke") is not True:
+        raise ValueError("reservation drift")
+    if action == "guard":
+        if max(os.getloadavg()[:2]) > 32:
+            raise ValueError("Ultra load ceiling")
+        queue(ROOT / "queue.json", os.environ["LANE_ARMED_ID"])
+        return
+    if os.getpriority(os.PRIO_PROCESS, 0) != 19 or not (ROOT / "attempt").is_dir():
+        raise ValueError("expected supervised low-priority capture")
+    supervise(
+        ROOT,
+        [
+            sys.executable,
+            "-B",
+            str(TREE / "dev/s171/rt5_udv_strength_packet.py"),
+            str(ROOT),
+            "--reservation-sha256",
+            digest(ROOT / "reservation.json"),
+        ],
+        480,
+    )
+
+
+if __name__ == "__main__":
+    main()

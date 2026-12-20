@@ -2,8 +2,13 @@
 
 import asyncio
 from collections import Counter
+from collections.abc import AsyncIterator, Iterable
+from pathlib import Path
 from time import perf_counter
+from typing import Any
 from unittest.mock import patch
+
+import numpy as np
 
 import fly_declare_timing as room
 import rt5_udv_room as timing
@@ -51,7 +56,8 @@ def _validate_direct_clock(attempt: dict[str, object]) -> None:
 
 
 class RoundEvidence:
-    def __init__(self):
+    def __init__(self, *, smoke: bool = False) -> None:
+        self.smoke = smoke
         self.bury = None
         self.plays = []
         self.outcome = None
@@ -66,12 +72,15 @@ class RoundEvidence:
             decision = fields.get("decision")
             if self.bury is None or self.outcome is not None or not isinstance(decision, dict):
                 raise ValueError("unexpected or unaccounted play in strength room")
-            self.plays.append(dict(
+            play = dict(
                 seat=fields["seat"], cards=fields["cards"], worlds=decision.get("worlds"),
                 fallback=decision.get("schema") in room.dev.duel.FALLBACK_SCHEMAS
                 or not decision.get("work_complete", True),
                 belief_fallback=decision.get("belief_fallback_any", decision.get("belief_fallback")),
-            ))
+            )
+            if self.smoke:
+                play["elapsed_s"] = decision.get("elapsed_seconds" if play["fallback"] else "seconds")
+            self.plays.append(play)
         elif kind == "round_end":
             if self.bury is None or not self.plays or self.outcome is not None:
                 raise ValueError("unexpected round end in strength room")
@@ -87,7 +96,9 @@ class RoundEvidence:
         return dict(outcome=self.outcome, bury=self.bury, plays=self.plays)
 
 
-async def collect(sides, seed0, count, scratch, hold, *, start=0):
+async def collect(
+    sides: dict[str, Any], seed0: int, count: int, scratch: Path, hold: Path, *, start: int = 0, smoke: bool = False,
+) -> AsyncIterator[dict[str, Any]]:
     """Keep the common opponent, seats and deals paired across candidates."""
     srv = room.srv
     if not hasattr(srv, "ASYNC_DEAL_DECLARES"):
@@ -95,6 +106,8 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
     if seed0 < 0 or start < 0 or count <= 0:
         raise ValueError("expected a nonempty strength span")
     modes = tuple(mode for mode in sides if mode != "incumbent")
+    if smoke and modes != ("async",):
+        raise ValueError("smoke requires the direct comparison")
     for index in range(start, start + count):
         order = modes if index % 2 == 0 else modes[::-1]
         for mode in order:
@@ -102,7 +115,7 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
                 for mirror in (0, 1):
                     if hold.exists() or hold.is_symlink():
                         raise ValueError("HOLD before next strength room")
-                    evidence = RoundEvidence()
+                    evidence = RoundEvidence(smoke=smoke)
                     seed = seed0 + index
                     async_tasks = {"def": 0, "ex": 0}
                     defender_waits = []
@@ -128,6 +141,7 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
                         async_tasks[side] += 1
                         return spawn(active_room, rnd, game, owner, bot, seat, *args)
 
+                    started = perf_counter() if smoke else None
                     with (patch.object(srv, "_schedule_async_mid_deal_declare", schedule_candidate),
                           patch.object(srv, "_spawn_async_mid_deal_task", record_spawn)):
                         row = await asyncio.wait_for(room.timed_mirror(
@@ -137,12 +151,64 @@ async def collect(sides, seed0, count, scratch, hold, *, start=0):
                             timeout=180)
                     row["async_declare_tasks"] = async_tasks
                     row["defender_drain_seconds"] = defender_waits
-                    yield dict(seed=seed, mode=mode, row=row, deal_delay_seconds=srv.DEAL_DELAY,
-                               **evidence.finish())
+                    record = dict(seed=seed, mode=mode, row=row, deal_delay_seconds=srv.DEAL_DELAY,
+                                  **evidence.finish())
+                    _finish_timing(record, started)
+                    yield record
 
 
-def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
+def _finish_timing(record: dict[str, Any], started: float | None) -> None:
+    if started is not None:
+        record["room_wall_s"] = perf_counter() - started
+
+
+def _play_elapsed(play: dict[str, Any], duration: float) -> float:
+    elapsed = play.get("elapsed_s")
+    if not room.dev.readout._timing(elapsed) or elapsed > duration:
+        raise ValueError("missing or invalid smoke play time")
+    return elapsed
+
+
+def _smoke_report(
+    work: dict[str, Counter[str]], play_seconds: dict[str, list[float]], room_seconds: list[float],
+) -> dict[str, object]:
+    """Report measured search headroom and room throughput."""
+    result = {}
+    for side, counts in work.items():
+        played = counts["played_turns"]
+        unknown = counts["belief_unobserved"]
+        observed = played - unknown
+        times = play_seconds[side]
+        if not played or len(times) != played:
+            raise ValueError("smoke is missing played-turn timing")
+        p999 = float(np.percentile(times, 99.9, method="linear"))
+        maximum = max(times)
+        result[side] = {
+            "played_turns": played,
+            "play_fallbacks": counts["play_fallbacks"],
+            "play_fallback_rate": counts["play_fallbacks"] / played,
+            "belief_observed": observed,
+            "belief_unobserved": unknown,
+            "belief_fallbacks": counts["belief_fallbacks"],
+            "belief_fallback_rate": counts["belief_fallbacks"] / observed if observed else None,
+            "play_elapsed_s": {"p999": p999, "max": maximum},
+            "play_budget_share": {"p999": p999 / 3, "max": maximum / 3},
+        }
+    return {"rooms": len(room_seconds), "room_wall_s": room_seconds,
+            "rooms_per_worker_minute": 60 * len(room_seconds) / sum(room_seconds), "work": result}
+
+
+def summarize_smoke(records: Iterable[dict[str, Any]], sides: dict[str, Any], span: tuple[int, int]) -> dict[str, Any]:
+    return _summarize(records, sides, span, smoke=True, max_play_fault_share=None)
+
+
+def summarize(records, sides, seed0, count, *, max_play_fault_share: float | None = None):
+    return _summarize(records, sides, (seed0, count), smoke=False, max_play_fault_share=max_play_fault_share)
+
+
+def _summarize(records, sides, span: tuple[int, int], *, smoke: bool, max_play_fault_share: float | None):
     """Score paired declaration policies against a common opponent."""
+    seed0, count = span
     readout = room.dev.readout
     expected = {(seed, mirror) for seed in range(seed0, seed0 + count) for mirror in (0, 1)}
     modes = tuple(mode for mode in sides if mode != "incumbent")
@@ -153,11 +219,15 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
     defender_waits = []
     rooms_with_defender_wait = 0
     distilled = student.STUDENT_ARM in modes
-    candidate_mode = student.STUDENT_ARM if distilled else "async"
     direct = modes == ("async",)
+    if smoke and (not direct or max_play_fault_share is not None):
+        raise ValueError("smoke requires the direct comparison without a strength bar")
+    smoke_room_seconds = []
+    smoke_play_seconds = {side: [] for side in readout.SIDES}
+    candidate_mode = student.STUDENT_ARM if distilled else "async"
     candidate_side = sides["full_w64" if distilled else "async"]
     if direct:
-        if not isinstance(candidate_side, timing.PreparedPoolSide) or max_play_fault_share != 0.0001:
+        if not isinstance(candidate_side, timing.PreparedPoolSide) or (not smoke and max_play_fault_share != 0.0001):
             raise ValueError("direct duel requires pooled candidate and symmetric 0.01% fault ceiling")
         candidate_side = candidate_side.full
         if candidate_side.env != _direct_env(sides["incumbent"].env):
@@ -176,6 +246,11 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
                 != room.dev.duel.round_plan(seed - seed0)):
             raise ValueError("strength room differs from its reserved comparison")
         rows[mode][key] = record
+        if smoke:
+            duration = record.get("room_wall_s")
+            if not readout._timing(duration) or duration <= 0:
+                raise ValueError("missing or invalid smoke room wall time")
+            smoke_room_seconds.append(duration)
         gaps = row["card_gaps"]
         close = row["first_card_to_declare_close"]
         drained = row.get("defender_drain_seconds")
@@ -260,15 +335,20 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
         counts = [0] * 4
         for play in record["plays"]:
             seat = play["seat"]
+            belief = play["belief_fallback"]
+            belief_unobserved = smoke and play["fallback"] is True and belief is None
             if (not readout._seat(seat) or type(play["fallback"]) is not bool
-                    or type(play["belief_fallback"]) not in (int, bool) or play["belief_fallback"] not in (0, 1)
+                    or (not belief_unobserved and (type(belief) not in (int, bool) or belief not in (0, 1)))
                     or (not play["fallback"] and play["worlds"] != 64)):
                 raise ValueError("unaccounted play work in strength room")
             counts[seat] += len(play["cards"])
             side = "ex" if seat % 2 == mirror else "def"
             faults[mode][side]["played_turns"] += 1
             faults[mode][side]["play_fallbacks"] += play["fallback"]
-            faults[mode][side]["belief_fallbacks"] += play["belief_fallback"]
+            if smoke:
+                smoke_play_seconds[side].append(_play_elapsed(play, smoke_room_seconds[-1]))
+                faults[mode][side]["belief_unobserved"] += belief_unobserved
+            faults[mode][side]["belief_fallbacks"] += 0 if belief_unobserved else belief
         outcome = record["outcome"]
         points = outcome["attacker_points"]
         if (counts != [room.HAND_SIZE] * 4 or type(points) is not int or points < 0 or points % 5
@@ -287,6 +367,9 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share=None):
         keys = {rows[mode][seed, mirror]["row"]["deal_key"] for mode in modes for mirror in (0, 1)}
         if keys != {key_for_seed(seed)}:
             raise ValueError("strength rooms did not use the reserved deck")
+
+    if smoke:
+        return _smoke_report(faults["async"], smoke_play_seconds, smoke_room_seconds)
 
     if max_play_fault_share is not None and any(
             counts[key] > max_play_fault_share * counts["played_turns"]

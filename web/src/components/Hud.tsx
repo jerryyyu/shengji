@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { GameState, Notice } from "../protocol";
 import { RANKS } from "../protocol";
 import { DUR, prefersReducedMotion } from "../motion";
@@ -202,13 +202,12 @@ const EYE = "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6
 
 /** Beside ⋯ while anyone watches the table: an eye and the count. A tap
  *  tells who, as the toast does. */
-function WatchersChip({ watchers }: { watchers: GameState["watchers"] }) {
+function WatchersChip({ n, name }: { n: number; name: string | undefined }) {
   const t = useT();
-  const n = watchers?.count ?? 0;
-  if (n < 1 || !watchers) return null;
+  if (n < 1) return null;
   return (
     <button type="button" className="chip watchers-chip" aria-label={t("table.watching", { n })}
-            onClick={() => showToast(watchersLine(watchers.named, n), { info: true })}>
+            onClick={() => showToast(watchersLine(name ? [name] : [], n), { info: true })}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={EYE} /></svg>
       <span className="watchers-n">{n}</span>
     </button>
@@ -378,8 +377,6 @@ function modeWord(mode: Mode, guest: boolean, joined: boolean): "Ranked" | "Unra
 
 /** `practice` is offline play on this device; it defaults to the page's mode. */
 export default function Hud({ state, practice = OFFLINE }: { state: GameState; practice?: boolean }) {
-  const barRef = useRef<HTMLDivElement | null>(null);
-  useStripWidth(barRef);
   useTableToasts(state);
   useWatcherToast(state);
   const mode = gameMode(state, practice);
@@ -392,31 +389,55 @@ export default function Hud({ state, practice = OFFLINE }: { state: GameState; p
   const us = myTeam(state);
   const them = (1 - us) as 0 | 1;
 
+  const trump = shownTrump(state);
+  return <HudStrip
+    room={state.room} mode={modeWord(mode, guest, state.joined_round === true)} ranked={mode === "ranked"}
+    guest={guest} practice={practice} nearby={nearby} linkDot={nearby && nb ? <nb.NearbyLinkDot state={state} /> : null}
+    allowJoiners={!state.joining_you ? state.allow_joiners : undefined} opener={state.opener === state.you}
+    us={us} ourLevel={state.levels[us]} theirLevel={state.levels[them]}
+    ourGames={state.games_won[us]} theirGames={state.games_won[them]}
+    trumpRank={trump?.rank ?? null} trumpSuit={trump?.suit ?? null}
+    points={state.attacker_points} attackers={attackingTeam(state)}
+    watcherCount={state.watchers?.count ?? 0} watcherName={state.watchers?.named[0]}
+  />;
+}
+
+// The room still observes every snapshot for toasts; cards arriving in a deal
+// do not change the strip's display values.
+const HudStrip = memo(function HudStrip({
+  room, mode, ranked, guest, practice, nearby, linkDot, allowJoiners, opener,
+  us, ourLevel, theirLevel, ourGames, theirGames, trumpRank, trumpSuit,
+  points, attackers, watcherCount, watcherName,
+}: {
+  room: string; mode: ReturnType<typeof modeWord>; ranked: boolean; guest: boolean;
+  practice: boolean; nearby: boolean; linkDot: ReactNode; allowJoiners: boolean | undefined; opener: boolean;
+  us: 0 | 1; ourLevel: string; theirLevel: string; ourGames: number; theirGames: number;
+  trumpRank: string | null; trumpSuit: string | null; points: number; attackers: 0 | 1 | null;
+  watcherCount: number; watcherName: string | undefined;
+}) {
+  const barRef = useRef<HTMLDivElement | null>(null);
+  useStripWidth(barRef);
+
   return (
     <div className="hud">
       <div className="hud-bar" ref={barRef}>
-        {/* game state only: the table's code, the settings and Leave live in the ⋯ menu */}
         {/* the bar's layout places the groups by position; a nearby table's link dot sits here */}
-        <div className="hud-group">{nearby && nb ? <nb.NearbyLinkDot state={state} /> : null}</div>
+        <div className="hud-group">{linkDot}</div>
 
         <div className="hud-group">
-          {/* your team first */}
-          <LevelChip team={us} word="Us" level={state.levels[us]} gamesWon={state.games_won[us]} />
-          <TrumpChip state={state} />
-          <LevelChip team={them} word="Them" level={state.levels[them]} gamesWon={state.games_won[them]} />
-          <GamesChip us={state.games_won[us]} them={state.games_won[them]} />
+          <LevelChip team={us} word="Us" level={ourLevel} gamesWon={ourGames} />
+          <TrumpDisplay rank={trumpRank} suit={trumpSuit} />
+          <LevelChip team={us === 0 ? 1 : 0} word="Them" level={theirLevel} gamesWon={theirGames} />
+          <GamesChip us={ourGames} them={theirGames} />
         </div>
 
         <div className="hud-group">
-          <PointsChip points={state.attacker_points} attackers={attackingTeam(state)} us={us} />
-          <WatchersChip watchers={state.watchers} />
-          {/* a guest is never rated, so its leave sheet speaks of no ranking even at a ranked table;
-              Allow joiners is at every table that takes joiners (the frame carries it), ranked or casual */}
-          <HudMenu room={state.room} mode={modeWord(mode, guest, state.joined_round === true)} ranked={mode === "ranked"} guest={guest} offline={practice} nearby={nearby}
-                   allowJoiners={!state.joining_you ? state.allow_joiners : undefined}
-                   opener={state.opener === state.you} />
+          <PointsChip points={points} attackers={attackers} us={us} />
+          <WatchersChip n={watcherCount} name={watcherName} />
+          <HudMenu room={room} mode={mode} ranked={ranked} guest={guest} offline={practice} nearby={nearby}
+                   allowJoiners={allowJoiners} opener={opener} />
         </div>
       </div>
     </div>
   );
-}
+});

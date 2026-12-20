@@ -125,10 +125,14 @@ const LONG_PRESS_MS = 450;
 /** One seat round the table. `readOnly` (a watcher's table) offers no
  *  block or report: a watcher is not at the table. */
 export function OpponentPanel({ player, state, readOnly = false }: { player: StatePlayer; state: GameState; readOnly?: boolean }) {
+  return seatPanel(player, state, readOnly);
+}
+
+function seatPanel(player: StatePlayer, state: GameState, readOnly = false) {
   // The nameplate uses the seat's values, while the companion owns its coordinates.
   const { home: _home, ...seat } = player;
   // An active clock reads each received state's deadline, including repeated seconds.
-  return <OpponentSeat {...seat} readOnly={readOnly} room={state.room} you={state.you}
+  return <OpponentSeat key={seat.seat} {...seat} readOnly={readOnly} room={state.room} you={state.you}
                        onTurn={state.turn === seat.seat} phase={state.phase}
                        hasPassed={state.phase === "declare" && state.passed.includes(seat.seat)}
                        clockStamp={seat.turn_deadline == null ? undefined : state} />;
@@ -784,9 +788,7 @@ function TableContent({ state }: { state: GameState }) {
       <PopLayer />
       <div className="felt">
         <TableCompanions state={state} shared={shared} onShare={(m) => conn.send(m)} />
-        {opponents.map((p) => (
-          <OpponentPanel key={p.seat} player={p} state={state} />
-        ))}
+        {opponents.map((p) => seatPanel(p, state))}
 
         {state.phase === "play" && state.last_trick ? (
           <button ref={lastButton} className="btn subtle last-trick-btn" aria-expanded={lastOpen}

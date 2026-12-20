@@ -681,3 +681,27 @@ describe("the header holds the game's state only", () => {
     }
   });
 });
+
+it("updates trump and the named watcher on deal snapshots", () => {
+  clearToast();
+  const watchers = { count: 1, told: 0, joined: [], named: ["Robin"] };
+  const state = makeState({ phase: "deal", watchers });
+  const view = render(state);
+  try {
+    expect(view.host.querySelector(".trump-chip")?.textContent).toBe("No trump yet");
+    act(() => view.host.querySelector<HTMLButtonElement>(".watchers-chip")?.click());
+    expect(currentToast()?.text).toContain("Robin");
+    act(() => clearToast());
+    view.rerender({
+      ...state,
+      watchers: { ...watchers, named: ["Casey"] },
+      current_declaration: { seat: 1, cards: ["H2"] },
+    });
+    expect(view.host.querySelector(".trump-chip")?.textContent).toBe("♥2");
+    act(() => view.host.querySelector<HTMLButtonElement>(".watchers-chip")?.click());
+    expect(currentToast()?.text).toContain("Casey");
+  } finally {
+    view.unmount();
+    act(() => clearToast());
+  }
+});

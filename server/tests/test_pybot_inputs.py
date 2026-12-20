@@ -18,7 +18,7 @@ import pytest
 
 PYBOT = Path(__file__).resolve().parents[2] / "web" / "ios" / "pybot"
 SCRIPTS = ("inputs.sh", "xcode_install_python.sh", "build_fast_ext.sh", "build_payload.sh", "offline_bot.py",
-           "MANIFEST.sha256")
+           "belief_bundle.py", "MANIFEST.sha256")
 PYX = ("engine/_fast", "ai/_cwv_math", "ai/_endgame_fast", "train/_pv_fast", "train/_reply_fast")
 
 pytestmark = pytest.mark.skipif(shutil.which("bash") is None or shutil.which("rsync") is None,
@@ -120,6 +120,7 @@ def test_unchanged_sources_are_reused_and_the_bundle_identity_printed(tree):
     ("fly.toml", "payload"),
     ("web/ios/pybot/MANIFEST.sha256", "payload"),
     ("web/ios/pybot/build_payload.sh", "payload"),
+    ("web/ios/pybot/belief_bundle.py", "payload"),
     ("server/shengji/engine/_fast.pyx", "fast"),
     ("web/ios/pybot/Python.xcframework/ios-arm64/include/python3.14/patchlevel.h", "fast"),
 ])

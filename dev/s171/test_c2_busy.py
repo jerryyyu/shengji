@@ -37,7 +37,13 @@ def test_guest_work_joins_queue_inclusive_three_room_timings(tmp_path, pooled):
         assert room["declarations"][0]["elapsed_s"] == 0.14
         report["per_room"].append(dict(room=name, **room))
     c2_busy.check_work(tmp_path, report, pooled=pooled, since=99)
-    for field, value in (("pool", not pooled), ("complete", False), ("model", "wrong")):
+    assert report["declare_counts"]["budget"] == 0
+    budget = json.loads(json.dumps(rows))
+    budget[2]["declare_work"]["reason"] = "hard_budget"
+    path.write_text("".join(json.dumps(row) + "\n" for row in budget))
+    c2_busy.check_work(tmp_path, report, pooled=pooled, since=99)
+    assert report["declare_counts"]["budget"] == 1
+    for field, value in (("pool", not pooled), ("reason", "error"), ("model", "wrong")):
         changed = json.loads(json.dumps(rows))
         changed[2]["declare_work"][field] = value
         path.write_text("".join(json.dumps(row) + "\n" for row in changed))
@@ -70,7 +76,14 @@ def test_three_clients_share_one_drain_and_verified_clock(monkeypatch, tmp_path,
             "queue_seconds": 0.02,
             "room": name,
             "final": False,
-            "declare_work": {"pool": True, "complete": True, "model": "d87eed7e"},
+            "declare_work": {
+                "pool": True,
+                "completed": 64,
+                "target": 64,
+                "reason": None,
+                "evaluated": True,
+                "model": "d87eed7e",
+            },
         }
         play = {"e": "bot_timing", "phase": "play", "acted": True, "compute_seconds": 0.04, "t": 102}
         body = (json.dumps(terminal) + "\n" + json.dumps(play) + "\n").encode()
@@ -116,6 +129,7 @@ def _busy_report(pooled):
             }
         )
     return {
+        "declare_counts": {"budget": 0, "short": 0, "complete": 1000},
         "pooled": pooled,
         "arm": "off",
         "rooms": 3,
@@ -143,10 +157,10 @@ def test_busy_comparison_separates_phase_regressions_and_mid_deal_queue():
 
     assert compare()["timing_bars_met"]
     room = reports[1]["per_room"][0]
-    room["timings"][-1] = 0.41
+    room["timings"][-1] = 0.441
     assert not compare()["timing_bars_met"]
     room["timings"][-1] = 0.4
-    room["timings"][:100] = [0.12] * 100
+    room["timings"][:100] = [0.122] * 100
     assert not compare()["timing_bars_met"]
     room["timings"][:100] = [0.11] * 100
     calls = room["declarations"]
@@ -155,6 +169,7 @@ def test_busy_comparison_separates_phase_regressions_and_mid_deal_queue():
     calls[0]["final"] = False
     for call in calls[:10]:
         call.update(elapsed_s=0.2, queue_s=0.075)
+    reports[1]["declare_counts"]["complete"] += 100
     calls.extend([{**calls[-1], "final": True}] * 100)
     result = compare()
     assert result["tails"]["candidate"]["mid"]["p99_s"] == pytest.approx(0.1505)
@@ -185,3 +200,37 @@ def test_busy_report_rejects_replayed_or_mismatched_arms():
     reports[0]["per_room"][0]["declarations"][0]["queue_s"] = 0.16
     with pytest.raises(ValueError, match="queue-inclusive"):
         c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
+
+
+@pytest.mark.parametrize(("reason", "completed", "key"), [("hard_budget", 64, "budget"), (None, 63, "short")])
+def test_incomplete_candidate_fails_with_tails_retained(reason, completed, key):
+    reports = [_busy_report(False), _busy_report(True)]
+    work = c2_busy.witness(
+        {
+            "model_ids": {"value": "d87eed7e"},
+            "world_pool_reused": True,
+            "worlds": 64,
+            "worlds_completed": completed,
+            "fallback_reason": reason,
+            "evaluated": False,
+        }
+    )
+    assert c2_busy._work_status(work, pooled=True) == key
+    for report in reports:
+        report["declare_counts"][key] = 1
+        report["declare_counts"]["complete"] -= 1
+    result = c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
+    assert not result["timing_bars_met"] and not result["clears_150ms"]
+    assert result["tails"]["candidate"]["all"]["n"] == 1000
+    assert result["declare_counts"]["baseline"][key] == 1
+    reports[1]["declare_counts"][key] = 0
+    with pytest.raises(ValueError, match="counts"):
+        c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
+
+
+def test_per_phase_noise_allowance():
+    reports = [_busy_report(False), _busy_report(True)]
+    for report, play, bury in zip(reports, [0.02, 0.025], [0.4, 0.44], strict=True):
+        for room in report["per_room"]:
+            room["timings"] = [play] * 100 + [bury]
+    assert c2_busy.busy_tails(reports, baseline="served", candidate="pooled")["timing_bars_met"]

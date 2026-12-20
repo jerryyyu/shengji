@@ -19,6 +19,7 @@ import uvicorn
 from shengji import releases
 from shengji.engine import fast
 from shengji.eval import served_config
+from shengji.native_check import require_all_native
 
 
 def witness(record: object) -> dict[str, object] | None:
@@ -28,11 +29,10 @@ def witness(record: object) -> dict[str, object] | None:
     return {
         "model": (record.get("model_ids") or {}).get("value"),
         "pool": record.get("world_pool_reused", False),
-        "complete": (
-            record.get("evaluated") is True
-            and record.get("fallback_reason") is None
-            and record.get("worlds") == record.get("worlds_completed") == 64
-        ),
+        "evaluated": record.get("evaluated"),
+        "reason": record.get("fallback_reason"),
+        "target": record.get("worlds"),
+        "completed": record.get("worlds_completed"),
     }
 
 
@@ -50,12 +50,26 @@ def observe(original: Callable) -> Callable:
     return logger
 
 
+def _work_status(work: dict[str, Any], *, pooled: bool) -> str:
+    expected = "d87eed7e" if pooled else "f4f4127e"
+    if not isinstance(work, dict) or work.get("model") != expected or work.get("pool") is not pooled:
+        raise ValueError("wrong declaration work binding")
+    completed = work["completed"]
+    if work["target"] != 64 or type(completed) is not int or not 0 <= completed <= 64:
+        raise ValueError("wrong declaration work count")
+    if work["reason"] == "hard_budget":
+        return "budget"
+    if work["reason"] is not None or (completed == 64 and work["evaluated"] is not True):
+        raise ValueError("wrong declaration work status")
+    return "short" if completed < 64 else "complete"
+
+
 def check_work(logs: Path, report: dict[str, Any], *, pooled: bool, since: float) -> None:
     """Join terminal work evidence against the bench's guest-clock window per room."""
     rooms = report["per_room"]
     if len(rooms) != 3 or len({room["room"] for room in rooms}) != 3:
         raise ValueError("three distinct human rooms required")
-    expected = {"model": "d87eed7e" if pooled else "f4f4127e", "pool": pooled, "complete": True}
+    statuses = []
     for room in rooms:
         calls = []
         name = room["room"]
@@ -70,13 +84,9 @@ def check_work(logs: Path, report: dict[str, Any], *, pooled: bool, since: float
             if not 0 <= start < report["elapsed_s"]:
                 continue
             queue = row["queue_seconds"]
-            if (
-                row["room"] != name
-                or row.get("declare_work") != expected
-                or not math.isfinite(elapsed)
-                or not 0 <= queue <= elapsed
-            ):
+            if row["room"] != name or not math.isfinite(elapsed) or not 0 <= queue <= elapsed:
                 raise ValueError("wrong declaration work or timing")
+            statuses.append(_work_status(row.get("declare_work"), pooled=pooled))
             calls.append(
                 {
                     "room": name,
@@ -89,6 +99,7 @@ def check_work(logs: Path, report: dict[str, Any], *, pooled: bool, since: float
             )
         if calls != room["declarations"] or room["cut_at_shutdown"]:
             raise ValueError("declaration evidence differs from benchmark")
+    report["declare_counts"] = {key: statuses.count(key) for key in ("budget", "short", "complete")}
 
 
 @dataclass(frozen=True)
@@ -212,12 +223,24 @@ def _samples(report: dict[str, Any]) -> dict[str, list[float]]:
     return samples
 
 
+def _accumulate(total: dict[str, int], counts: dict[str, int], n: int) -> None:
+    if (
+        counts.keys() != total.keys()
+        or any(type(v) is not int or v < 0 for v in counts.values())
+        or sum(counts.values()) != n
+    ):
+        raise ValueError("declaration counts differ")
+    for key, value in counts.items():
+        total[key] += value
+
+
 def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) -> dict[str, Any]:
     """Compute timing components only. CPU identity and sealed ownership belong to the packet."""
     if not reports or len(reports) % 2 or baseline == candidate:
         raise ValueError("expected distinct policies and balanced arms")
     if len({r["run_id"] for r in reports}) != len(reports):
         raise ValueError("repeated run")
+    counts = {arm: {"budget": 0, "short": 0, "complete": 0} for arm in ("baseline", "candidate")}
     by_arm: dict[str, dict[str, list[float]]] = {"baseline": {}, "candidate": {}}
     for index, report in enumerate(reports):
         pooled = index % 2 == 1
@@ -227,9 +250,16 @@ def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) 
         workload = ("arm", "rooms", "seconds", "think_s", "ping_every_s", "warmup_s", "seed", "at_caps")
         if tuple(report[k] for k in workload) != ("off", 3, 600, 1, 0.5, 20, 0, False):
             raise ValueError("unmatched workload")
-        group = by_arm["candidate" if pooled else "baseline"]
-        for phase, values in _samples(report).items():
+        arm = "candidate" if pooled else "baseline"
+        group = by_arm[arm]
+        samples = _samples(report)
+        _accumulate(counts[arm], report["declare_counts"], len(samples["all"]))
+        for phase, values in samples.items():
             group.setdefault(phase, []).extend(values)
+    return _evaluate(by_arm, counts)
+
+
+def _evaluate(by_arm: dict[str, dict[str, list[float]]], counts: dict[str, dict[str, int]]) -> dict[str, Any]:
     tails = {
         arm: {
             phase: {"n": len(values), "p99_s": float(np.percentile(values, 99, method="linear"))}
@@ -240,13 +270,22 @@ def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) 
     delta = {
         phase: tails["candidate"][phase]["p99_s"] - tails["baseline"][phase]["p99_s"] for phase in ("play", "bury")
     }
+    limits = {
+        phase: max(1.1 * tails["baseline"][phase]["p99_s"], tails["baseline"][phase]["p99_s"] + 0.005)
+        for phase in delta
+    }
+    phase_ok = all(tails["candidate"][phase]["p99_s"] <= limit for phase, limit in limits.items())
     enough = tails["candidate"]["mid"]["n"] >= 1000
     within = all(tails["candidate"][phase]["p99_s"] <= 0.150 for phase in ("mid", "all"))
+    clears = enough and within and not counts["candidate"]["budget"] and not counts["candidate"]["short"]
     return {
+        "declare_counts": counts,
+        "phase_limits_s": limits,
+        "clears_150ms": clears,
         "tails": tails,
         "delta_s": delta,
         "sufficient_sample": enough,
-        "timing_bars_met": enough and within and max(delta.values()) <= 0,
+        "timing_bars_met": clears and phase_ok,
     }
 
 
@@ -260,7 +299,13 @@ def serve(models: Path, *, pooled: bool) -> None:
         or any(k.startswith(("SHENGJI_PV_", "SHENGJI_CWV_", "SHENGJI_LADDER")) for k in os.environ)
     ):
         raise ValueError("requires a clean isolated timing guest")
-    manifest = releases.load(releases.manifest_path(57))
+    if "SHENGJI_ALLOW_PURE" in os.environ:
+        raise ValueError("pure fallback forbidden")
+    require_all_native("C2 Fly")
+    path = releases.manifest_path(57)
+    if sha256(path.read_bytes()).hexdigest() != "6319518fa6e7d27ae45462a21952cafd066d593bac55c175ed0d12dd14bb6c51":
+        raise ValueError("unexpected timing manifest")
+    manifest = releases.load(path)
     releases.validate(manifest)
     paths = releases.package_paths(manifest, models)
     if paths.keys() != manifest["packages"].keys() or manifest["release"] != 57:

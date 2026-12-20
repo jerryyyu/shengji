@@ -97,3 +97,91 @@ def test_three_clients_share_one_drain_and_verified_clock(monkeypatch, tmp_path,
     else:
         assert asyncio.run(task) == 101
         assert calls == ["stop", "ABCD", "DEFG", "HIJK"]
+
+
+def _busy_report(pooled):
+    policy = "pooled" if pooled else "served"
+    rooms = []
+    for i, name in enumerate(("ABCD", "DEFG", "HIJK")):
+        call = {"room": name, "event": "completed", "start_s": 1, "elapsed_s": 0.15, "queue_s": 0.025, "final": False}
+        rooms.append(
+            {
+                "room": name,
+                "pings": 1,
+                "echoes": [0.02],
+                "timings": [0.11] * 100 + [0.4],
+                "timing_phases": ["play"] * 100 + ["bury"],
+                "cut_at_shutdown": 0,
+                "declarations": [call.copy() for _ in range(334 if i == 0 else 333)],
+            }
+        )
+    return {
+        "pooled": pooled,
+        "arm": "off",
+        "rooms": 3,
+        "seconds": 600,
+        "elapsed_s": 600,
+        "think_s": 1,
+        "ping_every_s": 0.5,
+        "warmup_s": 20,
+        "seed": 0,
+        "at_caps": False,
+        "run_id": policy,
+        "expect_bot": policy,
+        "per_room": rooms,
+        "verdict": "VALID",
+        "health": [{"t": t, "rooms": 3, "bot": policy} for t in [0, 600]],
+        "crashed": [],
+    }
+
+
+def test_busy_comparison_separates_phase_regressions_and_mid_deal_queue():
+    reports = [_busy_report(False), _busy_report(True)]
+
+    def compare():
+        return c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
+
+    assert compare()["timing_bars_met"]
+    room = reports[1]["per_room"][0]
+    room["timings"][-1] = 0.41
+    assert not compare()["timing_bars_met"]
+    room["timings"][-1] = 0.4
+    room["timings"][:100] = [0.12] * 100
+    assert not compare()["timing_bars_met"]
+    room["timings"][:100] = [0.11] * 100
+    calls = room["declarations"]
+    calls[0]["final"] = True
+    assert not compare()["sufficient_sample"]
+    calls[0]["final"] = False
+    for call in calls[:10]:
+        call.update(elapsed_s=0.2, queue_s=0.075)
+    calls.extend([{**calls[-1], "final": True}] * 100)
+    result = compare()
+    assert result["tails"]["candidate"]["mid"]["p99_s"] == pytest.approx(0.1505)
+    assert result["tails"]["candidate"]["all"]["p99_s"] == 0.15
+    assert not result["timing_bars_met"]
+
+
+@pytest.mark.parametrize("field,value", [("timing_phases", None), ("timing_phases", ["play"]), ("cut_at_shutdown", 1)])
+def test_busy_comparison_refuses_incomplete_baseline(field, value):
+    reports = [_busy_report(False), _busy_report(True)]
+    reports[0]["per_room"][0][field] = value
+    with pytest.raises(ValueError):
+        c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
+
+
+def test_busy_report_rejects_replayed_or_mismatched_arms():
+    reports = [_busy_report(False), _busy_report(True)]
+    for key, bad in (
+        ("run_id", "served"),
+        ("pooled", False),
+        ("expect_bot", "served"),
+        ("think_s", 2),
+        ("seed", 1),
+        ("verdict", "REFUSED"),
+    ):
+        with pytest.raises(ValueError):
+            c2_busy.busy_tails([reports[0], {**reports[1], key: bad}], baseline="served", candidate="pooled")
+    reports[0]["per_room"][0]["declarations"][0]["queue_s"] = 0.16
+    with pytest.raises(ValueError, match="queue-inclusive"):
+        c2_busy.busy_tails(reports, baseline="served", candidate="pooled")

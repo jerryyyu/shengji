@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import numpy as np
 import uvicorn
 from shengji import releases
 from shengji.engine import fast
@@ -181,6 +182,72 @@ async def drive(
 
     with patch.object(bench, "room_timings", receive), patch.object(bench, "finish", finish):
         return await bench.run(args)
+
+
+def _samples(report: dict[str, Any]) -> dict[str, list[float]]:
+    bench = import_module("scripts.ladder_capacity_bench")
+    if (
+        report["verdict"] != "VALID"
+        or bench.refusals(report, bench.Floors())
+        or len({room["room"] for room in report["per_room"]}) != 3
+    ):
+        raise ValueError("invalid timing workload")
+    samples: dict[str, list[float]] = {"play": [], "bury": [], "mid": [], "all": []}
+    for room in report["per_room"]:
+        phases = room.get("timing_phases")
+        if not isinstance(phases, list) or room["cut_at_shutdown"] or not room["declarations"]:
+            raise ValueError("missing phase or incomplete declaration evidence")
+        for phase, seconds in zip(phases, room["timings"], strict=True):
+            if phase not in ("play", "bury") or not bench._duration(seconds):
+                raise ValueError("invalid acted phase")
+            samples[phase].append(seconds)
+        for call in room["declarations"]:
+            if not bench._declaration_ok(call, room["room"], report["elapsed_s"]):
+                raise ValueError("invalid queue-inclusive timing")
+            samples["all"].append(call["elapsed_s"])
+            if not call["final"]:
+                samples["mid"].append(call["elapsed_s"])
+    if not all(samples.values()):
+        raise ValueError("incomplete phase coverage")
+    return samples
+
+
+def busy_tails(reports: list[dict[str, Any]], *, baseline: str, candidate: str) -> dict[str, Any]:
+    """Compute timing components only. CPU identity and sealed ownership belong to the packet."""
+    if not reports or len(reports) % 2 or baseline == candidate:
+        raise ValueError("expected distinct policies and balanced arms")
+    if len({r["run_id"] for r in reports}) != len(reports):
+        raise ValueError("repeated run")
+    by_arm: dict[str, dict[str, list[float]]] = {"baseline": {}, "candidate": {}}
+    for index, report in enumerate(reports):
+        pooled = index % 2 == 1
+        expected = candidate if pooled else baseline
+        if report["pooled"] is not pooled or report["expect_bot"] != expected:
+            raise ValueError("unexpected policy or arm order")
+        workload = ("arm", "rooms", "seconds", "think_s", "ping_every_s", "warmup_s", "seed", "at_caps")
+        if tuple(report[k] for k in workload) != ("off", 3, 600, 1, 0.5, 20, 0, False):
+            raise ValueError("unmatched workload")
+        group = by_arm["candidate" if pooled else "baseline"]
+        for phase, values in _samples(report).items():
+            group.setdefault(phase, []).extend(values)
+    tails = {
+        arm: {
+            phase: {"n": len(values), "p99_s": float(np.percentile(values, 99, method="linear"))}
+            for phase, values in samples.items()
+        }
+        for arm, samples in by_arm.items()
+    }
+    delta = {
+        phase: tails["candidate"][phase]["p99_s"] - tails["baseline"][phase]["p99_s"] for phase in ("play", "bury")
+    }
+    enough = tails["candidate"]["mid"]["n"] >= 1000
+    within = all(tails["candidate"][phase]["p99_s"] <= 0.150 for phase in ("mid", "all"))
+    return {
+        "tails": tails,
+        "delta_s": delta,
+        "sufficient_sample": enough,
+        "timing_bars_met": enough and within and max(delta.values()) <= 0,
+    }
 
 
 def serve(models: Path, *, pooled: bool) -> None:

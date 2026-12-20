@@ -566,3 +566,32 @@ def test_window_selects_starts_and_preserves_late_tails(tmp_path, event, duratio
         assert len(room["declarations"]) == (2 if event == "completed" else 1)
         if event == "completed":
             assert room["declarations"][-1]["start_s"] == pytest.approx(599.98)
+
+
+def test_phase_compute_preserves_acted_samples_and_pools_each_arm(tmp_path):
+    from shengji.api.server import Room
+
+    room = Room(log_dir=tmp_path, code="ABCD")
+    for phase, seconds, acted in (("bury", 0.45, True), ("play", 0.08, False), ("play", 0.12, True)):
+        room.log_event("bot_timing", phase=phase, compute_seconds=seconds, acted=acted)
+    first = json.loads((tmp_path / "ABCD.jsonl").read_text().splitlines()[0])
+    data = bench.room_timings(tmp_path, "ABCD", first["t"] - 1, elapsed=2)
+    assert data["timing_phases"] == ["bury", "play"]
+    assert data["timings"] == [0.45, 0.12]
+    off, on, boxes = _runs()
+    assert bench.compare(off, on, boxes)["phase_compute_s"] == {"off": None, "on": None}
+    for report in off + on:
+        for human in report["per_room"]:
+            human["timings"] = (data["timings"] if report["arm"] == "on" else [0.46, 0.11]) * 100
+            human["timing_phases"] = data["timing_phases"] * 100
+    result = bench.compare(off, on, boxes)
+    assert result["verdict"] == "PASS"
+    assert result["phase_compute_s"]["on"]["play"]["p99"] == 0.12
+    assert result["phase_compute_s"]["off"]["bury"]["p99"] == 0.46
+    assert result["phase_compute_s"]["off"]["play"]["p99"] == 0.11
+    assert result["phase_compute_s"]["on"]["bury"]["n"] == 400
+    for labels in (["play"], ["play"] * 200, ["play", "other"] * 100):
+        for report in on:
+            for human in report["per_room"]:
+                human["timing_phases"] = labels
+        assert bench.compare(off, on, boxes)["phase_compute_s"]["on"] is None

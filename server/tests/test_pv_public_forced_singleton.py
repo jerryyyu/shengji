@@ -42,7 +42,7 @@ def decision(rnd, acts, means, *, enabled=True, off_ballot=False, exact=True, ch
                          public_forced_singleton_off_ballot=off_ballot)
     worlds = [(rnd.hands, rnd.buried)]
     i = bot._select(rnd, 3, acts, np.array(means), worlds, exact=exact, check_budget=check_budget)
-    return i, bot._swap_doomed_throw(rnd, 3, acts[i], worlds), bot._doomed_throw_record()
+    return i, bot._played_cards(acts[i]), bot._doomed_throw_record()
 
 
 def test_exact_alias_submits_the_committed_card_without_showing_the_big_joker():

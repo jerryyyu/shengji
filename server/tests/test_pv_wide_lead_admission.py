@@ -7,7 +7,7 @@ Torch-free and package-free (except the name pins): real engine positions, the
 served wrapper's own sampler, admission and selection, stub policy and value
 heads.  Witnesses: (a) off == main's served path (`_search` and the harness
 admission) over self-play, no new record key, pinned names/digests (release
-38, release 42); (b) on, over the same self-play: every follow byte-identical
+38); (b) on, over the same self-play: every follow byte-identical
 to flag-off (decision, record, sampler stream) and every lead identical to a
 fixed ``candidates=32`` recipe (decision, record minus the rule's own keys,
 stream); (c) a lead admits 32 through the real path with diversity and lead
@@ -32,8 +32,7 @@ from test_pv_doomed_throw_reselect import HashNoiseEvaluator
 from test_pv_lead_confirm import ClockEvaluator, FakeClock
 from test_pv_admission_rules import PRODUCTION_ENV, PRODUCTION_SHA, names, predict, \
     production_package  # noqa: F401
-from test_pv_small_joker_lead import (RELEASE38_ENV, RELEASE38_NAME, RELEASE42_ENV, RELEASE42_NAME,
-                                      RELEASE42_RULES, _fresh_round, _strip)
+from pv_lead_fixtures import RELEASE38_ENV, RELEASE38_NAME, RELEASE38_RULES, _fresh_round, _strip
 
 FLAG = "SHENGJI_PV_WIDE_LEAD_ADMISSION"
 WLA_KEYS = {"wide_lead_admission_k", "wide_lead_admission_applied"}
@@ -88,7 +87,7 @@ class Main944(pv.PVSearchBot):
         winner = self._select(rnd, seat, admitted, means, worlds=worlds,
                               check_budget=check_budget,
                               priors=[float(preferences[i]) for i in chosen])
-        played = self._swap_doomed_throw(rnd, seat, admitted[winner], worlds, check_budget)
+        played = self._played_cards(admitted[winner])
         self.last_decision_record = {
             "schema": RECORD_SCHEMA, "policy": getattr(self, "policy_name", None),
             "worlds": len(worlds), "sample_attempts": attempts, "actions": len(actions),
@@ -105,7 +104,6 @@ class Main944(pv.PVSearchBot):
             **self._admission_record(),
             **self._sampler_record(),
             **self._tiebreak_record(),
-            **self._lead_tiebreak_record(),
             **self._doomed_throw_record(),
         }
         return list(played)
@@ -132,7 +130,7 @@ SELF_PLAY_SEEDS = tuple(range(707001, 707005))
 
 # ------------------------------------------------------- (a) + (b) self-play
 
-@pytest.mark.parametrize("rules", [RELEASE42_RULES, {}], ids=["release42", "bare"])
+@pytest.mark.parametrize("rules", [RELEASE38_RULES, {}], ids=["release38", "bare"])
 def test_off_is_main_follows_are_off_and_leads_are_k32_over_self_play(rules):
     evaluator = HashNoiseEvaluator()
     leads = follows = wide_leads = lead_changed = 0
@@ -181,7 +179,7 @@ def test_off_is_main_follows_are_off_and_leads_are_k32_over_self_play(rules):
                 assert not WLA_KEYS & set(rec["wla"])
             rnd.play(seat, played["off"])
     assert leads >= 25 and follows >= 75 and wide_leads > 0
-    print(f"\nwide_lead_admission census [{'release42' if rules else 'bare'}]: "
+    print(f"\nwide_lead_admission census [{'release38' if rules else 'bare'}]: "
           f"leads={leads} follows={follows} wide_leads={wide_leads} "
           f"lead_played_changed={lead_changed}")
 
@@ -249,7 +247,7 @@ def test_bare_lead_admits_32_as_a_superset_of_the_8_in_order():
 
 
 def test_lead_with_diversity_and_anchor_is_the_k32_ballot():
-    rules = {**RELEASE42_RULES, "small_joker_guard": True}
+    rules = RELEASE38_RULES
     rnd = state()
     wide_bot = _served(wide_lead_admission=True, **rules)
     k32_bot = _served(candidates=WIDE, **rules)
@@ -269,8 +267,8 @@ def test_follow_keeps_8_and_carries_no_rule_key():
     rnd = _fresh_round(707001)
     rnd.play(rnd.turn, pv.HeuristicBot().decide_play(rnd, rnd.turn))
     assert not leading(rnd)
-    p_off, off = _decide(_served(**RELEASE42_RULES), rnd)
-    p_on, on = _decide(_served(wide_lead_admission=True, **RELEASE42_RULES), rnd)
+    p_off, off = _decide(_served(**RELEASE38_RULES), rnd)
+    p_on, on = _decide(_served(wide_lead_admission=True, **RELEASE38_RULES), rnd)
     assert p_on == p_off and _strip(on) == _strip(off)
     assert len(on["admitted_indices"]) <= 8 and not WLA_KEYS & set(on)
 
@@ -388,16 +386,15 @@ def test_existing_names_unchanged_when_off(production_package):
     for raw in (None, "0", ""):
         extra = {} if raw is None else {FLAG: raw}
         assert names({**RELEASE38_ENV, **extra}) == [RELEASE38_NAME]
-        assert names({**RELEASE42_ENV, **extra}) == [RELEASE42_NAME]
     config = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0)
     assert pv.recipe_digest(config) == "4a09aef5"
     assert not {"wide_lead_admission", "wide_lead_k"} & set(pv.recipe_payload(config))
 
 
 def test_wla_token_in_the_width_slot_and_digest_when_on(production_package):
-    on, = names({**RELEASE42_ENV, FLAG: "1"})
-    assert on.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-wla-la-dts-r") and "-bury-hybrid-" in on
-    assert on != RELEASE42_NAME
+    on, = names({**RELEASE38_ENV, FLAG: "1"})
+    assert on.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-wla-la-r") and "-bury-hybrid-" in on
+    assert on != RELEASE38_NAME
     tokens = [t for _, t in pv.RULE_TOKENS]
     assert tokens[tokens.index("wla"):tokens.index("la") + 1] == ["wla", "efk12", "pfs", "pfso", "pfb", "la"]
     assert pv.RULE_FLAGS["WIDE_LEAD_ADMISSION"] == "wide_lead_admission"
@@ -433,7 +430,7 @@ def test_saved_panel_without_the_field_still_binds():
     from test_panel_rank_root import inputs
     from shengji.eval import panel_rank_root
     panel, fixture, bot = inputs()
-    for field in ("doomed_throw_swap", "small_joker_guard", "wide_lead_admission"):
+    for field in ("doomed_throw_reselect", "wide_lead_admission"):
         del panel['config'][field]
     root = panel_rank_root.bind_panel_rank_root(panel, fixture, bot)
     assert root.turn == fixture.seat

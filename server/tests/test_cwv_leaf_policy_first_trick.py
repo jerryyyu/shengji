@@ -44,7 +44,7 @@ from shengji.train import value_declare as vdm
 from shengji.train.cwv_bury_diagnostic import capture_state, reopen_state
 from shengji.train.cwv_prior_admission import action_scores
 from shengji.train.policy_prior import CARD_INDEX, N_CARDS, input_dim
-from test_pv_small_joker_lead import RELEASE42_ENV, RELEASE42_NAME
+from pv_lead_fixtures import RELEASE38_ENV, RELEASE38_NAME
 from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_SHA, names,
                                      production_package)  # noqa: F401
 from test_pv_declare_first_round import RELEASE43_VD, drive as drive_declare, fresh as fresh_deal
@@ -256,10 +256,10 @@ def pre_trick_positions(kind, seed=3):
 
 def test_release_names_digest_and_payload_unchanged_when_off(production_package):
     assert names(fly_env()) == [RELEASE44_NAME]
-    assert names(RELEASE42_ENV) == [RELEASE42_NAME]
+    assert names(RELEASE38_ENV) == [RELEASE38_NAME]
     for raw in ("0", ""):
         assert names({**fly_env(), FLAG: raw}) == [RELEASE44_NAME]
-        assert names({**RELEASE42_ENV, FLAG: raw}) == [RELEASE42_NAME]
+        assert names({**RELEASE38_ENV, FLAG: raw}) == [RELEASE38_NAME]
     config = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0)
     assert pv.recipe_digest(config) == "4a09aef5"
     assert "leaf_policy_first_trick" not in pv.recipe_payload(config)
@@ -352,12 +352,12 @@ def _declare_args(seed=3):
 
 def test_token_is_last_digest_moves_and_payload_names_the_policy_leaf(production_package):
     assert names({**fly_env(), FLAG: "1"}) == [RELEASE44_LPFT]
-    lpft, = names({**RELEASE42_ENV, FLAG: "1"})            # hybrid bury: a leaf exists
-    assert lpft.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-lpft-r")
-    asap, = names({**RELEASE42_ENV, ASAP: "1", FLAG: "1"})
-    assert asap.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-asap-lpft-r")
-    vd, = names({**RELEASE42_ENV, VD: "1", "SHENGJI_PV_VALUE_DECLARE_EVERY_FIRST": "1", FLAG: "1"})
-    assert vd.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-vd-vdef-lpft-r")
+    lpft, = names({**RELEASE38_ENV, FLAG: "1"})            # hybrid bury: a leaf exists
+    assert lpft.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-lpft-r")
+    asap, = names({**RELEASE38_ENV, ASAP: "1", FLAG: "1"})
+    assert asap.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-asap-lpft-r")
+    vd, = names({**RELEASE38_ENV, VD: "1", "SHENGJI_PV_VALUE_DECLARE_EVERY_FIRST": "1", FLAG: "1"})
+    assert vd.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-vd-vdef-lpft-r")
     assert pv.RULE_TOKENS[-10:-2] == (("value_declare", "vd"), ("value_declare_every_first", "vdef"),
                                      ("value_declare_every", "vde"),
                                      ("value_declare_served_bury", "vdsb"),

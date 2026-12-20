@@ -31,11 +31,10 @@ from shengji.engine.cards import RANKS, is_joker, make_deck
 from shengji.engine.round import Round
 from shengji.train import pv_search_policy as pv
 from shengji.train import value_declare as vdm
-from test_pv_small_joker_lead import RELEASE42_ENV, RELEASE42_NAME
 from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_NAME, PRODUCTION_SHA,
                                      ZeroEvaluator, names, predict,
                                      production_package)  # noqa: F401
-from test_pv_small_joker_lead import RELEASE38_ENV, RELEASE38_NAME
+from pv_lead_fixtures import RELEASE38_ENV, RELEASE38_NAME
 
 FLAG = "SHENGJI_PV_VALUE_DECLARE"
 HEURISTIC = HeuristicBot()
@@ -124,9 +123,8 @@ NT_CASE = (22, 81)
 def test_release_names_unchanged_when_off(production_package):
     assert names(PRODUCTION_ENV) == [PRODUCTION_NAME]
     assert names(RELEASE38_ENV) == [RELEASE38_NAME]
-    assert names(RELEASE42_ENV) == [RELEASE42_NAME]
     for raw in ("0", ""):
-        assert names({**RELEASE42_ENV, FLAG: raw}) == [RELEASE42_NAME]
+        assert names({**RELEASE38_ENV, FLAG: raw}) == [RELEASE38_NAME]
     config = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0)
     assert pv.recipe_digest(config) == "4a09aef5"
     payload = pv.recipe_payload(config)
@@ -154,9 +152,9 @@ def test_off_is_the_heuristic_on_every_call(seed):
 # ------------------------------------------------------------ (b) name, digest, env
 
 def test_vd_token_last_and_digest_when_on(production_package):
-    on, = names({**RELEASE42_ENV, FLAG: "1"})
-    assert on.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-vd-r")
-    assert "-bury-hybrid-" in on and on != RELEASE42_NAME
+    on, = names({**RELEASE38_ENV, FLAG: "1"})
+    assert on.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-vd-r")
+    assert "-bury-hybrid-" in on and on != RELEASE38_NAME
     # the declare slot: vd, then its first-round gate, then the model-free variant
     assert pv.RULE_TOKENS[-10:-3] == (("value_declare", "vd"), ("value_declare_every_first", "vdef"),
                                      ("value_declare_every", "vde"),
@@ -165,9 +163,9 @@ def test_vd_token_last_and_digest_when_on(production_package):
                                      ("value_declare_wait", "vdw"),
                                      ("declare_asap_first", "asap"))   # then lpft, then the diagnostic orc
     assert pv.RULE_FLAGS["VALUE_DECLARE"] == "value_declare"
-    worlds, = names({**RELEASE42_ENV, FLAG: "1", "SHENGJI_PV_VALUE_DECLARE_WORLDS": "32"})
-    margin, = names({**RELEASE42_ENV, FLAG: "1", "SHENGJI_PV_VALUE_DECLARE_MARGIN": "0.05"})
-    assert len({RELEASE42_NAME, on, worlds, margin}) == 4
+    worlds, = names({**RELEASE38_ENV, FLAG: "1", "SHENGJI_PV_VALUE_DECLARE_WORLDS": "32"})
+    margin, = names({**RELEASE38_ENV, FLAG: "1", "SHENGJI_PV_VALUE_DECLARE_MARGIN": "0.05"})
+    assert len({RELEASE38_NAME, on, worlds, margin}) == 4
     base = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA)
     vd = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, value_declare=True)
     payload = pv.recipe_payload(vd)

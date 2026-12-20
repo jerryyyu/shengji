@@ -54,7 +54,7 @@ from test_pv_encode_prefix import counters
 from test_pv_doomed_throw_reselect_exact_guard import R46_ENV
 from test_pv_leaf_greedy_finish import LEAF_KEYS
 from test_pv_lgf_reply_prefix import CAPPED_SEED
-from test_pv_small_joker_lead import _fresh_round
+from pv_lead_fixtures import _fresh_round
 
 FLAG = "SHENGJI_PV_LEGAL_NATIVE"
 

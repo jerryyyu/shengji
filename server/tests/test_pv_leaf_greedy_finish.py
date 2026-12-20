@@ -33,7 +33,7 @@ from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_SHA, ZeroEvaluat
                                      production_package)
 from test_pv_doomed_throw_reselect import DTR_RULES, HashNoiseEvaluator, throw_loving_scores
 from test_pv_doomed_throw_reselect_exact_guard import R46_ENV, R46_NAME
-from test_pv_small_joker_lead import _fresh_round, served
+from pv_lead_fixtures import _fresh_round, served
 from test_pv_tree_search import HashEvaluator, TeamEvaluator, endgame, plays_of
 
 FLAG = "SHENGJI_PV_LEAF_GREEDY_FINISH"

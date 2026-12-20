@@ -173,7 +173,7 @@ def test_served_search_record_to_capture_and_restored_engine():
     rnd = rebuild_round(EVENTS)
     capture = LeadCapture(rnd)
     bot = served(admission_diversity=True, refusal_constraints=True,
-                 tiebreak_points=True, lead_anchor=True, doomed_throw_swap=True)
+                 tiebreak_points=True, lead_anchor=True)
     cards = bot.decide_play(rnd, rnd.turn)
     record = copy.deepcopy(bot.last_decision_record)
     assert record['work_complete'] and len(record['admitted']) > 1

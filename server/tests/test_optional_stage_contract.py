@@ -40,7 +40,7 @@ def _dtr_run(deadline, reselect=True):
     bot = dtr_served(doomed_throw_reselect=reselect, tiebreak_points=True)
     winner, played = tail(bot, rnd, _DTR, worlds, check_budget=deadline,
                           admitted=_DTR_ADMITTED, means=[0.9, 0.5, 0.49], priors=[0.0] * 3)
-    return bot, (winner, list(played), bot._tiebreak, bot._lead_tiebreak)
+    return bot, (winner, list(played), bot._tiebreak)
 
 
 def _dtr_abandon(bot):
@@ -98,7 +98,7 @@ def _vdw_abandon(bot):
 def _exact_run(deadline, on=True, **variants):
     from test_pv_finish_lead import root, bot as lead_bot
     rnd = root(2)
-    bot = lead_bot(False, exact_lead_endgame=True, **variants)
+    bot = lead_bot(exact_lead_endgame=True, **variants)
     actions = [[rnd.hands[rnd.turn][0]]]
     worlds = [(copy.deepcopy(rnd.hands), list(rnd.buried))]
     base = (np.array([-100.0]), 1, 0, actions[0], 1)

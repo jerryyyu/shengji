@@ -34,7 +34,7 @@ from shengji.train.policy_prior import flat_input, input_dim, root_tensors
 from shengji.train.pv_encode_prefix import HistoryPrefix, encode_leaves, prior_rows, score_leaves
 from test_pv_doomed_throw_reselect_exact_guard import R46_ENV
 from test_pv_leaf_greedy_finish import R46_RULES
-from test_pv_small_joker_lead import _fresh_round
+from pv_lead_fixtures import _fresh_round
 from native_switches import NATIVE_OFF
 
 FLAG = "SHENGJI_PV_ENCODE_PREFIX_CACHE"

@@ -573,5 +573,5 @@ def test_a_forced_component_selection_keeps_its_served_play_against_a_depth_winn
     assert winner == served and fields["vp2_skipped"] == "forced-component"
     assert not fields["vp2_applied"] and not fields["vp2_changed"] and fields["vp2_selected"] == served
     # what the bot then plays is the forced component, exactly as with the rule off
-    played = PolicyValueBot._swap_doomed_throw(bot, root, 0, admitted[winner], [])
+    played = PolicyValueBot._played_cards(bot, admitted[winner])
     assert played == ["S3", "S3"]

@@ -69,7 +69,6 @@ def selector(milli):
     harness's ``tb`` is off here (on these ballots it leaves the argmax)."""
     bot = object.__new__(pv.PVSearchBot)
     bot.tiebreak_points = False
-    bot.lead_tiebreak_prior = False
     if milli:
         bot.last_seat_points_milli = milli
     return bot

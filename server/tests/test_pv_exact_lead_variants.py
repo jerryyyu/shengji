@@ -40,7 +40,7 @@ VARIANT_NAMES = {
 
 
 def variant_bot(**flags):
-    return bot(False, exact_lead_endgame=True, **flags)
+    return bot(exact_lead_endgame=True, **flags)
 
 
 # ------------------------------------------------------------------ identity
@@ -87,7 +87,7 @@ def test_recipe_payload_carries_variants_only_when_on():
         with pytest.raises(pv.PVSearchPolicyError, match='require exact_lead_endgame'):
             pv.recipe_payload(config)
         with pytest.raises(pv.PVSearchPolicyError, match='require exact_lead_endgame'):
-            bot(False, **{key: True})
+            bot(**{key: True})
         with pytest.raises(pv.PVSearchPolicyError, match='must be a bool'):
             variant_bot(**{key: 1})
     env = dict(SHENGJI_PV_CKPT='x.npz', SHENGJI_PV_SHA256=sha)
@@ -115,7 +115,7 @@ def test_tie_baseline_replaces_only_on_strict_exact_improvement(monkeypatch, tie
         policy._tiebreak = {'exact': True}   # the exact pass's own selection records
         return 1
     monkeypatch.setattr(policy, '_select', select)
-    monkeypatch.setattr(policy, '_swap_doomed_throw', lambda r, s, action, *a: action)
+    monkeypatch.setattr(policy, '_played_cards', lambda action: action)
     result = policy._exact_lead_decision(rnd, rnd.turn, actions, [], time.perf_counter(),
                                          None, [0.0] * 3, base)
     state = policy._exact_lead
@@ -166,7 +166,7 @@ def _lead_positions(rnd, worlds):
 
 
 def _worlds(rnd, n=4, seed=11):
-    policy = bot(False, exact_lead_endgame=True)
+    policy = bot(exact_lead_endgame=True)
     policy.sampler.rng.seed(seed)
     from shengji.ai.cwv_policy import sample_worlds as draw
     worlds, _ = draw(policy.sampler, rnd, rnd.turn, n, mem=Memory(rnd, rnd.turn))
@@ -468,7 +468,7 @@ def test_caps_refuse_without_their_stage():
         with pytest.raises(pv.PVSearchPolicyError, match=match):
             pv.recipe_payload(pv.PVSearchConfig(checkpoint_sha256=sha, **kw))
         with pytest.raises(pv.PVSearchPolicyError, match=match):
-            bot(False, **kw)
+            bot(**kw)
 
 
 @pytest.mark.parametrize('lifted', [False, True])
@@ -490,7 +490,7 @@ def test_lead_stage_honours_a_raised_deadline_and_node_cap(monkeypatch, lifted):
         return np.array([0.0, 1.0]), dict(worlds_completed=2, nodes=9, cache_hits=0)
     monkeypatch.setattr(pv_exact_deep, 'exact_root_means', slow)
     monkeypatch.setattr(policy, '_select', lambda *a, **k: 1)
-    monkeypatch.setattr(policy, '_swap_doomed_throw', lambda r, s, action, *a: action)
+    monkeypatch.setattr(policy, '_played_cards', lambda action: action)
     result = policy._exact_lead_decision(rnd, rnd.turn, actions, [], 0.0, None, [0.0] * 2, base)
     state = policy._exact_lead
     assert seen['max_nodes'] == (10**9 if lifted else 50_000_000)

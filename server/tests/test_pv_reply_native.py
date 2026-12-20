@@ -29,7 +29,7 @@ from native_switches import NATIVE_OFF
 from test_pv_encode_batch_fast import _comparable, lgf_bot
 from test_pv_encode_prefix import counters
 from test_pv_lgf_reply_prefix import CAPPED_SEED
-from test_pv_small_joker_lead import _fresh_round
+from pv_lead_fixtures import _fresh_round
 
 needs_module = pytest.mark.skipif(pts._reply_fast is None,
                                   reason="train/_reply_fast is not built")

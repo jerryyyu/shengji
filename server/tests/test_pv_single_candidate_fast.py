@@ -5,8 +5,8 @@ stream is unchanged), and the selection rules and the doomed-throw
 finalization still run on them.
 
 Torch-free and package-free.  Witnesses: (a) a sole doomed throw is finalized
-to its forced component exactly as with the pass, under the swap and under the
-re-select, and the decision after it is the flag-off decision with the same
+to its forced component exactly as with the pass under the re-select, and the
+decision after it is the flag-off decision with the same
 sampler state; (b) over seeded rounds with release 46's rules every decision
 (played cards, record, sampler state) is the flag-off one, the only record
 differences being the skipped pass's own fields; (c) where it does not apply
@@ -21,11 +21,10 @@ import pytest
 
 from shengji.train import pv_search_policy as pv
 from test_pv_admission_rules import ZeroEvaluator, predict
-from test_pv_small_joker_lead import RELEASE42_RULES
 from test_pv_doomed_throw_reselect import DECISIONS, DTR_RULES, HashNoiseEvaluator, SEAT, yjqj
 from test_pv_doomed_throw_reselect_exact_guard import R46_ENV
 from test_pv_leaf_greedy_finish import R46_RULES
-from test_pv_small_joker_lead import _fresh_round
+from pv_lead_fixtures import _fresh_round
 from test_pv_tree_search import endgame
 from native_switches import NATIVE_OFF
 
@@ -95,10 +94,8 @@ class SoleThrow(pv.PVSearchBot):
         return [next(i for i, a in enumerate(actions) if tuple(sorted(a)) == key)]
 
 
-@pytest.mark.parametrize("rule", ["swap", "reselect"])
-def test_a_sole_doomed_throw_is_finalized_and_the_next_decision_is_unchanged(rule):
-    rules = (dict(RELEASE42_RULES) if rule == "swap"
-             else dict(DTR_RULES, doomed_throw_reselect=True))
+def test_a_sole_doomed_throw_is_finalized_and_the_next_decision_is_unchanged():
+    rules = dict(DTR_RULES, doomed_throw_reselect=True)
     d = DECISIONS["SJ"]
     rnd = yjqj(d["plays"])
     off = bot(False, rules, CountingEvaluator(), worlds=16, cls=SoleThrow)
@@ -115,8 +112,7 @@ def test_a_sole_doomed_throw_is_finalized_and_the_next_decision_is_unchanged(rul
     doomed = {k: v for k, v in record.items() if k.startswith("doomed_throw_")}
     assert doomed and doomed == {k: v for k, v in off.last_decision_record.items()
                                  if k.startswith("doomed_throw_")}
-    assert (doomed.get("doomed_throw_swap_applied") is True
-            or doomed.get("doomed_throw_reselect_fallback_forced") is True)
+    assert doomed.get("doomed_throw_reselect_fallback_forced") is True
     # the second decision of the sequence: the next seat, the full ballot again
     rnd.play(SEAT, played)
     off.sole = on.sole = None

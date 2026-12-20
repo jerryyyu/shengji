@@ -25,12 +25,12 @@ from shengji.train import pv_exact_endgame as exact
 from shengji.train import pv_search_policy as pv
 from shengji.train.policy_value_search import PolicyValueBot
 from test_pv_admission_rules import PRODUCTION_SHA, ZeroEvaluator, names, predict, production_package  # noqa: F401
-from test_pv_small_joker_lead import RELEASE42_ENV
+from pv_lead_fixtures import RELEASE38_ENV
 from test_pv_doomed_throw_reselect import (DECISIONS, DTR_RULES, RULE_KEYS, SEAT, Expire,
                                            HashNoiseEvaluator, draw, served, throw_loving_scores,
                                            yjqj)
 from test_pv_finish_lead import root
-from test_pv_small_joker_lead import _fresh_round
+from pv_lead_fixtures import _fresh_round
 from release_fixtures import RELEASE46, V92_CANDIDATE_ENV
 
 FLAG = "SHENGJI_PV_DOOMED_THROW_RESELECT_EXACT_GUARD"
@@ -38,9 +38,9 @@ DTR_FLAG = "SHENGJI_PV_DOOMED_THROW_RESELECT"
 GUARD_KEYS = {"doomed_throw_reselect_exact_guarded", "doomed_throw_reselect_exact_floor_excluded"}
 #: release 46's rule env without its belief worlds (whose package this
 #: package-free module cannot bind; `server/releases/r46.json` pins the served
-#: name with it): release 42 without its swap, plus the combo's exact and
+#: name with it): release 38 plus the combo's exact and
 #: declare rules and the re-select
-R46_ENV = {k: v for k, v in RELEASE42_ENV.items() if k != "SHENGJI_PV_DOOMED_THROW_SWAP"}
+R46_ENV = dict(RELEASE38_ENV)
 R46_ENV.update({k: v for k, v in V92_CANDIDATE_ENV.items()
                 if "BELIEF" not in k and "HISTORY" not in k},
                **{DTR_FLAG: "1", "SHENGJI_PV_VALUE_DECLARE": "1"})
@@ -60,14 +60,14 @@ def guard_bot(evaluator=None, worlds=64, seed=17, on=True, **rules):
 
 def select(bot, rnd, d, worlds, exact_stage, admitted=None, means=None, priors=None,
            check_budget=None):
-    """The decision's tail (`_select`, then `_swap_doomed_throw`) on a logged
+    """The decision's tail (`_select`, then `_played_cards`) on a logged
     ballot, as the exact lead stage runs it (``exact=True``) or the base pass."""
     admitted = d["admitted"] if admitted is None else admitted
     means = np.asarray(d["means"] if means is None else means, dtype=np.float64)
     priors = d["priors"] if priors is None else priors
     winner = bot._select(rnd, SEAT, admitted, means, worlds=worlds, check_budget=check_budget,
                          priors=priors, exact=exact_stage)
-    return winner, bot._swap_doomed_throw(rnd, SEAT, admitted[winner], worlds, check_budget)
+    return winner, bot._played_cards(admitted[winner])
 
 
 def sj_means(**overrides):
@@ -183,8 +183,8 @@ def test_the_doomed_test_is_skipped_when_nothing_could_replace_the_selection(mon
     assert (winner, played) == (1, ["CA"]) and len(calls) == 64
 
 
-@pytest.mark.parametrize("rules", [{"tiebreak_points": False}, {"lead_tiebreak_prior": True},
-                                   {"tiebreak_points": True}], ids=["bare", "lp+tb", "tb"])
+@pytest.mark.parametrize("rules", [{"tiebreak_points": False}, {"tiebreak_points": True}],
+                         ids=["bare", "tb"])
 def test_a_kept_selection_keeps_the_first_runs_selection_records(rules):
     """Two doomed throws rank first and second; the single that ties them is
     the alias of the second, so the ballot at the floor empties after two
@@ -205,7 +205,7 @@ def test_a_kept_selection_keeps_the_first_runs_selection_records(rules):
     assert record["doomed_throw_reselect_doomed_candidates"] == 2
     assert record["doomed_throw_reselect_forced_excluded"] == 1
     assert record["doomed_throw_reselect_fallback_forced"] is False
-    assert bot._tiebreak == clean._tiebreak and bot._lead_tiebreak == clean._lead_tiebreak
+    assert bot._tiebreak == clean._tiebreak
 
 
 def test_budget_expiry_abandons_the_guarded_reselect_as_dtr():

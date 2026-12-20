@@ -36,7 +36,7 @@ from shengji.ai.heuristic import HeuristicBot
 from shengji.engine.cards import RANKS
 from shengji.engine.round import Round
 from shengji.train import pv_search_policy as pv
-from test_pv_small_joker_lead import RELEASE42_ENV, RELEASE42_NAME
+from pv_lead_fixtures import RELEASE38_ENV, RELEASE38_NAME
 from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_SHA, ZeroEvaluator, names,
                                      production_package)  # noqa: F401
 from test_pv_value_declare import NTEvaluator, RaisingEvaluator, served
@@ -107,12 +107,12 @@ def fly_env():
 # ------------------------------------------------------------ (a) off: identity
 
 def test_release_names_and_defaults_unchanged_when_off(production_package):
-    assert names(RELEASE42_ENV) == [RELEASE42_NAME]
+    assert names(RELEASE38_ENV) == [RELEASE38_NAME]
     assert names(fly_env()) == [RELEASE43_NAME]
     for flag in (VDEF, ASAP):
         for raw in ("0", ""):
-            assert names({**RELEASE42_ENV, flag: raw}) == [RELEASE42_NAME]
-            assert names({**RELEASE42_ENV, VD: "1", flag: raw}) == names({**RELEASE42_ENV, VD: "1"})
+            assert names({**RELEASE38_ENV, flag: raw}) == [RELEASE38_NAME]
+            assert names({**RELEASE38_ENV, VD: "1", flag: raw}) == names({**RELEASE38_ENV, VD: "1"})
     config = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0)
     assert pv.recipe_digest(config) == "4a09aef5"
     payload = pv.recipe_payload(config)
@@ -170,10 +170,10 @@ def test_vdef_token_follows_vd_and_asap_takes_the_declare_slot(production_packag
     assert names({**env, VD: "1"}) == [RELEASE43_VD]
     assert names({**env, VD: "1", VDEF: "1"}) == [RELEASE43_VDEF]
     assert names({**env, ASAP: "1"}) == [RELEASE43_ASAP]
-    vdef, = names({**RELEASE42_ENV, VD: "1", VDEF: "1"})
-    assert vdef.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-vd-vdef-r")
-    asap, = names({**RELEASE42_ENV, ASAP: "1"})
-    assert asap.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-dts-asap-r")
+    vdef, = names({**RELEASE38_ENV, VD: "1", VDEF: "1"})
+    assert vdef.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-vd-vdef-r")
+    asap, = names({**RELEASE38_ENV, ASAP: "1"})
+    assert asap.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-asap-r")
     assert pv.RULE_TOKENS[-10:-3] == (("value_declare", "vd"), ("value_declare_every_first", "vdef"),
                                      ("value_declare_every", "vde"),
                                      ("value_declare_served_bury", "vdsb"),
@@ -209,9 +209,9 @@ def test_env_parses_the_flags():
 
 def test_vdef_requires_value_declare(production_package):
     with pytest.raises(pv.PVSearchPolicyError, match="requires value_declare"):
-        names({**RELEASE42_ENV, VDEF: "1"})
+        names({**RELEASE38_ENV, VDEF: "1"})
     with pytest.raises(pv.PVSearchPolicyError, match="requires value_declare"):
-        names({**RELEASE42_ENV, VD: "0", VDEF: "1"})
+        names({**RELEASE38_ENV, VD: "0", VDEF: "1"})
     with pytest.raises(pv.PVSearchPolicyError, match="requires value_declare"):
         pv.recipe_payload(pv.PVSearchConfig(checkpoint_sha256="f" * 64,
                                             value_declare_every_first=True))
@@ -224,7 +224,7 @@ def test_vdef_requires_value_declare(production_package):
 def test_every_gate_overlay_has_a_distinct_registered_identity(production_package):
     from shengji.eval import served_config
 
-    env = {**RELEASE42_ENV, VD: "1", VDEF: "1"}
+    env = {**RELEASE38_ENV, VD: "1", VDEF: "1"}
     baseline, = names(env)
     assert names({**env, VDE: "0"}) == [baseline]
     overlay = served_config.apply_overrides(env, ("vde",))
@@ -242,7 +242,7 @@ def test_every_gate_overlay_has_a_distinct_registered_identity(production_packag
 
 def test_every_gate_requires_value_declare(production_package):
     with pytest.raises(pv.PVSearchPolicyError, match="value_declare_every requires value_declare"):
-        names({**RELEASE42_ENV, VDE: "1"})
+        names({**RELEASE38_ENV, VDE: "1"})
     with pytest.raises(pv.PVSearchPolicyError, match="value_declare_every requires value_declare"):
         served(value_declare_every=True)
     with pytest.raises(pv.PVSearchPolicyError, match="value_declare_every must be a bool"):
@@ -319,7 +319,7 @@ def test_fixed_banker_extra_chance_reaches_server_search():
 
 def test_asap_is_exclusive_with_value_declare(production_package):
     with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
-        names({**RELEASE42_ENV, VD: "1", ASAP: "1"})
+        names({**RELEASE38_ENV, VD: "1", ASAP: "1"})
     with pytest.raises(pv.PVSearchPolicyError, match="exclusive"):
         pv.recipe_payload(pv.PVSearchConfig(checkpoint_sha256="f" * 64, value_declare=True,
                                             declare_asap_first=True))

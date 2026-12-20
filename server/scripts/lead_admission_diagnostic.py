@@ -28,7 +28,7 @@ always continues with the release-42 move.  At every LEAD with >= 2 legal action
            64 base worlds, _select
   g   full legal set on the 64 base worlds (served admitted first), _select -- upper reference only
 Each variant is executed for real and timed (admission + value pass + select, single thread).  The decision's shared
-cost (worlds, policy scores, heuristic anchor, doomed-throw swap) = served seconds - served admission/value/select time.
+cost (worlds, policy scores, heuristic anchor) = served seconds - served admission/value/select time.
 ref = 512 fresh worlds (independent sampler) on the union of every variant pick (selected and pure-argmax) and the
 full-set (64w) top 3.  regret(v) = ref(ref_best) - ref(pick_v): the value head's own expectation, NOT game value.
 Yields to /root/.claude-host.lock between positions and before every value batch.
@@ -50,7 +50,7 @@ from shengji.train.pv_search_policy import PVSearchBot, make_pv_search_bot, pv_e
 from shengji.train.policy_value_search import leading
 
 R42 = dict(admission_diversity=True, refusal_constraints=True, tiebreak_points=True,
-           lead_anchor=True, doomed_throw_swap=True)
+           lead_anchor=True)
 REF, TOP_REF, PRE_W = 512, 3, 8
 KS = (16, 24, 32)
 PRES = (16, 24)

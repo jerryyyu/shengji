@@ -74,10 +74,6 @@ lead, played through the engine's validation (a throw that world refuses plays
 its forced component), so the three responses are minimax moves instead of the
 heuristic's first-trick finish.  The tie rule then keeps the baseline lead unless
 the exact mean is strictly higher.  Same stage, deadline, node cap and fallback.
-``SHENGJI_PV_EXACT_LEAD_STRICT_SELECTION=1`` (token ``elst``, off by default)
-limits the completed exact lead's points and prior rules to equal maximal
-exact means. The baseline still uses its configured near-tie margins.
-Doomed-throw re-selection requires its exact-mean guard with this rule.
 Two DEV caps exist for a ceiling measurement that lifts those limits:
 ``SHENGJI_PV_EXACT_LEAD_MAX_SECONDS`` (the stage deadline, default
 ``EXACT_LEAD_LIMITS['max_seconds']``, token ``els<ms>``) and
@@ -267,78 +263,23 @@ payload, so every existing name (production:
 ``pv-search-491ee4bf-w64-k8-r4a09aef5-bury-hybrid-355958b4db25``) and slot 0
 are unchanged.  No model call is added.
 
-Optional lead selection rule (#676 online lead review, board A8), OFF BY DEFAULT:
-``SHENGJI_PV_LEAD_TIEBREAK_PRIOR=1`` -- only when the seat is LEADING, among the
-admitted candidates whose value mean is within ``lead_tiebreak_epsilon`` (0.02
-of a signed level, the same scale and constant as ``tiebreak_epsilon``) of the
-best, the one with the highest policy prior score (the admission's ranking
-score) is played; an exact prior tie keeps the argmax.  With
-``SHENGJI_PV_TIEBREAK_POINTS=1`` as well the rule is additive: the points rule
-runs first, unchanged, any selection it moves is kept, and the prior decides
-only on a lead where the points rule leaves the argmax in place (definition:
-`policy_value_search`).  ``0`` or ``1`` only; on, it enters the
-recipe digest with its epsilon and adds ``-lp`` to the name as the last rule
-token; off, it is absent from the payload, so every existing name and the
-served selection are unchanged.  No model call and no leaf rebuild is added.
-The prior rule itself costs nothing, so it needs no budget check; the points
-rule keeps its own deadline handling.
-
-Optional played-action rule (OXPS round 1, release 38), OFF BY DEFAULT:
-``SHENGJI_PV_DOOMED_THROW_SWAP=1`` -- on a LEAD whose selected action is a throw
-the engine refuses in EVERY sampled world with the same forced component, that
-component is played instead of the throw (the throw's leaf already is that
-component played, so the value is unchanged; only the public failed-throw notice
-and the cards it shows go away; definition: `policy_value_search`).  ``0`` or
-``1`` only; on, it enters the recipe digest and adds ``-dts`` to the name as the
-last rule token; off, it is absent from the payload, so every existing name
-(release 38: ``pv-search-491ee4bf-w64-k8-div-rc-tb-la-r7092480e-bury-hybrid-5517ddbd7457``)
-and the played action are unchanged.  No model call and no leaf rebuild is
-added; the W engine validations run under the play budget and, on expiry, the
-check abandons itself and the selected action is played.
-
-Optional admission exclusion (#676 online lead review fix 3, board #707 S4, was
-A9), OFF BY DEFAULT: ``SHENGJI_PV_SMALL_JOKER_GUARD=1`` -- on a LEAD where the
-seat holds a small joker and at least three other trumps while a big joker is
-still outstanding (not in its hand, not played, not in its own kitty: public
-information and its own holdings only), the single small-joker lead is dropped
-from the admission, slot 0 included (definition and evidence:
-`policy_value_search`).  ``0`` or ``1`` only; on, it enters the recipe digest and
-adds ``-sjg`` to the name as the last rule token; off, it is absent from the
-payload, so every existing name (release 38:
-``pv-search-491ee4bf-w64-k8-div-rc-tb-la-r7092480e-bury-hybrid-5517ddbd7457``)
-and the admitted ballot are unchanged.  No model call and no leaf rebuild is
-added.
-
 Optional lead admission width rule, OFF BY DEFAULT:
 ``SHENGJI_PV_WIDE_LEAD_ADMISSION=1`` -- when the acting seat LEADS
 (`policy_value_search.leading`) the policy admission shortlist is
 ``WIDE_LEAD_K`` (32) wide instead of ``candidates`` (8), through the same
-admission path (anchor slot 0, ``lead_anchor``, the diversity caps, the
-small-joker guard -- all as served, only K is larger); on a follow the decision
+admission path (anchor slot 0, ``lead_anchor``, the diversity caps -- all as
+served, only K is larger); on a follow the decision
 is the flag-off one, byte for byte (definition and evidence: `PVSearchBot`).
 ``0`` or ``1`` only; on, it enters the recipe digest with ``WIDE_LEAD_K`` and
 adds ``-wla`` to the name in the width slot, before ``-la``.  Off, every
 existing name (release 42 above) and every decision are unchanged.
 
-Optional late-hand finish admission, OFF BY DEFAULT:
-``SHENGJI_PV_FINISH_LEAD_ADMISSION=1`` adds at most ONE whole-hand lead when
-2--8 remaining cards share an effective suit and the unchanged ballot omits it.
-It preserves the anchor and all existing admitted actions, including forced
-extras. The capped pool also retains this candidate. Normal engine throw
-resolution, value scoring and selection still apply: it is NOT a must-play
-or a claim that the throw will stand. At W64 the extra value work is at most
-64 leaves with fixed W64, versus 1536 for widening K8 to K32. Local/host time still needs
-measurement. Off, the recipe/name/record do not change; on, the name adds
-``-fla`` and the recipe pins the eight-card limit.
-
-Optional selection rule replacing the played-action swap (YJQJ round 1, release
-42), OFF BY DEFAULT: ``SHENGJI_PV_DOOMED_THROW_RESELECT=1`` -- when the selected
-lead is a throw the swap would replace (refused in EVERY sampled world with one
-forced component), neither the throw nor its forced component is played: both
-are excluded and the bot's own selection rules re-select among the remaining
-admitted candidates (definition, record and budget semantics:
-`policy_value_search`).  ``0`` or ``1`` only; EXCLUSIVE with
-``SHENGJI_PV_DOOMED_THROW_SWAP`` (both on refuses); on,
+Optional doomed-throw selection rule, OFF BY DEFAULT:
+``SHENGJI_PV_DOOMED_THROW_RESELECT=1`` -- when the selected lead is a throw
+refused in EVERY sampled world with one forced component, neither the throw nor
+its forced component is played: both are excluded and the bot's own selection
+rules re-select among the remaining admitted candidates (definition, record and
+budget semantics: `policy_value_search`).  ``0`` or ``1`` only; on,
 it enters the recipe digest and adds ``-dtr`` to the name as the last rule
 token.  Off, it is absent from the payload, so every existing name (release 42
 above) and every decision are unchanged.  No model call and no leaf rebuild beyond the
@@ -700,7 +641,7 @@ gain ``leaf_first_trick`` (``"heuristic"`` / ``"policy"``) and
 leaves are untouched, so every existing name (release 44:
 ``pv-search-491ee4bf-w64-k8-div-rc-tb-la-dtr-vd-radd86676-bury-hybrid-6c1fb26b80e6``)
 and every decision are unchanged.  Rule token order:
-div, rc, rcec, whl, whd, bw, bwc, tb, wla, la, lp, dts, sjg, dtr, vd, vdef, vdsb, vdpw,
+div, rc, rcec, whl, whd, bw, bwc, tb, wla, la, dtr, vd, vdef, vdsb, vdpw,
 vdw, asap, lpft.
 
 Optional wide value-only bury chooser (#707 S15), OFF BY DEFAULT:
@@ -805,11 +746,10 @@ from .cwv_prior_admission import (CWVPriorAdmissionBot, load_prior_checked,
                                   prior_encoder_version, root_clone)
 from .policy_value_search import _cards_text
 from .policy_value_search import (ADMISSION_DEFAULTS, FORCED_EXTRA_SLOTS,
-                                  DOOMED_THROW_DEFAULTS, DOOMED_THROW_RESELECT_DEFAULTS,
+                                  DOOMED_THROW_RESELECT_DEFAULTS,
                                   DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS,
                                   LEAF_GREEDY_DEFAULTS, LEAF_GREEDY_REPLIES,
                                   LEAD_ANCHOR_DEFAULTS,
-                                  LEAD_TIEBREAK_DEFAULTS, SMALL_JOKER_GUARD_DEFAULTS,
                                   TIEBREAK_DEFAULTS, PolicyValueBot, leading)
 from .optional_stage import OptionalStage
 from . import value_declare as value_declare_model
@@ -877,11 +817,7 @@ SAMPLER_TOKENS = (("refusal_constraints", "rc"), ("refusal_event_complete", "rce
 TIEBREAK_RULE = {"TIEBREAK_POINTS": "tiebreak_points"}
 #: the optional anchor rule (`policy_value_search`): env flag -> recipe key
 LEAD_ANCHOR_RULE = {"LEAD_ANCHOR": "lead_anchor"}
-#: the optional lead selection rule (`policy_value_search`): env flag -> recipe key
-LEAD_TIEBREAK_RULE = {"LEAD_TIEBREAK_PRIOR": "lead_tiebreak_prior"}
-#: the optional played-action rule (`policy_value_search`): env flag -> recipe key
-DOOMED_THROW_RULE = {"DOOMED_THROW_SWAP": "doomed_throw_swap"}
-#: the optional selection rule replacing it (`policy_value_search`; exclusive with it)
+#: the optional doomed-throw selection rule (`policy_value_search`): env flag -> recipe key
 DOOMED_THROW_RESELECT_RULE = {"DOOMED_THROW_RESELECT": "doomed_throw_reselect"}
 #: its exact-stage guard (`policy_value_search`; requires it and ``exact_lead_endgame``)
 DOOMED_THROW_RESELECT_EXACT_GUARD_RULE = {
@@ -937,8 +873,6 @@ _LEAF_GREEDY_EXACT_SKIP_REQUIRES = (
     "leaf_greedy_finish_exact_skip requires leaf_greedy_finish and an exact stage "
     "(SHENGJI_PV_LEAF_GREEDY_FINISH_EXACT_SKIP=1 needs SHENGJI_PV_LEAF_GREEDY_FINISH=1 and "
     "SHENGJI_PV_EXACT_LEAD_ENDGAME=1 or SHENGJI_PV_EXACT_FOLLOW=1)")
-#: the optional single small-joker lead exclusion (`policy_value_search`, #707 S4)
-SMALL_JOKER_GUARD_RULE = {"SMALL_JOKER_GUARD": "small_joker_guard"}
 #: the optional lead admission width rule (`PVSearchBot._admission_k`)
 WIDE_LEAD_RULE = {"WIDE_LEAD_ADMISSION": "wide_lead_admission"}
 WIDE_LEAD_DEFAULTS = dict(wide_lead_admission=False)
@@ -969,8 +903,7 @@ DRAW_STAGES = ("base", "lead_confirm", "adaptive_worlds")
 DRAW_TALLY_FIELDS = ("draws", "belief_fallback", "history_fill_worlds",
                      "history_unchecked_worlds")
 #: the per-decision rule records the base finalization set; an abandon restores them
-LEAD_CONFIRM_RULE_STATE = ("_tiebreak", "_lead_tiebreak", "_doomed_throw", "_last_sampling")
-FINISH_LEAD_RULE = {"FINISH_LEAD_ADMISSION": "finish_lead_admission"}
+LEAD_CONFIRM_RULE_STATE = ("_tiebreak", "_doomed_throw", "_last_sampling")
 EXACT_LEAD_RULE = {"EXACT_LEAD_ENDGAME": "exact_lead_endgame"}
 EXACT_FOLLOW_RULE = {"EXACT_FOLLOW": "exact_follow"}
 EXACT_FOLLOW_POINTS_RULE = {"EXACT_FOLLOW_POINTS": "exact_follow_points"}
@@ -1024,7 +957,6 @@ EXACT_LEAD_CAP_DEFAULTS = dict(exact_lead_max_seconds=EXACT_LEAD_LIMITS["max_sec
 #: day (its name token is ``els<ms>``), and a per-world node cap up to 10**12
 EXACT_LEAD_MAX_SECONDS_RANGE = (0.001, 86400.0)
 EXACT_DEEP_MAX_NODES_RANGE = (1, 10**12)
-FINISH_LEAD_MAX_CARDS = 8
 #: the optional declaration rule (`PVSearchBot.decide_declare`, `value_declare`)
 VALUE_DECLARE_RULE = {"VALUE_DECLARE": "value_declare"}
 #: its parameters: sampled deals per evaluation, and the value margin (expected
@@ -1131,22 +1063,20 @@ _BURY_BELIEF_WORLDS_EXCLUSIVE = ("bury_belief_worlds is exclusive with bury_two_
                                  "(SHENGJI_PV_BURY_BELIEF_WORLDS=1 with SHENGJI_PV_BURY_TWO_STAGE=1)")
 #: every optional 0/1 rule flag, env suffix -> recipe key, and every name token in
 #: name order (admission rules, the sampler rules, selection, width -- the
-#: multi-card-lead width and the exclusive all-leads width --, public forced singleton, anchor, lead
-#: selection, played action, small-joker guard, adaptive worlds, its leads-only
-#: scope, the doomed-throw re-select, its exact-stage guard, the value
+#: multi-card-lead width and the exclusive all-leads width --, public forced singleton, anchor,
+#: the doomed-throw re-select, its exact-stage guard, the value
 #: declaration, its first-round gate, the served bury in its worlds, its
 #: pass-conditioned worlds, its wait option, the model-free first-round
 #: declaration, the policy-played value leaf, the greedy-finished value leaf,
 #: its exact-stage yield):
-#: div, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, fla, ele, elt, elp, elm, wla, efk12, pfs, la, lp, dts, sjg,
+#: div, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, ele, elt, elp, elm, wla, efk12, pfs, la,
 #: dtr, dtrx,
 #: vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx
 RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE,
               "PUBLIC_FORCED_SINGLETON": "public_forced_singleton",
               "PUBLIC_FORCED_SINGLETON_OFF_BALLOT": "public_forced_singleton_off_ballot",
               "POLICY_FALLBACK": "policy_fallback",
-              **LEAD_ANCHOR_RULE, **LEAD_TIEBREAK_RULE, **DOOMED_THROW_RULE,
-              **SMALL_JOKER_GUARD_RULE, **WIDE_LEAD_RULE,
+              **LEAD_ANCHOR_RULE, **WIDE_LEAD_RULE,
               "EARLY_FOLLOW_K12": "early_follow_k12",
               **DOOMED_THROW_RESELECT_RULE, **DOOMED_THROW_RESELECT_EXACT_GUARD_RULE,
               **VALUE_DECLARE_RULE,
@@ -1154,29 +1084,23 @@ RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE,
               **VALUE_DECLARE_PASS_WORLDS_RULE, **VALUE_DECLARE_WAIT_RULE,
               **DECLARE_ASAP_RULE, **LEAF_POLICY_RULE, **LEAF_GREEDY_RULE,
               **LEAF_GREEDY_EXACT_SKIP_RULE,
-              **FINISH_LEAD_RULE, **EXACT_LEAD_RULE,
+              **EXACT_LEAD_RULE,
               **EXACT_LEAD_VARIANT_RULES, **EXACT_LEAD_FULL_MINIMAX_RULE,
-              "EXACT_LEAD_STRICT_SELECTION": "exact_lead_strict_selection",
               **EXACT_FOLLOW_RULE, **EXACT_FOLLOW_POINTS_RULE,
               "EXACT_FOLLOW_ANYTIME_EIGHT": "exact_follow_anytime_eight",
               "EXACT_FOLLOW_EIGHT_WALL": "exact_follow_eight_wall"}
 RULES = RULE_FLAGS
 RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
-                                                   ("finish_lead_admission", "fla"),
                                                    ("exact_lead_endgame", "ele"),
                                                    ("exact_lead_tie_baseline", "elt"),
                                                    ("exact_lead_policy_first", "elp"),
                                                    ("exact_lead_full_minimax", "elm"),
-                                                   ("exact_lead_strict_selection", "elst"),
                                                    ("wide_lead_admission", "wla"),
                                                    ("early_follow_k12", "efk12"),
                                                    ("public_forced_singleton", "pfs"),
                                                    ("public_forced_singleton_off_ballot", "pfso"),
                                                    ("policy_fallback", "pfb"),
                                                    ("lead_anchor", "la"),
-                                                   ("lead_tiebreak_prior", "lp"),
-                                                   ("doomed_throw_swap", "dts"),
-                                                   ("small_joker_guard", "sjg"),
                                                    ("doomed_throw_reselect", "dtr"),
                                                    ("doomed_throw_reselect_exact_guard", "dtrx"),
                                                    ("value_declare", "vd"),
@@ -1314,8 +1238,6 @@ def require_value_means(bot, consumer):
     return bot
 
 
-_DOOMED_THROW_EXCLUSIVE = ("doomed_throw_swap and doomed_throw_reselect are exclusive "
-                           "(SHENGJI_PV_DOOMED_THROW_SWAP=1 with SHENGJI_PV_DOOMED_THROW_RESELECT=1)")
 #: the fallback record's ``error_message`` is the exception text cut to this
 #: many characters (#707 S9)
 ERROR_MESSAGE_MAX = 200
@@ -1425,17 +1347,10 @@ class PVSearchConfig:
     tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"]
     # the optional anchor rule (#676 online lead review); the same contract
     lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"]
-    # the optional lead selection rule (board A8); the same contract
-    lead_tiebreak_prior: bool = LEAD_TIEBREAK_DEFAULTS["lead_tiebreak_prior"]
-    # the optional played-action rule (OXPS r1 doomed throw); the same contract
-    doomed_throw_swap: bool = DOOMED_THROW_DEFAULTS["doomed_throw_swap"]
-    # the optional single small-joker lead exclusion (#707 S4); the same contract
-    small_joker_guard: bool = SMALL_JOKER_GUARD_DEFAULTS["small_joker_guard"]
     # the optional lead admission width; the same contract
     wide_lead_admission: bool = WIDE_LEAD_DEFAULTS["wide_lead_admission"]
     # its width (module docstring); the default is the payload's long-standing 32
     wide_lead_k: int = WIDE_LEAD_K
-    finish_lead_admission: bool = False
     exact_lead_endgame: bool = False
     # its two optional variants (module docstring); each requires it
     exact_lead_tie_baseline: bool = False
@@ -1444,7 +1359,6 @@ class PVSearchConfig:
     exact_deep_cards: int = 0
     # its full-trick variant (module docstring); needs it and the tie rule
     exact_lead_full_minimax: bool = False
-    exact_lead_strict_selection: bool = False
     # DEV caps of the exact lead stage (``EXACT_LEAD_CAP_PARAMS``): the stage
     # deadline (needs ``exact_lead_endgame``) and the deeper rule's per-world
     # node cap (needs ``exact_deep_cards``); at their defaults ABSENT from the payload
@@ -1461,7 +1375,7 @@ class PVSearchConfig:
     exact_follow_points: bool = False
     exact_follow_anytime_eight: bool = False
     exact_follow_eight_wall: bool = False
-    # the optional selection rule replacing the swap (exclusive with it); the same contract
+    # the optional doomed-throw selection rule; the same contract
     doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"]
     # its exact-stage guard (requires it and ``exact_lead_endgame``); the same contract
     doomed_throw_reselect_exact_guard: bool = \
@@ -1622,15 +1536,6 @@ def _check_exact_lead_full_minimax(config) -> None:
         raise PVSearchPolicyError(_EXACT_LEAD_FULL_MINIMAX_REQUIRES)
 
 
-def _check_exact_lead_strict_selection(enabled, *, exact_lead_endgame, doomed_throw_reselect,
-                                       doomed_throw_reselect_exact_guard) -> None:
-    if type(enabled) is not bool:
-        raise PVSearchPolicyError("exact_lead_strict_selection must be a bool")
-    if enabled and not exact_lead_endgame:
-        raise PVSearchPolicyError("exact_lead_strict_selection requires exact_lead_endgame")
-    if enabled and doomed_throw_reselect and not doomed_throw_reselect_exact_guard:
-        raise PVSearchPolicyError(
-            "exact_lead_strict_selection requires doomed_throw_reselect_exact_guard with doomed_throw_reselect")
 
 
 def _check_exact_lead_caps(config) -> tuple[bool, bool]:
@@ -1942,18 +1847,8 @@ def recipe_payload(config: PVSearchConfig) -> dict:
     if config.exact_lead_policy_first:
         payload['exact_lead_policy_first_limits'] = EXACT_LEAD_POLICY_LIMITS
     _check_exact_lead_full_minimax(config)
-    _check_exact_lead_strict_selection(
-        config.exact_lead_strict_selection, exact_lead_endgame=config.exact_lead_endgame,
-        doomed_throw_reselect=config.doomed_throw_reselect,
-        doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard)
     if config.exact_lead_full_minimax:
         payload['exact_lead_first_trick'] = EXACT_LEAD_FIRST_TRICK_MINIMAX
-    if config.finish_lead_admission:
-        payload['finish_lead_max_cards'] = FINISH_LEAD_MAX_CARDS
-    if config.lead_tiebreak_prior:
-        payload["lead_tiebreak_epsilon"] = LEAD_TIEBREAK_DEFAULTS["lead_tiebreak_epsilon"]
-    if config.doomed_throw_swap and config.doomed_throw_reselect:
-        raise PVSearchPolicyError(_DOOMED_THROW_EXCLUSIVE)
     if config.doomed_throw_reselect_exact_guard:
         if not (config.doomed_throw_reselect and config.exact_lead_endgame):
             raise PVSearchPolicyError(_DOOMED_THROW_RESELECT_EXACT_GUARD_REQUIRES)
@@ -2146,7 +2041,7 @@ class PVSearchBot(PolicyValueBot):
     LEAD (`leading`: no play yet in the trick) the admission width is
     ``max(candidates, WIDE_LEAD_K)`` (32 against the served 8), decided in
     `_admission_k`, i.e. inside the harness's own `_admit`: slot 0 (the
-    heuristic anchor, ``lead_anchor``'s replacement, the small-joker guard's),
+    heuristic anchor or ``lead_anchor``'s replacement),
     the ``admission_diversity`` caps and back-fill all run exactly as served,
     only with the wider K, so the ballot is
     what a ``candidates=32`` recipe admits on that lead.  On a FOLLOW the width
@@ -2197,7 +2092,7 @@ class PVSearchBot(PolicyValueBot):
     mean and is the selected index; ``value_means`` is otherwise the base pass's.
     """
 
-    # class-level OFF default (as `small_joker_guard`): a bare instance built
+    # class-level OFF defaults: a bare instance built
     # without __init__ takes the served path
     wide_lead_admission = WIDE_LEAD_DEFAULTS["wide_lead_admission"]
     early_follow_k12 = False
@@ -2269,7 +2164,6 @@ class PVSearchBot(PolicyValueBot):
     exact_lead_policy_first = False
     exact_deep_cards = 0
     exact_lead_full_minimax = False
-    exact_lead_strict_selection = False
     #: the exact lead stage's DEV caps: class-level defaults, instance state only
     #: when lifted
     exact_lead_max_seconds = EXACT_LEAD_CAP_DEFAULTS["exact_lead_max_seconds"]
@@ -2309,9 +2203,6 @@ class PVSearchBot(PolicyValueBot):
                          admission_diversity=config.admission_diversity,
                          tiebreak_points=config.tiebreak_points,
                          lead_anchor=config.lead_anchor,
-                         lead_tiebreak_prior=config.lead_tiebreak_prior,
-                         doomed_throw_swap=config.doomed_throw_swap,
-                         small_joker_guard=config.small_joker_guard,
                          doomed_throw_reselect=config.doomed_throw_reselect,
                          doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard,
                          public_forced_singleton=config.public_forced_singleton,
@@ -2391,9 +2282,6 @@ class PVSearchBot(PolicyValueBot):
         self.early_follow_k12 = config.early_follow_k12
         if _check_wide_lead_k(config) != WIDE_LEAD_K:
             self.wide_lead_k = config.wide_lead_k
-        if type(config.finish_lead_admission) is not bool:
-            raise PVSearchPolicyError('finish_lead_admission must be a bool')
-        self.finish_lead_admission = config.finish_lead_admission
         if type(config.exact_lead_endgame) is not bool:
             raise PVSearchPolicyError('exact_lead_endgame must be a bool')
         self.exact_lead_endgame = config.exact_lead_endgame
@@ -2417,12 +2305,6 @@ class PVSearchBot(PolicyValueBot):
         if config.exact_lead_full_minimax:
             # instance state only when on, as the variants above
             self.exact_lead_full_minimax = True
-        _check_exact_lead_strict_selection(
-            config.exact_lead_strict_selection, exact_lead_endgame=config.exact_lead_endgame,
-            doomed_throw_reselect=config.doomed_throw_reselect,
-            doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard)
-        if config.exact_lead_strict_selection:
-            self.exact_lead_strict_selection = True
         lifted_seconds, lifted_nodes = _check_exact_lead_caps(config)
         if lifted_seconds:
             self.exact_lead_max_seconds = float(config.exact_lead_max_seconds)
@@ -2450,7 +2332,6 @@ class PVSearchBot(PolicyValueBot):
         self.exact_follow_eight_wall = config.exact_follow_eight_wall
         self.exact_follow_points = config.exact_follow_points
         self._exact_follow_state = None
-        self._finish_lead_added = False
         self._wide_lead = None
         if config.doomed_throw_reselect_exact_guard and not config.exact_lead_endgame:
             raise PVSearchPolicyError(_DOOMED_THROW_RESELECT_EXACT_GUARD_REQUIRES)
@@ -3474,43 +3355,7 @@ class PVSearchBot(PolicyValueBot):
         """The scored set: the capped legal enumeration (``self.cap``, labelled by
         ``legal_complete``/``legal_count`` -- never exhaustive by assumption) with
         ``must_include`` forced in."""
-        extra = self._finish_lead_action(rnd, seat)
-        return enumerate_legal(rnd, seat, cap=self.cap,
-                               must_include=list(must_include) + ([extra] if extra else []))
-
-    def _finish_lead_action(self, rnd, seat):
-        """One bounded hypothesis, not a must-play rule or a safe-throw claim.
-
-        Price the whole hand alongside the unchanged ballot. Engine resolution
-        and the normal value/selection path still decide whether it is useful.
-        """
-        if not self.finish_lead_admission or not leading(rnd):
-            return None
-        hand = rnd.hands[seat]
-        if not 2 <= len(hand) <= FINISH_LEAD_MAX_CARDS:
-            return None
-        if len({rnd.ordering.eff_suit(c) for c in hand}) != 1:
-            return None
-        return sorted(hand)
-
-    def _admit(self, rnd, seat, actions, preferences, anchor_index):
-        """Indices (into ``actions``) the value head prices -- the FINAL ballot: the
-        anchor first, then the policy's best scores, ``self.candidates`` in all, then
-        any forced-component extras -- the harness's own admission
-        (`PolicyValueBot._admit`; the worlds and the deadline reach it through the
-        admission context `_search` sets).  A wrapper that captures the ballot here
-        (the trajectory mixin, a hook override) captures everything the value head
-        will price."""
-        chosen = super()._admit(rnd, seat, actions, preferences, anchor_index)
-        self._finish_lead_added = False
-        finish = self._finish_lead_action(rnd, seat)
-        if finish:
-            for i, action in enumerate(actions):
-                if sorted(action) == finish and i not in chosen and np.isfinite(preferences[i]):
-                    chosen = list(chosen) + [i]
-                    self._finish_lead_added = True
-                    break
-        return chosen
+        return enumerate_legal(rnd, seat, cap=self.cap, must_include=list(must_include))
 
     def _wide_early_follow(self, rnd):
         # The history counts completed tricks. Reserve exact roots for their
@@ -3540,8 +3385,6 @@ class PVSearchBot(PolicyValueBot):
 
     def _admission_record(self):
         record = super()._admission_record()
-        if self.finish_lead_admission:
-            record['finish_lead_admission_added'] = self._finish_lead_added
         if self.wide_lead_admission and self._wide_lead is not None:
             record.update(self._wide_lead)
         return record
@@ -3610,8 +3453,7 @@ class PVSearchBot(PolicyValueBot):
         # included -- is bounded.
         draw_keys = getattr(self, "_draw_keys", None) or ()
         budgeted = [i for i in chosen if tuple(sorted(actions[i])) not in draw_keys]
-        finish_extra = int(self.finish_lead_admission and self._finish_lead_added)
-        if len(budgeted) > self._adaptive["k_used"] + FORCED_EXTRA_SLOTS + finish_extra \
+        if len(budgeted) > self._adaptive["k_used"] + FORCED_EXTRA_SLOTS \
                 or self._adaptive["k_used"] > self._candidate_limit(rnd):
             raise PVSearchPolicyError("admission exceeded the candidate budget",
                                       stage="admission_budget")
@@ -3643,9 +3485,9 @@ class PVSearchBot(PolicyValueBot):
             # pick and the served pass it captured; the pick stands unless depth evidence
             # switches it
             winner = reroot.apply(self, rnd, seat, admitted, means, winner, check_budget)
-        # the optional doomed-throw swap changes only the cards played, never the
+        # a doomed-throw re-selection fallback changes only the cards played, never the
         # selection (``selected_index`` and ``value_means`` still describe the search)
-        played = self._swap_doomed_throw(rnd, seat, admitted[winner], worlds, check_budget)
+        played = self._played_cards(admitted[winner])
         if self.exact_lead_endgame:
             means, batches, winner, played, evaluations = self._exact_lead_decision(
                 rnd, seat, admitted, worlds, started, check_budget,
@@ -3814,7 +3656,6 @@ class PVSearchBot(PolicyValueBot):
             **self._admission_record(),
             **self._sampler_record(),
             **self._tiebreak_record(),
-            **self._lead_tiebreak_record(),
             **self._doomed_throw_record(),
             **self._leaf_greedy_record(),
             **({"leaf_greedy_finish_exact_skipped": bool(self._leaf_greedy_exact_skipped)}
@@ -4120,15 +3961,9 @@ class PVSearchBot(PolicyValueBot):
             stage.guard()
             # ``exact=True``: the doomed-throw re-select's exact-stage guard
             # (`policy_value_search`) floors its replacements at this selection's mean
-            selection_means = means
-            if self.exact_lead_strict_selection:
-                if not np.isfinite(means).all():
-                    raise PVSearchPolicyError("exact lead selection requires finite means")
-                # Keep the solver values for the baseline comparison and trace.
-                selection_means = np.where(means == means.max(), means, -np.inf)
-            winner = self._select(rnd, seat, admitted, selection_means, worlds=worlds,
+            winner = self._select(rnd, seat, admitted, means, worlds=worlds,
                                   check_budget=stage.guard, priors=priors, exact=True)
-            played = self._swap_doomed_throw(rnd, seat, admitted[winner], worlds, stage.guard)
+            played = self._played_cards(admitted[winner])
             stage.guard()
             if self.exact_lead_tie_baseline and not means[winner] > means[base[2]]:
                 # the ``elt`` variant: no strict exact improvement keeps the
@@ -4629,18 +4464,13 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        admission_diversity: bool = ADMISSION_DEFAULTS["admission_diversity"],
                        tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"],
                        lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
-                       lead_tiebreak_prior: bool = LEAD_TIEBREAK_DEFAULTS["lead_tiebreak_prior"],
-                       doomed_throw_swap: bool = DOOMED_THROW_DEFAULTS["doomed_throw_swap"],
-                       small_joker_guard: bool = SMALL_JOKER_GUARD_DEFAULTS["small_joker_guard"],
                        wide_lead_admission: bool = WIDE_LEAD_DEFAULTS["wide_lead_admission"],
                        early_follow_k12: bool = False,
-                       finish_lead_admission: bool = False,
                        exact_lead_endgame: bool = False,
                        exact_lead_tie_baseline: bool = False,
                        exact_lead_policy_first: bool = False,
                        exact_deep_cards: int = 0,
                        exact_lead_full_minimax: bool = False,
-                       exact_lead_strict_selection: bool = False,
                        exact_lead_max_seconds: float = EXACT_LEAD_CAP_DEFAULTS["exact_lead_max_seconds"],
                        exact_deep_max_nodes: int = EXACT_LEAD_CAP_DEFAULTS["exact_deep_max_nodes"],
                        exact_follow: bool = False,
@@ -4724,18 +4554,13 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             admission_diversity=admission_diversity,
                             tiebreak_points=tiebreak_points,
                             lead_anchor=lead_anchor,
-                            lead_tiebreak_prior=lead_tiebreak_prior,
-                            doomed_throw_swap=doomed_throw_swap,
-                            small_joker_guard=small_joker_guard,
                             wide_lead_admission=wide_lead_admission,
                             early_follow_k12=early_follow_k12,
-                            finish_lead_admission=finish_lead_admission,
                             exact_lead_endgame=exact_lead_endgame,
                             exact_lead_tie_baseline=exact_lead_tie_baseline,
                             exact_lead_policy_first=exact_lead_policy_first,
                             exact_deep_cards=exact_deep_cards,
                             exact_lead_full_minimax=exact_lead_full_minimax,
-                            exact_lead_strict_selection=exact_lead_strict_selection,
                             exact_lead_max_seconds=exact_lead_max_seconds,
                             exact_deep_max_nodes=exact_deep_max_nodes,
                             exact_follow=exact_follow,
@@ -4866,18 +4691,13 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         admission_diversity: bool = ADMISSION_DEFAULTS["admission_diversity"],
                         tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"],
                         lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
-                        lead_tiebreak_prior: bool = LEAD_TIEBREAK_DEFAULTS["lead_tiebreak_prior"],
-                        doomed_throw_swap: bool = DOOMED_THROW_DEFAULTS["doomed_throw_swap"],
-                        small_joker_guard: bool = SMALL_JOKER_GUARD_DEFAULTS["small_joker_guard"],
                         wide_lead_admission: bool = WIDE_LEAD_DEFAULTS["wide_lead_admission"],
                         early_follow_k12: bool = False,
-                        finish_lead_admission: bool = False,
                         exact_lead_endgame: bool = False,
                         exact_lead_tie_baseline: bool = False,
                         exact_lead_policy_first: bool = False,
                         exact_deep_cards: int = 0,
                         exact_lead_full_minimax: bool = False,
-                        exact_lead_strict_selection: bool = False,
                         exact_lead_max_seconds: float = EXACT_LEAD_CAP_DEFAULTS["exact_lead_max_seconds"],
                         exact_deep_max_nodes: int = EXACT_LEAD_CAP_DEFAULTS["exact_deep_max_nodes"],
                         exact_follow: bool = False,
@@ -4945,18 +4765,13 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             admission_diversity=admission_diversity,
                             tiebreak_points=tiebreak_points,
                             lead_anchor=lead_anchor,
-                            lead_tiebreak_prior=lead_tiebreak_prior,
-                            doomed_throw_swap=doomed_throw_swap,
-                            small_joker_guard=small_joker_guard,
                             wide_lead_admission=wide_lead_admission,
                             early_follow_k12=early_follow_k12,
-                            finish_lead_admission=finish_lead_admission,
                             exact_lead_endgame=exact_lead_endgame,
                             exact_lead_tie_baseline=exact_lead_tie_baseline,
                             exact_lead_policy_first=exact_lead_policy_first,
                             exact_deep_cards=exact_deep_cards,
                             exact_lead_full_minimax=exact_lead_full_minimax,
-                            exact_lead_strict_selection=exact_lead_strict_selection,
                             exact_lead_max_seconds=exact_lead_max_seconds,
                             exact_deep_max_nodes=exact_deep_max_nodes,
                             exact_follow=exact_follow,
@@ -5082,18 +4897,13 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                admission_diversity=config.admission_diversity,
                                tiebreak_points=config.tiebreak_points,
                                lead_anchor=config.lead_anchor,
-                               lead_tiebreak_prior=config.lead_tiebreak_prior,
-                               doomed_throw_swap=config.doomed_throw_swap,
-                               small_joker_guard=config.small_joker_guard,
                                wide_lead_admission=config.wide_lead_admission,
                                early_follow_k12=config.early_follow_k12,
-                               finish_lead_admission=config.finish_lead_admission,
                                exact_lead_endgame=config.exact_lead_endgame,
                                exact_lead_tie_baseline=config.exact_lead_tie_baseline,
                                exact_lead_policy_first=config.exact_lead_policy_first,
                                exact_deep_cards=config.exact_deep_cards,
                                exact_lead_full_minimax=config.exact_lead_full_minimax,
-                               exact_lead_strict_selection=config.exact_lead_strict_selection,
                                exact_lead_max_seconds=config.exact_lead_max_seconds,
                                exact_deep_max_nodes=config.exact_deep_max_nodes,
                                exact_follow=config.exact_follow,
@@ -5153,9 +4963,8 @@ def pv_env_recipe(environ=None) -> dict:
     ``_REFUSAL_EVENT_COMPLETE`` / ``_WORLD_HISTORY_LEGAL`` / ``_WORLD_HISTORY_DRAW`` /
     ``_WORLD_HISTORY_THROWS`` (needs ``_WORLD_HISTORY_LEGAL=1``) /
     ``_BELIEF_WORLDS`` / ``_BELIEF_CAPACITY`` / ``_BELIEF_DECLARATIONS`` (needs ``_BELIEF_WORLDS=1``) /
-    ``_TIEBREAK_POINTS`` / ``_LEAD_ANCHOR`` / ``_LEAD_TIEBREAK_PRIOR`` /
-    ``_DOOMED_THROW_SWAP`` / ``_SMALL_JOKER_GUARD`` /
-    ``_WIDE_LEAD_ADMISSION`` / ``_FINISH_LEAD_ADMISSION`` / ``_EXACT_LEAD_ENDGAME`` /
+    ``_TIEBREAK_POINTS`` / ``_LEAD_ANCHOR`` /
+    ``_WIDE_LEAD_ADMISSION`` / ``_EXACT_LEAD_ENDGAME`` /
     ``_EXACT_LEAD_TIE_BASELINE`` / ``_EXACT_LEAD_POLICY_FIRST`` / ``_EXACT_LEAD_FULL_MINIMAX``
     (needs ``_EXACT_DEEP_CARDS`` and ``_EXACT_LEAD_TIE_BASELINE=1``) / ``_DOOMED_THROW_RESELECT`` /
     ``_DOOMED_THROW_RESELECT_EXACT_GUARD`` (needs ``_DOOMED_THROW_RESELECT=1`` and
@@ -5233,10 +5042,6 @@ def pv_env_recipe(environ=None) -> dict:
             raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} must be 0 or 1, not {raw!r}")
         if raw == "1":
             recipe[key] = True
-    _check_exact_lead_strict_selection(
-        recipe.get("exact_lead_strict_selection", False), exact_lead_endgame=recipe.get("exact_lead_endgame"),
-        doomed_throw_reselect=recipe.get("doomed_throw_reselect"),
-        doomed_throw_reselect_exact_guard=recipe.get("doomed_throw_reselect_exact_guard"))
     if recipe.get("public_forced_singleton") and not recipe.get("doomed_throw_reselect_exact_guard"):
         raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_REQUIRES)
     if recipe.get("public_forced_singleton_off_ballot") and not recipe.get("public_forced_singleton"):

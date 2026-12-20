@@ -34,7 +34,7 @@ from test_policy_world_search import state
 from test_pv_admission_rules import (PRODUCTION_ENV, PRODUCTION_NAME, PRODUCTION_SHA,
                                      ZeroEvaluator, legacy_admission, names, predict,
                                      production_package)  # noqa: F401
-from test_pv_doomed_throw_swap import follow_position
+from pv_lead_fixtures import follow_position
 
 RULE_KEYS = {"lead_anchor_applied", "lead_anchor_from", "lead_anchor_to", "lead_anchor_source"}
 

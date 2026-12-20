@@ -29,7 +29,7 @@ from test_pv_admission_rules import names, predict, production_package  # noqa: 
 from test_pv_doomed_throw_reselect import HashNoiseEvaluator, throw_loving_scores
 from test_pv_leaf_greedy_finish import LEAF_KEYS, LGF_ENV, R46_RULES, leaf_bot
 from test_pv_leaf_greedy_finish_exact_skip import LGFX_ENV
-from test_pv_small_joker_lead import _fresh_round
+from pv_lead_fixtures import _fresh_round
 from test_policy_world_search import state
 
 ENV = "SHENGJI_PV_LEAF_GREEDY_TOP"
@@ -196,20 +196,19 @@ def _four_singletons():
     return rnd, seat, actions, [([list(h) for h in rnd.hands], list(rnd.buried))]
 
 
-def test_an_expired_finish_keeps_the_plain_near_tie_choice():
-    """Four singletons, one world, a zero evaluator (every mean ties), the lead
-    prior rule: the plain means select the highest prior, position 3; an expired
-    finish must not prune position 3 away."""
+def test_an_expired_finish_keeps_the_plain_means():
+    """Four singletons, one world, a zero evaluator (every mean ties): an
+    expired finish publishes the plain means for every position, so no
+    position is pruned away and the selection is the plain one."""
     rnd, seat, actions, worlds = _four_singletons()
-    bot = leaf_bot(worlds=1, leaf_greedy_top=3, leaf_greedy_deadline_ms=1, lead_tiebreak_prior=True)
+    bot = leaf_bot(worlds=1, leaf_greedy_top=3, leaf_greedy_deadline_ms=1)
     bot._leaf_greedy_deadline_at = float("-inf")
     means, _ = bot._value_means(rnd, seat, actions, worlds)
     assert bot._leaf_greedy["deadline_cut"] == 3
     plain = np.asarray(bot._leaf_greedy_top["leaf_greedy_top_plain_means"])
     assert np.array_equal(means, plain)
-    priors = np.arange(4, dtype=float)
-    assert bot._select(rnd, seat, actions, means, worlds, priors=priors) == \
-        bot._select(rnd, seat, actions, plain, worlds, priors=priors) == 3
+    assert bot._select(rnd, seat, actions, means, worlds) == \
+        bot._select(rnd, seat, actions, plain, worlds) == 0
 
 
 def test_value_matrix_is_the_served_accumulator_under_top_m():

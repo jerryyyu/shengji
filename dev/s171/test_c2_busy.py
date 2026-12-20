@@ -315,3 +315,44 @@ def _room_events(room, pooled):
         }
     for phase, seconds in zip(room["timing_phases"], room["timings"], strict=True):
         yield {"e": "bot_timing", "acted": True, "t": 102, "phase": phase, "compute_seconds": seconds}
+
+
+def test_reserved_clock_and_report_consumer(tmp_path):
+    import c2_transfer as transfer
+
+    pins = {}
+    for name in transfer.arm_ids("fixture1", 2):
+        path = tmp_path / name
+        path.mkdir()
+        report = _busy_report(name.startswith("pooled-"))
+        report.update(run_id=name, clock_offset=0.001)
+        clock = {"run_id": name, "start_ns": [[0, 2000000]] * 3, "end_ns": [[500000, 1500000]] * 3}
+        (path / "report.json").write_text(json.dumps(report))
+        (path / "clock.json").write_text(json.dumps(clock))
+        pins[name] = transfer.arm_seal(path)
+
+    def read():
+        return transfer.compare(tmp_path, pins, token="fixture1", pairs=2, policies=("served", "pooled"))
+
+    assert read()["tails"]["candidate"]["mid"]["n"] == 2000
+    original = pins.copy()
+    for key in tuple(pins)[2:]:
+        pins.pop(key)
+    with pytest.raises(ValueError, match="incomplete"):
+        read()
+    pins = original
+    name = "pooled-fixture10001"
+    path = tmp_path / name
+    clock = json.loads((path / "clock.json").read_text())
+    for change, message in [
+        ({"run_id": "pooled-fixture10000"}, "wrong reserved"),
+        ({"start_ns": []}, "missing clock"),
+        ({"end_ns": [[0, True]] * 3}, "invalid clock"),
+        ({"end_ns": [[0, 500000]] * 3}, "offset mismatch"),
+    ]:
+        (path / "clock.json").write_text(json.dumps({**clock, **change}))
+        with pytest.raises(ValueError, match="seal mismatch"):
+            read()
+        pins[name] = transfer.arm_seal(path)
+        with pytest.raises(ValueError, match=message):
+            read()

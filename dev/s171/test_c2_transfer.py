@@ -125,3 +125,24 @@ def test_controller_binds_arm_and_refuses_incomplete_handoff(monkeypatch, tmp_pa
 def test_clock_requires_private_proxy(url):
     with pytest.raises(ValueError, match="loopback"):
         transfer.Transfer("baseline-12345678", local, shutil.copyfile, url=url)
+
+
+def test_collect_seals_only_successful_fresh_output(tmp_path, monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(transfer.Transfer, "clock", lambda self: [(0, 1)] * 3)
+    guest = transfer.Transfer("baseline-12345678", local, shutil.copyfile, url="http://127.0.0.1:8888")
+
+    async def drive(output, policy):
+        (output / "report.json").write_text("{}")
+        (output / "clock.json").write_text("{}")
+        return int(policy != "served")
+
+    monkeypatch.setattr(guest, "drive", drive)
+    with pytest.raises(ValueError, match="invalid guest workload"):
+        asyncio.run(guest.collect(tmp_path, "wrong"))
+    with pytest.raises(FileExistsError):
+        asyncio.run(guest.collect(tmp_path, "served"))
+    root = tmp_path / "fresh"
+    root.mkdir()
+    assert asyncio.run(guest.collect(root, "served")) == transfer.arm_seal(root / guest.dest.name)

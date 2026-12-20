@@ -142,6 +142,13 @@ class Transfer:
         self.stopped = False
         self.end: list[tuple[int, int]] = []
 
+    async def collect(self, root: Path, policy: str) -> str:
+        output = root / self.dest.name
+        output.mkdir(mode=0o700)
+        if await self.drive(output, policy) != 0:
+            raise ValueError("invalid guest workload")
+        return arm_seal(output)
+
     async def drive(self, output: Path, policy: str) -> int:
         c2_busy = import_module("c2_busy")
 
@@ -207,6 +214,69 @@ class Transfer:
         pin = self.pending.pop(room)
         self.get(self.dest / "logs" / target.name, target)
         return pin
+
+
+def arm_ids(token: str, pairs: int) -> list[str]:
+    if not re.fullmatch("[a-z0-9]{8,24}", token) or type(pairs) is not int or not 1 <= pairs <= 9999:
+        raise ValueError("invalid reservation")
+    return [f"{arm}-{token}{index:04d}" for index in range(pairs) for arm in ("baseline", "pooled")]
+
+
+def _payload(path: Path) -> bytes:
+    if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= 16 * 1024**2:
+        raise ValueError("invalid arm artifact")
+    return path.read_bytes()
+
+
+def arm_seal(output: Path) -> str:
+    """Bind the two consumer inputs at handoff before the next guest starts."""
+    directory(output.name)
+    if output.is_symlink():
+        raise ValueError("aliased arm")
+    return _digest(output.name, _payload(output / "report.json"), _payload(output / "clock.json"))
+
+
+def _digest(name: str, report: bytes, clock: bytes) -> str:
+    digest = sha256(name.encode())
+    digest.update(sha256(report).digest())
+    digest.update(sha256(clock).digest())
+    return digest.hexdigest()
+
+
+def _clock_bounds(rows: object) -> list[tuple[int, int]]:
+    if not isinstance(rows, list) or len(rows) != 3:
+        raise ValueError("missing clock probes")
+    bounds = []
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 2 or any(type(n) is not int for n in row) or row[0] > row[1]:
+            raise ValueError("invalid clock bracket")
+        bounds.append((row[0], row[1]))
+    return bounds
+
+
+def _read_arm(output: Path, pin: str) -> dict[str, Any]:
+    if output.is_symlink():
+        raise ValueError("aliased arm")
+    raw = _payload(output / "report.json")
+    witness = _payload(output / "clock.json")
+    if _digest(output.name, raw, witness) != pin:
+        raise ValueError("arm seal mismatch")
+    report, clock = json.loads(raw), json.loads(witness)
+    if report["run_id"] != output.name or clock["run_id"] != output.name:
+        raise ValueError("wrong reserved arm")
+    probes = _clock_bounds(clock["start_ns"]) + _clock_bounds(clock["end_ns"])
+    if type(report["clock_offset"]) not in (float, int) or Transfer.offset(probes) != report["clock_offset"]:
+        raise ValueError("clock offset mismatch")
+    return report
+
+
+def compare(root: Path, pins: dict[str, str], *, token: str, pairs: int, policies: tuple[str, str]) -> dict[str, Any]:
+    """Consume only the exact reserved sequence from the sealed terminal."""
+    expected = arm_ids(token, pairs)
+    if set(pins) != set(expected):
+        raise ValueError("incomplete or extra arms")
+    reports = [_read_arm(root / name, pins[name]) for name in expected]
+    return import_module("c2_busy").busy_tails(reports, baseline=policies[0], candidate=policies[1])
 
 
 if __name__ == "__main__":

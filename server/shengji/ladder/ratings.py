@@ -46,6 +46,7 @@ import numpy.typing as npt
 
 from ..api.ratings import (ADVANCED_BOT_RATING, BANKER_ADVANTAGE_DECLARED, BANKER_ADVANTAGE_PRESET,
                            STANDARD_BOT_RATING, round_score)
+from .moderation import StaleFit
 from .store import Bot, LadderStore, RatingRow, RoundRow
 
 log = logging.getLogger(__name__)
@@ -232,6 +233,7 @@ def refit(store: LadderStore) -> int | None:
     or None when no rated round has arrived since the last fit or the fit
     did not converge; an unconverged fit is never saved, so the board keeps
     the last good one and the next period fits the same rounds again."""
+    generation = store.moderation_generation()
     rounds = store.rated_rounds()
     last = store.latest_fit()
     if not rounds and last is None:
@@ -245,7 +247,12 @@ def refit(store: LadderStore) -> int | None:
     gauge = json.dumps({"before_forfeit": True, "anchors": dict(ANCHORS), "prior_games": PRIOR_GAMES,
                         "banker": {"declared": result.banker[0], "preset": result.banker[1]},
                         "iterations": result.iterations, "converged": result.converged}, sort_keys=True)
-    return store.save_fit(n_rounds=result.n_rounds, gauge=gauge, rows=result.ratings, keep=KEEP_FITS)
+    try:
+        return store.save_fit(n_rounds=result.n_rounds, gauge=gauge, rows=result.ratings, keep=KEEP_FITS,
+                              generation=generation)
+    except StaleFit:
+        log.info("discarded ladder fit after moderation")
+        return None
 
 
 def _entry(rank: int | None, row: RatingRow, bot: Bot) -> dict[str, Any]:

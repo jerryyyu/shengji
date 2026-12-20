@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from ..api.accounts import data_dir
+from . import moderation
 from .schema import DAY_SECONDS as DAY_SECONDS, SCHEMA as SCHEMA, apply_step, snapshot
 
 # request tags are kept this long, enough for the audit's lookback
@@ -381,6 +382,19 @@ class LadderStore:
             row = conn.execute("SELECT * FROM ladder_bots WHERE id = ?", (bot_id,)).fetchone()
         return _bot(row) if row is not None else None
 
+    def ban(self, bot_id: str, reason: str) -> int:
+        return self._write(lambda conn: moderation.ban(conn, bot_id, reason, now=self._now()))
+
+    def ban_count(self, bot_id: str) -> int | None:
+        """Number of games voided by a committed decision, including zero."""
+        with closing(self._open()) as conn:
+            row = conn.execute("SELECT voided FROM ladder_bans WHERE bot_id = ?", (bot_id,)).fetchone()
+            return None if row is None else int(row[0])
+
+    def moderation_generation(self) -> int:
+        with closing(self._open()) as conn:
+            return moderation.generation(conn)
+
     def set_status(self, bot_id: str, status: str) -> None:
         with closing(self._open()) as conn:
             conn.execute("UPDATE ladder_bots SET status = ? WHERE id = ?", (status, bot_id))
@@ -453,7 +467,7 @@ class LadderStore:
         t = self._now()
 
         def write(conn: sqlite3.Connection) -> None:
-            if not conn.execute("SELECT 1 FROM ladder_bots WHERE id = ?", (bot_id,)).fetchone():
+            if not conn.execute("SELECT 1 FROM ladder_bots WHERE id = ? AND status = 'active'", (bot_id,)).fetchone():
                 raise KeyError("no such bot")
             conn.execute("UPDATE ladder_keys SET revoked_at = ? WHERE bot_id = ? AND revoked_at IS NULL",
                          (t, bot_id))
@@ -732,12 +746,15 @@ class LadderStore:
                 observations.extend((seats, _round(row)) for row in shared)
         return observations
 
-    def save_fit(self, *, n_rounds: int, gauge: str, rows: Iterable[RatingRow], keep: int) -> int:
+    def save_fit(self, *, n_rounds: int, gauge: str, rows: Iterable[RatingRow], keep: int,
+                 generation: int | None = None) -> int:
         """A fit and its ratings in one transaction, so a reader sees all of
         it or none; only the newest ``keep`` fits are kept."""
         t = self._now()
 
         def write(conn: sqlite3.Connection) -> int:
+            if generation is not None and moderation.generation(conn) != generation:
+                raise moderation.StaleFit
             fit_id = conn.execute("INSERT INTO ladder_fits(at, n_rounds, gauge) VALUES (?, ?, ?)",
                                   (t, n_rounds, gauge)).lastrowid
             assert fit_id is not None
@@ -757,13 +774,16 @@ class LadderStore:
         """Public chart points in time order, with gaps on days without a fit."""
         with closing(self._open()) as conn:
             rows = conn.execute("SELECT at, rating, rounds, provisional FROM ladder_daily "
-                                "WHERE bot_id = ? ORDER BY day", (bot_id,))
+                                "WHERE bot_id = ? AND NOT EXISTS (SELECT 1 FROM ladder_bans "
+                                "WHERE ladder_daily.at >= affected_since AND fit_id <= through_fit) "
+                                "ORDER BY day", (bot_id,))
             return [{"at": r["at"], "rating": round(r["rating"], 1), "rounds": r["rounds"],
                      "provisional": bool(r["provisional"])} for r in rows]
 
     def latest_fit(self) -> FitRow | None:
         with closing(self._open()) as conn:
-            row = conn.execute("SELECT * FROM ladder_fits ORDER BY id DESC LIMIT 1").fetchone()
+            row = conn.execute("SELECT * FROM ladder_fits WHERE id > (SELECT coalesce(max(through_fit), 0) "
+                               "FROM ladder_bans WHERE affected_since IS NOT NULL) ORDER BY id DESC LIMIT 1").fetchone()
         return FitRow(id=int(row["id"]), at=int(row["at"]), n_rounds=int(row["n_rounds"]),
                       gauge=row["gauge"]) if row is not None else None
 

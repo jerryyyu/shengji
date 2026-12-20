@@ -181,7 +181,7 @@ class Matchmaker:
         self._locks: dict[str, asyncio.Lock] = {}
         self.gate = asyncio.Lock()
         self._unsettled: dict[str, tuple[Plan, GameRow]] = {}
-        self._transitions: set[asyncio.Task[None]] = set()
+        self._transitions: set[asyncio.Task[Any]] = set()
         self._pruned = -math.inf
         self._fitted = -math.inf
         self._finished_since_fit = 0
@@ -297,13 +297,13 @@ class Matchmaker:
     def _lock(self, bot_id: str) -> asyncio.Lock:
         return self._locks.setdefault(bot_id, asyncio.Lock())
 
-    async def _shielded(self, coro: Coroutine[Any, Any, None]) -> None:
+    async def _shielded[T](self, coro: Coroutine[Any, Any, T]) -> T:
         """Run a queue transition to its end even if the request awaiting
         it is cancelled."""
         task = asyncio.ensure_future(coro)
         self._transitions.add(task)
         task.add_done_callback(self._transitions.discard)
-        await asyncio.shield(task)
+        return await asyncio.shield(task)
 
     async def join(self, bot: BotRow) -> None:
         """Queue the bot: the store's ``want_games`` first, then the queue."""
@@ -336,6 +336,9 @@ class Matchmaker:
         async with self._lock(bot.id), self.gate:
             if self.paused:
                 raise QueuePaused
+            current = await self.runtime.db()(partial(self.store.bot, bot.id))
+            if current is None or current.status != "active":
+                raise KeyError("inactive bot")
             reg, req = await self.runtime.db()(partial(self.store.owner_tag_days, bot.id))
             entry = self.queue.get(bot.id) or Entry(bot.id, bot.name, seen=self.now())
             entry.reg_tag = reg
@@ -393,6 +396,44 @@ class Matchmaker:
                 await self._unqueue(bot_id)
             else:
                 entry.seen = self.now()
+
+    async def ban(self, bot_id: str, reason: str) -> int:
+        return await self._shielded(self._ban(bot_id, reason))
+
+    async def _ban(self, bot_id: str, reason: str) -> int:
+        db = self.runtime.db()
+        async with self.gate:
+            bot = await db(partial(self.store.bot, bot_id))
+            if bot is None or bot.kind != "remote":
+                raise KeyError("no remote bot")
+            running = [table for table, _ in self.seated(bot_id)]
+            await asyncio.gather(*(table.stop() for table in running))
+            count = await self._commit_ban(bot_id, reason, running=running)
+            self.queue.pop(bot_id, None)
+            # A void game can remove a peer's decisive forfeit. Admission
+            # rechecks the stored strikes before any table starts.
+            for entry in self.queue.values():
+                entry.cooldown_until = 0
+            for gid, table in list(self.recent.items()):
+                if any(seat.bot_id == bot_id for seat in table.seats):
+                    del self.recent[gid]
+        log.info("ladder admin ban bot=%s reason=%s voided=%d", bot_id, reason, count)
+        await self._refit()
+        return count
+
+    async def _commit_ban(self, bot_id: str, reason: str, *, running: list[LadderTable]) -> int:
+        db = self.runtime.db()
+        try:
+            return await db(partial(self.store.ban, bot_id, reason))
+        except Exception:
+            # Reconcile a lost commit response before restoring any game.
+            committed = await db(partial(self.store.ban_count, bot_id))
+            if committed is not None:
+                return committed
+            if running and not self.paused and not self._stopping:
+                for table in await self._restore():
+                    self._launch(table)
+            raise
 
     async def set_paused(self, *, paused: bool) -> None:
         await self._shielded(self._change_pause(paused=paused))

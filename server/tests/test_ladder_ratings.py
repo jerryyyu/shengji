@@ -19,8 +19,10 @@ from fastapi.testclient import TestClient
 from shengji.ladder import TABLES, ratings, routes
 from shengji.ladder.house import NAMES
 from shengji.ladder.store import ActionRow, LadderStore, RoundRow, StrikeRow
-from tests.ladder_routes_helpers import Env
+from tests.ladder_routes_helpers import ADMIN, Env
 from tests.ladder_table_helpers import _new, _play_out
+from tests.test_ladder_matchmaker import _fail
+from tests.test_ladder_routes import run
 
 # true strengths; the two anchors sit at their pins
 TRUE = {"h_random": 600.0, "b_low": 760.0, "b_mid": 900.0, "h_standard": 1000.0, "h_r56": 1059.0,
@@ -414,3 +416,105 @@ def test_forfeit_pause_survives_restart_and_ages_from_third_event(tmp_path):
             await env.close()
 
     asyncio.run(main())
+
+
+@pytest.mark.parametrize("after", [False, True])
+def test_ban_reconciles_uncertain_commit_before_resuming(tmp_path, monkeypatch, after):
+    async def main() -> None:
+        env = await Env(tmp_path).start()
+        try:
+            await env.queued("Ann", "198.51.100.1")
+            mm = env.ladder.mm
+            [table] = await mm.tick()
+            bot_id = env.ids["Ann"]
+            _fail(monkeypatch, env.store, "ban", after=after)
+            if after:
+                assert await mm.ban(bot_id, "farming") == 1
+                assert not TABLES and bot_id not in mm.queue
+                assert env.store.ban_count(bot_id) == 1
+            else:
+                with pytest.raises(sqlite3.OperationalError):
+                    await mm.ban(bot_id, "farming")
+                assert TABLES[table.game_id] is not table and bot_id in mm.queue
+                assert env.store.ban_count(bot_id) is None
+        finally:
+            await env.close()
+
+    asyncio.run(main())
+
+
+def test_ban_voids_games_and_rebuilds_public_ratings(tmp_path):
+    async def body(env: Env) -> None:
+        admin = {"authorization": f"Bearer {ADMIN}"}
+        for i, name in enumerate(("Ann", "Bob", "Cat", "Dan", "Eve")):
+            assert (await env.register(name, f"10.0.{i}.1")).status_code == 201
+        target = env.ids["Ann"]
+        peer = env.ids["Bob"]
+        path = f"/admin/bots/{target}/ban"
+        reason = {"reason": "collusion"}
+        for gid, first in [("dirty", target), ("clean", env.ids["Eve"])]:
+            seats = [first, peer, env.ids["Cat"], env.ids["Dan"]]
+            env.store.create_game(game_id=gid, seed_secret=b"x" * 32, config={}, seats=seats, engine_digest="e")
+            env.store.record_round(RoundRow(gid, 1, 0, True, "S", 40, 0, 0, 1))
+            env.store.finish_game(gid, status="finished", rated=True, result={"winner_team": 0})
+        assert ratings.refit(env.store) is not None
+        assert env.store.rating_history(peer)[0]["rounds"] == 2
+        await env.queued("Ann", "10.0.0.1")
+        [live] = await env.ladder.mm.tick()
+        await env.queued("Bob", "10.0.1.1")
+        env.ladder.mm.queue[peer].cooldown_until = int(env.now()) + 60
+        assert (await env.call("POST", path, bot="Ann", json=reason)).status_code == 401
+        assert (await env.call("POST", path, headers=admin, json={})).status_code == 400
+        assert (await env.call("POST", "/admin/bots/h_random/ban", headers=admin, json=reason)).status_code == 404
+        assert live.status == "active"
+        stale = env.store.bot(target)
+        assert stale is not None
+        for _ in range(2):
+            result = await env.call("POST", path, headers=admin, json=reason)
+            assert result.json() == {"banned": True, "voided": 2}
+        assert env.store.moderation_generation() == 1 and not TABLES
+        assert set(env.ladder.mm.queue) == {peer} and env.ladder.mm.queue[peer].cooldown_until == 0
+        assert [b.id for b in env.store.queued_bots()] == [peer]
+        with pytest.raises(KeyError):
+            await env.ladder.mm.join(stale)
+        assert (await env.call("GET", "/bots/me", bot="Ann")).status_code == 401
+        assert (await env.call("GET", f"/bots/{target}")).status_code == 404
+        assert (await env.call("GET", "/games/dirty/replay")).status_code == 404
+        assert {g.id for g in env.store.games_with_status("void")} == {"dirty", live.game_id}
+        board = (await env.call("GET", "/leaderboard")).json()
+        assert board["fit"]["rounds"] == 1 and target not in {b["id"] for b in board["bots"]}
+        assert env.store.rating_history(peer)[0]["rounds"] == 1
+        await env.stop()
+        await env.start()
+        assert not TABLES and target not in env.ladder.mm.queue
+        assert env.store.rated_exposure(peer) == (1, 1)
+
+    run(tmp_path, body)
+
+
+def test_ban_during_fit_cannot_republish_a_void_round(tmp_path, monkeypatch):
+    async def body(env: Env) -> None:
+        await env.register("Ann", "198.51.100.1")
+        target = env.ids["Ann"]
+        env.store.create_game(game_id="g", seed_secret=b"x" * 32, config={}, engine_digest="e",
+                              seats=[target, "b_a", "b_b", "b_c"])
+        env.store.record_round(RoundRow("g", 1, 0, True, "S", 40, 0, 0, 1))
+        env.store.finish_game("g", status="finished", rated=True, result={"winner_team": 0})
+        assert ratings.refit(env.store) is not None
+        assert env.store.rating_history(target)
+        real = env.store.save_fit
+
+        def interrupted(**kwargs):
+            assert env.store.ban(target, "abuse") == 2
+            return real(**kwargs)
+
+        monkeypatch.setattr(env.store, "save_fit", interrupted)
+        env.store.create_game(game_id="g2", seed_secret=b"y" * 32, config={}, engine_digest="e",
+                              seats=[target, "b_a", "b_b", "b_c"])
+        env.store.record_round(RoundRow("g2", 1, 0, True, "S", 40, 0, 0, 1))
+        env.store.finish_game("g2", status="finished", rated=True, result={"winner_team": 0})
+        assert ratings.refit(env.store) is None
+        assert env.store.latest_fit() is None and not env.store.rating_history("b_a")
+        assert ratings.leaderboard(env.store) == {"bots": [], "fit": None}
+
+    run(tmp_path, body)

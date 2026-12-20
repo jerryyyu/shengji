@@ -1261,6 +1261,7 @@ dialog.conn-lost::backdrop { background: var(--ground); }
 /* ---------- Opponent panels ---------- */
 
 .opponent {
+  --seat-top-border: 3px;
   position: absolute;
   display: flex;
   flex-direction: column;
@@ -1268,11 +1269,10 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   gap: 8px;
   background: rgba(var(--well-rgb), 0.82);
   border: 1px solid var(--edge);
-  border-top-width: 3px;
+  border-top-width: var(--seat-top-border);
   border-radius: var(--r-m);
   padding: 12px 18px;
   min-width: 150px;
-  transition: box-shadow var(--dur-enter), border-color var(--dur-enter);
 }
 
 .opponent.team0 {
@@ -1283,9 +1283,22 @@ dialog.conn-lost::backdrop { background: var(--ground); }
   border-top-color: var(--team1);
 }
 
-.opponent.on-turn {
-  border-color: var(--gold);
+/* The gold edge and glow can fade together without repainting the seat. */
+.opponent::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--seat-top-border)) -1px -1px;
+  border: 1px solid var(--gold);
+  border-top-width: var(--seat-top-border);
+  border-radius: inherit;
   box-shadow: 0 0 0 1px var(--gold), 0 0 26px 4px var(--gold-soft);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-enter);
+}
+
+.opponent.on-turn::before {
+  opacity: 1;
 }
 
 .opponent.disconnected {
@@ -2371,6 +2384,10 @@ dialog.modal-backdrop::backdrop { background: transparent; }
    thick dashed CanvasText frame, the new rank in Highlight; the track
    framed in CanvasText, the fill in Highlight, the 80 mark in CanvasText. */
 @media (forced-colors: active) {
+  /* The system paints the seat border itself. */
+  .opponent::before { content: none; }
+  .opponent.on-turn { border-color: var(--gold); }
+
   .rank-lane,
   .points-bar {
     forced-color-adjust: none;
@@ -2948,6 +2965,8 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     background: var(--pill-bg);
     z-index: 2;
   }
+
+  .opponent::before { content: none; }
 
   /* The label is the only way to read a long name (a tap shows it whole),
      so its tap area reaches 44px tall, as the menu button's does. */
@@ -4207,7 +4226,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
       min-width: 0;
       height: var(--l1-tag-h);
       padding: 0 calc(14 * var(--u));
-      border-top-width: 1px;
+      --seat-top-border: 1px;
       border-radius: var(--r-pill);
     }
 
@@ -4230,7 +4249,7 @@ dialog.modal-backdrop::backdrop { background: transparent; }
     }
 
     /* the dot carries the team, so the edge is one colour all round */
-    .opponent:not(.on-turn) {
+    .opponent:is(.team0, .team1) {
       border-top-color: var(--edge);
     }
 
@@ -4606,7 +4625,7 @@ body:has(.app.rotated) > .opp-actions-scrim,
 @media (prefers-reduced-motion: reduce) {
   .modal, .modal-backdrop, .trick-play { animation: none; }
   .trick-play.winner .trick-cards, .trick-play.winner .win-tag, .level-chip.level-up { animation: none; }
-  .opponent.on-turn::after { animation: none; }
+  .opponent::before { transition: none; }
   .hand .card, .hand .card::before, .btn { transition: none; }
   .btn:active:not(:disabled) { transform: none; }
   /* Preserve the toast's dismissal timing, without its slide-in movement. */

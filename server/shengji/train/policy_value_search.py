@@ -622,8 +622,6 @@ class PolicyValueBot(PolicyWorldBot):
                                             check_budget)
         return chosen
 
-    # -- the played action ------------------------------------------------------
-
     def _played_cards(self, action):
         """The cards to play for the selected ``action``: ``action`` itself,
         except under ``doomed_throw_reselect`` when the re-selection (inside

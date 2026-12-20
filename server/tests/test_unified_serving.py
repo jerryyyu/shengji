@@ -667,7 +667,6 @@ def _assert_readout_action_parity(got, want, context):
         record = out["record"]
         assert record.get("work_complete") is True, context
         assert not record.get("doomed_throw_reselect_applied", False), context
-        assert not record.get("last_seat_points_applied", False), context
         assert sorted(out["cards"]) == sorted(record["played"]), context
         indices, admitted = record["admitted_indices"], record["admitted"]
         assert len(indices) == len(admitted) == len(record["value_means"]), context

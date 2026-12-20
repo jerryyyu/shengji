@@ -17,9 +17,7 @@ import pytest
 from shengji.ai.endgame import exhaustive_legal_actions
 from shengji.engine.cards import Ordering
 from shengji.engine.round import Round, Trick, TrickPlay
-from shengji.train.pv_exact_follow import (ExactFollowRefusal, ExactFollowResult,
-                                           PointsTieBreakResult,
-                                           rerank_follow, rerank_follow_points)
+from shengji.train.pv_exact_follow import ExactFollowRefusal, rerank_follow
 from shengji.train import pv_search_policy as pv
 from test_pv_admission_rules import predict, ZeroEvaluator
 from test_endgame import _round
@@ -339,7 +337,7 @@ def disagreement():
 
 
 def search_case(deadline=None, on=True, max_nodes=10000, preferred='D3',
-                exact_follow_points=False, attacker_points=35, solver="reference"):
+                attacker_points=35, solver="reference"):
     """Real enumeration/admission/search/engine, with a controlled value head.
 
     This isolates the mechanism; it is not a measured production-model mistake.
@@ -349,7 +347,7 @@ def search_case(deadline=None, on=True, max_nodes=10000, preferred='D3',
     policy = pv.PVSearchBot(predict, evaluator=ZeroEvaluator(), version=2,
         config=pv.PVSearchConfig(checkpoint_sha256='f' * 64, worlds=2,
             candidates=8, cap=4000, exact_follow=on,
-            exact_follow_max_nodes=max_nodes, exact_follow_points=exact_follow_points,
+            exact_follow_max_nodes=max_nodes,
             exact_follow_solver=solver),
         checkpoint='/dev/null', seed=7)
     worlds = [(copy.deepcopy(rnd.hands), []) for _ in range(2)]
@@ -460,59 +458,6 @@ def test_aborted_follow_counts_only_complete_worlds_through_consumers(monkeypatc
     assert (arm['aborted_worlds_completed'], arm['aborted_worlds_requested']) == (completed, 2)
 
 
-@pytest.mark.parametrize("solver", ["reference", "compact-level"])
-def test_points_stage_real_search_changes_tie_without_changing_levels(solver):
-    off, (before, _) = search_case(attacker_points=5, solver=solver)
-    on, (after, _) = search_case(attacker_points=5, exact_follow_points=True, solver=solver)
-    assert before == ['D3'] and after == ['HJ']
-    assert on.last_decision_record['exact_follow_points_applied']
-    assert on.last_decision_record['exact_follow_scores'] == off.last_decision_record['exact_follow_scores']
-    assert on.last_decision_record['admitted'] == off.last_decision_record['admitted']
-    assert on.last_decision_record['worlds'] == off.last_decision_record['worlds']
-    record = on.last_decision_record
-    assert record['exact_follow_points_seconds'] >= 0
-    from shengji.train.search_screen import exact_follow_points_summary, trace_fields
-    summary = exact_follow_points_summary([{'decision_traces': [
-        {'side': 'arm', 'decisions': [trace_fields(record)]},
-        {'side': 'baseline', 'decisions': [trace_fields(off.last_decision_record)]},
-    ]}])
-    assert summary['valid'] and summary['cost_valid'] and summary['cost_complete']
-    assert summary['sides']['arm']['complete'] == 1
-    assert summary['sides']['arm']['changed'] == 1
-    assert summary['sides']['baseline']['missing'] == 1
-
-
-def test_points_stage_refusal_preserves_completed_primary_winner(monkeypatch):
-    from shengji.train import pv_exact_follow
-    original = pv_exact_follow.rerank_follow
-
-    def force_level_tie(*args, **kwargs):
-        result = original(*args, **kwargs)
-        return replace(result, scores=(1.0,) * len(result.scores))
-
-    def refuse_points(*args, **kwargs):
-        raise ExactFollowRefusal('secondary point solve refused')
-
-    monkeypatch.setattr(pv_exact_follow, 'rerank_follow', force_level_tie)
-    monkeypatch.setattr(pv_exact_follow, 'rerank_follow_points', refuse_points)
-    bot, result = search_case(preferred='D3', exact_follow_points=True)
-    # The primary exact stage picked HJ; the secondary stage must not roll back
-    # to the pre-exact D3 decision when its own solve refuses.
-    assert result[0] == ['HJ']
-    record = bot.last_decision_record
-    assert record['exact_follow_applied']
-    assert record['exact_follow_points_attempted']
-    assert record['exact_follow_points_applied'] is False
-    assert record['exact_follow_points_abandoned'] == 'error'
-    assert record['exact_follow_points_error'] == 'ExactFollowRefusal'
-    from shengji.train.search_screen import exact_follow_points_summary, trace_fields
-    summary = exact_follow_points_summary([{'decision_traces': [
-        {'side': 'arm', 'decisions': [trace_fields(record)]}]}])
-    assert summary['valid'] and summary['cost_valid'] and summary['cost_complete']
-    assert summary['sides']['arm']['refusal'] == 1
-    assert summary['sides']['arm']['stage_cost']['abandoned']['count'] == 1
-
-
 def test_recipe_identity_and_own_hand_multiset():
     config = pv.PVSearchConfig(checkpoint_sha256='f' * 64)
     assert 'exact_follow' not in pv.recipe_payload(config)
@@ -527,97 +472,6 @@ def test_recipe_identity_and_own_hand_multiset():
     hands[1][0] = 'C2'
     with pytest.raises(ExactFollowRefusal, match='acting hand'):
         rerank_follow(rnd, 1, actions, [(hands, [])])
-
-
-def test_points_tiebreak_is_opt_in_and_keeps_default_identity():
-    off = pv.PVSearchConfig(checkpoint_sha256='f' * 64, exact_follow=True)
-    on = replace(off, exact_follow_points=True)
-    assert pv.recipe_payload(off) == pv.recipe_payload(replace(off, exact_follow_points=False))
-    assert 'xfpt' not in pv.pv_policy_name('ffffffff', off)
-    assert pv.pv_policy_name('ffffffff', on).split('-').count('xfpt') == 1
-    with pytest.raises(pv.PVSearchPolicyError, match='needs exact_follow'):
-        pv.recipe_payload(replace(off, exact_follow=False, exact_follow_points=True))
-
-
-def test_points_tiebreak_uses_real_engine_and_retains_primary_levels():
-    rnd = _follow_round()
-    # Duplicate admitted actions are a small synthetic tie fixture: the real
-    # engine still validates and solves each candidate independently.
-    actions = [['C4'], ['C4']]
-    worlds = [([list(hand) for hand in rnd.hands], [])]
-    primary = rerank_follow(rnd, 1, actions, worlds, max_nodes=10_000,
-                            solver='compact-level', retain_world_scores=True)
-    assert primary.scores[0] == primary.scores[1]
-    points = rerank_follow_points(primary, rnd, 1, actions, worlds,
-                                  max_nodes=10_000, solver='compact-level')
-    assert isinstance(points, PointsTieBreakResult)
-    assert points.winner == primary.winner == 0
-    assert points.point_scores[0] == points.point_scores[1]
-
-
-def test_points_tiebreak_rejects_primary_without_world_witness():
-    rnd = _follow_round()
-    actions = [['C4'], ['C4']]
-    worlds = [([list(hand) for hand in rnd.hands], [])]
-    primary = rerank_follow(rnd, 1, actions, worlds, max_nodes=10_000,
-                            solver='compact-level')
-    with pytest.raises(ExactFollowRefusal, match='per-world'):
-        rerank_follow_points(primary, rnd, 1, actions, worlds,
-                             max_nodes=10_000, solver='compact-level')
-
-
-def test_env_registry_wires_points_flag_into_bot(pinned_production_package):
-    env = follow_env(pinned_production_package, exact_cards=6)
-    env['SHENGJI_PV_EXACT_FOLLOW_POINTS'] = '1'
-    recipe = pv.pv_env_recipe(env)
-    assert recipe['exact_follow_points'] is True
-    name, factory = next(iter(pv.pv_registry_entries(**recipe).items()))
-    bot = factory(seed=7)
-    assert bot.exact_follow_points is True
-    assert '-xfpt' in name
-
-
-@pytest.mark.parametrize('seat, expected, winner', [(1, -2.5, 1), (2, 2.5, 0)])
-def test_points_tiebreak_sign_prefers_attacker_max_or_defender_min(monkeypatch,
-                                                                    seat, expected, winner):
-    """The secondary objective is side-signed while level remains unchanged."""
-    from shengji.train import pv_exact_follow
-
-    rnd = _follow_round()
-    rnd.hands[seat] = ['C4', 'C5']
-    rnd.turn = seat
-    rnd.deck = sum(rnd.hands, [])
-    actions = [['C4'], ['C5']]
-    worlds = [([list(hand) for hand in rnd.hands], [])]
-    primary = ExactFollowResult(winner=0, scores=(expected, expected), worlds=1,
-                                nodes=0, world_scores=((expected, expected),))
-
-    class PointSession:
-        def __init__(self, *args, **kwargs):
-            self.nodes = 0
-
-        def solve_points(self, child):
-            self.nodes += 1
-            return 5 if child.trick.plays[-1].cards == ['C4'] else 10
-
-    monkeypatch.setattr(pv_exact_follow, 'CompactWorldSession', PointSession)
-    result = rerank_follow_points(primary, rnd, seat, actions, worlds,
-                                  max_nodes=10_000, solver='compact-level')
-    assert result.winner == winner
-    assert result.point_scores == (5.0, 10.0)
-
-
-def test_points_tiebreak_checks_each_world_level_witness():
-    from shengji.train import pv_exact_follow
-
-    rnd = _follow_round()
-    actions = [['C4'], ['C4']]
-    worlds = [([list(hand) for hand in rnd.hands], [])]
-    primary = ExactFollowResult(winner=0, scores=(-3.5, -3.5), worlds=1,
-                                nodes=0, world_scores=((-3.5, -2.5),))
-    with pytest.raises(ExactFollowRefusal, match='disagrees'):
-        rerank_follow_points(primary, rnd, 1, actions, worlds,
-                             max_nodes=10_000, solver='compact-level')
 
 
 def _follow_round():
@@ -807,59 +661,6 @@ def test_anytime_eight_discards_interrupted_worlds(monkeypatch, count):
     assert result.winner == int(count >= 12)
 
 
-@pytest.mark.parametrize("external_limit", [0.15, 1.0])
-@pytest.mark.parametrize("count", [11, 12])
-def test_anytime_eight_wall_budget_keeps_only_complete_worlds(monkeypatch, external_limit, count):
-    from shengji.train import pv_exact_follow as exact
-
-    started = 10.0
-    now = started
-    visited = []
-
-    def score(rnd, seat, actions, world, cards, nodes, guard, solver, attacker):
-        nonlocal now
-        visited.append(world)
-        if world == 1:
-            now += 0.06
-        elif world == count + 1:
-            now = started + min(external_limit, 0.35) + 0.001
-        else:
-            now += 0.005
-        return [1.0, 2.0], 3
-
-    monkeypatch.setattr(exact.time, "monotonic", lambda: now)
-    monkeypatch.setattr(exact, "_world_scores", score)
-    result = exact.rerank_eight_card_follow(
-        eight_card_last_seat(), 3, [["a"], ["b"]], range(64), baseline_index=0,
-        value_means=[0, 1], max_nodes=100, wall_deadline=started + external_limit)
-    assert visited == list(range(count + 2))
-    assert result.skipped == (1,)
-    assert result.completed == (0, *range(2, count + 1))
-    assert result.nodes == count * 3
-    assert result.abandoned == (count < 12)
-    assert result.winner == int(count >= 12)
-    assert result.scores == ((1.0, 2.0) if count == 12 else ())
-
-
-def test_anytime_eight_expired_wall_deadline_never_starts_scoring(monkeypatch):
-    from shengji.train import pv_exact_follow as exact
-
-    def score(*args):
-        pytest.fail("expired stage started scoring a world")
-
-    def hard_check():
-        raise pv.PVSearchBudgetExceeded("decision deadline")
-
-    monkeypatch.setattr(exact, "_world_scores", score)
-    kwargs = dict(baseline_index=0, value_means=[0, 1], max_nodes=100,
-                  clock=lambda: 10.0, wall_deadline=10.0)
-    args = (eight_card_last_seat(), 3, [["a"], ["b"]], range(64))
-    result = exact.rerank_eight_card_follow(*args, **kwargs)
-    assert result.abandoned and result.winner == 0 and result.completed == ()
-    with pytest.raises(pv.PVSearchBudgetExceeded, match="decision deadline"):
-        exact.rerank_eight_card_follow(*args, **kwargs, check_budget=hard_check)
-
-
 def test_anytime_eight_env_registry_reaches_factory(pinned_production_package):
     env = follow_env(pinned_production_package, exact_cards=7)
     baseline, = pv.pv_registry_entries(**pv.pv_env_recipe(env))
@@ -868,39 +669,9 @@ def test_anytime_eight_env_registry_reaches_factory(pinned_production_package):
     bot = factory(seed=7)
     assert name != baseline and "-xf8any" in name
     assert bot.exact_follow_anytime_eight and bot.exact_follow_max_cards == 7
-    env["SHENGJI_PV_EXACT_FOLLOW_EIGHT_WALL"] = "1"
-    wall_name, wall_factory = next(iter(pv.pv_registry_entries(**pv.pv_env_recipe(env)).items()))
-    assert wall_name != name and "-xf8any-wall350w50-" in wall_name
-    assert wall_factory(seed=7).exact_follow_eight_wall
-    assert not bot.exact_follow_eight_wall
-    env["SHENGJI_PV_EXACT_FOLLOW_ANYTIME_EIGHT"] = "0"
-    with pytest.raises(pv.PVSearchPolicyError, match="requires anytime eight"):
-        pv.pv_env_recipe(env)
-    env["SHENGJI_PV_EXACT_FOLLOW_ANYTIME_EIGHT"] = "1"
     env["SHENGJI_PV_WORLDS"] = "12"
     with pytest.raises(pv.PVSearchPolicyError, match="all 64 worlds"):
         pv.pv_env_recipe(env)
-
-
-def test_eight_wall_follow_preserves_ballot_after_play_allowance():
-    rnd = eight_card_last_seat()
-    seat = rnd.turn
-    worlds = [(rnd.hands, [])] * 64
-    policy = pv.PVSearchBot(predict, evaluator=ZeroEvaluator(), version=2, checkpoint="/dev/null", seed=7,
-        config=pv.PVSearchConfig(checkpoint_sha256="f" * 64, worlds=64, candidates=8, cap=4000,
-                                 exact_follow=True, exact_follow_max_cards=7, exact_follow_solver="compact-level",
-                                 exact_follow_anytime_eight=True, exact_follow_eight_wall=True,
-                                 serving_budget_seconds=3))
-    policy._worlds = lambda *args: (worlds, 64)
-    policy.scores = lambda r, s, actions, w: np.zeros((len(w), len(actions)))
-    policy._value_means = lambda r, s, actions, w, check: (np.arange(len(actions)), 1)
-    anchor = exhaustive_legal_actions(rnd, seat, max_hand_cards=8)[0]
-    played = policy._search(rnd, seat, anchor, time.perf_counter() - 2.5)
-    rec = policy.last_decision_record
-    assert rec["exact_follow_completed_count"] == 0
-    assert rec["exact_follow_abandoned"] == "soft_budget"
-    assert played == rec["admitted"][rec["exact_follow_baseline_index"]]
-    rnd.play(seat, played)
 
 
 def test_anytime_eight_hard_deadline_invalidates_completed_worlds(monkeypatch):

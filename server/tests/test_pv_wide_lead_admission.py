@@ -396,7 +396,7 @@ def test_wla_token_in_the_width_slot_and_digest_when_on(production_package):
     assert on.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-wla-la-r") and "-bury-hybrid-" in on
     assert on != RELEASE38_NAME
     tokens = [t for _, t in pv.RULE_TOKENS]
-    assert tokens[tokens.index("wla"):tokens.index("la") + 1] == ["wla", "efk12", "pfs", "pfso", "pfb", "la"]
+    assert tokens[tokens.index("wla"):tokens.index("la") + 1] == ["wla", "pfs", "pfb", "la"]
     assert pv.RULE_FLAGS["WIDE_LEAD_ADMISSION"] == "wide_lead_admission"
     base = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0)
     wla = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, serving_budget_seconds=3.0,

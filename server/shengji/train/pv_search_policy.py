@@ -306,24 +306,6 @@ Optional public forced singleton rule, OFF BY DEFAULT:
 a failed throw, submit its admitted, exactly tied singleton if the leader
 can prove another hand must beat it. This avoids revealing the attempted
 throw. The rule is absent from the recipe digest when disabled.
-``SHENGJI_PV_PUBLIC_FORCED_SINGLETON_OFF_BALLOT=1`` (token ``pfso``) requires
-``pfs`` and also allows the publicly proven singleton outside the ballot
-when the guard retains the throw. It has its own recipe identity.
-
-Optional last-seat selection rule, OFF BY DEFAULT:
-``SHENGJI_PV_LAST_SEAT_POINTS=<margin>`` (signed levels in whole thousandths,
-0.001..1.0; token ``lsp<milli>`` after the exact-follow tokens).  When the seat
-plays fourth, every candidate's trick winner and points are certain
-(`last_seat_trick_outcome`); after the harness's selection rules, among the
-admitted candidates whose value mean is within the margin of the best, the one
-banking the most signed trick points for the root team is played (fewest to the
-opponents, most to the partner; a points tie keeps the selection so far, then
-the argmax: `last_seat_points_pick`).  It runs before the exact follow stage,
-which re-ranks from this choice and keeps the final say.  No model call and no
-leaf rebuild is added.  On, the recipe digest carries ``last_seat_points``
-(margin and `LAST_SEAT_POINTS_RULE_ID`) and the record carries
-``last_seat_points_*``; off, the payload, the name, the record and every
-decision are unchanged.
 
 Optional value-leaf rule, OFF BY DEFAULT: ``SHENGJI_PV_LEAF_GREEDY_FINISH=1``
 (token ``lgf``, after ``lpft``) -- the leaf the value head scores is the
@@ -729,10 +711,8 @@ import numpy as np
 
 from ..ai.cwv_policy import file_sha256, sample_worlds, shared_evaluator
 from ..ai.declaration_pins import pin_prior_declarations
-from ..engine.cards import card_suit, is_joker, total_points
-from ..engine.combos import decompose
+from ..engine.cards import card_suit, is_joker
 from ..engine.declare_fast import declare_options
-from ..engine.legal import beats, uniform_suit
 from ..ai.heuristic import HeuristicBot
 from ..ai.memory import Memory
 from ..ai.refusal import RefusalLedger, sample_worlds_refusal_aware
@@ -744,7 +724,6 @@ from ..ai.belief_numpy import (PREP_SECONDS as BELIEF_PREP_SECONDS, PROPOSAL as 
 from ..harvest.legal import enumerate_legal
 from .cwv_prior_admission import (CWVPriorAdmissionBot, load_prior_checked,
                                   prior_encoder_version, root_clone)
-from .policy_value_search import _cards_text
 from .policy_value_search import (ADMISSION_DEFAULTS, FORCED_EXTRA_SLOTS,
                                   DOOMED_THROW_RESELECT_DEFAULTS,
                                   DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS,
@@ -832,10 +811,6 @@ _DOOMED_THROW_RESELECT_EXACT_GUARD_REQUIRES = (
 _PUBLIC_FORCED_SINGLETON_REQUIRES = (
     "public_forced_singleton requires doomed_throw_reselect_exact_guard "
     "(SHENGJI_PV_PUBLIC_FORCED_SINGLETON=1 needs SHENGJI_PV_DOOMED_THROW_RESELECT_EXACT_GUARD=1)")
-PUBLIC_FORCED_SINGLETON_OFF_BALLOT_RULE = "public-proof-outside-ballot"
-_PUBLIC_FORCED_SINGLETON_OFF_BALLOT_REQUIRES = (
-    "public_forced_singleton_off_ballot requires public_forced_singleton "
-    "(SHENGJI_PV_PUBLIC_FORCED_SINGLETON_OFF_BALLOT=1 needs SHENGJI_PV_PUBLIC_FORCED_SINGLETON=1)")
 #: the optional value-leaf finisher (`policy_value_search`)
 LEAF_GREEDY_RULE = {"LEAF_GREEDY_FINISH": "leaf_greedy_finish"}
 #: its recipe identity: the scored leaf's current trick is finished by the greedy
@@ -881,8 +856,6 @@ WIDE_LEAD_K = 32
 #: ``SHENGJI_PV_WIDE_LEAD_K=<k>`` (``wide_lead_k``; needs ``wide_lead_admission``)
 WIDE_LEAD_K_ENV = "WIDE_LEAD_K"
 WIDE_LEAD_K_RANGE = (9, 64)
-EARLY_FOLLOW_K = 12
-EARLY_FOLLOW_LAST_TRICK = 9
 #: ``SHENGJI_PV_LEAD_CONFIRM=<k>`` (``lead_confirm``, token ``lcc<k>``): extra lead
 #: candidates (the policy's next ``k - K`` beyond the served ballot) may replace the
 #: served lead only after a fresh world draw confirms one (`PVSearchBot` docstring); 0 is off
@@ -906,17 +879,6 @@ DRAW_TALLY_FIELDS = ("draws", "belief_fallback", "history_fill_worlds",
 LEAD_CONFIRM_RULE_STATE = ("_tiebreak", "_doomed_throw", "_last_sampling")
 EXACT_LEAD_RULE = {"EXACT_LEAD_ENDGAME": "exact_lead_endgame"}
 EXACT_FOLLOW_RULE = {"EXACT_FOLLOW": "exact_follow"}
-EXACT_FOLLOW_POINTS_RULE = {"EXACT_FOLLOW_POINTS": "exact_follow_points"}
-#: ``SHENGJI_PV_LAST_SEAT_POINTS=<margin in levels>`` (``last_seat_points_milli``,
-#: token ``lsp<milli>`` after the exact-follow tokens): 0 is off.  In the last
-#: seat the trick's winner and points are certain for every candidate, so among
-#: the candidates whose value mean is within the margin of the best, the one
-#: with the most root-team signed trick points is played (`last_seat_points_pick`)
-LAST_SEAT_POINTS_ENV = "LAST_SEAT_POINTS"
-LAST_SEAT_POINTS_TOKEN = "lsp"
-LAST_SEAT_POINTS_RULE_ID = "last-seat-certain-trick-points-within-margin-of-best-mean"
-#: the margin's range in thousandths of a signed level (the value head's units)
-LAST_SEAT_POINTS_MILLI_RANGE = (1, 1000)
 #: its two optional variants (module docstring); each requires ``exact_lead_endgame``
 EXACT_LEAD_VARIANT_RULES = {"EXACT_LEAD_TIE_BASELINE": "exact_lead_tie_baseline",
                             "EXACT_LEAD_POLICY_FIRST": "exact_lead_policy_first"}
@@ -1069,15 +1031,13 @@ _BURY_BELIEF_WORLDS_EXCLUSIVE = ("bury_belief_worlds is exclusive with bury_two_
 #: pass-conditioned worlds, its wait option, the model-free first-round
 #: declaration, the policy-played value leaf, the greedy-finished value leaf,
 #: its exact-stage yield):
-#: div, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, ele, elt, elp, elm, wla, efk12, pfs, la,
+#: div, rc, rcec, whl, whd, wht, bw, bwc, bwdcl, tb, ele, elt, elp, elm, wla, pfs, la,
 #: dtr, dtrx,
 #: vd, vdef, vde, vdsb, vdpw, vdw, asap, lpft, lgf, lgfx
 RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE,
               "PUBLIC_FORCED_SINGLETON": "public_forced_singleton",
-              "PUBLIC_FORCED_SINGLETON_OFF_BALLOT": "public_forced_singleton_off_ballot",
               "POLICY_FALLBACK": "policy_fallback",
               **LEAD_ANCHOR_RULE, **WIDE_LEAD_RULE,
-              "EARLY_FOLLOW_K12": "early_follow_k12",
               **DOOMED_THROW_RESELECT_RULE, **DOOMED_THROW_RESELECT_EXACT_GUARD_RULE,
               **VALUE_DECLARE_RULE,
               **VALUE_DECLARE_EVERY_FIRST_RULE, **VALUE_DECLARE_EVERY_RULE, **VALUE_DECLARE_SERVED_BURY_RULE,
@@ -1086,9 +1046,8 @@ RULE_FLAGS = {**ADMISSION_RULES, **SAMPLER_RULES, **TIEBREAK_RULE,
               **LEAF_GREEDY_EXACT_SKIP_RULE,
               **EXACT_LEAD_RULE,
               **EXACT_LEAD_VARIANT_RULES, **EXACT_LEAD_FULL_MINIMAX_RULE,
-              **EXACT_FOLLOW_RULE, **EXACT_FOLLOW_POINTS_RULE,
-              "EXACT_FOLLOW_ANYTIME_EIGHT": "exact_follow_anytime_eight",
-              "EXACT_FOLLOW_EIGHT_WALL": "exact_follow_eight_wall"}
+              **EXACT_FOLLOW_RULE,
+              "EXACT_FOLLOW_ANYTIME_EIGHT": "exact_follow_anytime_eight"}
 RULES = RULE_FLAGS
 RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("exact_lead_endgame", "ele"),
@@ -1096,9 +1055,7 @@ RULE_TOKENS = ADMISSION_TOKENS + SAMPLER_TOKENS + (("tiebreak_points", "tb"),
                                                    ("exact_lead_policy_first", "elp"),
                                                    ("exact_lead_full_minimax", "elm"),
                                                    ("wide_lead_admission", "wla"),
-                                                   ("early_follow_k12", "efk12"),
                                                    ("public_forced_singleton", "pfs"),
-                                                   ("public_forced_singleton_off_ballot", "pfso"),
                                                    ("policy_fallback", "pfb"),
                                                    ("lead_anchor", "la"),
                                                    ("doomed_throw_reselect", "dtr"),
@@ -1371,17 +1328,13 @@ class PVSearchConfig:
     # `pv_exact_follow.SOLVERS`) and hand-card bound
     exact_follow_solver: str = "reference"
     exact_follow_max_cards: int = 4
-    # DEV-only secondary points tie-break among equal exact level follows.
-    exact_follow_points: bool = False
     exact_follow_anytime_eight: bool = False
-    exact_follow_eight_wall: bool = False
     # the optional doomed-throw selection rule; the same contract
     doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"]
     # its exact-stage guard (requires it and ``exact_lead_endgame``); the same contract
     doomed_throw_reselect_exact_guard: bool = \
         DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"]
     public_forced_singleton: bool = False
-    public_forced_singleton_off_ballot: bool = False
     policy_fallback: bool = False
     # the optional value-leaf finisher; the same contract
     leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"]
@@ -1389,9 +1342,6 @@ class PVSearchConfig:
     leaf_greedy_finish_exact_skip: bool = \
         LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"]
     leaf_greedy_deadline_ms: int = 0
-    # the last-seat certain-points selection margin in milli-levels: 0 is off
-    # and ABSENT from the payload
-    last_seat_points_milli: int = 0
     # its top-m restriction (module docstring): 0 is off and ABSENT from the payload
     leaf_greedy_top: int = 0
     # the held-out lead confirmation (`PVSearchBot` docstring): 0 is off and ABSENT
@@ -1434,7 +1384,6 @@ class PVSearchConfig:
     # from the payload, while the rule is off
     belief_sha256: str | None = None
     belief_declarations: bool = SAMPLER_DEFAULTS["belief_declarations"]
-    early_follow_k12: bool = False
     belief_prep_telemetry: bool = SAMPLER_DEFAULTS["belief_prep_telemetry"]
 
 
@@ -1581,9 +1530,6 @@ def _check_exact_follow_params(config: PVSearchConfig) -> None:
     """Validate DEV exact-follow knobs before package/factory work."""
     if type(config.exact_follow_anytime_eight) is not bool:
         raise PVSearchPolicyError("exact_follow_anytime_eight must be a bool")
-    if type(config.exact_follow_eight_wall) is not bool or (
-            config.exact_follow_eight_wall and not config.exact_follow_anytime_eight):
-        raise PVSearchPolicyError("exact_follow_eight_wall requires anytime eight")
     if config.exact_follow_anytime_eight and not (
             config.exact_follow and config.exact_follow_max_cards == 7
             and config.exact_follow_solver == "compact-level" and config.worlds == 64):
@@ -1599,10 +1545,6 @@ def _check_exact_follow_params(config: PVSearchConfig) -> None:
             or type(config.exact_follow_max_cards) is not int
             or not 1 <= config.exact_follow_max_cards <= 8):
         raise PVSearchPolicyError("exact_follow_max_cards must be an int in [1, 8]")
-    if type(config.exact_follow_points) is not bool:
-        raise PVSearchPolicyError("exact_follow_points must be a bool")
-    if config.exact_follow_points and not config.exact_follow:
-        raise PVSearchPolicyError("exact_follow_points needs exact_follow (SHENGJI_PV_EXACT_FOLLOW=1)")
 
 
 def _check_leaf_greedy_top(config) -> int:
@@ -1701,66 +1643,6 @@ def _check_leaf_greedy_deadline(config) -> int:
     return ms
 
 
-def _check_last_seat_points(config) -> int:
-    """The last-seat points margin in milli-levels, 0 when off; refuses a
-    malformed value."""
-    milli = config.last_seat_points_milli
-    lo, hi = LAST_SEAT_POINTS_MILLI_RANGE
-    if isinstance(milli, bool) or type(milli) is not int or not (milli == 0 or lo <= milli <= hi):
-        raise PVSearchPolicyError(
-            f"last_seat_points_milli must be 0 (off) or an int in [{lo}, {hi}]")
-    return milli
-
-
-def last_seat_trick_outcome(rnd, seat, action):
-    """``(winner, points)`` of the current trick if ``seat`` completes it with
-    ``action`` (the fourth play), by the engine's own resolution
-    (`Round._resolve_trick`): the lead's shape and suit, then each later play
-    that `beats` the incumbent takes it."""
-    trick = rnd.trick
-    if trick is None or len(trick.plays) != 3:
-        raise PVSearchPolicyError("the last-seat trick outcome needs three plays in the trick")
-    order = rnd.ordering
-    lead = trick.plays[0].cards
-    suit = uniform_suit(lead, order)
-    top = decompose(lead, order).top_level()
-    winner = trick.plays[0].seat
-    for play_seat, cards in [(p.seat, p.cards) for p in trick.plays[1:]] + [(seat, list(action))]:
-        won, new_top = beats(list(cards), lead, suit, top, order)
-        if won:
-            winner, top = play_seat, new_top
-            suit = order.eff_suit(cards[0])
-    return winner, total_points(c for p in trick.plays for c in p.cards) + total_points(action)
-
-
-def last_seat_signed_points(rnd, seat, action):
-    """`last_seat_trick_outcome`'s points signed for ``seat``'s team: + when
-    its team wins the trick, - when the other team does."""
-    winner, points = last_seat_trick_outcome(rnd, seat, action)
-    return points if rnd.is_attacker(winner) == rnd.is_attacker(seat) else -points
-
-
-def last_seat_points_pick(means, signed_points, chosen, margin):
-    """The admitted position the last-seat points rule plays.  ``means`` are
-    the candidates' value means, ``signed_points`` their certain trick points
-    for the root team (+ won by its team, - by the other), ``chosen`` the
-    selection rules' position so far and ``margin`` the window in signed
-    levels.  Among the candidates with a finite mean within ``margin`` of the
-    best, the most signed points wins; a points tie keeps ``chosen``, then the
-    argmax, then admission order.  ``chosen`` stands when it is outside the
-    window (a rule that already left the window is not second-guessed)."""
-    means = np.asarray(means, dtype=np.float64)
-    finite = np.isfinite(means)
-    if not finite.any():
-        return int(chosen), []
-    best = int(np.flatnonzero(finite)[np.argmax(means[finite])])
-    near = [int(i) for i in np.flatnonzero(finite & (means >= means[best] - margin))]
-    if int(chosen) not in near:
-        return int(chosen), near
-    winner = max(near, key=lambda i: (signed_points[i], i == chosen, i == best, -i))
-    return int(winner), near
-
-
 def recipe_payload(config: PVSearchConfig) -> dict:
     """The digested recipe: every field, except that an optional rule that is
     OFF is omitted (the payload of the pre-rule recipe, byte for byte) and a
@@ -1778,13 +1660,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
             raise PVSearchPolicyError(f"{key} must be a bool")
         if not payload[key]:
             del payload[key]
-    if config.exact_follow_eight_wall:
-        from .pv_exact_follow import EIGHT_WALL_PLAY_FRACTION, EIGHT_WALL_STAGE_MS, EIGHT_WALL_WORLD_MS
-        payload.update(exact_follow_wall_stage_ms=EIGHT_WALL_STAGE_MS,
-                       exact_follow_wall_world_ms=EIGHT_WALL_WORLD_MS,
-                       exact_follow_wall_play_fraction=EIGHT_WALL_PLAY_FRACTION)
-    if config.early_follow_k12:
-        payload.update(early_follow_width=EARLY_FOLLOW_K, early_follow_last_trick=EARLY_FOLLOW_LAST_TRICK)
     belief_sha = payload.pop("belief_sha256")
     if config.belief_capacity and not config.belief_worlds:
         raise PVSearchPolicyError(_BELIEF_CAPACITY_REQUIRES)
@@ -1855,10 +1730,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         payload["doomed_throw_reselect_exact_rule"] = DOOMED_THROW_RESELECT_EXACT_RULE
     if config.public_forced_singleton and not config.doomed_throw_reselect_exact_guard:
         raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_REQUIRES)
-    if config.public_forced_singleton_off_ballot:
-        if not config.public_forced_singleton:
-            raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_OFF_BALLOT_REQUIRES)
-        payload["public_forced_singleton_off_ballot_rule"] = PUBLIC_FORCED_SINGLETON_OFF_BALLOT_RULE
     if config.leaf_greedy_finish:
         payload["leaf_finish"] = LEAF_GREEDY_FINISH_RULE
     if config.leaf_greedy_finish_exact_skip:
@@ -1868,11 +1739,6 @@ def recipe_payload(config: PVSearchConfig) -> dict:
         payload["leaf_finish_exact_rule"] = LEAF_GREEDY_EXACT_SKIP_RULE_ID
     deadline_ms = _check_leaf_greedy_deadline(config)
     del payload["leaf_greedy_deadline_ms"]
-    last_seat = _check_last_seat_points(config)
-    del payload["last_seat_points_milli"]
-    if last_seat:
-        payload["last_seat_points"] = {"margin_milli": last_seat,
-                                       "rule": LAST_SEAT_POINTS_RULE_ID}
     top = _check_leaf_greedy_top(config)
     del payload["leaf_greedy_top"]
     if top:
@@ -1996,16 +1862,8 @@ def pv_policy_name(ckpt8: str, config: PVSearchConfig, prior8: str | None = None
         rules += f"-xf{config.exact_follow_max_cards}"
         if config.exact_follow_anytime_eight:
             rules += "-xf8any"
-            if config.exact_follow_eight_wall:
-                from .pv_exact_follow import EIGHT_WALL_STAGE_MS, EIGHT_WALL_WORLD_MS
-                rules += f"-wall{EIGHT_WALL_STAGE_MS}w{EIGHT_WALL_WORLD_MS}"
         if config.exact_follow_solver != "reference":
             rules += f"-xf{config.exact_follow_solver.replace('-', '')}"
-        if config.exact_follow_points:
-            rules += "-xfpt"
-    last_seat = _check_last_seat_points(config)
-    if last_seat:
-        rules += f"-{LAST_SEAT_POINTS_TOKEN}{last_seat}"
     confirm = _check_lead_confirm(config)
     if confirm:
         rules += f"-{LEAD_CONFIRM_TOKEN}{confirm}"
@@ -2095,7 +1953,6 @@ class PVSearchBot(PolicyValueBot):
     # class-level OFF defaults: a bare instance built
     # without __init__ takes the served path
     wide_lead_admission = WIDE_LEAD_DEFAULTS["wide_lead_admission"]
-    early_follow_k12 = False
     _wide_lead = None
     value_declare = VALUE_DECLARE_DEFAULTS["value_declare"]
     value_declare_worlds = VALUE_DECLARE_DEFAULTS["value_declare_worlds"]
@@ -2116,10 +1973,6 @@ class PVSearchBot(PolicyValueBot):
     _policy_fallback_action = None
     #: the finish deadline (module docstring), 0 = off; instance state of an ON bot only
     leaf_greedy_deadline_ms = 0
-    #: the last-seat points margin (`last_seat_points_pick`), 0 = off; instance
-    #: state of an ON bot only, as is its per-decision record
-    last_seat_points_milli = 0
-    _last_seat_points = None
     _leaf_greedy_exact_skipped = False
     #: the finish's top-m restriction (module docstring), 0 = off; instance state
     #: of an ON bot only, as is its per-decision record and pruned-leaf set
@@ -2206,7 +2059,6 @@ class PVSearchBot(PolicyValueBot):
                          doomed_throw_reselect=config.doomed_throw_reselect,
                          doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard,
                          public_forced_singleton=config.public_forced_singleton,
-                         public_forced_singleton_off_ballot=config.public_forced_singleton_off_ballot,
                          leaf_greedy_finish=config.leaf_greedy_finish)
         self.version = int(version)
         self.config = config
@@ -2277,9 +2129,6 @@ class PVSearchBot(PolicyValueBot):
         if type(config.wide_lead_admission) is not bool:
             raise PVSearchPolicyError("wide_lead_admission must be a bool")
         self.wide_lead_admission = config.wide_lead_admission
-        if type(config.early_follow_k12) is not bool:
-            raise PVSearchPolicyError("early_follow_k12 must be a bool")
-        self.early_follow_k12 = config.early_follow_k12
         if _check_wide_lead_k(config) != WIDE_LEAD_K:
             self.wide_lead_k = config.wide_lead_k
         if type(config.exact_lead_endgame) is not bool:
@@ -2324,13 +2173,7 @@ class PVSearchBot(PolicyValueBot):
             raise PVSearchPolicyError("exact_follow_max_cards must be an int in [1, 8]")
         self.exact_follow_solver = config.exact_follow_solver
         self.exact_follow_max_cards = config.exact_follow_max_cards
-        if type(config.exact_follow_points) is not bool:
-            raise PVSearchPolicyError("exact_follow_points must be a bool")
-        if config.exact_follow_points and not config.exact_follow:
-            raise PVSearchPolicyError("exact_follow_points needs exact_follow")
         self.exact_follow_anytime_eight = config.exact_follow_anytime_eight
-        self.exact_follow_eight_wall = config.exact_follow_eight_wall
-        self.exact_follow_points = config.exact_follow_points
         self._exact_follow_state = None
         self._wide_lead = None
         if config.doomed_throw_reselect_exact_guard and not config.exact_lead_endgame:
@@ -2346,9 +2189,6 @@ class PVSearchBot(PolicyValueBot):
         deadline_ms = _check_leaf_greedy_deadline(config)
         if deadline_ms:
             self.leaf_greedy_deadline_ms = deadline_ms
-        last_seat = _check_last_seat_points(config)
-        if last_seat:
-            self.last_seat_points_milli = last_seat
         top = _check_leaf_greedy_top(config)
         if top:
             self.leaf_greedy_top = top
@@ -3281,39 +3121,6 @@ class PVSearchBot(PolicyValueBot):
         self._leaf_greedy_top = record
         return sums, plain_batches + batches
 
-    def _last_seat_points_record(self):
-        if not self.last_seat_points_milli:
-            return {}
-        return dict(self._last_seat_points or {"last_seat_points_eligible": False,
-                                               "last_seat_points_applied": False})
-
-    def _select_rules(self, rnd, seat, admitted, means, worlds=None, check_budget=None,
-                      priors=None):
-        """The harness's selection rules, then the optional last-seat points
-        rule (`last_seat_points_pick`).  It runs before any exact follow stage,
-        which re-ranks from its choice and keeps the final say."""
-        chosen = super()._select_rules(rnd, seat, admitted, means, worlds, check_budget, priors)
-        if not self.last_seat_points_milli:
-            return chosen
-        self._last_seat_points = {"last_seat_points_eligible": False,
-                                  "last_seat_points_applied": False}
-        trick = rnd.trick
-        if trick is None or len(trick.plays) != 3:
-            return chosen
-        signed = [last_seat_signed_points(rnd, seat, action) for action in admitted]
-        winner, near = last_seat_points_pick(means, signed, chosen,
-                                             self.last_seat_points_milli / 1000.0)
-        self._last_seat_points = {
-            "last_seat_points_eligible": True,
-            "last_seat_points_applied": winner != chosen,
-            "last_seat_points_near_count": len(near),
-            "last_seat_points_from": _cards_text(admitted[chosen]),
-            "last_seat_points_to": _cards_text(admitted[winner]),
-            "last_seat_points_signed": [signed[i] for i in near],
-            "last_seat_points_value_gap": float(means[chosen] - means[winner]),
-        }
-        return winner
-
     def _leaf_greedy_top_record(self):
         if not self.leaf_greedy_top:
             return {}
@@ -3357,19 +3164,8 @@ class PVSearchBot(PolicyValueBot):
         ``must_include`` forced in."""
         return enumerate_legal(rnd, seat, cap=self.cap, must_include=list(must_include))
 
-    def _wide_early_follow(self, rnd):
-        # The history counts completed tricks. Reserve exact roots for their
-        # original ballot, even if the exact stage later hits its budget.
-        if (not self.early_follow_k12 or rnd.trick is None or not rnd.trick.plays
-                or len(rnd.history) >= EARLY_FOLLOW_LAST_TRICK):
-            return False
-        return not (self._exact_follow_in_range(rnd) or self._exact_follow_eight_in_range(rnd))
-
     def _admission_k(self, rnd, actions, preferences):
         """Choose the width before applying the anchor, diversity and forced extras."""
-        if self._wide_early_follow(rnd):
-            k = max(self.candidates, EARLY_FOLLOW_K)
-            return k, k > self.candidates
         if not self.wide_lead_admission or not leading(rnd):
             return super()._admission_k(rnd, actions, preferences)
         k = max(self.candidates, self.wide_lead_k)
@@ -3394,8 +3190,6 @@ class PVSearchBot(PolicyValueBot):
         limit = self.candidates
         if self.wide_lead_admission and leading(rnd):
             limit = max(limit, self.wide_lead_k)
-        if self._wide_early_follow(rnd):
-            limit = max(limit, EARLY_FOLLOW_K)
         return limit
 
     def _search(self, rnd, seat, anchor, started, check_budget=None):
@@ -3405,8 +3199,6 @@ class PVSearchBot(PolicyValueBot):
             self._vp2 = self._vp2_state(rnd, seat, started)
         if self.leaf_greedy_finish:
             self._leaf_greedy = None      # no leaf of an earlier decision is ever reused
-        if self.last_seat_points_milli:
-            self._last_seat_points = None
         if self.leaf_greedy_deadline_ms:
             # measured from the decision's start, as the serving budget is
             self._leaf_greedy_deadline_at = started + self.leaf_greedy_deadline_ms / 1000.0
@@ -3509,9 +3301,7 @@ class PVSearchBot(PolicyValueBot):
                     played = list(actions[confirmed])
         exact_follow_record = None
         if len(admitted) > 1 and not leading(rnd) and self._exact_follow_eight_in_range(rnd):
-            from .pv_exact_follow import (
-                EIGHT_MIN_COMPLETED_WORLDS, EIGHT_WALL_PLAY_FRACTION, rerank_eight_card_follow,
-            )
+            from .pv_exact_follow import EIGHT_MIN_COMPLETED_WORLDS, rerank_eight_card_follow
 
             sampling = self._last_sampling
             independent_worlds = (sampling["history_valid_worlds"]
@@ -3521,19 +3311,11 @@ class PVSearchBot(PolicyValueBot):
             stage_started = time.perf_counter()
             stage = OptionalStage(self, (), hard_check=check_budget,
                                   budget_errors=PVSearchBudgetExceeded)
-            wall_deadline = None
-            if self.exact_follow_eight_wall:
-                # The solver caps its stage and each world. Account for time
-                # already spent constructing and scoring the ballot as well.
-                wall_deadline = math.inf
-                if self.serving_budget_seconds is not None:
-                    remaining = started + EIGHT_WALL_PLAY_FRACTION * self.serving_budget_seconds - time.perf_counter()
-                    wall_deadline = time.monotonic() + remaining
             with stage:
                 result = rerank_eight_card_follow(
                     rnd, seat, admitted, worlds, baseline_index=winner, value_means=means,
                     max_nodes=self.exact_follow_max_nodes, check_budget=stage.guard,
-                    wall_deadline=wall_deadline, **evidence)
+                    **evidence)
                 stage.publish()
             exact_follow_record = {
                 "exact_follow_attempted": True,
@@ -3592,8 +3374,7 @@ class PVSearchBot(PolicyValueBot):
                     max_nodes=self.exact_follow_max_nodes,
                     max_hand_cards=self.exact_follow_max_cards,
                     solver=self.exact_follow_solver,
-                    check_budget=stage.guard,
-                    retain_world_scores=self.exact_follow_points, progress=progress)
+                    check_budget=stage.guard, progress=progress)
                 stage.raise_if_tripped()
                 changed = exact.winner != baseline_winner
                 if changed:
@@ -3621,19 +3402,6 @@ class PVSearchBot(PolicyValueBot):
                     "exact_follow_nodes": exact.nodes,
                     "exact_follow_scores": list(exact.scores),
                 }
-            # The optional point tie-break is a second transaction.  It is deliberately
-            # after the primary exact stage's publish, so any deadline/refusal
-            # restores the already-finalized exact level winner rather than the
-            # pre-exact PV decision.
-            if (self.exact_follow_points and not stage.abandoned
-                    and exact is not None
-                    and sum(value == max(exact.scores) for value in exact.scores) >= 2):
-                winner, points_record = self._exact_follow_points_stage(
-                    rnd, seat, admitted, worlds, exact,
-                    check_budget=check_budget, soft_deadline=soft_deadline)
-                played = list(admitted[winner])
-                exact_follow_record.update(points_record)
-                exact_follow_record["exact_follow_applied"] = winner != baseline_winner
         self.last_decision_record = {
             "schema": RECORD_SCHEMA, "policy": getattr(self, "policy_name", None),
             "worlds": len(worlds), "sample_attempts": attempts, "actions": len(actions),
@@ -3662,7 +3430,6 @@ class PVSearchBot(PolicyValueBot):
                if self.leaf_greedy_finish_exact_skip else {}),
             **self._leaf_greedy_deadline_record(),
             **self._leaf_greedy_top_record(),
-            **self._last_seat_points_record(),
             **self._lead_confirm_record(),
             **(two_trick.record(self._two_trick) if self.two_trick_lead else {}),
             **(reroot.record(self._vp2) if self.value_prune_lead else {}),
@@ -3843,41 +3610,6 @@ class PVSearchBot(PolicyValueBot):
                     and type(self)._score_leaves is PVSearchBot._score_leaves
                     and not (self.exact_lead_endgame
                              and self._exact_lead_gate(rnd, admitted) is None))
-
-    def _exact_follow_points_stage(self, rnd, seat, admitted, solved, exact, *,
-                                   check_budget, soft_deadline):
-        """Publish a complete secondary ranking or preserve the exact winner."""
-        from .pv_exact_follow import rerank_follow_points
-        stage = OptionalStage(
-            self, (), hard_check=check_budget,
-            budget_errors=PVSearchBudgetExceeded,
-            soft_deadline=soft_deadline, clock=time.perf_counter,
-            soft_error=PVSearchBudgetExceeded, final_check=check_budget)
-        winner = exact.winner
-        points_started = time.perf_counter()
-        with stage:
-            if stage.guard is not None:
-                stage.guard()
-            points = rerank_follow_points(
-                exact, rnd, seat, admitted, solved, baseline_index=exact.winner,
-                max_nodes=self.exact_follow_max_nodes,
-                max_hand_cards=self.exact_follow_max_cards,
-                solver=self.exact_follow_solver, check_budget=stage.guard)
-            stage.raise_if_tripped()
-            stage.publish()
-            winner = points.winner
-        record = {"exact_follow_points_attempted": True}
-        record["exact_follow_points_seconds"] = time.perf_counter() - points_started
-        if stage.abandoned:
-            record.update(exact_follow_points_applied=False,
-                          exact_follow_points_abandoned=stage.reason,
-                          exact_follow_points_error=stage.error)
-        else:
-            record.update(exact_follow_points_applied=winner != exact.winner,
-                          exact_follow_points_abandoned=None,
-                          exact_follow_points_scores=list(points.point_scores),
-                          exact_follow_points_nodes=points.nodes)
-        return winner, record
 
     def _exact_follow_in_range(self, rnd):
         return self.exact_follow and max(map(len, rnd.hands)) <= self.exact_follow_max_cards
@@ -4465,7 +4197,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"],
                        lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
                        wide_lead_admission: bool = WIDE_LEAD_DEFAULTS["wide_lead_admission"],
-                       early_follow_k12: bool = False,
                        exact_lead_endgame: bool = False,
                        exact_lead_tie_baseline: bool = False,
                        exact_lead_policy_first: bool = False,
@@ -4477,18 +4208,14 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                        exact_follow_max_nodes: int = 250_000,
                        exact_follow_solver: str = "reference",
                        exact_follow_max_cards: int = 4,
-                       exact_follow_points: bool = False,
                        exact_follow_anytime_eight: bool = False,
-                       exact_follow_eight_wall: bool = False,
                        doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                        doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
                        public_forced_singleton: bool = False,
-                       public_forced_singleton_off_ballot: bool = False,
                        policy_fallback: bool = False,
                        leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
                        leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
                        leaf_greedy_deadline_ms: int = 0,
-                       last_seat_points_milli: int = 0,
                        leaf_greedy_top: int = 0,
                        wide_lead_k: int = WIDE_LEAD_K,
                        lead_confirm: int = 0,
@@ -4555,7 +4282,6 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             tiebreak_points=tiebreak_points,
                             lead_anchor=lead_anchor,
                             wide_lead_admission=wide_lead_admission,
-                            early_follow_k12=early_follow_k12,
                             exact_lead_endgame=exact_lead_endgame,
                             exact_lead_tie_baseline=exact_lead_tie_baseline,
                             exact_lead_policy_first=exact_lead_policy_first,
@@ -4567,18 +4293,14 @@ def make_pv_search_bot(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS["
                             exact_follow_max_nodes=exact_follow_max_nodes,
                             exact_follow_solver=exact_follow_solver,
                             exact_follow_max_cards=exact_follow_max_cards,
-                            exact_follow_points=exact_follow_points,
                             exact_follow_anytime_eight=exact_follow_anytime_eight,
-                            exact_follow_eight_wall=exact_follow_eight_wall,
                             doomed_throw_reselect=doomed_throw_reselect,
                             doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
                             public_forced_singleton=public_forced_singleton,
-                            public_forced_singleton_off_ballot=public_forced_singleton_off_ballot,
                             policy_fallback=policy_fallback,
                             leaf_greedy_finish=leaf_greedy_finish,
                             leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
                             leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
-                            last_seat_points_milli=last_seat_points_milli,
                             leaf_greedy_top=leaf_greedy_top, wide_lead_k=wide_lead_k,
                             lead_confirm=lead_confirm,
                             two_trick_lead=two_trick_lead,
@@ -4692,7 +4414,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         tiebreak_points: bool = TIEBREAK_DEFAULTS["tiebreak_points"],
                         lead_anchor: bool = LEAD_ANCHOR_DEFAULTS["lead_anchor"],
                         wide_lead_admission: bool = WIDE_LEAD_DEFAULTS["wide_lead_admission"],
-                        early_follow_k12: bool = False,
                         exact_lead_endgame: bool = False,
                         exact_lead_tie_baseline: bool = False,
                         exact_lead_policy_first: bool = False,
@@ -4704,18 +4425,14 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                         exact_follow_max_nodes: int = 250_000,
                         exact_follow_solver: str = "reference",
                         exact_follow_max_cards: int = 4,
-                        exact_follow_points: bool = False,
                         exact_follow_anytime_eight: bool = False,
-                        exact_follow_eight_wall: bool = False,
                         doomed_throw_reselect: bool = DOOMED_THROW_RESELECT_DEFAULTS["doomed_throw_reselect"],
                         doomed_throw_reselect_exact_guard: bool = DOOMED_THROW_RESELECT_EXACT_GUARD_DEFAULTS["doomed_throw_reselect_exact_guard"],
                         public_forced_singleton: bool = False,
-                        public_forced_singleton_off_ballot: bool = False,
                         policy_fallback: bool = False,
                         leaf_greedy_finish: bool = LEAF_GREEDY_DEFAULTS["leaf_greedy_finish"],
                         leaf_greedy_finish_exact_skip: bool = LEAF_GREEDY_EXACT_SKIP_DEFAULTS["leaf_greedy_finish_exact_skip"],
                         leaf_greedy_deadline_ms: int = 0,
-                        last_seat_points_milli: int = 0,
                         leaf_greedy_top: int = 0,
                         wide_lead_k: int = WIDE_LEAD_K,
                         lead_confirm: int = 0,
@@ -4766,7 +4483,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             tiebreak_points=tiebreak_points,
                             lead_anchor=lead_anchor,
                             wide_lead_admission=wide_lead_admission,
-                            early_follow_k12=early_follow_k12,
                             exact_lead_endgame=exact_lead_endgame,
                             exact_lead_tie_baseline=exact_lead_tie_baseline,
                             exact_lead_policy_first=exact_lead_policy_first,
@@ -4778,18 +4494,14 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                             exact_follow_max_nodes=exact_follow_max_nodes,
                             exact_follow_solver=exact_follow_solver,
                             exact_follow_max_cards=exact_follow_max_cards,
-                            exact_follow_points=exact_follow_points,
                             exact_follow_anytime_eight=exact_follow_anytime_eight,
-                            exact_follow_eight_wall=exact_follow_eight_wall,
                             doomed_throw_reselect=doomed_throw_reselect,
                             doomed_throw_reselect_exact_guard=doomed_throw_reselect_exact_guard,
                             public_forced_singleton=public_forced_singleton,
-                            public_forced_singleton_off_ballot=public_forced_singleton_off_ballot,
                             policy_fallback=policy_fallback,
                             leaf_greedy_finish=leaf_greedy_finish,
                             leaf_greedy_finish_exact_skip=leaf_greedy_finish_exact_skip,
                             leaf_greedy_deadline_ms=leaf_greedy_deadline_ms,
-                            last_seat_points_milli=last_seat_points_milli,
                             leaf_greedy_top=leaf_greedy_top, wide_lead_k=wide_lead_k,
                             lead_confirm=lead_confirm,
                             two_trick_lead=two_trick_lead,
@@ -4898,7 +4610,6 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                tiebreak_points=config.tiebreak_points,
                                lead_anchor=config.lead_anchor,
                                wide_lead_admission=config.wide_lead_admission,
-                               early_follow_k12=config.early_follow_k12,
                                exact_lead_endgame=config.exact_lead_endgame,
                                exact_lead_tie_baseline=config.exact_lead_tie_baseline,
                                exact_lead_policy_first=config.exact_lead_policy_first,
@@ -4910,18 +4621,14 @@ def pv_registry_entries(checkpoint: str, *, sha256: str, worlds: int = DEFAULTS[
                                exact_follow_max_nodes=config.exact_follow_max_nodes,
                                exact_follow_solver=config.exact_follow_solver,
                                exact_follow_max_cards=config.exact_follow_max_cards,
-                               exact_follow_points=config.exact_follow_points,
                                exact_follow_anytime_eight=config.exact_follow_anytime_eight,
-                               exact_follow_eight_wall=config.exact_follow_eight_wall,
                                doomed_throw_reselect=config.doomed_throw_reselect,
                                doomed_throw_reselect_exact_guard=config.doomed_throw_reselect_exact_guard,
                                public_forced_singleton=config.public_forced_singleton,
-                               public_forced_singleton_off_ballot=config.public_forced_singleton_off_ballot,
                                policy_fallback=config.policy_fallback,
                                leaf_greedy_finish=config.leaf_greedy_finish,
                                leaf_greedy_finish_exact_skip=config.leaf_greedy_finish_exact_skip,
                                leaf_greedy_deadline_ms=config.leaf_greedy_deadline_ms,
-                               last_seat_points_milli=config.last_seat_points_milli,
                                leaf_greedy_top=config.leaf_greedy_top,
                                wide_lead_k=config.wide_lead_k,
                                lead_confirm=config.lead_confirm,
@@ -5044,8 +4751,6 @@ def pv_env_recipe(environ=None) -> dict:
             recipe[key] = True
     if recipe.get("public_forced_singleton") and not recipe.get("doomed_throw_reselect_exact_guard"):
         raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_REQUIRES)
-    if recipe.get("public_forced_singleton_off_ballot") and not recipe.get("public_forced_singleton"):
-        raise PVSearchPolicyError(_PUBLIC_FORCED_SINGLETON_OFF_BALLOT_REQUIRES)
     if recipe.get("belief_prep_telemetry") and not recipe.get("belief_worlds"):
         raise PVSearchPolicyError(_BELIEF_PREP_TELEMETRY_REQUIRES)
     if recipe.get("belief_declarations") and not recipe.get("belief_worlds"):
@@ -5075,15 +4780,6 @@ def pv_env_recipe(environ=None) -> dict:
                 recipe[key] = int(raw)
             except ValueError:
                 raise PVSearchPolicyError(f"{ENV_PREFIX}{suffix} is not an int: {raw!r}") from None
-    raw = env.get(ENV_PREFIX + "EXACT_FOLLOW_POINTS")
-    if raw not in (None, ""):
-        if raw not in ("0", "1"):
-            raise PVSearchPolicyError(f"{ENV_PREFIX}EXACT_FOLLOW_POINTS must be 0 or 1, not {raw!r}")
-        if raw == "1" and not recipe.get("exact_follow"):
-            raise PVSearchPolicyError(
-                f"{ENV_PREFIX}EXACT_FOLLOW_POINTS needs {ENV_PREFIX}EXACT_FOLLOW=1")
-        if raw == "1":
-            recipe["exact_follow_points"] = True
     follow_config = PVSearchConfig(
         worlds=recipe.get("worlds", PVSearchConfig.worlds),
         checkpoint_sha256=recipe["sha256"],
@@ -5091,9 +4787,7 @@ def pv_env_recipe(environ=None) -> dict:
         exact_follow_max_nodes=recipe.get("exact_follow_max_nodes", 250_000),
         exact_follow_solver=recipe.get("exact_follow_solver", "reference"),
         exact_follow_max_cards=recipe.get("exact_follow_max_cards", 4),
-        exact_follow_points=recipe.get("exact_follow_points", False),
         exact_follow_anytime_eight=recipe.get("exact_follow_anytime_eight", False),
-        exact_follow_eight_wall=recipe.get("exact_follow_eight_wall", False),
     )
     _check_exact_follow_params(follow_config)
     # the greedy finish's deadline in seconds: unset, empty or 0 is off
@@ -5113,21 +4807,6 @@ def pv_env_recipe(environ=None) -> dict:
             checkpoint_sha256=recipe["sha256"],
             leaf_greedy_finish=bool(recipe.get("leaf_greedy_finish", False)),
             leaf_greedy_deadline_ms=int(ms)))
-    # the last-seat points margin in signed levels: unset, empty or 0 is off
-    raw = env.get(ENV_PREFIX + LAST_SEAT_POINTS_ENV)
-    if raw not in (None, "", "0"):
-        try:
-            margin = float(raw)
-        except ValueError:
-            raise PVSearchPolicyError(
-                f"{ENV_PREFIX}{LAST_SEAT_POINTS_ENV} is not a number: {raw!r}") from None
-        milli = round(margin * 1000) if math.isfinite(margin) else None
-        if milli is None or abs(margin * 1000 - milli) > 1e-6:
-            raise PVSearchPolicyError(
-                f"{ENV_PREFIX}{LAST_SEAT_POINTS_ENV} must be levels in whole thousandths: {raw!r}")
-        _check_last_seat_points(PVSearchConfig(checkpoint_sha256=recipe["sha256"],
-                                               last_seat_points_milli=int(milli)))
-        recipe["last_seat_points_milli"] = int(milli)
     # the finish's top-m restriction (unset, empty or 0 is off) and the lead
     # admission width (unset or empty is the default); each needs its rule
     for suffix, key, needs, needs_env in (

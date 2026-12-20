@@ -5015,7 +5015,7 @@ class WebFiles(StaticFiles):
 
     PRECOMPRESSED = (("br", ".br"), ("gzip", ".gz"))
 
-    async def get_response(self, path, scope):
+    async def get_response(self, path: str, scope):
         from urllib.parse import parse_qs
 
         if path.casefold() == "ladder.html":

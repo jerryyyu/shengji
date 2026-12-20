@@ -43,6 +43,20 @@ describe("header contrast", () => {
   });
 });
 
+describe("opponent turn highlight", () => {
+  it("only transitions the opacity of the decorative ring", () => {
+    expect(prop(decls(".opponent"), "transition")).toBeNull();
+    expect(prop(decls(".opponent::before"), "transition")).toBe("opacity 200ms");
+    expect(prop(decls(".opponent::before"), "pointer-events")).toBe("none");
+    expect(prop(decls(".opponent::before"), "opacity")).toBe("0");
+    expect(prop(decls(".opponent.on-turn::before"), "opacity")).toBe("1");
+  });
+
+  it("stills the ring under Reduce Motion", () => {
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^{}]*(?:[^{}]*\{[^{}]*\})*?\s*\.opponent::before \{ transition: none; \}/);
+  });
+});
+
 describe("hand touch", () => {
   it("lifts and scales the pressed card", () => {
     expect(prop(decls(".hand .hand-slot.pressed .card"), "transform")).toMatch(/translateY\(-\d+px\) scale\(1\.\d+\)/);

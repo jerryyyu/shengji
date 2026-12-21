@@ -19,6 +19,7 @@ interface Game {
   rounds: number;
   ended_at: number;
   rated: boolean;
+  rated_rounds?: number;
 }
 interface Data {
   bots: Standing[];
@@ -89,7 +90,9 @@ function Replays({ games }: { games: Game[] }) {
         <strong>{t("watch.partnership", { a: game.seats[1].name, b: game.seats[3].name })}</strong>
         <div className="detail">
           {new Date(game.ended_at * 1000).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}
-          {" · "}{t("me.games.rounds", { n: game.rounds })}
+          {" · "}{game.rated_rounds === undefined
+            ? t("me.games.rounds", { n: game.rounds })
+            : t("watch.ratedRounds", { n: game.rated_rounds })}
           {!game.rated && <small>{t("watch.excluded")}</small>}
         </div>
       </div>
@@ -127,7 +130,7 @@ function BotPage({ profile }: { profile: Profile }) {
       {(!standing || standing.provisional) && <small className="new-bot">{t("watch.newBot")}</small>}
       {profile.playing_now && <small>{t("watch.playingNow")}</small>}
     </div>
-    {standing && <Standings bots={[standing]} profile />}
+    {standing && <Standings bots={[{ ...standing, rounds: profile.rounds ?? standing.rounds }]} profile />}
     <Placement profile={profile} />
     <h2>{t("watch.recent")}</h2>
     <Replays games={profile.games} />

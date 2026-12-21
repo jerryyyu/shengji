@@ -584,7 +584,9 @@ privacy and terms. Full-screen replay keeps the watch controls. New bots have a 
 outline and follow the ranked field without a rank. Whole-number ratings show the
 95% interval half-width. Fixed anchors omit it. Recent games from the current engine link
 to the finished game list. A bot name opens `/ladder/bots/<id>` with its published rating
-and finished replays. The public placement and history feeds add progress toward 30 rounds
+and finished replays. Its round total uses live eligible rounds even between fits. Forfeited
+rated games show only the count before the first forfeit and keep the full replay.
+The public placement and history feeds add progress toward 30 rounds
 and two partners, a playing indicator and daily UTC ratings. An active game exposes no
 cards. The ladder link returns to the standings. There is no registration or live table entry on these pages.
 

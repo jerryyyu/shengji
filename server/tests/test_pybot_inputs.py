@@ -307,11 +307,15 @@ def test_source_build_retires_adjacent_bytecode_from_a_previous_build(tree):
 
 
 @pytest.mark.skipif(not os.environ.get("SHENGJI_OFFLINE_BOT_PAYLOAD"), reason="needs a built offline payload")
-def test_boot_bytecode_matches_source_bot_identity(tmp_path):
+@pytest.mark.parametrize("native", [False, True], ids=["pure-ballot", "native-init"])
+def test_boot_bytecode_matches_source_bot_identity(tmp_path, native):
+    payload = Path(os.environ["SHENGJI_OFFLINE_BOT_PAYLOAD"])
+    if native and not any((payload / "shengji/engine").glob("_fast*.so")):
+        pytest.skip("native init requires host extensions copied into the offline payload")
     app = tmp_path / "app"
-    shutil.copytree(os.environ["SHENGJI_OFFLINE_BOT_PAYLOAD"], app, ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(payload, app, ignore=shutil.ignore_patterns("__pycache__"))
 
-    def boot(mode, native):
+    def boot(mode):
         code = """
 import json, sys
 from pathlib import Path
@@ -335,7 +339,7 @@ print(json.dumps(identity))
         identity.pop("seconds")
         return identity
 
-    original = [boot(".py", native) for native in (False, True)]
+    original = boot(".py")
     (tmp_path / "patchlevel.h").write_text(f'#define PY_VERSION "{sys.version.split()[0]}"\n')
     header = tmp_path / "internal" / "pycore_magic_number.h"
     header.parent.mkdir()
@@ -343,4 +347,4 @@ print(json.dumps(identity))
     header.write_text(f"#define PYC_MAGIC_NUMBER {magic}\n")
     subprocess.run([sys.executable, "-I", "-B", str(PYBOT / "compile_payload.py"), str(tmp_path), str(header)],
                    check=True, timeout=60)
-    assert [boot(".pyc", native) for native in (False, True)] == original
+    assert boot(".pyc") == original

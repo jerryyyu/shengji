@@ -233,6 +233,7 @@ jobs:
           tests/test_test_checkout_reexec.py
           tests/test_release_ladder.py
           tests/test_engine_parity.py
+          tests/test_pybot_ballot.py
           tests/test_pybot_inputs.py
           tests/test_ios_flavor_guard.py
           tests/test_ios_privacy_manifests.py
@@ -355,6 +356,7 @@ jobs:
           tests/test_relaxed_bots.py
           tests/test_ranked_bots.py
           tests/test_engine_parity.py
+          tests/test_pybot_ballot.py
           tests/test_fast_parity.py
           tests/test_search_perf_fastpath.py
           tests/test_heuristic_follow_native.py

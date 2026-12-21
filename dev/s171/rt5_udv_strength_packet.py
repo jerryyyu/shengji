@@ -176,6 +176,25 @@ def _shard(root, plan, index):
     return root / f"shard-{index:05d}", sum(counts[:index]), counts[index]
 
 
+def _check_cadence(plan: dict[str, Any], record: dict[str, Any]) -> None:
+    delay = record.get("deal_delay_seconds")
+    if type(delay) not in (int, float) or delay != plan["deal_delay_seconds"]:
+        raise ValueError("scored strength room differs from the reserved card cadence")
+    if "direct_release" not in plan:
+        return
+    row = record["row"]
+    gaps = row.get("card_gaps")
+    close = row.get("first_card_to_declare_close")
+    play = row.get("first_card_to_play")
+    if not isinstance(gaps, list) or len(gaps) != 4 * strength.room.HAND_SIZE - 1:
+        raise ValueError("incomplete direct room publication gaps")
+    # The room paces from the previous publication. Allow one microsecond
+    # of clock skew, but never let a slower frame mask a rushed one.
+    if (any(type(v) not in (int, float) or not math.isfinite(v) for v in (*gaps, close, play))
+            or min(gaps) < delay - 1e-6 or not math.fsum(gaps) <= close <= play):
+        raise ValueError("inconsistent direct room publication timing")
+
+
 async def capture(root, reservation_sha256, *, index=None):
     plan = _reservation(root, reservation_sha256)
     if (socket.gethostname() != plan["host"] or not timing.fast.is_active()
@@ -198,8 +217,7 @@ async def capture(root, reservation_sha256, *, index=None):
         async for row in strength.collect(sides, plan["seed0"], count, directory, root / "HOLD",
                                           start=start, **smoke_options):
             _hold(root)
-            if row.get("deal_delay_seconds") != plan["deal_delay_seconds"]:
-                raise ValueError("scored strength room differs from the reserved card cadence")
+            _check_cadence(plan, row)
             line = (json.dumps(row, allow_nan=False) + "\n").encode()
             if len(line) > ROOM_BYTES:
                 raise ValueError("room evidence exceeds its record bound")
@@ -300,9 +318,7 @@ def read(root, reservation_sha256, terminal_sha256, reader):
                 row = json.loads(line)
                 if type(row["seed"]) is not int or not lo <= row["seed"] < lo + count:
                     raise ValueError("strength room lies outside its producing shard")
-                if (type(row.get("deal_delay_seconds")) not in (int, float)
-                        or row["deal_delay_seconds"] != plan["deal_delay_seconds"]):
-                    raise ValueError("scored strength room differs from the reserved card cadence")
+                _check_cadence(plan, row)
                 yield row
 
     def analyze():

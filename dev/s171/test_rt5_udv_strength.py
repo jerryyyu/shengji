@@ -363,3 +363,63 @@ def test_direct_screen_rejects_budget_drift(monkeypatch, tmp_path):
     plan = {"direct_release": 57, "manifest_sha256": packet._sha(manifest), "package_dirs": [str(tmp_path)]}
     with pytest.raises(ValueError, match="three-second R57"):
         packet._sides(plan)
+
+
+@pytest.mark.parametrize("stage", ["capture", "read"])
+@pytest.mark.parametrize("fault", ["fast", "close", "play", "nonfinite"])
+def test_direct_observed_pace_before_seal_and_score(tmp_path, monkeypatch, stage, fault):
+    root = tmp_path.resolve()
+    plan = {"host": socket.gethostname(), "direct_release": 57, "reader": {"name": "codex"},
+            "seed0": 23, "deals": 1, "deal_delay_seconds": 0.2, "bar": {"max_play_fault_share": 0.0001}}
+    monkeypatch.setattr(packet, "_reservation", lambda *_: plan)
+    monkeypatch.setattr(packet, "_sides", lambda _: {})
+    monkeypatch.setattr(packet.timing.fast, "is_active", lambda: True)
+    monkeypatch.setattr(packet.timing, "_gelu_float32", object())
+    row = {"card_gaps": [0.2] * 99, "first_card_to_declare_close": 20, "first_card_to_play": 21}
+    record = {"seed": 23, "deal_delay_seconds": 0.2, "row": row}
+    other = copy.deepcopy(record)
+    if fault == "fast":
+        # Preserve the total while one frame is rushed.
+        row["card_gaps"][:2] = [0.05, 0.35]
+    elif fault == "close":
+        row["first_card_to_declare_close"] = 19
+    elif fault == "play":
+        row["first_card_to_play"] = 19.9
+    else:
+        row["first_card_to_play"] = float("inf")
+
+    async def collect(*args, **kwargs):
+        yield other
+        yield record
+
+    monkeypatch.setattr(strength, "collect", collect)
+    pin = "a" * 64
+    if stage == "capture":
+        with pytest.raises(ValueError, match="publication"):
+            asyncio.run(packet.capture(root, pin))
+        assert not (root / "terminal.json").exists()
+        return
+
+    def score(records, *args, **kwargs):
+        list(records)
+        pytest.fail("invalid room reached scoring")
+
+    monkeypatch.setattr(strength, "summarize", score)
+    tape = root / "rooms.jsonl"
+    tape.write_text("".join(json.dumps(r) + "\n" for r in (other, record)))
+    terminal = root / "terminal.json"
+    terminal.write_text(json.dumps({"status": "LANE DONE", "reservation_sha256": pin, "rooms": 2,
+                                    "bytes": tape.stat().st_size, "tape_sha256": packet._sha(tape)}))
+    with pytest.raises(ValueError, match="publication"):
+        packet.read(root, pin, packet._sha(terminal), "codex")
+    assert not (root / "readout/result.json").exists()
+
+
+def test_direct_observed_pace_allows_delays_but_requires_every_interval():
+    plan = {"direct_release": 57, "deal_delay_seconds": 0.2}
+    row = {"card_gaps": [0.2] * 98 + [0.6], "first_card_to_declare_close": 21, "first_card_to_play": 22}
+    record = {"deal_delay_seconds": 0.2, "row": row}
+    packet._check_cadence(plan, record)
+    row["card_gaps"].pop()
+    with pytest.raises(ValueError, match="publication"):
+        packet._check_cadence(plan, record)

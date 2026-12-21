@@ -10,6 +10,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass
 from hashlib import sha256
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +67,18 @@ def _names(raw: str) -> set[str]:
     if not all(isinstance(n, str) and n for n in names):
         raise ValueError("invalid app inventory")
     return set(names)
+
+
+def _scoring_sources() -> dict[str, dict[str, str]]:
+    """Bind the arm decoder, workload checks, timing bars and pace report."""
+    sources = {}
+    for name in ("c2_transfer", "c2_busy", "c2_pace", "scripts.ladder_capacity_bench"):
+        path = import_module(name).__file__
+        if not path:
+            raise ValueError(f"missing timing scoring source: {name}")
+        source = Path(path).resolve(strict=True)
+        sources[name] = {"path": str(source), "sha256": sha256(source.read_bytes()).hexdigest()}
+    return sources
 
 
 def _binding(root: Path, policies: tuple[str, str]) -> dict[str, Any]:
@@ -206,7 +219,7 @@ class Session:
                 return guarded(guest, self.root, policy, deadline=min(end, self.deadline), poll=self.remaining)
 
         check_readout(self.root)
-        self.binding = _binding(self.root, policies)
+        self.binding = {**_binding(self.root, policies), "scoring": _scoring_sources()}
         return self.run(collect)
 
     def run(self, collect: Callable[[str, str, float], str]) -> str:
@@ -302,12 +315,18 @@ def read_timing(root: Path, plan: Plan, pin: str, *, policies: tuple[str, str]) 
     if not seconds or any(teardown.get(key) != value for key, value in expected.items()):
         raise ValueError("inconsistent compute cost")
     binding = _binding(root, policies)
-    if terminal.get("binding") != binding:
+    sealed = terminal.get("binding")
+    if not isinstance(sealed, dict) or sealed.keys() != binding.keys() | {"scoring"}:
+        raise ValueError("missing timing scoring binding")
+    binding["scoring"] = sealed["scoring"]
+    if sealed != binding:
         raise ValueError("wrong timing reader or policy binding")
     identity = {**binding, "terminal_sha256": pin}
     output = root / "readout"
     if os.path.lexists(output):
         return _saved(output, identity)
+    if binding["scoring"] != _scoring_sources():
+        raise ValueError("timing scoring sources changed")
 
     def analyze() -> dict[str, Any]:
         check_readout(root)

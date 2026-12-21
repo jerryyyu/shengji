@@ -104,6 +104,26 @@ def test_refusal_never_publishes_or_restarts(tmp_path, fault):
         assert len(fake.arms) <= 1
 
 
+def _check_scorer_drift(root, pin, policies, monkeypatch):
+    from importlib import import_module
+    from pathlib import Path
+
+    original = Path.read_bytes
+    for name in ("c2_busy", "c2_transfer", "c2_pace", "scripts.ladder_capacity_bench"):
+        source = Path(import_module(name).__file__).resolve()
+
+        def changed(path, target=source):
+            raw = original(path)
+            return raw + b"\n" if path == target else raw
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(Path, "read_bytes", changed)
+            scoped.setattr(fly, "compare", lambda *_a, **_kw: pytest.fail("opened arm"))
+            with pytest.raises(ValueError, match="scoring"):
+                fly.read_timing(root, PLAN, pin, policies=policies)
+        assert not (root / "readout").exists()
+
+
 @pytest.mark.parametrize("interrupt", [False, True])
 def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch, interrupt):
     import c2_transfer
@@ -143,6 +163,7 @@ def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch, interrupt):
     with pytest.raises(ValueError, match="binding"):
         fly.read_timing(root, PLAN, pin, policies=policies[::-1])
     assert not (root / "readout").exists()
+    _check_scorer_drift(root, pin, policies, monkeypatch)
     if interrupt:
         calls = []
         original = c2_transfer._read_arm
@@ -166,6 +187,7 @@ def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch, interrupt):
     result = fly.read_timing(root, PLAN, pin, policies=policies)
     assert result["timing_bars_met"]
     monkeypatch.setattr(fly, "compare", lambda *_a, **_kw: pytest.fail("reopened arm"))
+    monkeypatch.setattr(fly, "_scoring_sources", lambda: pytest.fail("reloaded scoring code"))
     assert fly.read_timing(root, PLAN, pin, policies=policies) == result
     saved = root / "readout/result.json"
     saved.rename(root / "original")

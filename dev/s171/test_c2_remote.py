@@ -214,7 +214,7 @@ def test_registry_name_from_pinned_recipe(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("lost", [False, True])
-def test_reserved_names_match_native_guests(tmp_path, lost):
+def test_reserved_names_and_declaration_evidence_match_native_guests(tmp_path, lost):
     import os
     import subprocess
     import sys
@@ -227,7 +227,7 @@ def test_reserved_names_match_native_guests(tmp_path, lost):
     repo = Path(__file__).resolve().parents[2]
     _, policies = remote.arm_inputs(Path(models))
     probe = """
-import asyncio, sys
+import asyncio, random, sys
 from pathlib import Path
 from unittest.mock import patch
 import c2_busy
@@ -239,11 +239,32 @@ def inspect_guest(app, **kwargs):
     assert health["bot"] == sys.argv[2] and health["fast"] and not health["ladder"]["enabled"]
     bot = server.make_bot(health["bot"], seed=13)
     assert bot.unified_declare_reuse_world_pool is pooled
-    room = server.Room(log_dir=Path.cwd(), code="ABCD")
     if sys.argv[4] == "lost":
+        room = server.Room(log_dir=Path.cwd(), code="ABCD")
         with patch.object(server, "open", create=True, side_effect=OSError("full")):
             assert room.log_event("model_search", phase="declare", event="completed") is None
-    assert room.log_event("bot_timing", phase="play", acted=True, compute_seconds=0.1) == 0
+        assert room.log_event("bot_timing", phase="play", acted=True, compute_seconds=0.1) == 0
+        return
+
+    from shengji.engine.game import Game
+    from test_pv_value_declare import NT_CASE, state_at
+
+    async def decide(code):
+        game = Game(random.Random(NT_CASE[0]))
+        game.round, seat = state_at(*NT_CASE)
+        room = server.Room(log_dir=Path.cwd(), code=code, game=game,
+                           seats=[server.Seat(str(i), is_bot=True) for i in range(4)])
+        room.bot = bot
+        if server.ASYNC_DEAL_DECLARES:
+            pending = {}
+            await server._schedule_async_mid_deal_declare(room, game.round, seat, pending, set(), [False])
+            await pending[seat]
+        else:
+            await server._bot_declares(room, [seat])
+        assert room.log_event("bot_timing", phase="play", acted=True, compute_seconds=0.1) is not None
+
+    for code in ("ABCD", "EFGH", "IJKL"):
+        asyncio.run(decide(code))
 
 with patch.object(c2_busy.uvicorn, "run", side_effect=inspect_guest) as run:
     c2_busy.serve(Path(sys.argv[3]), pooled=pooled)
@@ -255,7 +276,7 @@ with patch.object(c2_busy.uvicorn, "run", side_effect=inspect_guest) as run:
         env = {
             "HOME": str(home),
             "PATH": "/usr/bin:/bin",
-            "PYTHONPATH": os.pathsep.join(map(str, (repo / "dev/s171", repo / "server", repo))),
+            "PYTHONPATH": os.pathsep.join(map(str, (repo / "dev/s171", repo / "server", repo, repo / "server/tests"))),
             "SHENGJI_DATA_DIR": str(home / "data"),
             "SHENGJI_LOG_DIR": str(home / "logs"),
             "SHENGJI_FAST": "1",
@@ -274,8 +295,20 @@ with patch.object(c2_busy.uvicorn, "run", side_effect=inspect_guest) as run:
             text=True,
             timeout=30,
         )
-        assert json.loads((home / "ABCD.jsonl").read_text())["phase"] == "play"
         if lost:
+            assert json.loads((home / "ABCD.jsonl").read_text())["phase"] == "play"
             assert result.returncode != 0 and "room log write failed" in result.stderr
         else:
             assert result.returncode == 0, result.stderr
+            import c2_busy
+            from scripts import ladder_capacity_bench as bench
+
+            report = {"elapsed_s": 60, "per_room": []}
+            since = json.loads((home / "ABCD.jsonl").read_text().splitlines()[0])["t"] - 1
+            for code in ("ABCD", "EFGH", "IJKL"):
+                measurements = bench.room_timings(home, code, since, elapsed=60)
+                report["per_room"].append({"room": code, **measurements})
+            c2_busy.check_work(home, report, pooled=arm == "pooled", since=since)
+            assert report["declare_counts"] == {"budget": 0, "short": 0, "complete": 3}
+            with pytest.raises(ValueError, match="wrong declaration work binding"):
+                c2_busy.check_work(home, report, pooled=arm != "pooled", since=since)

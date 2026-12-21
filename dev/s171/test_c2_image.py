@@ -55,6 +55,16 @@ def test_context_refuses_incomplete_or_contaminated_inputs(tmp_path, monkeypatch
         image.context(repo, out, BUILD)
 
 
+def damage_layer(blobs, layer, fault):
+    name = "blobs/sha256/" + layer["digest"][7:]
+    if fault == "missing":
+        blobs.pop(name)
+    if fault == "corrupt":
+        blobs[name] = b"x" * layer["size"]
+    if fault == "size":
+        layer["size"] += 1
+
+
 def test_guest_identity_before_any_fly_call(tmp_path, monkeypatch):
     import json
     from hashlib import sha256
@@ -69,7 +79,8 @@ def test_guest_identity_before_any_fly_call(tmp_path, monkeypatch):
         blobs["blobs/sha256/" + digest] = raw
         return {"digest": "sha256:" + digest, "size": len(raw)}
 
-    def export(arch="amd64", os_name="linux", corrupt=False):
+    def export(arch="amd64", os_name="linux", corrupt=False, fault=None):
+        blobs.clear()
         config = blob(
             {
                 "architecture": arch,
@@ -78,7 +89,16 @@ def test_guest_identity_before_any_fly_call(tmp_path, monkeypatch):
             }
         )
         layer = blob("layer")
-        manifest = blob({"schemaVersion": 2, "config": config, "layers": [layer]})
+        damage_layer(blobs, layer, fault)
+        manifest = blob({"schemaVersion": 2, "config": config, "layers": [blob("base"), layer]})
+        index = {"schemaVersion": 2, "manifests": [blob({"other": True})]}
+        if fault != "unreferenced":
+            index["manifests"].append(manifest)
+        if fault == "nested":
+            wrapper = blob(index)
+            wrapper["mediaType"] = "application/vnd.oci.image.index.v1+json"
+            index = {"schemaVersion": 2, "manifests": [wrapper]}
+        blobs["index.json"] = json.dumps(index).encode()
         if corrupt:
             blobs["blobs/sha256/" + config["digest"][7:]] = b"x" * config["size"]
         with tarfile.open(archive, "w") as tree:
@@ -116,7 +136,12 @@ def test_guest_identity_before_any_fly_call(tmp_path, monkeypatch):
         run(export(os_name="darwin"))
     with pytest.raises(ValueError, match="digest mismatch"):
         run(export(corrupt=True))
+    for fault in ("missing", "corrupt", "size", "unreferenced"):
+        with pytest.raises(ValueError, match="OCI"):
+            run(export(fault=fault))
     assert not root.exists() and not calls
     with pytest.raises(RuntimeError, match="inventory reached"):
         run(export())
-    assert calls == [("apps", "list", "--org", "personal", "--json")]
+    with pytest.raises(RuntimeError, match="inventory reached"):
+        fly.Session(export(fault="nested"), tmp_path / "nested", cli, guest=(archive, BUILD.revision)).run(None)
+    assert calls == [("apps", "list", "--org", "personal", "--json")] * 2

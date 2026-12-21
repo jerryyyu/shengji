@@ -5,7 +5,7 @@ import re
 import subprocess
 import tarfile
 from dataclasses import dataclass
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from pathlib import Path
 
 RECIPE = "dev/s171/C2.Dockerfile"
@@ -114,6 +114,44 @@ def _metadata(tree: tarfile.TarFile, files: dict[str, tarfile.TarInfo], digest: 
     return json.loads(raw)
 
 
+def _descriptor(files: dict[str, tarfile.TarInfo], ref: dict) -> tarfile.TarInfo:
+    digest = ref["digest"]
+    if not re.fullmatch("sha256:[a-f0-9]{64}", digest):
+        raise ValueError("invalid OCI descriptor digest")
+    item = files.get("blobs/sha256/" + digest[7:])
+    if item is None or type(ref["size"]) is not int or ref["size"] != item.size:
+        raise ValueError("missing OCI blob or wrong descriptor size")
+    return item
+
+
+def _indexed(tree: tarfile.TarFile, files: dict[str, tarfile.TarInfo], digest: str) -> None:
+    """BuildKit can wrap the platform manifest and provenance in an image index."""
+    item = files.get("index.json")
+    if item is None or item.size > 4 * 1024 * 1024:
+        raise ValueError("missing or oversized OCI index")
+    stream = tree.extractfile(item)
+    if stream is None:
+        raise ValueError("missing OCI index")
+    index = json.load(stream)
+    if index.get("schemaVersion") != 2:
+        raise ValueError("wrong OCI index version")
+    for entry in index["manifests"]:
+        if entry["digest"] == digest:
+            _descriptor(files, entry)
+            return
+        if entry.get("mediaType") != "application/vnd.oci.image.index.v1+json":
+            continue
+        _descriptor(files, entry)
+        nested = _metadata(tree, files, entry["digest"])
+        if nested.get("schemaVersion") != 2:
+            raise ValueError("wrong nested OCI index version")
+        for ref in nested["manifests"]:
+            if ref["digest"] == digest:
+                _descriptor(files, ref)
+                return
+    raise ValueError("OCI manifest absent from export index")
+
+
 def verify_guest(archive: Path, image: str, revision: str) -> None:
     """Bind the registry's single-platform manifest to the local build before provisioning."""
     if not re.fullmatch("[a-f0-9]{40}", revision):
@@ -130,8 +168,14 @@ def verify_guest(archive: Path, image: str, revision: str) -> None:
         manifest = _metadata(tree, files, image.split("@")[1])
         if manifest.get("schemaVersion") != 2 or not manifest.get("layers") or "config" not in manifest:
             raise ValueError("expected a single OCI image manifest")
+        _indexed(tree, files, image.split("@")[1])
+        _descriptor(files, manifest["config"])
         config = _metadata(tree, files, manifest["config"]["digest"])
         if (config.get("os"), config.get("architecture")) != ("linux", "amd64"):
             raise ValueError("wrong OCI platform")
         if config["config"]["Labels"].get("org.opencontainers.image.revision") != revision:
             raise ValueError("wrong OCI revision")
+        for layer in manifest["layers"]:
+            stream = tree.extractfile(_descriptor(files, layer))
+            if stream is None or file_digest(stream, "sha256").hexdigest() != layer["digest"][7:]:
+                raise ValueError("OCI layer digest mismatch")

@@ -3,6 +3,8 @@ title: "Sheng Ji, Tractor, 80 Points, Finding Friends: one game, four names"
 description: What 升级, 拖拉机, 八十分 and 找朋友 mean, which parts of the game each name points at, and the house rules that differ from table to table.
 slug: names-and-variants
 order: 2
+section: learn
+short: "One game, four names"
 related: [how-to-play, scoring-and-levels, declaring-trump]
 updated: 2026-11-25
 published: 2026-11-23

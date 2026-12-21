@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta name="theme-color" content="#14171e" />
+<meta name="theme-color" content="#1b1f27" />
 <meta name="color-scheme" content="dark" />
 <title>升级（拖拉机、双升、80分）扑克牌规则：新手入门 | Sheng Ji</title>
 <meta name="description" content="升级扑克牌规则（又叫拖拉机、双升、八十分）：四人两队对家搭档，两副牌带大小王，从 2 打到 A；亮主反主、扣底、对子拖拉机、甩牌和毙牌、大光小光怎么算分，以及各地规矩的不同。" />
@@ -58,41 +58,28 @@
   ]
 }
 </script>
+<!-- site:style -->
+<!-- /site:style -->
 <style>
-  :root { color-scheme: dark; }
-  html, body { margin: 0; background: #14171e; color: #e8ecf2; }
-  body { font: 16px/1.75 system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
-  main { box-sizing: border-box; max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
-  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-  h1 { margin: 8px 0 4px; font-size: 30px; line-height: 1.2; color: #f2c14e; }
-  h2 { margin: 32px 0 8px; font-size: 20px; color: #f2c14e; }
-  h3 { margin: 18px 0 4px; font-size: 16px; }
-  p, li { color: #d3d8e0; }
-  .sub { margin: 0; color: #9aa3b2; }
-  a { color: #f2c14e; }
-  .play { display: inline-block; padding: 10px 20px; border-radius: 10px; background: #f2c14e; color: #14171e;
-          font-weight: 700; text-decoration: none; }
-  .lang { font-size: 14px; }
-  .nav { display: flex; gap: 16px; }
-  .facts { margin: 16px 0 8px; padding: 12px 16px 12px 32px; border: 1px solid #3a4150; border-radius: 10px; }
-  .facts li { margin: 2px 0; }
-  table { border-collapse: collapse; margin: 8px 0; }
-  th, td { padding: 6px 12px 6px 0; border-bottom: 1px solid #3a4150; text-align: left; vertical-align: top; color: #d3d8e0; }
-  th { color: #e8ecf2; }
-  .app-store { display: inline-block; margin: 0 10px; padding: 10px; vertical-align: middle; }
+  body.site { font-family: system-ui, -apple-system, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+  .prose { line-height: 1.75; }
+  .prose table { border-collapse: collapse; margin: 8px 0; }
+  .prose th, .prose td { padding: 6px 12px 6px 0; border-bottom: 0.5px solid var(--grp-line); text-align: left; vertical-align: top; color: var(--guide-label); }
+  .prose th { color: var(--text-dim); font-size: var(--fs-13); font-weight: 600; }
+  .prose > .lead { margin-top: 10px; }
+  .prose .facts { margin: 16px 0 8px; padding: 12px 16px 12px 34px; border-radius: var(--r-m); background: var(--raised); }
+  .prose .facts li { margin: 2px 0; }
+  .app-store { display: inline-block; padding: 4px 0; }
   .app-store img { display: block; height: 40px; width: auto; }
-  .note { margin-top: 40px; padding-top: 16px; border-top: 1px solid #3a4150; font-size: 14px; color: #9aa3b2; }
 </style>
 </head>
-<body>
-<main>
-<header>
-  <nav class="nav"><a class="lang" href="/zh/guides">攻略</a>
-  <a class="lang" href="/rules" hreflang="en" lang="en">English rules</a></nav>
-  <a class="play" href="/">开始游戏</a>
-</header>
-<h1>升级扑克牌规则（拖拉机 / 80分）</h1>
-<p class="sub">又叫拖拉机、双升、八十分（80分）。以下是本站采用的规则；各地规矩不同的地方，见下文的<a href="#regional">各地规矩</a>。</p>
+<body class="site">
+<!-- site:header -->
+<!-- /site:header -->
+<main class="site-col">
+<article class="prose">
+<h1 class="large-title">升级扑克牌规则（拖拉机 / 80分）</h1>
+<p class="lead">又叫拖拉机、双升、八十分（80分）。以下是本站采用的规则；各地规矩不同的地方，见下文的<a href="#regional">各地规矩</a>。</p>
 <ul class="facts">
   <li>4 人分两队，对家搭档</li>
   <li>两副牌连同四张王，共 108 张</li>
@@ -233,10 +220,11 @@
 <h3>免费吗？</h3>
 <p>免费。没有任何需要购买的东西，也没有广告。</p>
 
-<p class="note">本站禁止自动化对局：AI 代理和其他自动化程序不得加入、排队或进行游戏。阅读这些页面不受限制。详见
-<a href="/llms.txt">llms.txt</a> 和<a href="/privacy">隐私页面</a>。</p>
-<p><a class="play" href="/">开始游戏</a><a class="app-store" href="https://apps.apple.com/app/id6833598710?pt=129785150&amp;ct=rules-zh"><img
+<p><a class="app-store" href="https://apps.apple.com/app/id6833598710?pt=129785150&amp;ct=rules-zh"><img
   src="/badges/app-store-zh.svg" alt="在 App Store 下载" height="40" /></a></p>
+</article>
+<!-- site:footer -->
+<!-- /site:footer -->
 </main>
 </body>
 </html>

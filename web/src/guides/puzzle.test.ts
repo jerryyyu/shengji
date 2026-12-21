@@ -202,7 +202,7 @@ describe("a puzzle page before the pick", () => {
         const html = page(lang, slug);
         const where = `${lang}/${slug}`;
         const title = /<h1[^>]*>([^<]*)<\/h1>/.exec(html)![1];
-        const lede = /<p class="sub" data-pz-lede>([^<]*)<\/p>/.exec(html)![1];
+        const lede = /<p class="lead" data-pz-lede>([^<]*)<\/p>/.exec(html)![1];
         window.localStorage.clear();
         open(html);
         expect($("[data-pz-verdict]").textContent, where).toBe("");
@@ -224,8 +224,8 @@ describe("a puzzle page before the pick", () => {
   it("keeps the full title and lede in the static HTML and the <title>", () => {
     const html = page("en", "tough-feed-partners-throw");
     expect(html).toContain("<title>Toughest decisions 2: partner's throw stands, so pile your points on it</title>");
-    expect(html).toMatch(/<h1 data-pz-title="Toughest decisions 2: what would you play\?">Toughest decisions 2: partner's throw stands/);
-    expect(html).toMatch(/<p class="sub" data-pz-lede>[^<]+<\/p>/);
+    expect(html).toMatch(/<h1 class="large-title long" data-pz-title="Toughest decisions 2: what would you play\?">Toughest decisions 2: partner's throw stands/);
+    expect(html).toMatch(/<p class="lead" data-pz-lede>[^<]+<\/p>/);
     expect(html.replace(/<script>[\s\S]*?<\/script>/g, "")).not.toMatch(/data-pz-lede[^>]*hidden/);
   });
 });

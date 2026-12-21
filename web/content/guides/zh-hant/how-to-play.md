@@ -4,6 +4,8 @@ seotitle: 升級（拖拉機、八十分）怎麼打？規則詳解和一局完�
 description: 升級（拖拉機、80分）規則：先用一分鐘看懂玩法，再用一局真實的牌，從發牌、亮主、埋底，一直講到最後一輪摳底和算分升級。
 slug: how-to-play
 order: 1
+section: learn
+short: "怎麼打"
 related: [cheat-sheet, pairs-tractors-throws, scoring-and-levels, declaring-trump, counting-cards]
 updated: 2026-12-05
 published: 2026-12-05

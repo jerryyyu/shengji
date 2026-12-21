@@ -3,6 +3,8 @@ title: Sheng Ji score calculator: who levels up, by how many, and who deals next
 description: Enter the attackers' points, the kitty and the last lead to score a Sheng Ji (Tractor) hand: winner, levels gained, next banker, and whether the game is won.
 slug: score-calculator
 order: 7
+section: learn
+short: "Score calculator"
 related: [scoring-and-levels, burying-the-kitty, sheng-ji-by-the-numbers]
 updated: 2026-11-24
 published: 2026-11-24

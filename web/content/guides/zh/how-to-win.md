@@ -3,6 +3,8 @@ title: 升级怎么赢？老手的 6 个习惯
 description: 规则会了，升级（拖拉机）的输赢就看这 6 个习惯：数分、记主、开局怎么出、埋底不乱埋分、对家拿稳了才送分、大主留到最后。附一手真实的牌，每一步都问过高级机器人。
 slug: how-to-win
 order: 9
+section: better
+short: "老手的 6 个习惯"
 related: [bad-hand, counting-cards, burying-the-kitty, pairs-tractors-throws, toughest-decisions]
 updated: 2026-12-03
 published: 2026-12-03

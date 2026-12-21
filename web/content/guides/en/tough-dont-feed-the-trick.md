@@ -3,6 +3,8 @@ title: Toughest decisions 3: don't feed a trick the last player can still take
 description: Your partner's ♠10 is winning and you're out of spades. Feed your ♥10, or trump? Only one higher spade is left. Tested on 256 simulated deals.
 slug: tough-dont-feed-the-trick
 order: 13
+section: tough
+short: "3. Partner's ♠10 is winning"
 related: [toughest-decisions, counting-cards, pairs-tractors-throws, scoring-and-levels]
 updated: 2026-11-25
 published: 2026-11-25

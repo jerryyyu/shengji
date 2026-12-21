@@ -3,6 +3,8 @@ title: 4人局除了麻将还能玩什么？8种四人纸牌
 description: 四个人凑一桌，除了麻将还能打什么牌？升级、掼蛋、桥牌、红心大战、锄大地，再加三个国外的四人牌局，每个写清几副牌、怎么组队、多久能学会。斗地主为什么不算也说清楚。
 slug: card-games-for-4-players
 order: 24
+section: games
+short: "四人纸牌游戏"
 related: [how-to-play, names-and-variants, cheat-sheet, how-to-win]
 updated: 2026-12-03
 published: 2026-12-03

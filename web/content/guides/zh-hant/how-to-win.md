@@ -3,6 +3,8 @@ title: 升級怎麼贏？老手的 6 個習慣
 description: 規則會了，升級（拖拉機）的輸贏就看這 6 個習慣：數分、記主、開局怎麼出、埋底不亂埋分、對家拿穩了才送分、大主留到最後。附一手真實的牌，每一步都問過高級機器人。
 slug: how-to-win
 order: 9
+section: better
+short: "老手的 6 個習慣"
 related: [bad-hand, counting-cards, burying-the-kitty, pairs-tractors-throws, toughest-decisions]
 updated: 2026-12-05
 published: 2026-12-05

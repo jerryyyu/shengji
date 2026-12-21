@@ -4,6 +4,8 @@ seotitle: "Little-Known Card Games: 8 Underrated Games Most People Have Never He
 description: "Eight lesser-known card games from Sri Lanka to Ecuador, and what makes each worth learning, like a trump called on half a hand or a 9 that beats the ace."
 slug: underrated-card-games
 order: 22
+section: games
+short: "Little-known card games"
 related: [card-game-tier-list, best-trick-taking-card-games, card-games-around-the-world, how-to-play, counting-cards]
 updated: 2026-12-18
 published: 2026-11-29

@@ -3,6 +3,8 @@ title: 亮主怎麼亮：什麼時候亮、怎麼反、亮哪門
 description: 摸牌時怎麼亮主、什麼能反什麼，怎麼數一門值不值得亮，以及什麼時候別反對家。
 slug: declaring-trump
 order: 3
+section: better
+short: "亮主"
 related: [how-to-play, burying-the-kitty, pairs-tractors-throws, sheng-ji-by-the-numbers]
 updated: 2026-12-05
 published: 2026-12-05

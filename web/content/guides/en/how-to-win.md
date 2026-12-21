@@ -3,6 +3,8 @@ title: "How to win at Sheng Ji (Tractor): 6 habits of strong players"
 description: "Six habits that win Sheng Ji (Tractor) hands: count points and trumps, plan your first leads, bury safely, feed won tricks, keep big trumps for the end."
 slug: how-to-win
 order: 9
+section: better
+short: "Six habits that win"
 related: [bad-hand, counting-cards, burying-the-kitty, pairs-tractors-throws, toughest-decisions]
 updated: 2026-12-03
 published: 2026-12-03

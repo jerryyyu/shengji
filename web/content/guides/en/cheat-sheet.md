@@ -3,6 +3,8 @@ title: "Sheng Ji (Tractor) cheat sheet: card order, points and scoring"
 description: Sheng Ji (升级, Tractor) rules on one page: trump order, the plays, how to follow, points, the level table, declaring, burying, and ten beginner tips.
 slug: cheat-sheet
 order: 2
+section: learn
+short: "Cheat sheet"
 related: [how-to-play, pairs-tractors-throws, scoring-and-levels, counting-cards, toughest-decisions]
 updated: 2026-11-29
 published: 2026-11-29

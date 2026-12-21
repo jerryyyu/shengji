@@ -3,6 +3,8 @@ title: 扣底（埋底）怎麼埋：該埋什麼、為什麼
 description: 莊家拿底後怎麼扣底、挑哪 8 張埋下去：用一手真實的 33 張牌，講摳底的風險、做絕門和該留的牌。
 slug: burying-the-kitty
 order: 4
+section: better
+short: "扣底"
 related: [scoring-and-levels, declaring-trump, how-to-play, sheng-ji-by-the-numbers, tough-bury-short-suits]
 updated: 2026-12-05
 published: 2026-12-05

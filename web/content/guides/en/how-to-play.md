@@ -4,6 +4,8 @@ seotitle: "How to Play Tractor (Sheng Ji): Rules and One Full Hand"
 description: Tractor (Sheng Ji) rules in 60 seconds, then one real hand from deal to score: trump, pairs and tractors, burying the kitty, throws and moving up levels.
 slug: how-to-play
 order: 1
+section: learn
+short: "How to play"
 related: [cheat-sheet, pairs-tractors-throws, scoring-and-levels, declaring-trump, counting-cards]
 updated: 2026-12-03
 published: 2026-11-23

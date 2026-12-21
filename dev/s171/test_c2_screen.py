@@ -72,7 +72,9 @@ def test_stop_before_any_capture(smoke, side, change, monkeypatch):
         "direct_release": 57,
         "workers": 16,
         "shards": [10] * 392,
-        "shard_seconds": 4000,
+        "shard_seconds": 2120,
+        "lane_seconds": 53480,
+        "rooms_per_worker_minute": 1.2,
         "smoke_receipt_sha256": pin,
     }
     monkeypatch.setattr(lane.packet, "_reservation", lambda *_: plan)
@@ -148,7 +150,9 @@ def test_registered_screen_from_saved_smoke_to_worker_limit(smoke, monkeypatch):
         "bar": {"lb95_min": -0.010, "max_play_fault_share": 0.0001},
         "lower_bound": "lb95_one_sided",
         "smoke_receipt_sha256": publish(smoke),
-        "shard_seconds": 4000,
+        "shard_seconds": 2120,
+        "lane_seconds": 53480,
+        "rooms_per_worker_minute": 1.2,
     }
     for field, module in (
         ("producer", packet.strength),
@@ -203,3 +207,54 @@ def test_refuse_duplicate_completion(smoke):
     status.write_text(status.read_text() * 2)
     with pytest.raises(ValueError, match="completed smoke"):
         lane.require_smoke(pin)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("room_wall_s", [50] * 31),
+        ("room_wall_s", [True] * 32),
+        ("room_wall_s", [0] * 32),
+        ("room_wall_s", [float("inf")] * 32),
+        ("rooms_per_worker_minute", 1.5),
+    ],
+)
+def test_deadlines_reject_bad_throughput(field, value):
+    sample = {"rooms_per_worker_minute": 1.2, "room_wall_s": [50] * 32}
+    with pytest.raises(ValueError, match="smoke"):
+        lane.deadlines({**sample, field: value})
+
+
+def test_freeze_through_registered_packet(smoke, monkeypatch):
+    import c2_freeze as freeze
+
+    root = smoke.parent
+    monkeypatch.setattr(freeze, "ROOT", root)
+    monkeypatch.setattr(freeze, "TREE", Path(__file__).resolve().parents[2])
+    monkeypatch.setattr(freeze, "NATIVE_MODULES", ())
+    monkeypatch.setattr(freeze.packet, "_sides", lambda _: None)
+    receipt = publish(smoke)
+    inputs = {}
+    for name in freeze.INPUTS:
+        path = root / name
+        path.write_text(name)
+        inputs[name] = lane.smoke.digest(path)
+    monkeypatch.setattr(freeze, "INPUTS", inputs)
+    (root / "models").mkdir()
+    manifest = json.loads((freeze.TREE / "server/releases/r57.json").read_bytes())
+    for item in manifest["packages"].values():
+        (root / "models" / item["basename"]).touch()
+    plan, paths = freeze.reservation("fixture", receipt)
+    assert plan["shard_seconds"] == 2120
+    assert plan["lane_seconds"] == 53480
+    assert Path(lane.packet.__file__).resolve() in paths
+    path = root / "reservation.json"
+    path.write_text(json.dumps(plan))
+    assert lane.packet._reservation(root, lane.smoke.digest(path)) == plan
+    monkeypatch.setattr(lane, "supervise", lambda *_a, **_k: pytest.fail("started"))
+    path.write_text(json.dumps({**plan, "shard_seconds": 4000}))
+    with pytest.raises(ValueError, match="deadlines"):
+        lane.capture(root, lane.smoke.digest(path))
+    (root / "exposure.json").write_text("other population")
+    with pytest.raises(ValueError, match="clearance"):
+        freeze.reservation("fixture", receipt)

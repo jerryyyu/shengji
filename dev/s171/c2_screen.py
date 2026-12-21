@@ -37,7 +37,7 @@ def check_side(row: dict[str, Any]) -> None:
         raise ValueError("smoke play headroom")
 
 
-def require_smoke(receipt_pin: str) -> None:
+def require_smoke(receipt_pin: str) -> dict[str, Any]:
     """Consume only a separately reviewed saved result, never the room tapes."""
     root = smoke.ROOT
     smoke.guard(root)
@@ -76,6 +76,24 @@ def require_smoke(receipt_pin: str) -> None:
     for side in result["work"].values():
         check_side(side)
     smoke.guard(root)
+    return result
+
+
+def deadlines(result: dict[str, Any]) -> dict[str, float]:
+    walls = result["room_wall_s"]
+    if (
+        not isinstance(walls, list)
+        or len(walls) != 32
+        or not all(type(v) in (int, float) and 0 < v <= 600 for v in walls)
+    ):
+        raise ValueError("invalid smoke room durations")
+    rate = 60 * len(walls) / sum(walls)
+    if type(result["rooms_per_worker_minute"]) not in (float, int) or result["rooms_per_worker_minute"] != rate:
+        raise ValueError("inconsistent smoke throughput")
+    # Allow twice the projected time for ten mirrored deals plus worker startup.
+    shard = math.ceil(2 * 20 * 60 / rate) + 120
+    waves = math.ceil(SHARDS / smoke.WORKERS)
+    return {"rooms_per_worker_minute": rate, "shard_seconds": shard, "lane_seconds": waves * shard + 180 + 300}
 
 
 def guard(root: Path) -> None:
@@ -144,6 +162,8 @@ def capture(root: Path, reservation_pin: str) -> None:
     shard_seconds = plan["shard_seconds"]
     if type(shard_seconds) is not int or shard_seconds <= 0:
         raise ValueError("invalid shard watchdog")
-    require_smoke(plan["smoke_receipt_sha256"])
+    timing = deadlines(require_smoke(plan["smoke_receipt_sha256"]))
+    if any(plan.get(k) != v for k, v in timing.items()):
+        raise ValueError("duel deadlines differ from smoke throughput")
     command = [sys.executable, "-B", packet.__file__, str(root), "--reservation-sha256", reservation_pin]
     supervise(root, command, shard_seconds=shard_seconds)

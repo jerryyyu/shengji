@@ -43,9 +43,14 @@ def require_smoke(receipt_pin: str) -> None:
     smoke.guard(root)
     lines = _bytes(root / "launcher.status", META_BYTES).decode().splitlines()
     terminals = [line.split() for line in lines if line.startswith(("LANE DONE ", "LANE ABORT ", "LANE PAUSED "))]
-    if len(terminals) != 1 or len(terminals[0]) != 6 or terminals[0][:3] != ["LANE", "DONE", root.name]:
+    if (
+        len(terminals) != 1
+        or len(terminals[0]) != 7
+        or terminals[0][:3] != ["LANE", "DONE", root.name]
+        or terminals[0][6] != "rc=0"
+    ):
         raise ValueError("expected one completed smoke")
-    terminal_pin = terminals[0][-1]
+    terminal_pin = terminals[0][5]
     terminal = json.loads(_sealed(root / "terminal.json", META_BYTES, terminal_pin))
     if (
         terminals[0][4] != "smoke"

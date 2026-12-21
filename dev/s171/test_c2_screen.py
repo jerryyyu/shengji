@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+import subprocess
 import sys
 from collections import Counter
 
@@ -19,7 +20,22 @@ def publish(root, *, side="def", change=None, reader="codex"):
     path = root / "terminal.json"
     path.write_text(json.dumps({"status": "LANE DONE", "rooms": 32, "reservation_sha256": lane.SMOKE_PLAN}))
     terminal = lane.smoke.digest(path)
-    (root / "launcher.status").write_text(f"LANE DONE {root.name} timestamp smoke {terminal}\nLANE UNLOCKED lock\n")
+    library = Path(__file__).resolve().parents[2] / "server/scripts/lanes/lane_lib.sh"
+    subprocess.run(
+        [
+            "/bin/bash",
+            "-ec",
+            'source "$1"; LANE_NAME=$2; LANE_STATUS=launcher.status; '
+            'lane_done "smoke $(lane_sha terminal.json)"; lane_say UNLOCKED lock',
+            "fixture",
+            str(library),
+            root.name,
+        ],
+        cwd=root,
+        env={"PATH": "/usr/bin:/bin"},
+        check=True,
+        timeout=10,
+    )
     identity = {
         "root": str(root),
         "terminal_sha256": terminal,
@@ -170,3 +186,20 @@ def test_registered_screen_from_saved_smoke_to_worker_limit(smoke, monkeypatch):
     monkeypatch.setattr(lane.time, "sleep", lambda _: None)
     lane.capture(root, pin)
     assert max(peaks) == 16 and len(peaks) == 392 and sealed == [True]
+
+
+@pytest.mark.parametrize("replacement", ["", " rc=1", " rc=0 extra", " rc=00"])
+def test_refuse_inexact_completion(smoke, replacement):
+    pin = publish(smoke)
+    status = smoke / "launcher.status"
+    status.write_text(status.read_text().replace(" rc=0", replacement))
+    with pytest.raises(ValueError, match="completed smoke"):
+        lane.require_smoke(pin)
+
+
+def test_refuse_duplicate_completion(smoke):
+    pin = publish(smoke)
+    status = smoke / "launcher.status"
+    status.write_text(status.read_text() * 2)
+    with pytest.raises(ValueError, match="completed smoke"):
+        lane.require_smoke(pin)

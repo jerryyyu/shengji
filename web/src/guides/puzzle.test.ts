@@ -33,7 +33,7 @@ const page = (lang: keyof typeof DIRS, slug: string) => built.get(`${DIRS[lang]}
 /** A built page in its own document (another tab sharing this window's storage), its script run against it. */
 function openIn(doc: Document, html: string): Document {
   doc.title = /<title>([^<]*)<\/title>/.exec(html)![1];
-  doc.body.innerHTML = /<main>[\s\S]*<\/main>/.exec(html)![0];
+  doc.body.innerHTML = /<main class="site-col">[\s\S]*<\/main>/.exec(html)![0];
   const [, script] = /<script>([\s\S]*?)<\/script>/.exec(html)!;
   new Function("document", script)(doc);
   return doc;
@@ -42,7 +42,7 @@ function openIn(doc: Document, html: string): Document {
 /** Loads a built page's <main> into the document and runs its inline script, as a browser would. */
 function open(html: string): void {
   document.title = /<title>([^<]*)<\/title>/.exec(html)![1];
-  document.body.innerHTML = /<main>[\s\S]*<\/main>/.exec(html)![0];
+  document.body.innerHTML = /<main class="site-col">[\s\S]*<\/main>/.exec(html)![0];
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   expect(scripts).toHaveLength(1);
   new Function(scripts[0][1])();

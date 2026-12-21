@@ -349,7 +349,7 @@ describe("the Markdown converter", () => {
     expect(html).toContain("<title>Search &amp; share title</title>");
     expect(html).toContain('<meta property="og:title" content="Search &amp; share title" />');
     expect(html).toContain('<meta name="twitter:title" content="Search &amp; share title" />');
-    expect(html).toContain("<h1>A &lt;b&gt;bold&lt;/b&gt; &quot;title&quot;</h1>");
+    expect(html).toContain("<h1 class=\"large-title long\">A &lt;b&gt;bold&lt;/b&gt; &quot;title&quot;</h1>");
   });
 
   it("keeps </script> out of JSON-LD", () => {

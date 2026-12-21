@@ -80,6 +80,11 @@ it("separates live placement progress from published estimates and never links a
   expect(page.querySelector("header a")?.getAttribute("href")).toBe("/ladder");
   expect([...page.querySelectorAll("progress")].map(p => [p.value, p.max])).toEqual([[30, 30], [1, 2]]);
   expect(page.textContent).toContain("1 / 2");
+  const live = await profile({ ...data, standing: { ...fresh, rounds: 29 }, rounds: 41,
+    games: [{ ...game, rounds: 26, rated: true, rated_rounds: 1 }] });
+  expect(live.querySelector(".summary tbody td:last-child")?.textContent).toBe("41");
+  expect(live.textContent).toContain("30 / 30");
+  expect(live.querySelector("ul a")?.textContent).toContain("Rated rounds: 1");
   const older = await profile({ ...data, placement_target: undefined });
   expect(older.querySelector("progress")).toBeNull();
   const pending = await profile({ ...data, partners: 2, placement_needed: { rounds: 0, partners: 0 } });
@@ -91,6 +96,7 @@ it("links finished replays and presents daily snapshots newest first without inv
   const data = { bot: fresh, standing: fresh, games: [game] };
   const base = await profile(data);
   expect(base.querySelector("ul a")?.getAttribute("href")).toBe("/ladder/games/" + game.id);
+  expect(base.querySelector(".summary tbody td:last-child")?.textContent).toBe(String(fresh.rounds));
   expect(base.textContent).not.toContain("Playing now");
   expect(base.querySelector("progress")).toBeNull();
   const page = await profile({ ...data, history: [

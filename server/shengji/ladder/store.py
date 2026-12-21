@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from ..api.accounts import data_dir
-from . import moderation
+from . import exposure, moderation
 from .schema import DAY_SECONDS as DAY_SECONDS, SCHEMA as SCHEMA, apply_step, snapshot
 
 # request tags are kept this long, enough for the audit's lookback
@@ -225,20 +225,11 @@ def _rated_games(conn: sqlite3.Connection, bot_id: str | None = None
         result = _finished_result(game)
         if result is None:
             continue
-        for seat in result.get("forfeited", []):
-            hit = conn.execute("""
-                SELECT a.round_no FROM ladder_actions a
-                JOIN ladder_rounds r ON r.game_id = a.game_id AND r.round_no = a.round_no
-                WHERE a.game_id = ? AND a.seat = ? AND a.rev = (
-                    SELECT max(rev) FROM ladder_strikes WHERE game_id = ? AND seat = ?
-                )
-            """, (gid, seat, gid, seat)).fetchone()
-            if hit is None:
-                logging.getLogger(__name__).warning("skipping game with missing forfeit strike game=%s", gid)
-                break
-            stop = hit["round_no"] if stop is None else min(stop, hit["round_no"])
-        else:
-            yield gid, seats, stop
+        if result.get("forfeited"):
+            stop = exposure.forfeit_round(conn, gid, result["forfeited"])
+            if stop is None:
+                continue
+        yield gid, seats, stop
 
 
 def _round(row: sqlite3.Row) -> RoundRow:
@@ -567,7 +558,14 @@ class LadderStore:
                 if result is None:
                     continue
                 seats = json.loads(row["seats_json"])
-                games.append({"id": row["id"], "ended_at": row["ended_at"], "rated": bool(row["rated"]),
+                rated = bool(row["rated"])
+                counts: dict[str, int] = {}
+                if rated and result.get("forfeited"):
+                    stop = exposure.forfeit_round(conn, row["id"], result["forfeited"])
+                    n = exposure.count(conn, row["id"], stop) if stop is not None else 0
+                    counts["rated_rounds"] = n
+                    rated = n > 0
+                games.append({"id": row["id"], "ended_at": row["ended_at"], "rated": rated, **counts,
                               "winner_team": result.get("winner_team"), "rounds": result.get("rounds"),
                               "seats": seats})
             ids = {seat for game in games for seat in game["seats"]}
@@ -728,8 +726,7 @@ class LadderStore:
         partners: set[str] = set()
         with closing(self._open()) as conn:
             for gid, seats, stop in _rated_games(conn, bot_id):
-                n = conn.execute("SELECT count(*) FROM ladder_rounds WHERE game_id = ? "
-                                 "AND (? IS NULL OR round_no < ?)", (gid, stop, stop)).fetchone()[0]
+                n = exposure.count(conn, gid, stop)
                 played += n
                 if n:
                     partners.update(seats[(i + 2) % 4] for i, seat in enumerate(seats) if seat == bot_id)

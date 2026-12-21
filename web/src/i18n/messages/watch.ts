@@ -18,6 +18,7 @@ export const watch = defineMessages({
   "watch.newBot": { en: "New", zh: "新", hant: "新" },
   "watch.rules": { en: "Rules", zh: "规则", hant: "規則" },
   "watch.guides": { en: "Guides", zh: "指南", hant: "指南" },
+  "watch.ratedRounds": { en: "Rated rounds: {n}", zh: "计分局数：{n}", hant: "計分局數：{n}" },
   "watch.excluded": { en: "Excluded from ratings", zh: "不计分", hant: "不計分" },
   "watch.boardFailed": { en: "Couldn’t load the ladder.", zh: "无法加载排行。", hant: "無法載入排行。" },
   "watch.updated": { en: "Ratings updated {at}", zh: "评分更新于 {at}", hant: "評分更新於 {at}" },

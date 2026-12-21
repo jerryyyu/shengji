@@ -124,6 +124,8 @@ def test_first_round_forfeit_has_no_rating_effect(tmp_path):
     asyncio.run(_play_out(table, clock, lambda _seat, _view: None))
     store = table._rt.store
     assert table.forfeited == {2}
+    card, = store.recent_games()
+    assert not card["rated"] and card["rated_rounds"] == 0
     assert store.rated_rounds() == []
     assert store.rated_exposure("b_r2") == (0, 0)
     assert ratings.refit(store) is None
@@ -138,13 +140,18 @@ def test_first_forfeit_limits_all_seats_and_corrupt_game_is_skipped(tmp_path, ca
                             StrikeRow("g", seats[seat], seat, seq, "timeout"))
     for n in range(1, 5):
         store.record_round(RoundRow("g", n, 0, True, "S", 40, 0, 0, 1))
-    store.finish_game("g", status="finished", rated=True, result={"forfeited": [0, 1]})
+    store.finish_game("g", status="finished", rated=True, result={"forfeited": [0, 1], "rounds": 4})
+    card, = store.recent_games("b")
+    assert card["rated"] and card["rated_rounds"] == 1 and card["rounds"] == 4
     observations = store.rated_rounds()
     assert [(bots, r.round_no) for bots, r in observations] == [(seats, 1)]
     assert [store.rated_exposure(b) for b in seats] == [(1, 1)] * 4
     assert ratings.fit(observations).converged
     store.create_game(game_id="bad", seed_secret=b"s" * 32, config={}, seats=seats, engine_digest="e")
     store.finish_game("bad", status="finished", rated=True, result={"forfeited": [3]})
+    cards = {g["id"]: g for g in store.recent_games()}
+    assert not cards["bad"]["rated"] and cards["bad"]["rated_rounds"] == 0
+    assert cards["g"] == card
     assert store.rated_rounds() == observations
     assert store.rated_exposure("a") == (1, 1)
     assert "missing forfeit strike game=bad" in caplog.text

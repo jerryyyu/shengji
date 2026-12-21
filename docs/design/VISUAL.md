@@ -82,12 +82,12 @@ there. **Guide pages** render static HTML; they read the values from `src/tokens
 
 ## 4. Components
 
-- **Buttons** (`index.css:168-280`): actions 52 tall, switches 44, radius `--ctl-r` 14 (`:53-56`).
+- **Buttons** (`site/chrome.css`, with the large title, grouped rows, leaderboard rows, stat tiles and the top bar's tabs): actions 52 tall, switches 44, radius `--ctl-r` 14 (`:53-56`).
   A screen has one gold main action (`.btn.gold`); the second action is the raised neutral
   (`.btn.secondary`); a way out that undoes something is red-labelled (`.btn.danger`). The main action
   sits on the right; leave, cancel and other exits sit on the left. Press is
-  `scale(0.97)` (`:271`); disabled is 40% opacity. Bury fills gold from the left as cards are picked and
-  stays full contrast (`:206-219`).
+  `scale(0.97)`; disabled is 40% opacity. Bury fills gold from the left as cards are picked and
+  stays full contrast.
 - **Table panel** (`.tp`, `:6717`, `queue/TablePanel.tsx`): one inline green card, Play's place while you
   are at a table: the title, the Us / Them seat columns, one status line, the primary button in a fixed
   place. Seats are 52-tall rows (`.tp-seat`); an open seat is a dashed green box with one "+". Its data

@@ -1,6 +1,7 @@
 /* ============ Sheng Ji — global styles ============ */
 
 @import "./tokens.css";
+@import "./site/chrome.css";
 
 * {
   box-sizing: border-box;
@@ -92,118 +93,6 @@ textarea:focus-visible {
   padding: 32px;
 }
 
-.btn {
-  appearance: none;
-  border: 1px solid var(--edge);
-  background: var(--raised);
-  color: var(--text);
-  padding: 9px 18px;
-  border-radius: var(--r-m);
-  cursor: pointer;
-  font-weight: 600;
-  font-size: var(--fs-14);
-  letter-spacing: 0.02em;
-  transition: background var(--dur-fast) ease, transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-.btn:hover:not(:disabled) {
-  background: var(--raised-on);
-  transform: translateY(-1px);
-}
-}
-
-.btn:disabled,
-.btn[aria-disabled="true"] {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.btn.primary {
-  background: linear-gradient(180deg, var(--green-face-hi), var(--green-face-lo));
-  border-color: var(--green-edge);
-}
-
-@media (hover: hover) and (pointer: fine) {
-.btn.primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, var(--green-face-hover-hi), var(--green-face-hover-lo));
-}
-}
-
-/* Bury: never dimmed. Gold edge and light text at full contrast, and the
-   button fills from the left as cards are picked, so its own face reads 3 of
-   8. Both stops are opaque, so the felt never shows through the face. */
-.btn.primary.bury-btn,
-.btn.primary.bury-btn:hover:not(:disabled) {
-  border-color: var(--gold);
-  background: linear-gradient(90deg, var(--gold-face-hi) var(--bury-fill, 0%), var(--raised) var(--bury-fill, 0%));
-  color: var(--gold-ink);
-  font-weight: 700;
-}
-
-.btn.primary.bury-btn:disabled {
-  opacity: 1;
-}
-
-/* Primary: a screen's main action, in the Play tab's one gold. Its light ink
-   holds 4.5:1 on the face's lighter end. The main actions drawn as .primary
-   (Next round, How to play's Next, the name's Save, the table's Play) take it
-   here too; Bury fills with the same gold above. */
-.btn.gold,
-.round-end-actions > .btn.primary,
-.howto-buttons > .btn.primary,
-.btn.primary.name-edit-save,
-.action-bar .btn.primary:where(:not(.bury-btn)) {
-  background: linear-gradient(180deg, var(--gold-face-hi), var(--gold-face-lo));
-  border-color: var(--gold);
-  color: var(--gold-ink);
-}
-
-/* hover darkens the face, so the light ink only gains contrast */
-@media (hover: hover) and (pointer: fine) {
-.btn.gold:hover:not(:disabled),
-.round-end-actions > .btn.primary:hover:not(:disabled),
-.howto-buttons > .btn.primary:hover:not(:disabled),
-.btn.primary.name-edit-save:hover:not(:disabled),
-.action-bar .btn.primary:where(:not(.bury-btn)):hover:not(:disabled) {
-  background: linear-gradient(180deg, var(--gold-face-hover-hi), var(--gold-face-hover-lo));
-}
-}
-
-.btn.subtle {
-  background: transparent;
-}
-
-/* Secondary: the raised neutral, for an action beside the main one (Pass,
-   Clear) and a lone dismissal (Done, Leave once the game is over). */
-.btn.secondary,
-.action-bar .btn:where(:not(.primary, .gold)) {
-  border-color: var(--edge-raised);
-  background: var(--raised);
-  color: var(--text);
-}
-
-.btn.danger {
-  border-color: var(--danger-face);
-  color: var(--danger-text);
-}
-
-@media (hover: hover) and (pointer: fine) {
-.btn.danger:hover:not(:disabled) {
-  background: var(--danger-wash);
-  border-color: var(--danger);
-}
-}
-
-.btn:active:not(:disabled):not(:focus-visible) {
-  transform: scale(0.97); /* feedback on press; actions still commit on click */
-}
-
-.btn.big {
-  padding: 12px 24px;
-  font-size: var(--fs-16);
-  border-radius: var(--r-m);
-}
 
 .team-dot {
   display: inline-block;
@@ -5696,34 +5585,6 @@ body.keyboard-open .tabbar { display: none; }
   padding: env(safe-area-inset-top, 0px) max(28px, env(safe-area-inset-right, 0px)) 0
     max(28px, env(safe-area-inset-left, 0px));
 }
-/* The wide tabs: the same glass pill, the active tab in a lighter capsule. */
-.topbar-tabs {
-  grid-column: 2;
-  display: flex;
-  gap: 2px;
-  padding: 4px;
-  border-radius: var(--r-pill);
-  background: rgba(var(--bar-rgb), 0.55);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  backdrop-filter: blur(24px) saturate(180%);
-  box-shadow: inset 0 0 0 1px rgba(var(--white-rgb), 0.1), var(--elev-2);
-}
-.topbar-tab {
-  appearance: none;
-  height: 36px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: none;
-  color: var(--text-dim);
-  font-size: var(--fs-15);
-  font-weight: 500;
-  cursor: pointer;
-}
-/* drawn 36px tall; ::before makes the tap area 44px */
-.topbar-tab { position: relative; }
-.topbar-tab::before { content: ""; position: absolute; inset: -4px 0; }
-.topbar-tab.on { color: var(--gold); background: rgba(var(--white-rgb), 0.1); font-weight: 600; }
 .topbar-end { grid-column: 3; justify-self: end; display: flex; align-items: center; min-width: 0; }
 .topbar-end > .topbar-tab { height: 56px; }
 
@@ -6095,14 +5956,6 @@ body.keyboard-open .tabbar { display: none; }
 /* Me's two parts flow as one column at every width, the phone's page
    centred and capped like every other page */
 .me-cols, .me-col { display: contents; }
-.large-title {
-  margin: 4px 0 0;
-  font-size: clamp(34px, calc(34 * var(--tu)), 40px);
-  font-weight: 700;
-  line-height: 1.2;
-  letter-spacing: -0.4px;
-  color: var(--text-strong);
-}
 /* A phone's home pages: a 44 pt bar, sticky at the top of the page's own
    scroller and over the safe-area inset, empty while the large title shows
    below it; once that title has scrolled under it, the bar fades in the
@@ -6216,41 +6069,6 @@ body.keyboard-open .tabbar { display: none; }
 .segmented-btn::before { content: ""; position: absolute; inset: -4px 0; }
 .segmented-btn.on { background: var(--raised-on); color: var(--text-strong); font-weight: 700; box-shadow: var(--knob); }
 
-.grp { flex: none; list-style: none; margin: 0; padding: 0; border-radius: var(--r-m); overflow: hidden; background: var(--raised); }
-.grp > li + li { border-top: 0.5px solid var(--grp-line); }
-.grp-row {
-  appearance: none;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  padding: 0 16px;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-17);
-  text-align: left;
-  text-decoration: none;
-}
-button.grp-row, a.grp-row { cursor: pointer; -webkit-tap-highlight-color: transparent; }
-button.grp-row:active, a.grp-row:active { background: rgba(var(--white-rgb), 0.06); }
-button.grp-row:disabled { cursor: default; }
-@media (hover: hover) and (pointer: fine) {
-  button.grp-row:hover:not(:disabled), a.grp-row:hover { background: rgba(var(--white-rgb), 0.04); }
-}
-.grp-label { flex: 1; min-width: 0; }
-.grp-value {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
-}
-.grp-value.chev::after { content: "›"; color: var(--text-faint); font-size: 22px; line-height: 1; }
 /* Edit name keeps its label on one line; a long name ends in an ellipsis
    before the chevron */
 .me-edit .grp-label { flex: none; white-space: nowrap; }
@@ -6261,39 +6079,9 @@ button.grp-row:disabled { cursor: default; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .me-edit .grp-value.chev::after { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
-.grp-row.destructive { color: var(--danger-text); }
-.grp-row[aria-busy="true"] { cursor: progress; }
 .me-saving { font-size: var(--fs-15); }
-.grp-error { margin: 0; padding: 0 16px 10px; font-size: var(--fs-13); line-height: 1.35; color: var(--danger-text); }
-.grp-head { margin: 4px 16px -6px; font-size: var(--fs-13); font-weight: 600; color: var(--text-dim); }
-.grp-foot { margin: -4px 16px 0; font-size: var(--fs-13); line-height: 1.35; color: var(--text-dim); }
-.grp-inset { padding: 4px 16px 12px; }
-.grp-section { display: flex; flex-direction: column; gap: 12px; }
 .lb-note { margin: 0; text-align: center; color: var(--text-dim); font-size: var(--fs-13); }
 
-.lb-list .lb-row { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 16px; font-size: var(--fs-17); }
-.lb-rank { width: 26px; flex: none; text-align: right; color: var(--text-dim); font-size: var(--fs-15); font-weight: 600; font-variant-numeric: tabular-nums; }
-/* the top three's ranks on filled discs: gold, silver, bronze, dark digits */
-.lb-rank.top {
-  display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: var(--r-pill);
-  color: var(--ground); font-weight: 800; text-align: center;
-}
-.lb-rank.medal-1 { background: var(--gold); }
-.lb-rank.medal-2 { background: var(--medal-2); }
-.lb-rank.medal-3 { background: var(--medal-3); }
-.lb-name { flex: 1; min-width: 0; display: flex; align-items: center; }
-.lb-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lb-you { flex: none; white-space: pre; }
-.lb-new {
-  flex: none;
-  margin-left: 6px;
-  padding: 0 4px;
-  border: 1px solid var(--gold-soft);
-  border-radius: var(--r-xs);
-  color: var(--gold);
-  font-size: var(--fs-11);
-  font-weight: 600;
-}
 /* the day streak (DayStreak): a gold flame and count after the name and its
    tags, never wrapping and never shrinking, so a long name truncates first */
 .streak-chip {
@@ -6305,8 +6093,6 @@ button.grp-row:disabled { cursor: default; }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.lb-rating { flex: none; min-width: 46px; white-space: nowrap; text-align: right; font-weight: 600; color: var(--text-strong); font-variant-numeric: tabular-nums; }
-.lb-list .lb-row.me { background: var(--lb-me); box-shadow: inset 3px 0 0 var(--gold); }
 /* below 360px a row tighter by 20px, so your own row's "(you)", "new" and
    streak still fit and the name keeps its first letter */
 @media (max-width: 359px) {
@@ -6357,7 +6143,6 @@ button.me-who .grp-value.chev { flex: none; }
 .me-name-line .streak-chip { margin-left: 8px; font-size: var(--fs-17); }
 .me-sub { margin-top: 2px; font-size: var(--fs-15); color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .me-sub b { font-weight: 600; }
-.me-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 /* a guest's tiles before any ranked round: the labels, each with a dash */
 .me-tiles-empty .me-tile b { color: var(--text-dim); }
 /* Me's rating history: one gold line, a faint fill, the latest point */
@@ -6382,9 +6167,6 @@ button.me-who .grp-value.chev { flex: none; }
 .me-spark-chip { position: absolute; bottom: 2px; white-space: nowrap; padding: 3px 8px; border-radius: var(--r-s); background: var(--raised); box-shadow: 0 0 0 1px var(--edge-raised); color: var(--text); font-size: var(--fs-12); font-variant-numeric: tabular-nums; pointer-events: none; }
 .me-spark-chip b { font-weight: 700; }
 .me-spark-when { color: var(--text-dim); }
-.me-tile { padding: 10px 8px 9px; border-radius: var(--r-m); background: var(--raised); text-align: center; }
-.me-tile b { display: block; font-size: clamp(22px, calc(22 * var(--tu)), 28px); font-weight: 700; letter-spacing: -0.3px; color: var(--text-strong); font-variant-numeric: tabular-nums; }
-.me-tile span { font-size: var(--fs-12); color: var(--text-dim); }
 .ios-switch {
   flex: none;
   position: relative;

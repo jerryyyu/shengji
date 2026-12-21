@@ -146,3 +146,57 @@ def test_collect_seals_only_successful_fresh_output(tmp_path, monkeypatch):
     root = tmp_path / "fresh"
     root.mkdir()
     assert asyncio.run(guest.collect(root, "served")) == transfer.arm_seal(root / guest.dest.name)
+
+
+def _timing_log(room, fault):
+    from test_c2_busy import _room_events
+
+    rows = list(_room_events(room, True))
+    for row in rows:
+        if fault == "no_bury" and row["phase"] == "bury":
+            row["phase"] = "play"
+        if row["phase"] == "declare" and fault in {"final_only", "unknown_final"}:
+            row["final"] = True if fault == "final_only" else None
+    return "".join(json.dumps(row) + "\n" for row in rows).encode()
+
+
+@pytest.mark.parametrize("fault", ["no_bury", "final_only", "unknown_final", None])
+def test_capacity_success_must_cover_timing_before_arm_seal(tmp_path, monkeypatch, fault):
+    import asyncio
+    from hashlib import sha256
+
+    from scripts import ladder_capacity_bench as bench
+    from test_c2_busy import _busy_report
+
+    name = "pooled-fixture10000"
+    report = _busy_report(True)
+    report.update(run_id=name, model={})
+    logs = {room["room"]: _timing_log(room, fault) for room in report["per_room"]}
+
+    async def run(args):
+        for room in report["per_room"]:
+            room.update(bench.room_timings(tmp_path / name / "logs", room["room"], 100, elapsed=600))
+        return bench.finish(report, bench.Floors(), tmp_path / name / "report.json")
+
+    monkeypatch.setattr(bench, "run", run)
+    monkeypatch.setattr(transfer.Transfer, "clock", lambda self: [(0, 0)] * 3)
+    arm = transfer.Transfer(name, None, None, url="http://127.0.0.1:8888")
+
+    def drain():
+        arm.stopped = True
+        arm.end = arm.start
+        return 0
+
+    def fetch(room, path):
+        path.write_bytes(logs[room])
+        return sha256(logs[room]).hexdigest()
+
+    monkeypatch.setattr(arm, "drain_guest", drain)
+    monkeypatch.setattr(arm, "fetch_log", fetch)
+    if fault:
+        with pytest.raises(ValueError, match=r"incomplete phase coverage|invalid queue-inclusive timing"):
+            asyncio.run(arm.collect(tmp_path, "pooled"))
+        assert not (tmp_path / name / "clock.json").exists()
+    else:
+        assert asyncio.run(arm.collect(tmp_path, "pooled")) == transfer.arm_seal(tmp_path / name)
+    assert json.loads((tmp_path / name / "report.json").read_text())["verdict"] == "VALID"

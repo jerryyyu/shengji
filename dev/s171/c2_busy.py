@@ -202,7 +202,11 @@ async def drive(
             raise ValueError("wrong guest report")
         check_work(logs, report, pooled=pooled, since=start)
         report.update(pooled=pooled, guest_start=start, clock_offset=offset)
-        return publish(report, floors, out)
+        status = publish(report, floors, out)
+        if status == 0:
+            # A valid capacity run can lack phases required by the timing reader.
+            _samples(report)
+        return status
 
     with patch.object(bench, "room_timings", receive), patch.object(bench, "finish", finish):
         return await bench.run(args)

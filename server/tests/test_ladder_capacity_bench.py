@@ -642,3 +642,34 @@ def test_room_failures_reach_report_and_comparison(tmp_path: Path, fault: str, m
         assert comparison["verdict"] == "REFUSED"
         expected = {"server": "invalid_play", "move": "ValueError"}.get(fault, "ConnectionError")
         assert saved["per_room"][0]["errors"] == [expected]
+
+
+def test_paced_turn_start_selects_samples_without_charging_pacing(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from shengji.api import server
+
+    room = server.Room(log_dir=tmp_path, code="ABCD")
+    for logged, phase, compute in (
+        (100.5, "play", 0.1),  # warmup turn
+        (101.0, "bury", 0.2),  # starts at the lower bound
+        (700.5, "play", 0.3),  # finishes during drain
+        (701.0, "bury", 0.4),  # starts at the excluded upper bound
+    ):
+        monkeypatch.setattr(server, "time", SimpleNamespace(time=lambda t=logged: t))
+        snapshot = SimpleNamespace(seat=1, phase=phase, mode="bot", bot_copy=object())
+        decision = SimpleNamespace(snapshot=snapshot)
+        prepared = server._PreparedBotTurn(decision, compute, 1 - compute, 1.0)
+        server._log_bot_timing(room, prepared, acted=True)
+
+    data = bench.room_timings(tmp_path, "ABCD", 100, elapsed=600)
+    assert data["timing_phases"] == ["bury", "play"]
+    assert data["timings"] == [0.2, 0.3]
+
+
+@pytest.mark.parametrize("duration", [False, None, -1, 0.05, float("inf")])
+def test_invalid_turn_clock_cannot_hide_a_sample(tmp_path, duration):
+    row = {"e": "bot_timing", "acted": True, "t": 102, "compute_seconds": 0.1, "turn_seconds": duration}
+    (tmp_path / "ABCD.jsonl").write_text(json.dumps(row) + "\n")
+    with pytest.raises(ValueError, match="invalid acted turn duration"):
+        bench.room_timings(tmp_path, "ABCD", 100, elapsed=600)

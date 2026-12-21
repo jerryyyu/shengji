@@ -17,26 +17,19 @@ Use --at-caps on both arms to require the configured table limits on every
 on-arm sample. The clients queue for one game at a time, three at most
 waiting together. They leave the queue when seated, as a single-game SDK
 client does. Use an isolated server with only R56 configured as house.
-Both capped arms require declaration completions per room. Select acted
-decisions and declarations by start time, including late finishes. Count
-shutdown cancellations up to 150 ms separately. Longer cuts and errors
-refuse the comparison. Report completed declarations'
-elapsed, queue and execution times separately from the acted bot timings,
-pooled and split by mid-deal and final call. These are local measurements;
-the comparison thresholds below apply to the original decision and echo
-metrics only.
+Both capped arms require completed declarations per room. Select by turn
+or declaration start, including late finishes. Report only compute for
+acted turns. Split declaration elapsed, queue and execution times by
+mid-deal and final call. Count shutdown cancellations up to 150 ms
+separately. Longer cuts and errors refuse the comparison.
 
-It then reads each room's ``bot_timing`` records from ``--logs`` (the
-server's ``SHENGJI_LOG_DIR``, mounted out of the container) and writes a
-report with every raw sample. The report is VALID only when the evidence
-covers the arm it claims (``refusals``): the elapsed time, every room
-present in every ``/healthz`` sample and holding enough bot timings and
-echoes, the served bot's name throughout, and on the ``on`` arm a model
-table and the same live worker in every sample, enough decisions the worker
-answered, and no house decision the tables substituted (the tables' own
-count in ``/healthz``, apart from the worker's answers). A REFUSED report
-exits 3. Each report carries its ``--run-id``, which the runner also writes
-into the container's end record.
+Mount the server's ``SHENGJI_LOG_DIR`` at ``--logs``. The report includes raw
+samples and requires enough time, decisions and echoes per room. Every
+``/healthz`` sample must show all human rooms and the expected bot. With
+``--arm on``, each sample must also show a model table and the same live
+worker, with enough answers overall and no house substitutions. A refusal
+exits 3.
+The runner links the container end record by ``--run-id``.
 
 ``compare`` takes exactly the declared runs, ``RUNS_PER_ARM`` per arm, each
 VALID, with distinct run ids, one workload and duration among them all, and
@@ -343,6 +336,15 @@ def _terminal_declare(rec: Frame, pending: dict[int, float]) -> bool:
     return True
 
 
+def _turn_start(rec: Frame) -> float:
+    # The log follows pacing. Older compute-only logs lack the whole turn duration.
+    seconds = rec["compute_seconds"]
+    turn = rec.get("turn_seconds", seconds)
+    if not _duration(turn) or not _duration(seconds) or turn < seconds:
+        raise ValueError("invalid acted turn duration")
+    return rec["t"] - turn
+
+
 def room_timings(logs: Path, room: str | None, since: float, *, elapsed: float) -> Frame:
     """Select by start so slow completions cannot disappear at the right edge."""
     timings: list[float] = []
@@ -355,11 +357,9 @@ def room_timings(logs: Path, room: str | None, since: float, *, elapsed: float) 
         return {"timings": timings, "timing_phases": phases, "declarations": declares, "cut_at_shutdown": cut}
     for line in path.read_text().splitlines():
         rec = json.loads(line)
-        if rec.get("e") == "bot_timing" and rec.get("acted"):
-            seconds = rec["compute_seconds"]
-            if since <= rec["t"] - seconds < since + elapsed:
-                timings.append(seconds)
-                phases.append(rec.get("phase"))
+        if rec.get("e") == "bot_timing" and rec.get("acted") and since <= _turn_start(rec) < since + elapsed:
+            timings.append(rec["compute_seconds"])
+            phases.append(rec.get("phase"))
         if not _terminal_declare(rec, pending):
             continue
         seconds = rec.get("elapsed_seconds")

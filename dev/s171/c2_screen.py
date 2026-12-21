@@ -125,11 +125,17 @@ def start(root: Path, command: list[str], index: int) -> subprocess.Popen:
         return subprocess.Popen([*command, "--capture", "--shard-index", str(index)], stdout=log)
 
 
+def progress(root: Path, active: int, sealed: int) -> None:
+    with (root / "progress.jsonl").open("a") as log:
+        print(json.dumps({"utc_s": time.time(), "active": active, "sealed": sealed}), file=log)
+
+
 def supervise(root: Path, command: list[str], *, shard_seconds: float) -> None:
     """Refill free slots without restarting any shard. Seal in reservation order."""
     active: dict[int, tuple[subprocess.Popen, float]] = {}
     pins = [""] * SHARDS
     count = 0
+    heartbeat = 0.0
     try:
         while count < SHARDS or active:
             guard(root)
@@ -137,6 +143,9 @@ def supervise(root: Path, command: list[str], *, shard_seconds: float) -> None:
             while count < SHARDS and len(active) < smoke.WORKERS:
                 active[count] = start(root, command, count), time.monotonic() + shard_seconds
                 count += 1
+            if time.monotonic() >= heartbeat:
+                progress(root, len(active), count - len(active))
+                heartbeat = time.monotonic() + 30
             if active:
                 time.sleep(0.2)
     finally:

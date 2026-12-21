@@ -119,6 +119,7 @@ else:
     (root/'sealed').touch()
 """
     lane.supervise(root, [sys.executable, "-c", script, str(root)], shard_seconds=15)
+    assert json.loads((root / "progress.jsonl").read_text().splitlines()[0])["sealed"] == 0
     assert (root / "sealed").exists()
 
 

@@ -40,7 +40,6 @@ BOOT_MODULES = (
     "shengji/train/cwv_bury_policy.py",
     "shengji/train/cwv_prior_admission.py",
     "shengji/train/cwv_shortlist.py",
-    "shengji/train/declare_wait.py",
     "shengji/train/exact_lead_policy_first.py",
     "shengji/train/leaf_first_trick.py",
     "shengji/train/policy_value_search.py",

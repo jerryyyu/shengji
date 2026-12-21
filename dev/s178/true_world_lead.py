@@ -57,8 +57,7 @@ def _exact_optima(exact, listed, ballot, request):
 def _actual_values(side, root, ballot, ledger, sha):
     bot, rnd = side.make(0), deepcopy(root)
     if (bot.unified_sha256 != sha or not bot.leaf_greedy_finish
-            or bot.serving_budget_seconds is not None or bot.leaf_greedy_deadline_ms
-            or bot._leaf_greedy_top_applies(ballot)):
+            or bot.serving_budget_seconds is not None or bot.leaf_greedy_deadline_ms):
         raise ValueError("expected R55's unbudgeted RT4 current-trick value pass")
     bot._refusals = deepcopy(ledger)
     bot.unified_frame = LeafFrame(bot, rnd, rnd.turn)

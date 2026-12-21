@@ -497,8 +497,7 @@ def wiring(manifest: Mapping[str, Any], paths: Mapping[str, str | os.PathLike], 
         registration, bot = _build(process, full, seed)
         if lift_budgets:
             _lift_budgets(bot)
-            if not getattr(bot, "belief_prep_telemetry", False):
-                belief_numpy.PREP_SECONDS = 60.0
+            belief_numpy.PREP_SECONDS = 60.0
         try:
             with witness.active():
                 records = _play_round(bot, witness, seed)

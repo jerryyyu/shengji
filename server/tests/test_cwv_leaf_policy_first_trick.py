@@ -53,7 +53,6 @@ from release_fixtures import COMBO_KEYS
 
 FLAG = "SHENGJI_PV_LEAF_POLICY_FIRST_TRICK"
 VD = "SHENGJI_PV_VALUE_DECLARE"
-ASAP = "SHENGJI_PV_DECLARE_ASAP_FIRST"
 HEURISTIC = HeuristicBot()
 #: release 44 (fly.toml at this head; checkpoint id stubbed) and with the flag
 RELEASE44_NAME = RELEASE43_VD
@@ -354,17 +353,13 @@ def test_token_is_last_digest_moves_and_payload_names_the_policy_leaf(production
     assert names({**fly_env(), FLAG: "1"}) == [RELEASE44_LPFT]
     lpft, = names({**RELEASE38_ENV, FLAG: "1"})            # hybrid bury: a leaf exists
     assert lpft.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-lpft-r")
-    asap, = names({**RELEASE38_ENV, ASAP: "1", FLAG: "1"})
-    assert asap.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-asap-lpft-r")
     vd, = names({**RELEASE38_ENV, VD: "1", "SHENGJI_PV_VALUE_DECLARE_EVERY_FIRST": "1", FLAG: "1"})
     assert vd.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-vd-vdef-lpft-r")
-    assert pv.RULE_TOKENS[-10:-2] == (("value_declare", "vd"), ("value_declare_every_first", "vdef"),
+    assert pv.RULE_TOKENS[-8:-2] == (("value_declare", "vd"), ("value_declare_every_first", "vdef"),
                                      ("value_declare_every", "vde"),
                                      ("value_declare_served_bury", "vdsb"),
                                      ("value_declare_pass_worlds", "vdpw"),
-                                     ("value_declare_wait", "vdw"),
-                                     ("declare_asap_first", "asap"),
-                                     ("leaf_policy_first_trick", "lpft"))   # then the diagnostic orc
+                                     ("leaf_policy_first_trick", "lpft"))   # then lgf, lgfx
     assert pv.RULE_FLAGS["LEAF_POLICY_FIRST_TRICK"] == "leaf_policy_first_trick"
     base = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA)
     on = pv.PVSearchConfig(checkpoint_sha256=PRODUCTION_SHA, leaf_policy_first_trick=True)

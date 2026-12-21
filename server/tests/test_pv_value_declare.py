@@ -155,13 +155,11 @@ def test_vd_token_last_and_digest_when_on(production_package):
     on, = names({**RELEASE38_ENV, FLAG: "1"})
     assert on.startswith("pv-search-491ee4bf-w64-k8-div-rc-tb-la-vd-r")
     assert "-bury-hybrid-" in on and on != RELEASE38_NAME
-    # the declare slot: vd, then its first-round gate, then the model-free variant
-    assert pv.RULE_TOKENS[-10:-3] == (("value_declare", "vd"), ("value_declare_every_first", "vdef"),
+    # the declare slot: vd, then its gates and world variants
+    assert pv.RULE_TOKENS[-8:-3] == (("value_declare", "vd"), ("value_declare_every_first", "vdef"),
                                      ("value_declare_every", "vde"),
                                      ("value_declare_served_bury", "vdsb"),
-                                     ("value_declare_pass_worlds", "vdpw"),
-                                     ("value_declare_wait", "vdw"),
-                                     ("declare_asap_first", "asap"))   # then lpft, then the diagnostic orc
+                                     ("value_declare_pass_worlds", "vdpw"))   # then lpft, lgf, lgfx
     assert pv.RULE_FLAGS["VALUE_DECLARE"] == "value_declare"
     worlds, = names({**RELEASE38_ENV, FLAG: "1", "SHENGJI_PV_VALUE_DECLARE_WORLDS": "32"})
     margin, = names({**RELEASE38_ENV, FLAG: "1", "SHENGJI_PV_VALUE_DECLARE_MARGIN": "0.05"})

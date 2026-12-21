@@ -80,7 +80,7 @@ def price_reproduced_tie(bot, root, record, worlds, check_budget=None):
         raise ValueError("the served request overrides the incumbent ballot action")
     actions = [record["admitted"][index] for index in tied]
     if (not bot.leaf_greedy_finish or bot._leaf_greedy_exact_skipped
-            or bot._leaf_greedy_top_applies(actions) or bot.leaf_greedy_deadline_ms
+            or bot.leaf_greedy_deadline_ms
             or bot.serving_budget_seconds is not None or bot.unified_frame is None):
         raise ValueError("expected a fresh unbudgeted greedy-leaf pricing bot")
     t0 = perf_counter()

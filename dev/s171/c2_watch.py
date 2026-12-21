@@ -6,6 +6,7 @@ import os
 import signal
 import time
 from collections.abc import Callable
+from contextlib import redirect_stdout
 from multiprocessing.connection import Connection
 from pathlib import Path
 
@@ -19,7 +20,8 @@ def _cancel(*_args: object) -> None:
 
 def _client(guest: Transfer, root: Path, policy: str, *, writer: Connection) -> None:
     signal.signal(signal.SIGTERM, _cancel)
-    with writer:
+    # The benchmark prints unsealed percentiles even on refusal. Only the seal goes to the parent.
+    with writer, open(os.devnull, "w") as sink, redirect_stdout(sink):
         pin = asyncio.run(guest.collect(root, policy))
         writer.send_bytes(pin.encode("ascii"))
 

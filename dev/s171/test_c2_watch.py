@@ -58,3 +58,34 @@ def test_preexisting_hold_refuses_before_client_start(tmp_path, marker):
     with pytest.raises(RuntimeError, match="HOLD"):
         guarded(guest(), tmp_path, "served", deadline=time.monotonic() + 10)
     assert not (tmp_path / guest().dest.name).exists()
+
+
+class BenchGuest(Guest):
+    async def drive(self, output, policy):
+        from scripts import ladder_capacity_bench as bench
+        from test_c2_busy import _busy_report
+
+        report = _busy_report(False)
+        report.update(model={}, run_id=output.name)
+        if policy == "refused":
+            report["per_room"][0]["errors"].append("invalid_play")
+        status = bench.finish(report, bench.Floors(), output / "report.json")
+        (output / "clock.json").write_text("{}")
+        return status
+
+
+@pytest.mark.parametrize("policy", ["served", "refused"])
+def test_arm_summary_stays_out_of_controller_output(tmp_path, capfd, policy):
+    arm = BenchGuest("baseline-fixture10000", None, None, url="http://127.0.0.1:8888")
+    output = tmp_path / arm.dest.name
+    deadline = time.monotonic() + 15
+    if policy == "served":
+        assert guarded(arm, tmp_path, policy, deadline=deadline) == arm_seal(output)
+    else:
+        with pytest.raises(RuntimeError, match="without success"):
+            guarded(arm, tmp_path, policy, deadline=deadline)
+    report = json.loads((output / "report.json").read_text())
+    assert report["verdict"] == ("VALID" if policy == "served" else "REFUSED")
+    assert report["summary"]["phase_compute_s"]
+    out, err = capfd.readouterr()
+    assert "phase_compute_s" not in out + err

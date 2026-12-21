@@ -86,8 +86,11 @@ def test_three_clients_share_one_drain_and_verified_clock(monkeypatch, tmp_path,
                 "model": "d87eed7e",
             },
         }
-        play = {"e": "bot_timing", "phase": "play", "acted": True, "compute_seconds": 0.04, "t": 102}
-        body = (json.dumps(terminal) + "\n" + json.dumps(play) + "\n").encode()
+        # Guest window [101, 701). Both turns finish after a second of paced play.
+        play = {"e": "bot_timing", "phase": "play", "acted": True, "turn_seconds": 1.0}
+        warmup = {**play, "compute_seconds": 0.04, "t": 101.5}
+        drain = {**play, "compute_seconds": 0.12, "t": 701.5}
+        body = "".join(json.dumps(row) + "\n" for row in (warmup, terminal, drain)).encode()
         path.write_bytes(body)
         return "0" * 64 if corrupt else hashlib.sha256(body).hexdigest()
 
@@ -97,6 +100,7 @@ def test_three_clients_share_one_drain_and_verified_clock(monkeypatch, tmp_path,
             dict(room=name, **bench.room_timings(tmp_path / "logs", name, 100, elapsed=600))
             for name in ("ABCD", "DEFG", "HIJK")
         ]
+        assert [room["timings"] for room in rooms] == [[0.12]] * 3
         return bench.finish({"per_room": rooms, "elapsed_s": 600, "run_id": "arm", "expect_bot": "policy"}, None, None)
 
     monkeypatch.setattr(bench, "run", run)

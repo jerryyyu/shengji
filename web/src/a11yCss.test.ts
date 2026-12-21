@@ -1,6 +1,6 @@
 // @vitest-environment node
 /// <reference types="node" />
-// Contrast and text size rules in index.css that jsdom cannot render: the
+// Contrast and text size rules in index.css and site/chrome.css that jsdom cannot render: the
 // text tokens meet WCAG AA (4.5:1) on the grounds they are drawn on,
 // computed from the token values themselves, and the small labels follow the
 // reader's text size through the --fs-* tokens.
@@ -10,7 +10,7 @@ import { cssTokens, resolveVars } from "./cssTokens";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const TOKENS = cssTokens(read("./tokens.css"));
-const css = read("./tokens.css") + read("./index.css");
+const css = read("./tokens.css") + read("./site/chrome.css") + read("./index.css");
 // the same with the token values filled in, so a rule's colours read as the hex it draws
 const cssHex = resolveVars(css, TOKENS);
 const AA = 4.5;

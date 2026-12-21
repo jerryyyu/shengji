@@ -1,6 +1,6 @@
 // @vitest-environment node
 /// <reference types="node" />
-// Guards how names fit in index.css, which jsdom cannot lay out: a table
+// Guards how names fit in index.css and site/chrome.css, which jsdom cannot lay out: a table
 // panel seat's words stay on one line and end in an ellipsis, the panel keeps
 // the phone's single column at every width (no side column that squeezes the
 // seats until each name breaks inside a word), a CJK name in the panel's
@@ -11,7 +11,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-const css = readFileSync(new URL("./index.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const css = ["./site/chrome.css", "./index.css"].map((f) => readFileSync(new URL(f, import.meta.url), "utf8")).join("\n").replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** Every rule as [selector, declarations], at any nesting depth. */
 function rules(): Array<[string, string]> {

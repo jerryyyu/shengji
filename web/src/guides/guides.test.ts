@@ -286,7 +286,7 @@ describe("the guide visuals", () => {
     expect(play).toContain("border-radius: 14px;");
     expect(play).toContain("font-size: 17px; font-weight: 700;");
     // the app's shared gold rule draws the same face and label, from the tokens the guides mirror
-    const app = readFileSync(join(WEB, "src", "index.css"), "utf8");
+    const app = readFileSync(join(WEB, "src", "site", "chrome.css"), "utf8");
     expect(app).toContain("background: linear-gradient(180deg, var(--gold-face-hi), var(--gold-face-lo));");
     expect(app).toContain("color: var(--gold-ink);");
     const tokens = readFileSync(join(WEB, "src", "tokens.css"), "utf8");

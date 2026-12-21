@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { cssTokens, resolveVars } from "./cssTokens";
 
-const files = ["./tokens.css", "./index.css", "./queue/playLines.css", "./components/ChatPanel.css", "./watch/watch.css"];
+const files = ["./tokens.css", "./site/chrome.css", "./index.css", "./queue/playLines.css", "./components/ChatPanel.css", "./watch/watch.css"];
 const sources = files.map((f) => readFileSync(new URL(f, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""));
 const css = sources.join("\n");
 

@@ -19,7 +19,7 @@ it("links back to the ladder and out to the public repo, its spec and its fair-p
   expect(host.querySelector("a.action")?.getAttribute("href")).toBe(REPO);
   expect([...host.querySelectorAll("ul a")].map(a => a.getAttribute("href")))
     .toEqual([REPO, `${REPO}/blob/main/SPEC.md`, `${REPO}#fair-play`]);
-  expect(host.textContent).toContain("30 rated rounds with 2 different partners");
+  expect(host.textContent).toContain("30 counted rounds with 2 different partners");
   expect(host.querySelector("dialog, [role='dialog']")).toBeNull();
   act(() => root.unmount());
 });
@@ -36,7 +36,7 @@ it("shows the README's commands and gives every copy button a name", () => {
   ]);
   const names = [...host.querySelectorAll(".copy-box button")].map(b => b.getAttribute("aria-label"));
   expect(names).toHaveLength(6);
-  expect(names[0]).toBe("Copy: With a coding agent");
+  expect(names[0]).toBe("Copy: With an AI coding tool");
   expect(new Set(names).size).toBe(names.length);
   act(() => root.unmount());
 });

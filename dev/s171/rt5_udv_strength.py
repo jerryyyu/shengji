@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import AsyncIterator, Iterable
 from pathlib import Path
 from time import perf_counter
-from typing import Any
+from typing import Any, NamedTuple
 from unittest.mock import patch
 
 import numpy as np
@@ -206,6 +206,15 @@ def summarize(records, sides, seed0, count, *, max_play_fault_share: float | Non
     return _summarize(records, sides, (seed0, count), smoke=False, max_play_fault_share=max_play_fault_share)
 
 
+class _PairEvidence(NamedTuple):
+    """Only these fields are needed after the per-room work and score checks."""
+
+    deal_key: str
+    winner_team: int
+    level_change: int
+    visible_declares: list[dict[str, Any]] | None
+
+
 def _summarize(records, sides, span: tuple[int, int], *, smoke: bool, max_play_fault_share: float | None):
     """Score paired declaration policies against a common opponent."""
     seed0, count = span
@@ -245,7 +254,6 @@ def _summarize(records, sides, span: tuple[int, int], *, smoke: bool, max_play_f
                 or (row["round_kind"], row["trump_rank"], row["planned_banker"])
                 != room.dev.duel.round_plan(seed - seed0)):
             raise ValueError("strength room differs from its reserved comparison")
-        rows[mode][key] = record
         if smoke:
             duration = record.get("room_wall_s")
             if not readout._timing(duration) or duration <= 0:
@@ -356,6 +364,11 @@ def _summarize(records, sides, span: tuple[int, int], *, smoke: bool, max_play_f
                 != readout.va.engine_level_outcome(points, banker)):
             raise ValueError("strength room outcome differs from engine scoring")
 
+        rows[mode][key] = _PairEvidence(
+            row["deal_key"], outcome["winner_team"], outcome["level_change"],
+            None if direct else row["visible_declares"],
+        )
+
     if not expected or any(set(mode_rows) != expected for mode_rows in rows.values()):
         raise ValueError("incomplete paired strength comparison")
     if distilled:
@@ -364,7 +377,7 @@ def _summarize(records, sides, span: tuple[int, int], *, smoke: bool, max_play_f
     elif not faults["async"]["ex"]["async_declare_tasks"]:
         raise ValueError("no async candidate declaration task was observed")
     for seed in range(seed0, seed0 + count):
-        keys = {rows[mode][seed, mirror]["row"]["deal_key"] for mode in modes for mirror in (0, 1)}
+        keys = {rows[mode][seed, mirror].deal_key for mode in modes for mirror in (0, 1)}
         if keys != {key_for_seed(seed)}:
             raise ValueError("strength rooms did not use the reserved deck")
 
@@ -378,14 +391,14 @@ def _summarize(records, sides, span: tuple[int, int], *, smoke: bool, max_play_f
         return dict(verdict="DEV_INVALID", work=faults)
 
     def levels(mode, seed, mirror):
-        outcome = rows[mode][seed, mirror]["outcome"]
-        return outcome["level_change"] * (1 if outcome["winner_team"] == mirror else -1)
+        evidence = rows[mode][seed, mirror]
+        return evidence.level_change * (1 if evidence.winner_team == mirror else -1)
 
     def compare(control):
         estimates = [sum(levels(candidate_mode, seed, mirror) - levels(control, seed, mirror)
                          for mirror in (0, 1)) / 2 for seed in range(seed0, seed0 + count)]
-        changed = sum(rows[candidate_mode][key]["row"]["visible_declares"] !=
-                      rows[control][key]["row"]["visible_declares"] for key in expected)
+        changed = sum(rows[candidate_mode][key].visible_declares !=
+                      rows[control][key].visible_declares for key in expected)
         return dict(paired_delta=readout.boot(estimates, ci80=True),
                     changed_declares=dict(rooms=changed, total=len(expected), rate=changed / len(expected)))
 

@@ -15,7 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from shengji.ladder import TABLES, routes
+from shengji.ladder import TABLES, ratings, routes
 from shengji.ladder.config import LadderSettings, load
 from shengji.ladder.store import LadderStore
 from shengji.ladder.table import AUTO_FORFEIT
@@ -417,7 +417,8 @@ def test_public_games_filter_before_limiting_and_do_not_duplicate_seats(tmp_path
         assert set(profile) == {"bot", "standing", "games", "rank", "rounds", "partners",
                                 "placement_needed", "placement_target", "page_url", "playing_now", "history"}
         assert profile["history"] == []
-        assert profile["placement_needed"] == {"rounds": 30, "partners": 3}
+        assert profile["placement_needed"] == {"rounds": ratings.PROVISIONAL_ROUNDS,
+                                               "partners": ratings.PROVISIONAL_PARTNERS}
         assert profile["playing_now"] is False
         assert profile["bot"] == {"id": bid, "name": "Ann", "house": False}
         assert profile["standing"] is None
@@ -462,9 +463,11 @@ def test_the_replay_is_404_until_the_game_ends_then_carries_the_seed(tmp_path, m
         mine = (await env.call("GET", "/bots/me", bot="Ann")).json()
         assert mine["page_url"] == f"https://playshengji.com/ladder{bot_path}"
         assert mine["rounds"] == profile["rounds"] == len(doc["rounds"])
-        assert mine["placement_target"] == profile["placement_target"] == {"rounds": 30, "partners": 3}
+        target = {"rounds": ratings.PROVISIONAL_ROUNDS, "partners": ratings.PROVISIONAL_PARTNERS}
+        assert mine["placement_target"] == profile["placement_target"] == target
         assert mine["partners"] == profile["partners"] == 1
-        assert mine["placement_needed"] == {"rounds": max(0, 30 - mine["rounds"]), "partners": 2}
+        assert mine["placement_needed"] == {"rounds": max(0, ratings.PROVISIONAL_ROUNDS - mine["rounds"]),
+                                            "partners": ratings.PROVISIONAL_PARTNERS - 1}
         assert mine["rank"] is None
         profile_path = f"/bots/{env.ids['Ann']}?current_engine=true"
         assert (await env.call("GET", profile_path)).json()["games"] == [recent]

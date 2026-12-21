@@ -270,12 +270,25 @@ def _read_arm(output: Path, pin: str) -> dict[str, Any]:
     return report
 
 
+def check_readout(root: Path) -> None:
+    if root.resolve() != root:
+        raise ValueError("noncanonical readout root")
+    for base in (root, root.parent):
+        for name in ("HOLD", "READOUT.HOLD", "launcher.HOLD"):
+            if os.path.lexists(base / name):
+                raise ValueError("timing readout HOLD")
+
+
 def compare(root: Path, pins: dict[str, str], *, token: str, pairs: int, policies: tuple[str, str]) -> dict[str, Any]:
     """Consume only the exact reserved sequence from the sealed terminal."""
     expected = arm_ids(token, pairs)
     if set(pins) != set(expected):
         raise ValueError("incomplete or extra arms")
-    reports = [_read_arm(root / name, pins[name]) for name in expected]
+    reports = []
+    for name in expected:
+        check_readout(root)
+        reports.append(_read_arm(root / name, pins[name]))
+    check_readout(root)
     return import_module("c2_busy").busy_tails(reports, baseline=policies[0], candidate=policies[1])
 
 

@@ -104,7 +104,9 @@ def test_refusal_never_publishes_or_restarts(tmp_path, fault):
         assert len(fake.arms) <= 1
 
 
-def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch):
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch, interrupt):
+    import c2_transfer
     import c2_busy
     from test_c2_busy import _busy_report
 
@@ -132,7 +134,44 @@ def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch):
     monkeypatch.setattr(c2_busy, "drive", drive)
     policies = ("served", "pooled")
     pin = fly.Session(PLAN, root, fake).measure(connect, policies)
-    assert fly.read_timing(root, PLAN, pin, policies=policies)["timing_bars_met"]
+    marker = root / "READOUT.HOLD"
+    marker.touch()
+    with pytest.raises(ValueError, match="HOLD"):
+        fly.read_timing(root, PLAN, pin, policies=policies)
+    assert not (root / "readout").exists()
+    marker.rename(root / "lifted")
+    with pytest.raises(ValueError, match="binding"):
+        fly.read_timing(root, PLAN, pin, policies=policies[::-1])
+    assert not (root / "readout").exists()
+    if interrupt:
+        calls = []
+        original = c2_transfer._read_arm
+
+        def stop_after_first(output, seal):
+            calls.append(output.name)
+            data = original(output, seal)
+            marker.touch()
+            return data
+
+        monkeypatch.setattr(c2_transfer, "_read_arm", stop_after_first)
+        with pytest.raises(ValueError, match="HOLD"):
+            fly.read_timing(root, PLAN, pin, policies=policies)
+        marker.rename(root / "released")
+        with pytest.raises(ValueError, match="incomplete timing claim"):
+            fly.read_timing(root, PLAN, pin, policies=policies)
+        assert calls == ["baseline-fixture10000"]
+        assert (root / "readout/refusal.json").is_file()
+        assert not (root / "readout/result.json").exists()
+        return
+    result = fly.read_timing(root, PLAN, pin, policies=policies)
+    assert result["timing_bars_met"]
+    monkeypatch.setattr(fly, "compare", lambda *_a, **_kw: pytest.fail("reopened arm"))
+    assert fly.read_timing(root, PLAN, pin, policies=policies) == result
+    saved = root / "readout/result.json"
+    saved.rename(root / "original")
+    saved.write_text("{}")
+    with pytest.raises(ValueError, match="saved"):
+        fly.read_timing(root, PLAN, pin, policies=policies)
     with pytest.raises(ValueError, match="terminal seal"):
         fly.read_timing(root, PLAN, "0" * 64, policies=policies)
     (root / "teardown.json").write_text("{}")

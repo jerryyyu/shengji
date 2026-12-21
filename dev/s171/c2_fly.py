@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from c2_cli import FlyCLI
-from c2_transfer import Transfer, arm_ids, compare
+from c2_transfer import Transfer, _payload, arm_ids, check_readout, compare
 from c2_watch import guarded
+from shengji.luna.benchmark_readout_receipt import run_once
 
 # The saved W64 cohort had 1725 mid-deal calls in 1280 room-rounds.
 # Three rooms at seven rounds project 1528 calls across 54 runs per arm.
@@ -66,6 +67,16 @@ def _names(raw: str) -> set[str]:
     return set(names)
 
 
+def _binding(root: Path, policies: tuple[str, str]) -> dict[str, Any]:
+    source = Path(__file__).resolve()
+    return {
+        "root": str(root),
+        "policies": list(policies),
+        "pairs": PAIRS,
+        "reader": {"name": "codex", "path": str(source), "sha256": sha256(source.read_bytes()).hexdigest()},
+    }
+
+
 class Session:
     def __init__(self, plan: Plan, root: Path, transport: FlyCLI) -> None:
         self.plan = plan
@@ -77,6 +88,7 @@ class Session:
         self.machine = ""
         self.started: float | None = None
         self.interrupted = 0
+        self.binding: dict[str, Any] | None = None
         self.deadline = time.monotonic() + WORK_SECONDS
 
     def record(self, name: str, data: object) -> None:
@@ -179,7 +191,7 @@ class Session:
     def measure(
         self, connect: Callable[[str, str, float], AbstractContextManager[Transfer]], policies: tuple[str, str]
     ) -> str:
-        if len(set(policies)) != 2 or not all(policies):
+        if len(policies) != 2 or len(set(policies)) != 2 or not all(policies):
             raise ValueError("expected two policies")
 
         def collect(machine: str, name: str, timeout: float) -> str:
@@ -191,6 +203,8 @@ class Session:
 
                 return guarded(guest, self.root, policy, deadline=min(end, self.deadline), poll=self.remaining)
 
+        check_readout(self.root)
+        self.binding = _binding(self.root, policies)
         return self.run(collect)
 
     def run(self, collect: Callable[[str, str, float], str]) -> str:
@@ -241,6 +255,7 @@ class Session:
             {
                 "machine": self.machine,
                 "pins": pins,
+                "binding": self.binding,
                 "image": self.plan.image,
                 "teardown": sha256((self.root / "teardown.json").read_bytes()).hexdigest(),
             },
@@ -248,12 +263,26 @@ class Session:
         return sha256((self.root / "terminal.json").read_bytes()).hexdigest()
 
 
+def _saved(output: Path, identity: dict[str, Any]) -> dict[str, Any]:
+    if output.is_symlink() or not (output / "receipt.json").is_file():
+        raise ValueError("incomplete timing claim")
+    receipt = json.loads(_payload(output / "receipt.json"))
+    if receipt.get("status") != "complete" or receipt.get("identity") != identity:
+        raise ValueError("wrong saved timing identity")
+    saved = _payload(output / "result.json")
+    if sha256(saved).hexdigest() != receipt.get("result_sha256"):
+        raise ValueError("wrong saved timing result")
+    check_readout(output.parent)
+    return json.loads(saved)
+
+
 def read_timing(root: Path, plan: Plan, pin: str, *, policies: tuple[str, str]) -> dict[str, Any]:
-    raw = (root / "terminal.json").read_bytes()
+    check_readout(root)
+    raw = _payload(root / "terminal.json")
     if sha256(raw).hexdigest() != pin:
         raise ValueError("terminal seal differs")
     terminal = json.loads(raw)
-    proof = (root / "teardown.json").read_bytes()
+    proof = _payload(root / "teardown.json")
     if terminal["image"] != plan.image or terminal["teardown"] != sha256(proof).hexdigest():
         raise ValueError("wrong image or teardown")
     teardown = json.loads(proof)
@@ -263,4 +292,18 @@ def read_timing(root: Path, plan: Plan, pin: str, *, policies: tuple[str, str]) 
     expected = compute_cost(seconds)
     if not seconds or any(teardown.get(key) != value for key, value in expected.items()):
         raise ValueError("inconsistent compute cost")
-    return compare(root, terminal["pins"], token=plan.token, pairs=PAIRS, policies=policies)
+    binding = _binding(root, policies)
+    if terminal.get("binding") != binding:
+        raise ValueError("wrong timing reader or policy binding")
+    identity = {**binding, "terminal_sha256": pin}
+    output = root / "readout"
+    if os.path.lexists(output):
+        return _saved(output, identity)
+
+    def analyze() -> dict[str, Any]:
+        check_readout(root)
+        result = compare(root, terminal["pins"], token=plan.token, pairs=PAIRS, policies=policies)
+        check_readout(root)
+        return result
+
+    return run_once(output, identity, analyze)

@@ -215,6 +215,14 @@ class _PairEvidence(NamedTuple):
     visible_declares: list[dict[str, Any]] | None
 
 
+def _invalid_play_work(counts: Counter[str], ceiling: float) -> bool:
+    # A timed-out search can omit the belief result. Preserve the fault
+    # counts but never score a comparison with unknown belief coverage.
+    return bool(counts["belief_unobserved"]) or any(
+        counts[key] > ceiling * counts["played_turns"] for key in ("play_fallbacks", "belief_fallbacks")
+    )
+
+
 def _summarize(records, sides, span: tuple[int, int], *, smoke: bool, max_play_fault_share: float | None):
     """Score paired declaration policies against a common opponent."""
     seed0, count = span
@@ -344,7 +352,7 @@ def _summarize(records, sides, span: tuple[int, int], *, smoke: bool, max_play_f
         for play in record["plays"]:
             seat = play["seat"]
             belief = play["belief_fallback"]
-            belief_unobserved = smoke and play["fallback"] is True and belief is None
+            belief_unobserved = direct and play["fallback"] is True and belief is None
             if (not readout._seat(seat) or type(play["fallback"]) is not bool
                     or (not belief_unobserved and (type(belief) not in (int, bool) or belief not in (0, 1)))
                     or (not play["fallback"] and play["worlds"] != 64)):
@@ -355,6 +363,7 @@ def _summarize(records, sides, span: tuple[int, int], *, smoke: bool, max_play_f
             faults[mode][side]["play_fallbacks"] += play["fallback"]
             if smoke:
                 smoke_play_seconds[side].append(_play_elapsed(play, smoke_room_seconds[-1]))
+            if direct:
                 faults[mode][side]["belief_unobserved"] += belief_unobserved
             faults[mode][side]["belief_fallbacks"] += 0 if belief_unobserved else belief
         outcome = record["outcome"]
@@ -385,9 +394,8 @@ def _summarize(records, sides, span: tuple[int, int], *, smoke: bool, max_play_f
         return _smoke_report(faults["async"], smoke_play_seconds, smoke_room_seconds)
 
     if max_play_fault_share is not None and any(
-            counts[key] > max_play_fault_share * counts["played_turns"]
-            for sides in faults.values() for counts in sides.values()
-            for key in ("play_fallbacks", "belief_fallbacks")):
+            _invalid_play_work(counts, max_play_fault_share)
+            for sides in faults.values() for counts in sides.values()):
         return dict(verdict="DEV_INVALID", work=faults)
 
     def levels(mode, seed, mirror):

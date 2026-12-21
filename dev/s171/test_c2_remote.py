@@ -62,7 +62,8 @@ def link(tmp_path, monkeypatch):
     session.machine = wire.machine
     path = tmp_path / "model.npz"
     path.write_bytes(b"fixture")
-    monkeypatch.setattr(remote, "packages", lambda _: {path: sha256(path.read_bytes()).hexdigest()})
+    pins = {path: sha256(path.read_bytes()).hexdigest()}
+    monkeypatch.setattr(remote, "arm_inputs", lambda _: (pins, ("served", "pooled")))
     proxies = []
 
     def launch(args, log):
@@ -72,7 +73,7 @@ def link(tmp_path, monkeypatch):
 
     wire.proxy = launch
     monkeypatch.setattr(remote.Transfer, "clock", lambda self: [(0, 1)] * 3)
-    return remote.PrivateLink(session, tmp_path, ("served", "pooled")), wire, proxies
+    return remote.PrivateLink(session, tmp_path), wire, proxies
 
 
 def test_one_upload_and_fresh_guest_per_arm(link, monkeypatch, tmp_path):
@@ -181,3 +182,87 @@ def test_pair_collection_owns_both_proxy_lifetimes(link, monkeypatch, tmp_path):
     assert wire.starts == ["baseline-fixture10000", "pooled-fixture10000"]
     assert len(proxies) == 2
     assert life.calls[-2:] == [("apps", "destroy"), ("apps", "list")]
+
+
+def test_swapped_policy_reservation_refused_before_provisioning(link, tmp_path):
+    client, wire, proxies = link
+    with pytest.raises(ValueError, match="policy"):
+        remote.PrivateLink(client.session, tmp_path, ("pooled", "served"))
+    assert not wire.uploads and not wire.starts and not proxies
+
+
+def test_registry_name_from_pinned_recipe(tmp_path, monkeypatch):
+    raw = (Path(__file__).resolve().parents[2] / "server/releases/r57.json").read_bytes()
+    manifest = json.loads(raw)
+    with pytest.raises(ValueError, match="incomplete"):
+        remote.arm_inputs(tmp_path)
+    for package in manifest["packages"].values():
+        (tmp_path / package["basename"]).write_bytes(b"fixture")
+    with pytest.raises(remote.releases.ManifestError):
+        remote.arm_inputs(tmp_path)
+    monkeypatch.setattr(remote.releases, "local_env", lambda m, paths: dict(m["env"]))
+
+    def registry(env):
+        assert env["SHENGJI_ASYNC_DEAL_DECLARES"] == "1"
+        assert all(env[k] == v for k, v in remote.served_config.NAMED_OVERRIDES["udv"].items())
+        return "candidate"
+
+    monkeypatch.setattr(remote.served_config, "registry_name", registry)
+    pins, policies = remote.arm_inputs(tmp_path)
+    assert policies == (manifest["env"]["SHENGJI_BOT"], "candidate")
+    assert len(pins) == 3
+
+
+def test_reserved_names_match_native_guests(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    from shengji.engine import fast
+
+    models = os.environ.get("S217_PACKAGES")
+    if not fast.is_active() or not models:
+        pytest.skip("requires compiled guest and R57 packages")
+    repo = Path(__file__).resolve().parents[2]
+    _, policies = remote.arm_inputs(Path(models))
+    probe = """
+import asyncio, sys
+from pathlib import Path
+from unittest.mock import patch
+import c2_busy
+
+pooled = sys.argv[1] == "pooled"
+def inspect_guest(app, **kwargs):
+    from shengji.api import server
+    health = asyncio.run(server.healthz())
+    assert health["bot"] == sys.argv[2] and health["fast"] and not health["ladder"]["enabled"]
+    bot = server.make_bot(health["bot"], seed=13)
+    assert bot.unified_declare_reuse_world_pool is pooled
+
+with patch.object(c2_busy.uvicorn, "run", side_effect=inspect_guest) as run:
+    c2_busy.serve(Path(sys.argv[3]), pooled=pooled)
+    run.assert_called_once()
+"""
+    for arm, policy in zip(("baseline", "pooled"), policies, strict=True):
+        home = tmp_path / arm
+        home.mkdir()
+        env = {
+            "HOME": str(home),
+            "PATH": "/usr/bin:/bin",
+            "PYTHONPATH": os.pathsep.join(map(str, (repo / "dev/s171", repo / "server", repo))),
+            "SHENGJI_DATA_DIR": str(home / "data"),
+            "SHENGJI_LOG_DIR": str(home / "logs"),
+            "SHENGJI_FAST": "1",
+            "C2_RUN_ID": arm + "-fixture10000",
+            "FLY_APP_NAME": "shengji-c2-load-fixture1",
+            "OPENBLAS_NUM_THREADS": "1",
+            "OMP_NUM_THREADS": "1",
+            "VECLIB_MAXIMUM_THREADS": "1",
+        }
+        subprocess.run(
+            [sys.executable, "-B", "-c", probe, arm, policy, str(Path(models).resolve())],
+            cwd=home,
+            env=env,
+            check=True,
+            timeout=30,
+        )

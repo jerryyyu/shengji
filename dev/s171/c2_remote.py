@@ -15,20 +15,29 @@ from pathlib import Path
 from c2_fly import Session
 from c2_image import R57
 from c2_transfer import ROOT, Transfer, directory
+from shengji import releases
+from shengji.eval import served_config
 
 PYTHON = "/app/server/.venv/bin/python"
 GUEST = "/app/dev/s171/c2_transfer.py"
 
 
-def packages(models: Path) -> dict[Path, str]:
+def arm_inputs(models: Path) -> tuple[dict[Path, str], tuple[str, str]]:
     raw = (Path(__file__).resolve().parents[2] / "server/releases/r57.json").read_bytes()
     if sha256(raw).hexdigest() != R57:
         raise ValueError("wrong guest manifest")
-    pins = {models / item["basename"]: item["sha256"] for item in json.loads(raw)["packages"].values()}
-    for path, pin in pins.items():
-        if path.is_symlink() or not path.is_file() or sha256(path.read_bytes()).hexdigest() != pin:
-            raise ValueError("wrong local model")
-    return pins
+    manifest = json.loads(raw)
+    paths = releases.package_paths(manifest, models)
+    if paths.keys() != manifest["packages"].keys() or any(Path(path).is_symlink() for path in paths.values()):
+        raise ValueError("incomplete or linked R57 packages")
+    env = releases.local_env(manifest, paths)
+    pins = {Path(path): manifest["packages"][name]["sha256"] for name, path in paths.items()}
+    env["SHENGJI_ASYNC_DEAL_DECLARES"] = "1"
+    pooled = served_config.served_env(base_env=env, overrides=("udv",))
+    policies = env["SHENGJI_BOT"], pooled["SHENGJI_BOT"]
+    if policies[0] == policies[1]:
+        raise ValueError("indistinguishable policy names")
+    return pins, policies
 
 
 def check_health(port: int, policy: str) -> None:
@@ -48,10 +57,11 @@ def check_health(port: int, policy: str) -> None:
 
 
 class PrivateLink:
-    def __init__(self, session: Session, models: Path, policies: tuple[str, str]) -> None:
+    def __init__(self, session: Session, models: Path, policies: tuple[str, str] | None = None) -> None:
         self.session = session
-        self.pins = packages(models)
-        self.policies = policies
+        self.pins, self.policies = arm_inputs(models)
+        if policies is not None and policies != self.policies:
+            raise ValueError("reserved policy order differs from R57 and pooled UDV")
         self.uploaded = False
         self.end = 0.0
 

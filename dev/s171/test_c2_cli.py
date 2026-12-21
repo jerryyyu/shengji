@@ -71,7 +71,7 @@ def test_spawned_client_uses_pinned_cli_and_arm_deadline(cli, tmp_path, monkeypa
     root.mkdir()
     session = Session(PLAN, root, cli)
     session.machine = "abcdef123456"
-    monkeypatch.setattr(c2_remote, "packages", lambda _: {})
+    monkeypatch.setattr(c2_remote, "arm_inputs", lambda _: ({}, ("served", "pooled")))
     link = c2_remote.PrivateLink(session, tmp_path, ("served", "pooled"))
     link.end = time.monotonic() + 10
     arm = Guest("baseline-fixture10000", link.command, link.get, url="http://127.0.0.1:8888")

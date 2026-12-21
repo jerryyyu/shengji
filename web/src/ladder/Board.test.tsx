@@ -39,6 +39,9 @@ it("keeps the published order and shows a half-width only on estimates", async (
   expect([...board.querySelectorAll("footer a")].map(a => a.getAttribute("href")))
     .toEqual(["/rules", "/guides", "/privacy", "/terms"]);
   expect(board.querySelector("footer a[href='/privacy']")).not.toBeNull();
+  expect([...board.querySelectorAll(".ladder-links a")].map(a => [a.getAttribute("href"), a.textContent]))
+    .toEqual([["/ladder/start", "Build a bot ›"], ["#recent", "Recent replays ›"]]);
+  expect(board.querySelector("h2#recent")).not.toBeNull();
   expect(rows[1].querySelector(".new-bot")?.textContent).toBe("New");
   expect(board.querySelector("bot")).toBeNull();
   expect(fetch).toHaveBeenCalledWith("/api/ladder/games/recent?current_engine=true", expect.anything());

@@ -38,3 +38,26 @@ a:focus-visible { outline: 2px solid var(--gold); }
   td span { display: block; }
   #board { padding: 20px 12px; }
 }
+#board.narrow { max-width: 560px; }
+.ladder-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
+.ladder-links a, .action { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm);
+  padding: 0 16px; border-radius: var(--r-pill); text-decoration: none; font-weight: 600; }
+.ladder-links a { background: var(--raised); color: var(--text); }
+.ladder-links a:hover { background: var(--raised-on); }
+.action { background: var(--gold); color: var(--ground); }
+h3 { color: var(--text-strong); font-size: 17px; margin: 0 0 8px; }
+.steps { padding: 0; margin: 0 0 24px; list-style: none; counter-reset: step; }
+.steps li { counter-increment: step; margin-bottom: 24px; }
+.steps h3::before { content: counter(step) ". "; color: var(--gold); }
+.steps p { margin: 8px 0 0; }
+.copy-box { display: flex; align-items: flex-start; gap: 8px; padding: 12px; border-radius: var(--r-m);
+  background: var(--well); border: 1px solid var(--edge); }
+.copy-box.prompt { border: 1px dashed var(--gold); margin-bottom: 8px; }
+.copy-box p { margin: 0; color: var(--text); font-size: 15px; flex: 1; }
+.copy-box pre { margin: 0; flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text);
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.copy-box button { flex: none; min-height: var(--ctl-h-sm); padding: 0 14px; border-radius: var(--r-s);
+  border: 1px solid var(--edge-raised); background: var(--raised); color: var(--text); font: inherit;
+  font-size: 14px; cursor: pointer; }
+.copy-box button:hover { background: var(--raised-on); }
+button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }

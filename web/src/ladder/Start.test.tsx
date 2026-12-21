@@ -1,0 +1,54 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+import Start, { REPO } from "./Start";
+
+afterEach(() => vi.unstubAllGlobals());
+
+function draw() {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(<Start />));
+  return { host, root };
+}
+
+it("links back to the ladder and out to the public repo, its spec and its fair-play rules", () => {
+  const { host, root } = draw();
+  expect(host.querySelector("header a")?.getAttribute("href")).toBe("/ladder");
+  expect(host.querySelector("h1")?.textContent).toBe("Build a bot Beta");
+  expect(host.querySelector("a.action")?.getAttribute("href")).toBe(REPO);
+  expect([...host.querySelectorAll("ul a")].map(a => a.getAttribute("href")))
+    .toEqual([REPO, `${REPO}/blob/main/SPEC.md`, `${REPO}#fair-play`]);
+  expect(host.textContent).toContain("30 rated rounds with 2 different partners");
+  expect(host.querySelector("dialog, [role='dialog']")).toBeNull();
+  act(() => root.unmount());
+});
+
+it("shows the README's commands and gives every copy button a name", () => {
+  const { host, root } = draw();
+  const code = [...host.querySelectorAll("pre code")].map(c => c.textContent);
+  expect(code).toEqual([
+    expect.stringContaining("pip install -e engine -e sdk/python"),
+    "python runner/local.py --bot my_bot.py:MyBot",
+    "python my_bot.py --register \"My Bot\" --save-env",
+    "python my_bot.py",
+    "python -m open_shengji.status",
+  ]);
+  const names = [...host.querySelectorAll(".copy-box button")].map(b => b.getAttribute("aria-label"));
+  expect(names).toHaveLength(6);
+  expect(names[0]).toBe("Copy: With a coding agent");
+  expect(new Set(names).size).toBe(names.length);
+  act(() => root.unmount());
+});
+
+it("copies the agent prompt exactly and says so", async () => {
+  const writeText = vi.fn(async () => undefined);
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  const { host, root } = draw();
+  const button = host.querySelector<HTMLButtonElement>(".copy-box.prompt button");
+  await act(async () => button?.click());
+  expect(writeText).toHaveBeenCalledWith("Read the README. Build a Sheng Ji bot that beats the greedy example in the "
+    + "offline eval, with 0 rejected and 0 slow decisions. Then stop and show me the eval report.");
+  expect(button?.textContent).toBe("Copied");
+  act(() => root.unmount());
+});

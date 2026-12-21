@@ -2,13 +2,16 @@ import { createRoot } from "react-dom/client";
 import { locale, t } from "../i18n";
 import { isNative } from "../native";
 import Board from "./Board";
+import Start from "./Start";
 import "../tokens.css";
 import "./board.css";
 
 const root = document.getElementById("board");
 if (root && !isNative()) {
   document.documentElement.lang = locale();
-  document.title = t("watch.ladder") + " · Sheng Ji";
+  const start = /^\/ladder\/start\/?$/.test(location.pathname);
+  document.title = t(start ? "watch.build" : "watch.ladder") + " · Sheng Ji";
   const botId = /^\/ladder\/bots\/([^/]+)\/?$/.exec(location.pathname)?.[1];
-  createRoot(root).render(botId ? <Board botId={botId} /> : <Board />);
+  if (start) root.classList.add("narrow");
+  createRoot(root).render(start ? <Start /> : botId ? <Board botId={botId} /> : <Board />);
 }

@@ -174,8 +174,12 @@ export default function Board({ botId }: { botId?: string }) {
   return <SiteFrame>
     <h1>{t("watch.ladder")} <small>{t("watch.beta")}</small></h1>
     {data.fit && <p>{t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
+    <div className="ladder-links">
+      <a href="/ladder/start">{t("watch.build")} ›</a>
+      <a href="#recent">{t("watch.recent")} ›</a>
+    </div>
     <Standings bots={data.bots} />
-    <h2>{t("watch.recent")}</h2>
+    <h2 id="recent">{t("watch.recent")}</h2>
     <Replays games={data.games} />
   </SiteFrame>;
 }

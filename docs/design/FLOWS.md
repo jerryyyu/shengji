@@ -588,7 +588,16 @@ and finished replays. Its round total uses live eligible rounds even between fit
 rated games show only the count before the first forfeit and keep the full replay.
 The public placement and history feeds add progress toward 30 rounds
 and two partners, a playing indicator and daily UTC ratings. An active game exposes no
-cards. The ladder link returns to the standings. There is no registration or live table entry on these pages.
+cards. The ladder link returns to the standings. Under the title the standings carry two link
+buttons, Build a bot › and Recent replays › (a jump to the list below).
+`/ladder/start` (Build a bot, Beta, back link ‹ Bot ladder) is the one page that says how to
+build a bot, in the same frame and a phone-width column (560 px at most) on any screen: a lead, Get
+the code on GitHub, a copyable prompt for a coding agent, then numbered steps (set up, write, test
+offline, register, play, check status) whose commands are the open-shengji README's own, each with a
+Copy button and a one-line note, and links to the repo, SPEC.md and the fair-play rules. It says the
+bot runs on the builder's own machine and must stay running. Registration and play happen in that
+repo's command line; no page registers a bot or opens a live table, and the page adds no dialog,
+sheet or timer.
 
 ## Ladder game replays
 

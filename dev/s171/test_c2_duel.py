@@ -62,8 +62,8 @@ def test_attempt(tmp_path, monkeypatch):
 
 def test_ceiling(monkeypatch):
     result = {"room_wall_s": [10] * 32, "rooms_per_worker_minute": 6}
-    monkeypatch.setattr(duel.screen, "require_smoke", lambda _: result)
-    plan = dict(duel.screen.deadlines(result), smoke_receipt_sha256="pin")
+    monkeypatch.setattr(duel.screen, "require_smoke", lambda *_: result)
+    plan = dict(duel.screen.deadlines(result), smoke_receipt_sha256="pin", smoke_reservation_sha256="plan")
     assert duel.ceiling(plan) == 25 * 520 + 480
     plan["lane_seconds"] += 1
     with pytest.raises(ValueError):
@@ -155,12 +155,13 @@ def test_dispatch(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "getpriority", lambda *_: 19)
     monkeypatch.setattr(os, "getloadavg", lambda: (1, 1, 1))
     result = {"room_wall_s": [10] * 32, "rooms_per_worker_minute": 6}
-    monkeypatch.setattr(duel.screen, "require_smoke", lambda _: result)
+    monkeypatch.setattr(duel.screen, "require_smoke", lambda *_: result)
     plan = {
         "host": duel.HOST,
         "reader": {"name": "codex"},
         "head": "head",
         "smoke_receipt_sha256": "pin",
+        "smoke_reservation_sha256": "plan",
         **duel.screen.deadlines(result),
     }
     monkeypatch.setattr(duel.screen.packet, "_reservation", lambda *_: plan)

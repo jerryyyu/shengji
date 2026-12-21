@@ -31,7 +31,7 @@ def admission(path: Path, token: str) -> None:
 
 
 def ceiling(plan: dict[str, Any]) -> int:
-    timing = screen.deadlines(screen.require_smoke(plan["smoke_receipt_sha256"]))
+    timing = screen.deadlines(screen.require_smoke(plan["smoke_receipt_sha256"], plan["smoke_reservation_sha256"]))
     if any(plan.get(k) != v for k, v in timing.items()) or type(plan["lane_seconds"]) is not int:
         raise ValueError("unqualified lane ceiling")
     return plan["lane_seconds"]

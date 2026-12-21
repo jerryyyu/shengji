@@ -5,7 +5,7 @@ umask 077
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 for var in ${!LANE_@} ${!SHENGJI_@} ${!PYTHON@}; do echo "unexpected setting $var"; exit 6; done
 fleet=/Users/jeryyu/fleet
-root=$fleet/codex-s217-smoke-v1
+root=$fleet/codex-s217-smoke-v2
 tree=$root/source
 script=$tree/dev/s171/c2_smoke.sh
 worker=$tree/dev/s171/c2_smoke.py
@@ -29,7 +29,7 @@ clean_source() {
 }
 clean_source || exit 6
 if [ "${1:-}" = stage ]; then exec "$py" -B "$worker" stage; fi
-LANE_NAME=codex-s217-smoke-v1
+LANE_NAME=codex-s217-smoke-v2
 LANE_HOSTNAME=Jerrys-Mac-Studio.local
 LANE_RELEASE=$root/launcher.RELEASE
 LANE_STATUS=$root/launcher.status
@@ -38,6 +38,8 @@ LANE_SEED_TREE=$tree
 LANE_SEED_PURPOSE=other
 LANE_LOCK=$fleet/.claude-host.lock
 LANE_HOLDS="$root/HOLD $root/READOUT.HOLD $root/launcher.HOLD $fleet/codex_s217.HOLD $fleet/claude_screen.HOLD $HOME/claude_screen.HOLD $HOME/.claude-host.lock"
+prior=$fleet/codex-s217-smoke-v1
+LANE_HOLDS="$LANE_HOLDS $prior/HOLD $prior/READOUT.HOLD $prior/launcher.HOLD $prior/attempt $prior/supervisor.claim $prior/launcher.RELEASE"
 LANE_PY=$py
 LANE_DISK_DIR=$root
 LANE_MIN_FREE_GIB=40

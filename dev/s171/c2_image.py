@@ -22,6 +22,8 @@ FILES = (
     "dev/s171/c2_transfer.py",
 )
 
+INPUTS = (*FILES, "server/shengji")
+
 
 @dataclass(frozen=True)
 class Build:
@@ -63,7 +65,7 @@ def context(repo: Path, output: Path, build: Build) -> dict[str, object]:
     archive = output / "context.tar"
     with archive.open("xb") as stream:
         subprocess.run(
-            ["git", "archive", "--format=tar", build.revision, "--", *FILES, "server/shengji"],
+            ["git", "archive", "--format=tar", build.revision, "--", *INPUTS],
             cwd=repo,
             stdout=stream,
             check=True,
@@ -150,6 +152,15 @@ def _indexed(tree: tarfile.TarFile, files: dict[str, tarfile.TarInfo], digest: s
                 _descriptor(files, ref)
                 return
     raise ValueError("OCI manifest absent from export index")
+
+
+def check_guest_inputs(repo: Path, revision: str) -> None:
+    """Allow controller-only changes while requiring the same guest build inputs."""
+    diff = subprocess.run(["git", "diff", "--quiet", revision, "--", *INPUTS], cwd=repo, timeout=30, check=False)
+    if diff.returncode or subprocess.check_output(
+        ["git", "ls-files", "--others", "--exclude-standard", "--", *INPUTS], cwd=repo, timeout=30
+    ):
+        raise ValueError("guest inputs differ from controller checkout")
 
 
 def verify_guest(archive: Path, image: str, revision: str) -> None:

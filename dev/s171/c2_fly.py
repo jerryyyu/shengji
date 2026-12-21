@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from c2_cli import FlyCLI
-from c2_image import verify_guest
+from c2_image import check_guest_inputs, verify_guest
 from c2_transfer import Transfer, _payload, arm_ids, check_readout, compare
 from c2_watch import check_launch_hold, guarded
 from shengji.luna.benchmark_readout_receipt import run_once
@@ -255,6 +255,7 @@ class Session:
                 raise ValueError("missing OCI archive and revision")
             archive, revision = self.guest
             verify_guest(archive, self.plan.image, revision)
+            check_guest_inputs(Path(__file__).resolve().parents[2], revision)
         self.check_region()
         self.root.mkdir(mode=0o700)
         if self.app in _names(self.fly("apps", "list", "--org", "personal", "--json")):

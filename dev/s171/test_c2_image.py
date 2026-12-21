@@ -65,6 +65,21 @@ def damage_layer(blobs, layer, fault):
         layer["size"] += 1
 
 
+def controller_checkout(tmp_path):
+    repo = tmp_path / "controller"
+    source = repo / "dev/s171/c2_pace.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("original")
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+
+    git("init", "-q")
+    git("add", "dev/s171/c2_pace.py")
+    git("-c", "user.name=Fixture", "-c", "user.email=test@example.org", "commit", "-qm", "fixture")
+    return source, git("rev-parse", "HEAD")
+
+
 def test_guest_identity_before_any_fly_call(tmp_path, monkeypatch):
     import json
     from hashlib import sha256
@@ -79,13 +94,16 @@ def test_guest_identity_before_any_fly_call(tmp_path, monkeypatch):
         blobs["blobs/sha256/" + digest] = raw
         return {"digest": "sha256:" + digest, "size": len(raw)}
 
+    source, revision = controller_checkout(tmp_path)
+    monkeypatch.setattr(fly, "__file__", str(source.with_name("c2_fly.py")))
+
     def export(arch="amd64", os_name="linux", corrupt=False, fault=None):
         blobs.clear()
         config = blob(
             {
                 "architecture": arch,
                 "os": os_name,
-                "config": {"Labels": {"org.opencontainers.image.revision": BUILD.revision}},
+                "config": {"Labels": {"org.opencontainers.image.revision": revision}},
             }
         )
         layer = blob("layer")
@@ -123,8 +141,8 @@ def test_guest_identity_before_any_fly_call(tmp_path, monkeypatch):
         fly.Session(plan, root, cli).run(None)
     assert not root.exists() and not calls
 
-    def run(candidate, revision=BUILD.revision):
-        fly.Session(candidate, root, cli, guest=(archive, revision)).run(None)
+    def run(candidate, pin=None):
+        fly.Session(candidate, root, cli, guest=(archive, pin or revision)).run(None)
 
     with pytest.raises(ValueError, match="revision"):
         run(plan, "d" * 40)
@@ -140,8 +158,20 @@ def test_guest_identity_before_any_fly_call(tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="OCI"):
             run(export(fault=fault))
     assert not root.exists() and not calls
+    source.write_text("changed")
+    with pytest.raises(ValueError, match="guest inputs"):
+        run(export())
+    assert not root.exists() and not calls
+    source.write_text("original")
+    new_module = source.parents[2] / "server/shengji/added.py"
+    new_module.parent.mkdir(parents=True)
+    new_module.write_text("new runtime input")
+    with pytest.raises(ValueError, match="guest inputs"):
+        run(export())
+    assert not root.exists() and not calls
+    new_module.rename(source.with_name("c2_remote.py"))
     with pytest.raises(RuntimeError, match="inventory reached"):
         run(export())
     with pytest.raises(RuntimeError, match="inventory reached"):
-        fly.Session(export(fault="nested"), tmp_path / "nested", cli, guest=(archive, BUILD.revision)).run(None)
+        fly.Session(export(fault="nested"), tmp_path / "nested", cli, guest=(archive, revision)).run(None)
     assert calls == [("platform", "regions", "--json")] * 2

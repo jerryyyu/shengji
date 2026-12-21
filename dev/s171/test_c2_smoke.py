@@ -61,3 +61,26 @@ def test_queue_tied_to_exact_first_entry(tmp_path):
     path.write_text(json.dumps({"hosts": {"ultra": [entry, {"state": "running"}]}}))
     with pytest.raises(ValueError):
         lane.queue(path, "exact")
+
+
+@pytest.mark.parametrize("load", [(8.01, 1, 1), (1, 8.01, 1), (8, 8, 50)])
+def test_smoke_guard_load(tmp_path, monkeypatch, load):
+    root = tmp_path.resolve() / lane.ROOT.name
+    root.mkdir()
+    monkeypatch.chdir(root)
+    monkeypatch.setattr(lane, "ROOT", root)
+    monkeypatch.setattr(sys, "argv", ["c2_smoke.py", "guard"])
+    monkeypatch.setattr(lane.socket, "gethostname", lambda: "Jerrys-Mac-Studio.local")
+    monkeypatch.delenv("SHENGJI_ALLOW_PURE", raising=False)
+    monkeypatch.setattr(lane, "require_all_native", lambda _: None)
+    monkeypatch.setattr(lane.subprocess, "check_output", lambda *args, **kwargs: "fixture")
+    (root / "reservation.json").write_text(json.dumps({"head": "fixture", "smoke": True}))
+    monkeypatch.setenv("LANE_ARMED_ID", "exact")
+    entry = {"id": root.name, "sha": "exact", "state": "released", "launcher": str(lane.TREE / "dev/s171/c2_smoke.sh")}
+    (root / "queue.json").write_text(json.dumps({"hosts": {"ultra": [entry]}}))
+    monkeypatch.setattr(lane.os, "getloadavg", lambda: load)
+    if load == (8, 8, 50):
+        lane.main()
+    else:
+        with pytest.raises(ValueError, match="Ultra load ceiling"):
+            lane.main()

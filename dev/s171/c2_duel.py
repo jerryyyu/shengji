@@ -18,7 +18,7 @@ SCRIPT = TREE / "dev/s171/c2_duel.sh"
 
 
 def admission(path: Path, token: str) -> None:
-    if not 0 <= time.time() - path.stat().st_mtime < 30 or max(os.getloadavg()[:2]) > 32:
+    if not 0 <= time.time() - path.stat().st_mtime < 30 or not screen.smoke.idle_load():
         raise ValueError("stale queue or busy Ultra")
     rows = json.loads(screen._bytes(path, 1_000_000))["hosts"]["ultra"]
     active = [row for row in rows if not row.get("filler")]
@@ -31,7 +31,7 @@ def admission(path: Path, token: str) -> None:
 
 
 def ceiling(plan: dict[str, Any]) -> int:
-    timing = screen.deadlines(screen.require_smoke(plan["smoke_receipt_sha256"]))
+    timing = screen.deadlines(screen.require_smoke(plan["smoke_receipt_sha256"], plan["smoke_reservation_sha256"]))
     if any(plan.get(k) != v for k, v in timing.items()) or type(plan["lane_seconds"]) is not int:
         raise ValueError("unqualified lane ceiling")
     return plan["lane_seconds"]

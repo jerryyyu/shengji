@@ -10,15 +10,24 @@ import pytest
 
 @pytest.fixture
 def smoke(tmp_path, monkeypatch):
-    root = tmp_path / "codex-s217-smoke-v1"
+    root = tmp_path / "codex-s217-smoke-v2"
     root.mkdir()
     monkeypatch.setattr(lane.smoke, "ROOT", root)
     return root
 
 
-def publish(root, *, side="def", change=None, reader="codex"):
+def plan_pin(root):
+    return lane.smoke.digest(root / "reservation.json")
+
+
+def publish(root, *, side="def", change=None, reader="codex", drift=None):
+    packet = lane.packet
+    modules = (packet, packet.strength, packet.strength.room, packet.strength.room.srv)
+    plan = lane.smoke.smoke_plan("a" * 40, [Path(m.__file__) for m in modules])
+    plan.update(drift or {})
+    (root / "reservation.json").write_text(json.dumps(plan))
     path = root / "terminal.json"
-    path.write_text(json.dumps({"status": "LANE DONE", "rooms": 32, "reservation_sha256": lane.SMOKE_PLAN}))
+    path.write_text(json.dumps({"status": "LANE DONE", "rooms": 32, "reservation_sha256": plan_pin(root)}))
     terminal = lane.smoke.digest(path)
     library = Path(__file__).resolve().parents[2] / "server/scripts/lanes/lane_lib.sh"
     subprocess.run(
@@ -39,11 +48,11 @@ def publish(root, *, side="def", change=None, reader="codex"):
     identity = {
         "root": str(root),
         "terminal_sha256": terminal,
-        "reservation_sha256": lane.SMOKE_PLAN,
+        "reservation_sha256": plan_pin(root),
         "reader": {
             "name": reader,
             "path": str(root / "source/dev/s171/rt5_udv_strength_packet.py"),
-            "sha256": lane.SMOKE_READER,
+            "sha256": plan["reader"]["sha256"],
         },
     }
     sides = lane.packet.strength.room.dev.readout.SIDES
@@ -75,6 +84,7 @@ def test_stop_before_any_capture(smoke, side, change, monkeypatch):
         "shard_seconds": 2120,
         "lane_seconds": 53480,
         "rooms_per_worker_minute": 1.2,
+        "smoke_reservation_sha256": plan_pin(smoke),
         "smoke_receipt_sha256": pin,
     }
     monkeypatch.setattr(lane.packet, "_reservation", lambda *_: plan)
@@ -87,7 +97,7 @@ def test_stop_before_any_capture(smoke, side, change, monkeypatch):
 def test_saved_result_only(smoke, fault):
     pin = publish(smoke, reader="other" if fault == "reader" else "codex")
     if fault == "none":
-        lane.require_smoke(pin)
+        lane.require_smoke(pin, plan_pin(smoke))
         return
     if fault == "hold":
         (smoke / "READOUT.HOLD").touch()
@@ -100,7 +110,7 @@ def test_saved_result_only(smoke, fault):
         path.chmod(0o600)
         path.write_text("{}")
     with pytest.raises((ValueError, RuntimeError)):
-        lane.require_smoke(pin)
+        lane.require_smoke(pin, plan_pin(smoke))
 
 
 def test_refill_and_ordered_seals(smoke, monkeypatch):
@@ -151,6 +161,7 @@ def test_registered_screen_from_saved_smoke_to_worker_limit(smoke, monkeypatch):
         "bar": {"lb95_min": -0.010, "max_play_fault_share": 0.0001},
         "lower_bound": "lb95_one_sided",
         "smoke_receipt_sha256": publish(smoke),
+        "smoke_reservation_sha256": plan_pin(smoke),
         "shard_seconds": 2120,
         "lane_seconds": 53480,
         "rooms_per_worker_minute": 1.2,
@@ -199,7 +210,7 @@ def test_refuse_inexact_completion(smoke, replacement):
     status = smoke / "launcher.status"
     status.write_text(status.read_text().replace(" rc=0", replacement))
     with pytest.raises(ValueError, match="completed smoke"):
-        lane.require_smoke(pin)
+        lane.require_smoke(pin, plan_pin(smoke))
 
 
 def test_refuse_duplicate_completion(smoke):
@@ -207,7 +218,7 @@ def test_refuse_duplicate_completion(smoke):
     status = smoke / "launcher.status"
     status.write_text(status.read_text() * 2)
     with pytest.raises(ValueError, match="completed smoke"):
-        lane.require_smoke(pin)
+        lane.require_smoke(pin, plan_pin(smoke))
 
 
 @pytest.mark.parametrize(
@@ -245,7 +256,7 @@ def test_freeze_through_registered_packet(smoke, monkeypatch):
     manifest = json.loads((freeze.TREE / "server/releases/r57.json").read_bytes())
     for item in manifest["packages"].values():
         (root / "models" / item["basename"]).touch()
-    plan, paths = freeze.reservation("fixture", receipt)
+    plan, paths = freeze.reservation("fixture", receipt, plan_pin(smoke))
     assert plan["shard_seconds"] == 2120
     assert plan["lane_seconds"] == 53480
     assert Path(lane.packet.__file__).resolve() in paths
@@ -258,4 +269,37 @@ def test_freeze_through_registered_packet(smoke, monkeypatch):
         lane.capture(root, lane.smoke.digest(path))
     (root / "exposure.json").write_text("other population")
     with pytest.raises(ValueError, match="clearance"):
-        freeze.reservation("fixture", receipt)
+        freeze.reservation("fixture", receipt, plan_pin(smoke))
+
+
+@pytest.mark.parametrize("field", ["room_sha256", "producer_sha256", "runtime_sha256", "reader", "deal_delay_seconds"])
+def test_self_consistent_stale_smoke(smoke, field):
+    value = "0" * 64
+    if field == "reader":
+        value = {"path": str(smoke / "source/dev/s171/rt5_udv_strength_packet.py"), "name": "codex", "sha256": value}
+    if field == "deal_delay_seconds":
+        value = 0.1
+    receipt = publish(smoke, drift={field: value})
+    with pytest.raises(ValueError, match="workload or source"):
+        lane.require_smoke(receipt, plan_pin(smoke))
+
+
+@pytest.mark.parametrize(
+    "marker", ["HOLD", "READOUT.HOLD", "launcher.HOLD", "attempt", "supervisor.claim", "launcher.RELEASE"]
+)
+def test_old_attempt_or_hold_prevents_new_smoke(smoke, marker):
+    prior = smoke.with_name("codex-s217-smoke-v1")
+    prior.mkdir()
+    (prior / marker).mkdir()
+    with pytest.raises(RuntimeError, match="prior smoke"):
+        lane.smoke.guard(smoke)
+
+
+def test_smoke_reservation_must_match_both_review_and_disk(smoke):
+    receipt = publish(smoke)
+    pin = plan_pin(smoke)
+    with pytest.raises(ValueError, match="wrong smoke terminal"):
+        lane.require_smoke(receipt, "0" * 64)
+    (smoke / "reservation.json").write_text("{}")
+    with pytest.raises(ValueError):
+        lane.require_smoke(receipt, pin)

@@ -14,8 +14,6 @@ import c2_smoke as smoke
 import rt5_udv_strength_packet as packet
 from rt5_udv_cohort import META_BYTES, _bytes, _sealed
 
-SMOKE_PLAN = "83f16a3ef4c83167753beec77eba95a80e7a40eeed66f389919c68e337eead52"
-SMOKE_READER = "5f51f0c5423d10743d0e7aeb297d24130606f51cc6dfdd9a34cedfdf7f8cc8e6"
 SHARDS = 392
 
 
@@ -37,7 +35,7 @@ def check_side(row: dict[str, Any]) -> None:
         raise ValueError("smoke play headroom")
 
 
-def require_smoke(receipt_pin: str) -> dict[str, Any]:
+def require_smoke(receipt_pin: str, plan_pin: str) -> dict[str, Any]:
     """Consume only a separately reviewed saved result, never the room tapes."""
     root = smoke.ROOT
     smoke.guard(root)
@@ -56,17 +54,25 @@ def require_smoke(receipt_pin: str) -> dict[str, Any]:
         terminals[0][4] != "smoke"
         or terminal["status"] != "LANE DONE"
         or terminal["rooms"] != 32
-        or terminal["reservation_sha256"] != SMOKE_PLAN
+        or terminal["reservation_sha256"] != plan_pin
     ):
         raise ValueError("wrong smoke terminal")
+    plan = json.loads(_sealed(root / "reservation.json", META_BYTES, plan_pin))
+    sources = [
+        Path(m.__file__).resolve() for m in (packet, packet.strength, packet.strength.room, packet.strength.room.srv)
+    ]
+    if not re.fullmatch("[a-f0-9]{40}", plan["head"]):
+        raise ValueError("invalid smoke revision")
+    expected = smoke.smoke_plan(plan["head"], sources)
+    if json.dumps(plan, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError("smoke workload or source differs from duel")
     directory = root / "readout"
     receipt = json.loads(_sealed(directory / "receipt.json", META_BYTES, receipt_pin))
-    reader = root / "source/dev/s171/rt5_udv_strength_packet.py"
     identity = {
-        "reader": {"path": str(reader), "name": "codex", "sha256": SMOKE_READER},
+        "reader": expected["reader"],
         "root": str(root),
         "terminal_sha256": terminal_pin,
-        "reservation_sha256": SMOKE_PLAN,
+        "reservation_sha256": plan_pin,
     }
     if receipt["status"] != "complete" or receipt["identity"] != identity:
         raise ValueError("wrong saved smoke identity")
@@ -171,7 +177,7 @@ def capture(root: Path, reservation_pin: str) -> None:
     shard_seconds = plan["shard_seconds"]
     if type(shard_seconds) is not int or shard_seconds <= 0:
         raise ValueError("invalid shard watchdog")
-    timing = deadlines(require_smoke(plan["smoke_receipt_sha256"]))
+    timing = deadlines(require_smoke(plan["smoke_receipt_sha256"], plan["smoke_reservation_sha256"]))
     if any(plan.get(k) != v for k, v in timing.items()):
         raise ValueError("duel deadlines differ from smoke throughput")
     command = [sys.executable, "-B", packet.__file__, str(root), "--reservation-sha256", reservation_pin]

@@ -23,9 +23,9 @@ INPUTS = {
 }
 
 
-def reservation(head: str, receipt: str) -> tuple[dict[str, Any], list[Path]]:
+def reservation(head: str, receipt: str, smoke_pin: str) -> tuple[dict[str, Any], list[Path]]:
     screen.guard(ROOT)
-    timing = screen.deadlines(screen.require_smoke(receipt))
+    timing = screen.deadlines(screen.require_smoke(receipt, smoke_pin))
     paths = [ROOT / name for name in INPUTS]
     for path in paths:
         if smoke.digest(path) != INPUTS[path.name]:
@@ -58,6 +58,7 @@ def reservation(head: str, receipt: str) -> tuple[dict[str, Any], list[Path]]:
         "window": WINDOW,
         "deal_delay_seconds": 0.2,
         "smoke_receipt_sha256": receipt,
+        "smoke_reservation_sha256": smoke_pin,
         "reader": {"name": "codex", "path": str(sources[0]), "sha256": smoke.digest(sources[0])},
         "producer_sha256": smoke.digest(sources[1]),
         "room_sha256": smoke.digest(sources[2]),
@@ -71,7 +72,7 @@ def reservation(head: str, receipt: str) -> tuple[dict[str, Any], list[Path]]:
     return plan, paths + weights + sources + native
 
 
-def stage(receipt: str) -> None:
+def stage(receipt: str, smoke_pin: str) -> None:
     if socket.gethostname() != "Jerrys-Mac-Studio.local" or Path.cwd() != ROOT or "SHENGJI_ALLOW_PURE" in os.environ:
         raise ValueError("unexpected duel environment")
     require_all_native("C2 duel")
@@ -83,7 +84,7 @@ def stage(receipt: str) -> None:
     if git("status", "--porcelain") or head != git("rev-parse", "origin/main"):
         raise ValueError("expected clean merged source")
     check_registry()
-    plan, paths = reservation(head, receipt)
+    plan, paths = reservation(head, receipt, smoke_pin)
     paths.extend([Path(__file__).resolve(), TREE / "server/scripts/lanes/lane_lib.sh"])
     screen.guard(ROOT)
     path = ROOT / "reservation.json"
@@ -116,5 +117,5 @@ def check_registry() -> None:
 
 
 if __name__ == "__main__":
-    (reviewed_receipt_sha256,) = sys.argv[1:]
-    stage(reviewed_receipt_sha256)
+    reviewed_receipt_sha256, reviewed_plan_sha256 = sys.argv[1:]
+    stage(reviewed_receipt_sha256, reviewed_plan_sha256)

@@ -13,7 +13,7 @@ from importlib import import_module
 
 from shengji.native_check import NATIVE_MODULES, require_all_native
 
-ROOT = Path("/Users/jeryyu/fleet/codex-s217-smoke-v1")
+ROOT = Path("/Users/jeryyu/fleet/codex-s217-smoke-v2")
 TREE = ROOT / "source"
 WORKERS = 16
 WINDOW = "s217-c2-3217010000"
@@ -25,8 +25,20 @@ def digest(path: Path) -> str:
 
 
 def guard(root: Path) -> None:
+    if root == ROOT:
+        prior = root.with_name("codex-s217-smoke-v1")
+        if any(
+            os.path.lexists(prior / name)
+            for name in ("HOLD", "READOUT.HOLD", "launcher.HOLD", "attempt", "supervisor.claim", "launcher.RELEASE")
+        ):
+            raise RuntimeError("prior smoke held or admitted")
     if any(os.path.lexists(root / name) for name in ("HOLD", "READOUT.HOLD", "launcher.HOLD")):
         raise RuntimeError("smoke held")
+
+
+def idle_load() -> bool:
+    """Check the short load averages before starting the timed workers."""
+    return all(0 <= value <= 8 for value in os.getloadavg()[:2])
 
 
 def queue(path: Path, token: str) -> None:
@@ -61,6 +73,33 @@ def evidence(root: Path) -> None:
         raise ValueError("initializer exposure differs")
 
 
+def smoke_plan(head: str, sources: list[Path]) -> dict:
+    """Use the duel checkout's own modules when checking the saved smoke."""
+    return {
+        "root": str(ROOT),
+        "host": "Jerrys-Mac-Studio.local",
+        "head": head,
+        "workers": WORKERS,
+        "smoke": True,
+        "direct_release": 57,
+        "manifest_sha256": MANIFEST,
+        "deal_delay_seconds": 0.2,
+        "package_dirs": [str(ROOT / "models")],
+        "window": WINDOW,
+        "seed0": 3217010000,
+        "deals": WORKERS,
+        "shards": [1] * WORKERS,
+        "reader": {
+            "name": "codex",
+            "path": str(ROOT / "source/dev/s171/rt5_udv_strength_packet.py"),
+            "sha256": digest(sources[0]),
+        },
+        "producer_sha256": digest(sources[1]),
+        "room_sha256": digest(sources[2]),
+        "runtime_sha256": digest(sources[3]),
+    }
+
+
 def stage(head: str) -> None:
     evidence(ROOT)
     packet = import_module("rt5_udv_strength_packet")
@@ -84,25 +123,7 @@ def stage(head: str) -> None:
     weights = [models / item["basename"] for item in json.loads(manifest.read_bytes())["packages"].values()]
     if len(weights) != 3 or any(p.is_symlink() or not p.is_file() for p in weights):
         raise ValueError("expected three local R57 packages")
-    plan = {
-        "root": str(ROOT),
-        "host": socket.gethostname(),
-        "head": head,
-        "workers": WORKERS,
-        "smoke": True,
-        "direct_release": 57,
-        "manifest_sha256": MANIFEST,
-        "deal_delay_seconds": 0.2,
-        "package_dirs": [str(models)],
-        "window": WINDOW,
-        "seed0": 3217010000,
-        "deals": WORKERS,
-        "shards": [1] * WORKERS,
-        "reader": {"name": "codex", "path": str(sources[0]), "sha256": digest(sources[0])},
-        "producer_sha256": digest(sources[1]),
-        "room_sha256": digest(sources[2]),
-        "runtime_sha256": digest(sources[3]),
-    }
+    plan = smoke_plan(head, sources)
     packet._sides(plan)
     with (ROOT / "reservation.json").open("x") as stream:
         print(json.dumps(plan, sort_keys=True), file=stream)
@@ -160,7 +181,7 @@ def main() -> None:
     if plan["head"] != head or plan.get("smoke") is not True:
         raise ValueError("reservation drift")
     if action == "guard":
-        if max(os.getloadavg()[:2]) > 32:
+        if not idle_load():
             raise ValueError("Ultra load ceiling")
         queue(ROOT / "queue.json", os.environ["LANE_ARMED_ID"])
         return

@@ -70,7 +70,7 @@ def test_ceiling(monkeypatch):
         duel.ceiling(plan)
 
 
-@pytest.mark.parametrize("gate", ["ok", "hold", "wrong"])
+@pytest.mark.parametrize("gate", ["ok", "hold", "wrong", "inherited", "unsupported"])
 def test_wrapper(tmp_path, gate):
     fleet = tmp_path.resolve() / "fleet"
     root = fleet / duel.ROOT.name
@@ -104,10 +104,17 @@ if sys.argv[1]=='capture':
     (root / "reservation.json").write_bytes(b"{}")
     (root / "pins").write_text(f"{sha256(b'{}').hexdigest()}  {root}/reservation.json\n")
 
+    if gate == "unsupported":
+        script.write_text(script.read_text().replace("print(os.getpriority(os.PRIO_PROCESS, 0))", "print(20)"))
+
     def run(mode):
+        command = ["/bin/bash", str(script), mode]
+        if gate == "inherited":
+            setup = "import os,sys; os.setpriority(os.PRIO_PROCESS,0,19); os.execv(sys.argv[1],sys.argv[1:])"
+            command = [sys.executable, "-I", "-c", setup, *command]
         return subprocess.run(
             check=False,
-            args=["/bin/bash", str(script), mode],
+            args=command,
             env={"HOME": str(tmp_path)},
             text=True,
             capture_output=True,
@@ -119,9 +126,16 @@ if sys.argv[1]=='capture':
     (root / "launcher.RELEASE").write_text("wrong" if gate == "wrong" else identity.stdout)
     if gate == "hold":
         (root / "HOLD").touch()
+    if gate == "unsupported":
+        for mode in ("detach", "execute"):
+            refused = run(mode)
+            assert refused.returncode == 6 and "unsupported parent" in refused.stderr
+        assert all(not (root / name).exists() for name in ("supervisor.log", "supervisor.claim", "attempt"))
+        return
     result = run("execute")
-    assert (result.returncode == 0) == (gate == "ok"), result
-    assert (root / "terminal.json").exists() == (gate == "ok")
+    success = gate in ("ok", "inherited")
+    assert (result.returncode == 0) == success, result
+    assert (root / "terminal.json").exists() == success
     assert not (fleet / ".claude-host.lock").exists()
 
 

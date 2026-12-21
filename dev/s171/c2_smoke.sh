@@ -13,6 +13,16 @@ lib=$tree/server/scripts/lanes/lane_lib.sh
 py=/Users/jeryyu/Projects/shengji/server/.venv/bin/python
 cd "$root" || exit 6
 [ "$(pwd -P)" = "$root" ] && [ "$0" = "$script" ] && [ "$(hostname)" = Jerrys-Mac-Studio.local ] || exit 6
+# nice adds to inherited priority. Refuse an unsupported parent before either one-shot claim.
+case "${1:-}" in
+  detach|execute)
+    inherited=$("$py" -I -B -c 'import os; print(os.getpriority(os.PRIO_PROCESS, 0))') || exit 6
+    case "$inherited" in
+      [0-9]|1[0-9]) nice_delta=$((19 - inherited)) ;;
+      *) echo "unsupported parent nice value: $inherited" >&2; exit 6 ;;
+    esac
+    ;;
+esac
 if [ "${1:-}" = detach ]; then
   exec "$py" -I -B -c 'import os, subprocess, sys
 with open("supervisor.log","xb") as log:
@@ -51,7 +61,7 @@ LANE_MAX_SECONDS=600
 LANE_FILES=("$script" "$worker" "$lib" pins reservation.json)
 for f in "${LANE_FILES[@]}"; do [ -s "$f" ] && [ ! -L "$f" ] || exit 6; done
 LANE_PINS=$(cat pins) || exit 6
-. "$lib" || exit 6
+. "$tree/server/scripts/lanes/lane_lib.sh" || exit 6
 preflight() { clean_source && "$py" -B "$worker" guard; }
 LANE_PIN_HOOK=preflight
 case "${1:-}" in
@@ -70,7 +80,7 @@ guard lane_require_registered_seeds 3217010000 16
 guard lane_lock_acquire
 guard lane_admit after-wait
 mkdir attempt || lane_abort 6 "already attempted"
-lane_supervise nice -n 19 "$py" -B "$worker" capture
+lane_supervise nice -n "$nice_delta" "$py" -B "$worker" capture
 rc=$?
 [ "$rc" = 0 ] || lane_abort "$rc" "capture failed"
 [ -s terminal.json ] && [ ! -L terminal.json ] || lane_abort 4 "missing terminal"

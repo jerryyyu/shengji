@@ -47,7 +47,6 @@ import { codes } from "../codeJoin";
 import { guestName } from "../guestName";
 import { clearToast, currentToast } from "../toast";
 import { telemetry } from "../telemetry";
-import { setLanguageChoice } from "../i18n";
 import { resetNearbyGateForTests, setNearbyGateForTests } from "../nearbyGate";
 import { nearbyJoin } from "../nearbyJoin";
 
@@ -644,62 +643,6 @@ describe("help and policy links", () => {
       expect(host.querySelector(".howto-entry")?.textContent).toBe("How to play·Guides");
       expect(host.querySelector(".info-links")).toBeNull();
       expect(host.querySelector("a[href='/privacy'], a[href='/support']")).toBeNull();
-    }
-  });
-
-  it("the website's line links the guides in the reader's language, and not the ladder before its announcement", async () => {
-    authState.current = { status: "out", clientId: "cid", user: null };
-    await render();
-    const links = [...host.querySelectorAll<HTMLAnchorElement>(".howto-entry a")];
-    expect(links.map((a) => [a.className, a.getAttribute("href"), a.textContent])).toEqual([["howto-link", "/guides", "Guides"]]);
-    expect(links[0].hasAttribute("target")).toBe(false);
-    expect(host.querySelector(".howto-entry a[href='/ladder']")).toBeNull();
-  });
-
-  it("in Chinese the Guides link opens that script's hub", async () => {
-    authState.current = { status: "out", clientId: "cid", user: null };
-    for (const [lang, href, label] of [["zh-Hans", "/zh/guides", "指南"], ["zh-Hant", "/zh-hant/guides", "指南"]] as const) {
-      setLanguageChoice(lang);
-      try {
-        if (host) { act(() => root.unmount()); host.remove(); }
-        await render();
-        const a = host.querySelector<HTMLAnchorElement>(".howto-entry a")!;
-        expect([a.getAttribute("href"), a.textContent]).toEqual([href, label]);
-      } finally {
-        setLanguageChoice("system");
-      }
-    }
-  });
-
-  it("a tap on Guides is counted as one enum tap before the page leaves", async () => {
-    authState.current = { status: "out", clientId: "cid", user: null };
-    await render();
-    telemetry.reset();
-    sent.length = 0;
-    const stay = (e: Event) => e.preventDefault();
-    host.addEventListener("click", stay);
-    try {
-      act(() => host.querySelector<HTMLAnchorElement>(".howto-entry a")!.click());
-    } finally {
-      host.removeEventListener("click", stay);
-    }
-    const batches = sent.filter((m) => (m as { type?: string }).type === "client_event") as { events: Record<string, unknown>[] }[];
-    const taps = batches.flatMap((b) => b.events).filter((e) => e.e === "tap");
-    expect(taps.map((e) => e.id)).toEqual(["guides_open"]);
-  });
-
-  it("the app keeps How to play alone: no link leaves it for the website", async () => {
-    authState.current = { status: "out", clientId: "cid", user: null };
-    (window as unknown as { Capacitor?: unknown }).Capacitor = {
-      isNativePlatform: () => true,
-      registerPlugin: () => new Proxy({}, { get: () => () => Promise.resolve(undefined) }),
-    };
-    try {
-      await render();
-      expect(host.querySelector(".howto-entry a")).toBeNull();
-      expect(host.querySelector(".howto-entry")?.textContent).not.toContain("Guides");
-    } finally {
-      delete (window as unknown as { Capacitor?: unknown }).Capacitor;
     }
   });
 });

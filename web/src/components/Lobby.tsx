@@ -26,7 +26,7 @@ import { rounds } from "../roundTelemetry";
 import { panelKind } from "../queue/tableText";
 import { APP_STORE_BADGE, appStoreUrl } from "../appStore";
 import { isZh, locale, useT } from "../i18n";
-import { GUIDES_PATH, LADDER_ON_HOME } from "../site/links";
+import SiteLinks from "../site/SiteLinks";
 
 /** Apple's zh-cn badge, beside the English one under public/badges/; a
  *  Traditional Chinese reader gets the English one until the zh-tw artwork
@@ -301,20 +301,8 @@ export default function Lobby({ status, room = null }: LobbyProps) {
               <button className="howto-link" onClick={() => { telemetry.tap("play_bots"); offlineGame.startFromPlay(); }}>{t("home.playOffline")}</button>
             </>
           )}
-          {/* the website's ways to its other pages; each leaves the app, so
-              they wait while a table, a queue or a join is the page */}
-          {isNative() || panelUp || seated || joinUp || offline ? null : (
-            <>
-              <span className="howto-sep" aria-hidden="true">·</span>
-              <a className="howto-link" href={GUIDES_PATH[locale()]} onClick={() => siteTap("guides_open")}>{t("watch.guides")}</a>
-              {LADDER_ON_HOME ? (
-                <>
-                  <span className="howto-sep" aria-hidden="true">·</span>
-                  <a className="howto-link" href="/ladder" onClick={() => siteTap("ladder_open")}>{t("watch.ladder")}</a>
-                </>
-              ) : null}
-            </>
-          )}
+          {/* each leaves the page, so they wait while a table, a queue or a join is the page */}
+          {panelUp || seated || joinUp || offline ? null : <SiteLinks />}
         </p>
         {/* the website's way to the iOS app: Apple's badge as Apple draws it,
             under the controls and gone while a table panel is the page */}
@@ -323,12 +311,6 @@ export default function Lobby({ status, room = null }: LobbyProps) {
       </div>
     </div>
   );
-}
-
-/** A tap on a link that leaves the page: sent before the page goes. */
-function siteTap(id: "guides_open" | "ladder_open") {
-  telemetry.tap(id);
-  telemetry.flush();
 }
 
 function AppStoreBadge() {

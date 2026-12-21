@@ -170,10 +170,7 @@ def play_tab(u=GUEST, mode="Ranked", pres=PRES, panel=None, offline=False, overl
         duo = btn("Duo", "off" if offline else "ghost", grow=False, h=52)
         body += f'<div style="display:flex;gap:8px">{btn("Play", h=52)}{duo}</div>' + presence(pres, grey=offline) + code_row(dim=offline)
         if web:
-            # the website's line adds Guides; the app's keeps How to play (and Play offline)
-            body += ('<div style="display:flex;justify-content:center;gap:10px;color:#f2c14e;font-weight:600;font-size:15px">'
-                     '<span>How to play</span><span style="color:#6c7585">·</span><span>Guides</span></div>')
-            body += app_store_badge()
+            body += f'<div style="text-align:center;color:{GOLD}">How to play · Guides</div>' + app_store_badge()
     return phone(body, user=u[2], overlay=overlay)
 
 

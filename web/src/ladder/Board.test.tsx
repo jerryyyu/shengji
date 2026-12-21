@@ -84,7 +84,10 @@ it("separates live placement progress from published estimates and never links a
     games: [{ ...game, rounds: 26, rated: true, rated_rounds: 1 }] });
   expect(live.querySelector(".summary tbody td:last-child")?.textContent).toBe("41");
   expect(live.textContent).toContain("30 / 30");
-  expect(live.querySelector("ul a")?.textContent).toContain("Rated rounds: 1");
+  expect(live.querySelector("ul a")?.textContent).toContain("Rounds counted: 1");
+  const excluded = await profile({ ...data, games: [{ ...game, rated_rounds: 0 }] });
+  expect(excluded.querySelector("ul a")?.textContent).toContain("Rounds counted: 0");
+  expect(excluded.querySelector("ul small")?.textContent).toBe("Excluded from ratings");
   const older = await profile({ ...data, placement_target: undefined });
   expect(older.querySelector("progress")).toBeNull();
   const pending = await profile({ ...data, partners: 2, placement_needed: { rounds: 0, partners: 0 } });

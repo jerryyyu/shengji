@@ -53,3 +53,70 @@ def test_context_refuses_incomplete_or_contaminated_inputs(tmp_path, monkeypatch
     assert receipt["command"][-1] == "-"
     with pytest.raises(FileExistsError):
         image.context(repo, out, BUILD)
+
+
+def test_guest_identity_before_any_fly_call(tmp_path, monkeypatch):
+    import json
+    from hashlib import sha256
+
+    import c2_fly as fly
+
+    blobs = {}
+
+    def blob(data):
+        raw = json.dumps(data).encode()
+        digest = sha256(raw).hexdigest()
+        blobs["blobs/sha256/" + digest] = raw
+        return {"digest": "sha256:" + digest, "size": len(raw)}
+
+    def export(arch="amd64", os_name="linux", corrupt=False):
+        config = blob(
+            {
+                "architecture": arch,
+                "os": os_name,
+                "config": {"Labels": {"org.opencontainers.image.revision": BUILD.revision}},
+            }
+        )
+        layer = blob("layer")
+        manifest = blob({"schemaVersion": 2, "config": config, "layers": [layer]})
+        if corrupt:
+            blobs["blobs/sha256/" + config["digest"][7:]] = b"x" * config["size"]
+        with tarfile.open(archive, "w") as tree:
+            for name, raw in blobs.items():
+                member = tarfile.TarInfo(name)
+                member.size = len(raw)
+                tree.addfile(member, io.BytesIO(raw))
+        return fly.Plan("fixture1", "registry.fly.io/fixture@" + manifest["digest"])
+
+    archive = tmp_path / "guest.tar"
+    root = tmp_path / "run"
+    cli = fly.FlyCLI(tmp_path / "unused", tmp_path, "shengji-c2-load-fixture1", (0, 0, 0, 0))
+    calls = []
+
+    def inventory(self, *args, **kwargs):
+        calls.append(args)
+        raise RuntimeError("inventory reached")
+
+    monkeypatch.setattr(fly.FlyCLI, "__call__", inventory)
+    plan = export()
+    with pytest.raises(ValueError, match="OCI"):
+        fly.Session(plan, root, cli).run(None)
+    assert not root.exists() and not calls
+
+    def run(candidate, revision=BUILD.revision):
+        fly.Session(candidate, root, cli, guest=(archive, revision)).run(None)
+
+    with pytest.raises(ValueError, match="revision"):
+        run(plan, "d" * 40)
+    with pytest.raises(ValueError, match="missing"):
+        run(fly.Plan("fixture1", "registry.fly.io/fixture@sha256:" + "f" * 64))
+    with pytest.raises(ValueError, match="platform"):
+        run(export("arm64"))
+    with pytest.raises(ValueError, match="platform"):
+        run(export(os_name="darwin"))
+    with pytest.raises(ValueError, match="digest mismatch"):
+        run(export(corrupt=True))
+    assert not root.exists() and not calls
+    with pytest.raises(RuntimeError, match="inventory reached"):
+        run(export())
+    assert calls == [("apps", "list", "--org", "personal", "--json")]

@@ -97,3 +97,41 @@ def allowed(name: str) -> bool:
     if name in FILES or name in ("server/shengji/api/invite_atlas.npz", "server/shengji/api/chat_filter_words.txt"):
         return True
     return name.startswith("server/shengji/") and name.endswith((".py", ".pyx", ".png"))
+
+
+def _metadata(tree: tarfile.TarFile, files: dict[str, tarfile.TarInfo], digest: str) -> dict:
+    if not re.fullmatch("sha256:[a-f0-9]{64}", digest):
+        raise ValueError("invalid OCI digest")
+    item = files.get("blobs/sha256/" + digest[7:])
+    if item is None or item.size > 4 * 1024 * 1024:
+        raise ValueError("missing or oversized OCI metadata")
+    stream = tree.extractfile(item)
+    if stream is None:
+        raise ValueError("missing OCI blob")
+    raw = stream.read()
+    if sha256(raw).hexdigest() != digest[7:]:
+        raise ValueError("OCI digest mismatch")
+    return json.loads(raw)
+
+
+def verify_guest(archive: Path, image: str, revision: str) -> None:
+    """Bind the registry's single-platform manifest to the local build before provisioning."""
+    if not re.fullmatch("[a-f0-9]{40}", revision):
+        raise ValueError("invalid OCI revision")
+    with tarfile.open(archive, "r:") as tree:
+        files = {}
+        for item in tree:
+            if item.isdir():
+                continue
+            if not item.isfile() or item.name in files:
+                raise ValueError("ambiguous OCI archive")
+            files[item.name] = item
+
+        manifest = _metadata(tree, files, image.split("@")[1])
+        if manifest.get("schemaVersion") != 2 or not manifest.get("layers") or "config" not in manifest:
+            raise ValueError("expected a single OCI image manifest")
+        config = _metadata(tree, files, manifest["config"]["digest"])
+        if (config.get("os"), config.get("architecture")) != ("linux", "amd64"):
+            raise ValueError("wrong OCI platform")
+        if config["config"]["Labels"].get("org.opencontainers.image.revision") != revision:
+            raise ValueError("wrong OCI revision")

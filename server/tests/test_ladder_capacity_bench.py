@@ -595,3 +595,50 @@ def test_phase_compute_preserves_acted_samples_and_pools_each_arm(tmp_path):
             for human in report["per_room"]:
                 human["timing_phases"] = labels
         assert bench.compare(off, on, boxes)["phase_compute_s"]["on"] is None
+
+
+@pytest.mark.parametrize("fault", ["move", "ping", "next_round", "server", "shutdown"])
+def test_room_failures_reach_report_and_comparison(tmp_path: Path, fault: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import random
+
+    class Socket:
+        async def send(self, data: str) -> None:
+            assert json.loads(data)["type"] == fault
+            raise ConnectionError("failed write")
+
+    def fail_choice(_state: object, _rng: object) -> None:
+        raise ValueError("invalid hand")
+
+    async def exercise() -> list[str]:
+        room = bench.HumanRoom("", 0, 0, 0, random.Random(0))
+        socket = Socket()
+        if fault == "server":
+            room._on(socket, {"type": "error", "code": "invalid_play"})
+        elif fault == "ping":
+            room._spawn(room._ping(socket, asyncio.Event()))
+        elif fault == "move":
+            monkeypatch.setattr(bench, "choose", fail_choice)
+            room._on_state(socket, {"phase": "play", "turn": 0, "you": 0, "hand": []})
+        else:
+            room._on_state(socket, {"phase": "round_end", "you": 0})
+        pending = list(room._tasks)
+        if fault == "shutdown":
+            for task in pending:
+                task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        assert not room._tasks
+        return room.errors
+
+    off, on, boxes = _runs()
+    report = off[0]
+    report["per_room"][0]["errors"] = asyncio.run(exercise())
+    comparison = bench.compare(off, on, boxes)
+    code, saved = _judge(report, tmp_path)
+    if fault == "shutdown":
+        assert comparison["verdict"] == "PASS" and code == 0
+    else:
+        assert code == 3 and saved["verdict"] == "REFUSED"
+        assert comparison["verdict"] == "REFUSED"
+        expected = {"server": "invalid_play", "move": "ValueError"}.get(fault, "ConnectionError")
+        assert saved["per_room"][0]["errors"] == [expected]

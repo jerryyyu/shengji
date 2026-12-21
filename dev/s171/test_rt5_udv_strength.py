@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import weakref
 from time import perf_counter
 
 import pytest
@@ -285,7 +286,30 @@ def test_direct_packet_sealed_room(monkeypatch, tmp_path, smoke):
     terminal = packet.seal_shards(root, pin, [shard])
     tape = root / "shard-00000" / "rooms.jsonl"
     assert json.loads((root / "terminal.json").read_bytes())["rooms"] == 2
-    result = packet.read(root, pin, terminal, "codex")
+
+    class Plays(list):
+        pass
+
+    summarize = strength._summarize
+    released = []
+
+    def track(records):
+        first = next(records)
+        first["plays"] = Plays(first["plays"])
+        reference = weakref.ref(first["plays"])
+        yield first
+        del first
+        yield from records
+        # Check before the scorer returns and releases its pairing table.
+        released.append(reference() is None)
+
+    def observed(records, *args, **kwargs):
+        return summarize(track(records), *args, **kwargs)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(strength, "_summarize", observed)
+        result = packet.read(root, pin, terminal, "codex")
+    assert released == [True]
     if smoke:
         assert set(result) == {"rooms", "room_wall_s", "rooms_per_worker_minute", "work"}
         assert len(result["room_wall_s"]) == 2

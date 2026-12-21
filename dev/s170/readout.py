@@ -42,9 +42,19 @@ ROW_FIELDS = va.CORE_OUTCOME_FIELDS + ("kitty_points", "last_trick_winner", "ex_
                                        "ex_attacker_points_signed", "ex_role")
 
 
+def _bootstrap_means(a: np.ndarray, reps: int) -> np.ndarray:
+    # Bound both the index and gathered-value matrices without restarting the draw stream.
+    rng = np.random.default_rng(1)
+    means = np.empty(reps, dtype=float)
+    for start in range(0, reps, 128):
+        block = means[start:start + 128]
+        block[:] = a[rng.integers(0, len(a), size=(len(block), len(a)))].mean(axis=1)
+    return means
+
+
 def boot(values, reps=REPS, *, ci80=False, lb95_one_sided: bool = False):
     a = np.asarray(values, float)
-    means = a[np.random.default_rng(1).integers(0, len(a), size=(reps, len(a)))].mean(axis=1)
+    means = _bootstrap_means(a, reps)
     result = dict(n=len(a), mean=float(a.mean()), sd=float(a.std(ddof=1)) if len(a) > 1 else None,
                 ci95=[float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))],
                 lb80=float(np.percentile(means, 20.0)))

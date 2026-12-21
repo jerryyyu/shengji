@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useT, useLocale } from "../i18n";
+import { useT, useLocale, type MessageKey } from "../i18n";
 
 import SiteFrame from "./SiteFrame";
 
@@ -10,8 +10,9 @@ interface Standing {
   provisional: boolean;
   pinned: boolean;
   rounds: number;
-  rating: number;
-  ci95: [number, number];
+  // null: a house bot no rating update has included yet
+  rating: number | null;
+  ci95: [number, number] | null;
 }
 interface Game {
   id: string;
@@ -26,6 +27,11 @@ interface Data {
   fit: { at: number } | null;
   games: Game[];
 }
+
+const HOUSE_NOTES: Record<string, MessageKey> = {
+  h_r56: "watch.houseR56", h_standard: "watch.houseStandard",
+  h_heuristic: "watch.houseHeuristic", h_random: "watch.houseRandom",
+};
 
 interface Profile {
   bot: { id: string; name: string };
@@ -71,7 +77,7 @@ function Standings({ bots, profile = false }: { bots: Standing[]; profile?: bool
         <a href={`/ladder/bots/${bot.id}`}><bdi>{bot.name}</bdi></a>
         {bot.provisional && <small className="new-bot">{t("watch.newBot")}</small>}
       </th>}
-      <td>{bot.rating.toFixed(0)}{!bot.pinned &&
+      <td>{bot.rating === null ? "—" : bot.rating.toFixed(0)}{!bot.pinned && bot.ci95 &&
         <span> ± {((bot.ci95[1] - bot.ci95[0]) / 2).toFixed(0)}</span>}</td>
       <td>{bot.rounds}</td>
     </tr>)}</tbody>
@@ -124,8 +130,10 @@ function BotPage({ profile }: { profile: Profile }) {
   const t = useT();
   const locale = useLocale();
   const { bot, standing, history } = profile;
+  const note = Object.hasOwn(HOUSE_NOTES, bot.id) ? HOUSE_NOTES[bot.id] : undefined;
   return <>
     <h1><bdi>{bot.name}</bdi> <small>{t("watch.beta")}</small></h1>
+    {note && <p>{t(note)}</p>}
     <div className="status">
       {(!standing || standing.provisional) && <small className="new-bot">{t("watch.newBot")}</small>}
       {profile.playing_now && <small>{t("watch.playingNow")}</small>}

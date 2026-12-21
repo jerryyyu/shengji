@@ -42,7 +42,8 @@ fails changes neither, after the store is read back in case it committed.
 House seats are drawn from ``SHENGJI_LADDER_HOUSE``. Standard and R56
 decide in one ``ModelWorker`` child, spawned on their first decision, and at
 most ``max_model_tables`` running tables hold such a seat; a table planned
-past that cap gets only Random house seats.
+past that cap gets only the configured policies without a model (Random,
+Heuristic), or Random when none is configured.
 
 The same loop refits the ratings (``ratings.refit``) hourly, or sooner
 once ``FIT_AFTER_GAMES`` matches have finished, off the loop like every
@@ -200,7 +201,7 @@ class Matchmaker:
                 log.error("ladder house policy not offered: SHENGJI_BOT is not its reference policy=%s", policy)
         # Tables above the model cap use Random even in a model-only pool.
         # Persist its identity without adding it to the configured draw.
-        for policy in dict.fromkeys([*self.house_policies(), "random"]):
+        for policy in self.seated_policies():
             row = await db(partial(self.store.ensure_house_bot, bot_id=house_id(policy), name=NAMES[policy],
                                    policy=policy))
             self._house_names[policy] = row.name
@@ -488,6 +489,12 @@ class Matchmaker:
         allowed = [p for p in self.settings.house
                    if p in HOUSE_POLICIES and (p not in MODEL_POLICIES or self.worker.offers(p))]
         return allowed or ["random"]
+
+    def seated_policies(self) -> list[str]:
+        """Every house policy a table may seat now: the configured ones, and
+        Random, which fills a table past the model cap. The board lists
+        these bots before any fit rates them."""
+        return list(dict.fromkeys([*self.house_policies(), "random"]))
 
     def _model_tables(self) -> int:
         """Running tables with a model seat, and planned ones whose row may

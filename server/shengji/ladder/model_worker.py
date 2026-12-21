@@ -140,7 +140,8 @@ def rebuild(view: Mapping[str, Any], seed: int) -> Round:
     raise AssertionError("unreachable")
 
 
-def _decide(bot: SeatBot, kind: Kind, view: Mapping[str, Any], *, seed: int) -> list[str] | None:
+def decide_on_view(bot: SeatBot, kind: Kind, view: Mapping[str, Any], *, seed: int) -> list[str] | None:
+    """``bot``'s answer for the view's seat on a round rebuilt from the view."""
     seat = int(view["you"])
     rnd = rebuild(view, seed)
     if kind == "declare":
@@ -177,7 +178,7 @@ class _Bots:
         seq, policy, game_id, seat, kind, view, seed = request
         try:
             bot = self.get(game_id, seat, policy, seed=seed)
-            return seq, "ok", _decide(bot, kind, view, seed=seed)
+            return seq, "ok", decide_on_view(bot, kind, view, seed=seed)
         except _NotReference:
             return seq, "identity", policy
         except Exception as exc:  # noqa: BLE001 - the parent autoplays; the child serves on

@@ -53,6 +53,39 @@ it("keeps the published order and shows a half-width only on estimates", async (
   expect(replay?.textContent).toContain("Excluded from ratings");
 });
 
+it("lists the house bots before any rating update: anchors ranked, the rest New without a number", async () => {
+  const unrated = { rank: null, rating: null, ci95: null, rounds: 0, pinned: false, provisional: true };
+  const bots = [anchor, { ...anchor, id: "h_standard", name: "House Standard", rank: 2, rating: 1000, rounds: 0 },
+    { ...unrated, id: "h_heuristic", name: "House Heuristic" }, { ...unrated, id: "h_random", name: "House Random" }];
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => url.endsWith("leaderboard")
+    ? Response.json({ bots, fit: null }) : Response.json({ games: [] })));
+  await act(async () => root.render(<Board />));
+  const rows = [...host.querySelectorAll("tbody tr")].map(row => [...row.children].map(cell => cell.textContent));
+  act(() => root.unmount());
+  expect(rows).toEqual([["1", "House R56", "1059", "200"], ["2", "House Standard", "1000", "0"],
+    ["—", "House HeuristicNew", "—", "0"], ["—", "House RandomNew", "—", "0"]]);
+  expect(host.textContent).not.toContain("Ratings updated");
+});
+
+it("says in one line what each house bot is, and nothing for a remote bot", async () => {
+  const lines: Record<string, string> = {
+    h_r56: "Our strongest bot, the app’s Advanced level.", h_standard: "The app’s Standard level.",
+    h_heuristic: "A hand-written rules bot.", h_random: "Plays a random legal move.",
+  };
+  for (const [id, line] of Object.entries(lines)) {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ bot: { id, name: id }, standing: null, games: [] })));
+    await act(async () => root.render(<Board botId={id} />));
+    expect(host.querySelector("h1 + p")?.textContent).toBe(line);
+    act(() => root.unmount());
+  }
+  const remote = await profile({ bot: fresh, standing: fresh, games: [] });
+  expect(remote.querySelector("h1 + p")).toBeNull();
+});
+
 it("distinguishes an empty fit from disabled and unavailable responses", async () => {
   expect((await draw(200, true)).textContent).toContain("No ratings yet");
   expect((await draw(503)).textContent).toBe("");

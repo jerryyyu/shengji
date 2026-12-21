@@ -13,6 +13,16 @@ lib=$tree/server/scripts/lanes/lane_lib.sh
 py=/Users/jeryyu/Projects/shengji/server/.venv/bin/python
 cd "$root" || exit 6
 [ "$(pwd -P)" = "$root" ] && [ "$0" = "$script" ] && [ "$(hostname)" = Jerrys-Mac-Studio.local ] || exit 6
+# nice adds to inherited priority. Refuse an unsupported parent before either one-shot claim.
+case "${1:-}" in
+  detach|execute)
+    inherited=$("$py" -I -B -c 'import os; print(os.getpriority(os.PRIO_PROCESS, 0))') || exit 6
+    case "$inherited" in
+      [0-9]|1[0-9]) nice_delta=$((19 - inherited)) ;;
+      *) echo "unsupported parent nice value: $inherited" >&2; exit 6 ;;
+    esac
+    ;;
+esac
 if [ "${1:-}" = detach ]; then
   exec "$py" -I -B -c 'import os, subprocess, sys
 with open("supervisor.log","xb") as log:
@@ -78,7 +88,7 @@ guard lane_admit after-wait
 shasum -a 256 -c pins || lane_abort 6 "pin drift"
 lane_hold_present && lane_pause "$LANE_MSG"
 mkdir attempt || lane_abort 6 "already attempted"
-lane_supervise nice -n 19 "$py" -B "$worker" capture
+lane_supervise nice -n "$nice_delta" "$py" -B "$worker" capture
 rc=$?
 [ "$rc" = 0 ] || lane_abort "$rc" "capture failed"
 [ -s terminal.json ] && [ ! -L terminal.json ] || lane_abort 4 "missing terminal"

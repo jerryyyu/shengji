@@ -121,6 +121,7 @@ def _busy_report(pooled):
         rooms.append(
             {
                 "room": name,
+                "errors": [],
                 "pings": 1,
                 "echoes": [0.02],
                 "timings": [0.11] * 100 + [0.4],
@@ -148,6 +149,14 @@ def _busy_report(pooled):
         "health": [{"t": t, "rooms": 3, "bot": policy} for t in [0, 600]],
         "crashed": [],
     }
+
+
+@pytest.mark.parametrize("pooled", [False, True])
+def test_busy_comparison_rechecks_room_errors_even_after_valid_verdict(pooled):
+    reports = [_busy_report(False), _busy_report(True)]
+    reports[int(pooled)]["per_room"][1]["errors"].append("invalid_play")
+    with pytest.raises(ValueError, match="invalid timing workload"):
+        c2_busy.busy_tails(reports, baseline="served", candidate="pooled")
 
 
 def test_busy_comparison_separates_phase_regressions_and_mid_deal_queue():

@@ -213,7 +213,8 @@ def test_registry_name_from_pinned_recipe(tmp_path, monkeypatch):
     assert len(pins) == 3
 
 
-def test_reserved_names_match_native_guests(tmp_path):
+@pytest.mark.parametrize("lost", [False, True])
+def test_reserved_names_match_native_guests(tmp_path, lost):
     import os
     import subprocess
     import sys
@@ -238,6 +239,11 @@ def inspect_guest(app, **kwargs):
     assert health["bot"] == sys.argv[2] and health["fast"] and not health["ladder"]["enabled"]
     bot = server.make_bot(health["bot"], seed=13)
     assert bot.unified_declare_reuse_world_pool is pooled
+    room = server.Room(log_dir=Path.cwd(), code="ABCD")
+    if sys.argv[4] == "lost":
+        with patch.object(server, "open", create=True, side_effect=OSError("full")):
+            assert room.log_event("model_search", phase="declare", event="completed") is None
+    assert room.log_event("bot_timing", phase="play", acted=True, compute_seconds=0.1) == 0
 
 with patch.object(c2_busy.uvicorn, "run", side_effect=inspect_guest) as run:
     c2_busy.serve(Path(sys.argv[3]), pooled=pooled)
@@ -259,10 +265,17 @@ with patch.object(c2_busy.uvicorn, "run", side_effect=inspect_guest) as run:
             "OMP_NUM_THREADS": "1",
             "VECLIB_MAXIMUM_THREADS": "1",
         }
-        subprocess.run(
-            [sys.executable, "-B", "-c", probe, arm, policy, str(Path(models).resolve())],
+        result = subprocess.run(
+            [sys.executable, "-B", "-c", probe, arm, policy, str(Path(models).resolve()), "lost" if lost else "ok"],
             cwd=home,
+            check=False,
             env=env,
-            check=True,
+            capture_output=True,
+            text=True,
             timeout=30,
         )
+        assert json.loads((home / "ABCD.jsonl").read_text())["phase"] == "play"
+        if lost:
+            assert result.returncode != 0 and "room log write failed" in result.stderr
+        else:
+            assert result.returncode == 0, result.stderr

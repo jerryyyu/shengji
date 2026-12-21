@@ -307,6 +307,12 @@ def _evaluate(by_arm: dict[str, dict[str, list[float]]], counts: dict[str, dict[
     }
 
 
+def _require_complete_logs(failures: int) -> None:
+    # A later successful append can hide a missing timing event in a well-formed log.
+    if failures:
+        raise RuntimeError("room log write failed")
+
+
 def serve(models: Path, *, pooled: bool) -> None:
     """Use a fresh process per arm. Only the candidate enables asynchronous declaration."""
 
@@ -359,6 +365,7 @@ def serve(models: Path, *, pooled: bool) -> None:
     ):
         app = import_module("c2_transfer").clocked(server.app, identity)
         uvicorn.run(app, host="::", port=8080, workers=1, proxy_headers=False)
+    _require_complete_logs(server.ACTIVITY.record_write_failures)
 
 
 if __name__ == "__main__":

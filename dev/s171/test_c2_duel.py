@@ -72,12 +72,13 @@ def test_ceiling(monkeypatch):
 
 
 @pytest.mark.parametrize("gate", ["ok", "hold", "wrong", "inherited", "unsupported"])
-def test_wrapper(tmp_path, gate):
+@pytest.mark.parametrize("wrapper", ["duel", "smoke"])
+def test_wrapper(tmp_path, gate, wrapper):
     fleet = tmp_path.resolve() / "fleet"
-    root = fleet / duel.ROOT.name
+    root = fleet / (duel.ROOT if wrapper == "duel" else duel.screen.smoke.ROOT).name
     source = root / "source"
     local = Path(__file__).resolve().parent
-    script = source / "dev/s171/c2_duel.sh"
+    script = source / f"dev/s171/c2_{wrapper}.sh"
     script.parent.mkdir(parents=True)
     lib = Path("server/scripts/lanes/lane_lib.sh")
     (source / lib).parent.mkdir(parents=True)
@@ -92,13 +93,19 @@ def test_wrapper(tmp_path, gate):
     script.write_text(
         text.replace("clean_source() {", "clean_source() { return 0;")
         .replace("guard lane_require_registered_seeds 3217000000 3920", ":")
+        .replace("guard lane_require_registered_seeds 3217010000 16", ":")
         .replace("LANE_MIN_FREE_GIB=40", "LANE_MIN_FREE_GIB=1")
     )
     script.with_suffix(".py").write_text("""import sys,os,pathlib
 if sys.argv[1]=='ceiling': print(15)
 if sys.argv[1]=='capture':
-    assert os.getpriority(os.PRIO_PROCESS,0)==19
-    assert pathlib.Path('../.claude-host.lock/owner').read_text().split()[0]==os.environ['C2_OWNER']
+    priority = os.getpriority(os.PRIO_PROCESS,0)
+    pathlib.Path('worker.nice').write_text(str(priority))
+    assert priority == 19
+    owner = pathlib.Path('../.claude-host.lock/owner').read_text().split()
+    assert owner[1] == pathlib.Path.cwd().name
+    if __file__.endswith('c2_duel.py'):
+        assert owner[0] == os.environ['C2_OWNER']
     assert os.environ['LANE_ARMED_ID']==pathlib.Path('launcher.RELEASE').read_text().strip()
     pathlib.Path('terminal.json').write_text('{}')
 """)
@@ -135,6 +142,8 @@ if sys.argv[1]=='capture':
         return
     result = run("execute")
     success = gate in ("ok", "inherited")
+    if success:
+        assert (root / "worker.nice").read_text() == "19"
     assert (result.returncode == 0) == success, result
     assert (root / "terminal.json").exists() == success
     assert not (fleet / ".claude-host.lock").exists()

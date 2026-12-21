@@ -60,7 +60,9 @@ def test_frozen_pairs_one_guest_with_teardown(tmp_path):
     assert budget["estimated_usd_upper"] == 86580 * 12732 / 10**9
     assert proof["rate_usd_hour"] == 0.0458352
     assert proof["estimated_usd_upper"] == proof["machine_seconds_upper"] * 12732 / 10**9
-    assert len(json.loads((root / "terminal.json").read_text())["pins"]) == 108
+    terminal = json.loads((root / "terminal.json").read_text())
+    assert len(terminal["pins"]) == 108
+    assert fly._machine_evidence(terminal, PLAN)["arms_verified"] == 108
     with pytest.raises(FileExistsError):
         session.run(fake.collect)
 
@@ -190,6 +192,13 @@ def test_private_guest_to_sealed_comparison(tmp_path, monkeypatch, interrupt):
         return
     result = fly.read_timing(root, PLAN, pin, policies=policies)
     assert result["timing_bars_met"]
+    assert result["guest"] == {
+        "machine": fake.machine["id"],
+        "region": fake.machine["region"],
+        "image": fake.machine["image_ref"]["digest"],
+        "shape": fake.machine["config"]["guest"],
+        "arms_verified": 2,
+    }
     monkeypatch.setattr(fly, "compare", lambda *_a, **_kw: pytest.fail("reopened arm"))
     monkeypatch.setattr(fly, "_scoring_sources", lambda: pytest.fail("reloaded scoring code"))
     assert fly.read_timing(root, PLAN, pin, policies=policies) == result
@@ -346,3 +355,30 @@ def test_unavailable_region_stops_before_reservation(tmp_path, regions):
         fly.Session(PLAN, root, fake).run(fake.collect)
     assert fake.calls == [("platform", "regions")]
     assert not root.exists()
+
+
+@pytest.mark.parametrize("fault", ["missing", "swapped", "cpu", "machine", "region", "image"])
+def test_machine_observations_required_before_any_arm_read(tmp_path, monkeypatch, fault):
+    monkeypatch.setattr(fly, "PAIRS", 1)
+    root = tmp_path / "run"
+    fake = Fake()
+    session = fly.Session(PLAN, root, fake)
+    policies = ("served", "pooled")
+    session.binding = {**fly._binding(root, policies), "scoring": fly._scoring_sources()}
+    session.run(fake.collect)
+    path = root / "terminal.json"
+    terminal = json.loads(path.read_text())
+    if fault == "missing":
+        terminal.pop("observations", None)
+    elif fault == "swapped":
+        terminal["observations"].reverse()
+    elif fault == "cpu":
+        terminal["observations"][0]["before"]["shape"]["cpus"] = True
+    else:
+        terminal["observations"][1]["after"][fault] = "different"
+    path.write_text(json.dumps(terminal))
+    pin = sha256(path.read_bytes()).hexdigest()
+    monkeypatch.setattr(fly, "compare", lambda *_a, **_kw: pytest.fail("opened arm"))
+    with pytest.raises(ValueError, match="machine evidence"):
+        fly.read_timing(root, PLAN, pin, policies=policies)
+    assert not (root / "readout").exists()

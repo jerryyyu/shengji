@@ -136,7 +136,7 @@ class Session:
             raise ValueError("unknown resource inventory")
         return rows
 
-    def verify(self) -> str:
+    def verify(self) -> dict[str, Any]:
         rows = self.inventory("machine")
         if len(rows) != 1:
             raise ValueError("expected one machine")
@@ -148,7 +148,7 @@ class Session:
         if row["region"] != REGION or row["image_ref"]["digest"] != self.plan.image.split("@")[1]:
             raise ValueError("wrong image or region")
         config = row["config"]
-        if config["guest"] != GUEST or type(config["guest"]["cpus"]) is not int:
+        if json.dumps(config["guest"], sort_keys=True) != json.dumps(GUEST, sort_keys=True):
             raise ValueError("wrong guest shape")
         if config.get("services") or config.get("mounts"):
             raise ValueError("unexpected service or volume")
@@ -156,7 +156,12 @@ class Session:
             raise ValueError("wrong lifetime")
         if row["state"] != "started":
             raise ValueError("guest not running")
-        return row["id"]
+        return {
+            "machine": row["id"],
+            "region": row["region"],
+            "image": row["image_ref"]["digest"],
+            "shape": dict(config["guest"]),
+        }
 
     def provision(self) -> None:
         if any(self.inventory(kind) for kind in ("machine", "secrets", "volumes", "ips")):
@@ -267,16 +272,18 @@ class Session:
         # An ambiguous create cannot establish ownership. Preserve the intent for operator reconciliation.
         created = self.fly("apps", "create", self.app, "--org", "personal")
         pins = {}
+        observations = []
         try:
             self.record("created.json", {"output": created})
             self.remaining()
             self.provision()
             for name in arm_ids(self.plan.token, PAIRS):
-                self.verify()
+                before = self.verify()
                 pin = collect(self.machine, name, min(810, self.remaining()))
                 if not re.fullmatch("[a-f0-9]{64}", pin):
                     raise ValueError("missing arm seal")
-                self.verify()
+                after = self.verify()
+                observations.append({"arm": name, "before": before, "after": after})
                 pins[name] = pin
                 self.record(name + ".json", {"seal": pin, "machine": self.machine})
         finally:
@@ -287,6 +294,7 @@ class Session:
             {
                 "machine": self.machine,
                 "pins": pins,
+                "observations": observations,
                 "binding": self.binding,
                 "image": self.plan.image,
                 "teardown": sha256((self.root / "teardown.json").read_bytes()).hexdigest(),
@@ -306,6 +314,19 @@ def _saved(output: Path, identity: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("wrong saved timing result")
     check_readout(output.parent)
     return json.loads(saved)
+
+
+def _machine_evidence(terminal: dict[str, Any], plan: Plan) -> dict[str, Any]:
+    machine = terminal.get("machine")
+    if not isinstance(machine, str) or not re.fullmatch("[a-f0-9]{10,24}", machine):
+        raise ValueError("invalid machine evidence")
+    guest = {"machine": machine, "region": REGION, "image": plan.image.split("@")[1], "shape": GUEST}
+    expected = [{"arm": name, "before": guest, "after": guest} for name in arm_ids(plan.token, PAIRS)]
+    # JSON distinguishes a boolean from a one-CPU observation.
+    observed = terminal.get("observations")
+    if json.dumps(observed, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        raise ValueError("missing or inconsistent machine evidence")
+    return {**observed[0]["before"], "arms_verified": len(expected)}
 
 
 def read_timing(root: Path, plan: Plan, pin: str, *, policies: tuple[str, str]) -> dict[str, Any]:
@@ -335,6 +356,7 @@ def read_timing(root: Path, plan: Plan, pin: str, *, policies: tuple[str, str]) 
     output = root / "readout"
     if os.path.lexists(output):
         return _saved(output, identity)
+    machine = _machine_evidence(terminal, plan)
     if binding["scoring"] != _scoring_sources():
         raise ValueError("timing scoring sources changed")
 
@@ -342,6 +364,6 @@ def read_timing(root: Path, plan: Plan, pin: str, *, policies: tuple[str, str]) 
         check_readout(root)
         result = compare(root, terminal["pins"], token=plan.token, pairs=PAIRS, policies=policies)
         check_readout(root)
-        return result
+        return {**result, "guest": machine}
 
     return run_once(output, identity, analyze)

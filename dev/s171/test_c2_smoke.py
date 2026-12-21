@@ -63,6 +63,29 @@ def test_queue_tied_to_exact_first_entry(tmp_path):
         lane.queue(path, "exact")
 
 
+@pytest.mark.parametrize("host, alias", [("ultra", False), ("mini", False), ("ultra", True)])
+def test_smoke_requires_prior_retirement(tmp_path, host, alias):
+    path = tmp_path / "queue.json"
+    launch = lane.TREE / "dev/s171/c2_smoke.sh"
+    current = {"id": lane.ROOT.name, "state": "released", "sha": "exact", "launcher": str(launch)}
+    prior = {
+        "id": "other" if alias else "codex-s217-smoke-v1",
+        "state": "prepared",
+        "blocked_on": "pending retirement",
+        "filler": alias,
+    }
+    if alias:
+        prior["launcher"] = str(lane.ROOT.parent / "codex-s217-smoke-v1/source/dev/s171/c2_smoke.sh")
+    hosts = {"ultra": [current], "mini": []}
+    hosts[host].append(prior)
+    path.write_text(json.dumps({"hosts": hosts}))
+    with pytest.raises(ValueError, match="prior smoke still queued"):
+        lane.queue(path, "exact")
+    hosts[host].remove(prior)
+    path.write_text(json.dumps({"hosts": hosts, "history": [prior]}))
+    lane.queue(path, "exact")
+
+
 @pytest.mark.parametrize("load", [(8.01, 1, 1), (1, 8.01, 1), (8, 8, 50)])
 def test_smoke_guard_load(tmp_path, monkeypatch, load):
     root = tmp_path.resolve() / lane.ROOT.name

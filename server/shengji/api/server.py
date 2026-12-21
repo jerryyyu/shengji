@@ -33,6 +33,7 @@ from ..engine.game import Game
 from ..engine.legal import IllegalPlay
 from ..engine.round import HAND_SIZE, Round, actual_play_after
 from ..ladder import routes as ladder_routes
+from ..ladder.house import HOUSE_POLICIES
 from . import accounts, blocks, chat_filter, invite_preview, limits, matchmaking, nearby_logs, ranked_bots, ratings, reports, saved_games, spectate, support, tables, telemetry
 from .web_assets import accepted_encodings
 from .model_serving import run_model_search
@@ -4978,6 +4979,10 @@ ratings.register_ratings(app)
 nearby_logs.register_nearby_logs(app)
 
 # ------------------------------------------------------------------ static
+# a registered bot's page, or a house bot's for any policy the ladder can seat
+_LADDER_BOT_PAGE = re.compile(r"ladder/bots/(?:b_[0-9a-f]{12}|h_(?:" + "|".join(sorted(HOUSE_POLICIES)) + "))")
+
+
 class WebFiles(StaticFiles):
     """The built page. Vite names every file under assets/ by its content
     hash, so those may be cached forever, and the sound clips are fetched
@@ -4997,7 +5002,7 @@ class WebFiles(StaticFiles):
 
         if path.casefold() == "ladder.html":
             return Response(status_code=404, headers={"Cache-Control": "no-store"})
-        board = path in ("ladder", "ladder/start") or re.fullmatch(r"ladder/bots/(?:b_[0-9a-f]{12}|h_(?:random|standard|r56))", path)
+        board = path in ("ladder", "ladder/start") or re.fullmatch(_LADDER_BOT_PAGE, path)
         if board or re.fullmatch(r"ladder/games/g_[0-9a-f]{16}(?:/[1-9][0-9]{0,8})?", path):
             if ladder_routes.LADDER is None:
                 return Response(status_code=404, headers={"Cache-Control": "no-store"})

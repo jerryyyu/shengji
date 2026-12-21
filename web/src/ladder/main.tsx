@@ -13,5 +13,8 @@ if (root && !isNative()) {
   document.title = t(start ? "watch.build" : "watch.ladder") + " · Sheng Ji";
   const botId = /^\/ladder\/bots\/([^/]+)\/?$/.exec(location.pathname)?.[1];
   if (start) root.classList.add("narrow");
-  createRoot(root).render(start ? <Start /> : <Board botId={botId} />);
+  let page = <Board />;
+  if (start) page = <Start />;
+  else if (botId) page = <Board botId={botId} />;
+  createRoot(root).render(page);
 }

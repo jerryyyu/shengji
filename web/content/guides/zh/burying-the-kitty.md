@@ -4,7 +4,7 @@ description: 庄家拿底后怎么扣底、挑哪 8 张埋下去：用一手真�
 slug: burying-the-kitty
 order: 4
 section: better
-short: "扣底"
+short: "埋底"
 related: [scoring-and-levels, declaring-trump, how-to-play, sheng-ji-by-the-numbers, tough-bury-short-suits]
 updated: 2026-11-29
 published: 2026-11-23

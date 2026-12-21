@@ -67,6 +67,10 @@ Constructions:
 | Declaring and overcalling | declaring-trump | one clause + link |
 | House rules and names | names-and-variants | link |
 
+## The hub and the frame
+
+Each guide's front matter names its hub `section` (`learn`, `better`, `tough` or `games`: Learn the game, Play better, Toughest decisions, Other card games) and a `short` row title for the hub and related lists. `title` and `seotitle` keep the search wording for the H1 and `<title>`; `short` is what a reader scans in a list: a few words, no colon, and for a puzzle no hint of its answer. The page frame (header, footer, the bot note) is `web/src/site/pages.ts`, shared with the rules pages; a guide never repeats it.
+
 ## Glossary
 
 | English (preferred) | Avoid | 中文 (preferred) | 也说 / 注意 |

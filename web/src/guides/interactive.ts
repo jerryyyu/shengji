@@ -406,7 +406,7 @@ export function renderQuiz(f: Record<string, string>, lang: Lang, inline: Inline
 // ------------------------------------------------------------ page support
 
 export const INTERACTIVE_CSS = `
-  .gi { margin: 20px 0; padding: 12px; border: 1px solid ${TOK.edgeRaised}; border-radius: 14px; background: ${TOK.page}; }
+  .gi { margin: 20px 0; padding: 12px; border-radius: 14px; background: ${TOK.raised}; }
   .gi figcaption { margin-top: 8px; font-size: 14px; color: ${TOK.textDim}; }
   .gi svg { display: block; height: auto; }
   .gi-defs { position: absolute; width: 0; height: 0; overflow: hidden; }

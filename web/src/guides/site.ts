@@ -118,8 +118,8 @@ export function jsonLd(data: unknown): string {
 export const GUIDE_CSS = `
   :root { color-scheme: dark; }
 ${SITE_CSS}
-  article > .lead { margin-top: 10px; }
-  article > .byline { margin-top: 6px; }
+  .prose > .lead { margin-top: 10px; }
+  .prose > .byline { margin-top: 6px; }
   .red { color: ${TOK.guideRedInk}; }
   .aside { margin: 16px 0; padding: 12px 16px; border-radius: var(--r-m); background: var(--raised); }
   .table { overflow-x: auto; margin: 12px 0; border-radius: var(--r-m); background: var(--raised); }

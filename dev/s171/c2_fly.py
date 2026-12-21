@@ -122,6 +122,14 @@ class Session:
     def fly(self, *args: str) -> str:
         return self.transport(*args, timeout=min(45, self.remaining()))
 
+    def check_region(self) -> None:
+        rows = json.loads(self.fly("platform", "regions", "--json"))
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise ValueError("unknown Fly region inventory")
+        matches = [row for row in rows if row.get("code") == REGION]
+        if len(matches) != 1 or matches[0].get("deprecated") is not False:
+            raise ValueError(f"expected one active Fly region matching {REGION}")
+
     def inventory(self, kind: str) -> list[dict[str, Any]]:
         rows = json.loads(self.fly(kind, "list", "-a", self.app, "--json"))
         if not isinstance(rows, list):
@@ -242,6 +250,7 @@ class Session:
                 raise ValueError("missing OCI archive and revision")
             archive, revision = self.guest
             verify_guest(archive, self.plan.image, revision)
+        self.check_region()
         self.root.mkdir(mode=0o700)
         if self.app in _names(self.fly("apps", "list", "--org", "personal", "--json")):
             raise ValueError("app already exists")

@@ -27,6 +27,9 @@ esac
 def test_bounded_command_and_proxy_share_isolation(cli, tmp_path, monkeypatch):
     monkeypatch.setenv("FLY_APP", "unrelated")
     assert cli("apps", "list", "--org", "personal", "--json", timeout=2).strip() == str(cli.directory)
+    assert cli("platform", "regions", "--json", timeout=2).strip() == str(cli.directory)
+    with pytest.raises(ValueError, match="target"):
+        cli("platform", "regions", "--json", "--debug", timeout=2)
     with (tmp_path / "log").open("xb") as log:
         proxy = cli.proxy(["proxy", "8011:8080", "guest", "--bind-addr", "127.0.0.1", "-a", APP], log)
         assert proxy.wait(3) == 0

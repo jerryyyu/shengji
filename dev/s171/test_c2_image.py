@@ -144,4 +144,4 @@ def test_guest_identity_before_any_fly_call(tmp_path, monkeypatch):
         run(export())
     with pytest.raises(RuntimeError, match="inventory reached"):
         fly.Session(export(fault="nested"), tmp_path / "nested", cli, guest=(archive, BUILD.revision)).run(None)
-    assert calls == [("apps", "list", "--org", "personal", "--json")] * 2
+    assert calls == [("platform", "regions", "--json")] * 2

@@ -22,6 +22,7 @@ class Fake:
             "config": {"guest": fly.GUEST.copy(), "auto_destroy": True, "restart": {"policy": "no"}},
         }
         self.names = []
+        self.regions = [{"code": "ewr", "deprecated": False}]
         self.fail = None
 
     def __call__(self, *args, timeout):
@@ -30,6 +31,9 @@ class Fake:
         self.calls.append(action)
         if action == self.fail:
             raise TimeoutError
+        if action == ("platform", "regions"):
+            assert args == ("platform", "regions", "--json")
+            return json.dumps(self.regions)
         if action == ("apps", "list"):
             return json.dumps(self.names)
         if action == ("machine", "list") and ("machine", "run") in self.calls:
@@ -320,3 +324,25 @@ def test_launcher_hold_after_collection_stops_before_second_arm(tmp_path):
     assert fake.calls[-2:] == [("apps", "destroy"), ("apps", "list")]
     assert (root / "teardown.json").exists()
     assert not (root / "terminal.json").exists()
+
+
+@pytest.mark.parametrize(
+    "regions",
+    [
+        None,
+        [],
+        ["ewr"],
+        [{"code": "iad", "deprecated": False}],
+        [{"code": "ewr"}],
+        [{"code": "ewr", "deprecated": True}],
+        [{"code": "ewr", "deprecated": False}] * 2,
+    ],
+)
+def test_unavailable_region_stops_before_reservation(tmp_path, regions):
+    fake = Fake()
+    fake.regions = regions
+    root = tmp_path / "run"
+    with pytest.raises(ValueError, match="region"):
+        fly.Session(PLAN, root, fake).run(fake.collect)
+    assert fake.calls == [("platform", "regions")]
+    assert not root.exists()

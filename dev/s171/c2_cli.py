@@ -40,7 +40,7 @@ class FlyCLI:
                 ("apps", "destroy", self.app, "--yes"),
             ):
                 raise ValueError("wrong app operation")
-        else:
+        elif args != ("platform", "regions", "--json"):
             targets = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg in ("-a", "--app")]
             if targets != [self.app]:
                 raise ValueError("wrong CLI target")

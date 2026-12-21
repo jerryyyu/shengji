@@ -1,4 +1,5 @@
 import asyncio
+from collections import Counter
 import copy
 import json
 import os
@@ -236,8 +237,10 @@ def test_direct_duel_pool_and_mirrored_score(monkeypatch, tmp_path):
         score()
 
 
-@pytest.mark.parametrize("smoke", [False, True])
-def test_direct_packet_sealed_room(monkeypatch, tmp_path, smoke):
+@pytest.mark.parametrize("case", ["duel", "smoke", "timeout"])
+def test_direct_packet_sealed_room(monkeypatch, tmp_path, case):
+    smoke = case == "smoke"
+    _inject_timeout(monkeypatch, case)
     packages = os.environ.get("S217_PACKAGES")
     if not fast.is_active() or not packages:
         pytest.skip("requires compiled room and R57 packages")
@@ -310,7 +313,27 @@ def test_direct_packet_sealed_room(monkeypatch, tmp_path, smoke):
         scoped.setattr(strength, "_summarize", observed)
         result = packet.read(root, pin, terminal, "codex")
     assert released == [True]
-    if smoke:
+    _check_direct_result(case, result, tape, plan, seed)
+    tape.unlink()
+    assert packet.read(root, pin, terminal, "codex") == result
+
+
+def _inject_timeout(monkeypatch, case):
+    if case == "timeout":
+        event = strength.RoundEvidence.event
+
+        def timed_out(self, kind, fields, bot):
+            if kind == "play" and not self.plays:
+                decision = {"schema": "pv-search-fallback-v1", "work_complete": False,
+                            "reason": "budget", "elapsed_seconds": 3.01}
+                fields = dict(fields, decision=decision)
+            event(self, kind, fields, bot)
+
+        monkeypatch.setattr(strength.RoundEvidence, "event", timed_out)
+
+
+def _check_direct_result(case, result, tape, plan, seed):
+    if case == "smoke":
         assert set(result) == {"rooms", "room_wall_s", "rooms_per_worker_minute", "work"}
         assert len(result["room_wall_s"]) == 2
         assert result["rooms_per_worker_minute"] == 120 / sum(result["room_wall_s"])
@@ -330,12 +353,25 @@ def test_direct_packet_sealed_room(monkeypatch, tmp_path, smoke):
         play["elapsed_s"] = float("nan")
         with pytest.raises(ValueError, match="smoke play time"):
             strength.summarize_smoke(records, sides, (seed, 1))
+    elif case == "timeout":
+        assert result["verdict"] == "DEV_INVALID"
+        assert "direct_levels" not in result
+        work = result["work"]["async"]
+        assert sum(side["belief_unobserved"] for side in work.values()) == 2
+        assert sum(side["play_fallbacks"] for side in work.values()) == 2
+        assert all(side["played_turns"] > 1 for side in work.values())
     else:
         assert result["direct_levels"]["n"] == 1
         assert result["verdict"] == ("PASS" if result["direct_levels"]["lb95_one_sided"] > -0.010 else "FAIL")
         assert result["manifest_sha256"] == plan["manifest_sha256"]
-    tape.unlink()
-    assert packet.read(root, pin, terminal, "codex") == result
+
+
+def test_unobserved_belief_blocks_strength_even_below_fault_ceiling():
+    work = Counter(played_turns=20000, play_fallbacks=1, belief_fallbacks=2)
+    assert not strength._invalid_play_work(work, 0.0001)
+    assert strength._invalid_play_work(work + Counter(play_fallbacks=2), 0.0001)
+    assert strength._invalid_play_work(work + Counter(belief_fallbacks=1), 0.0001)
+    assert strength._invalid_play_work(work + Counter(belief_unobserved=1), 0.0001)
 
 
 def test_direct_verdict_uses_strict_one_sided_bound():

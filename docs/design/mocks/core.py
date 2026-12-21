@@ -170,6 +170,9 @@ def play_tab(u=GUEST, mode="Ranked", pres=PRES, panel=None, offline=False, overl
         duo = btn("Duo", "off" if offline else "ghost", grow=False, h=52)
         body += f'<div style="display:flex;gap:8px">{btn("Play", h=52)}{duo}</div>' + presence(pres, grey=offline) + code_row(dim=offline)
         if web:
+            # the website's line adds Guides; the app's keeps How to play (and Play offline)
+            body += ('<div style="display:flex;justify-content:center;gap:10px;color:#f2c14e;font-weight:600;font-size:15px">'
+                     '<span>How to play</span><span style="color:#6c7585">·</span><span>Guides</span></div>')
             body += app_store_badge()
     return phone(body, user=u[2], overlay=overlay)
 
@@ -242,7 +245,7 @@ def f1_first_open():
             shot(casual, 390, 844, "Tap Casual", "Remembered on this device; the casual count lights up."),
             shot(none, 390, 844, "Nobody online", "One short line."),
             shot(play_tab(GUEST, web=True), 390, 844, "On the website",
-                 "Apple's App Store badge under How to play, linking to the app's page; the app shows no badge."),
+                 "How to play · Guides, then Apple's App Store badge linking to the app's page; the app shows neither Guides nor the badge."),
             shot(desk, 1280, 800, "Desktop / iPad", "Three tabs in the top bar; the phone's one column, centred, with a small preview."),
         ]),
     ]

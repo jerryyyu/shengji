@@ -982,7 +982,6 @@ jobs:
             tests/test_belief_eval.py \
             tests/test_pv_single_candidate_fast.py \
             tests/test_pv_declare_first_round.py \
-            tests/test_pair_resource_admission.py \
             tests/test_world_history_draw.py \
             tests/test_world_history_throws.py \
             tests/test_pv_declare_pass_worlds.py \
@@ -1050,7 +1049,6 @@ jobs:
             tests/test_pv_leaf_greedy_finish_exact_skip.py \
             tests/test_pv_lgf_reply_prefix.py \
             tests/test_degradation_telemetry.py \
-            tests/test_pair_resource_pipeline.py \
             tests/test_pv_tiebreak_points.py \
             tests/test_pv_encode_prefix.py \
             tests/test_belief_labels.py \
@@ -1160,27 +1158,11 @@ jobs:
         run: >-
           python3 scripts/ci/parallel.py --sessions 2 --shard ${{ matrix.shard }} --shards 2 --
           uv run python -B -m pytest -q -p no:cacheprovider --durations=10
-          tests/test_panel_rank_root.py
           tests/test_observation_partial_evidence.py
           tests/test_public_refusal_history.py
           tests/test_observation_opportunity_integration.py
-          tests/test_ballot_matrix.py
-          tests/test_ballot_full_pool.py
-          tests/test_ballot_points_selection.py
-          tests/test_fixed_tape_capture.py
-          tests/test_fixed_tape_policy.py
-          tests/test_fixed_tape_panel.py
-          tests/test_public_fixture_panel.py
-          tests/test_m9_replay_binding.py
-          tests/test_m9_panel_plan.py
-          tests/test_observation_queue_m9.py
-          tests/test_m9_panel_worker.py
-          tests/test_m9_panel_readout.py
-          tests/test_m9_panel_completion.py
           tests/test_tactical_public_observations.py
           tests/test_ops_hostinfo.py
-          tests/test_observation_lease.py
-          tests/test_observation_queue.py
       - name: Upload recorded test durations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

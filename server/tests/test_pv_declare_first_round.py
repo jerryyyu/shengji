@@ -95,7 +95,7 @@ def fly_env():
 
     Production is release 45 (release 43 + SHENGJI_PV_VALUE_DECLARE + the wide value-only
     bury SHENGJI_PV_BURY_WIDE_VALUE/_K), so the flag-off identities below are derived from
-    the documented release-43 rollback, exactly as test_bury_arms / test_fixed_tape_policy
+    the documented release-43 rollback, exactly as test_bury_arms
     derive release 38."""
     env = _r49_env()
     assert env.get(VD) == "1"

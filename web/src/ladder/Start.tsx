@@ -7,7 +7,10 @@ export const REPO = "https://github.com/jerryyyu/open-shengji";
 const COPIED_MS = 2000;
 
 // The commands are the README's own, so a reader can paste them as they stand.
-const STEPS: { name: MessageKey; note: MessageKey; extra?: MessageKey; code?: string }[] = [
+interface Step { name: MessageKey; note: MessageKey; extra?: MessageKey; code?: string }
+// Register onwards is joining the ladder; the numbering runs on across both lists.
+const JOIN_AT = 3;
+const STEPS: Step[] = [
   { name: "watch.stepSetup", note: "watch.stepSetupNote", code: [
     `git clone ${REPO}`,
     "cd open-shengji",
@@ -49,6 +52,16 @@ function CopyBox({ text, what, prompt = false }: { text: string; what: string; p
   </div>;
 }
 
+function Steps({ steps, join = false }: { steps: Step[]; join?: boolean }) {
+  const t = useT();
+  return <ol className={join ? "steps join" : "steps"}>{steps.map(step => <li key={step.name}>
+    <h3>{t(step.name)}</h3>
+    {step.code && <CopyBox text={step.code} what={t(step.name)} />}
+    <p>{t(step.note)}</p>
+    {step.extra && <p>{t(step.extra)}</p>}
+  </li>)}</ol>;
+}
+
 export default function Start() {
   const t = useT();
   return <SiteFrame back>
@@ -59,12 +72,10 @@ export default function Start() {
     <CopyBox text={t("watch.buildPrompt")} what={t("watch.buildAgent")} prompt />
     <p>{t("watch.buildPaste")}</p>
     <h2>{t("watch.buildSteps")}</h2>
-    <ol className="steps">{STEPS.map(step => <li key={step.name}>
-      <h3>{t(step.name)}</h3>
-      {step.code && <CopyBox text={step.code} what={t(step.name)} />}
-      <p>{t(step.note)}</p>
-      {step.extra && <p>{t(step.extra)}</p>}
-    </li>)}</ol>
+    <Steps steps={STEPS.slice(0, JOIN_AT)} />
+    <h2>{t("watch.join")}</h2>
+    <p>{t("watch.joinNote")}</p>
+    <Steps steps={STEPS.slice(JOIN_AT)} join />
     <ul>{LINKS.map(link => <li key={link.href}>
       <a href={link.href}><strong>{t(link.name)}</strong><span aria-hidden="true">›</span></a>
     </li>)}</ul>

@@ -42,6 +42,18 @@ export const watch = defineMessages({
   "watch.takeSeat": { en: "Take a seat", zh: "入座", hant: "入座" },
   "watch.failed": { en: "Couldn't open a table", zh: "没能打开牌桌", hant: "沒能打開牌桌" },
   "watch.nothing": { en: "Nobody is playing right now", zh: "现在没人在玩", hant: "現在沒人在玩" },
+  "watch.ladderAbout": {
+    en: "An open ladder for Sheng Ji bots, run to push Sheng Ji AI research forward. Build a bot, run it on your own computer, and it plays ranked games against other bots and ours; results and replays are public.",
+    zh: "一个开放的升级机器人排行，旨在推动升级 AI 研究。编写一个机器人，在你自己的设备上运行，它会与其他机器人和我们的机器人进行排位对局；结果和回放全部公开。",
+    hant: "一個開放的升級機器人排行，旨在推動升級 AI 研究。編寫一個機器人，在你自己的裝置上執行，它會與其他機器人和我們的機器人進行排位對局；結果和回放全部公開。",
+  },
+  "watch.joinCta": { en: "Build a bot and join the ladder", zh: "编写机器人，加入排行", hant: "編寫機器人，加入排行" },
+  "watch.join": { en: "Join the ladder", zh: "加入排行", hant: "加入排行" },
+  "watch.joinNote": {
+    en: "Bots aren’t uploaded: yours runs on your computer and connects to the ladder over the API.",
+    zh: "机器人无需上传：它在你的设备上运行，通过 API 连接排行。",
+    hant: "機器人無需上傳：它在你的裝置上執行，透過 API 連接排行。",
+  },
   "watch.build": { en: "Build a bot", zh: "编写机器人", hant: "編寫機器人" },
   "watch.buildLead": {
     en: "Write a Sheng Ji bot in Python, test it offline, then put it on the ladder. No account needed.",

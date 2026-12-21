@@ -21,6 +21,10 @@ it("links back to the ladder and out to the public repo, its spec and its fair-p
     .toEqual([REPO, `${REPO}/blob/main/SPEC.md`, `${REPO}#fair-play`]);
   expect(host.textContent).toContain("30 counted rounds with 2 different partners");
   expect(host.querySelector("dialog, [role='dialog']")).toBeNull();
+  expect([...host.querySelectorAll("h2")].map(h => h.textContent)).toContain("Join the ladder");
+  expect(host.textContent).toContain("Bots aren’t uploaded");
+  expect([...host.querySelectorAll("ol.join h3")].map(h => h.textContent))
+    .toEqual(["Register", "Play on the ladder", "Check its status"]);
   act(() => root.unmount());
 });
 

@@ -39,14 +39,15 @@ a:focus-visible { outline: 2px solid var(--gold); }
   #board { padding: 20px 12px; }
 }
 #board.narrow { max-width: 560px; }
-.ladder-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 20px; }
-.ladder-links a, .action { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm);
+.action { display: inline-flex; align-items: center; min-height: var(--ctl-h-sm);
   padding: 0 16px; border-radius: var(--r-pill); text-decoration: none; font-weight: 600; }
-.ladder-links a { background: var(--raised); color: var(--text); }
-.ladder-links a:hover { background: var(--raised-on); }
 .action { background: var(--gold); color: var(--ground); }
+.action.wide { display: flex; justify-content: center; min-height: var(--ctl-h); border-radius: var(--ctl-r);
+  font-size: 17px; text-align: center; margin-bottom: 8px; }
+.ladder-content > a.more { margin-bottom: 8px; }
 h3 { color: var(--text-strong); font-size: 17px; margin: 0 0 8px; }
 .steps { padding: 0; margin: 0 0 24px; list-style: none; counter-reset: step; }
+.steps.join { counter-reset: step 3; }
 .steps li { counter-increment: step; margin-bottom: 24px; }
 .steps h3::before { content: counter(step) ". "; color: var(--gold); }
 .steps p { margin: 8px 0 0; }

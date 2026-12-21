@@ -35,7 +35,7 @@ def test_idle_conflict(command, reason):
 def test_operator(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(witness.socket, "gethostname", lambda: witness.HOST)
     monkeypatch.setattr(witness, "FLEET", tmp_path / "fleet")
-    monkeypatch.setattr(os, "getloadavg", lambda: (26, 28, 29))
+    monkeypatch.setattr(os, "getloadavg", lambda: (1, 2, 3))
     sample = BASE.replace("42 ", f"{os.getpid()} ")
     monkeypatch.setattr(witness.subprocess, "check_output", lambda *_a, **_kw: sample)
     assert witness.main("before") == 0
@@ -49,6 +49,25 @@ def test_operator(tmp_path, monkeypatch, capsys):
     sample = sample.split("123456 ")[0]
     (tmp_path / ".claude-host.lock").mkdir()
     assert witness.main("before") == 3
+
+
+@pytest.mark.parametrize(
+    ("loads", "expected"),
+    [
+        ((8, 8, 29), 0),
+        ((26, 28, 29), 3),
+        ((8.01, 1, 1), 3),
+        ((1, 8.01, 1), 3),
+        ((float("nan"), 1, 1), 3),
+    ],
+)
+def test_load_without_named_conflicts(tmp_path, monkeypatch, loads, expected):
+    monkeypatch.setattr(witness.socket, "gethostname", lambda: witness.HOST)
+    monkeypatch.setattr(witness, "FLEET", tmp_path / "fleet")
+    monkeypatch.setattr(os, "getloadavg", lambda: loads)
+    sample = BASE.replace("42 ", f"{os.getpid()} ") + "123456 42.0 other"
+    monkeypatch.setattr(witness.subprocess, "check_output", lambda *_a, **_kw: sample)
+    assert witness.main("before") == expected
 
 
 def test_liveness(tmp_path):

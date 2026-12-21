@@ -1,5 +1,11 @@
 """Read-only Ultra operator checks. A clean sample cannot authorize dispatch.
 
+Both smoke and duel require one- and five-minute loads at most 8. This conservative
+idle bound is about a quarter of the 30-core host and catches sustained contention
+spread across many processes below the per-process threshold. Check other jobs
+separately. Save both preflight samples and all heartbeat samples with the packet
+and its readout archive.
+
 From the checkout run ssh ultra /usr/bin/python3 -I -B - before < dev/s171/c2_witness.py
 before requesting release and again immediately before dispatch. During the duel
 sample with 'heartbeat' in place of 'before' every 30 seconds until terminal.
@@ -18,6 +24,7 @@ import time
 from typing import Any
 from pathlib import Path
 
+IDLE_LOAD_MAX = 8
 HOST = "Jerrys-Mac-Studio.local"
 FLEET = Path("/Users/jeryyu/fleet")
 PATTERNS = {
@@ -67,7 +74,7 @@ def before() -> dict[str, Any]:
         "review_pids": review,
         "load": load,
         "locked": locked,
-        "blocked": bool(matches) or locked or not all(0 <= n <= 32 for n in load),
+        "blocked": bool(matches) or locked or not all(0 <= n <= IDLE_LOAD_MAX for n in load),
     }
 
 

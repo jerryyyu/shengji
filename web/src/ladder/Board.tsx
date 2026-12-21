@@ -173,9 +173,12 @@ export default function Board({ botId }: { botId?: string }) {
   if ("bot" in data) return <SiteFrame back><BotPage profile={data} /></SiteFrame>;
   return <SiteFrame>
     <h1>{t("watch.ladder")} <small>{t("watch.beta")}</small></h1>
+    <p className="lead">{t("watch.ladderAbout")}</p>
+    <a className="action wide" href="/ladder/start">{t("watch.joinCta")} ›</a>
+    <a className="more" href="#recent">{t("watch.recent")} ›</a>
     {data.fit && <p>{t("watch.updated", { at: new Date(data.fit.at * 1000).toLocaleString(locale) })}</p>}
     <Standings bots={data.bots} />
-    <h2>{t("watch.recent")}</h2>
+    <h2 id="recent">{t("watch.recent")}</h2>
     <Replays games={data.games} />
   </SiteFrame>;
 }

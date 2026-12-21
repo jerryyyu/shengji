@@ -4997,7 +4997,7 @@ class WebFiles(StaticFiles):
 
         if path.casefold() == "ladder.html":
             return Response(status_code=404, headers={"Cache-Control": "no-store"})
-        board = path == "ladder" or re.fullmatch(r"ladder/bots/(?:b_[0-9a-f]{12}|h_(?:random|standard|r56))", path)
+        board = path in ("ladder", "ladder/start") or re.fullmatch(r"ladder/bots/(?:b_[0-9a-f]{12}|h_(?:random|standard|r56))", path)
         if board or re.fullmatch(r"ladder/games/g_[0-9a-f]{16}(?:/[1-9][0-9]{0,8})?", path):
             if ladder_routes.LADDER is None:
                 return Response(status_code=404, headers={"Cache-Control": "no-store"})

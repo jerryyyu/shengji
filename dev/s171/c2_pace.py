@@ -64,5 +64,6 @@ def summary(reports: list[dict[str, Any]]) -> dict[str, Any]:
         "missing_deals": sum(room.get("missing_deals", 0) for room in rooms),
         "card_gaps": len(gaps),
         "card_gap_p99_s": float(np.percentile(gaps, 99)) if gaps else None,
+        "longest_card_gap_p99_s": float(np.percentile([max(deal) for deal in deals], 99)) if deals else None,
         "first_to_last_card_p99_s": float(np.percentile([sum(deal) for deal in deals], 99)) if deals else None,
     }

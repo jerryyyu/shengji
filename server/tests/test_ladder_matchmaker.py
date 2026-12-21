@@ -278,7 +278,7 @@ def test_request_tags_expire_after_the_window_in_the_store_and_the_queue(tmp_pat
 
             env.clock.t += (REQ_META_DAYS + 1) * DAY_SECONDS
             for name, ip in (("Ann", "10.1.1.1"), ("Bob", "10.2.2.9")):
-                assert (await env.call("GET", "/bots/me", bot=name, ip=ip)).status_code == 200
+                assert (await env.call("GET", "/games/active", bot=name, ip=ip)).status_code == 200
             await env.drive(lambda: bool(TABLES))
             assert len(env.store.owner_tags(env.ids["Ann"])) == 1
             with closing(sqlite3.connect(env.tmp / "ladder.db")) as conn:
@@ -610,7 +610,7 @@ def test_a_tag_that_becomes_effective_during_activation_waits_for_it(tmp_path, h
                 env.clock.t += (REQ_META_DAYS + 1) * DAY_SECONDS
                 mm._pruned = env.now()
                 for name, ip in (("Ann", "198.51.100.1"), ("Bob", "203.0.113.1")):
-                    assert (await env.call("GET", "/bots/me", bot=name, ip=ip)).status_code == 200
+                    assert (await env.call("GET", "/games/active", bot=name, ip=ip)).status_code == 200
                 assert shared in ann.req_tags and shared not in ann.tags(mm._today())
             assert (await env.call("GET", "/bots/me", bot="Bob", ip="192.0.2.50")).status_code == 200
             assert not ann.tags(mm._today()) & bob.tags(mm._today())
@@ -658,8 +658,9 @@ def test_an_expired_shared_tag_renewed_before_admission_keeps_the_bots_apart(tmp
             bob.req_tags[shared] = old
             env.clock.t += (REQ_META_DAYS + 1) * DAY_SECONDS
             mm._pruned = env.now()
-            for name, ip in (("Ann", "198.51.100.1"), ("Bob", "203.0.113.1"), ("Bob", "192.0.2.50")):
-                assert (await env.call("GET", "/bots/me", bot=name, ip=ip)).status_code == 200
+            for name, ip in (("Ann", "198.51.100.1"), ("Bob", "203.0.113.1")):
+                assert (await env.call("GET", "/games/active", bot=name, ip=ip)).status_code == 200
+            assert (await env.call("GET", "/bots/me", bot="Bob", ip="192.0.2.50")).status_code == 200
             assert shared in ann.req_tags and shared not in ann.tags(mm._today())
             tick, gate = await _held_tick(env)
             assert (await env.call("GET", "/bots/me", bot="Ann", ip="192.0.2.50")).status_code == 200

@@ -287,6 +287,7 @@ jobs:
           tests/test_ladder_table.py
           tests/test_ladder_table_resume.py
           tests/test_ladder_routes.py
+          tests/test_ladder_liveness.py
           tests/test_ladder_matchmaker.py
           tests/test_ladder_house.py
           tests/test_ladder_capacity_bench.py
@@ -386,6 +387,7 @@ jobs:
           tests/test_ladder_table.py
           tests/test_ladder_table_resume.py
           tests/test_ladder_routes.py
+          tests/test_ladder_liveness.py
           tests/test_ladder_matchmaker.py
           tests/test_ladder_house.py
           tests/test_ladder_capacity_bench.py

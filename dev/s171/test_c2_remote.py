@@ -121,7 +121,18 @@ def test_no_weights_sent_until_destination_and_manifest_match(link, monkeypatch,
 
 
 @pytest.mark.parametrize(
-    "source", ["dev/s171/c2_busy.py", "dev/s171/c2_pace.py", "dev/s171/c2_transfer.py", "server/shengji/api/server.py"]
+    "source",
+    [
+        "dev/s171/c2_busy.py",
+        "dev/s171/c2_pace.py",
+        "dev/s171/c2_transfer.py",
+        "server/shengji/api/server.py",
+        "server/shengji/eval/served_config.py",
+        "server/shengji/train/policy_value_search.py",
+        "server/shengji/train/pv_exact_follow.py",
+        "server/shengji/train/pv_search_policy.py",
+        "server/shengji/train/optional_stage.py",
+    ],
 )
 def test_same_manifest_stale_guest_refuses_before_upload(link, source, monkeypatch):
     monkeypatch.setattr(remote, "check_health", lambda *_: pytest.fail("unexpected health check"))

@@ -86,6 +86,11 @@ class PrivateLink:
             "dev/s171/c2_pace.py",
             "dev/s171/c2_transfer.py",
             "server/shengji/api/server.py",
+            "server/shengji/eval/served_config.py",
+            "server/shengji/train/policy_value_search.py",
+            "server/shengji/train/pv_exact_follow.py",
+            "server/shengji/train/pv_search_policy.py",
+            "server/shengji/train/optional_stage.py",
         ):
             expected["/app/" + source] = sha256((repo / source).read_bytes()).hexdigest()
         lines = self.command("sha256sum", *expected).splitlines()

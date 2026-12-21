@@ -78,9 +78,19 @@ class PrivateLink:
         identity = self.command("printenv", "FLY_APP_NAME", "FLY_MACHINE_ID")
         if identity.splitlines() != [self.session.app, self.session.machine]:
             raise ValueError("wrong upload destination")
-        manifest = "/app/server/releases/r57.json"
-        if self.command("sha256sum", manifest).split() != [R57, manifest]:
-            raise ValueError("wrong remote manifest")
+        # The same model manifest can accompany different timing instrumentation.
+        repo = Path(__file__).resolve().parents[2]
+        expected = {"/app/server/releases/r57.json": R57}
+        for source in (
+            "dev/s171/c2_busy.py",
+            "dev/s171/c2_pace.py",
+            "dev/s171/c2_transfer.py",
+            "server/shengji/api/server.py",
+        ):
+            expected["/app/" + source] = sha256((repo / source).read_bytes()).hexdigest()
+        lines = self.command("sha256sum", *expected).splitlines()
+        if [line.split() for line in lines] != [[pin, path] for path, pin in expected.items()]:
+            raise ValueError("wrong guest source or release manifest")
         self.command("mkdir", "-m", "700", str(ROOT))
         self.command("mkdir", "-m", "700", str(ROOT / "models"))
         for path, pin in self.pins.items():

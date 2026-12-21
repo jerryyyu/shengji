@@ -17,6 +17,17 @@ class Wire:
         self.starts = []
         self.public = False
         self.corrupt = False
+        self.stale = ""
+
+    def checksums(self, paths):
+        repo = Path(__file__).resolve().parents[2]
+        lines = []
+        for path in paths:
+            raw = (repo / path.removeprefix("/app/")).read_bytes()
+            if path == self.stale:
+                raw += b"# earlier build"
+            lines.append(sha256(raw).hexdigest() + "  " + path)
+        return "\n".join(lines)
 
     def __call__(self, *args, timeout):
         assert 0 < timeout <= 60
@@ -34,8 +45,8 @@ class Wire:
             cmd = shlex.split(args[3])
             if cmd[0] == "printenv":
                 return "shengji-c2-load-fixture1\n" + self.machine
-            if cmd == ["sha256sum", "/app/server/releases/r57.json"]:
-                return remote.R57 + "  " + cmd[1]
+            if cmd[:2] == ["sha256sum", "/app/server/releases/r57.json"]:
+                return self.checksums(cmd[1:])
             if cmd[0] == "sha256sum":
                 return "wrong" if self.corrupt else sha256(self.uploads[cmd[1]]).hexdigest() + "  " + cmd[1]
             if cmd[0] == "/bin/sh":
@@ -105,6 +116,18 @@ def test_no_weights_sent_until_destination_and_manifest_match(link, monkeypatch,
     original = client.command
     monkeypatch.setattr(client, "command", lambda *args: "wrong" if args[0] == key else original(*args))
     with pytest.raises(ValueError, match="wrong"), client.connect(wire.machine, "baseline-fixture10000", 50):
+        pytest.fail("unexpected admission")
+    assert not wire.uploads and not wire.starts and not proxies
+
+
+@pytest.mark.parametrize(
+    "source", ["dev/s171/c2_busy.py", "dev/s171/c2_pace.py", "dev/s171/c2_transfer.py", "server/shengji/api/server.py"]
+)
+def test_same_manifest_stale_guest_refuses_before_upload(link, source, monkeypatch):
+    monkeypatch.setattr(remote, "check_health", lambda *_: pytest.fail("unexpected health check"))
+    client, wire, proxies = link
+    wire.stale = "/app/" + source
+    with pytest.raises(ValueError, match="guest source"), client.connect(wire.machine, "baseline-fixture10000", 50):
         pytest.fail("unexpected admission")
     assert not wire.uploads and not wire.starts and not proxies
 

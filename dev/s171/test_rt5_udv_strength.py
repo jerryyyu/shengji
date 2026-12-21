@@ -244,7 +244,7 @@ def test_direct_packet_sealed_room(monkeypatch, tmp_path, smoke):
         monkeypatch.setattr(packet.releases, "RELEASES_DIR", Path(directory))
     root = tmp_path.resolve()
     reader = Path(packet.__file__).resolve()
-    window = "direct-room-smoke-fixture" if smoke else "direct-room-fixture"
+    window = "direct-room-smoke-fixture" if smoke else "s217-c2-23"
     seed = 23
     if smoke:
         monkeypatch.setattr(packet, "SMOKE_SEED0", seed)
@@ -256,11 +256,11 @@ def test_direct_packet_sealed_room(monkeypatch, tmp_path, smoke):
         "room_sha256": packet._sha(Path(strength.room.__file__)),
         "runtime_sha256": packet._sha(Path(strength.room.srv.__file__)),
         "direct_release": 57, "manifest_sha256": packet._sha(packet.releases.manifest_path(57)),
-        "package_dirs": [packages], "deal_delay_seconds": 0.05,
+        "package_dirs": [packages], "deal_delay_seconds": 0.2, "workers": 1, "shards": [1],
         "bar": {"lb95_min": -0.010, "max_play_fault_share": 0.0001}, "lower_bound": "lb95_one_sided",
     }
     if smoke:
-        plan.update(smoke=True, shards=[1], workers=1, deal_delay_seconds=0.2)
+        plan["smoke"] = True
         del plan["bar"], plan["lower_bound"]
     purpose = "other" if smoke else "screen"
     monkeypatch.setattr(packet.seeds, "load", lambda _: {
@@ -272,21 +272,18 @@ def test_direct_packet_sealed_room(monkeypatch, tmp_path, smoke):
     pin = packet._sha(reservation)
     with pytest.raises(ValueError, match=r"reserved R57 smoke|complete R57"):
         packet._reservation(root, pin)
+    monkeypatch.setattr(packet, "DIRECT_SEED0", seed)
     monkeypatch.setattr(packet, "DIRECT_DEALS", 1)
     monkeypatch.setattr(packet, "SMOKE_DEALS", 1)
     with pytest.raises(ValueError, match="seal differs"):
         packet._sides({**plan, "manifest_sha256": "0" * 64})
     with pytest.raises(ValueError, match="incomplete local"):
         packet._sides({**plan, "package_dirs": [str(root)]})
-    if smoke:
-        shard = asyncio.run(packet.capture(root, pin, index=0))
-        with pytest.raises(FileExistsError):
-            asyncio.run(packet.capture(root, pin, index=0))
-        terminal = packet.seal_shards(root, pin, [shard])
-        tape = root / "shard-00000" / "rooms.jsonl"
-    else:
-        terminal = asyncio.run(packet.capture(root, pin))
-        tape = root / "rooms.jsonl"
+    shard = asyncio.run(packet.capture(root, pin, index=0))
+    with pytest.raises(FileExistsError):
+        asyncio.run(packet.capture(root, pin, index=0))
+    terminal = packet.seal_shards(root, pin, [shard])
+    tape = root / "shard-00000" / "rooms.jsonl"
     assert json.loads((root / "terminal.json").read_bytes())["rooms"] == 2
     result = packet.read(root, pin, terminal, "codex")
     if smoke:
@@ -341,3 +338,28 @@ def test_smoke_plan_requires_the_full_distinct_workload():
     ):
         with pytest.raises(ValueError, match="reserved R57 smoke"):
             packet._validate_smoke_plan({**plan, **change})
+
+
+def test_direct_screen_matches_registered_window_and_smoke_load():
+    plan = {
+        "direct_release": 57, "seed0": 3217000000, "deals": 3920, "workers": 16,
+        "window": "s217-c2-3217000000", "shards": [10] * 392, "deal_delay_seconds": 0.2,
+        "bar": {"lb95_min": -0.010, "max_play_fault_share": 0.0001}, "lower_bound": "lb95_one_sided",
+    }
+    assert packet._validate_mode(plan) is False
+    for change in (
+        {"workers": 4}, {"workers": 17}, {"workers": 16.0}, {"shards": [3920]}, {"shards": None},
+        {"seed0": 3217010000}, {"window": "s217-c2-3217010000"}, {"deal_delay_seconds": 0.05},
+    ):
+        with pytest.raises(ValueError, match="registered screen"):
+            packet._validate_mode({**plan, **change})
+
+
+def test_direct_screen_rejects_budget_drift(monkeypatch, tmp_path):
+    manifest = packet.releases.manifest_path(57)
+    packages = json.loads(manifest.read_bytes())["packages"]
+    monkeypatch.setattr(packet.releases, "package_paths", lambda *_: packages)
+    monkeypatch.setattr(packet.releases, "local_env", lambda *_: {"SHENGJI_PV_SERVING_BUDGET_SECONDS": "4"})
+    plan = {"direct_release": 57, "manifest_sha256": packet._sha(manifest), "package_dirs": [str(tmp_path)]}
+    with pytest.raises(ValueError, match="three-second R57"):
+        packet._sides(plan)

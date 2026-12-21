@@ -1,5 +1,4 @@
-/* ============ Sheng Ji — shared chrome ============
-   The components every page draws the same way, the app's and the static
+/* The components every page draws the same way, the app's and the static
    site's: buttons, the large title, grouped rows, leaderboard rows, stat
    tiles and the top bar's tabs. index.css imports this file and the static
    pages inline it after tokens.css's :root, so one rule styles both. */

@@ -14,6 +14,7 @@ def cli(tmp_path):
 echo diagnostic >&2
 test -z "$FLY_APP" || exit 9
 case "$1" in
+ssh) if test "$2 $3" = "sftp put"; then exec /bin/cat "$4"; fi; echo "$PWD" ;;
 machine) exec /bin/sleep 30 ;;
 ips) exit 7 ;;
 *) echo "$PWD" ;;
@@ -80,3 +81,35 @@ def test_spawned_client_uses_pinned_cli_and_arm_deadline(cli, tmp_path, monkeypa
     arm = Guest("baseline-fixture10000", link.command, link.get, url="http://127.0.0.1:8888")
     guarded(arm, root, "command", deadline=link.end)
     assert (root / arm.dest.name / "cwd").read_text().strip() == str(cli.directory)
+
+
+def test_relative_models_survive_isolated_cli_directory(cli, tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+
+    import c2_remote
+    from c2_fly import Session
+    from test_c2_fly import PLAN
+
+    monkeypatch.chdir(tmp_path)
+    models = Path("models")
+    models.mkdir()
+    shadow = cli.directory / models
+    shadow.mkdir()
+    manifest = json.loads((Path(c2_remote.__file__).resolve().parents[2] / "server/releases/r57.json").read_bytes())
+    for package in manifest["packages"].values():
+        (models / package["basename"]).write_bytes(b"verified")
+        (shadow / package["basename"]).write_bytes(b"unrelated")
+
+    def local_env(m, paths):
+        assert paths and all(Path(path).read_bytes() == b"verified" for path in paths.values())
+        return dict(m["env"])
+
+    monkeypatch.setattr(c2_remote.releases, "local_env", local_env)
+    monkeypatch.setattr(c2_remote.served_config, "registry_name", lambda env: "candidate")
+    session = Session(PLAN, tmp_path / "work", cli)
+    session.machine = "abcdef123456"
+    link = c2_remote.PrivateLink(session, models)
+    link.end = session.deadline
+    for path in link.pins:
+        assert link.run("sftp", "put", str(path), "/models/" + path.name, "--mode", "0600") == "verified"

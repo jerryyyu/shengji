@@ -27,7 +27,8 @@ def arm_inputs(models: Path) -> tuple[dict[Path, str], tuple[str, str]]:
     if sha256(raw).hexdigest() != R57:
         raise ValueError("wrong guest manifest")
     manifest = json.loads(raw)
-    paths = releases.package_paths(manifest, models)
+    # FlyCLI runs SFTP in an isolated directory, so anchor inputs before validation.
+    paths = releases.package_paths(manifest, models.resolve())
     if paths.keys() != manifest["packages"].keys() or any(Path(path).is_symlink() for path in paths.values()):
         raise ValueError("incomplete or linked R57 packages")
     env = releases.local_env(manifest, paths)

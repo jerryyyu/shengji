@@ -52,7 +52,7 @@ def tree(tmp_path):
     for sl in ("ios-arm64", "ios-arm64_x86_64-simulator"):
         inc = xc / sl / "include" / "python3.14"
         inc.mkdir(parents=True)
-        (inc / "patchlevel.h").write_text("#define PY_VERSION \"3.14.10\"\n")
+        (inc / "patchlevel.h").write_text(f'#define PY_VERSION "{sys.version.split()[0]}"\n')
         (inc / "pyconfig.h").write_text("\n")
         (inc / "internal").mkdir()
         magic = int.from_bytes(importlib.util.MAGIC_NUMBER[:2], "little")
@@ -265,6 +265,18 @@ else:
     assert result.returncode == 0, result.stderr
 
 
+def test_matching_magic_wrong_patch_refuses_precompile(tree):
+    inc = tree / "web/ios/pybot/Python.xcframework/ios-arm64_x86_64-simulator/include/python3.14"
+    (inc / "patchlevel.h").write_text('#define PY_VERSION "3.14.999"\n')
+    pybot = tree / "web/ios/pybot"
+    _run(pybot, "inputs.sh", "record", "fast", str(pybot / "fast")).check_returncode()
+    app, out = _package(tree, precompile=True)
+    assert out.returncode != 0 and "set PYBOT_PYTHON" in out.stderr
+    assert (app / "python/app/offline_bot.py").is_file()
+    assert not (app / "python/app/offline_bot.pyc").exists()
+    _package(tree)[1].check_returncode()
+
+
 def test_mismatched_bytecode_format_refuses_build(tree):
     header = tree / ("web/ios/pybot/Python.xcframework/ios-arm64_x86_64-simulator"
                      "/include/python3.14/internal/pycore_magic_number.h")
@@ -299,26 +311,36 @@ def test_boot_bytecode_matches_source_bot_identity(tmp_path):
     app = tmp_path / "app"
     shutil.copytree(os.environ["SHENGJI_OFFLINE_BOT_PAYLOAD"], app, ignore=shutil.ignore_patterns("__pycache__"))
 
-    def boot(mode):
+    def boot(mode, native):
         code = """
 import json, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
-import offline_bot
-assert Path(offline_bot.__file__).suffix == sys.argv[3]
-print(offline_bot.init(sys.argv[1], sys.argv[2], 13))
+identity = {}
+if sys.argv[4] == "True":
+    import offline_bot
+    assert Path(offline_bot.__file__).suffix == sys.argv[3]
+    identity = json.loads(offline_bot.init(sys.argv[1], sys.argv[2], 13))
+from shengji.ai.mcbot import _ballot_identity
+from shengji.ai.registry import make_bot
+identity["ballot"] = _ballot_identity(make_bot("mc", seed=13))
+print(json.dumps(identity))
 """
-        result = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(app), str(tmp_path / mode), mode],
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", code, str(app), str(tmp_path / mode), mode, str(native)],
                                 capture_output=True, text=True, check=True, timeout=90)
         identity = json.loads(result.stdout.splitlines()[-1])
+        if not native:
+            return identity
         assert identity["matches_fly_toml"] and not identity["standard_error"] and not identity["beginner_error"]
         identity.pop("seconds")
         return identity
 
-    original = boot(".py")
-    header = tmp_path / "magic.h"
+    original = [boot(".py", native) for native in (False, True)]
+    (tmp_path / "patchlevel.h").write_text(f'#define PY_VERSION "{sys.version.split()[0]}"\n')
+    header = tmp_path / "internal" / "pycore_magic_number.h"
+    header.parent.mkdir()
     magic = int.from_bytes(importlib.util.MAGIC_NUMBER[:2], "little")
     header.write_text(f"#define PYC_MAGIC_NUMBER {magic}\n")
     subprocess.run([sys.executable, "-I", "-B", str(PYBOT / "compile_payload.py"), str(tmp_path), str(header)],
                    check=True, timeout=60)
-    assert boot(".pyc") == original
+    assert [boot(".pyc", native) for native in (False, True)] == original

@@ -15,6 +15,7 @@ from shengji.native_check import NATIVE_MODULES, require_all_native
 
 ROOT = Path("/Users/jeryyu/fleet/codex-s217-smoke-v2")
 TREE = ROOT / "source"
+PRIOR_NAME = "codex-s217-smoke-v1"
 WORKERS = 16
 WINDOW = "s217-c2-3217010000"
 MANIFEST = "6319518fa6e7d27ae45462a21952cafd066d593bac55c175ed0d12dd14bb6c51"
@@ -26,7 +27,7 @@ def digest(path: Path) -> str:
 
 def guard(root: Path) -> None:
     if root == ROOT:
-        prior = root.with_name("codex-s217-smoke-v1")
+        prior = root.with_name(PRIOR_NAME)
         if any(
             os.path.lexists(prior / name)
             for name in ("HOLD", "READOUT.HOLD", "launcher.HOLD", "attempt", "supervisor.claim", "launcher.RELEASE")
@@ -44,7 +45,17 @@ def idle_load() -> bool:
 def queue(path: Path, token: str) -> None:
     if path.is_symlink() or not 0 <= time.time() - path.stat().st_mtime < 30:
         raise ValueError("stale queue snapshot")
-    rows = json.loads(path.read_bytes())["hosts"]["ultra"]
+    hosts = json.loads(path.read_bytes())["hosts"]
+    # Both reservations use the same deals. Queue order cannot retire the
+    # earlier reservation, and a filler entry can still be dispatched.
+    prior_launcher = str(ROOT.with_name(PRIOR_NAME) / "source/dev/s171/c2_smoke.sh")
+    if any(
+        row.get("id") == PRIOR_NAME or row.get("launcher") == prior_launcher
+        for entries in hosts.values()
+        for row in entries
+    ):
+        raise ValueError("prior smoke still queued")
+    rows = hosts["ultra"]
     active = [row for row in rows if not row.get("filler")]
     if not active or any(row["state"] == "running" for row in rows):
         raise ValueError("Ultra unavailable")

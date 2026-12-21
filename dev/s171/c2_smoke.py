@@ -36,6 +36,11 @@ def guard(root: Path) -> None:
         raise RuntimeError("smoke held")
 
 
+def idle_load() -> bool:
+    """Check the short load averages before starting the timed workers."""
+    return all(0 <= value <= 8 for value in os.getloadavg()[:2])
+
+
 def queue(path: Path, token: str) -> None:
     if path.is_symlink() or not 0 <= time.time() - path.stat().st_mtime < 30:
         raise ValueError("stale queue snapshot")
@@ -176,7 +181,7 @@ def main() -> None:
     if plan["head"] != head or plan.get("smoke") is not True:
         raise ValueError("reservation drift")
     if action == "guard":
-        if max(os.getloadavg()[:2]) > 32:
+        if not idle_load():
             raise ValueError("Ultra load ceiling")
         queue(ROOT / "queue.json", os.environ["LANE_ARMED_ID"])
         return

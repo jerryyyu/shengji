@@ -18,7 +18,7 @@ SCRIPT = TREE / "dev/s171/c2_duel.sh"
 
 
 def admission(path: Path, token: str) -> None:
-    if not 0 <= time.time() - path.stat().st_mtime < 30 or max(os.getloadavg()[:2]) > 32:
+    if not 0 <= time.time() - path.stat().st_mtime < 30 or not screen.smoke.idle_load():
         raise ValueError("stale queue or busy Ultra")
     rows = json.loads(screen._bytes(path, 1_000_000))["hosts"]["ultra"]
     active = [row for row in rows if not row.get("filler")]

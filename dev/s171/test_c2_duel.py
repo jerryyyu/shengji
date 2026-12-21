@@ -12,7 +12,7 @@ import pytest
 
 def test_queue(tmp_path, monkeypatch):
     path = tmp_path.resolve() / "queue.json"
-    monkeypatch.setattr(os, "getloadavg", lambda: (32, 32, 50))
+    monkeypatch.setattr(os, "getloadavg", lambda: (8, 8, 50))
     row = {"id": duel.ROOT.name, "launcher": str(duel.SCRIPT), "sha": "token", "state": "released", "kind": "screen"}
 
     def write(*rows):
@@ -36,9 +36,10 @@ def test_queue(tmp_path, monkeypatch):
         with pytest.raises(ValueError):
             duel.admission(path, "token")
     write(row)
-    monkeypatch.setattr(os, "getloadavg", lambda: (1, 33, 1))
-    with pytest.raises(ValueError):
-        duel.admission(path, "token")
+    for load in ((8.01, 1, 1), (1, 8.01, 1)):
+        monkeypatch.setattr(os, "getloadavg", lambda load=load: load)
+        with pytest.raises(ValueError, match="busy Ultra"):
+            duel.admission(path, "token")
 
 
 def test_attempt(tmp_path, monkeypatch):

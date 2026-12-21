@@ -186,7 +186,12 @@ class HumanRoom:
     def _spawn(self, coro: Any) -> None:  # noqa: ANN401 - any coroutine
         task = asyncio.ensure_future(coro)
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        task.add_done_callback(self._finished)
+
+    def _finished(self, task: asyncio.Future[None]) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and (error := task.exception()) is not None:
+            self.errors.append(type(error).__name__)
 
     def _on(self, ws: ClientConnection, msg: Frame) -> None:
         kind = msg.get("type")
@@ -533,9 +538,13 @@ def _work_refusals(report: Frame, floors: Floors) -> list[str]:
     return out
 
 
+def _room_errors(report: Frame) -> list[str]:
+    return [f"room {r['room']}: client error" for r in report["per_room"] if r.get("errors")]
+
+
 def refusals(report: Frame, floors: Floors) -> list[str]:
     """Why ``report`` is not evidence for its arm; empty when it is."""
-    out = _cap_refusals(report) + _declare_refusals(report)
+    out = _cap_refusals(report) + _declare_refusals(report) + _room_errors(report)
     out += [f"a client stopped: {c}" for c in report["crashed"]]
     if report["elapsed_s"] < max(floors.min_seconds, 0.95 * report["seconds"]):
         out.append(f"measured {report['elapsed_s']:.0f} s of {report['seconds']:.0f}")
@@ -689,6 +698,7 @@ def _comparison_refusals(off: list[Frame], on: list[Frame], containers: list[Fra
     why = [f"{r.get('arm')} report {r.get('run_id')} is {r.get('verdict')}" for r in reports
            if r.get("verdict") != "VALID"]
     for report in reports:
+        why.extend(_room_errors(report))
         why.extend(_declare_refusals(report))
     for report in on:
         why.extend(_cap_refusals(report))

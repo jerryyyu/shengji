@@ -17,7 +17,7 @@ from typing import Any
 from c2_cli import FlyCLI
 from c2_image import verify_guest
 from c2_transfer import Transfer, _payload, arm_ids, check_readout, compare
-from c2_watch import guarded
+from c2_watch import check_launch_hold, guarded
 from shengji.luna.benchmark_readout_receipt import run_once
 
 # The saved W64 cohort had 1725 mid-deal calls in 1280 room-rounds.
@@ -114,8 +114,9 @@ class Session:
         if self.interrupted:
             raise InterruptedError(f"controller signal {self.interrupted}")
         left = self.deadline - time.monotonic()
-        if left <= 0 or os.path.lexists(self.root / "HOLD") or os.path.lexists(self.root.parent / "HOLD"):
-            raise RuntimeError("deadline or HOLD")
+        check_launch_hold(self.root)
+        if left <= 0:
+            raise RuntimeError("controller deadline")
         return left
 
     def fly(self, *args: str) -> str:

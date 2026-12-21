@@ -24,11 +24,17 @@ def _client(guest: Transfer, root: Path, policy: str, *, writer: Connection) -> 
         writer.send_bytes(pin.encode("ascii"))
 
 
+def check_launch_hold(root: Path) -> None:
+    for folder in (root, root.parent):
+        for marker in ("HOLD", "launcher.HOLD"):
+            if os.path.lexists(folder / marker):
+                raise RuntimeError(f"timing arm blocked by {marker}")
+
+
 def check(root: Path, deadline: float, poll: Callable[[], float] | None) -> float:
     if poll is not None:
         poll()
-    if any(os.path.lexists(folder / "HOLD") for folder in (root, root.parent)):
-        raise RuntimeError("arm HOLD")
+    check_launch_hold(root)
     left = deadline - time.monotonic()
     if left <= 0:
         raise TimeoutError("arm deadline")

@@ -229,7 +229,8 @@ def test_controller_signal_preserves_ownership_boundary(tmp_path, phase):
     assert not (root / "terminal.json").exists()
 
 
-def test_controller_signal_during_blocked_arm(tmp_path):
+@pytest.mark.parametrize("stop", ["signal", "launcher.HOLD"])
+def test_controller_stop_during_blocked_arm(tmp_path, stop):
     import multiprocessing
     import signal
     import time
@@ -239,7 +240,10 @@ def test_controller_signal_during_blocked_arm(tmp_path):
     class Controller(fly.Session):
         def remaining(self):
             if list(self.root.glob("baseline-*/report.json")):
-                signal.raise_signal(signal.SIGTERM)
+                if stop == "signal":
+                    signal.raise_signal(signal.SIGTERM)
+                else:
+                    (self.root.parent / stop).touch()
             return super().remaining()
 
     closed = []
@@ -256,7 +260,8 @@ def test_controller_signal_during_blocked_arm(tmp_path):
     session = Controller(PLAN, root, fake)
     prior = set(multiprocessing.active_children())
     session.deadline = time.monotonic() + 12
-    with pytest.raises(InterruptedError, match="controller signal"):
+    error = InterruptedError if stop == "signal" else RuntimeError
+    with pytest.raises(error, match="controller signal" if stop == "signal" else "HOLD"):
         session.measure(connect, ("block", "pooled"))
     assert set(multiprocessing.active_children()) <= prior
     assert closed == fly.arm_ids(PLAN.token, 54)[:1]
@@ -298,3 +303,20 @@ def test_cost_checked_before_reading_arms(tmp_path, monkeypatch, field, value):
     pin = sha256(terminal.read_bytes()).hexdigest()
     with pytest.raises(ValueError, match=r"compute cost|machine seconds"):
         fly.read_timing(root, PLAN, pin, policies=("served", "pooled"))
+
+
+def test_launcher_hold_after_collection_stops_before_second_arm(tmp_path):
+    fake = Fake()
+    root = tmp_path / "run"
+
+    def collect(*args):
+        pin = fake.collect(*args)
+        (root / "launcher.HOLD").touch()
+        return pin
+
+    with pytest.raises(RuntimeError, match="HOLD"):
+        fly.Session(PLAN, root, fake).run(collect)
+    assert fake.arms == fly.arm_ids(PLAN.token, 54)[:1]
+    assert fake.calls[-2:] == [("apps", "destroy"), ("apps", "list")]
+    assert (root / "teardown.json").exists()
+    assert not (root / "terminal.json").exists()

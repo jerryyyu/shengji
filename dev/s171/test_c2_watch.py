@@ -52,8 +52,9 @@ def test_interrupt_preserves_partial_and_reaps_owned_child(tmp_path, case):
     assert (output / "report.json").exists() and not (output / "clock.json").exists()
 
 
-def test_preexisting_hold_refuses_before_client_start(tmp_path):
-    (tmp_path / "HOLD").touch()
+@pytest.mark.parametrize("marker", ["HOLD", "launcher.HOLD"])
+def test_preexisting_hold_refuses_before_client_start(tmp_path, marker):
+    (tmp_path / marker).touch()
     with pytest.raises(RuntimeError, match="HOLD"):
         guarded(guest(), tmp_path, "served", deadline=time.monotonic() + 10)
     assert not (tmp_path / guest().dest.name).exists()
